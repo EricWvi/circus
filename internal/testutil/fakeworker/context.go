@@ -179,7 +179,7 @@ func (s *session) refusal(t *turn, mode string) error {
 			"refused_user_message_uuid": t.userMessageID, "content": "",
 		}
 		if mode == "fallback" {
-			for _, target := range s.reportedModels {
+			for _, target := range s.offeredModels {
 				if target.ModelId == s.model {
 					continue
 				}

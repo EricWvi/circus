@@ -48,7 +48,7 @@ changes between versions and no migration paths.
   on a worker and update machines from the Web UI.
 - **Model providers**: API keys (with an optional base URL and model
   aliases) or OAuth tokens, encrypted at rest, chosen per worker, with
-  reported usage and resolved models.
+  reported usage and per-worker model lists.
 - **Prompt-cache keepalive**: an optional per-session switch that keeps the
   model's prompt cache warm while a session waits.
 - **Library**: upload files and folders, attach them to messages, preview

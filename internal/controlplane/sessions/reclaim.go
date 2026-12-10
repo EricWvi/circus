@@ -69,7 +69,7 @@ func (w idleWaiter) matches(e *entry) bool {
 // on c once there is capacity, or an empty string.
 func (s *Service) providerForWaiter(e *entry, c *Conn) string {
 	if c.userID != e.user || !s.attached(c) || !c.runs(e.pin) || !s.runsAgent(c.workerID, e.agent) ||
-		e.agent == store.AgentCodex && (!s.codexCurrent(c) || !slices.Contains(e.codexFullWorkers, c)) {
+		e.agent == store.AgentCodex && !s.codexCurrent(c) {
 		return ""
 	}
 	return s.agentProvider(c.workerID, e.agent)
@@ -105,7 +105,7 @@ func (s *Service) idleWaiters(user string) []idleWaiter {
 		if len(e.providers) == 0 {
 			continue
 		}
-		for _, c := range s.conns {
+		for _, c := range e.fullWorkers {
 			p := s.providerForWaiter(e, c)
 			if !slices.Contains(e.providers, p) {
 				continue

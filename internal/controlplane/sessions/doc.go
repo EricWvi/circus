@@ -449,14 +449,11 @@
 //     large batches come from the upkeep loop (fallback) and the
 //     connections' link goroutines (Connect, Close), others hold a few
 //     records (a sender's detach at most 64): (C + 1) · 5.4 MiB = about 178 MiB;
-//   - provider reports waiting for the background writer (reports.go): per
-//     session at most one usage part (16 windows of up to 64-byte names,
-//     about 2 KiB) and one models part (16 entries of up to 256 + 256 +
-//     128 bytes, about 11 KiB), each with its lease's ids (about 0.5 KiB),
-//     and the maps' overhead: about 14 KiB a session, MaxTracked ·
-//     14 KiB = about 115 MiB pending; the writer holds the reports of the
-//     pass it is applying (taken all at once) while as many accumulate for
-//     the next: 2 · 115 = about 230 MiB at the worst;
+//   - provider reports waiting for the background writer (reports.go): at
+//     most one usage part per held session and one model snapshot per worker
+//     and authorized provider. Each usage part has up to 16 windows and
+//     each model snapshot has up to 32 offered models. The writer holds the
+//     batch it is applying while new reports accumulate for the next one;
 //   - goroutines: the scheduler, the upkeep loop and the provider report
 //     writer, one hint sender per
 //     attached connection, at most 4 job-stop calls after a

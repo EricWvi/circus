@@ -159,6 +159,7 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		Unread: sess.Unread, ReadSeq: uint64(sess.ReadSeq),
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 		LeaseProviderId:            sess.LeaseProviderID,
+		LeaseWorkerId:              sess.LeaseWorkerID,
 		Name:                       sess.Name, ParentSessionId: sess.ParentSessionID, Agent: sessions.ProtoAgentInfo(sess),
 	}
 	if sess.State == store.SessionQueued {
@@ -362,7 +363,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			return fieldError(connect.CodeFailedPrecondition, "location_index", "the location's device is not one of your devices")
 		}
 		agent := sessionAgent(cfg)
-		pin, local, derived, err := placeSession(ctx, tx, u.ID, m.GetPinnedWorkerId(), device, agent, cfg.GetModel(), now)
+		pin, local, derived, err := placeSession(ctx, tx, u.ID, m.GetPinnedWorkerId(), device, agent, cfg.GetModel(), cfg.GetEffort(), now)
 		if err != nil {
 			return err
 		}
@@ -482,11 +483,11 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 // with ties by id. The first worker whose agent runs and whose provider
 // offers the model gets a derived local pin. With no match the session
 // is remote and unpinned.
-func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model string, now int64) (string, bool, bool, error) {
-	return placeSessionWithProvider(ctx, tx, userID, requested, device, agent, model, "", now)
+func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, effort string, now int64) (string, bool, bool, error) {
+	return placeSessionWithProvider(ctx, tx, userID, requested, device, agent, model, effort, "", now)
 }
 
-func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, providerID string, now int64) (pin string, local, derived bool, err error) {
+func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, effort, providerID string, now int64) (pin string, local, derived bool, err error) {
 	if requested != "" {
 		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -519,7 +520,7 @@ func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, request
 			continue
 		case err != nil:
 			return "", false, false, err
-		case provider.Offers(model):
+		case provider.OffersOn(worker.ID, model, effort):
 			return worker.ID, true, true, nil
 		}
 	}

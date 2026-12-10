@@ -1,13 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { CodexTunnelOpenSchema } from "@circus/proto/circus/v1/daemon_link_pb";
-import { CodexAccountUpdateSchema, CodexProviderReportSchema } from "@circus/proto/circus/v1/worker_link_pb";
+import { CodexAccountUpdateSchema, CodexProviderReportSchema, ModelsReportSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, it, vi } from "vitest";
 import { WorkerLink } from "../src/link/index.js";
+import { CLAUDE_CODE_PROVIDER, CODEX_PROVIDER } from "../src/link/hints.js";
 import { LinkSocket } from "../src/wire/socket.js";
 import { GetLaunchEnvSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { attach, hello, serve, workerOptions } from "./peer.js";
 
-it("coalesces Codex provider hints and sends worker-level requests and one-way reports", async () => {
+it("coalesces provider hints and sends worker-level requests and one-way reports", async () => {
   const server = await serve();
   const commands = vi.fn();
   const link = new WorkerLink({ ...workerOptions(server.url), codexAccountCommand: commands });
@@ -19,19 +20,21 @@ it("coalesces Codex provider hints and sends worker-level requests and one-way r
     peer.welcome();
     const attached = await attach(peer);
     const resume = await peer.receive();
-    for (const id of ["older", "newer"]) peer.send({
+    const claude = { providerId: "claude", kind: CLAUDE_CODE_PROVIDER, providerUpdatedAtUnixMs: 11n, reportedAgentVersion: "2.1.330" };
+    const codex = { providerId: "newer", kind: CODEX_PROVIDER, providerUpdatedAtUnixMs: 33n };
+    for (const providers of [[{ ...codex, providerId: "older" }], [claude, codex]]) peer.send({
       case: "workerEvent",
-      value: { event: { case: "codexProviders", value: { providerIds: [id] } } },
+      value: { event: { case: "providersWanted", value: { providers } } },
     }, attached.requestId);
     peer.send({ case: "codexAccountCommand", value: { providerId: "newer", operationId: "login", action: 1 } });
     peer.resume(resume, []);
 
     await expect(hints.next()).resolves.toMatchObject({
-      value: { event: { case: "codexProviders", value: { providerIds: ["newer"] } } },
+      value: { event: { case: "providersWanted", value: { providers: [claude, expect.objectContaining(codex)] } } },
     });
     expect(commands).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ providerId: "newer", operationId: "login", action: 1 }));
 
-    const launch = link.codexLaunchEnv("newer", AbortSignal.timeout(1000));
+    const launch = link.providerLaunchEnv("newer", AbortSignal.timeout(1000));
     const request = await peer.receive();
     expect(request).toMatchObject({ requestId: 3n, payload: { case: "getLaunchEnv", value: { providerId: "newer" } } });
     peer.send({ case: "sessionReply", value: { result: {
@@ -39,12 +42,20 @@ it("coalesces Codex provider hints and sends worker-level requests and one-way r
     } } }, request.requestId);
     await expect(launch).resolves.toMatchObject({ providerId: "newer", providerUpdatedAtUnixMs: 33n, codexApiKey: "fake-key" });
 
-    expect(link.reportCodexProvider(create(CodexProviderReportSchema, { providerId: "newer", providerUpdatedAtUnixMs: 33n, catalog: {} }))).toBe(true);
+    expect(link.reportModels(create(ModelsReportSchema, {
+      providerId: "newer", providerUpdatedAtUnixMs: 33n, agentVersion: "0.172.0", models: [{ modelId: "gpt-6.2-sol" }],
+    }))).toBe(true);
+    expect(link.reportCodexProvider(create(CodexProviderReportSchema, { providerId: "newer", providerUpdatedAtUnixMs: 33n, account: { state: 3 } }))).toBe(true);
     expect(link.updateCodexAccount(create(CodexAccountUpdateSchema, {
       providerId: "newer", operationId: "login", update: { case: "loginResult", value: { state: 6 } },
     }))).toBe(true);
     await expect(peer.receive()).resolves.toMatchObject({ requestId: 0n, payload: {
-      case: "codexProviderReport", value: { providerId: "newer", providerUpdatedAtUnixMs: 33n, catalog: { models: [] } },
+      case: "modelsReport", value: {
+        providerId: "newer", providerUpdatedAtUnixMs: 33n, agentVersion: "0.172.0", models: [expect.objectContaining({ modelId: "gpt-6.2-sol" })],
+      },
+    } });
+    await expect(peer.receive()).resolves.toMatchObject({ requestId: 0n, payload: {
+      case: "codexProviderReport", value: { providerId: "newer", providerUpdatedAtUnixMs: 33n, account: { state: 3 } },
     } });
     await expect(peer.receive()).resolves.toMatchObject({ requestId: 0n, payload: {
       case: "codexAccountUpdate", value: { providerId: "newer", operationId: "login", update: { case: "loginResult", value: { state: 6 } } },

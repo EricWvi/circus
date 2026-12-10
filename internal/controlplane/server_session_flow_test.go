@@ -58,8 +58,9 @@ func TestSessionFlowThroughServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base), circusv1connect.NewMachineServiceClient(client, h.base),
+	providerID := providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base), circusv1connect.NewMachineServiceClient(client, h.base),
 		"Gateway", worker.Identity.ID)
+	providertest.Report(ctx, t, h.st, owner.GetUserId(), worker.Identity.ID, providerID, providertest.Model)
 
 	project, err := circusv1connect.NewProjectServiceClient(client, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{
 		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
@@ -217,8 +218,9 @@ func TestSendMessageNowInterruptsAtInputTextBudget(t *testing.T) {
 	worker, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "w", MachineID: "w"}, time.Now())
 	checkAgentTest(t, err)
 	// Configure the provider through the server so it can decrypt the credential.
-	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base),
+	providerID := providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base),
 		circusv1connect.NewMachineServiceClient(client, h.base), "Gateway", worker.Identity.ID)
+	providertest.Report(ctx, t, h.st, owner, worker.Identity.ID, providerID, providertest.Model)
 	project, err := circusv1connect.NewProjectServiceClient(client, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{
 		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
 	}))

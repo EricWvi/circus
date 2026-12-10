@@ -100,7 +100,8 @@ func TestWorkerPackage(t *testing.T) {
 		t.Fatalf("install directory holds %v", names)
 	}
 
-	// One turn of a session.
+	// Local placement needs the installed worker's model report.
+	s.waitProviderModel(s.providerID, claudeModel)
 	sess := s.open("")
 	w := sess.watch(0)
 	logOnFailure(t, w)

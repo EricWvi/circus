@@ -285,7 +285,7 @@ describe("reading a main session's agents", () => {
         type: "tool_use",
         id: "toolu_create",
         name: "mcp__circus__agent_create",
-        input: { name: "bench-libvips", prompt: "Benchmark the thumbnailer", provider: "provider-anthropic", model: "sonnet" },
+        input: { name: "bench-libvips", prompt: "Benchmark the thumbnailer", provider: "provider-anthropic", model: "claude-sonnet-5-5" },
       }),
     )
     const { wrapClient, count } = counting()

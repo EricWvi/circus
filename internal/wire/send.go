@@ -12,7 +12,7 @@ import (
 
 // Send serializes one bounded message, scheduled by its class and ordering
 // key (see Class). Accepted sends survive caller context cancellation. A full
-// queue returns ErrBusy for session replies and aborts other ordinary sends.
+// queue returns ErrBusy for session replies and telemetry and aborts other sends.
 // Local size rejection leaves Link usable.
 func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	class, key, err := classify(m)
@@ -127,8 +127,8 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if name == "session_reply" {
-		// The worker link retries these replies. Check before marshaling:
+	if name == "session_reply" || name == "models_report" || name == "provider_report" {
+		// Refuse without closing the link. Check before marshaling:
 		// sendMu serializes all additions to the ordinary queue budget.
 		l.mu.Lock()
 		full := l.sendQueueFullLocked(size)

@@ -50,7 +50,7 @@ export interface SeedSession {
   followUp?: string
   /** The command waiting for approval (`approval`) or stopped while running (`stopped_tool`). */
   command?: string
-  /** The session's model; "opus" when missing. */
+  /** The session's model; claude-opus-5-5 when missing. */
   model?: string
   /** The session's effort; the CLI's default when missing. */
   effort?: Effort
@@ -236,7 +236,7 @@ export const queueDemoSessions: SeedSession[] = [
     device: "devbox",
     ending: "queued",
     followUp: "Keep the flags as they are",
-    model: "sonnet",
+    model: "claude-sonnet-5-5",
     effort: "high",
   },
   {
@@ -256,7 +256,7 @@ export const queueDemoSessions: SeedSession[] = [
     device: "eric-mbp",
     ending: "queued",
     followUp: "Group them by module",
-    model: "sonnet",
+    model: "claude-sonnet-5-5",
   },
   {
     id: "queue-offline",

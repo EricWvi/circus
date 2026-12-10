@@ -3,7 +3,7 @@ import { SessionConfigSchema, type ApprovalKind } from "@circus/proto/circus/v1/
 import {
   RecoverySchema, ReportTurn_Phase, SessionReplySchema, SessionReply_Inputs_InputSchema, SessionReply_Inputs_Input_Kind, SessionReply_LeaseSchema,
   SessionReply_Rejected_Code as Code, SessionStateSchema, SessionState_GrantSchema, WorkerEventSchema,
-  type PublishEvents_Event, type ProviderReport, type ReportTurn, type SessionReply, type SessionReply_Inputs_Input,
+  type ModelsReport, type PublishEvents_Event, type ProviderReport, type ReportTurn, type SessionReply, type SessionReply_Inputs_Input,
   type SessionReply_Lease, type TranscriptEntry, type WorkerEvent,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -94,6 +94,7 @@ export class FakeLink implements LinkPort {
   repaired = 0;
   /** Every ProviderReport sent, in order. */
   providerStates: ProviderReport[] = [];
+  modelReports: ModelsReport[] = [];
   /** Whether report() finds the link connected (sending), else it drops. */
   connected = true;
   readOnly = false;
@@ -105,14 +106,16 @@ export class FakeLink implements LinkPort {
   bgtaskStops = new Set<string>();
   /** The GetLaunchEnv reply: a provider's, unless a test sets another. */
   launchEnv: () => SessionReply = () => reply({
-    case: "launchEnv", value: { providerId: "prov-default", env: [{ name: "ANTHROPIC_API_KEY", value: "fake-provider-key" }] },
+    case: "launchEnv", value: {
+      providerId: "prov-default", providerUpdatedAtUnixMs: 42n, env: [{ name: "ANTHROPIC_API_KEY", value: "fake-provider-key" }],
+    },
   });
 
   constructor(cwd: string, readonly sessionId = "sess-1", readonly claudeSessionId = "00000000-0000-4000-8000-0000000000aa") {
     this.lease = create(SessionReply_LeaseSchema, {
       claudeSessionId, hasTranscript: false, state: create(SessionStateSchema), recovery: create(RecoverySchema),
       config: create(SessionConfigSchema, {
-        local: true, defaultDevice: "box", cwds: [{ device: "box", cwd }], agent: AgentKind.CLAUDE_CODE, model: "opus",
+        local: true, defaultDevice: "box", cwds: [{ device: "box", cwd }], agent: AgentKind.CLAUDE_CODE, model: "claude-opus-5-5",
       }),
     });
   }
@@ -122,6 +125,12 @@ export class FakeLink implements LinkPort {
   report(report: ProviderReport): boolean {
     if (!this.connected) return false;
     this.providerStates.push(report);
+    return true;
+  }
+
+  reportModels(report: ModelsReport): boolean {
+    if (!this.connected) return false;
+    this.modelReports.push(report);
     return true;
   }
 

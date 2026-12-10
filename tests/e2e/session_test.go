@@ -45,6 +45,7 @@ func TestSessionTurn(t *testing.T) {
 	var jobKey *circusv1.JobKey
 	ev, err := c.Attach(ctx, &circusv1.Attach{MaxSessions: 1, Agents: sessionclient.ClaudeInstalled()})
 	must(t, err)
+	reportScriptedModels(t, ctx, c, ev, h.providerID, providertest.Model)
 	e, err := ev.Next(ctx)
 	must(t, err)
 	if e.GetOffer().GetSessionId() != "e2e-session" {

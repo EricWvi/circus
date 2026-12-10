@@ -11,8 +11,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// newProvider is a valid provider of user; it offers newSession's model
-// (as its opus model).
+// newProvider configures a test provider for the model used in newSession.
 func newProvider(id, user, name string) store.Provider {
 	return store.Provider{
 		ID: id, UserID: user, Name: name, Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI,
@@ -49,10 +48,22 @@ func useProvider(t testing.TB, ops store.Ops, worker, provider string) {
 	must(t, errOf(ops.SetWorkerAgentProvider(context.Background(), "u1", worker, store.AgentClaudeCode, provider)))
 }
 
-// acquireWith is acquire by worker once it uses provider.
+func reportModels(t testing.TB, ops store.Ops, p store.Provider, worker string, ids ...string) {
+	t.Helper()
+	var models []store.OfferedModel
+	for _, id := range ids {
+		models = append(models, store.OfferedModel{ModelID: id})
+	}
+	ok, err := ops.SetWorkerProviderModels(context.Background(), worker, p.ID, p.UpdatedAt, "fake", models, p.UpdatedAt)
+	must(t, err)
+	mustEqual(t, "models stored", ok, true)
+}
+
+// acquireWith is acquire by worker once it uses provider and reports the model.
 func acquireWith(t testing.TB, ops store.Ops, sessionID, worker, boot, provider string, now int64) store.Fence {
 	t.Helper()
 	useProvider(t, ops, worker, provider)
+	reportModels(t, ops, getProvider(t, ops, "u1", provider, now), worker, "model")
 	return acquire(t, ops, sessionID, worker, boot, now)
 }
 
@@ -273,7 +284,7 @@ func oauthProvider(id, user, name string) store.Provider {
 }
 
 // testProviderOAuth: a provider's credential is an endpoint or an OAuth
-// token, which offers the four aliases; an update switches between them.
+// token; an update switches between them.
 func testProviderOAuth(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
@@ -281,15 +292,15 @@ func testProviderOAuth(t *testing.T, b Backend) {
 	p := oauthProvider("p1", "u1", "Sub")
 	got := createProvider(t, s, p)
 	mustEqual(t, "created", got, read(p, 0))
-	mustEqual(t, "models", got.Models(), []string{"fable", "opus", "sonnet", "haiku"})
+	mustEqual(t, "awaiting the worker report", got.WorkerModels, []store.WorkerModels(nil))
 
 	// To an endpoint and back; each switch is a change.
 	q := newProvider("p1", "u1", "Sub")
 	q.UpdatedAt = t0 + 1
 	got, err := s.UpdateProvider(ctx, "u1", q, nil)
 	must(t, err)
-	mustEqual(t, "to api", []any{got.Credential, got.Scheme, got.Models(), got.UpdatedAt},
-		[]any{store.ProviderCredentialAPI, store.ProviderSchemeXAPIKey, []string{"fable-x", "model", "sonnet", "haiku"}, t0 + 1})
+	mustEqual(t, "to api", []any{got.Credential, got.Scheme, got.FableModel, got.OpusModel, got.UpdatedAt},
+		[]any{store.ProviderCredentialAPI, store.ProviderSchemeXAPIKey, "fable-x", "model", t0 + 1})
 	p.UpdatedAt = t0 + 1
 	got, err = s.UpdateProvider(ctx, "u1", p, nil)
 	must(t, err)
@@ -297,15 +308,12 @@ func testProviderOAuth(t *testing.T, b Backend) {
 		[]any{store.ProviderCredentialOAuth, store.ProviderScheme(""), "", t0 + 2})
 }
 
-// testProviderReports: the usage and resolved models CLIs report are kept
-// per provider, outside its version; an older usage is ignored and
-// models the provider does not offer are dropped.
 func testProviderReports(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	seedBare(t, s)
 	p := createProvider(t, s, newProvider("p1", "u1", "Prod"))
-	mustEqual(t, "none yet", []any{p.Usage, p.ResolvedModels, p.ResolvedAt}, []any{(*store.ProviderUsage)(nil), []store.ResolvedModel(nil), int64(0)})
+	mustEqual(t, "none yet", p.Usage, (*store.ProviderUsage)(nil))
 
 	u := store.ProviderUsage{ObservedAt: t0 + 10, Windows: []store.UsageWindow{
 		{Name: "five_hour", Utilization: 0.25, ResetsAt: t0 + 3600_000, Status: store.UsageAllowed},
@@ -324,36 +332,12 @@ func testProviderReports(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "same time replaces", []any{stored, getProvider(t, s, "u1", "p1", t0).Usage}, []any{true, &same})
 
-	// Only the values the provider offers, in the order of its models.
-	stored, err = s.SetProviderResolvedModels(ctx, "p1", []store.ResolvedModel{
-		{Value: "default", ModelID: "claude-x", DisplayName: "Default"},
-		{Value: "haiku", ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
-		{Value: "fable-x", ModelID: "claude-fable-5-2", DisplayName: "Fable 5.2"},
-		{Value: "haiku", ModelID: "claude-haiku-9", DisplayName: "Second"},
-	}, t0+20)
+	q := newProvider("p1", "u1", "Renamed")
+	q.UpdatedAt = t0 + 30
+	got, err := s.UpdateProvider(ctx, "u1", q, nil)
 	must(t, err)
-	got := getProvider(t, s, "u1", "p1", t0)
-	want := []store.ResolvedModel{
-		{Value: "fable-x", ModelID: "claude-fable-5-2", DisplayName: "Fable 5.2"},
-		{Value: "haiku", ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
-	}
-	mustEqual(t, "resolved", []any{stored, got.ResolvedModels, got.ResolvedAt, got.UpdatedAt}, []any{true, want, t0 + 20, t0})
-	// Models learned earlier than the stored ones are ignored.
-	stored, err = s.SetProviderResolvedModels(ctx, "p1", []store.ResolvedModel{{Value: "haiku", ModelID: "older", DisplayName: "Older"}}, t0+19)
-	must(t, err)
-	got = getProvider(t, s, "u1", "p1", t0)
-	mustEqual(t, "older models ignored", []any{stored, got.ResolvedModels, got.ResolvedAt}, []any{false, want, t0 + 20})
-
-	// An update keeps the reports; a model no longer offered is not shown.
-	q := newProvider("p1", "u1", "Prod")
-	q.FableModel, q.UpdatedAt = "fable-y", t0+30
-	got, err = s.UpdateProvider(ctx, "u1", q, nil)
-	must(t, err)
-	mustEqual(t, "kept", []any{got.Usage, got.ResolvedModels, got.ResolvedAt}, []any{&same, want, t0 + 20})
-	mustEqual(t, "shown", got.Resolved(), want[1:])
-
+	mustEqual(t, "configuration change keeps usage", got.Usage, &same)
 	mustIs(t, errOf(s.SetProviderUsage(ctx, "nope", u)), store.ErrNotFound)
-	mustIs(t, errOf(s.SetProviderResolvedModels(ctx, "nope", want, t0)), store.ErrNotFound)
 	for name, bad := range map[string]store.ProviderUsage{
 		"no time":    {Windows: u.Windows},
 		"over one":   {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: 1.01}}},
@@ -370,22 +354,7 @@ func testProviderReports(t *testing.T, b Backend) {
 			t.Fatalf("usage %s: %v", name, err)
 		}
 	}
-	for name, bad := range map[string]store.ResolvedModel{
-		"no value":  {ModelID: "m", DisplayName: "M"},
-		"no model":  {Value: "haiku", DisplayName: "M"},
-		"no name":   {Value: "haiku", ModelID: "m"},
-		"long name": {Value: "haiku", ModelID: "m", DisplayName: strings.Repeat("n", store.MaxResolvedNameBytes+1)},
-		"control":   {Value: "haiku", ModelID: "m", DisplayName: "a\nb"},
-		"spaced id": {Value: "haiku", ModelID: "m m", DisplayName: "M"},
-	} {
-		if _, err := s.SetProviderResolvedModels(ctx, "p1", []store.ResolvedModel{bad}, t0+30); !isInvalid(err) {
-			t.Fatalf("model %s: %v", name, err)
-		}
-	}
-	if _, err := s.SetProviderResolvedModels(ctx, "p1", make([]store.ResolvedModel, store.MaxResolvedModels+1), t0+30); !isInvalid(err) {
-		t.Fatalf("too many models: %v", err)
-	}
-	mustEqual(t, "refusals wrote nothing", getProvider(t, s, "u1", "p1", t0).ResolvedAt, t0+20)
+
 }
 
 // testProviderLeases: AcquireLease gates new holders by the provider their
@@ -653,19 +622,19 @@ func testSessionLeaseProvider(t *testing.T, b Backend) {
 		must(t, err)
 		list, err := s.ListSessions(ctx, store.SessionFilter{UserID: "u1", Now: now, Limit: 10})
 		must(t, err)
-		out := []string{got.LeaseProviderID}
+		out := []string{got.LeaseProviderID, got.LeaseWorkerID}
 		for _, l := range list {
-			out = append(out, l.LeaseProviderID)
+			out = append(out, l.LeaseProviderID, l.LeaseWorkerID)
 		}
 		return out
 	}
-	mustEqual(t, "before", leaseProvider(t0), []string{"", ""})
+	mustEqual(t, "before", leaseProvider(t0), []string{"", "", "", ""})
 	fence := acquireWith(t, s, "s1", "w1", "b1", "p1", t0)
-	mustEqual(t, "held", leaseProvider(t0+1), []string{"p1", "p1"})
-	mustEqual(t, "expired", leaseProvider(t0+ttl), []string{"", ""})
+	mustEqual(t, "held", leaseProvider(t0+1), []string{"p1", "w1", "p1", "w1"})
+	mustEqual(t, "expired", leaseProvider(t0+ttl), []string{"", "", "", ""})
 	_, err := s.ReleaseLease(ctx, at(fence, t0+2))
 	must(t, err)
-	mustEqual(t, "released", leaseProvider(t0+3), []string{"", ""})
+	mustEqual(t, "released", leaseProvider(t0+3), []string{"", "", "", ""})
 }
 
 func testProviderLeaseRelease(t *testing.T, b Backend) {
@@ -722,18 +691,18 @@ func testSessionModel(t *testing.T, b Backend) {
 	mustEqual(t, "matches", []bool{
 		got.MatchesCreate(nil, "", "model", "high", got.PermissionMode),
 		got.MatchesCreate(nil, "", "model", "", got.PermissionMode),
-		got.MatchesCreate(nil, "", "opus", "high", got.PermissionMode),
+		got.MatchesCreate(nil, "", "claude-opus-5-5", "high", got.PermissionMode),
 	}, []bool{true, false, false})
 
 	in := newInput("s1", 1)
-	in.Model, in.Effort = ptr("opus"), ptr("")
+	in.Model, in.Effort = ptr("claude-opus-5-5"), ptr("")
 	a, err := s.SubmitInput(ctx, in)
 	must(t, err)
-	mustEqual(t, "selection", []string{a.Session.Model, a.Session.Effort}, []string{"opus", ""})
+	mustEqual(t, "selection", []string{a.Session.Model, a.Session.Effort}, []string{"claude-opus-5-5", ""})
 	res, err = s.CreateSession(ctx, repeat, nil, 10)
 	must(t, err)
 	mustEqual(t, "original request after selection", res.Created, false)
-	repeat.Model, repeat.Effort = "opus", ""
+	repeat.Model, repeat.Effort = "claude-opus-5-5", ""
 	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
 	in.Effort = nil
 	mustIs(t, errOf(s.SubmitInput(ctx, in)), store.ErrExists)
@@ -769,8 +738,7 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	codex := createProvider(t, s, store.Provider{ID: "codex-only", UserID: sess.UserID, Name: "Codex",
 		Kind: store.ProviderKindCodex, Credential: store.ProviderCredentialCodexAPIKey,
 		Secrets: []byte("sealed"), CreatedAt: t0, UpdatedAt: t0})
-	must(t, errOf(s.SetCodexProviderReport(ctx, codex, store.CodexProviderReport{CatalogAt: t0,
-		Catalog: &store.CodexCatalog{Models: []store.CodexModel{{ID: "codex-model"}}}})))
+	reportModels(t, s, codex, "w1", "codex-model")
 	must(t, errOf(s.SetWorkerAgentProvider(ctx, sess.UserID, "w1", store.AgentCodex, codex.ID)))
 	last.Model = ptr("codex-model")
 	mustIs(t, errOf(s.SubmitInput(ctx, last)), store.ErrModelQueueFull)
@@ -822,9 +790,11 @@ func testProviderConcurrentAcquire(t *testing.T, b Backend) {
 	addWorker(t, s, "w2", "u1")
 	p := newProvider("p1", "u1", "Prod")
 	p.MaxSessions = 1
-	createProvider(t, s, p)
+	p = createProvider(t, s, p)
 	useProvider(t, s, "w1", "p1")
 	useProvider(t, s, "w2", "p1")
+	reportModels(t, s, p, "w1", "model")
+	reportModels(t, s, p, "w2", "model")
 	other := reopen(t, b, dir)
 	for round := range 5 {
 		ids := []string{fmt.Sprintf("a%d", round), fmt.Sprintf("b%d", round)}

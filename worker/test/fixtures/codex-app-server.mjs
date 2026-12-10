@@ -20,6 +20,7 @@ const threads = new Map();
 const pendingSteers = new Map();
 let heldUsage;
 let failedDiscovery = false;
+let catalogModel = "visible";
 const account = { type: "chatgpt", email: "worker@example.test", planType: "plus" };
 const window = (usedPercent, windowDurationMins, resetsAt = null) => ({ usedPercent, windowDurationMins, resetsAt });
 
@@ -154,8 +155,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       } else if (params.cursor === "last") {
         result({ data: [model("overflow")], nextCursor: null });
       } else {
-        result({ data: [model("visible"), model("visible"), model("hidden", { hidden: true }), model("invalid model id")], nextCursor: "second" });
+        result({ data: [
+          model(catalogModel), model(catalogModel), model("hidden", { hidden: true }),
+          model("invalid model id"), model("invalid[1m]"), model("x".repeat(257)),
+        ], nextCursor: "second" });
       }
+      break;
+    case "test/setCatalog":
+      catalogModel = params.model;
+      result({});
       break;
     case "account/rateLimits/read": {
       if (fixture === "fail-usage" && !failedDiscovery) {

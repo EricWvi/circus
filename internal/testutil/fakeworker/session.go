@@ -62,7 +62,7 @@ type session struct {
 	parent                                  string
 	usedTokens                              int
 	contextKnown                            bool
-	reportedModels                          []*pb.ResolvedModel
+	offeredModels                           []*pb.OfferedModel
 	localSeq, appendSeq, batchSeq           uint64
 	interrupt, gap                          uint64
 	broken                                  bool
@@ -219,7 +219,15 @@ func (s *session) launch() error {
 	if err == nil {
 		s.providerID = r.GetLaunchEnv().GetProviderId()
 		if !s.codex {
-			s.reportModels(r.GetLaunchEnv())
+			s.offeredModels = claudeModels(r.GetLaunchEnv())
+			s.w.mu.Lock()
+			l, version := s.w.link, s.w.agent.status.GetInstalledVersion()
+			s.w.mu.Unlock()
+			if l != nil {
+				if err := sendModels(s.ctx, l.c, r.GetLaunchEnv(), version, s.offeredModels); err != nil && s.ctx.Err() == nil {
+					s.w.log.Debug("models report dropped", "session_id", s.id, "error", err)
+				}
+			}
 		}
 	}
 	return err
@@ -263,7 +271,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	// The session's model, which the control plane always sets; the
 	// usage of every scripted turn names it.
 	selection := lease.GetConfig().GetModel()
-	s.selectModel(selection)
+	s.model = selection
 	s.effort = lease.GetConfig().GetEffort()
 	s.fast = lease.GetConfig().GetFast()
 	s.usedTokens = 15000
@@ -676,20 +684,10 @@ func inputNote(in *input) (string, bool) {
 	return "", false
 }
 
-func (s *session) selectModel(selection string) {
-	s.model = selection
-	for _, a := range s.reportedModels {
-		if a.Value == selection {
-			s.model = a.ModelId
-			break
-		}
-	}
-}
-
 func (s *session) selectInput(in *input) {
 	if in.GetKind() == pb.SessionReply_Inputs_Input_KIND_USER {
 		if in.Model != nil && *in.Model != s.totalUsage.Selection {
-			s.selectModel(*in.Model)
+			s.model = *in.Model
 			s.totalUsage.Selection = *in.Model
 		}
 		if in.Effort != nil {

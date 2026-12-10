@@ -348,7 +348,7 @@ export const projectsEntries: Entry[] = [
       {
         id: "noAgentLocal",
         title: { en: "No Claude Code on this machine", zh: "本机没有 Claude Code" },
-        presets: ["noagents"],
+        presets: ["localagentmissing"],
         route: "/p/circus",
         play: (p) => seeText(p, p.tp("projects.noAgentLocalNotice")),
       },

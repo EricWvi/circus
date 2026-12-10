@@ -75,20 +75,25 @@ func Stored(ctx context.Context, t testing.TB, st store.Ops, box *providers.Box,
 		box = NewBox(t)
 	}
 	id := "test-provider-" + user
-	if _, err := st.GetProvider(ctx, user, id, time.Now().UnixMilli()); err != nil {
+	now := time.Now().UnixMilli()
+	p, err := st.GetProvider(ctx, user, id, now)
+	if err != nil {
 		sealed, err := box.Seal(id, providers.Secrets{Key: "sk-test-key"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UnixMilli()
-		if _, err := st.CreateProvider(ctx, store.Provider{ID: id, UserID: user, Name: "Test provider", Kind: store.ProviderKindClaudeCode,
-			Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, SonnetModel: Model, Secrets: sealed, CreatedAt: now, UpdatedAt: now}); err != nil {
+		p, err = st.CreateProvider(ctx, store.Provider{ID: id, UserID: user, Name: "Test provider", Kind: store.ProviderKindClaudeCode,
+			Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, SonnetModel: Model, Secrets: sealed, CreatedAt: now, UpdatedAt: now})
+		if err != nil {
 			t.Fatalf("store provider: %v", err)
 		}
 	}
 	for _, w := range workerIDs {
 		if _, err := st.SetWorkerAgentProvider(ctx, user, w, store.AgentClaudeCode, id); err != nil {
 			t.Fatalf("choose provider for worker %s: %v", w, err)
+		}
+		if ok, err := st.SetWorkerProviderModels(ctx, w, id, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: Model}}, now); err != nil || !ok {
+			t.Fatalf("report models for worker %s: stored %v, error %v", w, ok, err)
 		}
 	}
 	return id
@@ -102,4 +107,17 @@ func NewBox(t testing.TB) *providers.Box {
 		t.Fatal(err)
 	}
 	return box
+}
+
+// Report records a model observation for a scripted worker.
+func Report(ctx context.Context, t testing.TB, st store.Ops, user, worker, provider, model string) {
+	t.Helper()
+	now := time.Now().UnixMilli()
+	p, err := st.GetProvider(ctx, user, provider, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.SetWorkerProviderModels(ctx, worker, provider, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: model}}, now); err != nil || !ok {
+		t.Fatalf("report models for worker %s: stored %v, error %v", worker, ok, err)
+	}
 }

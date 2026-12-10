@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { compactAtPercent, contextPercent, contextTone, formatTokens } from "@/lib/context-usage"
-import { modelIdName } from "@/lib/models"
+import { runningModelName } from "@/lib/models"
 import {
   cacheCountdown,
   countdownChangesInMs,
@@ -268,7 +268,7 @@ export function ContextCard({
   const { t } = useTranslation()
   const percent = contextPercent(context)
   const tone = contextTone(percent)
-  const actual = modelIdName(context.model, providers)
+  const actual = runningModelName(context, providers)
   const compactAt = compactAtPercent(context)
   const usage = leaseProviderId ? providers.find((p) => p.providerId === leaseProviderId)?.usage : undefined
   // Only windows the bars name show; without one, there is no section.

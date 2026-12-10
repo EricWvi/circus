@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -15,27 +16,24 @@ import (
 // providerQuery reads providers with their live lease count at ?1.
 const providerQuery = `SELECT p.id, p.user_id, p.name, p.kind, p.credential, p.base_url, p.scheme, p.fable_model, p.opus_model,
 	p.sonnet_model, p.haiku_model, p.max_sessions, p.secrets, p.key_last4, p.env_names, p.env_last4, p.created_at, p.updated_at,
-	p.usage, p.resolved_models, p.resolved_at, p.codex_worker_id, p.codex_catalog, p.codex_account, p.codex_account_conn_id,
+	p.usage, p.codex_worker_id, p.codex_account, p.codex_account_conn_id,
+	(SELECT json_group_array(json_object('WorkerID', m.worker_id, 'AgentVersion', m.agent_version,
+		'ReportedAt', m.reported_at, 'Models', json(m.models_json)) ORDER BY m.worker_id)
+		FROM worker_provider_models m WHERE m.provider_id = p.id AND m.provider_updated_at = p.updated_at),
 	(SELECT COUNT(*) FROM session_leases l WHERE l.provider_id = p.id AND l.holder_worker_id IS NOT NULL AND l.keepalive_only = 0 AND l.expires_at > ?1)
 	FROM providers p WHERE p.user_id = ?2`
 
 func scanProvider(s scanner) (store.Provider, error) {
 	var p store.Provider
-	var kind, credential, scheme, names, last4, resolved string
-	var usage, catalog, account sql.NullString
+	var kind, credential, scheme, names, last4, workerModels string
+	var usage, account sql.NullString
 	err := s.Scan(&p.ID, &p.UserID, &p.Name, &kind, &credential, &p.BaseURL, &scheme, &p.FableModel, &p.OpusModel, &p.SonnetModel,
 		&p.HaikuModel, &p.MaxSessions, &p.Secrets, &p.KeyLast4, &names, &last4, &p.CreatedAt, &p.UpdatedAt,
-		&usage, &resolved, &p.ResolvedAt, &p.CodexWorkerID, &catalog, &account, &p.CodexAccountConnID, &p.LeasedSessions)
+		&usage, &p.CodexWorkerID, &account, &p.CodexAccountConnID, &workerModels, &p.LeasedSessions)
 	if err != nil {
 		return p, mapErr(err)
 	}
 	p.Kind, p.Credential, p.Scheme = store.ProviderKind(kind), store.ProviderCredential(credential), store.ProviderScheme(scheme)
-	if catalog.Valid {
-		p.CodexCatalog = new(store.CodexCatalog)
-		if err := json.Unmarshal([]byte(catalog.String), p.CodexCatalog); err != nil {
-			return p, err
-		}
-	}
 	if account.Valid {
 		if err := json.Unmarshal([]byte(account.String), &p.CodexAccount); err != nil {
 			return p, err
@@ -47,11 +45,10 @@ func scanProvider(s scanner) (store.Provider, error) {
 			return p, err
 		}
 	}
-	if err := json.Unmarshal([]byte(resolved), &p.ResolvedModels); err != nil {
-		return p, err
-	}
-	if len(p.ResolvedModels) == 0 {
-		p.ResolvedModels = nil
+	if workerModels != "[]" {
+		if err := json.Unmarshal([]byte(workerModels), &p.WorkerModels); err != nil {
+			return p, err
+		}
 	}
 	if err := json.Unmarshal([]byte(names), &p.EnvNames); err != nil {
 		return p, err
@@ -278,12 +275,10 @@ func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provide
 		}
 		if _, err := tx.exec(ctx, `UPDATE providers SET name = ?, name_key = ?, credential = ?, base_url = ?, scheme = ?, fable_model = ?,
 			opus_model = ?, sonnet_model = ?, haiku_model = ?, max_sessions = ?, secrets = ?, key_last4 = ?, env_names = ?, env_last4 = ?,
-			updated_at = ?, codex_catalog = CASE WHEN ? THEN NULL ELSE codex_catalog END,
-            codex_catalog_at = CASE WHEN ? THEN 0 ELSE codex_catalog_at END,
-            usage = CASE WHEN ? THEN NULL ELSE usage END WHERE id = ?`,
+			updated_at = ?, usage = CASE WHEN ? THEN NULL ELSE usage END WHERE id = ?`,
 			p.Name, key, string(p.Credential), p.BaseURL, string(p.Scheme), p.FableModel, p.OpusModel, p.SonnetModel, p.HaikuModel, p.MaxSessions,
 			p.Secrets,
-			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, keyChanged, keyChanged, keyChanged, p.ID); err != nil {
+			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, keyChanged, p.ID); err != nil {
 			return err
 		}
 		out, err = tx.GetProvider(ctx, userID, p.ID, p.UpdatedAt)
@@ -364,40 +359,47 @@ func (o *ops) SetProviderUsage(ctx context.Context, providerID string, u store.P
 	})
 	return stored, err
 }
-
-func (o *ops) SetProviderResolvedModels(ctx context.Context, providerID string, ms []store.ResolvedModel, at int64) (bool, error) {
+func (o *ops) SetWorkerProviderModels(ctx context.Context, workerID, providerID string, providerUpdatedAt int64, version string, models []store.OfferedModel, at int64) (bool, error) {
+	if err := store.CheckID("worker id", workerID); err != nil {
+		return false, err
+	}
 	if err := store.CheckID("provider id", providerID); err != nil {
 		return false, err
 	}
-	if err := store.CheckResolvedModels(ms); err != nil {
-		return false, err
+	if at <= 0 || len(version) > store.MaxAgentVersionBytes || !utf8.ValidString(version) {
+		return false, invalid("invalid model report time or agent version")
 	}
-	if at <= 0 {
-		return false, invalid("SetProviderResolvedModels needs a time")
-	}
-	stored := false
+	var stored bool
 	err := o.unit(ctx, func(tx *ops) error {
-		var kind, credential, fable, opus, sonnet, haiku string
-		err := tx.q.QueryRow(ctx, `SELECT kind, credential, fable_model, opus_model, sonnet_model, haiku_model FROM providers WHERE id = ?`,
-			providerID).Scan(&kind, &credential, &fable, &opus, &sonnet, &haiku)
+		var kind store.ProviderKind
+		var current int64
+		err := tx.q.QueryRow(ctx, `SELECT p.kind, p.updated_at FROM providers p JOIN workers w
+			ON w.user_id = p.user_id WHERE p.id = ? AND w.id = ? AND w.deleted_at IS NULL`, providerID, workerID).Scan(&kind, &current)
 		if err != nil {
 			return mapErr(err)
 		}
-		if store.ProviderKind(kind) != store.ProviderKindClaudeCode {
-			return store.ErrInvalid
+		if current != providerUpdatedAt {
+			return nil
 		}
-		p := store.Provider{Credential: store.ProviderCredential(credential), FableModel: fable, OpusModel: opus, SonnetModel: sonnet, HaikuModel: haiku}
-		offered := p.OfferedModels(ms)
-		if offered == nil {
-			offered = []store.ResolvedModel{}
+		if err := store.CheckOfferedModels(kind, models); err != nil {
+			return err
 		}
-		b, err := json.Marshal(offered)
+		if models == nil {
+			models = []store.OfferedModel{}
+		}
+		data, err := json.Marshal(models)
 		if err != nil {
-			return invalid("resolved models do not encode")
+			return err
 		}
-		rows, err := tx.exec(ctx, `UPDATE providers SET resolved_models = ?1, resolved_at = ?2 WHERE id = ?3 AND resolved_at <= ?2`,
-			string(b), at, providerID)
-		stored = rows > 0
+		n, err := tx.exec(ctx, `INSERT INTO worker_provider_models
+			(worker_id, provider_id, provider_updated_at, agent_version, models_json, reported_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (worker_id, provider_id) DO UPDATE SET provider_updated_at = excluded.provider_updated_at,
+				agent_version = excluded.agent_version, models_json = excluded.models_json, reported_at = excluded.reported_at
+			WHERE worker_provider_models.provider_updated_at < excluded.provider_updated_at
+				OR (worker_provider_models.provider_updated_at = excluded.provider_updated_at
+					AND worker_provider_models.reported_at <= excluded.reported_at)`, workerID, providerID, providerUpdatedAt, version, string(data), at)
+		stored = n > 0
 		return err
 	})
 	return stored, err

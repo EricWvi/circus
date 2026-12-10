@@ -188,7 +188,7 @@ describe("mock session ledgers", () => {
 
   it("gives a new session a ready snapshot without changes", async () => {
     const { client } = mock()
-    const session = await client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: 0, clientRequestId: "r1" })
+    const session = await client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: 0, clientRequestId: "r1" })
     expect(session.ledger).toMatchObject({ state: "ready", changeCount: 0, changesetId: "" })
   })
 

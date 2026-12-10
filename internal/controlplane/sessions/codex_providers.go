@@ -17,75 +17,7 @@ func (c *Conn) kickSender() {
 	}
 }
 
-func (c *Conn) codexDiscovery(ctx context.Context) (*pb.WorkerEvent, error) {
-	s := c.s
-	s.mu.Lock()
-	a, _ := s.agents[c.workerID].agents.Get(store.AgentCodex)
-	capable := s.codexCurrent(c) && a.Status.State != ""
-	s.unlock()
-	if !capable {
-		return nil, nil
-	}
-	ctx, cancel := storeCtx(ctx)
-	defer cancel()
-	ps, err := s.cfg.Store.ListProviders(ctx, c.userID, s.nowMs())
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.unlock()
-	a, _ = s.agents[c.workerID].agents.Get(store.AgentCodex)
-	if !s.codexCurrent(c) || a.Status.State == "" {
-		return nil, nil
-	}
-	out := &pb.WorkerEvent_CodexProviders{}
-	for _, p := range ps {
-		if p.Kind == store.ProviderKindCodex && (p.CodexWorkerID == c.workerID || p.ID == a.ProviderID && p.CodexWorkerID == "") {
-			out.ProviderIds = append(out.ProviderIds, p.ID)
-		}
-	}
-	return &pb.WorkerEvent{Event: &pb.WorkerEvent_CodexProviders_{CodexProviders: out}}, nil
-}
-
-// codexProviderAccess checks the worker-level contract in its store snapshot.
-// The connection's attachment is checked independently of its cached wishes.
-func (c *Conn) codexProviderAccess(ctx context.Context, tx store.Ops, id string, now int64) (store.Provider, error) {
-	s := c.s
-	s.mu.Lock()
-	current := s.codexCurrent(c)
-	s.unlock()
-	if !current {
-		return store.Provider{}, store.ErrProviderUnavailable
-	}
-	p, err := tx.GetProvider(ctx, c.userID, id, now)
-	if errors.Is(err, store.ErrNotFound) {
-		return p, store.ErrProviderUnavailable
-	}
-	if err != nil {
-		return p, err
-	}
-	if p.Kind != store.ProviderKindCodex || p.CodexWorkerID != "" && p.CodexWorkerID != c.workerID {
-		return p, store.ErrProviderUnavailable
-	}
-	agents, err := tx.ListWorkerAgents(ctx, c.workerID)
-	if err != nil {
-		return p, err
-	}
-	a, _ := agents.Get(store.AgentCodex)
-	if !a.Status.Runs() {
-		return p, store.ErrProviderUnavailable
-	}
-	if p.CodexWorkerID != "" || a.ProviderID == p.ID {
-		return p, nil
-	}
-	held, err := tx.WorkerUsesProvider(ctx, c.workerID, p.ID, now)
-	if err == nil && !held {
-		err = store.ErrProviderUnavailable
-	}
-	return p, err
-}
-
-func (c *Conn) CodexLaunchEnv(r *pb.GetLaunchEnv) ReadFunc {
+func (c *Conn) WorkerLaunchEnv(r *pb.GetLaunchEnv) ReadFunc {
 	return plain(func(ctx context.Context) *pb.SessionReply {
 		id := r.GetProviderId()
 		if store.CheckID("provider id", id) != nil {
@@ -94,7 +26,7 @@ func (c *Conn) CodexLaunchEnv(r *pb.GetLaunchEnv) ReadFunc {
 		var p store.Provider
 		err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 			var err error
-			p, err = c.codexProviderAccess(ctx, tx, id, c.s.nowMs())
+			p, err = c.workerProviderAccess(ctx, tx, id, c.s.nowMs(), true)
 			return err
 		})
 		switch {
@@ -112,9 +44,8 @@ func (c *Conn) providerLaunchEnv(p store.Provider) *pb.SessionReply {
 	if err != nil {
 		return rejected(pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the provider's secrets cannot be decrypted")
 	}
-	env := &pb.SessionReply_LaunchEnv{ProviderId: p.ID}
+	env := &pb.SessionReply_LaunchEnv{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt}
 	if p.Kind == store.ProviderKindCodex {
-		env.ProviderUpdatedAtUnixMs = p.UpdatedAt
 		if p.Credential == store.ProviderCredentialCodexAPIKey {
 			env.CodexApiKey = &secrets.Key
 		}
@@ -133,10 +64,7 @@ func (c *Conn) ReportCodexProvider(ctx context.Context, r *pb.CodexProviderRepor
 	if store.CheckID("provider id", id) != nil || r.GetProviderUpdatedAtUnixMs() <= 0 {
 		return
 	}
-	report := store.CodexProviderReport{ConnID: c.id, CatalogAt: now}
-	if r.GetCatalog() != nil {
-		report.Catalog = providers.StoreCodexCatalog(r.GetCatalog())
-	}
+	report := store.CodexProviderReport{ConnID: c.id}
 	if r.GetAccount() != nil {
 		report.Account = providers.StoreCodexAccount(r.GetAccount())
 	}
@@ -149,8 +77,8 @@ func (c *Conn) ReportCodexProvider(ctx context.Context, r *pb.CodexProviderRepor
 	}
 	var changed bool
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		p, err := c.codexProviderAccess(ctx, tx, id, now)
-		if err != nil || p.UpdatedAt != r.GetProviderUpdatedAtUnixMs() || !c.s.readable(p) {
+		p, err := c.workerProviderAccess(ctx, tx, id, now, true)
+		if err != nil || p.Kind != store.ProviderKindCodex || p.UpdatedAt != r.GetProviderUpdatedAtUnixMs() || !c.s.readable(p) {
 			return err
 		}
 		c.s.mu.Lock()
@@ -164,7 +92,7 @@ func (c *Conn) ReportCodexProvider(ctx context.Context, r *pb.CodexProviderRepor
 		changed, err = tx.SetCodexProviderReport(ctx, p, report)
 		return err
 	})
-	if err == nil && changed && (report.Catalog != nil || report.Account != nil) {
+	if err == nil && changed && report.Account != nil {
 		c.s.codexProviderChanged(c.userID)
 	}
 }
@@ -193,6 +121,6 @@ func (s *Service) codexAccountAvailable(c *Conn, p store.Provider) bool {
 func (c *Conn) codexLeaseAvailable(p store.Provider, sess store.Session) bool {
 	c.s.mu.Lock()
 	defer c.s.unlock()
-	return p.Kind == store.ProviderKindCodex && p.Offers(sess.Model) && p.OffersEffort(sess.Model, sess.Effort) &&
+	return p.Kind == store.ProviderKindCodex && p.OffersOn(c.workerID, sess.Model, sess.Effort) &&
 		c.s.codexAccountAvailable(c, p)
 }

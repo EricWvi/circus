@@ -48,19 +48,6 @@ func StoreUsage(u *circusv1.ProviderUsage) (store.ProviderUsage, error) {
 	return out, store.CheckProviderUsage(out)
 }
 
-// StoreResolved returns reported resolved models as the store takes them;
-// an error (store.ErrInvalid) when they pass the limits of ResolvedModel.
-func StoreResolved(ms []*circusv1.ResolvedModel) ([]store.ResolvedModel, error) {
-	if len(ms) > store.MaxResolvedModels {
-		return nil, fmt.Errorf("%w: at most %d resolved models", store.ErrInvalid, store.MaxResolvedModels)
-	}
-	out := make([]store.ResolvedModel, 0, len(ms))
-	for _, m := range ms {
-		out = append(out, store.ResolvedModel{Value: m.GetValue(), ModelID: m.GetModelId(), DisplayName: m.GetDisplayName()})
-	}
-	return out, store.CheckResolvedModels(out)
-}
-
 // ProtoUsage is a stored usage as Provider.usage shows it; nil for none.
 func ProtoUsage(u *store.ProviderUsage) *circusv1.ProviderUsage {
 	if u == nil {
@@ -78,15 +65,6 @@ func ProtoUsage(u *store.ProviderUsage) *circusv1.ProviderUsage {
 			Name: w.Name, Utilization: w.Utilization, ResetsAtUnixMs: w.ResetsAt, Status: status,
 			CodexLimitId: w.CodexLimitID, DurationMinutes: w.DurationMinutes,
 		})
-	}
-	return out
-}
-
-// ProtoResolved is the resolved models p shows (store.Provider.Resolved).
-func ProtoResolved(p store.Provider) []*circusv1.ResolvedModel {
-	var out []*circusv1.ResolvedModel
-	for _, m := range p.Resolved() {
-		out = append(out, &circusv1.ResolvedModel{Value: m.Value, ModelId: m.ModelID, DisplayName: m.DisplayName})
 	}
 	return out
 }

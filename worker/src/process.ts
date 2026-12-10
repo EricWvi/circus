@@ -485,9 +485,9 @@ export class CliProcesses implements CliProcessesPort {
         ...(this.guard ? { guarded: true } : {}),
         worker: this.#self, resumeDir,
       };
-      this.#record(record);
+      let recorded = false;
       void exited.then(() => {
-        if (!this.linux) return;
+        if (!recorded || !this.linux) return;
         try {
           this.#record({ ...record, exited: uptimeTicks() });
         } catch {
@@ -508,6 +508,17 @@ export class CliProcesses implements CliProcessesPort {
       void cleaned.then(() => {
         if (this.#live.get(sessionId)?.child === child) this.#live.delete(sessionId);
       });
+      try {
+        this.#record(record);
+        recorded = true;
+      } catch (error) {
+        // Keep the child available to confirmExit even when spawn cannot return it.
+        stopped.byWorker = true;
+        if (killQuietly(this.guard ? pid : -pid, this.guard ? "SIGUSR1" : "SIGKILL")) {
+          signals.add(osConstants.signals.SIGKILL);
+        }
+        throw error;
+      }
     }
     return child;
   }
@@ -781,19 +792,19 @@ function workerBirth(pid: number): string {
 }
 
 /** Ownership is in the directory name so the CLI's working directory stays empty. */
-export function makeCliDirectory(root: string, kind: "remote" | "preset"): string {
+export function makeCliDirectory(root: string, kind: "remote" | "preset" | "model-probe"): string {
   return mkdtempSync(join(root, `${kind}-${process.pid}-${workerBirth(process.pid)}-`));
 }
 
 function sweepCliDirectories(root: string, otherWorker: boolean): void {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const owner = /^(?:remote|preset)-(\d+)-([a-f0-9]{16}|unknown)-[a-zA-Z0-9]{6}$/.exec(entry.name);
+    const owner = /^(?:remote|preset|model-probe)-(\d+)-([a-f0-9]{16}|unknown)-[a-zA-Z0-9]{6}$/.exec(entry.name);
     if (owner) {
       const pid = Number(owner[1]);
       const birth = workerBirth(pid);
       if (pidAlive(pid) && (owner[2] === "unknown" || birth === "unknown" || owner[2] === birth)) continue;
-    } else if (otherWorker || !/^(?:remote|preset)-[a-zA-Z0-9]{6}$/.test(entry.name)) {
+    } else if (otherWorker || !/^(?:remote|preset|model-probe)-[a-zA-Z0-9]{6}$/.test(entry.name)) {
       // Earlier directories had no owner in their names. Leave them alone
       // while another worker in this state directory still has a live CLI.
       continue;

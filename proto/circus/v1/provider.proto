@@ -96,8 +96,8 @@ message Provider {
   // A Claude subscription's long-lived OAuth token, as `claude setup-token`
   // prints it (valid for a year, no refresh token). Sets
   // CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_* variable: the CLI uses
-  // Anthropic's endpoint. Such a provider offers the fable, opus, sonnet and
-  // haiku aliases (see models; resolved_models tells what they resolve to).
+  // Anthropic's endpoint. Such a provider offers what the fable, opus,
+  // sonnet and haiku aliases resolve to (see worker_models).
   // An expired or revoked token is not detected: the CLI's authentication
   // error ends the turn.
   message OAuthToken {
@@ -185,37 +185,25 @@ message Provider {
   bool secrets_unreadable = 10;
   int64 created_at_unix_ms = 11;
   // The version of every field except worker_ids, leased_sessions,
-  // secrets_unreadable, models, usage, resolved_models, resolved_at_unix_ms,
-  // codex_catalog and codex_chatgpt.account; moves forward on configuration
-  // changes.
+  // secrets_unreadable, usage, worker_models and codex_chatgpt.account;
+  // moves forward on configuration changes.
   int64 updated_at_unix_ms = 12;
-  // Output only: the models this provider offers, the values a session's
-  // SessionConfig.model may take to run with it. For Claude Code, for each
-  // of the fable, opus, sonnet and haiku aliases in that order: with api,
-  // the configured model id (api.fable_model ...), else the alias itself ("fable", "opus",
-  // "sonnet", "haiku"), which Claude Code resolves to its default model;
-  // with oauth, always the four aliases. Distinct, first occurrence kept.
-  // For Codex, the ids from codex_catalog in catalog order; empty until a
-  // report arrives. The control plane ignores client-supplied models.
-  repeated string models = 13;
   // Output only: the account's usage windows as a CLI running with this
   // provider last reported them (ProviderReport or CodexProviderReport). Unset
   // until one did. Shown as stored, however old: a window whose
   // resets_at_unix_ms has passed is unknown.
   ProviderUsage usage = 15;
-  // Output only: what the aliases among models resolved to in the CLI that
-  // last reported them, in the order of models; empty until a CLI started
-  // with this provider. Entries for values that are not in models any more
-  // are dropped. Different workers' CLIs may resolve differently; the last
-  // report wins. Claude Code only.
-  repeated ResolvedModel resolved_models = 16;
-  // Output only: when the control plane received the report that carried
-  // resolved_models (its own clock); zero until then.
-  int64 resolved_at_unix_ms = 17;
-  // Output only: the last complete Codex model/list catalog. Unset until a
-  // report arrives and cleared when the API key changes or the ChatGPT
-  // account signs out or needs login. Unset for Claude Code.
-  CodexModelCatalog codex_catalog = 20;
+  // Output only: for each live worker whose agent of this provider's kind
+  // uses it, the models it offers with this provider, as that worker last
+  // reported them (WorkerUplink.ModelsReport) for this provider's current
+  // configuration (updated_at_unix_ms). A worker that has not reported for
+  // the current configuration is left out; so is a provider no live worker
+  // uses. Ordered by worker id. A session's SessionConfig.model is one of
+  // these model ids; a worker runs it with this provider only when its own
+  // entry lists the id (and, for Codex, the session's effort).
+  repeated WorkerModels worker_models = 21;
+  reserved 13, 16, 17, 20;
+  reserved "models", "resolved_models", "resolved_at_unix_ms", "codex_catalog";
 }
 
 // ProviderUsage is a subscription's rate-limit windows, from Claude's
@@ -256,39 +244,49 @@ message ProviderUsage {
   }
 }
 
-// ResolvedModel is what one of a provider's model values resolves to in the
-// CLI (the SDK's supportedModels()).
-message ResolvedModel {
-  // A value of Provider.models, at most 256 bytes.
-  string value = 1;
-  // The model id it resolves to ("claude-opus-5-5"), at most 256 bytes.
-  string model_id = 2;
-  // The name to show ("Opus 5.5"): the CLI's description up to " · ", else
-  // model_id. At most 128 bytes.
-  string display_name = 3;
+// OfferedModel is one model a worker's agent offers with a provider: a real
+// model id, never an alias. Claude Code: what the CLI resolves the
+// provider's fable, opus, sonnet and haiku aliases to (supportedModels():
+// the row whose value is the alias, its resolvedModel as is; the value stays
+// the alias also when ANTHROPIC_DEFAULT_*_MODEL maps it); an alias without
+// such a row is not offered. Codex: one model/list entry.
+message OfferedModel {
+  // The real model id ("claude-opus-5-5", "gpt-6.2-sol"), at most 256 bytes
+  // without whitespace or control characters (SessionConfig.model rules).
+  // A context suffix such as "[1m]" is part of the id: "claude-opus-5-5[1m]"
+  // and "claude-opus-5-5" are distinct models (the CLI reports the running
+  // model without the suffix). Distinct within a WorkerModels.
+  string model_id = 1;
+  // At most 128 bytes, no control or invisible characters; empty shows
+  // model_id. Claude Code: the row's description up to " · " ("Opus 5.5"),
+  // else its displayName. Codex: model/list displayName.
+  string display_name = 2;
+  // Codex only, empty for Claude Code (which takes any effort): distinct
+  // supportedReasoningEfforts in app-server order, from none, minimal, low,
+  // medium, high, xhigh, max, ultra.
+  repeated string supported_efforts = 3;
+  // Codex only: defaultReasoningEffort, one of the same values; empty if
+  // unavailable.
+  string default_effort = 4;
+  // Codex only: serviceTiers ids (for example "priority"), at most eight
+  // distinct values of 1 to 32 bytes each, without whitespace or control
+  // characters.
+  repeated string service_tiers = 5;
+  // Codex only: model/list isDefault; at most one per WorkerModels.
+  bool is_default = 6;
 }
 
-// One complete picker-visible model/list snapshot, following all cursors.
-message CodexModelCatalog {
-  // At most 32 models, distinct by model_id, in app-server order, with at
-  // most one is_default. An empty snapshot clears the offered models.
-  repeated Model models = 1;
-  message Model {
-    // The model/list entry's model value, sent in turn/start.model. Follows
-    // SessionConfig.model's 256-byte limit and character rules.
-    string model_id = 1;
-    // model/list displayName; at most 128 bytes. Empty uses model_id.
-    string display_name = 2;
-    bool is_default = 3;
-    // Distinct supportedReasoningEfforts values, in app-server order:
-    // none, minimal, low, medium, high, xhigh, max, ultra.
-    repeated string supported_efforts = 4;
-    // defaultReasoningEffort, one of the same values; empty if unavailable.
-    string default_effort = 5;
-    // serviceTiers ids (for example "priority"), at most eight distinct
-    // values of 1 to 32 bytes each, without whitespace or control characters.
-    repeated string service_tiers = 6;
-  }
+// WorkerModels is what one worker offers with one provider.
+message WorkerModels {
+  string worker_id = 1;
+  // The version of the worker's agent that produced the list: the Claude
+  // Code CLI version, or the Codex version. At most 64 bytes.
+  string agent_version = 2;
+  // When the control plane received the report (its own clock).
+  int64 reported_at_unix_ms = 3;
+  // At most 32, in the order reported. Empty: the worker offers no model
+  // with this provider.
+  repeated OfferedModel models = 4;
 }
 
 message CodexAccount {

@@ -15,7 +15,7 @@ import type { ProjectContextResult } from "@circus/proto/circus/v1/device_pb";
 import {
   GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
   PatchSessionState_BackgroundTaskSchema, ReleaseLease_Reason,
-  ProviderReportSchema, ReportTurn_PersistedSchema, SessionReply_Inputs_Input_Kind as InputKind,
+  ModelsReportSchema, ProviderReportSchema, ReportTurn_PersistedSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
   ReportKeepaliveSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
   type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type SessionState,
@@ -54,7 +54,8 @@ import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
 import { SessionInputs, inputView } from "./inputs.js";
-import { modelsOf, offeredModels, usageOf, type Resolved, type UsageWindow } from "./provider-state.js";
+import { modelsOf, usageOf } from "./provider-state.js";
+import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
 import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
@@ -170,8 +171,8 @@ interface Generation {
   published: PublishedToolUses;
   /** Polls its running background shell tasks' output. */
   poller: TaskOutputPoller;
-  /** The model values its provider offers (from its launch environment). */
-  offered: string[];
+  providerId: string;
+  providerUpdatedAtUnixMs: bigint;
   context?: { max_tokens: number; compact_at_tokens?: number };
   rateLimit?: string;
   contextMessages: Set<string>;
@@ -929,7 +930,6 @@ export class SessionRunner {
         session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), names: plan.skipped.slice(0, 16).join(","),
       });
     }
-    const offered = offeredModels(reply.env);
     if (this.#cli && this.#config) {
       for (const input of inputs) {
         if (input.kind !== InputKind.USER) continue;
@@ -1023,7 +1023,7 @@ export class SessionRunner {
     const gen: Generation = {
       query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
-      offered,
+      providerId: reply.providerId, providerUpdatedAtUnixMs: reply.providerUpdatedAtUnixMs,
     };
     this.#gen = gen;
     // Later queries of this epoch resume what this one writes.
@@ -1075,15 +1075,11 @@ export class SessionRunner {
   #reportModels(gen: Generation): void {
     void (async () => {
       try {
-        const models: unknown = await gen.query.supportedModels();
-        if (!Array.isArray(models)) {
-          this.#log.warn("Claude Code's model list is not a list; their resolution is not reported", {
-            session_id: this.sessionId, type: models === null ? "null" : typeof models,
-          });
-          return;
-        }
-        const resolved = modelsOf(models, gen.offered);
-        if (resolved) this.#report({ models: resolved });
+        const models = modelsOf(await gen.query.supportedModels());
+        if (!models) throw new Error("Claude Code's model list is not a list");
+        if (!this.deps.link.reportModels(create(ModelsReportSchema, {
+          providerId: gen.providerId, providerUpdatedAtUnixMs: gen.providerUpdatedAtUnixMs, agentVersion: CLAUDE_CODE_VERSION, models,
+        }))) this.#log.debug("Claude Code models report dropped", { session_id: this.sessionId });
       } catch (error) {
         const log = gen.closing || this.#core.ending ? this.#log.debug : this.#log.warn;
         log("listing Claude Code's models failed; their resolution is not reported", {
@@ -1097,23 +1093,11 @@ export class SessionRunner {
   #reportUsage(message: Record<string, unknown>): void {
     try {
       const windows = usageOf(message.rate_limit_info);
-      if (windows) this.#report({ usage: { windows } });
+      if (windows && !this.deps.link.report(create(ProviderReportSchema, {
+        sessionId: this.sessionId, epoch: this.ops.epoch, usage: { windows },
+      }))) this.#log.debug("provider report dropped", { session_id: this.sessionId });
     } catch (error) {
       this.#log.debug("provider usage not reported", { session_id: this.sessionId, error: String(error).slice(0, 512) });
-    }
-  }
-
-  /**
-   * Sends a one-way ProviderReport for this lease: only while
-   * the link is connected, never queued, retried or waited for (a report
-   * the link cannot take now is dropped, logged at debug).
-   */
-  #report(parts: { usage?: { windows: UsageWindow[] }; models?: Resolved[] }): void {
-    const report = create(ProviderReportSchema, {
-      sessionId: this.sessionId, epoch: this.ops.epoch, usage: parts.usage, models: parts.models ?? [],
-    });
-    if (!this.deps.link.report(report)) {
-      this.#log.debug("provider report dropped", { session_id: this.sessionId });
     }
   }
 

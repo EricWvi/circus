@@ -179,8 +179,8 @@ test("a new request keeps the last known TTL and reports the requested model", a
       await realDelay(5);
     }
     expect(reports()).toEqual([
-      expect.objectContaining({ model: "opus", ttl: CacheTtl.CACHE_TTL_UNSPECIFIED }),
-      expect.objectContaining({ model: "opus", ttl: CacheTtl.CACHE_TTL_1H, contextTokens: 20_038n }),
+      expect.objectContaining({ model: "claude-opus-5-5", ttl: CacheTtl.CACHE_TTL_UNSPECIFIED }),
+      expect.objectContaining({ model: "claude-opus-5-5", ttl: CacheTtl.CACHE_TTL_1H, contextTokens: 20_038n }),
     ]);
   } finally {
     h.runner.shutdown();

@@ -15,17 +15,20 @@ import (
 // PROVIDER_FULL; UNSPECIFIED when one could run it. PROVIDER_FULL names
 // the full providers of the workers that stopped there.
 func TestQueueReason(t *testing.T) {
-	offers := (&store.Provider{SonnetModel: "m"}).Models()
-	others := (&store.Provider{}).Models()
+	offers := store.Provider{}
+	for _, worker := range []string{"w1", "w2", "w3", "w4"} {
+		offers.WorkerModels = append(offers.WorkerModels, store.WorkerModels{WorkerID: worker, Models: []store.OfferedModel{{ModelID: "m"}}})
+	}
+	others := store.Provider{}
 	g := gate{providers: map[string]provFacts{
-		"ok":         {models: offers},
-		"other":      {models: others},
-		"unreadable": {models: offers, unreadable: true},
+		"ok":         {provider: offers},
+		"other":      {provider: others},
+		"unreadable": {provider: offers, unreadable: true},
 		// Neither offers the model nor opens: the model is checked first.
-		"unreadable-other": {models: others, unreadable: true},
-		"full":             {models: offers, full: true},
-		"full2":            {models: offers, full: true},
-		"refused":          {models: offers},
+		"unreadable-other": {provider: others, unreadable: true},
+		"full":             {provider: offers, full: true},
+		"full2":            {provider: offers, full: true},
+		"refused":          {provider: offers},
 	}}
 	// worker → its agent view: "" no agent, "none" no provider, else the
 	// provider id.
@@ -142,18 +145,23 @@ func TestProviderFactsDecryptOncePerVersion(t *testing.T) {
 		decrypted[p.ID]++
 		return p.ID != "locked"
 	}}
-	ps := []store.Provider{{ID: "a", UpdatedAt: 1, OpusModel: "o"}, {ID: "locked", UpdatedAt: 1}}
+	ps := []store.Provider{{ID: "a", UpdatedAt: 1, WorkerModels: []store.WorkerModels{{WorkerID: "w", Models: []store.OfferedModel{{ModelID: "o"}}}}}, {ID: "locked", UpdatedAt: 1}}
 	for range 100 {
 		f := s.providerFacts("u1", ps)
-		if f["locked"].unreadable != true || f["a"].unreadable || !slices.Contains(f["a"].models, "o") {
+		if f["locked"].unreadable != true || f["a"].unreadable || !f["a"].provider.OffersOn("w", "o", "") {
 			t.Fatalf("facts %+v", f)
 		}
 	}
 	if decrypted["a"] != 1 || decrypted["locked"] != 1 {
 		t.Fatalf("decrypted %v, want each once", decrypted)
 	}
-	ps[0].UpdatedAt, ps[0].OpusModel = 2, "o2"
-	if f := s.providerFacts("u1", ps); !slices.Contains(f["a"].models, "o2") || decrypted["a"] != 2 || decrypted["locked"] != 1 {
+	ps[0].WorkerModels[0].Models = []store.OfferedModel{{ModelID: "o2"}}
+	if f := s.providerFacts("u1", ps); !f["a"].provider.OffersOn("w", "o2", "") || decrypted["a"] != 1 {
+		t.Fatalf("after a report: facts %+v, decrypted %v", f, decrypted)
+	}
+	ps[0].UpdatedAt = 2
+	ps[0].WorkerModels = nil
+	if f := s.providerFacts("u1", ps); f["a"].provider.OffersOn("w", "o2", "") || decrypted["a"] != 2 || decrypted["locked"] != 1 {
 		t.Fatalf("after a change: facts %+v, decrypted %v", f, decrypted)
 	}
 	s.providerFacts("u1", ps[:1])

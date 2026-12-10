@@ -1,17 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import type { Worker, WorkerAgent } from "@/api/types"
+import type { OfferedModel, Worker, WorkerAgent, WorkerModels } from "@/api/types"
 
 import {
   availableModels,
   effectiveModel,
   eligibleWorkers,
-  isModelAlias,
   loadSelection,
-  modelIdName,
   modelName,
-  resolvedModel,
+  noModelsReason,
+  runningModelName,
   runsOtherModel,
   saveSelection,
   sessionEffort,
@@ -39,62 +38,125 @@ const worker = (name: string, providerId: string, fields: Partial<Worker> = {}) 
   ...fields,
 })
 
+const offered = (modelId: string, displayName = "", fields: Partial<OfferedModel> = {}): OfferedModel => ({
+  modelId,
+  displayName,
+  supportedEfforts: [],
+  defaultEffort: "",
+  serviceTiers: [],
+  isDefault: false,
+  ...fields,
+})
+
+/** What `workerId` offers with a provider: these model ids, reported at `at`. */
+const entry = (workerId: string, ids: string[], at = 1): WorkerModels => ({
+  workerId,
+  agentVersion: "2.1.3",
+  reportedAtUnixMs: at,
+  models: ids.map((id) => offered(id)),
+})
+
+const ids = (models: readonly OfferedModel[]) => models.map((m) => m.modelId)
+
+// What each worker offers with the provider its agent uses. cloud's older
+// CLI resolves fable to an older model than c's with the same provider.
 const providers = [
-  { providerId: "anthropic", models: ["fable", "opus", "sonnet", "haiku"] },
-  { providerId: "legacy", models: ["fable", "legacy-opus", "sonnet", "haiku"] },
-  { providerId: "proxy", models: ["proxy-fable", "opus", "proxy-sonnet", "proxy-haiku"] },
+  {
+    providerId: "anthropic",
+    workerModels: [
+      entry("w-a", ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+      entry("w-c", ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+      entry("w-cloud", ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+    ],
+  },
+  {
+    providerId: "legacy",
+    workerModels: [
+      entry("w-e", ["claude-fable-5-2", "legacy-opus"]),
+      entry("w-f", ["claude-fable-5-2", "legacy-opus", "claude-sonnet-5-5"]),
+      entry("w-old", ["claude-fable-5-2", "legacy-opus", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+    ],
+  },
+  {
+    providerId: "proxy",
+    workerModels: [
+      entry("w-b", ["proxy-fable", "claude-opus-5-5", "proxy-sonnet"]),
+      entry("w-devbox", ["proxy-fable", "claude-opus-5-5", "proxy-sonnet", "proxy-haiku"]),
+    ],
+  },
 ]
 
 describe("the models a session can choose", () => {
-  it("are those of the worker on the location's machine first, then the other workers', for remote mode", () => {
+  it("are what the worker on the location's machine offers first, then the other workers', for remote mode", () => {
     const workers = [
       worker("cloud", "anthropic"),
       worker("devbox", "proxy", { localDevices: ["devbox"] }),
       worker("old", "legacy"),
     ]
     expect(eligibleWorkers(workers, "devbox").map((w) => w.workerId)).toEqual(["w-devbox", "w-cloud", "w-old"])
-    // The proxy's own order first (the default is its first), then the
-    // rest in the providers' order, each model once.
-    expect(availableModels(workers, providers, "devbox")).toEqual([
+    // devbox's own order first (the default is its first), then the rest
+    // in the providers' order, each model id once.
+    expect(ids(availableModels(workers, providers, "devbox"))).toEqual([
       "proxy-fable",
-      "opus",
+      "claude-opus-5-5",
       "proxy-sonnet",
       "proxy-haiku",
-      "fable",
-      "sonnet",
-      "haiku",
+      "claude-fable-5-1",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "claude-fable-5-2",
       "legacy-opus",
     ])
   })
 
+  it("are the offered models, with their names and efforts", () => {
+    const sol = offered("gpt-6.2-sol", "GPT-6.2 Sol", { supportedEfforts: ["low", "high"], defaultEffort: "low", isDefault: true })
+    const codex = [{ providerId: "chatgpt", workerModels: [{ ...entry("w-a", []), models: [sol] }] }]
+    const a = worker("a", "", { agents: [agent({ agent: "codex", providerId: "chatgpt" })] })
+    expect(availableModels([a], codex, "builder", { agent: "codex" })).toEqual([sol])
+    // Claude Code's providers don't count for Codex, nor Codex's for Claude Code.
+    expect(availableModels([a], [...codex, ...providers], "builder")).toEqual([])
+  })
+
+  it("are distinct by model id across workers and providers, the first offer's name kept", () => {
+    const workers = [worker("x", "one"), worker("y", "two")]
+    const list = [
+      { providerId: "one", workerModels: [{ ...entry("w-x", []), models: [offered("claude-opus-5-5", "Opus 5.5")] }] },
+      {
+        providerId: "two",
+        workerModels: [{ ...entry("w-y", []), models: [offered("claude-opus-5-5", "Opus"), offered("claude-haiku-5-5")] }],
+      },
+    ]
+    expect(availableModels(workers, list, "builder")).toEqual([offered("claude-opus-5-5", "Opus 5.5"), offered("claude-haiku-5-5")])
+  })
+
   it("are the other workers' when the location's own worker has no provider or lacks the agent", () => {
     const others = [worker("cloud", "anthropic")]
-    expect(availableModels([worker("win", "", { localDevices: ["win"] }), ...others], providers, "win")).toEqual([
-      "fable",
-      "opus",
-      "sonnet",
-      "haiku",
-    ])
+    const cloud = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    expect(ids(availableModels([worker("win", "", { localDevices: ["win"] }), ...others], providers, "win"))).toEqual(cloud)
     const notInstalled = worker("devbox", "proxy", {
       localDevices: ["devbox"],
       agents: [agent({ providerId: "proxy", state: "not_installed" })],
     })
     expect(eligibleWorkers([notInstalled, ...others], "devbox").map((w) => w.workerId)).toEqual(["w-cloud"])
-    expect(availableModels([notInstalled, ...others], providers, "devbox")).toEqual(["fable", "opus", "sonnet", "haiku"])
+    expect(ids(availableModels([notInstalled, ...others], providers, "devbox"))).toEqual(cloud)
   })
 
-  it("are only those of the machine's worker for a session in local mode, whatever it has installed", () => {
+  it("are only what the machine's worker offers for a session in local mode, whatever it has installed", () => {
     const local = worker("devbox", "proxy", { localDevices: ["devbox"], agents: [agent({ providerId: "proxy", state: "outdated" })] })
     const workers = [worker("cloud", "anthropic"), local]
-    expect(availableModels(workers, providers, "devbox", "claude_code", "", true)).toEqual([
+    expect(ids(availableModels(workers, providers, "devbox", { local: true }))).toEqual([
       "proxy-fable",
-      "opus",
+      "claude-opus-5-5",
       "proxy-sonnet",
       "proxy-haiku",
     ])
+    // Not what another worker offers with the same provider (devbox offers proxy-haiku, b doesn't).
+    const b = worker("b", "proxy", { localDevices: ["builder"] })
+    expect(ids(availableModels([local, b], providers, "builder", { local: true }))).toEqual(["proxy-fable", "claude-opus-5-5", "proxy-sonnet"])
     // Its worker lost its provider (or left): nothing to choose.
-    expect(availableModels([worker("cloud", "anthropic"), worker("devbox", "", { localDevices: ["devbox"] })], providers, "devbox", "claude_code", "", true)).toEqual([])
-    expect(availableModels([worker("cloud", "anthropic")], providers, "devbox", "claude_code", "", true)).toEqual([])
+    expect(availableModels([worker("cloud", "anthropic"), worker("devbox", "", { localDevices: ["devbox"] })], providers, "devbox", { local: true })).toEqual([])
+    expect(availableModels([worker("cloud", "anthropic")], providers, "devbox", { local: true })).toEqual([])
   })
 
   it("are none when no worker has the agent installed and a provider", () => {
@@ -112,43 +174,42 @@ describe("the models a session can choose", () => {
       worker("f", "legacy", { localDevices: ["other"] }),
     ]
     expect(eligibleWorkers(workers, "builder").map((w) => w.workerId)).toEqual(["w-b", "w-a", "w-c", "w-f"])
-    expect(availableModels(workers, providers, "builder")).toEqual([
-      "fable",
-      "opus",
-      "sonnet",
-      "haiku",
+    expect(ids(availableModels(workers, providers, "builder"))).toEqual([
+      "claude-fable-5-2",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
       "legacy-opus",
       "proxy-fable",
       "proxy-sonnet",
-      "proxy-haiku",
     ])
   })
 
-  it("are only those of the lease's provider while the session holds a lease", () => {
-    const workers = [worker("a", "anthropic"), worker("b", "proxy")]
-    expect(availableModels(workers, providers, "builder", "claude_code", "proxy")).toEqual([
+  it("are only what the lease's worker offers with the lease's provider while the session holds a lease", () => {
+    const workers = [worker("a", "anthropic"), worker("b", "proxy"), worker("devbox", "proxy")]
+    expect(ids(availableModels(workers, providers, "builder", { lease: { providerId: "proxy", workerId: "w-b" } }))).toEqual([
       "proxy-fable",
-      "opus",
+      "claude-opus-5-5",
       "proxy-sonnet",
-      "proxy-haiku",
     ])
+    // The same provider on another worker (another CLI version) offers more.
+    expect(ids(availableModels(workers, providers, "builder", { lease: { providerId: "proxy", workerId: "w-devbox" } }))).toContain(
+      "proxy-haiku",
+    )
     // Also a provider no eligible worker uses now (chosen anew since the lease was taken).
-    expect(availableModels(workers, providers, "builder", "claude_code", "legacy")).toEqual([
-      "fable",
+    expect(ids(availableModels(workers, providers, "builder", { lease: { providerId: "legacy", workerId: "w-e" } }))).toEqual([
+      "claude-fable-5-2",
       "legacy-opus",
-      "sonnet",
-      "haiku",
     ])
+    // A lease whose worker reported nothing for the provider (any more): none.
+    expect(availableModels(workers, providers, "builder", { lease: { providerId: "proxy", workerId: "w-a" } })).toEqual([])
   })
 
-  it("leave out providers the list doesn't have (deleted since)", () => {
+  it("leave out what a worker hasn't reported, and providers the list doesn't have (deleted since)", () => {
+    // w-g uses anthropic, but has no entry of its own: another worker's doesn't count for it.
+    expect(availableModels([worker("g", "anthropic", { localDevices: ["builder"] })], providers, "builder")).toEqual([])
+    expect(availableModels([worker("g", "anthropic", { localDevices: ["builder"] })], providers, "builder", { local: true })).toEqual([])
     expect(availableModels([worker("a", "gone")], providers, "builder")).toEqual([])
-  })
-
-  it("tell Claude Code's aliases from model ids", () => {
-    expect(["fable", "opus", "sonnet", "haiku"].every(isModelAlias)).toBe(true)
-    expect(isModelAlias("claude-opus-4-5")).toBe(false)
-    expect(isModelAlias("Opus")).toBe(false)
   })
 })
 
@@ -171,8 +232,8 @@ describe("the stored selection", () => {
 
   it("round-trips through this browser's storage", () => {
     expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
-    saveSelection({ agent: "claude_code", model: "opus", effort: "high" })
-    expect(loadSelection()).toEqual({ agent: "claude_code", model: "opus", effort: "high" })
+    saveSelection({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
   })
 
   it("drops what it can't read", () => {
@@ -187,84 +248,132 @@ describe("the stored selection", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new Error("blocked")
     })
-    expect(() => saveSelection({ agent: "claude_code", model: "opus", effort: "" })).not.toThrow()
+    expect(() => saveSelection({ agent: "claude_code", model: "claude-opus-5-5", effort: "" })).not.toThrow()
     expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
   })
 
   it("falls back to the first model offered when the stored one isn't", () => {
-    expect(effectiveModel("opus", ["fable", "opus"])).toBe("opus")
-    expect(effectiveModel("legacy-opus", ["fable", "opus"])).toBe("fable")
-    expect(effectiveModel("", ["sonnet"])).toBe("sonnet")
-    expect(effectiveModel("opus", [])).toBe("")
+    const list = [offered("claude-fable-5-2"), offered("claude-opus-5-5")]
+    expect(effectiveModel("claude-opus-5-5", list)).toBe("claude-opus-5-5")
+    expect(effectiveModel("legacy-opus", list)).toBe("claude-fable-5-2")
+    expect(effectiveModel("", [offered("claude-sonnet-5-5")])).toBe("claude-sonnet-5-5")
+    expect(effectiveModel("claude-opus-5-5", [])).toBe("")
   })
 })
 
-describe("a model's resolved name", () => {
-  const resolved = (at: number, ...entries: [value: string, modelId: string, displayName: string][]) => ({
-    resolvedAtUnixMs: at,
-    resolvedModels: entries.map(([value, modelId, displayName]) => ({ value, modelId, displayName })),
+describe("a model's name", () => {
+  const reported = (at: number, ...models: [modelId: string, displayName: string][]) => ({
+    workerModels: [{ ...entry("w-a", [], at), models: models.map(([id, name]) => offered(id, name)) }],
   })
 
-  it("is today's name while no provider resolved the value", () => {
-    expect(resolvedModel("opus", [])).toBeUndefined()
-    expect(modelName("opus", [])).toEqual({ name: "Opus" })
-    expect(modelName("proxy-opus", [resolved(5, ["sonnet", "claude-sonnet-5-5", "Sonnet 5.5"])])).toEqual({ name: "proxy-opus" })
+  it("is the model id while no worker named it", () => {
+    expect(modelName("claude-opus-5-5", [])).toEqual({ name: "claude-opus-5-5" })
+    expect(modelName("proxy-opus", [reported(5, ["claude-sonnet-5-5", "Sonnet 5.5"])])).toEqual({ name: "proxy-opus" })
+    // A worker offers it without a name.
+    expect(modelName("proxy-opus", [reported(5, ["proxy-opus", ""])])).toEqual({ name: "proxy-opus" })
   })
 
-  it("is the resolved name, with the model id, once a provider resolved it", () => {
-    const list = [resolved(0), resolved(5, ["opus", "claude-opus-5-5", "Opus 5.5"])]
-    expect(modelName("opus", list)).toEqual({ name: "Opus 5.5", modelId: "claude-opus-5-5" })
-    // A model id resolves like an alias does.
-    expect(modelName("proxy-x", [resolved(5, ["proxy-x", "claude-haiku-5-5", "Haiku 5.5"])])).toEqual({
-      name: "Haiku 5.5",
-      modelId: "claude-haiku-5-5",
-    })
+  it("is the name a worker gave it, with the model id", () => {
+    const list = [{ workerModels: [] }, reported(5, ["claude-opus-5-5", "Opus 5.5"])]
+    expect(modelName("claude-opus-5-5", list)).toEqual({ name: "Opus 5.5", modelId: "claude-opus-5-5" })
   })
 
-  it("falls back to the model id when the CLI gave no name", () => {
-    expect(modelName("opus", [resolved(5, ["opus", "claude-opus-5-5", ""])])).toEqual({
-      name: "claude-opus-5-5",
-      modelId: "claude-opus-5-5",
-    })
-  })
-
-  it("is the newest report's when providers resolve the value differently, whatever their order", () => {
-    const old = resolved(100, ["opus", "claude-opus-5-0", "Opus 5"])
-    const newer = resolved(200, ["opus", "claude-opus-5-5", "Opus 5.5"])
-    // The newest report doesn't have it: the older one that does counts.
-    const newest = resolved(300, ["sonnet", "claude-sonnet-5-5", "Sonnet 5.5"])
-    expect(modelName("opus", [old, newer, newest]).name).toBe("Opus 5.5")
-    expect(modelName("opus", [newest, newer, old]).name).toBe("Opus 5.5")
+  it("is the newest report's when workers name it differently, whatever their order", () => {
+    const old = reported(100, ["claude-opus-5-5", "Opus 5"])
+    const newer = reported(200, ["claude-opus-5-5", "Opus 5.5"])
+    // The newest report doesn't have it, or has no name for it: the older one that does counts.
+    const newest = reported(300, ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-opus-5-5", ""])
+    expect(modelName("claude-opus-5-5", [old, newer, newest]).name).toBe("Opus 5.5")
+    expect(modelName("claude-opus-5-5", [newest, newer, old]).name).toBe("Opus 5.5")
     // On a tie the first in the list counts.
-    expect(modelName("opus", [resolved(200, ["opus", "a", "A"]), resolved(200, ["opus", "b", "B"])]).name).toBe("A")
+    expect(modelName("x", [reported(200, ["x", "A"]), reported(200, ["x", "B"])]).name).toBe("A")
   })
 })
 
 describe("the model the CLI runs", () => {
-  const resolved = (at: number, ...entries: [value: string, modelId: string, displayName: string][]) => ({
-    resolvedAtUnixMs: at,
-    resolvedModels: entries.map(([value, modelId, displayName]) => ({ value, modelId, displayName })),
-  })
-  const list = [resolved(5, ["opus", "claude-opus-5-5", "Opus 5.5"], ["fable", "claude-fable-5-2", "Fable 5.2"])]
-
-  it("is named as a provider's CLI resolved that id, else as it is", () => {
-    expect(modelIdName("claude-opus-5-5", list)).toEqual({ name: "Opus 5.5", modelId: "claude-opus-5-5" })
-    expect(modelIdName("claude-opus-4-8", list)).toEqual({ name: "claude-opus-4-8" })
-    expect(modelIdName("claude-opus-4-8", [])).toEqual({ name: "claude-opus-4-8" })
-  })
-
   const report = (model: string, selectedModel: string) => ({ model, selectedModel })
 
-  it("differs from what the CLI was switched to when that resolves to another id", () => {
-    expect(runsOtherModel(report("claude-opus-4-8", "fable"), list)).toBe(true)
-    expect(runsOtherModel(report("claude-fable-5-2", "fable"), list)).toBe(false)
+  it("differs from what the CLI was switched to when the ids differ", () => {
+    expect(runsOtherModel(report("claude-opus-4-8", "claude-fable-5-2"))).toBe(true)
+    expect(runsOtherModel(report("claude-fable-5-2", "claude-fable-5-2"))).toBe(false)
   })
 
-  it("is compared with nothing when the selection resolves to no id, or the CLI named none", () => {
-    expect(runsOtherModel(report("claude-opus-4-8", "sonnet"), list)).toBe(false)
-    expect(runsOtherModel(report("claude-opus-4-8", "proxy-model"), list)).toBe(false)
-    expect(runsOtherModel(report("", "fable"), list)).toBe(false)
-    // A report that names no selection.
-    expect(runsOtherModel(report("claude-opus-4-8", ""), list)).toBe(false)
+  it("is compared with nothing when the CLI named no model or no selection", () => {
+    expect(runsOtherModel(report("", "claude-fable-5-2"))).toBe(false)
+    expect(runsOtherModel(report("claude-opus-4-8", ""))).toBe(false)
+  })
+
+  it("ignores context suffixes: a turn's replies leave it out, the end-of-turn report keeps it", () => {
+    expect(runsOtherModel(report("claude-opus-5-5", "claude-opus-5-5[1m]"))).toBe(false)
+    expect(runsOtherModel(report("claude-opus-5-5[1m]", "claude-opus-5-5[1m]"))).toBe(false)
+    expect(runsOtherModel(report("claude-opus-4-8", "claude-opus-5-5[1m]"))).toBe(true)
+    expect(runsOtherModel(report("claude-opus-4-8[1m]", "claude-opus-5-5[1m]"))).toBe(true)
+  })
+
+  it("is named as the selection while it runs the selection, else by its own id", () => {
+    const named = [
+      {
+        workerModels: [
+          { ...entry("w-a", []), models: [offered("claude-opus-5-5[1m]", "Opus 5.5 (1M context)"), offered("claude-opus-4-8", "Opus 4.8")] },
+        ],
+      },
+    ]
+    expect(runningModelName(report("claude-opus-5-5", "claude-opus-5-5[1m]"), named)).toEqual({
+      name: "Opus 5.5 (1M context)",
+      modelId: "claude-opus-5-5[1m]",
+    })
+    expect(runningModelName(report("claude-opus-4-8", "claude-opus-5-5[1m]"), named)).toEqual({
+      name: "Opus 4.8",
+      modelId: "claude-opus-4-8",
+    })
+    expect(runningModelName(report("claude-opus-5-5", ""), named)).toEqual({ name: "claude-opus-5-5" })
+  })
+})
+
+describe("why a session has no model to choose", () => {
+  const online = (w: ReturnType<typeof worker>, isOnline: boolean) => ({ ...w, online: isOnline })
+  const unreported = [{ providerId: "anthropic", workerModels: [] as WorkerModels[] }]
+  const reportedNone = [{ providerId: "anthropic", workerModels: [entry("w-a", []), entry("w-b", [])] }]
+
+  it("is what to set up when no worker could run it", () => {
+    expect(noModelsReason([online(worker("a", ""), true)], unreported, "builder")).toBe("setup")
+    const notInstalled = online(worker("a", "anthropic", { agents: [agent({ providerId: "anthropic", state: "not_installed" })] }), true)
+    expect(noModelsReason([notInstalled], unreported, "builder")).toBe("setup")
+    expect(noModelsReason([], unreported, "builder")).toBe("setup")
+  })
+
+  it("is that the workers are offline when every one that could run it is", () => {
+    const workers = [online(worker("a", "anthropic"), false), online(worker("b", "anthropic"), false)]
+    expect(noModelsReason(workers, unreported, "builder")).toBe("offline")
+  })
+
+  it("is that the models are being reported while an online one hasn't reported", () => {
+    const workers = [online(worker("a", "anthropic"), false), online(worker("b", "anthropic"), true)]
+    expect(noModelsReason(workers, unreported, "builder")).toBe("reporting")
+  })
+
+  it("is that none is offered when every online one reported none", () => {
+    const workers = [online(worker("a", "anthropic"), true), online(worker("b", "anthropic"), true)]
+    expect(noModelsReason(workers, reportedNone, "builder")).toBe("none")
+  })
+
+  it("looks only at the lease's worker, or the machine's in local mode", () => {
+    const workers = [online(worker("a", "anthropic"), false), online(worker("b", "anthropic", { localDevices: ["builder"] }), true)]
+    const lease = { providerId: "anthropic", workerId: "w-a" }
+    expect(noModelsReason(workers, reportedNone, "builder", { lease })).toBe("offline")
+    expect(noModelsReason(workers, unreported, "builder", { lease: { ...lease, workerId: "w-b" } })).toBe("reporting")
+    // The lease's worker is gone.
+    expect(noModelsReason(workers, unreported, "builder", { lease: { ...lease, workerId: "w-x" } })).toBe("setup")
+    expect(noModelsReason(workers, reportedNone, "builder", { local: true })).toBe("none")
+    expect(noModelsReason([online(worker("b", "", { localDevices: ["builder"] }), true)], unreported, "builder", { local: true })).toBe(
+      "setup",
+    )
+    // Online, with a provider, but without the agent installed: it never reports.
+    const bare = online(
+      worker("b", "anthropic", { localDevices: ["builder"], agents: [agent({ providerId: "anthropic", state: "not_installed" })] }),
+      true,
+    )
+    expect(noModelsReason([bare], unreported, "builder", { local: true })).toBe("setup")
+    expect(noModelsReason([bare], unreported, "builder", { lease: { providerId: "anthropic", workerId: "w-b" } })).toBe("setup")
   })
 })

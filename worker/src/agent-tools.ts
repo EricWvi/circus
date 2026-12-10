@@ -199,7 +199,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       const now = BigInt(Date.now());
       return table(["Provider ID", "Provider", "Models", "Sessions", "Online", "Usage"],
         providers.map(({ providerId, name, models, maxSessions, leasedSessions, online, usage }) => [
-          providerId, name, models.join(", "), `${leasedSessions}/${maxSessions || "unlimited"}`, online ? "yes" : "no",
+          providerId, name, models.map(({ modelId }) => modelId).join(", "), `${leasedSessions}/${maxSessions || "unlimited"}`, online ? "yes" : "no",
           usage?.windows.map(({ name, utilization, resetsAtUnixMs, status }) => {
             if (resetsAtUnixMs && resetsAtUnixMs <= now) return `${name}: unknown`;
             return `${name}: ${Math.round(utilization * 100)}%${usageStatus[status] ? ` (${usageStatus[status]})` : ""}` +

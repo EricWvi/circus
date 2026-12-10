@@ -132,12 +132,12 @@ func classify(m proto.Message) (Class, string, error) {
 	case "library_transfer", "cancel_library_transfer", "library_transfer_request", "library_transfer_result":
 		id := body(m).(interface{ GetTransferId() string }).GetTransferId()
 		return Data, libraryOrderingKey(id), nil
-	case "codex_provider_report", "codex_account_update", "codex_account_command":
+	case "models_report", "codex_provider_report", "codex_account_update", "codex_account_command":
 		id := r.Get(f).Message().Get(f.Message().Fields().ByName("provider_id")).String()
 		if !identifier.Valid(id, false) {
 			return Data, "", nil
 		}
-		return Data, "codex_provider/" + id, nil
+		return Data, "provider/" + id, nil
 	case "get_launch_env", "library_transfer_reply", "library_reply", "agent_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
 		return Data, "", nil
 	case "hello", "welcome", "reject", "fragment", "result", "call_status", "job_snapshot":

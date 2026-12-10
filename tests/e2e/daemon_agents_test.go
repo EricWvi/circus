@@ -17,10 +17,12 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
+	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/gitenv"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
@@ -446,7 +448,7 @@ func (s *daemonAgentStack) testOperations(t *testing.T) {
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
 	if providers := a.call(usage).GetProviders().GetProviders(); len(providers) != 1 ||
 		providers[0].GetProviderId() != a.h.providerID || !providers[0].GetOnline() ||
-		!slices.Contains(providers[0].GetModels(), providertest.Model) || len(providers[0].GetUsage().GetWindows()) == 0 {
+		!slices.ContainsFunc(providers[0].GetModels(), func(m *pb.OfferedModel) bool { return m.GetModelId() == providertest.Model }) || len(providers[0].GetUsage().GetWindows()) == 0 {
 		t.Fatalf("Usage = %v", providers)
 	}
 
@@ -523,10 +525,20 @@ func (s *daemonAgentStack) testBusyLimit(t *testing.T) {
 	dir := t.TempDir()
 	initAgentRepo(t, dir)
 	a := s.open(t, dir, "")
-	provider := providertest.Use(testwait.Ctx(t), t, circusv1connect.NewProviderServiceClient(s.browser, s.h.base),
-		circusv1connect.NewMachineServiceClient(s.browser, s.h.base), "Provider without a worker")
-	// Each preparation finishes, but its first turn remains queued with no
-	// eligible worker. The count cannot drop while we fill the limit.
+	ctx := testwait.Ctx(t)
+	user := s.h.user()
+	token, _, err := auth.CreateEnrollToken(ctx, s.h.st, user, store.KindWorker, time.Hour, time.Now())
+	must(t, err)
+	spare, err := auth.Enroll(ctx, s.h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "spare", MachineID: "spare"}, time.Now())
+	must(t, err)
+	provider := providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(s.browser, s.h.base),
+		circusv1connect.NewMachineServiceClient(s.browser, s.h.base), "Spare worker provider", spare.Identity.ID)
+	providertest.Report(ctx, t, s.h.st, user, spare.Identity.ID, provider, providertest.Model)
+	parent, err := a.main.api.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: a.main.id}))
+	must(t, err)
+	providertest.HoldWorkerSlot(ctx, t, a.main.api, s.h.base, spare, parent.Msg.GetProjectId())
+	// Each preparation finishes, but its first turn remains queued while
+	// the only eligible worker is busy.
 	for i := range store.MaxBusyAgents {
 		req := a.createRequest(fmt.Sprintf("queued-agent-%d", i), "waiting for an eligible worker")
 		req.GetCreate().ProviderId = provider

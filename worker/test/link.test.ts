@@ -73,7 +73,8 @@ describe("WorkerLink operations", () => {
 
   it("sends a provider report one-way, with request ID 0 and no operation, only while connected", async () => {
     const link = server.link();
-    const report = create(ProviderReportSchema, { sessionId: "s1", epoch: 3n, models: [{ value: "opus", modelId: "m", displayName: "M" }] });
+    const report = create(ProviderReportSchema, { sessionId: "s1", epoch: 3n,
+      usage: { windows: [{ name: "five_hour", utilization: 0.5, resetsAtUnixMs: 1n, status: 1 }] } });
     expect(link.report(report)).toBe(false); // not connected yet: dropped
     const attached = ready(link);
     link.start();

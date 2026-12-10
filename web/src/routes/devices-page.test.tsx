@@ -929,7 +929,7 @@ describe("deleting", () => {
     await renderDevices(seedState(NOW))
     const providers = () => within(document.getElementById("providers")!)
     const anthropic = () => within(providers().getByText("Anthropic", { selector: "span.font-medium" }).closest("li")!)
-    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["eric-mbp"])
+    expect(anthropic().getAllByRole("listitem").map((li) => li.dataset.workerModels)).toEqual(["eric-mbp"])
     await openDelete("worker", "eric-mbp")
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     await advance(50)

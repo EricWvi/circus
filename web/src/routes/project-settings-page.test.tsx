@@ -511,7 +511,7 @@ describe("default folders", () => {
         projectId: "fresh",
         locationIndex,
         clientRequestId: crypto.randomUUID(),
-        model: "opus",
+        model: "claude-opus-5-5",
       })
       await advance(10)
       await created
@@ -597,7 +597,7 @@ describe("deleting a project with default folders", () => {
     const { client } = result.backend
     for (const [locationIndex, device] of devices.entries()) {
       if (device === "palace-builder") continue
-      const created = client.sessions.createSession({ projectId: "fresh", locationIndex, clientRequestId: crypto.randomUUID(), model: "opus" })
+      const created = client.sessions.createSession({ projectId: "fresh", locationIndex, clientRequestId: crypto.randomUUID(), model: "claude-opus-5-5" })
       await advance(10)
       await created
     }

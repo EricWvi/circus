@@ -58,7 +58,8 @@ func TestWorkerAgentThroughServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	machines := circusv1connect.NewMachineServiceClient(client, h.base)
-	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base), machines, "Gateway", worker.Identity.ID)
+	providerID := providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base), machines, "Gateway", worker.Identity.ID)
+	providertest.Report(ctx, t, h.st, owner.GetUserId(), worker.Identity.ID, providerID, providertest.Model)
 	project, err := circusv1connect.NewProjectServiceClient(client, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{
 		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
 	}))

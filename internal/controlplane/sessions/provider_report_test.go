@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +22,7 @@ import (
 // provider p, and returns its epoch and the worker's connection.
 func (f *fixture) leaseUnder(p store.Provider, id, model string) (uint64, *wc.Client) {
 	f.t.Helper()
+	f.workerModels(p, 0, model)
 	f.use(p.ID, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
@@ -46,7 +46,7 @@ func TestLaunchEnvOAuth(t *testing.T) {
 		Credential: store.ProviderCredentialOAuth, Secrets: sealed, KeyLast4: "fake", EnvNames: []string{"FAKE_VAR"}, EnvLast4: []string{"alue"},
 		CreatedAt: ms(f), UpdatedAt: ms(f)})
 	must(t, err)
-	epoch, c0 := f.leaseUnder(p, "s", "opus")
+	epoch, c0 := f.leaseUnder(p, "s", "claude-opus-5-5")
 	r := call(t, c0, wc.LaunchEnv("s", epoch))
 	var got, names []string
 	for _, v := range r.GetLaunchEnv().GetEnv() {
@@ -62,13 +62,13 @@ func TestLaunchEnvOAuth(t *testing.T) {
 var reportClockStart = clock.New().Now().UnixMilli()
 
 // sendReport sends a one-way ProviderReport for session id at epoch on c.
-func (f *fixture) sendReport(c *wc.Client, id string, epoch uint64, at int64, usage *circusv1.ProviderUsage, models ...*circusv1.ResolvedModel) {
+func (f *fixture) sendReport(c *wc.Client, id string, epoch uint64, at int64, usage *circusv1.ProviderUsage) {
 	f.t.Helper()
 	// Each previous send has crossed the receive loop before its clock advances.
 	origin := time.UnixMilli(reportClockStart)
 	f.clk.Advance(origin.Add(time.Duration(at) * time.Millisecond).Sub(f.clk.Now()))
 	must(f.t, c.SendRaw(wait.Ctx(f.t), wc.ProviderReport(&circusv1.ProviderReport{
-		SessionId: id, Epoch: epoch, Usage: usage, Models: models,
+		SessionId: id, Epoch: epoch, Usage: usage,
 	})))
 	call(f.t, c, wc.State(id, epoch))
 }
@@ -81,10 +81,6 @@ func window(name string, u float64) *circusv1.ProviderUsage_Window {
 	return &circusv1.ProviderUsage_Window{Name: name, Utilization: u, ResetsAtUnixMs: 5000, Status: circusv1.ProviderUsage_Window_STATUS_ALLOWED}
 }
 
-func model(value, id string) *circusv1.ResolvedModel {
-	return &circusv1.ResolvedModel{Value: value, ModelId: id, DisplayName: id}
-}
-
 // stored reads provider id as stored.
 func (f *fixture) stored(id string) store.Provider {
 	f.t.Helper()
@@ -93,59 +89,64 @@ func (f *fixture) stored(id string) store.Provider {
 	return p
 }
 
-// TestProviderReports: a holder's reports are stored on its lease's
-// provider by the background writer: the usage observed at the report's
-// time (utilization capped at 1), the resolved models the provider offers
-// at that time, neither moving back in time nor the provider's version.
-// What it cannot use is dropped and the link stays up: invalid content, an
-// unknown session, a lease that is not this connection's current one.
 func TestProviderReports(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.storeProvider(box, "prov", 0) // fable, opus, m, haiku
-	epoch, c0 := f.leaseUnder(p, "s", "m")
+	p := f.provider(box, "prov", 0, 0)
+	c0 := f.dial(0, "reporter")
+	ev0 := f.attach(c0, 2)
+	lease := func(id string) uint64 {
+		f.session(id, 0)
+		f.input(id, "1", store.InputNormal)
+		offerTo(t, ev0, id)
+		return acquire(t, c0, id)
+	}
+	epoch, barrier := lease("s"), lease("barrier")
 
-	f.sendReport(c0, "s", epoch, 100, &circusv1.ProviderUsage{ObservedAtUnixMs: 1, Windows: []*circusv1.ProviderUsage_Window{window("five_hour", 1.5)}},
-		model("default", "claude-x"), model("m", "claude-m-1"), model("opus", "claude-opus-5-5"))
-	wait.For(t, func() bool { return f.stored(p.ID).ResolvedAt == reportClockStart+100 })
+	f.sendReport(c0, "s", epoch, 100, &circusv1.ProviderUsage{ObservedAtUnixMs: 1, Windows: []*circusv1.ProviderUsage_Window{window("five_hour", 1.5)}})
+	wait.For(t, func() bool {
+		return f.stored(p.ID).Usage != nil && f.stored(p.ID).Usage.ObservedAt == reportClockStart+100
+	})
 	got := f.stored(p.ID)
-	if got.Usage == nil || got.Usage.ObservedAt != reportClockStart+100 || got.Usage.Windows[0].Utilization != 1 || got.UpdatedAt != p.UpdatedAt ||
-		len(got.ResolvedModels) != 2 || got.ResolvedModels[0].Value != "opus" || got.ResolvedModels[1].Value != "m" {
+	if got.Usage == nil || got.Usage.ObservedAt != reportClockStart+100 || got.Usage.Windows[0].Utilization != 1 || got.UpdatedAt != p.UpdatedAt {
 		t.Fatalf("stored %+v", got)
 	}
 
+	// Hold the writer while an earlier valid report from another lease
+	// and the invalid reports collect in its next batch.
+	gate := newWriterGate(t, f.svc)
+	gate.arm()
+	f.sendReport(c0, "s", epoch, 100, usageOf(window("five_hour", 1.5)))
+	wait.Recv(t, gate.entered)
+	f.sendReport(c0, "barrier", barrier, 150, usageOf(window("five_hour", 1.5)))
+
 	// Dropped, each: invalid, unknown, not current, or from the wrong lease.
 	for _, bad := range []struct {
-		id     string
-		epoch  uint64
-		at     int64
-		usage  *circusv1.ProviderUsage
-		models []*circusv1.ResolvedModel
+		id    string
+		epoch uint64
+		at    int64
+		usage *circusv1.ProviderUsage
 	}{
-		{"s", epoch, 200, nil, nil},
-		{"s", epoch, 200, usageOf(window("five_hour", math.NaN())), nil},
-		{"s", epoch, 200, usageOf(window("five_hour", math.Inf(1))), nil},
-		{"s", epoch, 200, usageOf(window("five_hour", -0.1)), nil},
-		{"s", epoch, 200, usageOf(window("Five hour", 0.2)), nil},
-		{"s", epoch, 200, usageOf(window("a", 0.2), window("a", 0.3)), nil},
-		{"s", epoch, 200, nil, []*circusv1.ResolvedModel{{Value: "m", ModelId: "x", DisplayName: strings.Repeat("d", 129)}}},
-		{"s", epoch + 1, 200, usageOf(window("five_hour", 0.2)), nil},
-		{"nope", 3, 200, usageOf(window("five_hour", 0.2)), nil},
+		{"s", epoch, 200, nil},
+		{"s", epoch, 200, usageOf(window("five_hour", math.NaN()))},
+		{"s", epoch, 200, usageOf(window("five_hour", math.Inf(1)))},
+		{"s", epoch, 200, usageOf(window("five_hour", -0.1))},
+		{"s", epoch, 200, usageOf(window("Five hour", 0.2))},
+		{"s", epoch, 200, usageOf(window("a", 0.2), window("a", 0.3))},
+		{"s", epoch + 1, 200, usageOf(window("five_hour", 0.2))},
+		{"nope", 3, 200, usageOf(window("five_hour", 0.2))},
 	} {
-		f.sendReport(c0, bad.id, bad.epoch, bad.at, bad.usage, bad.models...)
+		f.sendReport(c0, bad.id, bad.epoch, bad.at, bad.usage)
 	}
-	// The link is up, and a later report shows that every earlier one was
-	// handled (in receive order) without being stored.
+	// State crosses the receive loop. The valid report crosses the writer:
+	// if a later invalid report won the batch, this report would not land.
 	if r := call(t, c0, wc.State("s", epoch)); r.GetState() == nil {
 		t.Fatalf("state after dropped reports: %v", r)
 	}
-	// Once these models (written after any usage of the same or an
-	// earlier batch) show, nothing dropped was stored.
-	f.sendReport(c0, "s", epoch, 300, nil, model("opus", "claude-opus-later"))
-	wait.For(t, func() bool { return f.stored(p.ID).ResolvedAt == reportClockStart+300 })
-	if got := f.stored(p.ID); got.Usage.ObservedAt != reportClockStart+100 || len(got.Usage.Windows) != 1 || got.Usage.Windows[0].Utilization != 1 ||
-		len(got.ResolvedModels) != 1 || got.ResolvedModels[0].ModelID != "claude-opus-later" {
-		t.Fatalf("after the dropped reports %+v", got)
+	gate.release()
+	wait.For(t, func() bool { return f.stored(p.ID).Usage.ObservedAt == reportClockStart+150 })
+	if got := f.stored(p.ID); len(got.Usage.Windows) != 1 || got.Usage.Windows[0].Utilization != 1 {
+		t.Fatalf("after the dropped reports %+v", got.Usage)
 	}
 	// A worker's clock, even far ahead, is ignored.
 	f.sendReport(c0, "s", epoch, 400, &circusv1.ProviderUsage{ObservedAtUnixMs: math.MaxInt64, Windows: []*circusv1.ProviderUsage_Window{window("five_hour", 0.3)}})
@@ -159,6 +160,7 @@ func TestReportWriterKeepsAnOlderLeasesPart(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	p := f.storeProvider(box, "prov", 0)
+	f.workerModels(p, 0, "m")
 	f.use(p.ID, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
@@ -173,13 +175,15 @@ func TestReportWriterKeepsAnOlderLeasesPart(t *testing.T) {
 	gate.arm()
 	f.sendReport(c0, "a", ea, 50, usageOf(window("five_hour", 0.1)))
 	wait.Recv(t, gate.entered) // the writer waits with a's usage
-	f.sendReport(c0, "a", ea, 100, nil, model("opus", "claude-from-a"))
-	f.sendReport(c0, "b", eb, 200, nil, model("opus", "claude-from-b"))
+	f.sendReport(c0, "a", ea, 100, usageOf(window("five_hour", 0.3)))
+	f.sendReport(c0, "b", eb, 200, usageOf(window("five_hour", 0.4)))
 	turn(t, c0, "b", eb, 1)
 	wantOk(t, call(t, c0, wc.Release("b", eb, circusv1.ReleaseLease_REASON_IDLE)), false)
 	gate.release()
-	wait.For(t, func() bool { return f.stored(p.ID).ResolvedAt == reportClockStart+100 })
-	if got := f.stored(p.ID); got.ResolvedModels[0].ModelID != "claude-from-a" {
+	wait.For(t, func() bool {
+		return f.stored(p.ID).Usage != nil && f.stored(p.ID).Usage.ObservedAt == reportClockStart+100
+	})
+	if got := f.stored(p.ID); got.Usage.Windows[0].Utilization != 0.3 {
 		t.Fatalf("stored %+v", got)
 	}
 }
@@ -234,18 +238,18 @@ func (g *writerGate) release() {
 	}
 }
 
-// recordModels records the times SetProviderResolvedModels is called with.
-type recordModels struct {
+// recordUsage records the times SetProviderUsage is called with.
+type recordUsage struct {
 	store.Store
 	mu  sync.Mutex
 	ats []int64
 }
 
-func (r *recordModels) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
+func (r *recordUsage) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
 	return r.Store.Tx(ctx, func(ctx context.Context, tx store.Ops) error { return fn(ctx, recordedOps{tx, r}) })
 }
 
-func (r *recordModels) times() []int64 {
+func (r *recordUsage) times() []int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.ats)
@@ -253,23 +257,22 @@ func (r *recordModels) times() []int64 {
 
 type recordedOps struct {
 	store.Ops
-	r *recordModels
+	r *recordUsage
 }
 
-func (o recordedOps) SetProviderResolvedModels(ctx context.Context, id string, ms []store.ResolvedModel, at int64) (bool, error) {
+func (o recordedOps) SetProviderUsage(ctx context.Context, id string, usage store.ProviderUsage) (bool, error) {
 	o.r.mu.Lock()
-	o.r.ats = append(o.r.ats, at)
+	o.r.ats = append(o.r.ats, usage.ObservedAt)
 	o.r.mu.Unlock()
-	return o.Ops.SetProviderResolvedModels(ctx, id, ms, at)
+	return o.Ops.SetProviderUsage(ctx, id, usage)
 }
 
 // TestReportWriterCoalesces: while the writer is stalled, session
 // operations go on, and the reports that arrive meanwhile wait as one per
-// provider, the newer observation of the usage and of the models each
-// kept; an older one, then or later, never overwrites a newer one.
+// provider and session. Equal timestamps preserve receive order.
 func TestReportWriterCoalesces(t *testing.T) {
 	box := newBox(t, testKey)
-	rec := &recordModels{}
+	rec := &recordUsage{}
 	f := newFixture(t, withSecrets(box), func(c *sessions.Config) {
 		rec.Store = c.Store
 		c.Store = rec
@@ -278,37 +281,36 @@ func TestReportWriterCoalesces(t *testing.T) {
 	epoch, c0 := f.leaseUnder(p, "s", "m")
 	gate := newWriterGate(t, f.svc)
 	gate.arm()
-	f.sendReport(c0, "s", epoch, 100, nil, model("opus", "claude-a"))
+	f.sendReport(c0, "s", epoch, 100, usageOf(window("five_hour", 0.2)))
 	wait.Recv(t, gate.entered)
 	// The writer waits; the connection's operations do not.
 	if r := call(t, c0, wc.State("s", epoch)); r.GetState() == nil {
 		t.Fatalf("state while the writer waits: %v", r)
 	}
-	f.sendReport(c0, "s", epoch, 200, nil, model("opus", "superseded"))
-	f.sendReport(c0, "s", epoch, 300, nil, model("opus", "claude-b"))
+	f.sendReport(c0, "s", epoch, 200, usageOf(window("five_hour", 0.3)))
+	f.sendReport(c0, "s", epoch, 300, usageOf(window("five_hour", 0.4)))
 	f.sendReport(c0, "s", epoch, 310, usageOf(window("five_hour", 0.4)))
 	f.sendReport(c0, "s", epoch, 320, usageOf(window("five_hour", 0.5)))
-	// The clock steps backwards. The last receipt still replaces both pending parts.
-	f.sendReport(c0, "s", epoch, 150, usageOf(window("five_hour", 0.1)), model("opus", "after-clock-step"))
+	// The clock steps backwards. The last receipt still replaces the pending usage.
+	f.sendReport(c0, "s", epoch, 150, usageOf(window("five_hour", 0.1)))
 	// A report under another epoch is dropped on receipt: it does not take
 	// the place of the newer ones that wait.
-	f.sendReport(c0, "s", epoch+1, 320, usageOf(window("five_hour", 0.9)), model("opus", "claude-stale"))
+	f.sendReport(c0, "s", epoch+1, 320, usageOf(window("five_hour", 0.9)))
 	// Handled in receive order: once this answers, all of them wait.
 	call(t, c0, wc.State("s", epoch))
 	gate.release()
-	wait.For(t, func() bool { return f.stored(p.ID).ResolvedAt == reportClockStart+320 && f.stored(p.ID).Usage != nil })
+	wait.For(t, func() bool { u := f.stored(p.ID).Usage; return u != nil && u.ObservedAt == reportClockStart+320 })
 	got := f.stored(p.ID)
-	if got.ResolvedModels[0].ModelID != "after-clock-step" || got.Usage.ObservedAt != reportClockStart+320 || got.Usage.Windows[0].Utilization != 0.1 {
+	if got.Usage.ObservedAt != reportClockStart+320 || got.Usage.Windows[0].Utilization != 0.1 {
 		t.Fatalf("stored %+v", got)
 	}
 	if ats := rec.times(); !slices.Equal(ats, []int64{reportClockStart + 100, reportClockStart + 320}) {
-		t.Fatalf("models written at %v, want 100 then 320", ats)
+		t.Fatalf("usage written at %v, want 100 then 320", ats)
 	}
 	// If the control plane clock moves back, the stored time still wins.
-	f.sendReport(c0, "s", epoch, 250, nil, model("opus", "claude-d"))
-	f.sendReport(c0, "s", epoch, 400, usageOf(window("five_hour", 0.6)))
-	wait.For(t, func() bool { return f.stored(p.ID).Usage.ObservedAt == reportClockStart+400 })
-	if got := f.stored(p.ID); got.ResolvedAt != reportClockStart+320 || got.ResolvedModels[0].ModelID != "claude-d" {
+	f.sendReport(c0, "s", epoch, 250, usageOf(window("five_hour", 0.6)))
+	wait.For(t, func() bool { return f.stored(p.ID).Usage.Windows[0].Utilization == 0.6 })
+	if got := f.stored(p.ID); got.Usage.ObservedAt != reportClockStart+320 {
 		t.Fatalf("a later receipt after a clock step was lost: %+v", got)
 	}
 }
@@ -320,6 +322,7 @@ func TestReportStaleLeaseAtApply(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	p := f.storeProvider(box, "prov", 0)
+	f.workerModels(p, 0, "m")
 	f.use(p.ID, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
@@ -329,7 +332,7 @@ func TestReportStaleLeaseAtApply(t *testing.T) {
 	epoch := acquire(t, c0, "s")
 	gate := newWriterGate(t, f.svc)
 	gate.arm()
-	f.sendReport(c0, "s", epoch, 100, usageOf(window("five_hour", 0.5)), model("opus", "claude-a"))
+	f.sendReport(c0, "s", epoch, 100, usageOf(window("five_hour", 0.5)))
 	wait.Recv(t, gate.entered)
 	turn(t, c0, "s", epoch, 1)
 	wantOk(t, call(t, c0, wc.Release("s", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
@@ -339,9 +342,9 @@ func TestReportStaleLeaseAtApply(t *testing.T) {
 		t.Fatalf("new lease %+v", f.lease("s"))
 	}
 	gate.release()
-	// Both parts were tried, and dropped.
-	wait.For(t, func() bool { return gate.finished() == 2 })
-	if got := f.stored(p.ID); got.Usage != nil || got.ResolvedAt != 0 {
+	// The report was tried and dropped.
+	wait.For(t, func() bool { return gate.finished() == 1 })
+	if got := f.stored(p.ID); got.Usage != nil {
 		t.Fatalf("the stale lease's report was stored: %+v", got)
 	}
 }
@@ -367,14 +370,14 @@ func TestLeaseProviderID(t *testing.T) {
 	}
 }
 
-// failModelsAt makes SetProviderResolvedModels fail for the store (not a
+// failUsageAt makes SetProviderUsage fail for the store (not a
 // fence) when called with time at.
-type failModelsAt struct {
+type failUsageAt struct {
 	store.Store
 	at int64
 }
 
-func (f *failModelsAt) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
+func (f *failUsageAt) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
 	return f.Store.Tx(ctx, func(ctx context.Context, tx store.Ops) error { return fn(ctx, failingOps{tx, f.at}) })
 }
 
@@ -383,11 +386,11 @@ type failingOps struct {
 	at int64
 }
 
-func (o failingOps) SetProviderResolvedModels(ctx context.Context, id string, ms []store.ResolvedModel, at int64) (bool, error) {
-	if at == o.at {
+func (o failingOps) SetProviderUsage(ctx context.Context, id string, usage store.ProviderUsage) (bool, error) {
+	if usage.ObservedAt == o.at {
 		return false, errors.New("disk I/O error")
 	}
-	return o.Ops.SetProviderResolvedModels(ctx, id, ms, at)
+	return o.Ops.SetProviderUsage(ctx, id, usage)
 }
 
 // TestReportWriterStopsOnStoreError: a part the store fails to write is
@@ -396,12 +399,13 @@ func (o failingOps) SetProviderResolvedModels(ctx context.Context, id string, ms
 // not current any more passes to the next).
 func TestReportWriterStopsOnStoreError(t *testing.T) {
 	box := newBox(t, testKey)
-	fail := &failModelsAt{at: reportClockStart + 200}
+	fail := &failUsageAt{at: reportClockStart + 200}
 	f := newFixture(t, withSecrets(box), func(c *sessions.Config) {
 		fail.Store = c.Store
 		c.Store = fail
 	})
 	p := f.storeProvider(box, "prov", 0)
+	f.workerModels(p, 0, "m")
 	f.use(p.ID, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
@@ -416,15 +420,13 @@ func TestReportWriterStopsOnStoreError(t *testing.T) {
 	gate.arm()
 	f.sendReport(c0, "a", ea, 50, usageOf(window("five_hour", 0.1)))
 	wait.Recv(t, gate.entered) // the writer waits with a's usage
-	f.sendReport(c0, "a", ea, 100, nil, model("opus", "claude-from-a"))
-	f.sendReport(c0, "b", eb, 200, nil, model("opus", "claude-from-b")) // the store fails it
-	call(t, c0, wc.State("a", ea))                                      // both taken, in receive order
+	f.sendReport(c0, "a", ea, 100, usageOf(window("five_hour", 0.3)))
+	f.sendReport(c0, "b", eb, 200, usageOf(window("five_hour", 0.4))) // the store fails it
+	call(t, c0, wc.State("a", ea))                                    // both taken, in receive order
 	gate.release()
-	// A later report shows the writer is past that pass.
-	f.sendReport(c0, "a", ea, 300, usageOf(window("five_hour", 0.2)))
-	wait.For(t, func() bool { u := f.stored(p.ID).Usage; return u != nil && u.ObservedAt == reportClockStart+300 })
-	if got := f.stored(p.ID); got.ResolvedAt != 0 {
-		t.Fatalf("an older candidate was written after the store failed the newer one: %+v", got.ResolvedModels)
+	wait.For(t, func() bool { return gate.finished() >= 2 })
+	if got := f.stored(p.ID); got.Usage.ObservedAt != reportClockStart+50 {
+		t.Fatalf("an older candidate was written after the store failed the newer one: %+v", got.Usage)
 	}
 }
 
@@ -445,13 +447,12 @@ func TestReportReceiptOrderAcrossConnections(t *testing.T) {
 	f.sendReport(clients[0], ids[0], epochs[0], 90, usageOf(window("five_hour", 0)))
 	wait.Recv(t, gate.entered)
 	for i, id := range ids {
-		f.sendReport(clients[i], id, epochs[i], 100, usageOf(window("five_hour", float64(i+1)/10)), model("opus", id))
+		f.sendReport(clients[i], id, epochs[i], 100, usageOf(window("five_hour", float64(i+1)/10)))
 	}
 	gate.release()
-	wait.For(t, func() bool { return gate.finished() >= 3 })
+	wait.For(t, func() bool { return gate.finished() >= 2 })
 	p := f.stored(baseProvider)
-	if p.Usage.ObservedAt != reportClockStart+100 || p.Usage.Windows[0].Utilization != 0.2 ||
-		p.ResolvedAt != reportClockStart+100 || len(p.ResolvedModels) != 1 || p.ResolvedModels[0].ModelID != "b" {
-		t.Fatal("the last receipt did not win for both usage and models")
+	if p.Usage.ObservedAt != reportClockStart+100 || p.Usage.Windows[0].Utilization != 0.2 {
+		t.Fatal("the last receipt did not win for usage")
 	}
 }

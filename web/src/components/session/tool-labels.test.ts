@@ -79,7 +79,7 @@ describe("the agent tools", () => {
     singleCallLabel(call(tool, input, status), i18n.t)?.text
 
   it("say what each call did to which agent", () => {
-    expect(label("agent_create", { name: "opus-12-review", prompt: "p", model: "opus" })).toBe("Created agent opus-12-review")
+    expect(label("agent_create", { name: "opus-12-review", prompt: "p", model: "claude-opus-5-5" })).toBe("Created agent opus-12-review")
     expect(label("agent_send", { name: "docs-sweep", text: "t" })).toBe("Sent to docs-sweep")
     expect(label("agent_send", { name: "docs-sweep", text: "t", interrupt: true })).toBe("Interrupted docs-sweep with a message")
     expect(label("agent_stop", { name: "docs-sweep" })).toBe("Stopped docs-sweep")

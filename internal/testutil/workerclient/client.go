@@ -331,13 +331,12 @@ func (s *Stream) Abandon() {
 type Events struct{ *Stream }
 
 // Next returns the next session hint (Offer, Nudge, LeaseRevoked,
-// ReleaseIdle), skipping the AgentsWanted events the control plane sends
-// after Attach and on every change of the worker's wishes; NextEvent
+// ReleaseIdle), skipping AgentsWanted and ProvidersWanted. NextEvent
 // returns those too.
 func (e Events) Next(ctx context.Context) (*circusv1.WorkerEvent, error) {
 	for {
 		ev, err := e.NextEvent(ctx)
-		if err != nil || ev.GetAgentsWanted() == nil {
+		if err != nil || ev.GetAgentsWanted() == nil && ev.GetProvidersWanted() == nil {
 			return ev, err
 		}
 	}
@@ -679,4 +678,9 @@ func (c *Client) Team(ctx context.Context, session string, epoch uint64, include
 func (c *Client) SendPeer(ctx context.Context, session string, epoch uint64, name, text string) (*circusv1.AgentReply, error) {
 	return c.Agent(ctx, &circusv1.AgentRequest{SessionId: session, Epoch: epoch,
 		Op: &circusv1.AgentRequest_SendPeer_{SendPeer: &circusv1.AgentRequest_SendPeer{Name: name, Text: text}}})
+}
+
+// ModelsReport is a one-way worker-level model report.
+func ModelsReport(r *circusv1.ModelsReport) *circusv1.WorkerUplink {
+	return &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_ModelsReport{ModelsReport: r}}
 }

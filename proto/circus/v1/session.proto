@@ -51,8 +51,11 @@ message SessionConfig {
   // session state. Codex uses it as the native device environment's cwd.
   repeated Cwd cwds = 2;
   // Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
-  // without whitespace or control characters. The worker's provider must
-  // offer it (Provider.models). Otherwise main sessions queue with
+  // without whitespace or control characters: a real model id, never an
+  // alias. A worker runs the session only with a provider whose
+  // worker_models entry for that worker lists it (OfferedModel; Codex also
+  // checks the effort), and starts the CLI with it as is (Claude Code:
+  // --model <id>). Otherwise main sessions queue with
   // QUEUE_REASON_MODEL_UNAVAILABLE and agents with
   // QUEUE_REASON_PROVIDER_UNAVAILABLE. Main sessions use the model from the
   // last SendMessage that named one; an agent's model is fixed at creation.
@@ -239,10 +242,15 @@ message Session {
   // session runs without a ledger.
   SessionLedgerStatus ledger = 18;
   // The provider of the session's current lease (the one its CLI runs
-  // with), to show its usage and resolved models; empty while no lease is
-  // held. Not announced live: read it with GetSession (or ListSessions)
+  // with), to show its usage and the models it offers; empty while no lease
+  // is held. Not announced live: read it with GetSession (or ListSessions)
   // when it is needed.
   string lease_provider_id = 19;
+  // The worker holding the session's current lease, set exactly when
+  // lease_provider_id is; the models a leased session can switch to are
+  // that worker's entry of the lease provider's worker_models. Same
+  // freshness as lease_provider_id.
+  string lease_worker_id = 28;
   // Nonzero while the session is archived: when it was archived. Archiving
   // hides the session from the default ListSessions and Team lists (Team
   // always includes its caller). The session remains readable and can be
@@ -726,7 +734,8 @@ message SendMessageRequest {
   // (an effort change takes effect from the next turn, as the CLI reads it
   // when a turn starts). The session is never scheduled again for a
   // change: while it holds a lease, a model the lease's provider does not
-  // offer is refused with FAILED_PRECONDITION (field "model").
+  // offer on the lease's worker (Provider.worker_models) is refused with
+  // FAILED_PRECONDITION (field "model").
   optional string model = 5;
   optional string effort = 6;
 }

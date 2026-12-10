@@ -6,7 +6,6 @@ import { Link, useNavigate } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
 
 import { errorMessage, isApiError } from "@/api/errors"
-import { queryKeys } from "@/api/query-client"
 import { i18n } from "@/i18n/i18n"
 import {
   invalidateAgentSessions,
@@ -47,7 +46,7 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { modelIdName, modelName, runsOtherModel, saveSelection } from "@/lib/models"
+import { modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
 import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
@@ -210,17 +209,21 @@ export function SessionView({
   const setRead = useSetSessionsRead()
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
-  // While the session holds a lease, only what its provider offers: its CLI switches in place.
-  const available = useAvailableModels(session.device, session.agent, session.leaseProviderId, session.local)
+  // While the session holds a lease, only what its worker offers with its provider: its CLI switches in place.
+  const available = useAvailableModels(session.device, {
+    agent: session.agent,
+    lease: session.leaseProviderId ? { providerId: session.leaseProviderId, workerId: session.leaseWorkerId } : undefined,
+    local: session.local,
+  })
   const models = available.models
   const [modelOpen, setModelOpen] = useState(false)
   const queryClient = useQueryClient()
-  // The lease isn't announced live: read the session and the providers
-  // again for its provider's models.
+  // The lease isn't announced live: read the session, the workers and the
+  // providers again for its worker's models.
   const openModels = (open: boolean) => {
     if (open) {
       invalidateSessionRead(queryClient, sessionId)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
+      available.refresh()
     }
     setModelOpen(open)
   }
@@ -421,9 +424,9 @@ export function SessionView({
     transcript.cache,
   )
   const runningOther =
-    context && runsOtherModel(context, providerList)
+    context && runsOtherModel(context)
       ? t("session.context.runningOther", {
-          actual: modelIdName(context.model, providerList).name,
+          actual: modelName(context.model, providerList).name,
           selected: modelName(context.selectedModel, providerList).name,
         })
       : undefined
@@ -820,6 +823,8 @@ export function SessionView({
                         // As sending: open during a turn too.
                         disabledReason={disconnected}
                         providerGone={leaseProviderGone}
+                        reason={available.reason}
+                        leased={session.leaseProviderId !== ""}
                         open={modelOpen}
                         onOpenChange={openModels}
                         onModelChange={(model) => select({ model })}

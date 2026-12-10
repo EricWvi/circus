@@ -1,11 +1,10 @@
 // The model and reasoning effort a session runs with, and the models a
-// session in a location can choose from: those of the providers of the
-// workers that can run it. The choice for new sessions is one global
+// session in a location can choose from: those the workers that can run
+// it offer with their providers. The choice for new sessions is one global
 // selection kept in this browser.
 
-import type { AgentKind, Effort, ModelProvider, ResolvedModel, Worker } from "@/api/types"
-import { i18n } from "@/i18n/i18n"
-import { agentOf, DEFAULT_AGENT, localWorker } from "@/lib/agents"
+import type { AgentKind, Effort, ModelProvider, OfferedModel, Worker } from "@/api/types"
+import { agentOf, DEFAULT_AGENT, localWorker, runsAgent } from "@/lib/agents"
 
 /** A model and effort, as a session's composer selects them. */
 export interface ModelChoice {
@@ -29,97 +28,66 @@ export const isKnownEffort = (effort: string): effort is Effort =>
 /** A session's effort as the server keeps it; one this client doesn't know reads as the default. */
 export const sessionEffort = (effort: string): Effort => (isKnownEffort(effort) ? effort : "")
 
-/**
- * Claude Code's model aliases: a provider offers one as itself when it
- * maps the alias to no model id, and the CLI then runs its default model
- * for it.
- */
-export const MODEL_ALIASES = ["fable", "opus", "sonnet", "haiku"] as const
-
-export type ModelAlias = (typeof MODEL_ALIASES)[number]
-
-export const isModelAlias = (model: string): model is ModelAlias => (MODEL_ALIASES as readonly string[]).includes(model)
-
-/** A model as the UI names it: an alias by its name, any other model id as it is. */
-export const modelDisplayName = (model: string): string =>
-  isModelAlias(model) ? i18n.t(`models.aliases.${model}`) : model
-
-/**
- * What a model value resolves to, as the CLIs of the user's providers
- * reported it: the entry of the provider whose report is newest (the
- * first such provider on a tie); undefined when none has one.
- */
-export function resolvedModel(
-  model: string,
-  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
-): ResolvedModel | undefined {
-  let found: ResolvedModel | undefined
-  let foundAt = -Infinity
-  for (const p of providers) {
-    const entry = p.resolvedModels.find((m) => m.value === model)
-    if (entry && p.resolvedAtUnixMs > foundAt) {
-      found = entry
-      foundAt = p.resolvedAtUnixMs
-    }
-  }
-  return found
-}
-
-/** How the UI names a model value: the resolved name with its model id when one is known. */
+/** How the UI names a model id. */
 export interface ModelName {
-  /** "Opus 5.5" when resolved; else `modelDisplayName` ("Opus", or the value as it is). */
+  /** "Opus 5.5" when a worker named it; else the id as it is. */
   name: string
-  /** "claude-opus-5-5" when resolved, for hover or secondary text. */
+  /** "claude-opus-5-5" when `name` is a display name, for hover or secondary text. */
   modelId?: string
 }
 
-/** The name of a model value, resolved through the user's providers when one of them knows it. */
-export function modelName(
-  model: string,
-  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
-): ModelName {
-  const resolved = resolvedModel(model, providers)
-  if (!resolved) return { name: modelDisplayName(model) }
-  return { name: resolved.displayName || resolved.modelId, modelId: resolved.modelId }
+/**
+ * The name of a model id: the display name a worker gave it with one of
+ * the user's providers (the newest report's on a difference), else the id
+ * as it is.
+ */
+export function modelName(modelId: string, providers: readonly Pick<ModelProvider, "workerModels">[]): ModelName {
+  let found = ""
+  let foundAt = -Infinity
+  for (const p of providers) {
+    for (const w of p.workerModels) {
+      const entry = w.models.find((m) => m.modelId === modelId && m.displayName !== "")
+      if (entry && w.reportedAtUnixMs > foundAt) {
+        found = entry.displayName
+        foundAt = w.reportedAtUnixMs
+      }
+    }
+  }
+  return found ? { name: found, modelId } : { name: modelId }
 }
 
 /**
- * The name of a model id the CLI reported it runs (not a value a provider
- * offers): the display name a provider's CLI resolved for that value or
- * that id (the newest report's), else the id as it is.
+ * A model id without its context suffix ("claude-opus-5-5[1m]" reads
+ * "claude-opus-5-5"). The suffix is part of the id everywhere else; only
+ * the CLI's report of the model it runs may leave it out (a turn's replies
+ * do, the end-of-turn context report does not), so that comparison ignores it.
  */
-export function modelIdName(
-  modelId: string,
-  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
-): ModelName {
-  const byValue = resolvedModel(modelId, providers)
-  if (byValue) return { name: byValue.displayName || byValue.modelId, modelId: byValue.modelId }
-  let found: ResolvedModel | undefined
-  let foundAt = -Infinity
-  for (const p of providers) {
-    const entry = p.resolvedModels.find((m) => m.modelId === modelId && m.displayName !== "")
-    if (entry && p.resolvedAtUnixMs > foundAt) {
-      found = entry
-      foundAt = p.resolvedAtUnixMs
-    }
-  }
-  return found ? { name: found.displayName, modelId } : { name: modelId }
-}
+const withoutSuffix = (modelId: string) => modelId.replace(/\[[^\]]*\]$/, "")
+
+/** Whether the CLI, reporting `running`, runs the model `selected` (which may carry a context suffix). */
+const runsSelected = (running: string, selected: string) => withoutSuffix(running) === withoutSuffix(selected)
 
 /**
  * Whether the CLI runs another model than the one it was last switched to:
- * the id it reported (`report.model`) against the id its selection
- * (`report.selectedModel`, the model of the latest message sent with one)
- * resolves to, as the model panel resolves it. False when anything is
- * unknown: a report naming no selection, a selection no provider resolved.
+ * the id it reported (`report.model`) against its selection
+ * (`report.selectedModel`, the model of the latest message sent with one),
+ * context suffixes ignored on both sides. False when either is
+ * unknown.
  */
-export function runsOtherModel(
+export const runsOtherModel = (report: { model: string; selectedModel: string }): boolean =>
+  report.selectedModel !== "" && report.model !== "" && !runsSelected(report.model, report.selectedModel)
+
+/**
+ * The name of the model the CLI reports it runs: the selection's (with
+ * its id) while the CLI runs the selection, which may carry a context
+ * suffix the report leaves out; else the reported id's.
+ */
+export function runningModelName(
   report: { model: string; selectedModel: string },
-  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
-): boolean {
-  if (report.selectedModel === "") return false
-  const selectedId = resolvedModel(report.selectedModel, providers)?.modelId
-  return report.model !== "" && !!selectedId && report.model !== selectedId
+  providers: readonly Pick<ModelProvider, "workerModels">[],
+): ModelName {
+  const selected = report.selectedModel !== "" && runsSelected(report.model, report.selectedModel)
+  return modelName(selected ? report.selectedModel : report.model, providers)
 }
 
 /**
@@ -142,46 +110,95 @@ export function eligibleWorkers<W extends Pick<Worker, "localDevices" | "agents"
   return local ? [local, ...eligible.filter((w) => w !== local)] : eligible
 }
 
+/** The lease a session holds: its provider and the worker holding it. */
+export interface ModelLease {
+  providerId: string
+  workerId: string
+}
+
 /**
- * The models a session in a location on `device` can choose: those of the
- * providers the eligible workers' agent uses, distinct. The device's
- * machine worker's come first, as its provider lists them, so a new
- * session's default is one it runs locally; then the other workers', in
- * the order of the user's provider list (each provider's in its own
- * order). A session holding a lease (`leaseProviderId`) chooses only among
- * its lease's provider's: its CLI switches in place. A session in local
- * mode (`local`) only among its machine worker's, whatever that worker
- * has installed: no other worker runs it.
+ * The models a session in a location on `device` can choose: what the
+ * eligible workers offer with the provider their agent uses, distinct by
+ * model id (the first offer's name kept). The device's machine worker's
+ * come first, in its order, so a new session's default is one it runs
+ * locally; then the other workers', by the user's provider list and, for
+ * each provider, by its `workerModels`. A session holding a lease
+ * (`lease`) chooses only among what the lease's worker offers with the
+ * lease's provider: its CLI switches in place. A session in local mode
+ * (`local`) only among its machine worker's, whatever that worker has
+ * installed: no other worker runs it. A worker that hasn't reported its
+ * models offers none.
  */
 export function availableModels(
-  workers: readonly Pick<Worker, "localDevices" | "agents">[],
-  providers: readonly Pick<ModelProvider, "providerId" | "models">[],
+  workers: readonly Pick<Worker, "workerId" | "localDevices" | "agents">[],
+  providers: readonly Pick<ModelProvider, "providerId" | "workerModels">[],
   device: string,
-  agent: AgentKind = DEFAULT_AGENT,
-  leaseProviderId = "",
-  local = false,
-): string[] {
-  const providerOf = (w: Pick<Worker, "agents">) => agentOf(w, agent)?.providerId ?? ""
-  let groups: Set<string>[]
-  if (leaseProviderId !== "") groups = [new Set([leaseProviderId])]
-  else if (local) {
-    const pinned = localWorker([...workers], device)
-    groups = [new Set(pinned ? [providerOf(pinned)] : [])]
-  } else {
+  { agent = DEFAULT_AGENT, lease, local = false }: { agent?: AgentKind; lease?: ModelLease; local?: boolean } = {},
+): OfferedModel[] {
+  const offers = (providerId: string, workerId: string) =>
+    providers.find((p) => p.providerId === providerId)?.workerModels.find((w) => w.workerId === workerId)?.models ?? []
+  const ownOffers = (w: Pick<Worker, "workerId" | "agents"> | undefined) =>
+    w ? offers(agentOf(w, agent)?.providerId ?? "", w.workerId) : []
+  let lists: (readonly OfferedModel[])[]
+  if (lease && lease.providerId !== "") lists = [offers(lease.providerId, lease.workerId)]
+  else if (local) lists = [ownOffers(localWorker([...workers], device))]
+  else {
     const eligible = eligibleWorkers(workers, device, agent)
     const own = eligible[0] && localWorker([eligible[0]], device)
-    groups = own
-      ? [new Set([providerOf(own)]), new Set(eligible.slice(1).map(providerOf))]
-      : [new Set(eligible.map(providerOf))]
-  }
-  const models: string[] = []
-  for (const used of groups) {
+    const others = new Map((own ? eligible.slice(1) : eligible).map((w) => [w.workerId, agentOf(w, agent)?.providerId ?? ""]))
+    lists = [ownOffers(own)]
     for (const p of providers) {
-      if (!used.has(p.providerId)) continue
-      for (const m of p.models) if (!models.includes(m)) models.push(m)
+      for (const entry of p.workerModels) if (others.get(entry.workerId) === p.providerId) lists.push(entry.models)
     }
   }
+  const models: OfferedModel[] = []
+  for (const list of lists) for (const m of list) if (!models.some((o) => o.modelId === m.modelId)) models.push(m)
   return models
+}
+
+/**
+ * Why a session has no model to choose (`availableModels` is empty):
+ * - `setup`: no worker could run it: none has the agent installed with a
+ *   provider chosen (for a session in local mode, its machine's worker
+ *   hasn't; for a leased one, its lease's worker is gone or lost the
+ *   agent);
+ * - `offline`: every worker that could run it is offline, and offers
+ *   nothing until it connects;
+ * - `reporting`: one of them is online and hasn't reported what it offers
+ *   with its provider yet (it just connected, restarted, or the provider
+ *   changed);
+ * - `none`: those online reported, and offer no model with their providers.
+ */
+export type NoModelsReason = "setup" | "offline" | "reporting" | "none"
+
+/**
+ * Why `availableModels`, given the same arguments, is empty; its
+ * candidates are the workers it takes models from: the lease's worker,
+ * the machine's worker in local mode, else every eligible worker.
+ */
+export function noModelsReason(
+  workers: readonly Pick<Worker, "workerId" | "localDevices" | "agents" | "online">[],
+  providers: readonly Pick<ModelProvider, "providerId" | "workerModels">[],
+  device: string,
+  { agent = DEFAULT_AGENT, lease, local = false }: { agent?: AgentKind; lease?: ModelLease; local?: boolean } = {},
+): NoModelsReason {
+  const providerOf = (w: Pick<Worker, "agents">) => agentOf(w, agent)?.providerId ?? ""
+  let candidates: { worker: (typeof workers)[number]; providerId: string }[]
+  if (lease && lease.providerId !== "") {
+    const worker = workers.find((w) => w.workerId === lease.workerId)
+    candidates = worker ? [{ worker, providerId: lease.providerId }] : []
+  } else {
+    const list = local ? [localWorker([...workers], device)].filter((w) => w !== undefined) : eligibleWorkers(workers, device, agent)
+    candidates = list.map((worker) => ({ worker, providerId: providerOf(worker) })).filter((c) => c.providerId !== "")
+  }
+  // A worker without the agent installed (at its build's version) never reports models.
+  candidates = candidates.filter((c) => runsAgent(c.worker, agent))
+  if (candidates.length === 0) return "setup"
+  const online = candidates.filter((c) => c.worker.online)
+  if (online.length === 0) return "offline"
+  const reported = (c: (typeof candidates)[number]) =>
+    providers.find((p) => p.providerId === c.providerId)?.workerModels.some((w) => w.workerId === c.worker.workerId) ?? false
+  return online.every(reported) ? "none" : "reporting"
 }
 
 /** What new sessions start with: the latest choice, kept in this browser. */
@@ -228,5 +245,5 @@ export function saveSelection(selection: ModelSelection): void {
  * The model a new session uses: the selected one while `models` offers
  * it, else the first that is offered; empty when none is.
  */
-export const effectiveModel = (selected: string, models: readonly string[]): string =>
-  models.includes(selected) ? selected : (models[0] ?? "")
+export const effectiveModel = (selected: string, models: readonly Pick<OfferedModel, "modelId">[]): string =>
+  models.some((m) => m.modelId === selected) ? selected : (models[0]?.modelId ?? "")

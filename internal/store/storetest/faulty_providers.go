@@ -33,8 +33,11 @@ func (o *faultyOps) SetProviderUsage(ctx context.Context, providerID string, u s
 	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetProviderUsage(ctx, providerID, u); return err })
 	return
 }
-func (o *faultyOps) SetProviderResolvedModels(ctx context.Context, providerID string, ms []store.ResolvedModel, at int64) (v bool, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetProviderResolvedModels(ctx, providerID, ms, at); return err })
+func (o *faultyOps) SetWorkerProviderModels(ctx context.Context, workerID, providerID string, providerUpdatedAt int64, version string, models []store.OfferedModel, at int64) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error {
+		v, err = x.SetWorkerProviderModels(ctx, workerID, providerID, providerUpdatedAt, version, models, at)
+		return err
+	})
 	return
 }
 

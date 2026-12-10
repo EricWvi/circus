@@ -91,7 +91,7 @@ func TestRefusalStopsOffers(t *testing.T) {
 	}
 	wantEvents(t, f.queueEvents("s"), "model_unavailable")
 	// The session's model changed: worth one more try.
-	f.setModel("s", "opus") // also offered by the base provider
+	f.setModel("s", "claude-opus-5-5") // also offered by the base provider
 	if n := f.acquireOffers(c0, ev0, "s"); n != 1 || d.refused.Load() != 2 {
 		t.Fatalf("after a change: offered %d times, %d refusals, want one more each", n, d.refused.Load())
 	}
@@ -109,7 +109,8 @@ func TestChoiceSeenThroughRefusal(t *testing.T) {
 	sessions.DisableFallback(f.svc)
 	f.provider(box, "p", 0, 0)
 	q := f.storeProvider(box, "q", 0)
-	f.update(otherModels(q))
+	q = f.update(otherModels(q))
+	f.workerModels(q, 0, "o")
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
 	f.session("t", 0)
@@ -192,7 +193,9 @@ func TestRefusalRacedByProviderFix(t *testing.T) {
 		cur, err := f.st.GetProvider(context.Background(), f.user.ID, p.ID, ms(f))
 		must(t, err)
 		cur.SonnetModel = "m"
-		f.update(cur)
+		cur = f.update(cur)
+		f.workerModels(cur, 0, "m")
+		f.svc.ProvidersChanged(f.user.ID)
 	}
 	wantRejected(t, call(t, c0, wc.Acquire("s", true)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 	offerTo(t, ev0, "s")

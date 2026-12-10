@@ -1,7 +1,7 @@
 // The mock's model providers and the part of scheduling that depends on
-// them: which worker may take a session (its agent's provider must offer
-// the session's model), and why a queued one waits. In this tab's memory
-// only, like the sessions.
+// them: what each worker offers with its agent's provider, which worker may
+// take a session (it must offer the session's model), and why a queued one
+// waits. In this tab's memory only, like the sessions.
 
 import { nanoid } from "nanoid"
 
@@ -21,14 +21,23 @@ import {
   tokenProblem,
   utf8Length,
 } from "@/api/provider-rules"
-import type { AgentKind, CodexLogin, ModelProvider, ModelProviderInput, ProviderVersion, QueueReason, Worker } from "@/api/types"
+import type {
+  AgentKind,
+  CodexLogin,
+  ModelProvider,
+  ModelProviderInput,
+  OfferedModel,
+  ProviderVersion,
+  QueueReason,
+  Worker,
+  WorkerModels,
+} from "@/api/types"
 import { sameProjectName } from "@/api/validation"
 import { agentOf, credentialAgent, DEFAULT_AGENT, runsAgent } from "@/lib/agents"
-import { MODEL_ALIASES } from "@/lib/models"
 
 import { createMockCodexLogins, defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
 import type { MockSession } from "./sessions"
-import { machineWorker, MOCK_CODEX_CATALOG, type MockProvider, type MockState, type MockWorker } from "./state"
+import { machineWorker, MOCK_AGENT_VERSION, MOCK_CODEX_CATALOG, type MockProvider, type MockState, type MockWorker } from "./state"
 
 /** The worker has the sessions' agent installed at its target version. */
 export const runsSessions = (w: Pick<Worker, "agents">) => runsAgent(w, DEFAULT_AGENT)
@@ -50,23 +59,78 @@ export interface MockModelProvidersHost {
   ownerOf(s: MockSession): string | undefined
   /** The provider a leased session's lease counts toward. */
   leaseProviderOf(s: MockSession): string | undefined
+  /** The worker holding a leased session's lease. */
+  leaseWorkerOf(s: MockSession): MockWorker | undefined
   /** Something scheduling depends on changed: queued sessions are looked at again. */
   reschedule(): void
   /** How the scripted Codex logins pace themselves. */
   codexLoginTiming?: MockCodexLoginTiming
 }
 
+const ALIASES = ["fable", "opus", "sonnet", "haiku"] as const
+
+/** A Claude model as its CLI lists it. */
+const claudeModel = (modelId: string, displayName: string): OfferedModel => ({
+  modelId,
+  displayName,
+  supportedEfforts: [],
+  defaultEffort: "",
+  serviceTiers: [],
+  isDefault: false,
+})
+
 /**
- * The models a provider offers: per alias, the configured model id, else
- * the alias; distinct. An OAuth provider offers the aliases.
+ * What a Claude Code CLI of `version` resolves an alias to when its
+ * provider maps it to no model id: the demo's version the newest models,
+ * any other (older) one an older Fable.
  */
-export function providerModels(
-  p: Pick<MockProvider, "credential" | "fableModel" | "opusModel" | "sonnetModel" | "haikuModel" | "codexCatalog">,
-): string[] {
-  if (credentialAgent(p.credential) === "codex") return (p.codexCatalog ?? []).map((m) => m.modelId)
-  const ids = MODEL_ALIASES.map((alias) => (p.credential === "api" && p[`${alias}Model`]) || alias)
-  return ids.filter((id, i) => ids.indexOf(id) === i)
+function claudeDefault(version: string, alias: (typeof ALIASES)[number]): OfferedModel {
+  switch (alias) {
+    case "fable":
+      return version === MOCK_AGENT_VERSION ? claudeModel("claude-fable-5-2", "Fable 5.2") : claudeModel("claude-fable-5-1", "Fable 5.1")
+    case "opus":
+      return claudeModel("claude-opus-5-5", "Opus 5.5")
+    case "sonnet":
+      return claudeModel("claude-sonnet-5-5", "Sonnet 5.5")
+    case "haiku":
+      return claudeModel("claude-haiku-5-5", "Haiku 5.5")
+  }
 }
+
+/**
+ * What a worker offers with a provider, as its agent would report it;
+ * undefined when it reports nothing for it: it is offline, its agent of
+ * the provider's kind doesn't use the provider or isn't installed at the
+ * worker's version, or it hasn't reported yet (`modelsUnreported`); an
+ * empty list when it reported none (`offersNone`). Claude Code: per alias, the
+ * configured model id (an API endpoint's, without a name), else what the
+ * worker's CLI version resolves the alias to; distinct. Codex: the
+ * provider's catalog, empty while there is none.
+ */
+export function workerOffers(
+  w: Pick<MockWorker, "online" | "agents" | "modelsUnreported" | "offersNone">,
+  p: MockProvider,
+): Omit<WorkerModels, "workerId"> | undefined {
+  const kind = credentialAgent(p.credential)
+  const agent = agentOf(w, kind)
+  if (!w.online || agent?.providerId !== p.providerId || agent.state !== "installed") return undefined
+  if (w.modelsUnreported?.includes(kind)) return undefined
+  const version = agent.installedVersion
+  const reportedAtUnixMs = Math.max(agent.reportedAtUnixMs, p.updatedAtUnixMs)
+  if (w.offersNone?.includes(kind)) return { agentVersion: version, reportedAtUnixMs, models: [] }
+  if (kind === "codex") return { agentVersion: version, reportedAtUnixMs, models: p.codexCatalog ?? [] }
+  const models: OfferedModel[] = []
+  for (const alias of ALIASES) {
+    const configured = p.credential === "api" ? p[`${alias}Model`] : ""
+    const model = configured ? claudeModel(configured, "") : claudeDefault(version, alias)
+    if (!models.some((m) => m.modelId === model.modelId)) models.push(model)
+  }
+  return { agentVersion: version, reportedAtUnixMs, models }
+}
+
+/** Whether the worker offers `model` with the provider. */
+export const offersModel = (w: MockWorker, p: MockProvider, model: string) =>
+  workerOffers(w, p)?.models.some((m) => m.modelId === model) ?? false
 
 /** The provider the worker chose for the agent; empty when none. */
 export const workerProvider = (w: Pick<Worker, "agents">, agent: AgentKind = DEFAULT_AGENT) =>
@@ -91,9 +155,18 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       .map((w) => w.workerId)
       .sort()
 
+  /** What each worker using the provider offers with it, by worker id. */
+  const offers = (p: MockProvider): WorkerModels[] =>
+    state.workers
+      .filter((w) => w.owner === p.owner)
+      .sort((a, b) => a.workerId.localeCompare(b.workerId))
+      .flatMap((w) => {
+        const entry = workerOffers(w, p)
+        return entry ? [{ workerId: w.workerId, ...entry }] : []
+      })
+
   const publicProvider = (p: MockProvider): ModelProvider => {
-    const { owner: _, key, token, env, updatedAtUnixMs, resolvedModels, codexAccount, ...rest } = p
-    const models = providerModels(p)
+    const { owner: _, key, token, env, updatedAtUnixMs, codexAccount, codexCatalog: __, ...rest } = p
     return {
       ...rest,
       agent: credentialAgent(p.credential),
@@ -103,13 +176,11 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       ...(p.credential === "oauth" ? { scheme: "unspecified" as const } : {}),
       env: env.map((v) => ({ name: v.name, valueLast4: last4(v.value) })),
       workerIds: usedBy(p),
-      models,
       leasedSessions: leased(p.providerId),
       ...(p.credential === "codex_chatgpt" ? { codexAccount: codexAccount ?? { state: "not_logged_in", email: "", plan: "" } } : {}),
       codexLoginId: p.credential === "codex_chatgpt" ? logins.inFlight(p.providerId) : "",
       updatedAtUnixMs: String(updatedAtUnixMs),
-      // Values it no longer offers are dropped, as on the server.
-      resolvedModels: resolvedModels.filter((m) => models.includes(m.value)),
+      workerModels: offers(p),
     }
   }
 
@@ -275,8 +346,6 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
         ...fields,
         createdAtUnixMs: at,
         updatedAtUnixMs: at,
-        resolvedModels: [],
-        resolvedAtUnixMs: 0,
       }
       state.providers.push(provider)
       host.reschedule()
@@ -352,12 +421,6 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
   const find = (owner: string, providerId: string) =>
     providerId ? state.providers.find((p) => p.owner === owner && p.providerId === providerId) : undefined
 
-  /** Whether one of the owner's Claude Code providers offers the model (main sessions run Claude Code). */
-  const offered = (owner: string, model: string) =>
-    state.providers.some(
-      (p) => p.owner === owner && credentialAgent(p.credential) === DEFAULT_AGENT && providerModels(p).includes(model),
-    )
-
   return {
     service,
     /**
@@ -395,20 +458,32 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
         w.status = w.utilization >= 1 ? "rejected" : w.utilization >= 0.75 ? "allowed_warning" : "allowed"
       }
     },
-    /** Checks a session's model: one a provider of the owner's offers. */
-    checkModel(owner: string, model: string, field: string) {
+    /**
+     * Checks a session's model as the server does: only its form. A model
+     * no worker offers is taken, and the session waits for one that does
+     * (`model_unavailable`).
+     */
+    checkModel(model: string, field: string) {
       if (model.trim() === "" || /\s/.test(model)) throw invalid("Choose a model.", field)
-      if (!offered(owner, model)) throw invalid("No provider offers this model.", field)
     },
     /**
      * Whether a new session with `model` in a location on `device` runs in
      * local mode: the worker of the device's machine offers the model
-     * through its agent's provider.
+     * with its agent's provider.
      */
     runsLocally(owner: string, device: string, model: string): boolean {
       const worker = machineWorker(state, owner, device)
       const provider = worker && find(owner, workerProvider(worker))
-      return provider !== undefined && providerModels(provider).includes(model)
+      return provider !== undefined && offersModel(worker!, provider, model)
+    },
+    /**
+     * Whether the worker holding a session's lease offers `model` with the
+     * lease's provider: what the session's CLI can switch to in place.
+     */
+    leaseOffers(s: MockSession, model: string): boolean {
+      const provider = state.providers.find((p) => p.providerId === host.leaseProviderOf(s))
+      const worker = host.leaseWorkerOf(s)
+      return provider !== undefined && worker !== undefined && offersModel(worker, provider, model)
     },
     /**
      * Why the session can't be leased now (`unspecified` when it can), and
@@ -429,7 +504,7 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
         narrow((w) => w.online, "worker_offline") ??
         narrow(runsSessions, "agent_not_installed") ??
         narrow((w) => providerOf(w) !== undefined, "no_provider") ??
-        narrow((w) => providerModels(providerOf(w)!).includes(s.model ?? ""), "model_unavailable") ??
+        narrow((w) => offersModel(w, providerOf(w)!, s.model ?? ""), "model_unavailable") ??
         narrow((w) => !providerOf(w)!.secretsUnreadable, "provider_secrets_unreadable") ??
         narrow((w) => {
           const p = providerOf(w)!

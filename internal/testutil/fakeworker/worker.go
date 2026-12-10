@@ -312,27 +312,30 @@ func (w *worker) dial(boot string) (*connection, wc.Events, error) {
 
 func (w *worker) serve(ctx context.Context, l *connection, events wc.Events, boot string) outage {
 	w.log.Info("worker attached", "boot_id", boot)
-	codexCtx, stopCodex := context.WithCancel(ctx)
-	var codex sync.WaitGroup
-	if l.codex != nil {
-		codex.Go(func() { w.runCodex(codexCtx, l) })
-	}
+	providerCtx, stopProviders := context.WithCancel(ctx)
+	var discovery sync.WaitGroup
+	wants := make(chan []*pb.WorkerEvent_ProvidersWanted_Want, 1)
+	discovery.Go(func() { w.runProviders(providerCtx, l, wants) })
 	for {
 		event, err := events.NextEvent(ctx)
 		if err != nil {
 			break
 		}
-		if providers := event.GetCodexProviders(); l.codex != nil && providers != nil {
+		if providers := event.GetProvidersWanted(); providers != nil {
 			select {
-			case l.codex.providers <- providers.GetProviderIds():
+			case <-wants:
+			default:
+			}
+			select {
+			case wants <- providers.GetProviders():
 			case <-ctx.Done():
 			}
 		} else {
 			w.hint(l, event)
 		}
 	}
-	stopCodex()
-	codex.Wait()
+	stopProviders()
+	discovery.Wait()
 	if ctx.Err() != nil {
 		w.discardSessions(errShutdown)
 	}

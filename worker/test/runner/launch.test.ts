@@ -274,13 +274,13 @@ describe("launch environment", () => {
 
   test("the CLI gets the session's model and effort", async () => {
     const h = new Harness([text()], {
-      deps: { env: inherited }, lease: (lease) => { lease.config!.model = "claude-test"; lease.config!.effort = "xhigh"; },
+      deps: { env: inherited }, lease: (lease) => { lease.config!.model = "claude-opus-5-5[1m]"; lease.config!.effort = "xhigh"; },
     });
     launches(h, [provider("k")]);
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.query.options.model).toBe("claude-test");
+    expect(h.query.options.model).toBe("claude-opus-5-5[1m]");
     expect(h.query.options.effort).toBe("xhigh");
     h.runner.shutdown();
     await h.done;
@@ -288,13 +288,13 @@ describe("launch environment", () => {
 
   test.each(["", "extreme"])("an effort of %j passes none: the CLI's default", async (effort) => {
     const h = new Harness([text()], {
-      deps: { env: inherited }, lease: (lease) => { lease.config!.model = "sonnet"; lease.config!.effort = effort; },
+      deps: { env: inherited }, lease: (lease) => { lease.config!.model = "claude-sonnet-5-5"; lease.config!.effort = effort; },
     });
     launches(h, [provider("k")]);
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.query.options.model).toBe("sonnet");
+    expect(h.query.options.model).toBe("claude-sonnet-5-5");
     expect(h.query.options).not.toHaveProperty("effort");
     expect(h.log.lines.some((l) => l.message.startsWith("unknown effort level"))).toBe(effort !== "");
     h.runner.shutdown();

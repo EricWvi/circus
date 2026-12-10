@@ -22,24 +22,11 @@ import (
 // writer; nothing waits for the store on its account and no operation
 // slot or read permit is taken.
 //
-// The writer keeps, per provider, its pending usage and its pending models
-// separately, and of each the newest observation of every session that
-// reported one under a lease of that provider (a session's newer part
-// replaces its older one, whatever lease it came under: a session holds
-// one lease at a time), so what waits is bounded by the sessions the
-// service tracks (MaxTracked). It applies a
-// provider's parts of a kind newest first, each after checking its lease
-// again in the transaction that writes it, and stops at the first one
-// written: a newer part whose lease ended meanwhile is dropped without
-// costing an older one of a lease still current. A part the store fails
-// to write (an error, a timeout) is dropped and ends that kind for the
-// provider in this pass, so a pass never spends a store timeout per
-// candidate. The store never moves
-// usage or resolved models back in time, so a part applied late can only
-// be ignored, never overwrite a newer one. Times are stamped on receipt.
+// Usage reports are coalesced by provider and session. The writer tries the
+// newest observation first, falling back only when its lease is no longer
+// current. Model reports are coalesced by worker and provider and checked
+// against the current assignment and configuration before being stored.
 
-// reportLease names the lease a report part came under, on the connection
-// that sent it.
 type reportLease struct {
 	session            string
 	epoch              int64
@@ -52,61 +39,50 @@ type usagePart struct {
 	usage store.ProviderUsage // ObservedAt is the report's
 }
 
-type modelsPart struct {
-	order  uint64
-	lease  reportLease
-	models []store.ResolvedModel
-	at     int64
+type pendingModelsReport struct {
+	conn       *Conn
+	config, at int64
+	version    string
+	models     []store.OfferedModel
 }
 
-// pendingReport is what waits to be written for one provider: the newest
-// usage and models of each session that reported them, by session id.
-type pendingReport struct {
-	usage  map[string]*usagePart
-	models map[string]*modelsPart
-}
-
-// reportWriter holds the pending reports by provider; wake has room for
-// one signal, sent without blocking.
 type reportWriter struct {
 	// Break ties between reports received within the same millisecond.
 	order     uint64
 	lastStamp int64
 	mu        sync.Mutex
-	pending   map[string]*pendingReport
+	usage     map[string]map[string]*usagePart
+	models    map[string]map[string]pendingModelsReport
 	wake      chan struct{}
 }
 
 func newReportWriter() reportWriter {
-	return reportWriter{pending: map[string]*pendingReport{}, wake: make(chan struct{}, 1)}
+	return reportWriter{
+		usage:  make(map[string]map[string]*usagePart),
+		models: make(map[string]map[string]pendingModelsReport),
+		wake:   make(chan struct{}, 1),
+	}
 }
 
-// add merges the validated parts while Report still holds the receipt lock.
-func (w *reportWriter) add(provider string, u *usagePart, m *modelsPart) {
-	p := w.pending[provider]
-	if p == nil {
-		p = &pendingReport{usage: map[string]*usagePart{}, models: map[string]*modelsPart{}}
-		w.pending[provider] = p
-	}
-	if u != nil {
-		p.usage[u.lease.session] = u
-	}
-	if m != nil {
-		p.models[m.lease.session] = m
-	}
+func (w *reportWriter) ready() {
 	select {
 	case w.wake <- struct{}{}:
 	default:
 	}
 }
 
-// take returns the pending reports and leaves none.
-func (w *reportWriter) take() map[string]*pendingReport {
+func (w *reportWriter) stamp(at int64) int64 {
+	w.lastStamp = max(at, w.lastStamp)
+	return w.lastStamp
+}
+
+func (w *reportWriter) take() (map[string]map[string]*usagePart, map[string]map[string]pendingModelsReport) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	out := w.pending
-	w.pending = map[string]*pendingReport{}
-	return out
+	usage, models := w.usage, w.models
+	w.usage = make(map[string]map[string]*usagePart)
+	w.models = make(map[string]map[string]pendingModelsReport)
+	return usage, models
 }
 
 // Report takes a ProviderReport from the connection's receive loop: a
@@ -129,31 +105,18 @@ func (c *Conn) receiveReport(r *circusv1.ProviderReport) string {
 	w := &s.reports
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	at := max(s.nowMs(), w.lastStamp)
-	w.lastStamp = at
+	at := w.stamp(s.nowMs())
 	w.order++
 	switch {
 	case c.bootID == "" || !identifier.Valid(id, false) || r.GetEpoch() == 0 || r.GetEpoch() > math.MaxInt64:
 		return "invalid session id or epoch"
-	case r.GetUsage() == nil && len(r.GetModels()) == 0:
-		return "neither usage nor models"
+	case r.GetUsage() == nil:
+		return "missing usage"
 	}
 	lease := reportLease{session: id, epoch: int64(r.GetEpoch()), worker: c.workerID, boot: c.bootID, conn: c.id}
-	var u *usagePart
-	if r.GetUsage() != nil {
-		usage, err := providers.StoreUsage(&circusv1.ProviderUsage{ObservedAtUnixMs: at, Windows: r.GetUsage().GetWindows()})
-		if err != nil {
-			return err.Error()
-		}
-		u = &usagePart{lease: lease, usage: usage, order: w.order}
-	}
-	var m *modelsPart
-	if len(r.GetModels()) > 0 {
-		models, err := providers.StoreResolved(r.GetModels())
-		if err != nil {
-			return err.Error()
-		}
-		m = &modelsPart{lease: lease, models: models, at: at, order: w.order}
+	usage, err := providers.StoreUsage(&circusv1.ProviderUsage{ObservedAtUnixMs: at, Windows: r.GetUsage().GetWindows()})
+	if err != nil {
+		return err.Error()
 	}
 	s.mu.Lock()
 	e := s.entries[id]
@@ -166,7 +129,11 @@ func (c *Conn) receiveReport(r *circusv1.ProviderReport) string {
 	if !current {
 		return "not this connection's current lease"
 	}
-	w.add(provider, u, m)
+	if w.usage[provider] == nil {
+		w.usage[provider] = make(map[string]*usagePart)
+	}
+	w.usage[provider][id] = &usagePart{lease: lease, usage: usage, order: w.order}
+	w.ready()
 	return ""
 }
 
@@ -180,32 +147,26 @@ func (s *Service) writeReports(ctx context.Context) {
 			return
 		case <-s.reports.wake:
 		}
-		for _, p := range s.reports.take() {
-			usage := slices.SortedFunc(maps.Values(p.usage), func(a, b *usagePart) int {
+		usages, models := s.reports.take()
+		for _, parts := range usages {
+			usage := slices.SortedFunc(maps.Values(parts), func(a, b *usagePart) int {
 				return cmp.Or(cmp.Compare(b.usage.ObservedAt, a.usage.ObservedAt), cmp.Compare(b.order, a.order))
 			})
 			for _, u := range usage {
-				if !s.applyReport(ctx, u.lease, func(ctx context.Context, tx store.Ops, provider string) error {
-					_, err := tx.SetProviderUsage(ctx, provider, u.usage)
-					return err
-				}) {
+				if !s.applyUsageReport(ctx, u) {
 					break
 				}
 			}
-			models := slices.SortedFunc(maps.Values(p.models), func(a, b *modelsPart) int { return cmp.Or(cmp.Compare(b.at, a.at), cmp.Compare(b.order, a.order)) })
-			for _, m := range models {
-				if !s.applyReport(ctx, m.lease, func(ctx context.Context, tx store.Ops, provider string) error {
-					_, err := tx.SetProviderResolvedModels(ctx, provider, m.models, m.at)
-					return err
-				}) {
-					break
-				}
+		}
+		for _, pending := range models {
+			for provider, report := range pending {
+				report.conn.applyModelsReport(ctx, provider, report)
 			}
 		}
 	}
 }
 
-// applyReport runs write on the provider of lease, in one transaction that
+// applyUsageReport writes usage in one transaction that
 // first checks that lease is still current, and reports whether the next
 // older candidate of the same kind should be tried: only when this one's
 // lease is not current any more (fenced, or its session or provider is
@@ -213,7 +174,8 @@ func (s *Service) writeReports(ctx context.Context) {
 // the last tried this pass: a failed part is dropped, so one pass never
 // spends a store timeout per candidate. A part not written is logged at
 // debug.
-func (s *Service) applyReport(ctx context.Context, lease reportLease, write func(ctx context.Context, tx store.Ops, provider string) error) (next bool) {
+func (s *Service) applyUsageReport(ctx context.Context, u *usagePart) (next bool) {
+	lease := u.lease
 	if hook := s.reportHook.Load(); hook != nil {
 		(*hook)(false)
 		defer (*hook)(true)
@@ -226,7 +188,8 @@ func (s *Service) applyReport(ctx context.Context, lease reportLease, write func
 		if err != nil {
 			return err
 		}
-		return write(ctx, tx, l.ProviderID)
+		_, err = tx.SetProviderUsage(ctx, l.ProviderID, u.usage)
+		return err
 	})
 	if err == nil {
 		return false

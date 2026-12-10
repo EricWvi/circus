@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next"
 import { useModelProviders } from "@/api/hooks"
 import { useSeconds } from "@/hooks/use-seconds"
 import { formatTokens } from "@/lib/context-usage"
-import { modelIdName } from "@/lib/models"
+import { modelName } from "@/lib/models"
 import { serverNow } from "@/lib/server-clock"
 import { formatClock, formatDateTime } from "@/lib/time"
 import type { CliNoticeEvent, CompactionEvent, ModelRefusalEvent, ModelSwitchEvent, RateLimitEvent } from "@/lib/types"
@@ -105,11 +105,11 @@ export function RateLimitRow({ event }: { event: RateLimitEvent }) {
   )
 }
 
-/** Names model ids as the user's providers' CLIs resolved them; an id they don't know as it is. */
+/** Names model ids as the user's workers named them; an id they don't know as it is. */
 function useModelIdNames() {
   const providers = useModelProviders()
   const list = providers.data ?? []
-  return (id: string) => modelIdName(id, list).name
+  return (id: string) => modelName(id, list).name
 }
 
 /**

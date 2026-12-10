@@ -169,8 +169,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 	return budget, nil
 }
 func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget, scopedCount *int) error {
-	var providerModels, providerWindows, codexModels, codexEfforts, codexTiers int
-	var providerKind circusv1.Provider_Kind
+	var providerModels, providerWindows, modelEfforts, modelTiers int
 	var issueComments, issueDependencies, issueParticipants int
 	var teamAgents, teamIssues int
 	b.nodes++
@@ -193,10 +192,6 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 			return protocol("malformed protobuf field")
 		}
 		if field != nil {
-			if field.FullName() == providerKindField && typ == protowire.VarintType {
-				value, _ := protowire.ConsumeVarint(data)
-				providerKind = circusv1.Provider_Kind(value)
-			}
 			if d.FullName() == "circus.v1.SessionRequest" && field.ContainingOneof() != nil {
 				// Exactly one op: protobuf would let a later op replace an
 				// earlier one, so an oversized patch could pass as an append.
@@ -282,25 +277,22 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 						count = &issueDependencies
 					case "circus.v1.IssueReply.BriefResult.Entry.participants":
 						count = &issueParticipants
-					case providerModelsField:
-						count, limit = &providerModels, maxCodexProviderModels
-					case "circus.v1.CodexModelCatalog.Model.supported_efforts":
-						count = &codexEfforts
-					case "circus.v1.CodexModelCatalog.Model.service_tiers":
-						count = &codexTiers
-					case "circus.v1.ProviderUsage.windows", "circus.v1.CodexModelCatalog.models":
+					case "circus.v1.AgentReply.Providers.Entry.models":
+						count = &providerModels
+					case "circus.v1.OfferedModel.supported_efforts":
+						count = &modelEfforts
+					case "circus.v1.OfferedModel.service_tiers":
+						count = &modelTiers
+					case "circus.v1.ProviderUsage.windows":
 						if scopedCount != nil {
 							count = scopedCount
 						}
 					}
-					if b.payload == "codex_provider_report" {
-						switch field.FullName() {
-						case "circus.v1.CodexModelCatalog.models", "circus.v1.CodexModelCatalog.Model.supported_efforts",
-							"circus.v1.CodexModelCatalog.Model.service_tiers", "circus.v1.ProviderUsage.windows":
-							// The worker service drops invalid reports. The
-							// envelope's size, node and field caps still apply.
-							limit = MaxDecodeFields
-						}
+					if b.payload == "models_report" ||
+						((b.payload == "provider_report" || b.payload == "codex_provider_report") && field.FullName() == "circus.v1.ProviderUsage.windows") {
+						// Report handlers apply the content bounds. The envelope's
+						// size, node and field caps still apply.
+						limit = MaxDecodeFields
 					}
 					*count += elements
 					if *count > limit {
@@ -328,8 +320,6 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				switch {
 				case field.FullName() == "circus.v1.AgentReply.Providers.Entry.usage":
 					count = &providerWindows
-				case field.Message().FullName() == "circus.v1.CodexModelCatalog":
-					count = &codexModels
 				}
 				if err := scanMessage(field.Message(), inner, depth+1, b, count); err != nil {
 					return err
@@ -337,10 +327,6 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 			}
 		}
 		data = data[size:]
-	}
-	// The kind field may follow the model ids in the serialized entry.
-	if providerModels > maxClaudeProviderModels && providerKind != circusv1.Provider_KIND_CODEX {
-		return protocol("repeated field limit: %s", providerModelsField)
 	}
 	return nil
 }

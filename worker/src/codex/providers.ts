@@ -1,9 +1,12 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
-  CodexAccountCommand_Action as Action, CodexAccountUpdateSchema, CodexProviderReportSchema, type CodexAccountCommand,
-  type CodexAccountUpdate, type CodexProviderReport,
+  CodexAccountCommand_Action as Action, CodexAccountUpdateSchema, CodexProviderReportSchema, ModelsReportSchema,
+  type CodexAccountCommand, type CodexAccountUpdate, type CodexProviderReport, type ModelsReport,
+  type WorkerEvent_ProvidersWanted_Want as Want,
 } from "@circus/proto/circus/v1/worker_link_pb";
+import { CODEX_VERSION } from "../agents/codex.generated.js";
 import type { Logger } from "../log.js";
+import type { OfferedModel } from "../runner/provider-state.js";
 import type { AppServerClient } from "./client.js";
 import { AppServerRpcError, REQUEST_MS } from "./client.js";
 import { LOGGED_IN, NEEDS_LOGIN, RateLimits, permanentAuthFailure, readAccount, readCatalog, type Account } from "./discovery.js";
@@ -15,8 +18,9 @@ type Report = MessageInitShape<typeof CodexProviderReportSchema>;
 type AccountUpdate = NonNullable<MessageInitShape<typeof CodexAccountUpdateSchema>["update"]>;
 
 interface Link {
-  codexLaunchEnv(providerId: string, signal: AbortSignal): Promise<CodexLaunch>;
+  providerLaunchEnv(providerId: string, signal: AbortSignal): Promise<CodexLaunch>;
   reportCodexProvider(report: CodexProviderReport): boolean;
+  reportModels(report: ModelsReport): boolean;
   updateCodexAccount(update: CodexAccountUpdate): boolean;
 }
 interface Connection {
@@ -27,6 +31,7 @@ interface Connection {
 interface Discovery {
   connection: Connection;
   providerId: string;
+  wantedVersion: bigint;
   pending: boolean;
   running: boolean;
   abort: AbortController;
@@ -35,14 +40,22 @@ interface Discovery {
   observation?: Observation;
   pendingRemote?: { version: bigint; limits: RateLimits };
 }
-interface Observation {
+interface CatalogObservation {
   client: AppServerClient;
   version: bigint;
+  readingCatalog?: Promise<boolean>;
+}
+interface RemoteProcess {
+  process: ReadyCodexProcess;
+  offRetired: () => void;
+  binding?: { entry: Discovery; off: () => void };
+}
+interface Observation extends CatalogObservation {
   off: () => void;
   revision: number;
   account?: Account;
   accountReported: boolean;
-  catalogReported: boolean;
+  catalogRead: boolean;
   limits: RateLimits;
   updatesDuringRead?: RateLimits;
   usageRead: boolean;
@@ -63,12 +76,15 @@ const CANCELED = 6;
 const MAX_DISCOVERY_PROBES = 4;
 const FIRST_RETRY_MS = 250;
 const MAX_RETRY_MS = 30_000;
+const CATALOG_REFRESH_MS = 30 * 60_000;
 
 export class CodexProviders {
   #connection?: Connection;
   #operations = new Map<string, Operation>();
   #relogin = new Map<string, bigint>();
-  #remoteListeners = new Set<() => void>();
+  #lastModels = new Map<string, { version: bigint; fingerprint: string }>();
+  #reportedServers = new WeakSet<AppServerClient>();
+  #remotes = new Map<AppServerClient, RemoteProcess>();
   #offReady: () => void;
 
   constructor(
@@ -79,7 +95,7 @@ export class CodexProviders {
   ) {
     this.#offReady = processes.onReady((process) => {
       if (process.remote) {
-        if (process.chatgpt) this.#observeRemote(process);
+        this.#trackRemote(process);
         return;
       }
       const entry = this.#connection?.providers.get(process.providerId);
@@ -106,32 +122,37 @@ export class CodexProviders {
 
   async close(): Promise<void> {
     this.#offReady();
-    for (const off of this.#remoteListeners) off();
     this.disconnect();
+    for (const remote of this.#remotes.values()) remote.offRetired();
+    this.#remotes.clear();
     await this.processes.close();
     await Promise.all([...this.#operations.values()].map((op) => op.done));
   }
 
   /** The full provider list on this attachment. A removed provider may still have a held lease. */
-  want(providerIds: readonly string[]): void {
+  want(providers: readonly Want[]): void {
     const connection = this.#connection;
     if (!connection) return;
-    const ids = new Set(providerIds);
+    const ids = new Set(providers.map(({ providerId }) => providerId));
+    for (const id of this.#lastModels.keys()) {
+      if (!ids.has(id)) this.#lastModels.delete(id);
+    }
     for (const [id, entry] of connection.providers) {
       if (ids.has(id)) continue;
       this.#dispose(entry);
       connection.providers.delete(id);
     }
-    for (const id of ids) {
-      let entry = connection.providers.get(id);
-      if (!entry) {
-        entry = { connection, providerId: id, pending: false, running: false, abort: new AbortController(), retryMs: FIRST_RETRY_MS };
-        connection.providers.set(id, entry);
+    for (const { providerId: id, providerUpdatedAtUnixMs: version, reportedAgentVersion } of providers) {
+      if (!reportedAgentVersion) this.#lastModels.delete(id);
+      const previous = connection.providers.get(id);
+      if (previous?.wantedVersion === version) continue;
+      if (previous) this.#dispose(previous);
+      const entry: Discovery = { connection, providerId: id, wantedVersion: version,
+        pending: true, running: false, abort: new AbortController(), retryMs: FIRST_RETRY_MS };
+      connection.providers.set(id, entry);
+      for (const remote of this.#remotes.values()) {
+        if (remote.process.providerId === id) this.#observeRemote(remote, entry);
       }
-      if (entry.observation) this.#invalidate(entry.observation);
-      clearTimeout(entry.retry);
-      entry.retry = undefined;
-      entry.pending = true;
     }
     this.#drain(connection);
   }
@@ -150,6 +171,9 @@ export class CodexProviders {
     clearTimeout(entry.retry);
     entry.abort.abort();
     entry.observation?.off();
+    for (const remote of this.#remotes.values()) {
+      if (remote.binding?.entry === entry) remote.binding.off();
+    }
   }
 
   command(command: CodexAccountCommand): void {
@@ -218,7 +242,7 @@ export class CodexProviders {
   }
 
   async #launch(providerId: string, signal: AbortSignal): Promise<CodexLaunch> {
-    const launch = await this.link.codexLaunchEnv(providerId, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]));
+    const launch = await this.link.providerLaunchEnv(providerId, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]));
     signal.throwIfAborted();
     if (launch.providerId !== providerId) throw new Error("Launch configuration names a different Codex provider");
     return launch;
@@ -270,6 +294,7 @@ export class CodexProviders {
         if (account.state === LOGGED_IN) {
           this.processes.accountChanged(operation.command.providerId);
           this.#relogin.delete(operation.command.providerId);
+          this.#lastModels.delete(operation.command.providerId);
           this.#send(operation, { case: "loginResult", value: { state: SUCCEEDED, account } });
           return;
         }
@@ -298,6 +323,7 @@ export class CodexProviders {
       this.processes.accountChanged(operation.command.providerId);
       this.#debug(operation.command, "Codex account/logout returned");
       this.#relogin.delete(operation.command.providerId);
+      this.#lastModels.delete(operation.command.providerId);
       this.#send(operation, { case: "logoutResult", value: {} });
     } catch (error) {
       this.#sendFailure(operation, error instanceof AppServerRpcError ? error.message : "Could not sign out of Codex");
@@ -347,14 +373,15 @@ export class CodexProviders {
   }
 
   #current(entry: Discovery, observation: Observation, revision: number): boolean {
-    return !observation.client.retired && this.#active(entry) && entry.observation === observation && observation.revision === revision;
+    return !observation.client.retired && this.#active(entry) && entry.wantedVersion <= observation.version &&
+      entry.observation === observation && observation.revision === revision;
   }
 
   #invalidate(observation: Observation): void {
     observation.revision++;
     observation.account = undefined;
     observation.accountReported = false;
-    observation.catalogReported = false;
+    observation.catalogRead = false;
     observation.limits = new RateLimits();
     observation.usageRead = false;
     observation.usageAvailable = false;
@@ -368,7 +395,7 @@ export class CodexProviders {
     const removers: (() => void)[] = [];
     const observation: Observation = {
       client, version, revision: 0, limits: new RateLimits(),
-      accountReported: false, catalogReported: false, usageRead: false, usageAvailable: false,
+      accountReported: false, catalogRead: false, usageRead: false, usageAvailable: false,
       off: () => { for (const remove of removers) remove(); },
     };
     entry.observation = observation;
@@ -376,6 +403,16 @@ export class CodexProviders {
       if (entry.observation === observation) entry.observation = undefined;
       observation.off();
     }));
+    const timer = setInterval(() => {
+      const revision = observation.revision;
+      if (this.#current(entry, observation, revision) && (!chatgpt || observation.account?.state === LOGGED_IN)) {
+        void this.#readModels(entry, observation, () => this.#current(entry, observation, revision), (error) => {
+          this.#probeFailed(entry, observation, revision, chatgpt, error);
+        });
+      }
+    }, CATALOG_REFRESH_MS);
+    timer.unref();
+    removers.push(() => clearInterval(timer));
     if (!chatgpt) return observation;
     removers.push(
       client.onNotification("account/updated", (event) => {
@@ -398,14 +435,33 @@ export class CodexProviders {
     return observation;
   }
 
-  #observeRemote({ client, providerId, version }: ReadyCodexProcess): void {
-    const entryForEvent = () => {
-      const entry = this.#connection?.providers.get(providerId);
-      if (entry && this.#active(entry) && (entry.observation?.version ?? version) <= version) return entry;
+  #trackRemote(process: ReadyCodexProcess): void {
+    const { client, providerId } = process;
+    if (client.retired) return;
+    const remote: RemoteProcess = {
+      process, offRetired: client.onRetired(() => {
+        remote.binding?.off();
+        this.#remotes.delete(client);
+      }),
     };
-    const usage = client.onNotification("account/rateLimits/updated", ({ rateLimits }) => {
-      const entry = entryForEvent();
-      if (!entry) return;
+    this.#remotes.set(client, remote);
+    const entry = this.#connection?.providers.get(providerId);
+    if (entry) this.#observeRemote(remote, entry);
+  }
+
+  #observeRemote(remote: RemoteProcess, entry: Discovery): void {
+    const { client, providerId, version, chatgpt } = remote.process;
+    if (version < entry.wantedVersion) return;
+    const current = () => !client.retired && this.#active(entry) && (entry.observation?.version ?? version) <= version;
+    const catalog: CatalogObservation = { client, version };
+    const canReadModels = () => current() && this.#relogin.get(providerId) !== version;
+    const refresh = () => {
+      if (canReadModels()) void this.#readModels(entry, catalog, canReadModels);
+    };
+    const timer = setInterval(refresh, CATALOG_REFRESH_MS);
+    timer.unref();
+    const usage = chatgpt ? client.onNotification("account/rateLimits/updated", ({ rateLimits }) => {
+      if (!current()) return;
       const observation = entry.observation;
       if (observation?.version === version && observation.account?.state === LOGGED_IN) {
         this.#rateLimitsChanged(entry, observation, rateLimits);
@@ -416,11 +472,10 @@ export class CodexProviders {
         // local app-server has gone idle.
         if (!entry.running) this.#schedule(entry);
       }
-    });
-    const errors = client.onNotification("error", ({ error, willRetry }) => {
+    }) : undefined;
+    const errors = chatgpt ? client.onNotification("error", ({ error, willRetry }) => {
       if (willRetry || !permanentAuthFailure.test(error?.message ?? "")) return;
-      const entry = entryForEvent();
-      if (!entry || (this.#relogin.get(providerId) ?? version) > version) return;
+      if (!current() || (this.#relogin.get(providerId) ?? version) > version) return;
       const observation = entry.observation;
       if (entry.pendingRemote?.version === version) entry.pendingRemote = undefined;
       if (observation?.version === version) this.#needsLogin(entry, observation, observation.revision);
@@ -428,15 +483,14 @@ export class CodexProviders {
         this.#relogin.set(providerId, version);
         this.#schedule(entry);
       }
-    });
-    const off = () => {
-      usage();
-      errors();
-      retired();
-      this.#remoteListeners.delete(off);
-    };
-    const retired = client.onRetired(off);
-    this.#remoteListeners.add(off);
+    }) : undefined;
+    remote.binding = { entry, off: () => {
+      clearInterval(timer);
+      usage?.();
+      errors?.();
+      remote.binding = undefined;
+    } };
+    refresh();
   }
 
   #rateLimitsChanged(entry: Discovery, observation: Observation, rateLimits: RateLimitSnapshot): void {
@@ -468,6 +522,7 @@ export class CodexProviders {
   #needsLogin(entry: Discovery, observation: Observation, revision: number): void {
     if (!this.#current(entry, observation, revision)) return;
     this.#relogin.set(entry.providerId, observation.version);
+    this.#lastModels.delete(entry.providerId);
     this.#invalidate(observation);
     const account = { state: NEEDS_LOGIN } as const;
     observation.account = account;
@@ -478,10 +533,10 @@ export class CodexProviders {
   async #discover(entry: Discovery): Promise<boolean> {
     const signal = entry.abort.signal;
     const launch = await this.#launch(entry.providerId, signal);
-    if (!this.#active(entry)) return false;
+    if (!this.#active(entry) || launch.providerUpdatedAtUnixMs < entry.wantedVersion) return false;
     const { client, release } = await this.processes.acquire(launch, signal);
     try {
-      if (!this.#active(entry)) return false;
+      if (!this.#active(entry) || launch.providerUpdatedAtUnixMs < entry.wantedVersion) return false;
       const chatgpt = launch.codexApiKey === undefined;
       const observation = this.#observe(entry, {
         providerId: entry.providerId, client, chatgpt, version: launch.providerUpdatedAtUnixMs,
@@ -493,6 +548,7 @@ export class CodexProviders {
             ? { state: NEEDS_LOGIN } as const : await whileConnected(readAccount(client), signal);
           if (!this.#current(entry, observation, revision)) return false;
           if (account.state === NEEDS_LOGIN) this.#relogin.set(entry.providerId, observation.version);
+          if (account.state !== LOGGED_IN) this.#lastModels.delete(entry.providerId);
           observation.account = account;
         }
         if (!observation.accountReported) {
@@ -501,16 +557,44 @@ export class CodexProviders {
         if (observation.account.state !== LOGGED_IN) return observation.accountReported;
       }
       const [, usageReported] = await Promise.all([
-        observation.catalogReported ? undefined : readCatalog(client, signal).then((catalog) => {
-          if (this.#current(entry, observation, revision)) observation.catalogReported = this.#report(entry, observation, { catalog });
-        }).catch((error: unknown) => this.#probeFailed(entry, observation, revision, chatgpt, error)),
+        observation.catalogRead ? undefined : this.#readModels(entry, observation, () => this.#current(entry, observation, revision),
+          (error) => this.#probeFailed(entry, observation, revision, chatgpt, error)).then((read) => {
+          if (this.#current(entry, observation, revision)) observation.catalogRead = read;
+        }),
         !chatgpt || (observation.usageRead
           ? this.#reportUsage(entry, observation) : this.#readUsage(entry, observation, revision)),
       ]);
       if (!this.#current(entry, observation, revision)) return false;
-      return (!chatgpt || observation.accountReported) && observation.catalogReported && usageReported;
+      return (!chatgpt || observation.accountReported) && observation.catalogRead && usageReported;
     } finally {
       release();
+    }
+  }
+
+  #readModels(entry: Discovery, observation: CatalogObservation, current: () => boolean,
+    failed?: (error: unknown) => void): Promise<boolean> {
+    const { client, version } = observation;
+    observation.readingCatalog ??= readCatalog(client, entry.abort.signal).then(({ models }) => {
+      if (!current()) return false;
+      this.#reportModels(entry, observation, models);
+      return true;
+    }).catch((error: unknown) => {
+      failed?.(error);
+      return false;
+    }).finally(() => { observation.readingCatalog = undefined; });
+    return observation.readingCatalog;
+  }
+
+  #reportModels(entry: Discovery, observation: CatalogObservation, models: OfferedModel[]): void {
+    const { version } = observation;
+    const fingerprint = JSON.stringify(models);
+    const previous = this.#lastModels.get(entry.providerId);
+    if (this.#reportedServers.has(observation.client) && previous?.version === version && previous.fingerprint === fingerprint) return;
+    if (this.link.reportModels(create(ModelsReportSchema, {
+      providerId: entry.providerId, providerUpdatedAtUnixMs: version, agentVersion: CODEX_VERSION, models,
+    }))) {
+      this.#reportedServers.add(observation.client);
+      this.#lastModels.set(entry.providerId, { version, fingerprint });
     }
   }
 

@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -406,8 +407,19 @@ func TestRecoveryLaterPagesFilterByUser(t *testing.T) {
 func TestTakeInputsSelection(t *testing.T) {
 	f := newFixture(t)
 	c, _, epoch := running(t, f)
-	model, effort := "opus", ""
-	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "select", ClientMsgID: "select", SessionID: "s1", Kind: store.InputUser,
+	f.workerModels(f.stored(baseProvider), 1, "m", "claude-opus-5-5[1m]")
+	f.attach(f.dial(1, "other"), 2)
+	otherModel := "claude-opus-5-5[1m]"
+	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "other-model", ClientMsgID: "other-model", SessionID: "s1", Kind: store.InputUser,
+		Text: "other model", Priority: store.InputNormal, CreatedAt: ms(f), Model: &otherModel})
+	if !errors.Is(err, store.ErrModelNotOffered) {
+		t.Fatalf("model offered only by a different worker: %v", err)
+	}
+	if got := f.get("s1").Model; got != "m" {
+		t.Fatalf("rejected selection changed the session model to %q", got)
+	}
+	model, effort := "claude-opus-5-5", ""
+	_, err = f.st.SubmitInput(t.Context(), store.Input{InputID: "select", ClientMsgID: "select", SessionID: "s1", Kind: store.InputUser,
 		Text: "select", Priority: store.InputNormal, CreatedAt: ms(f), Model: &model, Effort: &effort})
 	must(t, err)
 	inputs := call(t, c, wc.TakeInputs("s1", epoch)).GetInputs().GetInputs()
@@ -442,7 +454,7 @@ func TestQueuedInputSelections(t *testing.T) {
 		}
 		return r
 	}
-	unavailable, offered, high, clear := "unavailable", "opus", "high", ""
+	unavailable, offered, high, clear := "unavailable", "claude-opus-5-5", "high", ""
 	send("first", &unavailable, &high)
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
 	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "note", ClientMsgID: "note", SessionID: "s",

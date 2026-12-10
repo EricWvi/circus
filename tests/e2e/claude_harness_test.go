@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -263,10 +264,8 @@ type claudeStack struct {
 
 const fakeAPIKey = "sk-ant-api03-circus-e2e-fake-key-no-network"
 
-// claudeModel is the model of the stack's sessions: the opus alias, which
-// the stack's provider offers without mapping it, so Claude Code starts
-// with its own default opus model.
-const claudeModel = "opus"
+// claudeModel is the real model ID configured by the stack's provider.
+const claudeModel = "claude-opus-5-5"
 
 // newClaudeStack starts the harness and a fake model answering the main
 // conversation with main, for workers built from this repository.
@@ -364,7 +363,7 @@ func newStack(t *testing.T, launcher string, opts fakemodel.Options, workerEnv .
 	// Code at the fake model with a fake key.
 	p, err := s.provs.CreateProvider(testwait.Ctx(t), connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
 		Name: "Fake model", Kind: pb.Provider_KIND_CLAUDE_CODE,
-		Credential: &pb.Provider_Api{Api: &pb.Provider_ApiEndpoint{BaseUrl: s.fake.URL(), Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: fakeAPIKey}},
+		Credential: &pb.Provider_Api{Api: &pb.Provider_ApiEndpoint{BaseUrl: s.fake.URL(), Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: fakeAPIKey, OpusModel: claudeModel}},
 	}}))
 	must(t, err)
 	s.providerID = p.Msg.GetProvider().GetProviderId()
@@ -470,7 +469,19 @@ func (s *claudeStack) startWorker(extra ...string) *child {
 		a = s.waitAgent(agentRuns)
 		s.t.Logf("Claude Code %s installed in %v", a.GetStatus().GetInstalledVersion(), time.Since(start).Round(time.Millisecond))
 	}
+	s.waitProviderModel(s.providerID, claudeModel)
 	return c
+}
+
+func (s *claudeStack) waitProviderModel(providerID, model string) {
+	s.t.Helper()
+	testwait.For(s.t, func() bool {
+		res, err := s.provs.GetProvider(s.ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: providerID}))
+		must(s.t, err)
+		return slices.ContainsFunc(workerModelList(res.Msg.GetProvider(), s.h.worker.PrincipalID), func(m *pb.OfferedModel) bool {
+			return m.GetModelId() == model
+		})
+	})
 }
 
 // agentRuns reports whether a is installed at the worker's target and

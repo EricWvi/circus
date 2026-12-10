@@ -112,7 +112,8 @@ describe("a Codex provider's form", () => {
     expect(stored(state, "Platform")).toMatchObject({ credential: "codex_api_key", key: "sk-proj-0000-abcd", env: [] })
     const platform = row("Platform")
     expect(platform.getByText("OpenAI API key ••••abcd")).toBeTruthy()
-    expect(platform.getByText("2 models")).toBeTruthy()
+    // No worker uses it yet, so none reports its models.
+    expect(platform.getByText("No worker uses it")).toBeTruthy()
     expect(document.body.textContent).not.toContain("sk-proj-0000")
   })
 
@@ -139,7 +140,7 @@ describe("a Codex provider's form", () => {
     const second = row("Second login")
     expect(second.getByText("ChatGPT login on eric-mbp")).toBeTruthy()
     expect(second.getByText("Not logged in")).toBeTruthy()
-    expect(second.getByText("Codex reports the models once the account is logged in.")).toBeTruthy()
+    expect(second.getByText("No worker uses it")).toBeTruthy()
     expect(second.getByRole("button", { name: "Log in to ChatGPT for Second login" })).toBeTruthy()
   })
 
@@ -197,16 +198,18 @@ describe("a Codex provider's row", () => {
     expect(pro.getByText("pro plan")).toBeTruthy()
     expect(pro.getByRole("button", { name: "Log out of ChatGPT for ChatGPT Pro" })).toBeTruthy()
     // devbox's Codex uses it.
-    expect(pro.getAllByRole("listitem").some((li) => li.textContent === "devbox")).toBe(true)
+    expect(pro.getAllByRole("listitem").some((li) => li.dataset.workerModels === "devbox")).toBe(true)
 
-    const toggle = pro.getByRole("button", { name: "Show the models of ChatGPT Pro" })
-    expect(toggle.textContent).toContain("8 models")
+    // devbox's line: its Codex version and what it offers.
+    const toggle = pro.getByRole("button", { name: "Show the models devbox offers with ChatGPT Pro" })
+    expect(toggle.textContent).toContain("0.172.0")
+    expect(toggle.textContent).toContain("8 models: GPT-6.2 Sol, GPT-6.2 Astra")
     expect(toggle.getAttribute("aria-expanded")).toBe("false")
     fireEvent.click(toggle)
     expect(toggle.getAttribute("aria-expanded")).toBe("true")
     const models = within(pro.getByRole("list", { name: "Models" }))
     const sol = models.getAllByRole("listitem")[0]
-    expect(sol.getAttribute("data-codex-model")).toBe("gpt-6.2-sol")
+    expect(sol.getAttribute("data-offered-model")).toBe("gpt-6.2-sol")
     expect(sol.textContent).toContain("GPT-6.2 Sol")
     expect(sol.textContent).toContain("Default")
     expect(sol.textContent).toContain("Medium (default)")
@@ -241,7 +244,7 @@ describe("a Codex provider's row", () => {
     expect(pro.getByText("已登录为 eric@example.com")).toBeTruthy()
     expect(pro.getByText("pro 套餐")).toBeTruthy()
     expect(row("OpenAI API").getByText("OpenAI API 密钥 ••••Vb7n")).toBeTruthy()
-    fireEvent.click(pro.getByRole("button", { name: "查看 ChatGPT Pro 的模型" }))
+    fireEvent.click(pro.getByRole("button", { name: "查看 devbox 使用 ChatGPT Pro 时提供的模型" }))
     expect(pro.getByRole("list", { name: "模型" }).textContent).toContain("中（默认）")
   })
 })

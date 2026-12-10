@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -332,11 +333,15 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 	if err != nil {
 		return nil, err
 	}
+	online, err := a.cfg.Sessions.OnlineWorkers(ctx, parent.UserID)
+	if err != nil {
+		return nil, err
+	}
 	out := &pb.AgentReply_Providers{}
 	for _, p := range ps {
-		e := &pb.AgentReply_Providers_Entry{ProviderId: p.ID, Name: p.Name, Models: p.Models(),
+		e := &pb.AgentReply_Providers_Entry{ProviderId: p.ID, Name: p.Name, Models: providers.ProtoModelUnion(p, online),
 			MaxSessions: uint32(p.MaxSessions), LeasedSessions: uint32(p.LeasedSessions), Usage: providers.ProtoUsage(p.Usage),
-			Kind: providers.ProtoKind(p.Kind), CodexCatalog: providers.ProtoCodexCatalog(p.CodexCatalog)}
+			Kind: providers.ProtoKind(p.Kind)}
 		e.Online = a.cfg.Sessions.ProviderOnline(p)
 		out.Providers = append(out.Providers, e)
 	}
@@ -381,15 +386,25 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			}
 		}
 		provider, err := tx.GetProvider(ctx, userID, create.GetProviderId(), now)
-		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) ||
-			(err == nil && !provider.Offers(create.GetModel())) {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) {
 			return agentRejection{pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "provider does not offer this model"}
 		}
 		if err != nil {
 			return err
 		}
+		workersOnline, err := a.cfg.Sessions.OnlineWorkers(ctx, userID)
+		if err != nil {
+			return err
+		}
+		workers := slices.DeleteFunc(slices.Clone(provider.WorkerIDs), func(worker string) bool { return !workersOnline[worker] })
+		if !provider.OffersAny(create.GetModel(), workers) {
+			return agentRejection{pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "provider does not offer this model"}
+		}
 		kind := store.AgentKind(provider.Kind)
-		if !provider.OffersEffort(create.GetModel(), create.GetEffort()) {
+		if !store.ValidAgentEffort(kind, create.GetEffort()) ||
+			!slices.ContainsFunc(workers, func(worker string) bool {
+				return provider.OffersOn(worker, create.GetModel(), create.GetEffort())
+			}) {
 			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "effort is unavailable for this provider and model"}
 		}
 		permissionMode := ""
@@ -411,7 +426,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		}
 		var local bool
 		if kind == store.AgentCodex {
-			local, err = placeCodexAgent(ctx, tx, device, provider)
+			local, err = placeCodexAgent(ctx, tx, device, provider, create.GetModel(), create.GetEffort())
 			if err != nil {
 				return err
 			}
@@ -520,7 +535,7 @@ func agentCallID() (string, error) {
 
 // placeCodexAgent selects the execution mode before the workspace preparation
 // starts. The first lease selects the worker within that mode.
-func placeCodexAgent(ctx context.Context, tx store.Ops, device store.Identity, provider store.Provider) (bool, error) {
+func placeCodexAgent(ctx context.Context, tx store.Ops, device store.Identity, provider store.Provider, model, effort string) (bool, error) {
 	if device.MachineID == "" {
 		return false, nil
 	}
@@ -529,7 +544,7 @@ func placeCodexAgent(ctx context.Context, tx store.Ops, device store.Identity, p
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
 		}
-		return err == nil && worker.DeletedAt == 0 && worker.UserID == device.UserID && worker.MachineID == device.MachineID, err
+		return err == nil && worker.DeletedAt == 0 && worker.UserID == device.UserID && worker.MachineID == device.MachineID && provider.OffersOn(worker.ID, model, effort), err
 	}
 	workers, err := tx.ListMachineWorkers(ctx, device.UserID, device.MachineID)
 	if err != nil {
@@ -540,7 +555,7 @@ func placeCodexAgent(ctx context.Context, tx store.Ops, device store.Identity, p
 		if err != nil {
 			return false, err
 		}
-		if agent, ok := agents.Get(store.AgentCodex); ok && agent.Runs() && agent.ProviderID == provider.ID {
+		if agent, ok := agents.Get(store.AgentCodex); ok && agent.Runs() && agent.ProviderID == provider.ID && provider.OffersOn(worker.ID, model, effort) {
 			return true, nil
 		}
 	}

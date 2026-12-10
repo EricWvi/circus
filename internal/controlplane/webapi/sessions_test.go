@@ -115,15 +115,21 @@ func (h *harness) leaseProvider(t *testing.T, worker string) {
 		return
 	}
 	const id = "lease-provider"
-	if _, err := h.st.GetProvider(ctx, h.owner.ID, id, h.clock.Load()); errors.Is(err, store.ErrNotFound) {
-		sealed, err := h.box.Seal(id, providers.Secrets{Key: "sk-lease"})
+	p, err := h.st.GetProvider(ctx, h.owner.ID, id, h.clock.Load())
+	if errors.Is(err, store.ErrNotFound) {
+		var sealed []byte
+		sealed, err = h.box.Seal(id, providers.Secrets{Key: "sk-lease"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.st.CreateProvider(ctx, store.Provider{ID: id, UserID: h.owner.ID, Name: "Lease provider", Kind: store.ProviderKindClaudeCode,
-			Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, SonnetModel: testModel, Secrets: sealed, CreatedAt: h.clock.Load(), UpdatedAt: h.clock.Load()}); err != nil {
-			t.Fatal(err)
-		}
+		p, err = h.st.CreateProvider(ctx, store.Provider{ID: id, UserID: h.owner.ID, Name: "Lease provider", Kind: store.ProviderKindClaudeCode,
+			Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, SonnetModel: testModel, Secrets: sealed, CreatedAt: h.clock.Load(), UpdatedAt: h.clock.Load()})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := h.st.SetWorkerProviderModels(ctx, worker, id, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: testModel}, {ModelID: "claude-opus-5-5"}}, h.clock.Load()); err != nil || !ok {
+		t.Fatalf("report lease model: %v, %v", ok, err)
 	}
 	if _, err := h.st.SetWorkerAgentProvider(ctx, h.owner.ID, worker, store.AgentClaudeCode, id); err != nil {
 		t.Fatal(err)
@@ -302,12 +308,12 @@ func TestCreateSessionLocations(t *testing.T) {
 	h.device(t, "d2", "spare", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", ""), loc("spare", "/srv"))
 
-	first, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "first", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Model: "opus", PermissionMode: "acceptEdits"}})
+	first, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "first", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Model: "claude-opus-5-5", PermissionMode: "acceptEdits"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := first.Config
-	if first.ProjectId != p.ProjectId || first.State != circusv1.Session_STATE_IDLE || cfg.DefaultDevice != "box" || cfg.Model != "opus" || cfg.PermissionMode != "acceptEdits" ||
+	if first.ProjectId != p.ProjectId || first.State != circusv1.Session_STATE_IDLE || cfg.DefaultDevice != "box" || cfg.Model != "claude-opus-5-5" || cfg.PermissionMode != "acceptEdits" ||
 		len(cfg.Cwds) != 1 || cfg.Cwds[0].Device != "box" || cfg.Cwds[0].Cwd != "/work" || first.LastActivityAtUnixMs != h.clock.Load() || first.Title != "" {
 		t.Fatalf("first session = %v", first)
 	}
@@ -329,7 +335,7 @@ func TestCreateSessionLocations(t *testing.T) {
 		t.Fatalf("last used location not used: %v", third.Config)
 	}
 	got := super.getSession(t, first.SessionId)
-	if got.Config.DefaultDevice != "box" || got.Config.Cwds[0].Cwd != "/work" || got.Config.Model != "opus" {
+	if got.Config.DefaultDevice != "box" || got.Config.Cwds[0].Cwd != "/work" || got.Config.Model != "claude-opus-5-5" {
 		t.Fatalf("GetSession config = %v", got.Config)
 	}
 

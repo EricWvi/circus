@@ -4,7 +4,7 @@ import {
   type SessionReply_Lease, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
-import type { WorkerEvent_AgentsWanted as AgentsWanted } from "@circus/proto/circus/v1/worker_link_pb";
+import type { WorkerEvent_AgentsWanted as AgentsWanted, WorkerEvent_ProvidersWanted as ProvidersWanted } from "@circus/proto/circus/v1/worker_link_pb";
 import type { UpdateMachine } from "@circus/proto/circus/v1/link_pb";
 import { LinkLostError, MAX_KEEPALIVE_LEASES, type ResumeOutcome, type WorkerEvent } from "./link/index.js";
 import { isKeepaliveHoldNudge, receivedAt } from "./link/hints.js";
@@ -59,7 +59,7 @@ export interface PoolOptions {
   /** AgentsWanted from the control plane. */
   agentsWanted?: (wanted: AgentsWanted) => void;
   /** The Codex providers to discover on the current attachment. */
-  codexProviders?: (providerIds: string[]) => void;
+  providersWanted?: (wanted: ProvidersWanted) => void;
   /** UpdateMachine from the control plane. */
   updateMachine?: (update: UpdateMachine) => void;
   /** A held session started or ended (agents wait for theirs to end before an uninstall). */
@@ -189,8 +189,8 @@ export class SessionPool {
       this.#opts.agentsWanted?.(event.value);
       return;
     }
-    if (event.case === "codexProviders") {
-      this.#opts.codexProviders?.(event.value.providerIds);
+    if (event.case === "providersWanted") {
+      this.#opts.providersWanted?.(event.value);
       return;
     }
     if (event.case === "updateMachine") {

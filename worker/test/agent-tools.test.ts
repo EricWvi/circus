@@ -20,7 +20,7 @@ import { attach, hello, serve, type Peer } from "./peer.js";
 const sessionId = "main-session";
 const epoch = 7n;
 const target = { name: "swift-otter" };
-const createArgs = { ...target, prompt: "Find the tests.", provider: "prov-1", model: "opus" };
+const createArgs = { ...target, prompt: "Find the tests.", provider: "prov-1", model: "claude-opus-5-5" };
 const signal = new AbortController().signal;
 type Reply = NonNullable<MessageInitShape<typeof AgentReplySchema>["result"]>;
 const ok = { case: "ok", value: {} } as const;
@@ -77,7 +77,7 @@ test("agent_create sends the chosen provider, model, effort and base, and descri
   ));
   const prompt = "You are a participant of issue #12. Use issue_read and issue_updates to follow it.\n\n" + createArgs.prompt;
   expect(requests).toMatchObject([
-    { case: "create", value: { ...target, prompt, providerId: "prov-1", model: "opus", effort: "high", base: "main~2", issueNumber: 12n } },
+    { case: "create", value: { ...target, prompt, providerId: "prov-1", model: "claude-opus-5-5", effort: "high", base: "main~2", issueNumber: 12n } },
     { case: "create", value: { prompt, effort: "", base: "", issueNumber: 12n } },
     { case: "create", value: { prompt: createArgs.prompt, effort: "", base: "", issueNumber: 0n } },
   ]);
@@ -283,28 +283,28 @@ test("agent_list and usage report status, capacity and usage", async (t) => {
   t.onTestFinished(() => { clock.mockRestore(); });
   const { call, requests } = await fake(t,
     { case: "agents", value: { agents: [
-      { ...target, agentKind: AgentKind.CLAUDE_CODE, state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL, model: "opus", effort: "high",
+      { ...target, agentKind: AgentKind.CLAUDE_CODE, state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL, model: "claude-opus-5-5", effort: "high",
         providerName: "Personal", turnCount: 2n, lastTurnOutcome: TurnOutcome.COMPLETED, agent: { path: "/cwd" } },
       { name: "retired", agentKind: AgentKind.CODEX, state: Session_State.READ_ONLY, agent: { shutdownAtUnixMs: 1n } },
     ] } },
     { case: "providers", value: { providers: [
-      { providerId: "prov-1", name: "Personal | API", online: true, models: ["opus", "sonnet"], maxSessions: 4, leasedSessions: 2,
+      { providerId: "prov-1", name: "Personal | API", online: true, models: [{ modelId: "claude-opus-5-5", displayName: "Opus" }, { modelId: "claude-sonnet-5-5" }], maxSessions: 4, leasedSessions: 2,
         usage: { windows: [
           { name: "five_hour", utilization: 0.25, resetsAtUnixMs: 3_600_000n, status: 1 },
           { name: "expired", utilization: 1, resetsAtUnixMs: 1_799_999n, status: 3 },
           { name: "reset_now", utilization: 1, resetsAtUnixMs: 1_800_000n, status: 3 },
           { name: "no_reset", utilization: 0.5, status: 2 },
         ] } },
-      { providerId: "prov-2", name: "Other", models: ["opus"] },
+      { providerId: "prov-2", name: "Other", models: [{ modelId: "claude-opus-5-5" }] },
     ] } },
     { case: "agents", value: {} }, { case: "providers", value: {} });
   expect((await call("agent_list")).content[0]).toMatchObject({ text: expect.stringContaining(
-    "| swift-otter | Claude Code | queued (provider full) | Personal | opus | high | 2 | completed | /cwd |\n| retired | Codex | shut down |",
+    "| swift-otter | Claude Code | queued (provider full) | Personal | claude-opus-5-5 | high | 2 | completed | /cwd |\n| retired | Codex | shut down |",
   ) });
   expect((await call("usage")).content[0]).toMatchObject({ text: expect.stringContaining(
-    "| prov-1 | Personal \\| API | opus, sonnet | 2/4 | yes | five_hour: 25% (allowed), resets 1970-01-01T01:00:00.000Z; " +
+    "| prov-1 | Personal \\| API | claude-opus-5-5, claude-sonnet-5-5 | 2/4 | yes | five_hour: 25% (allowed), resets 1970-01-01T01:00:00.000Z; " +
     "expired: unknown; reset_now: unknown; no_reset: 50% (allowed warning) |\n" +
-    "| prov-2 | Other | opus | 0/unlimited | no |",
+    "| prov-2 | Other | claude-opus-5-5 | 0/unlimited | no |",
   ) });
   expect((await call("agent_list")).content).toEqual(content("No agents."));
   expect((await call("usage")).content).toEqual(content("No providers."));
@@ -510,7 +510,7 @@ test("the agent FIFO bounds serialized bytes and returns room when a queued call
   const inFlight = await holdFour(link, peer);
   const controller = new AbortController();
   const send = (i: number, caller = signal) => link.agent(sessionId, epoch, {
-    case: "create", value: create(AgentRequest_CreateSchema, { ...target, providerId: "prov-1", model: "opus",
+    case: "create", value: create(AgentRequest_CreateSchema, { ...target, providerId: "prov-1", model: "claude-opus-5-5",
       name: `agent-${i}`, prompt: "x".repeat(250 << 10) }),
   }, caller);
   const waiting = Array.from({ length: 4 }, (_, i) => send(i, i === 0 ? controller.signal : signal));

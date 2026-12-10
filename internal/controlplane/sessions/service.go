@@ -687,10 +687,13 @@ type Conn struct {
 	closed, attached, wasOnce bool
 	// agentsDue: the worker's AgentsWanted is owed on this connection; the
 	// sender builds it from the worker's current agents.
-	agentsDue         bool
-	codexDiscoveryDue bool
-	sendCodex         func(context.Context, *circusv1.CodexAccountCommand) error
-	codexCommands     []*circusv1.CodexAccountCommand
+	agentsDue          bool
+	providersWantedDue bool
+	// advertisedModelProviders is the last ProvidersWanted sent on this
+	// connection, under s.mu.
+	advertisedModelProviders map[string]store.ProviderKind
+	sendCodex                func(context.Context, *circusv1.CodexAccountCommand) error
+	codexCommands            []*circusv1.CodexAccountCommand
 	// updatable: the connection accepts UpdateMachine (ConnInfo.Updatable);
 	// update is one owed on it, sent once and never resent.
 	updatable bool
@@ -775,7 +778,7 @@ func (c *Conn) Close() {
 	lastOfCurrent := lastOfBoot && s.boots[c.workerID].boot == c.bootID
 	marked := 0
 	for id, e := range s.entries {
-		if slices.Contains(e.workers, c) || slices.Contains(e.codexFullWorkers, c) {
+		if slices.Contains(e.workers, c) || e.agent == store.AgentCodex && slices.Contains(e.fullWorkers, c) {
 			s.queueWake(id, 0)
 		}
 		if e.offered == c {
@@ -880,7 +883,7 @@ func (c *Conn) AttachWithCodex(ctx context.Context, a *circusv1.Attach, send fun
 	// Every Attach gets the worker's wishes first.
 	c.sendAgentsWanted()
 	s.replaceCodexAttachment(c)
-	c.sendCodex, c.codexDiscoveryDue = sendCodex, true
+	c.sendCodex, c.providersWantedDue = sendCodex, true
 	c.sending, c.senderDone = stop, make(chan struct{})
 	// Nudges for leases bound here before Attach are already in the
 	// outbox (queue defers them; the sender starts now), so nothing is
@@ -967,9 +970,9 @@ func (c *Conn) run(ctx context.Context) {
 			c.agentsDue = false
 			events = append(events, s.agentsWantedEvent(c.workerID))
 		}
-		discover := c.codexDiscoveryDue && retry == nil
+		discover := c.providersWantedDue && retry == nil
 		if discover {
-			c.codexDiscoveryDue = false
+			c.providersWantedDue = false
 		}
 		commands := c.codexCommands
 		c.codexCommands = nil
@@ -994,10 +997,10 @@ func (c *Conn) run(ctx context.Context) {
 			return
 		}
 		if discover {
-			ev, err := c.codexDiscovery(ctx)
+			ev, err := c.providersWanted(ctx)
 			if err != nil {
 				s.mu.Lock()
-				c.codexDiscoveryDue = true
+				c.providersWantedDue = true
 				s.unlock()
 				retry = s.clk.After(delay)
 				delay = retryDelay(delay)
@@ -1021,6 +1024,9 @@ func (c *Conn) run(ctx context.Context) {
 			}
 		}
 		for _, ev := range events {
+			if wanted := ev.GetProvidersWanted(); wanted != nil && !c.rememberProvidersWanted(wanted) {
+				continue
+			}
 			if err := c.send(ctx, ev); err != nil {
 				if ctx.Err() == nil {
 					c.fail("worker event could not be sent: " + err.Error())
@@ -1060,7 +1066,7 @@ func (c *Conn) detach() {
 	c.attached = false
 	s.disconnectCodex(c)
 	for id, e := range s.entries {
-		if slices.Contains(e.workers, c) || slices.Contains(e.codexFullWorkers, c) {
+		if slices.Contains(e.workers, c) || e.agent == store.AgentCodex && slices.Contains(e.fullWorkers, c) {
 			s.queueWake(id, 0)
 		}
 		if e.offered == c {

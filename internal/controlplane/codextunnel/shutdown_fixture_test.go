@@ -81,9 +81,10 @@ func leaseShutdownAgent(t *testing.T, db *sqlite.DB, f *relayFixture) store.Fenc
 	codex, err := db.CreateProvider(ctx, store.Provider{ID: "codex", UserID: worker.User, Name: "Codex", Kind: store.ProviderKindCodex,
 		Credential: store.ProviderCredentialCodexAPIKey, Secrets: []byte("sealed"), CreatedAt: now, UpdatedAt: now})
 	must(t, err)
-	_, err = db.SetCodexProviderReport(ctx, codex, store.CodexProviderReport{CatalogAt: now,
-		Catalog: &store.CodexCatalog{Models: []store.CodexModel{{ID: "model"}}}})
-	must(t, err)
+	for _, p := range []store.Provider{claude, codex} {
+		_, err = db.SetWorkerProviderModels(ctx, worker.ID, p.ID, now, "test", []store.OfferedModel{{ModelID: "model"}}, now)
+		must(t, err)
+	}
 	_, err = db.SetWorkerAgentProvider(ctx, worker.User, worker.ID, store.AgentClaudeCode, claude.ID)
 	must(t, err)
 	_, err = db.SetWorkerAgentProvider(ctx, worker.User, worker.ID, store.AgentCodex, codex.ID)

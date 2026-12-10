@@ -29,10 +29,16 @@ afterEach(async () => {
 const providers = [
   {
     providerId: "max",
-    resolvedAtUnixMs: 1,
-    resolvedModels: [{ value: "fable", modelId: "claude-fable-5-2", displayName: "Fable 5.2" }],
+    workerModels: [
+      {
+        workerId: "w",
+        agentVersion: "2.1.3",
+        reportedAtUnixMs: 1,
+        models: [{ modelId: "claude-fable-5-2", displayName: "Fable 5.2", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false }],
+      },
+    ],
   },
-] as ModelProvider[]
+] as unknown as ModelProvider[]
 
 /** Renders with the user's providers read already. */
 function show(ui: ReactNode) {

@@ -41,7 +41,7 @@ import {
 } from "@/api/validation"
 
 import { validCommitId } from "@/lib/memory"
-import { isEffort, resolvedModel } from "@/lib/models"
+import { isEffort } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { fakeCommitId, seedLedgers } from "@/mock/ledger"
 import { seedMemories, seedOpenMemoryChangesets } from "@/mock/memory"
@@ -75,7 +75,7 @@ import { defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-logi
 import { createMockListen } from "./listen"
 import { sessionName } from "./names"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
-import { createMockModelProviders, providerModels, runsSessions, workerProvider } from "./model-providers"
+import { createMockModelProviders, runsSessions, workerProvider } from "./model-providers"
 import {
   collectSessionLedger,
   deleteSessionLedger,
@@ -323,7 +323,7 @@ export function createMockBackend({
     const page = listed.slice(0, size)
     const last = page.at(-1)
     return {
-      sessions: page.map((s) => summaryOf(s, leaseProviderOf)),
+      sessions: page.map((s) => summaryOf(s, leaseOf)),
       nextPageToken:
         listed.length > size && last ? `${archived ? "archived" : "active"}:${last.lastActivityAtUnixMs}:${last.sessionId}` : "",
     }
@@ -591,6 +591,19 @@ export function createMockBackend({
     const worker = s.leaseProviderId === undefined ? hostOf(s) : undefined
     return s.leaseProviderId ?? (worker && workerProvider(worker))
   }
+  // A lease seeded without a worker is held by the first online worker
+  // whose agent uses its provider, else by the session's host.
+  const leaseWorkerOf = (s: MockSession): MockWorker | undefined => {
+    const owner = ownerOf(s)
+    const workers = state.workers.filter((w) => w.owner === owner)
+    if (s.leaseWorkerId !== undefined) return workers.find((w) => w.workerId === s.leaseWorkerId)
+    const providerId = leaseProviderOf(s)
+    return workers.find((w) => w.online && w.agents.some((a) => a.providerId === providerId)) ?? hostOf(s)
+  }
+  const leaseOf = (s: MockSession) => {
+    const providerId = leaseProviderOf(s)
+    return providerId ? { providerId, workerId: leaseWorkerOf(s)?.workerId ?? "" } : undefined
+  }
   /** The logical size of a session's transcript: what its seed stands for, and what it recorded here. */
   const transcriptBytes = (s: MockSession) =>
     s.state === "read_only"
@@ -621,7 +634,16 @@ export function createMockBackend({
   if (storageFill !== "seed") library.fill(SEED_OWNER_ID, storageFill)
   if (manyItems) library.addMany(SEED_OWNER_ID)
 
-  const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule, codexLoginTiming })
+  const providers = createMockModelProviders({
+    state,
+    currentUser,
+    now,
+    ownerOf,
+    leaseProviderOf,
+    leaseWorkerOf,
+    reschedule,
+    codexLoginTiming,
+  })
   for (const providerId of codexLoginsLeft) providers.leaveCodexLogin(providerId)
 
   /** Refuses an effort the server doesn't know. */
@@ -772,18 +794,8 @@ export function createMockBackend({
     delay: () => sleep(latency()),
     now,
     timing: sessionTiming,
-    leaseProviderOf,
+    leaseOf,
     libraryUpload: (s, upload) => library.agentUpload(ownerOf(s) ?? "", s.sessionId, upload).itemId,
-    resolveModel(s) {
-      // As its provider's CLI resolves the model; one that never reported
-      // resolves as the owner's other providers' CLIs did (Claude Code's
-      // own aliases are the same everywhere).
-      const model = s.model ?? "opus"
-      const owner = ownerOf(s)
-      const own = state.providers.filter((p) => p.owner === owner)
-      const lease = own.filter((p) => p.providerId === leaseProviderOf(s))
-      return (resolvedModel(model, lease) ?? resolvedModel(model, own))?.modelId ?? model
-    },
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
@@ -802,6 +814,7 @@ export function createMockBackend({
         setQueueReason(s, "unspecified")
         s.leased = true
         s.leaseProviderId = providerId
+        s.leaseWorkerId = state.workers.find((w) => w.online && w.agents.some((a) => a.providerId === providerId))?.workerId
         return true
       }
       const held = holdOf(s)
@@ -820,14 +833,14 @@ export function createMockBackend({
       if (!worker) return false
       s.leased = true
       s.leaseProviderId = workerProvider(worker)
+      s.leaseWorkerId = worker.workerId
       return true
     },
     setModel(s, { model, effort }) {
       if (model !== undefined) {
-        providers.checkModel(ownerOf(s) ?? "", model, "model")
-        // The running CLI switches in place, so only to a model its lease's provider offers.
-        const lease = s.leased ? state.providers.find((p) => p.providerId === leaseProviderOf(s)) : undefined
-        if (lease && !providerModels(lease).includes(model)) {
+        providers.checkModel(model, "model")
+        // The running CLI switches in place, so only to a model its lease's worker offers with its provider.
+        if (s.leased && !providers.leaseOffers(s, model)) {
           throw new ApiError("failed_precondition", "The session's provider doesn't offer this model.", "model")
         }
       }
@@ -1224,7 +1237,7 @@ export function createMockBackend({
         let pageToken = ""
         do {
           const page = listPage({ parentSessionId, pageSize: 1000, pageToken })
-          out.push(...page.sessions.map((s) => detailsOf(ownSession(s.sessionId), leaseProviderOf)))
+          out.push(...page.sessions.map((s) => detailsOf(ownSession(s.sessionId), leaseOf)))
           pageToken = page.nextPageToken
         } while (pageToken !== "")
         return out
@@ -1276,14 +1289,14 @@ export function createMockBackend({
           ) {
             throw new ApiError("already_exists", "client_request_id was used for another request.", "client_request_id")
           }
-          return earlier && detailsOf(earlier, leaseProviderOf)
+          return earlier && detailsOf(earlier, leaseOf)
         }
         const first = retried()
         if (first) {
           await sleep(latency())
           return first
         }
-        providers.checkModel(owner, model, "config.model")
+        providers.checkModel(model, "config.model")
         const usable = (p: Project) => {
           const location = Number.isInteger(req.locationIndex) ? p.locations[req.locationIndex] : undefined
           return location && !location.deviceRevoked ? location : undefined
@@ -1334,7 +1347,7 @@ export function createMockBackend({
           ...(project.ledgerEnabled ? { ledger: readyLedger(sessionId, at) } : {}),
         }
         state.sessions.push(session)
-        return detailsOf(session, leaseProviderOf)
+        return detailsOf(session, leaseOf)
       }),
 
       retryWorkspace: callAsync(async ({ sessionId }: { sessionId: string }) => {

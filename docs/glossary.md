@@ -189,7 +189,8 @@ credential for a model API, an API endpoint with a key (and optional base
 URL and alias models) or an OAuth token, plus optional custom
 environment variables, with an optional cap on concurrent sessions. Its
 secrets are stored encrypted. Each worker's agent uses the provider the
-user chose for it, and the lease records it. Code: `internal/store`
+user chose for it and reports the model IDs it can run with that provider.
+The lease records the provider and the worker. Code: `internal/store`
 (`Provider`), `internal/controlplane/providers`,
 `proto/circus/v1/provider.proto`; wire: "Providers and the launch
 environment".

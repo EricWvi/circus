@@ -5,12 +5,14 @@ import type { CircusClient, Effort } from "@/api/types"
 
 import { createMockBackend, LOGIN_FAILURE_WINDOW_MS, MAX_LOGIN_FAILURES } from "./backend"
 import { TEAM_MAIN_ID } from "./agent-team"
+import { addProvidersDemo } from "./devices-demo"
 import { parsePersisted, serialize, VERSION } from "./persist"
 import {
   DEV_SETUP_TOKEN,
   freshState,
   mockAgent,
   addTeamDemo,
+  MOCK_CODEX_CHATGPT_ID,
   MOCK_LOGIN_METHODS,
   OIDC_SETUP_EMAIL,
   SEED_OWNER_ID,
@@ -302,7 +304,7 @@ describe("projects", () => {
       name: "multi",
       locations: [mbp("/a"), mbp("/b"), mbp("/c")],
     })
-    await client.sessions.createSession({ model: "opus", projectId: p.projectId, locationIndex: 2, clientRequestId: crypto.randomUUID() })
+    await client.sessions.createSession({ model: "claude-opus-5-5", projectId: p.projectId, locationIndex: 2, clientRequestId: crypto.randomUUID() })
     const shrunk = await client.projects.updateProject({
       projectId: p.projectId,
       locations: [mbp("/x"), mbp("/y")],
@@ -371,7 +373,7 @@ describe("the project model", () => {
     const again = await client.projects.getProject({ projectId: p.projectId })
     expect(again.locations.map((l) => l.deviceRevoked)).toEqual([false, true])
     // Starting a session there is refused; saving it again needs another device.
-    await expectCode(client.sessions.createSession({ model: "opus", projectId: p.projectId, locationIndex: 1, clientRequestId: crypto.randomUUID() }), "invalid_argument")
+    await expectCode(client.sessions.createSession({ model: "claude-opus-5-5", projectId: p.projectId, locationIndex: 1, clientRequestId: crypto.randomUUID() }), "invalid_argument")
     expect(
       await fieldOf(client.projects.updateProject({ projectId: p.projectId, locations: again.locations })),
     ).toBe("locations[1].device")
@@ -429,14 +431,14 @@ describe("a device enrolled again under a removed device's name", () => {
     state.devices.find((d) => d.name === "devbox")!.deviceId = "device-devbox-2"
     const revoked = await client.projects.getProject({ projectId: p.projectId })
     expect(revoked.locations[0].deviceRevoked).toBe(true)
-    await expectCode(client.sessions.createSession({ model: "opus", projectId: p.projectId, locationIndex: 0, clientRequestId: crypto.randomUUID() }), "invalid_argument")
+    await expectCode(client.sessions.createSession({ model: "claude-opus-5-5", projectId: p.projectId, locationIndex: 0, clientRequestId: crypto.randomUUID() }), "invalid_argument")
     const rebound = await client.projects.updateProject({
       projectId: p.projectId,
       locations: revoked.locations,
       expectedUpdatedAt: revoked.updatedAtUnixMs,
     })
     expect(rebound.locations[0].deviceRevoked).toBe(false)
-    expect(await client.sessions.createSession({ model: "opus", projectId: p.projectId, locationIndex: 0, clientRequestId: crypto.randomUUID() })).toMatchObject({
+    expect(await client.sessions.createSession({ model: "claude-opus-5-5", projectId: p.projectId, locationIndex: 0, clientRequestId: crypto.randomUUID() })).toMatchObject({
       device: "devbox",
       cwd: "/b",
     })
@@ -456,7 +458,7 @@ describe("sessions", () => {
     const client = await signedIn()
     const before = await client.projects.getProject({ projectId: "circus" })
     expect(before.lastUsedLocation).toBe(0)
-    const session = await client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: 1, clientRequestId: crypto.randomUUID() })
+    const session = await client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: 1, clientRequestId: crypto.randomUUID() })
     expect(session).toMatchObject({
       projectId: "circus",
       state: "idle",
@@ -470,13 +472,13 @@ describe("sessions", () => {
 
   it("rejects a location index out of range", async () => {
     const client = await signedIn()
-    await expectCode(client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: 5, clientRequestId: crypto.randomUUID() }), "invalid_argument")
-    await expectCode(client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: -1, clientRequestId: crypto.randomUUID() }), "invalid_argument")
+    await expectCode(client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: 5, clientRequestId: crypto.randomUUID() }), "invalid_argument")
+    await expectCode(client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: -1, clientRequestId: crypto.randomUUID() }), "invalid_argument")
   })
 
   it("returns the first session to a retry with the same key, and refuses the key for another request", async () => {
     const client = await signedIn()
-    const req = { projectId: "circus", locationIndex: 1, clientRequestId: crypto.randomUUID(), model: "opus" }
+    const req = { projectId: "circus", locationIndex: 1, clientRequestId: crypto.randomUUID(), model: "claude-opus-5-5" }
     const [first, concurrent] = await Promise.all([client.sessions.createSession(req), client.sessions.createSession(req)])
     expect(concurrent.sessionId).toBe(first.sessionId)
     expect((await client.sessions.createSession(req)).sessionId).toBe(first.sessionId)
@@ -492,7 +494,7 @@ describe("sessions", () => {
 
   it("keeps the permission mode a session was created with, and refuses a retry with another", async () => {
     const client = await signedIn()
-    const req = { projectId: "circus", locationIndex: 1, clientRequestId: crypto.randomUUID(), model: "opus" }
+    const req = { projectId: "circus", locationIndex: 1, clientRequestId: crypto.randomUUID(), model: "claude-opus-5-5" }
     const plain = await client.sessions.createSession(req)
     expect(plain.permissionMode).toBe("auto")
     // Empty and auto are the same request.
@@ -605,19 +607,47 @@ describe("model providers", () => {
     expect(fixed.secretsUnreadable).toBe(false)
   })
 
-  it("offer for each alias the model id they map it to, else the alias, and list the workers that use them", async () => {
-    const { client } = backend(asOwner(seedState()))
+  it("list per worker using them what it offers: per alias the model id they map it to, else what its CLI resolves", async () => {
+    const T = Date.now()
+    const { client } = backend(asOwner(seedState(T)))
     const list = await client.modelProviders.listProviders()
     const of = (id: string) => list.find((p) => p.providerId === id)!
-    expect(of("provider-anthropic").models).toEqual(["fable", "opus", "sonnet", "haiku"])
-    expect(of("provider-proxy").models).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
-    expect(of("provider-claude-max").models).toEqual(["fable", "opus", "sonnet", "haiku"])
+    const offers = (id: string) => of(id).workerModels.map((w) => [w.workerId, w.agentVersion, w.models.map((m) => m.modelId)])
+    const defaults = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    expect(offers("provider-anthropic")).toEqual([["worker-eric-mbp", "2.1.3", defaults]])
+    expect(offers("provider-proxy")).toEqual([
+      ["worker-devbox", "2.1.3", ["proxy-fable-max", "claude-opus-5-5", "proxy-sonnet-medium", "proxy-haiku-small"]],
+    ])
+    expect(offers("provider-claude-max")).toEqual([["worker-cloud-runner", "2.1.3", defaults]])
+    expect(of("provider-claude-max").workerModels[0].models[0]).toMatchObject({ modelId: "claude-fable-5-2", displayName: "Fable 5.2" })
+    // A configured model id has no name.
+    expect(of("provider-proxy").workerModels[0].models[0].displayName).toBe("")
+    // Codex lists its catalog with the efforts.
+    expect(of(MOCK_CODEX_CHATGPT_ID).workerModels[0].models[0]).toMatchObject({ modelId: "gpt-6.2-sol", supportedEfforts: ["low", "medium", "high", "xhigh"] })
     expect(of("provider-anthropic").workerIds).toEqual(["worker-eric-mbp"])
     expect(of("provider-claude-max").workerIds).toEqual(["worker-cloud-runner"])
+    // No worker uses it: no entry. eric-win's worker is offline: none either.
     expect(of("provider-legacy").workerIds).toEqual([])
+    expect(of("provider-legacy").workerModels).toEqual([])
     const created = await client.modelProviders.createProvider({ ...base, opusModel: "same", sonnetModel: "same" })
-    expect(created.models).toEqual(["fable", "same", "haiku"])
+    expect(created.workerModels).toEqual([])
     expect(created.workerIds).toEqual([])
+  })
+
+  it("list what each worker's CLI version offers with the same provider", async () => {
+    const T = Date.now()
+    const state = asOwner(seedState(T))
+    addProvidersDemo(state, T)
+    const { client } = backend(state)
+    const max = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
+    expect(max.workerModels.map((w) => [w.workerId, w.agentVersion, w.models[0].modelId])).toEqual([
+      ["worker-cloud-runner", "2.1.3", "claude-fable-5-2"],
+      ["worker-old-runner", "2.1.1", "claude-fable-5-1"],
+    ])
+    // late-runner hasn't reported what it offers with Anthropic yet.
+    const anthropic = await client.modelProviders.getProvider({ providerId: "provider-anthropic" })
+    expect(anthropic.workerIds).toContain("worker-late-runner")
+    expect(anthropic.workerModels.map((w) => w.workerId)).toEqual(["worker-eric-mbp"])
   })
 
   it("take an OAuth token instead of an endpoint, check it, and keep it when an update leaves it empty", async () => {
@@ -635,7 +665,7 @@ describe("model providers", () => {
       token: "sk-ant-oat01-0000-wxyz",
     })
     expect(created).toMatchObject({ credential: "oauth", tokenLast4: "wxyz", keyLast4: "", baseUrl: "", sonnetModel: "" })
-    expect(created.models).toEqual(["fable", "opus", "sonnet", "haiku"])
+    expect(created.workerModels).toEqual([])
     expect(JSON.stringify(await client.modelProviders.listProviders())).not.toContain("sk-ant-oat01")
     const update = { ...oauth, providerId: created.providerId, name: "Renamed", env: [{ name: "REGION" }] }
     await client.modelProviders.updateProvider(update)
@@ -661,7 +691,7 @@ describe("model providers", () => {
     })
   })
 
-  it("return the subscription's usage and resolved models, and drop resolutions of values no longer offered", async () => {
+  it("return the subscription's usage, and what its workers offer as its configuration changes", async () => {
     const state = asOwner(seedState())
     const { client } = backend(state)
     const max = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
@@ -671,17 +701,12 @@ describe("model providers", () => {
       ["seven_day_opus", "allowed"],
       ["seven_day_oauth_apps", "allowed"],
     ])
-    expect(max.resolvedModels.map((m) => [m.value, m.displayName])).toEqual([
-      ["fable", "Fable 5.2"],
-      ["opus", "Opus 5.5"],
-      ["sonnet", "Sonnet 5.5"],
-      ["haiku", "Haiku 5.5"],
-    ])
-    // Switched to an endpoint that maps opus to an id of its own: the opus entry goes.
+    expect(max.workerModels[0].models.map((m) => m.displayName)).toEqual(["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"])
+    // Switched to an endpoint that maps opus to an id of its own: the worker offers that id.
     state.providers.find((p) => p.providerId === "provider-claude-max")!.credential = "api"
     state.providers.find((p) => p.providerId === "provider-claude-max")!.opusModel = "own-opus"
     const after = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
-    expect(after.resolvedModels.map((m) => m.value)).toEqual(["fable", "sonnet", "haiku"])
+    expect(after.workerModels[0].models.map((m) => m.modelId)).toEqual(["claude-fable-5-2", "own-opus", "claude-sonnet-5-5", "claude-haiku-5-5"])
     expect(after.usage).toBeDefined()
   })
 
@@ -690,7 +715,7 @@ describe("model providers", () => {
     const state = asOwner(seedState(T))
     const { client } = createMockBackend({ state, latency: () => 0, now: () => T + 60_000, sessionTiming: { stepMs: 1, chunkMs: 1 } })
     // palace-builder has no worker of its own: the session goes to cloud-runner, which uses the subscription.
-    const session = await client.sessions.createSession({ projectId: "palace", locationIndex: 0, clientRequestId: "k", model: "opus" })
+    const session = await client.sessions.createSession({ projectId: "palace", locationIndex: 0, clientRequestId: "k", model: "claude-opus-5-5" })
     await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
     await vi.waitFor(async () => expect((await client.sessions.getSession({ sessionId: session.sessionId })).turnCount).toBe(1))
     expect((await client.sessions.getSession({ sessionId: session.sessionId })).leaseProviderId).toBe("provider-claude-max")
@@ -744,15 +769,16 @@ describe("model providers", () => {
     expect(state.providers.some((p) => p.providerId === "provider-proxy")).toBe(false)
   })
 
-  it("start a session with a model and effort a provider offers", async () => {
+  it("start a session with a model and effort, a model no worker offers too (it waits for one)", async () => {
     const { client } = backend(asOwner(seedState()))
     const create = (model: string, effort?: Effort) =>
       client.sessions.createSession({ projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID(), model, effort })
     const session = await create("proxy-sonnet-medium", "high")
     expect([session.agent, session.model, session.effort]).toEqual(["claude_code", "proxy-sonnet-medium", "high"])
     expect(await fieldOf(create(""))).toBe("config.model")
-    expect(await fieldOf(create("gpt-5"))).toBe("config.model")
-    expect(await fieldOf(create("opus", "huge" as Effort))).toBe("config.effort")
+    expect(await fieldOf(create("a b"))).toBe("config.model")
+    expect((await create("gpt-5")).model).toBe("gpt-5")
+    expect(await fieldOf(create("claude-opus-5-5", "huge" as Effort))).toBe("config.effort")
   })
 
   it("change a session's model and effort with a message, in place, refusing a model its lease's provider lacks", async () => {
@@ -762,7 +788,7 @@ describe("model providers", () => {
     Object.assign(session, { leased: true })
     // On devbox, whose worker uses the team proxy: "sonnet" is not among its models.
     expect(session.device).toBe("devbox")
-    const refused = client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m0", text: "hi", model: "sonnet" })
+    const refused = client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m0", text: "hi", model: "claude-sonnet-5-5" })
     await expect(refused).rejects.toMatchObject({ code: "failed_precondition", field: "model" })
     expect(await fieldOf(client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m0", text: "hi", model: "gpt-5" }))).toBe("model")
     expect(session.events.some((e) => e.kind === "input_accepted" && e.payloadJson.includes('"m0"'))).toBe(false)
@@ -782,7 +808,7 @@ describe("model providers", () => {
     const state = asOwner(seedState())
     const { client } = backend(state)
     // Not leased: a model no provider of devbox's worker offers makes it wait.
-    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m1", text: "go on", model: "sonnet" })
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m1", text: "go on", model: "claude-sonnet-5-5" })
     await vi.waitFor(async () =>
       expect((await client.sessions.getSession({ sessionId: "web-vite" })).queueReason).toBe("model_unavailable"),
     )
@@ -790,13 +816,13 @@ describe("model providers", () => {
 
   it.each([
     // Neither Claude Code nor a provider: the agent comes first.
-    ["agent_not_installed", { state: "not_installed" as const, wanted: false, providerId: "" }, "opus"],
+    ["agent_not_installed", { state: "not_installed" as const, wanted: false, providerId: "" }, "claude-opus-5-5"],
     // No provider, and the model wouldn't be offered anyway: the provider comes first.
     ["no_provider", { providerId: "" }, "gpt-5"],
     // The provider can't be read and doesn't offer the model: the model comes first.
-    ["model_unavailable", { providerId: "provider-legacy" }, "opus"],
+    ["model_unavailable", { providerId: "provider-legacy" }, "claude-opus-5-5"],
     // The provider can't be read and is full: the secrets come first.
-    ["provider_secrets_unreadable", { providerId: "provider-legacy" }, "sonnet"],
+    ["provider_secrets_unreadable", { providerId: "provider-legacy" }, "claude-sonnet-5-5"],
   ] as const)("say why a session waits, in the server's order (%s)", async (reason, agent, model) => {
     const state = asOwner(seedState())
     const legacy = state.providers.find((p) => p.providerId === "provider-legacy")!
@@ -815,7 +841,7 @@ describe("model providers", () => {
     const { client } = backend(state)
     // Another session holds the legacy provider's one lease.
     Object.assign(state.sessions.find((s) => s.sessionId === "web-vite")!, { leased: true, leaseProviderId: "provider-legacy" })
-    const session = await client.sessions.createSession({ projectId: "palace", locationIndex: 0, clientRequestId: "k", model: "sonnet" })
+    const session = await client.sessions.createSession({ projectId: "palace", locationIndex: 0, clientRequestId: "k", model: "claude-sonnet-5-5" })
     expect(session.device).toBe("palace-builder")
     local.agents = [mockAgent(Date.now(), agent)]
     state.sessions.find((s) => s.sessionId === session.sessionId)!.model = model
@@ -830,7 +856,7 @@ describe("model providers", () => {
     const { client } = backend(state)
     // eric-win's worker has no provider: another worker whose provider offers opus takes it.
     state.workers.find((w) => w.workerId === "worker-eric-win")!.online = true
-    const session = await client.sessions.createSession({ projectId: "toolbox", locationIndex: 0, clientRequestId: "k", model: "opus" })
+    const session = await client.sessions.createSession({ projectId: "toolbox", locationIndex: 0, clientRequestId: "k", model: "claude-opus-5-5" })
     expect(session.device).toBe("eric-win")
     expect(state.sessions.find((s) => s.sessionId === session.sessionId)?.local).toBeUndefined()
     await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
@@ -846,7 +872,7 @@ describe("model providers", () => {
     const win = state.workers.find((w) => w.workerId === "worker-eric-win")!
     win.online = true
     win.agents = [mockAgent(Date.now(), { providerId: "provider-anthropic" })]
-    const session = await client.sessions.createSession({ projectId: "toolbox", locationIndex: 0, clientRequestId: "k", model: "opus" })
+    const session = await client.sessions.createSession({ projectId: "toolbox", locationIndex: 0, clientRequestId: "k", model: "claude-opus-5-5" })
     expect(state.sessions.find((s) => s.sessionId === session.sessionId)?.local).toBe(true)
     win.agents = [mockAgent(Date.now(), { providerId: "" })]
     await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
@@ -957,7 +983,7 @@ describe("agents", () => {
     expect(agents.every((s) => s.parentSessionId === TEAM_MAIN_ID && s.agentInfo !== undefined)).toBe(true)
     expect(agents.find((s) => s.name === "e2e-flaky")).toMatchObject({ serverState: "queued", queueReason: "provider_unavailable" })
     // With their config, unlike the other listings.
-    expect(agents.find((s) => s.name === "docs-sweep")).toMatchObject({ model: "sonnet", permissionMode: "bypassPermissions" })
+    expect(agents.find((s) => s.name === "docs-sweep")).toMatchObject({ model: "claude-sonnet-5-5", permissionMode: "bypassPermissions" })
     expect(agents.find((s) => s.name === "bench-libvips")).toMatchObject({ serverState: "queued", queueReason: "unspecified" })
     expect(agents.find((s) => s.name === "bench-libvips")?.agentInfo?.preparing).toBe(true)
     await expectCode(client.sessions.listAgents({ parentSessionId: "agent-docs-sweep" }), "not_found")

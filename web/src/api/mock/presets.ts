@@ -33,8 +33,12 @@ import {
   addUnreadDemo,
   addWorkerDemo,
   forgetDisplayName,
+  holdModelReports,
   MOCK_CODEX_CHATGPT_ID,
+  offerNoModels,
   removeAgents,
+  removeLocalAgents,
+  takeWorkersOffline,
   type MockState,
 } from "./state"
 import { addWorkspacesDemo } from "./workspaces-demo"
@@ -57,6 +61,10 @@ export const MOCK_PRESETS = {
   queue: { apply: (state, now) => (addQueueDemo(state, now), addQueueEdges(state, now)) },
   worker: { apply: addWorkerDemo },
   noagents: { apply: (state) => removeAgents(state) },
+  localagentmissing: { apply: (state) => removeLocalAgents(state) },
+  workersoffline: { apply: takeWorkersOffline },
+  modelsreporting: { apply: (state) => holdModelReports(state) },
+  nooffers: { apply: (state) => offerNoModels(state) },
   agents: {
     apply: (state, now) => {
       addAgentsDemo(state, now)

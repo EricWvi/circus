@@ -22,24 +22,11 @@ func (o *ops) ProviderHasLease(ctx context.Context, providerID string, now int64
 }
 
 func (o *ops) SetCodexProviderReport(ctx context.Context, p store.Provider, r store.CodexProviderReport) (bool, error) {
-	if p.Kind != store.ProviderKindCodex || r.Catalog == nil && r.Usage == nil && r.Account == nil ||
+	if p.Kind != store.ProviderKindCodex || r.Usage == nil && r.Account == nil ||
 		p.Credential != store.ProviderCredentialCodexChatGPT && (r.Usage != nil || r.Account != nil) {
 		return false, store.ErrInvalid
 	}
-	var catalog, usage, account any
-	if r.Catalog != nil {
-		if r.CatalogAt <= 0 {
-			return false, invalid("the catalog needs an observation time")
-		}
-		if err := store.CheckCodexCatalog(*r.Catalog); err != nil {
-			return false, err
-		}
-		data, err := json.Marshal(r.Catalog)
-		if err != nil {
-			return false, err
-		}
-		catalog = string(data)
-	}
+	var usage, account any
 	if r.Usage != nil {
 		if err := store.CheckProviderUsage(*r.Usage); err != nil {
 			return false, err
@@ -68,17 +55,13 @@ func (o *ops) SetCodexProviderReport(ctx context.Context, p store.Provider, r st
 		clearObservations = r.Account.State != store.CodexLoggedIn
 	}
 	n, err := o.exec(ctx, `UPDATE providers SET
-		codex_catalog = CASE WHEN ?1 THEN NULL
-            WHEN ?2 IS NOT NULL AND codex_catalog_at <= ?10 THEN ?2 ELSE codex_catalog END,
-        codex_catalog_at = CASE WHEN ?1 THEN 0
-            WHEN ?2 IS NOT NULL AND codex_catalog_at <= ?10 THEN ?10 ELSE codex_catalog_at END,
 		usage = CASE WHEN ?1 THEN NULL
-			WHEN ?3 IS NOT NULL AND (usage IS NULL OR json_extract(usage, '$.observed_at') <= ?4) THEN ?3
+			WHEN ?2 IS NOT NULL AND (usage IS NULL OR json_extract(usage, '$.observed_at') <= ?3) THEN ?2
 			ELSE usage END,
-		codex_account = COALESCE(?5, codex_account),
-		codex_account_conn_id = CASE WHEN ?5 IS NOT NULL THEN ?6 ELSE codex_account_conn_id END
-		WHERE id = ?7 AND user_id = ?8 AND kind = 'codex' AND updated_at = ?9 AND credential = ?11`,
-		clearObservations, catalog, usage, usageObservedAt(r.Usage), account, r.ConnID, p.ID, p.UserID, p.UpdatedAt, r.CatalogAt, string(p.Credential))
+		codex_account = COALESCE(?4, codex_account),
+		codex_account_conn_id = CASE WHEN ?4 IS NOT NULL THEN ?5 ELSE codex_account_conn_id END
+		WHERE id = ?6 AND user_id = ?7 AND kind = 'codex' AND updated_at = ?8 AND credential = ?9`,
+		clearObservations, usage, usageObservedAt(r.Usage), account, r.ConnID, p.ID, p.UserID, p.UpdatedAt, string(p.Credential))
 	return n > 0, err
 }
 

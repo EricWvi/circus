@@ -38,10 +38,10 @@ const (
 	inheritedOAuth  = "sk-ant-oat01-circus-e2e-inherited-oauth"
 	customOneValue  = "circus-e2e-custom-one"
 	customTwoValue  = "circus-e2e-custom-two"
-	providerFable   = "provider-fable-model"
-	providerOpus    = "provider-opus-model"
-	providerSonnet  = "provider-sonnet-model"
-	providerHaiku   = "provider-haiku-model"
+	providerFable   = "claude-fable-5-2"
+	providerOpus    = claudeModel
+	providerSonnet  = "claude-sonnet-5-5"
+	providerHaiku   = "claude-haiku-5-5"
 	userSettingsKey = "sk-ant-api03-circus-e2e-user-settings-key"
 )
 
@@ -115,9 +115,7 @@ func (s *providerStack) startProviderWorker(extra ...string) *child {
 	return s.startWorker(append([]string{"ANTHROPIC_BASE_URL=" + s.front.url("inherited"), "ANTHROPIC_API_KEY=" + inheritedKey}, extra...)...)
 }
 
-// providerSpec is a provider on the front's endpoint with the four alias
-// models (so it offers those model ids, not the aliases) and two custom
-// variables.
+// providerSpec configures four model IDs and two custom variables on the front's endpoint.
 func (s *providerStack) providerSpec(name, endpoint string, scheme pb.Provider_ApiEndpoint_Scheme, key string) *pb.Provider {
 	return &pb.Provider{
 		Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE,
@@ -138,8 +136,8 @@ func (s *providerStack) create(spec *pb.Provider) *pb.Provider {
 	res, err := s.provs.CreateProvider(s.ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: spec}))
 	must(s.t, err)
 	p := res.Msg.GetProvider()
-	if got := strings.Join(p.GetModels(), " "); got != strings.Join([]string{providerFable, providerOpus, providerSonnet, providerHaiku}, " ") {
-		s.t.Fatalf("provider's models %q", got)
+	if len(p.GetWorkerModels()) != 0 {
+		s.t.Fatalf("new provider models = %v", p.GetWorkerModels())
 	}
 	return p
 }
@@ -151,6 +149,7 @@ func (s *providerStack) use(spec *pb.Provider) *pb.Provider {
 	if w := s.choose(p.GetProviderId()); !providerChosen(w, p.GetProviderId()) {
 		s.t.Fatalf("worker after choosing %s: %v", p.GetProviderId(), w)
 	}
+	s.waitProviderModel(p.GetProviderId(), providerOpus)
 	return p
 }
 
@@ -276,6 +275,7 @@ func TestClaudeProviderSchemes(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s.choose(c.provider.GetProviderId())
+			s.waitProviderModel(c.provider.GetProviderId(), c.want.Model)
 			sess := s.openConfig(&pb.SessionConfig{Model: c.want.Model, Effort: c.want.Effort})
 			w := sess.watch(0)
 			logOnFailure(t, w)
@@ -372,10 +372,8 @@ func TestClaudeProviderModelChange(t *testing.T) {
 	s := newProviderStack(t, main)
 	s.startProviderWorker()
 	one := s.use(s.providerSpec("one", "one", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey))
-	// The provider maps the opus alias to a model id: it does not offer
-	// "opus" itself. Without a same-machine worker offering the requested
-	// model, placement leaves the session remote and unpinned.
-	sess := s.openPlaced(&pb.SessionConfig{Model: "opus"}, "")
+	// No worker offers this ID, so the session starts remote and unpinned.
+	sess := s.openPlaced(&pb.SessionConfig{Model: "claude-opus-4-6"}, "")
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
@@ -397,6 +395,7 @@ func TestClaudeProviderModelChange(t *testing.T) {
 		}
 	}
 
+	s.waitProviderModel(one.GetProviderId(), providerSonnet)
 	must(t, sendModel(t, sess, "first model input", providerSonnet, proto.String("low")))
 	durableUntil(t, w, func(e *pb.SessionEvent) bool {
 		return e.GetKind() == pb.SessionEvent_KIND_RESULT && eventString(t, e, "result") == "First answer."

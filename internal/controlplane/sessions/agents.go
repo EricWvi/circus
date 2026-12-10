@@ -244,7 +244,7 @@ func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 	}
 	s.agents[workerID] = agentView{agents: wa}
 	wishes := !slices.Equal(wantedList(old.agents), wantedList(wa))
-	gained, lost, providers := false, false, false
+	gained, lost, providers, discoveryChanged := false, false, false, false
 	for _, k := range store.AgentKinds {
 		a, _ := old.agents.Get(k)
 		b, _ := wa.Get(k)
@@ -252,16 +252,15 @@ func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 			gained, lost = gained || b.Runs(), lost || a.Runs()
 		}
 		providers = providers || a.ProviderID != b.ProviderID
+		discoveryChanged = discoveryChanged || a.ProviderID != b.ProviderID || a.Status.Runs() != b.Status.Runs() ||
+			k == store.AgentCodex && (a.Status.State == "") != (b.Status.State == "")
 	}
 	if wishes {
 		s.pushWanted(workerID)
 	}
-	oldCodex, _ := old.agents.Get(store.AgentCodex)
-	codex, _ := wa.Get(store.AgentCodex)
-	if oldCodex.ProviderID != codex.ProviderID || oldCodex.Status.Runs() != codex.Status.Runs() ||
-		(oldCodex.Status.State == "") != (codex.Status.State == "") {
+	if discoveryChanged {
 		if c := s.codexWorker(workerID); c != nil {
-			c.codexDiscoveryDue = true
+			c.providersWantedDue = true
 			c.kickSender()
 		}
 	}

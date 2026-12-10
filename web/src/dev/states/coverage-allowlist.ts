@@ -300,12 +300,8 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "gap",
-    reason: "Model panel and project states the seed doesn't hold (aliases of Fable and Haiku, no models offered, no workers at all).",
+    reason: "Project states the seed doesn't hold (no workers at all, a replaced location).",
     keys: [
-      "models.aliasHint",
-      "models.aliases.fable",
-      "models.aliases.haiku",
-      "models.noModelsHint",
       "projects.noWorkersNotice",
       "projects.replacedHint",
       "projects.replacedMark",

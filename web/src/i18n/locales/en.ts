@@ -619,12 +619,12 @@ export const en = {
     noLocationsNotice: "This project has no locations yet, so sessions can't start. <settings>Add one in settings</settings>",
     locationOfflineNotice: "{{device}} is offline. A new session here waits until it is back online.",
     noAgentNotice:
-      "None of your workers has Claude Code installed, so new sessions wait until one does. <devices>Install it on Devices</devices>",
+      "None of your workers has Claude Code installed, so sessions can't start yet. <devices>Install it on Devices</devices>",
     noAgentLocalNotice:
-      "The worker on the machine of {{device}} doesn't have Claude Code installed, so new sessions here wait until it does. <devices>Install it on Devices</devices>",
+      "The worker on the machine of {{device}} doesn't have Claude Code installed, so new sessions here run on another of your workers. <devices>Install it on Devices</devices> to run them on this machine.",
     noAgentLocalNamedNotice:
-      "The worker on the machine of {{device}} ({{worker}}) doesn't have Claude Code installed, so new sessions here wait until it does. <devices>Install it on Devices</devices>",
-    noWorkersNotice: "You have no workers yet, so new sessions wait until one runs Claude Code. <devices>Add one on Devices</devices>",
+      "The worker on the machine of {{device}} ({{worker}}) doesn't have Claude Code installed, so new sessions here run on another of your workers. <devices>Install it on Devices</devices> to run them on this machine.",
+    noWorkersNotice: "You have no workers, so sessions can't start yet. <devices>Add one on Devices</devices>",
     allRevokedNotice:
       "The devices of this project's locations were removed, so sessions can't start. <settings>Add a location in settings</settings>",
     devicesNotReady: "Devices aren't available yet. Try again in a moment.",
@@ -705,18 +705,22 @@ export const en = {
       canceling: "Canceling",
       cancelFailed: "Couldn't cancel the login. Try again.",
     },
-    catalog: {
+    offers: {
       label: "Models",
       count_one: "{{count}} model",
       count_other: "{{count}} models",
-      show: "Show the models of {{name}}",
+      countSeparator: ": ",
+      show: "Show the models {{worker}} offers with {{name}}",
       default: "Default",
       efforts: "Efforts: ",
       defaultEffort: "{{effort}} (default)",
       tiers: "Service tiers: ",
       fastTier: "{{tier}} (fast)",
       noTiers: "Standard only",
-      none: "Codex reports the models once it runs with this provider.",
+      offline: "Offline; its models show once it connects.",
+      notReported: "Hasn't reported its models yet.",
+      agentState: "{{agent}}: {{state}}",
+      none: "Offers no model with this provider.",
       noneChatgpt: "Codex reports the models once the account is logged in.",
     },
     usage: {
@@ -931,13 +935,6 @@ export const en = {
     triggerLabel: "Model: {{model}}. Effort: {{effort}}. Change",
     model: "Model",
     effort: "Effort",
-    aliases: {
-      fable: "Fable",
-      opus: "Opus",
-      sonnet: "Sonnet",
-      haiku: "Haiku",
-    },
-    aliasHint: "Claude Code's default",
     unavailable: "Not offered now",
     efforts: {
       default: "Default",
@@ -954,6 +951,16 @@ export const en = {
     noModelsHint:
       "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on <devices>Devices</devices>.",
     noModelsReason: "No model to run it with. On Devices, install Claude Code on a worker and choose its provider first.",
+    offlineHint: "The workers that can run sessions here are offline. Their models show once one of them connects.",
+    reportingHint: "The workers that can run sessions here are reporting their models. They show in a moment.",
+    leaseOfflineHint: "The worker running this session is offline. Its models show once it reconnects.",
+    leaseReportingHint: "The worker running this session is reporting its models. They show in a moment.",
+    noneOfferedHint:
+      "The workers that can run sessions here offer no model with their providers. Check the providers on <devices>Devices</devices>.",
+    uncheckedNow: "Can't be checked now",
+    offlineReason: "No model to run it with until a worker that can run it connects.",
+    reportingReason: "Wait a moment: the workers are reporting their models.",
+    noneOfferedReason: "No model to run it with: the workers' providers offer none. Check them on Devices.",
     loadFailed: "Couldn't load the models.",
     modelGone: "That model is no longer offered. Choose another.",
     leaseProviderGone: "The provider this session runs with was deleted.",

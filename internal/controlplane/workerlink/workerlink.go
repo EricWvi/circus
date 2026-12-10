@@ -1263,7 +1263,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				return
 			}
 			if op, ok := admit(rid); ok {
-				read(rid, op, sc.CodexLaunchEnv(v.GetLaunchEnv))
+				read(rid, op, sc.WorkerLaunchEnv(v.GetLaunchEnv))
 			}
 		case *circusv1.WorkerUplink_CodexTunnelOpen:
 			if tunnelEnd == nil {
@@ -1312,6 +1312,10 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 		case *circusv1.WorkerUplink_CodexAccountUpdate:
 			if sc != nil && rid == 0 {
 				sc.CodexAccountUpdate(ctx, v.CodexAccountUpdate)
+			}
+		case *circusv1.WorkerUplink_ModelsReport:
+			if sc != nil {
+				sc.ReportModels(ctx, rid, v.ModelsReport)
 			}
 		case *circusv1.WorkerUplink_ProviderReport:
 			// One-way telemetry (request_id 0, no reply, no operation): the

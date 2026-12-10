@@ -20,19 +20,18 @@ const (
 	CodexMiniModel = "fake-codex-mini"
 )
 
-var codexModels = &pb.CodexModelCatalog{Models: []*pb.CodexModelCatalog_Model{
+var codexModels = []*pb.OfferedModel{
 	{ModelId: CodexModel, DisplayName: "Fake Codex", IsDefault: true,
 		SupportedEfforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", ServiceTiers: []string{"priority"}},
 	{ModelId: CodexMiniModel, DisplayName: "Fake Codex Mini",
 		SupportedEfforts: []string{"low", "medium"}, DefaultEffort: "low"},
-}}
+}
 
 // codexLink exposes unsolicited account commands, which have no request ID
 // for workerclient to route. It leaves every frame intact for wire handling.
 type codexLink struct {
 	wire.Conn
-	commands  chan *pb.CodexAccountCommand
-	providers chan []string
+	commands chan *pb.CodexAccountCommand
 }
 
 func (l *codexLink) ReadMessage(ctx context.Context) ([]byte, error) {
@@ -79,7 +78,7 @@ func (w *worker) dialCodex(opts wc.Options) (*connection, wc.Events, error) {
 func (w *worker) accept(ctx context.Context, raw wire.Conn, opts wc.Options) (*connection, wc.Events, error) {
 	var codex *codexLink
 	if w.opts.EnableCodex {
-		codex = &codexLink{Conn: raw, commands: make(chan *pb.CodexAccountCommand, wc.MaxQueued), providers: make(chan []string, 1)}
+		codex = &codexLink{Conn: raw, commands: make(chan *pb.CodexAccountCommand, wc.MaxQueued)}
 		raw = codex
 	}
 	c, err := wc.Accept(ctx, raw, opts)
@@ -89,24 +88,43 @@ func (w *worker) accept(ctx context.Context, raw wire.Conn, opts wc.Options) (*c
 	return w.attach(ctx, c, codex)
 }
 
-func (w *worker) runCodex(ctx context.Context, l *connection) {
+func (w *worker) runProviders(ctx context.Context, l *connection, wants <-chan []*pb.WorkerEvent_ProvidersWanted_Want) {
+	var commands <-chan *pb.CodexAccountCommand
+	if l.codex != nil {
+		commands = l.codex.commands
+	}
 	pending := make(map[string]string) // Provider ID to login ID, for this attachment.
 	success := w.opts.CodexLoginSuccess
+	reported := make(map[string]int64)
 	for {
 		var err error
 		select {
 		case <-ctx.Done():
 			return
-		case ids := <-l.codex.providers:
-			for _, id := range ids {
-				if pending[id] != "" {
-					continue
+		case providers := <-wants:
+			active := make(map[string]bool, len(providers))
+			for _, want := range providers {
+				id := want.GetProviderId()
+				active[id] = true
+				switch want.GetKind() {
+				case pb.Provider_KIND_CLAUDE_CODE:
+					err = w.discoverClaude(ctx, l.c, want)
+				case pb.Provider_KIND_CODEX:
+					if pending[id] == "" && reported[id] != want.GetProviderUpdatedAtUnixMs() {
+						reported[id], err = w.discoverCodex(ctx, l.c, id)
+					}
 				}
-				if err = w.discoverCodex(ctx, l.c, id); err != nil {
-					break
+				if err != nil && ctx.Err() == nil {
+					w.log.Warn("provider discovery failed", "provider_id", id, "error", err)
 				}
 			}
-		case cmd := <-l.codex.commands:
+			for id := range reported {
+				if !active[id] {
+					delete(reported, id)
+				}
+			}
+			continue
+		case cmd := <-commands:
 			err = w.codexAccountCommand(ctx, l.c, cmd, pending)
 		case op, ok := <-success:
 			if !ok {
@@ -121,7 +139,7 @@ func (w *worker) runCodex(ctx context.Context, l *connection) {
 				w.codexAccounts[id] = true
 				err = sendCodexLogin(ctx, l.c, id, op, pb.CodexLogin_STATE_SUCCEEDED, fakeCodexAccount(true), "")
 				if err == nil {
-					err = w.discoverCodex(ctx, l.c, id)
+					reported[id], err = w.discoverCodex(ctx, l.c, id)
 				}
 				break
 			}
@@ -132,7 +150,7 @@ func (w *worker) runCodex(ctx context.Context, l *connection) {
 	}
 }
 
-func codexLaunchEnv(ctx context.Context, c *wc.Client, id string) (*pb.SessionReply_LaunchEnv, error) {
+func workerLaunchEnv(ctx context.Context, c *wc.Client, id string) (*pb.SessionReply_LaunchEnv, error) {
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
 	op, err := c.Open(ctx, &pb.WorkerUplink{
@@ -155,18 +173,15 @@ func fakeCodexAccount(loggedIn bool) *pb.CodexAccount {
 	return &pb.CodexAccount{State: pb.CodexAccount_STATE_LOGGED_IN, Email: "codex@example.test", Plan: "plus"}
 }
 
-func (w *worker) discoverCodex(ctx context.Context, c *wc.Client, id string) error {
-	env, err := codexLaunchEnv(ctx, c, id)
+func (w *worker) discoverCodex(ctx context.Context, c *wc.Client, id string) (int64, error) {
+	env, err := workerLaunchEnv(ctx, c, id)
 	if err != nil || env == nil {
-		return err
+		return 0, err
 	}
 	report := &pb.CodexProviderReport{ProviderId: id, ProviderUpdatedAtUnixMs: env.GetProviderUpdatedAtUnixMs()}
-	if env.CodexApiKey != nil {
-		report.Catalog = codexModels
-	} else {
+	if env.CodexApiKey == nil {
 		report.Account = fakeCodexAccount(w.codexAccounts[id])
 		if w.codexAccounts[id] {
-			report.Catalog = codexModels
 			now := w.opts.Clock.Now()
 			report.Usage = &pb.ProviderUsage{Windows: []*pb.ProviderUsage_Window{
 				{Name: "five_hour", CodexLimitId: "codex", DurationMinutes: 300, Utilization: 0.25, ResetsAtUnixMs: now.Add(5 * time.Hour).UnixMilli()},
@@ -174,7 +189,16 @@ func (w *worker) discoverCodex(ctx context.Context, c *wc.Client, id string) err
 			}}
 		}
 	}
-	return sendCodex(ctx, c, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexProviderReport{CodexProviderReport: report}})
+	if report.Account != nil {
+		if err := sendCodex(ctx, c, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexProviderReport{CodexProviderReport: report}}); err != nil {
+			return 0, err
+		}
+	}
+	var models []*pb.OfferedModel
+	if env.CodexApiKey != nil || w.codexAccounts[id] {
+		models = codexModels
+	}
+	return env.GetProviderUpdatedAtUnixMs(), sendModels(ctx, c, env, AgentVersion, models)
 }
 
 func (w *worker) codexAccountCommand(ctx context.Context, c *wc.Client, cmd *pb.CodexAccountCommand, pending map[string]string) error {
@@ -186,7 +210,7 @@ func (w *worker) codexAccountCommand(ctx context.Context, c *wc.Client, cmd *pb.
 		delete(pending, id)
 		return sendCodexLogin(ctx, c, id, op, pb.CodexLogin_STATE_CANCELED, nil, "")
 	}
-	env, err := codexLaunchEnv(ctx, c, id)
+	env, err := workerLaunchEnv(ctx, c, id)
 	if err != nil {
 		return err
 	}
@@ -212,7 +236,13 @@ func (w *worker) codexAccountCommand(ctx context.Context, c *wc.Client, cmd *pb.
 	default:
 		return nil
 	}
-	return sendCodexAccount(ctx, c, update)
+	if err := sendCodexAccount(ctx, c, update); err != nil {
+		return err
+	}
+	if result := update.GetLogoutResult(); result != nil && result.GetError() == "" {
+		return sendModels(ctx, c, env, AgentVersion, nil)
+	}
+	return nil
 }
 
 func sendCodexLogin(ctx context.Context, c *wc.Client, id, op string, state pb.CodexLogin_State, account *pb.CodexAccount, diagnostic string) error {

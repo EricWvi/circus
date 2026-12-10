@@ -29,7 +29,7 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 	must(errProject)
 	must(useTestProvider(ctx, d, "u1", "w1", now))
 	for _, id := range []string{"s1", "keep"} {
-		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, DefaultDeviceID: "d1", Model: "opus", CreatedAt: now}, nil, 10); err != nil {
+		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, DefaultDeviceID: "d1", Model: "claude-opus-5-5", CreatedAt: now}, nil, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,12 +86,15 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 }
 
 // useTestProvider gives user's worker a Claude Code provider that offers
-// the "opus" alias.
+// the fixture's model.
 func useTestProvider(ctx context.Context, d store.Store, user, worker string, now int64) error {
 	if _, err := d.CreateProvider(ctx, store.Provider{ID: "prov", UserID: user, Name: "Provider", Kind: store.ProviderKindClaudeCode,
 		Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, Secrets: []byte("sealed"), CreatedAt: now, UpdatedAt: now}); err != nil {
 		return err
 	}
-	_, err := d.SetWorkerAgentProvider(ctx, user, worker, store.AgentClaudeCode, "prov")
+	if _, err := d.SetWorkerAgentProvider(ctx, user, worker, store.AgentClaudeCode, "prov"); err != nil {
+		return err
+	}
+	_, err := d.SetWorkerProviderModels(ctx, worker, "prov", now, "test", []store.OfferedModel{{ModelID: "claude-opus-5-5"}}, now)
 	return err
 }

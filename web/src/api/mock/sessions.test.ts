@@ -63,7 +63,7 @@ describe("mock sessions", () => {
 
   it("answers a message with streamed text and a tool call, as the server streams them", async () => {
     const { client } = mock()
-    const session = await client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
+    const session = await client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
     expect(session.title).toBe("")
     const sent = await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "c1", text: "hello" })
     const events = await watchUntil(client, session.sessionId, has("result"))
@@ -539,7 +539,7 @@ describe("mock background tasks", () => {
 
   it("starts two background Bash tasks whose output grows live: one completes, one fails", async () => {
     const { client } = backend(3)
-    const s = await client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
+    const s = await client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
     await client.sessions.sendMessage({ sessionId: s.sessionId, clientMsgId: "c1", text: "Run them in the background" })
     const events = await watchUntil(client, s.sessionId, has("bgtask_ended", 2))
     const starts = events.filter((e) => e.kind === "bgtask_started")
@@ -568,7 +568,7 @@ describe("mock background tasks", () => {
 
   it("stops a running task as the CLI does: its end, the stop's note and a short reply; then it is not found", async () => {
     const { client } = backend(10_000)
-    const s = await client.sessions.createSession({ model: "opus", projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
+    const s = await client.sessions.createSession({ model: "claude-opus-5-5", projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
     await client.sessions.sendMessage({ sessionId: s.sessionId, clientMsgId: "c1", text: "background please" })
     const first = await watchUntil(client, s.sessionId, has("result"))
     const taskId = String(payload(first.find((e) => e.kind === "bgtask_started")!).task_id)
@@ -646,7 +646,7 @@ describe("mock SDK notices", () => {
     const t = await ask("hello")
     expect(t.context).toEqual({
       model: "claude-opus-5-5",
-      selectedModel: "opus",
+      selectedModel: "claude-opus-5-5",
       usedTokens: expect.any(Number),
       maxTokens: 1_000_000,
       compactAtTokens: 967_000,

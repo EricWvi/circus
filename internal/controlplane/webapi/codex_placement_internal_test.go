@@ -52,21 +52,27 @@ func TestCodexAgentPlacement(t *testing.T) {
 	}}
 
 	for _, tc := range []struct {
-		provider, bound string
-		local           bool
+		provider, bound, effort string
+		local                   bool
 	}{
-		{"local-api", "", true},
-		{"remote-api", "", false},
-		{"chatgpt-near", "near", true},
-		{"chatgpt-far", "far", false},
-		{"chatgpt-foreign", "foreign", false},
+		{"local-api", "", "low", true},
+		{"local-api", "", "high", false},
+		{"remote-api", "", "low", false},
+		{"chatgpt-near", "near", "low", true},
+		{"chatgpt-far", "far", "low", false},
+		{"chatgpt-foreign", "foreign", "low", false},
 	} {
-		t.Run(tc.provider, func(t *testing.T) {
+		t.Run(tc.provider+"/"+tc.effort, func(t *testing.T) {
 			p := store.Provider{ID: tc.provider, Kind: store.ProviderKindCodex, Credential: store.ProviderCredentialCodexAPIKey}
 			if tc.bound != "" {
 				p.Credential, p.CodexWorkerID = store.ProviderCredentialCodexChatGPT, tc.bound
 			}
-			if local, err := placeCodexAgent(t.Context(), ops, device, p); err != nil || local != tc.local {
+			for _, worker := range []string{"near", "far", "foreign"} {
+				p.WorkerModels = append(p.WorkerModels, store.WorkerModels{
+					WorkerID: worker, Models: []store.OfferedModel{{ModelID: "model", SupportedEfforts: []string{"low"}}},
+				})
+			}
+			if local, err := placeCodexAgent(t.Context(), ops, device, p, "model", tc.effort); err != nil || local != tc.local {
 				t.Fatalf("local = %t, error = %v, want local = %t", local, err, tc.local)
 			}
 		})

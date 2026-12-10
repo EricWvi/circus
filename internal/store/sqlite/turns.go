@@ -136,8 +136,14 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 		}
 		offers := func(model string) bool {
 			return slices.ContainsFunc(providers, func(p store.Provider) bool {
+				workers := p.WorkerIDs
+				if s.PinnedWorkerID != "" && slices.Contains(workers, s.PinnedWorkerID) {
+					workers = []string{s.PinnedWorkerID}
+				} else if s.PinnedWorkerID != "" {
+					return false
+				}
 				return p.Kind == store.ProviderKind(s.Agent) && (s.AgentInfo.ProviderID == "" || p.ID == s.AgentInfo.ProviderID) &&
-					p.Offers(model) && len(p.WorkerIDs) > 0 && (s.PinnedWorkerID == "" || slices.Contains(p.WorkerIDs, s.PinnedWorkerID))
+					p.OffersAny(model, workers)
 			})
 		}
 		if in.Kind == store.InputUser {
@@ -224,12 +230,19 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 				return out, err
 			}
 		}
-		if in.Model != nil && s.LeaseProviderID != "" {
+		if (in.Model != nil || in.Effort != nil && s.Agent == store.AgentCodex) && s.LeaseProviderID != "" {
 			p, err := o.GetProvider(ctx, s.UserID, s.LeaseProviderID, in.CreatedAt)
 			if err != nil {
 				return out, err
 			}
-			if !p.Offers(*in.Model) {
+			model, effort := s.Model, s.Effort
+			if in.Model != nil {
+				model = *in.Model
+			}
+			if in.Effort != nil {
+				effort = *in.Effort
+			}
+			if !p.OffersOn(s.LeaseWorkerID, model, effort) {
 				return out, store.ErrModelNotOffered
 			}
 		}

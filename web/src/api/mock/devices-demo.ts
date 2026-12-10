@@ -11,6 +11,7 @@ import {
   MOCK_AGENT_VERSION,
   MOCK_CODEX_CATALOG,
   MOCK_CODEX_CHATGPT_ID,
+  MOCK_OLD_AGENT_VERSION,
   mockAgent,
   mockCodexAgent,
   SEED_OWNER_ID,
@@ -45,8 +46,6 @@ function provider(now: number, fields: Partial<MockProvider> & Pick<MockProvider
     secretsUnreadable: false,
     createdAtUnixMs: now - 3 * DAY,
     updatedAtUnixMs: now - 3 * DAY,
-    resolvedModels: [],
-    resolvedAtUnixMs: 0,
     ...fields,
   }
 }
@@ -69,12 +68,45 @@ const codexWindow = (name: string, utilization: number, resetsAtUnixMs: number, 
  * is offline and reported Codex when it was last online); a Codex API key
  * whose catalog hasn't been read and whose secret can't be read; a Claude
  * subscription at its five-hour limit, with Sonnet's weekly window and one
- * without a reset time; and an OAuth token that can't be read.
+ * without a reset time; and an OAuth token that can't be read. eric-mbp's
+ * Codex uses ChatGPT Plus. Three workers join: old-runner, whose older
+ * Claude Code offers another Fable with the Claude subscription than
+ * cloud-runner's, and whose Codex offers nothing with the unreadable key;
+ * late-runner, which hasn't reported what it offers with Anthropic yet; and
+ * stale-runner, whose outdated Claude Code reports nothing with Anthropic.
  */
 export function addProvidersDemo(state: MockState, now: number) {
   const win = state.workers.find((w) => w.owner === SEED_OWNER_ID && w.workerId === "worker-eric-win")
   if (win && !win.agents.some((a) => a.agent === "codex")) {
     win.agents.push(mockCodexAgent(win.lastSeenUnixMs, { providerId: MOCK_CHATGPT_OFFLINE_ID }))
+  }
+  const mbpCodex = state.workers
+    .find((w) => w.owner === SEED_OWNER_ID && w.workerId === "worker-eric-mbp")
+    ?.agents.find((a) => a.agent === "codex")
+  if (mbpCodex) mbpCodex.providerId = "provider-chatgpt-plus"
+  const online = { online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64" }
+  const old = { installedVersion: MOCK_OLD_AGENT_VERSION, targetVersion: MOCK_OLD_AGENT_VERSION, wantedVersion: MOCK_OLD_AGENT_VERSION }
+  if (!state.workers.some((w) => w.workerId === "worker-old-runner")) {
+    state.workers.push(
+      worker({
+        ...online,
+        name: "old-runner",
+        agents: [
+          mockAgent(now - 20 * MINUTE, { ...old, providerId: "provider-claude-max" }),
+          mockCodexAgent(now - 20 * MINUTE, { providerId: "provider-codex-staging" }),
+        ],
+      }),
+      {
+        ...worker({ ...online, name: "late-runner", agents: [mockAgent(now, { providerId: "provider-anthropic" })] }),
+        modelsUnreported: ["claude_code"],
+      },
+      // Behind its build's version: it runs no session, so it reports no model.
+      worker({
+        ...online,
+        name: "stale-runner",
+        agents: [mockAgent(now, { state: "outdated", installedVersion: MOCK_OLD_AGENT_VERSION, providerId: "provider-anthropic" })],
+      }),
+    )
   }
   const chatgpt = (fields: Partial<MockProvider> & Pick<MockProvider, "providerId" | "name">) =>
     provider(now, { credential: "codex_chatgpt", codexWorkerId: "worker-eric-mbp", ...fields })

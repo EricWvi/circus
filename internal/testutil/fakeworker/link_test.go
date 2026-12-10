@@ -45,6 +45,7 @@ type fakeLink struct {
 	calls            []*pb.SubmitCall
 	releases         []pb.ReleaseLease_Reason
 	states           []*pb.ProviderReport
+	models           []*pb.ModelsReport
 
 	// env is the launch environment GetLaunchEnv returns.
 	env []*pb.SessionReply_LaunchEnv_Var
@@ -159,6 +160,14 @@ func (f *fakeLink) serve(w http.ResponseWriter, r *http.Request) {
 			down.Payload = sessionReply(f.session(up.GetSession()))
 		case up.GetSubmitCall() != nil:
 			down.Payload = &pb.WorkerDownlink_CallUpdate{CallUpdate: f.submit(up.GetSubmitCall())}
+		case up.GetModelsReport() != nil:
+			if up.GetRequestId() != 0 {
+				panic("models report with a request id")
+			}
+			f.mu.Lock()
+			f.models = append(f.models, up.GetModelsReport())
+			f.mu.Unlock()
+			continue
 		case up.GetProviderReport() != nil:
 			// One-way: recorded, never answered.
 			if up.GetRequestId() != 0 {
@@ -188,7 +197,7 @@ func (f *fakeLink) session(req *pb.SessionRequest) *pb.SessionReply {
 	case *pb.SessionRequest_AcquireLease:
 		return &pb.SessionReply{Result: &pb.SessionReply_Lease_{Lease: &pb.SessionReply_Lease{
 			Epoch: 1, ClaudeSessionId: "claude-1", LedgerPath: f.ledgerPath,
-			Config: &pb.SessionConfig{Model: "sonnet", DefaultDevice: linkDevice, Cwds: []*pb.SessionConfig_Cwd{{Device: linkDevice, Cwd: linkCwd}}},
+			Config: &pb.SessionConfig{Model: SonnetModel, DefaultDevice: linkDevice, Cwds: []*pb.SessionConfig_Cwd{{Device: linkDevice, Cwd: linkCwd}}},
 		}}}
 	case *pb.SessionRequest_GetLaunchEnv:
 		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{ProviderId: "p1", Env: f.env}}}

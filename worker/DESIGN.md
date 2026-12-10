@@ -299,31 +299,29 @@ the session ends with ERROR.
   CLI reject the worker's API-key authentication. Machine settings such as
   `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, `API_TIMEOUT_MS`,
   `CLAUDE_CODE_ENABLE_TASKS`, and `MCP_CONNECTION_NONBLOCKING` still apply.
-- The model: `SessionConfig.model`, always set (a model id the provider
-  offers, or an alias such as `opus` that the provider's
-  `ANTHROPIC_DEFAULT_*_MODEL` variables may map), is passed as it is, so no
-  `model` in a settings file chooses it.
+- The model: the real model ID in `SessionConfig.model` is passed to the
+  CLI as is, so no `model` in a settings file chooses it.
 - The effort: `SessionConfig.effort` (`low`, `medium`, `high`, `xhigh` or
   `max`) is passed as the SDK's `effort`; an empty one passes none and the
   CLI uses its default. A level the SDK does not know (only a newer control
   plane could send one) is logged and not passed either.
-- What the CLI learns about the provider goes to the control plane as a
-  one-way ProviderReport uplink (request_id 0, no reply, no operation
-  slot) carrying the session id and lease epoch. The control plane stamps
-  usage and model resolution with its own clock upon receipt. Reports are
-  sent over `WorkerLink.report` only while connected, never
-  queued, retried or waited for; a report the link cannot take now (not
-  connected, its send queue full) is dropped and logged at debug. After
-  every CLI start, `supportedModels()` once (it answers without a prompt,
-  so the first turn's input is not held up): each row whose value is one
-  of the provider's models (from the launch environment) with its
-  `resolvedModel` as the model id and its description up to `" · "` as the
-  display name, else the model id (a failure, or an answer that is not a
-  list, is logged and nothing is reported); and on every
-  `rate_limit_event` whose `rate_limit_info.unifiedWindows` (not in the
-  SDK's types) has windows, each window by its name with its utilization,
-  `resetsAt` (Unix seconds) in milliseconds and its status. Entries past
-  the protocol's limits are left out (`src/runner/provider-state.ts`).
+- On every `rate_limit_event` with unified windows, `ProviderReport`
+  carries those windows and the session's lease epoch. After each CLI
+  start, `supportedModels()` answers independently of the first input.
+  `ModelsReport` carries the resulting offers, the CLI version, and the
+  provider ID and configuration version from `GetLaunchEnv`. Both reports
+  are one-way and best effort on the ready connection.
+- When `ProvidersWanted` gives a different reported CLI version, the
+  worker probes the provider in a temporary directory under its state
+  directory. The probe uses the session launch environment and runs
+  `supportedModels()` without submitting a prompt. The CLI uses the aliases
+  fable, opus, sonnet and haiku as row values even with provider overrides.
+  Read them in that order and keep each resolved model ID as returned, including
+  its context suffix. The display name
+  comes from the description before `" · "`, the row's display name, or
+  the ID. Offers are distinct by ID. A configuration change cancels the
+  previous probe before starting another for the same provider. A failed
+  probe waits for another `ProvidersWanted`.
 - Each result and compaction boundary triggers a local context summary.
   The read runs independently of turn completion and can finish after ENDED.
   Each CLI numbers snapshots at request time and live estimates at publication.

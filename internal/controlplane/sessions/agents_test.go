@@ -179,8 +179,14 @@ func TestAgentsWantedEveryAttach(t *testing.T) {
 	wantWishes(t, wanted(t, ev))
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if e, err := ev2.NextEvent(ctx); err == nil {
-		t.Fatalf("another worker got %v", e)
+	for {
+		e, err := ev2.NextEvent(ctx)
+		if err != nil {
+			break
+		}
+		if e.GetProvidersWanted() == nil {
+			t.Fatalf("another worker got %v", e)
+		}
 	}
 	// The same wish again is no change: nothing is pushed.
 	f.wish(0, false, "")

@@ -220,7 +220,7 @@ func TestSessionProjectMigration(t *testing.T) {
 	must(useTestProvider(ctx, d, "owner", "worker", 10))
 	for i, outcome := range []store.TurnOutcome{store.TurnCompleted, store.TurnInterrupted, store.TurnError, store.TurnStopped} {
 		id := fmt.Sprintf("new%d", i)
-		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "owner", ProjectID: "new-project", ClaudeSessionID: id, DefaultDeviceID: "device", Model: "opus", CreatedAt: 10}, nil, 100); err != nil {
+		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "owner", ProjectID: "new-project", ClaudeSessionID: id, DefaultDeviceID: "device", Model: "claude-opus-5-5", CreatedAt: 10}, nil, 100); err != nil {
 			t.Fatal(err)
 		}
 		lease, err := d.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: "worker", BootID: "boot", ConnID: "conn", Now: 10, ExpiresAt: 100})

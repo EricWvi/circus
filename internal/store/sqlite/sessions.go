@@ -68,7 +68,9 @@ const sessionCols = `name, parent_session_id, agent_provider_id, agent_path, age
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''),
+	COALESCE((SELECT l.holder_worker_id FROM session_leases l WHERE l.session_id = sessions.session_id
+		AND l.provider_id <> '' AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -87,7 +89,7 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
+		&x.LeaseProviderID, &x.LeaseWorkerID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
 		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
 		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
 		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
@@ -1217,12 +1219,11 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	if p.Kind != store.ProviderKind(s.Agent) {
 		return "", store.ErrProviderUnavailable
 	}
-	if s.Agent == store.AgentCodex && (!p.OffersEffort(s.Model, s.Effort) ||
-		p.Credential == store.ProviderCredentialCodexChatGPT && (p.CodexWorkerID != r.WorkerID ||
-			p.CodexAccount.State != store.CodexLoggedIn || p.CodexAccountConnID != r.ConnID)) {
+	if s.Agent == store.AgentCodex && p.Credential == store.ProviderCredentialCodexChatGPT && (p.CodexWorkerID != r.WorkerID ||
+		p.CodexAccount.State != store.CodexLoggedIn || p.CodexAccountConnID != r.ConnID) {
 		return "", store.ErrProviderUnavailable
 	}
-	if !p.Offers(s.Model) {
+	if !p.OffersOn(r.WorkerID, s.Model, s.Effort) {
 		return "", fmt.Errorf("%w: provider %q", store.ErrModelNotOffered, id)
 	}
 	if p.MaxSessions == 0 {

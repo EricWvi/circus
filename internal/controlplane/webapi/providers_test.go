@@ -46,10 +46,6 @@ func oauthToken(token string) *circusv1.Provider_Oauth {
 	return &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{Token: token}}
 }
 
-// fakeModels are the models fakeProvider offers.
-var fakeModels = []string{"fable-fake", "opus-fake", "sonnet-fake", "haiku"}
-
-// choose chooses provider id for the Claude Code of worker.
 func (c *client) choose(t *testing.T, worker, id string) (*circusv1.Worker, error) {
 	t.Helper()
 	resp, err := c.machines.SetWorkerAgentProvider(t.Context(), connect.NewRequest(&circusv1.SetWorkerAgentProviderRequest{
@@ -145,8 +141,8 @@ func TestProviderCRUD(t *testing.T) {
 		ProviderId: created.GetProviderId(), Name: "Gateway", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
 		Credential: &circusv1.Provider_Api{Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
 			KeyLast4: "6789", FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"}},
-		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
-		MaxSessions: 2, Models: fakeModels,
+		Env:             []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
+		MaxSessions:     2,
 		CreatedAtUnixMs: h.clock.Load(), UpdatedAtUnixMs: h.clock.Load(),
 	}
 	if !proto.Equal(created, want) {
@@ -188,8 +184,7 @@ func TestProviderCRUD(t *testing.T) {
 	}
 
 	// Update: an empty key keeps the stored key, a variable without a value
-	// keeps its value, and a new value replaces it; models follow the
-	// alias models.
+	// keeps its value, and a new value replaces it.
 	h.clock.Add(10)
 	up := fakeProvider("Gateway")
 	up.ProviderId, up.GetApi().Key, up.GetApi().HaikuModel = created.GetProviderId(), "", "haiku-fake"
@@ -200,7 +195,7 @@ func TestProviderCRUD(t *testing.T) {
 	}
 	if updated.GetApi().GetKeyLast4() != "6789" || updated.GetUpdatedAtUnixMs() != h.clock.Load() ||
 		len(updated.GetEnv()) != 2 || updated.GetEnv()[0].GetValueLast4() != "-set" || updated.GetEnv()[1].GetValueLast4() != "XYZW" ||
-		!slices.Equal(updated.GetModels(), []string{"fable-fake", "opus-fake", "sonnet-fake", "haiku-fake"}) ||
+		len(updated.GetWorkerModels()) != 0 ||
 		!slices.Equal(updated.GetWorkerIds(), []string{"w1", "w2"}) {
 		t.Fatalf("updated %v", updated)
 	}
@@ -454,9 +449,9 @@ func TestProviderOAuth(t *testing.T) {
 	created := super.mustProvider(t, in)
 	want := &circusv1.Provider{
 		ProviderId: created.GetProviderId(), Name: "Subscription", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
-		Credential:  &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{TokenLast4: "QRST"}},
-		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
-		MaxSessions: 2, Models: []string{"fable", "opus", "sonnet", "haiku"},
+		Credential:      &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{TokenLast4: "QRST"}},
+		Env:             []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
+		MaxSessions:     2,
 		CreatedAtUnixMs: h.clock.Load(), UpdatedAtUnixMs: h.clock.Load(),
 	}
 	if !proto.Equal(created, want) {
@@ -485,7 +480,7 @@ func TestProviderOAuth(t *testing.T) {
 	wantField(t, err, connect.CodeInvalidArgument, "api.key")
 	toAPI.GetApi().Key = fakeKey
 	got, err = super.updateProvider(t, toAPI, nil)
-	if err != nil || got.GetApi().GetKeyLast4() != "6789" || !slices.Equal(got.GetModels(), fakeModels) {
+	if err != nil || got.GetApi().GetKeyLast4() != "6789" || len(got.GetWorkerModels()) != 0 {
 		t.Fatalf("to api %v, %v", got, err)
 	}
 	// An endpoint's ANTHROPIC_* variable does not come along to a token.
@@ -531,13 +526,15 @@ func TestProviderOAuth(t *testing.T) {
 	wantField(t, err, connect.CodeInvalidArgument, "oauth.token")
 }
 
-// TestProviderReportsShown: the usage and resolved models CLIs reported
-// are shown, the resolved models only for values the provider still
-// offers, in the order of its models; neither moves updated_at.
 func TestProviderReportsShown(t *testing.T) {
 	h, super := newHarness(t)
+	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
+	h.addWorker(t, localWorker{id: "w2", machine: "m2"})
+	h.addWorker(t, localWorker{id: "w3", machine: "m3"})
 	p := super.mustProvider(t, fakeProvider("Gateway"))
-	if p.GetUsage() != nil || p.GetResolvedModels() != nil || p.GetResolvedAtUnixMs() != 0 {
+	super.mustChoose(t, "w1", p.GetProviderId())
+	super.mustChoose(t, "w3", p.GetProviderId())
+	if p.GetUsage() != nil || len(p.GetWorkerModels()) != 0 {
 		t.Fatalf("reports before any: %v", p)
 	}
 	ctx := t.Context()
@@ -548,13 +545,24 @@ func TestProviderReportsShown(t *testing.T) {
 	if _, err := h.st.SetProviderUsage(ctx, p.GetProviderId(), usage); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.st.SetProviderResolvedModels(ctx, p.GetProviderId(), []store.ResolvedModel{
-		{Value: "haiku", ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
-		{Value: "opus-fake", ModelID: "opus-fake", DisplayName: "opus-fake"},
-	}, 3000); err != nil {
-		t.Fatal(err)
+	models := []store.OfferedModel{{ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"}, {ModelID: "opus-fake"}}
+	for _, worker := range []string{"w2", "w3", "w1"} {
+		ok, err := h.st.SetWorkerProviderModels(ctx, worker, p.GetProviderId(), p.GetUpdatedAtUnixMs(), "test", models, 3000)
+		if err != nil || !ok {
+			t.Fatalf("report models for %s: %v, %v", worker, ok, err)
+		}
 	}
+	h.mu.Lock()
+	h.workers["w2"] = true // attached but using a different provider
+	h.mu.Unlock()
 	got, err := super.getProvider(t, p.GetProviderId())
+	if err != nil || len(got.GetWorkerModels()) != 0 {
+		t.Fatalf("reports without attached users of the provider = %v, %v", got, err)
+	}
+	h.mu.Lock()
+	h.workers["w1"] = true
+	h.mu.Unlock()
+	got, err = super.getProvider(t, p.GetProviderId())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -562,19 +570,18 @@ func TestProviderReportsShown(t *testing.T) {
 		{Name: "five_hour", Utilization: 0.5, ResetsAtUnixMs: 2000, Status: circusv1.ProviderUsage_Window_STATUS_ALLOWED_WARNING},
 		{Name: "seven_day", Utilization: 0.25},
 	}}
-	wantResolved := []*circusv1.ResolvedModel{
-		{Value: "opus-fake", ModelId: "opus-fake", DisplayName: "opus-fake"},
-		{Value: "haiku", ModelId: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
-	}
-	if !proto.Equal(got.GetUsage(), wantUsage) || got.GetResolvedAtUnixMs() != 3000 || got.GetUpdatedAtUnixMs() != p.GetUpdatedAtUnixMs() ||
-		!slices.EqualFunc(got.GetResolvedModels(), wantResolved, func(a, b *circusv1.ResolvedModel) bool { return proto.Equal(a, b) }) {
+	wantModels := &circusv1.WorkerModels{WorkerId: "w1", AgentVersion: "test", ReportedAtUnixMs: 3000,
+		Models: []*circusv1.OfferedModel{{ModelId: "claude-haiku-5-5", DisplayName: "Haiku 5.5"}, {ModelId: "opus-fake"}}}
+	rows := got.GetWorkerModels()
+	if !proto.Equal(got.GetUsage(), wantUsage) || got.GetUpdatedAtUnixMs() != p.GetUpdatedAtUnixMs() ||
+		len(rows) != 1 || !proto.Equal(rows[0], wantModels) {
 		t.Fatalf("reports %v", got)
 	}
-	// The haiku alias becomes a model id: its resolution is not shown.
+	// Updating the provider hides prior reports until the workers report again.
 	up := fakeProvider("Gateway")
 	up.ProviderId, up.GetApi().Key, up.GetApi().HaikuModel = p.GetProviderId(), "", "haiku-fake"
 	got, err = super.updateProvider(t, up, nil)
-	if err != nil || len(got.GetResolvedModels()) != 1 || got.GetResolvedModels()[0].GetValue() != "opus-fake" ||
+	if err != nil || len(got.GetWorkerModels()) != 0 ||
 		!proto.Equal(got.GetUsage(), wantUsage) {
 		t.Fatalf("after update %v, %v", got, err)
 	}
@@ -630,6 +637,10 @@ func TestProviderDeleteWhileLeased(t *testing.T) {
 	p := super.mustProvider(t, fakeProvider("Gateway"))
 	q := super.mustProvider(t, fakeProvider("Other"))
 	super.mustChoose(t, "w1", p.GetProviderId())
+	if _, err := h.st.SetWorkerProviderModels(t.Context(), "w1", p.GetProviderId(), p.GetUpdatedAtUnixMs(), "test",
+		[]store.OfferedModel{{ModelID: "sonnet-fake"}}, h.clock.Load()); err != nil {
+		t.Fatal(err)
+	}
 	project := super.mustCreate(t, "Project", loc("box", "/work"))
 	sess, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "c1", ProjectId: project.ProjectId,
 		Config: &circusv1.SessionConfig{Model: "sonnet-fake"}})
@@ -678,14 +689,15 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	// characters.
 	long := fakeProvider("Long ids")
 	long.GetApi().OpusModel = strings.Repeat("o", 256)
-	offered := super.mustProvider(t, long).GetModels()
+	super.mustProvider(t, long)
+	offered := []string{long.GetApi().GetFableModel(), long.GetApi().GetOpusModel(), long.GetApi().GetSonnetModel(), "claude-haiku-5-5"}
 	for _, m := range offered {
 		if s, err := create(&circusv1.SessionConfig{Model: m}); err != nil || s.GetConfig().GetModel() != m {
 			t.Fatalf("model %q offered but refused: %v", m, err)
 		}
 	}
 	for _, effort := range []string{"extreme", "LOW", " low"} {
-		_, err := create(&circusv1.SessionConfig{Model: "opus", Effort: effort})
+		_, err := create(&circusv1.SessionConfig{Model: "claude-opus-5-5", Effort: effort})
 		wantField(t, err, connect.CodeInvalidArgument, "config.effort")
 	}
 	for _, effort := range append([]string{""}, store.Efforts...) {
@@ -696,7 +708,7 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	}
 
 	// The idempotent repeat compares the model and the effort.
-	req := &circusv1.CreateSessionRequest{ClientRequestId: "repeat", ProjectId: project, Config: &circusv1.SessionConfig{Model: "opus", Effort: "high"}}
+	req := &circusv1.CreateSessionRequest{ClientRequestId: "repeat", ProjectId: project, Config: &circusv1.SessionConfig{Model: "claude-opus-5-5", Effort: "high"}}
 	first, err := super.createSession(t, req)
 	if err != nil {
 		t.Fatal(err)
@@ -708,7 +720,7 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	req.Config.Effort = "low"
 	_, err = super.createSession(t, req)
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
-	req.Config.Effort, req.Config.Model = "high", "sonnet"
+	req.Config.Effort, req.Config.Model = "high", "claude-sonnet-5-5"
 	_, err = super.createSession(t, req)
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
 }
@@ -735,7 +747,7 @@ func TestSendMessageSelection(t *testing.T) {
 		model, effort *string
 		wantEffort    string
 	}{
-		{"select", proto.String("opus"), proto.String("high"), "high"},
+		{"select", proto.String("claude-opus-5-5"), proto.String("high"), "high"},
 		{"keep", nil, nil, "high"},
 		{"clear", nil, proto.String(""), ""},
 	} {
@@ -743,7 +755,7 @@ func TestSendMessageSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := super.getSession(t, id)
-		if got.GetConfig().GetModel() != "opus" || got.GetConfig().GetEffort() != tc.wantEffort {
+		if got.GetConfig().GetModel() != "claude-opus-5-5" || got.GetConfig().GetEffort() != tc.wantEffort {
 			t.Fatalf("%s config %v", tc.key, got.GetConfig())
 		}
 		inputs, err := h.st.TakeInputs(t.Context(), f)
@@ -808,22 +820,22 @@ func TestSessionLeaseProvider(t *testing.T) {
 	h, super := newHarness(t)
 	_, sess := sessionSetup(t, h, super)
 	id := sess.GetSessionId()
-	if got := super.getSession(t, id); got.GetLeaseProviderId() != "" {
+	if got := super.getSession(t, id); got.GetLeaseProviderId() != "" || got.GetLeaseWorkerId() != "" {
 		t.Fatalf("without a lease %v", got)
 	}
 	h.lease(t, id) // expires in an hour
-	if got := super.getSession(t, id); got.GetLeaseProviderId() != "lease-provider" {
+	if got := super.getSession(t, id); got.GetLeaseProviderId() != "lease-provider" || got.GetLeaseWorkerId() != "w1" {
 		t.Fatalf("get %v", got)
 	}
 	resp, err := super.sessions.ListSessions(t.Context(), connect.NewRequest(&circusv1.ListSessionsRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := resp.Msg.GetSessions(); len(got) != 1 || got[0].GetLeaseProviderId() != "lease-provider" {
+	if got := resp.Msg.GetSessions(); len(got) != 1 || got[0].GetLeaseProviderId() != "lease-provider" || got[0].GetLeaseWorkerId() != "w1" {
 		t.Fatalf("listed %v", got)
 	}
 	h.clock.Add(3_600_000)
-	if got := super.getSession(t, id); got.GetLeaseProviderId() != "" {
+	if got := super.getSession(t, id); got.GetLeaseProviderId() != "" || got.GetLeaseWorkerId() != "" {
 		t.Fatalf("after the lease expired %v", got)
 	}
 }

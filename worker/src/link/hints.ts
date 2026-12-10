@@ -13,7 +13,10 @@ export function receivedAt(message: WorkerEvent): number {
 export const validSessionId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 /** UpdateMachine.update_id: 1-128 bytes of [A-Za-z0-9_-]. */
 export const validUpdateId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
-export const validCodexId = (id: string): boolean => id !== "" && Buffer.byteLength(id) <= 128;
+export const validProviderId = (id: string): boolean => id !== "" && Buffer.byteLength(id) <= 128;
+// Provider.Kind; provider_pb is not exported by the worker's proto dependency.
+export const CLAUDE_CODE_PROVIDER = 1;
+export const CODEX_PROVIDER = 2;
 
 export function isKeepaliveHoldNudge(reasons: readonly Reason[]): boolean {
   return reasons.length === 1 && reasons[0] === Reason.KEEPALIVE;
@@ -32,13 +35,16 @@ export class HintQueue {
     if (event.case === "updateMachine" && !validUpdateId(event.value.updateId)) {
       throw new ProtocolError("invalid UpdateMachine");
     }
-    if (event.case === "codexProviders") {
-      const ids = event.value.providerIds;
-      if (ids.length > 32 || new Set(ids).size !== ids.length || !ids.every(validCodexId)) {
-        throw new ProtocolError("invalid CodexProviders");
+    if (event.case === "providersWanted") {
+      const { providers } = event.value;
+      const ids = providers.map(({ providerId }) => providerId);
+      if (ids.length > 33 || new Set(ids).size !== ids.length || !ids.every(validProviderId) ||
+          providers.some(({ kind, reportedAgentVersion }) =>
+            (kind !== CLAUDE_CODE_PROVIDER && kind !== CODEX_PROVIDER) || Buffer.byteLength(reportedAgentVersion) > 64)) {
+        throw new ProtocolError("invalid ProvidersWanted");
       }
     }
-    if (event.case === "agentsWanted" || event.case === "updateMachine" || event.case === "codexProviders") {
+    if (event.case === "agentsWanted" || event.case === "updateMachine" || event.case === "providersWanted") {
       // The latest wishes, or update command, replace any not yet consumed.
       if (!this.#events.has(event.case) && this.#events.size >= MAX_HINTS) throw new Error("worker hint queue full");
       this.#events.set(event.case, message);

@@ -45,6 +45,7 @@ func addWorker(t testing.TB, ops store.Ops, id, userID string) {
 	_, err := ops.SetWorkerAgentProvider(ctx, userID, id, store.AgentClaudeCode, baseProvider)
 	if !errors.Is(err, store.ErrUnknownProvider) {
 		must(t, err)
+		reportModels(t, ops, getProvider(t, ops, userID, baseProvider, t0), id, "model")
 	}
 }
 

@@ -596,12 +596,14 @@ test("worker startup removes orphaned CLI directories and preserves live owners"
   mkdirSync(base, { recursive: true });
   const root = mkdtempSync(join(base, "cli-directories-"));
   try {
-    const active = [makeCliDirectory(root, "remote"), makeCliDirectory(root, "preset")];
+    const active = [makeCliDirectory(root, "remote"), makeCliDirectory(root, "preset"), makeCliDirectory(root, "model-probe")];
     const orphaned = [
       "remote-2147483647-unknown-a123bc",
       `preset-${process.pid}-0000000000000000-a123bc`,
+      `model-probe-${process.pid}-0000000000000000-a123bc`,
       "remote-abc123",
       "preset-abc123",
+      "model-probe-abc123",
     ];
     for (const name of orphaned) mkdirSync(join(root, name));
     mkdirSync(join(root, "other-abc123"));

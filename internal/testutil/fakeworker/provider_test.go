@@ -8,18 +8,14 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 )
 
-// TestProviderReports: after starting the CLI the fake worker reports the
-// aliases among its provider's models (an alias mapped to a model id is
-// not one, unless another alias maps to it), and with each reply the
-// five_hour and seven_day windows.
 func TestProviderReports(t *testing.T) {
 	f := &fakeLink{
 		inputs: []*input{userInput("in-1", "hello")},
 		env: []*pb.SessionReply_LaunchEnv_Var{
-			{Name: "ANTHROPIC_DEFAULT_OPUS_MODEL", Value: "gateway-opus"}, {Name: "ANTHROPIC_DEFAULT_HAIKU_MODEL", Value: "gateway-haiku"},
+			{Name: "ANTHROPIC_DEFAULT_OPUS_MODEL", Value: OpusModel + "[1m]"}, {Name: "ANTHROPIC_DEFAULT_HAIKU_MODEL", Value: "gateway-haiku"},
 			{Name: "ANTHROPIC_DEFAULT_FABLE_MODEL", Value: "opus"},
 		},
-		wantStates: 2,
+		wantStates: 1,
 	}
 	f.run(t)
 	f.mu.Lock()
@@ -33,13 +29,14 @@ func TestProviderReports(t *testing.T) {
 		if r.GetUsage() != nil {
 			usages = append(usages, r.GetUsage())
 		}
-		for _, m := range r.GetModels() {
-			models = append(models, m.GetValue()+"="+m.GetModelId()+"/"+m.GetDisplayName())
-		}
 	}
-	// The provider offers opus (fable's model), gateway-opus, sonnet and
-	// gateway-haiku.
-	if want := []string{"opus=claude-opus-5-5/Opus 5.5", "sonnet=claude-sonnet-5-5/Sonnet 5.5"}; !slices.Equal(models, want) {
+	if len(f.models) != 1 {
+		t.Fatalf("got %d model reports, want one at launch", len(f.models))
+	}
+	for _, m := range f.models[0].GetModels() {
+		models = append(models, m.GetModelId()+"/"+m.GetDisplayName())
+	}
+	if want := []string{"opus/", OpusModel + "[1m]/", SonnetModel + "/Sonnet 5.5", "gateway-haiku/"}; !slices.Equal(models, want) {
 		t.Fatalf("models %v, want %v", models, want)
 	}
 	if len(usages) != 1 {

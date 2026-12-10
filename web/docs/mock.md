@@ -253,6 +253,10 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=worker` | Sessions whose worker lost its connection, one running a turn and one idle; the worker does not come back, so their leases end a minute later |
 | `?mock=agents` | Workers with Claude Code in every state an agent can be in, an online worker with wishes it hasn't acted on, a never-reported entry and a failure without an error ([Workers and agents](#workers-and-agents)) |
 | `?mock=noagents` | Takes Claude Code off every worker |
+| `?mock=localagentmissing` | Takes Claude Code off `eric-mbp`'s worker only: new sessions there run on another worker |
+| `?mock=workersoffline` | Every worker offline, so none offers a model until it connects; `web-vite` holds a lease on `devbox`'s worker |
+| `?mock=modelsreporting` | Every worker online, none has reported its models yet; `web-vite` holds a lease on `devbox`'s worker |
+| `?mock=nooffers` | Every worker reported no model with its providers |
 | `?mock=listen` | Adds `lab-nas`, an offline machine in listen mode ([Listen mode](#listen-mode)) |
 | `?mock=release` | Makes the server a release (`v0.2.0`) instead of a development build, for the setup commands |
 | `?mock=many` | 14 more sessions in `circus`, more than the sidebar shows ([Sessions](#sessions)) |
@@ -265,7 +269,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=codexlogin-fail` | Logins fail once their code is entered, the bound worker having dropped out ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlogin-short`, `?mock=codexlogin-expire` | Nobody enters a login's code, which lasts 65 or 6 seconds: its last minute's countdown, or its expiry ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlease` | With `team`: the Codex agent thumb-cache holds a lease with "ChatGPT Pro", which can't be logged out then ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
-| `?mock=providers` | Providers in their edge states: ChatGPT accounts that need a login, without an email or unknown, catalogs of one model or none, usage near and at its limits, unreadable OAuth and Codex secrets ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
+| `?mock=providers` | Providers in their edge states: ChatGPT accounts that need a login, without an email or unknown, workers of two Claude Code versions offering different models with one subscription, a worker offering one model, none or not reported yet, usage near and at its limits, unreadable OAuth and Codex secrets ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=join`, `?mock=joinoffline`, `?mock=shortlink` | A link's machine joins a moment after the link is issued, connected or never connected; or links expire after 8 seconds ([Adding a machine by link](#adding-a-machine-by-link)) |
 | `?mock=updatefail` | Machine updates started from a card fail after 4 seconds, without output |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
@@ -385,15 +389,22 @@ install failed without an error. A session waits
 with the reason `agent_not_installed` while no online worker that may run
 it has Claude Code installed. A session created in a location on a device
 whose machine has a worker runs only on that worker (local mode) when the
-worker's provider offered its model then; otherwise, and on a machine
+worker offered its model then; otherwise, and on a machine
 without a worker, any worker may take it (remote mode). The session's
 details say which (`local`), and a session in local mode chooses only
 among its machine worker's models.
 
-Providers live in the tab's memory too, each with its computed `models`
-(per alias, the model id it maps the alias to, else the alias; an OAuth
-token provider always offers the four aliases) and the workers that use
-it. Claude Code runs with "Claude Max", an OAuth token, on `cloud-runner`,
+Providers live in the tab's memory too, each with the workers that use it
+and, per online worker that uses it, what that worker offers with it
+(`workerModels`), computed as a worker's probe would report it: for
+Claude Code, per alias the model id the provider maps it to (without a
+name), else what the worker's CLI version resolves the alias to (2.1.3:
+Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5; an older version Fable 5.1);
+for Codex, the provider's catalog. Sessions store these real model ids
+(`claude-opus-5-5` when a seed names none), never aliases, and a leased
+session's details name the lease's worker (`leaseWorkerId`); a session
+leased in a seed without one is held by the first online worker using its
+provider. Claude Code runs with "Claude Max", an OAuth token, on `cloud-runner`,
 with "Anthropic" on `eric-mbp` and with "Team proxy" on `devbox`;
 `eric-win` has no provider yet, so its chip says so and a session in a
 location on it chooses among the other workers' models and runs in remote
@@ -402,15 +413,20 @@ installed and a provider chosen, those of its device's machine worker
 first. "Claude Max" comes with the usage
 a CLI reported (the five-hour window at 41 %, the weekly one at 80 % with
 a warning, the weekly Opus one past its reset, so unknown, and a window the
-UI doesn't name) and with what its aliases resolve to (Fable 5.2, Opus
-5.5, Sonnet 5.5, Haiku 5.5), which every model choice shows. Each reply of
+UI doesn't name). Every model choice names a model as a worker named it.
+Each reply of
 a session leased with it moves its usage up a little. "Legacy key", whose secrets can't be read, is used by no
 worker until `?mock=queue` gives it to `eric-mbp`. Choosing a worker's
 provider on `/devices` applies to the next session it takes; deleting a
 provider that a worker uses, or that a session holds a lease with, is
 refused. A session waits with `no_provider` while no worker that may run it
-has a provider, and with `model_unavailable` while none of their providers
-offers its model.
+has a provider, and with `model_unavailable` while none of them offers its
+model with its provider. A leased session switches only to a model its
+lease's worker offers with the lease's provider. A worker offers models
+only while it is online with its agent installed at its build's version;
+while none of the workers that could run a session does (offline, not
+reported yet, or reported none), the model picker says why and the page
+reads the workers and the providers again every 10 seconds.
 
 ### Codex providers and the ChatGPT login
 
@@ -419,14 +435,14 @@ Codex is installed on `devbox` (with "ChatGPT Pro" chosen) and on
 online workers report it not installed, and `eric-win` never reported it.
 Two Codex providers come with the demo: "ChatGPT Pro", a ChatGPT login
 bound to `devbox`'s worker, logged in as eric@example.com on the Pro plan,
-with the eight-model catalog its worker reported (GPT-6.2 Sol, the default,
+with the eight-model catalog `devbox` reports (GPT-6.2 Sol, the default,
 Astra and mini, with their efforts and service tiers, and five older models
 known only by their ids, enough to wrap on the row) and Codex's five-hour
 and weekly windows; and "OpenAI API", an API key whose catalog holds two of
 those models. Main sessions never offer Codex models.
 
-A new Codex provider's API key gets its catalog at once, as if its worker
-had read it. A new ChatGPT provider must be bound to a worker that reports
+A new Codex provider's API key gets its catalog at once, which every
+worker that uses it reports. A new ChatGPT provider must be bound to a worker that reports
 Codex (offline, or without Codex installed, is fine; a worker that never
 reported it is refused); it starts not logged in, with no models. The bound
 worker and a Codex provider's credential can't change, Codex providers take
@@ -464,15 +480,20 @@ refused because of it.
 
 `?mock=providers` adds providers in their edge states: "ChatGPT Team"
 (bound to `eric-mbp`, its account needing a new login), "ChatGPT Plus"
-(bound to `eric-mbp`, logged in without an email, with a catalog of one
-model and Codex's primary window at 86 %, its secondary one at 100 % and a
+(bound to `eric-mbp`, whose Codex uses it, logged in without an email,
+with a catalog of one model and Codex's primary window at 86 %, its secondary one at 100 % and a
 second bucket's primary window without a reset time), "ChatGPT Home"
 (bound to `eric-win`, which is offline and now reported Codex, its account
 state unknown; the ChatGPT form marks `eric-win` offline), "OpenAI staging"
 (a Codex API key that can't be read, with no catalog yet), "Claude Pro" (an
 OAuth token at its five-hour limit, its weekly window at 88 % without a
 status and Sonnet's weekly window without a reset time) and "Old Max" (an
-OAuth token that can't be read).
+OAuth token that can't be read). Three workers join: `old-runner`, whose
+older Claude Code (2.1.1) offers Fable 5.1 with "Claude Max" where
+`cloud-runner`'s offers Fable 5.2, and whose Codex uses "OpenAI staging"
+and offers nothing with it; `late-runner`, which uses "Anthropic" and
+hasn't reported its models yet; and `stale-runner`, whose outdated Claude
+Code reports nothing with "Anthropic".
 
 ### Failures on the devices page
 

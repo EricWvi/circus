@@ -29,7 +29,7 @@ import {
   AttachSchema, CallUpdate_Rejected_Code, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
   GetSessionStateSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   IssueRequestSchema, type IssueReply, type IssueRequest,
-  GetLaunchEnvSchema, type SessionReply_LaunchEnv, type CodexProviderReport, type CodexAccountUpdate, type CodexAccountCommand,
+  GetLaunchEnvSchema, type SessionReply_LaunchEnv, type ModelsReport, type CodexProviderReport, type CodexAccountUpdate, type CodexAccountCommand,
   UnwatchSchema, WorkerUplinkSchema,
   type Attach, type LibraryReply, type LibraryRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
   type CallUpdate, type SubmitCall, type ProviderReport, type WorkerEvent, type WorkerUplink,
@@ -43,7 +43,7 @@ import { METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES, encodeUplink } f
 import { MAX_LIBRARY_SHORT_REQUESTS, MAX_LIBRARY_TRANSFERS, MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
 import { workerEndpoint, type LinkSocket } from "../wire/socket.js";
 import { SendAdmission, type SendPermit } from "./admission.js";
-import { HintQueue, validCodexId, validSessionId } from "./hints.js";
+import { HintQueue, validProviderId, validSessionId } from "./hints.js";
 import type { CodexTunnelOpen, CodexTunnelOpenResult } from "@circus/proto/circus/v1/daemon_link_pb";
 import type { TunnelConnection, TunnelDownlink, TunnelUplink } from "../codex/tunnel-link.js";
 
@@ -271,8 +271,8 @@ class Connection implements TunnelConnection {
           else if (this.#ops.get(requestId)?.sent || this.#libraryOps.has(requestId)) throw new ProtocolError("worker event for a one-shot operation");
           break;
         case "codexAccountCommand":
-          if (requestId !== 0n || !this.#attachId || !validCodexId(payload.value.providerId) ||
-              !validCodexId(payload.value.operationId)) {
+          if (requestId !== 0n || !this.#attachId || !validProviderId(payload.value.providerId) ||
+              !validProviderId(payload.value.operationId)) {
             throw new ProtocolError("invalid Codex account command");
           }
           accountCommand(payload.value);
@@ -367,8 +367,9 @@ class Connection implements TunnelConnection {
     return ++this.#nextId;
   }
 
-  /** Queues a one-way ProviderReport; false (dropped) past MAX_QUEUED_REPORTS or when the queue refuses it. */
-  report(payload: { case: "providerReport"; value: ProviderReport } | { case: "codexProviderReport"; value: CodexProviderReport }): boolean {
+  /** Sends a one-way report; drops it past MAX_QUEUED_REPORTS or when the queue refuses it. */
+  report(payload: { case: "providerReport"; value: ProviderReport } | { case: "codexProviderReport"; value: CodexProviderReport } |
+    { case: "modelsReport"; value: ModelsReport }): boolean {
     if (this.#reports >= MAX_QUEUED_REPORTS) return false;
     this.#reports++;
     try {
@@ -1156,20 +1157,24 @@ export class WorkerLink {
     return connection.report({ case: "providerReport", value: report });
   }
 
-  async codexLaunchEnv(providerId: string, signal: AbortSignal): Promise<SessionReply_LaunchEnv> {
+  async providerLaunchEnv(providerId: string, signal: AbortSignal): Promise<SessionReply_LaunchEnv> {
     const connection = this.#active;
     if (!connection?.wire.active) throw new LinkLostError("worker link is disconnected or resuming");
-    if (!validCodexId(providerId)) throw new RangeError("invalid Codex provider ID");
+    if (!validProviderId(providerId)) throw new RangeError("invalid provider ID");
     const reply = await connection.request({ case: "getLaunchEnv", value: create(GetLaunchEnvSchema, { providerId }) },
       "launchEnv", signal);
     if (reply.result.case !== "launchEnv" || reply.result.value.providerId !== providerId) {
-      throw new Error("Codex launch configuration is unavailable");
+      throw new Error("Provider launch configuration is unavailable");
     }
     return reply.result.value;
   }
 
   reportCodexProvider(report: CodexProviderReport): boolean {
     return this.#active?.wire.active === true && this.#active.report({ case: "codexProviderReport", value: report });
+  }
+
+  reportModels(report: ModelsReport): boolean {
+    return this.#active?.wire.active === true && this.#active.report({ case: "modelsReport", value: report });
   }
 
   updateCodexAccount(update: CodexAccountUpdate): boolean {

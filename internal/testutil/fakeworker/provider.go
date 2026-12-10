@@ -1,6 +1,7 @@
 package fakeworker
 
 import (
+	"context"
 	"math"
 	"time"
 
@@ -8,46 +9,62 @@ import (
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 )
 
-// What the scripted CLI tells the control plane about its provider, as the
-// real worker does (ProviderReport): what the model aliases resolve
-// to after each CLI start, and the subscription's usage windows with each
-// reply.
+// Claude model IDs used by the scripted CLI when no provider override is set.
+const (
+	FableModel  = "claude-fable-5-2"
+	OpusModel   = "claude-opus-5-5"
+	SonnetModel = "claude-sonnet-5-5"
+	HaikuModel  = "claude-haiku-5-5"
+)
 
-// resolvedAliases are the scripted CLI's supportedModels() rows.
-var resolvedAliases = []struct{ alias, env, model, name string }{
-	{"fable", "ANTHROPIC_DEFAULT_FABLE_MODEL", "claude-fable-5-2", "Fable 5.2"},
-	{"opus", "ANTHROPIC_DEFAULT_OPUS_MODEL", "claude-opus-5-5", "Opus 5.5"},
-	{"sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL", "claude-sonnet-5-5", "Sonnet 5.5"},
-	{"haiku", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "claude-haiku-5-5", "Haiku 5.5"},
+var claudeModelsByEnv = []struct{ env, model, name string }{
+	{"ANTHROPIC_DEFAULT_FABLE_MODEL", FableModel, "Fable 5.2"},
+	{"ANTHROPIC_DEFAULT_OPUS_MODEL", OpusModel, "Opus 5.5"},
+	{"ANTHROPIC_DEFAULT_SONNET_MODEL", SonnetModel, "Sonnet 5.5"},
+	{"ANTHROPIC_DEFAULT_HAIKU_MODEL", HaikuModel, "Haiku 5.5"},
 }
 
-// reportModels reports the aliases among the provider's models: those
-// values (each alias's ANTHROPIC_DEFAULT_*_MODEL in the launch
-// environment env, else the alias itself) that name an alias, as the
-// real worker filters the SDK's list.
-func (s *session) reportModels(env *pb.SessionReply_LaunchEnv) {
+func claudeModels(env *pb.SessionReply_LaunchEnv) []*pb.OfferedModel {
 	vars := make(map[string]string, len(env.GetEnv()))
 	for _, v := range env.GetEnv() {
 		vars[v.GetName()] = v.GetValue()
 	}
-	offered := make(map[string]bool, len(resolvedAliases))
-	for _, a := range resolvedAliases {
-		if v := vars[a.env]; v != "" {
-			offered[v] = true
-		} else {
-			offered[a.alias] = true
+	seen := make(map[string]bool, len(claudeModelsByEnv))
+	var models []*pb.OfferedModel
+	for _, a := range claudeModelsByEnv {
+		id, name := a.model, a.name
+		if value := vars[a.env]; value != "" {
+			id = value
+			if id != a.model {
+				name = ""
+			}
+		}
+		if id != "" && !seen[id] {
+			models = append(models, &pb.OfferedModel{ModelId: id, DisplayName: name})
+			seen[id] = true
 		}
 	}
-	r := &pb.ProviderReport{}
-	for _, a := range resolvedAliases {
-		if offered[a.alias] {
-			r.Models = append(r.Models, &pb.ResolvedModel{Value: a.alias, ModelId: a.model, DisplayName: a.name})
-		}
+	return models
+}
+
+func sendModels(ctx context.Context, c *wc.Client, env *pb.SessionReply_LaunchEnv, version string, models []*pb.OfferedModel) error {
+	return c.SendRaw(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_ModelsReport{ModelsReport: &pb.ModelsReport{
+		ProviderId: env.GetProviderId(), ProviderUpdatedAtUnixMs: env.GetProviderUpdatedAtUnixMs(), AgentVersion: version, Models: models,
+	}}})
+}
+
+func (w *worker) discoverClaude(ctx context.Context, c *wc.Client, want *pb.WorkerEvent_ProvidersWanted_Want) error {
+	w.mu.Lock()
+	version := w.agent.status.GetInstalledVersion()
+	w.mu.Unlock()
+	if version == "" || want.GetReportedAgentVersion() == version {
+		return nil
 	}
-	s.reportedModels = r.Models
-	if len(r.Models) > 0 {
-		s.reportProvider(r)
+	env, err := workerLaunchEnv(ctx, c, want.GetProviderId())
+	if err != nil || env == nil {
+		return err
 	}
+	return sendModels(ctx, c, env, version, claudeModels(env))
 }
 
 // reportUsage reports the five_hour and seven_day windows after a reply.

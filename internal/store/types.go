@@ -991,6 +991,8 @@ type Session struct {
 	// LeaseProviderID, filled by reads, is the provider of the session's
 	// lease live at the read's supplied now (Lease.Live), "" without one.
 	LeaseProviderID string
+	// LeaseWorkerID is the holder of the same live lease.
+	LeaseWorkerID string
 	// ClaudeSessionID is the CLI's session id, generated at creation.
 	// Unique.
 	ClaudeSessionID string

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -44,10 +43,6 @@ const (
 	MaxUsageWindows = 16
 	// MaxUsageWindowNameBytes bounds a usage window's name.
 	MaxUsageWindowNameBytes = 64
-	// MaxResolvedModels bounds a provider's resolved models.
-	MaxResolvedModels = 16
-	// MaxResolvedNameBytes bounds a resolved model's display name.
-	MaxResolvedNameBytes = 128
 )
 
 // ProviderKind is what runs with a provider's credentials.
@@ -67,8 +62,7 @@ const (
 	ProviderCredentialAPI ProviderCredential = "api"
 	// ProviderCredentialOAuth is a Claude subscription's long-lived OAuth
 	// token (CLAUDE_CODE_OAUTH_TOKEN) against Anthropic's endpoint. Such a
-	// provider has no base URL, scheme or alias models, and offers the
-	// four aliases.
+	// provider has no base URL, scheme or alias model overrides.
 	ProviderCredentialOAuth        ProviderCredential = "oauth"
 	ProviderCredentialCodexAPIKey  ProviderCredential = "codex_api_key"
 	ProviderCredentialCodexChatGPT ProviderCredential = "codex_chatgpt"
@@ -132,9 +126,8 @@ var ErrTurnRunning = errors.New("store: a turn is running")
 // names, their order and the last four characters of each secret in the
 // clear.
 //
-// Usage, ResolvedModels and ResolvedAt are what CLIs running with the
-// provider last reported (SetProviderUsage, SetProviderResolvedModels):
-// filled by reads, ignored by the other writes, and outside UpdatedAt.
+// Usage and WorkerModels are agent observations, filled by reads and
+// versioned independently of provider configuration.
 type Provider struct {
 	ID     string
 	UserID string
@@ -143,7 +136,6 @@ type Provider struct {
 	Kind               ProviderKind
 	Credential         ProviderCredential
 	CodexWorkerID      string
-	CodexCatalog       *CodexCatalog
 	CodexAccount       CodexAccount
 	CodexAccountConnID string
 	// BaseURL, Scheme and the alias models are the API endpoint's; empty
@@ -176,12 +168,8 @@ type Provider struct {
 	UpdatedAt int64
 	// Usage is the last usage reported, nil until one was.
 	Usage *ProviderUsage
-	// ResolvedModels are the resolved models last reported, those the
-	// provider offered then, in the order of its Models then (see
-	// Resolved); ResolvedAt is when the control plane received them, 0
-	// until then.
-	ResolvedModels []ResolvedModel
-	ResolvedAt     int64
+	// WorkerModels contains reports for UpdatedAt, ordered by worker ID.
+	WorkerModels []WorkerModels
 }
 
 // ProviderUsage is a subscription's rate-limit windows as a CLI reported
@@ -215,18 +203,6 @@ const (
 	UsageAllowedWarning UsageStatus = "allowed_warning"
 	UsageRejected       UsageStatus = "rejected"
 )
-
-// ResolvedModel is what one of a provider's model values resolves to in
-// a CLI.
-type ResolvedModel struct {
-	// Value is a value of the provider's Models (ValidModel).
-	Value string `json:"value"`
-	// ModelID is the model it resolves to (ValidModel).
-	ModelID string `json:"model_id"`
-	// DisplayName is 1 to MaxResolvedNameBytes bytes of valid UTF-8
-	// without control or invisible characters (IsForbiddenDisplayRune).
-	DisplayName string `json:"display_name"`
-}
 
 // CheckProviderUsage validates a usage report as the store keeps it.
 func CheckProviderUsage(u ProviderUsage) error {
@@ -263,81 +239,12 @@ func CheckProviderUsage(u ProviderUsage) error {
 	return nil
 }
 
-// CheckResolvedModels validates resolved models as the store takes them:
-// at most MaxResolvedModels, each as ResolvedModel says.
-func CheckResolvedModels(ms []ResolvedModel) error {
-	if len(ms) > MaxResolvedModels {
-		return invalid("at most %d resolved models", MaxResolvedModels)
-	}
-	for _, m := range ms {
-		if !ValidModel(m.Value) || !ValidModel(m.ModelID) {
-			return invalid("a resolved model needs a value and a model id of at most %d bytes without whitespace or control characters", MaxProviderModelBytes)
-		}
-		if m.DisplayName == "" || len(m.DisplayName) > MaxResolvedNameBytes || !utf8.ValidString(m.DisplayName) ||
-			strings.ContainsFunc(m.DisplayName, IsForbiddenDisplayRune) {
-			return invalid("a resolved model's display name must be 1 to %d bytes of valid UTF-8 without control or invisible characters", MaxResolvedNameBytes)
-		}
-	}
-	return nil
-}
-
-// OfferedModels returns those of ms whose value p offers, in the order of
-// p's Models, the first of each value kept.
-func (p Provider) OfferedModels(ms []ResolvedModel) []ResolvedModel {
-	var out []ResolvedModel
-	for _, v := range p.Models() {
-		if i := slices.IndexFunc(ms, func(m ResolvedModel) bool { return m.Value == v }); i >= 0 {
-			out = append(out, ms[i])
-		}
-	}
-	return out
-}
-
-// Resolved returns the stored resolved models whose value p still offers,
-// in the order of p's Models.
-func (p Provider) Resolved() []ResolvedModel { return p.OfferedModels(p.ResolvedModels) }
-
 // ValidModel reports whether m is a model id: 1 to MaxProviderModelBytes
 // bytes without whitespace or control characters, as a provider's alias
 // models and a session's model must be.
 func ValidModel(m string) bool {
 	return m != "" && len(m) <= MaxProviderModelBytes &&
 		!strings.ContainsFunc(m, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
-}
-
-// Models returns the models the provider offers: for each of the fable,
-// opus, sonnet and haiku aliases in that order, the configured model id,
-// else the alias itself, which Claude Code resolves to its default model.
-// An OAuth token provider has no alias models: it offers the four aliases.
-// Distinct, first occurrence kept.
-func (p Provider) Models() []string {
-	if p.Kind == ProviderKindCodex {
-		if p.CodexCatalog == nil {
-			return nil
-		}
-		return p.CodexCatalog.ModelIDs()
-	}
-	out := make([]string, 0, 4)
-	for _, m := range [...]struct{ id, alias string }{
-		{p.FableModel, "fable"}, {p.OpusModel, "opus"}, {p.SonnetModel, "sonnet"}, {p.HaikuModel, "haiku"},
-	} {
-		v := m.id
-		if v == "" {
-			v = m.alias
-		}
-		if !slices.Contains(out, v) {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
-// Offers reports whether model is one of the provider's Models.
-func (p Provider) Offers(model string) bool { return OffersModel(p.Models(), model) }
-
-// OffersModel reports whether a provider's model list includes model.
-func OffersModel(models []string, model string) bool {
-	return model != "" && slices.Contains(models, model)
 }
 
 // ProviderOps stores providers. A provider is deleted outright, and only
@@ -357,7 +264,7 @@ type ProviderOps interface {
 	// UpdateProvider replaces every stored field of the user's provider
 	// p.ID with p's (the name, credential, base URL, scheme, models,
 	// secrets and their last four characters, variable names and
-	// MaxSessions; not the reported usage and resolved models) in one
+	// MaxSessions; not the reported usage and worker models) in one
 	// transaction, and returns the result. CreatedAt is
 	// kept. With expectedUpdatedAt set and different from the stored
 	// UpdatedAt it returns ErrProviderStale and writes nothing. UpdatedAt
@@ -384,12 +291,9 @@ type ProviderOps interface {
 	WorkerUsesProvider(ctx context.Context, workerID, providerID string, now int64) (bool, error)
 	// ProviderHasLease includes all current leases, regardless of capacity accounting.
 	ProviderHasLease(ctx context.Context, providerID string, now int64) (bool, error)
-	// SetProviderResolvedModels stores those of ms (CheckResolvedModels)
-	// the provider offers (OfferedModels) as its resolved models, received
-	// at at, replacing the stored ones unless those were received later, and
-	// reports whether it did. UpdatedAt does not move. ErrNotFound for an
-	// unknown provider.
-	SetProviderResolvedModels(ctx context.Context, providerID string, ms []ResolvedModel, at int64) (bool, error)
+	// SetWorkerProviderModels replaces a worker's report for the current configuration
+	// unless a later receipt for that configuration is already stored. It reports whether it wrote the row.
+	SetWorkerProviderModels(ctx context.Context, workerID, providerID string, providerUpdatedAt int64, version string, models []OfferedModel, at int64) (bool, error)
 }
 
 // CheckProvider validates what every backend requires of a provider before

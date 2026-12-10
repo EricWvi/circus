@@ -25,11 +25,8 @@ func testCodexProviders(t *testing.T, b Backend) {
 	mustIs(t, s.DeleteProvider(ctx, "u1", chat.ID, t0), store.ErrProviderInUse)
 
 	report := store.CodexProviderReport{
-		ConnID: "conn", CatalogAt: t0,
+		ConnID:  "conn",
 		Account: &store.CodexAccount{State: store.CodexLoggedIn, Email: "user@example.com", Plan: "plus"},
-		Catalog: &store.CodexCatalog{Models: []store.CodexModel{
-			{ID: "first", SupportedEfforts: []string{"none", "ultra"}}, {ID: "second", Default: true},
-		}},
 		Usage: &store.ProviderUsage{ObservedAt: t0, Windows: []store.UsageWindow{
 			{Name: "five_hour", CodexLimitID: "codex", DurationMinutes: 300, Utilization: 0.2},
 			{Name: "five_hour", CodexLimitID: "other", DurationMinutes: 300, Utilization: 0.4},
@@ -39,7 +36,6 @@ func testCodexProviders(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "report written", ok, true)
 	got := getProvider(t, s, chat.UserID, chat.ID, t0)
-	mustEqual(t, "catalog is in report order", got.Models(), []string{"first", "second"})
 	mustEqual(t, "usage", got.Usage, report.Usage)
 	mustEqual(t, "account", got.CodexAccount, *report.Account)
 	mustEqual(t, "account attachment", got.CodexAccountConnID, report.ConnID)
@@ -48,15 +44,14 @@ func testCodexProviders(t *testing.T, b Backend) {
 	got.Name = "Renamed"
 	updated, err := s.UpdateProvider(ctx, "u1", got, &got.UpdatedAt)
 	must(t, err)
-	mustEqual(t, "rename preserves catalog", updated.CodexCatalog, report.Catalog)
-	ok, err = s.SetCodexProviderReport(ctx, chat, store.CodexProviderReport{Catalog: &store.CodexCatalog{}, CatalogAt: t0 + 1})
+	must(t, err)
+	ok, err = s.SetCodexProviderReport(ctx, chat, report)
 	must(t, err)
 	mustEqual(t, "old configuration ignored", ok, false)
 	must(t, errOf(s.SetCodexProviderReport(ctx, updated, store.CodexProviderReport{
 		ConnID: "conn", Account: &store.CodexAccount{State: store.CodexNeedsLogin},
 	})))
 	got = getProvider(t, s, chat.UserID, chat.ID, t0)
-	mustEqual(t, "needs login clears catalog", got.CodexCatalog, (*store.CodexCatalog)(nil))
 	mustEqual(t, "needs login clears usage", got.Usage, (*store.ProviderUsage)(nil))
 	mustEqual(t, "needs login clears account details", got.CodexAccount, store.CodexAccount{State: store.CodexNeedsLogin})
 }

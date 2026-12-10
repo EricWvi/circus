@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
+import { DEVICES_LIVE_INTERVAL_MS } from "@/api/hooks"
 import { addQueueDemo, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -537,10 +538,10 @@ describe("the model of a new session", () => {
     await open()
     // eric-mbp's Anthropic, then what the other workers' providers add
     // (the team proxy's, on devbox), for a session in remote mode.
-    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
-    // Aliases read as what the subscription's CLI resolved them to, the model id under the name.
-    expect(document.querySelector('[data-model="opus"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
-    expect(document.querySelector('[data-model="opus"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    // Models read by the name their worker gave them, the model id under it.
+    expect(document.querySelector('[data-model="claude-opus-5-5"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
+    expect(document.querySelector('[data-model="claude-opus-5-5"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
     expect(trigger().title).toBe("claude-fable-5-2")
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.textContent)).toEqual([
       "Default",
@@ -550,15 +551,15 @@ describe("the model of a new session", () => {
       "Extra high",
       "Max",
     ])
-    fireEvent.click(document.querySelector('[data-model="sonnet"]')!)
+    fireEvent.click(document.querySelector('[data-model="claude-sonnet-5-5"]')!)
     await advance(0)
     await pick('[data-effort="high"]')
     expect(trigger().textContent).toBe("Sonnet 5.5 · High")
-    expect(stored()).toEqual({ agent: "claude_code", model: "sonnet", effort: "high" })
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-sonnet-5-5", effort: "high" })
 
     await start()
-    expect(creates.map((c) => [c.model, c.effort])).toEqual([["sonnet", "high"]])
-    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ model: "sonnet", effort: "high" })
+    expect(creates.map((c) => [c.model, c.effort])).toEqual([["claude-sonnet-5-5", "high"]])
+    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ model: "claude-sonnet-5-5", effort: "high" })
   })
 
   it("offers no agent to choose: a main session runs Claude Code, never Codex", async () => {
@@ -572,7 +573,7 @@ describe("the model of a new session", () => {
   })
 
   it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {
-    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "opus", effort: "max" }))
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "claude-opus-5-5", effort: "max" }))
     await renderProject("circus", onMbp())
     expect(trigger().textContent).toBe("Opus 5.5 · Max")
     cleanup()
@@ -593,7 +594,7 @@ describe("the model of a new session", () => {
     await renderProject("palace", state)
     await open()
     // Anthropic's (cloud-runner, eric-mbp), then the team proxy's (devbox), each once.
-    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
   })
 
   it("offers the other workers' models where the location's own worker has no provider", async () => {
@@ -603,7 +604,76 @@ describe("the model of a new session", () => {
     await renderProject("toolbox", state)
     expect(trigger().textContent).toBe("Fable 5.2")
     await open()
-    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+  })
+
+  /** The reason the send button gives. */
+  const sendBlocked = () => screen.getByRole("button", { name: "Submit" }).closest("[aria-label]:not(button)")?.getAttribute("aria-label")
+
+  it("says the workers are offline, can't start a session, and shows the models once one connects", async () => {
+    const creates: CreateReq[] = []
+    const state = onMbp()
+    for (const w of state.workers) w.online = false
+    await renderProject("circus", state, recording(creates))
+    expect(trigger().textContent).toBe("No model")
+    expect(sendBlocked()).toBe("No model to run it with until a worker that can run it connects.")
+    await open()
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe(
+      "The workers that can run sessions here are offline. Their models show once one of them connects.",
+    )
+    await start()
+    expect(creates).toEqual([])
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    // eric-mbp's worker connects: the lists are read again on the devices page's interval.
+    state.workers.find((w) => w.name === "eric-mbp")!.online = true
+    await advance(DEVICES_LIVE_INTERVAL_MS + 500)
+    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(screen.getByRole("button", { name: "Submit" }).hasAttribute("disabled")).toBe(false)
+  })
+
+  it("says the models are being reported while an online worker hasn't reported them", async () => {
+    const state = onMbp()
+    for (const w of state.workers) w.modelsUnreported = ["claude_code"]
+    await renderProject("circus", state)
+    expect(sendBlocked()).toBe("Wait a moment: the workers are reporting their models.")
+    await open()
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe(
+      "The workers that can run sessions here are reporting their models. They show in a moment.",
+    )
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    for (const w of state.workers) delete w.modelsUnreported
+    await advance(DEVICES_LIVE_INTERVAL_MS + 500)
+    expect(trigger().textContent).toBe("Fable 5.2")
+  })
+
+  it("says the workers offer no model with their providers when they reported none", async () => {
+    const state = onMbp()
+    for (const w of state.workers) w.offersNone = ["claude_code"]
+    await renderProject("circus", state)
+    expect(sendBlocked()).toBe("No model to run it with: the workers' providers offer none. Check them on Devices.")
+    await open()
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe(
+      "The workers that can run sessions here offer no model with their providers. Check the providers on Devices.",
+    )
+  })
+
+  it("reads the workers and the providers again when the picker opens", async () => {
+    const reads = { workers: 0, providers: 0 }
+    await renderProject("circus", onMbp(), (client) => ({
+      ...client,
+      machines: { ...client.machines, listWorkers: () => (reads.workers++, client.machines.listWorkers()) },
+      modelProviders: {
+        ...client.modelProviders,
+        listProviders: () => (reads.providers++, client.modelProviders.listProviders()),
+      },
+    }))
+    const before = { ...reads }
+    await open()
+    await advance(50)
+    expect(reads.workers).toBeGreaterThan(before.workers)
+    expect(reads.providers).toBeGreaterThan(before.providers)
   })
 
   it("says there is no model where no worker can run a session with a provider, and can't start one", async () => {
@@ -645,28 +715,34 @@ describe("the model of a new session", () => {
     }))
     await start("Hello")
     await start("Hello")
-    await pick('[data-model="haiku"]')
+    await pick('[data-model="claude-haiku-5-5"]')
     await start("Hello")
     await pick('[data-effort="low"]')
     await start("Hello")
     expect(creates.map((c) => [c.model, c.effort])).toEqual([
-      ["fable", ""],
-      ["fable", ""],
-      ["haiku", ""],
-      ["haiku", "low"],
+      ["claude-fable-5-2", ""],
+      ["claude-fable-5-2", ""],
+      ["claude-haiku-5-5", ""],
+      ["claude-haiku-5-5", "low"],
     ])
     expect(creates[1].clientRequestId).toBe(creates[0].clientRequestId)
     expect(new Set(creates.slice(1).map((c) => c.clientRequestId)).size).toBe(3)
   })
 
   it("says when the server no longer offers the model, and reads the lists again", async () => {
-    const creates: CreateReq[] = []
     const state = onMbp()
-    await renderProject("circus", state, recording(creates))
-    await pick('[data-model="sonnet"]')
+    // The server refuses the model (the mock takes any well-formed one).
+    await renderProject("circus", state, (client) => ({
+      ...client,
+      sessions: {
+        ...client.sessions,
+        createSession: () => Promise.reject(new ApiError("invalid_argument", "not offered", "config.model")),
+      },
+    }))
+    await pick('[data-model="claude-sonnet-5-5"]')
     // Anthropic maps sonnet to a model of its own meanwhile, in another tab,
-    // and so does the only other API provider that offered it; the
-    // subscription, which always offers it, is deleted.
+    // and so does the only other API provider; the subscription, whose
+    // worker offers it too, is deleted.
     state.providers.find((p) => p.providerId === "provider-anthropic")!.sonnetModel = "claude-sonnet-x"
     state.providers.find((p) => p.providerId === "provider-legacy")!.sonnetModel = "legacy-sonnet"
     state.providers = state.providers.filter((p) => p.providerId !== "provider-claude-max")
@@ -674,8 +750,8 @@ describe("the model of a new session", () => {
     expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
     await advance(1_000)
     await open()
-    expect(models()).toEqual(["fable", "opus", "claude-sonnet-x", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
-    expect(trigger().textContent).toBe("Fable")
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-x", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(trigger().textContent).toBe("Fable 5.2")
   })
 
   it("stores the model it fell back to when only the effort is chosen", async () => {
@@ -683,7 +759,7 @@ describe("the model of a new session", () => {
     await renderProject("circus", onMbp())
     expect(trigger().textContent).toBe("Fable 5.2")
     await pick('[data-effort="max"]')
-    expect(stored()).toEqual({ agent: "claude_code", model: "fable", effort: "max" })
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-fable-5-2", effort: "max" })
   })
 
   it("reads the workers and the providers again when the server says the model is gone", async () => {
@@ -763,7 +839,7 @@ describe("a new session without a worker that runs Claude Code", () => {
     notInstalled(state, "eric-mbp")
     const { router } = await renderProject("circus", state)
     expect(notice()?.textContent).toBe(
-      "The worker on the machine of eric-mbp doesn't have Claude Code installed, so new sessions here wait until it does. Install it on Devices",
+      "The worker on the machine of eric-mbp doesn't have Claude Code installed, so new sessions here run on another of your workers. Install it on Devices to run them on this machine.",
     )
     expect(within(notice()!).getByRole("link", { name: "Install it on Devices" }).getAttribute("href")).toBe("/devices")
 
@@ -775,7 +851,9 @@ describe("a new session without a worker that runs Claude Code", () => {
     expect(created).toHaveLength(1)
     expect(created[0].device).toBe("eric-mbp")
     expect(router.state.location.pathname).toBe(`/p/circus/s/${created[0].sessionId}`)
-    expect(created[0].queueReason).toBe("agent_not_installed")
+    // Without Claude Code its worker offers no model, so the session isn't
+    // in local mode: another worker that offers its model takes it.
+    expect(created[0].local).toBeUndefined()
   })
 
   it("names the location's worker when its name differs from the device's", async () => {
@@ -784,7 +862,7 @@ describe("a new session without a worker that runs Claude Code", () => {
     state.workers.find((w) => w.name === "eric-mbp")!.name = "mbp-runner"
     await renderProject("circus", state)
     expect(notice()?.textContent).toBe(
-      "The worker on the machine of eric-mbp (mbp-runner) doesn't have Claude Code installed, so new sessions here wait until it does. Install it on Devices",
+      "The worker on the machine of eric-mbp (mbp-runner) doesn't have Claude Code installed, so new sessions here run on another of your workers. Install it on Devices to run them on this machine.",
     )
   })
 
@@ -807,7 +885,7 @@ describe("a new session without a worker that runs Claude Code", () => {
     notInstalled(state, "cloud-runner")
     await renderProject("palace", state)
     expect(notice()?.textContent).toBe(
-      "None of your workers has Claude Code installed, so new sessions wait until one does. Install it on Devices",
+      "None of your workers has Claude Code installed, so sessions can't start yet. Install it on Devices",
     )
   })
 
@@ -816,7 +894,16 @@ describe("a new session without a worker that runs Claude Code", () => {
     state.workers = []
     await renderProject("circus", state)
     expect(notice()?.textContent).toBe(
-      "You have no workers yet, so new sessions wait until one runs Claude Code. Add one on Devices",
+      "You have no workers, so sessions can't start yet. Add one on Devices",
+    )
+  })
+
+  it("says sessions can't start when the machine's worker lacks it and so do the others", async () => {
+    const state = seedState()
+    for (const name of ["cloud-runner", "devbox", "eric-mbp", "eric-win"]) notInstalled(state, name)
+    await renderProject("circus", state)
+    expect(notice()?.textContent).toBe(
+      "None of your workers has Claude Code installed, so sessions can't start yet. Install it on Devices",
     )
   })
 
@@ -826,7 +913,7 @@ describe("a new session without a worker that runs Claude Code", () => {
     notInstalled(state, "eric-mbp")
     await renderProject("circus", state)
     expect(notice()?.textContent).toBe(
-      "eric-mbp 所在机器上的工作节点没有安装 Claude Code，这里的新会话会一直等到它安装为止。去设备页安装",
+      "eric-mbp 所在机器上的工作节点没有安装 Claude Code，这里的新会话会在你的其他工作节点上运行。去设备页安装后可在这台机器上运行。",
     )
   })
 })

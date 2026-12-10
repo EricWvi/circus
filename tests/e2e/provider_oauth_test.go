@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	"google.golang.org/protobuf/proto"
 )
@@ -27,8 +28,7 @@ func TestProviderOAuthUsage(t *testing.T) {
 		Credential: &pb.Provider_Oauth{Oauth: &pb.Provider_OAuthToken{Token: token}},
 		Env:        []*pb.Provider_EnvVar{{Name: "FAKE_FLAG", Value: proto.String("on")}},
 	}, "alpha")
-	if got := sub.GetModels(); strings.Join(got, " ") != "fable opus sonnet haiku" || sub.GetOauth().GetTokenLast4() != "oken" ||
-		sub.GetUsage() != nil || len(sub.GetResolvedModels()) != 0 {
+	if sub.GetOauth().GetTokenLast4() != "oken" || sub.GetUsage() != nil || len(sub.GetWorkerModels()) != 0 {
 		t.Fatalf("created %v", sub)
 	}
 	// The turn's stream (/fake slow 44: 11 s between chunks) waits for the
@@ -38,12 +38,12 @@ func TestProviderOAuthUsage(t *testing.T) {
 	// Before the worker stops (cleanups run last first), should the test end early.
 	t.Cleanup(func() { hold.open() })
 
-	s := w.session(t, "opus", "")
+	s := w.session(t, fakeworker.OpusModel, "")
 	s.send("/fake slow 44", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	testwait.Recv(t, hold.entered)
 	running, err := w.sessions.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
 	must(t, err)
-	if running.Msg.GetState() != pb.Session_STATE_RUNNING || running.Msg.GetLeaseProviderId() != sub.GetProviderId() {
+	if running.Msg.GetState() != pb.Session_STATE_RUNNING || running.Msg.GetLeaseProviderId() != sub.GetProviderId() || running.Msg.GetLeaseWorkerId() != w.worker("alpha") {
 		t.Fatalf("running session: state %v, lease provider %q", running.Msg.GetState(), running.Msg.GetLeaseProviderId())
 	}
 	hold.open()
@@ -74,17 +74,17 @@ func TestProviderOAuthUsage(t *testing.T) {
 		res, err := w.provs.GetProvider(s.ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: sub.GetProviderId()}))
 		must(t, err)
 		p = res.Msg.GetProvider()
-		return p.GetUsage() != nil && len(p.GetResolvedModels()) == 4
+		return p.GetUsage() != nil && len(workerModelList(p, w.worker("alpha"))) == 4
 	})
 	var resolved []string
-	for _, m := range p.GetResolvedModels() {
-		resolved = append(resolved, m.GetValue()+"="+m.GetModelId()+"/"+m.GetDisplayName())
+	for _, m := range workerModelList(p, w.worker("alpha")) {
+		resolved = append(resolved, m.GetModelId()+"/"+m.GetDisplayName())
 	}
-	if want := "fable=claude-fable-5-2/Fable 5.2 opus=claude-opus-5-5/Opus 5.5 sonnet=claude-sonnet-5-5/Sonnet 5.5 haiku=claude-haiku-5-5/Haiku 5.5"; strings.Join(resolved, " ") != want {
+	if want := "claude-fable-5-2/Fable 5.2 claude-opus-5-5/Opus 5.5 claude-sonnet-5-5/Sonnet 5.5 claude-haiku-5-5/Haiku 5.5"; strings.Join(resolved, " ") != want {
 		t.Fatalf("resolved %v", resolved)
 	}
 	ws := p.GetUsage().GetWindows()
-	if p.GetResolvedAtUnixMs() == 0 || len(ws) != 2 || ws[0].GetName() != "five_hour" || ws[1].GetName() != "seven_day" ||
+	if p.GetWorkerModels()[0].GetReportedAtUnixMs() == 0 || len(ws) != 2 || ws[0].GetName() != "five_hour" || ws[1].GetName() != "seven_day" ||
 		ws[0].GetUtilization() <= 0 || ws[0].GetResetsAtUnixMs() <= p.GetUsage().GetObservedAtUnixMs() {
 		t.Fatalf("reports %v", p)
 	}

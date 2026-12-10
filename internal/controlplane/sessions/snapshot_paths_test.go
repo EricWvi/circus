@@ -116,9 +116,7 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 	c := f.dial(0, "remote-codex")
 	ev := f.attachWith(c, codexAttach())
 	codexDiscovery(t, ev, provider.ID)
-	codexReport(t, c, &pb.CodexProviderReport{
-		ProviderId: provider.ID, ProviderUpdatedAtUnixMs: provider.UpdatedAt, Catalog: codexCatalog("ultra"),
-	})
+	sendModels(t, c, provider, codexModels("ultra"))
 	f.session("parent", -1)
 	parent := f.get("parent")
 	memoryPath := "/work/.circus/parent/memory"

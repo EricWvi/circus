@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { useModelProviders } from "@/api/hooks"
-import type { CodexModel, SessionDetails } from "@/api/types"
+import type { SessionDetails } from "@/api/types"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -58,10 +58,9 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
         <ul className="flex max-h-[min(24rem,60dvh)] flex-col overflow-y-auto" data-agent-list>
           {agents.map((agent) => {
             const state = agentRowState(agent)
-            const providerOf = providers?.find((p) => p.providerId === agent.agentInfo?.providerId)
             const codex = agent.agent === "codex"
-            const model = codex ? codexModelName(agent.model, providerOf?.codexCatalog) : agent.model ? nameOf(agent.model).name : ""
-            const provider = providerOf?.name
+            const model = agent.model ? nameOf(agent.model).name : ""
+            const provider = providers?.find((p) => p.providerId === agent.agentInfo?.providerId)?.name
             const threadLost = agent.agentInfo?.codexThreadLost === true && state === "read_only"
             const fast = agentFastMark(agent)
             const rest = [agent.effort && effortName(agent.effort), provider].filter(Boolean).join(" · ")
@@ -111,11 +110,6 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
       </PopoverContent>
     </Popover>
   )
-}
-
-/** A Codex model by its catalog's display name, else its id. */
-function codexModelName(model: string, catalog: readonly CodexModel[] | undefined): string {
-  return catalog?.find((m) => m.modelId === model)?.displayName || model
 }
 
 /**

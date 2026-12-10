@@ -61,30 +61,39 @@ func TestCodexProviderCRUD(t *testing.T) {
 	wantField(t, err, connect.CodeInvalidArgument, "codex_chatgpt.worker_id")
 
 	in := codexKey("Platform", fakeKey)
-	in.Models = []string{"ignored"}
+	in.WorkerModels = []*pb.WorkerModels{{WorkerId: "ignored"}}
 	in.Env = []*pb.Provider_EnvVar{{Name: "INVALID"}}
 	_, err = browser.createProvider(t, in)
 	wantField(t, err, connect.CodeInvalidArgument, "env")
 	in.Env = nil
 	p := browser.mustProvider(t, in)
-	if len(p.GetModels()) != 0 || p.GetCodexApiKey().GetKeyLast4() != "6789" {
+	if len(p.GetWorkerModels()) != 0 || p.GetCodexApiKey().GetKeyLast4() != "6789" {
 		t.Fatalf("new API provider = %v", p)
 	}
 	stored, err := h.st.GetProvider(t.Context(), h.owner.ID, p.GetProviderId(), h.clock.Load())
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := &store.CodexCatalog{Models: []store.CodexModel{{ID: "codex-test", SupportedEfforts: []string{"ultra"}}}}
-	if ok, err := h.st.SetCodexProviderReport(t.Context(), stored, store.CodexProviderReport{Catalog: catalog, CatalogAt: h.clock.Load()}); !ok || err != nil {
+	_, err = browser.machines.SetWorkerAgentProvider(t.Context(), connect.NewRequest(&pb.SetWorkerAgentProviderRequest{
+		WorkerId: "bound", Agent: pb.AgentKind_AGENT_KIND_CODEX, ProviderId: stored.ID,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := []store.OfferedModel{{ModelID: "codex-test", SupportedEfforts: []string{"ultra"}}}
+	if ok, err := h.st.SetWorkerProviderModels(t.Context(), "bound", stored.ID, stored.UpdatedAt, "test", models, h.clock.Load()); !ok || err != nil {
 		t.Fatalf("store catalog = %t, %v", ok, err)
 	}
+	h.mu.Lock()
+	h.workers["bound"] = true
+	h.mu.Unlock()
 	kept, err := browser.updateProvider(t, p, &p.UpdatedAtUnixMs)
-	if err != nil || kept.GetUpdatedAtUnixMs() != p.GetUpdatedAtUnixMs() || len(kept.GetModels()) != 1 {
+	if err != nil || kept.GetUpdatedAtUnixMs() != p.GetUpdatedAtUnixMs() || len(kept.GetWorkerModels()) != 1 {
 		t.Fatalf("unchanged update = %v, %v", kept, err)
 	}
 	p.GetCodexApiKey().Key = fakeKey2
 	updated, err := browser.updateProvider(t, p, nil)
-	if err != nil || updated.GetCodexApiKey().GetKeyLast4() != "9876" || updated.GetCodexCatalog() != nil || len(updated.GetModels()) != 0 {
+	if err != nil || updated.GetCodexApiKey().GetKeyLast4() != "9876" || len(updated.GetWorkerModels()) != 0 {
 		t.Fatalf("key rotation = %v, %v", updated, err)
 	}
 	changed = codexAccount("Platform", "bound")

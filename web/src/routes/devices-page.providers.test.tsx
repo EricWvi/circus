@@ -245,6 +245,23 @@ describe("the provider list", () => {
     expect(document.activeElement).toBe(section().getByRole("button", { name: "Add provider" }))
   })
 
+  it("says per worker why it offers nothing: offline, its agent's state, or not reported yet", async () => {
+    const state = seedState(NOW)
+    const worker = (name: string) => state.workers.find((w) => w.name === name)!
+    // eric-mbp's Claude Code is behind its build's version; eric-win (offline) and devbox use Anthropic too.
+    Object.assign(worker("eric-mbp").agents[0], { state: "outdated", installedVersion: "2.1.1" })
+    worker("eric-win").agents[0].providerId = "provider-anthropic"
+    worker("devbox").agents[0].providerId = "provider-anthropic"
+    worker("devbox").modelsUnreported = ["claude_code"]
+    await renderProviders(state)
+    const line = (name: string) => row("Anthropic").getAllByRole("listitem").find((li) => li.dataset.workerModels === name)!
+    expect(line("eric-mbp").textContent).toBe("eric-mbpClaude Code: outdated")
+    expect(line("eric-win").textContent).toBe("eric-winOffline; its models show once it connects.")
+    expect(line("devbox").textContent).toBe("devboxHasn't reported its models yet.")
+    // A worker that reported shows its version as its agent chip does.
+    expect(row("Claude Max").getAllByRole("listitem").at(-1)!.querySelector("[data-agent-version]")?.textContent).toBe("2.1.3")
+  })
+
   it("shows each provider's endpoint, masked key, the workers that use it and its sessions", async () => {
     // e2e-speedup holds a lease on devbox, whose worker uses the team proxy.
     const state = seedState(NOW)
@@ -258,13 +275,13 @@ describe("the provider list", () => {
     expect(anthropic.getByText("x-api-key")).toBeTruthy()
     expect(anthropic.getByText("Key ••••7Qa2")).toBeTruthy()
     expect(anthropic.getByText("Sessions 0 / unlimited")).toBeTruthy()
-    expect(anthropic.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["eric-mbp"])
+    expect(anthropic.getAllByRole("listitem").map((li) => li.dataset.workerModels)).toEqual(["eric-mbp"])
     // No usage reported: nothing in its place.
     expect(anthropic.queryByRole("list", { name: "Usage" })).toBeNull()
     expect(row("Legacy key").getByText("No worker uses it")).toBeTruthy()
 
     const proxy = row("Team proxy")
-    expect(proxy.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["devbox"])
+    expect(proxy.getAllByRole("listitem").map((li) => li.dataset.workerModels)).toEqual(["devbox"])
     expect(proxy.getByText("https://llm-proxy.example.com/anthropic")).toBeTruthy()
     expect(proxy.getByText("Bearer")).toBeTruthy()
     expect(proxy.getByText("Key ••••k9Qz")).toBeTruthy()
@@ -803,7 +820,7 @@ describe("an OAuth token provider", () => {
     expect(max.queryByText("Default endpoint")).toBeNull()
     expect(max.queryByText(/^Key /)).toBeNull()
     expect(max.queryByText("x-api-key")).toBeNull()
-    expect(max.getAllByRole("listitem").at(-1)!.textContent).toBe("cloud-runner")
+    expect(max.getAllByRole("listitem").at(-1)!.dataset.workerModels).toBe("cloud-runner")
     // Known windows in the CLI's order; the weekly Opus one is past its reset, the unknown name is left out.
     expect(windows("Claude Max")).toEqual([
       ["5-hour41%Resets in 2 hours", "neutral"],

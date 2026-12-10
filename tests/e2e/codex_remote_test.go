@@ -209,7 +209,7 @@ enabled = false
 	testwait.For(t, func() bool {
 		res, err := s.provs.GetProvider(s.ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: provider}))
 		must(t, err)
-		return slices.ContainsFunc(res.Msg.GetProvider().GetCodexCatalog().GetModels(), func(m *pb.CodexModelCatalog_Model) bool {
+		return slices.ContainsFunc(workerModelList(res.Msg.GetProvider(), workerID), func(m *pb.OfferedModel) bool {
 			return m.GetModelId() == nativeCodexModel && slices.Contains(m.GetSupportedEfforts(), "low")
 		})
 	})

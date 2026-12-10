@@ -149,8 +149,8 @@ export const providersEntries: Entry[] = [
     category: "providers",
     title: { en: "Providers", zh: "提供方列表" },
     description: {
-      en: "Every kind of provider row, with usage windows, the Codex model catalog, unreadable secrets and the delete dialog's refusals.",
-      zh: "各种提供方行：用量窗口、Codex 模型目录、无法读取的密钥，以及删除对话框的各种拒绝。",
+      en: "Every kind of provider row, with usage windows, what each worker using it offers (a Codex catalog with efforts and tiers), unreadable secrets and the delete dialog's refusals.",
+      zh: "各种提供方行：用量窗口、每个使用它的工作节点提供的模型（含推理强度和服务档位的 Codex 目录）、无法读取的密钥，以及删除对话框的各种拒绝。",
     },
     route: "/devices#providers",
     keys: [
@@ -166,15 +166,17 @@ export const providersEntries: Entry[] = [
       "providers.account.loggedInAs",
       "providers.account.plan",
       "providers.account.logout",
-      "providers.catalog.count_other",
-      "providers.catalog.show",
-      "providers.catalog.label",
-      "providers.catalog.default",
-      "providers.catalog.efforts",
-      "providers.catalog.defaultEffort",
-      "providers.catalog.tiers",
-      "providers.catalog.fastTier",
-      "providers.catalog.noTiers",
+      "providers.offers.count_other",
+      "providers.offers.countSeparator",
+      "providers.offers.show",
+      "providers.offers.label",
+      "providers.offers.default",
+      "providers.offers.efforts",
+      "providers.offers.defaultEffort",
+      "providers.offers.tiers",
+      "providers.offers.fastTier",
+      "providers.offers.noTiers",
+      "providers.offers.offline",
       "providers.usage.label",
       "providers.usage.reportedAt",
       "providers.usage.windows.five_hour",
@@ -212,8 +214,16 @@ export const providersEntries: Entry[] = [
         id: "catalog",
         title: { en: "Codex model catalog", zh: "Codex 模型目录" },
         play: async (p) => {
-          await p.click("button", p.t("providers.catalog.show", { name: "ChatGPT Pro" }))
-          reveal(await p.find("list", p.t("providers.catalog.label")))
+          await p.click("button", p.t("providers.offers.show", { worker: "devbox", name: "ChatGPT Pro" }))
+          reveal(await p.find("list", p.t("providers.offers.label")))
+        },
+      },
+      {
+        id: "claude-models",
+        title: { en: "Claude Code models of a worker", zh: "工作节点的 Claude Code 模型" },
+        play: async (p) => {
+          await p.click("button", p.t("providers.offers.show", { worker: "cloud-runner", name: "Claude Max" }))
+          reveal(await p.find("list", p.t("providers.offers.label")))
         },
       },
       {
@@ -268,10 +278,10 @@ export const providersEntries: Entry[] = [
   {
     id: "providers.accounts",
     category: "providers",
-    title: { en: "Accounts, usage and catalogs", zh: "账号、用量和模型目录" },
+    title: { en: "Accounts, usage and offered models", zh: "账号、用量和提供的模型" },
     description: {
-      en: "Provider edge states: ChatGPT accounts that need a new login, have no email or an unknown state, catalogs of one model or none, usage near and at its limits in every kind of window, and OAuth and Codex secrets that can't be read.",
-      zh: "提供方的边缘状态：需要重新登录、没有邮箱或状态未知的 ChatGPT 账号，只有一个模型或还没有模型的目录，各种用量窗口接近或达到上限，以及无法读取的 OAuth 和 Codex 密钥。",
+      en: "Provider edge states: ChatGPT accounts that need a new login, have no email or an unknown state, two workers whose Claude Code versions offer different models with one subscription, a worker that offers one model, none, hasn't reported yet or has an outdated Claude Code, usage near and at its limits in every kind of window, and OAuth and Codex secrets that can't be read.",
+      zh: "提供方的边缘状态：需要重新登录、没有邮箱或状态未知的 ChatGPT 账号，Claude Code 版本不同、同一订阅提供不同模型的两个工作节点，只提供一个模型、不提供模型、还没上报或 Claude Code 版本过旧的工作节点，各种用量窗口接近或达到上限，以及无法读取的 OAuth 和 Codex 密钥。",
     },
     presets: ["providers"],
     route: "/devices#providers",
@@ -280,9 +290,10 @@ export const providersEntries: Entry[] = [
       "providers.account.needsLoginHint",
       "providers.account.logged_in",
       "providers.account.unspecified",
-      "providers.catalog.count_one",
-      "providers.catalog.none",
-      "providers.catalog.noneChatgpt",
+      "providers.offers.count_one",
+      "providers.offers.none",
+      "providers.offers.notReported",
+      "providers.offers.agentState",
       "providers.usage.windows.primary",
       "providers.usage.windows.secondary",
       "providers.usage.windows.seven_day_sonnet",
@@ -302,8 +313,17 @@ export const providersEntries: Entry[] = [
         id: "catalog-one",
         title: { en: "Catalog of one model", zh: "只有一个模型的目录" },
         play: async (p) => {
-          await p.click("button", p.t("providers.catalog.show", { name: "ChatGPT Plus" }))
-          reveal(await p.find("list", p.t("providers.catalog.label")))
+          await p.click("button", p.t("providers.offers.show", { worker: "eric-mbp", name: "ChatGPT Plus" }))
+          reveal(await p.find("list", p.t("providers.offers.label")))
+        },
+      },
+      {
+        id: "cli-versions",
+        title: { en: "Workers offering different models", zh: "提供不同模型的工作节点" },
+        play: async (p) => {
+          await p.click("button", p.t("providers.offers.show", { worker: "cloud-runner", name: "Claude Max" }))
+          await p.click("button", p.t("providers.offers.show", { worker: "old-runner", name: "Claude Max" }))
+          reveal(await p.findText("claude-fable-5-1"))
         },
       },
       {
@@ -599,7 +619,7 @@ export const providersEntries: Entry[] = [
       "providers.account.login",
       "providers.account.loginFor",
       "providers.account.logoutFor",
-      "providers.catalog.noneChatgpt",
+      "providers.offers.noneChatgpt",
       "providers.codexBoundTo",
       "providers.login.title",
       "providers.login.description",

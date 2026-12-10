@@ -73,16 +73,16 @@ func TestCreateSessionLocalMode(t *testing.T) {
 	// The device d1 is on machine m-d1.
 	const here, elsewhere = "m-d1", "m-far"
 	for _, tc := range []struct {
-		name          string
-		workers       []localWorker
-		pin           string
-		model         string
-		otherProvider string // worker using a provider without testModel
-		local         bool   // the client sets config.local
-		field         string
-		code          connect.Code
-		wantPin       string
-		want          bool
+		name       string
+		workers    []localWorker
+		pin        string
+		model      string
+		otherModel string // worker reporting a different model on the same provider
+		local      bool   // the client sets config.local
+		field      string
+		code       connect.Code
+		wantPin    string
+		want       bool
 	}{
 		{name: "no worker"},
 		{name: "same machine without a provider", workers: []localWorker{{id: "w1", machine: here, installed: true}}},
@@ -103,8 +103,8 @@ func TestCreateSessionLocalMode(t *testing.T) {
 		}, wantPin: "w-a", want: true},
 		{name: "only the older worker offers the model", workers: []localWorker{
 			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
-			{id: "w-new", machine: here, connectedAt: 200, installed: true},
-		}, otherProvider: "w-new", wantPin: "w-old", want: true},
+			{id: "w-new", machine: here, connectedAt: 200, installed: true, provider: true},
+		}, otherModel: "w-new", wantPin: "w-old", want: true},
 		{name: "only the older worker runs the agent", workers: []localWorker{
 			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
 			{id: "w-new", machine: here, connectedAt: 200, provider: true},
@@ -124,9 +124,16 @@ func TestCreateSessionLocalMode(t *testing.T) {
 			for _, w := range tc.workers {
 				h.addWorker(t, w)
 			}
-			if tc.otherProvider != "" {
-				provider := super.mustProvider(t, fakeProvider("Different model"))
-				super.mustChoose(t, tc.otherProvider, provider.GetProviderId())
+			if tc.otherModel != "" {
+				p, err := h.st.GetProvider(t.Context(), h.owner.ID, "lease-provider", h.clock.Load())
+				if err != nil {
+					t.Fatal(err)
+				}
+				ok, err := h.st.SetWorkerProviderModels(t.Context(), tc.otherModel, p.ID, p.UpdatedAt, "test",
+					[]store.OfferedModel{{ModelID: "other-model"}}, h.clock.Load())
+				if err != nil || !ok {
+					t.Fatalf("replace model report: %v, %v", ok, err)
+				}
 			}
 			p := super.mustCreate(t, "Project", loc("box", "/work"))
 			req := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "key", Config: &circusv1.SessionConfig{Local: tc.local, Model: tc.model}}

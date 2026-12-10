@@ -102,46 +102,34 @@ describe("the context the worker reports", () => {
   })
 
   it("tells when the CLI runs another model than the selection, until it runs the selection again", () => {
-    const providers = [
-      { resolvedModels: [{ value: "fable", modelId: "claude-fable-5-2", displayName: "Fable 5.2" }], resolvedAtUnixMs: 1 },
-    ]
-    const under = { selected_model: "fable" }
+    const under = { selected_model: "claude-fable-5-2" }
     const s = new Stream().durable("context", context("claude-fable-5-2", 10, under))
     let t = run(s)
-    expect(runsOtherModel(t.context!, providers)).toBe(false)
+    expect(runsOtherModel(t.context!)).toBe(false)
     s.durable("context", context("claude-opus-4-8", 12, under))
     t = run(s)
-    expect(runsOtherModel(t.context!, providers)).toBe(true)
+    expect(runsOtherModel(t.context!)).toBe(true)
     s.durable("context", context("claude-fable-5-2", 14, under))
     t = run(s)
-    expect(runsOtherModel(t.context!, providers)).toBe(false)
+    expect(runsOtherModel(t.context!)).toBe(false)
   })
 
   it("is compared with the selection the report names, also when replayed", () => {
-    const providers = [
-      {
-        resolvedModels: [
-          { value: "fable", modelId: "claude-fable-5-2", displayName: "Fable 5.2" },
-          { value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" },
-        ],
-        resolvedAtUnixMs: 1,
-      },
-    ]
     // A fallback under Fable.
-    const s = new Stream().turn().durable("context", context("claude-opus-4-8", 12, { selected_model: "fable" }))
+    const s = new Stream().turn().durable("context", context("claude-opus-4-8", 12, { selected_model: "claude-fable-5-2" }))
     const live = run(s)
-    expect(runsOtherModel(live.context!, providers)).toBe(true)
+    expect(runsOtherModel(live.context!)).toBe(true)
     // A reload (or the view mounted again) replays the same report: the same answer.
     const replayed = run(s, emptyTranscript)
     expect(replayed.context).toEqual(live.context)
-    expect(runsOtherModel(replayed.context!, providers)).toBe(true)
+    expect(runsOtherModel(replayed.context!)).toBe(true)
     // The CLI was switched to Opus and reports under it.
-    s.durable("context", context("claude-opus-5-5", 14, { selected_model: "opus" }))
-    expect(runsOtherModel(run(s).context!, providers)).toBe(false)
+    s.durable("context", context("claude-opus-5-5", 14, { selected_model: "claude-opus-5-5" }))
+    expect(runsOtherModel(run(s).context!)).toBe(false)
     // A report naming no selection is compared with nothing.
     s.durable("context", context("claude-opus-4-8", 16))
     expect(run(s).context!.selectedModel).toBe("")
-    expect(runsOtherModel(run(s).context!, providers)).toBe(false)
+    expect(runsOtherModel(run(s).context!)).toBe(false)
   })
 })
 

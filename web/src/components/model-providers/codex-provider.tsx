@@ -1,18 +1,11 @@
-import { ChevronRightIcon, KeyRoundIcon, LogInIcon, LogOutIcon, TriangleAlertIcon, XIcon } from "lucide-react"
-import { useId, useState } from "react"
+import { KeyRoundIcon, LogInIcon, LogOutIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import type { CodexModel, ModelProvider, Worker } from "@/api/types"
+import type { ModelProvider, Worker } from "@/api/types"
 import { useCancelCodexLogin } from "@/components/model-providers/use-cancel-codex-login"
 import { DeviceStatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { useEffortName } from "@/hooks/use-models"
-import { isKnownEffort } from "@/lib/models"
-import { cn } from "@/lib/utils"
-
-/** A model's name in the catalog: its display name, else its id. */
-const catalogName = (m: Pick<CodexModel, "modelId" | "displayName">) => m.displayName || m.modelId
 
 /**
  * A ChatGPT provider's account on its bound worker, as one line of its row:
@@ -142,89 +135,6 @@ export function CodexAccountLine({
           {t("providers.account.logout")}
         </Button>
       )}
-    </div>
-  )
-}
-
-/**
- * A Codex provider's model catalog, as its worker last read it from Codex:
- * collapsed to a count and the models' names; open, one line per model
- * with its id, the default model marked, its efforts (its default effort
- * marked) and its service tiers ("priority" is what fast mode asks for).
- * Without a catalog, when one is reported.
- */
-export function CodexCatalog({ provider }: { provider: ModelProvider }) {
-  const { t } = useTranslation()
-  const effortName = useEffortName()
-  const [open, setOpen] = useState(false)
-  const listId = useId()
-  const models = provider.codexCatalog
-  if (!models || models.length === 0) {
-    return (
-      <p className="text-xs text-muted-foreground" data-codex-catalog="none">
-        {t(provider.credential === "codex_chatgpt" ? "providers.catalog.noneChatgpt" : "providers.catalog.none")}
-      </p>
-    )
-  }
-  const effort = (e: string) => (isKnownEffort(e) ? effortName(e) : e)
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground" data-codex-catalog={models.length}>
-      {/* The names wrap: a long catalog stays inside the row, at any width. */}
-      <button
-        type="button"
-        className="flex max-w-full min-w-0 items-start gap-1 self-start rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-label={t("providers.catalog.show", { name: provider.name })}
-        onClick={() => setOpen(!open)}
-      >
-        {/* On the first line's middle (the text's line height is 1rem). */}
-        <ChevronRightIcon className={cn("mt-0.5 size-3 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
-        <span className="shrink-0 font-medium">{t("providers.catalog.count", { count: models.length })}</span>
-        <span className="min-w-0">
-          {/* Each name whole on a line, unless it is wider than the row. */}
-          {models.map((m, i) => (
-            <span key={m.modelId} className="inline-block max-w-full whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {catalogName(m)}
-              {i < models.length - 1 && t("common.listSeparator")}
-            </span>
-          ))}
-        </span>
-      </button>
-      <ul id={listId} hidden={!open} className="flex flex-col divide-y border" aria-label={t("providers.catalog.label")}>
-        {models.map((m) => (
-          <li key={m.modelId} className="flex min-w-0 flex-col gap-1 px-3 py-2" data-codex-model={m.modelId}>
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-              <span className="font-medium text-foreground">{catalogName(m)}</span>
-              {m.displayName && <span className="truncate font-mono">{m.modelId}</span>}
-              {m.isDefault && (
-                <span className="border px-1 leading-4" data-codex-model-default>
-                  {t("providers.catalog.default")}
-                </span>
-              )}
-            </span>
-            {m.supportedEfforts.length > 0 && (
-              <span className="min-w-0">
-                <span>{t("providers.catalog.efforts")}</span>
-                {m.supportedEfforts.map((e, i) => (
-                  <span key={e} className={cn(e === m.defaultEffort && "text-foreground")}>
-                    {e === m.defaultEffort ? t("providers.catalog.defaultEffort", { effort: effort(e) }) : effort(e)}
-                    {i < m.supportedEfforts.length - 1 && t("common.listSeparator")}
-                  </span>
-                ))}
-              </span>
-            )}
-            <span>
-              {t("providers.catalog.tiers")}
-              {m.serviceTiers.length === 0
-                ? t("providers.catalog.noTiers")
-                : m.serviceTiers
-                    .map((tier) => (tier === "priority" ? t("providers.catalog.fastTier", { tier }) : tier))
-                    .join(t("common.listSeparator"))}
-            </span>
-          </li>
-        ))}
-      </ul>
     </div>
   )
 }

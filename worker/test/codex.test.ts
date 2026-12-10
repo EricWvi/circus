@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { AgentKind, AgentStatus_State } from "@circus/proto/circus/v1/agent_pb";
 import {
   CodexAccountCommand_Action as Action, CodexAccountCommandSchema, type CodexAccountUpdate, type CodexProviderReport,
-  WorkerEvent_AgentsWantedSchema,
+  WorkerEvent_AgentsWantedSchema, WorkerEvent_ProvidersWanted_WantSchema, type ModelsReport,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,12 +18,14 @@ import { REQUEST_MS } from "../src/codex/client.js";
 import { LOGGED_IN, NEEDS_LOGIN, RateLimits, readCatalog } from "../src/codex/discovery.js";
 import { CodexProcesses, type CodexLaunch } from "../src/codex/processes.js";
 import { CodexProviders } from "../src/codex/providers.js";
+import { CODEX_PROVIDER } from "../src/link/hints.js";
 import type { CodexTunnel } from "../src/codex/tunnel.js";
 import { spawnGuardedStdio } from "../src/process.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/codex-app-server.mjs", import.meta.url));
 const scratch = fileURLToPath(new URL("../../.tmp", import.meta.url));
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+const API_LAUNCH: CodexLaunch = { providerId: "api", providerUpdatedAtUnixMs: 1n, codexApiKey: "fake-api-key" };
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
@@ -61,6 +63,7 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
     },
   });
   const reports: CodexProviderReport[] = [];
+  const modelReports: ModelsReport[] = [];
   const updates: CodexAccountUpdate[] = [];
   const debug = vi.fn<(message: string, fields?: Record<string, string | number | boolean>) => void>();
   const report = vi.fn((report: CodexProviderReport) => { reports.push(report); return true; });
@@ -70,8 +73,9 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
     providerId: id, providerUpdatedAtUnixMs: version, codexApiKey: id === "api" ? "fake-api-key" : undefined,
   }));
   const providers = new CodexProviders({
-    codexLaunchEnv: getLaunch,
+    providerLaunchEnv: getLaunch,
     reportCodexProvider: report,
+    reportModels: (report) => { modelReports.push(report); return true; },
     updateCodexAccount: (update) => { updates.push(update); return true; },
   }, processes, () => installed, { ...quiet, debug });
   cleanup.push(async () => {
@@ -82,7 +86,10 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
   const command = (action: Action, operationId = "op", providerId = "chat") =>
     providers.command(create(CodexAccountCommandSchema, { action, operationId, providerId }));
   return {
-    root, data, processes, providers, launch, spawned, detectVersion, reports, report, updates, getLaunch, messages, command, debug,
+    root, data, processes, providers, launch, spawned, detectVersion, reports, modelReports, report, updates, getLaunch, messages, command, debug,
+    want: (ids: string[], reportedAgentVersion = codex().version) => providers.want(ids.map((providerId) => create(WorkerEvent_ProvidersWanted_WantSchema, {
+      providerId, kind: CODEX_PROVIDER, providerUpdatedAtUnixMs: version, reportedAgentVersion,
+    }))),
     install: () => { installed = true; providers.refresh(); },
     uninstall: () => { installed = false; processes.stopIdle(); },
     version: (next: bigint) => { version = next; },
@@ -91,6 +98,12 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
 
 const waitFor = vi.waitFor;
 
+const tunnel = (deviceId: string) => ({
+  deviceId, ready: Promise.resolve("ws://127.0.0.1:1/fixture"),
+  registrationUrl: async () => "ws://127.0.0.1:1/registered",
+  closed: new AbortController().signal, claim: () => () => {},
+}) as CodexTunnel;
+
 it("logs remote app-servers in from the provider credentials and reports their usage with one refresh owner", async () => {
   const t = setup({ mode: "remote-auth" });
   const home = join(t.data, "codex", createHash("sha256").update(t.launch.providerId).digest("hex"));
@@ -98,14 +111,8 @@ it("logs remote app-servers in from the provider credentials and reports their u
   writeFileSync(join(home, "auth.json"), JSON.stringify({
     auth_mode: "chatgpt", tokens: { access_token: "initial-fixture-token", account_id: "fixture-account" },
   }), { mode: 0o600 });
-  const tunnel = (deviceId: string) => ({
-    deviceId, ready: Promise.resolve("ws://127.0.0.1:1/fixture"),
-    registrationUrl: async () => "ws://127.0.0.1:1/registered",
-    closed: new AbortController().signal, claim: () => () => {},
-  }) as CodexTunnel;
-
   t.providers.ready();
-  t.providers.want([t.launch.providerId]);
+  t.want([t.launch.providerId]);
   await waitFor(() => expect(t.reports.some(({ account }) => account?.state === LOGGED_IN)).toBe(true));
   const first = await t.processes.acquire(t.launch, undefined, undefined, tunnel("device-a"));
   const second = await t.processes.acquire(t.launch, undefined, undefined, tunnel("device-b"));
@@ -366,16 +373,16 @@ it("rotates configuration only after the last user releases and stops when idle"
 it("discovers only after installation, follows every cursor, and reports configuration changes", async () => {
   const t = setup({ installed: false });
   t.providers.ready();
-  t.providers.want(["api", "chat"]);
+  t.want(["api", "chat"]);
   expect(t.getLaunch).not.toHaveBeenCalled();
   t.install();
-  await waitFor(() => expect(t.reports.find((report) => report.providerId === "api")?.catalog).toBeDefined());
-  const api = t.reports.find((report) => report.providerId === "api")!;
+  await waitFor(() => expect(t.modelReports.some((report) => report.providerId === "api")).toBe(true));
+  const api = t.modelReports.find((report) => report.providerId === "api")!;
   expect(api.providerUpdatedAtUnixMs).toBe(1n);
-  expect(api.usage).toBeUndefined();
-  expect(api.account).toBeUndefined();
-  expect(api.catalog?.models).toHaveLength(32);
-  expect(api.catalog?.models.slice(0, 2)).toMatchObject([
+  expect(api.agentVersion).toBe(codex().version);
+  expect(t.reports.some((report) => report.providerId === "api")).toBe(false);
+  expect(api.models).toHaveLength(32);
+  expect(api.models.slice(0, 2)).toMatchObject([
     { modelId: "visible", displayName: "visible", isDefault: true, supportedEfforts: ["ultra", "high"], defaultEffort: "high", serviceTiers: ["priority"] },
     { modelId: "next", displayName: "界".repeat(42), isDefault: false, defaultEffort: "", serviceTiers: Array.from({ length: 8 }, (_, i) => "tier-" + i) },
   ]);
@@ -385,15 +392,15 @@ it("discovers only after installation, follows every cursor, and reports configu
   expect(t.spawned[0].cwd).not.toBe(t.spawned[1].cwd);
 
   t.version(2n);
-  t.providers.want(["api"]);
-  await waitFor(() => expect(t.reports).toContainEqual(expect.objectContaining({ providerId: "api", providerUpdatedAtUnixMs: 2n })));
+  t.want(["api"]);
+  await waitFor(() => expect(t.modelReports).toContainEqual(expect.objectContaining({ providerId: "api", providerUpdatedAtUnixMs: 2n })));
   expect(t.spawned).toHaveLength(3);
 });
 
 it("completes device login, refreshes the account and rate limits, merges updates, then logs out", async () => {
   const t = setup();
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports[0]?.account?.state).toBe(1));
   t.command(Action.START_LOGIN);
   await waitFor(() => expect(t.updates[0]?.update).toMatchObject({
@@ -455,7 +462,7 @@ it("reports a permanent ChatGPT auth failure and discards subsequent usage from 
   const { client, release } = await t.processes.acquire(t.launch);
   writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports.some((report) => report.usage)).toBe(true));
   await client.request("test/emit", { notifications: [{
     method: "error", params: {
@@ -498,7 +505,7 @@ it("keeps NEEDS_LOGIN when canceling a re-login with stale credentials", async (
   const { client, release } = await t.processes.acquire(t.launch);
   writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports.some((report) => report.usage)).toBe(true));
   await client.request("test/emit", { notifications: [{
     method: "error", params: { error: { message: "Your refresh token was revoked" }, willRetry: false },
@@ -527,7 +534,7 @@ it("stops sign-in on disconnect, drops stale updates, and rereads the account af
   // The login may have written credentials before the disconnected worker saw completion.
   writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports[0]?.account?.state).toBe(3));
   expect(t.spawned).toHaveLength(2);
   expect(t.updates).toHaveLength(1);
@@ -555,7 +562,7 @@ it("refreshes and observes a process started by a session after idle, using the 
   const home = t.spawned[0].cwd!;
   writeFileSync(join(home, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports.some((report) => report.usage)).toBe(true));
   const idle = Promise.withResolvers<Error>();
   initial.client.onRetired(idle.resolve);
@@ -590,8 +597,8 @@ it.each(["launch", "startup", "account", "catalog", "dropped reports"])("retries
   if (failure === "launch") t.getLaunch.mockRejectedValueOnce(new Error("launch request timed out"));
   if (failure === "dropped reports") t.report.mockReturnValueOnce(false).mockReturnValueOnce(false);
   t.providers.ready();
-  t.providers.want([chatgpt ? "chat" : "api"]);
-  await waitFor(() => expect(t.reports.some((report) => report.catalog)).toBe(true));
+  t.want([chatgpt ? "chat" : "api"]);
+  await waitFor(() => expect(t.modelReports).not.toHaveLength(0));
   if (chatgpt) await waitFor(() => expect(t.reports.some((report) => report.account?.state === 3)).toBe(true));
   expect(t.getLaunch).toHaveBeenCalledTimes(2);
 });
@@ -603,12 +610,13 @@ it.each(["removal", "disconnect"])("cancels a discovery waiting for launch confi
     signal!.addEventListener("abort", () => { canceled.resolve(); reject(signal?.reason); }, { once: true });
   }));
   t.providers.ready();
-  t.providers.want(["api"]);
+  t.want(["api"]);
   expect(t.getLaunch).toHaveBeenCalledOnce();
-  if (event === "removal") t.providers.want([]);
+  if (event === "removal") t.want([]);
   else t.providers.disconnect();
   await canceled.promise;
   expect(t.reports).toEqual([]);
+  expect(t.modelReports).toEqual([]);
   expect(t.spawned).toEqual([]);
 });
 
@@ -618,10 +626,10 @@ it("clears a scheduled retry when the provider is removed", async () => {
   try {
     t.getLaunch.mockRejectedValueOnce(new Error("launch request failed"));
     t.providers.ready();
-    t.providers.want(["api"]);
+    t.want(["api"]);
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(1);
-    t.providers.want([]);
+    t.want([]);
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(t.getLaunch).toHaveBeenCalledOnce();
@@ -633,8 +641,8 @@ it("clears a scheduled retry when the provider is removed", async () => {
 it("does one discovery when the installation report repeats the installed Attach status", async () => {
   const t = setup();
   t.providers.ready();
-  t.providers.want(["api"]);
-  await waitFor(() => expect(t.reports.some((report) => report.catalog)).toBe(true));
+  t.want(["api"]);
+  await waitFor(() => expect(t.modelReports).not.toHaveLength(0));
   t.providers.refresh();
   expect(t.getLaunch).toHaveBeenCalledOnce();
   expect(t.messages().filter((message) => message.method === "model/list")).toHaveLength(3);
@@ -643,12 +651,101 @@ it("does one discovery when the installation report repeats the installed Attach
 it("discovers again after Codex is reinstalled on the same attachment", async () => {
   const t = setup();
   t.providers.ready();
-  t.providers.want(["api"]);
-  await waitFor(() => expect(t.reports.filter((report) => report.catalog)).toHaveLength(1));
+  t.want(["api"]);
+  await waitFor(() => expect(t.modelReports).toHaveLength(1));
   t.uninstall();
   t.install();
-  await waitFor(() => expect(t.reports.filter((report) => report.catalog)).toHaveLength(2));
+  await waitFor(() => expect(t.modelReports).toHaveLength(2));
   expect(t.spawned).toHaveLength(2);
+});
+
+it.each(["api", "chat"])("rereads the running %s app-server's catalog every 30 minutes and sends only changes", async (id) => {
+  const t = setup();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const interval = 30 * 60_000;
+  const reads = () => t.messages().filter(({ method, params }) => method === "model/list" && params.cursor === "last").length;
+  const handle = await t.processes.acquire(id === "api" ? API_LAUNCH : t.launch);
+  try {
+    if (id === "chat") writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
+    t.providers.ready();
+    t.want([id], "");
+    await waitFor(() => expect(t.modelReports).toHaveLength(1));
+    if (id === "chat") await waitFor(() => expect(t.reports.some(({ usage }) => usage)).toBe(true));
+    const telemetry = t.reports.length;
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(interval - 1);
+    expect(reads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await waitFor(() => expect(reads()).toBe(2));
+    // The app-server processes this after it writes the last page of the unchanged catalog.
+    await handle.client.request("test/setCatalog", { model: "new-model" });
+    expect(t.modelReports).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(interval);
+    await waitFor(() => expect(t.modelReports).toHaveLength(2));
+    expect(t.modelReports[1].models[0].modelId).toBe("new-model");
+    expect(reads()).toBe(3);
+    expect(t.getLaunch).toHaveBeenCalledOnce();
+    expect(t.spawned).toHaveLength(1);
+    t.want([id]);
+    t.want([id]);
+    await handle.client.request("test/setCatalog", { model: "new-model" });
+    expect(reads()).toBe(3);
+    expect(t.getLaunch).toHaveBeenCalledOnce();
+    expect(t.reports).toHaveLength(telemetry);
+    expect(t.modelReports).toHaveLength(2);
+    t.providers.ready();
+    t.want([id]);
+    await waitFor(() => expect(reads()).toBe(4));
+    await handle.client.request("test/setCatalog", { model: "new-model" });
+    expect(t.modelReports).toHaveLength(2);
+    t.want([id], "");
+    await vi.advanceTimersByTimeAsync(interval);
+    await waitFor(() => expect(t.modelReports).toHaveLength(3));
+    expect(t.modelReports[2].models).toEqual(t.modelReports[1].models);
+    t.want([]);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(interval);
+    expect(reads()).toBe(5);
+  } finally {
+    handle.release();
+    vi.useRealTimers();
+  }
+});
+
+it("clears local and remote catalog timers on withdrawal, disconnect and retirement, and binds running servers again", async () => {
+  const t = setup();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const local = await t.processes.acquire(API_LAUNCH);
+    const remote = await t.processes.acquire(API_LAUNCH, undefined, undefined, tunnel("device"));
+    try {
+      expect(vi.getTimerCount()).toBe(0);
+      t.providers.ready();
+      t.want(["api"]);
+      await waitFor(() => expect(t.modelReports).toHaveLength(2));
+      expect(vi.getTimerCount()).toBe(2);
+
+      t.want([]);
+      expect(vi.getTimerCount()).toBe(0);
+      t.want(["api"]);
+      await waitFor(() => expect(vi.getTimerCount()).toBe(2));
+      t.providers.disconnect();
+      expect(vi.getTimerCount()).toBe(0);
+
+      t.providers.ready();
+      t.want(["api"]);
+      await waitFor(() => expect(vi.getTimerCount()).toBe(2));
+      local.client.retire(new Error("Test local retirement"));
+      expect(vi.getTimerCount()).toBe(1);
+      remote.client.retire(new Error("Test remote retirement"));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      remote.release();
+      local.release();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("merges notifications received during a usage read and protects newer observations", async () => {
@@ -656,7 +753,7 @@ it("merges notifications received during a usage read and protects newer observa
   const { client, release } = await t.processes.acquire(t.launch);
   writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.messages().some((message) => message.method === "account/rateLimits/read")).toBe(true));
   const notify = (usedPercent: number, resetsAt: number, limitId: string | null = null) => client.request("test/emit", {
     notifications: [{
@@ -683,7 +780,7 @@ it("retries a transient usage read without fetching the reported catalog again",
   const { release } = await t.processes.acquire(t.launch);
   writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports.some((report) => report.usage)).toBe(true));
   expect(t.messages().filter((message) => message.method === "account/rateLimits/read")).toHaveLength(2);
   expect(t.messages().filter((message) => message.method === "model/list")).toHaveLength(3);
@@ -726,7 +823,7 @@ it("keeps NEEDS_LOGIN across discovery and reconnect until an account change", a
   const { client, release } = await t.processes.acquire(t.launch);
   writeFileSync(join(t.spawned[0].cwd!, "fake-account"), "");
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports.some((report) => report.usage)).toBe(true));
   await client.request("test/emit", { notifications: [{
     method: "error", params: { error: { message: "Your refresh token was revoked" }, willRetry: false },
@@ -736,7 +833,7 @@ it("keeps NEEDS_LOGIN across discovery and reconnect until an account change", a
   t.providers.disconnect();
   t.reports.length = 0;
   t.providers.ready();
-  t.providers.want(["chat"]);
+  t.want(["chat"]);
   await waitFor(() => expect(t.reports.map((report) => report.account?.state)).toEqual([4]));
   await client.request("test/emit", { notifications: [{
     method: "account/updated", params: { authMode: "chatgpt", reason: "workspaceRoutingReady" },

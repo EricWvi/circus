@@ -54,6 +54,7 @@ describe("the Connect session client", () => {
         ...protoSession,
         config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }], local: true },
         leaseProviderId: "prov-1",
+        leaseWorkerId: "w-1",
         archivedAtUnixMs: 7_000n,
         unread: true,
         readSeq: 41n,
@@ -81,6 +82,7 @@ describe("the Connect session client", () => {
       queueReason: "unspecified",
       workerDisconnectedAtUnixMs: 0,
       leaseProviderId: "prov-1",
+      leaseWorkerId: "w-1",
       archivedAtUnixMs: 7_000,
       unread: true,
       readSeq: 41,
@@ -99,7 +101,7 @@ describe("the Connect session client", () => {
       parentSessionId: "main-1",
       state: Session_State.QUEUED,
       queueReason: QueueReason.PROVIDER_UNAVAILABLE,
-      config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "sonnet", effort: "high", fast: true },
+      config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "claude-sonnet-5-5", effort: "high", fast: true },
       agent: {
         providerId: "prov-2",
         path: "/src/.circus/worktrees/docs-sweep",
@@ -120,7 +122,7 @@ describe("the Connect session client", () => {
     const [listed] = await client.listAgents({ parentSessionId: "main-1" })
     expect(request?.parentSessionId).toBe("main-1")
     expect(listed).toMatchObject({
-      model: "sonnet",
+      model: "claude-sonnet-5-5",
       effort: "high",
       fast: true,
       cwd: "/src/.circus/worktrees/docs-sweep",
@@ -344,11 +346,11 @@ describe("the Connect session client", () => {
         return { session: { ...protoSession, config } }
       },
     })
-    const first = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "opus" })
-    expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "opus", ""])
+    const first = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "claude-opus-5-5" })
+    expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "claude-opus-5-5", ""])
     await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "glm-5", effort: "xhigh" })
     expect(created).toEqual([
-      ["opus", ""],
+      ["claude-opus-5-5", ""],
       ["glm-5", "xhigh"],
     ])
   })
@@ -356,7 +358,7 @@ describe("the Connect session client", () => {
   it("reads an effort this client doesn't know as the default", async () => {
     const client = sessions({
       // Codex's levels (ultra, minimal, ...) are known; this one isn't.
-      getSession: () => ({ ...protoSession, config: { defaultDevice: "box", cwds: [], model: "opus", effort: "turbo" } }),
+      getSession: () => ({ ...protoSession, config: { defaultDevice: "box", cwds: [], model: "claude-opus-5-5", effort: "turbo" } }),
     })
     expect((await client.getSession({ sessionId: "s1" })).effort).toBe("")
   })
@@ -371,8 +373,8 @@ describe("the Connect session client", () => {
         }
       },
     })
-    expect((await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "opus" })).permissionMode).toBe("auto")
-    const edits = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "opus", permissionMode: "acceptEdits" })
+    expect((await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "claude-opus-5-5" })).permissionMode).toBe("auto")
+    const edits = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "claude-opus-5-5", permissionMode: "acceptEdits" })
     expect(edits.permissionMode).toBe("acceptEdits")
     expect(modes).toEqual(["", "acceptEdits"])
   })
@@ -483,9 +485,9 @@ describe("the Connect session client", () => {
         return { session: { ...protoSession, config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src" }] } } }
       },
     })
-    const created = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "key-1", model: "opus" })
+    const created = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "key-1", model: "claude-opus-5-5" })
     expect(created).toMatchObject({ sessionId: "s1", device: "box", cwd: "/src" })
-    await expect(client.createSession({ projectId: "p1", locationIndex: 1, clientRequestId: "key-1", model: "opus" })).rejects.toMatchObject({
+    await expect(client.createSession({ projectId: "p1", locationIndex: 1, clientRequestId: "key-1", model: "claude-opus-5-5" })).rejects.toMatchObject({
       code: "already_exists",
     })
     expect(seen).toEqual([
@@ -506,10 +508,10 @@ describe("the Connect session client", () => {
       inputId: "in-1",
       eventSeq: 7,
     })
-    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "sonnet", effort: "" })
+    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "claude-sonnet-5-5", effort: "" })
     expect(seen).toEqual([
       { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL, model: undefined, effort: undefined },
-      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "sonnet", effort: "" },
+      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "claude-sonnet-5-5", effort: "" },
     ])
   })
 

@@ -215,11 +215,11 @@ func TestKeepaliveProviderPressure(t *testing.T) {
 	w.provider(t, capped, "alpha")
 	w.run(t, "alpha", time.Hour)
 
-	held := w.session(t, "sonnet", "")
+	held := w.session(t, fakeworker.SonnetModel, "")
 	testSwitchKeepalive(t, held, true)
 	held.send("oldest idle session", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	held.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	plain := w.session(t, "sonnet", "")
+	plain := w.session(t, fakeworker.SonnetModel, "")
 	plain.send("newer idle session", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	plain.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	heldLease, plainLease := testKeepaliveLease(t, w.h, held), testKeepaliveLease(t, w.h, plain)
@@ -227,7 +227,7 @@ func TestKeepaliveProviderPressure(t *testing.T) {
 		t.Fatalf("expected two idle leases on the capped provider: %+v, %+v", heldLease, plainLease)
 	}
 
-	third := w.session(t, "sonnet", "")
+	third := w.session(t, fakeworker.SonnetModel, "")
 	testSwitchKeepalive(t, third, true)
 	third.send("needs the provider slot", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	third.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -239,7 +239,7 @@ func TestKeepaliveProviderPressure(t *testing.T) {
 	}
 
 	// Once both idle leases are held, capacity pressure can still free one.
-	fourth := w.session(t, "sonnet", "")
+	fourth := w.session(t, fakeworker.SonnetModel, "")
 	fourth.send("needs a slot even while both leases are held", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	fourth.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	if l := testKeepaliveLease(t, w.h, held); l.WorkerID != "" || l.Epoch != heldLease.Epoch {

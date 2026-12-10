@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/provider.proto.
  */
 export const file_circus_v1_provider: GenFile = /*@__PURE__*/
-  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSKxCgoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLgoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50SAASLwoFb2F1dGgYDiABKAsyHi5jaXJjdXMudjEuUHJvdmlkZXIuT0F1dGhUb2tlbkgAEjgKDWNvZGV4X2FwaV9rZXkYEiABKAsyHy5jaXJjdXMudjEuUHJvdmlkZXIuQ29kZXhBcGlLZXlIABI5Cg1jb2RleF9jaGF0Z3B0GBMgASgLMiAuY2lyY3VzLnYxLlByb3ZpZGVyLkNvZGV4Q2hhdGdwdEgAEicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEg4KBm1vZGVscxgNIAMoCRInCgV1c2FnZRgPIAEoCzIYLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlEjEKD3Jlc29sdmVkX21vZGVscxgQIAMoCzIYLmNpcmN1cy52MS5SZXNvbHZlZE1vZGVsEhsKE3Jlc29sdmVkX2F0X3VuaXhfbXMYESABKAMSMwoNY29kZXhfY2F0YWxvZxgUIAEoCzIcLmNpcmN1cy52MS5Db2RleE1vZGVsQ2F0YWxvZxqWAgoLQXBpRW5kcG9pbnQSEAoIYmFzZV91cmwYASABKAkSNgoGc2NoZW1lGAIgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50LlNjaGVtZRILCgNrZXkYAyABKAkSEQoJa2V5X2xhc3Q0GAQgASgJEhIKCm9wdXNfbW9kZWwYBSABKAkSFAoMc29ubmV0X21vZGVsGAYgASgJEhMKC2hhaWt1X21vZGVsGAcgASgJEhMKC2ZhYmxlX21vZGVsGAggASgJIkkKBlNjaGVtZRIWChJTQ0hFTUVfVU5TUEVDSUZJRUQQABIUChBTQ0hFTUVfWF9BUElfS0VZEAESEQoNU0NIRU1FX0JFQVJFUhACGjAKCk9BdXRoVG9rZW4SDQoFdG9rZW4YASABKAkSEwoLdG9rZW5fbGFzdDQYAiABKAkaLQoLQ29kZXhBcGlLZXkSCwoDa2V5GAEgASgJEhEKCWtleV9sYXN0NBgCIAEoCRpdCgxDb2RleENoYXRncHQSEQoJd29ya2VyX2lkGAEgASgJEigKB2FjY291bnQYAiABKAsyFy5jaXJjdXMudjEuQ29kZXhBY2NvdW50EhAKCGxvZ2luX2lkGAMgASgJGkkKBkVudlZhchIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJSACIAQESEwoLdmFsdWVfbGFzdDQYAyABKAlCCAoGX3ZhbHVlIkIKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQ0xBVURFX0NPREUQARIOCgpLSU5EX0NPREVYEAJCDAoKY3JlZGVudGlhbEoECAgQCVIKaXNfZGVmYXVsdCL4AgoNUHJvdmlkZXJVc2FnZRIbChNvYnNlcnZlZF9hdF91bml4X21zGAEgASgDEjAKB3dpbmRvd3MYAiADKAsyHy5jaXJjdXMudjEuUHJvdmlkZXJVc2FnZS5XaW5kb3calwIKBldpbmRvdxIMCgRuYW1lGAEgASgJEhMKC3V0aWxpemF0aW9uGAIgASgBEhkKEXJlc2V0c19hdF91bml4X21zGAMgASgDEjYKBnN0YXR1cxgEIAEoDjImLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlLldpbmRvdy5TdGF0dXMSFgoOY29kZXhfbGltaXRfaWQYBSABKAkSGAoQZHVyYXRpb25fbWludXRlcxgGIAEoDSJlCgZTdGF0dXMSFgoSU1RBVFVTX1VOU1BFQ0lGSUVEEAASEgoOU1RBVFVTX0FMTE9XRUQQARIaChZTVEFUVVNfQUxMT1dFRF9XQVJOSU5HEAISEwoPU1RBVFVTX1JFSkVDVEVEEAMiRgoNUmVzb2x2ZWRNb2RlbBINCgV2YWx1ZRgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAki1wEKEUNvZGV4TW9kZWxDYXRhbG9nEjIKBm1vZGVscxgBIAMoCzIiLmNpcmN1cy52MS5Db2RleE1vZGVsQ2F0YWxvZy5Nb2RlbBqNAQoFTW9kZWwSEAoIbW9kZWxfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhIKCmlzX2RlZmF1bHQYAyABKAgSGQoRc3VwcG9ydGVkX2VmZm9ydHMYBCADKAkSFgoOZGVmYXVsdF9lZmZvcnQYBSABKAkSFQoNc2VydmljZV90aWVycxgGIAMoCSLUAQoMQ29kZXhBY2NvdW50EiwKBXN0YXRlGAEgASgOMh0uY2lyY3VzLnYxLkNvZGV4QWNjb3VudC5TdGF0ZRINCgVlbWFpbBgCIAEoCRIMCgRwbGFuGAMgASgJInkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASFwoTU1RBVEVfTk9UX0xPR0dFRF9JThABEhQKEFNUQVRFX0xPR0dJTkdfSU4QAhITCg9TVEFURV9MT0dHRURfSU4QAxIVChFTVEFURV9ORUVEU19MT0dJThAEItMCCgpDb2RleExvZ2luEhAKCGxvZ2luX2lkGAEgASgJEioKBXN0YXRlGAIgASgOMhsuY2lyY3VzLnYxLkNvZGV4TG9naW4uU3RhdGUSGAoQdmVyaWZpY2F0aW9uX3VybBgDIAEoCRIRCgl1c2VyX2NvZGUYBCABKAkSGgoSZXhwaXJlc19hdF91bml4X21zGAUgASgDEg0KBWVycm9yGAYgASgJIq4BCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEhIKDlNUQVRFX1NUQVJUSU5HEAESFwoTU1RBVEVfQVdBSVRJTkdfVVNFUhACEhMKD1NUQVRFX0NBTkNFTElORxADEhMKD1NUQVRFX1NVQ0NFRURFRBAEEhAKDFNUQVRFX0ZBSUxFRBAFEhIKDlNUQVRFX0NBTkNFTEVEEAYSEQoNU1RBVEVfRVhQSVJFRBAHIi0KFlN0YXJ0Q29kZXhMb2dpblJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPwoXU3RhcnRDb2RleExvZ2luUmVzcG9uc2USJAoFbG9naW4YASABKAsyFS5jaXJjdXMudjEuQ29kZXhMb2dpbiI9ChRHZXRDb2RleExvZ2luUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCRIQCghsb2dpbl9pZBgCIAEoCSI9ChVHZXRDb2RleExvZ2luUmVzcG9uc2USJAoFbG9naW4YASABKAsyFS5jaXJjdXMudjEuQ29kZXhMb2dpbiI/ChZXYXRjaENvZGV4TG9naW5SZXF1ZXN0EhMKC3Byb3ZpZGVyX2lkGAEgASgJEhAKCGxvZ2luX2lkGAIgASgJIj8KF1dhdGNoQ29kZXhMb2dpblJlc3BvbnNlEiQKBWxvZ2luGAEgASgLMhUuY2lyY3VzLnYxLkNvZGV4TG9naW4iQAoXQ2FuY2VsQ29kZXhMb2dpblJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkSEAoIbG9naW5faWQYAiABKAkiQAoYQ2FuY2VsQ29kZXhMb2dpblJlc3BvbnNlEiQKBWxvZ2luGAEgASgLMhUuY2lyY3VzLnYxLkNvZGV4TG9naW4iKQoSTG9nb3V0Q29kZXhSZXF1ZXN0EhMKC3Byb3ZpZGVyX2lkGAEgASgJIjwKE0xvZ291dENvZGV4UmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiPgoVQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIj8KFkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiFgoUTGlzdFByb3ZpZGVyc1JlcXVlc3QiPwoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEiYKCXByb3ZpZGVycxgBIAMoCzITLmNpcmN1cy52MS5Qcm92aWRlciIpChJHZXRQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPAoTR2V0UHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciKIAQoVVXBkYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgCIAEoA0gAiAEBQh4KHF9leHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMiPwoWVXBkYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIsChVEZWxldGVQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiGAoWRGVsZXRlUHJvdmlkZXJSZXNwb25zZTLtBgoPUHJvdmlkZXJTZXJ2aWNlElUKDkNyZWF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVQcm92aWRlclJlc3BvbnNlElIKDUxpc3RQcm92aWRlcnMSHy5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1JlcXVlc3QaIC5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEkwKC0dldFByb3ZpZGVyEh0uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVxdWVzdBoeLmNpcmN1cy52MS5HZXRQcm92aWRlclJlc3BvbnNlElUKDlVwZGF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVQcm92aWRlclJlc3BvbnNlElUKDkRlbGV0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5EZWxldGVQcm92aWRlclJlc3BvbnNlElgKD1N0YXJ0Q29kZXhMb2dpbhIhLmNpcmN1cy52MS5TdGFydENvZGV4TG9naW5SZXF1ZXN0GiIuY2lyY3VzLnYxLlN0YXJ0Q29kZXhMb2dpblJlc3BvbnNlElIKDUdldENvZGV4TG9naW4SHy5jaXJjdXMudjEuR2V0Q29kZXhMb2dpblJlcXVlc3QaIC5jaXJjdXMudjEuR2V0Q29kZXhMb2dpblJlc3BvbnNlEloKD1dhdGNoQ29kZXhMb2dpbhIhLmNpcmN1cy52MS5XYXRjaENvZGV4TG9naW5SZXF1ZXN0GiIuY2lyY3VzLnYxLldhdGNoQ29kZXhMb2dpblJlc3BvbnNlMAESWwoQQ2FuY2VsQ29kZXhMb2dpbhIiLmNpcmN1cy52MS5DYW5jZWxDb2RleExvZ2luUmVxdWVzdBojLmNpcmN1cy52MS5DYW5jZWxDb2RleExvZ2luUmVzcG9uc2USTAoLTG9nb3V0Q29kZXgSHS5jaXJjdXMudjEuTG9nb3V0Q29kZXhSZXF1ZXN0Gh4uY2lyY3VzLnYxLkxvZ291dENvZGV4UmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSKhCgoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLgoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50SAASLwoFb2F1dGgYDiABKAsyHi5jaXJjdXMudjEuUHJvdmlkZXIuT0F1dGhUb2tlbkgAEjgKDWNvZGV4X2FwaV9rZXkYEiABKAsyHy5jaXJjdXMudjEuUHJvdmlkZXIuQ29kZXhBcGlLZXlIABI5Cg1jb2RleF9jaGF0Z3B0GBMgASgLMiAuY2lyY3VzLnYxLlByb3ZpZGVyLkNvZGV4Q2hhdGdwdEgAEicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEicKBXVzYWdlGA8gASgLMhguY2lyY3VzLnYxLlByb3ZpZGVyVXNhZ2USLgoNd29ya2VyX21vZGVscxgVIAMoCzIXLmNpcmN1cy52MS5Xb3JrZXJNb2RlbHMalgIKC0FwaUVuZHBvaW50EhAKCGJhc2VfdXJsGAEgASgJEjYKBnNjaGVtZRgCIAEoDjImLmNpcmN1cy52MS5Qcm92aWRlci5BcGlFbmRwb2ludC5TY2hlbWUSCwoDa2V5GAMgASgJEhEKCWtleV9sYXN0NBgEIAEoCRISCgpvcHVzX21vZGVsGAUgASgJEhQKDHNvbm5ldF9tb2RlbBgGIAEoCRITCgtoYWlrdV9tb2RlbBgHIAEoCRITCgtmYWJsZV9tb2RlbBgIIAEoCSJJCgZTY2hlbWUSFgoSU0NIRU1FX1VOU1BFQ0lGSUVEEAASFAoQU0NIRU1FX1hfQVBJX0tFWRABEhEKDVNDSEVNRV9CRUFSRVIQAhowCgpPQXV0aFRva2VuEg0KBXRva2VuGAEgASgJEhMKC3Rva2VuX2xhc3Q0GAIgASgJGi0KC0NvZGV4QXBpS2V5EgsKA2tleRgBIAEoCRIRCglrZXlfbGFzdDQYAiABKAkaXQoMQ29kZXhDaGF0Z3B0EhEKCXdvcmtlcl9pZBgBIAEoCRIoCgdhY2NvdW50GAIgASgLMhcuY2lyY3VzLnYxLkNvZGV4QWNjb3VudBIQCghsb2dpbl9pZBgDIAEoCRpJCgZFbnZWYXISDAoEbmFtZRgBIAEoCRISCgV2YWx1ZRgCIAEoCUgAiAEBEhMKC3ZhbHVlX2xhc3Q0GAMgASgJQggKBl92YWx1ZSJCCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIUChBLSU5EX0NMQVVERV9DT0RFEAESDgoKS0lORF9DT0RFWBACQgwKCmNyZWRlbnRpYWxKBAgIEAlKBAgNEA5KBAgQEBFKBAgREBJKBAgUEBVSCmlzX2RlZmF1bHRSBm1vZGVsc1IPcmVzb2x2ZWRfbW9kZWxzUhNyZXNvbHZlZF9hdF91bml4X21zUg1jb2RleF9jYXRhbG9nIvgCCg1Qcm92aWRlclVzYWdlEhsKE29ic2VydmVkX2F0X3VuaXhfbXMYASABKAMSMAoHd2luZG93cxgCIAMoCzIfLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlLldpbmRvdxqXAgoGV2luZG93EgwKBG5hbWUYASABKAkSEwoLdXRpbGl6YXRpb24YAiABKAESGQoRcmVzZXRzX2F0X3VuaXhfbXMYAyABKAMSNgoGc3RhdHVzGAQgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyVXNhZ2UuV2luZG93LlN0YXR1cxIWCg5jb2RleF9saW1pdF9pZBgFIAEoCRIYChBkdXJhdGlvbl9taW51dGVzGAYgASgNImUKBlN0YXR1cxIWChJTVEFUVVNfVU5TUEVDSUZJRUQQABISCg5TVEFUVVNfQUxMT1dFRBABEhoKFlNUQVRVU19BTExPV0VEX1dBUk5JTkcQAhITCg9TVEFUVVNfUkVKRUNURUQQAyKUAQoMT2ZmZXJlZE1vZGVsEhAKCG1vZGVsX2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIZChFzdXBwb3J0ZWRfZWZmb3J0cxgDIAMoCRIWCg5kZWZhdWx0X2VmZm9ydBgEIAEoCRIVCg1zZXJ2aWNlX3RpZXJzGAUgAygJEhIKCmlzX2RlZmF1bHQYBiABKAgifgoMV29ya2VyTW9kZWxzEhEKCXdvcmtlcl9pZBgBIAEoCRIVCg1hZ2VudF92ZXJzaW9uGAIgASgJEhsKE3JlcG9ydGVkX2F0X3VuaXhfbXMYAyABKAMSJwoGbW9kZWxzGAQgAygLMhcuY2lyY3VzLnYxLk9mZmVyZWRNb2RlbCLUAQoMQ29kZXhBY2NvdW50EiwKBXN0YXRlGAEgASgOMh0uY2lyY3VzLnYxLkNvZGV4QWNjb3VudC5TdGF0ZRINCgVlbWFpbBgCIAEoCRIMCgRwbGFuGAMgASgJInkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASFwoTU1RBVEVfTk9UX0xPR0dFRF9JThABEhQKEFNUQVRFX0xPR0dJTkdfSU4QAhITCg9TVEFURV9MT0dHRURfSU4QAxIVChFTVEFURV9ORUVEU19MT0dJThAEItMCCgpDb2RleExvZ2luEhAKCGxvZ2luX2lkGAEgASgJEioKBXN0YXRlGAIgASgOMhsuY2lyY3VzLnYxLkNvZGV4TG9naW4uU3RhdGUSGAoQdmVyaWZpY2F0aW9uX3VybBgDIAEoCRIRCgl1c2VyX2NvZGUYBCABKAkSGgoSZXhwaXJlc19hdF91bml4X21zGAUgASgDEg0KBWVycm9yGAYgASgJIq4BCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEhIKDlNUQVRFX1NUQVJUSU5HEAESFwoTU1RBVEVfQVdBSVRJTkdfVVNFUhACEhMKD1NUQVRFX0NBTkNFTElORxADEhMKD1NUQVRFX1NVQ0NFRURFRBAEEhAKDFNUQVRFX0ZBSUxFRBAFEhIKDlNUQVRFX0NBTkNFTEVEEAYSEQoNU1RBVEVfRVhQSVJFRBAHIi0KFlN0YXJ0Q29kZXhMb2dpblJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPwoXU3RhcnRDb2RleExvZ2luUmVzcG9uc2USJAoFbG9naW4YASABKAsyFS5jaXJjdXMudjEuQ29kZXhMb2dpbiI9ChRHZXRDb2RleExvZ2luUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCRIQCghsb2dpbl9pZBgCIAEoCSI9ChVHZXRDb2RleExvZ2luUmVzcG9uc2USJAoFbG9naW4YASABKAsyFS5jaXJjdXMudjEuQ29kZXhMb2dpbiI/ChZXYXRjaENvZGV4TG9naW5SZXF1ZXN0EhMKC3Byb3ZpZGVyX2lkGAEgASgJEhAKCGxvZ2luX2lkGAIgASgJIj8KF1dhdGNoQ29kZXhMb2dpblJlc3BvbnNlEiQKBWxvZ2luGAEgASgLMhUuY2lyY3VzLnYxLkNvZGV4TG9naW4iQAoXQ2FuY2VsQ29kZXhMb2dpblJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkSEAoIbG9naW5faWQYAiABKAkiQAoYQ2FuY2VsQ29kZXhMb2dpblJlc3BvbnNlEiQKBWxvZ2luGAEgASgLMhUuY2lyY3VzLnYxLkNvZGV4TG9naW4iKQoSTG9nb3V0Q29kZXhSZXF1ZXN0EhMKC3Byb3ZpZGVyX2lkGAEgASgJIjwKE0xvZ291dENvZGV4UmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiPgoVQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIj8KFkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiFgoUTGlzdFByb3ZpZGVyc1JlcXVlc3QiPwoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEiYKCXByb3ZpZGVycxgBIAMoCzITLmNpcmN1cy52MS5Qcm92aWRlciIpChJHZXRQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPAoTR2V0UHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciKIAQoVVXBkYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgCIAEoA0gAiAEBQh4KHF9leHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMiPwoWVXBkYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIsChVEZWxldGVQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiGAoWRGVsZXRlUHJvdmlkZXJSZXNwb25zZTLtBgoPUHJvdmlkZXJTZXJ2aWNlElUKDkNyZWF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVQcm92aWRlclJlc3BvbnNlElIKDUxpc3RQcm92aWRlcnMSHy5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1JlcXVlc3QaIC5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEkwKC0dldFByb3ZpZGVyEh0uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVxdWVzdBoeLmNpcmN1cy52MS5HZXRQcm92aWRlclJlc3BvbnNlElUKDlVwZGF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVQcm92aWRlclJlc3BvbnNlElUKDkRlbGV0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5EZWxldGVQcm92aWRlclJlc3BvbnNlElgKD1N0YXJ0Q29kZXhMb2dpbhIhLmNpcmN1cy52MS5TdGFydENvZGV4TG9naW5SZXF1ZXN0GiIuY2lyY3VzLnYxLlN0YXJ0Q29kZXhMb2dpblJlc3BvbnNlElIKDUdldENvZGV4TG9naW4SHy5jaXJjdXMudjEuR2V0Q29kZXhMb2dpblJlcXVlc3QaIC5jaXJjdXMudjEuR2V0Q29kZXhMb2dpblJlc3BvbnNlEloKD1dhdGNoQ29kZXhMb2dpbhIhLmNpcmN1cy52MS5XYXRjaENvZGV4TG9naW5SZXF1ZXN0GiIuY2lyY3VzLnYxLldhdGNoQ29kZXhMb2dpblJlc3BvbnNlMAESWwoQQ2FuY2VsQ29kZXhMb2dpbhIiLmNpcmN1cy52MS5DYW5jZWxDb2RleExvZ2luUmVxdWVzdBojLmNpcmN1cy52MS5DYW5jZWxDb2RleExvZ2luUmVzcG9uc2USTAoLTG9nb3V0Q29kZXgSHS5jaXJjdXMudjEuTG9nb3V0Q29kZXhSZXF1ZXN0Gh4uY2lyY3VzLnYxLkxvZ291dENvZGV4UmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * @generated from message circus.v1.Provider
@@ -115,27 +115,12 @@ export type Provider = Message<"circus.v1.Provider"> & {
 
   /**
    * The version of every field except worker_ids, leased_sessions,
-   * secrets_unreadable, models, usage, resolved_models, resolved_at_unix_ms,
-   * codex_catalog and codex_chatgpt.account; moves forward on configuration
-   * changes.
+   * secrets_unreadable, usage, worker_models and codex_chatgpt.account;
+   * moves forward on configuration changes.
    *
    * @generated from field: int64 updated_at_unix_ms = 12;
    */
   updatedAtUnixMs: bigint;
-
-  /**
-   * Output only: the models this provider offers, the values a session's
-   * SessionConfig.model may take to run with it. For Claude Code, for each
-   * of the fable, opus, sonnet and haiku aliases in that order: with api,
-   * the configured model id (api.fable_model ...), else the alias itself ("fable", "opus",
-   * "sonnet", "haiku"), which Claude Code resolves to its default model;
-   * with oauth, always the four aliases. Distinct, first occurrence kept.
-   * For Codex, the ids from codex_catalog in catalog order; empty until a
-   * report arrives. The control plane ignores client-supplied models.
-   *
-   * @generated from field: repeated string models = 13;
-   */
-  models: string[];
 
   /**
    * Output only: the account's usage windows as a CLI running with this
@@ -148,32 +133,18 @@ export type Provider = Message<"circus.v1.Provider"> & {
   usage?: ProviderUsage | undefined;
 
   /**
-   * Output only: what the aliases among models resolved to in the CLI that
-   * last reported them, in the order of models; empty until a CLI started
-   * with this provider. Entries for values that are not in models any more
-   * are dropped. Different workers' CLIs may resolve differently; the last
-   * report wins. Claude Code only.
+   * Output only: for each live worker whose agent of this provider's kind
+   * uses it, the models it offers with this provider, as that worker last
+   * reported them (WorkerUplink.ModelsReport) for this provider's current
+   * configuration (updated_at_unix_ms). A worker that has not reported for
+   * the current configuration is left out; so is a provider no live worker
+   * uses. Ordered by worker id. A session's SessionConfig.model is one of
+   * these model ids; a worker runs it with this provider only when its own
+   * entry lists the id (and, for Codex, the session's effort).
    *
-   * @generated from field: repeated circus.v1.ResolvedModel resolved_models = 16;
+   * @generated from field: repeated circus.v1.WorkerModels worker_models = 21;
    */
-  resolvedModels: ResolvedModel[];
-
-  /**
-   * Output only: when the control plane received the report that carried
-   * resolved_models (its own clock); zero until then.
-   *
-   * @generated from field: int64 resolved_at_unix_ms = 17;
-   */
-  resolvedAtUnixMs: bigint;
-
-  /**
-   * Output only: the last complete Codex model/list catalog. Unset until a
-   * report arrives and cleared when the API key changes or the ChatGPT
-   * account signs out or needs login. Unset for Claude Code.
-   *
-   * @generated from field: circus.v1.CodexModelCatalog codex_catalog = 20;
-   */
-  codexCatalog?: CodexModelCatalog | undefined;
+  workerModels: WorkerModels[];
 };
 
 /**
@@ -286,8 +257,8 @@ export const Provider_ApiEndpoint_SchemeSchema: GenEnum<Provider_ApiEndpoint_Sch
  * A Claude subscription's long-lived OAuth token, as `claude setup-token`
  * prints it (valid for a year, no refresh token). Sets
  * CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_* variable: the CLI uses
- * Anthropic's endpoint. Such a provider offers the fable, opus, sonnet and
- * haiku aliases (see models; resolved_models tells what they resolve to).
+ * Anthropic's endpoint. Such a provider offers what the fable, opus,
+ * sonnet and haiku aliases resolve to (see worker_models).
  * An expired or revoked token is not detected: the CLI's authentication
  * error ends the turn.
  *
@@ -586,118 +557,118 @@ export const ProviderUsage_Window_StatusSchema: GenEnum<ProviderUsage_Window_Sta
   enumDesc(file_circus_v1_provider, 1, 0, 0);
 
 /**
- * ResolvedModel is what one of a provider's model values resolves to in the
- * CLI (the SDK's supportedModels()).
+ * OfferedModel is one model a worker's agent offers with a provider: a real
+ * model id, never an alias. Claude Code: what the CLI resolves the
+ * provider's fable, opus, sonnet and haiku aliases to (supportedModels():
+ * the row whose value is the alias, its resolvedModel as is; the value stays
+ * the alias also when ANTHROPIC_DEFAULT_*_MODEL maps it); an alias without
+ * such a row is not offered. Codex: one model/list entry.
  *
- * @generated from message circus.v1.ResolvedModel
+ * @generated from message circus.v1.OfferedModel
  */
-export type ResolvedModel = Message<"circus.v1.ResolvedModel"> & {
+export type OfferedModel = Message<"circus.v1.OfferedModel"> & {
   /**
-   * A value of Provider.models, at most 256 bytes.
-   *
-   * @generated from field: string value = 1;
-   */
-  value: string;
-
-  /**
-   * The model id it resolves to ("claude-opus-5-5"), at most 256 bytes.
-   *
-   * @generated from field: string model_id = 2;
-   */
-  modelId: string;
-
-  /**
-   * The name to show ("Opus 5.5"): the CLI's description up to " · ", else
-   * model_id. At most 128 bytes.
-   *
-   * @generated from field: string display_name = 3;
-   */
-  displayName: string;
-};
-
-/**
- * Describes the message circus.v1.ResolvedModel.
- * Use `create(ResolvedModelSchema)` to create a new message.
- */
-export const ResolvedModelSchema: GenMessage<ResolvedModel> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 2);
-
-/**
- * One complete picker-visible model/list snapshot, following all cursors.
- *
- * @generated from message circus.v1.CodexModelCatalog
- */
-export type CodexModelCatalog = Message<"circus.v1.CodexModelCatalog"> & {
-  /**
-   * At most 32 models, distinct by model_id, in app-server order, with at
-   * most one is_default. An empty snapshot clears the offered models.
-   *
-   * @generated from field: repeated circus.v1.CodexModelCatalog.Model models = 1;
-   */
-  models: CodexModelCatalog_Model[];
-};
-
-/**
- * Describes the message circus.v1.CodexModelCatalog.
- * Use `create(CodexModelCatalogSchema)` to create a new message.
- */
-export const CodexModelCatalogSchema: GenMessage<CodexModelCatalog> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 3);
-
-/**
- * @generated from message circus.v1.CodexModelCatalog.Model
- */
-export type CodexModelCatalog_Model = Message<"circus.v1.CodexModelCatalog.Model"> & {
-  /**
-   * The model/list entry's model value, sent in turn/start.model. Follows
-   * SessionConfig.model's 256-byte limit and character rules.
+   * The real model id ("claude-opus-5-5", "gpt-6.2-sol"), at most 256 bytes
+   * without whitespace or control characters (SessionConfig.model rules).
+   * A context suffix such as "[1m]" is part of the id: "claude-opus-5-5[1m]"
+   * and "claude-opus-5-5" are distinct models (the CLI reports the running
+   * model without the suffix). Distinct within a WorkerModels.
    *
    * @generated from field: string model_id = 1;
    */
   modelId: string;
 
   /**
-   * model/list displayName; at most 128 bytes. Empty uses model_id.
+   * At most 128 bytes, no control or invisible characters; empty shows
+   * model_id. Claude Code: the row's description up to " · " ("Opus 5.5"),
+   * else its displayName. Codex: model/list displayName.
    *
    * @generated from field: string display_name = 2;
    */
   displayName: string;
 
   /**
-   * @generated from field: bool is_default = 3;
-   */
-  isDefault: boolean;
-
-  /**
-   * Distinct supportedReasoningEfforts values, in app-server order:
-   * none, minimal, low, medium, high, xhigh, max, ultra.
+   * Codex only, empty for Claude Code (which takes any effort): distinct
+   * supportedReasoningEfforts in app-server order, from none, minimal, low,
+   * medium, high, xhigh, max, ultra.
    *
-   * @generated from field: repeated string supported_efforts = 4;
+   * @generated from field: repeated string supported_efforts = 3;
    */
   supportedEfforts: string[];
 
   /**
-   * defaultReasoningEffort, one of the same values; empty if unavailable.
+   * Codex only: defaultReasoningEffort, one of the same values; empty if
+   * unavailable.
    *
-   * @generated from field: string default_effort = 5;
+   * @generated from field: string default_effort = 4;
    */
   defaultEffort: string;
 
   /**
-   * serviceTiers ids (for example "priority"), at most eight distinct
-   * values of 1 to 32 bytes each, without whitespace or control characters.
+   * Codex only: serviceTiers ids (for example "priority"), at most eight
+   * distinct values of 1 to 32 bytes each, without whitespace or control
+   * characters.
    *
-   * @generated from field: repeated string service_tiers = 6;
+   * @generated from field: repeated string service_tiers = 5;
    */
   serviceTiers: string[];
+
+  /**
+   * Codex only: model/list isDefault; at most one per WorkerModels.
+   *
+   * @generated from field: bool is_default = 6;
+   */
+  isDefault: boolean;
 };
 
 /**
- * Describes the message circus.v1.CodexModelCatalog.Model.
- * Use `create(CodexModelCatalog_ModelSchema)` to create a new message.
+ * Describes the message circus.v1.OfferedModel.
+ * Use `create(OfferedModelSchema)` to create a new message.
  */
-export const CodexModelCatalog_ModelSchema: GenMessage<CodexModelCatalog_Model> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 3, 0);
+export const OfferedModelSchema: GenMessage<OfferedModel> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 2);
+
+/**
+ * WorkerModels is what one worker offers with one provider.
+ *
+ * @generated from message circus.v1.WorkerModels
+ */
+export type WorkerModels = Message<"circus.v1.WorkerModels"> & {
+  /**
+   * @generated from field: string worker_id = 1;
+   */
+  workerId: string;
+
+  /**
+   * The version of the worker's agent that produced the list: the Claude
+   * Code CLI version, or the Codex version. At most 64 bytes.
+   *
+   * @generated from field: string agent_version = 2;
+   */
+  agentVersion: string;
+
+  /**
+   * When the control plane received the report (its own clock).
+   *
+   * @generated from field: int64 reported_at_unix_ms = 3;
+   */
+  reportedAtUnixMs: bigint;
+
+  /**
+   * At most 32, in the order reported. Empty: the worker offers no model
+   * with this provider.
+   *
+   * @generated from field: repeated circus.v1.OfferedModel models = 4;
+   */
+  models: OfferedModel[];
+};
+
+/**
+ * Describes the message circus.v1.WorkerModels.
+ * Use `create(WorkerModelsSchema)` to create a new message.
+ */
+export const WorkerModelsSchema: GenMessage<WorkerModels> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 3);
 
 /**
  * @generated from message circus.v1.CodexAccount

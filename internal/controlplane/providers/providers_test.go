@@ -12,7 +12,6 @@ import (
 	"sync"
 	"testing"
 
-	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -238,15 +237,5 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The store also validates the row count. A nil result checks that the
-// report was rejected before its rows were converted and allocated.
-func TestStoreResolvedRejectsOversizeBeforeAllocation(t *testing.T) {
-	rows := make([]*pb.ResolvedModel, store.MaxResolvedModels+1)
-	got, err := providers.StoreResolved(rows)
-	if got != nil || !errors.Is(err, store.ErrInvalid) {
-		t.Fatalf("StoreResolved returned %d rows and error %v, want nil rows and ErrInvalid", len(got), err)
 	}
 }

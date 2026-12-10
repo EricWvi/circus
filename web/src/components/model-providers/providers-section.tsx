@@ -8,11 +8,11 @@ import { useDeleteModelProvider, useModelProviders, useWorkers } from "@/api/hoo
 import { queryKeys } from "@/api/query-client"
 import type { ModelProvider, ProviderCredential, Worker } from "@/api/types"
 import { CodexLoginDialog, CodexLogoutDialog } from "@/components/model-providers/codex-login"
-import { CodexAccountLine, CodexCatalog } from "@/components/model-providers/codex-provider"
+import { CodexAccountLine } from "@/components/model-providers/codex-provider"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { ProviderForm } from "@/components/model-providers/provider-dialog"
 import { ProviderUsageBars } from "@/components/model-providers/provider-usage"
-import { DeviceStatusDot } from "@/components/status-dot"
+import { ProviderWorkers } from "@/components/model-providers/worker-models"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -238,9 +238,6 @@ function ProviderRow({
   onLogout: (trigger: HTMLElement) => void
 }) {
   const { t } = useTranslation()
-  const assigned = provider.workerIds.map(
-    (id) => workers?.find((w) => w.workerId === id) ?? { workerId: id, name: id, online: false },
-  )
   const sessions =
     provider.maxSessions === 0
       ? t("providers.sessionsUnlimited", { leased: provider.leasedSessions })
@@ -293,20 +290,8 @@ function ProviderRow({
           onLogout={onLogout}
         />
       )}
-      {provider.agent === "codex" && <CodexCatalog provider={provider} />}
       <ProviderUsageBars usage={provider.usage} />
-      {assigned.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("providers.noWorkers")}</p>
-      ) : (
-        <ul aria-label={t("providers.workersLabel")} className="flex min-w-0 flex-wrap gap-1.5">
-          {assigned.map((w) => (
-            <li key={w.workerId} className="flex h-6 min-w-0 items-center gap-1.5 border px-2 text-xs text-muted-foreground">
-              <DeviceStatusDot online={w.online} className="size-2" />
-              <span className="truncate">{w.name}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ProviderWorkers provider={provider} workers={workers} />
       {provider.secretsUnreadable && (
         <div role="alert" className="flex items-start gap-2 border border-destructive/40 px-3 py-2 text-sm text-destructive">
           <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />

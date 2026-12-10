@@ -130,5 +130,5 @@ func (s *Service) LogoutCodex(ctx context.Context, req *connect.Request[pb.Logou
 	if err != nil {
 		return nil, s.providerError(ctx, "read signed-out provider", err)
 	}
-	return connect.NewResponse(&pb.LogoutCodexResponse{Provider: s.protoProvider(p)}), nil
+	return connect.NewResponse(&pb.LogoutCodexResponse{Provider: s.protoProvider(p, s.providerOnlineWorkers(ctx, p.UserID))}), nil
 }

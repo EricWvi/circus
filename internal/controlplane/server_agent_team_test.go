@@ -131,7 +131,11 @@ func newAgentHarness(t *testing.T, online bool) *agentHarness {
 	wait.For(t, func() bool {
 		agents, err := h.st.ListWorkerAgents(t.Context(), w.Identity.ID)
 		a, ok := agents.Get(store.AgentClaudeCode)
-		return err == nil && ok && a.Runs()
+		if err != nil || !ok || !a.Runs() {
+			return false
+		}
+		p, err := h.st.GetProvider(ctx, owner, providerID, time.Now().UnixMilli())
+		return err == nil && p.OffersOn(w.Identity.ID, providertest.Model, "")
 	})
 	main, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: "main",
 		ProjectId: projectID, Config: providertest.Config()}))
@@ -450,7 +454,14 @@ func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
 	h := newAgentHarness(t, true)
 	lease := wait.Recv(t, h.leases)
 	ctx := wait.Ctx(t)
-	other := providertest.Use(ctx, t, h.provider, h.machines, "Other provider")
+	owner := h.box.Identity.UserID
+	token, _, err := auth.CreateEnrollToken(ctx, h.st, owner, store.KindWorker, time.Hour, time.Now())
+	checkAgentTest(t, err)
+	spare, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "spare", MachineID: "elsewhere"}, time.Now())
+	checkAgentTest(t, err)
+	other := providertest.Use(ctx, t, h.provider, h.machines, "Other provider", spare.Identity.ID)
+	providertest.Report(ctx, t, h.st, owner, spare.Identity.ID, other, providertest.Model)
+	providertest.HoldWorkerSlot(ctx, t, h.api, h.base, spare, h.project)
 	create := func(name, provider string) string {
 		t.Helper()
 		r := startAgentRequest(t, lease, agentCreate(name, "queued prompt", provider))
@@ -471,7 +482,7 @@ func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
 	h.waitSession(t, h.parent.SessionId, func(s store.Session) bool {
 		return s.State == store.SessionIdle && s.TurnCount == 1 && s.LastTurnOutcome == store.TurnCompleted
 	})
-	_, err := h.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: h.parent.SessionId, ClientMsgId: "hold-main-lease", Text: "/fake slow 30"}))
+	_, err = h.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: h.parent.SessionId, ClientMsgId: "hold-main-lease", Text: "/fake slow 30"}))
 	checkAgentTest(t, err)
 	h.waitSession(t, h.parent.SessionId, func(s store.Session) bool { return s.State == store.SessionRunning && s.TurnCount == 2 })
 	idle := create("idle-target", h.providerID)
@@ -483,10 +494,14 @@ func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
 	fullProvider.ProviderId, fullProvider.MaxSessions = h.providerID, 1
 	_, err = h.provider.UpdateProvider(ctx, connect.NewRequest(&pb.UpdateProviderRequest{Provider: fullProvider}))
 	checkAgentTest(t, err)
+	wait.For(t, func() bool {
+		p, err := h.st.GetProvider(ctx, owner, h.providerID, time.Now().UnixMilli())
+		return err == nil && p.OffersOn(h.worker, providertest.Model, "")
+	})
 	full := create("full-provider", h.providerID)
 	reason(full, pb.QueueReason_QUEUE_REASON_PROVIDER_FULL)
-	unavailable := create("wrong-provider", other)
-	reason(unavailable, pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE)
+	waiting := create("wrong-provider", other)
+	reason(waiting, pb.QueueReason_QUEUE_REASON_WORKERS_FULL)
 	for i := 2; i < store.MaxBusyAgents; i++ {
 		create(fmt.Sprintf("queued-%d", i), other)
 	}

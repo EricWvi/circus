@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -117,6 +118,7 @@ func TestLocalMode(t *testing.T) {
 // creates sessions while the worker is offline.
 func (h *harness) reportInstalledWorker() {
 	h.t.Helper()
+	providers := circusv1connect.NewProviderServiceClient(h.browser(), h.base)
 	ctx := testwait.Ctx(h.t)
 	c, err := workerclient.Dial(ctx, workerclient.Options{
 		URL: h.base, Token: h.worker.Token, PrincipalID: h.worker.PrincipalID, BootID: uuid.Must(uuid.NewV7()).String(),
@@ -130,4 +132,14 @@ func (h *harness) reportInstalledWorker() {
 	if e.GetAgentsWanted() == nil {
 		h.t.Fatalf("worker Attach = %v, want AgentsWanted", e)
 	}
+	reportScriptedModels(h.t, ctx, c, ev, h.providerID, providertest.Model)
+	// Poll through the server so a second SQLite handle does not compete
+	// with the background writer for the database lock.
+	testwait.For(h.t, func() bool {
+		res, err := providers.GetProvider(ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: h.providerID}))
+		must(h.t, err)
+		return slices.ContainsFunc(workerModelList(res.Msg.GetProvider(), h.worker.PrincipalID), func(model *pb.OfferedModel) bool {
+			return model.GetModelId() == providertest.Model
+		})
+	})
 }

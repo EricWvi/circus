@@ -132,9 +132,9 @@ verified against the lockfile's digest), into the test's
 in-process fake Messages API that each test scripts with a Go closure.
 Every CLI starts with its lease's provider, so the stack creates a
 provider whose endpoint is the fake, with a fake key, and chooses it for
-the worker's Claude Code (`MachineService.SetWorkerAgentProvider`); its
-sessions choose the `opus` alias, which that provider offers. The worker
-gets `CIRCUS_BIN` pointing at the built `circus` (for
+the worker's Claude Code (`MachineService.SetWorkerAgentProvider`). The
+worker probes the provider and reports the configured `claude-opus-5-5`
+model ID before the stack creates sessions. The worker gets `CIRCUS_BIN` pointing at the built `circus` (for
 `internal exec-guard`), and `HOME`, `CLAUDE_CONFIG_DIR` and
 `XDG_RUNTIME_DIR` under the test's directories. The worker's environment,
 which Claude Code and every Bash command the fake model scripts inherit, is

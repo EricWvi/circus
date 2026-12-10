@@ -268,9 +268,9 @@ func queueReason(t *testing.T, e *pb.SessionEvent) string {
 // ends, and GetLaunchEnv returns exactly the provider's variables.
 func TestProviderScheduling(t *testing.T) {
 	w := newProviderWorld(t)
-	// alpha's provider maps no alias: it offers the four aliases.
+	// Alpha uses the CLI defaults.
 	xKey := w.provider(t, apiProvider("x-api-key", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-x-key"), "alpha")
-	if got := strings.Join(xKey.GetModels(), " "); got != "fable opus sonnet haiku" || !slices.Equal(xKey.GetWorkerIds(), []string{w.worker("alpha")}) {
+	if len(xKey.GetWorkerModels()) != 0 || !slices.Equal(xKey.GetWorkerIds(), []string{w.worker("alpha")}) {
 		t.Fatalf("x-api-key provider %v", xKey)
 	}
 	// beta's maps every alias (two to the same id) and allows one lease.
@@ -280,15 +280,14 @@ func TestProviderScheduling(t *testing.T) {
 	bearer.Env = []*pb.Provider_EnvVar{{Name: "FAKE_REGION", Value: proto.String("fake-east")}, {Name: "FAKE_EMPTY", Value: proto.String("")}}
 	bearer.MaxSessions = 1
 	full := w.provider(t, bearer, "beta")
-	if got := strings.Join(full.GetModels(), " "); got != "fable-fake opus-fake sonnet-fake" {
-		t.Fatalf("bearer provider's models %q", got)
-	}
 	w.run(t, "alpha", 500*time.Millisecond)
 	w.run(t, "beta", 500*time.Millisecond)
+	w.waitModels(t, xKey, "alpha", fakeworker.FableModel, fakeworker.OpusModel, fakeworker.SonnetModel, fakeworker.HaikuModel)
+	w.waitModels(t, full, "beta", "fable-fake", "opus-fake", "sonnet-fake")
 
-	// Only alpha's provider offers "sonnet": alpha runs it, with exactly
+	// Only alpha's provider offers the default Sonnet model: alpha runs it, with exactly
 	// the endpoint key.
-	s := w.session(t, "sonnet", "")
+	s := w.session(t, fakeworker.SonnetModel, "")
 	s.send("hello x", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	// beta is attached with room, but only alpha is offered the session.
@@ -346,32 +345,34 @@ func TestProviderChoiceAndModel(t *testing.T) {
 	onAlpha := w.provider(t, apiProvider("on alpha", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-alpha"), "alpha")
 	betaSpec := apiProvider("on beta", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-beta")
 	betaSpec.GetApi().SonnetModel = "beta-sonnet"
-	w.provider(t, betaSpec, "beta")
+	onBeta := w.provider(t, betaSpec, "beta")
 	w.run(t, "alpha", time.Hour)
 	w.run(t, "beta", time.Hour)
 	w.run(t, "gamma", time.Hour)
+	w.waitModels(t, onAlpha, "alpha", fakeworker.FableModel, fakeworker.OpusModel, fakeworker.SonnetModel, fakeworker.HaikuModel)
+	w.waitModels(t, onBeta, "beta", fakeworker.FableModel, fakeworker.OpusModel, "beta-sonnet", fakeworker.HaikuModel)
 
 	// gamma runs no session until it has a provider; then with that
 	// provider's environment.
-	pinned := w.session(t, "sonnet", "gamma")
+	pinned := w.session(t, fakeworker.SonnetModel, "gamma")
 	pinned.send("hello gamma", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	w.queuedWith(t, pinned, pb.QueueReason_QUEUE_REASON_NO_PROVIDER)
 	w.choose(t, "gamma", onAlpha.GetProviderId())
 	pinned.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	w.once(t, "gamma's provider", pinned.id, "gamma", onAlpha.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-alpha", "gamma")
 
-	// gamma's provider does not offer beta-sonnet; with "opus" it runs.
+	// gamma's provider does not offer beta-sonnet; with the default Opus model it runs.
 	unoffered := w.session(t, "beta-sonnet", "gamma")
 	unoffered.send("which model", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	w.queuedWith(t, unoffered, pb.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
-	must(t, sendModel(t, unoffered, "try opus", "opus", nil))
-	if got := unoffered.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); got.GetConfig().GetModel() != "opus" {
+	must(t, sendModel(t, unoffered, "try opus", fakeworker.OpusModel, nil))
+	if got := unoffered.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); got.GetConfig().GetModel() != fakeworker.OpusModel {
 		t.Fatalf("after the model change %v", got)
 	}
 	w.once(t, "after the model change", unoffered.id, "gamma", onAlpha.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-alpha", "gamma")
 
-	// Unpinned "sonnet": only alpha and gamma offer it.
-	s := w.session(t, "sonnet", "")
+	// Unpinned Sonnet: only alpha and gamma offer it.
+	s := w.session(t, fakeworker.SonnetModel, "")
 	s.send("hello", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	before := w.once(t, "before the change", s.id, "", onAlpha.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-alpha", "alpha", "gamma")
@@ -394,7 +395,7 @@ func TestRunningMessageChangesModel(t *testing.T) {
 	hold := holdClock{entered: make(chan struct{}, 1), release: make(chan time.Time)}
 	w.runWith(t, "alpha", time.Hour, hold)
 	t.Cleanup(hold.open)
-	s := w.session(t, "sonnet", "alpha")
+	s := w.session(t, fakeworker.SonnetModel, "alpha")
 	watch := s.watch(0)
 	watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 	s.send("/fake slow 44", pb.InputPriority_INPUT_PRIORITY_NORMAL)
@@ -403,7 +404,7 @@ func TestRunningMessageChangesModel(t *testing.T) {
 	testwait.Recv(t, hold.entered)
 	held, err := w.h.st.GetLease(s.ctx, s.id)
 	must(t, err)
-	must(t, sendModel(t, s, "use opus", "opus", proto.String("high")))
+	must(t, sendModel(t, s, "use opus", fakeworker.OpusModel, proto.String("high")))
 	// Observe the take without competing with the scheduler and worker for
 	// SQLite's writer lock while the first turn is held.
 	db, err := sql.Open("sqlite", "file:"+w.h.db+"?mode=ro&_pragma=busy_timeout(5000)")
@@ -418,7 +419,7 @@ func TestRunningMessageChangesModel(t *testing.T) {
 	})
 	hold.open()
 	durableUntil(t, watch, func(e *pb.SessionEvent) bool {
-		return e.GetKind() == pb.SessionEvent_KIND_CONTEXT && eventString(t, e, "selected_model") == "opus"
+		return e.GetKind() == pb.SessionEvent_KIND_CONTEXT && eventString(t, e, "selected_model") == fakeworker.OpusModel
 	})
 	got := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	after, err := w.h.st.GetLease(s.ctx, s.id)
@@ -448,6 +449,7 @@ func TestProviderChangesAndLeases(t *testing.T) {
 	t.Cleanup(func() { _ = c.Close() })
 	hints, err := c.Attach(ctx, &pb.Attach{MaxSessions: 1, Agents: workerclient.ClaudeInstalled()})
 	must(t, err)
+	reportScriptedModels(t, ctx, c, hints, onGamma.GetProviderId(), "gamma-sonnet")
 	scripted := w.session(t, "gamma-sonnet", "gamma")
 	scripted.send("hello gamma", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	for {
@@ -498,8 +500,8 @@ func TestProviderChangesAndLeases(t *testing.T) {
 	changed := proto.Clone(onGamma).(*pb.Provider)
 	changed.GetApi().SonnetModel = "gamma-sonnet-2"
 	changed = w.update(t, changed)
-	if got := strings.Join(changed.GetModels(), " "); got != "fable opus gamma-sonnet-2 haiku" {
-		t.Fatalf("models after the update %q", got)
+	if len(changed.GetWorkerModels()) != 0 {
+		t.Fatalf("models after the update %v", changed.GetWorkerModels())
 	}
 	r := op(workerclient.LaunchEnv(scripted.id, lease.GetEpoch()))
 	if r.GetRejected().GetCode() != pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE {
@@ -527,6 +529,19 @@ func TestProviderChangesAndLeases(t *testing.T) {
 
 	// With a model the provider offers, the session is offered again and
 	// its next CLI starts with the provider's new environment.
+	read, err := c.Open(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_GetLaunchEnv{
+		GetLaunchEnv: &pb.GetLaunchEnv{ProviderId: changed.GetProviderId()},
+	}})
+	must(t, err)
+	reply, err := (workerclient.Reply{Stream: read}).Wait(ctx)
+	must(t, err)
+	if reply.GetLaunchEnv().GetProviderUpdatedAtUnixMs() != changed.GetUpdatedAtUnixMs() {
+		t.Fatalf("updated launch environment has version %d", reply.GetLaunchEnv().GetProviderUpdatedAtUnixMs())
+	}
+	must(t, c.SendRaw(ctx, workerclient.ModelsReport(&pb.ModelsReport{
+		ProviderId: changed.GetProviderId(), ProviderUpdatedAtUnixMs: reply.GetLaunchEnv().GetProviderUpdatedAtUnixMs(),
+		AgentVersion: "cli", Models: []*pb.OfferedModel{{ModelId: "gamma-sonnet-2"}},
+	})))
 	must(t, sendModel(t, scripted, "use the available model", "gamma-sonnet-2", nil))
 	for {
 		e, err := hints.Next(ctx)
@@ -557,7 +572,7 @@ func TestProviderFullReleasesIdleLease(t *testing.T) {
 	w.provider(t, capped, "alpha")
 	w.run(t, "alpha", time.Hour)
 
-	a := w.session(t, "sonnet", "")
+	a := w.session(t, fakeworker.SonnetModel, "")
 	a.send("hello a", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	a.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	held, err := w.h.st.GetLease(a.ctx, a.id)
@@ -567,7 +582,7 @@ func TestProviderFullReleasesIdleLease(t *testing.T) {
 	}
 
 	// b waits for the cap only until a's idle lease is given back.
-	b := w.session(t, "sonnet", "")
+	b := w.session(t, fakeworker.SonnetModel, "")
 	begun := time.Now()
 	b.send("hello b", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	b.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -621,6 +636,45 @@ func TestProviderFullReleasesIdleLease(t *testing.T) {
 	for _, e := range aWatch.all {
 		if e.GetKind() == pb.SessionEvent_KIND_TURN_INTERRUPTED {
 			t.Fatalf("a's turn was interrupted: %v", e)
+		}
+	}
+}
+
+func workerModelList(p *pb.Provider, worker string) []*pb.OfferedModel {
+	for _, row := range p.GetWorkerModels() {
+		if row.GetWorkerId() == worker {
+			return row.GetModels()
+		}
+	}
+	return nil
+}
+
+func (w *providerWorld) waitModels(t *testing.T, p *pb.Provider, worker string, ids ...string) {
+	t.Helper()
+	testwait.For(t, func() bool {
+		res, err := w.provs.GetProvider(testwait.Ctx(t), connect.NewRequest(&pb.GetProviderRequest{ProviderId: p.GetProviderId()}))
+		must(t, err)
+		var got []string
+		for _, m := range workerModelList(res.Msg.GetProvider(), w.worker(worker)) {
+			got = append(got, m.GetModelId())
+		}
+		return slices.Equal(got, ids)
+	})
+}
+
+func reportScriptedModels(t *testing.T, ctx context.Context, c *workerclient.Client, events workerclient.Events, provider, model string) {
+	t.Helper()
+	for {
+		e, err := events.NextEvent(ctx)
+		must(t, err)
+		for _, want := range e.GetProvidersWanted().GetProviders() {
+			if want.GetProviderId() == provider {
+				must(t, c.SendRaw(ctx, workerclient.ModelsReport(&pb.ModelsReport{
+					ProviderId: provider, ProviderUpdatedAtUnixMs: want.GetProviderUpdatedAtUnixMs(), AgentVersion: "cli",
+					Models: []*pb.OfferedModel{{ModelId: model}},
+				})))
+				return
+			}
 		}
 	}
 }

@@ -141,29 +141,27 @@ export function toModelProvider(provider: ProtoProvider | undefined, rpc: string
     codexWorkerId: chatgpt?.workerId ?? "",
     codexLoginId: chatgpt?.loginId ?? "",
     ...(chatgpt ? { codexAccount: chatgpt.account ? toAccount(chatgpt.account) : { state: "unspecified", email: "", plan: "" } } : {}),
-    ...(provider.codexCatalog
-      ? {
-          codexCatalog: provider.codexCatalog.models.map((m) => ({
-            modelId: m.modelId,
-            displayName: m.displayName,
-            isDefault: m.isDefault,
-            supportedEfforts: [...m.supportedEfforts],
-            defaultEffort: m.defaultEffort,
-            serviceTiers: [...m.serviceTiers],
-          })),
-        }
-      : {}),
     env: provider.env.map((v) => ({ name: v.name, valueLast4: v.valueLast4 })),
     workerIds: [...provider.workerIds],
     maxSessions: provider.maxSessions,
-    models: [...provider.models],
     leasedSessions: provider.leasedSessions,
     secretsUnreadable: provider.secretsUnreadable,
     createdAtUnixMs: Number(provider.createdAtUnixMs),
     updatedAtUnixMs: provider.updatedAtUnixMs.toString(),
     ...(provider.usage ? { usage: toUsage(provider.usage) } : {}),
-    resolvedModels: provider.resolvedModels.map((m) => ({ value: m.value, modelId: m.modelId, displayName: m.displayName })),
-    resolvedAtUnixMs: Number(provider.resolvedAtUnixMs),
+    workerModels: provider.workerModels.map((w) => ({
+      workerId: w.workerId,
+      agentVersion: w.agentVersion,
+      reportedAtUnixMs: Number(w.reportedAtUnixMs),
+      models: w.models.map((m) => ({
+        modelId: m.modelId,
+        displayName: m.displayName,
+        supportedEfforts: [...m.supportedEfforts],
+        defaultEffort: m.defaultEffort,
+        serviceTiers: [...m.serviceTiers],
+        isDefault: m.isDefault,
+      })),
+    })),
   }
 }
 

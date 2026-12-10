@@ -72,11 +72,17 @@ afterEach(() => {
 })
 
 describe("Codex providers in the mock", () => {
-  it("keep an API key write-only, and its catalog as the worker reports it", async () => {
-    const { providers } = setup()
+  it("keep an API key write-only, and its catalog as the workers using it report it", async () => {
+    const { state, providers } = setup()
     const created = await settle(providers.createProvider(input({})))
     expect(created).toMatchObject({ agent: "codex", credential: "codex_api_key", keyLast4: "1234", codexWorkerId: "" })
-    expect(created.models).toEqual(["gpt-6.2-sol", "gpt-6.2-astra"])
+    // No worker uses it yet.
+    expect(created.workerModels).toEqual([])
+    state.workers.find((w) => w.workerId === "worker-eric-mbp")!.agents.find((a) => a.agent === "codex")!.providerId = created.providerId
+    const used = await settle(providers.getProvider({ providerId: created.providerId }))
+    expect(used.workerModels.map((w) => [w.workerId, w.models.map((m) => m.modelId)])).toEqual([
+      ["worker-eric-mbp", ["gpt-6.2-sol", "gpt-6.2-astra"]],
+    ])
     expect(JSON.stringify(created)).not.toContain("sk-proj")
     await expectRefused(providers.createProvider(input({ name: "Empty", key: "" })), "invalid_argument", "codex_api_key.key")
     await expectRefused(providers.createProvider(input({ name: "Vars", env: [{ name: "A", value: "1" }] })), "invalid_argument", "env")
@@ -91,7 +97,7 @@ describe("Codex providers in the mock", () => {
     await expectRefused(login("worker-eric-win"), "invalid_argument", "codex_chatgpt.worker_id")
     const created = await settle(login("worker-eric-mbp"))
     expect(created.codexAccount).toEqual({ state: "not_logged_in", email: "", plan: "" })
-    expect(created.models).toEqual([])
+    expect(created.workerModels).toEqual([])
     const update = { ...input({ name: "Login", credential: "codex_chatgpt", key: "" }), providerId: created.providerId }
     await expectRefused(providers.updateProvider({ ...update, codexWorkerId: "worker-devbox" }), "invalid_argument", "codex_chatgpt.worker_id")
     // Neither the kind nor a Codex provider's credential changes.
@@ -133,11 +139,12 @@ describe("Codex providers in the mock", () => {
     const after = await settle(providers.getProvider({ providerId: MOCK_CODEX_CHATGPT_ID }))
     expect(after.codexAccount).toMatchObject({ state: "logged_in", email: "eric@example.com" })
     expect(after.codexLoginId).toBe("")
-    expect(after.models.length).toBe(MOCK_CODEX_CATALOG.length)
+    expect(after.workerModels.map((w) => [w.workerId, w.models.length])).toEqual([["worker-devbox", MOCK_CODEX_CATALOG.length]])
     // Logged in: no new login; a logout drops its models and usage.
     await expectRefused(providers.startCodexLogin({ providerId: MOCK_CODEX_CHATGPT_ID }), "failed_precondition")
     const out = await settle(providers.logoutCodex({ providerId: MOCK_CODEX_CHATGPT_ID }))
-    expect(out).toMatchObject({ codexAccount: { state: "not_logged_in" }, models: [] })
+    expect(out).toMatchObject({ codexAccount: { state: "not_logged_in" } })
+    expect(out.workerModels.map((w) => [w.workerId, w.models])).toEqual([["worker-devbox", []]])
     expect(out.usage).toBeUndefined()
   })
 

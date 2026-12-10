@@ -420,7 +420,7 @@ func TestAgentUsageReplyLimitsPerProvider(t *testing.T) {
 	for i := range 5 {
 		entry := &circusv1.AgentReply_Providers_Entry{
 			ProviderId: fmt.Sprintf("provider-%d", i),
-			Models:     []string{"opus", "sonnet", "haiku", "fable"},
+			Models:     []*circusv1.OfferedModel{{ModelId: "claude-opus-5-5"}},
 			Usage:      &circusv1.ProviderUsage{},
 		}
 		for j := range 4 {
@@ -435,43 +435,24 @@ func TestAgentUsageReplyLimitsPerProvider(t *testing.T) {
 	if got := receive(t, receiver); !proto.Equal(got, m) {
 		t.Fatal("usage reply changed in transit")
 	}
-	// The maximum Codex catalog must fit even though the kind field follows
-	// the model list on the wire.
-	codex := proto.CloneOf(m)
-	provider := codex.GetAgentReply().GetProviders().GetProviders()[0]
-	provider.Kind = circusv1.Provider_KIND_CODEX
-	provider.Models = nil
-	provider.CodexCatalog = &circusv1.CodexModelCatalog{}
-	for i := range 32 {
-		id := fmt.Sprintf("codex-model-%02d", i)
-		provider.Models = append(provider.Models, id)
-		provider.CodexCatalog.Models = append(provider.CodexCatalog.Models, &circusv1.CodexModelCatalog_Model{ModelId: id})
+	// A union can exceed the size of any individual worker's report.
+	union := proto.CloneOf(m)
+	provider := union.GetAgentReply().GetProviders().GetProviders()[0]
+	for i := range 64 {
+		provider.Models = append(provider.Models, &circusv1.OfferedModel{ModelId: fmt.Sprintf("model-%02d", i)})
 	}
-	send(t, sender, codex)
-	if got := receive(t, receiver); !proto.Equal(got, codex) {
-		t.Fatal("maximum Codex catalog changed in transit")
-	}
-	provider.Models = append(provider.Models, "extra")
-	if err := sender.Send(wait.Ctx(t), codex); !errors.Is(err, wire.ErrTooLarge) {
-		t.Fatalf("33 model ids in one Codex provider: %v", err)
+	send(t, sender, union)
+	if got := receive(t, receiver); !proto.Equal(got, union) {
+		t.Fatal("model union changed in transit")
 	}
 
-	for _, field := range []string{"models", "windows"} {
-		bad := proto.CloneOf(m)
-		provider := bad.GetAgentReply().GetProviders().GetProviders()[0]
-		if field == "models" {
-			for len(provider.Models) < 17 {
-				provider.Models = append(provider.Models, "extra")
-			}
-		} else {
-			for len(provider.Usage.Windows) < 17 {
-				provider.Usage.Windows = append(provider.Usage.Windows, &circusv1.ProviderUsage_Window{})
-			}
-		}
-		if err := sender.Send(wait.Ctx(t), bad); !errors.Is(err, wire.ErrTooLarge) {
-			t.Fatalf("17 %s in one provider: %v", field, err)
-		}
+	for len(provider.Usage.Windows) < 17 {
+		provider.Usage.Windows = append(provider.Usage.Windows, &circusv1.ProviderUsage_Window{})
 	}
+	if err := sender.Send(wait.Ctx(t), union); !errors.Is(err, wire.ErrTooLarge) {
+		t.Fatalf("17 windows in one provider: %v", err)
+	}
+
 }
 
 func TestFragmentedAgentPrompt(t *testing.T) {

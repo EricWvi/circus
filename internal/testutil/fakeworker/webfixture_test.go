@@ -152,7 +152,7 @@ var webScenarios = []scenario{
 		s.send("first reply")
 		s.await(count(kindResult, 1))
 		s.call(func(ctx context.Context) error {
-			model, effort := "opus", "high"
+			model, effort := fakeworker.OpusModel, "high"
 			_, err := s.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: s.id, ClientMsgId: uuid.NewString(), Text: "second reply", Model: &model, Effort: &effort}))
 			return err
 		})

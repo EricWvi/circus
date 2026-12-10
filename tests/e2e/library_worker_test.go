@@ -20,6 +20,7 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/objstore"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	sessionclient "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/google/uuid"
@@ -64,6 +65,7 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	s.send("Read and upload Library items", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	offers, err := link.Attach(s.ctx, &pb.Attach{MaxSessions: 1, Agents: sessionclient.ClaudeInstalled()})
 	must(t, err)
+	reportScriptedModels(t, s.ctx, link, offers, h.providerID, providertest.Model)
 	event, err := offers.Next(s.ctx)
 	must(t, err)
 	if event.GetOffer().GetSessionId() != s.id {

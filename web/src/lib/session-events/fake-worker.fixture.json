@@ -9968,7 +9968,7 @@
      "compact_at_tokens": 967000,
      "max_tokens": 1000000,
      "model": "claude-opus-5-5",
-     "selected_model": "opus",
+     "selected_model": "claude-opus-5-5",
      "used_tokens": 15054
     }
    },
@@ -10185,7 +10185,7 @@
      "compact_at_tokens": 967000,
      "max_tokens": 1000000,
      "model": "claude-opus-5-5",
-     "selected_model": "opus",
+     "selected_model": "claude-opus-5-5",
      "used_tokens": 15054
     }
    }

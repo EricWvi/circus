@@ -163,8 +163,8 @@ type entry struct {
 	// asked again only after the leases never asked.
 	askedAt int64
 	// askedFor is the waiter this request is counted against.
-	askedFor         string
-	codexFullWorkers []*Conn
+	askedFor    string
+	fullWorkers []*Conn
 }
 
 // bit returns the reason value of a one-reason set.
@@ -325,7 +325,7 @@ func (s *Service) forget(id string, e *entry) {
 func (s *Service) setQueue(id string, e *entry, r circusv1.QueueReason, providers []string) {
 	e.providers = providers
 	if r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
-		e.codexFullWorkers = nil
+		e.fullWorkers = nil
 	}
 	if e.queue == r {
 		return
@@ -481,10 +481,8 @@ func (s *Service) ProvidersChanged(userID string) {
 	s.scanUsers(userID)
 	for _, c := range s.conns {
 		if c.userID == userID && s.codexCurrent(c) {
-			if a, _ := s.agents[c.workerID].agents.Get(store.AgentCodex); a.Status.State != "" {
-				c.codexDiscoveryDue = true
-				c.kickSender()
-			}
+			c.providersWantedDue = true
+			c.kickSender()
 		}
 	}
 }
@@ -1138,18 +1136,15 @@ type gate struct {
 
 // provFacts is what a gate knows of one provider.
 type provFacts struct {
-	codex            store.Provider
-	models           []string
+	provider         store.Provider
 	unreadable, full bool
 }
 
-// provRead is a provider's readability and models, as computed for its
-// version (providerFacts).
+// provRead caches a provider's readability for its configuration version.
 type provRead struct {
 	user       string
 	updatedAt  int64
 	unreadable bool
-	models     []string
 }
 
 // StorageFull checks whether the user's storage quota blocks input delivery.
@@ -1199,12 +1194,8 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 	return g, nil
 }
 
-// providerFacts returns what user's providers ps allow. Whether a
-// provider's secrets open (a decryption) and its models are computed once
-// per provider version (UpdatedAt moves with every change of the secrets
-// and the models) and cached, so a full rescan of the user's sessions
-// decrypts each provider at most once; the cache keeps only the providers
-// the user's last read listed.
+// providerFacts caches secret decryption by configuration version. Model
+// reports and lease counts come from the current store snapshot.
 func (s *Service) providerFacts(user string, ps []store.Provider) map[string]provFacts {
 	s.provMu.Lock()
 	defer s.provMu.Unlock()
@@ -1215,17 +1206,10 @@ func (s *Service) providerFacts(user string, ps []store.Provider) map[string]pro
 		r, ok := s.provCache[p.ID]
 		if !ok || r.updatedAt != p.UpdatedAt || r.user != user {
 			r = provRead{user: user, updatedAt: p.UpdatedAt, unreadable: !s.readable(p)}
-			if p.Kind != store.ProviderKindCodex {
-				r.models = p.Models()
-			}
 			s.provCache[p.ID] = r
 		}
-		f := provFacts{models: r.models, unreadable: r.unreadable, full: p.MaxSessions > 0 && p.LeasedSessions >= p.MaxSessions}
-		if p.Kind == store.ProviderKindCodex {
-			f.models = p.Models()
-			f.codex = p
-		}
-		out[p.ID] = f
+		out[p.ID] = provFacts{provider: p, unreadable: r.unreadable, full: p.MaxSessions > 0 && p.LeasedSessions >= p.MaxSessions}
+
 	}
 	for id, r := range s.provCache {
 		if r.user == user && !listed[id] {
@@ -1355,16 +1339,19 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 	p, ok := g.providers[id]
 	if sess.Agent == store.AgentCodex {
 		c := s.codexWorker(worker)
-		if !ok || (sess.Local && !g.codexWorkers[worker]) || c == nil || p.codex.Kind != store.ProviderKindCodex || !slices.Contains(p.codex.WorkerIDs, worker) ||
-			p.unreadable || !store.OffersModel(p.models, sess.Model) || !p.codex.OffersEffort(sess.Model, sess.Effort) ||
-			!s.codexAccountAvailable(c, p.codex) {
+		if !ok || (sess.Local && !g.codexWorkers[worker]) || c == nil || p.provider.Kind != store.ProviderKindCodex || !slices.Contains(p.provider.WorkerIDs, worker) ||
+			p.unreadable ||
+			!s.codexAccountAvailable(c, p.provider) {
 			return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, id
 		}
 	}
 	switch {
 	case !ok:
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, ""
-	case !store.OffersModel(p.models, sess.Model):
+	case !p.provider.OffersOn(worker, sess.Model, sess.Effort):
+		if sess.AgentInfo.ProviderID != "" {
+			return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, id
+		}
 		return circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE, id
 	case p.unreadable:
 		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE, id
@@ -1380,7 +1367,8 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 // through workerReason's checks (AGENT_NOT_INSTALLED, NO_PROVIDER,
 // MODEL_UNAVAILABLE, PROVIDER_SECRETS_UNREADABLE, PROVIDER_FULL), so a
 // reason says what every worker online lacks at least. With PROVIDER_FULL
-// it also returns the full providers. With UNSPECIFIED it returns the
+// it also returns the full providers and the connections that could run
+// with them once there is capacity. With UNSPECIFIED it returns the
 // connections that passed every check but had no room for the Offer;
 // reclaim checks their idle leases before deriving WORKERS_FULL. e is
 // the session's entry, if tracked; s.mu held.
@@ -1390,7 +1378,7 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 		best = circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
 	}
 	var full []string
-	var workers []*Conn
+	var workers, fullWorkers []*Conn
 	for _, c := range s.conns {
 		if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) {
 			continue
@@ -1406,9 +1394,7 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 			workers = append(workers, c)
 		}
 		if r == circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
-			if sess.Agent == store.AgentCodex {
-				workers = append(workers, c)
-			}
+			fullWorkers = append(fullWorkers, c)
 			if !slices.Contains(full, p) {
 				full = append(full, p)
 			}
@@ -1421,7 +1407,7 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 		return best, nil, workers
 	}
 	slices.Sort(full)
-	return best, full, workers
+	return best, full, fullWorkers
 }
 
 // queued records what a session waits for behind gate g. A worker
@@ -1446,9 +1432,9 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 	}
 	// For reclaim, which counts only waiters some connection may run.
 	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
-	e.codexFullWorkers = nil
-	if sess.Agent == store.AgentCodex && len(full) != 0 {
-		e.codexFullWorkers, workers = workers, nil
+	e.fullWorkers = nil
+	if len(full) != 0 {
+		e.fullWorkers, workers = workers, nil
 	}
 	e.workers = workers
 	if len(workers) == 0 || e.queue != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
@@ -1522,12 +1508,20 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 		return
 	}
 	var best *Conn
+	preferred := ""
+	if sess.Agent == store.AgentClaudeCode && sess.PinnedWorkerID == "" && now < sess.Cache.ExpiresAt {
+		preferred = sess.Cache.ProviderID
+	}
+	affinity := func(c *Conn) bool {
+		return preferred != "" && s.agentProvider(c.workerID, sess.Agent) == preferred
+	}
 	for _, c := range s.conns {
 		if !s.candidate(c, sess, e) || !runs(c) {
 			continue
 		}
-		if best == nil || c.leases+c.offers < best.leases+best.offers ||
-			(c.leases+c.offers == best.leases+best.offers && c.seq > best.seq) {
+		if best == nil || affinity(c) && !affinity(best) ||
+			affinity(c) == affinity(best) && (c.leases+c.offers < best.leases+best.offers ||
+				c.leases+c.offers == best.leases+best.offers && c.seq > best.seq) {
 			best = c
 		}
 	}

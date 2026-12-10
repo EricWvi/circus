@@ -159,7 +159,7 @@ describe("useSessionWatch", () => {
     const { s, wrapper, mount, leave } = setup()
     const creator = renderHook(() => useCreateSession(), { wrapper: wrapper() })
     await act(() =>
-      creator.result.current.mutateAsync({ projectId: "p", locationIndex: 0, clientRequestId: "k", model: "opus", permissionMode: "auto" }),
+      creator.result.current.mutateAsync({ projectId: "p", locationIndex: 0, clientRequestId: "k", model: "claude-opus-5-5", permissionMode: "auto" }),
     )
     const page = mount("new")
     s.streams[0].send(keepalive)

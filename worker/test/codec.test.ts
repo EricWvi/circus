@@ -104,9 +104,9 @@ function append(entries: { uuid?: string; json: string }[]) {
 }
 
 describe("protobuf limits", () => {
-  it("limits each provider's models and usage windows separately", () => {
+  it("accepts aggregated offered models and limits usage windows per provider", () => {
     const provider = (count: number) => ({
-      models: Array.from({ length: count }, (_, i) => `model-${i}`),
+      models: Array.from({ length: 33 }, (_, i) => ({ modelId: `model-${i}` })),
       usage: { windows: Array.from({ length: count }, (_, i) => ({ name: `window_${i}` })) },
     });
     const reply = (providers: ReturnType<typeof provider>[]) => create(WorkerDownlinkSchema, {
@@ -117,8 +117,18 @@ describe("protobuf limits", () => {
     const valid = reply(Array.from({ length: 5 }, () => provider(4)));
     expect(decode(valid)).toEqual(valid);
     const oversized = provider(17);
-    expect(() => decode(reply([{ ...oversized, usage: { windows: [] } }]))).toThrow("repeated field limit: AgentReply.Providers.Entry.models");
     expect(() => decode(reply([{ ...oversized, models: [] }]))).toThrow("repeated field limit: ProviderUsage.windows");
+  });
+
+  it("limits a worker's ModelsReport to 32 offered models", () => {
+    const report = (count: number) => create(WorkerUplinkSchema, {
+      payload: { case: "modelsReport", value: {
+        providerId: "codex", agentVersion: "0.172.0", providerUpdatedAtUnixMs: 1n,
+        models: Array.from({ length: count }, (_, i) => ({ modelId: `model-${i}` })),
+      } },
+    });
+    expect(measureUplink(report(32), METADATA_BYTES)).toBeGreaterThan(0);
+    expect(() => measureUplink(report(33), METADATA_BYTES)).toThrow("repeated field limit: ModelsReport.models");
   });
 
   it("counts each Team limit independently for its parent", () => {

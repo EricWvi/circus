@@ -1,14 +1,14 @@
 import type {
+  AgentKind,
   CodexAccount,
-  CodexModel,
   Device,
   ListenState,
   Location,
   LoginMethods,
+  OfferedModel,
   ProviderCredential,
   ProviderScheme,
   ProviderUsage,
-  ResolvedModel,
   Role,
   Worker,
   WorkerAgent,
@@ -132,8 +132,12 @@ export interface MockProvider {
   codexWorkerId: string
   /** Codex ChatGPT only: the account on the bound worker. */
   codexAccount?: CodexAccount
-  /** Codex only: the catalog its worker last reported. */
-  codexCatalog?: CodexModel[]
+  /**
+   * Codex only: the catalog Codex lists for its account or key, which the
+   * workers using it report (`ModelProvider.workerModels`); unset while
+   * none can be read (a ChatGPT login signed out).
+   */
+  codexCatalog?: OfferedModel[]
   baseUrl: string
   scheme: ProviderScheme
   key: string
@@ -150,15 +154,19 @@ export interface MockProvider {
   updatedAtUnixMs: number
   /** As a CLI running with it last reported them. */
   usage?: ProviderUsage
-  resolvedModels: ResolvedModel[]
-  resolvedAtUnixMs: number
 }
 
 /**
  * An enrolled worker. The devices on its machine (`localDevices`) are
  * the owner's devices with its `machineKey`.
  */
-export type MockWorker = Omit<Worker, "updateVersion" | "update" | "localDevices"> & { owner: string } & RunsAs
+export type MockWorker = Omit<Worker, "updateVersion" | "update" | "localDevices"> & {
+  owner: string
+  /** The agents whose models this worker hasn't reported yet: it offers none with their providers. */
+  modelsUnreported?: AgentKind[]
+  /** The agents that reported no model with their providers (their CLI resolved none). */
+  offersNone?: AgentKind[]
+} & RunsAs
 
 /**
  * Everything the mock server knows. Plain JSON so it can be persisted;
@@ -268,6 +276,9 @@ echo "ready: $CIRCUS_AGENT_NAME"
 
 /** The Claude Code version the demo workers' builds run. */
 export const MOCK_AGENT_VERSION = "2.1.3"
+
+/** An older Claude Code version, whose CLI resolves the fable alias to an older model. */
+export const MOCK_OLD_AGENT_VERSION = "2.1.1"
 
 /** The Codex version the demo workers' builds run. */
 export const MOCK_CODEX_VERSION = "0.172.0"
@@ -388,7 +399,7 @@ export const MOCK_CODEX_CHATGPT_ID = "provider-codex-chatgpt"
 export const MOCK_CODEX_API_KEY_ID = "provider-codex-api"
 
 /** The model catalog the demo Codex workers report. */
-export const MOCK_CODEX_CATALOG: CodexModel[] = [
+export const MOCK_CODEX_CATALOG: OfferedModel[] = [
   {
     modelId: "gpt-6.2-sol",
     displayName: "GPT-6.2 Sol",
@@ -424,14 +435,63 @@ export const MOCK_CODEX_CATALOG: CodexModel[] = [
   })),
 ]
 
+/** A worker's agents as reported after an uninstall: none on disk, none wanted. */
+const uninstalled = (w: MockWorker) => {
+  w.agents = w.agents.map((a) => ({ ...a, state: "not_installed", installedVersion: "", wanted: false, wantedVersion: "" }))
+}
+
 /**
- * Takes Claude Code off every worker, as reported (`?mock=noagents`): new
- * sessions wait for a worker to have it, and the project page says so.
+ * Takes Claude Code off every worker, as reported (`?mock=noagents`): no
+ * worker offers a model, so sessions can't start, and the project page
+ * says so.
  */
 export function removeAgents(state: MockState) {
+  for (const w of state.workers) uninstalled(w)
+}
+
+/**
+ * Takes the agents off eric-mbp's worker only (`?mock=localagentmissing`):
+ * new sessions in a location on eric-mbp run on another worker, and the
+ * project page says so.
+ */
+export function removeLocalAgents(state: MockState) {
+  const mbp = state.workers.find((w) => w.workerId === "worker-eric-mbp")
+  if (mbp) uninstalled(mbp)
+}
+
+/** web-vite (on devbox, in local mode) holds a lease with the team proxy on devbox's worker. */
+function leaseWebVite(state: MockState) {
+  const s = state.sessions.find((x) => x.sessionId === "web-vite")
+  if (s) Object.assign(s, { leased: true, leaseProviderId: "provider-proxy", leaseWorkerId: "worker-devbox" })
+}
+
+/**
+ * Every worker offline (`?mock=workersoffline`), as when the machines
+ * that run Claude Code sleep: none offers a model until it connects. web-vite
+ * holds a lease whose worker is among them.
+ */
+export function takeWorkersOffline(state: MockState, now: number = Date.now()) {
   for (const w of state.workers) {
-    w.agents = w.agents.map((a) => ({ ...a, state: "not_installed", installedVersion: "", wanted: false, wantedVersion: "" }))
+    if (!w.online) continue
+    w.online = false
+    w.lastSeenUnixMs = now - 3 * MINUTE
   }
+  leaseWebVite(state)
+}
+
+/**
+ * Every worker online but none has reported its models yet
+ * (`?mock=modelsreporting`), as just after the control plane restarted;
+ * web-vite holds a lease whose worker is among them.
+ */
+export function holdModelReports(state: MockState) {
+  for (const w of state.workers) w.modelsUnreported = ["claude_code", "codex"]
+  leaseWebVite(state)
+}
+
+/** Every worker reported no model with its providers (`?mock=nooffers`). */
+export function offerNoModels(state: MockState) {
+  for (const w of state.workers) w.offersNone = ["claude_code", "codex"]
 }
 
 /**
@@ -502,7 +562,7 @@ export function addAgentsDemo(state: MockState, now: number = Date.now()) {
 /**
  * The demo owner's model providers, with fake keys: Anthropic with Claude
  * Code's default models, a Claude subscription's OAuth token with the usage
- * and resolved models a CLI reported (the five-hour window at 41 %, the
+ * a CLI reported (the five-hour window at 41 %, the
  * weekly one at 80 % with a warning, the weekly Opus one past its reset), a
  * proxy limited to two sessions that maps three of the aliases to its own
  * model ids, and one whose secrets can't be read any more (which no worker
@@ -525,8 +585,6 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
     secretsUnreadable: false,
     createdAtUnixMs: now - 20 * DAY,
     updatedAtUnixMs: now - 20 * DAY,
-    resolvedModels: [],
-    resolvedAtUnixMs: 0,
   }
   return [
     {
@@ -555,13 +613,6 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
           { name: "seven_day_oauth_apps", utilization: 0.1, resetsAtUnixMs: now + 3 * DAY, status: "allowed" },
         ],
       },
-      resolvedModels: [
-        { value: "fable", modelId: "claude-fable-5-2", displayName: "Fable 5.2" },
-        { value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" },
-        { value: "sonnet", modelId: "claude-sonnet-5-5", displayName: "Sonnet 5.5" },
-        { value: "haiku", modelId: "claude-haiku-5-5", displayName: "Haiku 5.5" },
-      ],
-      resolvedAtUnixMs: now - 12 * MINUTE,
     },
     {
       ...base,

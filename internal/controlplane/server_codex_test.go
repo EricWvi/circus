@@ -35,14 +35,59 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	owner := h.box.Identity.UserID
 	stored, err := h.st.GetProvider(ctx, owner, id, time.Now().UnixMilli())
 	checkAgentTest(t, err)
-	_, err = h.st.SetCodexProviderReport(ctx, stored, store.CodexProviderReport{
-		CatalogAt: time.Now().UnixMilli(),
-		Catalog:   &store.CodexCatalog{Models: []store.CodexModel{{ID: model, SupportedEfforts: []string{"ultra"}}}},
-	})
+	token, _, err := auth.CreateEnrollToken(ctx, h.st, owner, store.KindWorker, time.Hour, time.Now())
+	checkAgentTest(t, err)
+	w, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "codex-worker", MachineID: "codex-host"}, time.Now())
+	checkAgentTest(t, err)
+	_, err = h.machines.SetWorkerAgentProvider(ctx, connect.NewRequest(&pb.SetWorkerAgentProviderRequest{
+		WorkerId: w.Identity.ID, Agent: pb.AgentKind_AGENT_KIND_CODEX, ProviderId: id,
+	}))
+	checkAgentTest(t, err)
+	_, err = h.st.SetWorkerProviderModels(ctx, w.Identity.ID, id, stored.UpdatedAt, "1",
+		[]store.OfferedModel{{ModelID: model, SupportedEfforts: []string{"ultra"}}}, time.Now().UnixMilli())
 	checkAgentTest(t, err)
 
+	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
+	visible := func() *pb.AgentReply_Providers_Entry {
+		t.Helper()
+		list := agentRequest(t, main, usage).GetProviders().GetProviders()
+		if len(list) != 2 {
+			t.Fatalf("agent usage did not list both kinds: %v", list)
+		}
+		for _, entry := range list {
+			if entry.GetProviderId() == id && entry.GetKind() == pb.Provider_KIND_CODEX {
+				return entry
+			}
+		}
+		t.Fatalf("Codex provider missing from usage: %v", list)
+		return nil
+	}
+
 	create := agentCreate(name, "first Codex prompt", id)
-	create.GetCreate().Model, create.GetCreate().Effort, create.GetCreate().Fast = model, "medium", true
+	create.GetCreate().Model, create.GetCreate().Effort, create.GetCreate().Fast = model, "ultra", true
+	if entry := visible(); entry.GetOnline() || len(entry.GetModels()) != 0 {
+		t.Fatalf("offline Codex provider = %v, want no models", entry)
+	}
+	if got := agentRequest(t, main, create).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE {
+		t.Fatalf("create with only an offline worker = %v", got)
+	}
+
+	boot, err := uuid.NewV7()
+	checkAgentTest(t, err)
+	c, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: w.Token, PrincipalID: w.Identity.ID, BootID: boot.String()})
+	checkAgentTest(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	events, err := c.Attach(ctx, &pb.Attach{MaxSessions: 2, Agents: []*pb.AgentStatus{{
+		Agent: pb.AgentKind_AGENT_KIND_CODEX, State: pb.AgentStatus_STATE_INSTALLED, InstalledVersion: "1", TargetVersion: "1",
+	}}})
+	checkAgentTest(t, err)
+	if hint, err := events.NextEvent(ctx); err != nil || hint.GetAgentsWanted() == nil {
+		t.Fatalf("Attach event = %v, %v", hint, err)
+	}
+	if entry := visible(); !entry.GetOnline() || len(entry.GetModels()) != 1 || entry.GetModels()[0].GetModelId() != model {
+		t.Fatalf("attached Codex provider = %v, want model %s", entry, model)
+	}
+	create.GetCreate().Effort = "medium"
 	if got := agentRequest(t, main, create).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_INVALID {
 		t.Fatalf("unsupported effort = %v", got)
 	}
@@ -53,66 +98,23 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	if child == "" {
 		t.Fatal("Codex agent was not created")
 	}
-	wait.For(t, func() bool {
-		r, err := h.api.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: child}))
-		return err == nil && r.Msg.GetQueueReason() == pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
-	})
 	session, err := h.st.GetSession(ctx, child, time.Now().UnixMilli())
 	checkAgentTest(t, err)
 	if session.Agent != store.AgentCodex || session.Local || session.PinnedWorkerID != "" || !session.Fast || session.PermissionMode != "" {
 		t.Fatalf("Codex session placement = %v, %t, %q, %t, %q",
 			session.Agent, session.Local, session.PinnedWorkerID, session.Fast, session.PermissionMode)
 	}
-
-	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
-	visible := func() *pb.AgentReply_Providers_Entry {
-		t.Helper()
-		list := agentRequest(t, main, usage).GetProviders().GetProviders()
-		if len(list) != 2 {
-			t.Fatalf("agent usage did not list both kinds: %v", list)
-		}
-		for _, entry := range list {
-			if entry.GetKind() == pb.Provider_KIND_CODEX && entry.GetCodexCatalog().GetModels()[0].GetModelId() == model {
-				return entry
-			}
-		}
-		t.Fatal("Codex catalog missing from usage")
-		return nil
-	}
-	if visible().GetOnline() {
-		t.Fatal("Codex provider listed as online before any worker was eligible")
-	}
 	list := agentRequest(t, main, &pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}}).GetAgents().GetAgents()
 	if len(list) != 1 || list[0].GetAgentKind() != pb.AgentKind_AGENT_KIND_CODEX {
 		t.Fatalf("agent list = %v", list)
 	}
 
-	token, _, err := auth.CreateEnrollToken(ctx, h.st, owner, store.KindWorker, time.Hour, time.Now())
-	checkAgentTest(t, err)
-	w, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "codex-worker", MachineID: h.box.Identity.MachineID}, time.Now())
-	checkAgentTest(t, err)
-	_, err = h.machines.SetWorkerAgentProvider(ctx, connect.NewRequest(&pb.SetWorkerAgentProviderRequest{
-		WorkerId: w.Identity.ID, Agent: pb.AgentKind_AGENT_KIND_CODEX, ProviderId: id,
-	}))
-	checkAgentTest(t, err)
-	boot, err := uuid.NewV7()
-	checkAgentTest(t, err)
-	c, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: w.Token, PrincipalID: w.Identity.ID, BootID: boot.String()})
-	checkAgentTest(t, err)
-	t.Cleanup(func() { _ = c.Close() })
-	events, err := c.Attach(ctx, &pb.Attach{MaxSessions: 2, Agents: []*pb.AgentStatus{{
-		Agent: pb.AgentKind_AGENT_KIND_CODEX, State: pb.AgentStatus_STATE_INSTALLED, InstalledVersion: "1", TargetVersion: "1",
-	}}})
-	checkAgentTest(t, err)
 	for {
 		hint, err := events.Next(ctx)
 		checkAgentTest(t, err)
 		if hint.GetOffer().GetSessionId() == child {
 			break
 		}
-	}
-	if !visible().GetOnline() {
-		t.Fatal("Codex provider was not listed as usable")
 	}
 	sessionCall := func(req *pb.SessionRequest) *pb.SessionReply {
 		t.Helper()

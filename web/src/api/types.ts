@@ -708,6 +708,12 @@ export interface SessionSummary {
   /** The provider of the session's current lease; empty while no lease is held. Not announced live. */
   leaseProviderId: string
   /**
+   * The worker holding the session's current lease, set exactly when
+   * `leaseProviderId` is: the models a leased session can switch to are
+   * this worker's entry of that provider's `workerModels`.
+   */
+  leaseWorkerId: string
+  /**
    * When the session was archived; 0 while it is not. Archived sessions are
    * listed apart (`listSessions` with `archived`) and are otherwise like any
    * other. Not announced live: read again after archiving or unarchiving.
@@ -1011,7 +1017,7 @@ export interface CreateSessionRequest {
   locationIndex: number
   /** A UUID, 1 to 128 bytes; see `SessionService.createSession`. */
   clientRequestId: string
-  /** Required: one of the models a provider offers (`ModelProvider.models`). */
+  /** Required: a model id a worker offers with a provider (`ModelProvider.workerModels`). */
   model: string
   /** Missing or empty: the CLI's default. */
   effort?: Effort
@@ -1346,29 +1352,36 @@ export interface ProviderUsage {
   windows: UsageWindow[]
 }
 
-/** What one of a provider's model values resolves to in the CLI. */
-export interface ResolvedModel {
-  /** A value of `ModelProvider.models`. */
-  value: string
-  /** "claude-opus-5-5". */
+/**
+ * One model a worker's agent offers with a provider: a real model id,
+ * never an alias. Claude Code: what the CLI resolves the provider's fable,
+ * opus, sonnet and haiku model values to. Codex: one entry of its model
+ * catalog.
+ */
+export interface OfferedModel {
+  /** "claude-opus-5-5", "gpt-6.2-sol": the value a session's model takes. */
   modelId: string
-  /** "Opus 5.5"; the model id when the CLI gave no name. */
+  /** "Opus 5.5"; empty: the model id names it. */
   displayName: string
+  /** Codex only: the efforts it supports, in Codex's order ("none", "minimal", "low", ..., "ultra"). */
+  supportedEfforts: string[]
+  /** Codex only: one of those; empty when unknown. */
+  defaultEffort: string
+  /** Codex only: the service tiers it offers ("priority" is fast mode). */
+  serviceTiers: string[]
+  /** Codex only: the catalog's default model. */
+  isDefault: boolean
 }
 
-/** One model of a Codex provider's catalog, as its worker read it from Codex. */
-export interface CodexModel {
-  /** The value a session's model takes. */
-  modelId: string
-  /** Empty: the model id names it. */
-  displayName: string
-  isDefault: boolean
-  /** The efforts it supports, in Codex's order ("none", "minimal", "low", ..., "ultra"). */
-  supportedEfforts: string[]
-  /** One of those; empty when unknown. */
-  defaultEffort: string
-  /** Service tiers it offers ("priority" is fast mode). */
-  serviceTiers: string[]
+/** What one worker offers with one provider, as it last reported it. */
+export interface WorkerModels {
+  workerId: string
+  /** The Claude Code CLI's or Codex's version that produced the list. */
+  agentVersion: string
+  /** When the control plane received the report (its clock). */
+  reportedAtUnixMs: number
+  /** In the order reported; empty: the worker offers no model with the provider. */
+  models: OfferedModel[]
 }
 
 /** A Codex ChatGPT account's state on its bound worker, by the proto names without `STATE_`. */
@@ -1419,21 +1432,12 @@ export interface ModelProvider {
    * dialog (a reload) watch or cancel it.
    */
   codexLoginId: string
-  /** Codex only: the last model catalog its worker reported; unset until one did. */
-  codexCatalog?: CodexModel[]
   /** Claude Code only. */
   env: ProviderEnvVar[]
   /** The workers whose agent uses this provider, ordered by worker id. */
   workerIds: string[]
   /** 0: unlimited. */
   maxSessions: number
-  /**
-   * The models it offers, which a session's model may be. Claude Code: for
-   * each of the fable, opus, sonnet and haiku aliases, the configured model
-   * id, else the alias itself; an OAuth provider always offers the four
-   * aliases. Codex: its catalog's model ids. Distinct.
-   */
-  models: string[]
   /** Sessions with this provider holding a lease now. */
   leasedSessions: number
   /** The stored secrets can't be decrypted; the key (or token) and every value must be entered again. */
@@ -1442,10 +1446,14 @@ export interface ModelProvider {
   updatedAtUnixMs: ProviderVersion
   /** Unset until a CLI running with it reported usage. Shown however old. */
   usage?: ProviderUsage
-  /** What its models resolved to in the CLI that last reported them; empty until one did. Claude Code only. */
-  resolvedModels: ResolvedModel[]
-  /** When `resolvedModels` was reported; 0 until then. */
-  resolvedAtUnixMs: number
+  /**
+   * For each online worker whose agent uses it, the models that worker
+   * offers with it, as it reported them for the provider's current
+   * configuration; a worker that hasn't reported yet is left out. Ordered
+   * by worker id. Workers with different CLI versions may offer different
+   * models. A session's model is one of these model ids.
+   */
+  workerModels: WorkerModels[]
 }
 
 /** A provider as a create or update request carries it. */

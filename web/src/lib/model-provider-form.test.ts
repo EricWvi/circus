@@ -34,13 +34,11 @@ const stored: ModelProvider = {
   ],
   workerIds: ["w1"],
   maxSessions: 2,
-  models: ["huge", "big", "sonnet", "haiku"],
   leasedSessions: 0,
   secretsUnreadable: false,
   createdAtUnixMs: 0,
   updatedAtUnixMs: "5",
-  resolvedModels: [],
-  resolvedAtUnixMs: 0,
+  workerModels: [],
 }
 
 const valid = (over: Partial<ProviderFormValues> = {}): ProviderFormValues => ({
@@ -400,7 +398,6 @@ describe("an OAuth token provider", () => {
     fableModel: "",
     opusModel: "",
     tokenLast4: "c3Xe",
-    models: ["fable", "opus", "sonnet", "haiku"],
   }
   const oauth = (over: Partial<ProviderFormValues> = {}) => valid({ credential: "oauth", key: "", ...over })
   const shown = (errors: ReturnType<typeof check>) =>

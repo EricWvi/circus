@@ -113,7 +113,7 @@ export interface MockSession extends MockCacheFields {
   local?: true
   /** Created in a default location: its folder, which holds turns until ready. */
   workspace?: MockWorkspace
-  /** The session's model; missing for "opus". */
+  /** The session's model, a real model id; missing for claude-opus-5-5. */
   model?: string
   /** The session's effort; missing for the CLI's default. */
   effort?: Effort
@@ -123,6 +123,8 @@ export interface MockSession extends MockCacheFields {
   agent?: "codex"
   /** The provider the lease counts toward, from when it was taken; missing without a lease. */
   leaseProviderId?: string
+  /** The worker holding the lease, from when it was taken; missing without a lease. */
+  leaseWorkerId?: string
   /** The permission mode the session was created with; empty or missing for the default. */
   permissionMode?: string
   /** Why the session waits; missing or `unspecified` when it doesn't. */
@@ -1107,13 +1109,8 @@ function advance(task: MockBgTask, ticks: number): number | null {
 
 const MINUTE = 60_000
 
-/** Claude Code's model aliases as the seeded providers' CLIs resolve them. */
-const SEED_MODEL_IDS: Record<string, string> = {
-  fable: "claude-fable-5-2",
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
-  haiku: "claude-haiku-5-5",
-}
+/** A session's model when it names none. */
+export const MOCK_DEFAULT_MODEL = "claude-opus-5-5"
 
 /** A seeded session with a short history that ends as `seed.ending` says. */
 /** `local`: the session runs in local mode (see `MockSession.local`). */
@@ -1133,7 +1130,7 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
     approvals: [],
     queue: [],
     turns: 0,
-    model: seed.model ?? "opus",
+    model: seed.model ?? MOCK_DEFAULT_MODEL,
     effort: seed.effort ?? "",
     ...(local ? { local: true as const } : {}),
     ...(seed.leased ? { leased: true } : {}),
@@ -1142,8 +1139,8 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
       : {}),
   }
   let clock = at - 40 * MINUTE
-  // Its history names the model as the seeded providers' CLIs resolve it.
-  const model = SEED_MODEL_IDS[session.model ?? "opus"] ?? MODEL_PLACEHOLDER
+  // Its history names the session's model.
+  const model = session.model ?? MOCK_DEFAULT_MODEL
   const r = new Recorder(session, () => (clock += 1_000), undefined, () => model)
   const exchange = (text: string, reply: string) => {
     const inputId = r.input(text)
@@ -1443,12 +1440,20 @@ const longReply = (topic: string) =>
 
 // --- The service --------------------------------------------------------
 
-/** The provider a session's lease counts toward; the one it recorded when the host doesn't say. */
-export type LeaseProviderOf = (s: MockSession) => string | undefined
+/** A leased session's lease: its provider and the worker holding it. */
+export interface MockLease {
+  providerId: string
+  workerId: string
+}
 
-const recordedLeaseProvider: LeaseProviderOf = (s) => s.leaseProviderId
+/** The lease of a leased session; the one it recorded when the host doesn't say. */
+export type LeaseOf = (s: MockSession) => MockLease | undefined
 
-export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = recordedLeaseProvider): SessionSummary {
+const recordedLease: LeaseOf = (s) =>
+  s.leaseProviderId ? { providerId: s.leaseProviderId, workerId: s.leaseWorkerId ?? "" } : undefined
+
+export function summaryOf(s: MockSession, leaseOf: LeaseOf = recordedLease): SessionSummary {
+  const lease = s.leased ? leaseOf(s) : undefined
   const pendingApprovalCount = s.approvals.filter((a) => a.state === "pending").length
   return {
     sessionId: s.sessionId,
@@ -1465,7 +1470,8 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
     queueReason: s.state === "queued" ? (s.queueReason ?? "unspecified") : "unspecified",
     workerDisconnectedAtUnixMs: s.workerDisconnectedAtUnixMs ?? 0,
     ...(s.ledger ? { ledger: ledgerStatusOf(s.ledger) } : {}),
-    leaseProviderId: s.leased ? (leaseProviderOf(s) ?? "") : "",
+    leaseProviderId: lease?.providerId ?? "",
+    leaseWorkerId: lease?.providerId ? lease.workerId : "",
     archivedAtUnixMs: s.archivedAtUnixMs ?? 0,
     unread: s.unread ?? false,
     readSeq: s.readSeq ?? 0,
@@ -1494,13 +1500,13 @@ export function setArchived(s: MockSession, archived: boolean, now: number) {
   }
 }
 
-export const detailsOf = (s: MockSession, leaseProviderOf?: LeaseProviderOf): SessionDetails => ({
-  ...summaryOf(s, leaseProviderOf),
+export const detailsOf = (s: MockSession, leaseOf?: LeaseOf): SessionDetails => ({
+  ...summaryOf(s, leaseOf),
   device: s.device,
   cwd: s.cwd,
   permissionMode: sessionPermissionMode(s.permissionMode ?? ""),
   agent: s.agent ?? "claude_code",
-  model: s.model ?? "opus",
+  model: s.model ?? MOCK_DEFAULT_MODEL,
   effort: s.effort ?? "",
   fast: s.fast === true,
   local: s.local === true,
@@ -1533,10 +1539,8 @@ export interface MockSessionHost {
   setModel?(s: MockSession, change: { model?: string; effort?: Effort }): void
   /** The session became read-only: its lease, if any, is released. */
   released?(s: MockSession): void
-  /** The provider a leased session's lease counts toward (`Session.lease_provider_id`). */
-  leaseProviderOf?: LeaseProviderOf
-  /** The model id the session's CLI runs for its model, as its provider resolves it. */
-  resolveModel?(s: MockSession): string
+  /** A leased session's lease (`Session.lease_provider_id`, `lease_worker_id`). */
+  leaseOf?: LeaseOf
   /** The session's agent uploads to its user's Library (approved): the new item's id. */
   libraryUpload?(s: MockSession, upload: UploadDisplay): string
 }
@@ -1613,8 +1617,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     attemptMs: host.timing.keepaliveMs ?? 4_000,
   })
 
-  /** The model the session's CLI runs: the one it switched to, else its own as its provider resolves it. */
-  const runningModel = (s: MockSession) => s.fallbackModel ?? host.resolveModel?.(s) ?? s.model ?? "opus"
+  /** The model the session's CLI runs: the one it switched to, else its own. */
+  const runningModel = (s: MockSession) => s.fallbackModel ?? s.model ?? MOCK_DEFAULT_MODEL
 
   /**
    * Reports the context as the worker does (KIND_CONTEXT), `grow` tokens
@@ -1625,7 +1629,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     s.contextTokens = Math.min(CONTEXT_WINDOW, (s.contextTokens ?? 14_000) + grow)
     const payload = {
       model: runningModel(s),
-      selected_model: s.model ?? "opus",
+      selected_model: s.model ?? MOCK_DEFAULT_MODEL,
       used_tokens: s.contextTokens,
       max_tokens: CONTEXT_WINDOW,
       compact_at_tokens: COMPACT_AT,
@@ -2499,7 +2503,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   const service: MockSessionRuntime["service"] = {
     getSession: async ({ sessionId }) => {
       await host.delay()
-      return detailsOf(host.own(sessionId), host.leaseProviderOf)
+      return detailsOf(host.own(sessionId), host.leaseOf)
     },
     sendMessage: async ({ sessionId, clientMsgId, text, model, effort }) => {
       await host.delay()
@@ -2649,7 +2653,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }
       if (checked?.ok) s.title = checked.value
       if (on !== undefined) keepalive.setSwitch(s, on)
-      return detailsOf(s, host.leaseProviderOf)
+      return detailsOf(s, host.leaseOf)
     },
   }
 

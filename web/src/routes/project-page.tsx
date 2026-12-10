@@ -29,7 +29,7 @@ import { i18n } from "@/i18n/i18n"
 import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/location-form"
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@/lib/permission-mode"
 import { localWorker, runsAgent } from "@/lib/agents"
-import { effectiveModel } from "@/lib/models"
+import { effectiveModel, type NoModelsReason } from "@/lib/models"
 import { issuesPath, ledgerPath, memoryPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
@@ -78,15 +78,17 @@ function ProjectHome({ project }: { project: Project }) {
   // location's workers no longer offer gives way to the first one they do.
   // A main session is always Claude Code (selection.agent).
   const [selection, setSelection] = useModelSelection()
-  const available = useAvailableModels(project.locations.at(locationIndex)?.device ?? "", selection.agent)
+  const available = useAvailableModels(project.locations.at(locationIndex)?.device ?? "", { agent: selection.agent })
   const models = available.models
   const model = effectiveModel(selection.model, models ?? [])
+  // Without a model nothing starts, whatever the reason (the server would
+  // take one and queue the session, but there is none to send).
   const modelBlocked = available.failed
     ? t("models.loadFailed")
     : models === undefined
       ? t("common.loading")
       : model === ""
-        ? t("models.noModelsReason")
+        ? t(noModelsReasonKeys[available.reason ?? "setup"])
         : null
 
   // Set synchronously when a submit starts, so a second Enter can't start
@@ -250,6 +252,9 @@ function ProjectHome({ project }: { project: Project }) {
                   effort={selection.effort}
                   models={models}
                   disabledReason={starting ? t("projects.creatingSession") : null}
+                  reason={available.reason}
+                  // As on a session's page: what the workers offer may have changed since.
+                  onOpenChange={(open) => open && available.refresh()}
                   onModelChange={(next) => setSelection({ ...selection, model: next })}
                   // A model the list fell back to is the one stored with the effort.
                   onEffortChange={(next) => setSelection({ ...selection, model, effort: next })}
@@ -284,33 +289,44 @@ function OfflineLocationNotice({ device, devices }: { device: string; devices: D
   )
 }
 
+/** Why the send button is disabled while no model is offered, by `NoModelsReason`. */
+const noModelsReasonKeys = {
+  setup: "models.noModelsReason",
+  offline: "models.offlineReason",
+  reporting: "models.reportingReason",
+  none: "models.noneOfferedReason",
+} as const satisfies Record<NoModelsReason, string>
+
 /**
- * Says, before a session is created in a location on `device`, that no
- * worker can run it: the worker on the device's machine, to which the
- * session is pinned, lacks Claude Code; or, with no such worker, none of
- * the user's workers has it (or there is no worker). Creating the session
- * is still allowed; it waits until a worker can take it.
+ * Says, before a session is created in a location on `device`, where
+ * Claude Code is missing: the worker on the device's machine lacks it, so
+ * new sessions here run on another worker that has it (the machine's
+ * worker offers no model, so they aren't in local mode); or none of the
+ * user's workers has it (or there is no worker), so sessions can't start
+ * yet.
  */
 function NoAgentNotice({ device }: { device: string }) {
   const workers = useWorkers()
   if (!workers.data) return null
   const pinned = localWorker(workers.data, device)
-  if (pinned ? runsAgent(pinned) : workers.data.some((w) => runsAgent(w))) return null
+  const anyHasIt = workers.data.some((w) => runsAgent(w))
+  if (pinned ? runsAgent(pinned) : anyHasIt) return null
   // Worker and device are usually both named after the host: name the worker only when it differs.
-  const message = pinned
-    ? pinned.name === device
-      ? "projects.noAgentLocalNotice"
-      : "projects.noAgentLocalNamedNotice"
-    : workers.data.length === 0
-      ? "projects.noWorkersNotice"
-      : "projects.noAgentNotice"
+  const message =
+    pinned && anyHasIt
+      ? pinned.name === device
+        ? "projects.noAgentLocalNotice"
+        : "projects.noAgentLocalNamedNotice"
+      : workers.data.length === 0
+        ? "projects.noWorkersNotice"
+        : "projects.noAgentNotice"
   return (
     <p role="status" className="flex items-start gap-2 px-2 text-xs text-muted-foreground">
       <BotOffIcon className="mt-px size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0">
         <Trans
           i18nKey={message}
-          values={pinned ? { worker: pinned.name, device } : undefined}
+          values={pinned && anyHasIt ? { worker: pinned.name, device } : undefined}
           components={{
             devices: (
               <Link

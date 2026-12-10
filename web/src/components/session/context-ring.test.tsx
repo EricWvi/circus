@@ -27,18 +27,23 @@ afterEach(async () => {
 const provider = (fields: Partial<ModelProvider>): ModelProvider =>
   ({
     providerId: "p",
-    resolvedModels: [],
-    resolvedAtUnixMs: 0,
+    workerModels: [],
     ...fields,
   }) as ModelProvider
 
 const max = provider({
   providerId: "max",
-  resolvedModels: [
-    { value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" },
-    { value: "fable", modelId: "claude-fable-5-2", displayName: "Fable 5.2" },
+  workerModels: [
+    {
+      workerId: "w",
+      agentVersion: "2.1.3",
+      reportedAtUnixMs: NOW - HOUR,
+      models: [
+        { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+        { modelId: "claude-fable-5-2", displayName: "Fable 5.2", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+      ],
+    },
   ],
-  resolvedAtUnixMs: NOW - HOUR,
   usage: {
     observedAtUnixMs: NOW - HOUR,
     windows: [
@@ -51,7 +56,7 @@ const max = provider({
 
 const context = (fields: Partial<LiveContext> = {}): LiveContext => ({
   model: "claude-opus-5-5",
-  selectedModel: "opus",
+  selectedModel: "claude-opus-5-5",
   usedTokens: 435_700,
   maxTokens: 1_000_000,
   compactAtTokens: 967_000,
@@ -78,6 +83,25 @@ describe("the context card", () => {
     expect(shown.querySelector("[data-context-tokens]")?.textContent).toBe("435.7k / 1.0M tokens (44%)")
     expect(shown.querySelector("[data-context-compact-at]")?.textContent).toBe("Auto-compacts at about 97%")
     expect(shown.querySelector("[data-context-other-model]")).toBeNull()
+  })
+
+  it("names the selection when the CLI runs it, its context suffix left out of the report", () => {
+    const long = provider({
+      providerId: "max",
+      workerModels: [
+        {
+          workerId: "w",
+          agentVersion: "2.1.3",
+          reportedAtUnixMs: NOW,
+          models: [
+            { modelId: "claude-opus-5-5[1m]", displayName: "Opus 5.5 (1M context)", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+          ],
+        },
+      ],
+    })
+    const shown = card({ context: context({ model: "claude-opus-5-5", selectedModel: "claude-opus-5-5[1m]" }), providers: [long] })
+    expect(shown.querySelector("[data-context-model]")?.textContent).toBe("Opus 5.5 (1M context)")
+    expect(screen.getByText("claude-opus-5-5[1m]")).toBeTruthy()
   })
 
   it("shows an id no provider knows as it is", () => {

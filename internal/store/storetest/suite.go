@@ -109,6 +109,7 @@ func Run(t *testing.T, b Backend) {
 		{"ProviderOAuth", testProviderOAuth},
 		{"CodexProviders", testCodexProviders},
 		{"ProviderReports", testProviderReports},
+		{"WorkerProviderModels", testWorkerProviderModels},
 		{"ProviderLeases", testProviderLeases},
 		{"ProviderLeaseRelease", testProviderLeaseRelease},
 		{"SessionLeaseProvider", testSessionLeaseProvider},
@@ -319,7 +320,8 @@ const baseProvider = "base"
 func seed(t testing.TB, ops store.Ops) fixture {
 	t.Helper()
 	f := seedBare(t, ops)
-	createProvider(t, ops, newProvider(baseProvider, f.user.ID, "Base"))
+	p := createProvider(t, ops, newProvider(baseProvider, f.user.ID, "Base"))
+	reportModels(t, ops, p, f.worker.ID, "model")
 	must(t, errOf(ops.SetWorkerAgentProvider(context.Background(), f.user.ID, f.worker.ID, store.AgentClaudeCode, baseProvider)))
 	return f
 }

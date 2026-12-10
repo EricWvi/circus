@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
-import { useProjects } from "@/api/hooks"
+import { DEVICES_LIVE_INTERVAL_MS, useProjects } from "@/api/hooks"
 import { addQueueDemo, addWorkerDemo, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -1124,7 +1124,7 @@ describe("the session's model and effort", () => {
     expect(trigger().textContent).toBe("Opus 5.5")
     await open()
     // web-vite runs on devbox, whose worker uses the team proxy: its models only.
-    expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["proxy-fable-max", "claude-opus-5-5", "proxy-sonnet-medium", "proxy-haiku-small"])
     // No line about when a choice applies.
     expect(screen.queryByText(/takes effect|next turn/i)).toBeNull()
     await chooseModel("proxy-sonnet-medium")
@@ -1133,7 +1133,7 @@ describe("the session's model and effort", () => {
     // Nothing reaches the server, nor the choice for new sessions, until a message goes.
     await advance(1_000)
     expect(updates).toEqual([])
-    expect([session(state).model, session(state).effort]).toEqual(["opus", ""])
+    expect([session(state).model, session(state).effort]).toEqual(["claude-opus-5-5", ""])
     expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
 
     await close()
@@ -1171,7 +1171,7 @@ describe("the session's model and effort", () => {
     fireEvent.change(composer(), { target: { value: "and the tests" } })
     fireEvent.keyDown(composer(), { key: "Enter" })
     await advance(0)
-    expect(sends.map((r) => r.model)).toEqual(["opus", "proxy-fable-max"])
+    expect(sends.map((r) => r.model)).toEqual(["claude-opus-5-5", "proxy-fable-max"])
   })
 
   it("stays open while the server runs a turn the stream hasn't shown", async () => {
@@ -1221,7 +1221,7 @@ describe("the session's model and effort", () => {
     await advance(50)
     expect(screen.getByText("Not sent: can't reach the server.")).toBeTruthy()
     // Sent again after another choice: as it was sent.
-    await chooseModel("opus")
+    await chooseModel("claude-opus-5-5")
     await close()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     await advance(50)
@@ -1256,20 +1256,20 @@ describe("the session's model and effort", () => {
     expect(trigger().textContent).toBe("proxy-fable-max")
   })
 
-  it("lists only the lease's provider's models while the session holds one, read again when it opens", async () => {
+  it("lists only what the lease's worker offers with its provider while the session holds one, read again when it opens", async () => {
     const state = seedState()
     // On palace-builder, whose machine has no worker: any worker may take it.
     const s = session(state, "libvips")
-    Object.assign(s, { state: "idle", model: "opus" })
+    Object.assign(s, { state: "idle", model: "claude-opus-5-5" })
     await renderSession("/p/palace/s/libvips", { state })
     await open()
-    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
     await close()
     // Leased with the team proxy; nothing tells the view live.
     Object.assign(s, { leased: true, leaseProviderId: "provider-proxy" })
     await open()
     await advance(50)
-    expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["proxy-fable-max", "claude-opus-5-5", "proxy-sonnet-medium", "proxy-haiku-small"])
   })
 
   it("reads the providers again when it opens, and says so when the lease's provider was deleted", async () => {
@@ -1277,28 +1277,60 @@ describe("the session's model and effort", () => {
     Object.assign(session(state), { leased: true, leaseProviderId: "provider-proxy" })
     await renderSession("/p/circus/s/web-vite", { state })
     await open()
-    expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["proxy-fable-max", "claude-opus-5-5", "proxy-sonnet-medium", "proxy-haiku-small"])
     await close()
     // Deleted meanwhile (the mock refuses it for a lease, so straight from its state).
     state.providers = state.providers.filter((p) => p.providerId !== "provider-proxy")
     await open()
     await advance(50)
     // The session's own model stays, marked as not offered.
-    expect(models()).toEqual(["opus"])
+    expect(models()).toEqual(["claude-opus-5-5"])
     expect(document.querySelector("[data-no-models]")?.textContent).toBe("The provider this session runs with was deleted.")
+  })
+
+  it("says the lease's worker is offline, without marking the session's model as not offered, until it reconnects", async () => {
+    const state = seedState()
+    Object.assign(session(state), { leased: true, leaseProviderId: "provider-proxy", leaseWorkerId: "worker-devbox" })
+    const devbox = state.workers.find((w) => w.workerId === "worker-devbox")!
+    devbox.online = false
+    await renderSession("/p/circus/s/web-vite", { state })
+    await open()
+    await advance(50)
+    expect(models()).toEqual(["claude-opus-5-5"])
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe(
+      "The worker running this session is offline. Its models show once it reconnects.",
+    )
+    const kept = document.querySelector<HTMLElement>('[data-model="claude-opus-5-5"]')!
+    expect(kept.textContent).toContain("Can't be checked now")
+    expect(kept.textContent).not.toContain("Not offered now")
+    await close()
+    // Back, still reporting what it offers.
+    devbox.online = true
+    devbox.modelsUnreported = ["claude_code"]
+    await open()
+    await advance(50)
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe(
+      "The worker running this session is reporting its models. They show in a moment.",
+    )
+    await close()
+    // Reported: the list is read again on the devices page's interval.
+    delete devbox.modelsUnreported
+    await advance(DEVICES_LIVE_INTERVAL_MS + 500)
+    await open()
+    expect(models()).toEqual(["proxy-fable-max", "claude-opus-5-5", "proxy-sonnet-medium", "proxy-haiku-small"])
   })
 
   it("says a model the lease's provider doesn't offer wasn't sent, and sends it again with another choice", async () => {
     const state = seedState()
     // Leased with the team proxy, the session's model one it doesn't offer.
-    Object.assign(session(state), { leased: true, leaseProviderId: "provider-proxy", model: "sonnet" })
+    Object.assign(session(state), { leased: true, leaseProviderId: "provider-proxy", model: "claude-sonnet-5-5" })
     await renderSession("/p/circus/s/web-vite", { state })
     await type("hello")
     await advance(50)
     expect(screen.getByRole("alert").textContent).toContain(
       "Not sent: the session's provider doesn't offer this model. Choose another and retry.",
     )
-    expect(session(state).model).toBe("sonnet")
+    expect(session(state).model).toBe("claude-sonnet-5-5")
     await chooseModel("proxy-sonnet-medium")
     await close()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
@@ -1347,7 +1379,7 @@ describe("the session's model and effort", () => {
     state.workers.find((w) => w.name === "devbox")!.agents[0].providerId = ""
     await renderSession("/p/circus/s/web-vite", { state })
     await open()
-    expect(models()).toEqual(["opus"])
+    expect(models()).toEqual(["claude-opus-5-5"])
     expect(document.querySelector("[data-no-models]")?.textContent).toBe(
       "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on Devices.",
     )
@@ -1359,7 +1391,7 @@ describe("the session's model and effort", () => {
     await renderSession("/p/toolbox/s/queue-model", { state })
     expect(trigger().textContent).toBe("Sonnet 5.5 · High")
     await open()
-    const kept = document.querySelector<HTMLElement>('[data-model="sonnet"]')!
+    const kept = document.querySelector<HTMLElement>('[data-model="claude-sonnet-5-5"]')!
     expect(kept.hasAttribute("disabled")).toBe(true)
     expect(kept.textContent).toContain("Not offered now")
   })
@@ -1409,17 +1441,18 @@ describe("a queued session", () => {
     await act(() => i18n.changeLanguage("en"))
   })
 
-  it("names the model it waits for as a provider resolved it, its model id on hover, or as the alias", async () => {
+  it("names the model it waits for as a worker named it, its model id on hover, or by the id", async () => {
     const state = seedState()
     addQueueDemo(state)
     await renderSession("/p/toolbox/s/queue-model", { state })
     expect(notice()!.querySelector("[title]")!.getAttribute("title")).toBe("claude-sonnet-5-5")
     cleanup()
-    const unresolved = seedState()
-    addQueueDemo(unresolved)
-    for (const p of unresolved.providers) p.resolvedModels = []
-    await renderSession("/p/toolbox/s/queue-model", { state: unresolved })
-    expect(notice()?.textContent).toBe("No worker's provider offers Sonnet. Choose another and send a message")
+    // No online worker offers it: no name for it.
+    const unnamed = seedState()
+    addQueueDemo(unnamed)
+    for (const w of unnamed.workers) if (w.workerId !== "worker-devbox") w.online = false
+    await renderSession("/p/toolbox/s/queue-model", { state: unnamed })
+    expect(notice()?.textContent).toBe("No worker's provider offers claude-sonnet-5-5. Choose another and send a message")
     expect(notice()!.querySelector("[title]")).toBeNull()
   })
 
@@ -1466,7 +1499,7 @@ describe("a queued session", () => {
     await advance(0)
     fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
     await advance(50)
-    expect(state.sessions.find((s) => s.sessionId === "queue-model")!.model).toBe("sonnet")
+    expect(state.sessions.find((s) => s.sessionId === "queue-model")!.model).toBe("claude-sonnet-5-5")
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(50)
     await type("go on")
@@ -2394,7 +2427,7 @@ describe("what the CLI's notices tell", () => {
     expect(screen.getAllByText("I can")).toHaveLength(1)
   })
 
-  /** web-vite's worker on the subscription, whose models its CLI resolved. */
+  /** web-vite's worker on the subscription, which offers Claude Code's default models. */
   function subscriptionState() {
     const state = seedState()
     state.workers.find((w) => w.name === "devbox")!.agents[0].providerId = "provider-claude-max"
@@ -2415,7 +2448,7 @@ describe("what the CLI's notices tell", () => {
     await type("fallback")
     await advance(5_000)
     expect(marked()).toBe(true)
-    await chooseModel("sonnet")
+    await chooseModel("claude-sonnet-5-5")
     expect(trigger().textContent).toContain("Sonnet 5.5")
     expect(marked()).toBe(true)
     // It names what the CLI was switched to, not the choice.
@@ -2434,7 +2467,7 @@ describe("what the CLI's notices tell", () => {
     await type("hello")
     await advance(5_000)
     expect(marked()).toBe(false)
-    await chooseModel("sonnet")
+    await chooseModel("claude-sonnet-5-5")
     expect(marked()).toBe(false)
   })
 
@@ -2443,7 +2476,7 @@ describe("what the CLI's notices tell", () => {
     await type("fallback")
     await advance(5_000)
     expect(marked()).toBe(true)
-    await chooseModel("sonnet")
+    await chooseModel("claude-sonnet-5-5")
     await type("hello")
     await advance(5_000)
     expect(marked()).toBe(false)

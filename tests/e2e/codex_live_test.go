@@ -89,7 +89,7 @@ func TestCodexLiveAgent(t *testing.T) {
 	testwait.For(t, func() bool {
 		res, err := s.provs.GetProvider(s.ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: providerID}))
 		must(t, err)
-		return slices.ContainsFunc(res.Msg.GetProvider().GetCodexCatalog().GetModels(), func(m *pb.CodexModelCatalog_Model) bool {
+		return slices.ContainsFunc(workerModelList(res.Msg.GetProvider(), workerID), func(m *pb.OfferedModel) bool {
 			return m.GetModelId() == model && slices.Contains(m.GetSupportedEfforts(), "low")
 		})
 	})

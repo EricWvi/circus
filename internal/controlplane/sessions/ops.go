@@ -674,7 +674,7 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 			unavailable = "the lease's provider does not match the session's agent"
 		case sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess):
 			unavailable = "the Codex provider, model or effort is unavailable"
-		case !fork && !p.Offers(sess.Model):
+		case !fork && !p.OffersOn(f.WorkerID, sess.Model, sess.Effort):
 			unavailable = "the lease's provider does not offer the session's model"
 		}
 		if unavailable != "" {

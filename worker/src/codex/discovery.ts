@@ -1,7 +1,7 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { CodexProviderReportSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { clipError } from "../agents/manager.js";
-import { validModel } from "../runner/provider-state.js";
+import { validModel, validModelName, type OfferedModel } from "../runner/provider-state.js";
 import { AppServerRpcError, REQUEST_MS, type AppServerClient } from "./client.js";
 import { whileConnected } from "./processes.js";
 import type { GetAccountRateLimitsResponse } from "./protocol/v2/GetAccountRateLimitsResponse.js";
@@ -11,7 +11,7 @@ import type { RateLimitWindow } from "./protocol/v2/RateLimitWindow.js";
 
 type Report = MessageInitShape<typeof CodexProviderReportSchema>;
 export type Account = NonNullable<Report["account"]>;
-type Catalog = NonNullable<Report["catalog"]>;
+type Catalog = { models: OfferedModel[] };
 type Usage = NonNullable<Report["usage"]>;
 const catalogs = new WeakMap<AppServerClient, Catalog>();
 
@@ -43,7 +43,7 @@ export async function readAccount(client: AppServerClient): Promise<Account> {
 export async function readCatalog(client: AppServerClient, signal: AbortSignal): Promise<Catalog> {
   const deadline = performance.now() + REQUEST_MS;
   const budget = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
-  const models: NonNullable<Catalog["models"]>[number][] = [];
+  const models: OfferedModel[] = [];
   const ids = new Set<string>();
   const cursors = new Set<string>();
   let defaultSeen = false;
@@ -58,6 +58,8 @@ export async function readCatalog(client: AppServerClient, signal: AbortSignal):
     for (const model of page.data) {
       if (models.length === MAX_MODELS) break;
       if (model.hidden || !validModel(model.model) || ids.has(model.model)) continue;
+      // Codex does not offer Claude-style context variants.
+      if (model.model.endsWith("]") && model.model.includes("[")) continue;
       ids.add(model.model);
       const isDefault: boolean = model.isDefault === true && !defaultSeen;
       defaultSeen ||= isDefault;
@@ -66,11 +68,12 @@ export async function readCatalog(client: AppServerClient, signal: AbortSignal):
       const tiers = new Set<string>();
       for (const { id } of model.serviceTiers ?? []) {
         if (tiers.size === 8) break;
-        if (typeof id === "string" && id !== "" && Buffer.byteLength(id) <= 32 && !/[\s\p{Cc}]/u.test(id)) tiers.add(id);
+        if (typeof id === "string" && id !== "" && id.isWellFormed() && Buffer.byteLength(id) <= 32 && !/[\s\p{Cc}]/u.test(id)) tiers.add(id);
       }
+      const displayName = clipError(model.displayName ?? "", 128);
       models.push({
         modelId: model.model,
-        displayName: clipError(model.displayName ?? "", 128),
+        displayName: validModelName(displayName) ? displayName : "",
         isDefault,
         supportedEfforts: [...supportedEfforts],
         defaultEffort: supportedEfforts.has(model.defaultReasoningEffort) ? model.defaultReasoningEffort : "",

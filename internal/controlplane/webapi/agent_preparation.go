@@ -322,7 +322,7 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 		}
 		pin, local, derived := "", current.Local, false
 		if child.Agent != store.AgentCodex {
-			pin, local, derived, err = placeSessionWithProvider(ctx, tx, child.UserID, "", device, child.Agent, child.Model, info.ProviderID, now)
+			pin, local, derived, err = placeSessionWithProvider(ctx, tx, child.UserID, "", device, child.Agent, child.Model, child.Effort, info.ProviderID, now)
 			if err != nil {
 				return err
 			}

@@ -171,7 +171,7 @@ func (s *session) finishCodexTurn(t *turn, outcome pb.TurnOutcome, messages []st
 	report.UsageJson = jsonString(usage)
 	if s.fast {
 		report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "model_unsupported"}
-		for _, model := range codexModels.GetModels() {
+		for _, model := range codexModels {
 			if model.GetModelId() == s.model && slices.Contains(model.GetServiceTiers(), "priority") {
 				report.Fast = &pb.FastState{State: pb.FastState_STATE_ON}
 				break

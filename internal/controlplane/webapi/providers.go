@@ -90,15 +90,28 @@ func protoScheme(s store.ProviderScheme) circusv1.Provider_ApiEndpoint_Scheme {
 	return circusv1.Provider_ApiEndpoint_SCHEME_X_API_KEY
 }
 
+// providerOnlineWorkers reads current attachments for provider model output.
+func (s *Service) providerOnlineWorkers(ctx context.Context, userID string) map[string]bool {
+	if s.onlineWorkers == nil {
+		return nil
+	}
+	online, err := s.onlineWorkers(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read online workers for provider models", "error", err)
+		return nil
+	}
+	return online
+}
+
 // protoProvider is p as the API shows it: no secret, only their last four
 // characters.
-func (s *Service) protoProvider(p store.Provider) *circusv1.Provider {
+func (s *Service) protoProvider(p store.Provider, online map[string]bool) *circusv1.Provider {
 	out := &circusv1.Provider{
-		ProviderId: p.ID, Name: p.Name, Kind: providers.ProtoKind(p.Kind), CodexCatalog: providers.ProtoCodexCatalog(p.CodexCatalog),
-		WorkerIds: append([]string{}, p.WorkerIDs...), MaxSessions: uint32(max(p.MaxSessions, 0)), Models: p.Models(),
+		ProviderId: p.ID, Name: p.Name, Kind: providers.ProtoKind(p.Kind),
+		WorkerIds: append([]string{}, p.WorkerIDs...), MaxSessions: uint32(max(p.MaxSessions, 0)),
 		LeasedSessions: uint32(max(p.LeasedSessions, 0)), SecretsUnreadable: !s.secrets.Readable(p),
 		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt,
-		Usage: providers.ProtoUsage(p.Usage), ResolvedModels: providers.ProtoResolved(p), ResolvedAtUnixMs: p.ResolvedAt,
+		Usage: providers.ProtoUsage(p.Usage), WorkerModels: providers.ProtoWorkerModels(p, online),
 	}
 	switch p.Credential {
 	case store.ProviderCredentialCodexAPIKey:
@@ -644,7 +657,7 @@ func (s *Service) CreateProvider(ctx context.Context, req *connect.Request[circu
 	// No worker uses it yet; the user's queued sessions are evaluated
 	// again all the same (a simple rescan).
 	s.scheduler.ProvidersChanged(u.ID)
-	return connect.NewResponse(&circusv1.CreateProviderResponse{Provider: s.protoProvider(got)}), nil
+	return connect.NewResponse(&circusv1.CreateProviderResponse{Provider: s.protoProvider(got, s.providerOnlineWorkers(ctx, u.ID))}), nil
 }
 
 func (s *Service) ListProviders(ctx context.Context, _ *connect.Request[circusv1.ListProvidersRequest]) (*connect.Response[circusv1.ListProvidersResponse], error) {
@@ -656,9 +669,10 @@ func (s *Service) ListProviders(ctx context.Context, _ *connect.Request[circusv1
 	if err != nil {
 		return nil, s.internal(ctx, "list providers", err)
 	}
+	online := s.providerOnlineWorkers(ctx, u.ID)
 	out := &circusv1.ListProvidersResponse{Providers: make([]*circusv1.Provider, 0, len(ps))}
 	for _, p := range ps {
-		out.Providers = append(out.Providers, s.protoProvider(p))
+		out.Providers = append(out.Providers, s.protoProvider(p, online))
 	}
 	return connect.NewResponse(out), nil
 }
@@ -675,7 +689,7 @@ func (s *Service) GetProvider(ctx context.Context, req *connect.Request[circusv1
 	if err != nil {
 		return nil, s.providerError(ctx, "get provider", err)
 	}
-	return connect.NewResponse(&circusv1.GetProviderResponse{Provider: s.protoProvider(p)}), nil
+	return connect.NewResponse(&circusv1.GetProviderResponse{Provider: s.protoProvider(p, s.providerOnlineWorkers(ctx, u.ID))}), nil
 }
 
 func (s *Service) UpdateProvider(ctx context.Context, req *connect.Request[circusv1.UpdateProviderRequest]) (*connect.Response[circusv1.UpdateProviderResponse], error) {
@@ -736,7 +750,7 @@ func (s *Service) UpdateProvider(ctx context.Context, req *connect.Request[circu
 		// or keep them waiting; leases are never revoked for it.
 		s.scheduler.ProvidersChanged(u.ID)
 	}
-	return connect.NewResponse(&circusv1.UpdateProviderResponse{Provider: s.protoProvider(got)}), nil
+	return connect.NewResponse(&circusv1.UpdateProviderResponse{Provider: s.protoProvider(got, s.providerOnlineWorkers(ctx, u.ID))}), nil
 }
 
 func (s *Service) DeleteProvider(ctx context.Context, req *connect.Request[circusv1.DeleteProviderRequest]) (*connect.Response[circusv1.DeleteProviderResponse], error) {

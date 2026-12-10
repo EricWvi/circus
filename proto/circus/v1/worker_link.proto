@@ -92,50 +92,85 @@ message WorkerUplink {
     CodexTunnelData codex_tunnel_data = 29;
     CodexTunnelAck codex_tunnel_ack = 30;
     CodexTunnelClose codex_tunnel_close = 31;
+    // One-way worker-level report of the models this worker offers with a
+    // provider; see ModelsReport.
+    ModelsReport models_report = 32;
   }
   // Nonzero for operations; 0 for Hello, Heartbeat, Fragment, ProviderReport,
-  // CodexProviderReport, CodexAccountUpdate and tunnel traffic after Open.
+  // CodexProviderReport, ModelsReport, CodexAccountUpdate and tunnel traffic
+  // after Open.
   uint64 request_id = 20;
 }
 
-// ProviderReport tells the control plane what a Claude Code CLI started with
-// a lease's provider learned about that provider; the control plane stores
-// it on the provider (Provider.usage, resolved_models, resolved_at_unix_ms), not on
-// the session. It is telemetry: one-way, best effort, never blocking a
-// session.
+// ProviderReport tells the control plane the usage windows a Claude Code CLI
+// started with a lease's provider learned about that provider; the control
+// plane stores them on the provider (Provider.usage), not on the session. It
+// is telemetry: one-way, best effort, never blocking a session. (What the
+// provider's models resolve to travels in ModelsReport.)
 //
-// Worker: send usage on every rate_limit_event that carries unified
-// windows, and models once per CLI start, after the SDK's supportedModels()
-// answers; either may be absent, not both. Send it only while the link is
-// connected; never queue, retry or wait for it; a report the link cannot
-// take now is dropped. Building it never delays a turn.
+// Worker: send it on every rate_limit_event that carries unified windows.
+// Send it only while the link is connected; never queue, retry or wait for
+// it; a report the link cannot take now is dropped. Building it never delays
+// a turn.
 //
 // Control plane: never replies and never closes the link for a report that
 // fits the transport limits; a report it cannot use (invalid content past
-// the limits of ProviderUsage and ResolvedModel, an unknown session, a lease
-// that is not this connection's current one at session_id/epoch when the
-// report is applied) is dropped and logged at debug. A report is stamped
-// with the control plane's clock when it is received (D116: the worker's
-// wall clock is never used, so a worker with a skewed clock is neither
-// dropped nor ordered wrongly); that time is the usage's
-// observed_at_unix_ms and the models' resolved_at_unix_ms. Reports are
-// applied off the receive loop by a background writer that keeps, per
-// provider and per part (usage, models), the newest part of each session,
-// and applies the newest whose lease is still current; it holds no session
-// operation slot or read permit. Stored usage or models received earlier
-// than what is stored are ignored, so neither ever moves back in time.
+// the limits of ProviderUsage, an unknown session, a lease that is not this
+// connection's current one at session_id/epoch when the report is applied)
+// is dropped and logged at debug. A report is stamped with the control
+// plane's clock when it is received (D116: the worker's wall clock is never
+// used); that time is the usage's observed_at_unix_ms. Reports are applied
+// off the receive loop by a background writer that keeps, per provider, the
+// newest report of each session, and applies the newest whose lease is
+// still current; it holds no session operation slot or read permit. Usage
+// received earlier than what is stored is ignored, so it never moves back
+// in time.
 message ProviderReport {
   // Required, as in SessionRequest.
   string session_id = 1;
   // The lease epoch the CLI runs under; nonzero.
   uint64 epoch = 2;
-  reserved 3;
-  reserved "observed_at_unix_ms";
+  reserved 3, 5;
+  reserved "observed_at_unix_ms", "models";
+  // Required.
   ProviderUsage usage = 4;
-  // At most 16. Each value is a model value the CLI listed, filtered by the
-  // worker to the provider's models; the control plane keeps only those in
-  // the provider's models.
-  repeated ResolvedModel models = 5;
+}
+
+// ModelsReport tells the control plane which models this worker's agent
+// offers with one provider (Provider.worker_models): real model ids, never
+// aliases. One-way, request_id 0, best effort: send it only while the link
+// is connected; never queue, retry or wait for it.
+//
+// Worker: report for a provider ProvidersWanted lists, with the
+// provider_updated_at_unix_ms of the LaunchEnv the list was produced with.
+// Claude Code: after a probe (start the CLI with the provider's LaunchEnv
+// and no prompt, call supportedModels(), close it; it makes no API request)
+// and after a leased CLI start answered supportedModels(); for each alias in
+// the order fable, opus, sonnet, haiku, the row whose value is the alias
+// (also when ANTHROPIC_DEFAULT_*_MODEL maps it) gives model_id = its
+// resolvedModel as is, context suffix included; an alias without such a row
+// offers nothing; distinct by model_id, first kept.
+// Codex: after model/list when the list differs from the last one sent for
+// the provider (including the first after an app-server start).
+//
+// Control plane: drops, logging at debug, a report for a provider this
+// worker may not use (ProvidersWanted's rules), whose
+// provider_updated_at_unix_ms is not the provider's current updated_at, or
+// whose content breaks the limits. It stamps a valid report on receipt and
+// keeps the newest per (worker, provider), replacing the models wholesale;
+// a report received before the stored one is ignored. Storing a changed
+// list re-evaluates the user's queued sessions. Never replies, and never
+// closes the link for a report that fits the transport limits.
+message ModelsReport {
+  // A provider of this worker's user, at most 128 bytes.
+  string provider_id = 1;
+  // LaunchEnv.provider_updated_at_unix_ms of the configuration used.
+  int64 provider_updated_at_unix_ms = 2;
+  // The agent version that produced the list (WorkerModels.agent_version).
+  string agent_version = 3;
+  // At most 32, distinct by model_id (OfferedModel rules). Empty: offers
+  // nothing with this provider.
+  repeated OfferedModel models = 4;
 }
 
 // CodexProviderReport carries provider state without a session lease: the
@@ -154,8 +189,8 @@ message CodexProviderReport {
   string provider_id = 1;
   // The configuration version from LaunchEnv.
   int64 provider_updated_at_unix_ms = 2;
-  // Present after successful model/list for the authenticated provider.
-  CodexModelCatalog catalog = 3;
+  reserved 3;
+  reserved "catalog";
   // ChatGPT only: a window snapshot from account/rateLimits/read, refreshed
   // or merged on account/rateLimits/updated. Use rateLimitsByLimitId when
   // present, otherwise rateLimits. Omit unavailable windows; put the main
@@ -475,6 +510,8 @@ message Attach {
 // AcquireLease. An Offer that arrives while the session is being released is
 // acted on after the ReleaseLease reply.
 message WorkerEvent {
+  reserved 9;
+  reserved "codex_providers";
   oneof event {
     Offer offer = 1;
     Nudge nudge = 2;
@@ -488,17 +525,39 @@ message WorkerEvent {
     Keepalive keepalive = 7;
     // Withdraws a Keepalive not yet reported.
     KeepaliveCancel keepalive_cancel = 8;
-    CodexProviders codex_providers = 9;
+    ProvidersWanted providers_wanted = 10;
   }
-  // Full set a Codex-capable worker should discover without a lease: its selected
-  // Codex provider and any ChatGPT providers bound to it. Sent on Attach
-  // and on assignment, binding, or provider configuration changes. The
-  // worker fetches GetLaunchEnv and reports each provider once Codex is
-  // installed, then refreshes on changes. Dropping a provider here does
-  // not affect a held lease using it.
-  message CodexProviders {
-    // Distinct provider ids, at most 32, each at most 128 bytes.
-    repeated string provider_ids = 1;
+  // The complete set of providers this worker should keep a ModelsReport
+  // for: the provider chosen for each agent it has installed, and (on a
+  // Codex-capable worker) any ChatGPT providers bound to it. Sent on Attach
+  // after AgentsWanted, and again whenever the set, a listed provider's
+  // configuration (updated_at) or the stored WorkerModels of this worker for
+  // a listed provider changes. Level-triggered: it may repeat. Dropping a
+  // provider here does not affect a held lease using it.
+  //
+  // For each entry the worker fetches WorkerUplink.GetLaunchEnv(provider_id)
+  // and reports:
+  // - Claude Code: probe and send ModelsReport when reported_agent_version
+  //   differs from its CLI's version (empty included), at most one probe per
+  //   provider at a time, a newer configuration superseding a running one.
+  //   A failed probe is logged and not retried until the next
+  //   ProvidersWanted.
+  // - Codex: as before (account, usage, CodexProviderReport), plus
+  //   model/list when it starts or restarts the provider's app-server and
+  //   every 30 minutes while it runs (the app-server sends no notification
+  //   when its catalog changes), sending ModelsReport when the list changed.
+  message ProvidersWanted {
+    repeated Want providers = 1; // At most 33, distinct by provider_id.
+    message Want {
+      // At most 128 bytes.
+      string provider_id = 1;
+      Provider.Kind kind = 2;
+      // Provider.updated_at_unix_ms now.
+      int64 provider_updated_at_unix_ms = 3;
+      // The agent_version of this worker's stored WorkerModels for the
+      // provider's current configuration; empty when there is none.
+      string reported_agent_version = 4;
+    }
   }
   message Offer {
     string session_id = 1;
@@ -1263,9 +1322,10 @@ message TranscriptRepaired {}
 // account/login/start with type "apiKey". Standalone app-server ignores
 // CODEX_API_KEY. ChatGPT uses the Codex-managed local credential store.
 //
-// WorkerUplink.GetLaunchEnv is for an attached worker with Codex installed
-// and access to its chosen Codex provider, a ChatGPT provider bound to it,
-// or the provider of a current Codex lease it holds. It needs no lease; a
+// WorkerUplink.GetLaunchEnv is for an attached worker and a provider its
+// latest ProvidersWanted lists or would list: the provider chosen for an
+// agent it has installed (Claude Code, for a model probe; Codex), a ChatGPT
+// provider bound to it, or the provider of a current Codex lease it holds. It needs no lease; a
 // ChatGPT provider can be fetched even when signed out. An unknown provider,
 // a different user's provider, a wrong kind or binding, or a provider the
 // worker cannot use is Rejected PROVIDER_UNAVAILABLE.
@@ -1744,7 +1804,8 @@ message SessionReply {
     // Decrypted OpenAI API key, present only for a Codex API-key provider.
     // Absence for a Codex provider selects Codex-managed ChatGPT auth.
     optional string codex_api_key = 4;
-    // Codex only: Provider.updated_at_unix_ms, echoed in CodexProviderReport.
+    // Provider.updated_at_unix_ms of the configuration returned, echoed in
+    // ModelsReport and CodexProviderReport.
     int64 provider_updated_at_unix_ms = 5;
     // Claude Code leased launches only. The effective memory path for
     // this CLI start, resolved as for Lease.memory_path using the current
@@ -2057,7 +2118,8 @@ message AgentRequest {
     string prompt = 2;
     // A Provider.provider_id of the user.
     string provider_id = 3;
-    // Required: one of the provider's models.
+    // Required: a model id one of the provider's live workers offers
+    // (Provider.worker_models).
     string model = 4;
     // SessionConfig.effort; "" for the CLI's default.
     string effort = 5;
@@ -2318,7 +2380,11 @@ message AgentReply {
       string provider_id = 1;
       // Provider.name.
       string name = 2;
-      repeated string models = 3;
+      reserved 3, 9;
+      reserved "codex_catalog";
+      // The models its live workers offer with it (Provider.worker_models),
+      // distinct by model_id, first kept in worker id order.
+      repeated OfferedModel models = 10;
       uint32 max_sessions = 4;
       // Sessions holding leases with it now.
       uint32 leased_sessions = 5;
@@ -2327,8 +2393,6 @@ message AgentReply {
       bool online = 6;
       ProviderUsage usage = 7;
       Provider.Kind kind = 8;
-      // Codex only: provider's catalog for choosing model and effort.
-      CodexModelCatalog codex_catalog = 9;
     }
   }
 }

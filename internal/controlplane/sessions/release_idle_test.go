@@ -307,7 +307,8 @@ func TestReleaseIdleTriesUnaskedHoldBeforeRetry(t *testing.T) {
 func TestReleaseIdleNotForOtherProviders(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1)
+	p := f.storeProvider(box, "prov", 1)
+	f.workerModels(p, 0, "m")
 	other := f.provider(box, "other", 0, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
@@ -1015,4 +1016,29 @@ func TestWorkerFullOffersFreedSlotToOldestCompatibleWaiter(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReleaseIdleProviderFullSkipsWorkerWithoutModel(t *testing.T) {
+	f := newFixture(t)
+	p := f.provider(f.cfg.Secrets, "shared", 2, 0, 1)
+	c1 := f.dial(1, "without-model")
+	ev1 := f.attach(c1, 2)
+	f.heldIdle(c1, ev1, "older")
+	f.clk.Advance(time.Millisecond)
+	f.workerModels(p, 1, "another-model")
+
+	c0 := f.dial(0, "with-model")
+	ev0 := f.attach(c0, 1)
+	epoch := f.heldIdle(c0, ev0, "eligible")
+	f.session("waiting", -1)
+	f.input("waiting", "1", store.InputNormal)
+	f.waitReason("waiting", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+
+	f.noReleaseIdle(c1, ev1)
+	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "eligible" || r.GetEpoch() != epoch {
+		t.Fatalf("release request = %v, want eligible at %d", r, epoch)
+	}
+	wantOk(t, call(t, c0, wc.Release("eligible", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev0, "waiting")
+	acquire(t, c0, "waiting")
 }

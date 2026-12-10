@@ -940,7 +940,7 @@ describe("a worker's provider", () => {
     expect(document.activeElement).toBe(button)
     // The providers' list of workers is read again, before its next poll.
     const anthropic = document.getElementById("providers")!.querySelector<HTMLElement>("li:has(> div > span.font-medium)")!
-    expect(within(anthropic).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["eric-mbp", "eric-win"])
+    expect(within(anthropic).getAllByRole("listitem").map((li) => li.dataset.workerModels)).toEqual(["eric-mbp", "eric-win"])
   })
 
   it("keeps a failed first choice's error once another try changes nothing", async () => {

@@ -43,7 +43,7 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "migration-review",
     state: "broken",
     providerId: "provider-claude-max",
-    model: "opus",
+    model: "claude-opus-5-5",
     // Paused after a rate limit, with the CLI's reason.
     fast: { state: "cooldown", reason: "rate_limit" },
     prompt: "Review the config migration on `agent/codex-migrate` and list what callers still need.",
@@ -53,7 +53,7 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "log-scan",
     state: "history_full",
     providerId: "provider-anthropic",
-    model: "sonnet",
+    model: "claude-sonnet-5-5",
     // Off without a reason.
     fast: { state: "off", reason: "" },
     prompt: "Scan last week's worker logs for lease errors and quote every one.",
@@ -63,7 +63,7 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "profile-cpu",
     state: "idle",
     providerId: "provider-claude-max",
-    model: "opus",
+    model: "claude-opus-5-5",
     // Paused without a reason.
     fast: { state: "cooldown", reason: "" },
     prompt: "Profile the control plane's CPU under the end-to-end suite and name the three hottest paths.",
@@ -73,7 +73,7 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "profile-io",
     state: "running",
     providerId: "provider-claude-max",
-    model: "opus",
+    model: "claude-opus-5-5",
     // Its first turn hasn't reported fast mode yet.
     fast: null,
     prompt: "Profile the worker's disk I/O while it mirrors a long transcript.",
@@ -138,7 +138,7 @@ const CPU_FOLLOW_REPLY = "Pooling the encoder halves its share: `transcript.Appe
  * for their results. Returns keen-lark and its agents.
  */
 export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[] {
-  const k = blank(TEAM_CALLS_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_CALLS_NAME, model: "opus", effort: "" })
+  const k = blank(TEAM_CALLS_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_CALLS_NAME, model: "claude-opus-5-5", effort: "" })
   let clock = k.createdAtUnixMs
   const m = new Recorder(k, () => (clock += 2_000), undefined, () => "claude-opus-5-5")
   const mainClock = () => clock
@@ -220,9 +220,7 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
     cwd: worktreeOf(place.cwd, agent.name),
   })
   let own = at
-  const r = new Recorder(session, () => (own += 3_000), undefined, () =>
-    agent.model === "sonnet" ? "claude-sonnet-5-5" : agent.codex ? agent.model : "claude-opus-5-5",
-  )
+  const r = new Recorder(session, () => (own += 3_000), undefined, () => agent.model)
   const open = (text: string) => {
     const inputId = r.input(text, undefined, TEAM_CALLS_NAME)
     if (agent.codex) return inputId
@@ -303,7 +301,7 @@ function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
   r.durable("user", userMessage(first, ask))
   r.text("Some of these may not go through; I'll try each.", `msg_${nanoid()}`, false, first)
   // The control plane's own rejection messages below are made up (not verified against internal/controlplane).
-  call("agent_create", { name: "docs-sweep", prompt: "Check the docs again.", provider: "provider-anthropic", model: "sonnet" }, {
+  call("agent_create", { name: "docs-sweep", prompt: "Check the docs again.", provider: "provider-anthropic", model: "claude-sonnet-5-5" }, {
     error: "An agent named docs-sweep already exists in this project.",
   })
   // No name: the MCP server refuses the arguments before the worker sees them.
@@ -349,7 +347,7 @@ function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
   // Its provider was deleted since: the card shows the provider's id.
   call(
     "agent_create",
-    { name: "fuzz-leases", prompt: "Fuzz the lease checks for an hour.", provider: "provider-retired", model: "opus" },
+    { name: "fuzz-leases", prompt: "Fuzz the lease checks for an hour.", provider: "provider-retired", model: "claude-opus-5-5" },
     `Created agent fuzz-leases (session agent-fuzz-leases) in the worktree ${worktreeOf(place.cwd, "fuzz-leases")} on branch agent/fuzz-leases. Its agent_stopped note comes when its turn ends.`,
   )
   r.text("And quiet-heron, one message at a time as things settled.")
@@ -373,7 +371,7 @@ function runningTurn(r: Recorder) {
   r.durable("user", userMessage(second, next))
   r.text("Creating it now, and telling quiet-heron at the same time.", `msg_${nanoid()}`, false, second)
   for (const [tool, input] of [
-    ["agent_create", { name: "lease-fuzz", prompt: "Fuzz the lease checks for an hour.", provider: "provider-claude-max", model: "opus" }],
+    ["agent_create", { name: "lease-fuzz", prompt: "Fuzz the lease checks for an hour.", provider: "provider-claude-max", model: "claude-opus-5-5" }],
     ["session_send", { name: TEAM_PEER_NAME, message: "A lease fuzzer is starting; expect noise in the logs." }],
     // Every other tool's form while it waits.
     ["agent_list", {}],

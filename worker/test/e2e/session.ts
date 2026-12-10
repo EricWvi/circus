@@ -69,7 +69,9 @@ async function session<K extends keyof ReplyValues>(
 
 try {
   assert.deepEqual(await Promise.race([first.promise, failed]), []);
-  const hint = await Promise.race([hints.next(), failed]);
+  // Attach sends ProvidersWanted (and possibly other hints) before the Offer.
+  let hint = await Promise.race([hints.next(), failed]);
+  while (!hint.done && hint.value.event.case !== "offer") hint = await Promise.race([hints.next(), failed]);
   assert.ok(!hint.done);
   const { value } = hint;
   assert.ok(value.event.case === "offer");

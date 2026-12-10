@@ -42,7 +42,7 @@ async function refusal(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 const newSession = (projectId: string) => ({
-  model: "opus",
+  model: "claude-opus-5-5",
   projectId,
   locationIndex: 0,
   clientRequestId: crypto.randomUUID(),

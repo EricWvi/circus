@@ -50,7 +50,6 @@ const protoProvider = {
   secretsUnreadable: false,
   createdAtUnixMs: 1_000n,
   updatedAtUnixMs: BIG,
-  models: ["huge", "big", "sonnet", "small"],
 }
 
 const input: ModelProviderInput = {
@@ -82,7 +81,6 @@ describe("model providers over Connect", () => {
     const chatgpt = (loginId: string, state: CodexAccount_State) => ({
       ...protoProvider,
       kind: Provider_Kind.CODEX,
-      models: [],
       credential: { case: "codexChatgpt" as const, value: { workerId: "w1", account: { state, email: "", plan: "" }, loginId } },
     })
     const [logging, idle] = await providers({
@@ -112,24 +110,21 @@ describe("model providers over Connect", () => {
       env: [{ name: "TEAM", valueLast4: "-web" }],
       workerIds: ["w1"],
       maxSessions: 2,
-      models: ["huge", "big", "sonnet", "small"],
       leasedSessions: 1,
       secretsUnreadable: false,
       createdAtUnixMs: 1_000,
       updatedAtUnixMs: "9007199254740993",
-      resolvedModels: [],
-      resolvedAtUnixMs: 0,
+      workerModels: [],
     })
   })
 
-  it("maps an OAuth provider, its usage and what its models resolve to", async () => {
+  it("maps an OAuth provider, its usage and what each worker offers with it", async () => {
     const [p] = await providers({
       listProviders: () => ({
         providers: [
           {
             ...protoProvider,
             credential: { case: "oauth" as const, value: { token: "", tokenLast4: "c3Xe" } },
-            models: ["fable", "opus", "sonnet", "haiku"],
             usage: {
               observedAtUnixMs: 5_000n,
               windows: [
@@ -139,8 +134,17 @@ describe("model providers over Connect", () => {
                 { name: "later", utilization: 0, resetsAtUnixMs: 1n, status: 9 as ProviderUsage_Window_Status },
               ],
             },
-            resolvedModels: [{ value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" }],
-            resolvedAtUnixMs: 6_000n,
+            workerModels: [
+              {
+                workerId: "w1",
+                agentVersion: "2.1.3",
+                reportedAtUnixMs: 6_000n,
+                models: [
+                  { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+                  { modelId: "gpt-6.2-sol", displayName: "", supportedEfforts: ["low", "high"], defaultEffort: "low", serviceTiers: ["priority"], isDefault: true },
+                ],
+              },
+            ],
           },
         ],
       }),
@@ -159,8 +163,17 @@ describe("model providers over Connect", () => {
           { name: "later", utilization: 0, resetsAtUnixMs: 1, status: "unspecified" },
         ],
       },
-      resolvedModels: [{ value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" }],
-      resolvedAtUnixMs: 6_000,
+      workerModels: [
+        {
+          workerId: "w1",
+          agentVersion: "2.1.3",
+          reportedAtUnixMs: 6_000,
+          models: [
+            { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+            { modelId: "gpt-6.2-sol", displayName: "", supportedEfforts: ["low", "high"], defaultEffort: "low", serviceTiers: ["priority"], isDefault: true },
+          ],
+        },
+      ],
     })
   })
 

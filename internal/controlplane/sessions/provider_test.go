@@ -35,7 +35,7 @@ func newBox(t *testing.T, key []byte) *providers.Box {
 }
 
 // storeProvider stores a provider of the fixture's user, sealed with box,
-// that offers the fixture sessions' model "m" (as its sonnet model).
+// configured for the fixture sessions' model "m".
 func (f *fixture) storeProvider(box *providers.Box, id string, maxSessions int) store.Provider {
 	f.t.Helper()
 	sealed, err := box.Seal(id, providers.Secrets{Key: "sk-fake-" + id, Env: []providers.EnvValue{{Name: "FAKE_VAR", Value: "fake-value-" + id}}})
@@ -53,12 +53,28 @@ func (f *fixture) storeProvider(box *providers.Box, id string, maxSessions int) 
 func (f *fixture) provider(box *providers.Box, id string, maxSessions int, workers ...int) store.Provider {
 	f.t.Helper()
 	p := f.storeProvider(box, id, maxSessions)
+	for _, w := range workers {
+		f.workerModels(p, w, "m")
+	}
 	f.use(p.ID, workers...)
 	return p
 }
 
 // use chooses provider id for the Claude Code of the given worker indexes
 // and tells the scheduler, as SetWorkerAgentProvider does.
+func (f *fixture) workerModels(p store.Provider, worker int, ids ...string) {
+	f.t.Helper()
+	var models []store.OfferedModel
+	for _, id := range ids {
+		models = append(models, store.OfferedModel{ModelID: id})
+	}
+	ok, err := f.st.SetWorkerProviderModels(f.t.Context(), f.workers[worker].Identity.ID, p.ID, p.UpdatedAt, "fixture", models, max(ms(f), p.UpdatedAt))
+	must(f.t, err)
+	if !ok {
+		f.t.Fatal("fixture model report was not stored")
+	}
+}
+
 func (f *fixture) use(id string, workers ...int) {
 	f.t.Helper()
 	for _, w := range workers {
@@ -167,7 +183,8 @@ func TestOffersOnlyWhereTheModelIsOffered(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	other := f.storeProvider(box, "other", 0)
-	f.update(otherModels(other))
+	other = f.update(otherModels(other))
+	f.workerModels(other, 0, "o")
 	f.use(other.ID, 0)
 	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
 	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
@@ -246,8 +263,9 @@ func TestProviderFullRaceAtAcquire(t *testing.T) {
 	offers(t, ev0, "a", "b")
 	// Lower the cap behind the offers' back (no ProvidersChanged).
 	p.MaxSessions, p.UpdatedAt = 1, ms(f)
-	_, err := f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
+	p, err := f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
 	must(t, err)
+	f.workerModels(p, 0, "m")
 	epoch := acquire(t, c0, "a")
 	wantRejected(t, call(t, c0, wc.Acquire("b", true)), circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
@@ -367,7 +385,9 @@ func TestProviderUnreadable(t *testing.T) {
 	sealed, err := box.Seal(p.ID, providers.Secrets{Key: "k", Env: []providers.EnvValue{{Name: "FAKE_VAR", Value: "v"}}})
 	must(t, err)
 	p.Secrets = sealed
-	f.update(p)
+	p = f.update(p)
+	f.workerModels(p, 0, "m")
+	f.svc.ProvidersChanged(f.user.ID)
 	offerTo(t, ev0, "s")
 }
 
@@ -439,8 +459,9 @@ func TestAcquireRefusesUnreadableSecrets(t *testing.T) {
 			sealed, err := newBox(t, bytes.Repeat([]byte{5}, providers.KeyBytes)).Seal(p.ID, providers.Secrets{Key: "k", Env: []providers.EnvValue{{Name: "FAKE_VAR"}}})
 			must(t, err)
 			p.Secrets, p.UpdatedAt = sealed, ms(f)
-			_, err = f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
+			p, err = f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
 			must(t, err)
+			f.workerModels(p, 0, "m")
 			wantRejected(t, call(t, c0, wc.Acquire("s", fresh)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 			if l := f.lease("s"); l.Epoch != 0 || f.get("s").State != store.SessionQueued {
 				t.Fatalf("refused acquisition wrote %+v", l)
@@ -545,7 +566,9 @@ func TestProvidersChangedScansUntracked(t *testing.T) {
 	sealed, err := newBox(t, bytes.Repeat([]byte{6}, providers.KeyBytes)).Seal(p.ID, providers.Secrets{Key: "k", Env: []providers.EnvValue{{Name: "FAKE_VAR"}}})
 	must(t, err)
 	p.Secrets = sealed
-	f.update(p)
+	p = f.update(p)
+	f.workerModels(p, 0, "m")
+	f.svc.ProvidersChanged(f.user.ID)
 	f.waitReason("u", circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE)
 }
 

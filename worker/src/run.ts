@@ -9,6 +9,7 @@ import { CodexProviders } from "./codex/providers.js";
 import { CodexTunnels } from "./codex/tunnel.js";
 import { loadConfig } from "./config.js";
 import { TerminalLinkError, WorkerLink } from "./link/index.js";
+import { CLAUDE_CODE_PROVIDER, CODEX_PROVIDER } from "./link/hints.js";
 import { listenWorker } from "./listener.js";
 import { exitStatus } from "./exit.js";
 import { CREDENTIAL_GONE, removeRevoked, SERVICE_FLAG, type RunningCredential } from "./rejected.js";
@@ -17,6 +18,7 @@ import { createLogger } from "./log.js";
 import { SessionPool } from "./pool.js";
 import { remotePresetTools } from "./runner/remote-launch.js";
 import { Keepalives, sweepKeepalives } from "./runner/keepalive.js";
+import { ClaudeModelProbes } from "./runner/model-probe.js";
 import { CliProcesses, ensureStateDirectory, findExecGuard, spawnKeepalive, stateDirectory } from "./process.js";
 import { helloFeatures, Updater } from "./update.js";
 import { sdkVersion } from "./versions.js";
@@ -60,7 +62,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
 
   registryBase(); // Refuses an invalid CIRCUS_NPM_REGISTRY at start.
   // The manager reports through the link and asks the pool, both made below.
-  const late: { link?: WorkerLink; pool?: SessionPool; codex?: CodexProviders } = {};
+  const late: { link?: WorkerLink; pool?: SessionPool; codex?: CodexProviders; models?: ClaudeModelProbes } = {};
   let codexReported = false;
   const codexProcesses = new CodexProcesses({
     guard, clientVersion: version,
@@ -74,6 +76,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
         statuses.some(({ agent, state }) => agent === AgentKind.CODEX && state === AgentStatus_State.INSTALLED);
       if (installed && !codexReported) late.codex?.refresh();
       codexReported = installed;
+      late.models?.refresh();
     },
     busy: (kind) => (late.pool?.runs(kind) ?? false) || (kind === AgentKind.CODEX && codexProcesses.busy),
     changed: (kind) => {
@@ -101,6 +104,9 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     } },
   };
   const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
+  const modelProbes = new ClaudeModelProbes({
+    link, query, processes, root: dir, log, executable: () => agents.executable(AgentKind.CLAUDE_CODE),
+  });
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
     runner: {
@@ -113,7 +119,10 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
       }, undefined, log),
     },
     agentsWanted: (wanted) => agents.want(wanted),
-    codexProviders: (providerIds) => codexProviders.want(providerIds),
+    providersWanted: ({ providers }) => {
+      codexProviders.want(providers.filter(({ kind }) => kind === CODEX_PROVIDER));
+      modelProbes.want(providers.filter(({ kind }) => kind === CLAUDE_CODE_PROVIDER));
+    },
     updateMachine: (update) => {
       if (service) updater.update(update);
       else log.warn("UpdateMachine ignored: the worker does not run as the installed service", { update_id: update.updateId });
@@ -125,6 +134,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   late.link = link;
   late.pool = pool;
   late.codex = codexProviders;
+  late.models = modelProbes;
   let stopping: Promise<void> | undefined;
   let shutdownDeadline: number | undefined;
   let reconnectGrace: NodeJS.Timeout | undefined;
@@ -157,6 +167,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   });
   link.onDisconnect(() => {
     codexProviders.disconnect();
+    modelProbes.disconnect();
     waitForShutdownReconnect();
   });
   const stop = (signal: string) => {
@@ -165,7 +176,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
       shutdownDeadline = performance.now() + SHUTDOWN_MS;
       try {
         if (!link.ready) waitForShutdownReconnect();
-        await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
+        await Promise.all([agents.close(), modelProbes.close(), pool.shutdown(SHUTDOWN_MS)]);
       } finally {
         shutdownDeadline = undefined;
         clearReconnectGrace();
@@ -205,7 +216,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     process.removeListener("SIGINT", onInt);
     await listener?.close();
     if (!stopping) {
-      await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
+      await Promise.all([agents.close(), modelProbes.close(), pool.shutdown(SHUTDOWN_MS)]);
       await codexProviders.close();
       codexTunnels.close();
     }

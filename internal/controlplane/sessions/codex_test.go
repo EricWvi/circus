@@ -66,7 +66,7 @@ func (f *fixture) localCodexWorker(name string) int {
 	return len(f.workers) - 1
 }
 
-func workerCodexLaunch(t *testing.T, c *wc.Client, provider string) *pb.SessionReply {
+func workerLaunchEnv(t *testing.T, c *wc.Client, provider string) *pb.SessionReply {
 	t.Helper()
 	ctx := wait.Ctx(t)
 	op, err := c.Open(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_GetLaunchEnv{GetLaunchEnv: &pb.GetLaunchEnv{ProviderId: provider}}})
@@ -84,18 +84,42 @@ func codexReport(t *testing.T, c *wc.Client, r *pb.CodexProviderReport) {
 	must(t, err)
 }
 
-func codexCatalog(effort string) *pb.CodexModelCatalog {
-	return &pb.CodexModelCatalog{Models: []*pb.CodexModelCatalog_Model{{
+func codexModels(effort string) []*pb.OfferedModel {
+	return []*pb.OfferedModel{{
 		ModelId: codexTestModel, IsDefault: true, SupportedEfforts: []string{effort}, DefaultEffort: effort,
 		ServiceTiers: []string{"priority"},
+	}}
+}
+
+func sendModels(t *testing.T, c *wc.Client, p store.Provider, models []*pb.OfferedModel) {
+	t.Helper()
+	must(t, c.SendRaw(wait.Ctx(t), modelReport(p, "1", models)))
+	_, err := c.Resume(wait.Ctx(t))
+	must(t, err)
+}
+
+func modelReport(p store.Provider, version string, models []*pb.OfferedModel) *pb.WorkerUplink {
+	return &pb.WorkerUplink{Payload: &pb.WorkerUplink_ModelsReport{ModelsReport: &pb.ModelsReport{
+		ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, AgentVersion: version, Models: models,
 	}}}
+}
+
+func wantedCodexIDs(event *pb.WorkerEvent) []string {
+	var ids []string
+	for _, p := range event.GetProvidersWanted().GetProviders() {
+		if p.GetKind() == pb.Provider_KIND_CODEX {
+			ids = append(ids, p.GetProviderId())
+		}
+	}
+	return ids
 }
 
 func codexDiscovery(t *testing.T, ev wc.Events, want ...string) {
 	t.Helper()
 	for {
-		event := next(t, ev)
-		if got := event.GetCodexProviders(); got != nil && slices.Equal(got.GetProviderIds(), want) {
+		event, err := ev.NextEvent(wait.Ctx(t))
+		must(t, err)
+		if event.GetProvidersWanted() != nil && slices.Equal(wantedCodexIDs(event), want) {
 			return
 		}
 	}
@@ -126,29 +150,30 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	far := f.dial(0, "remote")
 	farEvents := f.attachWith(far, codexAttach())
 	codexDiscovery(t, farEvents, p.ID)
-	r := workerCodexLaunch(t, far, p.ID)
+	r := workerLaunchEnv(t, far, p.ID)
 	if env := r.GetLaunchEnv(); env.GetCodexApiKey() != "test-key-1234" || env.GetProviderUpdatedAtUnixMs() != p.UpdatedAt || len(env.GetEnv()) != 0 {
 		t.Fatal("worker launch environment does not contain the expected Codex credential and version")
 	}
-	wantRejected(t, workerCodexLaunch(t, far, baseProvider), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
-	wantRejected(t, workerCodexLaunch(t, far, ""), pb.SessionReply_Rejected_CODE_INVALID)
-	wantRejected(t, workerCodexLaunch(t, far, "missing"), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
-	report := &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")}
-	codexReport(t, far, report)
+	if r := workerLaunchEnv(t, far, baseProvider); r.GetLaunchEnv().GetProviderUpdatedAtUnixMs() != f.stored(baseProvider).UpdatedAt {
+		t.Fatalf("chosen Claude provider launch environment = %v", r.GetRejected())
+	}
+	wantRejected(t, workerLaunchEnv(t, far, ""), pb.SessionReply_Rejected_CODE_INVALID)
+	wantRejected(t, workerLaunchEnv(t, far, "missing"), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+
+	sendModels(t, far, p, codexModels("ultra"))
 	ctx := t.Context()
-	current, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
-	must(t, err)
-	if !slices.Equal(current.Models(), []string{codexTestModel}) || current.UpdatedAt != p.UpdatedAt {
-		t.Fatalf("catalog report = %v, version = %d", current.Models(), current.UpdatedAt)
+	wait.For(t, func() bool { return f.stored(p.ID).OffersOn(f.workers[0].Identity.ID, codexTestModel, "ultra") })
+	current := f.stored(p.ID)
+	if current.UpdatedAt != p.UpdatedAt {
+		t.Fatalf("model report moved the configuration version to %d", current.UpdatedAt)
 	}
-	oversized := &pb.CodexModelCatalog{Models: make([]*pb.CodexModelCatalog_Model, 33)}
-	for i := range oversized.Models {
-		oversized.Models[i] = &pb.CodexModelCatalog_Model{ModelId: fmt.Sprintf("extra-%d", i)}
+	oversized := make([]*pb.OfferedModel, 33)
+	for i := range oversized {
+		oversized[i] = &pb.OfferedModel{ModelId: fmt.Sprintf("extra-%d", i)}
 	}
-	report.Catalog = oversized
-	codexReport(t, far, report)
-	if got, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f)); err != nil || !slices.Equal(got.Models(), []string{codexTestModel}) {
-		t.Fatalf("oversized catalog report replaced valid models: %v, %v", got.Models(), err)
+	sendModels(t, far, p, oversized)
+	if got := f.stored(p.ID); !got.OffersOn(f.workers[0].Identity.ID, codexTestModel, "ultra") {
+		t.Fatalf("oversized model report replaced valid models: %v", got.WorkerModels)
 	}
 
 	f.session("parent", -1)
@@ -167,8 +192,9 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	near := f.dial(i, "local")
 	ev := f.attachWith(near, codexAttach())
 	codexDiscovery(t, ev)
-	wantRejected(t, workerCodexLaunch(t, near, p.ID), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	wantRejected(t, workerLaunchEnv(t, near, p.ID), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 	f.useCodex(localID, p.ID)
+	sendModels(t, near, p, codexModels("ultra"))
 	offerTo(t, ev, s.ID)
 	reply := call(t, near, wc.Acquire(s.ID, true))
 	lease := reply.GetLease()
@@ -192,7 +218,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 
 	other := f.codexProvider("other", "")
 	f.useCodex(localID, other.ID)
-	if r := workerCodexLaunch(t, near, p.ID); r.GetLaunchEnv() == nil {
+	if r := workerLaunchEnv(t, near, p.ID); r.GetLaunchEnv() == nil {
 		t.Fatalf("worker could not fetch the provider of its held lease: %v", r.GetRejected())
 	}
 	if r := call(t, near, wc.LaunchEnv(s.ID, epoch)); r.GetLaunchEnv() == nil {
@@ -252,12 +278,11 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	current.Name = "renamed"
 	current, err = f.st.UpdateProvider(ctx, f.user.ID, current, nil)
 	must(t, err)
-	report.Catalog = &pb.CodexModelCatalog{}
-	codexReport(t, far, report)
+	sendModels(t, far, p, nil)
 	after, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
 	must(t, err)
-	if after.UpdatedAt != current.UpdatedAt || !slices.Equal(after.Models(), []string{codexTestModel}) {
-		t.Fatalf("stale report replaced models %v", after.Models())
+	if after.UpdatedAt != current.UpdatedAt || len(after.WorkerModels) != 0 {
+		t.Fatalf("stale report replaced models %v", after.WorkerModels)
 	}
 }
 
@@ -271,21 +296,22 @@ func TestCodexChatGPTAttachmentAndReport(t *testing.T) {
 	p := f.codexProvider("chatgpt", worker)
 	f.svc.ProvidersChanged(f.user.ID)
 	codexDiscovery(t, ev, p.ID)
-	if r := workerCodexLaunch(t, c, p.ID); r.GetLaunchEnv() == nil || r.GetLaunchEnv().CodexApiKey != nil {
+	if r := workerLaunchEnv(t, c, p.ID); r.GetLaunchEnv() == nil || r.GetLaunchEnv().CodexApiKey != nil {
 		t.Fatalf("bound signed-out launch configuration = %v", r)
 	}
 	other := f.dial(0, "other")
 	f.attachWith(other, codexAttach())
-	wantRejected(t, workerCodexLaunch(t, other, p.ID), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	wantRejected(t, workerLaunchEnv(t, other, p.ID), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 	f.useCodex(worker, p.ID)
 	report := &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt,
-		Catalog: codexCatalog("ultra"), Account: &pb.CodexAccount{State: pb.CodexAccount_STATE_LOGGED_IN, Email: "codex@example.com"},
+		Account: &pb.CodexAccount{State: pb.CodexAccount_STATE_LOGGED_IN, Email: "codex@example.com"},
 		Usage: &pb.ProviderUsage{ObservedAtUnixMs: 1, Windows: []*pb.ProviderUsage_Window{
 			{Name: "five_hour", CodexLimitId: "codex", DurationMinutes: 300, Utilization: 0.2},
 			{Name: "five_hour", CodexLimitId: "other-bucket", DurationMinutes: 300, Utilization: 1.2},
 		}},
 	}
 	codexReport(t, c, report)
+	sendModels(t, c, p, codexModels("ultra"))
 	f.session("parent", -1)
 	f.codexSession("codex-first", p.ID)
 	offerTo(t, ev, "codex-first")
@@ -316,13 +342,13 @@ func TestCodexChatGPTAttachmentAndReport(t *testing.T) {
 		t.Fatalf("stored rate limits = %+v", current.Usage)
 	}
 	report.Account = &pb.CodexAccount{State: pb.CodexAccount_STATE_NEEDS_LOGIN}
-	report.Catalog, report.Usage = nil, nil
+	report.Usage = nil
 	codexReport(t, d, report)
 	wantRejected(t, call(t, d, wc.LaunchEnv("codex-first", epoch)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 	current, err = f.st.GetProvider(t.Context(), f.user.ID, p.ID, ms(f))
 	must(t, err)
 	if current.CodexAccount.State != store.CodexNeedsLogin || current.CodexAccount.Email != "" ||
-		current.Usage != nil || current.CodexCatalog != nil || current.UpdatedAt != p.UpdatedAt {
+		current.Usage != nil || current.UpdatedAt != p.UpdatedAt {
 		t.Fatalf("needs-login state = %+v", current.CodexAccount)
 	}
 }
@@ -372,7 +398,7 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 		must(t, err)
 		return msg.(*pb.WorkerDownlink)
 	}
-	for receive().GetWorkerEvent().GetCodexProviders() == nil {
+	for receive().GetWorkerEvent().GetProvidersWanted() == nil {
 	}
 	p := f.codexProvider("chatgpt", w.Identity.ID)
 	attempt, err := f.svc.StartCodexLogin(ctx, f.user.ID, p.ID)
@@ -393,12 +419,10 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 	})
 
 	f.useCodex(w.Identity.ID, p.ID)
-	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexProviderReport{CodexProviderReport: &pb.CodexProviderReport{
-		ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra"),
-	}}}))
+	must(t, link.Send(ctx, modelReport(p, "1", codexModels("ultra"))))
 	wait.For(t, func() bool {
 		current, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
-		return err == nil && current.Offers(codexTestModel)
+		return err == nil && current.OffersOn(w.Identity.ID, codexTestModel, "ultra")
 	})
 	f.session("parent", -1)
 	f.codexSession("codex-logout", p.ID)
@@ -445,7 +469,7 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 	must(t, wait.Recv(t, loggedOut))
 	current, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
 	must(t, err)
-	if current.CodexCatalog != nil || current.CodexAccount.State != store.CodexNotLoggedIn {
+	if current.CodexAccount.State != store.CodexNotLoggedIn {
 		t.Fatalf("logout did not clear provider report: %v", current.CodexAccount.State)
 	}
 
@@ -480,9 +504,9 @@ func TestCodexDiscoveryRetriesWithoutReattach(t *testing.T) {
 		f.clk.Advance(time.Second)
 		// Leave time for the sender to arm its first backoff and retry.
 		ctx, cancel := context.WithTimeout(deadline, 50*time.Millisecond)
-		event, err := ev.Next(ctx)
+		event, err := ev.NextEvent(ctx)
 		cancel()
-		if err == nil && slices.Equal(event.GetCodexProviders().GetProviderIds(), []string{p.ID}) {
+		if err == nil && slices.Equal(wantedCodexIDs(event), []string{p.ID}) {
 			break
 		}
 		if deadline.Err() != nil {
@@ -506,7 +530,7 @@ func TestCodexLeaseLossUsesViewBudget(t *testing.T) {
 			c := f.dial(i, "budget")
 			ev := f.attachWith(c, codexAttach())
 			codexDiscovery(t, ev, p.ID)
-			codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+			sendModels(t, c, p, codexModels("ultra"))
 			f.session("parent", -1)
 			const id = "budget-agent"
 			f.codexSession(id, p.ID)
@@ -547,7 +571,7 @@ func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
 	c := f.dial(0, "remote-codex")
 	ev := f.attachWith(c, codexAttach())
 	codexDiscovery(t, ev, p.ID)
-	codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+	sendModels(t, c, p, codexModels("ultra"))
 	f.session("parent", -1)
 	f.codexSessionInMode("remote-child", p.ID, false)
 	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_DEVICE_OFFLINE)
@@ -583,6 +607,8 @@ func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
 	near := f.dial(nearby, "nearby")
 	nearEvents := f.attachWith(near, codexAttach())
 	codexDiscovery(t, nearEvents, p.ID)
+	sendModels(t, near, p, codexModels("ultra"))
+	wait.For(t, func() bool { return f.stored(p.ID).OffersOn(f.workers[nearby].Identity.ID, codexTestModel, "ultra") })
 	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE)
 	wantRejected(t, call(t, near, wc.Acquire("remote-child", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 	if child := f.get("remote-child"); child.Local || child.PinnedWorkerID != f.workers[0].Identity.ID {
@@ -603,7 +629,7 @@ func TestCodexEnvironmentDisconnectNote(t *testing.T) {
 			c := f.dial(0, "remote-codex")
 			ev := f.attachWith(c, codexAttach())
 			codexDiscovery(t, ev, p.ID)
-			codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+			sendModels(t, c, p, codexModels("ultra"))
 			f.session("parent", -1)
 			id := "remote-child"
 			f.codexSessionInMode(id, p.ID, false)
@@ -683,7 +709,7 @@ func TestCodexEnvironmentNoteStaysDeferredUntilStarter(t *testing.T) {
 	c := f.dial(0, "remote-codex")
 	ev := f.attachWith(c, codexAttach())
 	codexDiscovery(t, ev, p.ID)
-	codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+	sendModels(t, c, p, codexModels("ultra"))
 	f.session("parent", -1)
 	const id = "remote-child"
 	f.codexSessionInMode(id, p.ID, false)

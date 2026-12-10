@@ -113,11 +113,13 @@ describe("the devices page's presets", () => {
     const byName = (name: string) => providers.find((p) => p.name === name)!
     expect(byName("ChatGPT Team").codexAccount?.state).toBe("needs_login")
     expect(byName("ChatGPT Plus").codexAccount).toMatchObject({ state: "logged_in", email: "" })
-    expect(byName("ChatGPT Plus").codexCatalog).toHaveLength(1)
+    // eric-mbp's Codex uses it.
+    expect(byName("ChatGPT Plus").workerModels.map((w) => [w.workerId, w.models.length])).toEqual([["worker-eric-mbp", 1]])
     expect(byName("ChatGPT Home").codexAccount?.state).toBe("unspecified")
     expect(byName("ChatGPT Home").workerIds).toEqual(["worker-eric-win"])
     expect(byName("OpenAI staging").secretsUnreadable).toBe(true)
-    expect(byName("OpenAI staging").codexCatalog ?? []).toEqual([])
+    // old-runner's Codex uses it and offers nothing with it.
+    expect(byName("OpenAI staging").workerModels.map((w) => [w.workerId, w.models])).toEqual([["worker-old-runner", []]])
     expect(byName("Old Max")).toMatchObject({ credential: "oauth", secretsUnreadable: true })
     // eric-win's worker is offline and reported Codex.
     const win = (await c.machines.listWorkers()).find((w) => w.name === "eric-win")!

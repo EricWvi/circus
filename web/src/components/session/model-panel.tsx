@@ -4,13 +4,13 @@ import { useId, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
-import type { AgentKind, Effort } from "@/api/types"
+import type { AgentKind, Effort, OfferedModel } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useEffortName, useModelNames } from "@/hooks/use-models"
-import { EFFORTS, isModelAlias } from "@/lib/models"
+import { EFFORTS, type ModelName, type NoModelsReason } from "@/lib/models"
 import { cn } from "@/lib/utils"
 
 
@@ -24,9 +24,11 @@ const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50
  * Code, and an agent runs its provider's agent. `models` is
  * what the session can choose from; `model` is kept and shown, marked as
  * not offered, when the list lacks it. With no models the trigger says so,
- * and the popover says how to get some. A model a provider's CLI resolved
- * shows by its resolved name ("Opus 5.5"), its model id under it in the
- * list and on hover over the trigger. `runningOther` says the CLI runs
+ * and the popover says why (`reason`): what to set up, or that the workers
+ * are offline or still reporting their models (then the kept model can't
+ * be checked, and isn't marked as not offered). A model shows by the name its
+ * worker gave it ("Opus 5.5"), its model id under it in the list and on
+ * hover over the trigger; one without a name by its id. `runningOther` says the CLI runs
  * another model than it was last switched to: the trigger keeps the
  * selection, with a small mark, and says it on hover.
  */
@@ -37,6 +39,8 @@ export function ModelPanel({
   models,
   disabledReason = null,
   providerGone = false,
+  reason = "setup",
+  leased = false,
   runningOther,
   open,
   onOpenChange,
@@ -47,11 +51,15 @@ export function ModelPanel({
   /** Empty while there is none. */
   model: string
   effort: Effort
-  models: readonly string[]
+  models: readonly OfferedModel[]
   /** Why nothing can be chosen now; null when it can. */
   disabledReason?: string | null
   /** The provider the session's lease is with was deleted: no models, said so. */
   providerGone?: boolean
+  /** Why `models` is empty; see `NoModelsReason`. */
+  reason?: NoModelsReason
+  /** The session holds a lease: its models are its lease's worker's. */
+  leased?: boolean
   /** Set while the CLI runs another model than it was last switched to: what it runs, in a sentence. */
   runningOther?: string
   open?: boolean
@@ -65,19 +73,38 @@ export function ModelPanel({
   const id = useId()
   const nameOf = useModelNames()
   const none = model === "" && models.length === 0
-  const listed = model !== "" && !models.includes(model) ? [model, ...models] : models
-  const current = none ? undefined : nameOf(model)
+  const offeredName = (m: OfferedModel): ModelName => (m.displayName ? { name: m.displayName, modelId: m.modelId } : { name: m.modelId })
+  // A model not offered (any more) keeps its place first, named as the providers name it.
+  const listed: { modelId: string; offered: boolean; name: ModelName }[] = [
+    ...(model !== "" && !models.some((m) => m.modelId === model) ? [{ modelId: model, offered: false, name: nameOf(model) }] : []),
+    ...models.map((m) => ({ modelId: m.modelId, offered: true, name: offeredName(m) })),
+  ]
+  const current = none ? undefined : listed.find((m) => m.modelId === model)?.name
   const label = current?.name ?? t("models.noModels")
   const summary = effort === "" ? label : `${label} · ${effortName(effort)}`
-  // How to get models: on Devices, where workers get Claude Code and a provider.
+  // The workers may be back in a moment: what the session has can't be checked until then.
+  const waiting = models.length === 0 && !providerGone && (reason === "offline" || reason === "reporting")
+  // Why there are none, and how to get some: on Devices, where workers get Claude Code and a provider.
   const noModels = providerGone ? (
-    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models>
+    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models="provider-gone">
       {t("models.leaseProviderGone")}
     </p>
+  ) : waiting ? (
+    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models={reason}>
+      {t(
+        reason === "offline"
+          ? leased
+            ? "models.leaseOfflineHint"
+            : "models.offlineHint"
+          : leased
+            ? "models.leaseReportingHint"
+            : "models.reportingHint",
+      )}
+    </p>
   ) : (
-    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models>
+    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models={reason}>
       <Trans
-        i18nKey="models.noModelsHint"
+        i18nKey={reason === "none" ? "models.noneOfferedHint" : "models.noModelsHint"}
         components={{
           devices: (
             <Link
@@ -149,15 +176,13 @@ export function ModelPanel({
               onValueChange={onModelChange}
               className="flex max-h-60 flex-col overflow-y-auto"
             >
-              {listed.map((m) => {
-                const offered = models.includes(m)
-                const name = nameOf(m)
+              {listed.map(({ modelId, offered, name }) => {
                 return (
                   <RadioGroupPrimitive.Item
-                    key={m}
-                    value={m}
+                    key={modelId}
+                    value={modelId}
                     disabled={!offered}
-                    data-model={m}
+                    data-model={modelId}
                     className={cn(
                       "group flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs hover:bg-muted disabled:pointer-events-none data-[state=checked]:bg-muted",
                       ITEM_FOCUS,
@@ -168,15 +193,13 @@ export function ModelPanel({
                       className="size-1.5 shrink-0 rounded-full bg-transparent group-data-[state=checked]:bg-foreground"
                     />
                     <span className="flex min-w-0 flex-1 flex-col" title={name.modelId}>
-                      <span className={cn("truncate", name.modelId || isModelAlias(m) ? "font-medium" : "font-mono")}>
-                        {name.name}
-                      </span>
-                      {!offered ? (
+                      <span className={cn("truncate", name.modelId ? "font-medium" : "font-mono")}>{name.name}</span>
+                      {!offered && waiting ? (
+                        <span className="text-muted-foreground">{t("models.uncheckedNow")}</span>
+                      ) : !offered ? (
                         <span className="text-destructive">{t("models.unavailable")}</span>
-                      ) : name.modelId ? (
-                        <span className="truncate font-mono text-muted-foreground">{name.modelId}</span>
                       ) : (
-                        isModelAlias(m) && <span className="text-muted-foreground">{t("models.aliasHint")}</span>
+                        name.modelId && <span className="truncate font-mono text-muted-foreground">{name.modelId}</span>
                       )}
                     </span>
                   </RadioGroupPrimitive.Item>

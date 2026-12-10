@@ -143,7 +143,7 @@ function sessionOf(project: string, f: DemoFolder, ws: MockWorkspace, taken: Set
     approvals: [],
     queue: [],
     turns: 0,
-    model: "opus",
+    model: "claude-opus-5-5",
     effort: "",
     workspace: ws,
   }

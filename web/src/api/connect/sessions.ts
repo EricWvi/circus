@@ -164,6 +164,7 @@ export function toSummary(session: ProtoSession): SessionSummary {
     workerDisconnectedAtUnixMs: Number(session.workerDisconnectedAtUnixMs),
     ...(session.ledger ? { ledger: toSessionLedgerStatus(session.ledger) } : {}),
     leaseProviderId: session.leaseProviderId,
+    leaseWorkerId: session.leaseWorkerId,
     archivedAtUnixMs: Number(session.archivedAtUnixMs),
     unread: session.unread,
     readSeq: Number(session.readSeq),

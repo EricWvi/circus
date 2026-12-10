@@ -113,9 +113,9 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "library/transfer-test" {
 					t.Errorf("Library transfer ordering key for %s: %q", f.FullName(), key)
 				}
-			case "codex_provider_report", "codex_account_update", "codex_account_command":
-				if key != "codex_provider/provider-test" {
-					t.Errorf("Codex provider ordering key for %s: %q", f.FullName(), key)
+			case "models_report", "codex_provider_report", "codex_account_update", "codex_account_command":
+				if key != "provider/provider-test" {
+					t.Errorf("provider ordering key for %s: %q", f.FullName(), key)
 				}
 			case "get_launch_env", "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
 				if key != "" {

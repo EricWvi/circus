@@ -190,8 +190,9 @@ func newFixtureWith(t *testing.T, withProvider bool, opts ...option) *fixture {
 	}
 	f.cfg = cfg
 	if withProvider {
-		f.storeProvider(cfg.Secrets, baseProvider, 0)
-		for _, w := range f.workers {
+		p := f.storeProvider(cfg.Secrets, baseProvider, 0)
+		for i, w := range f.workers {
+			f.workerModels(p, i, "m", "claude-opus-5-5")
 			_, err := st.SetWorkerAgentProvider(ctx, f.user.ID, w.Identity.ID, store.AgentClaudeCode, baseProvider)
 			must(t, err)
 		}

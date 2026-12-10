@@ -91,7 +91,7 @@ func (s *fakeCodexStack) apiProvider(t *testing.T, worker string) string {
 	id := createCodexAPIProvider(t, s.providers, "sk-fake-codex")
 	selectCodexProvider(t, s.machines, worker, id)
 	s.waitProvider(t, id, func(p *pb.Provider) bool {
-		return len(p.GetCodexCatalog().GetModels()) == 2
+		return len(workerModelList(p, worker)) == 2
 	})
 	return id
 }
@@ -368,7 +368,7 @@ func TestFakeWorkerCodexChatGPTLogin(t *testing.T) {
 		success <- loginID
 		waitLogin(loginID, pb.CodexLogin_STATE_SUCCEEDED)
 		p := s.waitProvider(t, id, func(p *pb.Provider) bool {
-			return accountState(pb.CodexAccount_STATE_LOGGED_IN)(p) && len(p.GetCodexCatalog().GetModels()) == 2 && len(p.GetUsage().GetWindows()) == 2
+			return accountState(pb.CodexAccount_STATE_LOGGED_IN)(p) && len(workerModelList(p, s.h.worker.PrincipalID)) == 2 && len(p.GetUsage().GetWindows()) == 2
 		})
 		windows := p.GetUsage().GetWindows()
 		if windows[0].GetCodexLimitId() != "codex" || windows[0].GetDurationMinutes() != 300 ||
@@ -403,9 +403,12 @@ func TestFakeWorkerCodexChatGPTLogin(t *testing.T) {
 	loggedOut, err := s.providers.LogoutCodex(testwait.Ctx(t), connect.NewRequest(&pb.LogoutCodexRequest{ProviderId: id}))
 	must(t, err)
 	if p := loggedOut.Msg.GetProvider(); !accountState(pb.CodexAccount_STATE_NOT_LOGGED_IN)(p) ||
-		len(p.GetUsage().GetWindows()) != 0 || len(p.GetCodexCatalog().GetModels()) != 0 {
+		len(p.GetUsage().GetWindows()) != 0 {
 		t.Fatalf("provider after logout = %v", p)
 	}
+	s.waitProvider(t, id, func(p *pb.Provider) bool {
+		return len(workerModelList(p, s.h.worker.PrincipalID)) == 0
+	})
 	requireAgentOK(t, a.send(name, "Continue after signing in", false))
 	queued := waitCodexProviderQueue(child)
 	if queued.GetTurnCount() != 1 {

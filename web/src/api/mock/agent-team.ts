@@ -70,7 +70,7 @@ const AGENTS: TeamAgent[] = [
     name: "opus-12-review",
     state: "running",
     providerId: "provider-claude-max",
-    model: "opus",
+    model: "claude-opus-5-5",
     effort: "high",
     fast: { state: "on", reason: "" },
     prompt:
@@ -81,7 +81,7 @@ const AGENTS: TeamAgent[] = [
     name: "docs-sweep",
     state: "idle",
     providerId: "provider-anthropic",
-    model: "sonnet",
+    model: "claude-sonnet-5-5",
     prompt: "Find the docs that still describe the old session states (`stopped`, `paused`) and update them to the current ones. Keep the wording style of each page.",
     reply:
       "I updated **4 pages**:\n\n- `docs/architecture.md`: the state diagram and its legend\n- `docs/glossary.md`: *session state*\n- `docs/operations.md`: the cleanup section\n- `web/README.md`: one sentence\n\n`docs/wire.md` was already current. Nothing is committed yet; the changes are in my worktree on `agent/docs-sweep`.",
@@ -95,7 +95,7 @@ const AGENTS: TeamAgent[] = [
     name: "e2e-flaky",
     state: "queued",
     providerId: "provider-legacy",
-    model: "opus",
+    model: "claude-opus-5-5",
     prompt: "Run the end-to-end suite ten times and tell me which specs fail at least once, with the error of each first failure.",
   },
   {
@@ -103,7 +103,7 @@ const AGENTS: TeamAgent[] = [
     name: "bench-libvips",
     state: "preparing",
     providerId: "provider-anthropic",
-    model: "sonnet",
+    model: "claude-sonnet-5-5",
     prompt: "Benchmark the thumbnailer before and after the libvips change on the sample set, and report the median and p95 per size.",
   },
   {
@@ -111,7 +111,7 @@ const AGENTS: TeamAgent[] = [
     name: "spike-quic",
     state: "shut_down",
     providerId: "provider-claude-max",
-    model: "opus",
+    model: "claude-opus-5-5",
     // The subscription's extra usage is off, so its turn ran at standard speed.
     fast: { state: "off", reason: "extra_usage_disabled" },
     prompt: "Spike: can the worker link run over QUIC with the current framing? An hour at most; report what breaks.",
@@ -176,7 +176,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   const start = loadedAt - 50 * MINUTE
   // The main session's clock; each agent keeps its own.
   let clock = start
-  const main = blank(TEAM_MAIN_ID, place, start, { name: TEAM_MAIN_NAME, model: "opus", effort: "high" })
+  const main = blank(TEAM_MAIN_ID, place, start, { name: TEAM_MAIN_NAME, model: "claude-opus-5-5", effort: "high" })
   const m = new Recorder(main, () => (clock += 2_000), undefined, () => "claude-opus-5-5")
 
   /** One of the main session's agent tool calls with its result. */
@@ -225,7 +225,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   })
   call(
     "agent_create",
-    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", provider: "provider-anthropic", model: "sonnet" },
+    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", provider: "provider-anthropic", model: "claude-sonnet-5-5" },
     `The agent ${SETUP_FAILED_NAME} is still being prepared after 10 minutes; an agent_stopped note will say when it is ready or why it failed.`,
   )
   m.text(
@@ -237,9 +237,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   // and the notes its turns sent back.
   for (const { agent, session } of agents) {
     let own = session.createdAtUnixMs
-    const r = new Recorder(session, () => (own += 3_000), undefined, () =>
-      agent.model === "sonnet" ? "claude-sonnet-5-5" : "claude-opus-5-5",
-    )
+    const r = new Recorder(session, () => (own += 3_000), undefined, () => agent.model)
     const exchange = (text: string, reply: string) => {
       const inputId = r.input(text, undefined, TEAM_MAIN_NAME)
       r.turnStarted()
@@ -415,7 +413,7 @@ const MAIN_ACKS = [
  * arrived with the user's next message there.
  */
 function seedPeers(place: TeamPlace, loadedAt: number, m: Recorder, mainClock: () => number, syncMain: (at: number) => void): MockSession[] {
-  const lynx = blank(TEAM_LYNX_ID, place, loadedAt - 6 * DAY, { name: "old-lynx", model: "sonnet", effort: "", archivedAtUnixMs: loadedAt - 4 * DAY })
+  const lynx = blank(TEAM_LYNX_ID, place, loadedAt - 6 * DAY, { name: "old-lynx", model: "claude-sonnet-5-5", effort: "", archivedAtUnixMs: loadedAt - 4 * DAY })
   let lynxClock = lynx.createdAtUnixMs
   const l = new Recorder(lynx, () => (lynxClock += 2_000), undefined, () => "claude-sonnet-5-5")
   const lynxAsk = "Move the CI runners to the new machines."
@@ -431,7 +429,7 @@ function seedPeers(place: TeamPlace, loadedAt: number, m: Recorder, mainClock: (
   lynx.unread = false
   lynx.readSeq = lynx.events.at(-1)?.seq ?? 0
 
-  const peer = blank(TEAM_PEER_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_PEER_NAME, model: "sonnet", effort: "" })
+  const peer = blank(TEAM_PEER_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_PEER_NAME, model: "claude-sonnet-5-5", effort: "" })
   let own = peer.createdAtUnixMs
   const p = new Recorder(peer, () => (own += 2_000), undefined, () => "claude-sonnet-5-5")
 

@@ -59,7 +59,7 @@ func TestCreateSessionRepeat(t *testing.T) {
 	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", "/other"))
 	req := &circusv1.CreateSessionRequest{
 		ProjectId: p.ProjectId, ClientRequestId: "key",
-		Config: &circusv1.SessionConfig{Model: "opus", PermissionMode: "acceptEdits"},
+		Config: &circusv1.SessionConfig{Model: "claude-opus-5-5", PermissionMode: "acceptEdits"},
 	}
 	first, err := super.createSession(t, req)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestCreateSessionConflicts(t *testing.T) {
 	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", "/other"))
 	req := &circusv1.CreateSessionRequest{
 		ProjectId: p.ProjectId, ClientRequestId: "key", LocationIndex: new(uint32(1)),
-		Config: &circusv1.SessionConfig{Model: "opus", PermissionMode: "acceptEdits"},
+		Config: &circusv1.SessionConfig{Model: "claude-opus-5-5", PermissionMode: "acceptEdits"},
 	}
 	if _, err := super.createSession(t, req); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestCreateSessionConflicts(t *testing.T) {
 	}{
 		{"location", func(r *circusv1.CreateSessionRequest) { r.LocationIndex = new(uint32(0)) }},
 		{"out of range location", func(r *circusv1.CreateSessionRequest) { r.LocationIndex = new(uint32(99)) }},
-		{"model", func(r *circusv1.CreateSessionRequest) { r.Config.Model = "sonnet" }},
+		{"model", func(r *circusv1.CreateSessionRequest) { r.Config.Model = "claude-sonnet-5-5" }},
 		{"permission mode", func(r *circusv1.CreateSessionRequest) { r.Config.PermissionMode = "default" }},
 		{"worker", func(r *circusv1.CreateSessionRequest) { r.PinnedWorkerId = new("unknown") }},
 	} {

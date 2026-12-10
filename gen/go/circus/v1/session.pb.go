@@ -934,8 +934,11 @@ type SessionConfig struct {
 	// session state. Codex uses it as the native device environment's cwd.
 	Cwds []*SessionConfig_Cwd `protobuf:"bytes,2,rep,name=cwds,proto3" json:"cwds,omitempty"`
 	// Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
-	// without whitespace or control characters. The worker's provider must
-	// offer it (Provider.models). Otherwise main sessions queue with
+	// without whitespace or control characters: a real model id, never an
+	// alias. A worker runs the session only with a provider whose
+	// worker_models entry for that worker lists it (OfferedModel; Codex also
+	// checks the effort), and starts the CLI with it as is (Claude Code:
+	// --model <id>). Otherwise main sessions queue with
 	// QUEUE_REASON_MODEL_UNAVAILABLE and agents with
 	// QUEUE_REASON_PROVIDER_UNAVAILABLE. Main sessions use the model from the
 	// last SendMessage that named one; an agent's model is fixed at creation.
@@ -1146,10 +1149,15 @@ type Session struct {
 	// session runs without a ledger.
 	Ledger *SessionLedgerStatus `protobuf:"bytes,18,opt,name=ledger,proto3" json:"ledger,omitempty"`
 	// The provider of the session's current lease (the one its CLI runs
-	// with), to show its usage and resolved models; empty while no lease is
-	// held. Not announced live: read it with GetSession (or ListSessions)
+	// with), to show its usage and the models it offers; empty while no lease
+	// is held. Not announced live: read it with GetSession (or ListSessions)
 	// when it is needed.
 	LeaseProviderId string `protobuf:"bytes,19,opt,name=lease_provider_id,json=leaseProviderId,proto3" json:"lease_provider_id,omitempty"`
+	// The worker holding the session's current lease, set exactly when
+	// lease_provider_id is; the models a leased session can switch to are
+	// that worker's entry of the lease provider's worker_models. Same
+	// freshness as lease_provider_id.
+	LeaseWorkerId string `protobuf:"bytes,28,opt,name=lease_worker_id,json=leaseWorkerId,proto3" json:"lease_worker_id,omitempty"`
 	// Nonzero while the session is archived: when it was archived. Archiving
 	// hides the session from the default ListSessions and Team lists (Team
 	// always includes its caller). The session remains readable and can be
@@ -1363,6 +1371,13 @@ func (x *Session) GetLedger() *SessionLedgerStatus {
 func (x *Session) GetLeaseProviderId() string {
 	if x != nil {
 		return x.LeaseProviderId
+	}
+	return ""
+}
+
+func (x *Session) GetLeaseWorkerId() string {
+	if x != nil {
+		return x.LeaseWorkerId
 	}
 	return ""
 }
@@ -1990,7 +2005,8 @@ type SendMessageRequest struct {
 	// (an effort change takes effect from the next turn, as the CLI reads it
 	// when a turn starts). The session is never scheduled again for a
 	// change: while it holds a lease, a model the lease's provider does not
-	// offer is refused with FAILED_PRECONDITION (field "model").
+	// offer on the lease's worker (Provider.worker_models) is refused with
+	// FAILED_PRECONDITION (field "model").
 	Model         *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	Effort        *string `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3608,7 +3624,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04fast\x18\b \x01(\bR\x04fast\x1a/\n" +
 	"\x03Cwd\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
-	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\x85\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xad\n" +
 	"\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
@@ -3631,7 +3647,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fqueue_reason\x18\x10 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12B\n" +
 	"\x1eworker_disconnected_at_unix_ms\x18\x11 \x01(\x03R\x1aworkerDisconnectedAtUnixMs\x126\n" +
 	"\x06ledger\x18\x12 \x01(\v2\x1e.circus.v1.SessionLedgerStatusR\x06ledger\x12*\n" +
-	"\x11lease_provider_id\x18\x13 \x01(\tR\x0fleaseProviderId\x12-\n" +
+	"\x11lease_provider_id\x18\x13 \x01(\tR\x0fleaseProviderId\x12&\n" +
+	"\x0flease_worker_id\x18\x1c \x01(\tR\rleaseWorkerId\x12-\n" +
 	"\x13archived_at_unix_ms\x18\x14 \x01(\x03R\x10archivedAtUnixMs\x12\x16\n" +
 	"\x06unread\x18\x15 \x01(\bR\x06unread\x12\x19\n" +
 	"\bread_seq\x18\x16 \x01(\x04R\areadSeq\x12\x1c\n" +

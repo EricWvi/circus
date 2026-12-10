@@ -34,7 +34,7 @@ func TestContextCommands(t *testing.T) {
 			f := &fakeLink{inputs: []*input{userInput("in-1", "/fake "+tc.cmd)}, clock: RecordingClock{clock.New()}}
 			if tc.cmd == "refusal fallback" {
 				f.inputs = append(f.inputs, userInput("in-2", "next turn"))
-				f.env = []*pb.SessionReply_LaunchEnv_Var{{Name: "ANTHROPIC_DEFAULT_FABLE_MODEL", Value: "opus"}}
+				f.env = []*pb.SessionReply_LaunchEnv_Var{{Name: "ANTHROPIC_DEFAULT_FABLE_MODEL", Value: OpusModel}}
 			}
 			f.run(t)
 			var names []string
@@ -74,7 +74,7 @@ func TestContextCommands(t *testing.T) {
 				if name == "model_refusal_fallback" {
 					parts := f.kinds(pb.SessionEvent_KIND_ASSISTANT)
 					found := false
-					for _, report := range f.states {
+					for _, report := range f.models {
 						for _, model := range report.Models {
 							found = found || model.ModelId == m["fallback_model"]
 						}
@@ -95,7 +95,7 @@ func TestContextCommands(t *testing.T) {
 				t.Fatal("missing durable context")
 			}
 			last := contexts[len(contexts)-1]
-			if last["selected_model"] != "sonnet" || last["max_tokens"] != float64(contextWindow) || last["compact_at_tokens"] != float64(967000) || (tc.used > 0 && last["used_tokens"] != float64(tc.used)) {
+			if last["selected_model"] != SonnetModel || last["max_tokens"] != float64(contextWindow) || last["compact_at_tokens"] != float64(967000) || (tc.used > 0 && last["used_tokens"] != float64(tc.used)) {
 				t.Fatal(last)
 			}
 			if tc.cmd == "refusal fallback" && (last["model"] != f.kinds(pb.SessionEvent_KIND_SDK_NOTICE)[1]["fallback_model"]) {
@@ -181,7 +181,7 @@ func TestContextEstimatePerResponse(t *testing.T) {
 		}
 		switch e.Kind {
 		case pb.SessionEvent_KIND_CONTEXT:
-			if payload["selected_model"] != "sonnet" {
+			if payload["selected_model"] != SonnetModel {
 				t.Fatalf("context selection %v, want sonnet", payload["selected_model"])
 			}
 			if e.Ephemeral {
@@ -323,19 +323,19 @@ func TestUsageCheckpointRejectsNegativeNewModel(t *testing.T) {
 }
 
 func TestInputSelection(t *testing.T) {
-	s := session{model: "sonnet", effort: "high", reportedModels: []*pb.ResolvedModel{{Value: "opus", ModelId: "actual-opus"}}}
-	s.totalUsage.Selection = "sonnet"
+	s := session{model: SonnetModel, effort: "high"}
+	s.totalUsage.Selection = SonnetModel
 	in := userInput("in-1", "hello")
-	model, clear := "opus", ""
+	model, clear := OpusModel, ""
 	in.Model = &model
 	s.selectInput(in)
-	if s.totalUsage.Selection != "opus" || s.model != "actual-opus" || s.effort != "high" {
+	if s.totalUsage.Selection != OpusModel || s.model != OpusModel || s.effort != "high" {
 		t.Fatalf("selected %s, actual %s, effort %s", s.totalUsage.Selection, s.model, s.effort)
 	}
 	in.Model = nil
 	in.Effort = &clear
 	s.selectInput(in)
-	if s.effort != "" || s.model != "actual-opus" {
+	if s.effort != "" || s.model != OpusModel {
 		t.Fatalf("after clear: %q, %q", s.model, s.effort)
 	}
 }

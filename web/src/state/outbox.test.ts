@@ -74,20 +74,20 @@ describe("the outbox", () => {
   it("sends a message with its model and effort, and again with them unless the model was refused", async () => {
     const s = server()
     const outbox = createOutbox(s)
-    const first = outbox.send("s1", "a", { model: "opus", effort: "high" })
-    expect(s.calls[0].req).toMatchObject({ text: "a", model: "opus", effort: "high" })
+    const first = outbox.send("s1", "a", { model: "claude-opus-5-5", effort: "high" })
+    expect(s.calls[0].req).toMatchObject({ text: "a", model: "claude-opus-5-5", effort: "high" })
     s.calls[0].reject(new ApiError("unavailable", "down"))
     await expect(first).rejects.toBeInstanceOf(ApiError)
     // Another choice since: the message goes as it was sent.
-    const again = outbox.retry(outbox.messages("s1")[0].clientMsgId, { model: "sonnet", effort: "" })
+    const again = outbox.retry(outbox.messages("s1")[0].clientMsgId, { model: "claude-sonnet-5-5", effort: "" })
     expect(s.calls[1].req).toEqual(s.calls[0].req)
     s.calls[1].reject(new ApiError("failed_precondition", "not offered", "model"))
     await expect(again).rejects.toBeInstanceOf(ApiError)
     expect(outbox.messages("s1")[0]).toMatchObject({ delivery: "failed", failure: "model_unavailable" })
     // Refused for its model: it goes with the choice made since, the same id.
-    void outbox.retry(outbox.messages("s1")[0].clientMsgId, { model: "sonnet", effort: "" })
-    expect(s.calls[2].req).toEqual({ ...s.calls[0].req, model: "sonnet", effort: "" })
-    expect(outbox.messages("s1")[0]).toMatchObject({ model: "sonnet", effort: "", delivery: "sending" })
+    void outbox.retry(outbox.messages("s1")[0].clientMsgId, { model: "claude-sonnet-5-5", effort: "" })
+    expect(s.calls[2].req).toEqual({ ...s.calls[0].req, model: "claude-sonnet-5-5", effort: "" })
+    expect(outbox.messages("s1")[0]).toMatchObject({ model: "claude-sonnet-5-5", effort: "", delivery: "sending" })
   })
 
   it("tells when a message, new or sent again, goes out", async () => {

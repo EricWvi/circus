@@ -24,7 +24,7 @@ async function renderWithFolders(ui: React.ReactNode) {
   const result = await renderWithBackend(<RouterProvider router={router} />, { state })
   const { client } = result.backend
   const start = async (locationIndex: number, title: string) => {
-    const created = client.sessions.createSession({ model: "opus", projectId: "fresh", locationIndex, clientRequestId: crypto.randomUUID() })
+    const created = client.sessions.createSession({ model: "claude-opus-5-5", projectId: "fresh", locationIndex, clientRequestId: crypto.randomUUID() })
     await advance(10)
     const session = await created
     state.sessions.find((s) => s.sessionId === session.sessionId)!.title = title
