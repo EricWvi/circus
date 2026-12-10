@@ -10,7 +10,8 @@ import { addQueueDemo, addWorkerDemo, seedState, type MockState } from "@/api/mo
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
-import { observeServerTime } from "@/lib/server-clock"
+import { observeServerTime, serverNow } from "@/lib/server-clock"
+import { formatDateTime } from "@/lib/time"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
 import { resetBgTaskStops, STOP_WAIT_MS, NOT_RUNNING_MS } from "@/state/bgtask-stops"
@@ -1509,11 +1510,11 @@ describe("a queued session", () => {
     expect(screen.getAllByText(/this is the mock backend/).length).toBeGreaterThan(0)
   })
 
-  const queueEvent = (reason: string): RawSessionEvent => ({
+  const queueEvent = (reason: string, extra: Record<string, string> = {}): RawSessionEvent => ({
     seq: 0,
     tsUnixMs: Date.now(),
     kind: "queue",
-    payloadJson: JSON.stringify({ queue_reason: reason }),
+    payloadJson: JSON.stringify({ queue_reason: reason, ...extra }),
     ephemeral: true,
     truncated: false,
   })
@@ -1551,6 +1552,43 @@ describe("a queued session", () => {
     // A read sent after it arrived wins again.
     await advance(5_000)
     expect(reason()).toBe("provider_full")
+  })
+
+  it("says every provider of its model used up its quota, counting down to the earliest reset, its time on hover", async () => {
+    const state = seedState()
+    addQueueDemo(state)
+    const resets = state.sessions.find((s) => s.sessionId === "queue-quota")!.queueResetsAtUnixMs!
+    await renderSession("/p/circus/s/queue-quota", { state })
+    expect(reason()).toBe("quota_exhausted")
+    expect(notice()?.textContent).toBe(
+      "Every provider that can run Fable 5.2 has used up its quota. The earliest resets in 2 hours. Open Providers",
+    )
+    expect(notice()!.querySelector("[title]")!.getAttribute("title")).toBe(`Earliest reset: ${formatDateTime(resets)}`)
+    expect(within(notice() as HTMLElement).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/devices#providers")
+    // The relative time moves on by itself, read again every half minute: in
+    // the second half of the 20th minute before the reset, the last reading
+    // was within it.
+    await advance(resets - serverNow() - 19.5 * 60_000)
+    expect(notice()?.textContent).toContain("The earliest resets in 20 minutes.")
+    await act(() => i18n.changeLanguage("zh-CN"))
+    expect(notice()?.textContent).toBe("能运行 Fable 5.2 的提供方都已用完额度。最早 20 分钟后重置。打开模型提供方")
+    await act(() => i18n.changeLanguage("en"))
+  })
+
+  it("takes a used-up quota and its reset time from the stream", async () => {
+    const state = seedState()
+    addQueueDemo(state)
+    const { control, watchSession } = scriptedStream()
+    await renderSession("/p/circus/s/queue-full", { state, wrapClient: withSessions(() => ({ watchSession })) })
+    expect(reason()).toBe("provider_full")
+    const resets = serverNow() + 5 * 60 * 60_000 + 30 * 60_000
+    act(() => control.push(queueEvent("quota_exhausted", { resets_at_unix_ms: String(resets) })))
+    await advance(10)
+    expect(reason()).toBe("quota_exhausted")
+    expect(notice()?.textContent).toBe(
+      "Every provider that can run Opus 5.5 has used up its quota. The earliest resets in 5 hours. Open Providers",
+    )
+    expect(notice()!.querySelector("[title]")!.getAttribute("title")).toBe(`Earliest reset: ${formatDateTime(resets)}`)
   })
 
   it("keeps a reason that arrived while a read was under way", async () => {

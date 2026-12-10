@@ -163,7 +163,7 @@ func (a *daemonAgentTest) call(req *pb.AgentRequest) *pb.AgentReply {
 
 func (a *daemonAgentTest) createRequest(name, prompt string) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Prompt: prompt, Model: providertest.Model, ProviderId: a.h.providerID,
+		Name: name, Prompt: prompt, Model: providertest.Model,
 	}}}
 }
 
@@ -446,10 +446,10 @@ func (s *daemonAgentStack) testOperations(t *testing.T) {
 		t.Fatalf("List after first turn = %v", entries)
 	}
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
-	if providers := a.call(usage).GetProviders().GetProviders(); len(providers) != 1 ||
-		providers[0].GetProviderId() != a.h.providerID || !providers[0].GetOnline() ||
-		!slices.ContainsFunc(providers[0].GetModels(), func(m *pb.OfferedModel) bool { return m.GetModelId() == providertest.Model }) || len(providers[0].GetUsage().GetWindows()) == 0 {
-		t.Fatalf("Usage = %v", providers)
+	if entries := a.call(usage).GetUsage().GetEntries(); !slices.ContainsFunc(entries, func(m *pb.AgentReply_Usage_Entry) bool {
+		return m.GetModelId() == providertest.Model && m.GetAgent() == pb.AgentKind_AGENT_KIND_CLAUDE_CODE && len(m.GetWindows()) != 0
+	}) {
+		t.Fatalf("Usage = %v", entries)
 	}
 
 	requireAgentOK(t, a.send(name, "normal follow-up", false))
@@ -537,11 +537,12 @@ func (s *daemonAgentStack) testBusyLimit(t *testing.T) {
 	parent, err := a.main.api.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: a.main.id}))
 	must(t, err)
 	providertest.HoldWorkerSlot(ctx, t, a.main.api, s.h.base, spare, parent.Msg.GetProjectId())
-	// Each preparation finishes, but its first turn remains queued while
-	// the only eligible worker is busy.
+	const spareModel = "spare-model"
+	providertest.Report(ctx, t, s.h.st, user, spare.Identity.ID, provider, spareModel)
+	// The requested model is offered by the worker whose slot is occupied.
 	for i := range store.MaxBusyAgents {
 		req := a.createRequest(fmt.Sprintf("queued-agent-%d", i), "waiting for an eligible worker")
-		req.GetCreate().ProviderId = provider
+		req.GetCreate().Model = spareModel
 		created := a.create(req)
 		if info := created.GetAgent(); info.GetPreparing() || info.GetBranch() != "agent/"+req.GetCreate().GetName() {
 			t.Fatalf("queued agent workspace = %v", info)

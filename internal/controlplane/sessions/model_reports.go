@@ -44,7 +44,7 @@ func (c *Conn) receiveModelsReport(rid uint64, r *pb.ModelsReport) string {
 		}
 	}
 	c.s.unlock()
-	if previous := pending[id]; previous.config > config {
+	if pending[id].config > config {
 		return "older provider configuration"
 	}
 	models := providers.StoreModels(r.GetModels())

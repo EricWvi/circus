@@ -353,7 +353,7 @@ function SessionRow({
   const stateTitle = () => {
     const state = t(`status.${s.state}`)
     if (s.state !== "queued" || s.queueReason === "unspecified") return state
-    return t("session.queue.stateWithReason", { state, reason: queueReasonText(s.queueReason) })
+    return t("session.queue.stateWithReason", { state, reason: queueReasonText(s.queueReason, undefined, s.queueResetsAtUnixMs) })
   }
 
   const content = (

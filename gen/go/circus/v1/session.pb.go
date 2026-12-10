@@ -400,15 +400,17 @@ const (
 	// never gets it (its worker shares the device's machine). Applies to
 	// remote Claude Code sessions and remote Codex agents.
 	QueueReason_QUEUE_REASON_DEVICE_OFFLINE QueueReason = 12
-	// An agent (AgentInfo.provider_id): no online worker that may run it
-	// uses the agent's provider for its agent kind, or that provider no
-	// longer offers the session's model or its secrets cannot be decrypted.
-	// For Codex, test eligibility in the configured mode and only on the
-	// pinned worker once chosen. This includes a ChatGPT provider that is
-	// not logged in or Codex no longer offering the effort.
-	// QUEUE_REASON_PROVIDER_FULL when the provider's max_sessions sessions
-	// hold leases.
-	QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE QueueReason = 13
+	// Every provider that could otherwise run the session (a worker online
+	// with it, offering the model, secrets readable) has a usage window that
+	// applies to the session's model (ProviderUsage.Window: account-wide, or
+	// per-model with a matching model_match) that is rejected or at
+	// utilization 1 and whose reset time is still ahead (D141). A window with
+	// an unknown reset time (zero) never excludes. queue_resets_at_unix_ms
+	// says when the earliest of the excluding windows resets; the scheduler
+	// evaluates the session again then (in its periodic scan, at most about
+	// 30 seconds late). Checked after PROVIDER_SECRETS_UNREADABLE and before
+	// PROVIDER_FULL.
+	QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED QueueReason = 14
 )
 
 // Enum value maps for QueueReason.
@@ -425,7 +427,7 @@ var (
 		10: "QUEUE_REASON_WORKERS_FULL",
 		11: "QUEUE_REASON_RESTORING",
 		12: "QUEUE_REASON_DEVICE_OFFLINE",
-		13: "QUEUE_REASON_PROVIDER_UNAVAILABLE",
+		14: "QUEUE_REASON_QUOTA_EXHAUSTED",
 	}
 	QueueReason_value = map[string]int32{
 		"QUEUE_REASON_UNSPECIFIED":                 0,
@@ -439,7 +441,7 @@ var (
 		"QUEUE_REASON_WORKERS_FULL":                10,
 		"QUEUE_REASON_RESTORING":                   11,
 		"QUEUE_REASON_DEVICE_OFFLINE":              12,
-		"QUEUE_REASON_PROVIDER_UNAVAILABLE":        13,
+		"QUEUE_REASON_QUOTA_EXHAUSTED":             14,
 	}
 )
 
@@ -743,6 +745,8 @@ const (
 	// session's queue_reason changed. payload_json:
 	// {"queue_reason":"<lower-case name without prefix>"}, for example
 	// {"queue_reason":"provider_full"}; "unspecified" when it cleared.
+	// With quota_exhausted it also has
+	// "resets_at_unix_ms":"<int64>" (Session.queue_resets_at_unix_ms).
 	SessionEvent_KIND_QUEUE SessionEvent_Kind = 20
 	// The control plane sends this ephemeral event (seq 0) when the
 	// session's worker_disconnected_at_unix_ms changes. Its payload_json
@@ -938,10 +942,10 @@ type SessionConfig struct {
 	// alias. A worker runs the session only with a provider whose
 	// worker_models entry for that worker lists it (OfferedModel; Codex also
 	// checks the effort), and starts the CLI with it as is (Claude Code:
-	// --model <id>). Otherwise main sessions queue with
-	// QUEUE_REASON_MODEL_UNAVAILABLE and agents with
-	// QUEUE_REASON_PROVIDER_UNAVAILABLE. Main sessions use the model from the
-	// last SendMessage that named one; an agent's model is fixed at creation.
+	// --model <id>). Otherwise the session queues with
+	// QUEUE_REASON_MODEL_UNAVAILABLE (main sessions and agents alike). Main
+	// sessions use the model from the last SendMessage that named one; an
+	// agent's model is fixed at creation and decides its agent kind.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// Claude SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
 	// refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
@@ -1101,7 +1105,9 @@ type Session struct {
 	// Limits scheduling to this worker. Empty permits scheduling on eligible
 	// workers of the user under SessionConfig.local and the provider's
 	// placement rules. The first Codex lease fixes this field for all later
-	// acquisitions. Its rollout stays on that worker, including across
+	// acquisitions, and with it the lease's provider (the thread's rollout
+	// lives under that provider's CODEX_HOME): while the pinned worker uses
+	// another Codex provider the session queues with QUEUE_REASON_NO_PROVIDER. Its rollout stays on that worker, including across
 	// restarts. If the recorded thread's rollout is lost, the agent becomes
 	// read-only (ReleaseLease.REASON_CODEX_THREAD_LOST).
 	PinnedWorkerId string `protobuf:"bytes,9,opt,name=pinned_worker_id,json=pinnedWorkerId,proto3" json:"pinned_worker_id,omitempty"`
@@ -1126,6 +1132,10 @@ type Session struct {
 	// UNSPECIFIED until the scheduler next evaluates the session. Changes
 	// are announced live with KIND_QUEUE events.
 	QueueReason QueueReason `protobuf:"varint,16,opt,name=queue_reason,json=queueReason,proto3,enum=circus.v1.QueueReason" json:"queue_reason,omitempty"`
+	// With QUEUE_REASON_QUOTA_EXHAUSTED: when the earliest of the excluding
+	// usage windows resets (D141); zero otherwise. Kept in memory and
+	// announced with queue_reason.
+	QueueResetsAtUnixMs int64 `protobuf:"varint,29,opt,name=queue_resets_at_unix_ms,json=queueResetsAtUnixMs,proto3" json:"queue_resets_at_unix_ms,omitempty"`
 	// Nonzero from the close time of the last connection of the lease holder's
 	// boot. The worker can resume the lease until it expires, 40 to 60 seconds
 	// after the disconnect. The mark clears when the lease is bound to an
@@ -1354,6 +1364,13 @@ func (x *Session) GetQueueReason() QueueReason {
 	return QueueReason_QUEUE_REASON_UNSPECIFIED
 }
 
+func (x *Session) GetQueueResetsAtUnixMs() int64 {
+	if x != nil {
+		return x.QueueResetsAtUnixMs
+	}
+	return 0
+}
+
 func (x *Session) GetWorkerDisconnectedAtUnixMs() int64 {
 	if x != nil {
 		return x.WorkerDisconnectedAtUnixMs
@@ -1441,11 +1458,6 @@ func (x *Session) GetAgent() *AgentInfo {
 // AgentInfo is what an agent session has beyond a session (D131).
 type AgentInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The provider the main session chose (AgentRequest.Create.provider_id).
-	// Fixed: the agent runs only on a worker that uses this provider for its
-	// agent kind, never on another; while none can, it stays queued with
-	// QUEUE_REASON_PROVIDER_UNAVAILABLE or QUEUE_REASON_PROVIDER_FULL.
-	ProviderId string `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	// The agent's working directory on the session's device: its worktree
 	// "<top>/.circus/worktrees/<name>", or, with shared_directory, the main
 	// session's start directory. Also the agent's SessionConfig.cwds entry.
@@ -1506,13 +1518,6 @@ func (x *AgentInfo) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AgentInfo.ProtoReflect.Descriptor instead.
 func (*AgentInfo) Descriptor() ([]byte, []int) {
 	return file_circus_v1_session_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *AgentInfo) GetProviderId() string {
-	if x != nil {
-		return x.ProviderId
-	}
-	return ""
 }
 
 func (x *AgentInfo) GetPath() string {
@@ -3624,7 +3629,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04fast\x18\b \x01(\bR\x04fast\x1a/\n" +
 	"\x03Cwd\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
-	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xad\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xe3\n" +
 	"\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
@@ -3644,7 +3649,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x124\n" +
 	"\x16pending_approval_count\x18\r \x01(\rR\x14pendingApprovalCount\x128\n" +
 	"\tworkspace\x18\x0e \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x129\n" +
-	"\fqueue_reason\x18\x10 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12B\n" +
+	"\fqueue_reason\x18\x10 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x124\n" +
+	"\x17queue_resets_at_unix_ms\x18\x1d \x01(\x03R\x13queueResetsAtUnixMs\x12B\n" +
 	"\x1eworker_disconnected_at_unix_ms\x18\x11 \x01(\x03R\x1aworkerDisconnectedAtUnixMs\x126\n" +
 	"\x06ledger\x18\x12 \x01(\v2\x1e.circus.v1.SessionLedgerStatusR\x06ledger\x12*\n" +
 	"\x11lease_provider_id\x18\x13 \x01(\tR\x0fleaseProviderId\x12&\n" +
@@ -3664,10 +3670,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x10\n" +
 	"\fSTATE_BROKEN\x10\x05\x12\x13\n" +
-	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xcd\x02\n" +
-	"\tAgentInfo\x12\x1f\n" +
-	"\vprovider_id\x18\x01 \x01(\tR\n" +
-	"providerId\x12\x12\n" +
+	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xbf\x02\n" +
+	"\tAgentInfo\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x1f\n" +
 	"\vbase_commit\x18\x04 \x01(\tR\n" +
@@ -3677,7 +3681,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x13shutdown_at_unix_ms\x18\a \x01(\x03R\x10shutdownAtUnixMs\x12(\n" +
 	"\x04fast\x18\t \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12*\n" +
 	"\x11codex_thread_lost\x18\n" +
-	" \x01(\bR\x0fcodexThreadLostJ\x04\b\b\x10\t\"\xa6\x01\n" +
+	" \x01(\bR\x0fcodexThreadLostJ\x04\b\x01\x10\x02J\x04\b\b\x10\tR\vprovider_id\"\xa6\x01\n" +
 	"\tFastState\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.circus.v1.FastState.StateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"O\n" +
@@ -3887,7 +3891,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x1bKEEPALIVE_STOP_REASON_LIMIT\x10\x01\x12(\n" +
 	"$KEEPALIVE_STOP_REASON_PREFIX_CHANGED\x10\x02\x12 \n" +
 	"\x1cKEEPALIVE_STOP_REASON_MISSED\x10\x03\x12.\n" +
-	"*KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE\x10\x04*\xf0\x03\n" +
+	"*KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE\x10\x04*\x94\x04\n" +
 	"\vQueueReason\x12\x1c\n" +
 	"\x18QUEUE_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aQUEUE_REASON_PROVIDER_FULL\x10\x01\x12,\n" +
@@ -3900,8 +3904,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x19QUEUE_REASON_WORKERS_FULL\x10\n" +
 	"\x12\x1a\n" +
 	"\x16QUEUE_REASON_RESTORING\x10\v\x12\x1f\n" +
-	"\x1bQUEUE_REASON_DEVICE_OFFLINE\x10\f\x12%\n" +
-	"!QUEUE_REASON_PROVIDER_UNAVAILABLE\x10\r\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
+	"\x1bQUEUE_REASON_DEVICE_OFFLINE\x10\f\x12 \n" +
+	"\x1cQUEUE_REASON_QUOTA_EXHAUSTED\x10\x0e\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03\"\x04\b\r\x10\r*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*!QUEUE_REASON_PROVIDER_UNAVAILABLE*y\n" +
 	"\fApprovalKind\x12\x1d\n" +
 	"\x19APPROVAL_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12APPROVAL_KIND_TOOL\x10\x01\x12\x1a\n" +

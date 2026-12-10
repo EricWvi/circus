@@ -40,6 +40,10 @@ const expected = {
 
 export type ReplyOf<C extends SessionOp["case"]> = ReplyValues[(typeof expected)[C]];
 
+export function isProviderCapacityRejection(code: Code): boolean {
+  return code === Code.PROVIDER_FULL || code === Code.PROVIDER_EXHAUSTED;
+}
+
 /** The lease is gone: Fenced on the current connection. */
 export class FencedError extends Error {
   override name = "FencedError";

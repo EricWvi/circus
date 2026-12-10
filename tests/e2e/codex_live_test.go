@@ -34,7 +34,6 @@ func TestCodexLiveAgent(t *testing.T) {
 	)
 	var log scriptLog
 	defer log.check(t)
-	var providerID string
 	ready := make(chan struct{})
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		select {
@@ -53,7 +52,7 @@ func TestCodexLiveAgent(t *testing.T) {
 			return fakemodel.Text("I delegated to Codex.")
 		case r.HasTool(tool):
 			return fakemodel.Tools(fakemodel.Use(callID, tool, map[string]any{
-				"name": name, "prompt": prompt, "provider": providerID, "model": model, "effort": "low",
+				"name": name, "prompt": prompt, "model": model, "effort": "low",
 			}))
 		case r.HasTool("ToolSearch"):
 			return fakemodel.Tools(fakemodel.Use("toolu_find_codex_create", "ToolSearch", map[string]any{"query": "select:" + tool}))
@@ -84,7 +83,7 @@ func TestCodexLiveAgent(t *testing.T) {
 	if !agentRuns(installed) {
 		t.Fatalf("Codex did not install from the test registry: %v", installed)
 	}
-	providerID = createCodexAPIProvider(t, s.provs, key)
+	providerID := createCodexAPIProvider(t, s.provs, key)
 	selectCodexProvider(t, s.machines, workerID, providerID)
 	testwait.For(t, func() bool {
 		res, err := s.provs.GetProvider(s.ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: providerID}))

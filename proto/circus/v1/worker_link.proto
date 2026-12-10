@@ -108,7 +108,8 @@ message WorkerUplink {
 // is telemetry: one-way, best effort, never blocking a session. (What the
 // provider's models resolve to travels in ModelsReport.)
 //
-// Worker: send it on every rate_limit_event that carries unified windows.
+// Worker: send it on every rate_limit_event that carries account windows
+// (see ProviderUsage for the windows it carries).
 // Send it only while the link is connected; never queue, retry or wait for
 // it; a report the link cannot take now is dropped. Building it never delays
 // a turn.
@@ -171,6 +172,8 @@ message ModelsReport {
   // At most 32, distinct by model_id (OfferedModel rules). Empty: offers
   // nothing with this provider.
   repeated OfferedModel models = 4;
+  reserved 5;
+  reserved "usage";
 }
 
 // CodexProviderReport carries provider state without a session lease: the
@@ -815,17 +818,22 @@ message SessionRequest {
 // unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
 // effort, a ChatGPT provider's binding and login state, and the worker's
 // machine and session pin in the same transaction; a mismatch is also
-// PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin.
-// A provider whose max_sessions sessions already hold leases is Rejected
-// PROVIDER_FULL; either leaves the session
+// PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin and
+// the provider pin; a later one whose provider is not the pinned one is
+// also PROVIDER_UNAVAILABLE.
+// A provider with a usage window that excludes the session's model
+// (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
+// same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
+// offered from an older view. A provider whose max_sessions sessions
+// already hold leases is Rejected PROVIDER_FULL; any of these leaves the
+// session
 // queued with its queue_reason. The lease records that provider: it counts
 // toward the provider's max_sessions, and GetLaunchEnv uses it, until the
 // lease is released, revoked or expires. Choosing another provider for the
 // worker's agent leaves held leases alone; it applies from the next
 // acquisition. A model or effort change (SendMessage) never revokes a
-// lease: the worker switches the running CLI in place. An agent
-// (AgentInfo.provider_id) is offered only to workers whose chosen provider
-// is the agent's; any other is Rejected PROVIDER_UNAVAILABLE.
+// lease: the worker switches the running CLI in place. Agents are gated
+// exactly as main sessions are (D141: no fixed provider).
 message AcquireLease {
   // Set whenever the worker holds no local state for the session (no epoch,
   // local_seq or batch_seq counters, no pushed-input set). A holder's fresh
@@ -1479,6 +1487,12 @@ message SessionReply {
       // TakeInputs: the user's transcripts are at the user's cap. Nothing
       // was taken; release, and the session queues until space is freed.
       CODE_STORAGE_FULL = 12;
+      // AcquireLease: a usage window of the provider excludes the session's
+      // model until it resets (QUEUE_REASON_QUOTA_EXHAUSTED). Nothing was
+      // written; handled as PROVIDER_FULL (the session stays queued and is
+      // offered again when the scheduler sees another provider or the
+      // reset).
+      CODE_PROVIDER_EXHAUSTED = 13;
     }
   }
   // At most 25.5 MiB with every cap reached. state carries every section
@@ -2089,10 +2103,16 @@ message AgentRequest {
   }
   // Creates the agent and gives it its first message. In one transaction
   // the control plane checks the name (format and availability in the project;
-  // Rejected INVALID or NAME_TAKEN), the provider (owned by the user and
-  // offers model, else PROVIDER_UNAVAILABLE), effort for that provider's
-  // kind and model (SessionConfig.effort, else INVALID), and the busy limit.
-  // The agent takes its kind from the provider and shares the main session's
+  // Rejected INVALID or NAME_TAKEN), the model (D141: some provider of the
+  // user offers it on a live worker, Provider.worker_models, else
+  // MODEL_UNAVAILABLE, whose message tells the main session to look at
+  // the usage tool), effort for that kind and model (SessionConfig.effort, else
+  // INVALID), and the busy limit. The agent's kind is the kind of the
+  // providers offering the model (Claude Code and Codex model ids do not
+  // overlap; if both kinds offer it, Claude Code). The agent has no fixed
+  // provider: it is scheduled exactly as a main session is, so the
+  // scheduler picks the provider for each lease (usage windows, cache
+  // affinity, load). It shares the main session's
   // project, user and default_device. Keepalive is off, preparing is set,
   // and the prompt is held as its first input (shown as from the main
   // session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
@@ -2101,10 +2121,9 @@ message AgentRequest {
   // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
   // directory, the project's setup_script), only while that device is
   // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-  // is removed). Placement follows SessionConfig.local and uses only
-  // workers assigned to the chosen provider for this kind. A prepared
+  // is removed). Placement follows SessionConfig.local. A prepared
   // remote agent queues with QUEUE_REASON_DEVICE_OFFLINE if the device
-  // disconnects. Provider capacity uses PROVIDER_FULL.
+  // disconnects; otherwise it queues with a main session's reasons.
   //
   // Create answers when the preparation ends, or 10 minutes after it
   // began with Created.preparing set (it continues; see AgentInfo).
@@ -2116,10 +2135,10 @@ message AgentRequest {
     string name = 1;
     // The first message, 1 byte to 256 KiB.
     string prompt = 2;
-    // A Provider.provider_id of the user.
-    string provider_id = 3;
-    // Required: a model id one of the provider's live workers offers
-    // (Provider.worker_models).
+    reserved 3;
+    reserved "provider_id";
+    // Required: a model id a provider of the user offers on a live worker
+    // (Provider.worker_models); it decides the agent's kind.
     string model = 4;
     // SessionConfig.effort; "" for the CLI's default.
     string effort = 5;
@@ -2182,9 +2201,16 @@ message AgentRequest {
     // From an earlier Transcript of the same turn.
     string page_token = 3;
   }
-  // The user's providers of any supported agent kind, with their models
-  // and usage windows, for choosing the agent's provider, model and effort.
-  message Usage {}
+  // The usage tool (D141): the models a new agent can run, per agent kind and
+  // model, each with the usage of the provider the scheduler would give it
+  // now, for choosing the agent's model, effort and how many agents to
+  // create. Providers are not shown: the scheduler picks them. Answered
+  // with AgentReply.Usage.
+  message Usage {
+    // Only these agent kinds, distinct and not UNSPECIFIED (else INVALID);
+    // empty: every kind.
+    repeated AgentKind agents = 1;
+  }
   // The main session's agents, shut down ones included, newest first: for
   // a main session that lost track of them (after a compaction, say).
   message List {}
@@ -2222,11 +2248,13 @@ message AgentReply {
     Rejected rejected = 3;
     Created created = 10;
     Transcript transcript = 11;
-    Providers providers = 12;
     Agents agents = 13;
     Team team = 14;
     PeerSent peer_sent = 15;
+    Usage usage = 16;
   }
+  reserved 12;
+  reserved "providers";
   message Ok {}
   message Rejected {
     Code code = 1;
@@ -2246,7 +2274,8 @@ message AgentReply {
       // The session is an agent.
       CODE_NOT_ALLOWED = 5;
       CODE_NAME_TAKEN = 6;
-      CODE_PROVIDER_UNAVAILABLE = 7;
+      // Create: no provider of the user offers the model on a live worker.
+      CODE_MODEL_UNAVAILABLE = 7;
       CODE_DEVICE_UNAVAILABLE = 8;
       CODE_PREPARATION_FAILED = 9;
       // The target is READ_ONLY: shut down, or its transcript is full.
@@ -2287,7 +2316,8 @@ message AgentReply {
       string model = 5;
       string effort = 6;
       AgentInfo agent = 7;
-      // Provider.name of agent.provider_id.
+      // Provider.name of the provider of the agent's current lease
+      // (Session.lease_provider_id); empty while it holds no lease.
       string provider_name = 8;
       uint64 turn_count = 9;
       TurnOutcome last_turn_outcome = 10;
@@ -2297,7 +2327,7 @@ message AgentReply {
       // agent.fast ("on", "off", "cooldown", "unknown" while unset), with
       // " (REASON)" when the reason is not empty.
       bool fast = 13;
-      // The agent's SessionConfig.agent, derived from its provider.
+      // The agent's SessionConfig.agent, derived from its model.
       AgentKind agent_kind = 14;
     }
   }
@@ -2374,25 +2404,35 @@ message AgentReply {
       HOLD_REASON_PEER_TURN_LIMIT = 3;
     }
   }
-  message Providers {
-    repeated Entry providers = 1; // At most 64.
+  // The usage tool's answer.
+  message Usage {
+    // One per (agent kind, model) that a provider of the user offers on a
+    // live worker (Provider.worker_models), in AgentKind order, then by the
+    // first provider and worker offering it (provider id, worker id order);
+    // only the kinds Usage.agents names. At most 128.
+    repeated Entry entries = 1;
     message Entry {
-      string provider_id = 1;
-      // Provider.name.
-      string name = 2;
-      reserved 3, 9;
-      reserved "codex_catalog";
-      // The models its live workers offer with it (Provider.worker_models),
-      // distinct by model_id, first kept in worker id order.
-      repeated OfferedModel models = 10;
-      uint32 max_sessions = 4;
-      // Sessions holding leases with it now.
-      uint32 leased_sessions = 5;
-      // A connected worker can use it for the agent kind, ignoring lease
-      // capacity. A ChatGPT provider requires LOGGED_IN on its bound worker.
-      bool online = 6;
-      ProviderUsage usage = 7;
-      Provider.Kind kind = 8;
+      AgentKind agent = 1;
+      // A real model id (OfferedModel.model_id).
+      string model_id = 2;
+      // OfferedModel.display_name of the first offering it; may be empty.
+      string display_name = 3;
+      // Codex: the efforts the picked provider's worker offers for the
+      // model (all offering ones' union when exhausted). Claude Code:
+      // empty, every SessionConfig.effort value is accepted.
+      repeated string efforts = 4;
+      // The usage windows of the provider the scheduler would pick now for
+      // a new agent of the calling main session with this model (no cache
+      // affinity, no pin, the same placement, exclusion and preference
+      // rules, read only), those that apply to the model; empty when that
+      // provider has none (an API endpoint, say). With exhausted, the
+      // windows of the provider whose exclusion ends first.
+      repeated ProviderUsage.Window windows = 5;
+      // Every provider that could run it is excluded by a usage window
+      // (QUEUE_REASON_QUOTA_EXHAUSTED's rule): a new agent would queue
+      // until resets_at_unix_ms, the earliest reset among them.
+      bool exhausted = 6;
+      int64 resets_at_unix_ms = 7;
     }
   }
 }

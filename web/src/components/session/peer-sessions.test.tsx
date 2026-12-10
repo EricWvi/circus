@@ -389,22 +389,18 @@ describe("a session_read card", () => {
 })
 
 describe("an agent_create card", () => {
-  const create = (provider: string) =>
-    call("agent_create", { name: "codex-probe", prompt: "Read README.md.", provider, model: "gpt-5.6-luna", effort: "low" }, { output: "Agent codex-probe created." })
   const choice = () => screen.getByText("Agent").parentElement!.textContent
 
-  it("names the provider the worker's tool got by id", async () => {
-    await renderInView(<ToolCall event={create("provider-anthropic")} />)
-    // The providers load.
+  it("names the model and effort it chose, and no provider: agents have none of their own", async () => {
+    await renderInView(
+      <ToolCall
+        event={call("agent_create", { name: "codex-probe", prompt: "Read README.md.", model: "gpt-5.6-luna", effort: "low" }, { output: "Agent codex-probe created." })}
+      />,
+    )
     await advance(50)
-    expect(choice()).toContain("Anthropic · gpt-5.6-luna · low")
-    expect(choice()).not.toContain("provider-anthropic")
-  })
-
-  it("shows the id of a provider it doesn't know", async () => {
-    await renderInView(<ToolCall event={create("01a253eb-d6da-7e3e-91d2-aa2ee1dafa93")} />)
-    await advance(50)
-    expect(choice()).toContain("01a253eb-d6da-7e3e-91d2-aa2ee1dafa93 · gpt-5.6-luna · low")
+    expect(choice()).toContain("codex-probe")
+    expect(choice()).toContain("gpt-5.6-luna · low")
+    expect(choice()).not.toContain("Anthropic")
   })
 })
 

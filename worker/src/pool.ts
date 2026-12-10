@@ -11,7 +11,7 @@ import { isKeepaliveHoldNudge, receivedAt } from "./link/hints.js";
 import type { Logger } from "./log.js";
 import type { CliProcessesPort } from "./process.js";
 import { CodexSessionRunner, type CodexRunnerDeps } from "./runner/codex.js";
-import { Semaphore, sleep, type LinkPort } from "./runner/ops.js";
+import { Semaphore, isProviderCapacityRejection, sleep, type LinkPort } from "./runner/ops.js";
 import { SessionRunner, type RunnerDeps, type RunnerEnd } from "./runner/runner.js";
 
 /** What the pool needs of a runner (tests substitute their own). */
@@ -428,8 +428,9 @@ export class SessionPool {
         // wait UNAVAILABLE_BACKOFF_MS, so a control plane that keeps offering
         // it anyway costs one refusal per wait, not a loop.
         if (code === Code.PROVIDER_UNAVAILABLE) this.#waitUnavailable(id);
-        // PROVIDER_FULL: the provider's other sessions hold its leases; it is offered again later.
-        if (code !== Code.NOT_OFFERED && code !== Code.READ_ONLY && code !== Code.DELETING && code !== Code.STORAGE_FULL && code !== Code.PROVIDER_FULL) {
+        // Sessions that hit capacity or quota stay queued for a later offer.
+        if (code !== Code.NOT_OFFERED && code !== Code.READ_ONLY && code !== Code.DELETING && code !== Code.STORAGE_FULL &&
+          !isProviderCapacityRejection(code)) {
           this.#log.warn("AcquireLease rejected", { session_id: id, code: Code[code] ?? code, error: message.slice(0, 512) });
         }
         return undefined;

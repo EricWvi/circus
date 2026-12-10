@@ -55,10 +55,10 @@ message SessionConfig {
   // alias. A worker runs the session only with a provider whose
   // worker_models entry for that worker lists it (OfferedModel; Codex also
   // checks the effort), and starts the CLI with it as is (Claude Code:
-  // --model <id>). Otherwise main sessions queue with
-  // QUEUE_REASON_MODEL_UNAVAILABLE and agents with
-  // QUEUE_REASON_PROVIDER_UNAVAILABLE. Main sessions use the model from the
-  // last SendMessage that named one; an agent's model is fixed at creation.
+  // --model <id>). Otherwise the session queues with
+  // QUEUE_REASON_MODEL_UNAVAILABLE (main sessions and agents alike). Main
+  // sessions use the model from the last SendMessage that named one; an
+  // agent's model is fixed at creation and decides its agent kind.
   string model = 3;
   // Claude SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
   // refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
@@ -192,7 +192,9 @@ message Session {
   // Limits scheduling to this worker. Empty permits scheduling on eligible
   // workers of the user under SessionConfig.local and the provider's
   // placement rules. The first Codex lease fixes this field for all later
-  // acquisitions. Its rollout stays on that worker, including across
+  // acquisitions, and with it the lease's provider (the thread's rollout
+  // lives under that provider's CODEX_HOME): while the pinned worker uses
+  // another Codex provider the session queues with QUEUE_REASON_NO_PROVIDER. Its rollout stays on that worker, including across
   // restarts. If the recorded thread's rollout is lost, the agent becomes
   // read-only (ReleaseLease.REASON_CODEX_THREAD_LOST).
   string pinned_worker_id = 9;
@@ -219,6 +221,10 @@ message Session {
   // UNSPECIFIED until the scheduler next evaluates the session. Changes
   // are announced live with KIND_QUEUE events.
   QueueReason queue_reason = 16;
+  // With QUEUE_REASON_QUOTA_EXHAUSTED: when the earliest of the excluding
+  // usage windows resets (D141); zero otherwise. Kept in memory and
+  // announced with queue_reason.
+  int64 queue_resets_at_unix_ms = 29;
   // Nonzero from the close time of the last connection of the lease holder's
   // boot. The worker can resume the lease until it expires, 40 to 60 seconds
   // after the disconnect. The mark clears when the lease is bound to an
@@ -319,11 +325,11 @@ message Session {
 
 // AgentInfo is what an agent session has beyond a session (D131).
 message AgentInfo {
-  // The provider the main session chose (AgentRequest.Create.provider_id).
-  // Fixed: the agent runs only on a worker that uses this provider for its
-  // agent kind, never on another; while none can, it stays queued with
-  // QUEUE_REASON_PROVIDER_UNAVAILABLE or QUEUE_REASON_PROVIDER_FULL.
-  string provider_id = 1;
+  // An agent has no fixed provider (D141): it is scheduled exactly as a
+  // main session is, and Session.lease_provider_id names the provider of
+  // its current lease.
+  reserved 1;
+  reserved "provider_id";
   // The agent's working directory on the session's device: its worktree
   // "<top>/.circus/worktrees/<name>", or, with shared_directory, the main
   // session's start directory. Also the agent's SessionConfig.cwds entry.
@@ -494,15 +500,21 @@ enum QueueReason {
   // never gets it (its worker shares the device's machine). Applies to
   // remote Claude Code sessions and remote Codex agents.
   QUEUE_REASON_DEVICE_OFFLINE = 12;
-  // An agent (AgentInfo.provider_id): no online worker that may run it
-  // uses the agent's provider for its agent kind, or that provider no
-  // longer offers the session's model or its secrets cannot be decrypted.
-  // For Codex, test eligibility in the configured mode and only on the
-  // pinned worker once chosen. This includes a ChatGPT provider that is
-  // not logged in or Codex no longer offering the effort.
-  // QUEUE_REASON_PROVIDER_FULL when the provider's max_sessions sessions
-  // hold leases.
-  QUEUE_REASON_PROVIDER_UNAVAILABLE = 13;
+  // Agents had a fixed provider and a reason of their own; since D141 they
+  // queue with the same reasons as main sessions.
+  reserved 13;
+  reserved "QUEUE_REASON_PROVIDER_UNAVAILABLE";
+  // Every provider that could otherwise run the session (a worker online
+  // with it, offering the model, secrets readable) has a usage window that
+  // applies to the session's model (ProviderUsage.Window: account-wide, or
+  // per-model with a matching model_match) that is rejected or at
+  // utilization 1 and whose reset time is still ahead (D141). A window with
+  // an unknown reset time (zero) never excludes. queue_resets_at_unix_ms
+  // says when the earliest of the excluding windows resets; the scheduler
+  // evaluates the session again then (in its periodic scan, at most about
+  // 30 seconds late). Checked after PROVIDER_SECRETS_UNREADABLE and before
+  // PROVIDER_FULL.
+  QUEUE_REASON_QUOTA_EXHAUSTED = 14;
 }
 
 // SessionEvent is the user-facing view, not the authoritative transcript.
@@ -596,6 +608,8 @@ message SessionEvent {
     // session's queue_reason changed. payload_json:
     // {"queue_reason":"<lower-case name without prefix>"}, for example
     // {"queue_reason":"provider_full"}; "unspecified" when it cleared.
+    // With quota_exhausted it also has
+    // "resets_at_unix_ms":"<int64>" (Session.queue_resets_at_unix_ms).
     KIND_QUEUE = 20;
     // The control plane sends this ephemeral event (seq 0) when the
     // session's worker_disconnected_at_unix_ms changes. Its payload_json

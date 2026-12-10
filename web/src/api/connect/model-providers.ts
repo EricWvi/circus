@@ -57,6 +57,8 @@ const toUsage = (usage: ProtoProviderUsage): ProviderUsage => ({
     status: statuses[w.status] ?? "unspecified",
     codexLimitId: w.codexLimitId,
     durationMinutes: w.durationMinutes,
+    modelScoped: w.modelScoped,
+    modelMatch: w.modelMatch,
   })),
 })
 

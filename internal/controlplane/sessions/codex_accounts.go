@@ -358,7 +358,7 @@ func (s *Service) LogoutCodex(ctx context.Context, user, provider string) error 
 				s.finishCodexLogout(provider, op, ErrCodexTimeout)
 			}
 			s.unlock()
-			s.codexProviderChanged(user)
+			s.providerStateChanged(user)
 		}
 	}()
 	select {
@@ -516,7 +516,7 @@ func (c *Conn) completeCodexCommand(ctx context.Context, provider string, l *cod
 		locked = false
 	}
 	if applied && err == nil {
-		s.codexProviderChanged(c.userID)
+		s.providerStateChanged(c.userID)
 	}
 }
 
@@ -531,7 +531,7 @@ func validCodexChallenge(c *pb.CodexAccountUpdate_DeviceCode) bool {
 
 // Wake queued sessions for observations and account operations without
 // asking workers to rediscover the same configuration.
-func (s *Service) codexProviderChanged(user string) {
+func (s *Service) providerStateChanged(user string) {
 	s.mu.Lock()
 	defer s.unlock()
 	s.provEpoch++

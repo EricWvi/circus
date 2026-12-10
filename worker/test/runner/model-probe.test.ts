@@ -1,6 +1,6 @@
 import type { ModelInfo, Query } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
-import { SessionReply_LaunchEnvSchema, WorkerEvent_ProvidersWanted_WantSchema } from "@circus/proto/circus/v1/worker_link_pb";
+import { SessionReply_LaunchEnvSchema, WorkerEvent_ProvidersWanted_WantSchema, type ModelsReport } from "@circus/proto/circus/v1/worker_link_pb";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -33,7 +33,7 @@ function setup(t: TestContext, spawnMode?: "live" | "record-failure") {
   const supportedModels = vi.fn(async (): Promise<ModelInfo[]> => [model("gateway-opus[1m]")]);
   const close = vi.fn();
   const query = vi.fn<QueryFactory>(() => ({ supportedModels, close }) as unknown as Query);
-  const reportModels = vi.fn(() => true);
+  const reportModels = vi.fn((_report: ModelsReport) => true);
   const warn = vi.fn();
   const spawner = vi.fn(() => () => { throw new Error("Unexpected real spawn"); });
   const confirmExit = vi.fn(async (_id: string) => {});
@@ -77,12 +77,14 @@ test.for(["", "2.1.329"])("skips the installed version and probes for reported v
   expect(existsSync(options.cwd!)).toBe(false);
   expect(await prompt[Symbol.asyncIterator]().next()).toEqual({ done: true, value: undefined });
   expect(h.supportedModels).toHaveBeenCalledOnce();
+  expect(h.supportedModels).toHaveBeenCalledBefore(h.close);
   expect(h.close).toHaveBeenCalledOnce();
   expect(h.confirmExit).toHaveBeenCalledExactlyOnceWith(basename(options.cwd!));
   expect(h.reportModels).toHaveBeenCalledWith(expect.objectContaining({
     providerId: "claude", providerUpdatedAtUnixMs: 1n, agentVersion: CLAUDE_CODE_VERSION,
     models: [expect.objectContaining({ modelId: "gateway-opus[1m]", displayName: "Gateway Opus" })],
   }));
+  expect(h.reportModels.mock.lastCall?.[0]).not.toHaveProperty("usage");
 });
 
 test("coalesces repeats and waits for a superseded probe's process to exit before starting the newest one", async (t) => {

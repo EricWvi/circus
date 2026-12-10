@@ -64,7 +64,6 @@ func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexT
 	var log scriptLog
 	t.Cleanup(func() { log.check(t) })
 	ready := make(chan struct{})
-	var provider string
 	s := newClaudeStack(t, fakemodel.Options{Main: func(r *fakemodel.Request) *fakemodel.Response {
 		select {
 		case <-ready:
@@ -110,7 +109,7 @@ func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexT
 			return fakemodel.Text("I delegated to Codex.")
 		case r.HasTool(tool):
 			return fakemodel.Tools(fakemodel.Use(callID, tool, map[string]any{
-				"name": nativeCodexName, "prompt": nativeInitial, "provider": provider, "model": nativeCodexModel, "effort": "low",
+				"name": nativeCodexName, "prompt": nativeInitial, "model": nativeCodexModel, "effort": "low",
 			}))
 		case r.HasTool("ToolSearch"):
 			return fakemodel.Tools(fakemodel.Use("toolu_find_agent_create", "ToolSearch", map[string]any{"query": "select:" + tool}))
@@ -164,7 +163,7 @@ func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexT
 		return strings.HasPrefix(modelURL, "http://127.0.0.1:") && strings.HasSuffix(modelURL, "/v1")
 	})
 
-	provider = createCodexAPIProvider(t, s.provs, "fixture-key")
+	provider := createCodexAPIProvider(t, s.provs, "fixture-key")
 	home := filepath.Join(dataDir, "circus", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(provider))))
 	config := fmt.Sprintf(`model_provider = "fixture"
 web_search = "disabled"

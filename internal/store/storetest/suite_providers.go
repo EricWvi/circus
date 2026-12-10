@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +18,7 @@ func newProvider(id, user, name string) store.Provider {
 		ID: id, UserID: user, Name: name, Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI,
 		Scheme:  store.ProviderSchemeXAPIKey,
 		BaseURL: "https://api.example.com", FableModel: "fable-x", OpusModel: "model", KeyLast4: "abcd", Secrets: []byte("sealed-" + id),
-		EnvNames: []string{"FOO", "BAR"}, EnvLast4: []string{"1234", ""}, CreatedAt: t0, UpdatedAt: t0,
+		EnvNames: []string{"FOO", "BAR"}, EnvLast4: []string{"1234", ""}, CreatedAt: t0, UpdatedAt: t0, CredentialVersion: t0,
 	}
 }
 
@@ -106,6 +107,7 @@ func testProviders(t *testing.T, b Backend) {
 	must(t, err)
 	want := read(q, 0)
 	want.CreatedAt = t0
+	want.CredentialVersion = t0 + 5
 	mustEqual(t, "updated", got, want)
 	// Stale.
 	mustIs(t, errOf(s.UpdateProvider(ctx, "u1", q, ptr(t0))), store.ErrProviderStale)
@@ -318,10 +320,17 @@ func testProviderReports(t *testing.T, b Backend) {
 	u := store.ProviderUsage{ObservedAt: t0 + 10, Windows: []store.UsageWindow{
 		{Name: "five_hour", Utilization: 0.25, ResetsAt: t0 + 3600_000, Status: store.UsageAllowed},
 		{Name: "seven_day", Utilization: 1, Status: store.UsageAllowedWarning},
+		{Name: "model_", ModelScoped: true, DurationMinutes: 10080},
 	}}
 	stored, err := s.SetProviderUsage(ctx, "p1", u)
 	must(t, err)
 	mustEqual(t, "stored", stored, true)
+	fable := store.UsageWindow{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", DurationMinutes: 10080, Utilization: 0.4}
+	second := store.ProviderUsage{ObservedAt: u.ObservedAt, Windows: append(slices.Clone(u.Windows[:2]), fable)}
+	stored, err = s.SetProviderUsage(ctx, "p1", second)
+	must(t, err)
+	mustEqual(t, "second scope stored", stored, true)
+	u.Windows = append(second.Windows, u.Windows[2])
 	older := store.ProviderUsage{ObservedAt: t0 + 9, Windows: []store.UsageWindow{{Name: "five_hour", Utilization: 0.5}}}
 	stored, err = s.SetProviderUsage(ctx, "p1", older)
 	must(t, err)
@@ -330,25 +339,51 @@ func testProviderReports(t *testing.T, b Backend) {
 	same := store.ProviderUsage{ObservedAt: t0 + 10, Windows: []store.UsageWindow{{Name: "five_hour", Utilization: 0.3, Status: store.UsageRejected}}}
 	stored, err = s.SetProviderUsage(ctx, "p1", same)
 	must(t, err)
-	mustEqual(t, "same time replaces", []any{stored, getProvider(t, s, "u1", "p1", t0).Usage}, []any{true, &same})
+	want := same
+	want.Windows = append(want.Windows, u.Windows[2:]...)
+	mustEqual(t, "same time replaces account windows and keeps scoped windows", []any{stored, getProvider(t, s, "u1", "p1", t0).Usage}, []any{true, &want})
+	next := store.ProviderUsage{ObservedAt: t0 + 11}
+	for i := range store.MaxUsageWindows - 1 {
+		next.Windows = append(next.Windows, store.UsageWindow{Name: fmt.Sprintf("account_%d", i)})
+	}
+	next.Windows = append(next.Windows, store.UsageWindow{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", Utilization: 0.8})
+	stored, err = s.SetProviderUsage(ctx, p.ID, next)
+	must(t, err)
+	mustEqual(t, "new scoped window replaces old and cap drops older scopes", []any{stored, getProvider(t, s, "u1", "p1", t0).Usage}, []any{true, &next})
+	unchanged, err := s.UpdateProvider(ctx, p.UserID, p, nil)
+	must(t, err)
+	mustEqual(t, "a no-op update preserves usage", unchanged.Usage, &next)
 
 	q := newProvider("p1", "u1", "Renamed")
 	q.UpdatedAt = t0 + 30
 	got, err := s.UpdateProvider(ctx, "u1", q, nil)
 	must(t, err)
-	mustEqual(t, "configuration change keeps usage", got.Usage, &same)
+	mustEqual(t, "renaming preserves usage", got.Usage, &next)
+	mustEqual(t, "renaming preserves credential version", got.CredentialVersion, p.CredentialVersion)
+	got.MaxSessions, got.OpusModel = 3, "another-model"
+	got, err = s.UpdateProvider(ctx, "u1", got, nil)
+	must(t, err)
+	mustEqual(t, "capacity and alias edits preserve usage", got.Usage, &next)
+	mustEqual(t, "capacity and alias edits preserve credential version", got.CredentialVersion, p.CredentialVersion)
+	got.BaseURL = "https://other.example.com"
+	got, err = s.UpdateProvider(ctx, "u1", got, nil)
+	must(t, err)
+	mustEqual(t, "endpoint change clears usage", got.Usage, (*store.ProviderUsage)(nil))
+	mustEqual(t, "endpoint change advances credential version", got.CredentialVersion > p.CredentialVersion, true)
 	mustIs(t, errOf(s.SetProviderUsage(ctx, "nope", u)), store.ErrNotFound)
 	for name, bad := range map[string]store.ProviderUsage{
-		"no time":    {Windows: u.Windows},
-		"over one":   {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: 1.01}}},
-		"negative":   {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: -0.1}}},
-		"name":       {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "Five"}}},
-		"empty name": {ObservedAt: 1, Windows: []store.UsageWindow{{}}},
-		"long name":  {ObservedAt: 1, Windows: []store.UsageWindow{{Name: strings.Repeat("a", store.MaxUsageWindowNameBytes+1)}}},
-		"twice":      {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a"}, {Name: "a"}}},
-		"status":     {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Status: "other"}}},
-		"reset":      {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", ResetsAt: -1}}},
-		"too many":   {ObservedAt: 1, Windows: make([]store.UsageWindow, store.MaxUsageWindows+1)},
+		"no time":        {Windows: u.Windows},
+		"over one":       {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: 1.01}}},
+		"negative":       {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: -0.1}}},
+		"name":           {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "Five"}}},
+		"empty name":     {ObservedAt: 1, Windows: []store.UsageWindow{{}}},
+		"long name":      {ObservedAt: 1, Windows: []store.UsageWindow{{Name: strings.Repeat("a", store.MaxUsageWindowNameBytes+1)}}},
+		"unscoped match": {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", ModelMatch: "fable"}}},
+		"long match":     {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", ModelScoped: true, ModelMatch: strings.Repeat("é", 33)}}},
+		"twice":          {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a"}, {Name: "a"}}},
+		"status":         {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Status: "other"}}},
+		"reset":          {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", ResetsAt: -1}}},
+		"too many":       {ObservedAt: 1, Windows: make([]store.UsageWindow, store.MaxUsageWindows+1)},
 	} {
 		if _, err := s.SetProviderUsage(ctx, "p1", bad); !isInvalid(err) {
 			t.Fatalf("usage %s: %v", name, err)
@@ -743,22 +778,19 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	last.Model = ptr("codex-model")
 	mustIs(t, errOf(s.SubmitInput(ctx, last)), store.ErrModelQueueFull)
 
-	// The child names a fixed provider which does not offer "model",
-	// even though the seed provider offers it on w1.
-	fixed := newProvider("fixed", sess.UserID, "Fixed")
-	fixed.OpusModel = "fixed-model"
-	createProvider(t, s, fixed)
+	// A child with an offered model has the same ordinary queue capacity
+	// as a main session.
 	child := sess
-	child.ID, child.Name, child.ClaudeSessionID = "fixed-child", "fixed-child", "fixed-claude"
+	child.ID, child.Name, child.ClaudeSessionID = "child", "child", "child-claude"
 	child.ClientRequestID, child.ParentSessionID, child.Model = "", sess.ID, "model"
-	child.AgentInfo = store.AgentInfo{ProviderID: fixed.ID, Preparing: true}
+	child.AgentInfo = store.AgentInfo{Preparing: true}
 	made, err := s.CreateSession(ctx, child, nil, 10)
 	must(t, err)
 	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
-	for i := range store.MaxOpenInputs - 1 {
+	for i := range store.MaxOpenInputs {
 		must(t, errOf(s.SubmitInput(ctx, newInput(child.ID, i+1))))
 	}
-	mustIs(t, errOf(s.SubmitInput(ctx, newInput(child.ID, store.MaxOpenInputs))), store.ErrModelQueueFull)
+	mustIs(t, errOf(s.SubmitInput(ctx, newInput(child.ID, store.MaxOpenInputs+1))), store.ErrLimit)
 
 	last.Model = ptr("model")
 	must(t, errOf(s.SubmitInput(ctx, last)))
@@ -978,4 +1010,37 @@ func testProviderOwnLeaseAndExpired(t *testing.T, b Backend) {
 	useProvider(t, s, "w1", baseProvider)
 	mustIs(t, s.DeleteProvider(ctx, "u1", "p1", t0+2), store.ErrProviderInUse)
 	must(t, s.DeleteProvider(ctx, "u1", "p1", t0+1+ttl))
+}
+
+func testProviderQuotaLeaseGate(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seedBare(t, s)
+	p := createProvider(t, s, newProvider("p1", "u1", "Prod"))
+	useProvider(t, s, "w1", p.ID)
+	reportModels(t, s, p, "w1", "model", "claude-fable")
+	main := newSession("main", f)
+	must(t, errOf(s.CreateSession(ctx, main, nil, 10)))
+	child := newSession("child", f)
+	child.Name, child.ParentSessionID, child.ClientRequestID = "child", main.ID, ""
+	child.Model, child.AgentInfo = "claude-fable", store.AgentInfo{Preparing: true}
+	made, err := s.CreateSession(ctx, child, nil, 10)
+	must(t, err)
+	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+	reset := t0 + 1_000
+	stored, err := s.SetProviderUsage(ctx, p.ID, store.ProviderUsage{ObservedAt: t0, Windows: []store.UsageWindow{
+		{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", ResetsAt: reset, Status: store.UsageRejected},
+	}})
+	must(t, err)
+	mustEqual(t, "usage stored", stored, true)
+	mustIs(t, errOf(s.AcquireLease(ctx, leaseReq(child.ID, "w1", "b1", "c1", t0))), store.ErrProviderExhausted)
+	l, err := s.GetLease(ctx, child.ID)
+	must(t, err)
+	mustEqual(t, "refusal left lease untouched", l, store.Lease{SessionID: child.ID})
+	mainLease, err := s.AcquireLease(ctx, leaseReq(main.ID, "w1", "b1", "c1", t0))
+	must(t, err)
+	mustEqual(t, "unrelated model acquired", mainLease.Lease.ProviderID, p.ID)
+	after, err := s.AcquireLease(ctx, leaseReq(child.ID, "w1", "b1", "c1", reset))
+	must(t, err)
+	mustEqual(t, "agent acquired at reset", after.Lease.ProviderID, p.ID)
 }

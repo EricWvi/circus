@@ -149,7 +149,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	var shutdownSession store.Session
 	var shutdownLease store.Lease
 	run := a.cfg.Store.Tx
-	if req.GetRead() != nil || req.GetList() != nil || req.GetTeam() != nil {
+	if req.GetRead() != nil || req.GetList() != nil || req.GetUsage() != nil || req.GetTeam() != nil {
 		run = a.cfg.Store.ReadTx
 	}
 	err := run(ctx, func(ctx context.Context, tx store.Ops) error {
@@ -162,7 +162,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 		case *pb.AgentRequest_List_:
 			result, err = a.listAgents(ctx, tx, parent, fence.Now)
 		case *pb.AgentRequest_Usage_:
-			result, err = a.agentUsage(ctx, tx, parent, fence.Now)
+			result, err = a.agentUsage(ctx, tx, parent, op.Usage, fence.Now, rid, limit)
 		case *pb.AgentRequest_Read_:
 			result, err = a.readSession(ctx, tx, parent, op.Read, fence.Now)
 		case *pb.AgentRequest_Team_:
@@ -311,7 +311,7 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 		}
 		for _, row := range rows {
 			e := &pb.AgentReply_Agents_Entry{Name: row.Name, SessionId: row.ID, State: protoState(row.State), Model: row.Model,
-				Effort: row.Effort, Agent: sessions.ProtoAgentInfo(row), ProviderName: names[row.AgentInfo.ProviderID],
+				Effort: row.Effort, Agent: sessions.ProtoAgentInfo(row), ProviderName: names[row.LeaseProviderID],
 				TurnCount: uint64(row.TurnCount), LastTurnOutcome: protoOutcome(row.LastTurnOutcome),
 				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt, Fast: row.Fast, AgentKind: sessions.AgentKindProto(row.Agent)}
 			if row.State == store.SessionQueued {
@@ -328,24 +328,112 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 	return &pb.AgentReply{Result: &pb.AgentReply_Agents_{Agents: agents}}, nil
 }
 
-func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent store.Session, now int64) (*pb.AgentReply, error) {
-	ps, err := tx.ListProviders(ctx, parent.UserID, now)
+type liveAgentModel struct {
+	sessions.AgentModel
+	displayName string
+	providerID  string
+	workerID    string
+	efforts     []string
+}
+
+func (a *AgentService) liveAgentModels(ctx context.Context, tx store.Ops, user string, now int64) ([]store.Provider, []liveAgentModel, error) {
+	ps, err := tx.ListProviders(ctx, user, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	online, err := a.cfg.Sessions.OnlineWorkers(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	slices.SortFunc(ps, func(a, b store.Provider) int { return strings.Compare(a.ID, b.ID) })
+	var models []liveAgentModel
+	for _, kind := range []store.AgentKind{store.AgentClaudeCode, store.AgentCodex} {
+		for _, p := range ps {
+			if store.AgentKind(p.Kind) != kind {
+				continue
+			}
+			for _, row := range providers.ProtoWorkerModels(p, online) {
+				for _, model := range row.GetModels() {
+					models = append(models, liveAgentModel{
+						AgentModel: sessions.AgentModel{Kind: kind, Model: model.GetModelId()}, displayName: model.GetDisplayName(),
+						providerID: p.ID, workerID: row.GetWorkerId(), efforts: model.GetSupportedEfforts(),
+					})
+				}
+			}
+		}
+	}
+	return ps, models, nil
+}
+
+func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent store.Session, req *pb.AgentRequest_Usage, now int64, rid uint64, limit int) (*pb.AgentReply, error) {
+	kinds := make(map[pb.AgentKind]bool)
+	for _, kind := range req.GetAgents() {
+		if kinds[kind] || kind != pb.AgentKind_AGENT_KIND_CLAUDE_CODE && kind != pb.AgentKind_AGENT_KIND_CODEX {
+			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "agents must list distinct supported agent kinds"}
+		}
+		kinds[kind] = true
+	}
+	ps, live, err := a.liveAgentModels(ctx, tx, parent.UserID, now)
 	if err != nil {
 		return nil, err
 	}
-	online, err := a.cfg.Sessions.OnlineWorkers(ctx, parent.UserID)
+	offerings := make(map[sessions.AgentModel][]liveAgentModel)
+	var models []sessions.AgentModel
+	for _, m := range live {
+		if len(kinds) != 0 && !kinds[sessions.AgentKindProto(m.Kind)] {
+			continue
+		}
+		if len(offerings[m.AgentModel]) == 0 {
+			models = append(models, m.AgentModel)
+		}
+		offerings[m.AgentModel] = append(offerings[m.AgentModel], m)
+	}
+	placements, err := a.cfg.Sessions.PreviewAgentPlacements(ctx, tx, parent, ps, models[:min(128, len(models))], now)
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.AgentReply_Providers{}
+	usage := make(map[string]*store.ProviderUsage, len(ps))
 	for _, p := range ps {
-		e := &pb.AgentReply_Providers_Entry{ProviderId: p.ID, Name: p.Name, Models: providers.ProtoModelUnion(p, online),
-			MaxSessions: uint32(p.MaxSessions), LeasedSessions: uint32(p.LeasedSessions), Usage: providers.ProtoUsage(p.Usage),
-			Kind: providers.ProtoKind(p.Kind)}
-		e.Online = a.cfg.Sessions.ProviderOnline(p)
-		out.Providers = append(out.Providers, e)
+		usage[p.ID] = p.Usage
 	}
-	return &pb.AgentReply{Result: &pb.AgentReply_Providers_{Providers: out}}, nil
+	out := &pb.AgentReply_Usage{}
+	reply := &pb.AgentReply{Result: &pb.AgentReply_Usage_{Usage: out}}
+	envelope := &pb.WorkerDownlink{RequestId: rid, Payload: &pb.WorkerDownlink_AgentReply{AgentReply: reply}}
+	for i, place := range placements {
+		m := models[i]
+		offers := offerings[m]
+		entry := &pb.AgentReply_Usage_Entry{Agent: sessions.AgentKindProto(m.Kind), ModelId: m.Model,
+			DisplayName: offers[0].displayName, Exhausted: place.ResetsAt != 0, ResetsAtUnixMs: place.ResetsAt}
+		if m.Kind == store.AgentCodex {
+			for _, o := range offers {
+				if entry.Exhausted {
+					for _, effort := range o.efforts {
+						if !slices.Contains(entry.Efforts, effort) {
+							entry.Efforts = append(entry.Efforts, effort)
+						}
+					}
+				} else if o.providerID == place.ProviderID && o.workerID == place.WorkerID {
+					entry.Efforts = o.efforts
+					break
+				}
+			}
+		}
+		if u := usage[place.ProviderID]; u != nil {
+			applying := store.ProviderUsage{ObservedAt: u.ObservedAt}
+			for _, w := range u.Windows {
+				if w.AppliesTo(m.Model) {
+					applying.Windows = append(applying.Windows, w)
+				}
+			}
+			entry.Windows = providers.ProtoUsage(&applying).GetWindows()
+		}
+		out.Entries = append(out.Entries, entry)
+		if _, err := wire.Charge(envelope, limit); err != nil {
+			out.Entries = out.Entries[:i]
+			break
+		}
+	}
+	return reply, nil
 }
 
 func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fence store.Fence, create *pb.AgentRequest_Create, onDelivery *func(bool)) *pb.AgentReply {
@@ -385,27 +473,26 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 				return err
 			}
 		}
-		provider, err := tx.GetProvider(ctx, userID, create.GetProviderId(), now)
-		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "provider does not offer this model"}
-		}
+		ps, models, err := a.liveAgentModels(ctx, tx, userID, now)
 		if err != nil {
 			return err
 		}
-		workersOnline, err := a.cfg.Sessions.OnlineWorkers(ctx, userID)
-		if err != nil {
-			return err
+		var kind store.AgentKind
+		effort := create.GetEffort()
+		for _, m := range models {
+			if m.Model == create.GetModel() {
+				kind = m.Kind
+				break
+			}
 		}
-		workers := slices.DeleteFunc(slices.Clone(provider.WorkerIDs), func(worker string) bool { return !workersOnline[worker] })
-		if !provider.OffersAny(create.GetModel(), workers) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "provider does not offer this model"}
+		if kind == "" {
+			return agentRejection{pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE, "no live worker offers this model; call the usage tool to see available models"}
 		}
-		kind := store.AgentKind(provider.Kind)
-		if !store.ValidAgentEffort(kind, create.GetEffort()) ||
-			!slices.ContainsFunc(workers, func(worker string) bool {
-				return provider.OffersOn(worker, create.GetModel(), create.GetEffort())
+		if !store.ValidAgentEffort(kind, effort) || kind == store.AgentCodex && effort != "" &&
+			!slices.ContainsFunc(models, func(m liveAgentModel) bool {
+				return m.Kind == kind && m.Model == create.GetModel() && slices.Contains(m.efforts, effort)
 			}) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "effort is unavailable for this provider and model"}
+			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "effort is unavailable for this model"}
 		}
 		permissionMode := ""
 		if kind == store.AgentClaudeCode {
@@ -424,18 +511,16 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if err != nil {
 			return err
 		}
-		var local bool
-		if kind == store.AgentCodex {
-			local, err = placeCodexAgent(ctx, tx, device, provider, create.GetModel(), create.GetEffort())
-			if err != nil {
-				return err
-			}
+		placements, err := a.cfg.Sessions.PreviewAgentPlacements(ctx, tx, parent, ps,
+			[]sessions.AgentModel{{Kind: kind, Model: create.GetModel(), Effort: effort}}, now)
+		if err != nil {
+			return err
 		}
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
-			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: kind, Local: local,
+			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: kind, Local: placements[0].Local,
 			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: permissionMode,
-			AgentInfo: store.AgentInfo{ProviderID: provider.ID, Preparing: true},
+			AgentInfo: store.AgentInfo{Preparing: true},
 		}, nil, store.DefaultMaxSessionsPerUser)
 		if err != nil {
 			return err
@@ -531,33 +616,4 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 func agentCallID() (string, error) {
 	id, err := newID()
 	return fmt.Sprintf("agent-prep-%s", id), err
-}
-
-// placeCodexAgent selects the execution mode before the workspace preparation
-// starts. The first lease selects the worker within that mode.
-func placeCodexAgent(ctx context.Context, tx store.Ops, device store.Identity, provider store.Provider, model, effort string) (bool, error) {
-	if device.MachineID == "" {
-		return false, nil
-	}
-	if provider.Credential == store.ProviderCredentialCodexChatGPT {
-		worker, err := tx.GetIdentity(ctx, store.KindWorker, provider.CodexWorkerID)
-		if errors.Is(err, store.ErrNotFound) {
-			return false, nil
-		}
-		return err == nil && worker.DeletedAt == 0 && worker.UserID == device.UserID && worker.MachineID == device.MachineID && provider.OffersOn(worker.ID, model, effort), err
-	}
-	workers, err := tx.ListMachineWorkers(ctx, device.UserID, device.MachineID)
-	if err != nil {
-		return false, err
-	}
-	for _, worker := range workers {
-		agents, err := tx.ListWorkerAgents(ctx, worker.ID)
-		if err != nil {
-			return false, err
-		}
-		if agent, ok := agents.Get(store.AgentCodex); ok && agent.Runs() && agent.ProviderID == provider.ID && provider.OffersOn(worker.ID, model, effort) {
-			return true, nil
-		}
-	}
-	return false, nil
 }

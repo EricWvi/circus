@@ -15,13 +15,13 @@ const (
 
 var ErrSessionNameTaken = errors.New("store: session name is already taken in this project")
 
-// AgentInfo holds the fixed provider and the lifecycle and workspace of a child session.
+// AgentInfo holds the lifecycle and workspace of a child session.
 type AgentInfo struct {
-	ProviderID, Path, Branch, BaseCommit string
-	SharedDirectory, Preparing           bool
-	ShutdownAt                           int64
-	Fast                                 *FastState
-	CodexThreadLost                      bool
+	Path, Branch, BaseCommit   string
+	SharedDirectory, Preparing bool
+	ShutdownAt                 int64
+	Fast                       *FastState
+	CodexThreadLost            bool
 }
 
 // FastMode is the mode reported by the CLI. Values match the wire enum.

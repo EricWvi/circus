@@ -456,3 +456,136 @@ func TestReportReceiptOrderAcrossConnections(t *testing.T) {
 		t.Fatal("the last receipt did not win for usage")
 	}
 }
+
+func TestQuotaReportsMergeAcrossWorkers(t *testing.T) {
+	f := newFixture(t)
+	p := f.stored(baseProvider)
+	clients := []*wc.Client{f.dial(0, "fable"), f.dial(1, "opus")}
+	ids := []string{"fable", "opus"}
+	epochs := make([]uint64, len(ids))
+	for i, id := range ids {
+		f.workerModels(p, i, "m", "claude-fable", "claude-opus")
+		ev := f.attach(clients[i], 2)
+		f.session(id, i)
+		f.setModel(id, "claude-"+id)
+		offerTo(t, ev, id)
+		epochs[i] = acquire(t, clients[i], id)
+	}
+	gate := newWriterGate(t, f.svc)
+	gate.arm()
+	f.sendReport(clients[0], ids[0], epochs[0], 100, usageOf(window("five_hour", 0.1)))
+	wait.Recv(t, gate.entered)
+	reset := ms(f) + 60_000
+	fable := &circusv1.ProviderUsage_Window{Name: "model_fable", ModelScoped: true, ModelMatch: "claude-fable",
+		Utilization: 1, ResetsAtUnixMs: reset}
+	opus := &circusv1.ProviderUsage_Window{Name: "model_opus", ModelScoped: true, ModelMatch: "claude-opus",
+		Utilization: 0.2, ResetsAtUnixMs: reset}
+	f.sendReport(clients[0], ids[0], epochs[0], 200, usageOf(window("five_hour", 0.2), fable))
+	f.sendReport(clients[1], ids[1], epochs[1], 200, usageOf(window("five_hour", 0.4), opus))
+	// Coalescing another report from B keeps its model window and advances
+	// only the account snapshot.
+	f.sendReport(clients[1], ids[1], epochs[1], 300, usageOf(window("seven_day", 0.3)))
+	gate.release()
+	wait.For(t, func() bool { return gate.finished() >= 2 })
+	u := f.stored(p.ID).Usage
+	if u == nil || len(u.Windows) != 3 || u.Windows[0].Name != "seven_day" ||
+		u.Windows[1].Name != "model_opus" || u.Windows[2].Name != "model_fable" {
+		t.Fatalf("merged windows = %+v", u)
+	}
+	// An account-only event in a later batch leaves committed model
+	// windows in place and replaces the committed account set.
+	f.sendReport(clients[0], ids[0], epochs[0], 400, usageOf(window("five_hour", 0.5)))
+	wait.For(t, func() bool { return gate.finished() >= 3 })
+	committed := f.stored(p.ID).Usage
+	if committed == nil || len(committed.Windows) != 3 || committed.Windows[0].Name != "five_hour" ||
+		committed.Windows[1] != u.Windows[1] || committed.Windows[2] != u.Windows[2] {
+		t.Fatalf("account-only event lost model windows: %+v", committed)
+	}
+	f.session("waiting", -1)
+	f.setModel("waiting", "claude-fable")
+	f.waitReason("waiting", quotaExhausted)
+}
+
+func TestQuotaReportsUseProviderCredentialVersion(t *testing.T) {
+	for _, change := range []string{"token", "endpoint"} {
+		t.Run(change, func(t *testing.T) { testQuotaReportCredentialChange(t, change) })
+	}
+}
+
+func testQuotaReportCredentialChange(t *testing.T, change string) {
+	f := newFixture(t)
+	box := f.cfg.Secrets
+	secrets, err := box.Seal("oauth", providers.Secrets{Key: "sk-ant-oat01-fake"})
+	must(t, err)
+	p, err := f.st.CreateProvider(t.Context(), store.Provider{ID: "oauth", Name: "Subscription", UserID: f.user.ID,
+		Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialOAuth, Secrets: secrets,
+		CreatedAt: ms(f), UpdatedAt: ms(f)})
+	must(t, err)
+	f.workerModels(p, 0, "m")
+	f.use(p.ID, 0)
+	c := f.dial(0, "reporter")
+	ev := f.attach(c, 3)
+	f.session("old", 0)
+	f.input("old", "go", store.InputNormal)
+	offerTo(t, ev, "old")
+	epoch := acquire(t, c, "old")
+	before := f.lease("old")
+	if before.ProviderCredentialVersion != p.CredentialVersion {
+		t.Fatalf("lease credential version = %d, want %d", before.ProviderCredentialVersion, p.CredentialVersion)
+	}
+	gate := newWriterGate(t, f.svc)
+	window := &circusv1.ProviderUsage_Window{Name: "five_hour", Utilization: 1, ResetsAtUnixMs: ms(f) + time.Hour.Milliseconds()}
+	f.sendReport(c, "old", epoch, 100, usageOf(window))
+	wait.For(t, func() bool { return gate.finished() == 1 })
+	for i, edit := range []func(*store.Provider){
+		func(p *store.Provider) { p.Name = "Renamed subscription" },
+		func(p *store.Provider) { p.MaxSessions = 3 },
+	} {
+		prior := p.UpdatedAt
+		usage := f.stored(p.ID).Usage
+		edit(&p)
+		p = f.update(p)
+		if p.UpdatedAt <= prior || p.CredentialVersion != before.ProviderCredentialVersion ||
+			p.Usage == nil || !slices.Equal(p.Usage.Windows, usage.Windows) || p.Usage.ObservedAt != usage.ObservedAt {
+			t.Fatalf("metadata update lost usage or changed its version: %+v", p.Usage)
+		}
+		at := int64(120 + 30*i)
+		// The old lease stays authoritative through a metadata edit.
+		f.sendReport(c, "old", epoch, at, usageOf(window))
+		wait.For(t, func() bool { return gate.finished() == i+2 })
+		if got := f.stored(p.ID).Usage; got == nil || got.ObservedAt != reportClockStart+at {
+			t.Fatalf("report after metadata edit %d = %+v", i, got)
+		}
+	}
+	f.workerModels(p, 0, "m")
+	f.session("waiting", 0)
+	f.input("waiting", "go", store.InputNormal)
+	f.waitReason("waiting", quotaExhausted)
+
+	switch change {
+	case "token":
+		p.Secrets, err = box.Seal(p.ID, providers.Secrets{Key: "sk-ant-oat01-replacement"})
+		must(t, err)
+	case "endpoint":
+		p.Credential, p.Scheme, p.BaseURL = store.ProviderCredentialAPI, store.ProviderSchemeXAPIKey, "https://api.example.test"
+	}
+	p = f.update(p)
+	if p.CredentialVersion <= before.ProviderCredentialVersion || p.Usage != nil {
+		t.Fatalf("account update kept the old version or usage: %d, %+v", p.CredentialVersion, p.Usage)
+	}
+	f.workerModels(p, 0, "m")
+	f.svc.ProvidersChanged(f.user.ID)
+	offerTo(t, ev, "waiting")
+	acquire(t, c, "waiting")
+	f.sendReport(c, "old", epoch, 200, usageOf(window))
+	wait.For(t, func() bool { return gate.finished() == 4 })
+	if got := f.stored(p.ID).Usage; got != nil {
+		t.Fatalf("superseded lease repopulated usage: %+v", got)
+	}
+	window = &circusv1.ProviderUsage_Window{Name: "five_hour", Utilization: 0.2}
+	f.sendReport(c, "waiting", uint64(f.lease("waiting").Epoch), 300, usageOf(window))
+	wait.For(t, func() bool { return gate.finished() == 5 })
+	if got := f.stored(p.ID).Usage; got == nil || len(got.Windows) != 1 || got.Windows[0].Utilization != 0.2 {
+		t.Fatalf("current lease report = %+v", got)
+	}
+}

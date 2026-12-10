@@ -193,34 +193,6 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			res, err = tx.AcquireLease(ctx, req)
 			return err
 		}
-		if sess.Agent == store.AgentCodex && (!own || fresh) {
-			agents, err = tx.ListWorkerAgents(ctx, c.workerID)
-			if err != nil {
-				return err
-			}
-			a, _ := agents.Get(store.AgentCodex)
-			p, err := tx.GetProvider(ctx, sess.UserID, sess.AgentInfo.ProviderID, now)
-			if errors.Is(err, store.ErrNotFound) {
-				return store.ErrProviderUnavailable
-			}
-			if err != nil {
-				return err
-			}
-			if !a.Runs() || a.ProviderID != p.ID || !c.codexLeaseAvailable(p, sess) {
-				return store.ErrProviderUnavailable
-			}
-
-		}
-		if sess.AgentInfo.ProviderID != "" && (!own || fresh) {
-			chosen, err := tx.ListWorkerAgents(ctx, c.workerID)
-			if err != nil {
-				return err
-			}
-			if agent, ok := chosen.Get(sess.Agent); !ok || agent.ProviderID != sess.AgentInfo.ProviderID {
-				agents = chosen
-				return store.ErrNoProvider
-			}
-		}
 		if ineligible {
 			notOffered = true
 			return nil
@@ -240,9 +212,15 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		// secrets open is only known here, in the same transaction.
 		// The store releases a broken session's lease on fresh acquisition.
 		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && !(own && l.KeepaliveOnly) && sess.Refusal() == nil {
+			if sess.PinnedProviderID != "" && sess.PinnedProviderID != a.ProviderID {
+				return store.ErrNoProvider
+			}
 			p, err := tx.GetProvider(ctx, sess.UserID, a.ProviderID, now)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
+			}
+			if err == nil && sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess) {
+				return store.ErrProviderUnavailable
 			}
 			if err == nil && !s.cfg.Secrets.Readable(p) {
 				unreadable = true
@@ -283,7 +261,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	if err == nil && res.Reattached && res.Lease.ConnID != priorConn {
 		s.CodexLeaseChanged(res.Session, c.workerID, c.bootID)
 	}
-	providerRefused := unreadable || errors.Is(err, store.ErrProviderUnavailable) || errors.Is(err, store.ErrProviderFull)
+	providerRefused := unreadable || errors.Is(err, store.ErrProviderUnavailable) || errors.Is(err, store.ErrProviderFull) || errors.Is(err, store.ErrProviderExhausted)
 	if (err == nil && noAgent) || providerRefused {
 		// Committed state, ordered by its revision: a stale view (of the
 		// agent or of its provider choice) stops offering the session
@@ -316,6 +294,8 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker's provider secrets cannot be decrypted"), nil
 	case errors.Is(err, store.ErrProviderUnavailable):
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker has no provider for the session's agent, or it does not offer the session's model"), nil
+	case errors.Is(err, store.ErrProviderExhausted):
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_EXHAUSTED, "this worker's provider has exhausted quota for the session's model"), nil
 	case errors.Is(err, store.ErrProviderFull):
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL, "this worker's provider is at its session limit"), nil
 	case notOffered:

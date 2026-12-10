@@ -34,7 +34,10 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "AgentReply.Team.sessions": 100,
   "AgentReply.Team.Entry.busy_agents": 8,
   "AgentReply.Team.BusyAgent.issue_numbers": 16,
-  "AgentReply.Providers.providers": 64,
+  "AgentRequest.Usage.agents": MAX_FIELDS - 2,
+  "AgentReply.Usage.entries": 128,
+  "AgentReply.Usage.Entry.windows": 16,
+  "AgentReply.Usage.Entry.efforts": 8,
   "IssueRequest.Create.depends_on": MAX_FIELDS - 2,
   "IssueRequest.Update.add_depends_on": MAX_FIELDS - 2,
   "IssueRequest.Update.remove_depends_on": MAX_FIELDS - 2,
@@ -121,6 +124,7 @@ const outboundStringLimits = new Map<string, number>(Object.entries({
   "ReportKeepalive.attempt_id": 128,
   "ReportKeepalive.message": 1024,
   "ProviderUsage.Window.name": 64,
+  "ProviderUsage.Window.model_match": 64,
   "ModelsReport.provider_id": 128,
   "ModelsReport.agent_version": 64,
   "OfferedModel.model_id": 256,
@@ -199,7 +203,7 @@ function fieldsFor(desc: DescMessage): Map<number, DescField> {
 
 function knownWireType(field: DescField): number {
   if (field.message || field.fieldKind === "map" ||
-      (field.fieldKind === "list" && field.packed && field.listKind !== "enum")) return 2;
+      (field.fieldKind === "list" && field.packed)) return 2;
   switch (field.scalar) {
     case ScalarType.STRING:
     case ScalarType.BYTES: return 2;
@@ -277,7 +281,7 @@ class Scanner extends Budget {
   #message(desc: DescMessage, bytes: Uint8Array, depth: number, offset: number, repeated?: Map<DescField, number>): number {
     this.node(depth);
     // These repeated field limits apply to each parent in the result.
-    if (desc.typeName === "circus.v1.AgentReply.Providers.Entry" ||
+    if (desc.typeName === "circus.v1.AgentReply.Usage.Entry" ||
       desc.typeName === "circus.v1.AgentReply.Team.Entry" ||
       desc.typeName === "circus.v1.AgentReply.Team.BusyAgent" ||
       desc.typeName === "circus.v1.IssueReply.BriefResult.Entry") repeated = new Map();
@@ -291,8 +295,10 @@ class Scanner extends Budget {
       const wire = tag % 8;
       requireWire(number > 0 && number <= 0x1fffffff, "invalid protobuf tag");
       const field = fields.get(number);
-      const issueNumbers = desc.typeName === "circus.v1.AgentReply.Team.BusyAgent" && field?.name === "issue_numbers";
-      this.field(1, issueNumbers ? undefined : field, repeated);
+      const packedEnum = field?.fieldKind === "list" && field.packed && field.listKind === "enum";
+      const packedVarints = wire === 2 && field?.fieldKind === "list" && field.packed &&
+        (packedEnum || field.scalar === ScalarType.UINT64);
+      if (!packedVarints) this.field(1, field, repeated);
 
       if (depth === 0 && field?.oneof) {
         requireWire(!this.#payload && wire === 2, "envelope payload multiplicity or wire type");
@@ -318,7 +324,7 @@ class Scanner extends Budget {
         requireWire(!this.#sessionOp, "multiple session operations");
         this.#sessionOp = field.name;
       }
-      const mismatched = field !== undefined && wire !== knownWireType(field);
+      const mismatched = field !== undefined && wire !== knownWireType(field) && !(packedEnum && wire === 0);
       if (mismatched && (field.message || field.fieldKind === "map" ||
         (field.fieldKind === "list" && field.listKind === "enum"))) {
         throw new ProtocolError("invalid message or repeated enum wire type");
@@ -348,11 +354,12 @@ class Scanner extends Budget {
               this.#edits.push({ start: offset + lengthStart, end: offset + begin, replacement });
               removed += childRemoved + begin - lengthStart - replacement.length;
             }
-          } else if (issueNumbers) {
+          } else if (packedVarints) {
             const values = new Cursor(bytes.subarray(begin, cursor.pos));
+            if (length === 0) this.field(1);
             while (values.pos < length) {
               values.varint(false);
-              this.repeatedField(1, field, repeated);
+              this.field(1, field, repeated);
             }
           } else if (!mismatched && field?.scalar === ScalarType.STRING) {
             requireWire(isUtf8(bytes.subarray(begin, cursor.pos)), "invalid UTF-8");
@@ -454,9 +461,9 @@ function measure(message: ReflectMessage, budget: Budget, depth: number, max: nu
     const wire = knownWireType(field);
     const tagSize = varintSize(BigInt(field.number * 8 + wire));
     if (field.fieldKind === "list" && field.packed) {
-      requireWire(field.scalar === ScalarType.UINT64, "unsupported uplink field encoding");
+      requireWire(field.listKind === "enum" || field.scalar === ScalarType.UINT64, "unsupported uplink field encoding");
       let length = 0;
-      for (const value of values) length += varintSize(BigInt(value as bigint));
+      for (const value of values) length += varintSize(BigInt(value as number | bigint));
       size += tagSize + varintSize(BigInt(length)) + length;
       requireWire(size <= max, "envelope size limit");
       continue;

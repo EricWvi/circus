@@ -72,7 +72,7 @@ func TestProviderOAuthMigration(t *testing.T) {
 	want := store.Provider{ID: "p1", UserID: "u", Name: "P1", Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI,
 		BaseURL: "https://gw.example", Scheme: store.ProviderSchemeBearer, FableModel: "f-1", OpusModel: "o-1", SonnetModel: "s-1",
 		HaikuModel: "h-1", KeyLast4: "abcd", EnvNames: []string{"FOO", "BAR"}, EnvLast4: []string{"1234", ""}, Secrets: sealed,
-		WorkerIDs: []string{"w"}, MaxSessions: 3, LeasedSessions: 1, CreatedAt: 1, UpdatedAt: 5}
+		WorkerIDs: []string{"w"}, MaxSessions: 3, LeasedSessions: 1, CreatedAt: 1, UpdatedAt: 5, CredentialVersion: 5}
 	if !reflect.DeepEqual(p1, want) || !bytes.Equal(p1.Secrets, sealed) {
 		t.Fatalf("p1 after the migration %+v\nwant %+v", p1, want)
 	}
@@ -83,7 +83,7 @@ func TestProviderOAuthMigration(t *testing.T) {
 	}
 	l, err := d.GetLease(ctx, "s")
 	must(err)
-	if l.Epoch != 4 || l.WorkerID != "w" || l.ProviderID != "p1" || l.ExpiresAt != 1000 {
+	if l.Epoch != 4 || l.WorkerID != "w" || l.ProviderID != "p1" || l.ExpiresAt != 1000 || l.ProviderCredentialVersion != 0 {
 		t.Fatalf("lease after the migration %+v", l)
 	}
 	rows, err := d.q.QueryContext(ctx, `PRAGMA foreign_key_check`)

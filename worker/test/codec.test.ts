@@ -104,20 +104,21 @@ function append(entries: { uuid?: string; json: string }[]) {
 }
 
 describe("protobuf limits", () => {
-  it("accepts aggregated offered models and limits usage windows per provider", () => {
-    const provider = (count: number) => ({
-      models: Array.from({ length: 33 }, (_, i) => ({ modelId: `model-${i}` })),
-      usage: { windows: Array.from({ length: count }, (_, i) => ({ name: `window_${i}` })) },
+  it("limits usage entries and counts windows and efforts independently for each model", () => {
+    const entry = (count: number, effortCount = 8) => ({
+      windows: Array.from({ length: count }, (_, i) => ({ name: `window_${i}` })),
+      efforts: Array<string>(effortCount).fill("high"),
     });
-    const reply = (providers: ReturnType<typeof provider>[]) => create(WorkerDownlinkSchema, {
-      requestId: 4n, payload: { case: "agentReply", value: { result: { case: "providers", value: { providers } } } },
+    const reply = (entries: ReturnType<typeof entry>[]) => create(WorkerDownlinkSchema, {
+      requestId: 4n, payload: { case: "agentReply", value: { result: { case: "usage", value: { entries } } } },
     });
     const decode = (message: ReturnType<typeof reply>) =>
       decodeEnvelope(WorkerDownlinkSchema, toBinary(WorkerDownlinkSchema, message), METADATA_BYTES);
-    const valid = reply(Array.from({ length: 5 }, () => provider(4)));
+    const valid = reply(Array.from({ length: 128 }, () => entry(16)));
     expect(decode(valid)).toEqual(valid);
-    const oversized = provider(17);
-    expect(() => decode(reply([{ ...oversized, models: [] }]))).toThrow("repeated field limit: ProviderUsage.windows");
+    expect(() => decode(reply([entry(17)]))).toThrow("repeated field limit: AgentReply.Usage.Entry.windows");
+    expect(() => decode(reply([entry(16), entry(16, 9)]))).toThrow("repeated field limit: AgentReply.Usage.Entry.efforts");
+    expect(() => decode(reply(Array.from({ length: 129 }, () => entry(0))))).toThrow("repeated field limit: AgentReply.Usage.entries");
   });
 
   it("limits a worker's ModelsReport to 32 offered models", () => {
@@ -189,7 +190,7 @@ describe("protobuf limits", () => {
     const request = (op: MessageInitShape<typeof AgentRequestSchema>["op"]) =>
       create(WorkerUplinkSchema, { requestId: 6n, payload: { case: "agent", value: { sessionId: "s", epoch: 1n, op } } });
     const prompt = "é".repeat(125 << 10);
-    const long = request({ case: "create", value: { name: "helper", prompt, providerId: "p", model: "m" } });
+    const long = request({ case: "create", value: { name: "helper", prompt, model: "m" } });
     const max = 512 << 10;
     const decoded = decodeEnvelope(WorkerUplinkSchema, encodeUplink(long, max, METADATA_BYTES), max, METADATA_BYTES);
     expect(decoded).toEqual(long);

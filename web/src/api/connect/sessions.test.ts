@@ -80,6 +80,7 @@ describe("the Connect session client", () => {
       fast: false,
       local: true,
       queueReason: "unspecified",
+      queueResetsAtUnixMs: 0,
       workerDisconnectedAtUnixMs: 0,
       leaseProviderId: "prov-1",
       leaseWorkerId: "w-1",
@@ -100,10 +101,11 @@ describe("the Connect session client", () => {
       name: "docs-sweep",
       parentSessionId: "main-1",
       state: Session_State.QUEUED,
-      queueReason: QueueReason.PROVIDER_UNAVAILABLE,
+      queueReason: QueueReason.QUOTA_EXHAUSTED,
+      queueResetsAtUnixMs: 1_765_400_000_000n,
+      leaseProviderId: "",
       config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "claude-sonnet-5-5", effort: "high", fast: true },
       agent: {
-        providerId: "prov-2",
         path: "/src/.circus/worktrees/docs-sweep",
         branch: "agent/docs-sweep",
         baseCommit: "abc",
@@ -128,9 +130,10 @@ describe("the Connect session client", () => {
       cwd: "/src/.circus/worktrees/docs-sweep",
       name: "docs-sweep",
       parentSessionId: "main-1",
-      queueReason: "provider_unavailable",
+      queueReason: "quota_exhausted",
+      queueResetsAtUnixMs: 1_765_400_000_000,
+      leaseProviderId: "",
       agentInfo: {
-        providerId: "prov-2",
         path: "/src/.circus/worktrees/docs-sweep",
         branch: "agent/docs-sweep",
         baseCommit: "abc",
@@ -143,7 +146,7 @@ describe("the Connect session client", () => {
   })
 
   it("reads an agent's fast mode, none reported or a state it doesn't know as not reported", async () => {
-    const agentInfo = { providerId: "p", path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0n }
+    const agentInfo = { path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0n }
     const listed = async (fast: { state: FastState_State; reason: string } | undefined) => {
       const agent = { ...protoSession, parentSessionId: "main-1", config: { defaultDevice: "box", cwds: [], fast: true }, agent: { ...agentInfo, fast } }
       const client = sessions({ listSessions: () => ({ sessions: [agent], nextPageToken: "" }) })
@@ -321,6 +324,7 @@ describe("the Connect session client", () => {
           { ...queued, sessionId: "s5", queueReason: QueueReason.NO_PROVIDER },
           { ...queued, sessionId: "s6", queueReason: QueueReason.MODEL_UNAVAILABLE },
           { ...queued, sessionId: "s7", queueReason: QueueReason.DEVICE_OFFLINE },
+          { ...queued, sessionId: "s8", queueReason: QueueReason.QUOTA_EXHAUSTED, queueResetsAtUnixMs: 9_000n },
         ],
         nextPageToken: "",
       }),
@@ -334,7 +338,9 @@ describe("the Connect session client", () => {
       "no_provider",
       "model_unavailable",
       "device_offline",
+      "quota_exhausted",
     ])
+    expect(list.map((s) => s.queueResetsAtUnixMs)).toEqual([0, 0, 0, 0, 0, 0, 0, 9_000])
   })
 
   it("sends a new session's model and effort in its config", async () => {

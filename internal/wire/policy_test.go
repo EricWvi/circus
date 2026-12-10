@@ -13,7 +13,7 @@ import (
 
 func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 	// codec.go charges 256 bytes/node and 64 bytes/field. Packed uint64
-	// values are each counted. Other packed kinds and maps need scanner
+	// and agent usage enum values are each counted. Other packed kinds and maps need scanner
 	// support before being added. TestRepeatedLimitsMatchSchema checks the caps.
 	seen := map[protoreflect.FullName]bool{}
 	var walk func(protoreflect.MessageDescriptor)
@@ -24,7 +24,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 		seen[d.FullName()] = true
 		for i := 0; i < d.Fields().Len(); i++ {
 			f := d.Fields().Get(i)
-			if f.IsMap() || (f.IsPacked() && f.Kind() != protoreflect.Uint64Kind) {
+			if f.IsMap() || (f.IsPacked() && f.Kind() != protoreflect.Uint64Kind && f.FullName() != "circus.v1.AgentRequest.Usage.agents") {
 				t.Errorf("update scanner cost for %s", f.FullName())
 			}
 			if f.Message() != nil {

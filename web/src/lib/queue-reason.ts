@@ -1,8 +1,10 @@
-// Why a queued session waits (Session.queue_reason), from GetSession and
-// from the ephemeral KIND_QUEUE events of its stream.
+// Why a queued session waits (Session.queue_reason, with the reset time of
+// quota_exhausted), from GetSession and from the ephemeral KIND_QUEUE
+// events of its stream.
 
 import type { QueueReason } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
+import { formatDateTime, formatTimeUntil } from "@/lib/time"
 
 const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
   "unspecified",
@@ -16,18 +18,30 @@ const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
   "storage_full",
   "workers_full",
   "restoring",
-  "provider_unavailable",
+  "quota_exhausted",
 ])
 
-/** The reason a KIND_QUEUE payload carries; one this client doesn't know reads as none. */
-export function queueReasonFromPayload(p: Record<string, unknown>): QueueReason {
-  const reason = p.queue_reason
-  return typeof reason === "string" && REASONS.has(reason as QueueReason) ? (reason as QueueReason) : "unspecified"
+/** Why a session waits, and with `quota_exhausted` when the earliest window resets (0 otherwise). */
+export interface QueueState {
+  reason: QueueReason
+  /** The server's clock; 0 when unknown or for another reason. */
+  resetsAtUnixMs: number
+}
+
+/**
+ * The reason a KIND_QUEUE payload carries, with its reset time
+ * (`resets_at_unix_ms`, an int64 as a string); a reason this client
+ * doesn't know reads as none.
+ */
+export function queueStateFromPayload(p: Record<string, unknown>): QueueState {
+  const raw = p.queue_reason
+  const reason = typeof raw === "string" && REASONS.has(raw as QueueReason) ? (raw as QueueReason) : "unspecified"
+  const resets = reason === "quota_exhausted" ? Number(p.resets_at_unix_ms) : 0
+  return { reason, resetsAtUnixMs: Number.isFinite(resets) && resets > 0 ? resets : 0 }
 }
 
 /** The latest reason the stream announced, and when it arrived (this browser's clock). */
-export interface LiveQueueReason {
-  reason: QueueReason
+export interface LiveQueueReason extends QueueState {
   receivedAtMs: number
 }
 
@@ -38,20 +52,22 @@ export interface LiveQueueReason {
  * involved; the read and the live value reach the view in the same render.
  */
 export function currentQueueReason(
-  fetched: QueueReason,
+  fetched: QueueState,
   readSentAtMs: number | undefined,
   live: LiveQueueReason | null,
-): QueueReason {
-  return live && live.receivedAtMs >= (readSentAtMs ?? 0) ? live.reason : fetched
+): QueueState {
+  return live && live.receivedAtMs >= (readSentAtMs ?? 0)
+    ? { reason: live.reason, resetsAtUnixMs: live.resetsAtUnixMs }
+    : fetched
 }
 
 /**
- * Where the user can do something about a reason: the providers or the
- * workers on the Devices page, or the Library's sessions (which free
- * storage).
+ * Where the user can do something about a reason: the providers (their
+ * limits, secrets and usage) or the workers on the Devices page, or the
+ * Library's sessions (which free storage).
  */
 export function queueReasonFix(reason: QueueReason): "providers" | "devices" | "library" | null {
-  if (reason === "provider_full" || reason === "provider_secrets_unreadable" || reason === "provider_unavailable") {
+  if (reason === "provider_full" || reason === "provider_secrets_unreadable" || reason === "quota_exhausted") {
     return "providers"
   }
   if (reason === "agent_not_installed" || reason === "no_provider") return "devices"
@@ -59,11 +75,16 @@ export function queueReasonFix(reason: QueueReason): "providers" | "devices" | "
   return null
 }
 
+/** Two sentences as one text: a space between them, none after Chinese punctuation. */
+export const joinSentences = (first: string, second: string) => (/[。！？]$/.test(first) ? first + second : `${first} ${second}`)
+
 /**
- * What the session waits for, as one sentence. `model` is the session's
- * model; undefined where it isn't known (a session list).
+ * What the session waits for, as one sentence (two for `quota_exhausted`
+ * with a reset time: when the earliest window resets, relative to `now`,
+ * the server's clock). `model` is the session's model's name; undefined
+ * where it isn't known (a session list).
  */
-export function queueReasonText(reason: QueueReason, model?: string): string {
+export function queueReasonText(reason: QueueReason, model?: string, resetsAtUnixMs = 0, now?: number): string {
   switch (reason) {
     case "provider_full":
     case "provider_secrets_unreadable":
@@ -74,8 +95,15 @@ export function queueReasonText(reason: QueueReason, model?: string): string {
     case "storage_full":
     case "workers_full":
     case "restoring":
-    case "provider_unavailable":
       return i18n.t(`session.queue.${reason}`)
+    case "quota_exhausted": {
+      const text =
+        model === undefined
+          ? i18n.t("session.queue.quota_exhaustedUnnamed")
+          : i18n.t("session.queue.quota_exhausted", { model })
+      if (resetsAtUnixMs === 0) return text
+      return joinSentences(text, i18n.t("session.queue.quotaResetsIn", { when: formatTimeUntil(resetsAtUnixMs, now) }))
+    }
     case "model_unavailable":
       return model === undefined
         ? i18n.t("session.queue.model_unavailableUnnamed")
@@ -83,4 +111,10 @@ export function queueReasonText(reason: QueueReason, model?: string): string {
     default:
       return i18n.t("session.queued")
   }
+}
+
+/** The hover text of a reason with a reset time: when the earliest window resets, as a date and time; undefined without one. */
+export function queueResetsTitle(state: QueueState): string | undefined {
+  if (state.reason !== "quota_exhausted" || state.resetsAtUnixMs === 0) return undefined
+  return i18n.t("session.queue.quotaResetsAt", { time: formatDateTime(state.resetsAtUnixMs) })
 }

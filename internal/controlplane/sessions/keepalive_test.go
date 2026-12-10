@@ -674,3 +674,46 @@ func TestKeepaliveWriteAndReportRetry(t *testing.T) {
 		t.Fatalf("retried report did not commit exactly once: %+v", s.Cache)
 	}
 }
+
+func TestKeepaliveQuotaChecks(t *testing.T) {
+	for _, staleOffer := range []bool{false, true} {
+		name := "suppresses new offer"
+		if staleOffer {
+			name = "rejects stale offer"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			c, ev, epoch := held(t, f)
+			acceptInitialInput(t, c, epoch)
+			wantOk(t, call(t, c, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
+			wantOk(t, call(t, c, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+			exhaust := func() {
+				f.putUsage(baseProvider, store.UsageWindow{Name: "model_effective", ModelScoped: true, ModelMatch: "effective-model", Utilization: 1, ResetsAt: ms(f) + time.Hour.Milliseconds()})
+			}
+			if !staleOffer {
+				exhaust()
+			}
+			setKeepalive(t, f, "s1", true)
+			if staleOffer {
+				for {
+					if o := next(t, ev).GetOffer(); o != nil && o.GetKeepalive() {
+						break
+					}
+				}
+				exhaust()
+				wantRejected(t, call(t, c, wc.Acquire("s1", true)), pb.SessionReply_Rejected_CODE_PROVIDER_EXHAUSTED)
+				if got := f.lease("s1"); got.WorkerID != "" || got.Epoch != int64(epoch) {
+					t.Fatalf("stale keepalive offer created a lease: %+v", got)
+				}
+			} else {
+				noKeepalive(t, ev)
+				f.clk.Advance(76 * time.Second)
+				f.svc.WakeKeepalive()
+				wait.For(t, func() bool { return f.get("s1").Cache.State == store.CacheStopped })
+				if got := f.get("s1").Cache; got.HadWorker || got.StopReason != store.CacheProviderUnavailable {
+					t.Fatalf("quota-blocked keepalive dispatched: %+v", got)
+				}
+			}
+		})
+	}
+}

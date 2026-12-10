@@ -83,10 +83,9 @@ Claude Code supports local and remote sessions. Local sessions are pinned
 to a worker on the device's machine, where Claude Code runs its built-in
 tools directly. In remote sessions the worker gets project context and
 runs file and shell tools on the session's device through the daemon
-link. Codex agents run locally when the selected provider is available on
-the device machine at creation. Otherwise the worker reaches the device's
-native execution server through a tunnel over both links. Both modes pin the
-worker on the first lease. The daemon prepares workspaces,
+link. A remote Codex agent reaches the device's native execution server
+through a tunnel over both links. Codex agents pin the worker on the
+first lease in either mode. The daemon prepares workspaces,
 moves Library files, keeps session snapshots and serves the path picker.
 See [wire.md, "Local mode"](wire.md#local-mode).
 
@@ -234,17 +233,21 @@ A main session can create named agent sessions through the worker link.
 Each agent has its own view, transcript and lease. The project reserves
 session names across deletion and shutdown. Agents stay out of the main
 session list, take messages from their main session and send it a note
-when a turn ends. The agent keeps its chosen provider across acquisitions.
-An unavailable or full provider leaves the agent queued.
+when a turn ends. The scheduler chooses the provider for each lease.
+Codex pins its worker and provider on the first lease because its thread
+lives in that provider's home on the worker. An agent prefers a worker
+on its default device's machine that offers its kind, model and effort
+and has quota. If local quota is exhausted, a remote worker with quota
+can run the agent. When quota blocks all candidates, the agent waits in
+local mode if it has a local candidate.
 
 ### Scheduling
 
-Sessions are offered to the pinned worker or to the user's least loaded
-attached worker that has the session's agent installed and a provider that
-offers its model and has room. A session that cannot be offered records a
-queue reason the Web UI shows (worker offline, agent not installed, no
-provider, model unavailable, provider secrets unreadable, provider full,
-workers full). When capacity is short the control plane asks for idle
+Sessions are offered to an eligible worker with a provider that offers
+their model and has room. Applying quota windows can exclude a provider
+until reset or influence its rank among eligible providers. A session that
+cannot be offered records a queue reason the Web UI shows, such as quota
+exhausted, provider full, or workers full. When capacity is short the control plane asks for idle
 leases back (`ReleaseIdle`). Code: `internal/controlplane/sessions`
 ("Scheduling" and "Providers and queue reasons" in
 [doc.go](../internal/controlplane/sessions/doc.go)),

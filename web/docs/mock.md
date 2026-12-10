@@ -249,7 +249,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=fresh` | An uninitialized server; the setup link is printed in the browser console |
 | `?mock=reset` | Restores the demo data |
 | `?mock=nooidc` | Hides the OIDC button |
-| `?mock=queue` | Sessions that wait, one for each queue reason but a missing agent, and a lease whose provider was deleted ([Sessions](#sessions), [Workers and agents](#workers-and-agents)) |
+| `?mock=queue` | Sessions that wait, one for each queue reason but a missing agent, Claude Max's per-model windows (as `fable`) with Fable 5.2's used up, and a lease whose provider was deleted ([Sessions](#sessions), [Workers and agents](#workers-and-agents)) |
 | `?mock=worker` | Sessions whose worker lost its connection, one running a turn and one idle; the worker does not come back, so their leases end a minute later |
 | `?mock=agents` | Workers with Claude Code in every state an agent can be in, an online worker with wishes it hasn't acted on, a never-reported entry and a failure without an error ([Workers and agents](#workers-and-agents)) |
 | `?mock=noagents` | Takes Claude Code off every worker |
@@ -257,6 +257,8 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=workersoffline` | Every worker offline, so none offers a model until it connects; `web-vite` holds a lease on `devbox`'s worker |
 | `?mock=modelsreporting` | Every worker online, none has reported its models yet; `web-vite` holds a lease on `devbox`'s worker |
 | `?mock=nooffers` | Every worker reported no model with its providers |
+| `?mock=fable` | Claude Max's per-model weekly windows: `model_claude_fable_5_2` (model match `claude-fable-5-2`) at 35 %, labelled with the model `cloud-runner` offers ("Fable 5.2"), and `model_` without a model match, labelled as one model's |
+| `?mock=fablereset` | As `fable`, with the Fable 5.2 window past its reset, so the providers list shows it reset |
 | `?mock=listen` | Adds `lab-nas`, an offline machine in listen mode ([Listen mode](#listen-mode)) |
 | `?mock=release` | Makes the server a release (`v0.2.0`) instead of a development build, for the setup commands |
 | `?mock=many` | 14 more sessions in `circus`, more than the sidebar shows ([Sessions](#sessions)) |
@@ -264,7 +266,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state, edge states included ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
-| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, a third with tool calls in every form, and their issues with different owners ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
+| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, a third with tool calls in every form, their issues with different owners, and Claude Max's per-model windows (as `fable`) with Fable 5.2's used up, which `e2e-flaky` waits for ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
 | `?mock=codexlogin` | "ChatGPT Pro" left logging in, as a page closed during its login leaves it ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlogin-fail` | Logins fail once their code is entered, the bound worker having dropped out ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlogin-short`, `?mock=codexlogin-expire` | Nobody enters a login's code, which lasts 65 or 6 seconds: its last minute's countdown, or its expiry ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
@@ -412,8 +414,14 @@ mode. A new session lists the models of every worker with Claude Code
 installed and a provider chosen, those of its device's machine worker
 first. "Claude Max" comes with the usage
 a CLI reported (the five-hour window at 41 %, the weekly one at 80 % with
-a warning, the weekly Opus one past its reset, so unknown, and a window the
-UI doesn't name). Every model choice names a model as a worker named it.
+a warning, the weekly Opus one past its reset, so shown reset, and a window
+the UI doesn't name; `?mock=fable` adds per-model weekly windows). A
+per-model window is labelled with the display name of the model its
+provider offers whose lowercased id is its model match, else of one whose
+id contains it (`claude-fable-5-2[1m]`), else the match's name as any
+provider's workers name it, else the match as it is. A session's context
+card shows only the per-model windows that apply to the session's model.
+Every model choice names a model as a worker named it.
 Each reply of
 a session leased with it moves its usage up a little. "Legacy key", whose secrets can't be read, is used by no
 worker until `?mock=queue` gives it to `eric-mbp`. Choosing a worker's
@@ -459,8 +467,9 @@ usage back. Canceling (or closing the dialog) ends it as canceled; the
 bound worker going offline before the code or the completion ends it as
 failed; a start while `devbox` is offline, without Codex installed,
 logged in or with another login running is refused, and the dialog says
-which. Deleting a provider is refused while its login runs. An agent with a
-ChatGPT provider that isn't logged in waits with `provider_unavailable`.
+which. Deleting a provider is refused while its login runs. A Codex agent whose
+ChatGPT provider isn't logged in waits with `model_unavailable`, as the
+provider then has no catalog.
 While a login runs the provider carries its `login_id` (`codexLoginId`).
 `?mock=codexlogin` signs "ChatGPT Pro" out and leaves a login running that
 nobody follows, as a page reloaded during its login does: its row offers
@@ -789,11 +798,15 @@ start time, stopped for a reason the Web doesn't know, and a cache whose
 tier the Web doesn't know with an attempt whose outcome and tier it doesn't
 know either (listed in developer mode).
 
-`?mock=queue` also adds two sessions that wait for reasons the mock's
+`?mock=queue` also adds sessions that wait for reasons the mock's
 scheduler never gives by itself, which they keep until let go:
 `Update the Windows terminal profile` (toolbox, remote mode on the offline
-`eric-win`: `device_offline`) and `Revisit the old quota spike` (circus:
-`restoring`, its history coming back from cold storage). It adds
+`eric-win`: `device_offline`), `Revisit the old quota spike` (circus:
+`restoring`, its history coming back from cold storage) and `Draft the
+v0.3 release notes` (circus, remote mode with Fable 5.2: `quota_exhausted`,
+resetting 2 hours 13 minutes after the page load, when Claude Max's Fable
+5.2 window (`model_claude_fable_5_2`), used up by the same preset, resets; the mock doesn't judge usage
+itself). It adds
 `Lease demo: its provider was deleted` too, an idle session whose lease
 names a provider no longer listed, so its model panel says so. (The server
 refuses to delete a provider a lease counts toward; this stands for the
@@ -882,15 +895,18 @@ starting a turn with a short reply: completed, an error and a setup
 failure. Its agents, listed behind the header's agent count (which counts
 those not shut down):
 
-| Agent | State | Provider | Fast mode |
+| Agent | State | Lease | Fast mode |
 | --- | --- | --- | --- |
 | `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max | on |
-| `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | Anthropic | |
-| `e2e-flaky` | queued with `provider_unavailable`: no worker uses "Legacy key" | Legacy key | |
-| `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | Anthropic | |
-| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | Claude Max | off, `extra_usage_disabled` |
-| `thumb-cache` | Codex: idle after one turn that holds every Codex item type (below) | ChatGPT Pro | on |
-| `codex-migrate` | Codex: read-only after one turn, its worker having lost the Codex thread (`AgentInfo.codex_thread_lost`, reason `codex_thread_lost`) | ChatGPT Pro | |
+| `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | | |
+| `e2e-flaky` | queued with `quota_exhausted` (Fable 5.2), resetting 2 hours 13 minutes after the page load, when Claude Max's Fable 5.2 window, used up by the same preset, resets | | |
+| `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | | |
+| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | | off, `extra_usage_disabled` |
+| `thumb-cache` | Codex: idle after one turn that holds every Codex item type (below) | (ChatGPT Pro with `?mock=codexlease`) | on |
+| `codex-migrate` | Codex: read-only after one turn, its worker having lost the Codex thread (`AgentInfo.codex_thread_lost`, reason `codex_thread_lost`) | | |
+
+Agents have no provider of their own: the list names the provider of an
+agent's current lease, and nothing while it holds none.
 
 The two created with fast mode (`fast` in their `agent_create` call,
 `SessionConfig.fast`) carry the fast mode their CLI reported
@@ -914,10 +930,11 @@ deleting the main session deletes its agents (its delete dialog counts
 them, and says a running agent is interrupted). Stopping an agent's turn
 (its page's Stop) sends its main session an `agent_stopped` note with the
 status `stopped`, which starts a turn there with a short reply, as an
-agent's completed turn would. An agent waits while preparing, and while
-no online worker uses its provider (or the provider's secrets can't be
-read) with `provider_unavailable`; otherwise it runs with its own
-provider.
+agent's completed turn would. An agent waits while preparing; otherwise
+it is scheduled as a main session is (with the main sessions' queue
+reasons), on a worker of its own agent kind, and holds a lease with that
+worker's provider. `e2e-flaky`'s `quota_exhausted` is held, as the mock
+doesn't judge usage.
 
 ### Codex agents
 
@@ -996,13 +1013,13 @@ as text.
 `src/api/mock/team-edges.ts`), a third main session, with agents in the
 states `brave-otter`'s don't show:
 
-| Agent | State | Provider | Fast mode |
+| Agent | State | Lease | Fast mode |
 | --- | --- | --- | --- |
-| `migration-review` | broken: its turn's transcript couldn't be saved | Claude Max | cooldown, `rate_limit` |
-| `log-scan` | read-only with a full history (reason `transcript_full`; its page says so) | Anthropic | off, no reason |
-| `profile-cpu` | idle after two turns | Claude Max | cooldown, no reason |
+| `migration-review` | broken: its turn's transcript couldn't be saved | | cooldown, `rate_limit` |
+| `log-scan` | read-only with a full history (reason `transcript_full`; its page says so) | | off, no reason |
+| `profile-cpu` | idle after two turns | | cooldown, no reason |
 | `profile-io` | running its second turn (its first was lost with its worker) | Claude Max | requested, not reported yet |
-| `thumb-resize` | Codex: idle after a failed turn ([Codex agents](#codex-agents)) | ChatGPT Pro | |
+| `thumb-resize` | Codex: idle after a failed turn ([Codex agents](#codex-agents)) | | |
 
 Their `agent_stopped` notes arrive in three notification turns, several
 notes to a turn: errors with the fast lines `cooldown (rate_limit)` and

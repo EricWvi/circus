@@ -118,6 +118,8 @@ type Options struct {
 	// a LaunchEnv or a rejection. The reply holds secrets; the worker
 	// never logs it.
 	LaunchEnv func(sessionID string, reply *pb.SessionReply)
+	// ProviderUsage replaces the default Claude Code usage after a reply when non-nil.
+	ProviderUsage func(providerID string) *pb.ProviderUsage
 	// Offer, when set, is told of every Offer the worker receives, and
 	// Acquired of every lease it acquires (its epoch). Both are called
 	// synchronously and must not block.

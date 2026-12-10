@@ -33,8 +33,8 @@ var (
 // Scheduler is what the user-facing API needs of the session scheduler
 // beyond Waker: sessions.Service implements it.
 type Scheduler interface {
-	// QueueReason is why a queued session is not running yet.
-	QueueReason(sessionID string) circusv1.QueueReason
+	// QueueStatus describes why a queued session is waiting and when quota resets.
+	QueueStatus(sessionID string) (circusv1.QueueReason, int64)
 	// WorkerDisconnectedAt is when the worker holding the session's lease
 	// lost its last connection (Unix ms). A boot change keeps the mark
 	// while the session waits for Attach. Zero means no disconnect is tracked.
@@ -63,7 +63,7 @@ type Scheduler interface {
 type noScheduler struct{ now func() time.Time }
 
 func (n noScheduler) Now() time.Time                                  { return n.now() }
-func (noScheduler) QueueReason(string) circusv1.QueueReason           { return 0 }
+func (noScheduler) QueueStatus(string) (circusv1.QueueReason, int64)  { return 0, 0 }
 func (noScheduler) WorkerDisconnectedAt(string) int64                 { return 0 }
 func (noScheduler) WorkerRevoked(string)                              {}
 func (noScheduler) CodexLeaseChanged(store.Session, string, string)   {}

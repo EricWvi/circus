@@ -10,8 +10,10 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -677,4 +679,73 @@ func reportScriptedModels(t *testing.T, ctx context.Context, c *workerclient.Cli
 			}
 		}
 	}
+}
+
+func TestFakeWorkerQuotaScheduling(t *testing.T) {
+	h := newHarness(t)
+	browser := h.browser()
+	api := circusv1connect.NewSessionServiceClient(browser, h.base)
+	projects := circusv1connect.NewProjectServiceClient(browser, h.base)
+	provs := circusv1connect.NewProviderServiceClient(browser, h.base)
+	ctx := testwait.Ctx(t)
+	reset := time.Now().Add(time.Hour).UnixMilli()
+	window := &pb.ProviderUsage_Window{
+		Name: "model_sonnet", ModelScoped: true, ModelMatch: providertest.Model, DurationMinutes: 10080,
+		Utilization: 1, ResetsAtUnixMs: reset, Status: pb.ProviderUsage_Window_STATUS_REJECTED,
+	}
+	replyWindow := &pb.ProviderUsage_Window{
+		Name: "model_opus", ModelScoped: true, ModelMatch: fakeworker.OpusModel, DurationMinutes: 10080,
+		Utilization: 0.55, ResetsAtUnixMs: reset, Status: pb.ProviderUsage_Window_STATUS_ALLOWED,
+	}
+	var reports atomic.Int32
+	startFakeWorker(t, h, fakeworker.Options{
+		ProviderUsage: func(string) *pb.ProviderUsage {
+			if reports.Add(1) == 1 {
+				return &pb.ProviderUsage{Windows: []*pb.ProviderUsage_Window{window}}
+			}
+			return &pb.ProviderUsage{Windows: []*pb.ProviderUsage_Window{replyWindow}}
+		},
+	})
+	waitUsage := func(want ...*pb.ProviderUsage_Window) {
+		t.Helper()
+		testwait.For(t, func() bool {
+			res, err := provs.GetProvider(ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: h.providerID}))
+			must(t, err)
+			u := res.Msg.GetProvider().GetUsage()
+			return u.GetObservedAtUnixMs() > 0 && slices.EqualFunc(u.GetWindows(), want,
+				func(a, b *pb.ProviderUsage_Window) bool { return proto.Equal(a, b) })
+		})
+	}
+	project, err := projects.CreateProject(ctx, connect.NewRequest(&pb.CreateProjectRequest{
+		Name: "Quota scheduling", Locations: []*pb.Project_Location{{Device: "desk", Path: t.TempDir()}},
+	}))
+	must(t, err)
+	projectID := project.Msg.GetProject().GetProjectId()
+	reporter := openFakeSession(t, api, projectID)
+	reporter.send("Report usage for this model", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	reporter.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	waitUsage(window)
+
+	s := openFakeSession(t, api, projectID)
+	w := s.watch(0)
+	logOnFailure(t, w)
+	s.send("Wait for quota", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	queued := w.until(func(e *pb.SessionEvent) bool {
+		return e.GetKind() == pb.SessionEvent_KIND_QUEUE && queueReason(t, e) == "quota_exhausted"
+	})
+	if at := eventString(t, queued, "resets_at_unix_ms"); at != strconv.FormatInt(reset, 10) {
+		t.Fatalf("queue event reset = %q, want %d", at, reset)
+	}
+	session, err := api.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
+	must(t, err)
+	list, err := api.ListSessions(ctx, connect.NewRequest(&pb.ListSessionsRequest{ProjectId: projectID}))
+	must(t, err)
+	if session.Msg.GetQueueResetsAtUnixMs() != reset || !slices.ContainsFunc(list.Msg.GetSessions(), func(got *pb.Session) bool {
+		return got.GetSessionId() == s.id && got.GetQueueResetsAtUnixMs() == reset
+	}) {
+		t.Fatalf("GetSession and ListSessions should show reset %d, got %v and %v", reset, session.Msg, list.Msg)
+	}
+	must(t, sendModel(t, s, "Select an unrestricted model", fakeworker.OpusModel, nil))
+	s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	waitUsage(replyWindow, window)
 }

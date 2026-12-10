@@ -145,7 +145,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 		return budget, protocol("missing envelope payload")
 	}
 	budget.payload = name
-	if err := scanMessage(descriptor, data, 0, &budget, nil); err != nil {
+	if err := scanMessage(descriptor, data, 0, &budget); err != nil {
 		return budget, err
 	}
 	if name == "session" {
@@ -168,8 +168,8 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 	}
 	return budget, nil
 }
-func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget, scopedCount *int) error {
-	var providerModels, providerWindows, modelEfforts, modelTiers int
+func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget) error {
+	var usageWindows, usageEfforts, modelEfforts, modelTiers int
 	var issueComments, issueDependencies, issueParticipants int
 	var teamAgents, teamIssues int
 	b.nodes++
@@ -248,17 +248,18 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				b.appendBytes += n + size
 			}
 			if field.IsList() {
-				// Generated enums are unpacked. Reject packed input too, rather
-				// than counting a whole packed vector as one element.
-				if field.Kind() == protoreflect.EnumKind && typ != protowire.VarintType {
+				// The usage filter uses packed enums. Existing enum lists
+				// are unpacked and still require the varint wire type.
+				usageAgents := field.FullName() == "circus.v1.AgentRequest.Usage.agents"
+				if field.Kind() == protoreflect.EnumKind && typ != protowire.VarintType && !(usageAgents && typ == protowire.BytesType) {
 					return protocol("packed repeated enum is not supported")
 				}
 				elements := 1
 				if field.IsPacked() && typ == protowire.BytesType {
-					if field.Kind() != protoreflect.Uint64Kind {
+					if field.Kind() != protoreflect.Uint64Kind && !usageAgents {
 						return protocol("unsupported packed repeated field: %s", field.FullName())
 					}
-					elements = packedUint64Count(data, MaxDecodeFields-b.fields+1)
+					elements = packedVarintCount(data, MaxDecodeFields-b.fields+1)
 					if elements < 0 {
 						return protocol("malformed or oversized packed field: %s", field.FullName())
 					}
@@ -277,16 +278,15 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 						count = &issueDependencies
 					case "circus.v1.IssueReply.BriefResult.Entry.participants":
 						count = &issueParticipants
-					case "circus.v1.AgentReply.Providers.Entry.models":
-						count = &providerModels
+					case "circus.v1.AgentReply.Usage.Entry.windows":
+						count = &usageWindows
+					case "circus.v1.AgentReply.Usage.Entry.efforts":
+						count = &usageEfforts
 					case "circus.v1.OfferedModel.supported_efforts":
 						count = &modelEfforts
 					case "circus.v1.OfferedModel.service_tiers":
 						count = &modelTiers
-					case "circus.v1.ProviderUsage.windows":
-						if scopedCount != nil {
-							count = scopedCount
-						}
+
 					}
 					if b.payload == "models_report" ||
 						((b.payload == "provider_report" || b.payload == "codex_provider_report") && field.FullName() == "circus.v1.ProviderUsage.windows") {
@@ -314,14 +314,7 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				if field.Message().FullName() == "circus.v1.DeviceResult" {
 					b.resultBytes += len(inner)
 				}
-				// Singular message occurrences merge on decode. Share one
-				// counter across occurrences in the same containing entry.
-				var count *int
-				switch {
-				case field.FullName() == "circus.v1.AgentReply.Providers.Entry.usage":
-					count = &providerWindows
-				}
-				if err := scanMessage(field.Message(), inner, depth+1, b, count); err != nil {
+				if err := scanMessage(field.Message(), inner, depth+1, b); err != nil {
 					return err
 				}
 			}
@@ -331,9 +324,9 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 	return nil
 }
 
-// Count elements before protobuf allocates a slice for a packed uint64
+// Count elements before protobuf allocates a slice for a packed varint
 // field. The caller has already charged the tag as one field occurrence.
-func packedUint64Count(data []byte, limit int) int {
+func packedVarintCount(data []byte, limit int) int {
 	packed, n := protowire.ConsumeBytes(data)
 	if n < 0 {
 		return -1
@@ -354,7 +347,7 @@ func agentFieldLimit(field protoreflect.FullName) int {
 	switch field {
 	case "circus.v1.AgentRequest.Create.prompt", "circus.v1.AgentRequest.Send.text":
 		return 256 << 10
-	case "circus.v1.AgentRequest.session_id", "circus.v1.AgentRequest.Create.provider_id":
+	case "circus.v1.AgentRequest.session_id":
 		return 128
 	case "circus.v1.AgentRequest.Create.name", "circus.v1.AgentRequest.Send.name", "circus.v1.AgentRequest.Stop.name",
 		"circus.v1.AgentRequest.Shutdown.name", "circus.v1.AgentRequest.Read.name":

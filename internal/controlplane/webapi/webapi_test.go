@@ -212,10 +212,10 @@ func (r *recordingScheduler) takeRefreshed() []string {
 	return out
 }
 
-func (r *recordingScheduler) QueueReason(id string) circusv1.QueueReason {
+func (r *recordingScheduler) QueueStatus(id string) (circusv1.QueueReason, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.reasons[id]
+	return r.reasons[id], 0
 }
 
 func (r *recordingScheduler) WorkerRevoked(string) {}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -125,18 +126,18 @@ func codexDiscovery(t *testing.T, ev wc.Events, want ...string) {
 	}
 }
 
-func (f *fixture) codexSession(id, provider string) {
+func (f *fixture) codexSession(id string) {
 	f.t.Helper()
-	f.codexSessionInMode(id, provider, true)
+	f.codexSessionInMode(id, true)
 }
 
-func (f *fixture) codexSessionInMode(id, provider string, local bool) {
+func (f *fixture) codexSessionInMode(id string, local bool) {
 	f.t.Helper()
 	ctx := f.t.Context()
 	child, err := f.st.CreateSession(ctx, store.Session{
 		ID: id, Name: id, ParentSessionID: "parent", UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "unused-" + id,
 		DefaultDeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
-		Local: local, CreatedAt: ms(f), AgentInfo: store.AgentInfo{ProviderID: provider, Preparing: true},
+		Local: local, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true},
 	}, nil, store.DefaultMaxSessionsPerUser)
 	must(f.t, err)
 	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, "", local, false, ms(f)))
@@ -177,9 +178,9 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	}
 
 	f.session("parent", -1)
-	f.codexSession("codex-first", p.ID)
+	f.codexSession("codex-first")
 	wait.For(t, func() bool {
-		return f.svc.QueueReason("codex-first") == pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+		return f.svc.QueueReason("codex-first") == pb.QueueReason_QUEUE_REASON_WORKER_OFFLINE
 	})
 	s := f.get("codex-first")
 	if !s.Local || s.PinnedWorkerID != "" {
@@ -203,7 +204,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 		t.Fatalf("first Codex lease = %v", reply)
 	}
 	epoch := lease.GetEpoch()
-	f.codexSession("codex-second", p.ID)
+	f.codexSession("codex-second")
 	wait.For(t, func() bool { return f.svc.QueueReason("codex-second") == pb.QueueReason_QUEUE_REASON_PROVIDER_FULL })
 
 	wantOk(t, call(t, near, wc.Patch(s.ID, epoch, &pb.PatchSessionState{CodexThreadId: new("thread-1")})), false)
@@ -313,7 +314,7 @@ func TestCodexChatGPTAttachmentAndReport(t *testing.T) {
 	codexReport(t, c, report)
 	sendModels(t, c, p, codexModels("ultra"))
 	f.session("parent", -1)
-	f.codexSession("codex-first", p.ID)
+	f.codexSession("codex-first")
 	offerTo(t, ev, "codex-first")
 	epoch := acquire(t, c, "codex-first")
 	if err := f.svc.LogoutCodex(wait.Ctx(t), f.user.ID, p.ID); !errors.Is(err, sessions.ErrCodexPrecondition) {
@@ -326,11 +327,11 @@ func TestCodexChatGPTAttachmentAndReport(t *testing.T) {
 	dev := f.attachWith(d, codexAttach())
 	codexDiscovery(t, dev, p.ID)
 	wait.For(t, func() bool {
-		return f.svc.QueueReason("codex-first") == pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+		return f.svc.QueueReason("codex-first") == pb.QueueReason_QUEUE_REASON_NO_PROVIDER
 	})
 	// A report from the old connection cannot confirm the new attachment.
 	codexReport(t, c, report)
-	wantRejected(t, call(t, d, wc.Acquire("codex-first", true)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	wantRejected(t, call(t, d, wc.Acquire("codex-first", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 	codexReport(t, d, report)
 	offerTo(t, dev, "codex-first")
 	epoch = acquire(t, d, "codex-first")
@@ -378,7 +379,11 @@ func TestCodexKindsRejectedForClaudeLease(t *testing.T) {
 }
 
 func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
-	f := newFixture(t)
+	const child = "codex-logout"
+	scheduler := newPauseStore()
+	f := newFixture(t, withPause(scheduler))
+	resumeScheduler := sync.OnceFunc(func() { close(scheduler.resume) })
+	defer resumeScheduler()
 	w := f.workers[f.localCodexWorker("codex-local")]
 	ctx := wait.Ctx(t)
 	conn, _, err := wire.DialWebSocket(ctx, "ws"+strings.TrimPrefix(f.srv.URL, "http")+"/v1/link/worker", &websocket.DialOptions{
@@ -397,6 +402,17 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 		msg, err := link.Receive(ctx)
 		must(t, err)
 		return msg.(*pb.WorkerDownlink)
+	}
+	acquireRejected := func(requestID uint64, want pb.SessionReply_Rejected_Code) {
+		t.Helper()
+		must(t, link.Send(ctx, &pb.WorkerUplink{RequestId: requestID, Payload: &pb.WorkerUplink_Session{Session: wc.Acquire(child, true)}}))
+		for {
+			post := receive()
+			if post.GetRequestId() == requestID {
+				wantRejected(t, post.GetSessionReply(), want)
+				return
+			}
+		}
 	}
 	for receive().GetWorkerEvent().GetProvidersWanted() == nil {
 	}
@@ -425,9 +441,13 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 		return err == nil && current.OffersOn(w.Identity.ID, codexTestModel, "ultra")
 	})
 	f.session("parent", -1)
-	f.codexSession("codex-logout", p.ID)
-	for receive().GetWorkerEvent().GetOffer().GetSessionId() != "codex-logout" {
+	f.codexSession(child)
+	for receive().GetWorkerEvent().GetOffer().GetSessionId() != child {
 	}
+	f.settle()
+	// Hold the logout rescan before it can withdraw the offer. This makes
+	// Acquire reach the account gate while the logout is in flight.
+	scheduler.pauseSettle(child)
 	loggedOut := make(chan error, 1)
 	go func() { loggedOut <- f.svc.LogoutCodex(ctx, f.user.ID, p.ID) }()
 	var logout *pb.CodexAccountCommand
@@ -437,14 +457,9 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 	if logout.GetAction() != pb.CodexAccountCommand_ACTION_LOGOUT {
 		t.Fatalf("logout command = %v", logout)
 	}
-	must(t, link.Send(ctx, &pb.WorkerUplink{RequestId: 2, Payload: &pb.WorkerUplink_Session{Session: wc.Acquire("codex-logout", true)}}))
-	for {
-		post := receive()
-		if post.GetRequestId() == 2 {
-			wantRejected(t, post.GetSessionReply(), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
-			break
-		}
-	}
+	wait.Recv(t, scheduler.entered)
+	acquireRejected(2, pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	resumeScheduler()
 	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexAccountUpdate{CodexAccountUpdate: &pb.CodexAccountUpdate{
 		ProviderId: p.ID, OperationId: logout.GetOperationId(), Update: &pb.CodexAccountUpdate_LogoutResult_{
 			LogoutResult: &pb.CodexAccountUpdate_LogoutResult{Error: "app-server refused"},
@@ -453,13 +468,16 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 	if err := wait.Recv(t, loggedOut); !errors.Is(err, sessions.ErrCodexPrecondition) || !strings.Contains(err.Error(), "app-server refused") {
 		t.Fatalf("failed logout = %v", err)
 	}
-	for receive().GetWorkerEvent().GetOffer().GetSessionId() != "codex-logout" {
+	for receive().GetWorkerEvent().GetOffer().GetSessionId() != child {
 	}
 	go func() { loggedOut <- f.svc.LogoutCodex(ctx, f.user.ID, p.ID) }()
 	logout = nil
 	for logout == nil {
 		logout = receive().GetCodexAccountCommand()
 	}
+	// This time the rescan gets to withdraw the offer before Acquire.
+	f.waitReason(child, pb.QueueReason_QUEUE_REASON_NO_PROVIDER)
+	acquireRejected(3, pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 
 	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexAccountUpdate{CodexAccountUpdate: &pb.CodexAccountUpdate{
 		ProviderId: p.ID, OperationId: logout.GetOperationId(), Update: &pb.CodexAccountUpdate_LogoutResult_{
@@ -472,7 +490,6 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 	if current.CodexAccount.State != store.CodexNotLoggedIn {
 		t.Fatalf("logout did not clear provider report: %v", current.CodexAccount.State)
 	}
-
 }
 
 type discoveryReadFailure struct {
@@ -533,7 +550,7 @@ func TestCodexLeaseLossUsesViewBudget(t *testing.T) {
 			sendModels(t, c, p, codexModels("ultra"))
 			f.session("parent", -1)
 			const id = "budget-agent"
-			f.codexSession(id, p.ID)
+			f.codexSession(id)
 			offerTo(t, ev, id)
 			epoch := acquire(t, c, id)
 			wantOk(t, call(t, c, wc.Patch(id, epoch, &pb.PatchSessionState{CodexThreadId: new("thread")})), false)
@@ -573,7 +590,7 @@ func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
 	codexDiscovery(t, ev, p.ID)
 	sendModels(t, c, p, codexModels("ultra"))
 	f.session("parent", -1)
-	f.codexSessionInMode("remote-child", p.ID, false)
+	f.codexSessionInMode("remote-child", false)
 	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_DEVICE_OFFLINE)
 	wantRejected(t, call(t, c, wc.Acquire("remote-child", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 
@@ -609,7 +626,7 @@ func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
 	codexDiscovery(t, nearEvents, p.ID)
 	sendModels(t, near, p, codexModels("ultra"))
 	wait.For(t, func() bool { return f.stored(p.ID).OffersOn(f.workers[nearby].Identity.ID, codexTestModel, "ultra") })
-	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE)
+	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
 	wantRejected(t, call(t, near, wc.Acquire("remote-child", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 	if child := f.get("remote-child"); child.Local || child.PinnedWorkerID != f.workers[0].Identity.ID {
 		t.Fatalf("placement changed after release: local=%t pin=%q", child.Local, child.PinnedWorkerID)
@@ -632,7 +649,7 @@ func TestCodexEnvironmentDisconnectNote(t *testing.T) {
 			sendModels(t, c, p, codexModels("ultra"))
 			f.session("parent", -1)
 			id := "remote-child"
-			f.codexSessionInMode(id, p.ID, false)
+			f.codexSessionInMode(id, false)
 			offerTo(t, ev, id)
 			epoch := acquire(t, c, id)
 			in := call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs()
@@ -712,7 +729,7 @@ func TestCodexEnvironmentNoteStaysDeferredUntilStarter(t *testing.T) {
 	sendModels(t, c, p, codexModels("ultra"))
 	f.session("parent", -1)
 	const id = "remote-child"
-	f.codexSessionInMode(id, p.ID, false)
+	f.codexSessionInMode(id, false)
 	offerTo(t, ev, id)
 	epoch := acquire(t, c, id)
 	endInterrupted := func(seq uint64, inputs []*pb.SessionReply_Inputs_Input) {
@@ -785,5 +802,53 @@ func TestCodexEnvironmentNoteStaysDeferredUntilStarter(t *testing.T) {
 	replayed := take()
 	if len(replayed) != 2 || replayed[0].InputId != withNote[0].InputId || replayed[1].Text != "after release" {
 		t.Fatalf("deferred note did not accompany the next starter: %v", replayed)
+	}
+}
+
+func TestCodexThreadStaysWithPinnedProvider(t *testing.T) {
+	f := newFixture(t)
+	sessions.DisableFallback(f.svc)
+	worker := f.workers[0].Identity.ID
+	first := f.codexProvider("first", "")
+	second := f.codexProvider("second", "")
+	f.useCodex(worker, first.ID)
+	c := f.dial(0, "codex")
+	ev := f.attachWith(c, codexAttach())
+	sendModels(t, c, first, codexModels("ultra"))
+	_, err := f.st.SetWorkerProviderModels(t.Context(), worker, second.ID, second.UpdatedAt, "fixture",
+		[]store.OfferedModel{{ModelID: codexTestModel, SupportedEfforts: []string{"ultra"}}}, ms(f))
+	must(t, err)
+	wait.For(t, func() bool { return f.stored(first.ID).OffersOn(worker, codexTestModel, "ultra") })
+	f.session("parent", 1)
+	f.codexSessionInMode("child", false)
+	offerTo(t, ev, "child")
+	epoch := acquire(t, c, "child")
+	prior := f.lease("child")
+	wantOk(t, call(t, c, wc.Patch("child", epoch, &pb.PatchSessionState{CodexThreadId: new("original-thread")})), false)
+	turn(t, c, "child", epoch, 1)
+	wantOk(t, call(t, c, wc.Release("child", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+	if child := f.get("child"); child.PinnedWorkerID != worker || child.PinnedProviderID != first.ID || child.CodexThreadID != "original-thread" {
+		t.Fatalf("first lease did not persist the thread placement: %+v", child)
+	}
+
+	f.input("child", "next", store.InputNormal)
+	offerTo(t, ev, "child")
+	f.settle()
+	// Leave a stale offer in memory and change the provider in the store.
+	_, err = f.st.SetWorkerAgentProvider(t.Context(), f.user.ID, worker, store.AgentCodex, second.ID)
+	must(t, err)
+	req := store.LeaseRequest{SessionID: "child", WorkerID: worker, BootID: prior.BootID, ConnID: prior.ConnID,
+		Now: ms(f), ExpiresAt: ms(f) + 10_000, Fresh: true}
+	if _, err := f.st.AcquireLease(t.Context(), req); !errors.Is(err, store.ErrProviderUnavailable) {
+		t.Fatalf("store gate allowed the wrong provider: %v", err)
+	}
+	wantRejected(t, call(t, c, wc.Acquire("child", true)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	f.waitReason("child", pb.QueueReason_QUEUE_REASON_NO_PROVIDER)
+	noOffer(t, ev)
+	f.useCodex(worker, first.ID)
+	offerTo(t, ev, "child")
+	acquire(t, c, "child")
+	if child := f.get("child"); child.State == store.SessionReadOnly || child.CodexThreadID != "original-thread" || child.LeaseProviderID != first.ID {
+		t.Fatalf("thread could not resume under its provider: %+v", child)
 	}
 }

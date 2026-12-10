@@ -47,14 +47,14 @@ import {
   bgtaskStoppedText, lostTaskText, markDelivered, noteEvents, recoveryNotes, systemReminder, undeliveredTaskText, type Note,
 } from "./notes.js";
 import {
-  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore,
+  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, isProviderCapacityRejection,
 } from "./ops.js";
 import { isEffortLevel, launchPlan, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
 import { SessionInputs, inputView } from "./inputs.js";
-import { modelsOf, usageOf } from "./provider-state.js";
+import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
 import { PushQueue } from "./push.js";
@@ -179,6 +179,8 @@ interface Generation {
   selectedModel: string;
   /** The explicit model last applied through the launch option or setModel. */
   requestedModel: string;
+  /** The model for attributing rate-limit events, unset while a model switch awaits a new turn's init. */
+  usageModel?: string;
   effort?: string;
   // After a switch only a main response started under this selection can supply an estimate.
   responseSinceSwitch?: string;
@@ -1022,7 +1024,7 @@ export class SessionRunner {
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
       query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
-      contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
+      usageModel: model, contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
       providerId: reply.providerId, providerUpdatedAtUnixMs: reply.providerUpdatedAtUnixMs,
     };
     this.#gen = gen;
@@ -1089,11 +1091,12 @@ export class SessionRunner {
     })();
   }
 
-  /** Reports a rate_limit_event's unified windows as the provider's usage; never throws. */
-  #reportUsage(message: Record<string, unknown>): void {
+  /** Reports this event's observations so the control plane can merge them across workers. */
+  #reportUsage(gen: Generation, message: Record<string, unknown>): void {
     try {
-      const windows = usageOf(message.rate_limit_info);
-      if (windows && !this.deps.link.report(create(ProviderReportSchema, {
+      const windows = usageOf(message.rate_limit_info, gen.usageModel);
+      if (!windows) return;
+      if (!this.deps.link.report(create(ProviderReportSchema, {
         sessionId: this.sessionId, epoch: this.ops.epoch, usage: { windows },
       }))) this.#log.debug("provider report dropped", { session_id: this.sessionId });
     } catch (error) {
@@ -1232,7 +1235,10 @@ export class SessionRunner {
     if (!triaged || triaged.disposition === "ignored") return;
     const { key, disposition } = triaged;
     if (key === "system/init") {
-      if (!this.#turn && !this.#silentInit(message)) await this.#startTurn(resultUuids(message));
+      if (!this.#turn && !this.#silentInit(message)) {
+        if (validModel(message.model)) gen.usageModel = message.model;
+        await this.#startTurn(resultUuids(message));
+      }
       return;
     }
     if (key === "command_lifecycle") {
@@ -1312,7 +1318,7 @@ export class SessionRunner {
         this.#mirrorError(message);
         break;
       case "rate_limit_event":
-        this.#reportUsage(message);
+        this.#reportUsage(gen, message);
         if (message.type === "rate_limit_event") {
           const { status, rateLimitType } = message.rate_limit_info ?? {};
           const pair = JSON.stringify([status, rateLimitType]);
@@ -1882,7 +1888,7 @@ export class SessionRunner {
       this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
     }
-    if (this.#promoting && error instanceof RejectedError && error.code === RejectCode.PROVIDER_FULL) {
+    if (this.#promoting && error instanceof RejectedError && isProviderCapacityRejection(error.code)) {
       this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
     }
@@ -2053,7 +2059,11 @@ export class SessionRunner {
       await gen.prompt.delivered(this.#abortGraceMs);
       if (gen.closing || this.#core.ending) return;
       gen.setterPending = true;
+      // A request using the previous model can still emit a rate limit after the switch.
+      if (field === "model") gen.usageModel = undefined;
       const request = Promise.resolve().then(apply).then(() => {
+        // An init that raced the acknowledgement may still use the old model.
+        if (field === "model") gen.usageModel = undefined;
         if (gen.selectionRevision[field] === revision) {
           if (field === "model") gen.requestedModel = value;
           track(value);

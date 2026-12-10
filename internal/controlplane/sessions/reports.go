@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -22,21 +21,28 @@ import (
 // writer; nothing waits for the store on its account and no operation
 // slot or read permit is taken.
 //
-// Usage reports are coalesced by provider and session. The writer tries the
-// newest observation first, falling back only when its lease is no longer
-// current. Model reports are coalesced by worker and provider and checked
-// against the current assignment and configuration before being stored.
+// Usage reports are coalesced by provider and session. Each batch uses the
+// latest valid account snapshot and merges model windows in receipt order.
+// Model reports are coalesced by worker and provider.
 
 type reportLease struct {
 	session            string
 	epoch              int64
 	worker, boot, conn string
+	user               string
+}
+
+type scopedObservation struct {
+	window store.UsageWindow
+	order  uint64
 }
 
 type usagePart struct {
-	order uint64
-	lease reportLease
-	usage store.ProviderUsage // ObservedAt is the report's
+	order   uint64
+	lease   reportLease
+	at      int64
+	account []store.UsageWindow
+	scoped  []scopedObservation
 }
 
 type pendingModelsReport struct {
@@ -113,9 +119,12 @@ func (c *Conn) receiveReport(r *circusv1.ProviderReport) string {
 	case r.GetUsage() == nil:
 		return "missing usage"
 	}
-	lease := reportLease{session: id, epoch: int64(r.GetEpoch()), worker: c.workerID, boot: c.bootID, conn: c.id}
+	lease := reportLease{session: id, epoch: int64(r.GetEpoch()), worker: c.workerID, boot: c.bootID, conn: c.id, user: c.userID}
 	usage, err := providers.StoreUsage(&circusv1.ProviderUsage{ObservedAtUnixMs: at, Windows: r.GetUsage().GetWindows()})
 	if err != nil {
+		return err.Error()
+	}
+	if err := store.CheckClaudeUsage(usage); err != nil {
 		return err.Error()
 	}
 	s.mu.Lock()
@@ -132,7 +141,27 @@ func (c *Conn) receiveReport(r *circusv1.ProviderReport) string {
 	if w.usage[provider] == nil {
 		w.usage[provider] = make(map[string]*usagePart)
 	}
-	w.usage[provider][id] = &usagePart{lease: lease, usage: usage, order: w.order}
+	part := &usagePart{lease: lease, at: at, order: w.order}
+	seen := make(map[string]bool, store.MaxUsageWindows)
+	for _, window := range usage.Windows {
+		seen[window.Name] = true
+		if window.ModelScoped {
+			part.scoped = append(part.scoped, scopedObservation{window: window, order: part.order})
+		} else {
+			part.account = append(part.account, window)
+		}
+	}
+	if previous := w.usage[provider][id]; previous != nil && previous.lease == part.lease {
+		for _, observation := range previous.scoped {
+			if len(part.scoped) == store.MaxUsageWindows {
+				break
+			}
+			if !seen[observation.window.Name] {
+				part.scoped = append(part.scoped, observation)
+			}
+		}
+	}
+	w.usage[provider][id] = part
 	w.ready()
 	return ""
 }
@@ -148,15 +177,13 @@ func (s *Service) writeReports(ctx context.Context) {
 		case <-s.reports.wake:
 		}
 		usages, models := s.reports.take()
-		for _, parts := range usages {
-			usage := slices.SortedFunc(maps.Values(parts), func(a, b *usagePart) int {
-				return cmp.Or(cmp.Compare(b.usage.ObservedAt, a.usage.ObservedAt), cmp.Compare(b.order, a.order))
-			})
-			for _, u := range usage {
-				if !s.applyUsageReport(ctx, u) {
-					break
-				}
+		for provider, parts := range usages {
+			batch := make([]*usagePart, 0, len(parts))
+			for _, part := range parts {
+				batch = append(batch, part)
 			}
+			slices.SortFunc(batch, func(a, b *usagePart) int { return cmp.Compare(b.order, a.order) })
+			s.applyUsageReports(ctx, provider, batch)
 		}
 		for _, pending := range models {
 			for provider, report := range pending {
@@ -166,37 +193,75 @@ func (s *Service) writeReports(ctx context.Context) {
 	}
 }
 
-// applyUsageReport writes usage in one transaction that
-// first checks that lease is still current, and reports whether the next
-// older candidate of the same kind should be tried: only when this one's
-// lease is not current any more (fenced, or its session or provider is
-// gone). Written, or failed for the store (an error, a timeout), it is
-// the last tried this pass: a failed part is dropped, so one pass never
-// spends a store timeout per candidate. A part not written is logged at
-// debug.
-func (s *Service) applyUsageReport(ctx context.Context, u *usagePart) (next bool) {
-	lease := u.lease
+// applyUsageReports fences each contribution and writes one snapshot. A
+// store failure drops the batch, so it spends at most one store timeout.
+func (s *Service) applyUsageReports(ctx context.Context, provider string, batch []*usagePart) {
 	if hook := s.reportHook.Load(); hook != nil {
 		(*hook)(false)
 		defer (*hook)(true)
 	}
 	tctx, cancel := storeCtx(ctx)
 	defer cancel()
+	user := batch[0].lease.user
+	var wake bool
 	err := s.cfg.Store.Tx(tctx, func(ctx context.Context, tx store.Ops) error {
-		l, err := tx.CheckFence(ctx, store.Fence{SessionID: lease.session, Epoch: lease.epoch, WorkerID: lease.worker,
-			BootID: lease.boot, ConnID: lease.conn, Now: s.nowMs()})
+		now := s.nowMs()
+		p, err := tx.GetProvider(ctx, user, provider, now)
 		if err != nil {
 			return err
 		}
-		_, err = tx.SetProviderUsage(ctx, l.ProviderID, u.usage)
+		var usage store.ProviderUsage
+		var scoped []scopedObservation
+		for _, part := range batch {
+			if usage.ObservedAt != 0 && len(part.scoped) == 0 {
+				continue
+			}
+			lease := part.lease
+			l, err := tx.CheckFence(ctx, store.Fence{SessionID: lease.session, Epoch: lease.epoch, WorkerID: lease.worker,
+				BootID: lease.boot, ConnID: lease.conn, Now: now})
+			if err != nil && !errors.Is(err, store.ErrFenced) && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if err != nil || l.ProviderID != provider || l.ProviderCredentialVersion != p.CredentialVersion {
+				continue
+			}
+			if usage.ObservedAt == 0 {
+				usage.ObservedAt = part.at
+				usage.Windows = append(usage.Windows, part.account...)
+			}
+			scoped = append(scoped, part.scoped...)
+		}
+		if usage.ObservedAt == 0 {
+			return nil
+		}
+		slices.SortStableFunc(scoped, func(a, b scopedObservation) int { return cmp.Compare(b.order, a.order) })
+		seen := make(map[string]bool, store.MaxUsageWindows)
+		for _, w := range usage.Windows {
+			seen[w.Name] = true
+		}
+		for _, o := range scoped {
+			if len(usage.Windows) == store.MaxUsageWindows {
+				break
+			}
+			if !seen[o.window.Name] {
+				usage.Windows = append(usage.Windows, o.window)
+				seen[o.window.Name] = true
+			}
+		}
+		var previous []store.UsageWindow
+		if p.Usage != nil {
+			previous = p.Usage.Windows
+		}
+		stored, err := tx.SetProviderUsage(ctx, provider, usage)
+		if err == nil && stored {
+			wake = store.QuotaSchedulingChanged(previous, store.MergeClaudeUsage(previous, usage.Windows), now)
+		}
 		return err
 	})
-	if err == nil {
-		return false
+	if err == nil && wake {
+		s.providerStateChanged(user)
 	}
-	if ctx.Err() == nil {
-		s.log.LogAttrs(ctx, slog.LevelDebug, "provider report dropped", slog.String("session_id", lease.session), slog.Any("error", err))
+	if err != nil && ctx.Err() == nil {
+		s.log.LogAttrs(ctx, slog.LevelDebug, "provider report dropped", slog.String("provider_id", provider), slog.Any("error", err))
 	}
-	var fenced *store.FencedError
-	return ctx.Err() == nil && (errors.As(err, &fenced) || errors.Is(err, store.ErrNotFound))
 }

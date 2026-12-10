@@ -26,7 +26,7 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 	var log scriptLog
 	releaseAgent := make(chan struct{})
 	stackReady := make(chan struct{})
-	var providerID, worktree string
+	var worktree string
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		<-stackReady
 		result, created := r.ToolResult("toolu_create_agent")
@@ -59,7 +59,7 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 			return fakemodel.Tools(fakemodel.Use("toolu_find_create", "ToolSearch", map[string]any{"query": "select:" + createTool}))
 		case r.HasTool(createTool) && r.Contains("Delegate a task"):
 			return fakemodel.Tools(fakemodel.Use("toolu_create_agent", createTool, map[string]any{
-				"name": name, "prompt": prompt, "provider": providerID, "model": claudeModel,
+				"name": name, "prompt": prompt, "model": claudeModel,
 			}))
 		default:
 			return log.fail("the main session has no task or create tool: %v", r.Tools)
@@ -67,7 +67,7 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 	}
 	s := newClaudeStack(t, fakemodel.Options{Main: main})
 	initAgentRepo(t, s.dir)
-	providerID, worktree = s.providerID, agentWorktree(s.dir, name)
+	worktree = agentWorktree(s.dir, name)
 	close(stackReady)
 	s.startWorker()
 	sess := s.open("default")

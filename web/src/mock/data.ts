@@ -259,6 +259,17 @@ export const queueDemoSessions: SeedSession[] = [
     model: "claude-sonnet-5-5",
   },
   {
+    id: "queue-quota",
+    projectId: "circus",
+    title: "Draft the v0.3 release notes",
+    minutesAgo: 4,
+    device: "devbox",
+    ending: "queued",
+    followUp: "Group the changes by component",
+    model: "claude-fable-5-2",
+    remote: true,
+  },
+  {
     id: "queue-offline",
     projectId: "toolbox",
     title: "Clean up the PowerShell profile",

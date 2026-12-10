@@ -693,6 +693,11 @@ export interface SessionSummary {
   /** Why a queued session is not running yet; `unspecified` otherwise. */
   queueReason: QueueReason
   /**
+   * With `quota_exhausted`: when the earliest of the usage windows that
+   * hold the session back resets (the server's clock); 0 otherwise.
+   */
+  queueResetsAtUnixMs: number
+  /**
    * When the connection of the worker holding the session's lease closed
    * (the server's clock), while it hasn't reconnected; 0 when it is
    * connected, no lease is held, or nothing is known.
@@ -748,8 +753,6 @@ export interface SessionSummary {
  * send it messages.
  */
 export interface AgentInfo {
-  /** The provider its main session chose; it runs with no other. */
-  providerId: string
   /** Its working directory on the session's device; empty while preparing. */
   path: string
   /** `agent/<name>`; empty with `sharedDirectory`. */
@@ -827,8 +830,12 @@ export type QueueReason =
   | "workers_full"
   /** Its transcript is being restored from cold storage before it can run. */
   | "restoring"
-  /** An agent: no online worker uses its provider, or the provider can't run its model now. */
-  | "provider_unavailable"
+  /**
+   * Every provider that could run it has used up a usage window that
+   * applies to its model; `queueResetsAtUnixMs` says when the earliest of
+   * those windows resets.
+   */
+  | "quota_exhausted"
 
 /** A session with where it runs, as GetSession returns it. */
 export interface SessionDetails extends SessionSummary {
@@ -1331,8 +1338,10 @@ export type UsageWindowStatus = "unspecified" | "allowed" | "allowed_warning" | 
 export interface UsageWindow {
   /**
    * The window's name. Claude Code: the CLI's ("five_hour", "seven_day",
-   * "seven_day_opus", ...). Codex: "five_hour" and "seven_day" for windows
-   * of 300 and 10080 minutes, else "primary" or "secondary".
+   * "seven_day_opus", ...), "model_<id>" for a per-model window
+   * ("model_claude_fable_5_2"). Codex:
+   * "five_hour" and "seven_day" for windows of 300 and 10080 minutes, else
+   * "primary" or "secondary".
    */
   name: string
   /** The fraction used, 0 to 1. */
@@ -1342,8 +1351,19 @@ export interface UsageWindow {
   status: UsageWindowStatus
   /** Codex only: the rate-limit bucket ("codex" for the unnamed one); empty or unset for Claude Code. */
   codexLimitId?: string
-  /** Codex only: the window's length in minutes; 0 or unset when unknown. */
+  /** The window's length in minutes (10080 for a Claude Code per-model window); 0 or unset when unknown. */
   durationMinutes?: number
+  /**
+   * Claude Code only: a weekly window of the models whose id, lowercased,
+   * contains `modelMatch` (of no model when that is empty); other windows
+   * apply to every model of the provider.
+   */
+  modelScoped?: boolean
+  /**
+   * With `modelScoped`: the id of the model it was reported for, lowercased,
+   * without a context suffix ("claude-fable-5-2"); may be empty.
+   */
+  modelMatch?: string
 }
 
 /** A provider's usage windows, as a CLI (or Codex) running with it last reported them. */

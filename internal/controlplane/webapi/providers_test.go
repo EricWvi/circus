@@ -577,12 +577,11 @@ func TestProviderReportsShown(t *testing.T) {
 		len(rows) != 1 || !proto.Equal(rows[0], wantModels) {
 		t.Fatalf("reports %v", got)
 	}
-	// Updating the provider hides prior reports until the workers report again.
+	// Updating an alias preserves usage while hiding models until the workers report again.
 	up := fakeProvider("Gateway")
 	up.ProviderId, up.GetApi().Key, up.GetApi().HaikuModel = p.GetProviderId(), "", "haiku-fake"
 	got, err = super.updateProvider(t, up, nil)
-	if err != nil || len(got.GetWorkerModels()) != 0 ||
-		!proto.Equal(got.GetUsage(), wantUsage) {
+	if err != nil || len(got.GetWorkerModels()) != 0 || !proto.Equal(got.GetUsage(), wantUsage) {
 		t.Fatalf("after update %v, %v", got, err)
 	}
 }

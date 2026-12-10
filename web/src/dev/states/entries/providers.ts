@@ -149,9 +149,11 @@ export const providersEntries: Entry[] = [
     category: "providers",
     title: { en: "Providers", zh: "提供方列表" },
     description: {
-      en: "Every kind of provider row, with usage windows, what each worker using it offers (a Codex catalog with efforts and tiers), unreadable secrets and the delete dialog's refusals.",
-      zh: "各种提供方行：用量窗口、每个使用它的工作节点提供的模型（含推理强度和服务档位的 Codex 目录）、无法读取的密钥，以及删除对话框的各种拒绝。",
+      en: "Every kind of provider row, with usage windows (per-model ones with and without a model name, one past its reset), what each worker using it offers (a Codex catalog with efforts and tiers), unreadable secrets and the delete dialog's refusals.",
+      zh: "各种提供方行：用量窗口（按模型的窗口，有和没有模型名，以及一个已过重置时间的窗口）、每个使用它的工作节点提供的模型（含推理强度和服务档位的 Codex 目录）、无法读取的密钥，以及删除对话框的各种拒绝。",
     },
+    // Claude Max with per-model windows.
+    presets: ["fable"],
     route: "/devices#providers",
     keys: [
       "providers.title",
@@ -182,9 +184,11 @@ export const providersEntries: Entry[] = [
       "providers.usage.windows.five_hour",
       "providers.usage.windows.seven_day",
       "providers.usage.windows.seven_day_opus",
+      "providers.usage.modelWindow",
+      "providers.usage.modelWindowUnnamed",
       "providers.usage.percent",
-      "providers.usage.unknown",
-      "providers.usage.unknownHint",
+      "providers.usage.reset",
+      "providers.usage.resetHint",
       "providers.usage.resetsIn",
       "providers.usage.resetsAt",
       "providers.usage.nearLimit",
@@ -210,6 +214,12 @@ export const providersEntries: Entry[] = [
       "providers.deleteLoginBusy",
     ],
     subStates: [
+      {
+        id: "fable-reset",
+        title: { en: "Fable's weekly window reset", zh: "Fable 的每周窗口已重置" },
+        presets: ["fablereset"],
+        landmark: "providers.usage.modelWindow",
+      },
       {
         id: "catalog",
         title: { en: "Codex model catalog", zh: "Codex 模型目录" },

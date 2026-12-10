@@ -121,9 +121,11 @@
 // if it may run the session. AcquireLease needs a current Offer to the
 // connection unless this worker and boot hold the lease.
 //
-// Every worker can run local and remote sessions. A local session
-// (Session.Local) is always pinned. The store refuses a pinned session's
-// lease to another worker.
+// A local main session is pinned. An agent prefers a local worker that
+// offers its model and effort and has quota, then a remote worker with
+// quota. If all candidates are exhausted, it waits in local mode when it
+// has a local candidate. The first Codex lease pins both its worker and
+// its thread's provider. The store checks placement constraints at acquisition.
 //
 // # Providers and queue reasons
 //
@@ -131,26 +133,30 @@
 // (store.WorkerAgent.ProviderID, kept in the worker's agent view); a
 // session chooses a model, not a provider. A session is offered only to a
 // worker whose agent is installed and whose provider for it offers the
-// session's model, can be decrypted and holds fewer than its
-// max_sessions live leases; every evaluation reads the user's providers
-// in its own store read (gate), and AcquireLease checks the choice, the
-// model, the cap and whether the secrets open again in its transaction
-// (PROVIDER_UNAVAILABLE, PROVIDER_FULL; an Offer the provider refused is
+// session's model, can be decrypted, has quota for the model and holds
+// fewer than its max_sessions live leases. The scheduler reads current
+// usage and prefers the cache provider while its tightest window is at
+// most 90%. Otherwise it orders by quota score, window availability and
+// connection load. AcquireLease checks the provider again in its
+// transaction (PROVIDER_UNAVAILABLE, PROVIDER_EXHAUSTED, PROVIDER_FULL;
+// an Offer the provider refused is
 // withdrawn). The lease records the provider: it counts toward its cap
-// and GetLaunchEnv uses it until the lease ends. This scheduling is the
-// simplest that works, meant to be redesigned.
+// and GetLaunchEnv uses it until the lease ends.
 //
 // An evaluation that finds a queued session it cannot offer records why
 // on the session's entry (QueueReason), by a fixed precedence (see
-// queueReason): no live worker that may run it (WORKER_OFFLINE), else
+// pick): no live worker that may run it (WORKER_OFFLINE), else
 // what the online worker that got furthest lacks, in this order: the
 // agent (AGENT_NOT_INSTALLED), a provider (NO_PROVIDER), the model
 // (MODEL_UNAVAILABLE), readable secrets (PROVIDER_SECRETS_UNREADABLE),
-// room under the provider cap (PROVIDER_FULL), and room on a worker
+// quota for the model (QUOTA_EXHAUSTED), room under the provider cap
+// (PROVIDER_FULL), and room on a worker
 // (WORKERS_FULL after the idle lease check below). UNSPECIFIED covers
 // an outstanding idle release and capacity reserved by Offers.
 // An Offer, a lease or leaving the queue clears the reason, and
-// every change is announced with an ephemeral KIND_QUEUE event. An entry
+// every change is announced with an ephemeral KIND_QUEUE event. A quota
+// wait also carries the earliest reset among the excluded providers. The
+// fallback re-evaluates quota waits whose reset time has passed. An entry
 // holding only a reason stays until the reason clears; the fallback
 // re-evaluates a reason no event re-derived for ReasonRecheck (at most
 // MaxReasonRechecks per pass), so one whose session left the queue unseen
@@ -192,12 +198,11 @@
 // Wake-ups: a lease acquired under a provider that ends (release, revoke,
 // expiry, takeover) evaluates the sessions waiting as PROVIDER_FULL for
 // that provider; ProvidersChanged (a provider created, updated or
-// deleted) and a worker's new provider choice (applyAgents) evaluate
+// deleted), new usage reports and a worker's new provider choice (applyAgents) evaluate
 // every queued session of the user, read from the store, and rescan the
 // user. A provider counter (provEpoch) moves with each, so an evaluation
-// whose provider read raced one is repeated. Neither revokes a lease;
-// changing a session's model or effort releases its lease in the store,
-// and the Wake that follows revokes it on the holder.
+// whose provider read raced one is repeated. These changes leave held
+// leases intact.
 //
 // Reclaim asks for idle leases when a provider is full or when every
 // eligible attached connection already holds its Attach max_sessions.
@@ -451,8 +456,9 @@
 //     records (a sender's detach at most 64): (C + 1) · 5.4 MiB = about 178 MiB;
 //   - provider reports waiting for the background writer (reports.go): at
 //     most one usage part per held session and one model snapshot per worker
-//     and authorized provider. Each usage part has up to 16 windows and
-//     each model snapshot has up to 32 offered models. The writer holds the
+//     and authorized provider. Each usage part retains up to 16 account
+//     windows and 16 scoped windows before merging. Each model snapshot
+//     has up to 32 offered models. The writer holds the
 //     batch it is applying while new reports accumulate for the next one;
 //   - goroutines: the scheduler, the upkeep loop and the provider report
 //     writer, one hint sender per

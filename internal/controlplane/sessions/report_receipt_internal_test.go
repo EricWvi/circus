@@ -43,8 +43,12 @@ type receiptOps struct {
 	reports *receiptStore
 }
 
+func (r receiptOps) GetProvider(context.Context, string, string, int64) (store.Provider, error) {
+	return store.Provider{ID: "p", UpdatedAt: 1, CredentialVersion: 1}, nil
+}
+
 func (r receiptOps) CheckFence(context.Context, store.Fence) (store.Lease, error) {
-	return store.Lease{ProviderID: "p"}, nil
+	return store.Lease{ProviderID: "p", ProviderCredentialVersion: 1}, nil
 }
 
 func (r receiptOps) SetProviderUsage(_ context.Context, _ string, usage store.ProviderUsage) (bool, error) {
@@ -55,12 +59,13 @@ func (r receiptOps) SetProviderUsage(_ context.Context, _ string, usage store.Pr
 func TestConcurrentReportReceipt(t *testing.T) {
 	clk := &receiptClock{Fake: clock.New(), stamped: make(chan struct{}), resume: make(chan struct{})}
 	st := &receiptStore{usage: make(chan store.ProviderUsage, 1)}
-	s := &Service{
-		cfg: Config{Store: st}, clk: clk, reports: newReportWriter(),
-		log: slog.New(slog.DiscardHandler), entries: map[string]*entry{},
+	s, err := New(Config{Store: st, Clock: clk, Bus: NewBus(BusOptions{}),
+		Logger: slog.New(slog.DiscardHandler), InstanceID: "report-receipt"})
+	if err != nil {
+		t.Fatal(err)
 	}
 	send := func(id string) <-chan struct{} {
-		conn := &Conn{s: s, id: id, bootID: "boot"}
+		conn := &Conn{s: s, id: id, bootID: "boot", userID: "owner"}
 		entered, done := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(done)

@@ -628,6 +628,12 @@ const (
 	// TakeInputs: the user's transcripts are at the user's cap. Nothing
 	// was taken; release, and the session queues until space is freed.
 	SessionReply_Rejected_CODE_STORAGE_FULL SessionReply_Rejected_Code = 12
+	// AcquireLease: a usage window of the provider excludes the session's
+	// model until it resets (QUEUE_REASON_QUOTA_EXHAUSTED). Nothing was
+	// written; handled as PROVIDER_FULL (the session stays queued and is
+	// offered again when the scheduler sees another provider or the
+	// reset).
+	SessionReply_Rejected_CODE_PROVIDER_EXHAUSTED SessionReply_Rejected_Code = 13
 )
 
 // Enum value maps for SessionReply_Rejected_Code.
@@ -646,6 +652,7 @@ var (
 		10: "CODE_PROVIDER_FULL",
 		11: "CODE_DELETING",
 		12: "CODE_STORAGE_FULL",
+		13: "CODE_PROVIDER_EXHAUSTED",
 	}
 	SessionReply_Rejected_Code_value = map[string]int32{
 		"CODE_UNSPECIFIED":          0,
@@ -661,6 +668,7 @@ var (
 		"CODE_PROVIDER_FULL":        10,
 		"CODE_DELETING":             11,
 		"CODE_STORAGE_FULL":         12,
+		"CODE_PROVIDER_EXHAUSTED":   13,
 	}
 )
 
@@ -982,11 +990,12 @@ const (
 	// or a reply that cannot fit within its required limits.
 	AgentReply_Rejected_CODE_LIMIT AgentReply_Rejected_Code = 4
 	// The session is an agent.
-	AgentReply_Rejected_CODE_NOT_ALLOWED          AgentReply_Rejected_Code = 5
-	AgentReply_Rejected_CODE_NAME_TAKEN           AgentReply_Rejected_Code = 6
-	AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE AgentReply_Rejected_Code = 7
-	AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE   AgentReply_Rejected_Code = 8
-	AgentReply_Rejected_CODE_PREPARATION_FAILED   AgentReply_Rejected_Code = 9
+	AgentReply_Rejected_CODE_NOT_ALLOWED AgentReply_Rejected_Code = 5
+	AgentReply_Rejected_CODE_NAME_TAKEN  AgentReply_Rejected_Code = 6
+	// Create: no provider of the user offers the model on a live worker.
+	AgentReply_Rejected_CODE_MODEL_UNAVAILABLE  AgentReply_Rejected_Code = 7
+	AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE AgentReply_Rejected_Code = 8
+	AgentReply_Rejected_CODE_PREPARATION_FAILED AgentReply_Rejected_Code = 9
 	// The target is READ_ONLY: shut down, or its transcript is full.
 	AgentReply_Rejected_CODE_SHUT_DOWN AgentReply_Rejected_Code = 10
 	// The caller is being deleted or is read-only, or the peer target is
@@ -1008,7 +1017,7 @@ var (
 		4:  "CODE_LIMIT",
 		5:  "CODE_NOT_ALLOWED",
 		6:  "CODE_NAME_TAKEN",
-		7:  "CODE_PROVIDER_UNAVAILABLE",
+		7:  "CODE_MODEL_UNAVAILABLE",
 		8:  "CODE_DEVICE_UNAVAILABLE",
 		9:  "CODE_PREPARATION_FAILED",
 		10: "CODE_SHUT_DOWN",
@@ -1017,20 +1026,20 @@ var (
 		13: "CODE_SESSION_ALIVE",
 	}
 	AgentReply_Rejected_Code_value = map[string]int32{
-		"CODE_UNSPECIFIED":          0,
-		"CODE_INVALID":              1,
-		"CODE_NOT_FOUND":            2,
-		"CODE_UNAVAILABLE":          3,
-		"CODE_LIMIT":                4,
-		"CODE_NOT_ALLOWED":          5,
-		"CODE_NAME_TAKEN":           6,
-		"CODE_PROVIDER_UNAVAILABLE": 7,
-		"CODE_DEVICE_UNAVAILABLE":   8,
-		"CODE_PREPARATION_FAILED":   9,
-		"CODE_SHUT_DOWN":            10,
-		"CODE_DELETING":             11,
-		"CODE_ARCHIVED":             12,
-		"CODE_SESSION_ALIVE":        13,
+		"CODE_UNSPECIFIED":        0,
+		"CODE_INVALID":            1,
+		"CODE_NOT_FOUND":          2,
+		"CODE_UNAVAILABLE":        3,
+		"CODE_LIMIT":              4,
+		"CODE_NOT_ALLOWED":        5,
+		"CODE_NAME_TAKEN":         6,
+		"CODE_MODEL_UNAVAILABLE":  7,
+		"CODE_DEVICE_UNAVAILABLE": 8,
+		"CODE_PREPARATION_FAILED": 9,
+		"CODE_SHUT_DOWN":          10,
+		"CODE_DELETING":           11,
+		"CODE_ARCHIVED":           12,
+		"CODE_SESSION_ALIVE":      13,
 	}
 )
 
@@ -1793,7 +1802,8 @@ func (*WorkerUplink_ModelsReport) isWorkerUplink_Payload() {}
 // is telemetry: one-way, best effort, never blocking a session. (What the
 // provider's models resolve to travels in ModelsReport.)
 //
-// Worker: send it on every rate_limit_event that carries unified windows.
+// Worker: send it on every rate_limit_event that carries account windows
+// (see ProviderUsage for the windows it carries).
 // Send it only while the link is connected; never queue, retry or wait for
 // it; a report the link cannot take now is dropped. Building it never delays
 // a turn.
@@ -3558,17 +3568,22 @@ func (*SessionRequest_ReportKeepalive) isSessionRequest_Op() {}
 // unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
 // effort, a ChatGPT provider's binding and login state, and the worker's
 // machine and session pin in the same transaction; a mismatch is also
-// PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin.
-// A provider whose max_sessions sessions already hold leases is Rejected
-// PROVIDER_FULL; either leaves the session
+// PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin and
+// the provider pin; a later one whose provider is not the pinned one is
+// also PROVIDER_UNAVAILABLE.
+// A provider with a usage window that excludes the session's model
+// (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
+// same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
+// offered from an older view. A provider whose max_sessions sessions
+// already hold leases is Rejected PROVIDER_FULL; any of these leaves the
+// session
 // queued with its queue_reason. The lease records that provider: it counts
 // toward the provider's max_sessions, and GetLaunchEnv uses it, until the
 // lease is released, revoked or expires. Choosing another provider for the
 // worker's agent leaves held leases alone; it applies from the next
 // acquisition. A model or effort change (SendMessage) never revokes a
-// lease: the worker switches the running CLI in place. An agent
-// (AgentInfo.provider_id) is offered only to workers whose chosen provider
-// is the agent's; any other is Rejected PROVIDER_UNAVAILABLE.
+// lease: the worker switches the running CLI in place. Agents are gated
+// exactly as main sessions are (D141: no fixed provider).
 type AcquireLease struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Set whenever the worker holds no local state for the session (no epoch,
@@ -6316,10 +6331,10 @@ type AgentReply struct {
 	//	*AgentReply_Rejected_
 	//	*AgentReply_Created_
 	//	*AgentReply_Transcript_
-	//	*AgentReply_Providers_
 	//	*AgentReply_Agents_
 	//	*AgentReply_Team_
 	//	*AgentReply_PeerSent_
+	//	*AgentReply_Usage_
 	Result        isAgentReply_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6407,15 +6422,6 @@ func (x *AgentReply) GetTranscript() *AgentReply_Transcript {
 	return nil
 }
 
-func (x *AgentReply) GetProviders() *AgentReply_Providers {
-	if x != nil {
-		if x, ok := x.Result.(*AgentReply_Providers_); ok {
-			return x.Providers
-		}
-	}
-	return nil
-}
-
 func (x *AgentReply) GetAgents() *AgentReply_Agents {
 	if x != nil {
 		if x, ok := x.Result.(*AgentReply_Agents_); ok {
@@ -6438,6 +6444,15 @@ func (x *AgentReply) GetPeerSent() *AgentReply_PeerSent {
 	if x != nil {
 		if x, ok := x.Result.(*AgentReply_PeerSent_); ok {
 			return x.PeerSent
+		}
+	}
+	return nil
+}
+
+func (x *AgentReply) GetUsage() *AgentReply_Usage {
+	if x != nil {
+		if x, ok := x.Result.(*AgentReply_Usage_); ok {
+			return x.Usage
 		}
 	}
 	return nil
@@ -6467,10 +6482,6 @@ type AgentReply_Transcript_ struct {
 	Transcript *AgentReply_Transcript `protobuf:"bytes,11,opt,name=transcript,proto3,oneof"`
 }
 
-type AgentReply_Providers_ struct {
-	Providers *AgentReply_Providers `protobuf:"bytes,12,opt,name=providers,proto3,oneof"`
-}
-
 type AgentReply_Agents_ struct {
 	Agents *AgentReply_Agents `protobuf:"bytes,13,opt,name=agents,proto3,oneof"`
 }
@@ -6483,6 +6494,10 @@ type AgentReply_PeerSent_ struct {
 	PeerSent *AgentReply_PeerSent `protobuf:"bytes,15,opt,name=peer_sent,json=peerSent,proto3,oneof"`
 }
 
+type AgentReply_Usage_ struct {
+	Usage *AgentReply_Usage `protobuf:"bytes,16,opt,name=usage,proto3,oneof"`
+}
+
 func (*AgentReply_Ok_) isAgentReply_Result() {}
 
 func (*AgentReply_Fenced) isAgentReply_Result() {}
@@ -6493,13 +6508,13 @@ func (*AgentReply_Created_) isAgentReply_Result() {}
 
 func (*AgentReply_Transcript_) isAgentReply_Result() {}
 
-func (*AgentReply_Providers_) isAgentReply_Result() {}
-
 func (*AgentReply_Agents_) isAgentReply_Result() {}
 
 func (*AgentReply_Team_) isAgentReply_Result() {}
 
 func (*AgentReply_PeerSent_) isAgentReply_Result() {}
+
+func (*AgentReply_Usage_) isAgentReply_Result() {}
 
 // IssueRequest is one operation of the issue tools for a session this worker
 // holds. Requests are Data with ordering key issue/<session_id>. The control
@@ -11016,10 +11031,16 @@ func (x *LibraryReply_Chunk) GetSha256() string {
 
 // Creates the agent and gives it its first message. In one transaction
 // the control plane checks the name (format and availability in the project;
-// Rejected INVALID or NAME_TAKEN), the provider (owned by the user and
-// offers model, else PROVIDER_UNAVAILABLE), effort for that provider's
-// kind and model (SessionConfig.effort, else INVALID), and the busy limit.
-// The agent takes its kind from the provider and shares the main session's
+// Rejected INVALID or NAME_TAKEN), the model (D141: some provider of the
+// user offers it on a live worker, Provider.worker_models, else
+// MODEL_UNAVAILABLE, whose message tells the main session to look at
+// the usage tool), effort for that kind and model (SessionConfig.effort, else
+// INVALID), and the busy limit. The agent's kind is the kind of the
+// providers offering the model (Claude Code and Codex model ids do not
+// overlap; if both kinds offer it, Claude Code). The agent has no fixed
+// provider: it is scheduled exactly as a main session is, so the
+// scheduler picks the provider for each lease (usage windows, cache
+// affinity, load). It shares the main session's
 // project, user and default_device. Keepalive is off, preparing is set,
 // and the prompt is held as its first input (shown as from the main
 // session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
@@ -11028,10 +11049,9 @@ func (x *LibraryReply_Chunk) GetSha256() string {
 // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
 // directory, the project's setup_script), only while that device is
 // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-// is removed). Placement follows SessionConfig.local and uses only
-// workers assigned to the chosen provider for this kind. A prepared
+// is removed). Placement follows SessionConfig.local. A prepared
 // remote agent queues with QUEUE_REASON_DEVICE_OFFLINE if the device
-// disconnects. Provider capacity uses PROVIDER_FULL.
+// disconnects; otherwise it queues with a main session's reasons.
 //
 // Create answers when the preparation ends, or 10 minutes after it
 // began with Created.preparing set (it continues; see AgentInfo).
@@ -11044,10 +11064,8 @@ type AgentRequest_Create struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The first message, 1 byte to 256 KiB.
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	// A Provider.provider_id of the user.
-	ProviderId string `protobuf:"bytes,3,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
-	// Required: a model id one of the provider's live workers offers
-	// (Provider.worker_models).
+	// Required: a model id a provider of the user offers on a live worker
+	// (Provider.worker_models); it decides the agent's kind.
 	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	// SessionConfig.effort; "" for the CLI's default.
 	Effort string `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
@@ -11105,13 +11123,6 @@ func (x *AgentRequest_Create) GetName() string {
 func (x *AgentRequest_Create) GetPrompt() string {
 	if x != nil {
 		return x.Prompt
-	}
-	return ""
-}
-
-func (x *AgentRequest_Create) GetProviderId() string {
-	if x != nil {
-		return x.ProviderId
 	}
 	return ""
 }
@@ -11391,10 +11402,16 @@ func (x *AgentRequest_Read) GetPageToken() string {
 	return ""
 }
 
-// The user's providers of any supported agent kind, with their models
-// and usage windows, for choosing the agent's provider, model and effort.
+// The usage tool (D141): the models a new agent can run, per agent kind and
+// model, each with the usage of the provider the scheduler would give it
+// now, for choosing the agent's model, effort and how many agents to
+// create. Providers are not shown: the scheduler picks them. Answered
+// with AgentReply.Usage.
 type AgentRequest_Usage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only these agent kinds, distinct and not UNSPECIFIED (else INVALID);
+	// empty: every kind.
+	Agents        []AgentKind `protobuf:"varint,1,rep,packed,name=agents,proto3,enum=circus.v1.AgentKind" json:"agents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11427,6 +11444,13 @@ func (x *AgentRequest_Usage) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AgentRequest_Usage.ProtoReflect.Descriptor instead.
 func (*AgentRequest_Usage) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 5}
+}
+
+func (x *AgentRequest_Usage) GetAgents() []AgentKind {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
 }
 
 // The main session's agents, shut down ones included, newest first: for
@@ -11983,27 +12007,32 @@ func (x *AgentReply_PeerSent) GetQueueReason() QueueReason {
 	return QueueReason_QUEUE_REASON_UNSPECIFIED
 }
 
-type AgentReply_Providers struct {
-	state         protoimpl.MessageState        `protogen:"open.v1"`
-	Providers     []*AgentReply_Providers_Entry `protobuf:"bytes,1,rep,name=providers,proto3" json:"providers,omitempty"` // At most 64.
+// The usage tool's answer.
+type AgentReply_Usage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One per (agent kind, model) that a provider of the user offers on a
+	// live worker (Provider.worker_models), in AgentKind order, then by the
+	// first provider and worker offering it (provider id, worker id order);
+	// only the kinds Usage.agents names. At most 128.
+	Entries       []*AgentReply_Usage_Entry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *AgentReply_Providers) Reset() {
-	*x = AgentReply_Providers{}
+func (x *AgentReply_Usage) Reset() {
+	*x = AgentReply_Usage{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *AgentReply_Providers) String() string {
+func (x *AgentReply_Usage) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*AgentReply_Providers) ProtoMessage() {}
+func (*AgentReply_Usage) ProtoMessage() {}
 
-func (x *AgentReply_Providers) ProtoReflect() protoreflect.Message {
+func (x *AgentReply_Usage) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -12015,14 +12044,14 @@ func (x *AgentReply_Providers) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use AgentReply_Providers.ProtoReflect.Descriptor instead.
-func (*AgentReply_Providers) Descriptor() ([]byte, []int) {
+// Deprecated: Use AgentReply_Usage.ProtoReflect.Descriptor instead.
+func (*AgentReply_Usage) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{40, 7}
 }
 
-func (x *AgentReply_Providers) GetProviders() []*AgentReply_Providers_Entry {
+func (x *AgentReply_Usage) GetEntries() []*AgentReply_Usage_Entry {
 	if x != nil {
-		return x.Providers
+		return x.Entries
 	}
 	return nil
 }
@@ -12037,7 +12066,8 @@ type AgentReply_Agents_Entry struct {
 	Model       string      `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
 	Effort      string      `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
 	Agent       *AgentInfo  `protobuf:"bytes,7,opt,name=agent,proto3" json:"agent,omitempty"`
-	// Provider.name of agent.provider_id.
+	// Provider.name of the provider of the agent's current lease
+	// (Session.lease_provider_id); empty while it holds no lease.
 	ProviderName         string      `protobuf:"bytes,8,opt,name=provider_name,json=providerName,proto3" json:"provider_name,omitempty"`
 	TurnCount            uint64      `protobuf:"varint,9,opt,name=turn_count,json=turnCount,proto3" json:"turn_count,omitempty"`
 	LastTurnOutcome      TurnOutcome `protobuf:"varint,10,opt,name=last_turn_outcome,json=lastTurnOutcome,proto3,enum=circus.v1.TurnOutcome" json:"last_turn_outcome,omitempty"`
@@ -12047,7 +12077,7 @@ type AgentReply_Agents_Entry struct {
 	// agent.fast ("on", "off", "cooldown", "unknown" while unset), with
 	// " (REASON)" when the reason is not empty.
 	Fast bool `protobuf:"varint,13,opt,name=fast,proto3" json:"fast,omitempty"`
-	// The agent's SessionConfig.agent, derived from its provider.
+	// The agent's SessionConfig.agent, derived from its model.
 	AgentKind     AgentKind `protobuf:"varint,14,opt,name=agent_kind,json=agentKind,proto3,enum=circus.v1.AgentKind" json:"agent_kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -12398,40 +12428,47 @@ func (x *AgentReply_Team_BusyAgent) GetMoreIssues() uint32 {
 	return 0
 }
 
-type AgentReply_Providers_Entry struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	ProviderId string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
-	// Provider.name.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// The models its live workers offer with it (Provider.worker_models),
-	// distinct by model_id, first kept in worker id order.
-	Models      []*OfferedModel `protobuf:"bytes,10,rep,name=models,proto3" json:"models,omitempty"`
-	MaxSessions uint32          `protobuf:"varint,4,opt,name=max_sessions,json=maxSessions,proto3" json:"max_sessions,omitempty"`
-	// Sessions holding leases with it now.
-	LeasedSessions uint32 `protobuf:"varint,5,opt,name=leased_sessions,json=leasedSessions,proto3" json:"leased_sessions,omitempty"`
-	// A connected worker can use it for the agent kind, ignoring lease
-	// capacity. A ChatGPT provider requires LOGGED_IN on its bound worker.
-	Online        bool           `protobuf:"varint,6,opt,name=online,proto3" json:"online,omitempty"`
-	Usage         *ProviderUsage `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"`
-	Kind          Provider_Kind  `protobuf:"varint,8,opt,name=kind,proto3,enum=circus.v1.Provider_Kind" json:"kind,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+type AgentReply_Usage_Entry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Agent AgentKind              `protobuf:"varint,1,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
+	// A real model id (OfferedModel.model_id).
+	ModelId string `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	// OfferedModel.display_name of the first offering it; may be empty.
+	DisplayName string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// Codex: the efforts the picked provider's worker offers for the
+	// model (all offering ones' union when exhausted). Claude Code:
+	// empty, every SessionConfig.effort value is accepted.
+	Efforts []string `protobuf:"bytes,4,rep,name=efforts,proto3" json:"efforts,omitempty"`
+	// The usage windows of the provider the scheduler would pick now for
+	// a new agent of the calling main session with this model (no cache
+	// affinity, no pin, the same placement, exclusion and preference
+	// rules, read only), those that apply to the model; empty when that
+	// provider has none (an API endpoint, say). With exhausted, the
+	// windows of the provider whose exclusion ends first.
+	Windows []*ProviderUsage_Window `protobuf:"bytes,5,rep,name=windows,proto3" json:"windows,omitempty"`
+	// Every provider that could run it is excluded by a usage window
+	// (QUEUE_REASON_QUOTA_EXHAUSTED's rule): a new agent would queue
+	// until resets_at_unix_ms, the earliest reset among them.
+	Exhausted      bool  `protobuf:"varint,6,opt,name=exhausted,proto3" json:"exhausted,omitempty"`
+	ResetsAtUnixMs int64 `protobuf:"varint,7,opt,name=resets_at_unix_ms,json=resetsAtUnixMs,proto3" json:"resets_at_unix_ms,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
-func (x *AgentReply_Providers_Entry) Reset() {
-	*x = AgentReply_Providers_Entry{}
+func (x *AgentReply_Usage_Entry) Reset() {
+	*x = AgentReply_Usage_Entry{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *AgentReply_Providers_Entry) String() string {
+func (x *AgentReply_Usage_Entry) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*AgentReply_Providers_Entry) ProtoMessage() {}
+func (*AgentReply_Usage_Entry) ProtoMessage() {}
 
-func (x *AgentReply_Providers_Entry) ProtoReflect() protoreflect.Message {
+func (x *AgentReply_Usage_Entry) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -12443,65 +12480,58 @@ func (x *AgentReply_Providers_Entry) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use AgentReply_Providers_Entry.ProtoReflect.Descriptor instead.
-func (*AgentReply_Providers_Entry) Descriptor() ([]byte, []int) {
+// Deprecated: Use AgentReply_Usage_Entry.ProtoReflect.Descriptor instead.
+func (*AgentReply_Usage_Entry) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{40, 7, 0}
 }
 
-func (x *AgentReply_Providers_Entry) GetProviderId() string {
+func (x *AgentReply_Usage_Entry) GetAgent() AgentKind {
 	if x != nil {
-		return x.ProviderId
+		return x.Agent
+	}
+	return AgentKind_AGENT_KIND_UNSPECIFIED
+}
+
+func (x *AgentReply_Usage_Entry) GetModelId() string {
+	if x != nil {
+		return x.ModelId
 	}
 	return ""
 }
 
-func (x *AgentReply_Providers_Entry) GetName() string {
+func (x *AgentReply_Usage_Entry) GetDisplayName() string {
 	if x != nil {
-		return x.Name
+		return x.DisplayName
 	}
 	return ""
 }
 
-func (x *AgentReply_Providers_Entry) GetModels() []*OfferedModel {
+func (x *AgentReply_Usage_Entry) GetEfforts() []string {
 	if x != nil {
-		return x.Models
+		return x.Efforts
 	}
 	return nil
 }
 
-func (x *AgentReply_Providers_Entry) GetMaxSessions() uint32 {
+func (x *AgentReply_Usage_Entry) GetWindows() []*ProviderUsage_Window {
 	if x != nil {
-		return x.MaxSessions
+		return x.Windows
 	}
-	return 0
+	return nil
 }
 
-func (x *AgentReply_Providers_Entry) GetLeasedSessions() uint32 {
+func (x *AgentReply_Usage_Entry) GetExhausted() bool {
 	if x != nil {
-		return x.LeasedSessions
-	}
-	return 0
-}
-
-func (x *AgentReply_Providers_Entry) GetOnline() bool {
-	if x != nil {
-		return x.Online
+		return x.Exhausted
 	}
 	return false
 }
 
-func (x *AgentReply_Providers_Entry) GetUsage() *ProviderUsage {
+func (x *AgentReply_Usage_Entry) GetResetsAtUnixMs() int64 {
 	if x != nil {
-		return x.Usage
+		return x.ResetsAtUnixMs
 	}
-	return nil
-}
-
-func (x *AgentReply_Providers_Entry) GetKind() Provider_Kind {
-	if x != nil {
-		return x.Kind
-	}
-	return Provider_KIND_UNSPECIFIED
+	return 0
 }
 
 // Creates an open issue. Exactly one of body and body_path is required.
@@ -14326,13 +14356,13 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12.\n" +
-	"\x05usage\x18\x04 \x01(\v2\x18.circus.v1.ProviderUsageR\x05usageJ\x04\b\x03\x10\x04J\x04\b\x05\x10\x06R\x13observed_at_unix_msR\x06models\"\xc3\x01\n" +
+	"\x05usage\x18\x04 \x01(\v2\x18.circus.v1.ProviderUsageR\x05usageJ\x04\b\x03\x10\x04J\x04\b\x05\x10\x06R\x13observed_at_unix_msR\x06models\"\xd0\x01\n" +
 	"\fModelsReport\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12<\n" +
 	"\x1bprovider_updated_at_unix_ms\x18\x02 \x01(\x03R\x17providerUpdatedAtUnixMs\x12#\n" +
 	"\ragent_version\x18\x03 \x01(\tR\fagentVersion\x12/\n" +
-	"\x06models\x18\x04 \x03(\v2\x17.circus.v1.OfferedModelR\x06models\"\xe6\x01\n" +
+	"\x06models\x18\x04 \x03(\v2\x17.circus.v1.OfferedModelR\x06modelsJ\x04\b\x05\x10\x06R\x05usage\"\xe6\x01\n" +
 	"\x13CodexProviderReport\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12<\n" +
@@ -14753,7 +14783,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x81\x1d\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x9e\x1d\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14774,10 +14804,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x02Ok\x12\"\n" +
 	"\fdeduplicated\x18\x01 \x01(\bR\fdeduplicated\x1a\x1e\n" +
 	"\x06Fenced\x12\x14\n" +
-	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x1a\x86\x03\n" +
+	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x1a\xa3\x03\n" +
 	"\bRejected\x129\n" +
 	"\x04code\x18\x01 \x01(\x0e2%.circus.v1.SessionReply.Rejected.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xa4\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xc1\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x12\n" +
@@ -14793,7 +14823,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12CODE_PROVIDER_FULL\x10\n" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x15\n" +
-	"\x11CODE_STORAGE_FULL\x10\f\x1a\xbc\x04\n" +
+	"\x11CODE_STORAGE_FULL\x10\f\x12\x1b\n" +
+	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\xbc\x04\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -14975,7 +15006,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
-	"\x06result\"\xe1\b\n" +
+	"\x06result\"\x81\t\n" +
 	"\fAgentRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -14989,17 +15020,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05usage\x18\x0f \x01(\v2\x1d.circus.v1.AgentRequest.UsageH\x00R\x05usage\x122\n" +
 	"\x04list\x18\x10 \x01(\v2\x1c.circus.v1.AgentRequest.ListH\x00R\x04list\x122\n" +
 	"\x04team\x18\x11 \x01(\v2\x1c.circus.v1.AgentRequest.TeamH\x00R\x04team\x12?\n" +
-	"\tsend_peer\x18\x12 \x01(\v2 .circus.v1.AgentRequest.SendPeerH\x00R\bsendPeer\x1a\xce\x01\n" +
+	"\tsend_peer\x18\x12 \x01(\v2 .circus.v1.AgentRequest.SendPeerH\x00R\bsendPeer\x1a\xc0\x01\n" +
 	"\x06Create\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x1f\n" +
-	"\vprovider_id\x18\x03 \x01(\tR\n" +
-	"providerId\x12\x14\n" +
+	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x05 \x01(\tR\x06effort\x12\x12\n" +
 	"\x04base\x18\x06 \x01(\tR\x04base\x12\x12\n" +
 	"\x04fast\x18\a \x01(\bR\x04fast\x12!\n" +
-	"\fissue_number\x18\b \x01(\x04R\vissueNumber\x1aL\n" +
+	"\fissue_number\x18\b \x01(\x04R\vissueNumberJ\x04\b\x03\x10\x04R\vprovider_id\x1aL\n" +
 	"\x04Send\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
@@ -15012,15 +15041,16 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x04R\x04turn\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\x1a\a\n" +
-	"\x05Usage\x1a\x06\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x1a5\n" +
+	"\x05Usage\x12,\n" +
+	"\x06agents\x18\x01 \x03(\x0e2\x14.circus.v1.AgentKindR\x06agents\x1a\x06\n" +
 	"\x04List\x1a1\n" +
 	"\x04Team\x12)\n" +
 	"\x10include_archived\x18\x01 \x01(\bR\x0fincludeArchived\x1a2\n" +
 	"\bSendPeer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04textB\x04\n" +
-	"\x02op\"\xa5\x1c\n" +
+	"\x02op\"\xe0\x1b\n" +
 	"\n" +
 	"AgentReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.AgentReply.OkH\x00R\x02ok\x128\n" +
@@ -15030,15 +15060,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	" \x01(\v2\x1d.circus.v1.AgentReply.CreatedH\x00R\acreated\x12B\n" +
 	"\n" +
 	"transcript\x18\v \x01(\v2 .circus.v1.AgentReply.TranscriptH\x00R\n" +
-	"transcript\x12?\n" +
-	"\tproviders\x18\f \x01(\v2\x1f.circus.v1.AgentReply.ProvidersH\x00R\tproviders\x126\n" +
+	"transcript\x126\n" +
 	"\x06agents\x18\r \x01(\v2\x1c.circus.v1.AgentReply.AgentsH\x00R\x06agents\x120\n" +
 	"\x04team\x18\x0e \x01(\v2\x1a.circus.v1.AgentReply.TeamH\x00R\x04team\x12=\n" +
-	"\tpeer_sent\x18\x0f \x01(\v2\x1e.circus.v1.AgentReply.PeerSentH\x00R\bpeerSent\x1a\x04\n" +
-	"\x02Ok\x1a\x9e\x03\n" +
+	"\tpeer_sent\x18\x0f \x01(\v2\x1e.circus.v1.AgentReply.PeerSentH\x00R\bpeerSent\x123\n" +
+	"\x05usage\x18\x10 \x01(\v2\x1b.circus.v1.AgentReply.UsageH\x00R\x05usage\x1a\x04\n" +
+	"\x02Ok\x1a\x9b\x03\n" +
 	"\bRejected\x127\n" +
 	"\x04code\x18\x01 \x01(\x0e2#.circus.v1.AgentReply.Rejected.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xbe\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xbb\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x12\n" +
@@ -15047,8 +15077,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"CODE_LIMIT\x10\x04\x12\x14\n" +
 	"\x10CODE_NOT_ALLOWED\x10\x05\x12\x13\n" +
-	"\x0fCODE_NAME_TAKEN\x10\x06\x12\x1d\n" +
-	"\x19CODE_PROVIDER_UNAVAILABLE\x10\a\x12\x1b\n" +
+	"\x0fCODE_NAME_TAKEN\x10\x06\x12\x1a\n" +
+	"\x16CODE_MODEL_UNAVAILABLE\x10\a\x12\x1b\n" +
 	"\x17CODE_DEVICE_UNAVAILABLE\x10\b\x12\x1b\n" +
 	"\x17CODE_PREPARATION_FAILED\x10\t\x12\x12\n" +
 	"\x0eCODE_SHUT_DOWN\x10\n" +
@@ -15130,22 +15160,18 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x17HOLD_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aHOLD_REASON_EARLIER_INPUTS\x10\x01\x12\x1c\n" +
 	"\x18HOLD_REASON_TARGET_STATE\x10\x02\x12\x1f\n" +
-	"\x1bHOLD_REASON_PEER_TURN_LIMIT\x10\x03\x1a\x9d\x03\n" +
-	"\tProviders\x12C\n" +
-	"\tproviders\x18\x01 \x03(\v2%.circus.v1.AgentReply.Providers.EntryR\tproviders\x1a\xca\x02\n" +
-	"\x05Entry\x12\x1f\n" +
-	"\vprovider_id\x18\x01 \x01(\tR\n" +
-	"providerId\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
-	"\x06models\x18\n" +
-	" \x03(\v2\x17.circus.v1.OfferedModelR\x06models\x12!\n" +
-	"\fmax_sessions\x18\x04 \x01(\rR\vmaxSessions\x12'\n" +
-	"\x0fleased_sessions\x18\x05 \x01(\rR\x0eleasedSessions\x12\x16\n" +
-	"\x06online\x18\x06 \x01(\bR\x06online\x12.\n" +
-	"\x05usage\x18\a \x01(\v2\x18.circus.v1.ProviderUsageR\x05usage\x12,\n" +
-	"\x04kind\x18\b \x01(\x0e2\x18.circus.v1.Provider.KindR\x04kindJ\x04\b\x03\x10\x04J\x04\b\t\x10\n" +
-	"R\rcodex_catalogB\b\n" +
-	"\x06result\"\xbf\x0f\n" +
+	"\x1bHOLD_REASON_PEER_TURN_LIMIT\x10\x03\x1a\xd6\x02\n" +
+	"\x05Usage\x12;\n" +
+	"\aentries\x18\x01 \x03(\v2!.circus.v1.AgentReply.Usage.EntryR\aentries\x1a\x8f\x02\n" +
+	"\x05Entry\x12*\n" +
+	"\x05agent\x18\x01 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x19\n" +
+	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x18\n" +
+	"\aefforts\x18\x04 \x03(\tR\aefforts\x129\n" +
+	"\awindows\x18\x05 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x12\x1c\n" +
+	"\texhausted\x18\x06 \x01(\bR\texhausted\x12)\n" +
+	"\x11resets_at_unix_ms\x18\a \x01(\x03R\x0eresetsAtUnixMsB\b\n" +
+	"\x06resultJ\x04\b\f\x10\rR\tproviders\"\xbf\x0f\n" +
 	"\fIssueRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -15502,11 +15528,11 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*AgentReply_Agents)(nil),                   // 135: circus.v1.AgentReply.Agents
 	(*AgentReply_Team)(nil),                     // 136: circus.v1.AgentReply.Team
 	(*AgentReply_PeerSent)(nil),                 // 137: circus.v1.AgentReply.PeerSent
-	(*AgentReply_Providers)(nil),                // 138: circus.v1.AgentReply.Providers
+	(*AgentReply_Usage)(nil),                    // 138: circus.v1.AgentReply.Usage
 	(*AgentReply_Agents_Entry)(nil),             // 139: circus.v1.AgentReply.Agents.Entry
 	(*AgentReply_Team_Entry)(nil),               // 140: circus.v1.AgentReply.Team.Entry
 	(*AgentReply_Team_BusyAgent)(nil),           // 141: circus.v1.AgentReply.Team.BusyAgent
-	(*AgentReply_Providers_Entry)(nil),          // 142: circus.v1.AgentReply.Providers.Entry
+	(*AgentReply_Usage_Entry)(nil),              // 142: circus.v1.AgentReply.Usage.Entry
 	(*IssueRequest_Create)(nil),                 // 143: circus.v1.IssueRequest.Create
 	(*IssueRequest_Update)(nil),                 // 144: circus.v1.IssueRequest.Update
 	(*IssueRequest_Comment)(nil),                // 145: circus.v1.IssueRequest.Comment
@@ -15575,14 +15601,15 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*FolderEntry)(nil),                         // 208: circus.v1.FolderEntry
 	(Session_State)(0),                          // 209: circus.v1.Session.State
 	(QueueReason)(0),                            // 210: circus.v1.QueueReason
-	(Issue_Type)(0),                             // 211: circus.v1.Issue.Type
-	(Issue_Priority)(0),                         // 212: circus.v1.Issue.Priority
-	(*IssueParticipant)(nil),                    // 213: circus.v1.IssueParticipant
-	(IssueComment_Kind)(0),                      // 214: circus.v1.IssueComment.Kind
-	(*IssueComment_OwnerChange)(nil),            // 215: circus.v1.IssueComment.OwnerChange
-	(*Issue)(nil),                               // 216: circus.v1.Issue
-	(*IssueReference)(nil),                      // 217: circus.v1.IssueReference
-	(*IssueComment)(nil),                        // 218: circus.v1.IssueComment
+	(*ProviderUsage_Window)(nil),                // 211: circus.v1.ProviderUsage.Window
+	(Issue_Type)(0),                             // 212: circus.v1.Issue.Type
+	(Issue_Priority)(0),                         // 213: circus.v1.Issue.Priority
+	(*IssueParticipant)(nil),                    // 214: circus.v1.IssueParticipant
+	(IssueComment_Kind)(0),                      // 215: circus.v1.IssueComment.Kind
+	(*IssueComment_OwnerChange)(nil),            // 216: circus.v1.IssueComment.OwnerChange
+	(*Issue)(nil),                               // 217: circus.v1.Issue
+	(*IssueReference)(nil),                      // 218: circus.v1.IssueReference
+	(*IssueComment)(nil),                        // 219: circus.v1.IssueComment
 }
 var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	169, // 0: circus.v1.WorkerUplink.hello:type_name -> circus.v1.Hello
@@ -15745,10 +15772,10 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	132, // 157: circus.v1.AgentReply.rejected:type_name -> circus.v1.AgentReply.Rejected
 	133, // 158: circus.v1.AgentReply.created:type_name -> circus.v1.AgentReply.Created
 	134, // 159: circus.v1.AgentReply.transcript:type_name -> circus.v1.AgentReply.Transcript
-	138, // 160: circus.v1.AgentReply.providers:type_name -> circus.v1.AgentReply.Providers
-	135, // 161: circus.v1.AgentReply.agents:type_name -> circus.v1.AgentReply.Agents
-	136, // 162: circus.v1.AgentReply.team:type_name -> circus.v1.AgentReply.Team
-	137, // 163: circus.v1.AgentReply.peer_sent:type_name -> circus.v1.AgentReply.PeerSent
+	135, // 160: circus.v1.AgentReply.agents:type_name -> circus.v1.AgentReply.Agents
+	136, // 161: circus.v1.AgentReply.team:type_name -> circus.v1.AgentReply.Team
+	137, // 162: circus.v1.AgentReply.peer_sent:type_name -> circus.v1.AgentReply.PeerSent
+	138, // 163: circus.v1.AgentReply.usage:type_name -> circus.v1.AgentReply.Usage
 	143, // 164: circus.v1.IssueRequest.create:type_name -> circus.v1.IssueRequest.Create
 	144, // 165: circus.v1.IssueRequest.update:type_name -> circus.v1.IssueRequest.Update
 	145, // 166: circus.v1.IssueRequest.comment:type_name -> circus.v1.IssueRequest.Comment
@@ -15801,54 +15828,54 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	11,  // 213: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
 	197, // 214: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
 	208, // 215: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
-	12,  // 216: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
-	206, // 217: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
-	139, // 218: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
-	140, // 219: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
-	13,  // 220: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
-	14,  // 221: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
-	209, // 222: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
-	210, // 223: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
-	142, // 224: circus.v1.AgentReply.Providers.providers:type_name -> circus.v1.AgentReply.Providers.Entry
-	209, // 225: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
-	210, // 226: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	206, // 227: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
-	192, // 228: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
-	202, // 229: circus.v1.AgentReply.Agents.Entry.agent_kind:type_name -> circus.v1.AgentKind
-	209, // 230: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
-	210, // 231: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	141, // 232: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
-	209, // 233: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
-	210, // 234: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
-	180, // 235: circus.v1.AgentReply.Providers.Entry.models:type_name -> circus.v1.OfferedModel
-	179, // 236: circus.v1.AgentReply.Providers.Entry.usage:type_name -> circus.v1.ProviderUsage
-	201, // 237: circus.v1.AgentReply.Providers.Entry.kind:type_name -> circus.v1.Provider.Kind
-	211, // 238: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
-	212, // 239: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
-	211, // 240: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
-	212, // 241: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
+	202, // 216: circus.v1.AgentRequest.Usage.agents:type_name -> circus.v1.AgentKind
+	12,  // 217: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
+	206, // 218: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
+	139, // 219: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
+	140, // 220: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
+	13,  // 221: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
+	14,  // 222: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
+	209, // 223: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
+	210, // 224: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
+	142, // 225: circus.v1.AgentReply.Usage.entries:type_name -> circus.v1.AgentReply.Usage.Entry
+	209, // 226: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
+	210, // 227: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	206, // 228: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
+	192, // 229: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
+	202, // 230: circus.v1.AgentReply.Agents.Entry.agent_kind:type_name -> circus.v1.AgentKind
+	209, // 231: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
+	210, // 232: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	141, // 233: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
+	209, // 234: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
+	210, // 235: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
+	202, // 236: circus.v1.AgentReply.Usage.Entry.agent:type_name -> circus.v1.AgentKind
+	211, // 237: circus.v1.AgentReply.Usage.Entry.windows:type_name -> circus.v1.ProviderUsage.Window
+	212, // 238: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
+	213, // 239: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
+	212, // 240: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
+	213, // 241: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
 	15,  // 242: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
-	213, // 243: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
+	214, // 243: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
 	209, // 244: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
 	210, // 245: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
-	214, // 246: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
-	215, // 247: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
-	216, // 248: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
-	217, // 249: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
-	217, // 250: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
-	217, // 251: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
+	215, // 246: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
+	216, // 247: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
+	217, // 248: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
+	218, // 249: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
+	218, // 250: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
+	218, // 251: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
 	157, // 252: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
 	158, // 253: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
 	164, // 254: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
-	218, // 255: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
+	219, // 255: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
 	165, // 256: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
 	167, // 257: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
 	166, // 258: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
 	168, // 259: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
 	158, // 260: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	211, // 261: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
-	212, // 262: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
-	217, // 263: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
+	212, // 261: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
+	213, // 262: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
+	218, // 263: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
 	157, // 264: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
 	158, // 265: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
 	266, // [266:266] is the sub-list for method output_type
@@ -16018,10 +16045,10 @@ func file_circus_v1_worker_link_proto_init() {
 		(*AgentReply_Rejected_)(nil),
 		(*AgentReply_Created_)(nil),
 		(*AgentReply_Transcript_)(nil),
-		(*AgentReply_Providers_)(nil),
 		(*AgentReply_Agents_)(nil),
 		(*AgentReply_Team_)(nil),
 		(*AgentReply_PeerSent_)(nil),
+		(*AgentReply_Usage_)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[41].OneofWrappers = []any{
 		(*IssueRequest_Create_)(nil),

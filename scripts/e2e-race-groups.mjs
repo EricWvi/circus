@@ -92,6 +92,7 @@ export const groups = {
     "TestFakeWorkerContextReplay",
     "TestFakeWorkerIssueOwnersWithDaemon",
     "TestFakeWorkerMainSessionsWithDaemon",
+    "TestFakeWorkerQuotaScheduling",
     "TestFakeWorkerSessions",
     "TestLibrary",
     "TestListDirectoryOnDaemon",

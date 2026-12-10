@@ -1,6 +1,6 @@
 // The mock's agent team: a main session of circus that runs agents through
 // its circus MCP tools, with one agent in each state an agent can be in
-// (running, idle, queued for its provider, preparing, shut down); two
+// (running, idle, queued until its quota resets, preparing, shut down); two
 // asked for fast mode, one running fast and one whose account's extra
 // usage is off, as its agent_stopped note says. Their transcripts hold the inputs their main session sent (with `sender`), and
 // the main session's the agent tool calls and the agent_stopped notes that
@@ -36,10 +36,9 @@ export const TEAM_LYNX_ID = "team-lynx"
 /** The display name of the user both main sessions talk with (the demo owner's). */
 const TEAM_USER = "Eric"
 
-/** The demo's ChatGPT provider of Codex (state.ts's MOCK_CODEX_CHATGPT_ID; state.ts imports this module). */
-const CODEX_CHATGPT = "provider-codex-chatgpt"
-
 const MINUTE = 60_000
+/** How long after the page load the quota of e2e-flaky's model resets. */
+export const QUOTA_RESET_IN = 2 * 60 * MINUTE + 13 * MINUTE
 const DAY = 24 * 60 * MINUTE
 
 /** `thread_lost`: a Codex agent whose worker lost its thread (read-only). */
@@ -49,9 +48,10 @@ interface TeamAgent {
   id: string
   name: string
   state: AgentState
-  /** Runs Codex (its provider is a Codex one); Claude Code otherwise. */
+  /** Runs Codex; Claude Code otherwise. */
   codex?: true
-  providerId: string
+  /** A running agent's lease: the provider the scheduler gave it. Agents have no provider of their own. */
+  lease?: string
   model: string
   effort?: "high" | "medium"
   /** Created with fast mode, and what its CLI last reported of it. */
@@ -69,7 +69,7 @@ const AGENTS: TeamAgent[] = [
     id: "agent-opus-review",
     name: "opus-12-review",
     state: "running",
-    providerId: "provider-claude-max",
+    lease: "provider-claude-max",
     model: "claude-opus-5-5",
     effort: "high",
     fast: { state: "on", reason: "" },
@@ -80,7 +80,6 @@ const AGENTS: TeamAgent[] = [
     id: "agent-docs-sweep",
     name: "docs-sweep",
     state: "idle",
-    providerId: "provider-anthropic",
     model: "claude-sonnet-5-5",
     prompt: "Find the docs that still describe the old session states (`stopped`, `paused`) and update them to the current ones. Keep the wording style of each page.",
     reply:
@@ -94,15 +93,13 @@ const AGENTS: TeamAgent[] = [
     id: "agent-e2e-flaky",
     name: "e2e-flaky",
     state: "queued",
-    providerId: "provider-legacy",
-    model: "claude-opus-5-5",
+    model: "claude-fable-5-2",
     prompt: "Run the end-to-end suite ten times and tell me which specs fail at least once, with the error of each first failure.",
   },
   {
     id: "agent-bench",
     name: "bench-libvips",
     state: "preparing",
-    providerId: "provider-anthropic",
     model: "claude-sonnet-5-5",
     prompt: "Benchmark the thumbnailer before and after the libvips change on the sample set, and report the median and p95 per size.",
   },
@@ -110,7 +107,6 @@ const AGENTS: TeamAgent[] = [
     id: "agent-quic",
     name: "spike-quic",
     state: "shut_down",
-    providerId: "provider-claude-max",
     model: "claude-opus-5-5",
     // The subscription's extra usage is off, so its turn ran at standard speed.
     fast: { state: "off", reason: "extra_usage_disabled" },
@@ -123,7 +119,6 @@ const AGENTS: TeamAgent[] = [
     name: "thumb-cache",
     state: "idle",
     codex: true,
-    providerId: CODEX_CHATGPT,
     model: "gpt-6.2-sol",
     effort: "high",
     fast: { state: "on", reason: "" },
@@ -136,7 +131,6 @@ const AGENTS: TeamAgent[] = [
     name: "codex-migrate",
     state: "thread_lost",
     codex: true,
-    providerId: CODEX_CHATGPT,
     model: "gpt-6.2-astra",
     effort: "medium",
     prompt: "Move the old `config.yaml` loader to the new config package and delete the old one.",
@@ -159,7 +153,6 @@ const SETUP_FAILED_RESULT =
 function agentInfoOf(agent: TeamAgent, cwd: string, at: number): AgentInfo {
   const preparing = agent.state === "preparing"
   return {
-    providerId: agent.providerId,
     path: preparing ? "" : worktreeOf(cwd, agent.name),
     branch: `agent/${agent.name}`,
     baseCommit: preparing ? "" : "3f2a9c1e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
@@ -199,7 +192,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   call(
     "usage",
     {},
-    "Claude Max (provider-claude-max): opus, sonnet, haiku; 1 of 4 sessions; five-hour window at 41 %.\nAnthropic (provider-anthropic): opus, sonnet; 0 of 8 sessions.\nLegacy key (provider-legacy): opus; offline (no connected worker uses it).",
+    "Claude Max (provider-claude-max): fable, opus, sonnet, haiku; 1 of 4 sessions; five-hour window at 41 %; weekly Fable window used up, resets in 2 hours.\nAnthropic (provider-anthropic): opus, sonnet; 0 of 8 sessions.\nLegacy key (provider-legacy): opus; offline (no connected worker uses it).",
   )
   const agents = AGENTS.map((agent) => {
     const session = blank(agent.id, place, clock, {
@@ -216,7 +209,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     })
     call(
       "agent_create",
-      { name: agent.name, prompt: agent.prompt, provider: agent.providerId, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
+      { name: agent.name, prompt: agent.prompt, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
       agent.state === "preparing"
         ? `Created agent ${agent.name} (session ${agent.id}). Its worktree and setup script are still being prepared; it starts once they are ready, and an agent_stopped note says so if they fail.`
         : `Created agent ${agent.name} (session ${agent.id}) in the worktree ${worktreeOf(place.cwd, agent.name)} on branch agent/${agent.name}. Its agent_stopped note comes when its turn ends.`,
@@ -225,7 +218,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   })
   call(
     "agent_create",
-    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", provider: "provider-anthropic", model: "claude-sonnet-5-5" },
+    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", model: "claude-sonnet-5-5" },
     `The agent ${SETUP_FAILED_NAME} is still being prepared after 10 minutes; an agent_stopped note will say when it is ready or why it failed.`,
   )
   m.text(
@@ -281,11 +274,17 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
       case "preparing": {
         const inputId = r.input(agent.prompt, undefined, TEAM_MAIN_NAME)
         session.queue.push({ inputId, text: agent.prompt, approval: false })
-        // Queued either way, as the control plane keeps it: for its provider,
-        // or (preparing) with no reason while its worktree and setup script
-        // are made; its page says which.
+        // Queued either way, as the control plane keeps it: until the quota
+        // of every provider offering its model resets (held, as the mock's
+        // scheduler doesn't judge usage), or (preparing) with no reason
+        // while its worktree and setup script are made; its page says which.
         session.state = "queued"
-        session.queueReason = agent.state === "queued" ? "provider_unavailable" : "unspecified"
+        if (agent.state === "queued") {
+          const resetsAtUnixMs = loadedAt + QUOTA_RESET_IN
+          session.hold = { reason: "quota_exhausted", inputId, resetsAtUnixMs }
+          session.queueReason = "quota_exhausted"
+          session.queueResetsAtUnixMs = resetsAtUnixMs
+        }
         break
       }
       case "running": {
@@ -310,7 +309,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
         bash(r, "sed -n 80,140p internal/controlplane/lease.go", "func (l *lease) check(req Request) error {\n\tif req.Epoch != l.epoch {\n\t\treturn ErrFenced\n\t}\n\treturn nil\n}")
         session.state = "running"
         session.leased = true
-        session.leaseProviderId = agent.providerId
+        session.leaseProviderId = agent.lease
         break
       }
       case "idle": {
@@ -381,7 +380,7 @@ function teamResult(place: TeamPlace, caller: string, archived = false): string 
   const main = block(TEAM_MAIN_NAME, "idle", false, true, "3 minutes ago", [
     "opus-12-review · running · #1, #2",
     "bench-libvips · preparing · #6",
-    "e2e-flaky · queued (provider unavailable) · #4",
+    "e2e-flaky · queued (quota exhausted) · #4",
   ])
   const peer = block(TEAM_PEER_NAME, "idle", false, true, "6 minutes ago", [])
   const blocks = caller === TEAM_PEER_NAME ? [peer, main] : [main, peer]

@@ -398,7 +398,8 @@ type SessionOps interface {
 	// r's worker chose for the session's agent: none chosen, or one that
 	// does not offer the session's model (Provider.Offers), is
 	// ErrProviderUnavailable (ErrNoProvider or ErrModelNotOffered), and one whose MaxSessions other sessions
-	// already hold live leases under it is ErrProviderFull; both write
+	// already hold live leases under it is ErrProviderFull. Applicable usage
+	// can refuse it with ErrProviderExhausted. These refusals write
 	// nothing. The lease records that provider (Lease.ProviderID) until it
 	// loses its holder; a re-attachment keeps the provider recorded.
 	AcquireLease(ctx context.Context, r LeaseRequest) (LeaseAcquired, error)

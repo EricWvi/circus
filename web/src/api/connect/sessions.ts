@@ -74,7 +74,7 @@ const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.STORAGE_FULL]: "storage_full",
   [ProtoQueueReason.WORKERS_FULL]: "workers_full",
   [ProtoQueueReason.RESTORING]: "restoring",
-  [ProtoQueueReason.PROVIDER_UNAVAILABLE]: "provider_unavailable",
+  [ProtoQueueReason.QUOTA_EXHAUSTED]: "quota_exhausted",
 }
 
 const cacheTtls: Record<ProtoCacheTtl, CacheTtl> = {
@@ -129,7 +129,6 @@ const fastStates: Partial<Record<number, FastState["state"]>> = {
 function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
   const fast = agent.fast && fastStates[agent.fast.state]
   return {
-    providerId: agent.providerId,
     path: agent.path,
     branch: agent.branch,
     baseCommit: agent.baseCommit,
@@ -161,6 +160,7 @@ export function toSummary(session: ProtoSession): SessionSummary {
     ...(session.workspace ? { workspace: toWorkspace(session.workspace) } : {}),
     // A reason this client doesn't know yet reads as none.
     queueReason: queueReasons[session.queueReason] ?? "unspecified",
+    queueResetsAtUnixMs: Number(session.queueResetsAtUnixMs),
     workerDisconnectedAtUnixMs: Number(session.workerDisconnectedAtUnixMs),
     ...(session.ledger ? { ledger: toSessionLedgerStatus(session.ledger) } : {}),
     leaseProviderId: session.leaseProviderId,

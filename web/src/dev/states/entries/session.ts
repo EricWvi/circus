@@ -250,8 +250,8 @@ export const sessionEntries: Entry[] = [
     category: "session",
     title: { en: "Queued sessions", zh: "排队中的会话" },
     description: {
-      en: "Why a session waits for a worker, one sub-state per queue reason, each with its fix link.",
-      zh: "会话为什么在等工作节点，每种排队原因一个子状态，各带处理链接。",
+      en: "Why a session waits for a worker, one sub-state per queue reason, each with its fix link; a used-up quota with when it resets.",
+      zh: "会话为什么在等工作节点，每种排队原因一个子状态，各带处理链接；额度用完时显示何时重置。",
     },
     presets: ["queue"],
     landmark: "session.queue.provider_full",
@@ -272,6 +272,9 @@ export const sessionEntries: Entry[] = [
       "session.queue.chooseModel",
       "session.queue.device_offline",
       "session.queue.restoring",
+      "session.queue.quota_exhausted",
+      "session.queue.quotaResetsIn",
+      "session.queue.quotaResetsAt",
       "models.unavailable",
     ],
     subStates: [
@@ -299,6 +302,12 @@ export const sessionEntries: Entry[] = [
         landmark: "session.queue.device_offline",
       },
       { id: "restoring", title: { en: "Restoring its history", zh: "正在恢复历史" }, route: "/p/circus/s/queue-restoring", landmark: "session.queue.restoring" },
+      {
+        id: "quota-exhausted",
+        title: { en: "Quota used up", zh: "额度已用完" },
+        route: "/p/circus/s/queue-quota",
+        landmark: "session.queue.quota_exhausted",
+      },
       {
         id: "agent-not-installed",
         title: { en: "Claude Code not installed", zh: "未安装 Claude Code" },

@@ -18,7 +18,7 @@ import { sessionName } from "./session-name.js";
 import { AGENT_TEXT_BYTES } from "./wire/codec.js";
 
 const descriptions = {
-  agent_create: "Create a named background agent and give it its first task. Call usage to choose its provider ID and model. " +
+  agent_create: "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. " +
     "The agent can only talk to you, and its turn ends with an agent_stopped note. In a Git repository it gets its own worktree. " +
     "Otherwise it shares your directory, so keep agents' work apart. At most eight of your agents can be busy at once.",
   agent_send: "Send a message to one of your agents. An idle agent starts a turn. A running agent gets the message during its current turn. " +
@@ -31,7 +31,8 @@ const descriptions = {
   session_send: "Send a message to another main session in this project. The result reports its disposition at acceptance.",
   team: "List the project's main sessions and their busy agents. Call before assigning work in a shared directory.",
   agent_list: "List your agents, newest first, including shut-down agents. Shows names, kind (Claude Code or Codex), and current status.",
-  usage: "List provider IDs, available models, session capacity and reported usage windows. Use these to choose a provider and model for agent_create.",
+  usage: "List available models, Codex reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. " +
+    "The scheduler picks providers.",
 };
 
 export const agentToolNames = Object.keys(descriptions).map((name) => `mcp__circus__${name}`);
@@ -41,8 +42,9 @@ export const agentWriteTools = ["agent_create", "agent_send", "agent_stop", "age
 const target = { name: sessionName.describe("Name of one of your agents.") };
 const message = z.string().min(1).refine((value) => Buffer.byteLength(value) <= AGENT_TEXT_BYTES, "Use at most 256 KiB of UTF-8 text.");
 const readOnly = { annotations: { readOnlyHint: true } };
-const usageStatus = ["", "allowed", "allowed warning", "rejected"];
+const usageStatus = ["unspecified", "allowed", "allowed warning", "rejected"];
 const agentKinds: Partial<Record<AgentKind, string>> = { [AgentKind.CLAUDE_CODE]: "Claude Code", [AgentKind.CODEX]: "Codex" };
+const usageAgents = { "claude-code": AgentKind.CLAUDE_CODE, codex: AgentKind.CODEX };
 
 type Result = Exclude<AgentReply["result"], { case: undefined }>;
 type Results = { [R in Result as R["case"]]: R["value"] };
@@ -119,17 +121,17 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
     tool("agent_create", descriptions.agent_create, {
       name: sessionName.describe("A project-wide unique name, up to 48 characters. Use lowercase letters, digits and single hyphens between words."),
       prompt: message.describe("First message to the agent. State its task and what to report back."),
-      provider: z.string().min(1).describe("Provider ID from usage."),
-      model: z.string().min(1).describe("One of the provider's models from usage."),
+      model: z.string().min(1).describe("A model id from usage."),
       fast: z.boolean().default(false).describe("Run the agent in fast mode for faster output, billed at a higher rate. " +
         "Only Opus and Fable support it, and the provider's account must allow it. " +
         "The actual state appears in agent_list and in <fast> lines of agent notifications."),
-      effort: z.enum(["", "low", "medium", "high", "xhigh", "max"]).optional().describe("Reasoning effort. Omit for the CLI default."),
+      effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional()
+        .describe("Reasoning effort supported by the model. Omit for the CLI default."),
       base: z.string().refine((value) => Buffer.byteLength(value) <= 256 && !value.startsWith("-") && !value.includes("\0"),
         "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
         .describe("Git commit-ish for the worktree. Omit to start at HEAD of your worktree."),
       issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant."),
-    }, async ({ name, prompt, provider, model, fast, effort, base, issue }, signal) => {
+    }, async ({ name, prompt, model, fast, effort, base, issue }, signal) => {
       const number = issue === undefined ? 0n : parseIssueNumber(issue);
       const firstMessage = number
         ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
@@ -138,7 +140,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
         return failed("Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.");
       }
       return call(signal, { case: "create", value: create(AgentRequest_CreateSchema, {
-        name, prompt: firstMessage, providerId: provider, model, fast, effort, base, issueNumber: number,
+        name, prompt: firstMessage, model, fast, effort, base, issueNumber: number,
       }) }, "created", ({ sessionId, agent, setupOutput }) => {
         if (!agent) throw new Error("The control plane did not return the agent's workspace.");
         const label = `Agent ${name} (${sessionId})`;
@@ -187,27 +189,47 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
         const status = agent?.preparing ? "preparing" : agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason);
         return [
           name, agentKinds[agentKind] ?? "", fast ? `${status}, ${renderFast(agent?.fast)}` : status,
-          providerName || agent?.providerId || "", model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
+          providerName, model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
           agent?.path ?? "",
         ];
       }),
     )), readOnly),
-    tool("usage", descriptions.usage, {}, (_input, signal) => call(signal, {
-      case: "usage", value: create(AgentRequest_UsageSchema),
-    }, "providers", ({ providers }) => {
-      if (providers.length === 0) return "No providers.";
+    tool("usage", descriptions.usage, {
+      agents: z.array(z.enum(["claude-code", "codex"])).refine((agents) => new Set(agents).size === agents.length, "List each agent kind once.")
+        .optional().describe("Agent kinds to include. Omit or use an empty list to include all kinds."),
+    }, ({ agents }, signal) => call(signal, {
+      case: "usage", value: create(AgentRequest_UsageSchema, { agents: agents?.map((kind) => usageAgents[kind]) }),
+    }, "usage", ({ entries }) => {
+      if (entries.length === 0) return "No models.";
       const now = BigInt(Date.now());
-      return table(["Provider ID", "Provider", "Models", "Sessions", "Online", "Usage"],
-        providers.map(({ providerId, name, models, maxSessions, leasedSessions, online, usage }) => [
-          providerId, name, models.map(({ modelId }) => modelId).join(", "), `${leasedSessions}/${maxSessions || "unlimited"}`, online ? "yes" : "no",
-          usage?.windows.map(({ name, utilization, resetsAtUnixMs, status }) => {
-            if (resetsAtUnixMs && resetsAtUnixMs <= now) return `${name}: unknown`;
-            return `${name}: ${Math.round(utilization * 100)}%${usageStatus[status] ? ` (${usageStatus[status]})` : ""}` +
-              (resetsAtUnixMs ? `, resets ${new Date(Number(resetsAtUnixMs)).toISOString()}` : "");
-          }).join("; ") ?? "",
-        ]));
+      return entries.map(({ agent, modelId, displayName, efforts, windows, exhausted, resetsAtUnixMs }) => {
+        const fields = [agentKinds[agent] ?? "Unknown agent", modelId];
+        if (displayName) fields.push(displayName);
+        if (agent === AgentKind.CODEX && efforts.length) fields.push(`efforts: ${efforts.join(", ")}`);
+        if (exhausted) fields.push(`quota exhausted, resets ${quotaReset(resetsAtUnixMs)}`);
+        if (windows.length) fields.push(...windows.map((window) => renderQuotaWindow(window, now)));
+        else if (!exhausted) fields.push("no usage windows");
+        return fields.join(" · ");
+      }).join("\n");
     }), readOnly),
   ];
+}
+
+function renderQuotaWindow(window: Results["usage"]["entries"][number]["windows"][number], now: bigint): string {
+  const { name, utilization, resetsAtUnixMs, status, modelScoped, modelMatch, codexLimitId, durationMinutes } = window;
+  const details: string[] = [];
+  if (modelScoped) details.push(`model match ${JSON.stringify(modelMatch)}`);
+  if (codexLimitId) details.push(`bucket ${JSON.stringify(codexLimitId)}`);
+  if (durationMinutes) details.push(`${durationMinutes} min`);
+  const title = details.length ? `${name} (${details.join(", ")})` : name;
+  const reset = quotaReset(resetsAtUnixMs);
+  if (resetsAtUnixMs > 0n && resetsAtUnixMs <= now) return `${title}: reset at ${reset}, current usage unknown`;
+  return `${title}: ${Math.round(utilization * 100)}%, resets ${reset}, ${usageStatus[status] ?? "unspecified"}`;
+}
+
+function quotaReset(ms: bigint): string {
+  const date = new Date(Number(ms));
+  return ms > 0n && Number.isFinite(date.getTime()) ? date.toISOString() : "unknown";
 }
 
 function label(value?: string): string {
@@ -309,7 +331,8 @@ export function identityPrompt(identity: SessionReply_Identity): string {
     session,
     "Agents are named background workers that cannot talk to the user. An agent's turn ends with an agent_stopped note to you.",
     "The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.",
-    "Use `mcp__circus__usage` to choose a provider and model, then `mcp__circus__agent_create` to start an agent with a task. " +
+    "Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. " +
+      "The scheduler picks providers. " +
       "Use `mcp__circus__agent_list` for agent kind and status and `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.",
     "Use `fast` with `agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
     "Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, " +

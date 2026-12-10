@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,8 +67,12 @@ type agentHarness struct {
 
 func newAgentHarness(t *testing.T, online bool) *agentHarness {
 	t.Helper()
+	return newAgentHarnessWithConfig(t, online, controlplane.Config{})
+}
+
+func newAgentHarnessWithConfig(t *testing.T, online bool, cfg controlplane.Config) *agentHarness {
+	t.Helper()
 	clk := &agentTestClock{timeout: make(chan time.Time, 1), armed: make(chan struct{}, 1)}
-	cfg := controlplane.Config{}
 	controlplane.SetAgentClock(&cfg, clk)
 	h := newServer(t, cfg, nil)
 	ctx := wait.Ctx(t)
@@ -237,9 +242,9 @@ func agentRequest(t *testing.T, lease agentLease, r *pb.AgentRequest) *pb.AgentR
 	return got
 }
 
-func agentCreate(name, prompt, provider string) *pb.AgentRequest {
+func agentCreate(name, prompt string) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Prompt: prompt, ProviderId: provider, Model: providertest.Model,
+		Name: name, Prompt: prompt, Model: providertest.Model,
 	}}}
 }
 
@@ -289,7 +294,7 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 		t.Fatalf("main lease identity = %v", main.identity)
 	}
 	const name = "brave-otter-test"
-	pending := startAgentRequest(t, main, agentCreate(name, "agent first input", h.providerID))
+	pending := startAgentRequest(t, main, agentCreate(name, "agent first input"))
 	call := h.dispatch(t, name)
 	h.prepared(t, call, readyAgent(name))
 	created := wait.Recv(t, pending).GetCreated()
@@ -310,11 +315,13 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 	if got := agentRequest(t, main, read).GetTranscript(); got.GetTurn() != 1 || !strings.Contains(got.GetText(), "agent first input") {
 		t.Fatalf("Read reply = %v", got)
 	}
-	if got := agentRequest(t, main, list).GetAgents().GetAgents(); len(got) != 1 || got[0].GetName() != name || got[0].GetTurnCount() != 1 {
+	if got := agentRequest(t, main, list).GetAgents().GetAgents(); len(got) != 1 || got[0].GetName() != name || got[0].GetTurnCount() != 1 || got[0].GetProviderName() != "Default provider" {
 		t.Fatalf("List reply = %v", got)
 	}
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
-	if got := agentRequest(t, main, usage).GetProviders().GetProviders(); len(got) != 1 || !got[0].GetOnline() || got[0].GetProviderId() != h.providerID {
+	if got := agentRequest(t, main, usage).GetUsage().GetEntries(); !slices.ContainsFunc(got, func(e *pb.AgentReply_Usage_Entry) bool {
+		return e.GetAgent() == pb.AgentKind_AGENT_KIND_CLAUDE_CODE && e.GetModelId() == providertest.Model && len(e.GetWindows()) != 0
+	}) {
 		t.Fatalf("Usage reply = %v", got)
 	}
 	ctx := wait.Ctx(t)
@@ -379,7 +386,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 		h := newAgentHarness(t, false)
 		lease := wait.Recv(t, h.leases)
 		for range 2 {
-			if got := agentRequest(t, lease, agentCreate("offline", "prompt", h.providerID)).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE {
+			if got := agentRequest(t, lease, agentCreate("offline", "prompt")).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE {
 				t.Fatalf("offline Create = %s", got)
 			}
 		}
@@ -388,7 +395,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 		h := newAgentHarness(t, true)
 		lease := wait.Recv(t, h.leases)
 		const name = "shared-dir"
-		r := startAgentRequest(t, lease, agentCreate(name, "prompt", h.providerID))
+		r := startAgentRequest(t, lease, agentCreate(name, "prompt"))
 		h.prepared(t, h.dispatch(t, name), failedAgentSetup())
 		rejected := wait.Recv(t, r).GetRejected()
 		if rejected.GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED || !strings.Contains(rejected.GetMessage(), "script output") {
@@ -397,7 +404,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 		if _, err := h.st.GetAgentSession(t.Context(), h.parent.SessionId, name, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("inactive agent row = %v", err)
 		}
-		r = startAgentRequest(t, lease, agentCreate(name, "prompt", h.providerID))
+		r = startAgentRequest(t, lease, agentCreate(name, "prompt"))
 		h.prepared(t, h.dispatch(t, name), &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_READY,
 			Action: pb.PrepareWorkspaceResult_ACTION_NOT_REPOSITORY, Path: "/work/project"})
 		if got := wait.Recv(t, r).GetCreated().GetAgent(); !got.GetSharedDirectory() || got.GetBranch() != "" || got.GetPath() != "/work/project" {
@@ -409,7 +416,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 			h := newAgentHarness(t, true)
 			lease := wait.Recv(t, h.leases)
 			const name = "slow-start"
-			r := startAgentRequest(t, lease, agentCreate(name, "held first input", h.providerID))
+			r := startAgentRequest(t, lease, agentCreate(name, "held first input"))
 			first := h.dispatch(t, name)
 			wait.Recv(t, h.clock.armed)
 			h.prepared(t, first, &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND, JobId: "background"})
@@ -450,7 +457,7 @@ func failedAgentSetup() *pb.PrepareWorkspaceResult {
 		Error: pb.WorkspaceError_WORKSPACE_ERROR_SETUP_FAILED, ErrorDetail: "exit 1", SetupOutput: "script output"}
 }
 
-func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
+func TestAgentPlacementAndBusyLimit(t *testing.T) {
 	h := newAgentHarness(t, true)
 	lease := wait.Recv(t, h.leases)
 	ctx := wait.Ctx(t)
@@ -462,9 +469,13 @@ func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
 	other := providertest.Use(ctx, t, h.provider, h.machines, "Other provider", spare.Identity.ID)
 	providertest.Report(ctx, t, h.st, owner, spare.Identity.ID, other, providertest.Model)
 	providertest.HoldWorkerSlot(ctx, t, h.api, h.base, spare, h.project)
-	create := func(name, provider string) string {
+	const spareModel = "spare-model"
+	providertest.Report(ctx, t, h.st, owner, spare.Identity.ID, other, spareModel)
+	create := func(name, model string) string {
 		t.Helper()
-		r := startAgentRequest(t, lease, agentCreate(name, "queued prompt", provider))
+		req := agentCreate(name, "queued prompt")
+		req.GetCreate().Model = model
+		r := startAgentRequest(t, lease, req)
 		h.prepared(t, h.dispatch(t, name), readyAgent(name))
 		got := wait.Recv(t, r)
 		if got.GetCreated() == nil {
@@ -485,7 +496,7 @@ func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
 	_, err = h.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: h.parent.SessionId, ClientMsgId: "hold-main-lease", Text: "/fake slow 30"}))
 	checkAgentTest(t, err)
 	h.waitSession(t, h.parent.SessionId, func(s store.Session) bool { return s.State == store.SessionRunning && s.TurnCount == 2 })
-	idle := create("idle-target", h.providerID)
+	idle := create("idle-target", providertest.Model)
 	if child := wait.Recv(t, h.leases); child.identity.GetSessionName() != "idle-target" {
 		t.Fatalf("unexpected idle target lease: %v", child.identity)
 	}
@@ -498,26 +509,30 @@ func TestAgentPinnedProviderAndBusyLimit(t *testing.T) {
 		p, err := h.st.GetProvider(ctx, owner, h.providerID, time.Now().UnixMilli())
 		return err == nil && p.OffersOn(h.worker, providertest.Model, "")
 	})
-	full := create("full-provider", h.providerID)
+	full := create("full-provider", providertest.Model)
 	reason(full, pb.QueueReason_QUEUE_REASON_PROVIDER_FULL)
-	waiting := create("wrong-provider", other)
+	waiting := create("worker-full", spareModel)
 	reason(waiting, pb.QueueReason_QUEUE_REASON_WORKERS_FULL)
 	for i := 2; i < store.MaxBusyAgents; i++ {
-		create(fmt.Sprintf("queued-%d", i), other)
+		create(fmt.Sprintf("queued-%d", i), spareModel)
 	}
-	if got := agentRequest(t, lease, agentCreate("one-too-many", "prompt", h.providerID)).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_LIMIT {
+	if got := agentRequest(t, lease, agentCreate("one-too-many", "prompt")).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_LIMIT {
 		t.Fatalf("Create beyond busy limit = %s", got)
 	}
 	if got := agentRequest(t, lease, agentSend("idle-target", "starts a new turn", false)).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_LIMIT {
 		t.Fatalf("Send to idle agent at limit = %s", got)
 	}
-	if got := agentRequest(t, lease, agentSend("wrong-provider", "to a queued agent", false)); got.GetOk() == nil {
+	if got := agentRequest(t, lease, agentSend("worker-full", "to a queued agent", false)); got.GetOk() == nil {
 		t.Fatalf("Send to busy agent at limit = %v", got)
 	}
 	providertest.Choose(wait.Ctx(t), t, h.machines, h.worker, other)
-	child := wait.Recv(t, h.leases)
-	if child.identity.GetAgent().GetProviderId() != other {
-		t.Fatalf("provider pin was ignored: %v", child.identity)
+	h.waitSession(t, full, func(s store.Session) bool {
+		return s.LeaseProviderID == other && s.State == store.SessionIdle && s.TurnCount == 1
+	})
+	if entries := agentRequest(t, lease, &pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}}).GetAgents().GetAgents(); !slices.ContainsFunc(entries, func(e *pb.AgentReply_Agents_Entry) bool {
+		return e.GetSessionId() == waiting && e.GetProviderName() == ""
+	}) {
+		t.Fatalf("an agent waiting for a worker should have no provider: %v", entries)
 	}
 }
 
@@ -526,7 +541,7 @@ func TestAgentReadPagingErrorAndArchive(t *testing.T) {
 	main := wait.Recv(t, h.leases)
 	const name = "long-reply"
 	text := strings.Repeat("é", 18000)
-	req := startAgentRequest(t, main, agentCreate(name, text, h.providerID))
+	req := startAgentRequest(t, main, agentCreate(name, text))
 	h.prepared(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, req).GetCreated().GetSessionId()
 	if id == "" {
@@ -589,7 +604,7 @@ func TestAgentArchivedNoteStartsTurnOnUnarchive(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "archive-agent"
-	reply := startAgentRequest(t, main, agentCreate(name, "/fake slow 30", h.providerID))
+	reply := startAgentRequest(t, main, agentCreate(name, "/fake slow 30"))
 	h.prepared(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, reply).GetCreated().GetSessionId()
 	if id == "" {
@@ -631,7 +646,7 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 		t.Cleanup(cancel)
 		reply := make(chan error, 1)
 		go func() {
-			_, err := main.call(ctx, agentCreate(name, "prompt", h.providerID))
+			_, err := main.call(ctx, agentCreate(name, "prompt"))
 			reply <- err
 		}()
 		open = append(open, pending{cancel, reply, h.dispatch(t, name)})
@@ -651,7 +666,7 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 	// The canceled request queues Unwatch before it returns. Send another
 	// Create immediately, with the other three still waiting.
 	const replacement = "replacement-create"
-	fifth := startAgentRequest(t, main, agentCreate(replacement, "prompt", h.providerID))
+	fifth := startAgentRequest(t, main, agentCreate(replacement, "prompt"))
 	h.prepared(t, h.dispatch(t, replacement), readyAgent(replacement))
 	if got := wait.Recv(t, fifth); got.GetCreated() == nil {
 		t.Fatalf("Create immediately after Unwatch = %v", got)
@@ -662,7 +677,7 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 	// A successful short operation confirms the ordered Unwatches reached the server.
 	wait.For(t, func() bool {
 		got, err := main.call(t.Context(), usage)
-		return err == nil && got.GetProviders() != nil
+		return err == nil && got.GetUsage() != nil
 	})
 	for _, r := range open {
 		h.prepared(t, r.call, failedAgentSetup())
@@ -674,7 +689,7 @@ func TestAgentNormalSendAndShutdownRunning(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "running-agent"
-	r := startAgentRequest(t, main, agentCreate(name, "/fake slow 30", h.providerID))
+	r := startAgentRequest(t, main, agentCreate(name, "/fake slow 30"))
 	h.prepared(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, r).GetCreated().GetSessionId()
 	h.waitSession(t, id, func(s store.Session) bool { return s.State == store.SessionRunning && s.TurnCount == 1 })
@@ -706,7 +721,7 @@ func TestAgentWorkerLossNotifiesMainSession(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "losing-agent"
-	req := startAgentRequest(t, main, agentCreate(name, "/fake crash", h.providerID))
+	req := startAgentRequest(t, main, agentCreate(name, "/fake crash"))
 	h.prepared(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, req).GetCreated().GetSessionId()
 	if id == "" {
@@ -750,7 +765,7 @@ func TestAgentReadBoundsAndToolText(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "bounded-read"
-	r := startAgentRequest(t, main, agentCreate(name, "/fake slow 30", h.providerID))
+	r := startAgentRequest(t, main, agentCreate(name, "/fake slow 30"))
 	h.prepared(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, r).GetCreated().GetSessionId()
 	h.waitSession(t, id, func(s store.Session) bool { return s.State == store.SessionRunning })
@@ -798,7 +813,7 @@ func TestAgentShutdownDuringPreparation(t *testing.T) {
 	main := wait.Recv(t, h.leases)
 	for _, success := range []bool{false, true} {
 		name := fmt.Sprintf("shutdown-prep-%t", success)
-		r := startAgentRequest(t, main, agentCreate(name, "no turn", h.providerID))
+		r := startAgentRequest(t, main, agentCreate(name, "no turn"))
 		call := h.dispatch(t, name)
 		id := strings.TrimPrefix(call.GetSessionId(), store.WorktreeSessionPrefix)
 		got := agentRequest(t, main, &pb.AgentRequest{Op: &pb.AgentRequest_Shutdown_{Shutdown: &pb.AgentRequest_Shutdown{Name: name}}})
@@ -816,7 +831,7 @@ func TestAgentShutdownDuringPreparation(t *testing.T) {
 		h.waitSession(t, id, func(s store.Session) bool {
 			return s.State == store.SessionReadOnly && !s.AgentInfo.Preparing && s.AgentInfo.Path == "" && s.TurnCount == 0
 		})
-		if got := agentRequest(t, main, agentCreate(name, "again", h.providerID)).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_NAME_TAKEN {
+		if got := agentRequest(t, main, agentCreate(name, "again")).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_NAME_TAKEN {
 			t.Fatalf("name after shutdown = %s", got)
 		}
 	}
@@ -829,7 +844,7 @@ func TestAgentDeleteDuringPreparation(t *testing.T) {
 			h := newAgentHarness(t, true)
 			main := wait.Recv(t, h.leases)
 			const name = "deleted-prep"
-			r := startAgentRequest(t, main, agentCreate(name, "no turn", h.providerID))
+			r := startAgentRequest(t, main, agentCreate(name, "no turn"))
 			call := h.dispatch(t, name)
 			id := strings.TrimPrefix(call.GetSessionId(), store.WorktreeSessionPrefix)
 			target := id
@@ -854,7 +869,7 @@ func TestAgentPreparationReleasesSlotOfflineDuringBackoff(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "offline-backoff"
-	reply := startAgentRequest(t, main, agentCreate(name, "run after reconnect", h.providerID))
+	reply := startAgentRequest(t, main, agentCreate(name, "run after reconnect"))
 	first := h.dispatch(t, name)
 	wait.Recv(t, h.clock.armed)
 	h.prepared(t, first, &pb.PrepareWorkspaceResult{
@@ -897,7 +912,7 @@ func TestAgentPreparationSurvivesServerRestart(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "resume-after-restart"
-	r := startAgentRequest(t, main, agentCreate(name, "persist this prompt", h.providerID))
+	r := startAgentRequest(t, main, agentCreate(name, "persist this prompt"))
 	first := h.dispatch(t, name)
 	wait.Recv(t, h.clock.armed)
 	h.prepared(t, first, &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND, JobId: "detached-job"})
@@ -989,7 +1004,7 @@ func TestAgentCreateWaitEndsWithMainLease(t *testing.T) {
 		return s.State == store.SessionIdle && s.TurnCount == 1
 	})
 	const name = "expired-create"
-	r := startAgentRequest(t, main, agentCreate(name, "unused", h.providerID))
+	r := startAgentRequest(t, main, agentCreate(name, "unused"))
 	call := h.dispatch(t, name)
 	checkAgentTest(t, main.release(wait.Ctx(t)))
 	if got := wait.Recv(t, r); got.GetFenced() == nil {

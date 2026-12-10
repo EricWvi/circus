@@ -752,20 +752,22 @@ test("input at worker capacity releases the canceled keepalive lease without tak
   } finally { await h.pool.shutdown(2_000); }
 });
 
-test("PROVIDER_FULL during keepalive promotion gives back the lease idle", async () => {
+test.for([Code.PROVIDER_FULL, Code.PROVIDER_EXHAUSTED])("provider rejection %s during keepalive promotion gives back the lease idle", async (code) => {
   const h = setup([{}]);
   try {
     await h.offer();
     h.link.interceptors.push(({ op }) => {
-      if (op.case === "takeInputs") return rejected(Code.PROVIDER_FULL);
+      if (op.case === "takeInputs") return rejected(code);
     });
     h.dispatch("full-provider");
     await h.running();
+    h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "pending" });
     h.hint({ case: "nudge", value: { sessionId: h.link.sessionId, reasons: [Reason.INPUT] } });
-    await waitFor(() => h.pool.held === 0, "provider-full release");
+    await waitFor(() => h.pool.held === 0, "provider capacity release");
     expect(h.reports()).toEqual([expect.objectContaining({ outcome: Outcome.CANCELED })]);
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
     expect(h.replay.instances).toEqual([]);
+    expect(h.link.pending).toHaveLength(1);
   } finally { await h.pool.shutdown(2_000); }
 });
 

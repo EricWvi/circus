@@ -11,6 +11,7 @@ import {
   DEV_SETUP_TOKEN,
   freshState,
   mockAgent,
+  addModelWindows,
   addTeamDemo,
   MOCK_CODEX_CHATGPT_ID,
   MOCK_LOGIN_METHODS,
@@ -701,6 +702,14 @@ describe("model providers", () => {
       ["seven_day_opus", "allowed"],
       ["seven_day_oauth_apps", "allowed"],
     ])
+    // With the fable preset, the per-model windows too: Fable 5.2's, and one without a model match.
+    addModelWindows(state)
+    const scoped = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
+    expect(scoped.usage?.windows.slice(-2).map((w) => [w.name, w.modelScoped, w.modelMatch, w.durationMinutes])).toEqual([
+      ["model_claude_fable_5_2", true, "claude-fable-5-2", 10080],
+      ["model_", true, "", 10080],
+    ])
+    expect(scoped.usage?.windows).toHaveLength(6)
     expect(max.workerModels[0].models.map((m) => m.displayName)).toEqual(["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"])
     // Switched to an endpoint that maps opus to an id of its own: the worker offers that id.
     state.providers.find((p) => p.providerId === "provider-claude-max")!.credential = "api"
@@ -981,7 +990,22 @@ describe("agents", () => {
       "thumb-cache",
     ])
     expect(agents.every((s) => s.parentSessionId === TEAM_MAIN_ID && s.agentInfo !== undefined)).toBe(true)
-    expect(agents.find((s) => s.name === "e2e-flaky")).toMatchObject({ serverState: "queued", queueReason: "provider_unavailable" })
+    // Waiting for the quota of every provider offering its model, with when it resets.
+    const flaky = agents.find((s) => s.name === "e2e-flaky")!
+    expect(flaky).toMatchObject({ serverState: "queued", queueReason: "quota_exhausted", leaseProviderId: "" })
+    expect(flaky.queueResetsAtUnixMs).toBeGreaterThan(Date.now() + 2 * 3_600_000)
+    // The window it waits for: Claude Max's Fable 5.2 window, used up until then.
+    const max = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
+    expect(max.usage?.windows.find((w) => w.modelMatch === "claude-fable-5-2")).toMatchObject({
+      name: "model_claude_fable_5_2",
+      utilization: 1,
+      status: "rejected",
+      resetsAtUnixMs: flaky.queueResetsAtUnixMs,
+    })
+    // No provider of their own: a running agent names its lease's, an idle one none.
+    expect(agents.find((s) => s.name === "opus-12-review")?.leaseProviderId).toBe("provider-claude-max")
+    expect(agents.find((s) => s.name === "docs-sweep")?.leaseProviderId).toBe("")
+    expect(agents.find((s) => s.name === "docs-sweep")?.agentInfo).not.toHaveProperty("providerId")
     // With their config, unlike the other listings.
     expect(agents.find((s) => s.name === "docs-sweep")).toMatchObject({ model: "claude-sonnet-5-5", permissionMode: "bypassPermissions" })
     expect(agents.find((s) => s.name === "bench-libvips")).toMatchObject({ serverState: "queued", queueReason: "unspecified" })

@@ -100,7 +100,7 @@ func (s *Service) idleWaiters(user string) []idleWaiter {
 			continue
 		}
 		if _, pending := s.wakes[id]; !pending && len(e.workers) != 0 {
-			s.setQueue(id, e, 0, nil)
+			s.setQueue(id, e, 0, 0, nil)
 		}
 		if len(e.providers) == 0 {
 			continue
@@ -230,7 +230,7 @@ func (s *Service) reclaim(ctx context.Context, user string) {
 		if claimed[w.id] || slices.ContainsFunc(w.workers, func(c *Conn) bool { return asking[c] }) {
 			r = circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED
 		}
-		s.setQueue(w.id, w.entry, r, nil)
+		s.setQueue(w.id, w.entry, r, 0, nil)
 	}
 }
 

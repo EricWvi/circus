@@ -62,8 +62,10 @@ var repeatedLimits = [...]struct {
 
 	{"circus.v1.LibraryTransferRequest.DeclareFiles.files", 1000},
 	{"circus.v1.LibraryReply.Items.items", 100},
-	{"circus.v1.AgentReply.Providers.providers", 64},
-	{"circus.v1.AgentReply.Providers.Entry.models", MaxDecodeNodes - 4},
+	{"circus.v1.AgentRequest.Usage.agents", MaxDecodeFields - 2},
+	{"circus.v1.AgentReply.Usage.entries", 128},
+	{"circus.v1.AgentReply.Usage.Entry.windows", 16},
+	{"circus.v1.AgentReply.Usage.Entry.efforts", 8},
 	{"circus.v1.OfferedModel.supported_efforts", 8},
 	{"circus.v1.OfferedModel.service_tiers", 8},
 	{"circus.v1.WorkerEvent.ProvidersWanted.providers", 33},

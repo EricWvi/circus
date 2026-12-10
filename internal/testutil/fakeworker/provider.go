@@ -70,7 +70,13 @@ func (w *worker) discoverClaude(ctx context.Context, c *wc.Client, want *pb.Work
 // reportUsage reports the five_hour and seven_day windows after a reply.
 func (s *session) reportUsage() {
 	now := s.w.opts.Clock.Now()
-	s.reportProvider(&pb.ProviderReport{Usage: usageAfter(s.w.replies.Add(1), now)})
+	usage := usageAfter(s.w.replies.Add(1), now)
+	if s.w.opts.ProviderUsage != nil {
+		if u := s.w.opts.ProviderUsage(s.providerID); u != nil {
+			usage = u
+		}
+	}
+	s.reportProvider(&pb.ProviderReport{Usage: usage})
 }
 
 // usageAfter is the usage after this worker's n-th reply at now: each

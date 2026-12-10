@@ -10,6 +10,7 @@ import type {
   ProviderScheme,
   ProviderUsage,
   Role,
+  UsageWindow,
   Worker,
   WorkerAgent,
 } from "@/api/types"
@@ -28,7 +29,7 @@ import {
 
 import { fakeCommitId } from "@/mock/ledger"
 
-import { seedAgentTeam } from "./agent-team"
+import { QUOTA_RESET_IN, seedAgentTeam } from "./agent-team"
 import { sessionName } from "./names"
 import { seedSession, type MockSession } from "./sessions"
 
@@ -563,7 +564,8 @@ export function addAgentsDemo(state: MockState, now: number = Date.now()) {
  * The demo owner's model providers, with fake keys: Anthropic with Claude
  * Code's default models, a Claude subscription's OAuth token with the usage
  * a CLI reported (the five-hour window at 41 %, the
- * weekly one at 80 % with a warning, the weekly Opus one past its reset), a
+ * weekly one at 80 % with a warning, the weekly Opus one past its reset;
+ * `addModelWindows` adds per-model ones), a
  * proxy limited to two sessions that maps three of the aliases to its own
  * model ids, and one whose secrets can't be read any more (which no worker
  * uses until the queue demo).
@@ -705,8 +707,9 @@ export function seedSessions(
  * most reasons a session can't be leased (`?mock=queue`; `?mock=noagents`
  * shows a missing agent). Workers and providers change in this tab only:
  * a worker joins palace-builder's machine with no provider, eric-mbp's
- * worker uses the provider whose secrets can't be read, and the team proxy
- * is limited to one session, which `proxy-holder` holds.
+ * worker uses the provider whose secrets can't be read, the team proxy
+ * is limited to one session, which `proxy-holder` holds, and Claude Max's
+ * Fable window is used up, which `queue-quota` waits for.
  */
 export function addQueueDemo(state: MockState, now: number = Date.now()) {
   state.workers.push(
@@ -721,9 +724,39 @@ export function addQueueDemo(state: MockState, now: number = Date.now()) {
   )
   const mbp = state.workers.find((w) => w.workerId === "worker-eric-mbp")?.agents[0]
   if (mbp) mbp.providerId = "provider-legacy"
-  state.sessions.push(...seedSessions(state, now, queueDemoSessions))
+  const queued = seedSessions(state, now, queueDemoSessions)
+  // Fable's weekly window of Claude Max, the only provider left that offers
+  // Fable 5.2 on an online worker, is used up: the session waits for its
+  // reset (held, as the mock's scheduler doesn't judge usage).
+  const resetsAtUnixMs = now + QUOTA_RESET_IN
+  addModelWindows(state, now, { utilization: 1, status: "rejected", resetsAtUnixMs })
+  for (const s of queued) {
+    const next = s.queue[0]
+    if (s.sessionId !== "queue-quota" || !next) continue
+    s.hold = { reason: "quota_exhausted", inputId: next.inputId, resetsAtUnixMs }
+    s.queueReason = "quota_exhausted"
+    s.queueResetsAtUnixMs = resetsAtUnixMs
+  }
+  state.sessions.push(...queued)
   const proxy = state.providers.find((p) => p.providerId === "provider-proxy")
   if (proxy) proxy.maxSessions = 1
+}
+
+/**
+ * Gives Claude Max the per-model weekly windows a rate_limit_event reports
+ * (`?mock=fable`): Fable 5.2's (`claude-fable-5-2`, at 35 %, or as `fable`
+ * says) and one without a model, which applies to no model.
+ * `?mock=fablereset` puts Fable 5.2's past its reset.
+ */
+export function addModelWindows(state: MockState, now: number = Date.now(), fable: Partial<UsageWindow> = {}) {
+  const usage = state.providers.find((p) => p.providerId === "provider-claude-max")?.usage
+  if (!usage) return
+  const weekly = { status: "unspecified", durationMinutes: 10080, modelScoped: true, resetsAtUnixMs: now + 3 * DAY + 5 * HOUR } as const
+  usage.windows = [
+    ...usage.windows.filter((w) => !w.modelScoped),
+    { ...weekly, name: "model_claude_fable_5_2", modelMatch: "claude-fable-5-2", utilization: 0.35, ...fable },
+    { ...weekly, name: "model_", modelMatch: "", utilization: 0.12 },
+  ]
 }
 
 /**
@@ -780,7 +813,9 @@ export function addCacheDemo(state: MockState, now: number = Date.now()) {
 
 /**
  * Adds the agent team (`?mock=team`): a main session of circus on devbox
- * with an agent in every state, and the notes and tool calls between them.
+ * with an agent in every state, and the notes and tool calls between them;
+ * Claude Max's per-model windows (as `?mock=fable`) with Fable 5.2's used
+ * up, which e2e-flaky waits for.
  */
 export function addTeamDemo(state: MockState, now: number = Date.now()) {
   const project = state.projects.find((p) => p.projectId === "circus" && p.owner === SEED_OWNER_ID)
@@ -788,6 +823,8 @@ export function addTeamDemo(state: MockState, now: number = Date.now()) {
   if (!location) return
   const local = machineWorker(state, SEED_OWNER_ID, "devbox") !== undefined
   state.sessions.push(...seedAgentTeam({ projectId: "circus", device: "devbox", cwd: location.path, local }, now))
+  // e2e-flaky waits for Fable 5.2's weekly window of Claude Max, used up until it resets.
+  addModelWindows(state, now, { utilization: 1, status: "rejected", resetsAtUnixMs: now + QUOTA_RESET_IN })
 }
 
 /** Adds a remote-mode session, whose tools ran on the device (`?mock=remote`). */

@@ -3,7 +3,6 @@ package sessions
 import (
 	"context"
 	"errors"
-	"slices"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
@@ -92,25 +91,9 @@ func (c *Conn) ReportCodexProvider(ctx context.Context, r *pb.CodexProviderRepor
 		changed, err = tx.SetCodexProviderReport(ctx, p, report)
 		return err
 	})
-	if err == nil && changed && report.Account != nil {
-		c.s.codexProviderChanged(c.userID)
+	if err == nil && changed {
+		c.s.providerStateChanged(c.userID)
 	}
-}
-
-// ProviderOnline checks attached workers without considering lease capacity.
-func (s *Service) ProviderOnline(p store.Provider) bool {
-	if !s.readable(p) {
-		return false
-	}
-	s.mu.Lock()
-	defer s.unlock()
-	for _, c := range s.conns {
-		if s.attached(c) && slices.Contains(p.WorkerIDs, c.workerID) && s.runsAgent(c.workerID, store.AgentKind(p.Kind)) &&
-			(p.Kind != store.ProviderKindCodex || s.codexAccountAvailable(c, p)) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Service) codexAccountAvailable(c *Conn, p store.Provider) bool {

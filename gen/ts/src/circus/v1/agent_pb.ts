@@ -177,8 +177,8 @@ export type WorkerAgent = Message<"circus.v1.WorkerAgent"> & {
    * (MachineService.SetWorkerAgentProvider); empty when none was ever
    * chosen. The provider must match the agent kind. A Codex ChatGPT provider
    * can be chosen only on its bound worker. The worker runs no session of
-   * this kind without a provider (QUEUE_REASON_NO_PROVIDER for main sessions,
-   * QUEUE_REASON_PROVIDER_UNAVAILABLE for agents).
+   * this kind without a provider (QUEUE_REASON_NO_PROVIDER, main sessions
+   * and agents alike).
    *
    * @generated from field: string provider_id = 5;
    */

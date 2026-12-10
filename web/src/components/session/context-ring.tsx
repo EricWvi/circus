@@ -22,7 +22,7 @@ import {
   type CacheStatus,
   type Countdown,
 } from "@/lib/prompt-cache"
-import { USAGE_WINDOWS, type UsageTone } from "@/lib/provider-usage"
+import { appliesToModel, isShownWindow, type UsageTone } from "@/lib/provider-usage"
 import { serverNow as estimatedServerNow, useServerClock } from "@/lib/server-clock"
 import type { LiveContext } from "@/lib/session-events/sdk-notices"
 import { formatClock } from "@/lib/time"
@@ -50,6 +50,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
  */
 export function ContextRing({
   sessionId,
+  model,
   context,
   runningOther,
   leaseProviderId,
@@ -58,6 +59,8 @@ export function ContextRing({
   serverNow = estimatedServerNow,
 }: {
   sessionId: string
+  /** The session's model (its config's), which decides the per-model usage windows shown. */
+  model: string
   context: LiveContext
   /** Set while the CLI runs another model than it was last switched to: that, in a sentence. */
   runningOther?: string
@@ -122,6 +125,7 @@ export function ContextRing({
         aria-label={t("session.context.cardLabel")}
       >
         <ContextCard
+          model={model}
           context={context}
           runningOther={runningOther}
           leaseProviderId={leaseProviderId}
@@ -251,15 +255,20 @@ function Ring({ percent }: { percent: number }) {
  * What the ring's card says: the model the CLI runs (by its name, its id
  * under it; an id no provider knows as it is), and `runningOther` when
  * that isn't the model it was last switched to; the context in tokens with a bar and
- * where auto compaction starts; the account's usage windows of the
- * session's provider, when it has a lease and that provider reported any.
+ * where auto compaction starts; the usage windows of the session's
+ * provider that apply to the session's model (its account windows and the
+ * per-model windows of that model, as the scheduler judges them), when it
+ * has a lease and that provider reported any.
  */
 export function ContextCard({
+  model,
   context,
   runningOther,
   leaseProviderId,
   providers,
 }: {
+  /** The session's model (its config's). */
+  model: string
   context: LiveContext
   runningOther?: string
   leaseProviderId: string
@@ -270,9 +279,9 @@ export function ContextCard({
   const tone = contextTone(percent)
   const actual = runningModelName(context, providers)
   const compactAt = compactAtPercent(context)
-  const usage = leaseProviderId ? providers.find((p) => p.providerId === leaseProviderId)?.usage : undefined
-  // Only windows the bars name show; without one, there is no section.
-  const named = usage?.windows.some((w) => (USAGE_WINDOWS as readonly string[]).includes(w.name)) ?? false
+  const provider = leaseProviderId ? providers.find((p) => p.providerId === leaseProviderId) : undefined
+  // Only windows the bars show count; without one, there is no section.
+  const named = provider?.usage?.windows.some((w) => isShownWindow(w) && appliesToModel(w, model)) ?? false
   return (
     <div className="flex min-w-0 flex-col gap-3 text-xs" data-context-card>
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -309,7 +318,7 @@ export function ContextCard({
       {named && (
         <div className="flex flex-col gap-1.5" data-context-usage>
           <p className="font-medium text-muted-foreground">{t("session.context.usage")}</p>
-          <ProviderUsageBars usage={usage} stacked />
+          <ProviderUsageBars provider={provider} providers={providers} model={model} stacked />
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
-import { seedState, type MockState } from "@/api/mock/state"
+import { addModelWindows, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, ModelProviderService, ProjectService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -825,27 +825,53 @@ describe("an OAuth token provider", () => {
     expect(windows("Claude Max")).toEqual([
       ["5-hour41%Resets in 2 hours", "neutral"],
       [`Weekly80% Near its limitResets ${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW)}`, "warning"],
-      ["Weekly · OpusUnknown", "neutral"],
+      ["Weekly · OpusReset", "neutral"],
     ])
-    const opus = row("Claude Max").getByText("Unknown").closest("li")!
+    const opus = row("Claude Max").getByText("Reset").closest("li")!
+    // Past its reset: an empty bar.
+    expect((opus.querySelector("[aria-hidden] > span") as HTMLElement).style.width).toBe("0%")
     // Each window's hover text ends with when the usage was reported.
     const reported = `Usage as reported ${formatTimeAgo(NOW - 12 * MINUTE, NOW)}`
     expect(opus.title).toBe(
-      `Reset since it was last reported; it is known again once a session runs with this provider.\n${reported}`,
+      `Reset since it was last reported; the new usage is known once a session runs with this provider.\n${reported}`,
     )
     const five = row("Claude Max").getByText("5-hour").closest("li")!
     expect(five.title).toBe(`Resets ${formatDateTime(NOW + 2 * HOUR + 14 * MINUTE)}\n${reported}`)
     expect(document.body.textContent).not.toContain("not-a-real-token")
   })
 
-  it("turns a window unknown once its reset time passes, leaving the others", async () => {
+  it("turns a window reset once its reset time passes, leaving the others", async () => {
     await renderProviders()
     await advance(2 * HOUR + 14 * MINUTE + 30_000)
     expect(windows("Claude Max").map(([text]) => text)).toEqual([
-      "5-hourUnknown",
+      "5-hourReset",
       `Weekly80% Near its limitResets ${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW + 2 * HOUR + 15 * MINUTE)}`,
-      "Weekly · OpusUnknown",
+      "Weekly · OpusReset",
     ])
+  })
+
+  it("labels a per-model window with the model its provider offers, else another provider's name for it, else its match, or as one model's", async () => {
+    const state = seedState(NOW)
+    addModelWindows(state, NOW)
+    await renderProviders(state)
+    const week = formatClock(NOW + 3 * DAY + 5 * HOUR, NOW)
+    // cloud-runner offers claude-fable-5-2 (Fable 5.2) with Claude Max; the other window has no model match.
+    expect(windows("Claude Max").slice(3)).toEqual([
+      [`Weekly · Fable 5.235%Resets ${week}`, "neutral"],
+      [`Weekly · one model12%Resets ${week}`, "neutral"],
+    ])
+    cleanup()
+    // Claude Max offers no matching model, another provider does: its name there; past its reset, reset.
+    const elsewhere = seedState(NOW)
+    addModelWindows(elsewhere, NOW, { name: "model_gpt_6_2_sol", modelMatch: "gpt-6.2-sol", resetsAtUnixMs: NOW - HOUR })
+    await renderProviders(elsewhere)
+    expect(windows("Claude Max")[3]).toEqual(["Weekly · GPT-6.2 SolReset", "neutral"])
+    cleanup()
+    // No provider knows the model: the match as it is.
+    const unknown = seedState(NOW)
+    addModelWindows(unknown, NOW, { name: "model_claude_mythos_1", modelMatch: "claude-mythos-1" })
+    await renderProviders(unknown)
+    expect(windows("Claude Max")[3]).toEqual([`Weekly · claude-mythos-135%Resets ${week}`, "neutral"])
   })
 
   it("paints a warning amber and a refusal red, in the bar and the percentage", async () => {
@@ -879,7 +905,7 @@ describe("an OAuth token provider", () => {
     expect(windows("Claude Max").map(([text]) => text)).toEqual([
       "5-hour41%Resets in 23 hours",
       `Weekly80% Near its limitResets ${formatClock(week.resetsAtUnixMs, NOW)}`,
-      "Weekly · OpusUnknown",
+      "Weekly · OpusReset",
     ])
   })
 
@@ -903,7 +929,7 @@ describe("an OAuth token provider", () => {
     expect(windows("Claude Max", "用量").map(([text]) => text)).toEqual([
       "5 小时41%2 小时后重置",
       `每周80% 接近上限${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW, "zh-CN")} 重置`,
-      "每周 · Opus未知",
+      "每周 · Opus已重置",
     ])
   })
 

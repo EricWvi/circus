@@ -3,19 +3,21 @@
 // Filter individual entries to keep reports within the protocol limits.
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ModelsReportSchema } from "@circus/proto/circus/v1/worker_link_pb";
+import { clipUtf8 } from "./approvals.js";
 
 /** ProviderUsage.windows holds at most this many. */
 export const MAX_ENTRIES = 16;
 const WINDOW_NAME = /^[a-z0-9_]{1,64}$/;
 const MAX_MODEL_BYTES = 256;
 const MAX_NAME_BYTES = 128;
+const OVERAGE_WINDOW = "seven_day_overage_included";
 
 /**
  * ProviderUsage.Window.Status by the CLI's status (UNSPECIFIED, 0, for any
  * other). @circus/proto does not export provider_pb, so the values are
  * written here.
  */
-const STATUSES: Record<string, number> = { allowed: 1, allowed_warning: 2, rejected: 3 };
+const STATUSES = new Map([["allowed", 1], ["allowed_warning", 2], ["rejected", 3]]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -26,37 +28,51 @@ export interface UsageWindow {
   utilization: number;
   resetsAtUnixMs: bigint;
   status: number;
+  modelScoped?: boolean;
+  modelMatch?: string;
+  durationMinutes?: number;
 }
 
 export type OfferedModel = NonNullable<MessageInitShape<typeof ModelsReportSchema>["models"]>[number];
 
 /**
- * The usage windows in a rate_limit_event's rate_limit_info, or undefined
- * when it carries no usable unified window. Its unifiedWindows
+ * The usage windows in a rate_limit_event, or undefined when it carries
+ * no usable account window. Its unifiedWindows
  * (not in the SDK's types) maps each window's name to its utilization (a
  * fraction), resetsAt (Unix seconds) and status. Windows with a name the
  * protocol does not take, a utilization that is not a finite number of at
  * least 0, or a resetsAt whose milliseconds are not a safe integer, are
- * left out; names are kept as given, in the CLI's order. Never throws.
+ * left out. Account windows keep the CLI's names and order. If there is
+ * room, append the event's overage window scoped to the confirmed model.
  */
-export function usageOf(info: unknown): UsageWindow[] | undefined {
+export function usageOf(info: unknown, modelId?: string): UsageWindow[] | undefined {
   const windows = isRecord(info) ? info.unifiedWindows : undefined;
   if (!isRecord(windows)) return undefined;
-  const out: UsageWindow[] = [];
+  const account: UsageWindow[] = [];
   for (const [name, w] of Object.entries(windows)) {
-    if (out.length === MAX_ENTRIES) break;
-    if (!WINDOW_NAME.test(name) || !isRecord(w)) continue;
-    const { utilization, resetsAt, status } = w;
-    if (typeof utilization !== "number" || !(utilization >= 0) || !Number.isFinite(utilization)) continue;
-    let resets = 0;
-    if (typeof resetsAt === "number" && resetsAt > 0) {
-      resets = Math.round(resetsAt * 1000);
-      // Past what a Unix ms time can be (an overflow included): a bad window.
-      if (!Number.isSafeInteger(resets)) continue;
-    }
-    out.push({ name, utilization, resetsAtUnixMs: BigInt(resets), status: typeof status === "string" ? STATUSES[status] ?? 0 : 0 });
+    if (account.length === MAX_ENTRIES) break;
+    if (name === OVERAGE_WINDOW || !WINDOW_NAME.test(name)) continue;
+    const window = usageWindow(name, w);
+    if (window) account.push(window);
   }
-  return out.length ? out : undefined;
+  if (!account.length) return undefined;
+  if (account.length === MAX_ENTRIES || windows[OVERAGE_WINDOW] === undefined || !modelId) return account;
+  const modelMatch = clipUtf8(modelId.replace(/\[[^[\]]*\]$/, "").toLowerCase().toWellFormed(), 64);
+  if (!modelMatch) return account;
+  const name = `model_${modelMatch.replace(/[^a-z0-9]+/g, "_")}`.slice(0, 64);
+  const overage = usageWindow(name, windows[OVERAGE_WINDOW]);
+  if (overage && !account.some((window) => window.name === name)) {
+    account.push({ ...overage, modelScoped: true, modelMatch, durationMinutes: 10080 });
+  }
+  return account;
+}
+
+function usageWindow(name: string, value: unknown): UsageWindow | undefined {
+  if (!isRecord(value)) return undefined;
+  const { utilization, resetsAt, status } = value;
+  const resets = typeof resetsAt === "number" && resetsAt > 0 ? Math.round(resetsAt * 1000) : 0;
+  if (typeof utilization !== "number" || !Number.isFinite(utilization) || utilization < 0 || !Number.isSafeInteger(resets)) return undefined;
+  return { name, utilization, resetsAtUnixMs: BigInt(resets), status: typeof status === "string" ? STATUSES.get(status) ?? 0 : 0 };
 }
 
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");

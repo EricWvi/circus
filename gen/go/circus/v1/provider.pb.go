@@ -540,8 +540,32 @@ func (*Provider_CodexApiKey_) isProvider_Credential() {}
 
 func (*Provider_CodexChatgpt_) isProvider_Credential() {}
 
-// ProviderUsage is a subscription's rate-limit windows, from Claude's
-// rate_limit_event or Codex's account/rateLimits/read and updates.
+// ProviderUsage is a subscription's rate-limit windows. Codex: from
+// account/rateLimits/read and updates; a report replaces the stored usage
+// whole. Claude Code: from the CLI's rate_limit_event (sent when the
+// rate-limit info changes) in ProviderReport. (The Agent SDK's usage control
+// request answers nothing with a CLAUDE_CODE_OAUTH_TOKEN, which lacks the
+// profile scope, so it is not used.) Per event:
+//   - account windows: every unifiedWindows entry except
+//     "seven_day_overage_included", with status;
+//   - a per-model window from "seven_day_overage_included" when present
+//     (it is, while Fable runs: Fable's weekly window): model_scoped, with
+//     model_match = the model the CLI runs, lowercased, a trailing "[...]"
+//     context suffix removed; named "model_" + model_match with every run of
+//     characters outside [a-z0-9] turned into "_" (cut to 64 bytes);
+//     duration_minutes 10080. Right after a model change, until the CLI
+//     confirms the new model at a turn's start, an event carries only
+//     account windows (a request of the old model may still answer).
+//
+// The worker reports only what the event carries (no cache of earlier
+// events: a resent old value would overwrite a newer one another worker
+// reported). The control plane stores a Claude Code report by replacing the
+// account windows and merging the per-model ones by
+// name (a reported name replaces the stored one, others are kept, so
+// workers sharing a provider keep each other's), at most 16, account windows
+// first, then the per-model windows most recently reported first. A
+// configuration change of the provider clears its stored usage; a report
+// from a lease started under an older configuration is dropped.
 type ProviderUsage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// When the control plane received the report (its own clock, never the
@@ -2234,7 +2258,8 @@ func (x *Provider_EnvVar) GetValueLast4() string {
 type ProviderUsage_Window struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Window name, 1 to 64 bytes of [a-z0-9_]. Claude Code uses the CLI's
-	// name, such as "five_hour" or "seven_day_opus". Codex uses "five_hour"
+	// name, such as "five_hour" or "seven_day", and "model_<name>" for a
+	// per-model window (see ProviderUsage). Codex uses "five_hour"
 	// and "seven_day" for durations of 300 and 10080 minutes, respectively,
 	// and "primary" or "secondary" for other windows or duplicate durations.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -2249,10 +2274,23 @@ type ProviderUsage_Window struct {
 	// Codex only: the rate-limit bucket id, at most 128 bytes. Use "codex"
 	// for an unnamed top-level bucket. Empty for Claude Code.
 	CodexLimitId string `protobuf:"bytes,5,opt,name=codex_limit_id,json=codexLimitId,proto3" json:"codex_limit_id,omitempty"`
-	// Codex windowDurationMins, zero if absent or for Claude Code.
+	// The window's length: Codex windowDurationMins; 10080 for a Claude
+	// Code per-model window (model_scoped); zero when unknown (absent, or
+	// a Claude Code account window, whose length the control plane infers
+	// from the name: "five_hour" 300, "seven_day" and "seven_day_*" 10080).
+	// Used only to estimate the next reset of a window whose reset time has
+	// passed (D141).
 	DurationMinutes uint32 `protobuf:"varint,6,opt,name=duration_minutes,json=durationMinutes,proto3" json:"duration_minutes,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Claude Code only: a per-model window (see ProviderUsage). It applies
+	// to the models whose id, lowercased, contains model_match; with
+	// model_match empty it applies to no model. Other windows (model_scoped
+	// false) apply to every model of the provider.
+	ModelScoped bool `protobuf:"varint,7,opt,name=model_scoped,json=modelScoped,proto3" json:"model_scoped,omitempty"`
+	// With model_scoped: the model id lowercased without a context suffix
+	// ("claude-fable-5-2"), at most 64 bytes. Empty otherwise.
+	ModelMatch    string `protobuf:"bytes,8,opt,name=model_match,json=modelMatch,proto3" json:"model_match,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProviderUsage_Window) Reset() {
@@ -2327,6 +2365,20 @@ func (x *ProviderUsage_Window) GetDurationMinutes() uint32 {
 	return 0
 }
 
+func (x *ProviderUsage_Window) GetModelScoped() bool {
+	if x != nil {
+		return x.ModelScoped
+	}
+	return false
+}
+
+func (x *ProviderUsage_Window) GetModelMatch() string {
+	if x != nil {
+		return x.ModelMatch
+	}
+	return ""
+}
+
 var File_circus_v1_provider_proto protoreflect.FileDescriptor
 
 const file_circus_v1_provider_proto_rawDesc = "" +
@@ -2393,17 +2445,20 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"KIND_CODEX\x10\x02B\f\n" +
 	"\n" +
 	"credentialJ\x04\b\b\x10\tJ\x04\b\r\x10\x0eJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x14\x10\x15R\n" +
-	"is_defaultR\x06modelsR\x0fresolved_modelsR\x13resolved_at_unix_msR\rcodex_catalog\"\xdd\x03\n" +
+	"is_defaultR\x06modelsR\x0fresolved_modelsR\x13resolved_at_unix_msR\rcodex_catalog\"\xa1\x04\n" +
 	"\rProviderUsage\x12-\n" +
 	"\x13observed_at_unix_ms\x18\x01 \x01(\x03R\x10observedAtUnixMs\x129\n" +
-	"\awindows\x18\x02 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x1a\xe1\x02\n" +
+	"\awindows\x18\x02 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x1a\xa5\x03\n" +
 	"\x06Window\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vutilization\x18\x02 \x01(\x01R\vutilization\x12)\n" +
 	"\x11resets_at_unix_ms\x18\x03 \x01(\x03R\x0eresetsAtUnixMs\x12>\n" +
 	"\x06status\x18\x04 \x01(\x0e2&.circus.v1.ProviderUsage.Window.StatusR\x06status\x12$\n" +
 	"\x0ecodex_limit_id\x18\x05 \x01(\tR\fcodexLimitId\x12)\n" +
-	"\x10duration_minutes\x18\x06 \x01(\rR\x0fdurationMinutes\"e\n" +
+	"\x10duration_minutes\x18\x06 \x01(\rR\x0fdurationMinutes\x12!\n" +
+	"\fmodel_scoped\x18\a \x01(\bR\vmodelScoped\x12\x1f\n" +
+	"\vmodel_match\x18\b \x01(\tR\n" +
+	"modelMatch\"e\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_ALLOWED\x10\x01\x12\x1a\n" +

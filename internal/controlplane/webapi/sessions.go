@@ -163,13 +163,13 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		Name:                       sess.Name, ParentSessionId: sess.ParentSessionID, Agent: sessions.ProtoAgentInfo(sess),
 	}
 	if sess.State == store.SessionQueued {
-		reason := s.scheduler.QueueReason(sess.ID)
+		reason, resetsAt := s.scheduler.QueueStatus(sess.ID)
 		if reason == circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE {
 			out.QueueReason = reason
 		} else if sess.StorageStage.Cold() {
 			out.QueueReason = circusv1.QueueReason_QUEUE_REASON_RESTORING
 		} else if reason != circusv1.QueueReason_QUEUE_REASON_RESTORING {
-			out.QueueReason = reason
+			out.QueueReason, out.QueueResetsAtUnixMs = reason, resetsAt
 		}
 	}
 	return out
@@ -483,11 +483,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 // with ties by id. The first worker whose agent runs and whose provider
 // offers the model gets a derived local pin. With no match the session
 // is remote and unpinned.
-func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, effort string, now int64) (string, bool, bool, error) {
-	return placeSessionWithProvider(ctx, tx, userID, requested, device, agent, model, effort, "", now)
-}
-
-func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, effort, providerID string, now int64) (pin string, local, derived bool, err error) {
+func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, effort string, now int64) (pin string, local, derived bool, err error) {
 	if requested != "" {
 		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -511,7 +507,7 @@ func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, request
 			return "", false, false, err
 		}
 		a, ok := agents.Get(agent)
-		if !ok || !a.Runs() || a.ProviderID == "" || (providerID != "" && a.ProviderID != providerID) {
+		if !ok || !a.Runs() || a.ProviderID == "" {
 			continue
 		}
 		provider, err := tx.GetProvider(ctx, userID, a.ProviderID, now)

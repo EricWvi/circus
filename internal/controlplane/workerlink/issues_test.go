@@ -101,7 +101,7 @@ func issueAgent(t *testing.T, l *sessionLink, now int64, root string) (store.Ses
 	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "agent", UserID: main.UserID, ProjectID: main.ProjectID,
 		ClaudeSessionID: "agent-transcript", DefaultDeviceID: main.DefaultDeviceID, ParentSessionID: main.ID, Name: "issue-agent", Model: main.Model,
-		AgentInfo: store.AgentInfo{ProviderID: mainLease.ProviderID, Preparing: true}, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser)
+		AgentInfo: store.AgentInfo{Preparing: true}, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	a := created.Session
 	must(t, l.st.FinishAgentPreparation(ctx, a, store.AgentInfo{Path: root}, "", false, false, now))

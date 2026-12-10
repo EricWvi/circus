@@ -5,7 +5,6 @@ import type { BundledLanguage } from "shiki"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { MessageResponse } from "@/components/ai-elements/message"
-import { useModelProviders } from "@/api/hooks"
 import { useModelNames } from "@/hooks/use-models"
 import {
   Tool,
@@ -277,8 +276,8 @@ type PreviewOf = (
 
 /**
  * A call of the main session's agent tools: the agent it names (linked to
- * its page), the prompt or message it sent as Markdown, the provider (by
- * name) and model it chose, then the result Claude got; a session_read's
+ * its page), the prompt or message it sent as Markdown, the model and
+ * effort it chose, then the result Claude got; a session_read's
  * turn as plain text. A team call lists the main
  * sessions, a session_send call says what became of the message.
  */
@@ -291,7 +290,6 @@ function AgentToolBody({ event, recorded, preview }: { event: ToolCallEvent; rec
 
 function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: PreviewOf }) {
   const { t } = useTranslation()
-  const providers = useModelProviders().data
   const nameOf = useModelNames()
   const { input, output, error } = event
   const name = agentToolTarget(event)
@@ -301,12 +299,8 @@ function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: Prev
   const text = (create ? [input.prompt, input.message, input.text] : [input.text, input.message])
     .map((v) => str(v).trim())
     .find(Boolean) ?? ""
-  // The provider's id (the worker's tool calls it `provider`), shown by its
-  // name as the agent list does; by the id while the provider is unknown.
-  const providerId = str(input.provider)
-  const provider = providers?.find((p) => p.providerId === providerId)?.name ?? providerId
   const model = str(input.model)
-  const choice = [provider, model && nameOf(model).name, str(input.effort)].filter(Boolean).join(" · ")
+  const choice = [model && nameOf(model).name, str(input.effort)].filter(Boolean).join(" · ")
   return (
     <>
       {name && (

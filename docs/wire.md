@@ -460,7 +460,7 @@ Further size rules:
 | --- | --- |
 | Message nesting depth, envelope included | 32 (`scanMessage`, `RecursionLimit`) |
 | Message nodes (envelope counts as one) | 8192 (`MaxDecodeNodes`) |
-| Field occurrences: every tag at every level, unknown fields included; each packed uint64 element counts separately | 65536 (`MaxDecodeFields`) |
+| Field occurrences: every tag at every level, unknown fields included; every packed element counts separately | 65536 (`MaxDecodeFields`) |
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |
@@ -478,7 +478,9 @@ Further size rules:
 | `AgentReply.Team.Entry.busy_agents` | 8 per session |
 | `AgentReply.Team.BusyAgent.issue_numbers` | 16 per agent |
 | `IssueReply.BriefResult.unowned_issues` | 50 |
-| `AgentReply.Providers.providers`, `AgentReply.Providers.Entry.models` | 64 providers, model union subject to the envelope node budget |
+| `AgentRequest.Usage.agents` | 65534 packed enums, subject to the envelope field budget; the handler rejects duplicates or unsupported kinds |
+| `AgentReply.Usage.entries` | 128 |
+| `AgentReply.Usage.Entry.windows`, `AgentReply.Usage.Entry.efforts` | 16 windows and 8 efforts per model |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
 | `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output) |
@@ -523,12 +525,13 @@ still apply to any combination of fields in one link envelope, even when
 individual repeated fields remain below their caps.
 
 The repeated-field caps (`repeatedLimits`) generally count all elements of
-that field in the envelope. Agent usage replies count models and usage
-windows separately for each provider entry. Issue feeds count comments,
+that field in the envelope. Agent usage replies count windows and efforts
+separately for each model entry. Issue feeds count comments,
 open dependencies and participants separately for each entry. A field reused as a message type keeps its
 cap wherever it appears: `PatchSessionState.persisted` uses the
 `ReportTurn.Persisted.*` caps. Also rejected: groups (wire types 3/4)
-anywhere, packed encoding of the new repeated enums, field number 0,
+anywhere, packed encoding of repeated enums other than the
+`AgentRequest.Usage.agents` filter, field number 0,
 truncated or malformed fields, a known message-typed field not encoded as length-delimited, more than one payload
 in the envelope, more than one `op` field in a `SessionRequest` (even the same op repeated), and anything the protobuf decoder refuses, notably
 **invalid UTF-8 in a `string` field**.
@@ -1640,14 +1643,16 @@ by `internal/controlplane/webapi`.
 
 A worker runs a local session's native tools on the default device's
 machine, in that device's `cwds` entry. The control plane selects the mode
-on creation and sends it in `Lease.config.local`. Claude Code sessions
-select their local worker during placement. Codex agents select local mode
-when an eligible worker on the device machine offers the selected provider
-at creation. A ChatGPT login restricts placement to its bound worker and
-uses that worker's machine to select the mode. A Codex agent's first lease
-pins its worker in `Session.pinned_worker_id` in either mode. The control plane expects no
-SubmitCall from a local session but does not refuse one: it passes the
-same fence and admission as any session call. Everything else in this
+on creation and sends it in `Lease.config.local`. Main sessions select
+their local worker during placement. An agent uses the main session's
+default device and prefers a worker on that machine that can run its
+kind, model and effort and has quota. If only a remote worker has quota,
+the agent runs remotely. When quota blocks all candidates, the agent
+waits in local mode if it has a local candidate. Capacity does not affect
+this choice. A ChatGPT login restricts placement to its bound worker. The
+first Codex lease pins its worker and provider in either mode. A SubmitCall
+from a local session goes through the same fence and admission as any
+session call. Everything else in this
 contract (leases, fencing, transcript, events, inputs, turns, approvals,
 stop) is the same for local sessions. The daemon still prepares the
 working directory (the session is leased only once it is ready) and
@@ -1656,7 +1661,7 @@ serves the path picker.
 #### Providers and the launch environment
 
 Each provider belongs to a Web user. A worker selects one provider per agent kind.
-Agent creation derives the kind from the selected provider. Main sessions use Claude Code.
+Agent creation derives the kind from the requested model. Main sessions use Claude Code.
 
 ##### Claude Code providers
 
@@ -1681,10 +1686,25 @@ installed agent offers with a provider. The control plane accepts a
 `ModelsReport` for the worker's current provider configuration and
 replaces that worker's previous list for the provider. Different workers
 can offer different models. `Provider.worker_models` shows the reports of
-attached workers using the provider, in worker ID order. Agent usage
-lists the distinct union of those models, keeping the first entry for
-each ID. Agent creation checks the chosen model and effort against those
-workers' reports.
+attached workers using the provider, in worker ID order. Agent creation
+checks the requested model and effort against those reports. If both kinds
+offer the model, Claude Code wins. An unavailable model yields
+`MODEL_UNAVAILABLE` and directs the caller to the usage tool.
+
+The usage tool accepts an optional list of agent kinds and returns one
+`AgentReply.Usage` entry per kind and model, up to 128. Entries follow
+agent kind, then first offering in provider ID and worker ID order. Each
+entry reports the applying quota windows and, for Codex, efforts from
+the worker the scheduler would pick for a new agent using the main
+session's default device. The preview chooses local or remote placement
+like creation, skips capacity gates, and has no cache affinity or worker
+pin. If quota blocks all otherwise usable providers, the entry reports the
+earliest reset across local and remote candidates and that provider's
+applying windows, plus the union of offered Codex efforts. If the link's
+reply byte limit is reached, the reply ends with the last whole entry that
+fits. The scheduler selects the provider for each lease subject to the
+Codex thread pin. The agent list
+shows the lease provider's name while the lease is live.
 
 `ProvidersWanted` follows `AgentsWanted` on Attach and repeats after
 assignment, binding and configuration changes and when a worker
@@ -1700,20 +1720,32 @@ until workers report again.
   connection of its current boot. A session is offered only to an online
   worker whose agent is installed and has reported the session's model for
   its chosen provider. The provider must decrypt successfully and have fewer than its `max_sessions` sessions holding leases
-  across the control plane. A local session stays pinned to its worker.
-  For an unpinned session with unexpired cache, the scheduler first looks
-  for a worker with room using the cached provider, then falls back to any
-  eligible worker. It requests an idle release only when no worker can take
-  the session.
-  AcquireLease checks the worker's provider, the model and the cap again in
-  its transaction (`PROVIDER_UNAVAILABLE`, `PROVIDER_FULL`); the lease
+  across the control plane. An unpinned local agent can run on workers on
+  its device's machine. An unpinned session with unexpired cache prefers
+  the cached provider while it has room, its quota allows the model and
+  its highest applicable utilization is at most 90%. Otherwise the
+  scheduler prefers providers with scored windows, then providers with
+  applying but unscorable windows, then providers without applying
+  windows. Each score is the lowest remaining fraction per hour until reset
+  across scored windows. Connection load and then connection order break
+  ties. An idle release is requested only when no worker can take the session.
+  AcquireLease checks the worker's provider, model, quota and cap again in
+  its transaction (`PROVIDER_UNAVAILABLE`, `PROVIDER_EXHAUSTED`,
+  `PROVIDER_FULL`). A quota refusal leaves held leases intact. The lease
   records that provider and counts toward its cap until it ends. A session
   that cannot be leased stays QUEUED with a `queue_reason`, announced by
   ephemeral `KIND_QUEUE` events (`{"queue_reason":"<name>"}`):
   `worker_offline` when no live worker may run it, else what the online
   worker that got furthest lacks, in this order: `agent_not_installed`,
   `no_provider`, `model_unavailable`, `provider_secrets_unreadable`,
-  `provider_full`. If every eligible worker already holds its Attach
+  `quota_exhausted`, `provider_full`. A rejected or fully utilized
+  applying window excludes the provider while its reset time is in the
+  future. A provider reopens once all its blocking windows reset. The
+  earliest such provider reset appears as `Session.queue_resets_at_unix_ms`
+  and as the decimal string `resets_at_unix_ms` in the quota queue event.
+  Changes to either the reason or the reset time produce an event. The
+  scheduler checks elapsed resets in its fallback scan, about every
+  30 seconds. If every eligible worker already holds its Attach
   `max_sessions`, the reason is `workers_full` while there is no idle lease
   to ask back and no relevant request outstanding. A provider change or a
   worker's new provider choice re-evaluates the user's queued sessions. After a
@@ -1774,20 +1806,35 @@ until workers report again.
   configuration and then the latest receipt. It rechecks access and
   the configuration before storing the report. Queued sessions are
   re-evaluated when the offered model list changes.
-- **Usage reports.** On every `rate_limit_event` carrying unified
-  windows, the holder sends a one-way `ProviderReport` for its session ID
-  and epoch. Each window has the CLI's name, its utilization as a
-  fraction, its reset time converted to Unix milliseconds, and its
-  status. The control plane checks the lease on receipt and again when it
-  applies the report. It stamps the usage with its own receipt time and
-  bounds utilization at 1. The background writer keeps the newest
-  pending report per provider and session and applies the newest whose
-  lease is still current. `Provider.usage` persists across restarts.
+- **Usage reports.** Claude Code sends a one-way `ProviderReport` for
+  the session ID and epoch from `rate_limit_event` with unified windows.
+  Each window includes utilization as a fraction, reset time in Unix
+  milliseconds, and status. Account windows apply to every model.
+  The `seven_day_overage_included` window is reported under a model-specific
+  name with `model_scoped` set and `model_match` derived from the running
+  model's ID. It applies when that nonempty match occurs in the lowercased
+  ID of the model being scheduled. Model discovery reports only models.
+  Each report carries the event's account windows and at most one scoped
+  window. The writer replaces the account set and merges scoped windows
+  by name across workers, so an account-only report preserves stored scoped
+  windows within the cap. The 16-window cap keeps the account windows first,
+  followed by scoped windows in most recent receipt order.
+  A past reset clears utilization for scheduling and advances the estimated
+  reset using the reported duration or the standard duration inferred from
+  the window name. Windows with unknown reset times and expired windows
+  with unknown durations have no score.
+  The control plane checks the lease on receipt and again when it applies
+  the report. It stamps usage on receipt with its own clock and bounds
+  utilization at 1. Changes to credentials, secrets, base URL, scheme or
+  environment clear stored usage and advance the account's credential
+  version. Each lease records that version at acquisition, and reports
+  under a superseded version are dropped. Edits to the name, capacity or
+  model aliases preserve usage and the credential version. Usage persists
+  across restarts.
   Model and usage reports are best effort and need no operation slot or
-  read permit. For a given provider configuration, a model report with an
-  older receipt time cannot overwrite the stored report. A current
-  configuration supersedes any older one regardless of receipt time.
-  Older usage reports cannot overwrite newer stored usage.
+  read permit. An older model report cannot overwrite a newer report of
+  the same configuration. Quota changes that can affect exclusion, reset
+  time, or cache affinity re-evaluate queued sessions.
 
 - **The session's lease.** `Session.lease_provider_id` and
   `Session.lease_worker_id` identify the live lease's provider and worker
@@ -1844,16 +1891,20 @@ reasoning efforts, the default model and service tiers. Separate
 `CodexProviderReport` messages carry account observations and up to 16
 usage windows by `(codex_limit_id, name)`. Signing out or reporting that
 the account needs login clears usage. Observations leave the provider
-configuration version intact.
+configuration version intact. Each Codex usage snapshot replaces the
+whole previous snapshot. Codex buckets currently apply to every model on
+the provider. A bucket at 100% can therefore block leases for other models.
 
 A Codex lease requires an assigned, installed worker and respects the
 session's pin once set. In local mode that worker must share the default
 device's machine. In remote mode the daemon must be online for a new lease,
 otherwise the agent queues with `DEVICE_OFFLINE`. Model and effort must be
 available in the worker's model report. ChatGPT also requires a `LOGGED_IN`
-confirmation from the worker's current attachment. A provider at capacity
-queues with `PROVIDER_FULL`. A missing eligible worker or unavailable
-provider queues with `PROVIDER_UNAVAILABLE`.
+confirmation from the bound worker's current attachment. Codex agents
+share the queue reasons and quota checks of main sessions. The first
+lease pins a Codex agent to its worker and provider. When that worker
+selects another provider, the agent queues with `NO_PROVIDER` until its
+thread's provider is selected again.
 
 ##### Remote Codex tunnel
 
@@ -2325,7 +2376,7 @@ next.
 
 | Session op | Successful SessionReply | Rules |
 | --- | --- | --- |
-| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED, READ_ONLY, DELETING and STORAGE_FULL as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one at its cap PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
+| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED, READ_ONLY, DELETING and STORAGE_FULL as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one with exhausted quota for the model is PROVIDER_EXHAUSTED, and one at its cap is PROVIDER_FULL (nothing written) (Providers and the launch environment); a reattaching one is not gated. |
 | ReleaseLease | ok | Reason IDLE, RELEASED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
 | GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72: the credential's (`ANTHROPIC_*` for an API endpoint, `CLAUDE_CODE_OAUTH_TOKEN` for an OAuth token), then the custom ones. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
@@ -3114,7 +3165,7 @@ names within its project.
 | Create | created | Reserve the agent name within the project. |
 | Send, Stop, Shutdown | ok | The caller's own agents. |
 | Read | transcript | Any project agent, the caller itself, or another project main session whose CLI is not alive. Check visibility and liveness on every page. |
-| Usage | providers | All provider kinds for the caller, with catalog and usage where available. |
+| Usage | usage | Live models by agent kind and the quota windows that would apply to a newly scheduled agent. |
 | List | agents | The caller's own agents. |
 | Team | team | The project's main sessions and their busy agents. The caller comes first. Archived peers are opt-in, and deleting sessions are excluded. At most 100 sessions within the 512 KiB envelope or the lower negotiated limit. |
 | SendPeer | peer_sent | Another main session in the project. Enqueue a normal `peer_message` note and report the scheduling disposition. |

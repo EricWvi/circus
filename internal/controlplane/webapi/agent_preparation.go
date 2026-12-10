@@ -171,7 +171,7 @@ func (a *AgentService) prepareAttempt(ctx context.Context, child store.Session, 
 		}
 		switch u := update.GetUpdate().(type) {
 		case *pb.CallUpdate_Result:
-			return true, a.prepared(ctx, child, device, p, u.Result)
+			return true, a.prepared(ctx, child, p, u.Result)
 		case *pb.CallUpdate_Offline:
 			p.SlotHeld = false
 			return false, a.retryPreparation(ctx, child, p, false, false)
@@ -246,7 +246,7 @@ func (a *AgentService) retryPreparation(ctx context.Context, child store.Session
 	return a.cfg.Store.PutAgentPreparation(ctx, p)
 }
 
-func (a *AgentService) prepared(ctx context.Context, child store.Session, device store.Identity, p store.AgentPreparation, result *pb.DeviceResult) error {
+func (a *AgentService) prepared(ctx context.Context, child store.Session, p store.AgentPreparation, result *pb.DeviceResult) error {
 	got := result.GetPrepareWorkspace()
 	switch got.GetOutcome() {
 	case pb.PrepareWorkspaceResult_OUTCOME_READY:
@@ -260,7 +260,7 @@ func (a *AgentService) prepared(ctx context.Context, child store.Session, device
 		info := child.AgentInfo
 		info.Path, info.Branch, info.BaseCommit, info.Preparing, info.SharedDirectory =
 			got.GetPath(), got.GetBranch(), got.GetBaseCommit(), false, shared
-		return a.finishPreparation(ctx, child, device, info, got.GetSetupOutput())
+		return a.finishPreparation(ctx, child, info, got.GetSetupOutput())
 	case pb.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND:
 		if store.CheckID("workspace job id", got.GetJobId()) != nil {
 			break
@@ -306,7 +306,7 @@ func setupFailureText(detail, output string, limit int) string {
 	return fmt.Sprintf("%s\n[truncated: %d earlier bytes of setup output]\n%s", detail, cut, output[cut:])
 }
 
-func (a *AgentService) finishPreparation(ctx context.Context, child store.Session, device store.Identity, info store.AgentInfo, output string) error {
+func (a *AgentService) finishPreparation(ctx context.Context, child store.Session, info store.AgentInfo, output string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var ready store.Session
@@ -320,14 +320,7 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 			ready = current
 			return tx.FinishAgentPreparation(ctx, current, info, "", false, false, now)
 		}
-		pin, local, derived := "", current.Local, false
-		if child.Agent != store.AgentCodex {
-			pin, local, derived, err = placeSessionWithProvider(ctx, tx, child.UserID, "", device, child.Agent, child.Model, child.Effort, info.ProviderID, now)
-			if err != nil {
-				return err
-			}
-		}
-		if err := tx.FinishAgentPreparation(ctx, child, info, pin, local, derived, now); err != nil {
+		if err := tx.FinishAgentPreparation(ctx, current, info, current.PinnedWorkerID, current.Local, current.PinDerived, now); err != nil {
 			return err
 		}
 		ready, err = tx.GetSession(ctx, child.ID, now)

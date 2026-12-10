@@ -1,24 +1,27 @@
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { TurnOutcome } from "@circus/proto/circus/v1/session_pb";
-import { ReportTurn_Phase } from "@circus/proto/circus/v1/worker_link_pb";
-import { describe, expect, test } from "vitest";
+import { ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, WorkerEvent_Nudge_Reason as Reason } from "@circus/proto/circus/v1/worker_link_pb";
+import { describe, expect, test, vi } from "vitest";
 import { CLAUDE_CODE_VERSION } from "../../src/agents/claude-code.generated.js";
-import { MAX_ENTRIES, modelsOf, usageOf } from "../../src/runner/provider-state.js";
+import { MAX_ENTRIES, modelsOf, usageOf, type UsageWindow } from "../../src/runner/provider-state.js";
 import { Harness, waitFor } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
 
 const ID1 = "00000000-0000-4000-8000-000000000001";
 const ended = (h: Harness) => h.link.reports.filter((r) => r.phase === ReportTurn_Phase.ENDED);
-const windowsOf = (ws: ReturnType<typeof usageOf>) => ws?.map((w) => [w.name, w.utilization, w.resetsAtUnixMs, w.status]);
+const windowsOf = (ws: UsageWindow[] | undefined) => ws?.map((w) => [w.name, w.utilization, w.resetsAtUnixMs, w.status]);
 
-/** A rate_limit_event as an OAuth token's CLI sends it with each reply. */
-const rateLimit = (fiveHour: number, resetsAt = 1796035200): Record<string, unknown> => ({
+const overage = { utilization: 0.42, resetsAt: 1796500000.5, status: "allowed_warning" };
+
+/** A rate_limit_event as an OAuth token's CLI sends it when its rate limits change. */
+const rateLimit = (fiveHour: number, resetsAt = 1796035200, modelWindow?: typeof overage): Record<string, unknown> => ({
   type: "rate_limit_event", uuid: crypto.randomUUID(), session_id: "s",
   rate_limit_info: {
     status: "allowed", resetsAt, rateLimitType: "five_hour", utilization: fiveHour,
     unifiedWindows: {
       five_hour: { utilization: fiveHour, resetsAt, status: "allowed" },
       seven_day: { utilization: 0.5, resetsAt: 1796500000.5, status: "allowed_warning" },
+      ...(modelWindow ? { seven_day_overage_included: modelWindow } : {}),
     },
   },
 });
@@ -29,6 +32,12 @@ function textWith(...events: Array<Record<string, unknown>>): Step[] {
   const at = steps.findIndex((s) => s.t === "msg" && s.m.type === "result");
   steps.splice(at, 0, ...events.map((m): Step => ({ t: "msg", m })));
   return steps;
+}
+
+function initOf(steps: Step[]): Record<string, unknown> {
+  const step = steps.find((step) => step.t === "msg" && step.m.type === "system" && step.m.subtype === "init");
+  if (step?.t !== "msg") throw new Error("Missing system/init in the fixture");
+  return step.m;
 }
 
 const text = () => fixture("text").steps;
@@ -52,6 +61,7 @@ describe("report builders", () => {
         "Bad Name": { utilization: 0.1 }, nan: { utilization: Number.NaN }, negative: { utilization: -1 }, text: { utilization: "0.1" },
         infinite: { utilization: Number.POSITIVE_INFINITY }, huge: { utilization: 0.1, resetsAt: Number.MAX_VALUE },
         far: { utilization: 0.1, resetsAt: 2 ** 60 },
+        seven_day_overage_included: { utilization: 0.4, resetsAt: 1796500000, status: "allowed" },
         over: { utilization: 1.7, status: "rejected" }, bare: { utilization: 0, status: "mystery" },
       },
     }))).toEqual([["over", 1.7, 0n, 3], ["bare", 0, 0n, 0]]);
@@ -59,7 +69,49 @@ describe("report builders", () => {
     expect(usageOf({ unifiedWindows: many })).toHaveLength(MAX_ENTRIES);
     expect(usageOf({ status: "allowed", utilization: 0.1 })).toBeUndefined();
     expect(usageOf({ unifiedWindows: {} })).toBeUndefined();
+    expect(usageOf({ unifiedWindows: { seven_day_overage_included: overage } }, "claude-fable[1m]")).toBeUndefined();
     expect(usageOf(undefined)).toBeUndefined();
+  });
+
+  test("usage scopes the overage window to the model, preserving the event's utilization, reset and status", () => {
+    const info = rateLimit(0.7, 1796035200, overage).rate_limit_info;
+    const account = usageOf(info)!;
+    expect(usageOf(info, "Claude.FABLE--5/2[1m]")).toEqual([
+      ...account, {
+        name: "model_claude_fable_5_2", modelMatch: "claude.fable--5/2", modelScoped: true, durationMinutes: 10080,
+        utilization: 0.42, resetsAtUnixMs: 1796500000500n, status: 2,
+      },
+    ]);
+    expect(account.map(({ name }) => name)).toEqual(["five_hour", "seven_day"]);
+    expect(usageOf(info, "[1m]")).toEqual(account);
+    expect(usageOf({ unifiedWindows: {
+      five_hour: { utilization: 0 },
+      seven_day_overage_included: { utilization: 0.42, resetsAt: Number.MAX_VALUE },
+    } }, "claude-fable")).toMatchObject([{ name: "five_hour" }]);
+  });
+
+  test("usage clips the model match at a UTF-8 boundary and the window name at 64 bytes", () => {
+    const info = rateLimit(0.7, 1796035200, overage).rate_limit_info;
+    expect(usageOf(info, `${"X".repeat(65)}[1m]`)?.at(-1)).toMatchObject({
+      name: "model_" + "x".repeat(58), modelMatch: "x".repeat(64),
+    });
+    expect(usageOf(info, `${"界".repeat(21)}😀X[1m]`)?.at(-1)).toMatchObject({
+      name: "model__", modelMatch: "界".repeat(21),
+    });
+    expect(usageOf(info, "Claude-FABLE[preview][1m]")?.at(-1)).toMatchObject({
+      name: "model_claude_fable_preview_", modelMatch: "claude-fable[preview]",
+    });
+  });
+
+  test("a report keeps account windows first within the wire limit and uses distinct names", () => {
+    const account = Object.fromEntries(Array.from({ length: MAX_ENTRIES - 1 }, (_, i) => [`window_${i}`, { utilization: 0.2 }]));
+    const unifiedWindows = { ...account, seven_day_overage_included: overage };
+    const withModel = usageOf({ unifiedWindows }, "claude-fable");
+    expect(withModel?.map(({ name }) => name)).toEqual([...Object.keys(account), "model_claude_fable"]);
+    const full = usageOf({ unifiedWindows: { ...unifiedWindows, seven_day: { utilization: 0.5 } } }, "claude-fable");
+    expect(full?.map(({ name }) => name)).toEqual([...Object.keys(account), "seven_day"]);
+    const collision = usageOf({ unifiedWindows: { model_claude_fable: { utilization: 0.9 }, seven_day_overage_included: overage } }, "claude-fable");
+    expect(collision).toEqual([{ name: "model_claude_fable", utilization: 0.9, resetsAtUnixMs: 0n, status: 0 }]);
   });
 
   test("models: alias order, context suffixes, and display name fallbacks", () => {
@@ -115,6 +167,133 @@ describe("report builders", () => {
 });
 
 describe("provider reports", () => {
+  test("reports the confirmed model's overage after a switch and sends only account windows for Opus", async () => {
+    const steps = textWith(rateLimit(0.09, 1796035200, overage));
+    const start = initOf(steps);
+    const result = steps.find((step) => step.t === "msg" && step.m.type === "result");
+    if (result?.t !== "msg") throw new Error("Missing result in the fixture");
+    start.model = "claude-fable-5-2[1m]";
+    const setModel = vi.fn(async (_model: string) => {});
+    const h = new Harness([steps], {
+      lease: (lease) => { lease.config!.model = ""; },
+      replay: { onQuery: (query) => { Object.assign(query, { setModel }); } },
+    });
+    const modelWindows = (index: number) => h.link.providerStates[index]?.usage?.windows.filter(({ modelScoped }) => modelScoped);
+    const switchTo = async (model: string, pushes: number) => {
+      h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "continue", model });
+      h.runner.nudge([Reason.INPUT], 0n);
+      await waitFor(() => h.query.pushed.length === pushes, `the input under ${model}`);
+    };
+    h.link.addInput({ inputId: ID1, text: "hello" });
+    await h.start();
+    try {
+      await waitFor(() => ended(h).length === 1 && h.link.providerStates.length === 1, "the first turn and report");
+      expect(modelWindows(0)).toMatchObject([{ modelMatch: "claude-fable-5-2", utilization: 0.42 }]);
+
+      await switchTo("claude-fable-5-3[1m]", 2);
+      h.query.emit({ ...start, model: "claude-fable-5-3[1m]", user_message_uuids: [h.query.pushed[1].uuid] });
+      h.query.emit(rateLimit(0.4, 1796035200, overage));
+      await waitFor(() => h.link.providerStates.length === 2, "the switched-model report");
+      expect(modelWindows(1)).toMatchObject([{ modelMatch: "claude-fable-5-3", utilization: 0.42 }]);
+
+      h.query.emit({ ...result.m, user_message_uuid: h.query.pushed[1].uuid, user_message_uuids: [h.query.pushed[1].uuid] });
+      await waitFor(() => ended(h).length === 2, "the switched Fable turn's end");
+      await switchTo("claude-opus-5-5", 3);
+      h.query.emit({ ...start, model: "claude-opus-5-5", user_message_uuids: [h.query.pushed[2].uuid] });
+      h.query.emit(rateLimit(0.6));
+      h.query.emit({ ...result.m, user_message_uuid: h.query.pushed[2].uuid, user_message_uuids: [h.query.pushed[2].uuid] });
+      await waitFor(() => ended(h).length === 3, "the Opus turn's end");
+      expect(h.link.providerStates).toHaveLength(3);
+      const opus = h.link.providerStates[2].usage?.windows;
+      expect(opus?.map(({ name }) => name)).toEqual(["five_hour", "seven_day"]);
+      expect(opus?.[0].utilization).toBe(0.6);
+      expect(modelWindows(2)).toEqual([]);
+      expect(setModel.mock.calls).toEqual([["claude-fable-5-3[1m]"], ["claude-opus-5-5"]]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+    }
+  });
+
+  test("an event without overage does not resend a model window from a previous event", async () => {
+    const steps = textWith(rateLimit(0.09, 1796035200, overage), rateLimit(0.6));
+    initOf(steps).model = "claude-fable-5-2[1m]";
+    const h = new Harness([steps]);
+    h.link.addInput({ inputId: ID1, text: "hello" });
+    await h.start();
+    try {
+      await waitFor(() => ended(h).length === 1, "the turn and both rate-limit events");
+      expect(h.link.providerStates).toHaveLength(2);
+      const [withOverage, accountOnly] = h.link.providerStates.map(({ usage }) => usage?.windows);
+      expect(withOverage?.[2]).toMatchObject({ modelScoped: true, modelMatch: "claude-fable-5-2", utilization: 0.42 });
+      expect(accountOnly?.map(({ name, utilization, modelScoped }) => [name, utilization, modelScoped])).toEqual([
+        ["five_hour", 0.6, false], ["seven_day", 0.5, false],
+      ]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+    }
+  });
+
+  test("a rate limit after setModel and before the old turn ends contributes only account windows", async () => {
+    const steps = textWith(rateLimit(0.09, 1796035200, overage));
+    initOf(steps).model = "claude-fable-5-2[1m]";
+    steps.splice(steps.findIndex((s) => s.t === "msg" && s.m.type === "result"), 0,
+      { t: "push", i: 1 },
+      { t: "msg", m: rateLimit(0.8, 1796035200, { ...overage, utilization: 0.95 }) });
+    const setModel = vi.fn(async (_model: string) => {});
+    const h = new Harness([steps], {
+      lease: (lease) => { lease.config!.model = "claude-fable-5-2[1m]"; },
+      replay: { onQuery: (query) => { Object.assign(query, { setModel }); } },
+    });
+    const endedAtReport: number[] = [];
+    const send = h.link.report.bind(h.link);
+    vi.spyOn(h.link, "report").mockImplementation((value) => {
+      endedAtReport.push(ended(h).length);
+      return send(value);
+    });
+    h.link.addInput({ inputId: ID1, text: "first input" });
+    await h.start();
+    try {
+      await waitFor(() => h.link.providerStates.length === 1, "the initial Fable usage");
+      h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "switch model", model: "claude-opus-5-5" });
+      h.runner.nudge([Reason.INPUT], 0n);
+      await waitFor(() => ended(h).length === 1, "the original turn's end");
+      expect(setModel.mock.calls).toEqual([["claude-opus-5-5"]]);
+      expect(endedAtReport).toEqual([0, 0]);
+      expect(h.link.providerStates[1]?.usage?.windows.map(({ name, utilization }) => [name, utilization])).toEqual([
+        ["five_hour", 0.8], ["seven_day", 0.5],
+      ]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+    }
+  });
+
+  test("empty and overage-only events send no ProviderReport", async () => {
+    const info = (unifiedWindows: Record<string, unknown>) => ({ type: "rate_limit_event", rate_limit_info: { unifiedWindows } });
+    const steps = textWith(
+      rateLimit(0.09, 1796035200, overage),
+      info({}),
+      info({ seven_day_overage_included: { utilization: 1 } }),
+      rateLimit(0.6),
+    );
+    initOf(steps).model = "claude-fable-5-2[1m]";
+    const h = new Harness([steps]);
+    const report = vi.spyOn(h.link, "report");
+    h.link.addInput({ inputId: ID1, text: "hello" });
+    await h.start();
+    try {
+      await waitFor(() => ended(h).length === 1, "the turn and all its rate-limit events");
+      expect(report).toHaveBeenCalledTimes(2);
+      expect(h.log.lines).not.toContainEqual(expect.objectContaining({ message: "provider usage not reported" }));
+      expect(h.link.providerStates.map(({ usage }) => usage?.windows[0]?.utilization)).toEqual([0.09, 0.6]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+    }
+  });
+
   test("each CLI start reports models for the launch configuration and rate limits for the lease", async () => {
     const h = new Harness([textWith(rateLimit(0.09))], {
       replay: { onQuery: (q) => { q.models = () => MODELS; } },

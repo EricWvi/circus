@@ -114,7 +114,7 @@ func seedSessionBatch(t *testing.T, sessions ...store.Session) *DB {
 			sess.ClientRequestID = sess.ID
 		} else {
 			sess.Name = sess.ID
-			sess.AgentInfo = store.AgentInfo{ProviderID: "provider", Preparing: true}
+			sess.AgentInfo = store.AgentInfo{Preparing: true}
 		}
 		_, err := d.CreateSession(ctx, sess, nil, 10)
 		must(err)

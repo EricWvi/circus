@@ -30,7 +30,6 @@ interface EdgeAgent {
   name: string
   state: EdgeState
   codex?: true
-  providerId: string
   model: string
   /** What its CLI last reported; `null`: created with fast mode, nothing reported yet. */
   fast?: FastState | null
@@ -42,7 +41,6 @@ const EDGE_AGENTS: EdgeAgent[] = [
     id: "agent-migration-review",
     name: "migration-review",
     state: "broken",
-    providerId: "provider-claude-max",
     model: "claude-opus-5-5",
     // Paused after a rate limit, with the CLI's reason.
     fast: { state: "cooldown", reason: "rate_limit" },
@@ -52,7 +50,6 @@ const EDGE_AGENTS: EdgeAgent[] = [
     id: "agent-log-scan",
     name: "log-scan",
     state: "history_full",
-    providerId: "provider-anthropic",
     model: "claude-sonnet-5-5",
     // Off without a reason.
     fast: { state: "off", reason: "" },
@@ -62,7 +59,6 @@ const EDGE_AGENTS: EdgeAgent[] = [
     id: "agent-profile-cpu",
     name: "profile-cpu",
     state: "idle",
-    providerId: "provider-claude-max",
     model: "claude-opus-5-5",
     // Paused without a reason.
     fast: { state: "cooldown", reason: "" },
@@ -72,7 +68,6 @@ const EDGE_AGENTS: EdgeAgent[] = [
     id: "agent-profile-io",
     name: "profile-io",
     state: "running",
-    providerId: "provider-claude-max",
     model: "claude-opus-5-5",
     // Its first turn hasn't reported fast mode yet.
     fast: null,
@@ -83,7 +78,6 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "thumb-resize",
     state: "idle",
     codex: true,
-    providerId: "provider-codex-chatgpt",
     model: "gpt-6.2-sol",
     prompt: "Move the thumbnail resize code to `internal/imaging` and switch it to a Catmull-Rom filter.",
   },
@@ -110,7 +104,6 @@ const agentNote = (name: string, status: string, fast: string, text: string) => 
 
 function agentInfoOf(agent: EdgeAgent, cwd: string): AgentInfo {
   return {
-    providerId: agent.providerId,
     path: worktreeOf(cwd, agent.name),
     branch: `agent/${agent.name}`,
     baseCommit: "3f2a9c1e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
@@ -152,7 +145,7 @@ export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[]
   for (const agent of EDGE_AGENTS) {
     call(
       "agent_create",
-      { name: agent.name, prompt: agent.prompt, provider: agent.providerId, model: agent.model, ...(agent.fast !== undefined ? { fast: true } : {}) },
+      { name: agent.name, prompt: agent.prompt, model: agent.model, ...(agent.fast !== undefined ? { fast: true } : {}) },
       `Created agent ${agent.name} (session ${agent.id}) in the worktree ${worktreeOf(place.cwd, agent.name)} on branch agent/${agent.name}. Its agent_stopped note comes when its turn ends.`,
     )
   }
@@ -275,7 +268,8 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
       r.text("Attaching the sampler to the worker again.", `msg_${nanoid()}`, false, inputId)
       session.state = "running"
       session.leased = true
-      session.leaseProviderId = agent.providerId
+      // Agents have no provider of their own: the scheduler gave this lease Claude Max.
+      session.leaseProviderId = "provider-claude-max"
       break
     }
   }
@@ -291,8 +285,7 @@ type Call = (tool: string, input: object, output: string | { error: string }) =>
 
 /**
  * keen-lark tidies up the team: calls that fail, calls in forms
- * brave-otter's don't use (interrupt, stop, a numbered turn, a provider
- * deleted since), and a message to quiet-heron for each outcome.
+ * brave-otter's don't use (interrupt, stop, a numbered turn), and a message to quiet-heron for each outcome.
  */
 function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
   const ask = "Tidy up the team: stop what's stale, check on the agents, and keep quiet-heron posted."
@@ -301,7 +294,7 @@ function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
   r.durable("user", userMessage(first, ask))
   r.text("Some of these may not go through; I'll try each.", `msg_${nanoid()}`, false, first)
   // The control plane's own rejection messages below are made up (not verified against internal/controlplane).
-  call("agent_create", { name: "docs-sweep", prompt: "Check the docs again.", provider: "provider-anthropic", model: "claude-sonnet-5-5" }, {
+  call("agent_create", { name: "docs-sweep", prompt: "Check the docs again.", model: "claude-sonnet-5-5" }, {
     error: "An agent named docs-sweep already exists in this project.",
   })
   // No name: the MCP server refuses the arguments before the worker sees them.
@@ -344,10 +337,9 @@ function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
     { name: "profile-cpu", turn: 2 },
     `Session profile-cpu, turn 2 of 2\n\nUser: ${CPU_FOLLOW}\n${CPU_FOLLOW_REPLY}\n[completed]`,
   )
-  // Its provider was deleted since: the card shows the provider's id.
   call(
     "agent_create",
-    { name: "fuzz-leases", prompt: "Fuzz the lease checks for an hour.", provider: "provider-retired", model: "claude-opus-5-5" },
+    { name: "fuzz-leases", prompt: "Fuzz the lease checks for an hour.", model: "claude-opus-5-5" },
     `Created agent fuzz-leases (session agent-fuzz-leases) in the worktree ${worktreeOf(place.cwd, "fuzz-leases")} on branch agent/fuzz-leases. Its agent_stopped note comes when its turn ends.`,
   )
   r.text("And quiet-heron, one message at a time as things settled.")
@@ -371,7 +363,7 @@ function runningTurn(r: Recorder) {
   r.durable("user", userMessage(second, next))
   r.text("Creating it now, and telling quiet-heron at the same time.", `msg_${nanoid()}`, false, second)
   for (const [tool, input] of [
-    ["agent_create", { name: "lease-fuzz", prompt: "Fuzz the lease checks for an hour.", provider: "provider-claude-max", model: "claude-opus-5-5" }],
+    ["agent_create", { name: "lease-fuzz", prompt: "Fuzz the lease checks for an hour.", model: "claude-opus-5-5" }],
     ["session_send", { name: TEAM_PEER_NAME, message: "A lease fuzzer is starting; expect noise in the logs." }],
     // Every other tool's form while it waits.
     ["agent_list", {}],

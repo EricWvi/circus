@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next"
 
-import type { ProviderUsage } from "@/api/types"
+import type { ModelProvider } from "@/api/types"
 import { useSeconds } from "@/hooks/use-seconds"
-import { usageWindows, type UsageTone, type UsageWindowView } from "@/lib/provider-usage"
+import { offeredModels, usageWindows, type UsageTone, type UsageWindowView } from "@/lib/provider-usage"
 import { serverNow } from "@/lib/server-clock"
 import { formatClock, formatDateTime, formatTimeAgo, formatTimeUntil } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -23,23 +23,32 @@ const textTones: Record<UsageTone, string> = {
 
 /**
  * A provider's usage windows as a CLI last reported them, as small bars:
- * the window's name, how much is used and when it resets ("Resets in 2
+ * the window's name (a per-model window's with its model, as the provider's
+ * workers name it), how much is used and when it resets ("Resets in 2
  * hours", or the time once it is a day or more away). A window past its
- * reset time says "Unknown". Nothing without usage. The clock is read again
- * every half minute, so reset times count down and pass on their own. Each
- * window's hover text ends with when the usage was reported.
+ * reset time says "Reset", its bar empty. Nothing without usage. The clock
+ * is read again every half minute, so reset times count down and pass on
+ * their own. Each window's hover text ends with when the usage was
+ * reported.
  */
 export function ProviderUsageBars({
-  usage,
+  provider,
+  providers,
+  model,
   stacked = false,
 }: {
-  usage: ProviderUsage | undefined
+  provider: Pick<ModelProvider, "usage" | "workerModels"> | undefined
+  /** Every provider: their workers' models name a per-model window's model its provider doesn't offer. */
+  providers: readonly Pick<ModelProvider, "workerModels">[]
+  /** Only the windows that apply to this model (a session's); every window when unset. */
+  model?: string
   /** One window per line, its label, bar, percentage and reset time in aligned columns. */
   stacked?: boolean
 }) {
   const { t } = useTranslation()
+  const usage = provider?.usage
   const now = useSeconds(usage !== undefined, serverNow, 30_000)
-  const windows = usageWindows(usage, now)
+  const windows = usageWindows(usage, now, { offered: offeredModels(provider?.workerModels), providers, model })
   if (!usage || windows.length === 0) return null
   const reported = t("providers.usage.reportedAt", { ago: formatTimeAgo(usage.observedAtUnixMs, now) })
   return (
@@ -75,9 +84,8 @@ function UsageWindowItem({
   first: boolean
 }) {
   const { t } = useTranslation()
-  const unknown = w.percent === null
   let reset: string | undefined
-  if (!unknown && w.resetsAtUnixMs !== 0) {
+  if (!w.reset && w.resetsAtUnixMs !== 0) {
     // In whole minutes rounded up, as the relative phrase counts them: a
     // reset that phrase would call "in 1 day" shows its time instead.
     reset =
@@ -87,9 +95,15 @@ function UsageWindowItem({
   }
   const status =
     w.tone === "warning" ? t("providers.usage.nearLimit") : w.tone === "danger" ? t("providers.usage.limitReached") : undefined
-  const lines = unknown
-    ? [t("providers.usage.unknownHint")]
+  const lines = w.reset
+    ? [t("providers.usage.resetHint")]
     : [status, w.resetsAtUnixMs !== 0 && t("providers.usage.resetsAt", { time: formatDateTime(w.resetsAtUnixMs) })]
+  const window =
+    w.name === "model"
+      ? w.model
+        ? t("providers.usage.modelWindow", { model: w.model })
+        : t("providers.usage.modelWindowUnnamed")
+      : t(`providers.usage.windows.${w.name}`)
   const title = [...lines, reported].filter(Boolean).join("\n")
   return (
     <li
@@ -102,16 +116,12 @@ function UsageWindowItem({
       data-tone={w.tone}
     >
       {!stacked && !first && <span aria-hidden className="mr-1 size-1 shrink-0 rounded-full bg-muted-foreground/60" data-usage-dot />}
-      <span>
-        {w.limit
-          ? t("providers.usage.bucket", { limit: w.limit, window: t(`providers.usage.windows.${w.name}`) })
-          : t(`providers.usage.windows.${w.name}`)}
-      </span>
+      <span>{w.limit ? t("providers.usage.bucket", { limit: w.limit, window }) : window}</span>
       <span aria-hidden className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted">
-        {!unknown && <span className={cn("block h-full rounded-full", barTones[w.tone])} style={{ width: `${w.percent}%` }} />}
+        <span className={cn("block h-full rounded-full", barTones[w.tone])} style={{ width: `${w.percent}%` }} />
       </span>
-      {w.percent === null ? (
-        <span>{t("providers.usage.unknown")}</span>
+      {w.reset ? (
+        <span>{t("providers.usage.reset")}</span>
       ) : (
         <span className={cn("font-medium tabular-nums", stacked && "text-right", textTones[w.tone])}>
           {t("providers.usage.percent", { percent: w.percent })}

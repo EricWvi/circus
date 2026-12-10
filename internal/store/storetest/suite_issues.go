@@ -18,7 +18,7 @@ func testIssues(t *testing.T, b Backend) {
 	makeAgent := func(id string) store.Session {
 		a := newSession(id, f)
 		a.ParentSessionID, a.Name, a.ClientRequestID = main.ID, id, ""
-		a.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+		a.AgentInfo = store.AgentInfo{Preparing: true}
 		c, err := s.CreateSession(ctx, a, nil, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 		return c.Session

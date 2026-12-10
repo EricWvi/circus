@@ -59,7 +59,7 @@ const rows = () => [...document.querySelectorAll<HTMLElement>("[data-agent-item]
 const rowOf = (name: string) => document.querySelector<HTMLElement>(`[data-agent-item="${name}"]`)!
 
 describe("a main session's agents", () => {
-  it("counts the agents that are not shut down, and lists them all with state, model and provider", async () => {
+  it("counts the agents that are not shut down, and lists them all with state, model and their lease's provider", async () => {
     await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
     // Two of them run Codex; one of those lost its thread and is read-only, still counted.
     expect(indicator()?.getAttribute("aria-label")).toBe("6 agents")
@@ -74,13 +74,16 @@ describe("a main session's agents", () => {
     expect(state("e2e-flaky")).toBe("Queued")
     expect(state("bench-libvips")).toBe("Preparing")
     expect(state("spike-quic")).toBe("Shut down")
-    // Why the queued one waits, and each one's model and provider.
-    expect(rowOf("e2e-flaky").querySelector("[data-agent-item-queue]")?.textContent).toMatch(/No online worker uses the provider/)
+    // Why the queued one waits: the quota of every provider offering its model, with the earliest reset (its time on hover).
+    const queue = rowOf("e2e-flaky").querySelector<HTMLElement>("[data-agent-item-queue]")!
+    expect(queue.textContent).toBe("Every provider that can run Fable 5.2 has used up its quota. The earliest resets in 2 hours.")
+    expect(queue.title).toMatch(/^Earliest reset: /)
     expect(rowOf("docs-sweep").textContent).toContain("Sonnet 5.5")
     // Its fast marker sits between the model and the effort.
     expect(rowOf("opus-12-review").textContent).toMatch(/Opus 5\.5.*· High/)
-    expect(rowOf("docs-sweep").textContent).toContain("Anthropic")
+    // Agents have no provider of their own: the running one names its lease's, the idle one none.
     expect(rowOf("opus-12-review").textContent).toContain("Claude Max")
+    for (const name of ["Anthropic", "Claude Max", "Team proxy"]) expect(rowOf("docs-sweep").textContent).not.toContain(name)
     expect(rowOf("docs-sweep").getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
   })
 
@@ -285,7 +288,7 @@ describe("reading a main session's agents", () => {
         type: "tool_use",
         id: "toolu_create",
         name: "mcp__circus__agent_create",
-        input: { name: "bench-libvips", prompt: "Benchmark the thumbnailer", provider: "provider-anthropic", model: "claude-sonnet-5-5" },
+        input: { name: "bench-libvips", prompt: "Benchmark the thumbnailer", model: "claude-sonnet-5-5" },
       }),
     )
     const { wrapClient, count } = counting()
@@ -389,7 +392,7 @@ describe("an agent's page, besides its composer", () => {
   })
 
   it("shows its main session's messages without a delivery line, also one still waiting", async () => {
-    // Its first message waits for its provider: accepted, never delivered.
+    // Its first message waits for the quota to reset: accepted, never delivered.
     await renderSession("/p/circus/s/agent-e2e-flaky")
     expect(document.querySelectorAll("[data-sender]")).toHaveLength(1)
     expect(screen.queryByText("Sent")).toBeNull()
@@ -404,7 +407,7 @@ describe("an agent's page, besides its composer", () => {
     expect(document.querySelector("[data-queue-reason]")).toBeNull()
   })
 
-  it("names the provider of an agent tool call, not its id", async () => {
+  it("names the model of an agent tool call, and no provider", async () => {
     await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
     const group = document.querySelector<HTMLElement>("[data-tool-group]")!
     fireEvent.click(within(group).getAllByRole("button")[0]!)
@@ -413,14 +416,17 @@ describe("an agent's page, besides its composer", () => {
     fireEvent.click(card)
     await advance(50)
     const body = card.closest("[data-tool-call]")!
-    expect(body.textContent).toContain("Anthropic · Sonnet 5.5")
-    expect(body.textContent).not.toContain("provider-anthropic")
+    expect(body.textContent).toContain("docs-sweepSonnet 5.5")
+    expect(body.textContent).not.toContain("Anthropic")
   })
 })
 
 describe("Codex agents", () => {
-  it("are marked as Codex in the list, with their catalog's model name, effort and provider", async () => {
-    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+  it("are marked as Codex in the list, with their catalog's model name, effort and their lease's provider", async () => {
+    const state = teamState()
+    // thumb-cache keeps a lease after its turn, as a Codex agent does; codex-migrate holds none.
+    Object.assign(state.sessions.find((s) => s.sessionId === "agent-thumb-cache")!, { leased: true, leaseProviderId: "provider-codex-chatgpt" })
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`, { state })
     fireEvent.click(indicator()!)
     await advance(50)
     const kind = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-agent-kind]")?.dataset.agentKind ?? null
@@ -431,6 +437,7 @@ describe("Codex agents", () => {
     expect(rowOf("thumb-cache").querySelector("[data-agent-kind] .sr-only")?.textContent).toBe("Codex")
     expect(rowOf("thumb-cache").textContent).toMatch(/GPT-6\.2 Solfast.*· High · ChatGPT Pro/)
     expect(rowOf("codex-migrate").textContent).toContain("GPT-6.2 Astra")
+    expect(rowOf("codex-migrate").textContent).not.toContain("ChatGPT Pro")
   })
 
   it("say in the list why one whose worker lost its thread is read-only", async () => {

@@ -815,6 +815,16 @@ describe("the model of a new session", () => {
     )
   })
 
+  it("says in the list when a session's used-up quota resets", async () => {
+    const state = seedState()
+    addQueueDemo(state)
+    await renderProject("circus", state)
+    const dot = screen.getByText("Draft the v0.3 release notes").closest("a")!.querySelector("[title]")!
+    expect(dot.getAttribute("title")).toBe(
+      "Queued: Every provider that can run this session's model has used up its quota. The earliest resets in 2 hours.",
+    )
+  })
+
   it("shows why a session waits even when its last turn failed", async () => {
     const state = seedState()
     addQueueDemo(state)

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { ModelProvider, SessionCache } from "@/api/types"
+import type { ModelProvider, SessionCache, UsageWindow } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 import type { CacheStatus } from "@/lib/prompt-cache"
 import type { LiveContext } from "@/lib/session-events/sdk-notices"
@@ -31,6 +31,19 @@ const provider = (fields: Partial<ModelProvider>): ModelProvider =>
     ...fields,
   }) as ModelProvider
 
+/** A per-model weekly window of the model `match`. */
+function scoped(match: string, utilization: number): UsageWindow {
+  return {
+    name: `model_${match.replace(/[^a-z0-9]+/g, "_")}`,
+    utilization,
+    resetsAtUnixMs: NOW + 50 * HOUR,
+    status: "unspecified",
+    durationMinutes: 10080,
+    modelScoped: true,
+    modelMatch: match,
+  }
+}
+
 const max = provider({
   providerId: "max",
   workerModels: [
@@ -48,8 +61,11 @@ const max = provider({
     observedAtUnixMs: NOW - HOUR,
     windows: [
       { name: "five_hour", utilization: 0.41, resetsAtUnixMs: NOW + 2 * HOUR, status: "allowed" },
-      // Past its reset: unknown, on its own.
+      // Past its reset: reset, on its own.
       { name: "seven_day_opus", utilization: 0.62, resetsAtUnixMs: NOW - HOUR, status: "allowed" },
+      // Per-model windows: Opus 5.5's (named by the model the worker offers) and Fable 5.2's.
+      scoped("claude-opus-5-5", 0.35),
+      scoped("claude-fable-5-2", 0.9),
     ],
   },
 })
@@ -63,9 +79,12 @@ const context = (fields: Partial<LiveContext> = {}): LiveContext => ({
   ...fields,
 })
 
-function card(fields: { context?: LiveContext; runningOther?: string; lease?: string; providers?: ModelProvider[] } = {}) {
+function card(
+  fields: { model?: string; context?: LiveContext; runningOther?: string; lease?: string; providers?: ModelProvider[] } = {},
+) {
   render(
     <ContextCard
+      model={fields.model ?? "claude-opus-5-5"}
       context={fields.context ?? context()}
       runningOther={fields.runningOther}
       leaseProviderId={fields.lease ?? "max"}
@@ -120,11 +139,31 @@ describe("the context card", () => {
     expect(shown.querySelector("[data-context-compact-at]")).toBeNull()
   })
 
-  it("shows the lease's provider's usage, each window on its own", () => {
+  it("shows the lease's provider's usage, each window on its own, per-model ones only of the session's model", () => {
     const shown = card()
     const usage = shown.querySelector("[data-context-usage]")!
     expect(usage.querySelector('[data-usage-window="five_hour"]')?.textContent).toContain("41%")
-    expect(usage.querySelector('[data-usage-window="seven_day_opus"]')?.textContent).toContain("Unknown")
+    expect(usage.querySelector('[data-usage-window="seven_day_opus"]')?.textContent).toBe("Weekly · OpusReset")
+    expect(usage.querySelector('[data-usage-window="model_claude_opus_5_5"]')?.textContent).toContain("Weekly · Opus 5.535%")
+    // Fable 5.2's window doesn't apply to an Opus session.
+    expect(usage.querySelector('[data-usage-window="model_claude_fable_5_2"]')).toBeNull()
+    cleanup()
+    // A Fable session with a context suffix: Fable's window applies, Opus's doesn't.
+    const fable = card({ model: "claude-fable-5-2[1m]" }).querySelector("[data-context-usage]")!
+    expect(fable.querySelector('[data-usage-window="model_claude_fable_5_2"]')?.textContent).toContain("Weekly · Fable 5.290%")
+    expect(fable.querySelector('[data-usage-window="model_claude_opus_5_5"]')).toBeNull()
+  })
+
+  it("shows a section for per-model windows alone only when one applies to the session's model", () => {
+    const only = (...windows: UsageWindow[]) =>
+      provider({ providerId: "max", workerModels: max.workerModels, usage: { observedAtUnixMs: NOW, windows } })
+    const shown = card({ model: "claude-fable-5-2", providers: [only(scoped("claude-fable-5-2", 1), scoped("claude-opus-5-5", 0.2))] })
+    const windows = [...shown.querySelectorAll<HTMLElement>("[data-context-usage] [data-usage-window]")]
+    expect(windows.map((w) => [w.dataset.usageWindow, w.dataset.tone])).toEqual([["model_claude_fable_5_2", "danger"]])
+    cleanup()
+    // None applies (another model's, one without a model match): no section.
+    const none = card({ model: "claude-fable-5-2", providers: [only(scoped("claude-opus-5-5", 0.2), scoped("", 0.5))] })
+    expect(none.querySelector("[data-context-usage]")).toBeNull()
   })
 
   it("has no usage section without a lease, or without usage", () => {
@@ -173,6 +212,7 @@ describe("the ring's countdown", () => {
   const ring = (cache: CacheStatus) => (
     <ContextRing
       sessionId="web-vite"
+      model="claude-opus-5-5"
       context={context()}
       leaseProviderId=""
       cache={cache}
@@ -265,6 +305,7 @@ describe("the ring's countdown", () => {
     await renderWithBackend(
       <ContextRing
         sessionId="web-vite"
+        model="claude-opus-5-5"
         context={context()}
         leaseProviderId=""
         cache={cacheStatus()}
@@ -278,7 +319,7 @@ describe("the ring's countdown", () => {
   it("counts on the server's clock its responses tell by default", async () => {
     // The server is five minutes behind this browser.
     await renderWithBackend(
-      <ContextRing sessionId="web-vite" context={context()} leaseProviderId="" cache={cacheStatus()} archived={false} />,
+      <ContextRing sessionId="web-vite" model="claude-opus-5-5" context={context()} leaseProviderId="" cache={cacheStatus()} archived={false} />,
       { options: { now: () => Date.now() - 5 * MINUTE } },
     )
     expect(countdown()).toBe("56m")

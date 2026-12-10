@@ -156,10 +156,10 @@ describe("SessionPool", () => {
     expect(pool.held).toBe(0);
   });
 
-  test("a provider at its cap refuses quietly; an unavailable provider is logged", async () => {
+  test.each([Code.PROVIDER_FULL, Code.PROVIDER_EXHAUSTED])("provider rejection %s is quiet; an unavailable provider is logged", async (code) => {
     const { link, pool, runners, offer, log } = setup();
     link.interceptors.push((call) => call.op.case === "acquireLease"
-      ? rejected(call.sessionId === "full" ? Code.PROVIDER_FULL : Code.PROVIDER_UNAVAILABLE, "provider") : undefined);
+      ? rejected(call.sessionId === "full" ? code : Code.PROVIDER_UNAVAILABLE, "provider") : undefined);
     offer("full");
     offer("gone");
     await waitFor(() => link.calls.length === 2, "acquires");
@@ -170,13 +170,13 @@ describe("SessionPool", () => {
     expect(warned).toEqual(["gone"]);
   });
 
-  test("an unavailable provider makes the session's Offers wait briefly; a full one does not", async () => {
+  test.each([Code.PROVIDER_FULL, Code.PROVIDER_EXHAUSTED])("unavailability delays offers; provider rejection %s does not", async (code) => {
     vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
     try {
       const { link, offer, acquires, runners } = setup();
       let broken = true;
       link.interceptors.push((call) => call.op.case === "acquireLease" && (call.sessionId === "full" || broken)
-        ? rejected(call.sessionId === "full" ? Code.PROVIDER_FULL : Code.PROVIDER_UNAVAILABLE, "provider") : undefined);
+        ? rejected(call.sessionId === "full" ? code : Code.PROVIDER_UNAVAILABLE, "provider") : undefined);
       offer("full");
       offer("s");
       await vi.advanceTimersByTimeAsync(0);

@@ -29,7 +29,7 @@ func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
 	}
 	child := store.Session{ID: "child", Name: "helper", ParentSessionID: parent.ID, ProjectID: parent.ProjectID,
 		UserID: parent.UserID, DefaultDeviceID: parent.DefaultDeviceID, ClaudeSessionID: "claude-child",
-		Model: parent.Model, CreatedAt: ms(f), AgentInfo: store.AgentInfo{ProviderID: baseProvider, Preparing: true}}
+		Model: parent.Model, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true}}
 	res, err := f.st.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	must(t, f.st.FinishAgentPreparation(ctx, res.Session, store.AgentInfo{Path: "/agent-worktree"}, "", false, false, ms(f)))
@@ -125,7 +125,7 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 		Kind: store.MemoryKind, WorkRoot: "/work", SessionName: parent.Name, State: store.SessionLedgerReady,
 		Path: memoryPath, CreatedAt: ms(f), UpdatedAt: ms(f),
 	}))
-	f.codexSessionInMode("enabled", provider.ID, false)
+	f.codexSessionInMode("enabled", false)
 	offerTo(t, ev, "enabled")
 	lease := call(t, c, wc.Acquire("enabled", true)).GetLease()
 	if lease.GetConfig().GetLocal() || !lease.GetSnapshotPathsReadOnly() || lease.GetMemoryPath() != memoryPath {
@@ -166,7 +166,7 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 	}})), false)
 	wantOk(t, call(t, c, wc.Release("enabled", lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE)), false)
 
-	f.codexSessionInMode("disabled", provider.ID, false)
+	f.codexSessionInMode("disabled", false)
 	offerTo(t, ev, "disabled")
 	lease = call(t, c, wc.Acquire("disabled", true)).GetLease()
 	if lease == nil || lease.GetMemoryPath() != "" {

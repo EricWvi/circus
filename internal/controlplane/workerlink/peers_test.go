@@ -107,14 +107,12 @@ func TestTeamThroughWorkerLink(t *testing.T) {
 	must(t, l.st.MarkSessionDeleting(ctx, deleting.ID, now))
 	_, err = l.st.UpdateSettings(ctx, caller.UserID, store.UserSettings{DisplayName: new("Current user")})
 	must(t, err)
-	holder, err := l.st.GetLease(ctx, caller.ID)
-	must(t, err)
 	var enrolled string
 	for i := store.MaxBusyAgents - 1; i >= 0; i-- {
 		name := fmt.Sprintf("busy-%d", i)
 		a, err := l.st.CreateSession(ctx, store.Session{ID: name, Name: name, ParentSessionID: caller.ID,
 			UserID: caller.UserID, ProjectID: caller.ProjectID, DefaultDeviceID: caller.DefaultDeviceID,
-			ClaudeSessionID: name, Model: caller.Model, AgentInfo: store.AgentInfo{ProviderID: holder.ProviderID, Preparing: true},
+			ClaudeSessionID: name, Model: caller.Model, AgentInfo: store.AgentInfo{Preparing: true},
 			CreatedAt: now}, nil, 256)
 		must(t, err)
 		if i == 0 {

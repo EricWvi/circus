@@ -321,7 +321,7 @@ func TestSessionLedgerRPCsDoNotExposeAgentSnapshots(t *testing.T) {
 	}
 	agent := store.Session{ID: "child", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID,
 		UserID: main.UserID, DefaultDeviceID: main.DefaultDeviceID, ClaudeSessionID: "claude-child",
-		Model: main.Model, CreatedAt: h.clock.Load(), AgentInfo: store.AgentInfo{ProviderID: "provider", Preparing: true}}
+		Model: main.Model, CreatedAt: h.clock.Load(), AgentInfo: store.AgentInfo{Preparing: true}}
 	if _, err := h.st.CreateSession(ctx, agent, nil, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}

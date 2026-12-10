@@ -16,7 +16,7 @@ import (
 // providerQuery reads providers with their live lease count at ?1.
 const providerQuery = `SELECT p.id, p.user_id, p.name, p.kind, p.credential, p.base_url, p.scheme, p.fable_model, p.opus_model,
 	p.sonnet_model, p.haiku_model, p.max_sessions, p.secrets, p.key_last4, p.env_names, p.env_last4, p.created_at, p.updated_at,
-	p.usage, p.codex_worker_id, p.codex_account, p.codex_account_conn_id,
+	p.credential_version, p.usage, p.codex_worker_id, p.codex_account, p.codex_account_conn_id,
 	(SELECT json_group_array(json_object('WorkerID', m.worker_id, 'AgentVersion', m.agent_version,
 		'ReportedAt', m.reported_at, 'Models', json(m.models_json)) ORDER BY m.worker_id)
 		FROM worker_provider_models m WHERE m.provider_id = p.id AND m.provider_updated_at = p.updated_at),
@@ -29,7 +29,7 @@ func scanProvider(s scanner) (store.Provider, error) {
 	var usage, account sql.NullString
 	err := s.Scan(&p.ID, &p.UserID, &p.Name, &kind, &credential, &p.BaseURL, &scheme, &p.FableModel, &p.OpusModel, &p.SonnetModel,
 		&p.HaikuModel, &p.MaxSessions, &p.Secrets, &p.KeyLast4, &names, &last4, &p.CreatedAt, &p.UpdatedAt,
-		&usage, &p.CodexWorkerID, &account, &p.CodexAccountConnID, &workerModels, &p.LeasedSessions)
+		&p.CredentialVersion, &usage, &p.CodexWorkerID, &account, &p.CodexAccountConnID, &workerModels, &p.LeasedSessions)
 	if err != nil {
 		return p, mapErr(err)
 	}
@@ -208,9 +208,9 @@ func (o *ops) CreateProvider(ctx context.Context, p store.Provider) (store.Provi
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO providers (id, user_id, name, name_key, kind, credential, base_url, scheme, fable_model,
 			opus_model, sonnet_model, haiku_model, max_sessions, secrets, key_last4, env_names, env_last4, created_at,
-			updated_at, codex_worker_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			updated_at, credential_version, codex_worker_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			p.ID, p.UserID, p.Name, key, string(p.Kind), string(p.Credential), p.BaseURL, string(p.Scheme), p.FableModel, p.OpusModel,
-			p.SonnetModel, p.HaikuModel, p.MaxSessions, p.Secrets, p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), p.CreatedAt, p.UpdatedAt, p.CodexWorkerID); err != nil {
+			p.SonnetModel, p.HaikuModel, p.MaxSessions, p.Secrets, p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), p.CreatedAt, p.UpdatedAt, p.UpdatedAt, p.CodexWorkerID); err != nil {
 			return err
 		}
 		out, err = tx.GetProvider(ctx, p.UserID, p.ID, p.CreatedAt)
@@ -226,10 +226,14 @@ func (o *ops) CreateProvider(ctx context.Context, p store.Provider) (store.Provi
 // CreatedAt, the reported usage and models, and the read-only workers and
 // counts aside).
 func sameProvider(a, b store.Provider) bool {
-	return a.Name == b.Name && a.Credential == b.Credential && a.BaseURL == b.BaseURL && a.Scheme == b.Scheme && a.Kind == b.Kind &&
+	return sameProviderAccount(a, b) && a.Name == b.Name && a.Kind == b.Kind &&
 		a.FableModel == b.FableModel && a.OpusModel == b.OpusModel && a.SonnetModel == b.SonnetModel && a.HaikuModel == b.HaikuModel &&
-		a.MaxSessions == b.MaxSessions && bytes.Equal(a.Secrets, b.Secrets) && a.KeyLast4 == b.KeyLast4 &&
-		slices.Equal(a.EnvNames, b.EnvNames) && slices.Equal(a.EnvLast4, b.EnvLast4)
+		a.MaxSessions == b.MaxSessions && a.KeyLast4 == b.KeyLast4 && slices.Equal(a.EnvLast4, b.EnvLast4)
+}
+
+func sameProviderAccount(a, b store.Provider) bool {
+	return a.Credential == b.Credential && a.BaseURL == b.BaseURL && a.Scheme == b.Scheme &&
+		bytes.Equal(a.Secrets, b.Secrets) && slices.Equal(a.EnvNames, b.EnvNames)
 }
 
 func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provider, expectedUpdatedAt *int64) (store.Provider, error) {
@@ -264,7 +268,6 @@ func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provide
 		if p.Credential == store.ProviderCredentialCodexChatGPT {
 			p.Secrets = []byte{}
 		}
-		keyChanged := p.Credential == store.ProviderCredentialCodexAPIKey && !bytes.Equal(cur.Secrets, p.Secrets)
 		key := store.ProjectNameKey(p.Name)
 		if err := tx.providerNameTaken(ctx, userID, key, p.ID); err != nil {
 			return err
@@ -273,12 +276,17 @@ func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provide
 		if !sameProvider(cur, p) {
 			updatedAt = max(p.UpdatedAt, cur.UpdatedAt+1)
 		}
+		accountChanged := !sameProviderAccount(cur, p)
+		credentialVersion := cur.CredentialVersion
+		if accountChanged {
+			credentialVersion = updatedAt
+		}
 		if _, err := tx.exec(ctx, `UPDATE providers SET name = ?, name_key = ?, credential = ?, base_url = ?, scheme = ?, fable_model = ?,
 			opus_model = ?, sonnet_model = ?, haiku_model = ?, max_sessions = ?, secrets = ?, key_last4 = ?, env_names = ?, env_last4 = ?,
-			updated_at = ?, usage = CASE WHEN ? THEN NULL ELSE usage END WHERE id = ?`,
+			updated_at = ?, credential_version = ?, usage = CASE WHEN ? THEN NULL ELSE usage END WHERE id = ?`,
 			p.Name, key, string(p.Credential), p.BaseURL, string(p.Scheme), p.FableModel, p.OpusModel, p.SonnetModel, p.HaikuModel, p.MaxSessions,
 			p.Secrets,
-			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, keyChanged, p.ID); err != nil {
+			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, credentialVersion, accountChanged, p.ID); err != nil {
 			return err
 		}
 		out, err = tx.GetProvider(ctx, userID, p.ID, p.UpdatedAt)
@@ -327,38 +335,40 @@ func (o *ops) SetProviderUsage(ctx context.Context, providerID string, u store.P
 	if err := store.CheckID("provider id", providerID); err != nil {
 		return false, err
 	}
-	if err := store.CheckProviderUsage(u); err != nil {
+	if err := store.CheckClaudeUsage(u); err != nil {
 		return false, err
 	}
-	for _, w := range u.Windows {
-		if w.CodexLimitID != "" || w.DurationMinutes != 0 {
-			return false, invalid("Claude Code usage has no Codex bucket or duration")
-		}
-	}
-
-	if u.Windows == nil {
-		u.Windows = []store.UsageWindow{}
-	}
-	b, err := json.Marshal(u)
-	if err != nil {
-		return false, invalid("usage does not encode")
-	}
 	stored := false
-	err = o.unit(ctx, func(tx *ops) error {
+	err := o.unit(ctx, func(tx *ops) error {
 		var kind store.ProviderKind
-		if err := tx.q.QueryRow(ctx, `SELECT kind FROM providers WHERE id = ?`, providerID).Scan(&kind); err != nil {
+		var data sql.NullString
+		if err := tx.q.QueryRow(ctx, `SELECT kind, usage FROM providers WHERE id = ?`, providerID).Scan(&kind, &data); err != nil {
 			return mapErr(err)
 		}
 		if kind != store.ProviderKindClaudeCode {
 			return store.ErrInvalid
 		}
-		rows, err := tx.exec(ctx, `UPDATE providers SET usage = ?1 WHERE id = ?2
-			AND (usage IS NULL OR json_extract(usage, '$.observed_at') <= ?3)`, string(b), providerID, u.ObservedAt)
-		stored = rows > 0
+		var previous store.ProviderUsage
+		if data.Valid {
+			if err := json.Unmarshal([]byte(data.String), &previous); err != nil {
+				return err
+			}
+			if previous.ObservedAt > u.ObservedAt {
+				return nil
+			}
+		}
+		merged := store.MergeClaudeUsage(previous.Windows, u.Windows)
+		blob, err := json.Marshal(store.ProviderUsage{ObservedAt: u.ObservedAt, Windows: merged})
+		if err != nil {
+			return err
+		}
+		_, err = tx.exec(ctx, `UPDATE providers SET usage = ? WHERE id = ?`, string(blob), providerID)
+		stored = err == nil
 		return err
 	})
 	return stored, err
 }
+
 func (o *ops) SetWorkerProviderModels(ctx context.Context, workerID, providerID string, providerUpdatedAt int64, version string, models []store.OfferedModel, at int64) (bool, error) {
 	if err := store.CheckID("worker id", workerID); err != nil {
 		return false, err

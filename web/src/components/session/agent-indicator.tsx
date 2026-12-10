@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useEffortName, useModelNames } from "@/hooks/use-models"
 import { agentFastMark, agentRowState, type AgentFastMark } from "@/lib/agent-sessions"
 import { fastModeText } from "@/lib/fast-mode"
-import { queueReasonText } from "@/lib/queue-reason"
+import { queueReasonText, queueResetsTitle } from "@/lib/queue-reason"
 import { sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
@@ -23,8 +23,8 @@ import { AgentStateDot } from "./agent-session"
  * counting the agents that are not shut down; on a narrow screen just the
  * count. Hidden while the session has none. It opens the list of them all,
  * each with its state (and why it waits), its model (marked when the agent
- * asked for fast mode), effort and provider (the listing carries each
- * agent's config); choosing one opens its page. A Codex agent is marked
+ * asked for fast mode), effort and the provider of its current lease (the
+ * listing carries each agent's config); choosing one opens its page. A Codex agent is marked
  * as one, and one whose worker lost its thread says so.
  */
 export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }) {
@@ -60,7 +60,8 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
             const state = agentRowState(agent)
             const codex = agent.agent === "codex"
             const model = agent.model ? nameOf(agent.model).name : ""
-            const provider = providers?.find((p) => p.providerId === agent.agentInfo?.providerId)?.name
+            // Agents have no provider of their own: the one of the current lease, while there is one.
+            const provider = agent.leaseProviderId ? providers?.find((p) => p.providerId === agent.leaseProviderId)?.name : undefined
             const threadLost = agent.agentInfo?.codexThreadLost === true && state === "read_only"
             const fast = agentFastMark(agent)
             const rest = [agent.effort && effortName(agent.effort), provider].filter(Boolean).join(" · ")
@@ -86,8 +87,12 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                     </span>
                   </span>
                   {state === "queued" && agent.queueReason !== "unspecified" && (
-                    <span className="pl-4.5 text-xs text-pretty text-muted-foreground" data-agent-item-queue={agent.queueReason}>
-                      {queueReasonText(agent.queueReason, model || undefined)}
+                    <span
+                      className="pl-4.5 text-xs text-pretty text-muted-foreground"
+                      title={queueResetsTitle({ reason: agent.queueReason, resetsAtUnixMs: agent.queueResetsAtUnixMs })}
+                      data-agent-item-queue={agent.queueReason}
+                    >
+                      {queueReasonText(agent.queueReason, model || undefined, agent.queueResetsAtUnixMs)}
                     </span>
                   )}
                   {threadLost && (

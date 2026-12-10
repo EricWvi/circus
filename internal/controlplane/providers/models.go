@@ -40,21 +40,3 @@ func ProtoWorkerModels(p store.Provider, online map[string]bool) []*pb.WorkerMod
 	}
 	return out
 }
-
-// ProtoModelUnion retains the first instance of each model in worker ID order.
-func ProtoModelUnion(p store.Provider, online map[string]bool) []*pb.OfferedModel {
-	var out []*pb.OfferedModel
-	seen := make(map[string]bool)
-	for _, w := range p.WorkerModels {
-		if !online[w.WorkerID] || !slices.Contains(p.WorkerIDs, w.WorkerID) {
-			continue
-		}
-		for _, m := range w.Models {
-			if !seen[m.ModelID] {
-				out = append(out, protoModel(m))
-				seen[m.ModelID] = true
-			}
-		}
-	}
-	return out
-}

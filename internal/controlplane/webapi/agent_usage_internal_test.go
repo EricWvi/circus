@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -32,16 +31,14 @@ func TestAgentUsageWithoutDeviceLookup(t *testing.T) {
 	}
 	a := NewAgentService(AgentConfig{Sessions: scheduler})
 	parent := store.Session{DefaultDeviceID: "missing"}
-	reply, err := a.agentUsage(t.Context(), st, parent, 1)
-	if entries := reply.GetProviders().GetProviders(); err != nil || len(entries) != 1 || st.deviceReads != 0 {
+	reply, err := a.agentUsage(t.Context(), st, parent, nil, 1, 1, 1<<20)
+	if entries := reply.GetUsage().GetEntries(); err != nil || len(entries) != 0 || st.deviceReads != 0 {
 		t.Fatalf("Claude usage = %v, %v, with %d device lookups", reply, err, st.deviceReads)
 	}
-	// Codex provider availability is user-wide. The default device is
-	// consulted when placing an agent, so listing providers needs no lookup.
+	// Providers without live model reports add no entries.
 	st.providers = append(st.providers, store.Provider{ID: "codex", Kind: store.ProviderKindCodex})
-	reply, err = a.agentUsage(t.Context(), st, parent, 1)
-	if entries := reply.GetProviders().GetProviders(); err != nil || len(entries) != 2 || entries[0].GetKind() != pb.Provider_KIND_CLAUDE_CODE ||
-		entries[1].GetKind() != pb.Provider_KIND_CODEX || entries[1].GetOnline() || st.deviceReads != 0 {
+	reply, err = a.agentUsage(t.Context(), st, parent, nil, 1, 1, 1<<20)
+	if entries := reply.GetUsage().GetEntries(); err != nil || len(entries) != 0 || st.deviceReads != 0 {
 		t.Fatalf("mixed usage = %v, %v, with %d device lookups", reply, err, st.deviceReads)
 	}
 }

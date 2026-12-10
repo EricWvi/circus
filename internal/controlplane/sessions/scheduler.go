@@ -130,8 +130,9 @@ type entry struct {
 	// could run it then (ordered, distinct). An entry that holds only a
 	// reason is kept until the reason clears, and gives way to a lease
 	// when the table is full (room).
-	queue     circusv1.QueueReason
-	providers []string
+	queue         circusv1.QueueReason
+	queueResetsAt int64
+	providers     []string
 	// refused holds AcquireLease's PROVIDER_UNAVAILABLE refusals of the
 	// session, one per worker with a live connection at most (refuse):
 	// while what could change the outcome stands still, the session is not
@@ -319,21 +320,25 @@ func (s *Service) forget(id string, e *entry) {
 }
 
 // setQueue records session id's queue reason and, with PROVIDER_FULL, the
-// full providers it waits for, and announces a change of reason with an
+// full providers it waits for, and announces changes of reason or reset time with an
 // ephemeral KIND_QUEUE event and a log record; s.mu held, so the events of
 // one session go out in order.
-func (s *Service) setQueue(id string, e *entry, r circusv1.QueueReason, providers []string) {
+func (s *Service) setQueue(id string, e *entry, r circusv1.QueueReason, resetsAt int64, providers []string) {
 	e.providers = providers
 	if r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
 		e.fullWorkers = nil
 	}
-	if e.queue == r {
+	if e.queue == r && e.queueResetsAt == resetsAt {
 		return
 	}
-	e.queue = r
+	e.queue, e.queueResetsAt = r, resetsAt
 	name := strings.ToLower(strings.TrimPrefix(r.String(), "QUEUE_REASON_"))
+	payload := `{"queue_reason":"` + name + `"`
+	if r == circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED {
+		payload += `,"resets_at_unix_ms":"` + strconv.FormatInt(resetsAt, 10) + `"`
+	}
 	s.cfg.Bus.Ephemeral(id, &circusv1.SessionEvent{TsUnixMs: s.nowMs(), Kind: circusv1.SessionEvent_KIND_QUEUE,
-		PayloadJson: `{"queue_reason":"` + name + `"}`, Ephemeral: true})
+		PayloadJson: payload + "}", Ephemeral: true})
 	s.later(slog.LevelInfo, "queue reason changed", slog.String("session_id", id), slog.String("reason", name),
 		slog.String("provider_ids", strings.Join(providers, ",")))
 }
@@ -343,7 +348,7 @@ func (s *Service) setQueue(id string, e *entry, r circusv1.QueueReason, provider
 func (s *Service) clearQueue(id string, e *entry) {
 	if e != nil {
 		e.workers = nil
-		s.setQueue(id, e, 0, nil)
+		s.setQueue(id, e, 0, 0, nil)
 	}
 }
 
@@ -421,12 +426,18 @@ func (s *Service) Now() time.Time { return s.clk.Now() }
 // QueueReason returns why queued session id is not running yet, as of its
 // last evaluation; UNSPECIFIED when nothing is known against it.
 func (s *Service) QueueReason(id string) circusv1.QueueReason {
+	reason, _ := s.QueueStatus(id)
+	return reason
+}
+
+// QueueStatus returns the reason and its quota reset time from the same evaluation.
+func (s *Service) QueueStatus(id string) (circusv1.QueueReason, int64) {
 	s.mu.Lock()
 	defer s.unlock()
 	if e := s.entries[id]; e != nil {
-		return e.queue
+		return e.queue, e.queueResetsAt
 	}
-	return circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED
+	return circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED, 0
 }
 
 // waitsFor reports whether e waits as PROVIDER_FULL for provider p.
@@ -1046,13 +1057,13 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 			if e != nil {
 				s.setOffer(id, e, nil, "device_offline")
 			}
-			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE, nil, nil, g)
+			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE, 0, nil, nil, g)
 			return
 		case cold:
 			if e != nil {
 				s.setOffer(id, e, nil, "restoring")
 			}
-			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, nil, nil, g)
+			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, 0, nil, nil, g)
 			return
 		case g.storageFull || !st.Session.WorkspaceBlocked:
 			s.offer(id, st.Session, g)
@@ -1126,7 +1137,7 @@ func (s *Service) requeue(id string, rs reasonSet, interrupt int64) {
 // agent comes from its agent view (agentProvider).
 type gate struct {
 	storageFull  bool
-	codexWorkers map[string]bool
+	localWorkers map[string]bool
 	// providers are the user's providers by id.
 	providers map[string]provFacts
 	// epoch is provEpoch before the read: a provider lease that ended or a
@@ -1138,6 +1149,7 @@ type gate struct {
 type provFacts struct {
 	provider         store.Provider
 	unreadable, full bool
+	quota            store.QuotaFacts
 }
 
 // provRead caches a provider's readability for its configuration version.
@@ -1175,23 +1187,39 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 		return g, err
 	}
 	g.providers = s.providerFacts(sess.UserID, ps)
-	if sess.Agent == store.AgentCodex && sess.Local {
-		device, err := s.cfg.Store.GetIdentity(tctx, store.KindDevice, sess.DefaultDeviceID)
+	if sess.Local && (sess.ParentSessionID != "" || sess.PinnedWorkerID == "") {
+		g.localWorkers, err = localWorkers(tctx, s.cfg.Store, sess.UserID, sess.DefaultDeviceID)
+	}
+	return g.forModel(sess.Model, now), err
+}
+
+// localWorkers constrains an unpinned local session to workers on its device.
+func localWorkers(ctx context.Context, tx store.Ops, userID, deviceID string) (map[string]bool, error) {
+	device, err := tx.GetIdentity(ctx, store.KindDevice, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool)
+	if device.MachineID != "" {
+		workers, err := tx.ListMachineWorkers(ctx, userID, device.MachineID)
 		if err != nil {
-			return g, err
+			return nil, err
 		}
-		if device.MachineID != "" {
-			workers, err := s.cfg.Store.ListMachineWorkers(tctx, sess.UserID, device.MachineID)
-			if err != nil {
-				return g, err
-			}
-			g.codexWorkers = make(map[string]bool, len(workers))
-			for _, w := range workers {
-				g.codexWorkers[w.ID] = true
-			}
+		for _, w := range workers {
+			out[w.ID] = true
 		}
 	}
-	return g, nil
+	return out, nil
+}
+
+func (g gate) forModel(model string, now int64) gate {
+	facts := make(map[string]provFacts, len(g.providers))
+	for id, p := range g.providers {
+		p.quota = store.QuotaOf(p.provider.Usage, model, now)
+		facts[id] = p
+	}
+	g.providers = facts
+	return g
 }
 
 // providerFacts caches secret decryption by configuration version. Model
@@ -1209,7 +1237,6 @@ func (s *Service) providerFacts(user string, ps []store.Provider) map[string]pro
 			s.provCache[p.ID] = r
 		}
 		out[p.ID] = provFacts{provider: p, unreadable: r.unreadable, full: p.MaxSessions > 0 && p.LeasedSessions >= p.MaxSessions}
-
 	}
 	for id, r := range s.provCache {
 		if r.user == user && !listed[id] {
@@ -1313,101 +1340,153 @@ var reasonRank = map[circusv1.QueueReason]int{
 	circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE:              0,
 	circusv1.QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED:         1,
 	circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER:                 2,
-	circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE:        2,
 	circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE:           3,
 	circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE: 4,
-	circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL:               5,
-	circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED:                 6,
+	circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED:             5,
+	circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL:               6,
+	circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED:                 7,
 }
 
 // workerReason checks a live connection's worker after the session's pin
 // has been checked. It returns why the worker cannot run sess behind g:
 // its agent is not installed, it chose no provider (or one g does not know),
-// its provider does not offer the session's model, cannot be decrypted or
-// is full, or it refused the session for its provider and nothing that
+// its provider does not offer the session's model, cannot be decrypted,
+// has exhausted quota for the model or is full, or it refused the session for its provider and nothing that
 // could change that moved since (refusal); UNSPECIFIED when it can
 // (capacity aside), with the provider it would use. e is the session's
 // entry, if tracked; s.mu held.
-func (s *Service) workerReason(worker string, sess store.Session, g gate, e *entry) (circusv1.QueueReason, string) {
-	if sess.AgentInfo.ProviderID != "" && (!s.runsAgent(worker, sess.Agent) || s.agentProvider(worker, sess.Agent) != sess.AgentInfo.ProviderID) {
-		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, ""
-	}
+func (s *Service) workerReason(worker string, sess store.Session, g gate, e *entry, ignoreCapacity bool) (circusv1.QueueReason, string) {
 	if !s.runsAgent(worker, sess.Agent) {
 		return circusv1.QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED, ""
 	}
 	id := s.agentProvider(worker, sess.Agent)
 	p, ok := g.providers[id]
-	if sess.Agent == store.AgentCodex {
-		c := s.codexWorker(worker)
-		if !ok || (sess.Local && !g.codexWorkers[worker]) || c == nil || p.provider.Kind != store.ProviderKindCodex || !slices.Contains(p.provider.WorkerIDs, worker) ||
-			p.unreadable ||
-			!s.codexAccountAvailable(c, p.provider) {
-			return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, id
-		}
-	}
 	switch {
-	case !ok:
+	case !ok || p.provider.Kind != store.ProviderKind(sess.Agent) || sess.PinnedProviderID != "" && sess.PinnedProviderID != id:
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, ""
+	case sess.Agent == store.AgentCodex && (!slices.Contains(p.provider.WorkerIDs, worker) || !s.codexAccountAvailable(s.codexWorker(worker), p.provider)):
+		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, id
 	case !p.provider.OffersOn(worker, sess.Model, sess.Effort):
-		if sess.AgentInfo.ProviderID != "" {
-			return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, id
-		}
 		return circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE, id
 	case p.unreadable:
 		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE, id
-	case p.full:
+	case p.quota.Excluded:
+		return circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED, id
+	case p.full && !ignoreCapacity:
 		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL, id
 	}
 	return s.refusal(e, worker, sess), id
 }
 
-// queueReason returns why no connection can take sess behind g, by a fixed
-// precedence: WORKER_OFFLINE when the session's pin allows no live
-// connection, else the reason of the worker that got furthest
-// through workerReason's checks (AGENT_NOT_INSTALLED, NO_PROVIDER,
-// MODEL_UNAVAILABLE, PROVIDER_SECRETS_UNREADABLE, PROVIDER_FULL), so a
-// reason says what every worker online lacks at least. With PROVIDER_FULL
-// it also returns the full providers and the connections that could run
-// with them once there is capacity. With UNSPECIFIED it returns the
-// connections that passed every check but had no room for the Offer;
-// reclaim checks their idle leases before deriving WORKERS_FULL. e is
-// the session's entry, if tracked; s.mu held.
-func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.QueueReason, []string, []*Conn) {
-	best, rank := circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE, 0
-	if sess.AgentInfo.ProviderID != "" {
-		best = circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+// placement is the connection to offer, or the reason and candidates for a
+// session that must wait. With exhausted quota, provider is the one that
+// becomes available first.
+type placement struct {
+	conn     *Conn
+	reason   circusv1.QueueReason
+	provider string
+	resetsAt int64
+	local    bool
+	full     []string
+	workers  []*Conn
+}
+
+// pick places a queued session or a prospective agent. A new agent
+// prefers a usable local worker, then a usable remote worker. If quota
+// blocks both, it prefers local placement when it has a local candidate,
+// and previews the earliest reset across candidates. s.mu held.
+func (s *Service) pick(sess store.Session, g gate, e *entry, now int64, newAgent bool) placement {
+	deviceAvailable := s.deviceAvailable(sess)
+	var localExhausted bool
+	if newAgent {
+		local := s.pickConnections(sess, g, nil, now, true)
+		localExhausted = local.reason == circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED
+		if local.conn != nil || localExhausted && !deviceAvailable {
+			local.local = true
+			return local
+		}
+		g.localWorkers = nil
 	}
-	var full []string
-	var workers, fullWorkers []*Conn
+	if g.storageFull {
+		return placement{reason: circusv1.QueueReason_QUEUE_REASON_STORAGE_FULL}
+	}
+	if !deviceAvailable {
+		return placement{reason: circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE}
+	}
+	chosen := s.pickConnections(sess, g, e, now, newAgent)
+	chosen.local = localExhausted && chosen.reason == circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED
+	return chosen
+}
+
+// pickConnections ranks usable connections and collects the candidates
+// for a queue reason or idle reclamation when an Offer cannot be made.
+func (s *Service) pickConnections(sess store.Session, g gate, e *entry, now int64, ignoreCapacity bool) placement {
+	preferred := sess.Cache.ProviderID
+	quota := g.providers[preferred].quota
+	if sess.PinnedWorkerID != "" || now >= sess.Cache.ExpiresAt || quota.Excluded || quota.Tightest > 0.9 {
+		preferred = ""
+	}
+	out := placement{reason: circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE}
+	var fullWorkers []*Conn
+	var exhausted string
+	var resetsAt int64
 	for _, c := range s.conns {
-		if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) {
+		if !s.canPlace(c, sess, g) {
 			continue
 		}
-		if sess.Agent == store.AgentCodex && !s.codexCurrent(c) {
-			continue
-		}
-		r, p := s.workerReason(c.workerID, sess, g, e)
-		if sess.AgentInfo.ProviderID != "" && r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL && r != 0 {
-			r = circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
-		}
-		if r == 0 {
-			workers = append(workers, c)
-		}
-		if r == circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
+		reason, id := s.workerReason(c.workerID, sess, g, e, ignoreCapacity)
+		switch reason {
+		case circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED:
+			if ignoreCapacity || s.hasOfferSlot(c, e) {
+				if out.conn == nil || prefersConnection(c, out.conn, id, out.provider, preferred, g) {
+					out.conn, out.provider = c, id
+				}
+			} else {
+				out.workers = append(out.workers, c)
+			}
+		case circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED:
+			at := g.providers[id].quota.ResetsAt
+			if resetsAt == 0 || at < resetsAt || at == resetsAt && id < exhausted {
+				resetsAt, exhausted = at, id
+			}
+		case circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL:
 			fullWorkers = append(fullWorkers, c)
-			if !slices.Contains(full, p) {
-				full = append(full, p)
+			if !slices.Contains(out.full, id) {
+				out.full = append(out.full, id)
 			}
 		}
-		if reasonRank[r] > rank {
-			best, rank = r, reasonRank[r]
+		if reasonRank[reason] > reasonRank[out.reason] {
+			out.reason = reason
 		}
 	}
-	if best != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
-		return best, nil, workers
+	switch out.reason {
+	case circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED:
+		out.provider, out.resetsAt = exhausted, resetsAt
+	case circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL:
+		slices.Sort(out.full)
+		out.workers = fullWorkers
+	default:
+		out.full = nil
 	}
-	slices.Sort(full)
-	return best, full, fullWorkers
+	return out
+}
+
+func prefersConnection(c, best *Conn, id, bestID, affinity string, g gate) bool {
+	preferred, bestPreferred := id == affinity, bestID == affinity
+	if preferred != bestPreferred {
+		return preferred
+	}
+	q, b := g.providers[id].quota, g.providers[bestID].quota
+	switch {
+	case q.Scored != b.Scored:
+		return q.Scored
+	case q.Scored && q.Score != b.Score:
+		return q.Score > b.Score
+	case q.HasWindow != b.HasWindow:
+		return q.HasWindow
+	}
+	load, bestLoad := c.leases+c.offers, best.leases+best.offers
+	return load < bestLoad || load == bestLoad && c.seq > best.seq
 }
 
 // queued records what a session waits for behind gate g. A worker
@@ -1415,7 +1494,7 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 // can clear or publish WORKERS_FULL after it has checked the idle leases.
 // A provider event that raced the gate read queues another evaluation.
 // s.mu held.
-func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.QueueReason, full []string, workers []*Conn, g gate) {
+func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.QueueReason, resetsAt int64, full []string, workers []*Conn, g gate) {
 	if r == 0 && len(workers) == 0 {
 		if e != nil {
 			s.clearQueue(id, e)
@@ -1438,7 +1517,7 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 	}
 	e.workers = workers
 	if len(workers) == 0 || e.queue != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
-		s.setQueue(id, e, r, full)
+		s.setQueue(id, e, r, resetsAt, full)
 	}
 	e.derivedAt = s.nowMs()
 	// Only a reason derived from the providers read can be stale for a
@@ -1478,59 +1557,25 @@ func (s *Service) scanUser(ctx context.Context, user string) {
 	}
 }
 
-// offer offers a queued session without a live lease to its pinned worker,
-// else to the user's attached, non-full connection with the fewest leases
-// whose worker may run it (the worker needs the session's agent and
-// a provider for it that offers the session's model, can be decrypted
-// and is not full); with none it stays queued, with its queue reason,
-// until a connection attaches, frees capacity or the providers change. An
-// Offer stays with its connection for ScheduleInterval. s.mu held.
+// offer applies the placement decision to a queued session. An acceptable
+// existing Offer keeps its connection for ScheduleInterval. s.mu held.
 func (s *Service) offer(id string, sess store.Session, g gate) {
 	e := s.entries[id]
-	if g.storageFull {
-		if e != nil {
-			s.setOffer(id, e, nil, "storage_full")
-		}
-		s.queued(id, e, sess, circusv1.QueueReason_QUEUE_REASON_STORAGE_FULL, nil, nil, g)
-		return
-	}
 	now := s.nowMs()
-	runs := func(c *Conn) bool {
-		if sess.Agent == store.AgentCodex && !s.codexCurrent(c) {
-			return false
-		}
-		r, _ := s.workerReason(c.workerID, sess, g, e)
-		return r == 0
-	}
-	if e != nil && e.offered != nil && !e.offerKeepalive && !e.offered.closed && !s.stale(e.offered) && e.offered.attached && now < e.offeredAt+ScheduleInterval.Milliseconds() &&
-		runs(e.offered) {
-		s.clearQueue(id, e)
-		return
-	}
-	var best *Conn
-	preferred := ""
-	if sess.Agent == store.AgentClaudeCode && sess.PinnedWorkerID == "" && now < sess.Cache.ExpiresAt {
-		preferred = sess.Cache.ProviderID
-	}
-	affinity := func(c *Conn) bool {
-		return preferred != "" && s.agentProvider(c.workerID, sess.Agent) == preferred
-	}
-	for _, c := range s.conns {
-		if !s.candidate(c, sess, e) || !runs(c) {
-			continue
-		}
-		if best == nil || affinity(c) && !affinity(best) ||
-			affinity(c) == affinity(best) && (c.leases+c.offers < best.leases+best.offers ||
-				c.leases+c.offers == best.leases+best.offers && c.seq > best.seq) {
-			best = c
+	if !g.storageFull && e != nil && !e.offerKeepalive && s.canPlace(e.offered, sess, g) &&
+		now < e.offeredAt+ScheduleInterval.Milliseconds() {
+		if r, _ := s.workerReason(e.offered.workerID, sess, g, e, false); r == 0 {
+			s.clearQueue(id, e)
+			return
 		}
 	}
+	p := s.pick(sess, g, e, now, false)
+	best := p.conn
 	if best == nil {
 		if e != nil {
 			s.setOffer(id, e, nil, "no_worker")
 		}
-		r, full, workers := s.queueReason(sess, g, e)
-		s.queued(id, e, sess, r, full, workers, g)
+		s.queued(id, e, sess, p.reason, p.resetsAt, p.full, p.workers, g)
 		return
 	}
 	if e == nil {
@@ -1545,16 +1590,25 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 	best.queue(id, func(h *hint) { h.offer = true })
 }
 
+func (s *Service) canPlace(c *Conn, sess store.Session, g gate) bool {
+	return s.attached(c) && c.userID == sess.UserID && c.runs(sess.PinnedWorkerID) &&
+		(g.localWorkers == nil || g.localWorkers[c.workerID]) &&
+		(sess.Agent != store.AgentCodex || s.codexCurrent(c))
+}
+
 // candidate reports whether connection c may get an Offer of sess (whose
 // entry, if tracked, is e): among others, its worker runs the session's
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
 	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) ||
 		sess.Agent == store.AgentCodex && !s.codexCurrent(c) ||
-		!s.runsAgent(c.workerID, sess.Agent) ||
-		(sess.AgentInfo.ProviderID != "" && s.agentProvider(c.workerID, sess.Agent) != sess.AgentInfo.ProviderID) {
+		!s.runsAgent(c.workerID, sess.Agent) {
 		return false
 	}
+	return s.hasOfferSlot(c, e)
+}
+
+func (s *Service) hasOfferSlot(c *Conn, e *entry) bool {
 	load := c.leases + c.offers
 	if e != nil && e.offered == c && !e.offerKeepalive {
 		load--
@@ -1648,8 +1702,9 @@ func (s *Service) fallback(ctx context.Context) {
 			// ReasonRecheck is derived again, a bounded number per pass,
 			// so one whose session left the queue unseen (a Wake dropped
 			// past MaxWakeQueue) clears.
-			if (e.queue != 0 || len(e.workers) != 0) && e.offered == nil && e.holder == (holder{}) && now >= e.derivedAt+ReasonRecheck.Milliseconds() &&
-				rechecks < MaxReasonRechecks {
+			resetDue := e.queueResetsAt != 0 && now >= e.queueResetsAt
+			reasonDue := (e.queue != 0 || len(e.workers) != 0) && now >= e.derivedAt+ReasonRecheck.Milliseconds()
+			if rechecks < MaxReasonRechecks && e.offered == nil && e.holder == (holder{}) && (resetDue || reasonDue) {
 				rechecks++
 				s.queueWake(id, 0)
 			}

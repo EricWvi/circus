@@ -21,7 +21,7 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 	child := func(id, name string) store.Session {
 		s := newSession(id, f)
 		s.ParentSessionID, s.Name, s.ClientRequestID = main.Session.ID, name, ""
-		s.AgentInfo = store.AgentInfo{ProviderID: "provider", Preparing: true}
+		s.AgentInfo = store.AgentInfo{Preparing: true}
 		return s
 	}
 	create := func(ses store.Session) (store.SessionCreated, error) {
@@ -134,7 +134,7 @@ func testAgentFast(t *testing.T, b Backend) {
 		t.Helper()
 		child := newSession(name, f)
 		child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
-		child.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+		child.AgentInfo = store.AgentInfo{Preparing: true}
 		child.Fast = fast
 		created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
 		must(t, err)
@@ -215,7 +215,7 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	child := func(id string) store.Session {
 		c := newSession(id, f)
 		c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", id
-		c.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+		c.AgentInfo = store.AgentInfo{Preparing: true}
 		return c
 	}
 	create := func(c store.Session) {
@@ -260,7 +260,7 @@ func testHeldLedgerNoteDoesNotConsumeAgentBusySlot(t *testing.T, b Backend) {
 				t.Helper()
 				child := newSession(name, f)
 				child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
-				child.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+				child.AgentInfo = store.AgentInfo{Preparing: true}
 				created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
 				must(t, err)
 				return created.Session
@@ -323,7 +323,7 @@ func testAgentAcceptedEventEscaping(t *testing.T, b Backend) {
 	createSession(t, s, f, "main")
 	c := newSession("escaping", f)
 	c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", "escaping"
-	c.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+	c.AgentInfo = store.AgentInfo{Preparing: true}
 	must(t, errOf(s.CreateSession(ctx, c, nil, store.DefaultMaxSessionsPerUser)))
 	in := newInput(c.ID, 1)
 	in.Text = strings.Repeat(`"<&\é`, store.MaxInputTextBytes/6)

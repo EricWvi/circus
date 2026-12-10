@@ -60,7 +60,7 @@ func (s *session) serveKeepaliveOnly() (bool, error) {
 			}
 		}
 		promoted, hasSlot, err := s.takeKeepaliveInputs()
-		if rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_FULL) {
+		if rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_FULL) || rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_EXHAUSTED) {
 			return false, nil
 		}
 		if err != nil || promoted {

@@ -60,6 +60,7 @@ describe("catalogs", () => {
       "issues.opened": ["ago"],
       "issues.closedAt": ["ago"],
       "providers.usage.resetsIn": ["when"],
+      "session.queue.quotaResetsIn": ["when"],
     }
     const han = "[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]"
     const latin = "(?:[A-Za-z0-9]|\\{\\{\\s*([^},\\s]+)[^}]*\\}\\})"

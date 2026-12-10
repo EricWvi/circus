@@ -15,17 +15,18 @@ import (
 // PROVIDER_FULL; UNSPECIFIED when one could run it. PROVIDER_FULL names
 // the full providers of the workers that stopped there.
 func TestQueueReason(t *testing.T) {
-	offers := store.Provider{}
+	offers := store.Provider{Kind: store.ProviderKindClaudeCode}
 	for _, worker := range []string{"w1", "w2", "w3", "w4"} {
 		offers.WorkerModels = append(offers.WorkerModels, store.WorkerModels{WorkerID: worker, Models: []store.OfferedModel{{ModelID: "m"}}})
 	}
-	others := store.Provider{}
+	others := store.Provider{Kind: store.ProviderKindClaudeCode}
 	g := gate{providers: map[string]provFacts{
 		"ok":         {provider: offers},
 		"other":      {provider: others},
 		"unreadable": {provider: offers, unreadable: true},
 		// Neither offers the model nor opens: the model is checked first.
 		"unreadable-other": {provider: others, unreadable: true},
+		"quota":            {provider: offers, full: true, quota: store.QuotaFacts{Excluded: true, ResetsAt: 100}},
 		"full":             {provider: offers, full: true},
 		"full2":            {provider: offers, full: true},
 		"refused":          {provider: offers},
@@ -39,6 +40,7 @@ func TestQueueReason(t *testing.T) {
 		noProvider  = circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER
 		noModel     = circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE
 		unreadable  = circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE
+		quota       = circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED
 		full        = circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL
 		runnable    = circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED
 		noneChosen  = "none"
@@ -60,6 +62,8 @@ func TestQueueReason(t *testing.T) {
 		{"a model not offered comes before unreadable secrets", []worker{{"w1", "unreadable-other"}}, "", noModel, nil},
 		{"a standing refusal is the worker's reason", []worker{{"w1", "refused"}}, "", noModel, nil},
 		{"a refusal of another worker is not", []worker{{"w1", "refused"}, {"w2", "ok"}}, "", runnable, nil},
+		{"quota precedes capacity on the worker", []worker{{"w1", "unreadable"}, {"w2", "quota"}}, "", quota, nil},
+		{"a provider with quota can wait for capacity", []worker{{"w1", "quota"}, {"w2", "full"}}, "", full, []string{"full"}},
 		{"full", []worker{{"w1", "unreadable"}, {"w2", "full2"}, {"w3", "full"}, {"w4", "full"}}, "", full, []string{"full", "full2"}},
 		{"runnable", []worker{{"w1", "full"}, {"w2", "ok"}}, "", runnable, nil},
 		{"pinned to a worker without a provider", []worker{{"w1", noneChosen}, {"w2", "ok"}}, "w1", noProvider, nil},
@@ -84,7 +88,8 @@ func TestQueueReason(t *testing.T) {
 		if s.agents["w1"].agents.Agents == nil || s.agentProvider("w1", store.AgentClaudeCode) != "refused" {
 			e = nil
 		}
-		got, gotFull, _ := s.queueReason(sess, g, e)
+		picked := s.pick(sess, g, e, 0, false)
+		got, gotFull := picked.reason, picked.full
 		if got != tc.want || !slices.Equal(gotFull, tc.wantFull) {
 			t.Errorf("%s: queueReason = %v %v, want %v %v", tc.name, got, gotFull, tc.want, tc.wantFull)
 		}

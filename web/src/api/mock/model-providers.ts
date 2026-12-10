@@ -493,16 +493,17 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
      */
     schedule(s: MockSession): { reason: QueueReason; worker?: MockWorker } {
       const owner = host.ownerOf(s) ?? ""
+      const kind = s.agent ?? DEFAULT_AGENT
       const pinned = s.local ? machineWorker(state, owner, s.device) : undefined
       let candidates: MockWorker[] = pinned ? [pinned] : state.workers.filter((w) => w.owner === owner)
       const narrow = (keep: (w: MockWorker) => boolean, reason: QueueReason) => {
         candidates = candidates.filter(keep)
         return candidates.length === 0 ? reason : null
       }
-      const providerOf = (w: MockWorker) => find(owner, workerProvider(w))
+      const providerOf = (w: MockWorker) => find(owner, workerProvider(w, kind))
       const reason =
         narrow((w) => w.online, "worker_offline") ??
-        narrow(runsSessions, "agent_not_installed") ??
+        narrow((w) => runsAgent(w, kind), "agent_not_installed") ??
         narrow((w) => providerOf(w) !== undefined, "no_provider") ??
         narrow((w) => offersModel(w, providerOf(w)!, s.model ?? ""), "model_unavailable") ??
         narrow((w) => !providerOf(w)!.secretsUnreadable, "provider_secrets_unreadable") ??

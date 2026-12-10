@@ -72,7 +72,7 @@ describe("agentToolOf", () => {
 })
 
 describe("agentRowState", () => {
-  const info = { providerId: "p", path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0 }
+  const info = { path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0 }
   it("puts shut down and preparing before what the session does", () => {
     expect(agentRowState({ serverState: "read_only", agentInfo: { ...info, shutdownAtUnixMs: 5 } })).toBe("shut_down")
     expect(agentRowState({ serverState: "queued", agentInfo: { ...info, preparing: true } })).toBe("preparing")
@@ -84,7 +84,7 @@ describe("agentRowState", () => {
 })
 
 describe("agentFastMark", () => {
-  const info = { providerId: "p", path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0 }
+  const info = { path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0 }
   it("marks only an agent created with fast mode: what its CLI reported, or not reported yet", () => {
     expect(agentFastMark({ fast: false, agentInfo: info })).toBeNull()
     expect(agentFastMark({ fast: false, agentInfo: { ...info, fast: { state: "on", reason: "" } } })).toBeNull()

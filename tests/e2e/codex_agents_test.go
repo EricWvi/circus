@@ -109,9 +109,9 @@ func (s *fakeCodexStack) waitProvider(t *testing.T, id string, ready func(*pb.Pr
 	return provider
 }
 
-func codexCreate(name, prompt, providerID, model string, fast bool) *pb.AgentRequest {
+func codexCreate(name, prompt, model string, fast bool) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Prompt: prompt, ProviderId: providerID, Model: model, Effort: "low", Fast: fast,
+		Name: name, Prompt: prompt, Model: model, Effort: "low", Fast: fast,
 	}}}
 }
 
@@ -182,7 +182,7 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 		return child, watch
 	}
 	const name, prompt = "codex-agent", "Inspect the checkout"
-	child, watch := start(codexCreate(name, prompt, providerID, fakeworker.CodexModel, true))
+	child, watch := start(codexCreate(name, prompt, fakeworker.CodexModel, true))
 
 	events := durableUntil(t, watch, turnResult)
 	reply, failure, usage := codexResult(t, events[len(events)-1])
@@ -264,7 +264,7 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 	}
 
 	const failing = "codex-error"
-	bad, errorWatch := start(codexCreate(failing, "/fake codex-error", providerID, fakeworker.CodexMiniModel, true))
+	bad, errorWatch := start(codexCreate(failing, "/fake codex-error", fakeworker.CodexMiniModel, true))
 	events = durableUntil(t, errorWatch, turnResult)
 	if !slices.Contains(kinds(events), "CODEX_ERROR") {
 		t.Fatalf("failed Codex turn events = %v", kinds(events))
@@ -311,13 +311,14 @@ func TestFakeWorkerCodexChatGPTLogin(t *testing.T) {
 	a := s.open(t, dir, "")
 	online := func(want bool) {
 		t.Helper()
-		res := a.call(&pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}})
-		for _, p := range res.GetProviders().GetProviders() {
-			if p.GetProviderId() == id && p.GetOnline() == want {
-				return
-			}
+		req := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{Agents: []pb.AgentKind{pb.AgentKind_AGENT_KIND_CODEX}}}}
+		usage := a.call(req).GetUsage()
+		offered := slices.ContainsFunc(usage.GetEntries(), func(e *pb.AgentReply_Usage_Entry) bool {
+			return e.GetModelId() == fakeworker.CodexModel && len(e.GetEfforts()) > 0
+		})
+		if usage == nil || offered != want {
+			t.Fatalf("expected Codex model availability %t, got %v", want, usage)
 		}
-		t.Fatalf("expected Codex provider with online=%t, got %v", want, res)
 	}
 	online(false)
 	start := func() string {
@@ -387,7 +388,7 @@ func TestFakeWorkerCodexChatGPTLogin(t *testing.T) {
 	completeLogin(start())
 
 	const name = "chatgpt-agent"
-	created := a.create(codexCreate(name, "Confirm the login", id, fakeworker.CodexModel, false))
+	created := a.create(codexCreate(name, "Confirm the login", fakeworker.CodexModel, false))
 	a.note(name, "completed", "Confirm the login")
 	child := a.session(created.GetSessionId())
 	held := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -431,7 +432,7 @@ func waitCodexProviderQueue(child *sessionBrowser) *pb.Session {
 		must(child.t, err)
 		state = res.Msg
 		return state.GetState() == pb.Session_STATE_QUEUED &&
-			state.GetQueueReason() == pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+			state.GetQueueReason() == pb.QueueReason_QUEUE_REASON_NO_PROVIDER
 	})
 	return state
 }
@@ -505,12 +506,12 @@ func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
 	far := credfile.File{ControlPlaneURL: s.h.base, Role: credfile.RoleWorker, PrincipalID: enrolled.Identity.ID, Token: enrolled.Token}
 	startFakeWorker(t, &harness{worker: far}, fakeworker.Options{EnableCodex: true})
 	s.waitWorker(t, far.PrincipalID)
-	providerID := s.apiProvider(t, far.PrincipalID)
+	s.apiProvider(t, far.PrincipalID)
 
 	a := s.open(t, dir, "")
 	const name = "remote-codex"
 	const prompt = "Run on the remote execution device"
-	created := a.create(codexCreate(name, prompt, providerID, fakeworker.CodexModel, false))
+	created := a.create(codexCreate(name, prompt, fakeworker.CodexModel, false))
 	child := a.session(created.GetSessionId())
 	a.note(name, "completed", prompt)
 	ran := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -529,12 +530,12 @@ func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
 
 func TestFakeWorkerCodexThreadLost(t *testing.T) {
 	s := newFakeCodexStack(t, fakeworker.Options{})
-	id := s.apiProvider(t, s.h.worker.PrincipalID)
+	s.apiProvider(t, s.h.worker.PrincipalID)
 	dir := t.TempDir()
 	initAgentRepo(t, dir)
 	a := s.open(t, dir, "")
 	const name, prompt = "lost-thread", "Remember the first turn"
-	created := a.create(codexCreate(name, prompt, id, fakeworker.CodexModel, false))
+	created := a.create(codexCreate(name, prompt, fakeworker.CodexModel, false))
 	a.note(name, "completed", prompt)
 	child := a.session(created.GetSessionId())
 	child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)

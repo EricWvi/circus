@@ -144,6 +144,7 @@ func (s *session) run() error {
 	defer s.shutdownLease()
 	r, err := s.request(wc.Acquire(s.id, true))
 	if rejected(err, pb.SessionReply_Rejected_CODE_NOT_OFFERED) || rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_FULL) ||
+		rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_EXHAUSTED) ||
 		rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE) || errors.Is(err, errReleaseRequired) {
 		return nil
 	}

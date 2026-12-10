@@ -27,7 +27,7 @@ func TestAgentCreateAcceptsFastThroughWorkerLink(t *testing.T) {
 	l.acquire(t)
 	reply, err := l.c.Agent(wait.Ctx(t), &pb.AgentRequest{SessionId: "s1", Epoch: l.epoch,
 		Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-			Name: "fast-agent", Prompt: "hello", Model: providertest.Model, ProviderId: "provider", Fast: true,
+			Name: "fast-agent", Prompt: "hello", Model: providertest.Model, Fast: true,
 		}}})
 	must(t, err)
 	if reply.GetCreated().GetSessionId() != "fast-agent" {
@@ -43,11 +43,9 @@ func TestReportTurnFastValidation(t *testing.T) {
 	now := clk.Now().UnixMilli()
 	main, err := l.st.GetSession(ctx, "s1", now)
 	must(t, err)
-	mainLease, err := l.st.GetLease(ctx, main.ID)
-	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "fast-agent", Name: "fast-agent", ParentSessionID: main.ID,
 		UserID: main.UserID, ProjectID: main.ProjectID, ClaudeSessionID: "agent-transcript", DefaultDeviceID: main.DefaultDeviceID,
-		Model: main.Model, CreatedAt: now, Fast: true, AgentInfo: store.AgentInfo{ProviderID: mainLease.ProviderID, Preparing: true}}, nil, 10)
+		Model: main.Model, CreatedAt: now, Fast: true, AgentInfo: store.AgentInfo{Preparing: true}}, nil, 10)
 	must(t, err)
 	agent := created.Session
 	must(t, l.st.FinishAgentPreparation(ctx, agent, store.AgentInfo{Path: "/work"}, "", false, false, now))

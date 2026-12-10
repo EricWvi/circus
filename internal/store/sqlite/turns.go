@@ -142,7 +142,7 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 				} else if s.PinnedWorkerID != "" {
 					return false
 				}
-				return p.Kind == store.ProviderKind(s.Agent) && (s.AgentInfo.ProviderID == "" || p.ID == s.AgentInfo.ProviderID) &&
+				return p.Kind == store.ProviderKind(s.Agent) &&
 					p.OffersAny(model, workers)
 			})
 		}

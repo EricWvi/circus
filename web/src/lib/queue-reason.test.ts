@@ -3,47 +3,49 @@ import { describe, expect, it } from "vitest"
 import type { RawSessionEvent } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 
-import { currentQueueReason, queueReasonFix, queueReasonFromPayload, queueReasonText } from "./queue-reason"
+import { formatDateTime } from "@/lib/time"
+
+import { currentQueueReason, queueReasonFix, queueReasonText, queueResetsTitle, queueStateFromPayload, type QueueState } from "./queue-reason"
 import { applyEvents, emptyTranscript } from "./session-events/transcript"
 
-const queueEvent = (receivedAtMs: number, reason: string): RawSessionEvent => ({
+const queueEvent = (receivedAtMs: number, reason: string, extra: Record<string, string> = {}): RawSessionEvent => ({
   seq: 0,
   tsUnixMs: 1,
   receivedAtMs,
   kind: "queue",
-  payloadJson: JSON.stringify({ queue_reason: reason }),
+  payloadJson: JSON.stringify({ queue_reason: reason, ...extra }),
   ephemeral: true,
   truncated: false,
 })
 
 describe("queue reasons", () => {
   it("are read from KIND_QUEUE payloads; an unknown one reads as none", () => {
-    expect(queueReasonFromPayload({ queue_reason: "provider_full" })).toBe("provider_full")
-    expect(queueReasonFromPayload({ queue_reason: "agent_not_installed" })).toBe("agent_not_installed")
-    expect(queueReasonFromPayload({ queue_reason: "no_provider" })).toBe("no_provider")
-    expect(queueReasonFromPayload({ queue_reason: "model_unavailable" })).toBe("model_unavailable")
-    expect(queueReasonFromPayload({ queue_reason: "provider_deleted" })).toBe("unspecified")
-    expect(queueReasonFromPayload({ queue_reason: "unspecified" })).toBe("unspecified")
-    expect(queueReasonFromPayload({ queue_reason: "brand_new" })).toBe("unspecified")
-    expect(queueReasonFromPayload({})).toBe("unspecified")
+    expect(queueStateFromPayload({ queue_reason: "provider_full" }).reason).toBe("provider_full")
+    expect(queueStateFromPayload({ queue_reason: "agent_not_installed" }).reason).toBe("agent_not_installed")
+    expect(queueStateFromPayload({ queue_reason: "no_provider" }).reason).toBe("no_provider")
+    expect(queueStateFromPayload({ queue_reason: "model_unavailable" }).reason).toBe("model_unavailable")
+    expect(queueStateFromPayload({ queue_reason: "provider_deleted" }).reason).toBe("unspecified")
+    expect(queueStateFromPayload({ queue_reason: "unspecified" }).reason).toBe("unspecified")
+    expect(queueStateFromPayload({ queue_reason: "brand_new" }).reason).toBe("unspecified")
+    expect(queueStateFromPayload({}).reason).toBe("unspecified")
   })
 
   it("are kept by the transcript, the latest received, without touching the conversation", () => {
     let t = applyEvents(emptyTranscript, [queueEvent(2_000, "provider_full")])
-    expect(t.queue).toEqual({ reason: "provider_full", receivedAtMs: 2_000 })
+    expect(t.queue).toEqual({ reason: "provider_full", resetsAtUnixMs: 0, receivedAtMs: 2_000 })
     t = applyEvents(t, [queueEvent(3_000, "unspecified")])
-    expect(t.queue).toEqual({ reason: "unspecified", receivedAtMs: 3_000 })
+    expect(t.queue).toEqual({ reason: "unspecified", resetsAtUnixMs: 0, receivedAtMs: 3_000 })
     expect(t.events).toEqual([])
     expect(t.lastSeq).toBe(0)
   })
 
   it("come from the stream when it spoke after the read was sent, else from the read", () => {
-    expect(currentQueueReason("worker_offline", 5, null)).toBe("worker_offline")
-    expect(currentQueueReason("worker_offline", 5, { reason: "provider_full", receivedAtMs: 5 })).toBe("provider_full")
-    expect(currentQueueReason("worker_offline", 6, { reason: "provider_full", receivedAtMs: 5 })).toBe("worker_offline")
-    expect(currentQueueReason("worker_offline", undefined, { reason: "provider_full", receivedAtMs: 5 })).toBe(
-      "provider_full",
-    )
+    const offline: QueueState = { reason: "worker_offline", resetsAtUnixMs: 0 }
+    const full = { reason: "provider_full", resetsAtUnixMs: 0, receivedAtMs: 5 } as const
+    expect(currentQueueReason(offline, 5, null)).toEqual(offline)
+    expect(currentQueueReason(offline, 5, full).reason).toBe("provider_full")
+    expect(currentQueueReason(offline, 6, full).reason).toBe("worker_offline")
+    expect(currentQueueReason(offline, undefined, full).reason).toBe("provider_full")
   })
 
   it("read as one sentence each, naming the model it can't find", () => {
@@ -70,8 +72,8 @@ describe("queue reasons", () => {
   })
 
   it("say when storage or the workers are full, in either language; storage opens the Library", async () => {
-    expect(queueReasonFromPayload({ queue_reason: "storage_full" })).toBe("storage_full")
-    expect(queueReasonFromPayload({ queue_reason: "workers_full" })).toBe("workers_full")
+    expect(queueStateFromPayload({ queue_reason: "storage_full" }).reason).toBe("storage_full")
+    expect(queueStateFromPayload({ queue_reason: "workers_full" }).reason).toBe("workers_full")
     expect(queueReasonText("storage_full")).toBe("Storage is full. Delete files or sessions you no longer need to continue.")
     expect(queueReasonText("workers_full", "opus")).toBe("All workers are busy. It starts when a session finishes.")
     expect(queueReasonFix("storage_full")).toBe("library")
@@ -86,7 +88,7 @@ describe("queue reasons", () => {
   })
 
   it("say when a session's history is being restored, in either language", async () => {
-    expect(queueReasonFromPayload({ queue_reason: "restoring" })).toBe("restoring")
+    expect(queueStateFromPayload({ queue_reason: "restoring" }).reason).toBe("restoring")
     expect(queueReasonText("restoring")).toBe("Restoring this session's history. It starts shortly.")
     expect(queueReasonFix("restoring")).toBeNull()
     await i18n.changeLanguage("zh-CN")
@@ -99,7 +101,7 @@ describe("queue reasons", () => {
 
   it("shows the offline device reason from the live stream in both languages", async () => {
     const t = applyEvents(emptyTranscript, [queueEvent(1, "device_offline")])
-    const reason = currentQueueReason("unspecified", 0, t.queue)
+    const { reason } = currentQueueReason({ reason: "unspecified", resetsAtUnixMs: 0 }, 0, t.queue)
     expect(reason).toBe("device_offline")
     expect(queueReasonText(reason)).toBe("Device offline")
     await i18n.changeLanguage("zh-CN")
@@ -108,6 +110,46 @@ describe("queue reasons", () => {
     } finally {
       await i18n.changeLanguage("en")
     }
+  })
+
+  it("say every provider of the model used up its quota, with the earliest reset, live from the stream", async () => {
+    const now = Date.UTC(2026, 11, 10, 12, 0)
+    const resets = now + 2 * 3_600_000 + 13 * 60_000
+    const t = applyEvents(emptyTranscript, [queueEvent(1, "quota_exhausted", { resets_at_unix_ms: String(resets) })])
+    expect(t.queue).toEqual({ reason: "quota_exhausted", resetsAtUnixMs: resets, receivedAtMs: 1 })
+    const live = currentQueueReason({ reason: "worker_offline", resetsAtUnixMs: 0 }, 0, t.queue)
+    expect(live).toEqual({ reason: "quota_exhausted", resetsAtUnixMs: resets })
+    expect(queueReasonText(live.reason, "Fable 5.2", live.resetsAtUnixMs, now)).toBe(
+      "Every provider that can run Fable 5.2 has used up its quota. The earliest resets in 2 hours.",
+    )
+    expect(queueReasonText(live.reason, undefined, live.resetsAtUnixMs, now)).toBe(
+      "Every provider that can run this session's model has used up its quota. The earliest resets in 2 hours.",
+    )
+    // Within the hour, in minutes; without a reset time, only the first sentence.
+    expect(queueReasonText("quota_exhausted", "Fable 5.2", now + 25 * 60_000, now)).toContain("resets in 25 minutes.")
+    expect(queueReasonText("quota_exhausted", "Fable 5.2", 0, now)).toBe("Every provider that can run Fable 5.2 has used up its quota.")
+    // The absolute time on hover; none for another reason or without a time.
+    expect(queueResetsTitle(live)).toBe(`Earliest reset: ${formatDateTime(resets)}`)
+    expect(queueResetsTitle({ reason: "quota_exhausted", resetsAtUnixMs: 0 })).toBeUndefined()
+    expect(queueResetsTitle({ reason: "provider_full", resetsAtUnixMs: resets })).toBeUndefined()
+    expect(queueReasonFix("quota_exhausted")).toBe("providers")
+    // A reset time with another reason, or one that isn't a number, is none.
+    expect(queueStateFromPayload({ queue_reason: "provider_full", resets_at_unix_ms: "5" })).toEqual({ reason: "provider_full", resetsAtUnixMs: 0 })
+    expect(queueStateFromPayload({ queue_reason: "quota_exhausted", resets_at_unix_ms: "soon" })).toEqual({
+      reason: "quota_exhausted",
+      resetsAtUnixMs: 0,
+    })
+    await i18n.changeLanguage("zh-CN")
+    try {
+      expect(queueReasonText(live.reason, "Fable 5.2", live.resetsAtUnixMs, now)).toBe("能运行 Fable 5.2 的提供方都已用完额度。最早 2 小时后重置。")
+      expect(queueResetsTitle(live)).toBe(`最早重置时间：${formatDateTime(resets)}`)
+    } finally {
+      await i18n.changeLanguage("en")
+    }
+  })
+
+  it("no longer know the agents' own provider reason", () => {
+    expect(queueStateFromPayload({ queue_reason: "provider_unavailable" }).reason).toBe("unspecified")
   })
 
   it("send the user where the reason can be fixed", () => {

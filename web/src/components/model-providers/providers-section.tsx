@@ -124,6 +124,7 @@ export const ProvidersSection = memo(function ProvidersSection({
           <ProviderRow
             key={p.providerId}
             provider={p}
+            providers={providers.data}
             workers={workers.data}
             onEdit={(trigger) => openForm({ kind: "edit", provider: p }, trigger)}
             onDelete={(trigger) => openDelete(p, trigger)}
@@ -221,6 +222,7 @@ const unreadableKeys = {
 
 function ProviderRow({
   provider,
+  providers,
   workers,
   onEdit,
   onDelete,
@@ -229,6 +231,8 @@ function ProviderRow({
   onLogout,
 }: {
   provider: ModelProvider
+  /** Every provider, whose models name a usage window's model this one doesn't offer. */
+  providers: readonly ModelProvider[]
   workers: Worker[] | undefined
   /** Each gets the button pressed, where focus returns. */
   onEdit: (trigger: HTMLElement) => void
@@ -290,7 +294,7 @@ function ProviderRow({
           onLogout={onLogout}
         />
       )}
-      <ProviderUsageBars usage={provider.usage} />
+      <ProviderUsageBars provider={provider} providers={providers} />
       <ProviderWorkers provider={provider} workers={workers} />
       {provider.secretsUnreadable && (
         <div role="alert" className="flex items-start gap-2 border border-destructive/40 px-3 py-2 text-sm text-destructive">

@@ -582,7 +582,7 @@ func (s *Service) planDueKeepalive(ctx context.Context, tx store.Ops, sess store
 	if err != nil {
 		return action, err
 	}
-	if !s.readable(p) {
+	if !s.readable(p) || store.QuotaOf(p.Usage, cache.Model, now).Excluded {
 		return action, nil
 	}
 	s.mu.Lock()

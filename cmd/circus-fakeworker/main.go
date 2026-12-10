@@ -17,6 +17,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func main() {
@@ -37,6 +38,7 @@ func run() error {
 	flag.DurationVar(&o.StreamDelay, "stream-delay", 100*time.Millisecond, "delay between streamed chunks")
 	ttl := flag.String("cache-ttl", "5m", "reported cache tier (5m or 1h)")
 	outcome := flag.String("keepalive-outcome", "ok", "simulated outcome (ok, prefix_changed, failed, missed, canceled)")
+	providerUsage := flag.String("provider-usage", "", "ProviderUsage JSON file to report after Claude Code replies")
 	flag.Parse()
 	if flag.NArg() != 0 || *maxSessions < 1 || *maxSessions > 64 {
 		flag.Usage()
@@ -55,6 +57,9 @@ func run() error {
 	o.MaxSessions = uint32(*maxSessions)
 	o.Logger = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	var err error
+	if o.ProviderUsage, err = readUsage(*providerUsage); err != nil {
+		return err
+	}
 	if *credentialPath == "" {
 		*credentialPath, err = credfile.Path(credfile.RoleWorker)
 		if err != nil {
@@ -69,4 +74,19 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return fakeworker.Run(ctx, o)
+}
+
+func readUsage(path string) (func(string) *pb.ProviderUsage, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var usage pb.ProviderUsage
+	if err := protojson.Unmarshal(data, &usage); err != nil {
+		return nil, fmt.Errorf("read usage %q: %w", path, err)
+	}
+	return func(string) *pb.ProviderUsage { return &usage }, nil
 }

@@ -27,7 +27,7 @@ import {
   useSetSessionsRead,
   useStopBackgroundTask,
 } from "@/api/hooks"
-import type { Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
+import type { Project, SessionDetails, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState } from "@/lib/types"
 import {
   Conversation,
@@ -44,13 +44,14 @@ import { PageHeader } from "@/components/page-header"
 import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
+import { useSeconds } from "@/hooks/use-seconds"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
 import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
-import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
+import { currentQueueReason, queueReasonFix, queueReasonText, queueResetsTitle, type QueueState } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
 import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
@@ -388,7 +389,11 @@ export function SessionView({
           ? "queued"
           : "idle"
       : rowState
-  const queueReason = currentQueueReason(session.queueReason, session.readSentAtMs, transcript.queue)
+  const queueReason = currentQueueReason(
+    { reason: session.queueReason, resetsAtUnixMs: session.queueResetsAtUnixMs },
+    session.readSentAtMs,
+    transcript.queue,
+  )
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
 
   const device = devices.data?.find((d) => d.name === session.device)
@@ -756,7 +761,7 @@ export function SessionView({
                   )}
                   {waiting && !preparing && (
                     <QueueNotice
-                      reason={queueReason}
+                      queue={queueReason}
                       model={session.model}
                       onChooseModel={disconnected === null ? () => openModels(true) : undefined}
                     />
@@ -838,6 +843,7 @@ export function SessionView({
                   context && (
                     <ContextRing
                       sessionId={sessionId}
+                      model={session.model}
                       context={context}
                       runningOther={runningOther}
                       leaseProviderId={session.leaseProviderId}
@@ -1002,31 +1008,34 @@ function KeepBottomOnShrink() {
 
 /**
  * Why the session waits for a worker, and what to do about it: the
- * providers on the Devices page for a provider's limit or secrets, the
- * workers there for a missing agent or provider, another model for one no
- * provider offers.
+ * providers on the Devices page for a provider's limit, secrets or used-up
+ * quota (with when the earliest window resets, counting down, its time on
+ * hover), the workers there for a missing agent or provider, another model
+ * for one no provider offers.
  */
 function QueueNotice({
-  reason,
+  queue,
   model,
   onChooseModel,
 }: {
-  reason: QueueReason
+  queue: QueueState
   model: string
   onChooseModel?: () => void
 }) {
   const { t } = useTranslation()
   const nameOf = useModelNames()
+  const { reason } = queue
+  const now = useSeconds(reason === "quota_exhausted", serverNow, 30_000)
   if (reason === "unspecified") return <p className="text-sm text-muted-foreground">{t("session.queued")}</p>
   const action = "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
   const fix = queueReasonFix(reason)
   const name = nameOf(model)
-  const text = queueReasonText(reason, name.name)
+  const text = queueReasonText(reason, name.name, queue.resetsAtUnixMs, now)
   const choose = reason === "model_unavailable" && onChooseModel !== undefined
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
       <HourglassIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : undefined}>
+      <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : queueResetsTitle(queue)}>
         {text}
         {/* No space after Chinese punctuation, nor without an action after it. */}
         {(fix !== null || choose) && !/[。！？]$/.test(text) ? " " : ""}

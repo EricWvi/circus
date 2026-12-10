@@ -651,11 +651,16 @@ export function createMockBackend({
     if (!isEffort(effort)) throw invalid("Unknown effort.", field)
   }
 
-  /** Records why the session waits, announcing a change live as the server does. */
-  function setQueueReason(s: MockSession, reason: QueueReason) {
-    if ((s.queueReason ?? "unspecified") === reason) return
+  /**
+   * Records why the session waits (with quota_exhausted, when the quota
+   * resets), announcing a change live as the server does.
+   */
+  function setQueueReason(s: MockSession, reason: QueueReason, resetsAtUnixMs = 0) {
+    const resets = reason === "quota_exhausted" ? resetsAtUnixMs : 0
+    if ((s.queueReason ?? "unspecified") === reason && (s.queueResetsAtUnixMs ?? 0) === resets) return
     s.queueReason = reason
-    runtime.record(s, "queue", { queue_reason: reason }, false, now())
+    s.queueResetsAtUnixMs = resets
+    runtime.record(s, "queue", { queue_reason: reason, ...(resets ? { resets_at_unix_ms: String(resets) } : {}) }, false, now())
   }
 
   /**
@@ -799,28 +804,12 @@ export function createMockBackend({
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
-      // An agent runs nothing while its worktree is prepared, and only with its own provider.
+      // An agent runs nothing while its worktree is prepared; otherwise it is scheduled as a main session is.
       if (s.agentInfo?.preparing) return false
-      if (s.agentInfo && !s.leased) {
-        const providerId = s.agentInfo.providerId
-        const provider = state.providers.find((p) => p.providerId === providerId)
-        const used = state.workers.some((w) => w.online && w.agents.some((a) => a.providerId === providerId))
-        // A ChatGPT login runs nothing until its worker reports it logged in.
-        const signedOut = provider?.credential === "codex_chatgpt" && provider.codexAccount?.state !== "logged_in"
-        if (!provider || provider.secretsUnreadable || !used || signedOut) {
-          setQueueReason(s, "provider_unavailable")
-          return false
-        }
-        setQueueReason(s, "unspecified")
-        s.leased = true
-        s.leaseProviderId = providerId
-        s.leaseWorkerId = state.workers.find((w) => w.online && w.agents.some((a) => a.providerId === providerId))?.workerId
-        return true
-      }
       const held = holdOf(s)
       if (held) {
         // As TakeInputs refused: the holder releases its lease.
-        setQueueReason(s, held)
+        setQueueReason(s, held, s.hold?.resetsAtUnixMs)
         if (s.leased) {
           s.leased = false
           queueMicrotask(reschedule)
@@ -832,7 +821,7 @@ export function createMockBackend({
       setQueueReason(s, reason)
       if (!worker) return false
       s.leased = true
-      s.leaseProviderId = workerProvider(worker)
+      s.leaseProviderId = workerProvider(worker, s.agent)
       s.leaseWorkerId = worker.workerId
       return true
     },

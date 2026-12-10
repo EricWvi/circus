@@ -100,6 +100,9 @@ var (
 	ErrModelNotOffered = fmt.Errorf("%w: model not offered", ErrProviderUnavailable)
 )
 
+// ErrProviderExhausted refuses a new lease when a provider has exhausted quota for the model.
+var ErrProviderExhausted = errors.New("store: provider quota exhausted for the model")
+
 // ErrProviderFull refuses an AcquireLease for a new holder when the
 // worker's provider's MaxSessions sessions already hold live leases.
 // Nothing was written.
@@ -166,6 +169,8 @@ type Provider struct {
 	// UpdatedAt is the version of every stored field but the reported
 	// ones; on writes, the time of the change (see UpdateProvider).
 	UpdatedAt int64
+	// CredentialVersion is the configuration version of the last account change.
+	CredentialVersion int64
 	// Usage is the last usage reported, nil until one was.
 	Usage *ProviderUsage
 	// WorkerModels contains reports for UpdatedAt, ordered by worker ID.
@@ -192,6 +197,8 @@ type UsageWindow struct {
 	Status          UsageStatus `json:"status"`
 	CodexLimitID    string      `json:"codex_limit_id,omitempty"`
 	DurationMinutes uint32      `json:"duration_minutes,omitempty"`
+	ModelScoped     bool        `json:"model_scoped,omitempty"`
+	ModelMatch      string      `json:"model_match,omitempty"`
 }
 
 // UsageStatus is a window's status; "" when the CLI gave none the store
@@ -203,6 +210,47 @@ const (
 	UsageAllowedWarning UsageStatus = "allowed_warning"
 	UsageRejected       UsageStatus = "rejected"
 )
+
+// CheckClaudeUsage validates the fields used by Claude Code reports.
+func CheckClaudeUsage(u ProviderUsage) error {
+	if err := CheckProviderUsage(u); err != nil {
+		return err
+	}
+	for _, w := range u.Windows {
+		if w.CodexLimitID != "" || (w.DurationMinutes != 0 && !w.ModelScoped) {
+			return invalid("Claude Code usage has no Codex bucket or account window duration")
+		}
+	}
+	return nil
+}
+
+// MergeClaudeUsage replaces account windows, then retains the newest
+// model windows by name. Both input slices are already in report order.
+func MergeClaudeUsage(previous, report []UsageWindow) []UsageWindow {
+	out := make([]UsageWindow, 0, MaxUsageWindows)
+	seen := make(map[string]bool, MaxUsageWindows)
+	for _, w := range report {
+		seen[w.Name] = true
+		if !w.ModelScoped {
+			out = append(out, w)
+		}
+	}
+	for _, w := range report {
+		if w.ModelScoped {
+			out = append(out, w)
+		}
+	}
+	for _, w := range previous {
+		if len(out) == MaxUsageWindows {
+			break
+		}
+		if w.ModelScoped && !seen[w.Name] {
+			out = append(out, w)
+			seen[w.Name] = true
+		}
+	}
+	return out
+}
 
 // CheckProviderUsage validates a usage report as the store keeps it.
 func CheckProviderUsage(u ProviderUsage) error {
@@ -217,6 +265,9 @@ func CheckProviderUsage(u ProviderUsage) error {
 		if w.Name == "" || len(w.Name) > MaxUsageWindowNameBytes ||
 			strings.ContainsFunc(w.Name, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') }) {
 			return invalid("a usage window name must be 1 to %d bytes of [a-z0-9_]", MaxUsageWindowNameBytes)
+		}
+		if len(w.ModelMatch) > 64 || (!w.ModelScoped && w.ModelMatch != "") {
+			return invalid("usage window model match requires model scope and can have at most 64 bytes")
 		}
 		key := [2]string{w.CodexLimitID, w.Name}
 		if names[key] {
@@ -269,7 +320,8 @@ type ProviderOps interface {
 	// kept. With expectedUpdatedAt set and different from the stored
 	// UpdatedAt it returns ErrProviderStale and writes nothing. UpdatedAt
 	// becomes max(p.UpdatedAt, previous + 1) when something changed and
-	// stays otherwise; a byte-identical Secrets is no change. Errors as
+	// stays otherwise. Account configuration changes advance CredentialVersion
+	// and clear usage. Errors as
 	// CreateProvider, and ErrNotFound for an unknown provider. Leases are
 	// never touched.
 	UpdateProvider(ctx context.Context, userID string, p Provider, expectedUpdatedAt *int64) (Provider, error)
@@ -280,10 +332,9 @@ type ProviderOps interface {
 	// CountProviderLeases counts the live leases at now acquired under the
 	// provider.
 	CountProviderLeases(ctx context.Context, providerID string, now int64) (int, error)
-	// SetProviderUsage stores u (CheckProviderUsage) as the provider's
-	// usage unless the stored one was received later, and reports whether
-	// it did. UpdatedAt does not move. ErrNotFound for an unknown
-	// provider.
+	// SetProviderUsage merges a Claude Code report with the provider's usage
+	// unless the stored report was received later. It reports whether it
+	// wrote the observation. UpdatedAt does not move.
 	SetProviderUsage(ctx context.Context, providerID string, u ProviderUsage) (bool, error)
 	// SetCodexProviderReport applies observations from the current configuration.
 	SetCodexProviderReport(ctx context.Context, p Provider, r CodexProviderReport) (bool, error)

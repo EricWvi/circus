@@ -6,7 +6,7 @@
 // same ids and React keeps its elements.
 
 import type { RawSessionEvent, WorkspaceStatus } from "@/api/types"
-import { queueReasonFromPayload, type LiveQueueReason } from "@/lib/queue-reason"
+import { queueStateFromPayload, type LiveQueueReason } from "@/lib/queue-reason"
 import { cacheStatusFromPayload, type LiveCache } from "@/lib/prompt-cache"
 import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/worker-link"
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
@@ -816,7 +816,7 @@ class Builder {
         return this.workspaceChanged(p, raw, at)
       case "queue":
         // Live only, applied in the order received: the latest one counts.
-        this.queue = { reason: queueReasonFromPayload(p), receivedAtMs: raw.receivedAtMs ?? 0 }
+        this.queue = { ...queueStateFromPayload(p), receivedAtMs: raw.receivedAtMs ?? 0 }
         return
       case "ledger":
         return this.ledgerChanged(p, raw, at)

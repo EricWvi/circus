@@ -206,6 +206,7 @@ export const projectsEntries: Entry[] = [
       "status.interrupted",
       "status.broken",
       "session.queue.stateWithReason",
+      "session.queue.quota_exhaustedUnnamed",
       "sessionList.states.running",
       "sessionList.states.needsYou",
       "sessionList.states.queued",

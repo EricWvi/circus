@@ -1010,6 +1010,8 @@ type Session struct {
 	PermissionMode string // at most MaxIDBytes
 	// PinnedWorkerID, when set, is the only worker that may hold the lease.
 	PinnedWorkerID string
+	// PinnedProviderID identifies the provider that owns a Codex agent's thread.
+	PinnedProviderID string
 	// PinDerived: the control plane chose PinnedWorkerID (a local session
 	// whose client asked for no worker), so the client's request named
 	// none. It requires Local.
@@ -1150,8 +1152,10 @@ type Lease struct {
 	// ProviderID is the provider the lease was acquired under (the
 	// worker's provider for the session's agent then), empty when the
 	// lease has no holder.
-	ProviderID             string
-	LedgerPath, MemoryPath string
+	ProviderID string
+	// ProviderCredentialVersion is the account configuration version at acquisition.
+	ProviderCredentialVersion int64
+	LedgerPath, MemoryPath    string
 }
 
 // IdleLease is a lease ListIdleLeases found idle, with its session's

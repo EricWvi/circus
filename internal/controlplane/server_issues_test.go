@@ -24,7 +24,7 @@ func TestIssueAgentRegistrationAndProjectRead(t *testing.T) {
 	checkAgentTest(t, h.st.SetIssueClosed(ctx, h.project, number, true, time.Now().UnixMilli()))
 	const name = "issue-worker"
 	create := func(n uint64) *pb.AgentRequest {
-		req := agentCreate(name, "issue evidence", h.providerID)
+		req := agentCreate(name, "issue evidence")
 		req.GetCreate().IssueNumber = n
 		return req
 	}

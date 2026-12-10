@@ -27,6 +27,7 @@ import {
   addCacheDemo,
   addListenDemo,
   addManySessionsDemo,
+  addModelWindows,
   addQueueDemo,
   addRemoteDemo,
   addTeamDemo,
@@ -65,6 +66,8 @@ export const MOCK_PRESETS = {
   workersoffline: { apply: takeWorkersOffline },
   modelsreporting: { apply: (state) => holdModelReports(state) },
   nooffers: { apply: (state) => offerNoModels(state) },
+  fable: { apply: (state, now) => addModelWindows(state, now) },
+  fablereset: { apply: (state, now) => addModelWindows(state, now, { utilization: 0.97, resetsAtUnixMs: now - 2 * 3_600_000 }) },
   agents: {
     apply: (state, now) => {
       addAgentsDemo(state, now)

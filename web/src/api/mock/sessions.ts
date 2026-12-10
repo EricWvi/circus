@@ -129,6 +129,8 @@ export interface MockSession extends MockCacheFields {
   permissionMode?: string
   /** Why the session waits; missing or `unspecified` when it doesn't. */
   queueReason?: QueueReason
+  /** With `quota_exhausted`: when the earliest window resets; missing or 0 otherwise. */
+  queueResetsAtUnixMs?: number
   /**
    * When the connection of the worker holding the lease closed; missing or
    * 0 while it is connected (or no lease is held).
@@ -141,10 +143,11 @@ export interface MockSession extends MockCacheFields {
   leased?: boolean
   /**
    * Its next input waits for a reason a message asked to play
-   * (`storage_full`, `workers_full`) until it is let go; then `letGo` names
-   * that input, which isn't held again.
+   * (`storage_full`, `workers_full`) or a demo seeded (with
+   * `quota_exhausted`, when the quota resets) until it is let go; then
+   * `letGo` names that input, which isn't held again.
    */
-  hold?: { reason: QueueReason; inputId: string }
+  hold?: { reason: QueueReason; inputId: string; resetsAtUnixMs?: number }
   letGo?: string
   /** The session's ledger snapshot; missing for a session without one. */
   ledger?: MockSessionLedger
@@ -1468,6 +1471,7 @@ export function summaryOf(s: MockSession, leaseOf: LeaseOf = recordedLease): Ses
     createdAtUnixMs: s.createdAtUnixMs,
     ...(s.workspace ? { workspace: workspaceStatus(s.workspace) } : {}),
     queueReason: s.state === "queued" ? (s.queueReason ?? "unspecified") : "unspecified",
+    queueResetsAtUnixMs: s.state === "queued" && s.queueReason === "quota_exhausted" ? (s.queueResetsAtUnixMs ?? 0) : 0,
     workerDisconnectedAtUnixMs: s.workerDisconnectedAtUnixMs ?? 0,
     ...(s.ledger ? { ledger: ledgerStatusOf(s.ledger) } : {}),
     leaseProviderId: lease?.providerId ?? "",

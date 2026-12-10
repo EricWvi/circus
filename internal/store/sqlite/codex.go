@@ -32,7 +32,7 @@ func (o *ops) SetCodexProviderReport(ctx context.Context, p store.Provider, r st
 			return false, err
 		}
 		for _, w := range r.Usage.Windows {
-			if w.CodexLimitID == "" || len(w.CodexLimitID) > 128 || w.Status != "" {
+			if w.CodexLimitID == "" || len(w.CodexLimitID) > 128 || w.Status != "" || w.ModelScoped {
 				return false, store.ErrInvalid
 			}
 		}

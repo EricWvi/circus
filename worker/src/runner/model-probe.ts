@@ -9,7 +9,7 @@ import type { WorkerLink } from "../link/index.js";
 import type { Logger } from "../log.js";
 import { makeCliDirectory, type CliProcessesPort } from "../process.js";
 import { launchPlan } from "./launch.js";
-import { modelsOf } from "./provider-state.js";
+import { modelsOf, type OfferedModel } from "./provider-state.js";
 import { PushQueue } from "./push.js";
 import type { QueryFactory } from "./runner.js";
 
@@ -93,7 +93,7 @@ export class ClaudeModelProbes {
       const prompt = new PushQueue();
       const abortController = new AbortController();
       let cli: ReturnType<QueryFactory> | undefined;
-      let models: unknown;
+      let offered: OfferedModel[] | undefined;
       try {
         const plan = launchPlan(launch, this.options.env ?? process.env, cwd);
         stage = "SDK query";
@@ -102,7 +102,8 @@ export class ClaudeModelProbes {
           persistSession: false, strictMcpConfig: true, abortController,
           spawnClaudeCodeProcess: processes.spawner(processId, plan.env),
         } });
-        models = await Promise.race([cli.supportedModels(), aborted.promise]);
+        offered = modelsOf(await Promise.race([cli.supportedModels(), aborted.promise]));
+        if (!offered) throw new Error("Claude Code's model list is not a list");
       } finally {
         try {
           cli?.close();
@@ -118,8 +119,6 @@ export class ClaudeModelProbes {
         }
       }
       signal.throwIfAborted();
-      const offered = modelsOf(models);
-      if (!offered) throw new Error("Claude Code's model list is not a list");
       if (!link.reportModels(create(ModelsReportSchema, {
         providerId: id, providerUpdatedAtUnixMs: launch.providerUpdatedAtUnixMs, agentVersion: CLAUDE_CODE_VERSION, models: offered,
       }))) log.debug("Claude Code models report dropped", { provider_id: id });
