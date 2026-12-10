@@ -100,6 +100,9 @@
 //     ErrConsumerStalled). Without a Budget the bound is MaxReceiveBytes
 //     (136 MiB). Consumers must keep Receive running to sustain throughput.
 //
+// A full ordinary send queue aborts the link with ErrQueueFull except for
+// session replies, which return ErrBusy for bounded retries by the worker link.
+//
 // Worker Library requests and daemon Library transfer requests try the shared
 // receive pool without waiting and leave a bounded refusal notice when it
 // cannot admit them. Library frames use a per-link send reserve for six full

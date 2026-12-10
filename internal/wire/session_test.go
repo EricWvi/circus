@@ -1,14 +1,99 @@
 package wire_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
+	"github.com/EricWvi/circus/internal/wire/wiretest"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
+
+func sessionOK(id uint64) *circusv1.WorkerDownlink {
+	return &circusv1.WorkerDownlink{RequestId: id, Payload: &circusv1.WorkerDownlink_SessionReply{
+		SessionReply: &circusv1.SessionReply{Result: &circusv1.SessionReply_Ok_{Ok: &circusv1.SessionReply_Ok{}}},
+	}}
+}
+
+func TestSessionReplySendQueueCapacity(t *testing.T) {
+	size := proto.Size(sessionOK(1))
+	for _, tc := range []struct {
+		name     string
+		bytes    int
+		messages int
+		wantErr  error
+	}{
+		{name: "full_bytes", bytes: size, wantErr: wire.ErrBusy},
+		{name: "exact_fit", bytes: 2 * size},
+		{name: "one_byte_short", bytes: 2*size - 1, wantErr: wire.ErrBusy},
+		{name: "full_messages", messages: 1, wantErr: wire.ErrBusy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			track(t)
+			a, b := wiretest.Pipe(wiretest.Options{})
+			writes := &gate{Conn: a, entered: make(chan struct{}, 2), release: make(chan struct{})}
+			opts := smallOptions()
+			opts.MaxQueuedBytes, opts.MaxQueuedMessages = tc.bytes, tc.messages
+			opts.Budget = minBudget(t, opts)
+			server := newLink(t, writes, wire.WorkerUplink, wire.WorkerDownlink, opts)
+			client := newLink(t, b, wire.WorkerDownlink, wire.WorkerUplink, smallOptions())
+			ctx := contextFor(t)
+			if err := server.Send(ctx, sessionOK(1)); err != nil {
+				t.Fatal(err)
+			}
+			wait.Recv(t, writes.entered)
+			if err := server.Send(ctx, sessionOK(2)); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("second send = %v, want %v", err, tc.wantErr)
+			}
+			queued := 2
+			if tc.wantErr != nil {
+				queued = 1
+			}
+			if s := server.Stats(); s.QueuedMessages != queued || s.QueuedBytes != queued*size || s.SharedSendBytes != int64(queued*size) {
+				t.Fatalf("queue accounting after second send: %+v", s)
+			}
+
+			close(writes.release)
+			if tc.wantErr != nil {
+				eventually(t, func() bool { return server.Stats().QueuedMessages == 0 })
+				if err := server.Send(ctx, sessionOK(2)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, id := range []uint64{1, 2} {
+				got, err := client.Receive(ctx)
+				if err != nil || !proto.Equal(got, sessionOK(id)) {
+					t.Fatalf("reply %d: got %v, error %v", id, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSessionReplyLargerThanSendQueueIsTooLarge(t *testing.T) {
+	track(t)
+	a, b := wiretest.Pipe(wiretest.Options{})
+	opts := smallOptions()
+	fits := sessionOK(1)
+	opts.MaxQueuedBytes = proto.Size(fits)
+	server := newLink(t, a, wire.WorkerUplink, wire.WorkerDownlink, opts)
+	client := newLink(t, b, wire.WorkerDownlink, wire.WorkerUplink, smallOptions())
+	ctx := contextFor(t)
+	// The two-byte request ID makes this reply one byte larger than the queue.
+	if err := server.Send(ctx, sessionOK(128)); !errors.Is(err, wire.ErrTooLarge) {
+		t.Fatalf("oversized reply send = %v, want ErrTooLarge", err)
+	}
+	if err := server.Send(ctx, fits); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := client.Receive(ctx); err != nil || !proto.Equal(got, fits) {
+		t.Fatalf("fitting reply: got %v, error %v", got, err)
+	}
+}
 
 func TestSessionTranscriptByteLimits(t *testing.T) {
 	appendRequest := func(entries ...*circusv1.TranscriptEntry) proto.Message {

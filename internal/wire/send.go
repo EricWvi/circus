@@ -11,8 +11,9 @@ import (
 )
 
 // Send serializes one bounded message, scheduled by its class and ordering
-// key (see Class). Accepted sends survive caller context cancellation. Queue
-// overflow aborts; local size rejection leaves Link usable.
+// key (see Class). Accepted sends survive caller context cancellation. A full
+// queue returns ErrBusy for session replies and aborts other ordinary sends.
+// Local size rejection leaves Link usable.
 func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	class, key, err := classify(m)
 	if err != nil {
@@ -84,21 +85,27 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if len(orderingKey) > MaxOrderingKeyBytes {
 		return ErrTooLarge
 	}
-	if class > Tunnel || payload(m) == nil || m.ProtoReflect().Descriptor() != l.outgoing.newMessage().ProtoReflect().Descriptor() {
+	field := payload(m)
+	if class > Tunnel || field == nil || m.ProtoReflect().Descriptor() != l.outgoing.newMessage().ProtoReflect().Descriptor() {
 		return fmt.Errorf("wire: wrong class, direction or payload")
 	}
 	switch body(m).(type) {
 	case *circusv1.Fragment, *circusv1.Heartbeat:
 		return fmt.Errorf("wire: reserved transport payload")
 	}
+	name := field.Name()
 	size := proto.Size(m)
 	fragmented := size > l.opts.MaxFragmentBytes
-	if size > min(l.opts.MaxMessageBytes, payloadLimit(payload(m).Name(), l.opts.MaxFragmentBytes, l.opts.MaxMessageBytes)) || fragmented && size > l.opts.MaxInFlightBytes {
+	limit := min(l.opts.MaxMessageBytes, payloadLimit(name, l.opts.MaxFragmentBytes, l.opts.MaxMessageBytes))
+	if name == "session_reply" {
+		limit = min(limit, l.opts.MaxQueuedBytes)
+	}
+	if size > limit || fragmented && size > l.opts.MaxInFlightBytes {
 		return ErrTooLarge
 	}
 	// A fragmented message is copied into fragment-sized chunks so each written
 	// fragment really frees its share; reserve that brief overlap before Marshal.
-	library := written != nil && isLibrary(payload(m).Name())
+	library := written != nil && isLibrary(name)
 	charged := size
 	switch {
 	case library:
@@ -120,6 +127,16 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if name == "session_reply" {
+		// The worker link retries these replies. Check before marshaling:
+		// sendMu serializes all additions to the ordinary queue budget.
+		l.mu.Lock()
+		full := l.sendQueueFullLocked(size)
+		l.mu.Unlock()
+		if full {
+			return ErrBusy
+		}
+	}
 	data, err := proto.Marshal(m)
 	if err != nil {
 		return err
@@ -130,7 +147,7 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if _, err := scan(l.outgoing, data, l.opts.MaxMessageBytes, l.opts.MaxFragmentBytes); err != nil {
 		return fmt.Errorf("%w: %v", ErrTooLarge, err)
 	}
-	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library, tunnelName: payload(m).Name()}
+	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library, tunnelName: name}
 	if up, ok := m.(*circusv1.WorkerUplink); ok && (up.GetCodexTunnelOpen() != nil || up.GetUnwatch() != nil) {
 		out.request = up.GetRequestId()
 	}
@@ -147,6 +164,12 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	err = l.enqueue(out)
 	accepted = err == nil
 	return err
+}
+
+// sendQueueFullLocked checks the ordinary send budget. l.mu must be held.
+func (l *Link) sendQueueFullLocked(size int) bool {
+	return size > l.opts.MaxQueuedBytes-(l.stats.QueuedBytes-l.librarySendBytes-l.tunnelQueuedBytes) ||
+		l.stats.QueuedMessages-l.librarySendCount-l.tunnelSendCount >= l.opts.MaxQueuedMessages
 }
 
 func (l *Link) enqueue(m *outbound) error {
@@ -167,8 +190,7 @@ func (l *Link) enqueue(m *outbound) error {
 		}
 		l.librarySendBytes += m.size
 		l.librarySendCount++
-	} else if !m.heartbeat && (m.size > l.opts.MaxQueuedBytes-(l.stats.QueuedBytes-l.librarySendBytes-l.tunnelQueuedBytes) ||
-		l.stats.QueuedMessages-l.librarySendCount-l.tunnelSendCount >= l.opts.MaxQueuedMessages) {
+	} else if !m.heartbeat && l.sendQueueFullLocked(m.size) {
 		l.mu.Unlock()
 		l.fail(ErrQueueFull)
 		return ErrQueueFull

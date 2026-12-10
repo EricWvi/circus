@@ -38,9 +38,9 @@ const (
 )
 
 var (
-	// ErrBusy rejects a Send while the shared send pool is exhausted; the link
-	// stays usable and the caller may retry.
-	ErrBusy = errors.New("wire shared send budget exhausted")
+	// ErrBusy rejects a Send when its send budget is temporarily exhausted.
+	// The link stays usable and the caller may retry.
+	ErrBusy = errors.New("wire send budget exhausted")
 	// ErrBudgetExhausted closes a link whose reader waited longer than
 	// MaxConsumerStall for the shared receive pool held by other owners.
 	ErrBudgetExhausted = errors.New("wire shared receive budget exhausted")

@@ -411,7 +411,9 @@ The link closes on: heartbeat timeout, reassembly timeout, any protocol
 violation (sections 3 and 5), consumer stall, the sender's own queue
 overflowing (`ErrQueueFull`; Go defaults 256 messages or 2 × M bytes,
 local), credential revalidation failure, GoAway/shutdown, or
-application-level failures listed in section 7.
+application-level failures listed in section 7. A full ordinary send queue
+returns `ErrBusy` for a `session_reply`. The worker link retries the reply
+within `sendBusyLimit` (10 s) and closes the link if the deadline expires.
 
 ## 5. Decode limits
 
@@ -1606,9 +1608,11 @@ Semantics:
   `call_id` is invalid, or a Query or Cancel with an empty one; a nonempty
   invalid id gets `rejected INVALID`); the router reports overload or an
   ambiguous store failure; a Submit names a `call_id` owned by another
-  user; the server's send queue overflows because the worker reads too
-  slowly (256 messages or 2 × M bytes, `Options.defaults`); a call's update
-  buffer overflows (16 updates, 144 MiB, or a 15 s stall: `calls.Config`
+  user; the server's ordinary send queue overflows (256 messages or
+  2 × M bytes, `Options.defaults`), except that a `session_reply` returns
+  `ErrBusy` and the worker link retries it within `sendBusyLimit` before
+  closing on expiry; a call's update buffer overflows (16 updates, 144 MiB,
+  or a 15 s stall: `calls.Config`
   defaults), because the worker reads too slowly or because a large update
   waited too long for a send permit (above); a send stays refused by the shared memory pool for 10 s
   (`workerlink.sendBusyLimit`); an unexpected payload arrives; or the

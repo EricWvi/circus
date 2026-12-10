@@ -295,6 +295,7 @@ func TestSmallReadReplyNeedsNoPushPermit(t *testing.T) {
 func TestLargeReadReplyWithoutPushPermit(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
+	var attempted sync.Map
 	var attempts atomic.Int32
 	t.Cleanup(func() { once.Do(func() { close(release) }) })
 	var h *workerlink.Handler
@@ -302,11 +303,13 @@ func TestLargeReadReplyWithoutPushPermit(t *testing.T) {
 		if m.GetSessionReply().GetTranscriptPage() == nil {
 			return nil
 		}
-		attempts.Add(1)
 		select {
 		case <-release:
 			return nil
 		default:
+			if _, seen := attempted.LoadOrStore(m.GetRequestId(), struct{}{}); !seen {
+				attempts.Add(1)
+			}
 			return wire.ErrBusy
 		}
 	}, func(x *workerlink.Handler) { h = x })
@@ -333,13 +336,32 @@ func TestLargeReadReplyWithoutPushPermit(t *testing.T) {
 	if st.GetState() == nil {
 		t.Fatalf("state while large replies waited %v", st)
 	}
+	// Wait until every initial send has returned its read permit before
+	// allowing any Load to acquire a push permit.
+	var waitForReads func(int)
+	waitForReads = func(left int) {
+		if left > 0 && !l.svc.Read(ctx, func() { waitForReads(left - 1) }) {
+			t.Fatal("initial loads did not release their read permits")
+		}
+	}
+	waitForReads(sessions.ReadConcurrency)
+	const second = "appended while the replies were waiting"
+	r, err = l.c.Session(ctx, wc.Append("s1", l.epoch, "", 2, &circusv1.TranscriptEntry{Json: second}))
+	must(t, err)
+	if r.GetOk() == nil {
+		t.Fatalf("second append %v", r)
+	}
 	once.Do(func() { close(release) })
 	permits()
 	for _, r := range loads {
 		p, err := r.Wait(ctx)
 		must(t, err)
-		if len(p.GetTranscriptPage().GetEntries()) != 1 {
-			t.Fatalf("page %v", p)
+		entries := p.GetTranscriptPage().GetEntries()
+		if len(entries) != 2 {
+			t.Fatalf("reply %d has %d transcript entries, want 2", r.ID, len(entries))
+		}
+		if entries[0].GetJson() != big || entries[1].GetJson() != second {
+			t.Fatalf("reply %d did not contain both transcript entries in order", r.ID)
 		}
 	}
 }
@@ -554,6 +576,8 @@ func TestRebuildReadWaitBounded(t *testing.T) {
 // rebuild.
 func TestRebuiltSendSharesDeadline(t *testing.T) {
 	linkClk := clock.New()
+	expired := make(chan struct{})
+	logs := &reasonLog{want: []byte("session reply send deadline exceeded"), found: expired}
 	var attempts atomic.Int32
 	var h *workerlink.Handler
 	l := newSessionLink(t, clock.Real{}, func(m *circusv1.WorkerDownlink) error {
@@ -562,7 +586,9 @@ func TestRebuiltSendSharesDeadline(t *testing.T) {
 		}
 		attempts.Add(1)
 		return wire.ErrBusy
-	}, func(x *workerlink.Handler) { h = x; workerlink.SetClock(x, linkClk) })
+	}, func(x *workerlink.Handler) { h = x; workerlink.SetClock(x, linkClk) }, func(cfg *workerlink.Config, _ *sqlite.DB) {
+		cfg.Logger = slog.New(slog.NewTextHandler(logs, nil))
+	})
 	l.acquire(t)
 	l.bigPage(t)
 	one, all := holdPushPermits(h)
@@ -582,6 +608,7 @@ func TestRebuiltSendSharesDeadline(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the rebuilt reply got a fresh send deadline")
 	}
+	wait.Recv(t, expired)
 	wait.For(t, func() bool { return workerlink.PushPermitsInUse(h) == workerlink.PushPermits-1 })
 }
 

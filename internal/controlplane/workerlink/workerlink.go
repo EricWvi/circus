@@ -9,14 +9,14 @@
 // hint stream that holds its operation slot until Unwatch or disconnect; a
 // second Attach or one breaking its field caps closes the link. Session
 // writes, Attach, ResumeLeases and ReportAgents are handled inline in the
-// receive loop; their one SessionReply goes to the connection's reply queue, whose one
-// sender hands it to the link, retrying a busy send pool, so the receive
-// loop does not wait for the pool. The queue holds at most 16 MiB of encoded
-// replies (one larger alone; only then does the loop wait), and a queued
+// receive loop; their one SessionReply goes to the connection's reply queue.
+// Its sender retries a busy send pool or link queue off the receive loop.
+// The reply queue holds at most 16 MiB of encoded replies
+// (one larger alone; only then does the loop wait), and a queued
 // reply keeps its operation slot until it reaches the link. Reads run in
 // their operation's goroutine under the service's global read permits; a
-// reply the pool refuses gives its read permit back and is retried, without
-// a permit when it is at most smallUpdateBytes, else under one of the push
+// reply the send pool or link queue refuses gives its read permit back and
+// is retried, without a permit when it is at most smallUpdateBytes, else under one of the push
 // permits, or, with none free, rebuilt under a push permit taken once one
 // has freed (that wait holds no permit; the permit is then kept through the
 // rebuild and its send, all within one send deadline started at the drop).
@@ -679,10 +679,11 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			forward(rid, op, id, sub, true)
 		}()
 	}
-	// sendReply sends rid's one SessionReply after its slot was released.
-	// A failure other than the operation ending closes the link.
 	// sendSession hands one SessionReply to the link (one attempt).
 	sendSession := func(sendCtx context.Context, m *circusv1.WorkerDownlink) error {
+		if err := sendCtx.Err(); err != nil {
+			return err
+		}
 		if h.sessionSend != nil {
 			if err := h.sessionSend(m); err != nil {
 				return err
@@ -690,16 +691,26 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 		}
 		return link.Send(sendCtx, m)
 	}
+	sessionSendFailed := func(opCtx context.Context, err error) {
+		if err == nil || opCtx.Err() != nil {
+			return
+		}
+		reason := err.Error()
+		// The send deadline has its own context, independent of operation
+		// cancellation. The clock's timeout can surface as context.Canceled.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			reason = "session reply send deadline exceeded"
+		}
+		h.cfg.Logger.WarnContext(ctx, "worker send closed link", "error", reason)
+		cancel()
+	}
 	// sendReply sends rid's one SessionReply after its slot was released,
-	// retrying a busy send pool. A failure other than the operation ending
-	// closes the link. It reports whether the reply reached the link.
+	// retrying a busy send pool or link queue. It reports whether the reply
+	// reached the link. A failure other than the operation ending closes it.
 	sendReply := func(opCtx context.Context, rid uint64, r *circusv1.SessionReply) bool {
 		m := &circusv1.WorkerDownlink{RequestId: rid, Payload: &circusv1.WorkerDownlink_SessionReply{SessionReply: r}}
 		err := h.sendWithBusyRetry(opCtx, func(sendCtx context.Context) error { return sendSession(sendCtx, m) })
-		if err != nil && opCtx.Err() == nil {
-			h.cfg.Logger.WarnContext(ctx, "worker send closed link", "error", err)
-			cancel()
-		}
+		sessionSendFailed(opCtx, err)
 		return err == nil
 	}
 	// Inline replies go through this connection's reply queue and its one
@@ -730,18 +741,18 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 	}
 	// read builds a read reply in the operation's own goroutine under one
 	// of the service's global read permits and makes one send attempt. When
-	// the send pool is busy, the read permit is given back before any wait:
-	// a reply of at most smallUpdateBytes is retried without a permit (as
+	// the send pool or link queue is busy, the read permit is given back
+	// before any wait: a reply of at most smallUpdateBytes is retried without a permit (as
 	// small call updates are); a larger one is retried under one of the
 	// global push permits. With none free it is dropped; the goroutine waits
 	// for a push permit holding nothing, keeps it, waits for a read permit
-	// again, rebuilds the reply and sends it under the kept permit (a busy
-	// pool is retried under that same permit, never a second one). Every
-	// wait after the drop (push permit, read permit, the rebuilt reply's
-	// busy retries) shares one sendBusyLimit deadline started at the drop;
-	// past it the link closes. Reads are idempotent and recheck their fence. So at most
+	// again, rebuilds the reply and sends it under the kept permit (busy
+	// sends are retried under that same permit, never a second one). The
+	// permit waits, rebuild and sends share one sendBusyLimit deadline
+	// started at the drop. Past it the link closes. Reads are idempotent and
+	// recheck their fence. So at most
 	// ReadConcurrency replies are being built, at most pushPermits large
-	// ones wait for the pool or hold a permit for a rebuild (a push permit
+	// ones wait to send or hold a permit for a rebuild (a push permit
 	// is held across a read-permit wait for at most sendBusyLimit), and no
 	// busy retry holds a read permit.
 	read := func(rid uint64, op *operation, fn sessions.ReadFunc) {
@@ -754,10 +765,13 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			var sent func()
 			ended := false
 			// build makes the reply; false when there is nothing to send.
-			build := func() bool {
-				r, after, err := fn(op.ctx)
+			build := func(buildCtx context.Context) bool {
+				if buildCtx.Err() != nil {
+					return false
+				}
+				r, after, err := fn(buildCtx)
 				if err != nil {
-					if op.ctx.Err() == nil {
+					if buildCtx.Err() == nil {
 						h.cfg.Logger.WarnContext(ctx, "worker session reply closed link", "error", err)
 						cancel()
 					}
@@ -786,8 +800,8 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			permit := false
 			// waitCtx bounds every wait: the operation's context until the
 			// reply is first dropped, then a sendBusyLimit deadline started
-			// at that drop and shared by every later wait (the push permit,
-			// the read permit, the rebuilt reply's busy retries), so a
+			// at that drop and shared by the push permit wait, the read
+			// permit wait, the build and the rebuilt reply's sends, so a
 			// rebuild gets no fresh sendBusyLimit and a long first wait for a
 			// read permit does not count against it.
 			waitCtx, dropped := op.ctx, false
@@ -799,20 +813,17 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				}
 			}()
 			for {
-				if waitCtx.Err() != nil {
-					if op.ctx.Err() == nil {
-						h.cfg.Logger.WarnContext(ctx, "worker send closed link", "error", "send pool busy too long")
-						cancel()
-					}
+				if err := waitCtx.Err(); err != nil {
+					sessionSendFailed(op.ctx, err)
 					return
 				}
 				next := done
 				ok := h.cfg.Sessions.Read(waitCtx, func() {
-					if !build() {
+					if !build(waitCtx) {
 						m = nil
 						return
 					}
-					if err = attempt(op.ctx); !errors.Is(err, wire.ErrBusy) {
+					if err = attempt(waitCtx); !errors.Is(err, wire.ErrBusy) {
 						return
 					}
 					switch {
@@ -848,13 +859,11 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				permit = true
 			}
 			if m == nil {
+				sessionSendFailed(op.ctx, waitCtx.Err())
 				return
 			}
 			if err != nil {
-				if op.ctx.Err() == nil {
-					h.cfg.Logger.WarnContext(ctx, "worker send closed link", "error", err)
-					cancel()
-				}
+				sessionSendFailed(op.ctx, err)
 				return // not delivered: no sent()
 			}
 			if sent != nil {
@@ -1482,7 +1491,7 @@ func (h *Handler) pushUpdates(op *operation, sub subscription, deliver func(*cir
 	}
 }
 
-// sendWithBusyRetry treats shared-pool exhaustion as recoverable. All other
+// sendWithBusyRetry treats wire.ErrBusy as recoverable. All other
 // failures return immediately. The retry schedule and total wait are bounded.
 func (h *Handler) sendWithBusyRetry(ctx context.Context, send func(context.Context) error) error {
 	return sendWithBusyRetryLimit(ctx, h.cfg.Clock, sendBusyLimit, send)
