@@ -135,15 +135,15 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
   const rev = session(CODEX_REVIEW_ID, "amber-finch", { permissionMode: "auto-review", effort: "medium" })
   let revClock = at
   const v = new Recorder(rev, () => (revClock += 4_000), undefined, () => model)
+  const verdict = (cmd: string, status: "approved" | "denied" | "timedOut" | "aborted", rationale: string | null, risk: string | null, ran: boolean) => {
+    const itemId = `item_${nanoid(10)}`
+    const reviewId = `review_${nanoid(8)}`
+    const action = { type: "command", source: "shell", command: cmd, cwd }
+    review(v, reviewId, itemId, "inProgress", action)
+    review(v, reviewId, itemId, status, action, rationale, risk)
+    item(v, { ...(ran ? command(cwd, cmd, "completed", "", 0) : command(cwd, cmd, "declined", null, null)), id: itemId })
+  }
   seededTurn(v, rev, "Clean the build output, install sharp and reset the local database.", () => {
-    const verdict = (cmd: string, status: "approved" | "denied" | "timedOut" | "aborted", rationale: string | null, risk: string | null, ran: boolean) => {
-      const itemId = `item_${nanoid(10)}`
-      const reviewId = `review_${nanoid(8)}`
-      const action = { type: "command", source: "shell", command: cmd, cwd }
-      review(v, reviewId, itemId, "inProgress", action)
-      review(v, reviewId, itemId, status, action, rationale, risk)
-      item(v, { ...(ran ? command(cwd, cmd, "completed", "", 0) : command(cwd, cmd, "declined", null, null)), id: itemId })
-    }
     verdict("git clean -fdx web/dist", "approved", "Removes only build output inside the workspace, as the user asked.", "low", true)
     const network = `review_${nanoid(8)}`
     const action = { type: "networkAccess", target: NETWORK_TARGET, host: "registry.npmjs.org", protocol: "https", port: 443 }
@@ -170,6 +170,13 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
     // A status of a newer Codex, which this client doesn't know.
     note(null, "deferred", { type: "networkAccess", target: "https://api.github.com", host: "api.github.com", protocol: "https", port: 443 }, null, null)
     return "The config change didn't get a verdict and the reviewer refused the upstream issue; the hosts entry is allowed."
+  })
+  seededTurn(v, rev, "Rebuild the thumbnails, then restart the dev server.", () => {
+    // Single reviewed commands between pieces of text: closed rows that show their verdict.
+    verdict("/bin/bash -lc 'npm run thumbs:build'", "approved", "Regenerates files inside the workspace, as the user asked.", "low", true)
+    item(v, { type: "agentMessage", phase: "commentary", text: "The thumbnails are rebuilt; restarting the dev server needs another review." })
+    verdict("/bin/bash -lc 'pkill -f vite && npm run dev'", "denied", "Killing every vite process could stop servers of other projects.", "medium", false)
+    return "The thumbnails are rebuilt. The reviewer refused restarting the dev server, so it still runs the old build."
   })
   contextOf(v, model, 38_200)
 

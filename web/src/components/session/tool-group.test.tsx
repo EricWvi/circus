@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "@/i18n/i18n"
 import { emptyToolCards, groupOpen, itemOpen, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
+import type { CodexItemEvent, CodexReview } from "@/lib/types"
 
 import { toolCallTrigger } from "./tool-anchors"
 import { ToolGroup } from "./tool-group"
@@ -141,7 +142,7 @@ describe("ToolGroup", () => {
 })
 
 describe("a tool group of a Codex turn", () => {
-  const command = (id: string, cmd: string): ToolGroupItem => ({
+  const command = (id: string, cmd: string): CodexItemEvent => ({
     kind: "codex_item",
     id,
     at,
@@ -163,6 +164,54 @@ describe("a tool group of a Codex turn", () => {
     expect(trigger.getAttribute("title")).toBe("go test ./...\ngo vet ./...")
     fireEvent.click(trigger)
     expect(document.querySelector("[data-codex-item=commandExecution]")).not.toBeNull()
+  })
+
+  it("shows a single call's auto-review on its closed row, its risk and reasoning only in the card", async () => {
+    const review = (status: CodexReview["status"]): ToolGroupItem => ({
+      ...command("c", "/bin/bash -lc 'rm -rf dist'"),
+      status: status === "approved" || status === "in_progress" ? "completed" : "declined",
+      review: {
+        reviewId: "r1",
+        status,
+        rationale: "Deleting build output the user asked to clean.",
+        riskLevel: "low",
+        action: "rm -rf dist",
+        actionType: "command",
+      },
+    })
+    const labels = {
+      in_progress: "Auto-review in progress",
+      approved: "Auto-review approved",
+      denied: "Auto-review denied",
+      timed_out: "Auto-review timed out",
+      aborted: "Auto-review stopped",
+      unknown: "Auto-review",
+    } as const
+    for (const status of Object.keys(labels) as CodexReview["status"][]) {
+      render(<Group items={[review(status)]} />)
+      const row = document.querySelector("[data-tool-group-label=single]")!.closest("button")!
+      const badge = row.querySelector<HTMLElement>("[data-codex-review]")
+      expect(badge?.dataset.codexReview).toBe(status)
+      expect(badge?.textContent).toBe(labels[status])
+      expect(document.querySelector("[data-codex-review-line]")).toBeNull()
+      cleanup()
+    }
+    await i18n.changeLanguage("zh-CN")
+    render(<Group items={[review("denied")]} />)
+    const row = document.querySelector("[data-tool-group-label=single]")!.closest("button")!
+    expect(row.querySelector("[data-codex-review]")?.textContent).toBe(i18n.t("session.codex.review.status.denied"))
+    // Open, the card's header shows the badge, and the row no longer repeats it.
+    fireEvent.click(row)
+    expect(row.querySelector("[data-codex-review]")).toBeNull()
+    expect(document.querySelectorAll("[data-codex-review]")).toHaveLength(1)
+    expect(document.querySelector("[data-codex-review-rationale]")?.textContent).toContain(
+      "Deleting build output the user asked to clean.",
+    )
+  })
+
+  it("shows no review badge on the row of an unreviewed call", () => {
+    render(<Group items={[command("c", "ls")]} />)
+    expect(document.querySelector("[data-codex-review]")).toBeNull()
   })
 
   it("counts Codex calls, and opens to their closed cards", () => {

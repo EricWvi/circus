@@ -342,8 +342,8 @@ export const teamEntries: Entry[] = [
     category: "team",
     title: { en: "Codex main sessions", zh: "Codex 主会话" },
     description: {
-      en: "Codex main sessions: swift-kestrel (ask mode) with approved and denied requests and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options.",
-      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准和已拒绝的请求，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项。",
+      en: "Codex main sessions: swift-kestrel (ask mode) with approved and denied requests and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards, on closed rows and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options.",
+      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准和已拒绝的请求，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上、收起行上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项。",
     },
     presets: ["codexmain"],
     route: "/p/circus/s/codex-ask",
@@ -404,6 +404,17 @@ export const teamEntries: Entry[] = [
           await p.clickAll("button", anyGroup(p))
           await openAll(p, reviewed(p))
           await p.findText(p.t("session.codex.review.noAction"))
+        },
+      },
+      {
+        id: "reviewRows",
+        title: { en: "Auto-review verdicts on closed rows", zh: "收起行上的自动审查结论" },
+        route: "/p/circus/s/codex-review",
+        play: async (p) => {
+          // The last turn's two single reviewed commands, their groups closed.
+          const row = await p.find("button", /npm run thumbs:build/)
+          await p.find("button", /pkill -f vite/)
+          row.scrollIntoView({ block: "center" })
         },
       },
       {

@@ -258,9 +258,14 @@ describe("a Codex session's questions", () => {
 describe("a Codex session's auto-reviews and circus tool cards", () => {
   it("shows each verdict on its item's card, with the risk and the reasoning, and the rest as notes", async () => {
     await renderSession(CODEX_REVIEW_ID)
+    // A group of one reviewed command (git clean, alone before the network review; the last turn's two) shows the verdict on its closed row.
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-tool-group] > button [data-codex-review]")].map((b) => b.dataset.codexReview)
+    expect(rows).toEqual(["approved", "approved", "denied"])
+    expect(screen.getByRole("button", { name: /pkill -f vite.*Auto-review denied/ })).toBeTruthy()
     await openAllGroups()
+    expect(document.querySelector("[data-tool-group] > button [data-codex-review]")).toBeNull()
     const badges = [...document.querySelectorAll<HTMLElement>("[data-codex-item] [data-codex-review]")].map((b) => b.dataset.codexReview)
-    expect(badges).toEqual(["approved", "denied", "denied", "timed_out", "aborted"])
+    expect(badges).toEqual(["approved", "denied", "denied", "timed_out", "aborted", "approved", "denied"])
     const curl = screen.getByRole("button", { name: /curl -fsSL/ }).closest("[data-codex-item]")!
     expect(curl.textContent).toContain("Auto-review denied")
     expect(curl.textContent).toContain("Critical risk")

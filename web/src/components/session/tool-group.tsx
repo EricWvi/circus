@@ -12,7 +12,7 @@ import { useBgTasks } from "./bgtask-context"
 import { isCodexApproval } from "@/lib/session-events/codex"
 
 import { CodexApprovalResolved } from "./codex-approval"
-import { CodexItemCard } from "./codex-item"
+import { CodexItemCard, ReviewBadge } from "./codex-item"
 import { ThinkingBlock } from "./thinking-block"
 import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
 import { ToolCall } from "./tool-call"
@@ -24,7 +24,9 @@ import { singleCallLabel } from "./tool-labels"
  * names what it did instead), like a thinking block's, that opens to them.
  * With several calls they show as closed cards; a single call shows its
  * whole card, which doesn't close on its own.
- * A group with a call whose background task still runs says so.
+ * A group with a call whose background task still runs says so, and the
+ * closed row of a single Codex call an auto-review looked at shows how
+ * that review stands, as its card's header does.
  */
 export function ToolGroup({
   id,
@@ -52,6 +54,7 @@ export function ToolGroup({
   const single = toolCalls === 1
   const call = single ? items.find((item) => item.kind !== "reasoning") : undefined
   const label = call ? singleCallLabel(call, t, codex) : null
+  const review = !open && call?.kind === "codex_item" ? call.review : undefined
   const running =
     bgtasks !== null &&
     items.some((item) => item.kind === "tool_call" && taskOf(bgtasks.tasks, item)?.status === "running")
@@ -76,6 +79,7 @@ export function ToolGroup({
         ) : (
           <span>{t("session.tool.group", { count: toolCalls })}</span>
         )}
+        {review && <ReviewBadge review={review} />}
         {running && (
           <Badge variant="secondary" className="gap-1.5 rounded-full text-xs" data-bgtask-running>
             <LiveDot />
