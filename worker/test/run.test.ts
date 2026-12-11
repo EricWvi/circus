@@ -171,6 +171,7 @@ test.each(shutdownCases)("SIGTERM during an active turn when $name", async ({ ti
       resume?.();
       while (fake.released.length === 0) await exchange(peer);
       expect(fake.reports.map(({ phase }) => phase)).toEqual([ReportTurn_Phase.STARTED, ReportTurn_Phase.ENDED]);
+      expect(fake.persistedInputs.has("hello")).toBe(true);
       expect(fake.released).toEqual([ReleaseLease_Reason.IDLE]);
       expect(await done).toBe(0);
     }

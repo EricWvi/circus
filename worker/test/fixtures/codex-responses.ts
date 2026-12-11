@@ -3,14 +3,14 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 // The loopback Responses SSE fixture from the exec-server spike.
-type Item = { type: string; call_id?: string; role?: string; content?: Array<{ text?: string }>; output?: unknown };
-type Request = { input: Item[]; tools: unknown[] };
+type Item = { type: string; call_id?: string; role?: string; content?: Array<{ text?: string }>; output?: unknown; encrypted_content?: string };
+type Request = { input: Item[]; tools?: unknown[]; prompt_cache_key?: string };
 
 export const customCall = (callId: string, input: string) => ({
   type: "custom_tool_call", call_id: callId, name: "exec", input,
 });
 
-export async function responses(responder: (payload: Request) => object | undefined) {
+export async function responses(responder: (payload: Request) => object | object[] | undefined) {
   const requests: Request[] = [];
   const server = createServer(async (req, res) => {
     if (req.method !== "POST" || req.url !== "/v1/responses") {
@@ -32,7 +32,7 @@ export async function responses(responder: (payload: Request) => object | undefi
     }
     const events = [
       { type: "response.created", response: { id } },
-      { type: "response.output_item.done", item },
+      ...(Array.isArray(item) ? item : [item]).map((item) => ({ type: "response.output_item.done", item })),
       { type: "response.completed", response: { id, usage: {
         input_tokens: 16, input_tokens_details: { cached_tokens: 0 },
         output_tokens: 5, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 21,

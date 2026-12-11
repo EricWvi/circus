@@ -234,7 +234,7 @@ enabled = false
 	wait(t, agentWait, func() bool { return len(h.turns()) != 0 })
 	h.completed(1)
 	state := h.agent.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if state.GetConfig().GetLocal() != local || state.GetPinnedWorkerId() != workerID ||
+	if state.GetConfig().GetLocal() != local || state.GetPinnedWorkerId() != "" || state.GetLeaseWorkerId() != workerID ||
 		state.GetConfig().GetAgent() != pb.AgentKind_AGENT_KIND_CODEX {
 		t.Fatalf("Codex agent placement: %v", state)
 	}
@@ -448,7 +448,8 @@ func TestNativeCodexRemoteAgent(t *testing.T) {
 		after, err := h.h.st.GetSession(h.ctx, h.agent.id, time.Now().UnixMilli())
 		must(t, err)
 		if before.CodexThreadID == "" || before.CodexThreadID != after.CodexThreadID ||
-			before.PinnedWorkerID != h.h.worker.PrincipalID || before.PinnedWorkerID != after.PinnedWorkerID {
+			after.PinnedWorkerID != "" || before.LastLeaseWorkerID != h.h.worker.PrincipalID ||
+			before.LastLeaseWorkerID != after.LastLeaseWorkerID || before.LastLeaseProviderID != after.LastLeaseProviderID {
 			t.Fatalf("worker restart changed thread or placement: before %v, after %v", before, after)
 		}
 		if got := h.daemonNPM.Gets(); got != 1 {

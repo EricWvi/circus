@@ -179,3 +179,49 @@ the SDK and of Claude Code between the two versions.
    using a session.
 8. Note the findings (new features, changed semantics, follow-up work) in
    the commit or the change's description.
+
+# Upgrading Codex
+
+The worker pins `@openai/codex` in `worker/package.json` and drives
+`codex app-server` (generated protocol types in
+`worker/src/codex/protocol/`). Besides regenerating the protocol and
+running the Codex tests, check what the worker relies on in Codex's local
+thread store, because none of it is a public interface:
+
+- **Rollout files.** The worker uploads each session's rollout
+  (`CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`)
+  line by line and rebuilds it on another worker or provider
+  (`worker/src/runner/codex-rollout.ts`). Check in the Codex source that
+  the file name scheme, the `session_meta` first line, and append-only
+  writing for every app-server method the worker uses (thread start and
+  resume, turn start, steer, interrupt, compaction, settings updates) are
+  unchanged, and whether a new feature rewrites, moves or compresses
+  rollouts (`local_thread_store_compression`, off by default in 0.172.0,
+  turns cold rollouts into `.zst` files). Check that paginated rollouts
+  still record completed user items as `event_msg` / `item_completed`
+  with the `UserMessage` item's `client_id`. The worker uses this exact
+  record to mark the input persisted after the append is acknowledged.
+- **History projection.** Before replacing a rollout, the worker deletes
+  the thread's rows in `thread_history_1.sqlite` (tables `thread_items`,
+  `thread_realtime_items`, `thread_turns`,
+  `thread_history_projection_state`), because Codex keeps byte offsets
+  into the old file. Public `thread/delete` can delete a spawned subtree
+  and rejects attached or referenced threads, so it is unsuitable for
+  replacing this one projection. The worker checks `_sqlx_migrations`
+  for the expected version (9 in 0.172.0) and requires every table in the
+  cleanup transaction. A fresh home may have no projection database yet.
+  Check the database filename, location, migrations and cleanup tables
+  in `codex-rollout.ts` against the new Codex source before raising the
+  expected version. Also check the `state_5.sqlite` path lookup used
+  when `thread/read` cannot parse the local metadata. Run the real-binary
+  rollout test (`worker/test/codex-rollout.test.ts`) including a resume
+  by ID after replacement and `thread/turns/list`.
+- **Provider name.** A resumed thread uses the `model_provider` name saved
+  in its rollout; every managed `CODEX_HOME` must define the same name.
+- **Native subagents.** Circus disables the V1 fallback, the explicit V2
+  override, and model-selected backends at app-server launch. Check that
+  `features.multi_agent=false`, `features.multi_agent_v2=false`, and
+  `agents.enabled=false` still remove the native collaboration tools.
+  Review the feature definitions, tool registration, and fork RPCs for new
+  model-accessible ways to spawn subagents or fork threads. Run the
+  Responses fixture checks for fresh and resumed local and remote sessions.

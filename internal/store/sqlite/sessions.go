@@ -61,7 +61,7 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 const sessionCols = `name, parent_session_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
 	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, default_device_id, model, permission_mode,
-	pinned_worker_id, pinned_provider_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
+	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
 	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, pin_derived, effort, agent, ` + workspaceBlocked + `,
@@ -70,7 +70,10 @@ const sessionCols = `name, parent_session_id, agent_path, agent_branch,
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
 		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''),
 	COALESCE((SELECT l.holder_worker_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.provider_id <> '' AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
+		AND l.provider_id <> '' AND l.expires_at > ?1), ''),
+	COALESCE((SELECT COALESCE(l.provider_id, l.released_provider_id) FROM session_leases l WHERE l.session_id = sessions.session_id AND sessions.agent = 'codex'), ''),
+	COALESCE((SELECT COALESCE(l.holder_worker_id, l.released_worker_id) FROM session_leases l WHERE l.session_id = sessions.session_id AND sessions.agent = 'codex'), ''),
+	initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -83,13 +86,14 @@ func scanSession(s scanner) (store.Session, error) {
 	err := s.Scan(&x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.Branch,
 		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
 		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DefaultDeviceID, nullStr{&x.Model},
-		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.PinnedProviderID, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
+		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.LeaseWorkerID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
+		&x.LeaseProviderID, &x.LeaseWorkerID, &x.LastLeaseProviderID, &x.LastLeaseWorkerID,
+		&x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
 		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
 		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
 		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
@@ -970,7 +974,8 @@ const inputInTranscript = `(EXISTS (SELECT 1 FROM transcript_entries t
 func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.LeaseLoss, error) {
 	loss := store.LeaseLoss{Released: l}
 	if _, err := o.exec(ctx, `UPDATE session_leases SET holder_worker_id = NULL, holder_boot_id = NULL,
-		holder_conn_id = NULL, acquired_at = NULL, expires_at = NULL, provider_id = NULL, provider_credential_version = 0, keepalive_only = 0, released_worker_id = ?, released_boot_id = ?
+		holder_conn_id = NULL, acquired_at = NULL, expires_at = NULL, released_provider_id = provider_id,
+		provider_id = NULL, provider_credential_version = 0, keepalive_only = 0, released_worker_id = ?, released_boot_id = ?
 		WHERE session_id = ?`, l.WorkerID, l.BootID, l.SessionID); err != nil {
 		return loss, err
 	}
@@ -1067,11 +1072,6 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		if err != nil {
 			return err
 		}
-		if s.Agent == store.AgentCodex {
-			if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
-				return store.ErrProviderUnavailable
-			}
-		}
 		if s.Local && (s.Agent == store.AgentCodex || s.ParentSessionID != "") {
 			var local bool
 			if err := tx.q.QueryRow(ctx, `SELECT EXISTS (
@@ -1131,7 +1131,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 				return store.ErrLeaseHeld
 			}
 		}
-		if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
+		if s.Agent != store.AgentCodex && s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
 			return fmt.Errorf("%w: session is pinned to another worker", store.ErrLeaseHeld)
 		}
 		if l.Live(r.Now) && !own {
@@ -1157,12 +1157,6 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			user_display_name = (SELECT display_name FROM users WHERE id = ?) WHERE session_id = ?`,
 			r.WorkerID, r.BootID, r.ConnID, r.Now, r.ExpiresAt, provider, credentialVersion, r.KeepaliveOnly, r.KeepaliveOnly, s.UserID, r.SessionID); err != nil {
 			return err
-		}
-		if s.Agent == store.AgentCodex && s.PinnedProviderID == "" {
-			if _, err := tx.exec(ctx, `UPDATE sessions SET pinned_worker_id = ?, pinned_provider_id = ?, pin_derived = 1 WHERE session_id = ?`,
-				r.WorkerID, provider, s.ID); err != nil {
-				return err
-			}
 		}
 		if !r.KeepaliveOnly {
 			if _, err := tx.exec(ctx, `UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
@@ -1195,9 +1189,6 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	}
 	if id == "" {
 		return "", 0, fmt.Errorf("%w: worker %q, agent %s", store.ErrNoProvider, r.WorkerID, s.Agent)
-	}
-	if s.PinnedProviderID != "" && s.PinnedProviderID != id {
-		return "", 0, store.ErrNoProvider
 	}
 	p, err := scanProvider(o.q.QueryRow(ctx, providerQuery+` AND p.id = ?3`, r.Now, s.UserID, id))
 	if isNotFound(err) {

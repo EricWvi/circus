@@ -238,8 +238,9 @@ type SessionOps interface {
 	// otherwise). A session with the same (ProjectID, ClientRequestID)
 	// returns its current row with Created false when the resolved
 	// LocationIndex, the requested worker (RequestedWorkerID), Model,
-	// Effort and PermissionMode match. Local requires PinnedWorkerID, and PinDerived
-	// requires Local (ErrInvalid).
+	// Effort and PermissionMode match. Local main sessions require
+	// PinnedWorkerID, and PinDerived requires Local (ErrInvalid).
+	// Codex sessions start as agents without a pin.
 	// ErrExists reports different creation settings or a unique-key conflict.
 	// Only a fresh session checks the cap (ErrLimit) and ownership of the
 	// default device and any pinned worker (ErrNotFound). Effort must be

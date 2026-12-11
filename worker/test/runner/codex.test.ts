@@ -8,7 +8,7 @@ import { FastState_State, InputPriority, SessionEvent_Kind as Kind, TurnOutcome 
 import {
   AcquireLeaseSchema, CallUpdateSchema, IssueReplySchema, LibraryReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
   SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Reject,
-  WorkerEvent_Nudge_Reason as Reason, WorkerEventSchema, type CallUpdate, type SubmitCall,
+  WorkerEvent_Nudge_Reason as Reason, WorkerEventSchema, TranscriptEntrySchema, type CallUpdate, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -24,6 +24,7 @@ import { agentLibraryPrompt } from "../../src/library/index.js";
 import { SessionPool } from "../../src/pool.js";
 import { spawnGuardedStdio } from "../../src/process.js";
 import { CodexSessionRunner, type CodexRunnerDeps } from "../../src/runner/codex.js";
+import { CODEX_ROLLOUT } from "../../src/runner/codex-rollout.js";
 import { EventPublisher } from "../../src/runner/events.js";
 import { SessionInputs } from "../../src/runner/inputs.js";
 import { ledgerPrompt } from "../../src/runner/ledger.js";
@@ -57,6 +58,13 @@ class Harness {
     this.link.lease.config!.model = "visible";
     this.link.lease.config!.effort = "high";
     this.link.lease.state!.codexThreadId = threadId;
+    if (threadId && mode !== "thread-lost") {
+      this.link.transcripts.set(CODEX_ROLLOUT, { seq: 0n, epoch: 0n, uuids: new Set(), entries: [
+        create(TranscriptEntrySchema, { json: JSON.stringify({
+          type: "session_meta", payload: { id: threadId, timestamp: "2026-12-01T12:00:00.000Z" },
+        }) }),
+      ] });
+    }
     this.link.lease.identity = create(SessionReply_IdentitySchema, {
       sessionName: "agent", userName: "user", parentSessionName: "parent",
     });
@@ -108,7 +116,8 @@ class Harness {
 
   get client(): AppServerClient { return this.clients.at(-1)!; }
   get threadId(): string {
-    return this.link.ops("patchState").find((patch) => patch.codexThreadId)?.codexThreadId ?? this.link.lease.state!.codexThreadId;
+    return this.link.ops("patchState").findLast((patch) => patch.codexThreadId)?.codexThreadId ||
+      this.link.lease.state!.codexThreadId || this.messages("turn/start").at(-1)?.params.threadId;
   }
   get ended() { return this.link.reports.filter((report) => report.phase === Phase.ENDED); }
   get results() { return this.link.events.filter((event) => event.kind === Kind.RESULT).map((event) => event.payload); }
@@ -121,7 +130,7 @@ class Harness {
   }
 }
 
-test("the pool selects Codex and acknowledges the new thread ID before starting the first input", async (t) => {
+test("the pool selects Codex and registers the new thread after its first rollout append", async (t) => {
   const h = new Harness(t);
   const patchSeen = Promise.withResolvers<void>();
   const patchAck = Promise.withResolvers<void>();
@@ -142,8 +151,10 @@ test("the pool selects Codex and acknowledges the new thread ID before starting 
   h.input("first");
   pool.hint(create(WorkerEventSchema, { event: { case: "offer", value: { sessionId: h.link.sessionId } } }));
   await patchSeen.promise;
-  expect(h.messages("turn/start")).toHaveLength(0);
-  expect(h.link.reports).toHaveLength(0);
+  expect(h.messages("turn/start")).toHaveLength(1);
+  expect(h.link.reports.map(({ phase }) => phase)).toEqual([Phase.STARTED]);
+  expect(h.link.entries(CODEX_ROLLOUT)[0]?.type).toBe("session_meta");
+  expect(h.link.persistedInputs.size).toBe(0);
   expect(h.link.ops("getLaunchEnv")).toMatchObject([{ providerId: "" }]);
   expect(h.acquire).toHaveBeenCalledWith(expect.objectContaining({ providerId: "provider" }), expect.any(AbortSignal));
   patchAck.resolve();
@@ -355,7 +366,8 @@ test("resume unarchives and waits for an unloading thread, then reuses its store
   await h.start();
   expect(await h.waitForMethod("turn/start")).toMatchObject({ threadId: "existing" });
   expect(h.messages().filter(({ method }) => method.startsWith("thread/")).map(({ method }) => method)).toEqual([
-    "thread/resume", "thread/unarchive", "thread/resume", "thread/resume", "thread/turns/list",
+    "thread/unsubscribe", "thread/read", "thread/resume", "thread/unarchive", "thread/resume",
+    "thread/resume", "thread/turns/list",
   ]);
   expect(h.link.ops("patchState").some(({ codexThreadId }) => codexThreadId !== undefined)).toBe(false);
 });
@@ -372,9 +384,51 @@ test("a missing rollout flushes the error and releases with the recorded thread 
   expect(h.messages("thread/start")).toEqual([]);
 });
 
+test.for([false, true])("a lost first append acknowledgement leaves the thread ID unregistered (committed=%s)", async (committed, t) => {
+  const h = new Harness(t);
+  const appended = Promise.withResolvers<void>();
+  const replyAppend = Promise.withResolvers<void>();
+  h.link.interceptors.push(async (call) => {
+    if (call.epoch !== 1n || call.op.case !== "appendTranscript") return;
+    const response = committed ? h.link.handle(call) : reply({ case: "fenced", value: { epoch: 2n } });
+    appended.resolve();
+    await replyAppend.promise;
+    return response;
+  });
+  h.input("first");
+  const first = await h.start();
+  try {
+    const abandoned = (await h.waitForMethod("turn/start")).threadId;
+    await appended.promise;
+    expect(h.link.ops("patchState")).toEqual([]);
+    expect(h.link.lease.state!.codexThreadId).toBe("");
+    first.lose("lost before first append acknowledgement");
+    expect(await h.done).toBe("lost");
+    replyAppend.resolve();
+    h.link.turns.clear();
+    await h.start();
+    const next = await h.waitForMethod("turn/start", 2);
+    expect(next.threadId).not.toBe(abandoned);
+    expect(next.clientUserMessageId).toBe("first");
+    await h.finish();
+    await waitFor(() => h.ended.length === 1, "replacement turn ended");
+    h.link.lease.state!.codexThreadId = next.threadId;
+    h.runner!.shutdown();
+    expect(await h.done).toBe("released");
+    h.link.turns.clear();
+    h.input("after");
+    await h.start();
+    expect(await h.waitForMethod("turn/start", 3)).toMatchObject({ threadId: next.threadId, clientUserMessageId: "after" });
+    expect(h.link.released).toEqual([Release.IDLE]);
+  } finally {
+    replyAppend.resolve();
+  }
+});
+
 test("notes and NORMAL steers join the current turn and mark the matching inputs persisted", async (t) => {
   const h = new Harness(t, "response-first");
   h.link.lease.recovery!.previousTurnInterrupted = true;
+  h.link.lease.transcriptGapTurnNo = 42n;
   h.input("first");
   await h.start();
   const started = await h.waitForMethod("turn/start");
@@ -385,15 +439,15 @@ test("notes and NORMAL steers join the current turn and mark the matching inputs
     threadId: h.threadId, expectedTurnId: expect.any(String), clientUserMessageId: 'circus-inputs:["note","steered"]',
     input: [{ text: "ledger update" }, { text: "steered" }],
   });
-  await waitFor(() => h.link.persistedInputs.size === 3, "persistence patches");
-  expect(h.link.ops("patchState").filter(({ persisted }) => persisted).map(({ persisted }) => persisted!.inputIds)).toEqual([
-    ["first"], ["note", "steered"],
-  ]);
+  await waitFor(() => h.link.persistedInputs.size === 3, "prompt and steer patched during the active turn");
+  expect(h.ended).toEqual([]);
+  expect(h.link.ops("patchState").flatMap(({ persisted }) => persisted?.inputIds ?? [])).toEqual(["first", "note", "steered"]);
   await h.finish();
   await waitFor(() => h.ended.length === 1, "one turn ended");
+  expect(h.ended[0].persisted?.gapNoticeTurnNo).toBe(42n);
   expect(h.link.reports.map(({ phase }) => phase)).toEqual([Phase.STARTED, Phase.ENDED]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.USER).map(({ payload }) => payload)).toMatchObject([
-    { circus_note: "previous_turn_interrupted" }, { uuid: "first" },
+    { circus_note: "history_missing" }, { circus_note: "previous_turn_interrupted" }, { uuid: "first" },
     { uuid: "note", circus_note: "ledger_merged" }, { uuid: "steered" },
   ]);
 });
@@ -592,22 +646,22 @@ test("steer acknowledgement without a recorded userMessage leads to one redelive
   h.input("first");
   await h.start();
   await h.waitForMethod("turn/start");
-  await waitFor(() => h.link.persistedInputs.has("first"), "initial input persisted");
   h.input("steered");
   await h.waitForMethod("turn/steer");
   await h.client.request("test/ping"); // The steer ACK has been read.
   expect(h.link.persistedInputs.has("steered")).toBe(false);
   await h.finish({ items: [] });
   expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ clientUserMessageId: "steered" });
-  await waitFor(() => h.link.persistedInputs.has("steered"), "redelivery recorded");
+  expect(h.link.persistedInputs).toEqual(new Set(["first"]));
   await h.finish();
   await waitFor(() => h.ended.length === 2, "redelivery ended");
+  expect(h.link.persistedInputs.has("steered")).toBe(true);
   expect(h.link.events.filter(({ kind, payload }) => kind === Kind.USER && payload.uuid === "steered")).toHaveLength(1);
   expect(h.messages("turn/steer")).toHaveLength(1);
   expect(h.messages("turn/start")).toHaveLength(2);
 });
 
-test("a separately recorded steer is persisted before the native turn completes", async (t) => {
+test("a separately recorded steer frees input capacity before the native turn completes", async (t) => {
   const h = new Harness(t, "steer-deferred");
   h.input("first");
   await h.start();
@@ -617,10 +671,11 @@ test("a separately recorded steer is persisted before the native turn completes"
   await h.client.request("test/ping");
   expect(h.link.persistedInputs.has("steered")).toBe(false);
   await h.client.request("test/recordSteer", { clientUserMessageId: "steered" });
-  await waitFor(() => h.link.persistedInputs.has("steered"), "steer persisted before completion");
+  await waitFor(() => h.link.persistedInputs.has("steered"), "steer line acknowledged and input patched");
   expect(h.ended).toEqual([]);
   await h.finish({ items: [] });
   await waitFor(() => h.ended.length === 1, "turn ended");
+  expect(h.link.persistedInputs.has("steered")).toBe(true);
 });
 
 test("a rejected steer waits for turn reconciliation while a fresh input can still steer", async (t) => {
@@ -815,7 +870,7 @@ test("durable items wait for backpressure and fit the serialized budget includin
   h.input("first");
   await h.start();
   await h.waitForMethod("turn/start");
-  await waitFor(() => h.link.persistedInputs.has("first"), "first prompt recorded");
+  await waitFor(() => h.link.events.some(({ payload }) => payload.uuid === "first"), "first prompt published");
   const { turn } = await h.client.request<{ turn: { id: string } }>("test/activeTurn", { threadId: h.threadId });
   const allow = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
@@ -863,8 +918,8 @@ test("a congested turn drops deltas and fails while a second session on the same
   const healthy = new Harness(t, undefined, "", { codexProcesses: { acquire: congested.acquire } }, "healthy");
   congested.input("congested");
   await congested.start();
-  await congested.waitForMethod("turn/start");
-  await waitFor(() => congested.link.persistedInputs.has("congested"), "congested turn prompt persisted");
+  const { threadId: congestedId } = await congested.waitForMethod("turn/start");
+  await waitFor(() => congested.link.events.some(({ payload }) => payload.uuid === "congested"), "congested prompt published");
   const client = congested.client;
   const allow = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
@@ -875,18 +930,21 @@ test("a congested turn drops deltas and fails while a second session on the same
     return allow.promise;
   });
   try {
-    const flood = client.request("test/floodEvents", { threadId: congested.threadId });
+    const flood = client.request("test/floodEvents", { threadId: congestedId });
     await entered.promise;
     await flood;
-    expect(await congested.waitForMethod("turn/interrupt")).toMatchObject({ threadId: congested.threadId });
+    expect(await congested.waitForMethod("turn/interrupt")).toMatchObject({ threadId: congestedId });
     expect(congested.ended).toEqual([]);
     healthy.input("healthy");
     await healthy.start();
-    expect(await congested.waitForMethod("turn/start", 2)).toMatchObject({ threadId: healthy.threadId, clientUserMessageId: "healthy" });
+    const healthyStart = await congested.waitForMethod("turn/start", 2);
+    expect(healthyStart).toMatchObject({ clientUserMessageId: "healthy" });
+    expect(healthyStart.threadId).not.toBe(congestedId);
     expect(congested.clients).toEqual([client, client]);
     await expect(client.request("test/ping")).resolves.toMatchObject({ initialized: true });
-    await client.request("test/finish", { threadId: healthy.threadId });
+    await client.request("test/finish", { threadId: healthyStart.threadId });
     await waitFor(() => healthy.ended.length === 1, "healthy turn completed while congestion remained");
+    expect(healthy.threadId).toBe(healthyStart.threadId);
     expect(healthy.ended[0].outcome).toBe(TurnOutcome.COMPLETED);
     expect(congested.ended).toEqual([]);
     allow.resolve();
@@ -916,7 +974,7 @@ test("the early delta buffer drops excess text while retaining the completed ite
   expect(h.link.events.filter(({ kind }) => kind === Kind.CODEX_ITEM)).toMatchObject([{ payload: final }]);
 });
 
-test("persisted inputs are forgotten only after the patch is acknowledged", async (t) => {
+test("persisted inputs are forgotten only after PatchSessionState is acknowledged", async (t) => {
   const forget = vi.spyOn(SessionInputs.prototype, "forget");
   const ack = Promise.withResolvers<void>();
   const patch = Promise.withResolvers<void>();
@@ -930,7 +988,9 @@ test("persisted inputs are forgotten only after the patch is acknowledged", asyn
   try {
     h.input("first");
     await h.start();
+    await h.waitForMethod("turn/start");
     await patch.promise;
+    expect(h.ended).toEqual([]);
     expect(forget).not.toHaveBeenCalledWith("first");
     ack.resolve();
     await waitFor(() => forget.mock.calls.some(([id]) => id === "first"), "local persistence entry forgotten");
@@ -1054,3 +1114,127 @@ test("HTTP MCP routes tool calls by token; lease loss unregisters and stops only
   await expect(shared.client.request("test/ping")).resolves.toMatchObject({ initialized: true });
   expect(await second.callTool({ name: "issue_brief" })).toMatchObject({ content: [{ type: "text", text: "other lease" }] });
 });
+
+test("the final rollout append must be acknowledged before ENDED and shutdown writes before release", async (t) => {
+  const h = new Harness(t, "hold-unsubscribe");
+  const gate = Promise.withResolvers<void>();
+  const closing = Promise.withResolvers<void>();
+  const shutdownAppend = Promise.withResolvers<void>();
+  const running = await h.start();
+  h.input("first");
+  await h.waitForMethod("turn/start");
+  h.link.interceptors.push(async ({ op }) => {
+    if (op.case === "appendTranscript" && op.value.entries.some(({ json }) => JSON.parse(json).type === "turn_completed")) {
+      await gate.promise;
+    }
+    if (op.case === "appendTranscript" && op.value.entries.some(({ json }) => JSON.parse(json).type === "shutdown")) {
+      shutdownAppend.resolve();
+      await closing.promise;
+    }
+  });
+  try {
+    await waitFor(() => h.link.persistedInputs.has("first"), "first input acknowledged during the turn");
+    await h.finish();
+    await waitFor(() => h.link.ops("appendTranscript").some(({ entries }) =>
+      entries.some(({ json }) => JSON.parse(json).type === "turn_completed")), "final append sent");
+    expect(h.ended).toEqual([]);
+    expect(h.link.persistedInputs).toEqual(new Set(["first"]));
+    gate.resolve();
+    await waitFor(() => h.ended.length === 1, "ENDED after append acknowledgement");
+    running.shutdown();
+    await h.waitForMethod("thread/unsubscribe");
+    await h.client.request("test/replyUnsubscribe", { close: false });
+    expect(h.link.released).toEqual([]);
+    await h.client.request("test/closeThread", { threadId: h.threadId });
+    await shutdownAppend.promise;
+    expect(h.link.released).toEqual([]);
+    closing.resolve();
+    expect(await h.done).toBe("released");
+    const appended = h.link.indexOf(({ op }) => op.case === "appendTranscript" &&
+      op.value.entries.some(({ json }) => JSON.parse(json).type === "shutdown"));
+    expect(appended).toBeGreaterThan(-1);
+    expect(appended).toBeLessThan(h.link.indexOf(({ op }) => op.case === "releaseLease"));
+  } finally {
+    gate.resolve();
+    closing.resolve();
+  }
+});
+
+test("a thread close timeout releases and defers rebuild without retiring the shared app-server", async (t) => {
+  const h = new Harness(t, "hold-unsubscribe", "", { abortGraceMs: 200 });
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first turn ended");
+  h.link.lease.state!.codexThreadId = h.threadId;
+  const shared = h.client;
+  h.runner!.shutdown();
+  await h.waitForMethod("thread/unsubscribe");
+  await shared.request("test/replyUnsubscribe", { close: false });
+  expect(await h.done).toBe("released");
+  expect(shared.retired).toBeUndefined();
+
+  h.link.turns.clear();
+  h.input("pending");
+  await h.start();
+  await h.waitForMethod("thread/unsubscribe", 2);
+  await shared.request("test/replyUnsubscribe", { close: false });
+  expect(await h.done).toBe("released");
+  expect(h.messages("thread/resume")).toEqual([]);
+  expect(h.link.released).toEqual([Release.IDLE, Release.IDLE]);
+  expect(h.log.lines.filter(({ message }) => message === "Codex thread still loaded after unsubscribe")).toHaveLength(2);
+  await expect(shared.request("test/ping")).resolves.toMatchObject({ initialized: true });
+  await shared.request("test/closeThread", { threadId: h.threadId });
+  await h.start();
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ threadId: h.threadId, clientUserMessageId: "pending" });
+  expect(h.client).toBe(shared);
+});
+
+test.for([Reject.INVALID, Reject.TRANSCRIPT_FULL, "fenced", "transient"] as const)(
+  "the rollout mirror handles %s without reporting a successful turn", async (failure, t) => {
+    const h = new Harness(t, undefined, "", { appendBudgetMs: 60 });
+    h.link.lease.transcriptGapTurnNo = 42n;
+    const appends: Array<{ seq: bigint; lines: string[] }> = [];
+    let failed = false;
+    h.link.interceptors.push(({ op }) => {
+      if (op.case !== "appendTranscript") return;
+      appends.push({ seq: op.value.batchSeq, lines: op.value.entries.map(({ json }) => json) });
+      if (failure === "transient") {
+        if (appends.length === 1) return rejected(Reject.STORE_UNAVAILABLE);
+        return;
+      }
+      if (failed) throw new Error("unexpected append after refusal");
+      failed = true;
+      if (failure === "fenced") return reply({ case: "fenced", value: { epoch: 99n } });
+      return rejected(failure);
+    });
+    h.input("first");
+    await h.start();
+    await h.waitForMethod("turn/start");
+    await h.finish();
+    if (failure === "transient") {
+      expect(await h.done).toBe("failed");
+      expect(appends).toEqual([appends[0], appends[0]]);
+      expect(h.ended).toMatchObject([{ outcome: TurnOutcome.ERROR, transcriptIncomplete: true }]);
+      expect(h.ended[0].persisted).toBeUndefined();
+      expect(h.link.repaired).toBe(1);
+      expect(h.link.persistedInputs).toEqual(new Set(["first"]));
+      const marked = h.link.indexOf(({ op }) => op.case === "patchState" && op.value.persisted?.gapNoticeTurnNo === 42n);
+      expect(marked).toBeGreaterThan(-1);
+      expect(marked).toBeLessThan(h.link.indexOf(({ op }) => op.case === "transcriptRepaired"));
+      return;
+    }
+    expect(await h.done).toBe(failure === "fenced" ? "lost" : failure === Reject.TRANSCRIPT_FULL ? "released" : "failed");
+    if (failure === Reject.INVALID) {
+      expect(h.ended).toMatchObject([{ outcome: TurnOutcome.ERROR, transcriptIncomplete: true }]);
+      expect(h.ended[0].persisted).toBeUndefined();
+      expect(h.link.released).toEqual([Release.ERROR]);
+      expect(h.link.repaired).toBe(0);
+    } else {
+      expect(h.ended).toEqual([]);
+      expect(h.link.released).toEqual(failure === "fenced" ? [] : [Release.RELEASED]);
+    }
+    expect(h.link.persistedInputs.size).toBe(0);
+  },
+);

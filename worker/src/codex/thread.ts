@@ -35,7 +35,25 @@ export function threadParams(cwd: string, model: string, effort: string, service
 
 export function missingRollout(error: unknown): boolean {
   return error instanceof AppServerRpcError &&
-    error.matches(/\b(?:no rollout found for thread|thread not found|unknown thread)\b|\bthread \S+ (?:was not found|not found|does not exist)\b/i);
+    error.matches(/\b(?:no rollout found for thread|thread not found|thread not loaded|unknown thread)\b|\bthread \S+ (?:was not found|not found|does not exist)\b/i);
+}
+
+/** Unsubscribe is an acknowledgement of the request, not of writer shutdown. */
+export async function unloadThread(client: AppServerClient, threadId: string, signal: AbortSignal, ms = INTERRUPT_MS): Promise<boolean> {
+  const closed = Promise.withResolvers<void>();
+  const off = client.onThreadNotification(threadId, ({ method }) => {
+    if (method === "thread/closed") closed.resolve();
+  });
+  try {
+    const { status } = await client.request("thread/unsubscribe", { threadId });
+    if (status === "notLoaded") return true;
+    let unloaded = false;
+    await waitForStop(closed.promise.then(() => { unloaded = true; }), signal, ms);
+    signal.throwIfAborted();
+    return unloaded;
+  } finally {
+    off();
+  }
 }
 
 export function steerTurnEnded(error: unknown): boolean {

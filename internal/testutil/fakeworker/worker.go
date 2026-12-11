@@ -197,6 +197,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	if o.EnableCodex {
 		w.codexAccounts = make(map[string]bool)
+		w.codexRollouts = make(map[codexRolloutKey][]string)
 		w.tunnels = make(map[string]*fakeTunnel)
 	}
 	defer w.agents.Wait()
@@ -229,6 +230,8 @@ type worker struct {
 	agents sync.WaitGroup
 	// Accounts survive reconnect; only the current Codex loop accesses them.
 	codexAccounts map[string]bool
+	// codexRollouts holds local rollout lines by provider and thread; mu held.
+	codexRollouts map[codexRolloutKey][]string
 	tunnels       map[string]*fakeTunnel
 }
 

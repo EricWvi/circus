@@ -170,5 +170,7 @@ already running slows down and its timing-sensitive tests get flakier.
 - [internal/controlplane/calls/DESIGN.md](../internal/controlplane/calls/DESIGN.md):
   call routing invariants, backpressure and capacity planning.
 - [docs/agents/sdk-upgrade.md](agents/sdk-upgrade.md): upgrading the Claude
-  Agent SDK.
+  Agent SDK and Codex.
+- [docs/agents/new-agent-checklist.md](agents/new-agent-checklist.md): what a
+  new agent kind has to support.
 - [tools/mutate/README.md](../tools/mutate/README.md): the mutation driver.

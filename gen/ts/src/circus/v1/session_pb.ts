@@ -80,12 +80,11 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
    * file and shell tools run through device calls, and a client pin, if any,
    * limits scheduling. A Codex agent selects local mode if an eligible
    * worker of the user offers the chosen provider on the device's machine
-   * at creation. Otherwise it selects remote mode and can lease to any
-   * eligible worker offering that provider. A ChatGPT-login provider uses
-   * only its bound worker and selects local mode exactly when that worker
-   * shares the device's machine. The first lease pins the Codex agent to
-   * its worker in either mode. Remote Codex uses the daemon's native
-   * exec-server tunnel on the default device.
+   * at creation. Otherwise it selects remote mode. A ChatGPT-login
+   * provider uses only its bound worker. In either mode later leases
+   * prefer the last worker and provider while they can serve the session
+   * and the provider has enough quota. Remote Codex uses the daemon's
+   * native exec-server tunnel on the default device.
    *
    * @generated from field: bool local = 5;
    */
@@ -222,12 +221,7 @@ export type Session = Message<"circus.v1.Session"> & {
   /**
    * Limits scheduling to this worker. Empty permits scheduling on eligible
    * workers of the user under SessionConfig.local and the provider's
-   * placement rules. The first Codex lease fixes this field for all later
-   * acquisitions, and with it the lease's provider (the thread's rollout
-   * lives under that provider's CODEX_HOME): while the pinned worker uses
-   * another Codex provider the session queues with QUEUE_REASON_NO_PROVIDER. Its rollout stays on that worker, including across
-   * restarts. If the recorded thread's rollout is lost, the agent becomes
-   * read-only (ReleaseLease.REASON_CODEX_THREAD_LOST).
+   * placement rules. Empty for Codex agents.
    *
    * @generated from field: string pinned_worker_id = 9;
    */
@@ -583,8 +577,8 @@ export type AgentInfo = Message<"circus.v1.AgentInfo"> & {
   fast?: FastState | undefined;
 
   /**
-   * The worker found the stored Codex thread's rollout missing and released
-   * the lease with REASON_CODEX_THREAD_LOST. The agent is READ_ONLY.
+   * The Codex thread's rollout was absent from the worker and transcript
+   * store. A REASON_CODEX_THREAD_LOST release made the agent READ_ONLY.
    *
    * @generated from field: bool codex_thread_lost = 10;
    */
@@ -2261,7 +2255,7 @@ export enum QueueReason {
 
   /**
    * A worker that may run it is online with the agent installed, but none
-   * has chosen a provider for that agent (SetWorkerAgentProvider).
+   * has an available provider for that agent (SetWorkerAgentProvider).
    *
    * @generated from enum value: QUEUE_REASON_NO_PROVIDER = 7;
    */

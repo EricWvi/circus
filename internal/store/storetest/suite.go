@@ -108,6 +108,7 @@ func Run(t *testing.T, b Backend) {
 		{"ProviderBounds", testProviderBounds},
 		{"ProviderOAuth", testProviderOAuth},
 		{"CodexProviders", testCodexProviders},
+		{"CodexLeaseRollout", testCodexLeaseRollout},
 		{"ProviderReports", testProviderReports},
 		{"ProviderQuotaLeaseGate", testProviderQuotaLeaseGate},
 		{"WorkerProviderModels", testWorkerProviderModels},

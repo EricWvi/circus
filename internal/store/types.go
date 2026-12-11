@@ -993,6 +993,10 @@ type Session struct {
 	LeaseProviderID string
 	// LeaseWorkerID is the holder of the same live lease.
 	LeaseWorkerID string
+	// LastLeaseProviderID and LastLeaseWorkerID identify the latest Codex
+	// lease, including after it expires or is released.
+	LastLeaseProviderID string
+	LastLeaseWorkerID   string
 	// ClaudeSessionID is the CLI's session id, generated at creation.
 	// Unique.
 	ClaudeSessionID string
@@ -1008,17 +1012,14 @@ type Session struct {
 	Effort         string
 	Fast           bool   // requested at agent creation and never changed
 	PermissionMode string // at most MaxIDBytes
-	// PinnedWorkerID, when set, is the only worker that may hold the lease.
+	// PinnedWorkerID, when set, limits a Claude Code session to one worker.
 	PinnedWorkerID string
-	// PinnedProviderID identifies the provider that owns a Codex agent's thread.
-	PinnedProviderID string
 	// PinDerived: the control plane chose PinnedWorkerID (a local session
 	// whose client asked for no worker), so the client's request named
 	// none. It requires Local.
 	PinDerived bool
 	// Local sessions run on the default device's machine. Claude Code pins
-	// its local worker during placement. Codex pins its worker during the
-	// first acquisition and retains that pin for every later lease.
+	// its local worker during placement.
 	Local bool
 	// Agent is the agent that runs the session, set at creation and never
 	// changed; CreateSession stores AgentClaudeCode for an empty one.

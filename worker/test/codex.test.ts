@@ -207,7 +207,11 @@ it("initializes once per process with an isolated home and performs ephemeral AP
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096", API_TIMEOUT_MS: "120000",
     CLAUDE_CODE_ENABLE_TASKS: "0", MCP_CONNECTION_NONBLOCKING: "1",
   });
-  expect(args).toEqual(["app-server", "-c", "thread_unload_delay_secs=0", "-c", 'cli_auth_credentials_store="ephemeral"']);
+  expect(args).toEqual([
+    "app-server", "-c", "thread_unload_delay_secs=0",
+    "-c", "agents.enabled=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
+    "-c", 'cli_auth_credentials_store="ephemeral"',
+  ]);
   expect(t.messages()).toEqual([
     { id: 1, method: "initialize", params: {
       clientInfo: { name: "circus", title: "Circus", version: "test" },
@@ -228,7 +232,10 @@ it("adds a remote environment only after API-key login completes and Codex has r
   // An in-process app-server keeps the ordering independent of process scheduling.
   const processes = new CodexProcesses({
     clientVersion: "test", executable: () => "/fixture/codex", env: { PATH: process.env.PATH, CIRCUS_HOME: join(root, "data") },
-    spawn: () => {
+    spawn: ({ args }) => {
+      expect(args).toEqual(expect.arrayContaining([
+        "agents.enabled=false", "features.multi_agent=false", "features.multi_agent_v2=false",
+      ]));
       const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
       const send = (message: object) => child.stdout.write(JSON.stringify(message) + "\n");
       createInterface({ input: child.stdin }).on("line", (line) => {

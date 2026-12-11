@@ -1649,8 +1649,7 @@ default device and prefers a worker on that machine that can run its
 kind, model and effort and has quota. If only a remote worker has quota,
 the agent runs remotely. When quota blocks all candidates, the agent
 waits in local mode if it has a local candidate. Capacity does not affect
-this choice. A ChatGPT login restricts placement to its bound worker. The
-first Codex lease pins its worker and provider in either mode. A SubmitCall
+this choice. A ChatGPT login restricts placement to its bound worker. A SubmitCall
 from a local session goes through the same fence and admission as any
 session call. Everything else in this
 contract (leases, fencing, transcript, events, inputs, turns, approvals,
@@ -1702,8 +1701,7 @@ pin. If quota blocks all otherwise usable providers, the entry reports the
 earliest reset across local and remote candidates and that provider's
 applying windows, plus the union of offered Codex efforts. If the link's
 reply byte limit is reached, the reply ends with the last whole entry that
-fits. The scheduler selects the provider for each lease subject to the
-Codex thread pin. The agent list
+fits. The scheduler selects the provider for each lease. The agent list
 shows the lease provider's name while the lease is live.
 
 `ProvidersWanted` follows `AgentsWanted` on Attach and repeats after
@@ -1895,16 +1893,19 @@ configuration version intact. Each Codex usage snapshot replaces the
 whole previous snapshot. Codex buckets currently apply to every model on
 the provider. A bucket at 100% can therefore block leases for other models.
 
-A Codex lease requires an assigned, installed worker and respects the
-session's pin once set. In local mode that worker must share the default
+A Codex lease requires an installed agent and an assigned provider on the
+worker. In local mode the worker must share the default
 device's machine. In remote mode the daemon must be online for a new lease,
 otherwise the agent queues with `DEVICE_OFFLINE`. Model and effort must be
 available in the worker's model report. ChatGPT also requires a `LOGGED_IN`
 confirmation from the bound worker's current attachment. Codex agents
-share the queue reasons and quota checks of main sessions. The first
-lease pins a Codex agent to its worker and provider. When that worker
-selects another provider, the agent queues with `NO_PROVIDER` until its
-thread's provider is selected again.
+share the queue reasons and quota checks of main sessions. Codex sessions
+prefer the exact worker and provider of their latest lease, without an
+expiry. The preference applies among candidates that can take an offer
+immediately. The scheduler uses ordinary quota and load ranking when the
+pair is unavailable or full, its provider is excluded by quota, or the
+highest applicable utilization exceeds 90%, including windows without a
+known reset time.
 
 ##### Remote Codex tunnel
 
@@ -2044,8 +2045,11 @@ disconnect note with that turn end.
 id before the first input. Repeating the id is idempotent. An explicit
 empty value, a different id or a write for another agent kind is invalid.
 `SessionState` returns it with the scalar fields, including on a lease.
-Codex stores its rollout on the worker. If the recorded thread cannot be
-resumed, a fenced `REASON_CODEX_THREAD_LOST` release sets the agent read-only
+Codex mirrors its rollout under the `codex-rollout` transcript subpath, one
+rollout line per `TranscriptEntry.json` with an empty `uuid`. A worker can
+rebuild the local file using `LoadTranscript` before resuming the thread.
+If neither the worker nor the transcript store has the recorded rollout,
+a fenced `REASON_CODEX_THREAD_LOST` release sets the agent read-only
 with `AgentInfo.codex_thread_lost` and a `KIND_SESSION_STATE` event with
 reason `codex_thread_lost`.
 
@@ -2377,7 +2381,7 @@ next.
 | Session op | Successful SessionReply | Rules |
 | --- | --- | --- |
 | AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED, READ_ONLY, DELETING and STORAGE_FULL as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one with exhausted quota for the model is PROVIDER_EXHAUSTED, and one at its cap is PROVIDER_FULL (nothing written) (Providers and the launch environment); a reattaching one is not gated. |
-| ReleaseLease | ok | Reason IDLE, RELEASED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
+| ReleaseLease | ok | Reason IDLE, RELEASED, ERROR, FENCED, PROVIDER or CODEX_THREAD_LOST (Codex only); relinquishes ownership; repeats as above. |
 | GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72: the credential's (`ANTHROPIC_*` for an API endpoint, `CLAUDE_CODE_OAUTH_TOKEN` for an OAuth token), then the custom ones. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
 | ListTranscriptKeys | transcript_keys | At most 1024 subpaths. |

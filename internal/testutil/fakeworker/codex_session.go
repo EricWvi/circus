@@ -1,6 +1,7 @@
 package fakeworker
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,16 +11,106 @@ import (
 	"github.com/google/uuid"
 )
 
-var errCodexThreadLost = errors.New("The local Codex thread history is missing.")
+const codexRolloutSubpath = "codex-rollout"
+
+var errCodexThreadLost = errors.New("The Codex rollout is missing from the worker and transcript store.")
+
+type codexRolloutKey struct{ provider, thread string }
+
+type codexRolloutLine struct {
+	ThreadID string `json:"thread_id"`
+	Sequence uint64 `json:"sequence"`
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+}
 
 func (s *session) startCodexThread(id string) error {
 	s.codexThreadID = id
-	if id != "" {
-		return nil
+	if id == "" {
+		s.codexThreadID = uuid.NewString()
+		if _, err := s.request(wc.Patch(s.id, s.epoch, &pb.PatchSessionState{CodexThreadId: &s.codexThreadID})); err != nil {
+			return err
+		}
+	} else if err := s.loadCodexRollout(); err != nil {
+		return err
 	}
-	s.codexThreadID = uuid.NewString()
-	_, err := s.request(wc.Patch(s.id, s.epoch, &pb.PatchSessionState{CodexThreadId: &s.codexThreadID}))
-	return err
+	s.saveLocalCodexRollout()
+	return nil
+}
+
+func (s *session) saveLocalCodexRollout() {
+	s.w.mu.Lock()
+	s.w.codexRollouts[codexRolloutKey{s.providerID, s.codexThreadID}] = s.codexRollout
+	s.w.mu.Unlock()
+}
+
+func (s *session) loadCodexRollout() error {
+	s.w.mu.Lock()
+	local, exists := s.w.codexRollouts[codexRolloutKey{s.providerID, s.codexThreadID}]
+	s.w.mu.Unlock()
+
+	var after uint64
+	for {
+		r, err := s.request(wc.Load(s.id, s.epoch, codexRolloutSubpath, after, 1<<20))
+		if err != nil {
+			return err
+		}
+		page := r.GetTranscriptPage()
+		if page == nil {
+			return fmt.Errorf("load Codex rollout: %v", r)
+		}
+		for _, entry := range page.GetEntries() {
+			var line codexRolloutLine
+			if err := json.Unmarshal([]byte(entry.GetJson()), &line); err != nil {
+				return fmt.Errorf("load Codex rollout line: %w", err)
+			}
+			if line.ThreadID != s.codexThreadID || line.Sequence != uint64(len(s.codexRollout)+1) {
+				return fmt.Errorf("unexpected Codex rollout thread or sequence: %v", line)
+			}
+			s.codexRollout = append(s.codexRollout, entry.GetJson())
+			if observe := s.w.opts.TranscriptLoaded; observe != nil {
+				observe(s.id, entry)
+			}
+		}
+		if page.GetDone() {
+			break
+		}
+		after = page.GetNextSeq()
+	}
+	if !exists && len(s.codexRollout) == 0 {
+		s.queue(pb.SessionEvent_KIND_ERROR, errorPayload(errCodexThreadLost.Error()))
+		return errCodexThreadLost
+	}
+	// Mirror any local lines the transcript store is missing before adding
+	// new ones. A returning worker can also have less history than the store.
+	for _, line := range local[min(len(local), len(s.codexRollout)):] {
+		if err := s.appendCodexRolloutLine(line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *session) appendCodexRollout(kind, content string) error {
+	line := codexRolloutLine{ThreadID: s.codexThreadID, Sequence: uint64(len(s.codexRollout) + 1), Type: kind, Text: content}
+	if err := s.appendCodexRolloutLine(jsonString(line)); err != nil {
+		return err
+	}
+	s.saveLocalCodexRollout()
+	return nil
+}
+
+func (s *session) appendCodexRolloutLine(line string) error {
+	r, err := s.request(wc.Append(s.id, s.epoch, codexRolloutSubpath, s.appendSeq+1, &pb.TranscriptEntry{Json: line}))
+	if err != nil {
+		return err
+	}
+	if r.GetOk() == nil {
+		return fmt.Errorf("append Codex rollout: %v", r)
+	}
+	s.appendSeq++
+	s.codexRollout = append(s.codexRollout, line)
+	return nil
 }
 
 func (s *session) runCodexTurn() error {
@@ -30,10 +121,6 @@ func (s *session) runCodexTurn() error {
 		return nil
 	}
 	in := s.popInput(max(s.nowInput(), 0))
-	if codexCommand(in) == "codex-thread-lost" {
-		s.queue(pb.SessionEvent_KIND_ERROR, errorPayload(errCodexThreadLost.Error()))
-		return errCodexThreadLost
-	}
 
 	s.localSeq++
 	r, err := s.request(wc.Started(s.id, s.epoch, s.localSeq, pb.TurnOrigin_TURN_ORIGIN_INPUT))
@@ -103,6 +190,9 @@ func codexCommand(in *input) string {
 
 func (s *session) deliverCodexInput(in *input) error {
 	s.selectInput(in)
+	if err := s.appendCodexRollout("input", in.GetText()); err != nil {
+		return err
+	}
 	id := in.GetInputId()
 	note, synthetic := inputNote(in)
 	event := s.stamp(sdkUserMessage(s.id, id, in.GetText(), note, synthetic)).event()
@@ -153,6 +243,9 @@ func (s *session) codexDelta(method, turnID, itemID, delta string) {
 }
 
 func (s *session) finishCodexTurn(t *turn, outcome pb.TurnOutcome, messages []string) error {
+	if err := s.appendCodexRollout("result", t.text); err != nil {
+		return err
+	}
 	duration := s.w.opts.Clock.Now().Sub(t.started).Milliseconds()
 	usage := object{"input_tokens": t.inputTokens, "output_tokens": tokens(t.text),
 		"cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}

@@ -1,18 +1,18 @@
 import { addAbortListener } from "node:events";
 import { statSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { posix, resolve, win32 } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import {
   FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState,
 } from "@circus/proto/circus/v1/session_pb";
 import {
-  GetLaunchEnvSchema, PatchSessionStateSchema, ReleaseLease_Reason, ReportTurn_PersistedSchema,
+  GetLaunchEnvSchema, PatchSessionStateSchema, ReleaseLease_Reason, ReportTurn_PersistedSchema, TranscriptRepairedSchema,
   SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as RejectCode, WorkerEvent_Nudge_Reason as Reason,
   type SessionReply_Inputs_Input as Input, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { identityPrompt } from "../agent-tools.js";
-import { HISTORY_PAGE_BYTES, type AppServerClient, type AppServerNotification } from "../codex/client.js";
+import { AppServerRpcError, HISTORY_PAGE_BYTES, type AppServerClient, type AppServerNotification } from "../codex/client.js";
 import { catalogFor } from "../codex/discovery.js";
 import { CodexEvents, codexItemJson } from "../codex/events.js";
 import { mountCodexTools, type CodexMcpMount } from "../codex/mcp.js";
@@ -32,27 +32,34 @@ import type { TurnStartedNotification } from "../codex/protocol/v2/TurnStartedNo
 import type { TurnStartParams } from "../codex/protocol/v2/TurnStartParams.js";
 import type { UserInput } from "../codex/protocol/v2/UserInput.js";
 import { approvalPolicy, codexInstructions, missingRollout, resumeThread, steerTurnEnded, threadParams,
-  threadRequests, waitForStop } from "../codex/thread.js";
+  threadRequests, unloadThread, waitForStop } from "../codex/thread.js";
 import { CodexTurnUsage, CodexUsage } from "../codex/turn-usage.js";
 import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
 import { LibraryClient } from "../library/client.js";
 import { ApprovalRpc } from "./approval-rpc.js";
 import { clipUtf8 } from "./approvals.js";
+import {
+  CODEX_ROLLOUT, RolloutFollower, resetRolloutProjection, restoreRollout, rolloutPath, rolloutUserMessageId, unreadableRolloutPath,
+} from "./codex-rollout.js";
 import { DeviceOfflineError, RemoteDevice, type DeviceLink } from "./device.js";
 import { Kind, errorPayload } from "./events.js";
 import { inputView, SessionInputs } from "./inputs.js";
 import { ledgerPrompt } from "./ledger.js";
 import { memoryIndexText, readLocalMemoryIndex, truncateMemoryIndex } from "./memory.js";
 import { noteEvents, recoveryNotes, systemReminder, type Note } from "./notes.js";
-import { FencedError, RejectedError, ReleaseRequiredError } from "./ops.js";
+import { FencedError, RejectedError, ReleaseRequiredError, type Semaphore } from "./ops.js";
 import { loadDeviceContext } from "./project-context.js";
-import { LeaseLost, SessionCore, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
+import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
+import { TRANSCRIPT_REPAIR_ATTEMPTS, TranscriptLostError, TranscriptMirror, transcriptPages, type RetainedBudget } from "./store.js";
 import { TurnReporter, type ReportedTurn } from "./turns.js";
 
 export interface CodexRunnerDeps extends SessionCoreDeps {
   codexProcesses?: Pick<CodexProcesses, "acquire">;
   codexTunnels?: Pick<CodexTunnels, "hold">;
   remote?: { link: DeviceLink };
+  loadSlots?: Semaphore;
+  appendBudgetMs?: number;
+  retained?: RetainedBudget;
 }
 
 interface Thread extends CodexAppServer {
@@ -70,6 +77,8 @@ interface Delivery {
   readonly notes: Note[];
   pushed: boolean;
   recorded: boolean;
+  acknowledged?: boolean;
+  persisted?: boolean;
 }
 
 interface ActiveTurn {
@@ -86,7 +95,6 @@ interface ActiveTurn {
   readonly early: AppServerNotification[];
   earlyDeltaBytes: number;
   startReport?: Promise<void>;
-  writes: Promise<void>;
   steering?: Promise<void>;
   interruption?: Promise<void>;
   interruptSent?: boolean;
@@ -154,11 +162,17 @@ export class CodexSessionRunner {
   readonly #publishedInputs = new Set<string>();
   readonly #publishedNotes = new WeakSet<Note>();
   readonly #events: CodexEvents;
+  readonly #mirror: TranscriptMirror;
+  readonly #rollout: RolloutFollower;
+  #mirrorFailed = false;
+  #repairTurn?: ActiveTurn;
+  #newThread?: { id: string; acknowledged?: boolean };
   #prepared?: Promise<string | undefined>;
   #notes: Note[] = [];
   #threadId: string;
   #thread?: Thread;
   #attaching?: Promise<Thread | undefined>;
+  #detaching?: Promise<void>;
   #mount?: CodexMcpMount;
   #turn?: ActiveTurn;
   #begun = false;
@@ -182,8 +196,10 @@ export class CodexSessionRunner {
     this.#core = new SessionCore(lease, sessionId, deps, {
       begin: (initial) => this.#begin(lease, initial),
       close: (how) => this.#close(how),
+      cleanup: () => this.#mirror.dispose(),
       onLost: () => {
         this.#stopWork();
+        this.#rollout.pause();
         this.#remote?.release();
       },
       nudge: (_reasons, inputs) => this.#onNudge(inputs),
@@ -191,6 +207,12 @@ export class CodexSessionRunner {
       keptBy: () => this.#busy() ? "Codex turn or inputs" : "",
     });
     this.#turns = new TurnReporter(this.#core.ops, this.#core.publisher);
+    this.#mirror = new TranscriptMirror(this.#core.ops, {
+      fenced: (error) => this.#core.fatal(error),
+      releaseRequired: (error) => this.#core.fatal(error),
+      acknowledged: (_subpath, entries) => this.#acknowledgeRollout(entries),
+    }, deps.appendBudgetMs, undefined, deps.retained);
+    this.#rollout = new RolloutFollower(this.#mirror);
     this.#events = new CodexEvents(this.#core.publisher, this.#core.signal);
     this.#approvals = new ApprovalRpc(this.#core, device);
     this.#library = this.#core.tools(() => this.#cwd, this.#work.signal,
@@ -381,7 +403,7 @@ export class CodexSessionRunner {
 
   #canDeliver(): boolean {
     return !this.ending && !this.#work.signal.aborted && !this.#core.checkingRelease && !this.#storageFull &&
-      !this.#providerChanged && !this.#waitingForInputNudge;
+      !this.#providerChanged && !this.#waitingForInputNudge && !this.#mirrorFailed;
   }
 
   async #ensureThread(): Promise<Thread | undefined> {
@@ -410,6 +432,9 @@ export class CodexSessionRunner {
 
   async #openThread(retrySetup = true): Promise<Thread | undefined> {
     const signal = this.#work.signal;
+    await this.#detaching;
+    this.#rollout.pause();
+    await this.#rollout.flush();
     signal.throwIfAborted();
     const processes = this.deps.codexProcesses;
     if (!processes) throw new Error("The Codex process manager is unavailable.");
@@ -469,12 +494,24 @@ export class CodexSessionRunner {
         tunnel.closed.throwIfAborted();
       }
       if (this.#threadId) {
+        if (!await this.#waitForUnload(app, this.#threadId, signal)) {
+          // A loaded runtime can keep writing. Release and let the next lease retry.
+          this.#core.finish({ release: ReleaseLease_Reason.IDLE });
+          return;
+        }
+        const prepared = await this.#prepareRollout(app, this.#threadId, signal);
+        if (!prepared) {
+          this.#core.publisher.add(Kind.ERROR, errorPayload("The Codex thread history is missing from the transcript store."));
+          this.#core.finish({ release: ReleaseLease_Reason.CODEX_THREAD_LOST });
+          return;
+        }
         this.#subscribe(thread, this.#threadId);
         const resumed = await resumeThread(app.client, {
           ...params, threadId: this.#threadId, excludeTurns: true,
         }, thread.closed.promise, signal);
         thread.loaded = true;
         if (resumed.thread.id !== this.#threadId) throw new Error("Codex resumed a different thread.");
+        this.#follow(app, resumed.thread, prepared.bytes);
         if (environments) {
           this.#checkCwd(resumed.cwd);
           await app.client.request("thread/settings/update", {
@@ -484,7 +521,7 @@ export class CodexSessionRunner {
         }
         await this.#readRecentInputs(thread, signal);
       } else {
-        const startParams: ThreadStartParams = { ...params, environments };
+        const startParams: ThreadStartParams = { ...params, historyMode: "paginated", environments };
         const { thread: started, cwd } = await app.client.request("thread/start", startParams);
         thread.id = started.id;
         thread.loaded = true;
@@ -492,10 +529,8 @@ export class CodexSessionRunner {
         tunnel?.closed.throwIfAborted();
         signal.throwIfAborted();
         this.#subscribe(thread, started.id);
-        await this.#core.ops.call({
-          case: "patchState", value: create(PatchSessionStateSchema, { codexThreadId: started.id }),
-        });
-        this.#threadId = started.id;
+        this.#newThread = { id: started.id };
+        this.#follow(app, started, 0);
       }
       tunnel?.closed.throwIfAborted();
       signal.throwIfAborted();
@@ -509,11 +544,55 @@ export class CodexSessionRunner {
       const unavailable = tunnel?.unavailable;
       if (unavailable) throw unavailable;
       if (app.client.retired) return;
-      if (this.#threadId && missingRollout(error)) {
-        this.#core.publisher.add(Kind.ERROR, errorPayload("The local Codex thread history is missing."));
-        this.#core.finish({ release: ReleaseLease_Reason.CODEX_THREAD_LOST });
-      } else throw error;
+      throw error;
     }
+  }
+
+  async #prepareRollout(app: CodexAppServer, id: string, signal: AbortSignal) {
+    let sqliteHome: Promise<string> | undefined;
+    const getSqliteHome = () => sqliteHome ??= app.client.request<{ config: { sqlite_home?: string } }>("config/read", {})
+      .then(({ config }) => resolve(app.home, config.sqlite_home ?? ""));
+    let path: string | undefined;
+    try {
+      const { thread } = await app.client.request<{ thread: { path: string | null } }>("thread/read", { threadId: id });
+      if (thread.path) path = rolloutPath(app.home, thread.path, id);
+    } catch (error) {
+      if (!missingRollout(error)) {
+        if (!(error instanceof AppServerRpcError) ||
+            !error.matches(/failed to read (?:session metadata|thread id)|session metadata .* belongs to thread/)) throw error;
+        path = await unreadableRolloutPath(app.home, await getSqliteHome(), id);
+      }
+    }
+    const resetProjection = async () => resetRolloutProjection(await getSqliteHome(), id, signal);
+    const unlock = await this.deps.loadSlots?.acquire(signal);
+    try {
+      return await restoreRollout(app.home, id, path, transcriptPages(this.#core.ops, CODEX_ROLLOUT), resetProjection, signal);
+    } finally {
+      unlock?.();
+    }
+  }
+
+  #follow(app: CodexAppServer, thread: { id: string; path: string | null }, bytes: number): void {
+    this.#rollout.follow(rolloutPath(app.home, thread.path, thread.id), bytes);
+    this.#watchRollout();
+  }
+
+  #watchRollout(): void {
+    this.#rollout.start((error) => this.#rolloutFailed(error));
+  }
+
+  #rolloutFailed(error: unknown): void {
+    if (error instanceof FencedError || error instanceof ReleaseRequiredError) {
+      this.#core.fatal(error);
+      return;
+    }
+    if (isLeaseAbort(error) || this.#mirrorFailed) return;
+    this.#mirrorFailed = true;
+    this.deps.log.error("saving Codex rollout failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
+    this.#core.publisher.add(Kind.ERROR, errorPayload("Saving the Codex transcript failed."));
+    if (this.#turn) {
+      if (!this.#turn.terminal) void this.#interrupt(this.#turn, false);
+    } else this.#core.finish({ release: ReleaseLease_Reason.ERROR });
   }
 
   #environments() {
@@ -578,16 +657,33 @@ export class CodexSessionRunner {
     else if ((!thread.loaded || this.#inputs.busy) && !this.#deferUnavailable(thread.tunnel?.unavailable)) this.#core.fatal(error);
   }
 
-  async #detach(thread: Thread): Promise<void> {
+  #detach(thread: Thread): Promise<void> {
     if (this.#thread === thread) this.#thread = undefined;
     for (const off of thread.off.splice(0)) off();
-    if (thread.loaded && !thread.client.retired) await this.#unload(thread);
-    else thread.release();
+    const detached = this.#unload(thread).finally(() => {
+      if (this.#detaching === detached) this.#detaching = undefined;
+    });
+    this.#detaching = detached;
+    return detached;
   }
 
-  #unload(thread: Thread): Promise<void> {
-    return thread.client.request("thread/unsubscribe", { threadId: thread.id! })
-      .then(() => {}, () => {}).finally(() => thread.release());
+  async #unload(thread: Thread): Promise<void> {
+    try {
+      if (thread.loaded && !thread.client.retired) {
+        await this.#waitForUnload(thread, thread.id!, this.#core.signal).catch((error: unknown) => {
+          if (!this.#core.signal.aborted) this.deps.log.warn("Codex unsubscribe failed", { session_id: this.sessionId, error: String(error) });
+        });
+      }
+      if (thread.client.retired) await thread.exited;
+    } finally {
+      thread.release();
+    }
+  }
+
+  async #waitForUnload(app: CodexAppServer, id: string, signal: AbortSignal): Promise<boolean> {
+    const closed = await unloadThread(app.client, id, signal, this.#core.abortGraceMs);
+    if (!closed) this.deps.log.warn("Codex thread still loaded after unsubscribe", { session_id: this.sessionId, thread_id: id });
+    return closed;
   }
 
   async #startTurn(thread: Thread, delivery: Delivery): Promise<void> {
@@ -600,7 +696,7 @@ export class CodexSessionRunner {
       report: this.#turns.next("input"), thread, fast, startedAt: performance.now(), native: Promise.withResolvers(),
       completed: Promise.withResolvers(), finished: Promise.withResolvers(), usage: new CodexTurnUsage(),
       deliveries: new Map([[delivery.id, delivery]]), completedItems: new Set(), errors: new Set(), early: [], earlyDeltaBytes: 0,
-      writes: Promise.resolve(), sent: false, terminal: false, steerClosed: false, userAbort: false,
+      sent: false, terminal: false, steerClosed: false, userAbort: false,
     };
     this.#turn = turn;
     this.#core.turnStarted();
@@ -691,6 +787,51 @@ export class CodexSessionRunner {
 
   async #persist(ids: string[]): Promise<void> {
     await this.#turns.patchPersisted(create(ReportTurn_PersistedSchema, { inputIds: ids }));
+    this.#forgetInputs(ids);
+  }
+
+  async #acknowledgeRollout(entries: readonly { json: string }[]): Promise<void> {
+    this.#core.signal.throwIfAborted();
+    if (this.#newThread) this.#newThread.acknowledged = true;
+    const turn = this.#repairTurn ?? this.#turn;
+    if (turn) {
+      for (const { json } of entries) {
+        const id = rolloutUserMessageId(json);
+        const delivery = id && turn.deliveries.get(id);
+        if (!delivery) continue;
+        delivery.acknowledged = true;
+        this.#accept(delivery);
+      }
+    }
+    await this.#flushAcknowledged(turn);
+  }
+
+  async #flushAcknowledged(turn: ActiveTurn | undefined): Promise<void> {
+    if (this.#newThread?.acknowledged) {
+      const { id } = this.#newThread;
+      await this.#core.ops.call({
+        case: "patchState", value: create(PatchSessionStateSchema, { codexThreadId: id }),
+      });
+      this.#threadId = id;
+      this.#newThread = undefined;
+    }
+    if (!turn) return;
+    const deliveries = [...turn.deliveries.values()].filter((delivery) => delivery.acknowledged && !delivery.persisted);
+    if (!deliveries.length) return;
+    await this.#persist(deliveries.flatMap(({ inputs }) => inputs.map(({ inputId }) => inputId)));
+    for (const delivery of deliveries) delivery.persisted = true;
+  }
+
+  #gapNoticeTurnNo(turn: ActiveTurn): bigint {
+    for (const delivery of turn.deliveries.values()) {
+      if (!delivery.acknowledged) continue;
+      const gap = delivery.notes.find((note) => note.gap)?.gap;
+      if (gap) return gap;
+    }
+    return 0n;
+  }
+
+  #forgetInputs(ids: string[]): void {
     for (const id of ids) {
       this.#inputs.forget(id);
       this.#publishedInputs.delete(id);
@@ -806,12 +947,6 @@ export class CodexSessionRunner {
       if (!delivery || delivery.recorded) return;
       delivery.recorded = true;
       this.#accept(delivery);
-      const view = this.#events.idle();
-      turn.writes = turn.writes.then(async () => {
-        await view;
-        await this.#persist(delivery.inputs.map(({ inputId }) => inputId));
-      });
-      void turn.writes.catch((error) => this.#core.fatal(error));
       return;
     }
     if (durableItems.has(item.type) && !turn.eventBacklog) this.#publish(Kind.CODEX_ITEM, codexItemJson(item));
@@ -846,6 +981,7 @@ export class CodexSessionRunner {
       if (this.#turn === turn) this.#turn = undefined;
       turn.finished.resolve();
       if (turn.thread.tunnel?.closed.aborted && this.#thread === turn.thread) void this.#detach(turn.thread);
+      if (!this.ending && this.#thread?.loaded && !this.#mirrorFailed) this.#watchRollout();
       if (this.#storageFull) this.#core.release();
       else if (this.#providerChanged) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       else if (this.#retake && this.#canDeliver()) this.#inputs.kick();
@@ -858,16 +994,32 @@ export class CodexSessionRunner {
     if (this.#core.signal.aborted || this.#core.releaseRequired || !turn.report.turnNo) return;
     if (!turn.steerClosed && turn.steering) await waitForStop(turn.steering, this.#core.signal, this.#core.abortGraceMs);
     turn.steerClosed = true;
-    await turn.writes;
     if (this.#core.signal.aborted || this.#core.releaseRequired || !turn.report.turnNo) return;
-    const dropped: string[] = [];
+    await this.#events.idle();
+    await this.#core.publisher.flush();
+    // The terminal notification follows Codex's rollout writes. Serialize the
+    // final read with any poll already in progress before marking inputs durable.
+    this.#rollout.pause();
+    try {
+      await this.#rollout.flush();
+    } catch (error) {
+      if (isLeaseAbort(error) || error instanceof FencedError || error instanceof ReleaseRequiredError) {
+        this.#core.fatal(error);
+        return;
+      }
+      this.#rolloutFailed(error);
+      turn.errors.add("Saving the Codex transcript failed.");
+      outcome = TurnOutcome.ERROR;
+    }
+    if (this.#core.signal.aborted || this.#core.releaseRequired) return;
+    const stoppedInputs: string[] = [];
     const returned: Note[] = [];
     let retry = false;
     for (const delivery of turn.deliveries.values()) {
-      if (delivery.recorded) continue;
+      if (delivery.acknowledged) continue;
       const ids = delivery.inputs.map(({ inputId }) => inputId);
       if (outcome === TurnOutcome.STOPPED && delivery.pushed) {
-        dropped.push(...ids);
+        stoppedInputs.push(...ids);
         continue;
       }
       for (const id of ids) this.#inputs.forget(id);
@@ -875,18 +1027,27 @@ export class CodexSessionRunner {
       retry = true;
     }
     this.#notes.unshift(...returned);
-    if (dropped.length) await this.#persist(dropped);
     const usage = turn.usage.result();
     const isError = outcome === TurnOutcome.ERROR;
-    await this.#events.idle();
     this.#core.publisher.add(Kind.RESULT, {
       result: turn.answer ?? "", is_error: isError,
       errors: outcome === TurnOutcome.COMPLETED ? [] : [...turn.errors], duration_ms: durationMs, usage,
     });
-    await this.#turns.end(turn.report, outcome, { details: () => ({
-      fast: turn.fast, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
-      codexEnvironmentDisconnected: turn.environmentDisconnected ?? false,
-    }) });
+    const incomplete = this.#mirrorFailed;
+    await this.#turns.end(turn.report, outcome, {
+      marks: create(ReportTurn_PersistedSchema, { inputIds: stoppedInputs, gapNoticeTurnNo: this.#gapNoticeTurnNo(turn) }),
+      transcriptIncomplete: incomplete,
+      onPersisted: () => this.#forgetInputs(stoppedInputs),
+      details: () => ({
+        fast: turn.fast, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
+        codexEnvironmentDisconnected: !incomplete && (turn.environmentDisconnected ?? false),
+      }),
+    });
+    if (incomplete) {
+      this.#repairTurn = turn;
+      this.#core.finish({ release: ReleaseLease_Reason.ERROR });
+      return;
+    }
     // A clean end can leave an accepted steer undelivered. Take it again
     // now. Failed turns leave their unrecorded inputs for the next nudge.
     if (retry && outcome !== TurnOutcome.ERROR && !turn.environmentDisconnected) this.#retake = true;
@@ -974,10 +1135,46 @@ export class CodexSessionRunner {
       const detached = this.#detach(this.#thread);
       if (!this.#core.signal.aborted) await whileConnected(detached, this.#core.signal).catch(() => {});
     }
+    if (this.#detaching && !this.#core.signal.aborted) {
+      await whileConnected(this.#detaching, this.#core.signal).catch(() => {});
+    }
     if (turn && !this.#core.signal.aborted) await turn.finished.promise;
+    this.#rollout.pause();
     if (!this.#core.signal.aborted && !this.#core.deleting) {
+      await this.#closeRollout();
       await whileConnected(this.#events.idle(), this.#core.signal).catch(() => {});
     }
     return this.#core.releaseLease(how);
+  }
+
+  async #closeRollout(): Promise<void> {
+    try {
+      await this.#rollout.flush();
+      return;
+    } catch (error) {
+      if (isLeaseAbort(error) || error instanceof FencedError || error instanceof ReleaseRequiredError) return;
+      this.#rolloutFailed(error);
+    }
+    for (let attempt = 1; attempt <= TRANSCRIPT_REPAIR_ATTEMPTS; attempt++) {
+      try {
+        await this.#rollout.repair();
+        await this.#flushAcknowledged(this.#repairTurn);
+        if (this.#repairTurn) {
+          const gapNoticeTurnNo = this.#gapNoticeTurnNo(this.#repairTurn);
+          if (gapNoticeTurnNo) await this.#turns.patchPersisted(create(ReportTurn_PersistedSchema, { gapNoticeTurnNo }));
+          await this.#core.ops.call({ case: "transcriptRepaired", value: create(TranscriptRepairedSchema) });
+        }
+        return;
+      } catch (error) {
+        if (isLeaseAbort(error) || error instanceof FencedError || error instanceof ReleaseRequiredError) {
+          this.#core.fatal(error);
+          return;
+        }
+        if (error instanceof TranscriptLostError || attempt === TRANSCRIPT_REPAIR_ATTEMPTS) {
+          this.#core.fatal(error);
+          return;
+        }
+      }
+    }
   }
 }

@@ -1362,7 +1362,7 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 	id := s.agentProvider(worker, sess.Agent)
 	p, ok := g.providers[id]
 	switch {
-	case !ok || p.provider.Kind != store.ProviderKind(sess.Agent) || sess.PinnedProviderID != "" && sess.PinnedProviderID != id:
+	case !ok || p.provider.Kind != store.ProviderKind(sess.Agent):
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, ""
 	case sess.Agent == store.AgentCodex && (!slices.Contains(p.provider.WorkerIDs, worker) || !s.codexAccountAvailable(s.codexWorker(worker), p.provider)):
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, id
@@ -1421,10 +1421,18 @@ func (s *Service) pick(sess store.Session, g gate, e *entry, now int64, newAgent
 // pickConnections ranks usable connections and collects the candidates
 // for a queue reason or idle reclamation when an Offer cannot be made.
 func (s *Service) pickConnections(sess store.Session, g gate, e *entry, now int64, ignoreCapacity bool) placement {
-	preferred := sess.Cache.ProviderID
-	quota := g.providers[preferred].quota
-	if sess.PinnedWorkerID != "" || now >= sess.Cache.ExpiresAt || quota.Excluded || quota.Tightest > 0.9 {
-		preferred = ""
+	var preferred affinity
+	switch {
+	case sess.Agent == store.AgentCodex:
+		if sess.LastLeaseWorkerID != "" {
+			preferred = affinity{provider: sess.LastLeaseProviderID, worker: sess.LastLeaseWorkerID}
+		}
+	case sess.PinnedWorkerID == "" && now < sess.Cache.ExpiresAt:
+		preferred.provider = sess.Cache.ProviderID
+	}
+	quota := g.providers[preferred.provider].quota
+	if quota.Excluded || quota.Tightest > 0.9 {
+		preferred = affinity{}
 	}
 	out := placement{reason: circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE}
 	var fullWorkers []*Conn
@@ -1471,8 +1479,14 @@ func (s *Service) pickConnections(sess store.Session, g gate, e *entry, now int6
 	return out
 }
 
-func prefersConnection(c, best *Conn, id, bestID, affinity string, g gate) bool {
-	preferred, bestPreferred := id == affinity, bestID == affinity
+type affinity struct{ provider, worker string }
+
+func (a affinity) matches(c *Conn, provider string) bool {
+	return provider == a.provider && (a.worker == "" || c.workerID == a.worker)
+}
+
+func prefersConnection(c, best *Conn, id, bestID string, a affinity, g gate) bool {
+	preferred, bestPreferred := a.matches(c, id), a.matches(best, bestID)
 	if preferred != bestPreferred {
 		return preferred
 	}
@@ -1510,7 +1524,7 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 		s.entries[id] = e
 	}
 	// For reclaim, which counts only waiters some connection may run.
-	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
+	e.pin, e.agent = workerPin(sess), sess.Agent
 	e.fullWorkers = nil
 	if len(full) != 0 {
 		e.fullWorkers, workers = workers, nil
@@ -1583,7 +1597,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 			return
 		}
 	}
-	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
+	e.pin, e.agent = workerPin(sess), sess.Agent
 	s.clearQueue(id, e)
 	s.setOffer(id, e, best, "offered")
 	e.offeredAt = now
@@ -1591,16 +1605,23 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 }
 
 func (s *Service) canPlace(c *Conn, sess store.Session, g gate) bool {
-	return s.attached(c) && c.userID == sess.UserID && c.runs(sess.PinnedWorkerID) &&
+	return s.attached(c) && c.userID == sess.UserID && c.runs(workerPin(sess)) &&
 		(g.localWorkers == nil || g.localWorkers[c.workerID]) &&
 		(sess.Agent != store.AgentCodex || s.codexCurrent(c))
+}
+
+func workerPin(sess store.Session) string {
+	if sess.Agent == store.AgentCodex {
+		return ""
+	}
+	return sess.PinnedWorkerID
 }
 
 // candidate reports whether connection c may get an Offer of sess (whose
 // entry, if tracked, is e): among others, its worker runs the session's
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
-	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) ||
+	if !s.attached(c) || c.userID != sess.UserID || !c.runs(workerPin(sess)) ||
 		sess.Agent == store.AgentCodex && !s.codexCurrent(c) ||
 		!s.runsAgent(c.workerID, sess.Agent) {
 		return false

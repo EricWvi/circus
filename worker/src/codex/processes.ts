@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
-import { constants, existsSync, fchmodSync, fstatSync, mkdirSync, openSync, closeSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { constants, existsSync, fchmodSync, fstatSync, mkdirSync, openSync, closeSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
@@ -23,6 +23,8 @@ type ChatgptTokens = { accessToken: string; chatgptAccountId: string };
 export interface CodexAppServer {
   readonly client: AppServerClient;
   readonly superseded: AbortSignal;
+  readonly home: string;
+  readonly exited: Promise<void>;
   /** Keep the process active until the caller has finished using its thread or request. */
   release(): void;
 }
@@ -49,6 +51,7 @@ export interface ReadyCodexProcess {
 
 interface Process {
   client: AppServerClient;
+  home: string;
   ready: Promise<void>;
   exited: Promise<void>;
   version: bigint;
@@ -165,7 +168,7 @@ export class CodexProcesses {
         signal?.throwIfAborted();
         if (process.client.retired) throw process.client.retired;
         debug?.("Codex app-server ready");
-        return { client: process.client, superseded: process.superseded.signal, release };
+        return { client: process.client, home: process.home, exited: process.exited, superseded: process.superseded.signal, release };
       } catch (error) {
         release();
         throw error;
@@ -249,7 +252,7 @@ export class CodexProcesses {
           rmSync(staged, { force: true });
         }
       }
-      return this.#spawn(key, launch, binary, provider, home, debug, remote, endpoint, releaseDevice);
+      return this.#spawn(key, launch, binary, provider, realpathSync(home), debug, remote, endpoint, releaseDevice);
     } catch (error) {
       releaseDevice?.();
       throw error;
@@ -271,7 +274,13 @@ export class CodexProcesses {
     env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = ORIGINATOR;
     const bundledPath = join(dirname(binary), "..", "codex-path");
     if (existsSync(bundledPath)) env.PATH = bundledPath + (env.PATH ? delimiter + env.PATH : "");
-    const args = ["app-server", "-c", "thread_unload_delay_secs=0"];
+    // V2 can override agents.enabled, and the model catalog can select a backend.
+    const args = [
+      "app-server", "-c", "thread_unload_delay_secs=0",
+      "-c", "agents.enabled=false",
+      "-c", "features.multi_agent=false",
+      "-c", "features.multi_agent_v2=false",
+    ];
     if (launch.codexApiKey !== undefined || remote) args.push("-c", 'cli_auth_credentials_store="ephemeral"');
     const spawn = this.options.spawn ?? spawnGuardedStdio;
     const { child, stop, exited } = spawn({ command: binary, args, cwd: home, env }, this.options.guard);
@@ -311,7 +320,7 @@ export class CodexProcesses {
     });
     void ready.catch(() => {}); // Acquisition may be canceled during startup.
     const slot: Process = {
-      client, ready, exited, version: launch.providerUpdatedAtUnixMs, providerId: launch.providerId, remote,
+      client, home, ready, exited, version: launch.providerUpdatedAtUnixMs, providerId: launch.providerId, remote,
       superseded: new AbortController(),
       users: 0, unused: Promise.withResolvers(),
     };

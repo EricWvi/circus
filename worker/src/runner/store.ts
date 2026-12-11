@@ -20,7 +20,9 @@ export const WORKER_RETAINED_BYTES = 512 << 20;
  * budget (about 52 KiB/s); a single larger entry goes alone.
  */
 export const BATCH_BYTES = 1 << 20;
-const ENTRY_OVERHEAD = 16;
+export const ENTRY_OVERHEAD = 16;
+export const MAX_MIRRORED_ENTRY_BYTES = MAX_QUEUED_BYTES / 2 - ENTRY_OVERHEAD;
+export const TRANSCRIPT_REPAIR_ATTEMPTS = 3;
 const PAGE_BYTES = 8 << 20;
 const MAX_SUBPATHS = 1024;
 /** At most this many unknown parents are named in one gap event. */
@@ -37,6 +39,8 @@ export interface StoreEvents {
   gap(subpath: string, unknownParents: string[]): void;
   /** Every append handed to the store so far has settled. */
   settled?(): void;
+  /** A batch has been accepted by the control plane, including during repair. */
+  acknowledged?(subpath: string, entries: readonly { json: string }[]): Promise<void>;
 }
 
 interface Entry {
@@ -93,9 +97,7 @@ export class TranscriptLostError extends Error {
 }
 
 /**
- * TranscriptStore is the SDK SessionStore of one session, mirrored to the
- * control plane through LoadTranscript / AppendTranscript /
- * ListTranscriptKeys. It ignores projectKey and refuses another sessionId.
+ * A lease's append queue, shared by the SDK store and the Codex rollout follower.
  *
  * Every entry handed to append() stays queued, per subpath and in order,
  * until the control plane acknowledges it, including entries of calls the
@@ -108,7 +110,7 @@ export class TranscriptLostError extends Error {
  * transcript unrepairable in this epoch; FENCED and TRANSCRIPT_FULL also
  * tell the runner. The queue is bounded by the session's transcript quota.
  */
-export class TranscriptStore implements SessionStore {
+export class TranscriptMirror {
   #subpaths = new Map<string, Subpath>();
   #chain: Promise<unknown> = Promise.resolve();
   #queuedBytes = 0;
@@ -120,9 +122,7 @@ export class TranscriptStore implements SessionStore {
 
   constructor(
     readonly ops: SessionOps,
-    readonly claudeSessionId: string,
-    readonly events: StoreEvents,
-    readonly loadSlots: Semaphore,
+    readonly events: Pick<StoreEvents, "fenced" | "releaseRequired" | "settled" | "acknowledged">,
     readonly budgetMs = APPEND_BUDGET_MS,
     readonly maxQueuedBytes = MAX_QUEUED_BYTES,
     readonly retained: RetainedBudget = workerRetained,
@@ -162,23 +162,7 @@ export class TranscriptStore implements SessionStore {
     return this.#chain.then(() => {});
   }
 
-  #check(key: { sessionId: string }): void {
-    if (key.sessionId !== this.claudeSessionId) {
-      throw new Error(`session store bound to ${this.claudeSessionId} got ${String(key.sessionId).slice(0, 128)}`);
-    }
-  }
-
-  append(key: SessionKey, entries: SessionStoreEntry[]): Promise<void> {
-    try {
-      this.#check(key);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    const subpath = key.subpath ?? "";
-    if (!subpath) this.events.mainEntries?.(entries);
-    // Encode now: the SDK may reuse its objects after the call returns.
-    const jsons = entries.map((entry) => JSON.stringify(entry));
-    const uuids = entries.map((entry) => typeof entry.uuid === "string" ? entry.uuid : "");
+  appendLines(subpath: string, jsons: string[], uuids?: string[]): Promise<void> {
     this.#active++;
     const run = this.#serialize(() => this.#append(subpath, jsons, uuids));
     void run.catch(() => {}).finally(() => {
@@ -203,15 +187,16 @@ export class TranscriptStore implements SessionStore {
     return state;
   }
 
-  async #append(subpath: string, jsons: string[], uuids: string[]): Promise<void> {
+  async #append(subpath: string, jsons: string[], uuids?: string[]): Promise<void> {
     if (this.#disposed) throw new Error("the session has ended; the transcript is no longer mirrored by this worker");
     const state = this.#state(subpath);
     if (state.refused && same(state.refused.jsons, jsons)) throw state.refused.error;
     state.refused = undefined;
     if (!state.lastCall || !same(state.lastCall, jsons)) {
       const entries = jsons.map((json, i) => {
-        const bytes = Buffer.byteLength(json) + uuids[i].length + ENTRY_OVERHEAD;
-        return { json, uuid: uuids[i], bytes, cost: 2 * bytes };
+        const uuid = uuids?.[i] ?? "";
+        const bytes = Buffer.byteLength(json) + uuid.length + ENTRY_OVERHEAD;
+        return { json, uuid, bytes, cost: 2 * bytes };
       });
       const cost = entries.reduce((sum, e) => sum + e.cost, 0);
       if (this.#queuedBytes + cost > this.maxQueuedBytes) {
@@ -271,6 +256,7 @@ export class TranscriptStore implements SessionStore {
       }
       state.seq = head.value.batchSeq;
       this.#forget(state, head.count);
+      if (this.events.acknowledged) await this.events.acknowledged(subpath, head.value.entries);
     }
   }
 
@@ -298,6 +284,41 @@ export class TranscriptStore implements SessionStore {
       if (this.#lost) throw new TranscriptLostError(this.#lost);
     });
   }
+}
+
+/** The Claude SDK SessionStore of one session. */
+export class TranscriptStore extends TranscriptMirror implements SessionStore {
+  constructor(
+    ops: SessionOps,
+    readonly claudeSessionId: string,
+    readonly sdkEvents: StoreEvents,
+    readonly loadSlots: Semaphore,
+    budgetMs?: number,
+    maxQueuedBytes?: number,
+    retained?: RetainedBudget,
+  ) {
+    super(ops, sdkEvents, budgetMs, maxQueuedBytes, retained);
+  }
+
+  #check(key: { sessionId: string }): void {
+    if (key.sessionId !== this.claudeSessionId) {
+      throw new Error(`session store bound to ${this.claudeSessionId} got ${String(key.sessionId).slice(0, 128)}`);
+    }
+  }
+
+  append(key: SessionKey, entries: SessionStoreEntry[]): Promise<void> {
+    try {
+      this.#check(key);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const subpath = key.subpath ?? "";
+    if (!subpath) this.sdkEvents.mainEntries?.(entries);
+    // Encode now: the SDK may reuse its objects after the call returns.
+    const jsons = entries.map((entry) => JSON.stringify(entry));
+    const uuids = entries.map((entry) => typeof entry.uuid === "string" ? entry.uuid : "");
+    return this.appendLines(subpath, jsons, uuids);
+  }
 
   async load(key: SessionKey): Promise<SessionStoreEntry[] | null> {
     this.#check(key);
@@ -318,8 +339,8 @@ export class TranscriptStore implements SessionStore {
         }
       }
       const unknown = [...parents].filter((parent) => !ids.has(parent));
-      if (unknown.length) this.events.gap(subpath, unknown.slice(0, MAX_GAP_PARENTS));
-      if (!subpath && entries.length) this.events.mainEntries?.(entries, true);
+      if (unknown.length) this.sdkEvents.gap(subpath, unknown.slice(0, MAX_GAP_PARENTS));
+      if (!subpath && entries.length) this.sdkEvents.mainEntries?.(entries, true);
       return entries.length ? entries : null;
     } finally {
       release();

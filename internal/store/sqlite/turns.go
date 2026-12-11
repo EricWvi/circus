@@ -137,10 +137,11 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 		offers := func(model string) bool {
 			return slices.ContainsFunc(providers, func(p store.Provider) bool {
 				workers := p.WorkerIDs
-				if s.PinnedWorkerID != "" && slices.Contains(workers, s.PinnedWorkerID) {
+				if s.Agent != store.AgentCodex && s.PinnedWorkerID != "" {
+					if !slices.Contains(workers, s.PinnedWorkerID) {
+						return false
+					}
 					workers = []string{s.PinnedWorkerID}
-				} else if s.PinnedWorkerID != "" {
-					return false
 				}
 				return p.Kind == store.ProviderKind(s.Agent) &&
 					p.OffersAny(model, workers)

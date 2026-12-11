@@ -212,9 +212,6 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		// secrets open is only known here, in the same transaction.
 		// The store releases a broken session's lease on fresh acquisition.
 		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && !(own && l.KeepaliveOnly) && sess.Refusal() == nil {
-			if sess.PinnedProviderID != "" && sess.PinnedProviderID != a.ProviderID {
-				return store.ErrNoProvider
-			}
 			p, err := tx.GetProvider(ctx, sess.UserID, a.ProviderID, now)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err

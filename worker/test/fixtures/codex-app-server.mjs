@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -13,7 +14,6 @@ let initialized = false;
 let heldStart;
 let heldTurnStart;
 let heldUnsubscribe;
-let threadCount = 0;
 let turnCount = 0;
 let resumeCount = 0;
 const threads = new Map();
@@ -45,9 +45,34 @@ function model(model, fields = {}) {
   };
 }
 
+const timestamp = "2026-12-01T12:00:00";
+function rollout(threadId) {
+  const dir = join(process.env.CODEX_HOME, "sessions", "2026", "12", "01");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `rollout-${timestamp}-${threadId}.jsonl`);
+  if (!existsSync(path)) writeFileSync(path, JSON.stringify({
+    type: "session_meta", payload: { id: threadId, timestamp: timestamp + ".000Z" },
+  }) + "\n");
+  return path;
+}
+
+function record(threadId, data) {
+  appendFileSync(rollout(threadId), JSON.stringify(data) + "\n");
+}
+
+function closeThread(threadId) {
+  record(threadId, { type: "shutdown" });
+  threads.delete(threadId);
+  notify("thread/closed", { threadId });
+}
+
 function userMessage(threadId, turn, input, clientId) {
   const item = { type: "userMessage", id: `user-${clientId}`, content: input, clientId };
   turn.items.push(item);
+  record(threadId, { type: "event_msg", payload: {
+    type: "item_completed", turn_id: turn.id,
+    item: { type: "UserMessage", id: item.id, content: input, client_id: clientId },
+  } });
   notify("item/completed", { threadId, turnId: turn.id, item });
 }
 
@@ -58,6 +83,7 @@ function finish(threadId, fields = {}) {
   const completed = { ...turn, status: "completed", durationMs: 123, ...fields };
   thread.active = undefined;
   thread.previous = completed;
+  record(threadId, { type: "turn_completed", status: completed.status });
   notify("turn/completed", { threadId, turn: completed });
 }
 
@@ -216,11 +242,20 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "thread/settings/update":
       result({});
       break;
+    case "config/read":
+      result({ config: {} });
+      break;
+    case "thread/read": {
+      const { threadId } = params;
+      if (fixture === "thread-lost") error(-32600, `thread not loaded: ${threadId}`);
+      else result({ thread: { id: threadId, path: rollout(threadId) } });
+      break;
+    }
     case "thread/start": {
       if (fixture === "exit-thread-start") process.exit(18);
-      const threadId = `thread-${process.pid}-${++threadCount}`;
+      const threadId = randomUUID();
       threads.set(threadId, {});
-      result({ thread: { id: threadId, turns: [] }, cwd: params.cwd });
+      result({ thread: { id: threadId, path: rollout(threadId), turns: [] }, cwd: params.cwd });
       break;
     }
     case "thread/resume": {
@@ -247,7 +282,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         const total = { inputTokens: 100, cachedInputTokens: 30, cacheWriteInputTokens: 10, outputTokens: 20, reasoningOutputTokens: 5 };
         notify("thread/tokenUsage/updated", { threadId, turnId: "old-turn", tokenUsage: { total, last: total } });
       }
-      result({ thread: { id: threadId, turns: [] } });
+      result({ thread: { id: threadId, path: rollout(threadId), turns: [] } });
       break;
     }
     case "thread/turns/list": {
@@ -270,8 +305,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result({});
       break;
     case "thread/unsubscribe":
+      if (!threads.has(params.threadId)) {
+        result({ status: "notLoaded" });
+        break;
+      }
       if (fixture === "hold-unsubscribe") {
-        heldUnsubscribe = () => result({ status: "unsubscribed" });
+        heldUnsubscribe = (close) => {
+          result({ status: "unsubscribed" });
+          if (close) closeThread(params.threadId);
+        };
         break;
       }
       result({ status: "unsubscribed" });
@@ -364,8 +406,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result({});
       break;
     case "test/replyUnsubscribe":
-      heldUnsubscribe?.();
+      heldUnsubscribe?.(params?.close !== false);
       heldUnsubscribe = undefined;
+      result({});
+      break;
+    case "test/closeThread":
+      closeThread(params.threadId);
       result({});
       break;
     case "test/hang":

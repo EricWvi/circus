@@ -57,6 +57,7 @@ type session struct {
 	codex                                   bool
 	codexThreadID                           string
 	codexDeviceID                           string
+	codexRollout                            []string
 	turnRunning, storageFull                bool
 	sdkID, model, effort, device, cwd, root string
 	parent                                  string

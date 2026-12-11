@@ -24,7 +24,8 @@ circus has three programs and a Web UI:
   It leases sessions from the control plane and publishes view events.
   Claude Code has one CLI per held session and mirrors its transcript.
   Codex agents share one app-server per worker and provider and store
-  rollouts in the provider's local state directory.
+  rollouts in the provider's local state directory and mirror them to the
+  session transcript under `codex-rollout`.
 - The **Web UI** (React, `web/`) is how the user works: projects,
   sessions, devices and workers, model providers, the Library, Ledger
   and project memory. It talks only to the control plane.
@@ -84,8 +85,8 @@ to a worker on the device's machine, where Claude Code runs its built-in
 tools directly. In remote sessions the worker gets project context and
 runs file and shell tools on the session's device through the daemon
 link. A remote Codex agent reaches the device's native execution server
-through a tunnel over both links. Codex agents pin the worker on the
-first lease in either mode. The daemon prepares workspaces,
+through a tunnel over both links. Local Codex agents can run on eligible
+workers on the device's machine. The daemon prepares workspaces,
 moves Library files, keeps session snapshots and serves the path picker.
 See [wire.md, "Local mode"](wire.md#local-mode).
 
@@ -234,8 +235,7 @@ Each agent has its own view, transcript and lease. The project reserves
 session names across deletion and shutdown. Agents stay out of the main
 session list, take messages from their main session and send it a note
 when a turn ends. The scheduler chooses the provider for each lease.
-Codex pins its worker and provider on the first lease because its thread
-lives in that provider's home on the worker. An agent prefers a worker
+At creation an agent prefers a worker
 on its default device's machine that offers its kind, model and effort
 and has quota. If local quota is exhausted, a remote worker with quota
 can run the agent. When quota blocks all candidates, the agent waits in
@@ -254,6 +254,13 @@ leases back (`ReleaseIdle`). Code: `internal/controlplane/sessions`
 `internal/controlplane/providers`. Protocol:
 [wire.md, "Hints"](wire.md#hints) and
 ["Providers and the launch environment"](wire.md#providers-and-the-launch-environment).
+
+Codex sessions stick to the worker and provider of their last lease.
+The preference applies when both have room to take the session and the
+provider has no quota exclusion or applicable window above 90%. If the
+pair cannot take the session, the scheduler immediately considers the
+other candidates. A new holder can restore the rollout from the session
+transcript. ChatGPT providers retain their worker binding.
 
 ### Prompt-cache keepalive
 

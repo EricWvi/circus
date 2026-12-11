@@ -124,8 +124,7 @@
 // A local main session is pinned. An agent prefers a local worker that
 // offers its model and effort and has quota, then a remote worker with
 // quota. If all candidates are exhausted, it waits in local mode when it
-// has a local candidate. The first Codex lease pins both its worker and
-// its thread's provider. The store checks placement constraints at acquisition.
+// has a local candidate. The store checks placement constraints at acquisition.
 //
 // # Providers and queue reasons
 //
@@ -135,9 +134,11 @@
 // worker whose agent is installed and whose provider for it offers the
 // session's model, can be decrypted, has quota for the model and holds
 // fewer than its max_sessions live leases. The scheduler reads current
-// usage and prefers the cache provider while its tightest window is at
-// most 90%. Otherwise it orders by quota score, window availability and
-// connection load. AcquireLease checks the provider again in its
+// usage and prefers the Claude cache provider while its cache is unexpired
+// and its tightest window is at most 90%. Codex prefers the worker and provider
+// of its last lease when they have room, quota allows the model and the
+// tightest window is at most 90%. Otherwise the scheduler orders by quota
+// score, window availability and connection load. AcquireLease checks the provider again in its
 // transaction (PROVIDER_UNAVAILABLE, PROVIDER_EXHAUSTED, PROVIDER_FULL;
 // an Offer the provider refused is
 // withdrawn). The lease records the provider: it counts toward its cap

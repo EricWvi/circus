@@ -362,8 +362,8 @@ const (
 	ReleaseLease_REASON_FENCED   ReleaseLease_Reason = 4
 	// GetLaunchEnv returned PROVIDER_UNAVAILABLE; the session queues again.
 	ReleaseLease_REASON_PROVIDER ReleaseLease_Reason = 5
-	// Codex only: the recorded thread cannot be resumed because its local
-	// rollout is missing. Flush any final events and ReportTurn ENDED if a
+	// Codex only: the recorded thread's rollout is missing from both the
+	// worker and transcript store. Flush any final events and ReportTurn ENDED if a
 	// turn started. In the fenced release transaction the control plane
 	// requires a stored thread id (else INVALID), sets the agent READ_ONLY
 	// with AgentInfo.codex_thread_lost and records KIND_SESSION_STATE with
@@ -3567,10 +3567,7 @@ func (*SessionRequest_ReportKeepalive) isSessionRequest_Op() {}
 // transaction: no provider chosen, wrong kind, model not offered, or secrets
 // unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
 // effort, a ChatGPT provider's binding and login state, and the worker's
-// machine and session pin in the same transaction; a mismatch is also
-// PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin and
-// the provider pin; a later one whose provider is not the pinned one is
-// also PROVIDER_UNAVAILABLE.
+// machine in local mode; a mismatch is also PROVIDER_UNAVAILABLE.
 // A provider with a usage window that excludes the session's model
 // (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
 // same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
@@ -4410,10 +4407,11 @@ type SessionState struct {
 	// session without keepalive_hold first, one with it only when no other
 	// idle session is left. Nudge KEEPALIVE says it changed.
 	KeepaliveHold bool `protobuf:"varint,10,opt,name=keepalive_hold,json=keepaliveHold,proto3" json:"keepalive_hold,omitempty"`
-	// Set for a Codex session after PatchSessionState sets the id. The pinned
-	// worker uses it with thread/resume, including after restart. Rollouts
-	// stay in that provider's CODEX_HOME; they are not uploaded as transcripts.
-	// A missing rollout ends the session (ReleaseLease.REASON_CODEX_THREAD_LOST).
+	// Set for a Codex session after PatchSessionState sets the id. The worker
+	// uses it with thread/resume. It mirrors the rollout in the codex-rollout
+	// transcript subpath and can restore it into the provider's CODEX_HOME.
+	// A rollout missing from both stores ends the session
+	// (ReleaseLease.REASON_CODEX_THREAD_LOST).
 	CodexThreadId string `protobuf:"bytes,11,opt,name=codex_thread_id,json=codexThreadId,proto3" json:"codex_thread_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

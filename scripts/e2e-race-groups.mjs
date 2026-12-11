@@ -89,6 +89,7 @@ export const groups = {
     "TestClaudeRemoteRecovery",
     "TestFakeWorkerCodexRemotePlacement",
     "TestFakeWorkerCodexThreadLost",
+    "TestFakeWorkerCodexMovesAfterQuotaExclusion",
     "TestFakeWorkerContextReplay",
     "TestFakeWorkerIssueOwnersWithDaemon",
     "TestFakeWorkerMainSessionsWithDaemon",

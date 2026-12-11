@@ -2009,10 +2009,7 @@ export const SessionRequestSchema: GenMessage<SessionRequest> = /*@__PURE__*/
  * transaction: no provider chosen, wrong kind, model not offered, or secrets
  * unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
  * effort, a ChatGPT provider's binding and login state, and the worker's
- * machine and session pin in the same transaction; a mismatch is also
- * PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin and
- * the provider pin; a later one whose provider is not the pinned one is
- * also PROVIDER_UNAVAILABLE.
+ * machine in local mode; a mismatch is also PROVIDER_UNAVAILABLE.
  * A provider with a usage window that excludes the session's model
  * (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
  * same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
@@ -2111,8 +2108,8 @@ export enum ReleaseLease_Reason {
   PROVIDER = 5,
 
   /**
-   * Codex only: the recorded thread cannot be resumed because its local
-   * rollout is missing. Flush any final events and ReportTurn ENDED if a
+   * Codex only: the recorded thread's rollout is missing from both the
+   * worker and transcript store. Flush any final events and ReportTurn ENDED if a
    * turn started. In the fenced release transaction the control plane
    * requires a stored thread id (else INVALID), sets the agent READ_ONLY
    * with AgentInfo.codex_thread_lost and records KIND_SESSION_STATE with
@@ -2875,10 +2872,11 @@ export type SessionState = Message<"circus.v1.SessionState"> & {
   keepaliveHold: boolean;
 
   /**
-   * Set for a Codex session after PatchSessionState sets the id. The pinned
-   * worker uses it with thread/resume, including after restart. Rollouts
-   * stay in that provider's CODEX_HOME; they are not uploaded as transcripts.
-   * A missing rollout ends the session (ReleaseLease.REASON_CODEX_THREAD_LOST).
+   * Set for a Codex session after PatchSessionState sets the id. The worker
+   * uses it with thread/resume. It mirrors the rollout in the codex-rollout
+   * transcript subpath and can restore it into the provider's CODEX_HOME.
+   * A rollout missing from both stores ends the session
+   * (ReleaseLease.REASON_CODEX_THREAD_LOST).
    *
    * @generated from field: string codex_thread_id = 11;
    */

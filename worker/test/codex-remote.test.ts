@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
@@ -14,6 +14,7 @@ import { CodexProcesses } from "../src/codex/processes.js";
 import { CodexTunnels } from "../src/codex/tunnel.js";
 import { spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
+import { CODEX_ROLLOUT } from "../src/runner/codex-rollout.js";
 import { Semaphore } from "../src/runner/ops.js";
 import { customCall, responses } from "./fixtures/codex-responses.js";
 import { tunnelPeer } from "./fixtures/codex-tunnel-peer.js";
@@ -27,6 +28,9 @@ const scratch = resolve(import.meta.dirname, "../../.tmp");
 async function fixture(t: TestContext) {
   mkdirSync(scratch, { recursive: true });
   const root = mkdtempSync(join(scratch, "remote-codex-"));
+  mkdirSync(join(root, "worker"));
+  const workerHome = join(root, "worker-link");
+  symlinkSync(join(root, "worker"), workerHome, "dir");
   const programs = new Map<string, string>();
   const holdResponse = new Set<string>();
   const api = await responses(({ input }) => {
@@ -59,7 +63,7 @@ async function fixture(t: TestContext) {
   function manager() {
     const processes = new CodexProcesses({
       executable: () => binary, clientVersion: "test", env: {
-        PATH: process.env.PATH, HOME: root, CIRCUS_HOME: join(root, "worker"), LANG: "C.UTF-8", TERM: "dumb",
+        PATH: process.env.PATH, HOME: root, CIRCUS_HOME: workerHome, LANG: "C.UTF-8", TERM: "dumb",
       },
       spawn: (options) => {
         const child = spawnGuardedStdio({ ...options, args: [...options.args,
@@ -69,6 +73,7 @@ async function fixture(t: TestContext) {
           "-c", "model_providers.fixture.requires_openai_auth=false",
           "-c", 'model_providers.fixture.wire_api="responses"',
           "-c", "features.apps=false",
+          "-c", "features.plugins=false",
           "-c", "features.code_mode=true",
           "-c", 'web_search="disabled"',
           "-c", "analytics.enabled=false",
@@ -211,6 +216,7 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
   }
   expect(h.native).toHaveLength(2);
   for (const { home, messages } of h.native) {
+    expect(home.startsWith(join(realpathSync(join(h.root, "worker")), "codex") + "/")).toBe(true);
     const [deviceId, cwd] = home.endsWith("/left") ? ["left", left] : ["right", right];
     expect(messages.find(({ method }) => method === "thread/start")?.params).toMatchObject({
       cwd, environments: [{ environmentId: deviceId, cwd }],
@@ -219,6 +225,11 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
   await Promise.all([one.stop(), two.stop()]);
   await waitFor(() => h.peer.leaseEnds.length === 2, "last-lease close confirmations");
   await first.close();
+  for (const session of [a, b]) {
+    expect(session.entries(CODEX_ROLLOUT)).toContainEqual(expect.objectContaining({ type: "session_meta" }));
+  }
+  // Keep Codex's indexes and discard only the local rollout files.
+  for (const { home } of h.native) rmSync(join(home, "sessions"), { recursive: true });
 
   const second = h.manager();
   const [three, four] = await Promise.all([h.start(b, second), h.start(a, second)]);
@@ -226,6 +237,12 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
   four.input("left-resumed", command("printf 'left-resume' > resumed.txt"));
   const resumed = await Promise.all([three.report(2), four.report(2)]);
   for (const report of resumed) expect(report.outcome).toBe(TurnOutcome.COMPLETED);
+  for (const { tools } of h.api.requests) {
+    expect(JSON.stringify(tools ?? [])).not.toMatch(/\b(?:spawn_agent|spawn_agents_on_csv)\b/);
+  }
+  for (const session of [a, b]) {
+    expect(session.ops("loadTranscript").map(({ subpath }) => subpath)).toEqual([CODEX_ROLLOUT]);
+  }
   expect(readFileSync(join(left, "resumed.txt"), "utf8")).toBe("left-resume");
   expect(readFileSync(join(right, "resumed.txt"), "utf8")).toBe("right-resume");
   expect(h.peer.opens.filter(({ receivedSeq }) => receivedSeq === undefined)).toHaveLength(2);

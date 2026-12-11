@@ -199,8 +199,10 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	offerTo(t, ev, s.ID)
 	reply := call(t, near, wc.Acquire(s.ID, true))
 	lease := reply.GetLease()
+	placed := f.get(s.ID)
 	if lease == nil || !lease.GetConfig().GetLocal() || lease.GetConfig().GetAgent() != pb.AgentKind_AGENT_KIND_CODEX ||
-		!lease.GetConfig().GetFast() || lease.GetClaudeSessionId() != "" || lease.GetHasTranscript() || f.get(s.ID).PinnedWorkerID != localID {
+		!lease.GetConfig().GetFast() || lease.GetClaudeSessionId() != "" || lease.GetHasTranscript() ||
+		placed.LeaseWorkerID != localID || placed.PinnedWorkerID != "" || placed.PinDerived {
 		t.Fatalf("first Codex lease = %v", reply)
 	}
 	epoch := lease.GetEpoch()
@@ -578,7 +580,7 @@ func TestCodexLeaseLossUsesViewBudget(t *testing.T) {
 	}
 }
 
-func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
+func TestRemoteCodexDeviceOfflineAndWorkerMove(t *testing.T) {
 	var online atomic.Bool
 	f := newFixture(t, func(cfg *sessions.Config) {
 		cfg.DeviceAttached = func(string) bool { return online.Load() }
@@ -598,8 +600,8 @@ func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
 	f.svc.DeviceLinksChanged(f.user.ID)
 	offerTo(t, ev, "remote-child")
 	lease := call(t, c, wc.Acquire("remote-child", true)).GetLease()
-	if lease.GetDefaultDeviceId() != f.device.ID || lease.GetConfig().GetLocal() || f.get("remote-child").PinnedWorkerID != f.workers[0].Identity.ID {
-		t.Fatalf("remote lease = %v, pin = %s", lease, f.get("remote-child").PinnedWorkerID)
+	if lease.GetDefaultDeviceId() != f.device.ID || lease.GetConfig().GetLocal() || f.get("remote-child").LeaseWorkerID != f.workers[0].Identity.ID {
+		t.Fatalf("remote lease = %v", lease)
 	}
 	stored, err := f.st.GetLease(t.Context(), "remote-child")
 	must(t, err)
@@ -626,10 +628,10 @@ func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
 	codexDiscovery(t, nearEvents, p.ID)
 	sendModels(t, near, p, codexModels("ultra"))
 	wait.For(t, func() bool { return f.stored(p.ID).OffersOn(f.workers[nearby].Identity.ID, codexTestModel, "ultra") })
-	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
-	wantRejected(t, call(t, near, wc.Acquire("remote-child", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
-	if child := f.get("remote-child"); child.Local || child.PinnedWorkerID != f.workers[0].Identity.ID {
-		t.Fatalf("placement changed after release: local=%t pin=%q", child.Local, child.PinnedWorkerID)
+	offerTo(t, nearEvents, "remote-child")
+	acquire(t, near, "remote-child")
+	if child := f.get("remote-child"); child.Local || child.LeaseWorkerID != f.workers[nearby].Identity.ID || child.PinnedWorkerID != "" {
+		t.Fatalf("remote agent did not move to the available worker: %+v", child)
 	}
 }
 
@@ -805,7 +807,7 @@ func TestCodexEnvironmentNoteStaysDeferredUntilStarter(t *testing.T) {
 	}
 }
 
-func TestCodexThreadStaysWithPinnedProvider(t *testing.T) {
+func TestCodexThreadChangesProviderOnSameWorker(t *testing.T) {
 	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
 	worker := f.workers[0].Identity.ID
@@ -823,12 +825,16 @@ func TestCodexThreadStaysWithPinnedProvider(t *testing.T) {
 	f.codexSessionInMode("child", false)
 	offerTo(t, ev, "child")
 	epoch := acquire(t, c, "child")
-	prior := f.lease("child")
 	wantOk(t, call(t, c, wc.Patch("child", epoch, &pb.PatchSessionState{CodexThreadId: new("original-thread")})), false)
+	const rollout = "codex-rollout"
+	line := &pb.TranscriptEntry{Json: `{"type":"session_meta"}`}
+	wantOk(t, call(t, c, wc.Append("child", epoch, rollout, 1, line)), false)
+	wantOk(t, call(t, c, wc.Append("child", epoch, rollout, 1, line)), true)
 	turn(t, c, "child", epoch, 1)
 	wantOk(t, call(t, c, wc.Release("child", epoch, pb.ReleaseLease_REASON_IDLE)), false)
-	if child := f.get("child"); child.PinnedWorkerID != worker || child.PinnedProviderID != first.ID || child.CodexThreadID != "original-thread" {
-		t.Fatalf("first lease did not persist the thread placement: %+v", child)
+	if child := f.get("child"); child.PinnedWorkerID != "" || child.LastLeaseWorkerID != worker ||
+		child.LastLeaseProviderID != first.ID || child.LeaseWorkerID != "" || child.LeaseProviderID != "" {
+		t.Fatalf("released lease did not retain its placement: %+v", child)
 	}
 
 	f.input("child", "next", store.InputNormal)
@@ -837,18 +843,185 @@ func TestCodexThreadStaysWithPinnedProvider(t *testing.T) {
 	// Leave a stale offer in memory and change the provider in the store.
 	_, err = f.st.SetWorkerAgentProvider(t.Context(), f.user.ID, worker, store.AgentCodex, second.ID)
 	must(t, err)
-	req := store.LeaseRequest{SessionID: "child", WorkerID: worker, BootID: prior.BootID, ConnID: prior.ConnID,
-		Now: ms(f), ExpiresAt: ms(f) + 10_000, Fresh: true}
-	if _, err := f.st.AcquireLease(t.Context(), req); !errors.Is(err, store.ErrProviderUnavailable) {
-		t.Fatalf("store gate allowed the wrong provider: %v", err)
+	next := acquire(t, c, "child")
+	if child := f.get("child"); child.State == store.SessionReadOnly || child.CodexThreadID != "original-thread" || child.LeaseProviderID != second.ID {
+		t.Fatalf("thread could not move to the selected provider: %+v", child)
 	}
-	wantRejected(t, call(t, c, wc.Acquire("child", true)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
-	f.waitReason("child", pb.QueueReason_QUEUE_REASON_NO_PROVIDER)
-	noOffer(t, ev)
-	f.useCodex(worker, first.ID)
-	offerTo(t, ev, "child")
-	acquire(t, c, "child")
-	if child := f.get("child"); child.State == store.SessionReadOnly || child.CodexThreadID != "original-thread" || child.LeaseProviderID != first.ID {
-		t.Fatalf("thread could not resume under its provider: %+v", child)
+	if r := call(t, c, wc.Append("child", epoch, rollout, 2, line)); r.GetFenced().GetEpoch() != next {
+		t.Fatalf("old epoch append = %v, want fence at %d", r, next)
+	}
+	page := call(t, c, wc.Load("child", next, rollout, 0, 1<<20)).GetTranscriptPage()
+	if !page.GetDone() || page.GetNextSeq() != 1 || len(page.GetEntries()) != 1 ||
+		page.GetEntries()[0].GetJson() != line.GetJson() || page.GetEntries()[0].GetUuid() != "" {
+		t.Fatalf("restored Codex rollout = %v", page)
+	}
+	wantRejected(t, call(t, c, wc.Append("child", next, rollout, 2, line)), pb.SessionReply_Rejected_CODE_INVALID)
+	wantOk(t, call(t, c, wc.Append("child", next, rollout, 1, line)), false)
+}
+
+func TestCodexLeaseAffinity(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		utilization float64
+		noReset     bool
+		unavailable string
+		want        int
+	}{
+		{name: "better quota elsewhere", utilization: 0.90},
+		{name: "above ninety percent without a reset", utilization: 0.99, noReset: true, want: 1},
+		{name: "above ninety percent", utilization: 0.91, want: 1},
+		{name: "excluded", utilization: 1, want: 1},
+		{name: "worker offline", utilization: 0.5, unavailable: "offline", want: 1},
+		{name: "effort no longer offered", utilization: 0.5, unavailable: "effort", want: 1},
+		{name: "account needs login", utilization: 0.5, unavailable: "account", want: 1},
+		{name: "same provider on another worker", unavailable: "shared"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			w0, w1 := f.workers[0].Identity.ID, f.workers[1].Identity.ID
+			bound := w0
+			if tc.unavailable == "shared" {
+				bound = ""
+			}
+			c0 := f.dial(0, "first")
+			ev0 := f.attachWith(c0, codexAttach())
+			first := f.codexProvider("first", bound)
+			f.useCodex(w0, first.ID)
+			report := &pb.CodexProviderReport{
+				ProviderId: first.ID, ProviderUpdatedAtUnixMs: first.UpdatedAt,
+				Account: &pb.CodexAccount{State: pb.CodexAccount_STATE_LOGGED_IN},
+			}
+			if bound != "" {
+				_, err := f.st.SetWorkerAgentProvider(t.Context(), f.user.ID, w1, store.AgentCodex, first.ID)
+				if !errors.Is(err, store.ErrProviderUnavailable) {
+					t.Fatalf("assign ChatGPT provider outside its worker: %v", err)
+				}
+				codexReport(t, c0, report)
+			}
+			sendModels(t, c0, first, codexModels("ultra"))
+			f.session("parent", -1)
+			const id = "child"
+			f.codexSessionInMode(id, false)
+			offerTo(t, ev0, id)
+			epoch := acquire(t, c0, id)
+			turn(t, c0, id, epoch, 1)
+			wantOk(t, call(t, c0, wc.Release(id, epoch, pb.ReleaseLease_REASON_IDLE)), false)
+
+			second := first
+			c1 := f.dial(1, "second")
+			ev1 := f.attachWith(c1, codexAttach())
+			if bound != "" {
+				second = f.codexProvider("second", w1)
+			}
+			f.useCodex(w1, second.ID)
+			if bound != "" {
+				otherReport := &pb.CodexProviderReport{
+					ProviderId: second.ID, ProviderUpdatedAtUnixMs: second.UpdatedAt, Account: report.Account,
+					Usage: &pb.ProviderUsage{Windows: []*pb.ProviderUsage_Window{{
+						Name: "five_hour", CodexLimitId: "codex", Utilization: 0.1, ResetsAtUnixMs: ms(f) + 3600_000,
+					}}},
+				}
+				codexReport(t, c1, otherReport)
+				// The window with the highest utilization can have a better
+				// score than the other window, or no score at all.
+				report.Usage = &pb.ProviderUsage{Windows: []*pb.ProviderUsage_Window{
+					{Name: "five_hour", CodexLimitId: "codex", Utilization: tc.utilization, ResetsAtUnixMs: ms(f) + 60_000},
+					{Name: "seven_day", CodexLimitId: "codex", Utilization: 0.3, ResetsAtUnixMs: ms(f) + 24*3600_000},
+				}}
+				if tc.noReset {
+					report.Usage.Windows[0].ResetsAtUnixMs = 0
+				}
+				codexReport(t, c0, report)
+			}
+			sendModels(t, c1, second, codexModels("ultra"))
+			switch tc.unavailable {
+			case "offline":
+				must(t, c0.Close())
+			case "effort":
+				sendModels(t, c0, first, codexModels("low"))
+			case "account":
+				report.Account = &pb.CodexAccount{State: pb.CodexAccount_STATE_NEEDS_LOGIN}
+				report.Usage = nil
+				codexReport(t, c0, report)
+			}
+			f.input(id, "next", store.InputNormal)
+			offerTo(t, []wc.Events{ev0, ev1}[tc.want], id)
+			acquire(t, []*wc.Client{c0, c1}[tc.want], id)
+			lease := f.lease(id)
+			if lease.WorkerID != []string{w0, w1}[tc.want] || lease.ProviderID != []string{first.ID, second.ID}[tc.want] {
+				t.Fatalf("lease = %+v", lease)
+			}
+		})
+	}
+}
+
+func TestCodexLeaseAffinitySkipsFullPlacement(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		workerFull bool
+	}{
+		{name: "worker full", workerFull: true},
+		{name: "provider full"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			sessions.DisableFallback(f.svc)
+			first := f.codexProvider("first", "")
+			f.useCodex(f.workers[0].Identity.ID, first.ID)
+			c0 := f.dial(0, "first")
+			attach := codexAttach()
+			if tc.workerFull {
+				attach.MaxSessions = 1
+			}
+			ev0 := f.attachWith(c0, attach)
+			sendModels(t, c0, first, codexModels("ultra"))
+			// Keep the agent's completion note from reserving the only slot.
+			f.session("parent", 1)
+			const id, blocker = "child", "blocker"
+			f.codexSessionInMode(id, false)
+			offerTo(t, ev0, id)
+			epoch := acquire(t, c0, id)
+			turn(t, c0, id, epoch, 1)
+			wantOk(t, call(t, c0, wc.Release(id, epoch, pb.ReleaseLease_REASON_IDLE)), false)
+
+			if tc.workerFull {
+				// Occupy the worker with a Claude lease, leaving Codex provider capacity.
+				f.heldIdle(c0, ev0, blocker)
+			} else {
+				// This Codex lease fills the provider's single slot.
+				f.codexSessionInMode(blocker, false)
+				offerTo(t, ev0, blocker)
+				blockerEpoch := acquire(t, c0, blocker)
+				f.settle()
+				turn(t, c0, blocker, blockerEpoch, 1)
+			}
+			before := f.lease(blocker)
+			second := f.codexProvider("second", "")
+			f.useCodex(f.workers[1].Identity.ID, second.ID)
+			c1 := f.dial(1, "second")
+			ev1 := f.attachWith(c1, codexAttach())
+			sendModels(t, c1, second, codexModels("ultra"))
+
+			start := len(f.bus.live())
+			f.input(id, "next", store.InputNormal)
+			offerTo(t, ev1, id)
+			if reason := f.svc.QueueReason(id); reason != pb.QueueReason_QUEUE_REASON_UNSPECIFIED {
+				t.Fatalf("queue reason with an available worker = %v", reason)
+			}
+			f.noReleaseIdle(c0, ev0)
+			acquire(t, c1, id)
+			if got := f.lease(blocker); got != before {
+				t.Fatalf("idle lease changed: got %+v, want %+v", got, before)
+			}
+			f.bus.mu.Lock()
+			defer f.bus.mu.Unlock()
+			for i := start; i < len(f.bus.ephemeral); i++ {
+				event := f.bus.ephemeral[i]
+				if f.bus.ephemeralIDs[i] == id && event.GetKind() == pb.SessionEvent_KIND_QUEUE &&
+					event.GetPayloadJson() != `{"queue_reason":"unspecified"}` {
+					t.Fatalf("queue event with an available worker = %v", event)
+				}
+			}
+		})
 	}
 }

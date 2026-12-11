@@ -58,7 +58,7 @@ import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
 import { PushQueue } from "./push.js";
-import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
+import { RetainedBudget, TRANSCRIPT_REPAIR_ATTEMPTS, TranscriptLostError, TranscriptStore } from "./store.js";
 import { TurnReporter, type ReportedTurn } from "./turns.js";
 import { isResult, triage } from "./triage.js";
 import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, isReadOnlyMutation, isReadOnlySubagent, keepaliveDeviceServer,
@@ -113,7 +113,6 @@ export interface RunnerDeps extends SessionCoreDeps {
 
 const RECENT_KEEPALIVE_REPORTS = 256;
 const SHUTDOWN_GRACE_MS = 10_000;
-const REPAIR_ATTEMPTS = 3;
 /** A foreground task's task_started is kept (to publish if it is backgrounded) up to this size. */
 const MAX_HELD_TASK_EVENT = 64 << 10;
 const MAX_TRACKED = 256;
@@ -1816,7 +1815,7 @@ export class SessionRunner {
     await this.#closeQuery(false);
     this.#tasksLost();
     let failure: unknown;
-    for (let attempt = 0; attempt < REPAIR_ATTEMPTS; attempt++) {
+    for (let attempt = 0; attempt < TRANSCRIPT_REPAIR_ATTEMPTS; attempt++) {
       try {
         await this.#store.repair();
         failure = undefined;

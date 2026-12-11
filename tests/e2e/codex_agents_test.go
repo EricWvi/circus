@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -26,9 +27,13 @@ import (
 )
 
 func createCodexAPIProvider(t *testing.T, providers circusv1connect.ProviderServiceClient, key string) string {
+	return createNamedCodexAPIProvider(t, providers, "Codex API", key)
+}
+
+func createNamedCodexAPIProvider(t *testing.T, providers circusv1connect.ProviderServiceClient, name, key string) string {
 	t.Helper()
 	res, err := providers.CreateProvider(testwait.Ctx(t), connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
-		Name: "Codex API", Kind: pb.Provider_KIND_CODEX,
+		Name: name, Kind: pb.Provider_KIND_CODEX,
 		Credential: &pb.Provider_CodexApiKey_{CodexApiKey: &pb.Provider_CodexApiKey{Key: key}},
 	}}))
 	must(t, err)
@@ -220,7 +225,7 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 
 	a.note(name, "completed", "<result>"+reply+"</result>")
 	state := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if state.GetTurnCount() != 1 || state.GetPinnedWorkerId() != s.h.worker.PrincipalID ||
+	if state.GetTurnCount() != 1 || state.GetPinnedWorkerId() != "" || state.GetLeaseWorkerId() != s.h.worker.PrincipalID ||
 		!state.GetConfig().GetLocal() || state.GetLeaseProviderId() != providerID {
 		t.Fatalf("Codex session after its turn = %v", state)
 	}
@@ -285,14 +290,7 @@ func TestFakeWorkerCodexChatGPTLogin(t *testing.T) {
 	releases := make(chan func(context.Context) error, 2)
 	s := newFakeCodexStack(t, fakeworker.Options{
 		CodexLoginSuccess: success,
-		AgentOps: func(_ string, lease *pb.SessionReply_Lease, _ fakeworker.AgentRequester, release func(context.Context) error) {
-			if lease.GetConfig().GetAgent() == pb.AgentKind_AGENT_KIND_CODEX {
-				select {
-				case releases <- release:
-				default:
-				}
-			}
-		},
+		AgentOps:          captureCodexRelease(releases),
 	})
 	res, err := s.providers.CreateProvider(testwait.Ctx(t), connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
 		Name: "Codex ChatGPT", Kind: pb.Provider_KIND_CODEX,
@@ -515,7 +513,7 @@ func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
 	child := a.session(created.GetSessionId())
 	a.note(name, "completed", prompt)
 	ran := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if ran.GetConfig().GetLocal() || ran.GetPinnedWorkerId() != far.PrincipalID || ran.GetTurnCount() != 1 {
+	if ran.GetConfig().GetLocal() || ran.GetPinnedWorkerId() != "" || ran.GetLeaseWorkerId() != far.PrincipalID || ran.GetTurnCount() != 1 {
 		t.Fatalf("expected one remote Codex turn on the selected worker: %v", ran)
 	}
 	for _, method := range []string{"initialize", "initialized", "exec/echo"} {
@@ -528,8 +526,153 @@ func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
 	}
 }
 
+func captureCodexRelease(releases chan<- func(context.Context) error) func(string, *pb.SessionReply_Lease, fakeworker.AgentRequester, func(context.Context) error) {
+	return func(_ string, lease *pb.SessionReply_Lease, _ fakeworker.AgentRequester, release func(context.Context) error) {
+		if lease.GetConfig().GetAgent() == pb.AgentKind_AGENT_KIND_CODEX {
+			select {
+			case releases <- release:
+			default:
+			}
+		}
+	}
+}
+
+func TestFakeWorkerCodexMovesAfterQuotaExclusion(t *testing.T) {
+	for _, anotherWorker := range []bool{false, true} {
+		name := "same worker"
+		if anotherWorker {
+			name = "another worker"
+		}
+		t.Run(name, func(t *testing.T) {
+			success := make(chan string, 1)
+			releases := make(chan func(context.Context) error, 2)
+			loaded := make(chan *pb.TranscriptEntry, 4)
+			opts := fakeworker.Options{
+				EnableCodex:       true,
+				CodexLoginSuccess: success,
+				AgentOps:          captureCodexRelease(releases),
+				TranscriptLoaded: func(_ string, entry *pb.TranscriptEntry) {
+					select {
+					case loaded <- entry:
+					default:
+					}
+				},
+			}
+			s := newFakeCodexStack(t, opts)
+			ctx := testwait.Ctx(t)
+			firstWorker := s.h.worker.PrincipalID
+			res, err := s.providers.CreateProvider(ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
+				Name: "ChatGPT A", Kind: pb.Provider_KIND_CODEX,
+				Credential: &pb.Provider_CodexChatgpt_{CodexChatgpt: &pb.Provider_CodexChatgpt{WorkerId: firstWorker}},
+			}}))
+			must(t, err)
+			first := res.Msg.GetProvider().GetProviderId()
+			selectCodexProvider(t, s.machines, firstWorker, first)
+			login, err := s.providers.StartCodexLogin(ctx, connect.NewRequest(&pb.StartCodexLoginRequest{ProviderId: first}))
+			must(t, err)
+			loginID := login.Msg.GetLogin().GetLoginId()
+			testwait.For(t, func() bool {
+				res, err := s.providers.GetCodexLogin(ctx, connect.NewRequest(&pb.GetCodexLoginRequest{ProviderId: first, LoginId: loginID}))
+				must(t, err)
+				return res.Msg.GetLogin().GetState() == pb.CodexLogin_STATE_AWAITING_USER
+			})
+			success <- loginID
+			s.waitProvider(t, first, func(p *pb.Provider) bool { return len(workerModelList(p, firstWorker)) == 2 })
+
+			dir := t.TempDir()
+			initAgentRepo(t, dir)
+			a := s.open(t, dir, "")
+			const agent, firstPrompt, secondPrompt = "movable-codex", "Remember the first turn", "Continue on provider B"
+			created := a.create(codexCreate(agent, firstPrompt, fakeworker.CodexModel, false))
+			child := a.session(created.GetSessionId())
+			a.note(agent, "completed", firstPrompt)
+			before := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+			if before.GetLeaseProviderId() != first || before.GetLeaseWorkerId() != firstWorker || before.GetTurnCount() != 1 {
+				t.Fatalf("first turn placement = %v", before)
+			}
+			release := testwait.Recv(t, releases)
+			must(t, release(ctx))
+
+			now := time.Now()
+			provider, err := s.h.st.GetProvider(ctx, s.h.user(), first, now.UnixMilli())
+			must(t, err)
+			written, err := s.h.st.SetCodexProviderReport(ctx, provider, store.CodexProviderReport{Usage: &store.ProviderUsage{
+				ObservedAt: now.UnixMilli(),
+				Windows: []store.UsageWindow{{
+					Name: "five_hour", CodexLimitID: "codex", DurationMinutes: 300, Utilization: 1,
+					ResetsAt: now.Add(5 * time.Hour).UnixMilli(),
+				}},
+			}})
+			must(t, err)
+			if !written {
+				t.Fatal("provider A quota update was not applied")
+			}
+			secondWorker := firstWorker
+			if anotherWorker {
+				identity, err := s.h.st.GetIdentity(ctx, store.KindWorker, firstWorker)
+				must(t, err)
+				token, _, err := auth.CreateEnrollToken(ctx, s.h.st, s.h.user(), store.KindWorker, time.Hour, time.Now())
+				must(t, err)
+				enrolled, err := auth.Enroll(ctx, s.h.st, auth.EnrollRequest{
+					Token: token, Kind: store.KindWorker, Name: "second-worker", MachineID: identity.MachineID, OS: "linux", Arch: "amd64",
+				}, time.Now())
+				must(t, err)
+				secondWorker = enrolled.Identity.ID
+				cred := credfile.File{ControlPlaneURL: s.h.base, Role: credfile.RoleWorker, PrincipalID: secondWorker, Token: enrolled.Token}
+				startFakeWorker(t, &harness{worker: cred}, opts)
+				s.waitWorker(t, secondWorker)
+			}
+			second := s.apiProvider(t, secondWorker)
+			snapshot, err := s.h.st.GetSession(ctx, child.id, time.Now().UnixMilli())
+			must(t, err)
+			watch := child.watch(uint64(snapshot.LastEventSeq))
+			watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+			requireAgentOK(t, a.send(agent, secondPrompt, false))
+			a.note(agent, "completed", secondPrompt)
+			state := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+			watch.until(durableContains(pb.SessionEvent_KIND_RESULT, secondPrompt))
+			for _, event := range watch.all {
+				if contains(pb.SessionEvent_KIND_QUEUE, "no_provider")(event) {
+					t.Fatalf("moving Codex agent queued without a provider: %v", event)
+				}
+			}
+			if state.GetLeaseProviderId() != second || state.GetLeaseWorkerId() != secondWorker ||
+				state.GetPinnedWorkerId() != "" || state.GetTurnCount() != 2 || state.GetAgent().GetCodexThreadLost() {
+				t.Fatalf("second turn placement = %v", state)
+			}
+			saved, err := s.h.st.ReadPackEntries(ctx, child.id, store.TranscriptPageRequest{Subpath: "codex-rollout", Limit: 10, MaxBytes: 1 << 20})
+			must(t, err)
+			if len(saved) != 4 {
+				t.Fatalf("Codex rollout has %d lines, want 4", len(saved))
+			}
+			for i := range saved {
+				if saved[i].UUID != "" || saved[i].Seq != int64(i+1) {
+					t.Fatalf("saved Codex rollout line %d = %+v", i+1, saved[i])
+				}
+			}
+			for i := range 2 {
+				if entry := testwait.Recv(t, loaded); entry.GetUuid() != "" || entry.GetJson() != string(saved[i].JSON) {
+					t.Fatalf("restored entry %d = %v, want %s", i+1, entry, saved[i].JSON)
+				}
+			}
+			var firstLine, thirdLine struct {
+				ThreadID string `json:"thread_id"`
+				Sequence uint64 `json:"sequence"`
+				Text     string `json:"text"`
+			}
+			must(t, json.Unmarshal(saved[0].JSON, &firstLine))
+			must(t, json.Unmarshal(saved[2].JSON, &thirdLine))
+			if firstLine.Text != firstPrompt || thirdLine.Text != secondPrompt || firstLine.ThreadID == "" ||
+				thirdLine.ThreadID != firstLine.ThreadID || thirdLine.Sequence != 3 || saved[0].Epoch == saved[2].Epoch {
+				t.Fatalf("rollout did not continue across leases: first %+v, next %+v", firstLine, thirdLine)
+			}
+		})
+	}
+}
+
 func TestFakeWorkerCodexThreadLost(t *testing.T) {
-	s := newFakeCodexStack(t, fakeworker.Options{})
+	releases := make(chan func(context.Context) error, 2)
+	s := newFakeCodexStack(t, fakeworker.Options{AgentOps: captureCodexRelease(releases)})
 	s.apiProvider(t, s.h.worker.PrincipalID)
 	dir := t.TempDir()
 	initAgentRepo(t, dir)
@@ -539,11 +682,46 @@ func TestFakeWorkerCodexThreadLost(t *testing.T) {
 	a.note(name, "completed", prompt)
 	child := a.session(created.GetSessionId())
 	child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	db, err := sql.Open("sqlite", "file:"+s.h.db+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	must(t, err)
+	defer func() { must(t, db.Close()) }()
+	dropTranscript := func() {
+		t.Helper()
+		release := testwait.Recv(t, releases)
+		must(t, release(child.ctx))
+		// Simulate a lost transcript while keeping the durable view available.
+		tx, err := db.BeginTx(child.ctx, nil)
+		must(t, err)
+		defer func() { _ = tx.Rollback() }()
+		_, err = tx.ExecContext(child.ctx, `UPDATE users SET transcript_bytes = transcript_bytes -
+			(SELECT transcript_bytes FROM sessions WHERE session_id = ?) WHERE id = ?`, child.id, s.h.user())
+		must(t, err)
+		_, err = tx.ExecContext(child.ctx, `UPDATE sessions SET transcript_bytes = 0 WHERE session_id = ?`, child.id)
+		must(t, err)
+		_, err = tx.ExecContext(child.ctx, `DELETE FROM transcript_subpaths WHERE session_id = ? AND subpath = 'codex-rollout'`, child.id)
+		must(t, err)
+		must(t, tx.Commit())
+	}
+	dropTranscript()
+	requireAgentOK(t, a.send(name, "Resume from the worker", false))
+	a.note(name, "completed", "Resume from the worker")
+	child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	saved, err := s.h.st.ReadPackEntries(child.ctx, child.id, store.TranscriptPageRequest{Subpath: "codex-rollout", Limit: 10, MaxBytes: 1 << 20})
+	must(t, err)
+	if len(saved) != 4 || !strings.Contains(string(saved[0].JSON), prompt) {
+		t.Fatalf("worker did not repopulate the transcript from its local rollout: %v", saved)
+	}
+	dropTranscript()
+	// The second provider also has no local rollout for this thread.
+	worker := s.h.worker.PrincipalID
+	second := createNamedCodexAPIProvider(t, s.providers, "Other Codex API", "sk-other-codex")
+	selectCodexProvider(t, s.machines, worker, second)
+	s.waitProvider(t, second, func(p *pb.Provider) bool { return len(workerModelList(p, worker)) == 2 })
 	watch := child.watch(0)
-	requireAgentOK(t, a.send(name, "/fake codex-thread-lost", false))
+	requireAgentOK(t, a.send(name, "Try to resume the lost thread", false))
 	durableUntil(t, watch, contains(pb.SessionEvent_KIND_SESSION_STATE, "codex_thread_lost"))
 	state := child.state(pb.Session_STATE_READ_ONLY, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if !state.GetAgent().GetCodexThreadLost() || state.GetTurnCount() != 1 || state.GetLeaseProviderId() != "" {
+	if !state.GetAgent().GetCodexThreadLost() || state.GetTurnCount() != 2 || state.GetLeaseProviderId() != "" {
 		t.Fatalf("agent with a lost thread = %v", state)
 	}
 	rejection := requireAgentRejection(t, a.send(name, "Try again", false), pb.AgentReply_Rejected_CODE_SHUT_DOWN)
