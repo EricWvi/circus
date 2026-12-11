@@ -582,19 +582,19 @@ func (s *claudeStack) open(mode string) *sessionBrowser {
 // openConfig creates a session in the project with config.
 func (s *claudeStack) openConfig(config *pb.SessionConfig) *sessionBrowser {
 	s.t.Helper()
-	return s.openPlaced(config, s.h.worker.PrincipalID)
+	return s.openPlaced(config, true)
 }
 
 // openPlaced checks the placement as well as the requested model settings.
-// An empty pinnedWorker expects a remote session with no pin.
-func (s *claudeStack) openPlaced(config *pb.SessionConfig, pinnedWorker string) *sessionBrowser {
+
+func (s *claudeStack) openPlaced(config *pb.SessionConfig, local bool) *sessionBrowser {
 	s.t.Helper()
 	res, err := s.api.CreateSession(s.ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: s.project, Config: config}))
 	must(s.t, err)
 	session := res.Msg.GetSession()
-	if session.GetConfig().GetLocal() != (pinnedWorker != "") || session.GetPinnedWorkerId() != pinnedWorker ||
+	if session.GetConfig().GetLocal() != local || session.GetPinnedWorkerId() != "" ||
 		session.GetConfig().GetModel() != config.GetModel() || session.GetConfig().GetEffort() != config.GetEffort() {
-		s.t.Fatalf("session does not match expected placement (pin %q) or model settings: %v", pinnedWorker, session)
+		s.t.Fatalf("session does not match expected placement (local %t) or model settings: %v", local, session)
 	}
 	return &sessionBrowser{t: s.t, ctx: s.ctx, api: s.api, id: session.GetSessionId()}
 }

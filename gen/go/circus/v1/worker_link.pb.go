@@ -840,8 +840,9 @@ const (
 	// another input may let one extra peer turn through.
 	// SendPeer refuses to write to read-only or deleting sessions.
 	SessionReply_Inputs_Input_KIND_NOTE SessionReply_Inputs_Input_Kind = 3
-	// The user's answers to an AskUserQuestion (a QUESTION approval
-	// answered with ResolveApproval). Pushed as an ordinary user
+	// The user's answers to an AskUserQuestion or a Codex
+	// request_user_input (a QUESTION approval answered with
+	// ResolveApproval). Pushed as an ordinary user
 	// message; its view event carries circus_note "question_answer".
 	// It needs no grant refresh.
 	SessionReply_Inputs_Input_KIND_ANSWER SessionReply_Inputs_Input_Kind = 4
@@ -3565,9 +3566,10 @@ func (*SessionRequest_ReportKeepalive) isSessionRequest_Op() {}
 // The provider this worker chose for the session's agent
 // (MachineService.SetWorkerAgentProvider) gates acquisition in the same
 // transaction: no provider chosen, wrong kind, model not offered, or secrets
-// unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
-// effort, a ChatGPT provider's binding and login state, and the worker's
-// machine in local mode; a mismatch is also PROVIDER_UNAVAILABLE.
+// unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, also check the
+// model's effort and a ChatGPT provider's binding and login state; for a
+// local session of either kind, that the worker is on the device's
+// machine. A mismatch is also PROVIDER_UNAVAILABLE.
 // A provider with a usage window that excludes the session's model
 // (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
 // same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
@@ -4669,9 +4671,51 @@ func (x *PublishEvents) GetBatchSeq() uint64 {
 // matching key. There are at most 32 pending requests per session; TOOL
 // requests expire in ten minutes.
 //
+// Codex, kind TOOL (main sessions in permission mode ask; an agent never
+// asks): the worker answers each app-server approval request at once with
+// a decline (permissions: an empty grant) and requests a circus approval,
+// unless ConsumeGrant with the same tool, device and match_key and the
+// request's item id as tool_use_id returns allowed=true, when it accepts
+// it once instead. A model that sees the decline is told by the session's
+// instructions that the user was asked and that it should end its turn;
+// an approval sends it the usual "retry" input. tool_use_id is the
+// request's itemId (approvalId when present); device is the default
+// device in remote mode and empty in local mode; tool and match_key are:
+//   - item/commandExecution/requestApproval: tool "commandExecution",
+//     match_key the SHA-256 of the command string as Codex gives it;
+//     display the command;
+//   - item/fileChange/requestApproval: tool "fileChange", match_key the
+//     SHA-256 of the JSON array of the fileChange item's changes
+//     ({"path","kind","diff"} in item order, serialized without
+//     whitespace in that key order); display the changed paths;
+//   - item/permissions/requestApproval: tool "permissions", match_key the
+//     SHA-256 of the requested permissions as JSON with sorted keys;
+//     display a summary of them;
+//   - mcpServer/elicitation/request: declined at once without a circus
+//     approval. A managed Codex home mounts only the circus MCP server,
+//     registered with default_tools_approval_mode "approve", so its tools
+//     never ask through Codex (and the request carries no item id to match
+//     a grant); library_upload asks through RequestApproval itself, as for
+//     Claude Code.
+//
+// A command request without a command (Codex's managed network approval,
+// which an unrestricted sandbox should not produce) is declined at once
+// without a circus approval and logged.
+// reason is the request's reason when it gives one. In auto-review mode
+// Guardian answers instead and nothing is requested; its notifications
+// are published as KIND_CODEX_REVIEW.
+//
 // Kind QUESTION (from canUseTool for AskUserQuestion on the main thread):
 // tool is "AskUserQuestion"; device, match_key and reason are empty;
 // input_json is required; display is a short summary (the first question).
+// Codex main sessions (features.default_mode_request_user_input on, so
+// the tool exists outside Plan mode; agents keep it off): from
+// item/tool/requestUserInput, tool "request_user_input", tool_use_id the
+// itemId, input_json the questions as SessionApproval.input_json
+// describes; at most 4 questions with at most 4 options each, or INVALID.
+// The worker answers the request at once, each question with the answer
+// "The user will answer in a later message. End your turn now.", and the
+// ANSWER input arrives as the next user message.
 // Repeating the same tool_use_id returns the same approval
 // (deduplicated=true); a new one supersedes the session's other pending
 // QUESTION requests. It does not expire. An input_json that is not a valid
@@ -4703,8 +4747,9 @@ type RequestApproval struct {
 	// Unspecified means TOOL. PLAN is refused (INVALID) until plan approval
 	// exists.
 	Kind ApprovalKind `protobuf:"varint,8,opt,name=kind,proto3,enum=circus.v1.ApprovalKind" json:"kind,omitempty"`
-	// QUESTION only: the tool input as canUseTool received it, at most
-	// 32 KiB. See SessionApproval.input_json.
+	// QUESTION only, at most 32 KiB: the tool input as canUseTool received
+	// it (Claude Code) or the requestUserInput questions (Codex). See
+	// SessionApproval.input_json.
 	InputJson     string `protobuf:"bytes,9,opt,name=input_json,json=inputJson,proto3" json:"input_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9982,10 +10027,23 @@ type SessionReply_Inputs_Input struct {
 	// the new model value as KIND_CONTEXT's selected_model. The CLI's own
 	// echo of a setModel (a user message with local command output) is
 	// not published. Never restarts the CLI.
-	Model         *string `protobuf:"bytes,6,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort        *string `protobuf:"bytes,7,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Codex: the turn that takes this input starts (turn/start) with the
+	// newest model and effort taken so far; an input that steers a
+	// running turn (turn/steer) changes nothing until the next
+	// turn/start.
+	Model  *string `protobuf:"bytes,6,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort *string `protobuf:"bytes,7,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	// KIND_USER only, Codex main sessions only:
+	// SendMessageRequest.permission_mode/fast, already validated, set
+	// exactly when the SendMessage set them. Before the next turn/start
+	// the worker sends thread/settings/update with the mode's
+	// approvalPolicy and approvalsReviewer (sandboxPolicy stays
+	// dangerFullAccess), and turn/start carries the same values and the
+	// serviceTier for fast, so a later turn/start cannot undo a change.
+	PermissionMode *string `protobuf:"bytes,8,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
+	Fast           *bool   `protobuf:"varint,9,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SessionReply_Inputs_Input) Reset() {
@@ -10065,6 +10123,20 @@ func (x *SessionReply_Inputs_Input) GetEffort() string {
 		return *x.Effort
 	}
 	return ""
+}
+
+func (x *SessionReply_Inputs_Input) GetPermissionMode() string {
+	if x != nil && x.PermissionMode != nil {
+		return *x.PermissionMode
+	}
+	return ""
+}
+
+func (x *SessionReply_Inputs_Input) GetFast() bool {
+	if x != nil && x.Fast != nil {
+		return *x.Fast
+	}
+	return false
 }
 
 type SessionReply_Devices_Device struct {
@@ -14781,7 +14853,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x9e\x1d\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x82\x1e\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14852,9 +14924,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq\x12\x12\n" +
 	"\x04done\x18\x03 \x01(\bR\x04done\x1a,\n" +
 	"\x0eTranscriptKeys\x12\x1a\n" +
-	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\xb5\x03\n" +
+	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\x99\x04\n" +
 	"\x06Inputs\x12<\n" +
-	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xec\x02\n" +
+	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xd0\x03\n" +
 	"\x05Input\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12=\n" +
 	"\x04kind\x18\x02 \x01(\x0e2).circus.v1.SessionReply.Inputs.Input.KindR\x04kind\x12\x12\n" +
@@ -14862,7 +14934,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bpriority\x18\x04 \x01(\x0e2\x18.circus.v1.InputPriorityR\bpriority\x12\x12\n" +
 	"\x04note\x18\x05 \x01(\tR\x04note\x12\x19\n" +
 	"\x05model\x18\x06 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18\a \x01(\tH\x01R\x06effort\x88\x01\x01\"^\n" +
+	"\x06effort\x18\a \x01(\tH\x01R\x06effort\x88\x01\x01\x12,\n" +
+	"\x0fpermission_mode\x18\b \x01(\tH\x02R\x0epermissionMode\x88\x01\x01\x12\x17\n" +
+	"\x04fast\x18\t \x01(\bH\x03R\x04fast\x88\x01\x01\"^\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_USER\x10\x01\x12\x11\n" +
@@ -14870,7 +14944,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\tKIND_NOTE\x10\x03\x12\x0f\n" +
 	"\vKIND_ANSWER\x10\x04B\b\n" +
 	"\x06_modelB\t\n" +
-	"\a_effort\x1a\x1f\n" +
+	"\a_effortB\x12\n" +
+	"\x10_permission_modeB\a\n" +
+	"\x05_fast\x1a\x1f\n" +
 	"\x04Turn\x12\x17\n" +
 	"\aturn_no\x18\x01 \x01(\x04R\x06turnNo\x1aB\n" +
 	"\x11SessionStateReply\x12-\n" +

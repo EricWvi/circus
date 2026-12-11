@@ -1,11 +1,23 @@
 // Reads the Codex events a Codex session's worker publishes: the items of
 // app-server's item/completed (KIND_CODEX_ITEM), the live deltas of items
-// still streaming (KIND_CODEX_DELTA) and app-server's error notifications
-// (KIND_CODEX_ERROR). Pure parsers; `transcript.ts` turns what they read
-// into view events. Only the fields the view shows are read, and anything
-// missing or of another type reads as empty.
+// still streaming (KIND_CODEX_DELTA), app-server's error notifications
+// (KIND_CODEX_ERROR) and its approval auto-reviews (KIND_CODEX_REVIEW).
+// Pure parsers; `transcript.ts` turns what they read into view events.
+// Only the fields the view shows are read, and anything missing or of
+// another type reads as empty.
 
-import type { CodexFileChange, CodexItem, CodexItemStatus, SessionEvent } from "../types"
+import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
+
+import type {
+  CodexFileChange,
+  CodexItem,
+  CodexItemEvent,
+  CodexItemStatus,
+  CodexReview,
+  CodexReviewStatus,
+  SessionEvent,
+  ToolCallEvent,
+} from "../types"
 
 type Json = Record<string, unknown>
 
@@ -251,3 +263,119 @@ export function diffStat(change: CodexFileChange): { added: number; removed: num
 export const codexCardOpens = (event: SessionEvent) =>
   event.kind === "codex_item" &&
   (event.item.type === "commandExecution" || event.item.type === "fileChange" || event.item.type === "mcpToolCall")
+
+const reviewStatuses: Record<string, CodexReviewStatus> = {
+  inProgress: "in_progress",
+  approved: "approved",
+  denied: "denied",
+  timedOut: "timed_out",
+  aborted: "aborted",
+}
+
+/** What an auto-review's action covers, in Codex's words. */
+function reviewAction(action: Json): string {
+  switch (action.type) {
+    case "command":
+      return str(action.command)
+    case "execve": {
+      const argv = strings(action.argv)
+      return argv.length > 0 ? argv.join(" ") : str(action.program)
+    }
+    case "writeStdin":
+      return str(action.stdin)
+    case "applyPatch":
+      return strings(action.files).join("\n")
+    case "networkAccess": {
+      const host = str(action.host)
+      return str(action.target) || (host && num(action.port) !== null ? `${host}:${num(action.port)}` : host)
+    }
+    case "mcpToolCall": {
+      const tool = str(action.toolTitle) || str(action.toolName)
+      return [str(action.server), tool].filter(Boolean).join(" · ")
+    }
+    case "requestPermissions":
+      return str(action.reason)
+    default:
+      return ""
+  }
+}
+
+/**
+ * A KIND_CODEX_REVIEW payload (`{method, params}` of
+ * item/autoApprovalReview/started or …/completed): the review and the item
+ * it targets (empty for none, such as a network review); null without a
+ * review id or for another method.
+ */
+export function readCodexReview(p: Json): { targetItemId: string; review: CodexReview } | null {
+  if (p.method !== "item/autoApprovalReview/started" && p.method !== "item/autoApprovalReview/completed") return null
+  const params = isObject(p.params) ? p.params : {}
+  const reviewId = str(params.reviewId)
+  if (reviewId === "") return null
+  const review = isObject(params.review) ? params.review : {}
+  const action = isObject(params.action) ? params.action : {}
+  return {
+    targetItemId: str(params.targetItemId),
+    review: {
+      reviewId,
+      status: reviewStatuses[str(review.status)] ?? "unknown",
+      rationale: str(review.rationale).trim(),
+      riskLevel: str(review.riskLevel),
+      action: reviewAction(action),
+      actionType: str(action.type),
+    },
+  }
+}
+
+/** The MCP server of circus's own tools, as Codex names it. */
+export const CIRCUS_MCP_SERVER = "circus"
+
+/** The prefix of an MCP tool's name in a Claude Code session, which circus's tool cards key on. */
+const CIRCUS_TOOL_PREFIX = "mcp__circus__"
+
+const circusStatuses: Record<CodexItemStatus, ToolCallEvent["status"]> = {
+  in_progress: "running",
+  completed: "completed",
+  failed: "error",
+  declined: "denied",
+  interrupted: "interrupted",
+}
+
+/**
+ * A Codex call of one of circus's own MCP tools as the tool call a Claude
+ * Code session records for it (`mcp__circus__<tool>`, its arguments as the
+ * input, the result's text as the output), so it shows on the same card;
+ * null for any other item.
+ */
+export function circusToolCall(event: CodexItemEvent): ToolCallEvent | null {
+  const { item } = event
+  if (item.type !== "mcpToolCall" || item.server !== CIRCUS_MCP_SERVER) return null
+  const status = event.streaming ? "running" : item.error !== null ? "error" : circusStatuses[event.status]
+  return {
+    kind: "tool_call",
+    id: event.id,
+    at: event.at,
+    tool: CIRCUS_TOOL_PREFIX + item.tool,
+    input: isObject(item.arguments) ? item.arguments : {},
+    status,
+    ...(status === "completed" && item.result !== null ? { output: item.result } : {}),
+    ...(status === "error" ? { error: item.error ?? item.result ?? "" } : {}),
+    ...(status === "interrupted" ? { interruption: "cut_off" as const } : {}),
+  }
+}
+
+/** A view event as the tool call circus's tool cards read: a tool call, or a Codex call of a circus tool. */
+export const circusOrToolCall = (event: SessionEvent): ToolCallEvent | null =>
+  event.kind === "tool_call" ? event : event.kind === "codex_item" ? circusToolCall(event) : null
+
+/** The server and tool of a Codex MCP approval's tool (`mcp__<server>__<tool>`); null for another tool. */
+export function mcpApprovalTool(tool: string): { server: string; tool: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool)
+  return m ? { server: m[1]!, tool: m[2]! } : null
+}
+
+/**
+ * Whether a tool call of a Codex session is one of Codex's approvals; a
+ * Library upload asks as in a Claude Code session, on the same card.
+ */
+export const isCodexApproval = (event: Pick<ToolCallEvent, "approval" | "tool">) =>
+  event.approval !== undefined && event.tool !== LIBRARY_UPLOAD_TOOL

@@ -218,6 +218,15 @@ thread store, because none of it is a public interface:
   by ID after replacement and `thread/turns/list`.
 - **Provider name.** A resumed thread uses the `model_provider` name saved
   in its rollout; every managed `CODEX_HOME` must define the same name.
+- **Questions and approvals.** Main-session questions depend on the
+  under-development `features.default_mode_request_user_input` flag.
+  Recheck the flag and the `item/tool/requestUserInput` request and reply
+  on every upgrade. Recheck `thread/settings/update` and its experimental
+  capability, the permission overrides on start, resume and turn start,
+  and the command, file change, permissions and MCP elicitation request
+  and reply shapes. Run the real-binary main-session tests with the fake
+  Responses API to check the question, refusal, retry and mode-change
+  flows.
 - **Native subagents.** Circus disables the V1 fallback, the explicit V2
   override, and model-selected backends at app-server launch. Check that
   `features.multi_agent=false`, `features.multi_agent_v2=false`, and

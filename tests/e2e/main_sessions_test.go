@@ -39,6 +39,8 @@ type fakeMainLease struct {
 func newMainSessionPair(t *testing.T) *mainSessionPair {
 	t.Helper()
 	h := newHarness(t)
+	disconnectCatalog := h.attachInstalledWorker()
+	defer disconnectCatalog()
 	api, project := browserSessionAPI(t, h)
 	open := func() *daemonAgentTest {
 		s := openFakeSession(t, api, project)

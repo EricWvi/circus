@@ -396,15 +396,17 @@ func TestProviderUnreadable(t *testing.T) {
 // next session pinned to it waits with WORKERS_FULL.
 func TestWorkerOfflineReason(t *testing.T) {
 	f := newFixture(t)
-	f.localSession("s", 0)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.localSession("s", near)
 	f.input("s", "1", store.InputNormal)
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
-	c0 := f.dial(0, "b0")
+	c0 := f.dial(near, "b0")
 	ev0 := f.attach(c0, 1)
 	offerTo(t, ev0, "s")
 	f.waitReason("s", 0)
 	acquire(t, c0, "s")
-	f.localSession("t", 0)
+	f.localSession("t", near)
 	f.input("t", "1", store.InputNormal)
 	f.settle()
 	if r := f.reason("t"); r != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {

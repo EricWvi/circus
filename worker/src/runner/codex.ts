@@ -21,6 +21,7 @@ import type { CodexAppServer, CodexProcesses } from "../codex/processes.js";
 import { CodexDeviceUnavailable, type CodexTunnel, type CodexTunnels } from "../codex/tunnel.js";
 import type { ReasoningEffort } from "../codex/protocol/ReasoningEffort.js";
 import type { ErrorNotification } from "../codex/protocol/v2/ErrorNotification.js";
+import type { FileUpdateChange } from "../codex/protocol/v2/FileUpdateChange.js";
 import type { ItemCompletedNotification } from "../codex/protocol/v2/ItemCompletedNotification.js";
 import type { ThreadItem } from "../codex/protocol/v2/ThreadItem.js";
 import type { ThreadStartParams } from "../codex/protocol/v2/ThreadStartParams.js";
@@ -31,20 +32,20 @@ import type { TurnCompletedNotification } from "../codex/protocol/v2/TurnComplet
 import type { TurnStartedNotification } from "../codex/protocol/v2/TurnStartedNotification.js";
 import type { TurnStartParams } from "../codex/protocol/v2/TurnStartParams.js";
 import type { UserInput } from "../codex/protocol/v2/UserInput.js";
-import { approvalPolicy, codexInstructions, missingRollout, resumeThread, steerTurnEnded, threadParams,
-  threadRequests, unloadThread, waitForStop } from "../codex/thread.js";
+import { codexInstructions, missingRollout, permissionSettings, resumeThread, sandboxPolicy, steerTurnEnded,
+  threadParams, unloadThread, waitForStop } from "../codex/thread.js";
 import { CodexTurnUsage, CodexUsage } from "../codex/turn-usage.js";
 import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
 import { LibraryClient } from "../library/client.js";
-import { ApprovalRpc } from "./approval-rpc.js";
-import { clipUtf8 } from "./approvals.js";
+import { clipUtf8, type ApprovalSubject } from "./approvals.js";
+import { CodexApprovals, codexApprovalPrompt, fileChangeSubject } from "./codex-approvals.js";
 import {
   CODEX_ROLLOUT, RolloutFollower, resetRolloutProjection, restoreRollout, rolloutPath, rolloutUserMessageId, unreadableRolloutPath,
 } from "./codex-rollout.js";
 import { DeviceOfflineError, RemoteDevice, type DeviceLink } from "./device.js";
 import { Kind, errorPayload } from "./events.js";
 import { inputView, SessionInputs } from "./inputs.js";
-import { ledgerPrompt } from "./ledger.js";
+import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
 import { memoryIndexText, readLocalMemoryIndex, truncateMemoryIndex } from "./memory.js";
 import { noteEvents, recoveryNotes, systemReminder, type Note } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError, type Semaphore } from "./ops.js";
@@ -69,6 +70,21 @@ interface Thread extends CodexAppServer {
   off: Array<() => void>;
   closed: PromiseWithResolvers<void>;
   recentInputs: Set<string>;
+  permissionMode: string;
+}
+
+interface TurnSettings {
+  model: string;
+  effort: ReasoningEffort | null;
+  permissionMode: string;
+  fast: boolean;
+}
+
+interface ContextUsage {
+  model: string;
+  selected_model: string;
+  used_tokens: number;
+  max_tokens: number;
 }
 
 interface Delivery {
@@ -89,6 +105,9 @@ interface ActiveTurn {
   readonly completed: PromiseWithResolvers<void>;
   readonly finished: PromiseWithResolvers<void>;
   readonly usage: CodexTurnUsage;
+  readonly settings: TurnSettings;
+  readonly fileChanges: Map<string, ApprovalSubject>;
+  readonly pendingApprovals: Set<Promise<boolean>>;
   readonly deliveries: Map<string, Delivery>;
   readonly completedItems: Set<string>;
   readonly errors: Set<string>;
@@ -103,10 +122,12 @@ interface ActiveTurn {
   terminal: boolean;
   steerClosed: boolean;
   userAbort: boolean;
+  deferredApprovalInput?: boolean;
   environmentDisconnected?: boolean;
   eventBacklog?: boolean;
   answer?: string;
   fast?: FastState;
+  context?: ContextUsage;
 }
 
 const durableItems = new Set<ThreadItem["type"]>([
@@ -115,12 +136,18 @@ const durableItems = new Set<ThreadItem["type"]>([
 const deltaMethods = new Set([
   "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta",
 ]);
+const reviewMethods = new Set(["item/autoApprovalReview/started", "item/autoApprovalReview/completed"]);
+const TRACKED_FILE_CHANGES = 512;
 const RECENT_TURNS = 4;
 const HISTORY_BYTES = 2 * HISTORY_PAGE_BYTES;
 const SEEN_TURNS = 256;
 const EARLY_DELTA_BYTES = 256 << 10;
 const RESULT_TEXT_BYTES = 248 << 10;
 const GROUP_ID_PREFIX = "circus-inputs:";
+
+function isApprovalReply({ kind }: Input): boolean {
+  return kind === InputKind.ANSWER || kind === InputKind.APPROVAL;
+}
 
 // Codex assigns one client ID to a userMessage, even when it has several
 // text blocks. Carry the whole group in that ID so resume can reconcile it.
@@ -145,7 +172,7 @@ export class CodexSessionRunner {
   readonly #work = new AbortController();
   readonly #inputs: SessionInputs;
   readonly #turns: TurnReporter;
-  readonly #approvals: ApprovalRpc;
+  readonly #approvals: CodexApprovals;
   readonly #usage = new CodexUsage();
   #usageClient?: AppServerClient;
   readonly #seenTurns = new Set<string>();
@@ -154,9 +181,7 @@ export class CodexSessionRunner {
   #remote?: ReturnType<CodexTunnels["hold"]>;
   #environmentLosses = 0;
   #waitingForInputNudge = false;
-  readonly #model: string;
-  readonly #effort: ReasoningEffort | null;
-  readonly #tier?: string;
+  #settings: TurnSettings;
   readonly #context: ReturnType<typeof codexInstructions>;
   readonly #library: LibraryTools;
   readonly #publishedInputs = new Set<string>();
@@ -189,9 +214,6 @@ export class CodexSessionRunner {
     this.#cwd = config?.local
       ? lease.state?.cwds.find((entry) => entry.device === device && !entry.agentId)?.cwd ?? startDirectory
       : startDirectory;
-    this.#model = config?.model ?? "";
-    this.#effort = (config?.effort || null) as ReasoningEffort | null;
-    this.#tier = config?.fast ? "priority" : undefined;
     this.#threadId = lease.state?.codexThreadId ?? "";
     this.#core = new SessionCore(lease, sessionId, deps, {
       begin: (initial) => this.#begin(lease, initial),
@@ -206,6 +228,10 @@ export class CodexSessionRunner {
       busy: () => this.#busy(),
       keptBy: () => this.#busy() ? "Codex turn or inputs" : "",
     });
+    this.#settings = {
+      model: config?.model ?? "", effort: (config?.effort || null) as ReasoningEffort | null,
+      permissionMode: this.#core.isAgent ? "full-access" : config?.permissionMode || "full-access", fast: config?.fast ?? false,
+    };
     this.#turns = new TurnReporter(this.#core.ops, this.#core.publisher);
     this.#mirror = new TranscriptMirror(this.#core.ops, {
       fenced: (error) => this.#core.fatal(error),
@@ -214,9 +240,10 @@ export class CodexSessionRunner {
     }, deps.appendBudgetMs, undefined, deps.retained);
     this.#rollout = new RolloutFollower(this.#mirror);
     this.#events = new CodexEvents(this.#core.publisher, this.#core.signal);
-    this.#approvals = new ApprovalRpc(this.#core, device);
+    this.#approvals = new CodexApprovals(this.#core, deps.log, config?.local ? "" : device, device, () => this.#events.idle());
     this.#library = this.#core.tools(() => this.#cwd, this.#work.signal,
-      (signal) => this.#prepareLibrary(signal, false), () => this.#core.lose("fenced on Library request"));
+      (signal) => this.#prepareLibrary(signal, false), () => this.#core.lose("fenced on Library request"),
+      (input, signal, callId) => this.#approvals.authorizeUpload(this.#library, input, signal, callId));
     this.#inputs = new SessionInputs(this.#core.ops, {
       take: () => this.#takeInputs(),
       started: () => this.#core.clearIdle(),
@@ -228,6 +255,7 @@ export class CodexSessionRunner {
       lease.ledgerPath ? ledgerPrompt(lease.ledgerPath, lease.snapshotPathsReadOnly) : "",
       this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
       lease.identity ? identityPrompt(lease.identity) : "",
+      this.#core.isAgent ? "" : codexApprovalPrompt,
     ]);
   }
 
@@ -297,15 +325,19 @@ export class CodexSessionRunner {
       return;
     }
     const index = truncateMemoryIndex(text);
-    if (!index) return;
+    const readOnly = this.#core.isAgent || lease.snapshotPathsReadOnly;
+    if (!index && readOnly) return;
     // The UTF-16 limit can split a surrogate pair. Send valid Unicode over JSON-RPC.
     const prompt = [
-      `This is the project's shared memory, written by the main sessions. The memory directory is ${path}${local ? "" : " on the device"}. Below is its index, MEMORY.md.`,
+      `This is the project's shared memory, written by the main sessions. The memory directory is ${path}${local ? "" : " on the device"}.` +
+        (index ? " Below is its index, MEMORY.md." : ""),
       "Each memory is one Markdown file with front matter (name, description, type). If a memory is relevant to your task, read its file with your tools.",
       "Memories can be stale. Verify a fact against the code or other sources before relying on it.",
-      "The memory directory is read-only for you. Do not create, edit, or delete files in it. If you learn something worth remembering, say so in your final reply and let the main session decide.",
-      "",
-      index.toWellFormed(),
+      readOnly
+        ? "The memory directory is read-only for you. Do not create, edit, or delete files in it. If you learn something worth remembering, say so in your final reply and let the main session decide."
+        : "Update the memory when you learn durable project facts or user preferences. Write each topic in its own Markdown file and keep MEMORY.md as an index with a short link to each topic.",
+      ...(!readOnly ? [memoryNotePrompt] : []),
+      ...(index ? ["", index.toWellFormed()] : []),
     ].join("\n");
     Object.assign(this.#context, codexInstructions([prompt], "circus_memory"));
   }
@@ -381,12 +413,22 @@ export class CodexSessionRunner {
           return;
         }
       }
-      const firstPrompt = inputs.findIndex(({ kind }) => kind !== InputKind.NOTE);
-      const count = firstPrompt === -1 ? inputs.length : firstPrompt + 1;
-      const batch = inputs.slice(0, count);
       const turn = this.#turn;
-      if (turn && (turn.terminal || turn.interruption || batch.some(({ priority }) => priority === InputPriority.NOW))) {
-        if (!turn.terminal && !turn.interruption) await this.#interrupt(turn, true);
+      // Leave approval replies in queue order while the running turn handles
+      // the rest of the batch. A new turn can take them with its first prompt.
+      const deliverable = turn && !turn.terminal && !turn.interruption ? inputs.filter((input) => !isApprovalReply(input)) : inputs;
+      if (turn && deliverable.length < inputs.length) turn.deferredApprovalInput = true;
+      if (!deliverable.length) return;
+      const isPrompt = (input: Input) => input.kind !== InputKind.NOTE && !isApprovalReply(input);
+      const firstPrompt = deliverable.findIndex(isPrompt);
+      let count = firstPrompt === -1 ? deliverable.length : firstPrompt + 1;
+      if (!turn) {
+        while (count < deliverable.length && !isPrompt(deliverable[count])) count++;
+      }
+      const batch = deliverable.slice(0, count);
+      const interrupt = batch.some(({ priority }) => priority === InputPriority.NOW);
+      if (turn && (turn.terminal || turn.interruption || interrupt)) {
+        if (!turn.terminal && !turn.interruption && interrupt) await this.#interrupt(turn, true);
         else await turn.finished.promise;
         // This snapshot can predate the ending turn's reconciliation.
         if (this.#canDeliver() && losses === this.#environmentLosses) this.#inputs.kick();
@@ -395,9 +437,24 @@ export class CodexSessionRunner {
       const delivery: Delivery = {
         id: deliveryId(batch), inputs: batch, notes: this.#notes.splice(0), pushed: false, recorded: false,
       };
-      inputs.splice(0, count);
+      const delivered = new Set(batch);
+      inputs = inputs.filter((input) => !delivered.has(input));
+      this.#takeSettings(batch);
       if (turn) await this.#steer(turn, delivery);
       else await this.#startTurn(thread, delivery);
+    }
+  }
+
+  #takeSettings(inputs: Input[]): void {
+    if (this.#core.isAgent) return;
+    for (const input of inputs) {
+      if (input.kind !== InputKind.USER) continue;
+      this.#settings = {
+        model: input.model ?? this.#settings.model,
+        effort: input.effort === undefined ? this.#settings.effort : (input.effort || null) as ReasoningEffort | null,
+        permissionMode: input.permissionMode === undefined ? this.#settings.permissionMode : input.permissionMode || "full-access",
+        fast: input.fast ?? this.#settings.fast,
+      };
     }
   }
 
@@ -471,7 +528,10 @@ export class CodexSessionRunner {
     signal.throwIfAborted();
     if (this.#usageClient !== app.client) this.#usage.reset();
     this.#usageClient = app.client;
-    const thread: Thread = { ...app, tunnel, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set() };
+    const { model, effort, permissionMode, fast } = this.#settings;
+    const thread: Thread = {
+      ...app, tunnel, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set(), permissionMode,
+    };
     this.#thread = thread;
     thread.off.push(app.client.onRetired((error) => this.#retired(thread, error)));
     if (tunnel && !tunnel.closed.aborted) {
@@ -484,8 +544,7 @@ export class CodexSessionRunner {
     });
     thread.off.push(() => superseded[Symbol.dispose]());
     if (app.superseded.aborted) return;
-    const params = threadParams(this.#cwd, this.#model, this.#effort ?? "", this.#tier, this.#mount);
-    if (tunnel) params.approvalPolicy = "never";
+    const params = threadParams(this.#cwd, model, effort ?? "", this.#serviceTier(fast), permissionMode, this.#core.isAgent, this.#mount);
     const environments = this.#environments();
     try {
       if (tunnel) {
@@ -515,8 +574,7 @@ export class CodexSessionRunner {
         if (environments) {
           this.#checkCwd(resumed.cwd);
           await app.client.request("thread/settings/update", {
-            threadId: this.#threadId, cwd: this.#cwd, environments, approvalPolicy: "never",
-            sandboxPolicy: { type: "dangerFullAccess" },
+            threadId: this.#threadId, cwd: this.#cwd, environments, ...permissionSettings(permissionMode), sandboxPolicy,
           });
         }
         await this.#readRecentInputs(thread, signal);
@@ -643,7 +701,18 @@ export class CodexSessionRunner {
         this.#core.fatal(error);
       }
     }));
-    thread.off.push(...threadRequests(thread.client, id));
+    thread.off.push(...this.#approvals.handlers(thread.client, id, () => {
+      const turn = this.#turn;
+      if (turn?.thread !== thread || !turn.sent || turn.terminal || turn.interruption) return;
+      return {
+        nativeId: turn.nativeId, permissionMode: turn.settings.permissionMode, fileChanges: turn.fileChanges,
+        canAcceptGrant: () => this.#turn === turn && !turn.terminal && !turn.interruption,
+        trackApproval: (pending) => {
+          turn.pendingApprovals.add(pending);
+          void pending.then(() => turn.pendingApprovals.delete(pending));
+        },
+      };
+    }));
   }
 
   #retired(thread: Thread, error: Error): void {
@@ -687,15 +756,18 @@ export class CodexSessionRunner {
   }
 
   async #startTurn(thread: Thread, delivery: Delivery): Promise<void> {
-    const fast = await this.#fast(thread);
+    const settings = this.#settings;
+    const serviceTier = this.#serviceTier(settings.fast);
+    const fast = settings.fast ? await this.#fast(thread, settings.model) : undefined;
     if (this.ending || this.#core.checkingRelease || this.#deferUnavailable(thread.tunnel?.unavailable) || this.#thread !== thread) {
       this.#notes.unshift(...delivery.notes);
       return;
     }
     const turn: ActiveTurn = {
-      report: this.#turns.next("input"), thread, fast, startedAt: performance.now(), native: Promise.withResolvers(),
+      report: this.#turns.next("input"), thread, fast, settings, startedAt: performance.now(), native: Promise.withResolvers(),
       completed: Promise.withResolvers(), finished: Promise.withResolvers(), usage: new CodexTurnUsage(),
-      deliveries: new Map([[delivery.id, delivery]]), completedItems: new Set(), errors: new Set(), early: [], earlyDeltaBytes: 0,
+      deliveries: new Map([[delivery.id, delivery]]), completedItems: new Set(), fileChanges: new Map(), pendingApprovals: new Set(),
+      errors: new Set(), early: [], earlyDeltaBytes: 0,
       sent: false, terminal: false, steerClosed: false, userAbort: false,
     };
     this.#turn = turn;
@@ -719,12 +791,30 @@ export class CodexSessionRunner {
       this.#finish(turn, TurnOutcome.INTERRUPTED);
       return;
     }
+    const permissions = permissionSettings(settings.permissionMode);
+    if (thread.permissionMode !== settings.permissionMode) {
+      try {
+        await thread.client.request("thread/settings/update", {
+          threadId: thread.id!, ...permissions, sandboxPolicy, environments: this.#environments(),
+        });
+        thread.permissionMode = settings.permissionMode;
+      } catch (error) {
+        this.#finish(turn, TurnOutcome.ERROR, String(error));
+        return;
+      }
+      if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
+    }
     turn.sent = true;
     this.#accept(delivery);
     const startParams: TurnStartParams = {
       threadId: thread.id!, clientUserMessageId: delivery.id, input: this.#content(delivery),
-      cwd: this.#cwd, model: this.#model, effort: this.#effort, summary: "auto", serviceTier: this.#tier,
-      approvalPolicy: thread.tunnel ? "never" : approvalPolicy, sandboxPolicy: { type: "dangerFullAccess" },
+      cwd: this.#cwd, model: settings.model, effort: settings.effort, summary: "auto", serviceTier,
+      // Null effort alone inherits the current setting. An empty instruction
+      // override prevents app-server from installing the Default mode template.
+      ...(!this.#core.isAgent && settings.effort === null ? {
+        collaborationMode: { mode: "default", settings: { model: settings.model, reasoning_effort: null, developer_instructions: "" } },
+      } : {}),
+      ...permissions, sandboxPolicy,
       additionalContext: this.#context, environments: this.#environments(),
     };
     const start = thread.client.request("turn/start", startParams).then(({ turn: native }) => {
@@ -746,12 +836,16 @@ export class CodexSessionRunner {
     await Promise.race([start, turn.finished.promise]);
   }
 
-  async #fast(thread: Thread): Promise<FastState | undefined> {
-    if (!this.#tier) return;
+  #serviceTier(fast: boolean): "priority" | null | undefined {
+    // Null clears a previously requested priority tier. Omission inherits it.
+    return fast ? "priority" : this.#core.isAgent ? undefined : null;
+  }
+
+  async #fast(thread: Thread, model: string): Promise<FastState> {
     let supported = false;
     try {
       const { models } = await catalogFor(thread.client, this.#work.signal);
-      supported = models?.find((model) => model.modelId === this.#model)?.serviceTiers?.includes(this.#tier) ?? false;
+      supported = models?.find(({ modelId }) => modelId === model)?.serviceTiers?.includes("priority") ?? false;
     } catch (error) {
       if (!thread.client.retired) this.deps.log.warn("Codex model catalog unavailable", { session_id: this.sessionId, error: String(error) });
     }
@@ -899,7 +993,9 @@ export class CodexSessionRunner {
             turn.earlyDeltaBytes += bytes;
             turn.early.push(notice);
           }
-        } else if (method === "turn/completed" || method === "item/completed" || method === "error" || method === "thread/tokenUsage/updated") {
+        } else if (method === "turn/completed" || method === "item/completed" || method === "item/started" ||
+                   method === "item/fileChange/patchUpdated" ||
+                   method === "error" || method === "thread/tokenUsage/updated" || reviewMethods.has(method)) {
           turn.early.push(notice);
         }
         return;
@@ -911,6 +1007,7 @@ export class CodexSessionRunner {
     }
     if (method === "thread/tokenUsage/updated") this.#usage.observe((params as ThreadTokenUsageUpdatedNotification).tokenUsage);
     if (method === "error") this.#publish(Kind.CODEX_ERROR, params as ErrorNotification);
+    if (reviewMethods.has(method)) this.#publish(Kind.CODEX_REVIEW, { method, params });
     if ((method === "turn/started" || method === "turn/completed") && nativeId) this.#rememberTurn(nativeId);
   }
 
@@ -930,8 +1027,22 @@ export class CodexSessionRunner {
 
   #turnNotification(turn: ActiveTurn, { method, params }: AppServerNotification): void {
     if (method === "turn/completed") this.#complete(turn, (params as TurnCompletedNotification).turn);
-    else if (method === "item/completed") this.#item(turn, (params as ItemCompletedNotification).item);
-    else if (method === "thread/tokenUsage/updated") this.#usage.observe((params as ThreadTokenUsageUpdatedNotification).tokenUsage, turn.usage);
+    else if (method === "item/started") {
+      const { item } = params as { item: ThreadItem };
+      if (item.type === "fileChange") this.#observeFileChange(turn, item.id, item.changes);
+    } else if (method === "item/fileChange/patchUpdated") {
+      const { itemId, changes } = params as { itemId: string; changes: FileUpdateChange[] };
+      if (turn.fileChanges.has(itemId)) this.#observeFileChange(turn, itemId, changes);
+    } else if (method === "item/completed") this.#item(turn, (params as ItemCompletedNotification).item);
+    else if (method === "thread/tokenUsage/updated") {
+      const { tokenUsage } = params as ThreadTokenUsageUpdatedNotification;
+      this.#usage.observe(tokenUsage, turn.usage);
+      const model = turn.settings.model;
+      turn.context = tokenUsage.modelContextWindow === null ? undefined : {
+        model, selected_model: model, used_tokens: tokenUsage.last.totalTokens, max_tokens: tokenUsage.modelContextWindow,
+      };
+      if (turn.context) this.#publish(Kind.CONTEXT, turn.context, true);
+    } else if (reviewMethods.has(method)) this.#publish(Kind.CODEX_REVIEW, { method, params });
     else if (method === "error") {
       const notification = params as ErrorNotification;
       this.#publish(Kind.CODEX_ERROR, notification);
@@ -939,9 +1050,17 @@ export class CodexSessionRunner {
     } else if (deltaMethods.has(method)) this.#publish(Kind.CODEX_DELTA, { method, params }, true);
   }
 
+  #observeFileChange(turn: ActiveTurn, itemId: string, changes: FileUpdateChange[]): void {
+    if (this.#core.isAgent) return;
+    turn.fileChanges.delete(itemId);
+    turn.fileChanges.set(itemId, fileChangeSubject(changes));
+    if (turn.fileChanges.size > TRACKED_FILE_CHANGES) turn.fileChanges.delete(turn.fileChanges.keys().next().value!);
+  }
+
   #item(turn: ActiveTurn, item: ThreadItem): void {
     if (turn.completedItems.has(item.id)) return;
     turn.completedItems.add(item.id);
+    if (item.type === "fileChange" && turn.fileChanges.has(item.id)) this.#observeFileChange(turn, item.id, item.changes);
     if (item.type === "userMessage") {
       const delivery = turn.deliveries.get(item.clientId ?? item.id);
       if (!delivery || delivery.recorded) return;
@@ -950,6 +1069,7 @@ export class CodexSessionRunner {
       return;
     }
     if (durableItems.has(item.type) && !turn.eventBacklog) this.#publish(Kind.CODEX_ITEM, codexItemJson(item));
+    if (item.type === "contextCompaction" && turn.context) this.#publish(Kind.CONTEXT, turn.context);
     if (item.type === "agentMessage" && (item.phase === "final_answer" || item.phase == null)) turn.answer = clipUtf8(item.text, RESULT_TEXT_BYTES);
   }
 
@@ -970,6 +1090,7 @@ export class CodexSessionRunner {
 
   #finish(turn: ActiveTurn, outcome: TurnOutcome, error?: string, duration?: number): void {
     if (turn.terminal) return;
+    if (turn.context) this.#publish(Kind.CONTEXT, turn.context);
     turn.terminal = true;
     turn.completed.resolve();
     turn.native.resolve(undefined);
@@ -984,7 +1105,7 @@ export class CodexSessionRunner {
       if (!this.ending && this.#thread?.loaded && !this.#mirrorFailed) this.#watchRollout();
       if (this.#storageFull) this.#core.release();
       else if (this.#providerChanged) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
-      else if (this.#retake && this.#canDeliver()) this.#inputs.kick();
+      else if ((this.#retake || turn.deferredApprovalInput) && this.#canDeliver()) this.#inputs.kick();
       else this.#idle();
     });
   }
@@ -995,6 +1116,9 @@ export class CodexSessionRunner {
     if (!turn.steerClosed && turn.steering) await waitForStop(turn.steering, this.#core.signal, this.#core.abortGraceMs);
     turn.steerClosed = true;
     if (this.#core.signal.aborted || this.#core.releaseRequired || !turn.report.turnNo) return;
+    // Finish recording approvals we declined before a later turn or lease release.
+    await whileConnected(Promise.all(turn.pendingApprovals), this.#core.signal);
+    if (this.#core.releaseRequired) return;
     await this.#events.idle();
     await this.#core.publisher.flush();
     // The terminal notification follows Codex's rollout writes. Serialize the

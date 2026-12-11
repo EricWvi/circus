@@ -1187,13 +1187,13 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 		return g, err
 	}
 	g.providers = s.providerFacts(sess.UserID, ps)
-	if sess.Local && (sess.ParentSessionID != "" || sess.PinnedWorkerID == "") {
+	if sess.Local {
 		g.localWorkers, err = localWorkers(tctx, s.cfg.Store, sess.UserID, sess.DefaultDeviceID)
 	}
 	return g.forModel(sess.Model, now), err
 }
 
-// localWorkers constrains an unpinned local session to workers on its device.
+// localWorkers constrains a local session to workers on its device.
 func localWorkers(ctx context.Context, tx store.Ops, userID, deviceID string) (map[string]bool, error) {
 	device, err := tx.GetIdentity(ctx, store.KindDevice, deviceID)
 	if err != nil {
@@ -1386,41 +1386,20 @@ type placement struct {
 	reason   circusv1.QueueReason
 	provider string
 	resetsAt int64
-	local    bool
 	full     []string
 	workers  []*Conn
 }
 
-// pick places a queued session or a prospective agent. A new agent
-// prefers a usable local worker, then a usable remote worker. If quota
-// blocks both, it prefers local placement when it has a local candidate,
-// and previews the earliest reset across candidates. s.mu held.
-func (s *Service) pick(sess store.Session, g gate, e *entry, now int64, newAgent bool) placement {
-	deviceAvailable := s.deviceAvailable(sess)
-	var localExhausted bool
-	if newAgent {
-		local := s.pickConnections(sess, g, nil, now, true)
-		localExhausted = local.reason == circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED
-		if local.conn != nil || localExhausted && !deviceAvailable {
-			local.local = true
-			return local
-		}
-		g.localWorkers = nil
-	}
+// pick ranks usable connections for a queued session and collects the
+// candidates for a queue reason or idle reclamation if it cannot offer one.
+// s.mu held.
+func (s *Service) pick(sess store.Session, g gate, e *entry, now int64) placement {
 	if g.storageFull {
 		return placement{reason: circusv1.QueueReason_QUEUE_REASON_STORAGE_FULL}
 	}
-	if !deviceAvailable {
+	if !s.deviceAvailable(sess) {
 		return placement{reason: circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE}
 	}
-	chosen := s.pickConnections(sess, g, e, now, newAgent)
-	chosen.local = localExhausted && chosen.reason == circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED
-	return chosen
-}
-
-// pickConnections ranks usable connections and collects the candidates
-// for a queue reason or idle reclamation when an Offer cannot be made.
-func (s *Service) pickConnections(sess store.Session, g gate, e *entry, now int64, ignoreCapacity bool) placement {
 	var preferred affinity
 	switch {
 	case sess.Agent == store.AgentCodex:
@@ -1442,10 +1421,10 @@ func (s *Service) pickConnections(sess store.Session, g gate, e *entry, now int6
 		if !s.canPlace(c, sess, g) {
 			continue
 		}
-		reason, id := s.workerReason(c.workerID, sess, g, e, ignoreCapacity)
+		reason, id := s.workerReason(c.workerID, sess, g, e, false)
 		switch reason {
 		case circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED:
-			if ignoreCapacity || s.hasOfferSlot(c, e) {
+			if s.hasOfferSlot(c, e) {
 				if out.conn == nil || prefersConnection(c, out.conn, id, out.provider, preferred, g) {
 					out.conn, out.provider = c, id
 				}
@@ -1524,7 +1503,7 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 		s.entries[id] = e
 	}
 	// For reclaim, which counts only waiters some connection may run.
-	e.pin, e.agent = workerPin(sess), sess.Agent
+	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
 	e.fullWorkers = nil
 	if len(full) != 0 {
 		e.fullWorkers, workers = workers, nil
@@ -1583,7 +1562,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 			return
 		}
 	}
-	p := s.pick(sess, g, e, now, false)
+	p := s.pick(sess, g, e, now)
 	best := p.conn
 	if best == nil {
 		if e != nil {
@@ -1597,7 +1576,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 			return
 		}
 	}
-	e.pin, e.agent = workerPin(sess), sess.Agent
+	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
 	s.clearQueue(id, e)
 	s.setOffer(id, e, best, "offered")
 	e.offeredAt = now
@@ -1605,23 +1584,16 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 }
 
 func (s *Service) canPlace(c *Conn, sess store.Session, g gate) bool {
-	return s.attached(c) && c.userID == sess.UserID && c.runs(workerPin(sess)) &&
+	return s.attached(c) && c.userID == sess.UserID && c.runs(sess.PinnedWorkerID) &&
 		(g.localWorkers == nil || g.localWorkers[c.workerID]) &&
 		(sess.Agent != store.AgentCodex || s.codexCurrent(c))
-}
-
-func workerPin(sess store.Session) string {
-	if sess.Agent == store.AgentCodex {
-		return ""
-	}
-	return sess.PinnedWorkerID
 }
 
 // candidate reports whether connection c may get an Offer of sess (whose
 // entry, if tracked, is e): among others, its worker runs the session's
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
-	if !s.attached(c) || c.userID != sess.UserID || !c.runs(workerPin(sess)) ||
+	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) ||
 		sess.Agent == store.AgentCodex && !s.codexCurrent(c) ||
 		!s.runsAgent(c.workerID, sess.Agent) {
 		return false

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { DEVICES_LIVE_INTERVAL_MS } from "@/api/hooks"
-import { addQueueDemo, seedState, type MockState } from "@/api/mock/state"
+import { addQueueDemo, MOCK_CODEX_CATALOG, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -499,6 +499,11 @@ describe("the permission mode of a new session", () => {
   })
 })
 
+/** The Claude Code models the demo's workers offer a new session, eric-mbp's first. */
+const CLAUDE_MODELS = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"]
+/** The Codex models devbox offers with ChatGPT Pro, after Claude Code's. */
+const CODEX_MODELS = MOCK_CODEX_CATALOG.map((m) => m.modelId)
+
 describe("the model of a new session", () => {
   type CreateReq = Parameters<CircusClient["sessions"]["createSession"]>[0]
   const trigger = () => screen.getByRole("button", { name: /^Model: / })
@@ -538,7 +543,7 @@ describe("the model of a new session", () => {
     await open()
     // eric-mbp's Anthropic, then what the other workers' providers add
     // (the team proxy's, on devbox), for a session in remote mode.
-    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual([...CLAUDE_MODELS, ...CODEX_MODELS])
     // Models read by the name their worker gave them, the model id under it.
     expect(document.querySelector('[data-model="claude-opus-5-5"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
     expect(document.querySelector('[data-model="claude-opus-5-5"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
@@ -562,14 +567,74 @@ describe("the model of a new session", () => {
     expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ model: "claude-sonnet-5-5", effort: "high" })
   })
 
-  it("offers no agent to choose: a main session runs Claude Code, never Codex", async () => {
+  it("lists Codex's models after Claude Code's, each under its kind: the model chosen decides the session's kind", async () => {
     await renderProject("circus", onMbp())
     await open()
     const panel = screen.getByRole("dialog", { name: "Model and effort" })
     expect(within(panel).queryByRole("radiogroup", { name: "Agent" })).toBeNull()
-    expect(within(panel).queryByText("Codex")).toBeNull()
-    // devbox's Codex provider offers its catalog to agents, not to a new session.
-    expect(models()).not.toContain("gpt-6.2-sol")
+    const groups = within(panel).getAllByRole("group")
+    expect(groups.map((g) => g.getAttribute("data-model-kind"))).toEqual(["claude_code", "codex"])
+    expect(within(groups[0]!).getByText("Claude Code")).toBeTruthy()
+    expect(within(groups[1]!).getByText("Codex")).toBeTruthy()
+    expect(within(groups[1]!).getByRole("radio", { name: /GPT-6.2 Sol/ })).toBeTruthy()
+  })
+
+  it("links a Codex model to Codex's modes, its efforts and the fast switch, and sends them without an agent", async () => {
+    const creates: CreateReq[] = []
+    const state = onMbp()
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    await renderProject("circus", state, recording(creates))
+    // A Claude model: Claude Code's modes, no fast switch.
+    expect(document.querySelector("[data-permission-mode]")?.getAttribute("data-permission-agent")).toBe("claude_code")
+    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
+    await pick('[data-effort="max"]')
+    await pick('[data-model="gpt-6.2-sol"]')
+    // The model's catalog efforts; Max isn't one of Sol's, so the effort is the default again.
+    expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
+      "default",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ])
+    expect(trigger().textContent).toBe("GPT-6.2 Sol")
+    expect(stored()).toEqual({ agent: "codex", model: "gpt-6.2-sol", effort: "" })
+    await pick('[data-effort="xhigh"]')
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    // Codex's three modes, Full access first.
+    const mode = document.querySelector<HTMLElement>("[data-permission-mode]")!
+    expect(mode.dataset.permissionAgent).toBe("codex")
+    expect(mode.dataset.permissionMode).toBe("full-access")
+    expect(mode.textContent).toBe("Full access")
+    const fast = screen.getByRole("button", { name: "Fast mode" })
+    expect(fast.getAttribute("aria-pressed")).toBe("false")
+    fireEvent.click(fast)
+    await advance(0)
+    expect(fast.getAttribute("aria-pressed")).toBe("true")
+    await start()
+    expect(creates).toHaveLength(1)
+    expect(creates[0]).toMatchObject({ model: "gpt-6.2-sol", effort: "xhigh", permissionMode: "full-access", fast: true })
+    expect(creates[0]).not.toHaveProperty("agent")
+    // The mock derives the kind from the model, as the server does.
+    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ agent: "codex", fast: true, permissionMode: "full-access" })
+  })
+
+  it("sends no fast mode for a Claude model, even after Codex's was turned on", async () => {
+    const creates: CreateReq[] = []
+    await renderProject("circus", onMbp(), recording(creates))
+    await pick('[data-model="gpt-6.2-sol"]')
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    fireEvent.click(screen.getByRole("button", { name: "Fast mode" }))
+    await advance(0)
+    await pick('[data-model="claude-opus-5-5"]')
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
+    await start()
+    expect(creates[0]).toMatchObject({ model: "claude-opus-5-5", permissionMode: "auto" })
+    expect(creates[0]).not.toHaveProperty("fast")
   })
 
   it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {
@@ -594,7 +659,7 @@ describe("the model of a new session", () => {
     await renderProject("palace", state)
     await open()
     // Anthropic's (cloud-runner, eric-mbp), then the team proxy's (devbox), each once.
-    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual([...CLAUDE_MODELS, ...CODEX_MODELS])
   })
 
   it("offers the other workers' models where the location's own worker has no provider", async () => {
@@ -604,7 +669,7 @@ describe("the model of a new session", () => {
     await renderProject("toolbox", state)
     expect(trigger().textContent).toBe("Fable 5.2")
     await open()
-    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual([...CLAUDE_MODELS, ...CODEX_MODELS])
   })
 
   /** The reason the send button gives. */
@@ -634,7 +699,7 @@ describe("the model of a new session", () => {
 
   it("says the models are being reported while an online worker hasn't reported them", async () => {
     const state = onMbp()
-    for (const w of state.workers) w.modelsUnreported = ["claude_code"]
+    for (const w of state.workers) w.modelsUnreported = ["claude_code", "codex"]
     await renderProject("circus", state)
     expect(sendBlocked()).toBe("Wait a moment: the workers are reporting their models.")
     await open()
@@ -650,7 +715,7 @@ describe("the model of a new session", () => {
 
   it("says the workers offer no model with their providers when they reported none", async () => {
     const state = onMbp()
-    for (const w of state.workers) w.offersNone = ["claude_code"]
+    for (const w of state.workers) w.offersNone = ["claude_code", "codex"]
     await renderProject("circus", state)
     expect(sendBlocked()).toBe("No model to run it with: the workers' providers offer none. Check them on Devices.")
     await open()
@@ -687,7 +752,7 @@ describe("the model of a new session", () => {
     await open()
     const hint = document.querySelector("[data-no-models]")!
     expect(hint.textContent).toBe(
-      "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on Devices.",
+      "No worker that can run sessions here has Claude Code or Codex installed with a provider chosen. Set one up on Devices.",
     )
     expect(within(hint as HTMLElement).getByRole("link", { name: "Devices" }).getAttribute("href")).toBe("/devices")
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
@@ -695,7 +760,7 @@ describe("the model of a new session", () => {
     const submit = screen.getByRole("button", { name: "Submit" })
     expect(submit.hasAttribute("disabled")).toBe(true)
     expect(submit.closest("[aria-label]:not(button)")?.getAttribute("aria-label")).toBe(
-      "No model to run it with. On Devices, install Claude Code on a worker and choose its provider first.",
+      "No model to run it with. On Devices, install Claude Code or Codex on a worker and choose its provider first.",
     )
     await start()
     expect(creates).toEqual([])
@@ -750,7 +815,7 @@ describe("the model of a new session", () => {
     expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
     await advance(1_000)
     await open()
-    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-x", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-x", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small", ...CODEX_MODELS])
     expect(trigger().textContent).toBe("Fable 5.2")
   })
 
@@ -841,6 +906,12 @@ describe("a new session without a worker that runs Claude Code", () => {
     const agent = state.workers.find((w) => w.name === name)!.agents[0]
     Object.assign(agent, { state: "not_installed", installedVersion: "", wanted: false, wantedVersion: "" })
   }
+  /** Takes Codex off every worker: with Codex's models a new session could still start (as Codex). */
+  const noCodex = (state: MockState) => {
+    for (const w of state.workers) {
+      for (const a of w.agents) if (a.agent === "codex") Object.assign(a, { state: "not_installed", installedVersion: "" })
+    }
+  }
 
   it("names the worker of the location's machine when that one lacks it, links to Devices, and still creates the session", async () => {
     // circus starts on eric-mbp, whose machine has its own worker: the
@@ -893,6 +964,7 @@ describe("a new session without a worker that runs Claude Code", () => {
 
     cleanup()
     notInstalled(state, "cloud-runner")
+    noCodex(state)
     await renderProject("palace", state)
     expect(notice()?.textContent).toBe(
       "None of your workers has Claude Code installed, so sessions can't start yet. Install it on Devices",
@@ -911,6 +983,7 @@ describe("a new session without a worker that runs Claude Code", () => {
   it("says sessions can't start when the machine's worker lacks it and so do the others", async () => {
     const state = seedState()
     for (const name of ["cloud-runner", "devbox", "eric-mbp", "eric-win"]) notInstalled(state, name)
+    noCodex(state)
     await renderProject("circus", state)
     expect(notice()?.textContent).toBe(
       "None of your workers has Claude Code installed, so sessions can't start yet. Install it on Devices",

@@ -35,8 +35,8 @@ func (o *faultyOps) GetAgentPreparation(ctx context.Context, id string) (v store
 	return v, err
 }
 
-func (o *faultyOps) FinishAgentPreparation(ctx context.Context, agent store.Session, info store.AgentInfo, pin string, local, derived bool, now int64) error {
-	return o.write(ctx, func(x store.Ops) error { return x.FinishAgentPreparation(ctx, agent, info, pin, local, derived, now) })
+func (o *faultyOps) FinishAgentPreparation(ctx context.Context, agent store.Session, info store.AgentInfo, now int64) error {
+	return o.write(ctx, func(x store.Ops) error { return x.FinishAgentPreparation(ctx, agent, info, now) })
 }
 
 func (o *faultyOps) FailAgentPreparation(ctx context.Context, agent store.Session, note string, now int64) error {

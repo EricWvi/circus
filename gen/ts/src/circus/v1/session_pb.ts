@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/session.proto.
  */
 export const file_circus_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvc2Vzc2lvbi5wcm90bxIJY2lyY3VzLnYxIvEBCg1TZXNzaW9uQ29uZmlnEhYKDmRlZmF1bHRfZGV2aWNlGAEgASgJEioKBGN3ZHMYAiADKAsyHC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZy5Dd2QSDQoFbW9kZWwYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEg0KBWxvY2FsGAUgASgIEiMKBWFnZW50GAYgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBIOCgZlZmZvcnQYByABKAkSDAoEZmFzdBgIIAEoCBoiCgNDd2QSDgoGZGV2aWNlGAEgASgJEgsKA2N3ZBgCIAEoCSL7BwoHU2Vzc2lvbhISCgpzZXNzaW9uX2lkGAEgASgJEicKBXN0YXRlGAIgASgOMhguY2lyY3VzLnYxLlNlc3Npb24uU3RhdGUSMQoRbGFzdF90dXJuX291dGNvbWUYAyABKA4yFi5jaXJjdXMudjEuVHVybk91dGNvbWUSEgoKdHVybl9jb3VudBgEIAEoBBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYBSABKAMSKAoGY29uZmlnGAcgASgLMhguY2lyY3VzLnYxLlNlc3Npb25Db25maWcSFgoOdmlld190cnVuY2F0ZWQYCCABKAgSGAoQcGlubmVkX3dvcmtlcl9pZBgJIAEoCRISCgpwcm9qZWN0X2lkGAogASgJEg0KBXRpdGxlGAsgASgJEiAKGGxhc3RfYWN0aXZpdHlfYXRfdW5peF9tcxgMIAEoAxIeChZwZW5kaW5nX2FwcHJvdmFsX2NvdW50GA0gASgNEi0KCXdvcmtzcGFjZRgOIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMSLAoMcXVldWVfcmVhc29uGBAgASgOMhYuY2lyY3VzLnYxLlF1ZXVlUmVhc29uEh8KF3F1ZXVlX3Jlc2V0c19hdF91bml4X21zGB0gASgDEiYKHndvcmtlcl9kaXNjb25uZWN0ZWRfYXRfdW5peF9tcxgRIAEoAxIuCgZsZWRnZXIYEiABKAsyHi5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlclN0YXR1cxIZChFsZWFzZV9wcm92aWRlcl9pZBgTIAEoCRIXCg9sZWFzZV93b3JrZXJfaWQYHCABKAkSGwoTYXJjaGl2ZWRfYXRfdW5peF9tcxgUIAEoAxIOCgZ1bnJlYWQYFSABKAgSEAoIcmVhZF9zZXEYFiABKAQSEQoJa2VlcGFsaXZlGBcgASgIEiYKBWNhY2hlGBggASgLMhcuY2lyY3VzLnYxLlNlc3Npb25DYWNoZRIMCgRuYW1lGBkgASgJEhkKEXBhcmVudF9zZXNzaW9uX2lkGBogASgJEiMKBWFnZW50GBsgASgLMhQuY2lyY3VzLnYxLkFnZW50SW5mbyKPAQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIOCgpTVEFURV9JRExFEAESEAoMU1RBVEVfUVVFVUVEEAISEQoNU1RBVEVfUlVOTklORxADEhAKDFNUQVRFX0JST0tFThAFEhMKD1NUQVRFX1JFQURfT05MWRAGIgQIBBAEKg1TVEFURV9TVE9QUEVESgQIBhAHSgQIDxAQUhJzdG9wcGVkX2F0X3VuaXhfbXNSC3Byb3ZpZGVyX2lkIuABCglBZ2VudEluZm8SDAoEcGF0aBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEwoLYmFzZV9jb21taXQYBCABKAkSGAoQc2hhcmVkX2RpcmVjdG9yeRgFIAEoCBIRCglwcmVwYXJpbmcYBiABKAgSGwoTc2h1dGRvd25fYXRfdW5peF9tcxgHIAEoAxIiCgRmYXN0GAkgASgLMhQuY2lyY3VzLnYxLkZhc3RTdGF0ZRIZChFjb2RleF90aHJlYWRfbG9zdBgKIAEoCEoECAEQAkoECAgQCVILcHJvdmlkZXJfaWQilwEKCUZhc3RTdGF0ZRIpCgVzdGF0ZRgBIAEoDjIaLmNpcmN1cy52MS5GYXN0U3RhdGUuU3RhdGUSDgoGcmVhc29uGAIgASgJIk8KBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDAoIU1RBVEVfT04QARINCglTVEFURV9PRkYQAhISCg5TVEFURV9DT09MRE9XThADIpACCgxTZXNzaW9uQ2FjaGUSGgoSZXhwaXJlc19hdF91bml4X21zGAEgASgDEiAKA3R0bBgCIAEoDjITLmNpcmN1cy52MS5DYWNoZVR0bBIyCg9rZWVwYWxpdmVfc3RhdGUYAyABKA4yGS5jaXJjdXMudjEuS2VlcGFsaXZlU3RhdGUSMwoLc3RvcF9yZWFzb24YBCABKA4yHi5jaXJjdXMudjEuS2VlcGFsaXZlU3RvcFJlYXNvbhIhChluZXh0X2tlZXBhbGl2ZV9hdF91bml4X21zGAUgASgDEh8KF2tlZXBhbGl2ZV91bnRpbF91bml4X21zGAYgASgDEhUKDXByZWZpeF9zdGFibGUYByABKAgi3gYKDFNlc3Npb25FdmVudBILCgNzZXEYASABKAQSEgoKdHNfdW5peF9tcxgCIAEoAxIqCgRraW5kGAMgASgOMhwuY2lyY3VzLnYxLlNlc3Npb25FdmVudC5LaW5kEhQKDHBheWxvYWRfanNvbhgEIAEoCRIRCgllcGhlbWVyYWwYBSABKAgSEQoJdHJ1bmNhdGVkGAYgASgIIsQFCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIVChFLSU5EX1RVUk5fU1RBUlRFRBABEhIKDktJTkRfQVNTSVNUQU5UEAISDQoJS0lORF9VU0VSEAMSFgoSS0lORF9UT09MX1BST0dSRVNTEAQSDwoLS0lORF9SRVNVTFQQBRIaChZLSU5EX1BFUk1JU1NJT05fREVOSUVEEAYSGQoVS0lORF9BUFBST1ZBTF9QRU5ESU5HEAcSGgoWS0lORF9BUFBST1ZBTF9SRVNPTFZFRBAIEhkKFUtJTkRfVFVSTl9JTlRFUlJVUFRFRBAJEhYKEktJTkRfU0VTU0lPTl9TVEFURRAKEhcKE0tJTkRfQkdUQVNLX1NUQVJURUQQCxIVChFLSU5EX0JHVEFTS19FTkRFRBAMEh8KG0tJTkRfTk9USUZJQ0FUSU9OX0RFTElWRVJFRBANEg4KCktJTkRfRVJST1IQDhIgChxLSU5EX1RSQU5TQ1JJUFRfR0FQX0FDQ0VQVEVEEA8SIAocS0lORF9UUkFOU0NSSVBUX0dBUF9ERVRFQ1RFRBAQEhUKEUtJTkRfVFVSTl9TVE9QUEVEEBESFwoTS0lORF9JTlBVVF9BQ0NFUFRFRBASEhIKDktJTkRfV09SS1NQQUNFEBMSDgoKS0lORF9RVUVVRRAUEg8KC0tJTkRfV09SS0VSEBUSDwoLS0lORF9MRURHRVIQFhIWChJLSU5EX0JHVEFTS19PVVRQVVQQFxIQCgxLSU5EX0NPTlRFWFQQGBITCg9LSU5EX1NES19OT1RJQ0UQGRISCg5LSU5EX0tFRVBBTElWRRAaEg4KCktJTkRfQ0FDSEUQGxITCg9LSU5EX0NPREVYX0lURU0QHBIUChBLSU5EX0NPREVYX0RFTFRBEB0SFAoQS0lORF9DT0RFWF9FUlJPUhAeIuYBChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIoCgZjb25maWcYASABKAsyGC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZxIdChBwaW5uZWRfd29ya2VyX2lkGAIgASgJSACIAQESEgoKcHJvamVjdF9pZBgDIAEoCRIbCg5sb2NhdGlvbl9pbmRleBgEIAEoDUgBiAEBEhkKEWNsaWVudF9yZXF1ZXN0X2lkGAUgASgJQhMKEV9waW5uZWRfd29ya2VyX2lkQhEKD19sb2NhdGlvbl9pbmRleEoECAYQB1ILcHJvdmlkZXJfaWQiPAoVQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEiMKB3Nlc3Npb24YASABKAsyEi5jaXJjdXMudjEuU2Vzc2lvbiK3AQoSU2VuZE1lc3NhZ2VSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFQoNY2xpZW50X21zZ19pZBgCIAEoCRIMCgR0ZXh0GAMgASgJEioKCHByaW9yaXR5GAQgASgOMhguY2lyY3VzLnYxLklucHV0UHJpb3JpdHkSEgoFbW9kZWwYBSABKAlIAIgBARITCgZlZmZvcnQYBiABKAlIAYgBAUIICgZfbW9kZWxCCQoHX2VmZm9ydCI6ChNTZW5kTWVzc2FnZVJlc3BvbnNlEhAKCGlucHV0X2lkGAEgASgJEhEKCWV2ZW50X3NlcRgCIAEoBCI8ChNXYXRjaFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEIn0KE0xpc3RTZXNzaW9uc1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkSEgoKcHJvamVjdF9pZBgDIAEoCRIQCghhcmNoaXZlZBgEIAEoCBIZChFwYXJlbnRfc2Vzc2lvbl9pZBgFIAEoCSJVChRMaXN0U2Vzc2lvbnNSZXNwb25zZRIkCghzZXNzaW9ucxgBIAMoCzISLmNpcmN1cy52MS5TZXNzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSInChFHZXRTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIpwBChRVcGRhdGVTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhIKBXRpdGxlGAIgASgJSACIAQESFgoJa2VlcGFsaXZlGAYgASgISAGIAQFCCAoGX3RpdGxlQgwKCl9rZWVwYWxpdmVKBAgDEARKBAgEEAVKBAgFEAZSC3Byb3ZpZGVyX2lkUgVtb2RlbFIGZWZmb3J0IqYCCg9TZXNzaW9uQXBwcm92YWwSEwoLYXBwcm92YWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRITCgt0b29sX3VzZV9pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIMCgR0b29sGAUgASgJEg4KBmRldmljZRgGIAEoCRIRCgltYXRjaF9rZXkYByABKAkSDwoHZGlzcGxheRgIIAEoCRIOCgZyZWFzb24YCSABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAogASgDEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgLIAEoAxIlCgRraW5kGAwgASgOMhcuY2lyY3VzLnYxLkFwcHJvdmFsS2luZBISCgppbnB1dF9qc29uGA0gASgJIioKFExpc3RBcHByb3ZhbHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiRgoVTGlzdEFwcHJvdmFsc1Jlc3BvbnNlEi0KCWFwcHJvdmFscxgBIAMoCzIaLmNpcmN1cy52MS5TZXNzaW9uQXBwcm92YWwiagoWUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIPCgdhcHByb3ZlGAIgASgIEioKB2Fuc3dlcnMYAyADKAsyGS5jaXJjdXMudjEuUXVlc3Rpb25BbnN3ZXIiQwoOUXVlc3Rpb25BbnN3ZXISEAoIcXVlc3Rpb24YASABKAkSEAoIc2VsZWN0ZWQYAiADKAkSDQoFb3RoZXIYAyABKAkiGQoXUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2UiJgoQSW50ZXJydXB0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIhMKEUludGVycnVwdFJlc3BvbnNlIkAKGVN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJIhwKGlN0b3BCYWNrZ3JvdW5kVGFza1Jlc3BvbnNlIkoKFERlbGV0ZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHgoWZGlzY2FyZF9sZWRnZXJfY2hhbmdlcxgCIAEoCCIXChVEZWxldGVTZXNzaW9uUmVzcG9uc2UiQwoaU2V0U2Vzc2lvbnNBcmNoaXZlZFJlcXVlc3QSEwoLc2Vzc2lvbl9pZHMYASADKAkSEAoIYXJjaGl2ZWQYAiABKAgiHQobU2V0U2Vzc2lvbnNBcmNoaXZlZFJlc3BvbnNlIjsKFlNldFNlc3Npb25zUmVhZFJlcXVlc3QSEwoLc2Vzc2lvbl9pZHMYASADKAkSDAoEcmVhZBgCIAEoCCIZChdTZXRTZXNzaW9uc1JlYWRSZXNwb25zZSJKChVSZWNvdmVyU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIdChVhY2NlcHRfdHJhbnNjcmlwdF9nYXAYAiABKAgiGAoWUmVjb3ZlclNlc3Npb25SZXNwb25zZSIrChVSZXRyeVdvcmtzcGFjZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSJHChZSZXRyeVdvcmtzcGFjZVJlc3BvbnNlEi0KCXdvcmtzcGFjZRgBIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMqYgoNSW5wdXRQcmlvcml0eRIeChpJTlBVVF9QUklPUklUWV9VTlNQRUNJRklFRBAAEhkKFUlOUFVUX1BSSU9SSVRZX05PUk1BTBABEhYKEklOUFVUX1BSSU9SSVRZX05PVxACKnMKClR1cm5PcmlnaW4SGwoXVFVSTl9PUklHSU5fVU5TUEVDSUZJRUQQABIVChFUVVJOX09SSUdJTl9JTlBVVBABEhwKGFRVUk5fT1JJR0lOX05PVElGSUNBVElPThACEhMKD1RVUk5fT1JJR0lOX0NMSRADKpcBCgtUdXJuT3V0Y29tZRIcChhUVVJOX09VVENPTUVfVU5TUEVDSUZJRUQQABIaChZUVVJOX09VVENPTUVfQ09NUExFVEVEEAESHAoYVFVSTl9PVVRDT01FX0lOVEVSUlVQVEVEEAISFgoSVFVSTl9PVVRDT01FX0VSUk9SEAMSGAoUVFVSTl9PVVRDT01FX1NUT1BQRUQQBCpJCghDYWNoZVR0bBIZChVDQUNIRV9UVExfVU5TUEVDSUZJRUQQABIQCgxDQUNIRV9UVExfNU0QARIQCgxDQUNIRV9UVExfMUgQAiqnAQoOS2VlcGFsaXZlU3RhdGUSHwobS0VFUEFMSVZFX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXS0VFUEFMSVZFX1NUQVRFX1dBSVRJTkcQARIdChlLRUVQQUxJVkVfU1RBVEVfU0NIRURVTEVEEAISGwoXS0VFUEFMSVZFX1NUQVRFX1JVTk5JTkcQAxIbChdLRUVQQUxJVkVfU1RBVEVfU1RPUFBFRBAEKtkBChNLZWVwYWxpdmVTdG9wUmVhc29uEiUKIUtFRVBBTElWRV9TVE9QX1JFQVNPTl9VTlNQRUNJRklFRBAAEh8KG0tFRVBBTElWRV9TVE9QX1JFQVNPTl9MSU1JVBABEigKJEtFRVBBTElWRV9TVE9QX1JFQVNPTl9QUkVGSVhfQ0hBTkdFRBACEiAKHEtFRVBBTElWRV9TVE9QX1JFQVNPTl9NSVNTRUQQAxIuCipLRUVQQUxJVkVfU1RPUF9SRUFTT05fUFJPVklERVJfVU5BVkFJTEFCTEUQBCqUBAoLUXVldWVSZWFzb24SHAoYUVVFVUVfUkVBU09OX1VOU1BFQ0lGSUVEEAASHgoaUVVFVUVfUkVBU09OX1BST1ZJREVSX0ZVTEwQARIsCihRVUVVRV9SRUFTT05fUFJPVklERVJfU0VDUkVUU19VTlJFQURBQkxFEAQSHwobUVVFVUVfUkVBU09OX1dPUktFUl9PRkZMSU5FEAUSJAogUVVFVUVfUkVBU09OX0FHRU5UX05PVF9JTlNUQUxMRUQQBhIcChhRVUVVRV9SRUFTT05fTk9fUFJPVklERVIQBxIiCh5RVUVVRV9SRUFTT05fTU9ERUxfVU5BVkFJTEFCTEUQCBIdChlRVUVVRV9SRUFTT05fU1RPUkFHRV9GVUxMEAkSHQoZUVVFVUVfUkVBU09OX1dPUktFUlNfRlVMTBAKEhoKFlFVRVVFX1JFQVNPTl9SRVNUT1JJTkcQCxIfChtRVUVVRV9SRUFTT05fREVWSUNFX09GRkxJTkUQDBIgChxRVUVVRV9SRUFTT05fUVVPVEFfRVhIQVVTVEVEEA4iBAgCEAIiBAgDEAMiBAgNEA0qH1FVRVVFX1JFQVNPTl9OT19BU1NJR05FRF9XT1JLRVIqHVFVRVVFX1JFQVNPTl9QUk9WSURFUl9ERUxFVEVEKiFRVUVVRV9SRUFTT05fUFJPVklERVJfVU5BVkFJTEFCTEUqeQoMQXBwcm92YWxLaW5kEh0KGUFQUFJPVkFMX0tJTkRfVU5TUEVDSUZJRUQQABIWChJBUFBST1ZBTF9LSU5EX1RPT0wQARIaChZBUFBST1ZBTF9LSU5EX1FVRVNUSU9OEAISFgoSQVBQUk9WQUxfS0lORF9QTEFOEAMy7wkKDlNlc3Npb25TZXJ2aWNlElIKDUNyZWF0ZVNlc3Npb24SHy5jaXJjdXMudjEuQ3JlYXRlU2Vzc2lvblJlcXVlc3QaIC5jaXJjdXMudjEuQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEkwKC1NlbmRNZXNzYWdlEh0uY2lyY3VzLnYxLlNlbmRNZXNzYWdlUmVxdWVzdBoeLmNpcmN1cy52MS5TZW5kTWVzc2FnZVJlc3BvbnNlEkkKDFdhdGNoU2Vzc2lvbhIeLmNpcmN1cy52MS5XYXRjaFNlc3Npb25SZXF1ZXN0GhcuY2lyY3VzLnYxLlNlc3Npb25FdmVudDABEk8KDExpc3RTZXNzaW9ucxIeLmNpcmN1cy52MS5MaXN0U2Vzc2lvbnNSZXF1ZXN0Gh8uY2lyY3VzLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEj4KCkdldFNlc3Npb24SHC5jaXJjdXMudjEuR2V0U2Vzc2lvblJlcXVlc3QaEi5jaXJjdXMudjEuU2Vzc2lvbhJECg1VcGRhdGVTZXNzaW9uEh8uY2lyY3VzLnYxLlVwZGF0ZVNlc3Npb25SZXF1ZXN0GhIuY2lyY3VzLnYxLlNlc3Npb24SUgoNTGlzdEFwcHJvdmFscxIfLmNpcmN1cy52MS5MaXN0QXBwcm92YWxzUmVxdWVzdBogLmNpcmN1cy52MS5MaXN0QXBwcm92YWxzUmVzcG9uc2USWAoPUmVzb2x2ZUFwcHJvdmFsEiEuY2lyY3VzLnYxLlJlc29sdmVBcHByb3ZhbFJlcXVlc3QaIi5jaXJjdXMudjEuUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2USRgoJSW50ZXJydXB0EhsuY2lyY3VzLnYxLkludGVycnVwdFJlcXVlc3QaHC5jaXJjdXMudjEuSW50ZXJydXB0UmVzcG9uc2USYQoSU3RvcEJhY2tncm91bmRUYXNrEiQuY2lyY3VzLnYxLlN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QaJS5jaXJjdXMudjEuU3RvcEJhY2tncm91bmRUYXNrUmVzcG9uc2USUgoNRGVsZXRlU2Vzc2lvbhIfLmNpcmN1cy52MS5EZWxldGVTZXNzaW9uUmVxdWVzdBogLmNpcmN1cy52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2USZAoTU2V0U2Vzc2lvbnNBcmNoaXZlZBIlLmNpcmN1cy52MS5TZXRTZXNzaW9uc0FyY2hpdmVkUmVxdWVzdBomLmNpcmN1cy52MS5TZXRTZXNzaW9uc0FyY2hpdmVkUmVzcG9uc2USWAoPU2V0U2Vzc2lvbnNSZWFkEiEuY2lyY3VzLnYxLlNldFNlc3Npb25zUmVhZFJlcXVlc3QaIi5jaXJjdXMudjEuU2V0U2Vzc2lvbnNSZWFkUmVzcG9uc2USVQoOUmVjb3ZlclNlc3Npb24SIC5jaXJjdXMudjEuUmVjb3ZlclNlc3Npb25SZXF1ZXN0GiEuY2lyY3VzLnYxLlJlY292ZXJTZXNzaW9uUmVzcG9uc2USVQoOUmV0cnlXb3Jrc3BhY2USIC5jaXJjdXMudjEuUmV0cnlXb3Jrc3BhY2VSZXF1ZXN0GiEuY2lyY3VzLnYxLlJldHJ5V29ya3NwYWNlUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_agent, file_circus_v1_ledger, file_circus_v1_workspace]);
+  fileDesc("ChdjaXJjdXMvdjEvc2Vzc2lvbi5wcm90bxIJY2lyY3VzLnYxIvEBCg1TZXNzaW9uQ29uZmlnEhYKDmRlZmF1bHRfZGV2aWNlGAEgASgJEioKBGN3ZHMYAiADKAsyHC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZy5Dd2QSDQoFbW9kZWwYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEg0KBWxvY2FsGAUgASgIEiMKBWFnZW50GAYgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBIOCgZlZmZvcnQYByABKAkSDAoEZmFzdBgIIAEoCBoiCgNDd2QSDgoGZGV2aWNlGAEgASgJEgsKA2N3ZBgCIAEoCSL7BwoHU2Vzc2lvbhISCgpzZXNzaW9uX2lkGAEgASgJEicKBXN0YXRlGAIgASgOMhguY2lyY3VzLnYxLlNlc3Npb24uU3RhdGUSMQoRbGFzdF90dXJuX291dGNvbWUYAyABKA4yFi5jaXJjdXMudjEuVHVybk91dGNvbWUSEgoKdHVybl9jb3VudBgEIAEoBBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYBSABKAMSKAoGY29uZmlnGAcgASgLMhguY2lyY3VzLnYxLlNlc3Npb25Db25maWcSFgoOdmlld190cnVuY2F0ZWQYCCABKAgSGAoQcGlubmVkX3dvcmtlcl9pZBgJIAEoCRISCgpwcm9qZWN0X2lkGAogASgJEg0KBXRpdGxlGAsgASgJEiAKGGxhc3RfYWN0aXZpdHlfYXRfdW5peF9tcxgMIAEoAxIeChZwZW5kaW5nX2FwcHJvdmFsX2NvdW50GA0gASgNEi0KCXdvcmtzcGFjZRgOIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMSLAoMcXVldWVfcmVhc29uGBAgASgOMhYuY2lyY3VzLnYxLlF1ZXVlUmVhc29uEh8KF3F1ZXVlX3Jlc2V0c19hdF91bml4X21zGB0gASgDEiYKHndvcmtlcl9kaXNjb25uZWN0ZWRfYXRfdW5peF9tcxgRIAEoAxIuCgZsZWRnZXIYEiABKAsyHi5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlclN0YXR1cxIZChFsZWFzZV9wcm92aWRlcl9pZBgTIAEoCRIXCg9sZWFzZV93b3JrZXJfaWQYHCABKAkSGwoTYXJjaGl2ZWRfYXRfdW5peF9tcxgUIAEoAxIOCgZ1bnJlYWQYFSABKAgSEAoIcmVhZF9zZXEYFiABKAQSEQoJa2VlcGFsaXZlGBcgASgIEiYKBWNhY2hlGBggASgLMhcuY2lyY3VzLnYxLlNlc3Npb25DYWNoZRIMCgRuYW1lGBkgASgJEhkKEXBhcmVudF9zZXNzaW9uX2lkGBogASgJEiMKBWFnZW50GBsgASgLMhQuY2lyY3VzLnYxLkFnZW50SW5mbyKPAQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIOCgpTVEFURV9JRExFEAESEAoMU1RBVEVfUVVFVUVEEAISEQoNU1RBVEVfUlVOTklORxADEhAKDFNUQVRFX0JST0tFThAFEhMKD1NUQVRFX1JFQURfT05MWRAGIgQIBBAEKg1TVEFURV9TVE9QUEVESgQIBhAHSgQIDxAQUhJzdG9wcGVkX2F0X3VuaXhfbXNSC3Byb3ZpZGVyX2lkIuABCglBZ2VudEluZm8SDAoEcGF0aBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEwoLYmFzZV9jb21taXQYBCABKAkSGAoQc2hhcmVkX2RpcmVjdG9yeRgFIAEoCBIRCglwcmVwYXJpbmcYBiABKAgSGwoTc2h1dGRvd25fYXRfdW5peF9tcxgHIAEoAxIiCgRmYXN0GAkgASgLMhQuY2lyY3VzLnYxLkZhc3RTdGF0ZRIZChFjb2RleF90aHJlYWRfbG9zdBgKIAEoCEoECAEQAkoECAgQCVILcHJvdmlkZXJfaWQilwEKCUZhc3RTdGF0ZRIpCgVzdGF0ZRgBIAEoDjIaLmNpcmN1cy52MS5GYXN0U3RhdGUuU3RhdGUSDgoGcmVhc29uGAIgASgJIk8KBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDAoIU1RBVEVfT04QARINCglTVEFURV9PRkYQAhISCg5TVEFURV9DT09MRE9XThADIpACCgxTZXNzaW9uQ2FjaGUSGgoSZXhwaXJlc19hdF91bml4X21zGAEgASgDEiAKA3R0bBgCIAEoDjITLmNpcmN1cy52MS5DYWNoZVR0bBIyCg9rZWVwYWxpdmVfc3RhdGUYAyABKA4yGS5jaXJjdXMudjEuS2VlcGFsaXZlU3RhdGUSMwoLc3RvcF9yZWFzb24YBCABKA4yHi5jaXJjdXMudjEuS2VlcGFsaXZlU3RvcFJlYXNvbhIhChluZXh0X2tlZXBhbGl2ZV9hdF91bml4X21zGAUgASgDEh8KF2tlZXBhbGl2ZV91bnRpbF91bml4X21zGAYgASgDEhUKDXByZWZpeF9zdGFibGUYByABKAgi9QYKDFNlc3Npb25FdmVudBILCgNzZXEYASABKAQSEgoKdHNfdW5peF9tcxgCIAEoAxIqCgRraW5kGAMgASgOMhwuY2lyY3VzLnYxLlNlc3Npb25FdmVudC5LaW5kEhQKDHBheWxvYWRfanNvbhgEIAEoCRIRCgllcGhlbWVyYWwYBSABKAgSEQoJdHJ1bmNhdGVkGAYgASgIItsFCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIVChFLSU5EX1RVUk5fU1RBUlRFRBABEhIKDktJTkRfQVNTSVNUQU5UEAISDQoJS0lORF9VU0VSEAMSFgoSS0lORF9UT09MX1BST0dSRVNTEAQSDwoLS0lORF9SRVNVTFQQBRIaChZLSU5EX1BFUk1JU1NJT05fREVOSUVEEAYSGQoVS0lORF9BUFBST1ZBTF9QRU5ESU5HEAcSGgoWS0lORF9BUFBST1ZBTF9SRVNPTFZFRBAIEhkKFUtJTkRfVFVSTl9JTlRFUlJVUFRFRBAJEhYKEktJTkRfU0VTU0lPTl9TVEFURRAKEhcKE0tJTkRfQkdUQVNLX1NUQVJURUQQCxIVChFLSU5EX0JHVEFTS19FTkRFRBAMEh8KG0tJTkRfTk9USUZJQ0FUSU9OX0RFTElWRVJFRBANEg4KCktJTkRfRVJST1IQDhIgChxLSU5EX1RSQU5TQ1JJUFRfR0FQX0FDQ0VQVEVEEA8SIAocS0lORF9UUkFOU0NSSVBUX0dBUF9ERVRFQ1RFRBAQEhUKEUtJTkRfVFVSTl9TVE9QUEVEEBESFwoTS0lORF9JTlBVVF9BQ0NFUFRFRBASEhIKDktJTkRfV09SS1NQQUNFEBMSDgoKS0lORF9RVUVVRRAUEg8KC0tJTkRfV09SS0VSEBUSDwoLS0lORF9MRURHRVIQFhIWChJLSU5EX0JHVEFTS19PVVRQVVQQFxIQCgxLSU5EX0NPTlRFWFQQGBITCg9LSU5EX1NES19OT1RJQ0UQGRISCg5LSU5EX0tFRVBBTElWRRAaEg4KCktJTkRfQ0FDSEUQGxITCg9LSU5EX0NPREVYX0lURU0QHBIUChBLSU5EX0NPREVYX0RFTFRBEB0SFAoQS0lORF9DT0RFWF9FUlJPUhAeEhUKEUtJTkRfQ09ERVhfUkVWSUVXEB8i5gEKFENyZWF0ZVNlc3Npb25SZXF1ZXN0EigKBmNvbmZpZxgBIAEoCzIYLmNpcmN1cy52MS5TZXNzaW9uQ29uZmlnEh0KEHBpbm5lZF93b3JrZXJfaWQYAiABKAlIAIgBARISCgpwcm9qZWN0X2lkGAMgASgJEhsKDmxvY2F0aW9uX2luZGV4GAQgASgNSAGIAQESGQoRY2xpZW50X3JlcXVlc3RfaWQYBSABKAlCEwoRX3Bpbm5lZF93b3JrZXJfaWRCEQoPX2xvY2F0aW9uX2luZGV4SgQIBhAHUgtwcm92aWRlcl9pZCI8ChVDcmVhdGVTZXNzaW9uUmVzcG9uc2USIwoHc2Vzc2lvbhgBIAEoCzISLmNpcmN1cy52MS5TZXNzaW9uIoUCChJTZW5kTWVzc2FnZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1jbGllbnRfbXNnX2lkGAIgASgJEgwKBHRleHQYAyABKAkSKgoIcHJpb3JpdHkYBCABKA4yGC5jaXJjdXMudjEuSW5wdXRQcmlvcml0eRISCgVtb2RlbBgFIAEoCUgAiAEBEhMKBmVmZm9ydBgGIAEoCUgBiAEBEhwKD3Blcm1pc3Npb25fbW9kZRgHIAEoCUgCiAEBEhEKBGZhc3QYCCABKAhIA4gBAUIICgZfbW9kZWxCCQoHX2VmZm9ydEISChBfcGVybWlzc2lvbl9tb2RlQgcKBV9mYXN0IjoKE1NlbmRNZXNzYWdlUmVzcG9uc2USEAoIaW5wdXRfaWQYASABKAkSEQoJZXZlbnRfc2VxGAIgASgEIjwKE1dhdGNoU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIRCglhZnRlcl9zZXEYAiABKAQifQoTTGlzdFNlc3Npb25zUmVxdWVzdBIRCglwYWdlX3NpemUYASABKA0SEgoKcGFnZV90b2tlbhgCIAEoCRISCgpwcm9qZWN0X2lkGAMgASgJEhAKCGFyY2hpdmVkGAQgASgIEhkKEXBhcmVudF9zZXNzaW9uX2lkGAUgASgJIlUKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEiQKCHNlc3Npb25zGAEgAygLMhIuY2lyY3VzLnYxLlNlc3Npb24SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkinAEKFFVwZGF0ZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBARIWCglrZWVwYWxpdmUYBiABKAhIAYgBAUIICgZfdGl0bGVCDAoKX2tlZXBhbGl2ZUoECAMQBEoECAQQBUoECAUQBlILcHJvdmlkZXJfaWRSBW1vZGVsUgZlZmZvcnQipgIKD1Nlc3Npb25BcHByb3ZhbBITCgthcHByb3ZhbF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEhMKC3Rvb2xfdXNlX2lkGAMgASgJEhAKCGFnZW50X2lkGAQgASgJEgwKBHRvb2wYBSABKAkSDgoGZGV2aWNlGAYgASgJEhEKCW1hdGNoX2tleRgHIAEoCRIPCgdkaXNwbGF5GAggASgJEg4KBnJlYXNvbhgJIAEoCRIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCiABKAMSGgoSZXhwaXJlc19hdF91bml4X21zGAsgASgDEiUKBGtpbmQYDCABKA4yFy5jaXJjdXMudjEuQXBwcm92YWxLaW5kEhIKCmlucHV0X2pzb24YDSABKAkiKgoUTGlzdEFwcHJvdmFsc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSJGChVMaXN0QXBwcm92YWxzUmVzcG9uc2USLQoJYXBwcm92YWxzGAEgAygLMhouY2lyY3VzLnYxLlNlc3Npb25BcHByb3ZhbCJqChZSZXNvbHZlQXBwcm92YWxSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEg8KB2FwcHJvdmUYAiABKAgSKgoHYW5zd2VycxgDIAMoCzIZLmNpcmN1cy52MS5RdWVzdGlvbkFuc3dlciJDCg5RdWVzdGlvbkFuc3dlchIQCghxdWVzdGlvbhgBIAEoCRIQCghzZWxlY3RlZBgCIAMoCRINCgVvdGhlchgDIAEoCSIZChdSZXNvbHZlQXBwcm92YWxSZXNwb25zZSImChBJbnRlcnJ1cHRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiEwoRSW50ZXJydXB0UmVzcG9uc2UiQAoZU3RvcEJhY2tncm91bmRUYXNrUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkiHAoaU3RvcEJhY2tncm91bmRUYXNrUmVzcG9uc2UiSgoURGVsZXRlU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIeChZkaXNjYXJkX2xlZGdlcl9jaGFuZ2VzGAIgASgIIhcKFURlbGV0ZVNlc3Npb25SZXNwb25zZSJDChpTZXRTZXNzaW9uc0FyY2hpdmVkUmVxdWVzdBITCgtzZXNzaW9uX2lkcxgBIAMoCRIQCghhcmNoaXZlZBgCIAEoCCIdChtTZXRTZXNzaW9uc0FyY2hpdmVkUmVzcG9uc2UiOwoWU2V0U2Vzc2lvbnNSZWFkUmVxdWVzdBITCgtzZXNzaW9uX2lkcxgBIAMoCRIMCgRyZWFkGAIgASgIIhkKF1NldFNlc3Npb25zUmVhZFJlc3BvbnNlIkoKFVJlY292ZXJTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEh0KFWFjY2VwdF90cmFuc2NyaXB0X2dhcBgCIAEoCCIYChZSZWNvdmVyU2Vzc2lvblJlc3BvbnNlIisKFVJldHJ5V29ya3NwYWNlUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIkcKFlJldHJ5V29ya3NwYWNlUmVzcG9uc2USLQoJd29ya3NwYWNlGAEgASgLMhouY2lyY3VzLnYxLldvcmtzcGFjZVN0YXR1cypiCg1JbnB1dFByaW9yaXR5Eh4KGklOUFVUX1BSSU9SSVRZX1VOU1BFQ0lGSUVEEAASGQoVSU5QVVRfUFJJT1JJVFlfTk9STUFMEAESFgoSSU5QVVRfUFJJT1JJVFlfTk9XEAIqcwoKVHVybk9yaWdpbhIbChdUVVJOX09SSUdJTl9VTlNQRUNJRklFRBAAEhUKEVRVUk5fT1JJR0lOX0lOUFVUEAESHAoYVFVSTl9PUklHSU5fTk9USUZJQ0FUSU9OEAISEwoPVFVSTl9PUklHSU5fQ0xJEAMqlwEKC1R1cm5PdXRjb21lEhwKGFRVUk5fT1VUQ09NRV9VTlNQRUNJRklFRBAAEhoKFlRVUk5fT1VUQ09NRV9DT01QTEVURUQQARIcChhUVVJOX09VVENPTUVfSU5URVJSVVBURUQQAhIWChJUVVJOX09VVENPTUVfRVJST1IQAxIYChRUVVJOX09VVENPTUVfU1RPUFBFRBAEKkkKCENhY2hlVHRsEhkKFUNBQ0hFX1RUTF9VTlNQRUNJRklFRBAAEhAKDENBQ0hFX1RUTF81TRABEhAKDENBQ0hFX1RUTF8xSBACKqcBCg5LZWVwYWxpdmVTdGF0ZRIfChtLRUVQQUxJVkVfU1RBVEVfVU5TUEVDSUZJRUQQABIbChdLRUVQQUxJVkVfU1RBVEVfV0FJVElORxABEh0KGUtFRVBBTElWRV9TVEFURV9TQ0hFRFVMRUQQAhIbChdLRUVQQUxJVkVfU1RBVEVfUlVOTklORxADEhsKF0tFRVBBTElWRV9TVEFURV9TVE9QUEVEEAQq2QEKE0tlZXBhbGl2ZVN0b3BSZWFzb24SJQohS0VFUEFMSVZFX1NUT1BfUkVBU09OX1VOU1BFQ0lGSUVEEAASHwobS0VFUEFMSVZFX1NUT1BfUkVBU09OX0xJTUlUEAESKAokS0VFUEFMSVZFX1NUT1BfUkVBU09OX1BSRUZJWF9DSEFOR0VEEAISIAocS0VFUEFMSVZFX1NUT1BfUkVBU09OX01JU1NFRBADEi4KKktFRVBBTElWRV9TVE9QX1JFQVNPTl9QUk9WSURFUl9VTkFWQUlMQUJMRRAEKpQECgtRdWV1ZVJlYXNvbhIcChhRVUVVRV9SRUFTT05fVU5TUEVDSUZJRUQQABIeChpRVUVVRV9SRUFTT05fUFJPVklERVJfRlVMTBABEiwKKFFVRVVFX1JFQVNPTl9QUk9WSURFUl9TRUNSRVRTX1VOUkVBREFCTEUQBBIfChtRVUVVRV9SRUFTT05fV09SS0VSX09GRkxJTkUQBRIkCiBRVUVVRV9SRUFTT05fQUdFTlRfTk9UX0lOU1RBTExFRBAGEhwKGFFVRVVFX1JFQVNPTl9OT19QUk9WSURFUhAHEiIKHlFVRVVFX1JFQVNPTl9NT0RFTF9VTkFWQUlMQUJMRRAIEh0KGVFVRVVFX1JFQVNPTl9TVE9SQUdFX0ZVTEwQCRIdChlRVUVVRV9SRUFTT05fV09SS0VSU19GVUxMEAoSGgoWUVVFVUVfUkVBU09OX1JFU1RPUklORxALEh8KG1FVRVVFX1JFQVNPTl9ERVZJQ0VfT0ZGTElORRAMEiAKHFFVRVVFX1JFQVNPTl9RVU9UQV9FWEhBVVNURUQQDiIECAIQAiIECAMQAyIECA0QDSofUVVFVUVfUkVBU09OX05PX0FTU0lHTkVEX1dPUktFUiodUVVFVUVfUkVBU09OX1BST1ZJREVSX0RFTEVURUQqIVFVRVVFX1JFQVNPTl9QUk9WSURFUl9VTkFWQUlMQUJMRSp5CgxBcHByb3ZhbEtpbmQSHQoZQVBQUk9WQUxfS0lORF9VTlNQRUNJRklFRBAAEhYKEkFQUFJPVkFMX0tJTkRfVE9PTBABEhoKFkFQUFJPVkFMX0tJTkRfUVVFU1RJT04QAhIWChJBUFBST1ZBTF9LSU5EX1BMQU4QAzLvCQoOU2Vzc2lvblNlcnZpY2USUgoNQ3JlYXRlU2Vzc2lvbhIfLmNpcmN1cy52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBogLmNpcmN1cy52MS5DcmVhdGVTZXNzaW9uUmVzcG9uc2USTAoLU2VuZE1lc3NhZ2USHS5jaXJjdXMudjEuU2VuZE1lc3NhZ2VSZXF1ZXN0Gh4uY2lyY3VzLnYxLlNlbmRNZXNzYWdlUmVzcG9uc2USSQoMV2F0Y2hTZXNzaW9uEh4uY2lyY3VzLnYxLldhdGNoU2Vzc2lvblJlcXVlc3QaFy5jaXJjdXMudjEuU2Vzc2lvbkV2ZW50MAESTwoMTGlzdFNlc3Npb25zEh4uY2lyY3VzLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaHy5jaXJjdXMudjEuTGlzdFNlc3Npb25zUmVzcG9uc2USPgoKR2V0U2Vzc2lvbhIcLmNpcmN1cy52MS5HZXRTZXNzaW9uUmVxdWVzdBoSLmNpcmN1cy52MS5TZXNzaW9uEkQKDVVwZGF0ZVNlc3Npb24SHy5jaXJjdXMudjEuVXBkYXRlU2Vzc2lvblJlcXVlc3QaEi5jaXJjdXMudjEuU2Vzc2lvbhJSCg1MaXN0QXBwcm92YWxzEh8uY2lyY3VzLnYxLkxpc3RBcHByb3ZhbHNSZXF1ZXN0GiAuY2lyY3VzLnYxLkxpc3RBcHByb3ZhbHNSZXNwb25zZRJYCg9SZXNvbHZlQXBwcm92YWwSIS5jaXJjdXMudjEuUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBoiLmNpcmN1cy52MS5SZXNvbHZlQXBwcm92YWxSZXNwb25zZRJGCglJbnRlcnJ1cHQSGy5jaXJjdXMudjEuSW50ZXJydXB0UmVxdWVzdBocLmNpcmN1cy52MS5JbnRlcnJ1cHRSZXNwb25zZRJhChJTdG9wQmFja2dyb3VuZFRhc2sSJC5jaXJjdXMudjEuU3RvcEJhY2tncm91bmRUYXNrUmVxdWVzdBolLmNpcmN1cy52MS5TdG9wQmFja2dyb3VuZFRhc2tSZXNwb25zZRJSCg1EZWxldGVTZXNzaW9uEh8uY2lyY3VzLnYxLkRlbGV0ZVNlc3Npb25SZXF1ZXN0GiAuY2lyY3VzLnYxLkRlbGV0ZVNlc3Npb25SZXNwb25zZRJkChNTZXRTZXNzaW9uc0FyY2hpdmVkEiUuY2lyY3VzLnYxLlNldFNlc3Npb25zQXJjaGl2ZWRSZXF1ZXN0GiYuY2lyY3VzLnYxLlNldFNlc3Npb25zQXJjaGl2ZWRSZXNwb25zZRJYCg9TZXRTZXNzaW9uc1JlYWQSIS5jaXJjdXMudjEuU2V0U2Vzc2lvbnNSZWFkUmVxdWVzdBoiLmNpcmN1cy52MS5TZXRTZXNzaW9uc1JlYWRSZXNwb25zZRJVCg5SZWNvdmVyU2Vzc2lvbhIgLmNpcmN1cy52MS5SZWNvdmVyU2Vzc2lvblJlcXVlc3QaIS5jaXJjdXMudjEuUmVjb3ZlclNlc3Npb25SZXNwb25zZRJVCg5SZXRyeVdvcmtzcGFjZRIgLmNpcmN1cy52MS5SZXRyeVdvcmtzcGFjZVJlcXVlc3QaIS5jaXJjdXMudjEuUmV0cnlXb3Jrc3BhY2VSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_agent, file_circus_v1_ledger, file_circus_v1_workspace]);
 
 /**
  * SessionConfig is reused unchanged when creating a session and acquiring it.
@@ -62,10 +62,26 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
   model: string;
 
   /**
-   * Claude SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
-   * refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
-   * approval, which does not exist yet. Empty for Codex, which uses the
-   * agent's native full-access configuration.
+   * The agent kind's own permission mode, at most 128 bytes; each kind has
+   * its own set (no shared circus modes), checked against the session's
+   * agent kind (INVALID_ARGUMENT with field "config.permission_mode" at
+   * CreateSession, "permission_mode" at SendMessage).
+   * Claude Code: an SDK permission mode; empty selects auto. "plan" is
+   * refused: plan mode needs a plan approval, which does not exist yet.
+   * Fixed at creation.
+   * Codex: "full-access" (empty selects it), "ask" or "auto-review". The
+   * sandbox is always danger-full-access, so the mode only decides who
+   * answers Codex's approval requests: full-access sends approvalPolicy
+   * "never" with approvalsReviewer "user"; ask sends "on-request" with
+   * "user", and the worker turns each request into a circus approval
+   * (RequestApproval); auto-review sends "on-request" with "auto_review",
+   * so Codex's Guardian reviewer answers and the view shows its review on
+   * the tool card (KIND_CODEX_REVIEW). With an unrestricted sandbox, ask
+   * and auto-review only ask for commands Codex's own rules flag as
+   * dangerous or rule-gated and for MCP tool calls; ordinary commands, file
+   * changes and network access are not asked. A main session changes it
+   * with SendMessage (from the next turn on). A Codex agent's is always
+   * empty (full access).
    *
    * @generated from field: string permission_mode = 4;
    */
@@ -75,27 +91,46 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
    * Local mode: the worker runs the agent's built-in tools on the machine
    * of default_device, in that device's cwds entry. The control plane sets
    * local at creation and never changes it; CreateSession refuses it set
-   * by the client. Claude Code selects local mode and pins an eligible
-   * worker when one shares the device's machine then. In remote mode its
-   * file and shell tools run through device calls, and a client pin, if any,
-   * limits scheduling. A Codex agent selects local mode if an eligible
-   * worker of the user offers the chosen provider on the device's machine
-   * at creation. Otherwise it selects remote mode. A ChatGPT-login
-   * provider uses only its bound worker. In either mode later leases
-   * prefer the last worker and provider while they can serve the session
-   * and the provider has enough quota. Remote Codex uses the daemon's
-   * native exec-server tunnel on the default device.
+   * by the client. A local session is later scheduled only on workers on
+   * the device's machine; a remote one on any worker of the user.
+   * The same rule decides it for Claude Code and Codex, main sessions and
+   * agents. Local candidates are the workers on the device's machine that
+   * can take the session at creation (connected, running the agent kind,
+   * their current provider of that kind offering the model and effort
+   * there with readable credentials; a ChatGPT-login provider only on its
+   * bound, logged-in worker), each with its provider; capacity does not
+   * count. A candidate is healthy when its provider is not quota-excluded
+   * and the tightest usage window that applies to the model is at most
+   * 80 %, ignoring windows that reset within 30 minutes. With a healthy
+   * local candidate the session is local. Otherwise every candidate that is
+   * not quota-excluded, local or remote, is ranked together by the
+   * scheduler's usual order (quota score, windows, load), and the winner's
+   * machine decides the mode. With every candidate excluded the session is
+   * local when it has a local candidate (waiting for the reset), else
+   * remote. Remote candidates need the device attached. With a client pin
+   * (Claude Code only) the session runs only on that worker, and is local
+   * exactly when that worker is on the device's machine.
+   * In remote mode Claude Code's file and shell tools run through device
+   * calls; remote Codex uses the daemon's native exec-server tunnel on the
+   * default device.
    *
    * @generated from field: bool local = 5;
    */
   local: boolean;
 
   /**
-   * The agent that runs the session. CreateSession defaults UNSPECIFIED to
-   * AGENT_KIND_CLAUDE_CODE and refuses other kinds (INVALID_ARGUMENT with
-   * field "config.agent"). AgentRequest.Create derives it from the chosen
-   * provider's kind. It never changes. Offers require this agent INSTALLED
-   * at the worker's target version and a provider of the same kind.
+   * The agent that runs the session. CreateSession and AgentRequest.Create
+   * derive it from model: the kind of the providers offering it
+   * (CreateSession reads every stored worker report of the user's
+   * providers, connected or not; AgentRequest.Create only live workers'),
+   * as Claude Code and Codex model ids do not overlap (if both kinds offer
+   * it, Claude Code). CreateSession refuses a model no provider of
+   * the user offers (INVALID_ARGUMENT with field "config.model"), and a
+   * set agent that differs from the derived kind (field "config.agent");
+   * UNSPECIFIED is the usual request. It never changes, so a main
+   * session's later model changes stay within its kind. Offers require
+   * this agent INSTALLED at the worker's target version and a provider of
+   * the same kind.
    *
    * @generated from field: circus.v1.AgentKind agent = 6;
    */
@@ -115,12 +150,15 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
   effort: string;
 
   /**
-   * Fast mode requested by AgentRequest.Create.fast, fixed at creation.
-   * CreateSession refuses true (INVALID_ARGUMENT with field "config.fast").
+   * Fast mode. An agent's comes from AgentRequest.Create.fast and is fixed
+   * at creation. A Codex main session sets it at CreateSession and changes
+   * it with SendMessage.fast (from the next turn on); CreateSession refuses
+   * true for Claude Code (INVALID_ARGUMENT with field "config.fast").
    * Claude Code starts or resumes with the flag-tier setting fastMode: true
    * (Options.settings); otherwise the key is omitted. Codex requests
-   * serviceTier "priority" when true and uses the default tier when false.
-   * Fast support does not gate creation. See AgentInfo.fast.
+   * serviceTier "priority" on each turn/start when true and the default
+   * tier when false. Fast support does not gate creation. See
+   * AgentInfo.fast.
    *
    * @generated from field: bool fast = 8;
    */
@@ -219,9 +257,14 @@ export type Session = Message<"circus.v1.Session"> & {
   viewTruncated: boolean;
 
   /**
-   * Limits scheduling to this worker. Empty permits scheduling on eligible
-   * workers of the user under SessionConfig.local and the provider's
-   * placement rules. Empty for Codex agents.
+   * The worker a client pinned the session to with
+   * CreateSessionRequest.pinned_worker_id (Claude Code only; CreateSession
+   * refuses one for a Codex model with INVALID_ARGUMENT, field
+   * "pinned_worker_id"). It limits scheduling to that worker. The control
+   * plane never sets one itself: an unpinned session is scheduled on
+   * eligible workers of the user under SessionConfig.local (a local one
+   * only on its device's machine) and the provider's placement rules;
+   * Codex sessions prefer their last provider and worker (stickiness).
    *
    * @generated from field: string pinned_worker_id = 9;
    */
@@ -385,7 +428,8 @@ export type Session = Message<"circus.v1.Session"> & {
   /**
    * The user's prompt-cache keepalive switch for this session
    * (UpdateSession.keepalive). Off by default; archiving the session clears
-   * it.
+   * it. Always off for Codex sessions: keepalive is for Claude Code's
+   * prompt cache only.
    *
    * @generated from field: bool keepalive = 23;
    */
@@ -856,7 +900,8 @@ export enum SessionEvent_Kind {
    * Recorded by the control plane only, in the RequestApproval
    * transaction that creates the approval (a deduplicated request records
    * nothing): {"approval_id","kind":"tool"|"question","tool","device",
-   * "tool_use_id","display","reason"}, plus "input_json" for a question.
+   * "tool_use_id","display","reason"}, plus "input_json" for a question
+   * (in the session's agent kind's shape, see SessionApproval.input_json).
    * It therefore precedes every APPROVAL_RESOLVED of the approval.
    *
    * @generated from enum value: KIND_APPROVAL_PENDING = 7;
@@ -1032,6 +1077,13 @@ export enum SessionEvent_Kind {
    * the tokens of getContextUsage's category with id "autocompact_buffer"
    * (the last known value on ephemeral events). Clients show the latest
    * one.
+   * Codex: from thread/tokenUsage/updated of the session's thread,
+   * ephemeral on each notification during a turn and durable once at the
+   * end of the turn (the turn's last one) and after a context compaction.
+   * used_tokens is tokenUsage.last.totalTokens, max_tokens is
+   * modelContextWindow (no event while it is null), model and
+   * selected_model are the model the turn ran with (SessionConfig.model
+   * at turn/start), and compact_at_tokens is omitted.
    *
    * @generated from enum value: KIND_CONTEXT = 24;
    */
@@ -1105,6 +1157,18 @@ export enum SessionEvent_Kind {
    * @generated from enum value: KIND_CODEX_ERROR = 30;
    */
   CODEX_ERROR = 30,
+
+  /**
+   * Codex only, durable: {"method": <app-server method>, "params": <raw
+   * notification params>} for item/autoApprovalReview/started and
+   * item/autoApprovalReview/completed (auto-review permission mode).
+   * Clients show the review's state (reviewing, approved, denied, ...) on
+   * the tool card the review targets, matched by the params' target item
+   * id; a review whose target card is not shown is shown as a note.
+   *
+   * @generated from enum value: KIND_CODEX_REVIEW = 31;
+   */
+  CODEX_REVIEW = 31,
 }
 
 /**
@@ -1244,6 +1308,25 @@ export type SendMessageRequest = Message<"circus.v1.SendMessageRequest"> & {
    * @generated from field: optional string effort = 6;
    */
   effort?: string | undefined;
+
+  /**
+   * Codex main sessions only (INVALID_ARGUMENT with field
+   * "permission_mode" or "fast" for Claude Code and for agents): the
+   * composer's permission mode and fast switch, with SessionConfig's
+   * rules; unset keeps the current value. Stored and carried on the input
+   * like model and effort; the worker applies them from the next turn it
+   * starts (thread/settings/update before turn/start, and turn/start
+   * carries them), so a message steering a running turn changes nothing
+   * in that turn, and pending Codex approval requests are not affected.
+   *
+   * @generated from field: optional string permission_mode = 7;
+   */
+  permissionMode?: string | undefined;
+
+  /**
+   * @generated from field: optional bool fast = 8;
+   */
+  fast?: boolean | undefined;
 };
 
 /**
@@ -1418,7 +1501,7 @@ export type UpdateSessionRequest = Message<"circus.v1.UpdateSessionRequest"> & {
    * Session.keepalive. Turning it on inside the keepalive window (and with
    * a stable prefix) starts an attempt at once; on an expired cache it
    * waits for the next real turn. FAILED_PRECONDITION for an archived
-   * session and for an agent.
+   * session, for an agent and for a Codex session (turning it on).
    *
    * The model and effort change with SendMessage.
    *
@@ -1513,9 +1596,15 @@ export type SessionApproval = Message<"circus.v1.SessionApproval"> & {
   kind: ApprovalKind;
 
   /**
-   * QUESTION: the AskUserQuestion input as the CLI gave it to canUseTool
+   * QUESTION, in the session's agent kind's own shape, at most 32 KiB.
+   * Claude Code: the AskUserQuestion input as the CLI gave it to canUseTool
    * ({"questions":[{"question","header","options":[{"label","description",
-   * "preview"?}],"multiSelect"}]}), at most 32 KiB. Empty for TOOL.
+   * "preview"?}],"multiSelect"}]}). Codex: {"questions": [...]} with the
+   * requestUserInput params' questions as given ([{"id","header",
+   * "question","isOther","isSecret","options":[{"label","description"}] or
+   * null}]); a question with null or empty options takes only a free-text
+   * answer, and isSecret is shown as an ordinary question (the answer is
+   * stored in the transcript like any message). Empty for TOOL.
    *
    * @generated from field: string input_json = 13;
    */
@@ -1575,7 +1664,8 @@ export const ListApprovalsResponseSchema: GenMessage<ListApprovalsResponse> = /*
  * QUESTION: approve=true answers and requires exactly one answer per
  * question, in the questions' order, each naming its question verbatim;
  * selected labels must be the question's option labels (more than one only
- * when multiSelect), and selected and other may not both be empty. It
+ * when multiSelect; Codex questions are single-select, and one without
+ * options takes only other), and selected and other may not both be empty. It
  * atomically writes one input of kind ANSWER carrying the answers (no
  * grant).
  * approve=false dismisses the question and writes no input.
@@ -2239,7 +2329,9 @@ export enum QueueReason {
   PROVIDER_SECRETS_UNREADABLE = 4,
 
   /**
-   * The pinned worker (or, unpinned, every worker of the user) is offline.
+   * Every worker that may run it is offline: the pinned worker, else for a
+   * local session every worker on its device's machine, else every worker
+   * of the user.
    *
    * @generated from enum value: QUEUE_REASON_WORKER_OFFLINE = 5;
    */
@@ -2304,7 +2396,7 @@ export enum QueueReason {
    * has no attached daemon connection: it is not offered to any worker until
    * the device connects again, which schedules it at once. A local session
    * never gets it (its worker shares the device's machine). Applies to
-   * remote Claude Code sessions and remote Codex agents.
+   * remote Claude Code and Codex sessions, main sessions and agents.
    *
    * @generated from enum value: QUEUE_REASON_DEVICE_OFFLINE = 12;
    */
@@ -2346,16 +2438,23 @@ export enum ApprovalKind {
 
   /**
    * A tool call the permission mode did not allow: approving creates a
-   * one-off grant and an input asking the model to retry.
+   * one-off grant and an input asking the model to retry. Codex (ask
+   * mode): a command, file change or permissions approval request, which
+   * the worker declined at once (see RequestApproval for
+   * its tool and match_key); the retry is let through by the grant, and
+   * Codex's "accept for session" is not offered.
    *
    * @generated from enum value: APPROVAL_KIND_TOOL = 1;
    */
   TOOL = 1,
 
   /**
-   * The model's AskUserQuestion call. The worker denied the call and told
-   * the model to end its turn; answering writes an input carrying the
-   * answers, which starts the next turn. No grant, device or match_key.
+   * The model's question to the user: Claude Code's AskUserQuestion call,
+   * or Codex's item/tool/requestUserInput request. The worker denied the
+   * call (Claude Code) or answered that the user will reply later (Codex)
+   * and told the model to end its turn; answering writes an input
+   * carrying the answers, which starts the next turn. No grant, device or
+   * match_key.
    *
    * @generated from enum value: APPROVAL_KIND_QUESTION = 2;
    */

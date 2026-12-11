@@ -14,6 +14,19 @@ func ValidAgentEffort(kind AgentKind, effort string) bool {
 	return ValidEffort(effort)
 }
 
+// ValidCodexPermissionMode reports whether mode is a native Codex main-session choice.
+func ValidCodexPermissionMode(mode string) bool {
+	return mode == "" || mode == "full-access" || mode == "ask" || mode == "auto-review"
+}
+
+// CanonicalCodexPermissionMode stores the full-access default as an empty string.
+func CanonicalCodexPermissionMode(mode string) string {
+	if mode == "full-access" {
+		return ""
+	}
+	return mode
+}
+
 type CodexAccountState string
 
 const (

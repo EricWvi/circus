@@ -55,7 +55,10 @@ off, and only Claude has prompt-cache keepalive).
    Claude: the SDK's `SessionStore`, adapter `worker/src/runner/store.ts`.
    Codex: rollout upload and rebuild under subpath `codex-rollout`,
    `worker/src/runner/codex-rollout.ts`.
-8. **Scheduling rules.** How the kind prefers a provider and worker
+8. **Scheduling rules.** Main sessions and agents share the
+   [creation placement rule](../wire.md#local-mode). Check worker
+   eligibility and which quota windows apply when choosing the mode.
+   Document how the kind prefers a provider and worker on subsequent leases
    (Claude: cache affinity while the prompt cache is valid; Codex:
    sticks to its last provider and worker), providers bound to one
    worker, and prompt-cache keepalive (Claude only:
@@ -67,7 +70,9 @@ off, and only Claude has prompt-cache keepalive).
 10. **Cold storage.** Packing works for any transcript; the 30-day clear
     (`internal/controlplane/coldstorage/clear.go`) needs a branch that
     recognises the kind's tool output, both in the transcript and in the
-    stored Web events.
+    stored Web events. Codex clears tool results in `codex-rollout`
+   response items, completed items and compaction checkpoints, plus
+   command output, MCP results and patch diffs in stored Codex cards.
 
 ## circus features
 
@@ -92,10 +97,17 @@ off, and only Claude has prompt-cache keepalive).
     one to one (no unified circus set), approval and question cards, plan
     mode. Claude: `canUseTool` in `worker/src/runner/runner.ts`,
     `worker/src/runner/approvals.ts`, `web/src/lib/permission-mode.ts`.
-16. **Main session and agent roles.** `agent_create` picks the kind from
-    the model (`internal/controlplane/webapi/agent_link.go`); agent views
-    are read-only; `agent_stopped` notifications; `session_read` needs a
-    branch for the kind (`internal/controlplane/webapi/agent_read_codex.go`).
+    Codex uses full access, ask or Guardian auto-review. Ask-mode
+    requests and native `request_user_input` questions use the same
+    asynchronous approval and answer queues. See
+    [Codex settings and approvals](../wire.md#codex-session-settings-and-approvals).
+16. **Main session and agent roles.** CreateSession and `agent_create`
+    pick the kind from a live model report
+    (`internal/controlplane/webapi/agent_link.go`). Main sessions of
+    both kinds can create agents of either kind. Agent views are read-only,
+    and agents notify their main session with `agent_stopped`.
+    `session_read` needs a renderer for the kind
+    (`internal/controlplane/webapi/agent_read_codex.go`).
 
 ## Web
 

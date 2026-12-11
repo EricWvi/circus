@@ -356,6 +356,58 @@ func TestRemoteKeepaliveWithOfflineDevice(t *testing.T) {
 	}
 }
 
+func TestLocalKeepaliveChoosesEligibleWorker(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		sameHost bool
+	}{
+		{name: "same machine without the model", sameHost: true},
+		{name: "another machine offering the model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBareFixture(t)
+			near := f.localWorker("keeper")
+			other := 0
+			if tc.sameHost {
+				other = f.localWorker("other")
+			}
+			p := f.provider(f.cfg.Secrets, baseProvider, 0, near, other)
+			if tc.sameHost {
+				f.workerModels(p, other, "different-model")
+			}
+			keeper := f.dial(near, "keeper")
+			events := f.attach(keeper, 1)
+			f.localSession("s1", -1)
+			f.input("s1", "warm the cache", store.InputNormal)
+			offerTo(t, events, "s1")
+			epoch := acquire(t, keeper, "s1")
+			acceptInitialInput(t, keeper, epoch)
+			wantOk(t, call(t, keeper, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
+			wantOk(t, call(t, keeper, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+
+			// The newer connection would win if the competing worker were eligible.
+			otherEvents := f.attach(f.dial(other, "other"), 1)
+			setKeepalive(t, f, "s1", true)
+			for {
+				if offer := next(t, events).GetOffer(); offer != nil {
+					if offer.GetSessionId() != "s1" || !offer.GetKeepalive() {
+						t.Fatalf("want a keepalive offer, got %v", offer)
+					}
+					break
+				}
+			}
+			newEpoch := acquire(t, keeper, "s1")
+			if l := f.lease("s1"); newEpoch <= epoch || !l.KeepaliveOnly {
+				t.Fatalf("want a new keepalive-only lease, got %+v", l)
+			}
+			noKeepalive(t, otherEvents)
+			_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "followup", SessionID: "s1", ClientMsgID: "followup",
+				Kind: store.InputUser, Text: "continue", Priority: store.InputNormal, Model: new("m"), CreatedAt: ms(f)})
+			must(t, err)
+		})
+	}
+}
+
 func TestKeepaliveInputAdmission(t *testing.T) {
 	f := newBareFixture(t)
 	f.provider(f.cfg.Secrets, baseProvider, 1, 0, 1)

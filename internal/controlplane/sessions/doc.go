@@ -121,10 +121,10 @@
 // if it may run the session. AcquireLease needs a current Offer to the
 // connection unless this worker and boot hold the lease.
 //
-// A local main session is pinned. An agent prefers a local worker that
-// offers its model and effort and has quota, then a remote worker with
-// quota. If all candidates are exhausted, it waits in local mode when it
-// has a local candidate. The store checks placement constraints at acquisition.
+// PreviewSessionPlacements sets the mode once for unpinned main sessions
+// and agents without considering capacity. It ranks healthy local workers
+// first, then all workers with quota. The store checks the device's machine
+// for local sessions and enforces an explicit pin at acquisition.
 //
 // # Providers and queue reasons
 //

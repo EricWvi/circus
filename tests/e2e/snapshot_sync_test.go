@@ -113,12 +113,12 @@ func TestMainSessionsSyncProjectMemory(t *testing.T) {
 	ctx := t.Context()
 	browser := h.browser()
 	project, root := snapshotProject(t, h, browser, "Shared memory", false, true)
+	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	a := openSnapshotSession(t, h, ctx, browser, project)
 	b := openSnapshotSession(t, h, ctx, browser, project)
 	aDir := a.checkSnapshots(root, false, true)
 	bDir := b.checkSnapshots(root, false, true)
 	bMemory := filepath.Join(bDir, "memory")
-	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	const kind = store.MemoryKind
 	const prefix = "[circus memory] "
 	publish := func(s *sessionLedgerHarness, dir, old, path, body string) string {
@@ -189,11 +189,11 @@ func TestMainSessionsSyncLedger(t *testing.T) {
 	browser := h.browser()
 	const projectName = "Shared ledger"
 	project, root := snapshotProject(t, h, browser, projectName, true, false)
+	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	a := openSnapshotSession(t, h, ctx, browser, project)
 	b := openSnapshotSession(t, h, ctx, browser, project)
 	a.checkSnapshots(root, true, false)
 	bDir := filepath.Join(b.checkSnapshots(root, true, false), "ledger")
-	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	const kind = store.LedgerKind
 	merge := func(s *sessionLedgerHarness, changes *pb.GetSessionLedgerResponse, temporary string, assigned uint32) string {
 		t.Helper()
@@ -274,9 +274,9 @@ func TestMemorySyncBeforeFirstTurn(t *testing.T) {
 	ctx := t.Context()
 	browser := h.browser()
 	project, root := snapshotProject(t, h, browser, "Memory at turn start", false, true)
+	startScriptedWorker(t, h, nil)
 	b := openSnapshotSession(t, h, ctx, browser, project)
 	dir := b.checkSnapshots(root, false, true)
-	startScriptedWorker(t, h, nil)
 	// Publish through another repository manager to record the head in
 	// SQLite without notifying the server's snapshot manager.
 	memory, err := ledger.NewRepository(h.db, h.st, store.MemoryKind, nil, nil)

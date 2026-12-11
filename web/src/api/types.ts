@@ -844,9 +844,11 @@ export interface SessionDetails extends SessionSummary {
   /** The main thread's working directory on that device. */
   cwd: string
   /**
-   * The Claude Code permission mode the session runs in (`auto` when the
-   * server keeps none). Usually one of `PERMISSION_MODES`; a mode this
-   * client doesn't know is kept as the server names it.
+   * The agent kind's permission mode the session runs in, the kind's
+   * default when the server keeps none (Claude Code: `auto`; Codex:
+   * `full-access`). Usually one of `PERMISSION_MODES` or
+   * `CODEX_PERMISSION_MODES`; a mode this client doesn't know is kept as
+   * the server names it. A Codex main session changes it with a message.
    */
   permissionMode: string
   /** The agent that runs the session; it never changes. */
@@ -856,9 +858,11 @@ export interface SessionDetails extends SessionSummary {
   /** The reasoning effort the CLI starts with; empty for the CLI's default. */
   effort: Effort
   /**
-   * Fast mode requested; only an agent's main session sets it, when it
-   * creates the agent, and it never changes. Whether the CLI actually runs
-   * fast is `agentInfo.fast`.
+   * Fast mode requested: an agent's main session sets it when it creates
+   * the agent, and it never changes; a Codex main session sets it at
+   * creation and changes it with a message. Claude Code main sessions
+   * never have it. Whether an agent's CLI actually runs fast is
+   * `agentInfo.fast`.
    */
   fast: boolean
   /**
@@ -962,6 +966,8 @@ export type SessionEventKind =
   | "codex_delta"
   /** Codex only, durable: the params of an app-server error notification. */
   | "codex_error"
+  /** Codex only, durable: an approval auto-review's progress, `{method, params}`. */
+  | "codex_review"
 
 /**
  * A session event as the control plane streams it. Durable events have
@@ -1028,8 +1034,14 @@ export interface CreateSessionRequest {
   model: string
   /** Missing or empty: the CLI's default. */
   effort?: Effort
-  /** The Claude Code permission mode, at most 128 bytes; missing or empty selects `auto`. */
+  /**
+   * The permission mode of the model's agent kind, at most 128 bytes;
+   * missing or empty selects the kind's default (Claude Code: `auto`;
+   * Codex: `full-access`).
+   */
   permissionMode?: string
+  /** Codex models only: fast mode (the priority service tier). */
+  fast?: boolean
 }
 
 export interface SessionService {
@@ -1088,6 +1100,10 @@ export interface SessionService {
    * switching to them in place when it takes the message; while the
    * session holds a lease, a model the lease's provider doesn't offer is
    * refused with `failed_precondition` and field "model".
+   * `permissionMode` and `fast` are a Codex main session's (refused with
+   * `invalid_argument` for any other session); like the model and effort
+   * they apply from the next turn the session starts, and unset keeps the
+   * session's.
    */
   sendMessage(req: {
     sessionId: string
@@ -1096,6 +1112,8 @@ export interface SessionService {
     priority?: InputPriority
     model?: string
     effort?: Effort
+    permissionMode?: string
+    fast?: boolean
   }): Promise<{ inputId: string; eventSeq: number }>
   /**
    * The session's durable events after `afterSeq`, then live events. Ends

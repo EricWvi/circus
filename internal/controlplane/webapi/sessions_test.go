@@ -303,6 +303,7 @@ func TestSessionIDArguments(t *testing.T) {
 
 func TestCreateSessionLocations(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	h.device(t, "d2", "spare", "linux")
@@ -418,11 +419,37 @@ func wantCalls(t *testing.T, what string, got []string, want ...string) {
 	}
 }
 
+// addSessionCatalog supplies a live off-device Claude Code model report.
+func (h *harness) addSessionCatalog(t *testing.T, extra ...string) {
+	t.Helper()
+	const worker, provider = "catalog-worker", "lease-provider"
+	h.addWorker(t, localWorker{id: worker, machine: "m-catalog", provider: true})
+	h.setWorkerOnline(worker, true)
+	p, err := h.st.GetProvider(t.Context(), h.owner.ID, provider, h.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := []store.OfferedModel{{ModelID: testModel}, {ModelID: "claude-opus-5-5"}}
+	for _, model := range extra {
+		models = append(models, store.OfferedModel{ModelID: model})
+	}
+	if ok, err := h.st.SetWorkerProviderModels(t.Context(), worker, provider, p.UpdatedAt, "test", models, h.clock.Load()); err != nil || !ok {
+		t.Fatalf("report session models: %v, %v", ok, err)
+	}
+}
+
+func (h *harness) setWorkerOnline(worker string, online bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.workers[worker] = online
+}
+
 // sessionSetup gives the super user a device "box" (d1) and a project with
 // the locations box:/work and box's default directory, and creates one
 // session there through the API.
-func sessionSetup(t *testing.T, h *harness, super *client) (*circusv1.Project, *circusv1.Session) {
+func sessionSetup(t *testing.T, h *harness, super *client, models ...string) (*circusv1.Project, *circusv1.Session) {
 	t.Helper()
+	h.addSessionCatalog(t, models...)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", ""))
 	return p, super.mustSession(t, p.ProjectId)

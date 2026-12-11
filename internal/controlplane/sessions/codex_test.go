@@ -56,7 +56,7 @@ func (f *fixture) useCodex(worker, provider string) {
 	f.svc.ProvidersChanged(f.user.ID)
 }
 
-func (f *fixture) localCodexWorker(name string) int {
+func (f *fixture) localWorker(name string) int {
 	f.t.Helper()
 	ctx := f.t.Context()
 	token, _, err := auth.CreateEnrollToken(ctx, f.st, f.user.ID, store.KindWorker, time.Hour, f.clk.Now())
@@ -140,7 +140,7 @@ func (f *fixture) codexSessionInMode(id string, local bool) {
 		Local: local, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true},
 	}, nil, store.DefaultMaxSessionsPerUser)
 	must(f.t, err)
-	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, "", local, false, ms(f)))
+	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, ms(f)))
 	f.input(id, "go", store.InputNormal)
 }
 
@@ -188,7 +188,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	}
 	wantRejected(t, call(t, far, wc.Acquire(s.ID, true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 
-	i := f.localCodexWorker("local")
+	i := f.localWorker("local")
 	localID := f.workers[i].Identity.ID
 	near := f.dial(i, "local")
 	ev := f.attachWith(near, codexAttach())
@@ -202,7 +202,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	placed := f.get(s.ID)
 	if lease == nil || !lease.GetConfig().GetLocal() || lease.GetConfig().GetAgent() != pb.AgentKind_AGENT_KIND_CODEX ||
 		!lease.GetConfig().GetFast() || lease.GetClaudeSessionId() != "" || lease.GetHasTranscript() ||
-		placed.LeaseWorkerID != localID || placed.PinnedWorkerID != "" || placed.PinDerived {
+		placed.LeaseWorkerID != localID || placed.PinnedWorkerID != "" {
 		t.Fatalf("first Codex lease = %v", reply)
 	}
 	epoch := lease.GetEpoch()
@@ -240,10 +240,13 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	wantRejected(t, call(t, near, disconnect), pb.SessionReply_Rejected_CODE_INVALID)
 	item := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_ITEM, Json: `{"type":"agentMessage","text":"partial"}`}
 	delta := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_DELTA, Ephemeral: true, Json: `{"method":"item/agentMessage/delta","params":{}}`}
-	wantOk(t, call(t, near, wc.Publish(s.ID, epoch, 1, item, delta)), false)
+	review := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_REVIEW, Json: `{"method":"item/autoApprovalReview/started","params":{}}`}
+	contextEvent := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CONTEXT, Json: `{"used_tokens":12,"max_tokens":100,"model":"gpt-example","selected_model":"gpt-example"}`}
+	wantOk(t, call(t, near, wc.Publish(s.ID, epoch, 1, item, delta, review, contextEvent)), false)
 	wantRejected(t, call(t, near, wc.Publish(s.ID, epoch, 2, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_ERROR, Ephemeral: true})), pb.SessionReply_Rejected_CODE_INVALID)
 	wantOk(t, call(t, near, wc.Publish(s.ID, epoch, 2, item)), true)
 	wantRejected(t, call(t, near, wc.Publish(s.ID, epoch, 3, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_DELTA})), pb.SessionReply_Rejected_CODE_INVALID)
+	wantRejected(t, call(t, near, wc.Publish(s.ID, epoch, 4, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_REVIEW, Ephemeral: true})), pb.SessionReply_Rejected_CODE_INVALID)
 	// Queue hints for the other agent can be emitted after this delta.
 	var deltas int
 	f.bus.mu.Lock()
@@ -291,7 +294,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 
 func TestCodexChatGPTAttachmentAndReport(t *testing.T) {
 	f := newFixture(t)
-	i := f.localCodexWorker("local")
+	i := f.localWorker("local")
 	worker := f.workers[i].Identity.ID
 	c := f.dial(i, "initial")
 	ev := f.attachWith(c, codexAttach())
@@ -370,12 +373,12 @@ func TestCodexKindsRejectedForClaudeLease(t *testing.T) {
 	wantRejected(t, call(t, c, disconnect), pb.SessionReply_Rejected_CODE_INVALID)
 	wantRejected(t, call(t, c, wc.Patch("claude", epoch, &pb.PatchSessionState{CodexThreadId: new("thread")})), pb.SessionReply_Rejected_CODE_INVALID)
 	for i, kind := range []pb.SessionEvent_Kind{
-		pb.SessionEvent_KIND_CODEX_ITEM, pb.SessionEvent_KIND_CODEX_DELTA, pb.SessionEvent_KIND_CODEX_ERROR,
+		pb.SessionEvent_KIND_CODEX_ITEM, pb.SessionEvent_KIND_CODEX_DELTA, pb.SessionEvent_KIND_CODEX_ERROR, pb.SessionEvent_KIND_CODEX_REVIEW,
 	} {
 		event := &pb.PublishEvents_Event{Kind: kind, Ephemeral: kind == pb.SessionEvent_KIND_CODEX_DELTA, Json: "{}"}
 		wantRejected(t, call(t, c, wc.Publish("claude", epoch, uint64(i+1), event)), pb.SessionReply_Rejected_CODE_INVALID)
 	}
-	if got := f.get("claude").DroppedEventBatches; got != 3 {
+	if got := f.get("claude").DroppedEventBatches; got != 4 {
 		t.Fatalf("dropped batches = %d", got)
 	}
 }
@@ -386,7 +389,7 @@ func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
 	f := newFixture(t, withPause(scheduler))
 	resumeScheduler := sync.OnceFunc(func() { close(scheduler.resume) })
 	defer resumeScheduler()
-	w := f.workers[f.localCodexWorker("codex-local")]
+	w := f.workers[f.localWorker("codex-local")]
 	ctx := wait.Ctx(t)
 	conn, _, err := wire.DialWebSocket(ctx, "ws"+strings.TrimPrefix(f.srv.URL, "http")+"/v1/link/worker", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + w.Token}},
@@ -543,7 +546,7 @@ func TestCodexLeaseLossUsesViewBudget(t *testing.T) {
 	for _, running := range []bool{false, true} {
 		t.Run(fmt.Sprintf("running=%t", running), func(t *testing.T) {
 			f := newFixture(t, func(cfg *sessions.Config) { cfg.MaxViewBytes = 1 })
-			i := f.localCodexWorker("local")
+			i := f.localWorker("local")
 			p := f.codexProvider("platform", "")
 			f.useCodex(f.workers[i].Identity.ID, p.ID)
 			c := f.dial(i, "budget")
@@ -621,7 +624,7 @@ func TestRemoteCodexDeviceOfflineAndWorkerMove(t *testing.T) {
 	}
 	wantOk(t, call(t, c, wc.Release("remote-child", lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE)), false)
 	must(t, c.Close())
-	nearby := f.localCodexWorker("now-local")
+	nearby := f.localWorker("now-local")
 	f.useCodex(f.workers[nearby].Identity.ID, p.ID)
 	near := f.dial(nearby, "nearby")
 	nearEvents := f.attachWith(near, codexAttach())

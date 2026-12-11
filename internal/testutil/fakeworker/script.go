@@ -57,7 +57,9 @@ func (s *session) script(t *turn, in *input) error {
 			}
 			return s.tool(t, command, arg)
 		case "ask":
-			return s.ask(t)
+			if !s.isAgent {
+				return s.ask(t)
+			}
 		case "ledger-path":
 			return s.stream(t, "ledger path: "+cmp.Or(s.ledgerPath, "none"), s.w.opts.StreamDelay, plainText)
 		case "ledger":

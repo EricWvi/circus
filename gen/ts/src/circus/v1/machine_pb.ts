@@ -316,7 +316,8 @@ export type Worker = Message<"circus.v1.Worker"> & {
 
   /**
    * Names of the user's devices on the same machine: sessions in their
-   * locations run in local mode on this worker.
+   * locations may run in local mode on this worker (or on another worker
+   * on the same machine).
    *
    * @generated from field: repeated string local_devices = 9;
    */

@@ -364,7 +364,7 @@ export const DaemonDownlinkSchema: GenMessage<DaemonDownlink> = /*@__PURE__*/
  * stream first or wait for its expiry. A newer worker boot with a live lease
  * can open a fresh id once the daemon has ended and reaped the old process.
  * A new process may be opened after a terminal loss to resume threads on
- * the pinned worker. Its sequence numbers and initialize handshake start over.
+ * the lease's worker. Its sequence numbers and initialize handshake start over.
  *
  * @generated from message circus.v1.CodexTunnelOpen
  */

@@ -79,7 +79,7 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(httpClient, h.base),
+	providerID := providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(httpClient, h.base),
 		circusv1connect.NewMachineServiceClient(httpClient, h.base), "Gateway", worker.Identity.ID)
 	projects := circusv1connect.NewProjectServiceClient(httpClient, h.base)
 	const workRoot = "/project/nested"
@@ -97,6 +97,8 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	providertest.Report(ctx, t, db, owner, worker.Identity.ID, providerID, providertest.Model)
+	disconnectCatalog := h.attachModelCatalog(t, ctx, worker.Identity.ID, worker.Token)
 	api := circusv1connect.NewSessionServiceClient(httpClient, h.base)
 	makeSession := func(request string) *pb.Session {
 		t.Helper()
@@ -108,6 +110,7 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 		return out.Msg.GetSession()
 	}
 	first, second := makeSession("first"), makeSession("second")
+	disconnectCatalog()
 	for _, s := range []*pb.Session{first, second} {
 		var last store.SessionLedger
 		var lookupErr error

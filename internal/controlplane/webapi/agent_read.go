@@ -119,8 +119,12 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 				return more(event.Seq-1, offset+len(part))
 			}
 			text.WriteString(line)
-			previous = event
 			if target.Agent == store.AgentCodex {
+				// Context and review events describe the turn without adding
+				// transcript text or breaking the final reply's adjacency.
+				if event.Kind != "CONTEXT" && event.Kind != store.EventKindCodexReview {
+					previous = event
+				}
 				if message := codexErrorMessage(event); message != "" {
 					codexErrors[message] = true
 				}

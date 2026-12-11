@@ -467,13 +467,29 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       if (model.trim() === "" || /\s/.test(model)) throw invalid("Choose a model.", field)
     },
     /**
-     * Whether a new session with `model` in a location on `device` runs in
-     * local mode: the worker of the device's machine offers the model
-     * with its agent's provider.
+     * The agent kind that runs `model`, as the server derives a session's:
+     * the kind of the owner's providers a worker offers it with (Claude
+     * Code when both kinds do). A model nobody offers runs Claude Code: the
+     * mock takes it, and the session waits for a provider that offers it.
      */
-    runsLocally(owner: string, device: string, model: string): boolean {
+    kindOfModel(owner: string, model: string): AgentKind {
+      const offeredBy = (kind: AgentKind) =>
+        state.providers.some(
+          (p) =>
+            p.owner === owner &&
+            credentialAgent(p.credential) === kind &&
+            state.workers.some((w) => w.owner === owner && offersModel(w, p, model)),
+        )
+      return !offeredBy("claude_code") && offeredBy("codex") ? "codex" : "claude_code"
+    },
+    /**
+     * Whether a new session with `model`, run by `agent`, in a location on
+     * `device` runs in local mode: the worker of the device's machine
+     * offers the model with its agent's provider.
+     */
+    runsLocally(owner: string, device: string, model: string, agent: AgentKind = DEFAULT_AGENT): boolean {
       const worker = machineWorker(state, owner, device)
-      const provider = worker && find(owner, workerProvider(worker))
+      const provider = worker && find(owner, workerProvider(worker, agent))
       return provider !== undefined && offersModel(worker!, provider, model)
     },
     /**

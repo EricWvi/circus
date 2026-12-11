@@ -1,11 +1,17 @@
 package webapi_test
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 
 	"connectrpc.com/connect"
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/workerclient"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -67,6 +73,43 @@ func (h *harness) addWorker(t *testing.T, w localWorker) {
 	}
 }
 
+func localPlacementHarness(t *testing.T) (*harness, *client, *sessions.Service) {
+	t.Helper()
+	var scheduler *sessions.Service
+	h, browser := newHarness(t, func(cfg *webapi.Config) {
+		var err error
+		scheduler, err = sessions.New(sessions.Config{Store: cfg.Store, Bus: cfg.Bus, Secrets: cfg.Secrets,
+			InstanceID: "placement", Logger: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Scheduler = scheduler
+		t.Cleanup(func() {
+			if err := scheduler.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+	})
+	return h, browser, scheduler
+}
+
+func attachPlacementWorker(t *testing.T, scheduler *sessions.Service, userID string, w localWorker) *sessions.Conn {
+	t.Helper()
+	c, err := scheduler.Connect(t.Context(), sessions.ConnInfo{WorkerID: w.id, UserID: userID, BootID: uuid.Must(uuid.NewV7()).String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	a := &circusv1.Attach{MaxSessions: 1}
+	if w.installed {
+		a.Agents = workerclient.ClaudeInstalled()
+	}
+	if err := c.Attach(t.Context(), a, func(context.Context, *circusv1.WorkerEvent) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 // TestCreateSessionLocalMode covers explicit pins and model-aware placement
 // on the device's machine.
 func TestCreateSessionLocalMode(t *testing.T) {
@@ -85,10 +128,14 @@ func TestCreateSessionLocalMode(t *testing.T) {
 		want       bool
 	}{
 		{name: "no worker"},
-		{name: "same machine without a provider", workers: []localWorker{{id: "w1", machine: here, installed: true}}},
-		{name: "same machine without the model", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true}}, model: "other-model"},
-		{name: "same machine with the model", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true}}, wantPin: "w1", want: true},
-		{name: "same machine without an installed agent", workers: []localWorker{{id: "w1", machine: here, provider: true}}},
+		{name: "same machine without a provider", workers: []localWorker{{id: "w1", machine: here, connectedAt: 200, installed: true}}},
+		{name: "same machine without the model", workers: []localWorker{
+			{id: "w1", machine: here, connectedAt: 200, installed: true, provider: true},
+			{id: "w2", machine: elsewhere, connectedAt: 200, installed: true, provider: true},
+		}, model: "other-model", otherModel: "w2"},
+		{name: "same machine with the model", workers: []localWorker{{id: "w1", machine: here, connectedAt: 200, installed: true, provider: true}}, want: true},
+		{name: "offline worker on the machine with a stored model", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true}}},
+		{name: "same machine without an installed agent", workers: []localWorker{{id: "w1", machine: here, connectedAt: 200, provider: true}}},
 		{name: "worker on another machine", workers: []localWorker{{id: "w1", machine: elsewhere}}},
 		{name: "deleted worker", workers: []localWorker{{id: "w1", machine: here, deleted: true}}},
 		{name: "revoked worker", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true, revoked: true}}},
@@ -100,15 +147,15 @@ func TestCreateSessionLocalMode(t *testing.T) {
 			{id: "w-a", machine: here, connectedAt: 200, installed: true, provider: true},
 			{id: "w-far", machine: elsewhere, connectedAt: 300},
 			{id: "w-gone", machine: here, connectedAt: 300, deleted: true},
-		}, wantPin: "w-a", want: true},
+		}, want: true},
 		{name: "only the older worker offers the model", workers: []localWorker{
 			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
 			{id: "w-new", machine: here, connectedAt: 200, installed: true, provider: true},
-		}, otherModel: "w-new", wantPin: "w-old", want: true},
+		}, otherModel: "w-new", want: true},
 		{name: "only the older worker runs the agent", workers: []localWorker{
 			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
 			{id: "w-new", machine: here, connectedAt: 200, provider: true},
-		}, wantPin: "w-old", want: true},
+		}, want: true},
 		{name: "explicit pin on the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: here, connectedAt: 500}},
 			pin: "w1", wantPin: "w1", want: true},
 		{name: "explicit pin off the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: elsewhere}},
@@ -119,10 +166,14 @@ func TestCreateSessionLocalMode(t *testing.T) {
 			local: true, field: "config.local", code: connect.CodeInvalidArgument},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, super := newHarness(t)
+			h, super, scheduler := localPlacementHarness(t)
+			h.addSessionCatalog(t)
 			h.device(t, "d1", "box", "linux")
 			for _, w := range tc.workers {
 				h.addWorker(t, w)
+				if w.connectedAt != 0 && !w.revoked && !w.deleted && !w.other {
+					attachPlacementWorker(t, scheduler, h.owner.ID, w)
+				}
 			}
 			if tc.otherModel != "" {
 				p, err := h.st.GetProvider(t.Context(), h.owner.ID, "lease-provider", h.clock.Load())
@@ -159,11 +210,11 @@ func TestCreateSessionLocalMode(t *testing.T) {
 	}
 }
 
-// TestCreateSessionLocalRepeat: a repeat compares what the client sent, not
-// the derived pin, and returns the first session whatever the workers
-// became since.
+// TestCreateSessionLocalRepeat verifies that a replay preserves the first mode
+// after the candidate workers change.
 func TestCreateSessionLocalRepeat(t *testing.T) {
-	h, super := newHarness(t)
+	h, super, scheduler := localPlacementHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	remote := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "remote"}
@@ -174,29 +225,28 @@ func TestCreateSessionLocalRepeat(t *testing.T) {
 
 	// A worker appears on the machine: the repeat still returns the
 	// remote session; a new request gets a local one.
-	h.addWorker(t, localWorker{id: "w1", machine: "m-d1", installed: true, provider: true})
+	w := localWorker{id: "w1", machine: "m-d1", installed: true, provider: true}
+	h.addWorker(t, w)
+	c := attachPlacementWorker(t, scheduler, h.owner.ID, w)
 	again, err := super.createSession(t, remote)
 	if err != nil || !proto.Equal(again, first) {
 		t.Fatalf("repeat after a worker appeared = %v, %v, want %v", again, err, first)
 	}
-	derived := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "derived"}
-	local, err := super.createSession(t, derived)
-	if err != nil || !local.GetConfig().GetLocal() || local.GetPinnedWorkerId() != "w1" {
+	unpinned := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "local"}
+	local, err := super.createSession(t, unpinned)
+	if err != nil || !local.GetConfig().GetLocal() || local.GetPinnedWorkerId() != "" {
 		t.Fatalf("local = %v, %v", local, err)
 	}
 
-	// The client asked for no worker: naming the derived one is another
-	// request; repeating without one returns the local session even after
-	// its worker is gone and another took its place.
-	named := proto.CloneOf(derived)
+	// Adding a pin conflicts with the original request. The original still
+	// replays after the local worker disconnects.
+	named := proto.CloneOf(unpinned)
 	named.PinnedWorkerId = new("w1")
 	_, err = super.createSession(t, named)
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
-	if _, err := h.st.DeleteIdentity(t.Context(), store.KindWorker, "w1", h.clock.Load()); err != nil {
-		t.Fatal(err)
-	}
+	c.Close()
 	h.addWorker(t, localWorker{id: "w2", machine: "m-d1"})
-	again, err = super.createSession(t, derived)
+	again, err = super.createSession(t, unpinned)
 	if err != nil || !proto.Equal(again, local) {
 		t.Fatalf("repeat after the worker changed = %v, %v, want %v", again, err, local)
 	}

@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { answered, answerLine, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
+import type { AgentKind } from "@/api/types"
 import type { Question, QuestionAnswer, QuestionAnswerEvent, QuestionEvent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -25,10 +26,14 @@ interface Draft {
 
 const emptyDraft: Draft = { selected: [], other: false, otherText: "" }
 
+/** Takes only the user's own answer: a Codex question without options. */
+const textOnly = (question: Question) => question.options.length === 0
+
 /** The answer a draft gives; a single-select question takes either an option or "Other". */
 function answerOf(question: Question, draft: Draft): QuestionAnswer {
-  const other = draft.other ? draft.otherText.trim() : ""
-  const selected = question.multiSelect || !draft.other ? draft.selected : []
+  if (textOnly(question)) return { question: question.question, selected: [], other: draft.otherText.trim() }
+  const other = draft.other && question.other ? draft.otherText.trim() : ""
+  const selected = question.multiSelect || !(draft.other && question.other) ? draft.selected : []
   return { question: question.question, selected, other }
 }
 
@@ -39,17 +44,22 @@ const OTHER = ""
 const CHECKED = "data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
 
 /**
- * The model's AskUserQuestion: while it waits for the user, a form with
- * each question's options and a field of their own, which they submit or
- * dismiss; once decided, a read-only summary.
+ * The model's questions (Claude Code's AskUserQuestion, Codex's
+ * request_user_input): while they wait for the user, a form with each
+ * question's options and a field of their own (when the question offers
+ * one; a question without options has only the field), which they submit
+ * or dismiss; once decided, a read-only summary.
  */
 export function QuestionCard({
   event,
+  agent = "claude_code",
   disabledReason = null,
   onAnswer,
   onDismiss,
 }: {
   event: QuestionEvent
+  /** Who asks: its name heads the card. */
+  agent?: AgentKind
   /** Why the question can't be answered or dismissed right now; null when it can. */
   disabledReason?: string | null
   onAnswer: (answers: QuestionAnswer[]) => void
@@ -57,17 +67,25 @@ export function QuestionCard({
 }) {
   const { status } = event
   if (status === "pending" || status === "asked") {
-    return <QuestionForm event={event} disabledReason={disabledReason} onAnswer={onAnswer} onDismiss={onDismiss} />
+    return <QuestionForm event={event} agent={agent} disabledReason={disabledReason} onAnswer={onAnswer} onDismiss={onDismiss} />
   }
-  return <QuestionSummary event={event} status={status} />
+  return <QuestionSummary event={event} agent={agent} status={status} />
 }
 
-function Title({ count, children }: { count: number; children?: ReactNode }) {
+/** The card's heading, by who asks. */
+function useTitle(agent: AgentKind) {
   const { t } = useTranslation()
+  return (count: number) =>
+    agent === "codex"
+      ? t("session.question.codexTitle", { count: Math.max(count, 1) })
+      : t("session.question.title", { count: Math.max(count, 1) })
+}
+
+function Title({ text, children }: { text: string; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <MessageCircleQuestionIcon className="size-4 shrink-0" aria-hidden />
-      <span className="font-medium">{t("session.question.title", { count: Math.max(count, 1) })}</span>
+      <span className="font-medium">{text}</span>
       {children}
     </div>
   )
@@ -75,16 +93,19 @@ function Title({ count, children }: { count: number; children?: ReactNode }) {
 
 function QuestionForm({
   event,
+  agent,
   disabledReason,
   onAnswer,
   onDismiss,
 }: {
   event: QuestionEvent
+  agent: AgentKind
   disabledReason: string | null
   onAnswer: (answers: QuestionAnswer[]) => void
   onDismiss: () => void
 }) {
   const { t } = useTranslation()
+  const title = useTitle(agent)
   const { questions } = event
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(() => emptyDraft))
   const asked = event.status === "asked"
@@ -101,7 +122,7 @@ function QuestionForm({
 
   return (
     <section
-      aria-label={t("session.question.title", { count: Math.max(questions.length, 1) })}
+      aria-label={title(questions.length)}
       data-question={event.status}
       className="rounded-lg border border-foreground bg-card px-3 py-3 text-sm text-card-foreground"
     >
@@ -113,7 +134,7 @@ function QuestionForm({
           if (submitBlocked === null) onAnswer(answers)
         }}
       >
-        <Title count={questions.length} />
+        <Title text={title(questions.length)} />
         {questions.length === 0 && <p className="text-muted-foreground text-pretty">{t("session.question.unshowable")}</p>}
         {questions.map((q, i) => (
           <QuestionFields
@@ -218,7 +239,19 @@ function QuestionFields({
         </span>
         {question.multiSelect && <span className="text-xs text-muted-foreground">{t("session.question.chooseAny")}</span>}
       </legend>
-      {question.multiSelect ? (
+      {textOnly(question) ? (
+        <Input
+          aria-labelledby={`${id}-q`}
+          aria-invalid={tooLong || undefined}
+          aria-describedby={tooLong ? `${id}-too-long` : undefined}
+          placeholder={t("session.question.answerPlaceholder")}
+          value={draft.otherText}
+          disabled={disabled}
+          onChange={(e) => onChange({ selected: [], other: true, otherText: e.target.value })}
+          className="h-8"
+          data-question-text-only
+        />
+      ) : question.multiSelect ? (
         <div className="flex flex-col gap-2">
           {question.options.map((o, j) => (
             <label key={j} htmlFor={`${id}-${j}`} className={row}>
@@ -265,18 +298,20 @@ function QuestionFields({
               {optionText(o.label, o.description)}
             </label>
           ))}
-          <div className={cn(row, "items-center")}>
-            <RadioGroupItem
-              id={`${id}-other`}
-              value={OTHER}
-              aria-label={t("session.question.other")}
-              onFocus={() => setFocused(null)}
-            />
-            <label htmlFor={`${id}-other`} className="shrink-0 cursor-pointer font-medium">
-              {t("session.question.other")}
-            </label>
-            {otherField}
-          </div>
+          {question.other && (
+            <div className={cn(row, "items-center")}>
+              <RadioGroupItem
+                id={`${id}-other`}
+                value={OTHER}
+                aria-label={t("session.question.other")}
+                onFocus={() => setFocused(null)}
+              />
+              <label htmlFor={`${id}-other`} className="shrink-0 cursor-pointer font-medium">
+                {t("session.question.other")}
+              </label>
+              {otherField}
+            </div>
+          )}
         </RadioGroup>
       )}
       {tooLong && (
@@ -308,17 +343,26 @@ const summaryStates = {
 } as const
 
 /** A decided question: each question with its answer ("question → answer"), or how it ended. */
-function QuestionSummary({ event, status }: { event: QuestionEvent; status: keyof typeof summaryStates }) {
+function QuestionSummary({
+  event,
+  agent,
+  status,
+}: {
+  event: QuestionEvent
+  agent: AgentKind
+  status: keyof typeof summaryStates
+}) {
   const { t } = useTranslation()
+  const title = useTitle(agent)
   const { key, Icon } = summaryStates[status]
   const answers = event.answers ?? []
   return (
     <section
-      aria-label={t("session.question.title", { count: Math.max(event.questions.length, 1) })}
+      aria-label={title(event.questions.length)}
       data-question={status}
       className="flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm"
     >
-      <Title count={event.questions.length}>
+      <Title text={title(event.questions.length)}>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           <Icon className="size-3 shrink-0" aria-hidden />
           {t(key)}

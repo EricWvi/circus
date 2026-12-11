@@ -302,8 +302,8 @@ func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 	}
 }
 
-// TestSessionLocalMigration: sessions stored before local mode existed are
-// remote, without a derived pin, and keep an explicit pin.
+// TestSessionLocalMigration: sessions stored before local mode existed
+// start remote and keep any explicitly stored pin.
 func TestSessionLocalMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -347,8 +347,8 @@ func TestSessionLocalMigration(t *testing.T) {
 	defer d.Close()
 	old, err := d.GetSession(ctx, "old", 1)
 	must(err)
-	if old.Local || old.PinDerived || old.PinnedWorkerID != "w" || old.RequestedWorkerID() != "w" {
-		t.Fatalf("legacy session = local %v, derived %v, pin %q", old.Local, old.PinDerived, old.PinnedWorkerID)
+	if old.Local || old.PinnedWorkerID != "w" {
+		t.Fatalf("legacy session = local %v, pin %q", old.Local, old.PinnedWorkerID)
 	}
 }
 

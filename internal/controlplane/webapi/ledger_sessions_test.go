@@ -28,6 +28,7 @@ func withSnapshots(cfg *webapi.Config) {
 // collection that opened its changeset with a new decision.
 func readySession(t *testing.T, h *harness, super *client) (*circusv1.Session, store.SessionLedger) {
 	t.Helper()
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
@@ -235,6 +236,7 @@ func TestDeleteSessionWithUncollectedLedgerWrites(t *testing.T) {
 			h.device(t, "d1", "box", "linux")
 			p := owner.mustCreate(t, "Project", loc("box", "/work"))
 			setProjectLedger(t, owner, p.ProjectId, true)
+			h.addSessionCatalog(t)
 			sess := owner.mustSession(t, p.ProjectId)
 			l, err := h.st.GetSessionLedger(ctx, sess.SessionId)
 			if err != nil {
@@ -277,6 +279,7 @@ func TestDeleteSessionExpiredHolderLedgerClean(t *testing.T) {
 	h.device(t, "d1", "box", "linux")
 	p := owner.mustCreate(t, "Project", loc("box", "/work"))
 	setProjectLedger(t, owner, p.ProjectId, true)
+	h.addSessionCatalog(t)
 	sess := owner.mustSession(t, p.ProjectId)
 	l, err := h.st.GetSessionLedger(ctx, sess.SessionId)
 	if err != nil {

@@ -1,0 +1,300 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, screen, within } from "@testing-library/react"
+import { createMemoryRouter, RouterProvider } from "react-router"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { CODEX_ASK_ID, CODEX_CHAT_ID, CODEX_REVIEW_ID } from "@/api/mock/codex-main-demo"
+import { addCodexMainDemo, seedState, type MockState } from "@/api/mock/state"
+import type { CircusClient, SessionService } from "@/api/types"
+import { SidebarProvider } from "@/components/ui/sidebar"
+import { i18n } from "@/i18n/i18n"
+import { SessionPage } from "@/routes/session-page"
+import { resetModelSelections } from "@/state/model-selections"
+import { resetToolCards } from "@/state/tool-cards"
+import { advance, renderWithBackend } from "@/test/render"
+
+// A Codex main session's page: its composer (Codex's modes and fast mode,
+// sent with the next message), its info card (no keepalive), and its view
+// (approvals, questions, auto-reviews and circus's tool cards), against the
+// mock's `codexmain` demo.
+
+type SendReq = Parameters<SessionService["sendMessage"]>[0]
+type ResolveReq = Parameters<SessionService["resolveApproval"]>[0]
+
+function codexState(): MockState {
+  const state = seedState()
+  addCodexMainDemo(state)
+  return state
+}
+
+async function renderSession(sessionId: string, wrapClient?: (client: CircusClient) => CircusClient, state = codexState()) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/p/:projectId/s/:sessionId",
+        element: (
+          <SidebarProvider>
+            <SessionPage />
+          </SidebarProvider>
+        ),
+      },
+    ],
+    { initialEntries: [`/p/circus/s/${sessionId}`] },
+  )
+  const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
+  await advance(50)
+  return { ...result, state }
+}
+
+const recording =
+  (sends: SendReq[], resolves: ResolveReq[] = []) =>
+  (client: CircusClient): CircusClient => ({
+    ...client,
+    sessions: {
+      ...client.sessions,
+      sendMessage: (req) => (sends.push(req), client.sessions.sendMessage(req)),
+      resolveApproval: (req) => (resolves.push(req), client.sessions.resolveApproval(req)),
+    },
+  })
+
+const composer = () => document.querySelector("textarea")!
+async function send(text: string) {
+  fireEvent.change(composer(), { target: { value: text } })
+  fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+  await advance(0)
+}
+/** Opens every tool group, then every closed card in them (a group of several calls shows them closed). */
+const openAllGroups = async () => {
+  for (const group of document.querySelectorAll<HTMLElement>("[data-tool-group] > button")) {
+    if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group)
+  }
+  await advance(50)
+  openCards()
+  await advance(50)
+}
+const openCards = () => {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-codex-item], [data-codex-approval-resolved], [data-tool-call]")) {
+    const toggle = card.querySelector<HTMLElement>(":scope > button[aria-expanded]")
+    if (toggle?.getAttribute("aria-expanded") === "false") fireEvent.click(toggle)
+  }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(Date.parse("2026-12-11T12:00:00Z"))
+})
+afterEach(async () => {
+  cleanup()
+  resetToolCards()
+  resetModelSelections()
+  vi.useRealTimers()
+  await i18n.changeLanguage("en")
+})
+
+describe("a Codex session's composer", () => {
+  it("shows Codex's mode and fast mode, and sends a change with the next message", async () => {
+    const sends: SendReq[] = []
+    await renderSession(CODEX_ASK_ID, recording(sends))
+    expect(composer().placeholder).toBe("Message Codex (Shift+Enter for a new line)")
+    const mode = screen.getByRole("combobox", { name: "Permission mode of the session" })
+    expect(mode.textContent).toBe("Ask for approval")
+    expect(mode.getAttribute("title")).toContain("applies from the next turn")
+    const fast = screen.getByRole("button", { name: "Fast mode" })
+    expect(fast.getAttribute("aria-pressed")).toBe("true")
+    expect(fast.getAttribute("title")).toContain("applies from the next turn")
+    // No Claude Code start mode here.
+    expect(document.querySelector("[data-session-permission-mode]")).toBeNull()
+
+    await send("Look around")
+    // Unchanged, they aren't sent: another tab's change stays.
+    expect(sends.at(-1)).toMatchObject({ model: "gpt-6.2-sol", effort: "high" })
+    expect(sends.at(-1)).not.toHaveProperty("permissionMode")
+    expect(sends.at(-1)).not.toHaveProperty("fast")
+
+    fireEvent.click(fast)
+    fireEvent.click(mode)
+    await advance(0)
+    expect(screen.getAllByRole("option").map((o) => o.getAttribute("data-permission-mode"))).toEqual(["full-access", "ask", "auto-review"])
+    expect(screen.getByText("A change is sent with your next message and applies from the next turn.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("option", { name: /Approve for me/ }))
+    await advance(0)
+    expect(mode.textContent).toBe("Approve for me")
+    await advance(5_000)
+    await send("Clean up: danger")
+    expect(sends.at(-1)).toMatchObject({ permissionMode: "auto-review", fast: false })
+  })
+
+  it("offers only Codex's models, with the model's own efforts", async () => {
+    await renderSession(CODEX_ASK_ID)
+    fireEvent.click(screen.getByRole("button", { name: /^Model: / }))
+    await advance(0)
+    const models = [...document.querySelectorAll<HTMLElement>("[data-model]")].map((m) => m.dataset.model)
+    expect(models[0]).toBe("gpt-6.2-sol")
+    expect(models.every((m) => m?.startsWith("gpt-"))).toBe(true)
+    // One kind: no groups.
+    expect(document.querySelector("[data-model-kind]")).toBeNull()
+    expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual(["default", "low", "medium", "high", "xhigh"])
+    // A model with fewer efforts: an effort it doesn't take falls back to the default.
+    fireEvent.click(document.querySelector('[data-model="gpt-6.2-mini"]')!)
+    await advance(0)
+    expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
+      "default",
+      "none",
+      "minimal",
+      "low",
+      "medium",
+    ])
+    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 mini")
+  })
+
+  it("keeps a Claude Code session's start mode shown only, and sends no mode or fast mode", async () => {
+    const sends: SendReq[] = []
+    await renderSession("web-vite", recording(sends), seedState())
+    expect(document.querySelector("[data-session-permission-mode]")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
+    await send("Check the lockfile")
+    expect(sends.at(-1)).not.toHaveProperty("permissionMode")
+    expect(sends.at(-1)).not.toHaveProperty("fast")
+  })
+
+  it("shows the context without a compaction point, and nothing of the keepalive", async () => {
+    await renderSession(CODEX_CHAT_ID)
+    const ring = screen.getByRole("button", { name: /Context/ })
+    expect(ring.querySelector("[data-cache-countdown], [data-cache-expired]")).toBeNull()
+    fireEvent.click(ring)
+    await advance(0)
+    const card = screen.getByRole("dialog", { name: "Context and usage" })
+    expect(card.querySelector("[data-context-tokens]")?.textContent).toBe("24.9k / 272.0k tokens (9%)")
+    expect(card.querySelector("[data-context-compact-at]")).toBeNull()
+    expect(within(card).queryByRole("checkbox")).toBeNull()
+  })
+})
+
+describe("a Codex session's approvals", () => {
+  it("asks about each kind with what it covers, and approves one for a retry", async () => {
+    const resolves: ResolveReq[] = []
+    await renderSession(CODEX_ASK_ID, recording([], resolves))
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-codex-approval]")]
+    expect(cards.map((c) => c.dataset.codexApproval)).toEqual(["commandExecution", "fileChange", "permissions"])
+    const [command, change, permissions] = cards as [HTMLElement, HTMLElement, HTMLElement]
+    expect(command.textContent).toContain("Run this command on devbox?")
+    expect(command.textContent).toContain("git push --force-with-lease origin thumbs-cap")
+    expect(command.textContent).toContain("Pushing rewrites the remote branch.")
+    expect(command.textContent).toContain("If you approve, it retries and this runs once.")
+    expect(change.textContent).toContain("Change these files on devbox?")
+    // The declined item's diff, and the mode's own reason when the request gave none.
+    expect(change.querySelector('[data-codex-file="update"]')?.textContent).toContain("config/thumbs.toml")
+    expect(change.textContent).toContain("Codex asks about this one in Ask for approval mode.")
+    expect(permissions.querySelector("[data-codex-approval-permissions]")?.textContent).toBe("Network: enabled\nWrite access: /etc/hosts")
+
+    fireEvent.click(within(command).getByRole("button", { name: "Approve" }))
+    await advance(50)
+    expect(resolves).toEqual([expect.objectContaining({ approve: true })])
+    expect(document.querySelectorAll("[data-codex-approval]")).toHaveLength(2)
+    // The decided card stays where it was, the item and the decision on it.
+    const decided = screen.getByRole("button", { name: /^git push --force-with-lease origin thumbs-cap/ }).closest<HTMLElement>("[data-codex-item]")!
+    if (decided.dataset.state === "closed") fireEvent.click(within(decided).getAllByRole("button")[0]!)
+    await advance(0)
+    expect(decided.textContent).toContain("Approved by you for one retry")
+    // The retry the approval let through runs as a call of its own.
+    await advance(2_000)
+    expect(screen.getByText("Done: it ran once with your approval.")).toBeTruthy()
+  })
+
+  it("shows decided ones with the user's decision, on the item's card or a card of their own", async () => {
+    await renderSession(CODEX_ASK_ID)
+    await openAllGroups()
+    expect(screen.getAllByText("Approved by you for one retry")).toHaveLength(2)
+    expect(screen.getByText("Denied by you")).toBeTruthy()
+    // The approved command, on its declined item's card: no "declined" line.
+    // The approved request's card, then its retry's.
+    const command = screen.getAllByRole("button", { name: /rm -rf ~\/.cache\/circus\/thumbs/ })[0]!.closest("[data-codex-item]")!
+    expect(command.textContent).toContain("Approved by you for one retry")
+    expect(command.textContent).not.toContain("Codex declined this.")
+    // A change whose item never came: its paths.
+    const files = document.querySelector('[data-codex-approval-resolved="fileChange"]')!
+    expect(files.textContent).toContain("File changes")
+    expect([...files.querySelectorAll("[data-codex-approval-files] li")].map((l) => l.textContent)).toEqual(["config/thumbs.toml", "config/cache.toml"])
+    expect(document.querySelector('[data-codex-approval-resolved="permissions"]')?.textContent).toContain("Permissions")
+  })
+})
+
+describe("a Codex session's questions", () => {
+  it("asks with Codex's title, a free-text field for a question without options, and Other only where offered", async () => {
+    const resolves: ResolveReq[] = []
+    await renderSession(CODEX_CHAT_ID, recording([], resolves))
+    const card = document.querySelector<HTMLElement>('[data-question="pending"]')!
+    expect(within(card).getByText("Codex has 2 questions")).toBeTruthy()
+    const text = card.querySelector<HTMLInputElement>("[data-question-text-only]")!
+    expect(text.placeholder).toBe("Your answer")
+    expect(within(card).getAllByRole("radiogroup")).toHaveLength(1)
+    expect(within(card).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["Staging", "A new preview environment", ""])
+    const submit = within(card).getByRole("button", { name: "Send answers" })
+    expect(submit.hasAttribute("disabled")).toBe(true)
+    fireEvent.change(text, { target: { value: "fix/thumbs-cap" } })
+    fireEvent.click(within(card).getByRole("radio", { name: /Staging/ }))
+    await advance(0)
+    fireEvent.click(within(card).getByRole("button", { name: "Send answers" }))
+    await advance(50)
+    expect(resolves).toEqual([
+      expect.objectContaining({
+        approve: true,
+        answers: [
+          { question: "Which branch name should I use for the fix?", selected: [], other: "fix/thumbs-cap" },
+          { question: "Where should I deploy the preview?", selected: ["Staging"], other: "" },
+        ],
+      }),
+    ])
+  })
+
+  it("shows an answered one with its answers", async () => {
+    await renderSession(CODEX_CHAT_ID)
+    const answered = document.querySelector<HTMLElement>('[data-question="answered"]')!
+    expect(answered.textContent).toContain("Codex has 2 questions")
+    expect(answered.textContent).toContain("A new preview environment")
+  })
+})
+
+describe("a Codex session's auto-reviews and circus tool cards", () => {
+  it("shows each verdict on its item's card, with the risk and the reasoning, and the rest as notes", async () => {
+    await renderSession(CODEX_REVIEW_ID)
+    await openAllGroups()
+    const badges = [...document.querySelectorAll<HTMLElement>("[data-codex-item] [data-codex-review]")].map((b) => b.dataset.codexReview)
+    expect(badges).toEqual(["approved", "denied", "denied", "timed_out", "aborted"])
+    const curl = screen.getByRole("button", { name: /curl -fsSL/ }).closest("[data-codex-item]")!
+    expect(curl.textContent).toContain("Auto-review denied")
+    expect(curl.textContent).toContain("Critical risk")
+    expect(curl.textContent).toContain("Running a script piped from an unknown host could do anything to the machine.")
+    const notes = [...document.querySelectorAll<HTMLElement>("[data-codex-review-note]")]
+    expect(notes.map((n) => n.dataset.codexReviewNote)).toEqual(["approved", "aborted", "denied", "approved", "aborted", "unknown"])
+    expect(notes[0]!.textContent).toContain("Network access to https://registry.npmjs.org/sharp")
+    expect(notes[1]!.textContent).toContain("File changes: config/thumbs.toml")
+    expect(notes[2]!.textContent).toContain("An MCP tool call: github · Create issue")
+    expect(notes[3]!.textContent).toContain("More permissions: Write access to /etc/hosts for the preview host.")
+    expect(notes[4]!.textContent).toContain("An action Codex wanted to take")
+    // A status of a newer Codex.
+    expect(notes[5]!.textContent).toContain("Auto-review")
+    expect(notes[5]!.textContent).toContain("Network access to https://api.github.com")
+  })
+
+  it("shows a review under way as a note until its item arrives", async () => {
+    await renderSession(CODEX_REVIEW_ID)
+    await send("Clear the cache: review approved")
+    await advance(400)
+    expect(document.querySelector('[data-codex-review-note="in_progress"]')?.textContent).toContain("Auto-review in progress")
+    await advance(2_000)
+    expect(document.querySelector('[data-codex-review-note="in_progress"]')).toBeNull()
+  })
+
+  it("draws circus's tool calls on the cards a Claude Code session has for them", async () => {
+    await renderSession(CODEX_CHAT_ID)
+    await openAllGroups()
+    expect(screen.getByText("Checked provider usage")).toBeTruthy()
+    expect(screen.getByText("Created agent docs-pass")).toBeTruthy()
+    expect(screen.getByText("Sent to docs-pass")).toBeTruthy()
+    expect(document.querySelector("[data-team-list]")).toBeTruthy()
+    expect(document.querySelector('[data-peer-send="starts_turn"]')).toBeTruthy()
+    // Another server's tool keeps the raw card; circus's have no Codex card.
+    expect(document.querySelector('[data-codex-item="mcpToolCall"]')).toBeNull()
+  })
+})

@@ -318,9 +318,9 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 		}
 		if current.AgentInfo.ShutdownAt != 0 {
 			ready = current
-			return tx.FinishAgentPreparation(ctx, current, info, "", false, false, now)
+			return tx.FinishAgentPreparation(ctx, current, info, now)
 		}
-		if err := tx.FinishAgentPreparation(ctx, current, info, current.PinnedWorkerID, current.Local, current.PinDerived, now); err != nil {
+		if err := tx.FinishAgentPreparation(ctx, current, info, now); err != nil {
 			return err
 		}
 		ready, err = tx.GetSession(ctx, child.ID, now)

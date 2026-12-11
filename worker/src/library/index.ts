@@ -35,6 +35,7 @@ const uploadFields = {
 };
 const uploadInput = z.object(uploadFields);
 type UploadInput = z.infer<typeof uploadInput>;
+export type AuthorizeUpload = (input: Record<string, unknown>, signal: AbortSignal, callId?: string) => Promise<UploadPlan>;
 interface IssueToolsContext {
   link: IssueLink;
   cwd: () => string;
@@ -76,7 +77,8 @@ export class LibraryTools {
 
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
     readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
-    agentLink?: AgentLink, onAgentFenced?: () => void, issues?: IssueToolsContext, private readonly onFenced?: () => void) {
+    agentLink?: AgentLink, onAgentFenced?: () => void, issues?: IssueToolsContext, private readonly onFenced?: () => void,
+    authorizeUpload?: AuthorizeUpload) {
     const call = async (cancellation: AbortSignal | undefined, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
         if (this.signal.aborted) throw new Error("The session is ending.");
@@ -97,7 +99,12 @@ export class LibraryTools {
       tool("library_read", "Download an immutable Library item or file to the main working directory, with inline text or image content when possible.",
         readFields, (input, signal) => call(signal, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
       tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
-        (input, signal) => call(signal, (client) => this.#upload(client, input), false),
+        (input, signal, callId) => call(signal, async (client) => {
+          if (!authorizeUpload) return this.#upload(client, input);
+          const plan = await authorizeUpload(input, client.signal, callId);
+          client.signal.throwIfAborted();
+          return this.#uploadApproved(client, input, plan);
+        }, false),
         { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
       ...(agentLink ? agentTools(agentLink, sessionId, epoch, (signal) => this.callSignal(signal), onAgentFenced) : []),
       ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced) : []),
@@ -152,7 +159,10 @@ export class LibraryTools {
     const permit = this.#permits.get(key);
     this.#permits.delete(key);
     if (!permit || permit.expires <= performance.now()) throw new Error("Library upload requires the user's one-time approval.");
-    const { name, fingerprint } = permit.plan;
+    return this.#uploadApproved(client, input, permit.plan);
+  }
+
+  async #uploadApproved(client: LibraryClient, input: UploadInput, { name, fingerprint }: UploadPlan): Promise<CallToolResult> {
     const item = await client.uploadFromDevice(input.path, name, fingerprint);
     return text(`Created a new Library item ${libraryLink(libraryId(item.itemId), libraryName(item.name))}.`);
   }

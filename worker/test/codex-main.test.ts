@@ -1,0 +1,147 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { create } from "@bufbuild/protobuf";
+import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
+import { ApprovalKind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import {
+  AcquireLeaseSchema, ReportTurn_Phase as Phase, SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind,
+  WorkerEvent_Nudge_Reason as Reason,
+} from "@circus/proto/circus/v1/worker_link_pb";
+import { expect, test } from "vitest";
+import { CODEX_ARTIFACTS } from "../src/agents/codex.generated.js";
+import { CodexProcesses } from "../src/codex/processes.js";
+import { spawnGuardedStdio } from "../src/process.js";
+import { CodexSessionRunner } from "../src/runner/codex.js";
+import { Semaphore } from "../src/runner/ops.js";
+import { responses } from "./fixtures/codex-responses.js";
+import { FakeLink, reply } from "./runner/fake-link.js";
+import { captureLogger, waitFor } from "./runner/harness.js";
+
+const artifact = CODEX_ARTIFACTS[`${process.platform}-${process.arch}`];
+const binary = artifact && resolve(import.meta.dirname, "../../node_modules", artifact.package, artifact.binary);
+const scratch = resolve(import.meta.dirname, "../../.tmp");
+
+test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and retries a rule-gated command after a mode change", async (t) => {
+  mkdirSync(scratch, { recursive: true });
+  const root = mkdtempSync(join(scratch, "codex-main-"));
+  writeFileSync(join(root, "CLAUDE.md"), "Fixture project instructions.\n@fixture-reference.md\n");
+  writeFileSync(join(root, "fixture-reference.md"), "This text is imported only by Claude Code.");
+  const marker = join(root, "approved.txt");
+  const question = {
+    id: "color", header: "Color", question: "Which color?",
+    options: [{ label: "Blue", description: "A cool color." }, { label: "Red", description: "A warm color." }],
+  };
+  const steps = new Map<string, { callId: string; name: string; arguments: object }>([
+    ["Choose a color", { callId: "call_color", name: "request_user_input", arguments: { questions: [question] } }],
+    ["Run the command", { callId: "call_command", name: "exec_command", arguments: { cmd: "touch approved.txt", workdir: root } }],
+    ["Retry the command unchanged", { callId: "call_retry", name: "exec_command", arguments: { cmd: "touch approved.txt", workdir: root } }],
+  ]);
+  const api = await responses(({ input }) => {
+    const prompt = input.findLast(({ role }) => role === "user")?.content?.map(({ text }) => text).join("") ?? "";
+    const step = steps.get(prompt);
+    if (step && !input.some(({ call_id }) => call_id === step.callId)) {
+      return { type: "function_call", call_id: step.callId, name: step.name, arguments: JSON.stringify(step.arguments) };
+    }
+    return { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: `Done: ${prompt}` }] };
+  });
+  const native: Array<{ method?: string; id?: number; params?: Record<string, unknown>; result?: unknown }> = [];
+  const processes = new CodexProcesses({
+    executable: () => binary, clientVersion: "test", env: { ...process.env, HOME: root, CIRCUS_HOME: join(root, "worker") },
+    spawn: (options) => {
+      const rules = join(options.cwd!, "rules");
+      mkdirSync(rules, { recursive: true });
+      // A native exec-policy prompt applies even when the filesystem sandbox is unrestricted.
+      writeFileSync(join(rules, "default.rules"), 'prefix_rule(pattern=["touch", "approved.txt"], decision="prompt")\n');
+      const child = spawnGuardedStdio({ ...options, args: [...options.args,
+        "-c", 'model_provider="fixture"',
+        "-c", 'model_providers.fixture.name="Fixture"',
+        "-c", `model_providers.fixture.base_url="${api.url}"`,
+        "-c", 'model_providers.fixture.wire_api="responses"',
+        "-c", "model_providers.fixture.requires_openai_auth=false",
+        "-c", "features.apps=false",
+        "-c", "features.plugins=false",
+        "-c", "features.unified_exec=true",
+        "-c", 'web_search="disabled"',
+        "-c", "analytics.enabled=false",
+      ] });
+      const write = child.child.stdin.write.bind(child.child.stdin);
+      child.child.stdin.write = ((text: string, callback: () => void) => {
+        native.push(JSON.parse(text));
+        return write(text, callback);
+      }) as typeof child.child.stdin.write;
+      return child;
+    },
+  });
+  const fake = new FakeLink(root);
+  fake.lease.config!.agent = AgentKind.CODEX;
+  fake.lease.config!.model = "gpt-6.2-sol";
+  fake.lease.identity = create(SessionReply_IdentitySchema, { sessionName: "main", userName: "user" });
+  fake.launchEnv = () => reply({ case: "launchEnv", value: { providerId: "fixture", providerUpdatedAtUnixMs: 1n, codexApiKey: "fixture" } });
+  let runner: CodexSessionRunner | undefined;
+  let done: Promise<unknown> | undefined;
+  t.onTestFinished(async () => {
+    runner?.lose("test cleanup");
+    await done;
+    await processes.close();
+    await api.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const lease = await fake.session(fake.sessionId, 0n, { case: "acquireLease", value: create(AcquireLeaseSchema) });
+  if (lease.result.case !== "lease") throw new Error("Expected a lease");
+  const log = captureLogger();
+  runner = new CodexSessionRunner(lease.result.value, fake.sessionId, {
+    link: fake, log, ready: async () => {}, slots: new Semaphore(48), codexProcesses: processes,
+  });
+  done = runner.start();
+  async function turn(inputId: string, text: string, kind = InputKind.USER, permissionMode?: string) {
+    const previous = fake.reports.length;
+    fake.addInput({ inputId, text, kind, permissionMode });
+    runner!.nudge([Reason.INPUT], 0n);
+    await Promise.race([
+      waitFor(() => fake.reports.slice(previous).some(({ phase }) => phase === Phase.ENDED), `ENDED for ${text}`),
+      done!.then((end) => { throw new Error(`Lease ended early (${end}): ${JSON.stringify(log.lines)}`); }),
+    ]);
+    expect(fake.reports.at(-1)).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+    expect(fake.persistedInputs.has(inputId)).toBe(true);
+  }
+
+  await turn("question", "Choose a color");
+  expect(fake.approvals).toMatchObject([{ kind: ApprovalKind.QUESTION, tool: "request_user_input", toolUseId: "call_color" }]);
+  expect(JSON.parse(fake.approvals[0].inputJson).questions).toMatchObject([question]);
+  const modelInput = JSON.stringify(api.requests.flatMap(({ input }) => input));
+  expect(modelInput).toContain("Fixture project instructions.");
+  expect(modelInput).toContain("@fixture-reference.md");
+  expect(modelInput).not.toContain("This text is imported only by Claude Code.");
+  const toolSpecs = api.requests.flatMap(({ tools, input }) => tools ?? input.flatMap((item) => item.tools ?? []));
+  const toolNames = (toolSpecs as Array<{ name: string; tools?: Array<{ name: string }> }>).flatMap(
+    ({ name, tools }) => tools?.map((tool) => tool.name) ?? [name],
+  );
+  expect(toolNames).toContain("request_user_input");
+  expect(native).toContainEqual(expect.objectContaining({ result: { answers: {
+    color: { answers: ["The user will answer in a later message. End your turn now."] },
+  } } }));
+  await turn("answer", "My answer is Blue", InputKind.ANSWER);
+  expect(api.requests.at(-1)?.input.at(-1)).toMatchObject({ role: "user", content: [{ text: "My answer is Blue" }] });
+
+  await turn("command", "Run the command", InputKind.USER, "ask");
+  expect(existsSync(marker)).toBe(false);
+  await waitFor(() => fake.approvals.length === 2, "rule-gated command approval");
+  const approval = fake.approvals[1];
+  expect(approval).toMatchObject({ kind: ApprovalKind.TOOL, tool: "commandExecution", display: expect.stringContaining("touch approved.txt") });
+  expect(native).toContainEqual(expect.objectContaining({ result: { decision: "decline" } }));
+  const lifecycle = native.filter(({ method }) => method === "thread/settings/update" || method === "turn/start");
+  expect(lifecycle.map(({ method }) => method)).toEqual(["turn/start", "turn/start", "thread/settings/update", "turn/start"]);
+  expect(lifecycle.slice(2).map(({ params }) => params)).toMatchObject(Array.from({ length: 2 }, () => ({
+    approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "dangerFullAccess" },
+  })));
+
+  fake.grant(approval.tool, approval.matchKey, approval.device);
+  await turn("retry", "Retry the command unchanged", InputKind.APPROVAL);
+  expect(existsSync(marker)).toBe(true);
+  expect(fake.approvals).toHaveLength(2);
+  const consumes = fake.ops("consumeGrant");
+  expect(consumes).toMatchObject([
+    { toolUseId: "call_command", matchKey: approval.matchKey }, { toolUseId: "call_retry", matchKey: approval.matchKey },
+  ]);
+  expect(native).toContainEqual(expect.objectContaining({ result: { decision: "accept" } }));
+});

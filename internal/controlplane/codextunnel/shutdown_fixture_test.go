@@ -97,7 +97,7 @@ func leaseShutdownAgent(t *testing.T, db *sqlite.DB, f *relayFixture) store.Fenc
 		DefaultDeviceID: dev.ID, Agent: store.AgentCodex, Model: "model", CreatedAt: now, AgentInfo: store.AgentInfo{Preparing: true}}
 	created, err := db.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
 	must(t, err)
-	must(t, db.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work/child"}, "", false, false, now))
+	must(t, db.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work/child"}, now))
 	l := store.LeaseRequest{WorkerID: worker.ID, BootID: worker.Boot, ConnID: worker.Conn, Now: now, ExpiresAt: now + time.Minute.Milliseconds()}
 	l.SessionID = child.ID
 	_, err = db.AcquireLease(ctx, l)

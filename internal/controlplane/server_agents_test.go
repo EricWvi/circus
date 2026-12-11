@@ -66,15 +66,6 @@ func TestWorkerAgentThroughServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := circusv1connect.NewSessionServiceClient(client, h.base)
-	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "s", ProjectId: project.Msg.Project.ProjectId, Config: providertest.Config()}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := created.Msg.Session.SessionId
-	if created.Msg.Session.GetConfig().GetAgent() != circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE {
-		t.Fatalf("session config %v", created.Msg.Session.GetConfig())
-	}
 
 	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.Token, PrincipalID: worker.Identity.ID, BootID: uuid.Must(uuid.NewV7()).String()})
 	if err != nil {
@@ -101,6 +92,16 @@ func TestWorkerAgentThroughServer(t *testing.T) {
 	if got := wishes(); len(got) != 0 {
 		t.Fatalf("wishes after Attach %v", got)
 	}
+	api := circusv1connect.NewSessionServiceClient(client, h.base)
+	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "s", ProjectId: project.Msg.Project.ProjectId, Config: providertest.Config()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Msg.Session.SessionId
+	if created.Msg.Session.GetConfig().GetAgent() != circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE {
+		t.Fatalf("session config %v", created.Msg.Session.GetConfig())
+	}
+
 	if _, err := api.SendMessage(ctx, connect.NewRequest(&circusv1.SendMessageRequest{SessionId: id, ClientMsgId: "m1", Text: "hello"})); err != nil {
 		t.Fatal(err)
 	}

@@ -328,7 +328,7 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 	return &pb.AgentReply{Result: &pb.AgentReply_Agents_{Agents: agents}}, nil
 }
 
-type liveAgentModel struct {
+type reportedAgentModel struct {
 	sessions.AgentModel
 	displayName string
 	providerID  string
@@ -336,33 +336,59 @@ type liveAgentModel struct {
 	efforts     []string
 }
 
-func (a *AgentService) liveAgentModels(ctx context.Context, tx store.Ops, user string, now int64) ([]store.Provider, []liveAgentModel, error) {
+func liveAgentModels(ctx context.Context, tx store.Ops, onlineWorkers OnlineFunc, user string, now int64) ([]store.Provider, []reportedAgentModel, error) {
 	ps, err := tx.ListProviders(ctx, user, now)
 	if err != nil {
 		return nil, nil, err
 	}
-	online, err := a.cfg.Sessions.OnlineWorkers(ctx, user)
+	online, err := onlineWorkers(ctx, user)
 	if err != nil {
 		return nil, nil, err
 	}
+	return ps, agentModelReports(ps, online), nil
+}
+
+// agentModelReports builds the catalog from stored reports. Agent creation
+// and usage supply an online filter and require a current provider assignment.
+func agentModelReports(ps []store.Provider, online map[string]bool) []reportedAgentModel {
 	slices.SortFunc(ps, func(a, b store.Provider) int { return strings.Compare(a.ID, b.ID) })
-	var models []liveAgentModel
+	var models []reportedAgentModel
 	for _, kind := range []store.AgentKind{store.AgentClaudeCode, store.AgentCodex} {
 		for _, p := range ps {
 			if store.AgentKind(p.Kind) != kind {
 				continue
 			}
-			for _, row := range providers.ProtoWorkerModels(p, online) {
-				for _, model := range row.GetModels() {
-					models = append(models, liveAgentModel{
-						AgentModel: sessions.AgentModel{Kind: kind, Model: model.GetModelId()}, displayName: model.GetDisplayName(),
-						providerID: p.ID, workerID: row.GetWorkerId(), efforts: model.GetSupportedEfforts(),
+			for _, row := range p.WorkerModels {
+				if online != nil && (!online[row.WorkerID] || !slices.Contains(p.WorkerIDs, row.WorkerID)) {
+					continue
+				}
+				for _, model := range row.Models {
+					models = append(models, reportedAgentModel{
+						AgentModel: sessions.AgentModel{Kind: kind, Model: model.ModelID}, displayName: model.DisplayName,
+						providerID: p.ID, workerID: row.WorkerID, efforts: model.SupportedEfforts,
 					})
 				}
 			}
 		}
 	}
-	return ps, models, nil
+	return models
+}
+
+// modelKind uses the first offering kind. The catalog puts Claude Code first.
+func modelKind(models []reportedAgentModel, model string) store.AgentKind {
+	for _, m := range models {
+		if m.Model == model {
+			return m.Kind
+		}
+	}
+	return ""
+}
+
+func modelEffortAvailable(models []reportedAgentModel, kind store.AgentKind, model, effort string) bool {
+	return store.ValidAgentEffort(kind, effort) && (kind != store.AgentCodex || effort == "" ||
+		slices.ContainsFunc(models, func(m reportedAgentModel) bool {
+			return m.Kind == kind && m.Model == model && slices.Contains(m.efforts, effort)
+		}))
 }
 
 func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent store.Session, req *pb.AgentRequest_Usage, now int64, rid uint64, limit int) (*pb.AgentReply, error) {
@@ -373,11 +399,11 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 		}
 		kinds[kind] = true
 	}
-	ps, live, err := a.liveAgentModels(ctx, tx, parent.UserID, now)
+	ps, live, err := liveAgentModels(ctx, tx, a.cfg.Sessions.OnlineWorkers, parent.UserID, now)
 	if err != nil {
 		return nil, err
 	}
-	offerings := make(map[sessions.AgentModel][]liveAgentModel)
+	offerings := make(map[sessions.AgentModel][]reportedAgentModel)
 	var models []sessions.AgentModel
 	for _, m := range live {
 		if len(kinds) != 0 && !kinds[sessions.AgentKindProto(m.Kind)] {
@@ -388,7 +414,7 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 		}
 		offerings[m.AgentModel] = append(offerings[m.AgentModel], m)
 	}
-	placements, err := a.cfg.Sessions.PreviewAgentPlacements(ctx, tx, parent, ps, models[:min(128, len(models))], now)
+	placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DefaultDeviceID, ps, models[:min(128, len(models))], now)
 	if err != nil {
 		return nil, err
 	}
@@ -473,25 +499,16 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 				return err
 			}
 		}
-		ps, models, err := a.liveAgentModels(ctx, tx, userID, now)
+		ps, models, err := liveAgentModels(ctx, tx, a.cfg.Sessions.OnlineWorkers, userID, now)
 		if err != nil {
 			return err
 		}
-		var kind store.AgentKind
+		kind := modelKind(models, create.GetModel())
 		effort := create.GetEffort()
-		for _, m := range models {
-			if m.Model == create.GetModel() {
-				kind = m.Kind
-				break
-			}
-		}
 		if kind == "" {
 			return agentRejection{pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE, "no live worker offers this model; call the usage tool to see available models"}
 		}
-		if !store.ValidAgentEffort(kind, effort) || kind == store.AgentCodex && effort != "" &&
-			!slices.ContainsFunc(models, func(m liveAgentModel) bool {
-				return m.Kind == kind && m.Model == create.GetModel() && slices.Contains(m.efforts, effort)
-			}) {
+		if !modelEffortAvailable(models, kind, create.GetModel(), effort) {
 			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "effort is unavailable for this model"}
 		}
 		permissionMode := ""
@@ -511,7 +528,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if err != nil {
 			return err
 		}
-		placements, err := a.cfg.Sessions.PreviewAgentPlacements(ctx, tx, parent, ps,
+		placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DefaultDeviceID, ps,
 			[]sessions.AgentModel{{Kind: kind, Model: create.GetModel(), Effort: effort}}, now)
 		if err != nil {
 			return err

@@ -15,9 +15,11 @@ func TestRemoteDeviceOfflineQueuesUntilAttachment(t *testing.T) {
 	f := newFixture(t, func(cfg *sessions.Config) {
 		cfg.DeviceAttached = func(string) bool { return online.Load() }
 	})
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
 	f.session("remote", -1)
-	f.localSession("local", 0)
-	c := f.dial(0, "worker-boot")
+	f.localSession("local", near)
+	c := f.dial(near, "worker-boot")
 	ev := f.attach(c, 2)
 	f.input("remote", "pending", store.InputNormal)
 	f.waitReason("remote", pb.QueueReason_QUEUE_REASON_DEVICE_OFFLINE)

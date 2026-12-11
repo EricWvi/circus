@@ -100,6 +100,10 @@ var (
 	ErrModelNotOffered = fmt.Errorf("%w: model not offered", ErrProviderUnavailable)
 )
 
+// ErrEffortNotOffered refuses a new input whose Codex effort is unavailable
+// for its model on the held lease's worker and provider.
+var ErrEffortNotOffered = errors.New("store: effort not offered")
+
 // ErrProviderExhausted refuses a new lease when a provider has exhausted quota for the model.
 var ErrProviderExhausted = errors.New("store: provider quota exhausted for the model")
 

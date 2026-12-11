@@ -724,9 +724,9 @@ func testSessionModel(t *testing.T, b Backend) {
 	mustEqual(t, "repeat", []any{res.Created, res.Session.ID}, []any{false, "s1"})
 	got := getSession(t, s, "s1")
 	mustEqual(t, "matches", []bool{
-		got.MatchesCreate(nil, "", "model", "high", got.PermissionMode),
-		got.MatchesCreate(nil, "", "model", "", got.PermissionMode),
-		got.MatchesCreate(nil, "", "claude-opus-5-5", "high", got.PermissionMode),
+		got.MatchesCreate(nil, "", "model", "high", got.PermissionMode, got.Fast),
+		got.MatchesCreate(nil, "", "model", "", got.PermissionMode, got.Fast),
+		got.MatchesCreate(nil, "", "claude-opus-5-5", "high", got.PermissionMode, got.Fast),
 	}, []bool{true, false, false})
 
 	in := newInput("s1", 1)
@@ -786,7 +786,7 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	child.AgentInfo = store.AgentInfo{Preparing: true}
 	made, err := s.CreateSession(ctx, child, nil, 10)
 	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, t0))
 	for i := range store.MaxOpenInputs {
 		must(t, errOf(s.SubmitInput(ctx, newInput(child.ID, i+1))))
 	}
@@ -1026,7 +1026,7 @@ func testProviderQuotaLeaseGate(t *testing.T, b Backend) {
 	child.Model, child.AgentInfo = "claude-fable", store.AgentInfo{Preparing: true}
 	made, err := s.CreateSession(ctx, child, nil, 10)
 	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, t0))
 	reset := t0 + 1_000
 	stored, err := s.SetProviderUsage(ctx, p.ID, store.ProviderUsage{ObservedAt: t0, Windows: []store.UsageWindow{
 		{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", ResetsAt: reset, Status: store.UsageRejected},

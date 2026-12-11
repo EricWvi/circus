@@ -329,7 +329,7 @@ message WorkerDownlink {
 // Before launching a remote app-server, write its worker-owned
 // CODEX_HOME/environments.toml with include_local=false. Keep local sessions'
 // app-server configuration separate. Authentication and rollouts stay on
-// the pinned worker, with a single ChatGPT credential refresh owner per
+// the lease's worker, with a single ChatGPT credential refresh owner per
 // provider. Register the loopback URL through environment/add with
 // environmentId = Lease.default_device_id. Set the initial cwd from the
 // default device entry in Lease.config.cwds. Send only the thread's device
@@ -344,9 +344,10 @@ message WorkerDownlink {
 // or cwd cannot be applied. Never run the thread in the local environment
 // or on a different device.
 //
-// Apply the local Codex approval and sandbox settings (approvalPolicy
-// "never", sandbox "danger-full-access" or sandboxPolicy
-// "dangerFullAccess" as appropriate to the RPC). Codex reads AGENTS.md
+// Apply the same approval and sandbox settings as in local mode (the
+// session's permission mode, see SessionConfig.permission_mode; sandbox
+// "danger-full-access" or sandboxPolicy "dangerFullAccess" as appropriate
+// to the RPC). Codex reads AGENTS.md
 // on the device through native tools. Library and issue MCP calls and web
 // search stay on the worker. Ledger access is constrained by the agent's
 // read-only prompt as in local mode.
@@ -483,7 +484,7 @@ enum CallOutcome {
 message Attach {
   reserved 3;
   reserved "claude_version";
-  // Workers support both local and remote Claude Code sessions.
+  // Workers support local and remote sessions of both agent kinds.
   reserved 6;
   reserved "local_only";
   // Required, 1..64 concurrent sessions. The stream itself holds one slot.
@@ -815,9 +816,10 @@ message SessionRequest {
 // The provider this worker chose for the session's agent
 // (MachineService.SetWorkerAgentProvider) gates acquisition in the same
 // transaction: no provider chosen, wrong kind, model not offered, or secrets
-// unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
-// effort, a ChatGPT provider's binding and login state, and the worker's
-// machine in local mode; a mismatch is also PROVIDER_UNAVAILABLE.
+// unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, also check the
+// model's effort and a ChatGPT provider's binding and login state; for a
+// local session of either kind, that the worker is on the device's
+// machine. A mismatch is also PROVIDER_UNAVAILABLE.
 // A provider with a usage window that excludes the session's model
 // (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
 // same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
@@ -1242,9 +1244,50 @@ message PublishEvents {
 // matching key. There are at most 32 pending requests per session; TOOL
 // requests expire in ten minutes.
 //
+// Codex, kind TOOL (main sessions in permission mode ask; an agent never
+// asks): the worker answers each app-server approval request at once with
+// a decline (permissions: an empty grant) and requests a circus approval,
+// unless ConsumeGrant with the same tool, device and match_key and the
+// request's item id as tool_use_id returns allowed=true, when it accepts
+// it once instead. A model that sees the decline is told by the session's
+// instructions that the user was asked and that it should end its turn;
+// an approval sends it the usual "retry" input. tool_use_id is the
+// request's itemId (approvalId when present); device is the default
+// device in remote mode and empty in local mode; tool and match_key are:
+//   - item/commandExecution/requestApproval: tool "commandExecution",
+//     match_key the SHA-256 of the command string as Codex gives it;
+//     display the command;
+//   - item/fileChange/requestApproval: tool "fileChange", match_key the
+//     SHA-256 of the JSON array of the fileChange item's changes
+//     ({"path","kind","diff"} in item order, serialized without
+//     whitespace in that key order); display the changed paths;
+//   - item/permissions/requestApproval: tool "permissions", match_key the
+//     SHA-256 of the requested permissions as JSON with sorted keys;
+//     display a summary of them;
+//   - mcpServer/elicitation/request: declined at once without a circus
+//     approval. A managed Codex home mounts only the circus MCP server,
+//     registered with default_tools_approval_mode "approve", so its tools
+//     never ask through Codex (and the request carries no item id to match
+//     a grant); library_upload asks through RequestApproval itself, as for
+//     Claude Code.
+// A command request without a command (Codex's managed network approval,
+// which an unrestricted sandbox should not produce) is declined at once
+// without a circus approval and logged.
+// reason is the request's reason when it gives one. In auto-review mode
+// Guardian answers instead and nothing is requested; its notifications
+// are published as KIND_CODEX_REVIEW.
+//
 // Kind QUESTION (from canUseTool for AskUserQuestion on the main thread):
 // tool is "AskUserQuestion"; device, match_key and reason are empty;
 // input_json is required; display is a short summary (the first question).
+// Codex main sessions (features.default_mode_request_user_input on, so
+// the tool exists outside Plan mode; agents keep it off): from
+// item/tool/requestUserInput, tool "request_user_input", tool_use_id the
+// itemId, input_json the questions as SessionApproval.input_json
+// describes; at most 4 questions with at most 4 options each, or INVALID.
+// The worker answers the request at once, each question with the answer
+// "The user will answer in a later message. End your turn now.", and the
+// ANSWER input arrives as the next user message.
 // Repeating the same tool_use_id returns the same approval
 // (deduplicated=true); a new one supersedes the session's other pending
 // QUESTION requests. It does not expire. An input_json that is not a valid
@@ -1275,8 +1318,9 @@ message RequestApproval {
   // Unspecified means TOOL. PLAN is refused (INVALID) until plan approval
   // exists.
   ApprovalKind kind = 8;
-  // QUESTION only: the tool input as canUseTool received it, at most
-  // 32 KiB. See SessionApproval.input_json.
+  // QUESTION only, at most 32 KiB: the tool input as canUseTool received
+  // it (Claude Code) or the requestUserInput questions (Codex). See
+  // SessionApproval.input_json.
   string input_json = 9;
 }
 
@@ -1632,8 +1676,21 @@ message SessionReply {
       // the new model value as KIND_CONTEXT's selected_model. The CLI's own
       // echo of a setModel (a user message with local command output) is
       // not published. Never restarts the CLI.
+      // Codex: the turn that takes this input starts (turn/start) with the
+      // newest model and effort taken so far; an input that steers a
+      // running turn (turn/steer) changes nothing until the next
+      // turn/start.
       optional string model = 6;
       optional string effort = 7;
+      // KIND_USER only, Codex main sessions only:
+      // SendMessageRequest.permission_mode/fast, already validated, set
+      // exactly when the SendMessage set them. Before the next turn/start
+      // the worker sends thread/settings/update with the mode's
+      // approvalPolicy and approvalsReviewer (sandboxPolicy stays
+      // dangerFullAccess), and turn/start carries the same values and the
+      // serviceTier for fast, so a later turn/start cannot undo a change.
+      optional string permission_mode = 8;
+      optional bool fast = 9;
       enum Kind {
         KIND_UNSPECIFIED = 0;
         KIND_USER = 1;
@@ -1767,8 +1824,9 @@ message SessionReply {
         // another input may let one extra peer turn through.
         // SendPeer refuses to write to read-only or deleting sessions.
         KIND_NOTE = 3;
-        // The user's answers to an AskUserQuestion (a QUESTION approval
-        // answered with ResolveApproval). Pushed as an ordinary user
+        // The user's answers to an AskUserQuestion or a Codex
+        // request_user_input (a QUESTION approval answered with
+        // ResolveApproval). Pushed as an ordinary user
         // message; its view event carries circus_note "question_answer".
         // It needs no grant refresh.
         KIND_ANSWER = 4;

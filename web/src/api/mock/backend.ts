@@ -41,8 +41,8 @@ import {
 } from "@/api/validation"
 
 import { validCommitId } from "@/lib/memory"
-import { isEffort } from "@/lib/models"
-import { sessionPermissionMode } from "@/lib/permission-mode"
+import { isEffort, isKnownEffort } from "@/lib/models"
+import { isCodexPermissionMode, sessionPermissionMode } from "@/lib/permission-mode"
 import { fakeCommitId, seedLedgers } from "@/mock/ledger"
 import { seedMemories, seedOpenMemoryChangesets } from "@/mock/memory"
 
@@ -647,8 +647,9 @@ export function createMockBackend({
   for (const providerId of codexLoginsLeft) providers.leaveCodexLogin(providerId)
 
   /** Refuses an effort the server doesn't know. */
-  const checkEffort = (effort: string, field: string) => {
-    if (!isEffort(effort)) throw invalid("Unknown effort.", field)
+  /** Claude Code's efforts for its sessions, Codex's for Codex's. */
+  const checkEffort = (effort: string, field: string, kind: AgentKind = "claude_code") => {
+    if (!(kind === "codex" ? isKnownEffort(effort) : isEffort(effort))) throw invalid("Unknown effort.", field)
   }
 
   /**
@@ -833,7 +834,7 @@ export function createMockBackend({
           throw new ApiError("failed_precondition", "The session's provider doesn't offer this model.", "model")
         }
       }
-      if (effort !== undefined) checkEffort(effort, "effort")
+      if (effort !== undefined) checkEffort(effort, "effort", s.agent)
       // The CLI switches to the model from its next response on, its own again.
       if (model !== undefined && model !== s.model) delete s.fallbackModel
       Object.assign(s, { model: model ?? s.model, effort: effort ?? s.effort ?? "" })
@@ -1255,14 +1256,21 @@ export function createMockBackend({
         if (typeof key !== "string" || key === "" || new TextEncoder().encode(key).length > 128) {
           throw invalid("client_request_id must be 1 to 128 bytes.", "client_request_id")
         }
-        // Kept as given, as the server keeps it; the worker refuses a mode it doesn't know.
+        // Kept as given, as the server keeps it; the worker refuses a Claude Code mode it doesn't know.
         const permissionMode = req.permissionMode ?? ""
         if (new TextEncoder().encode(permissionMode).length > 128) {
           throw invalid("permission mode is longer than 128 bytes", "config.permission_mode")
         }
         const model = req.model ?? ""
         const effort = req.effort ?? ""
-        checkEffort(effort, "config.effort")
+        const fast = req.fast === true
+        // The model decides the session's agent kind, which checks the effort, the mode and fast mode.
+        const kind = providers.kindOfModel(owner, model)
+        checkEffort(effort, "config.effort", kind)
+        if (kind === "codex" && permissionMode !== "" && !isCodexPermissionMode(permissionMode)) {
+          throw invalid("Codex's permission modes are full-access, ask and auto-review.", "config.permission_mode")
+        }
+        if (kind === "claude_code" && fast) throw invalid("A Claude Code session can't start in fast mode.", "config.fast")
         // A retry returns the session the first request created, without
         // checking the location again; the same key for another request is
         // refused.
@@ -1274,7 +1282,8 @@ export function createMockBackend({
             (earlier.created!.locationIndex !== req.locationIndex ||
               earlier.created!.model !== model ||
               earlier.created!.effort !== effort ||
-              sessionPermissionMode(earlier.created!.permissionMode) !== sessionPermissionMode(permissionMode))
+              earlier.created!.fast !== fast ||
+              sessionPermissionMode(earlier.created!.permissionMode, kind) !== sessionPermissionMode(permissionMode, kind))
           ) {
             throw new ApiError("already_exists", "client_request_id was used for another request.", "client_request_id")
           }
@@ -1325,13 +1334,15 @@ export function createMockBackend({
           approvals: [],
           queue: [],
           turns: 0,
-          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode },
+          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, fast },
           ...(workspace ? { workspace } : {}),
           model,
           effort: effort as Effort,
           permissionMode,
+          ...(kind === "codex" ? { agent: "codex" as const } : {}),
+          ...(fast ? { fast: true as const } : {}),
           // Set once, as the server sets SessionConfig.local.
-          ...(providers.runsLocally(owner, location.device, model) ? { local: true as const } : {}),
+          ...(providers.runsLocally(owner, location.device, model, kind) ? { local: true as const } : {}),
           // Only a project with the Ledger on gives a new session one.
           ...(project.ledgerEnabled ? { ledger: readyLedger(sessionId, at) } : {}),
         }

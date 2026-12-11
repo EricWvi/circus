@@ -30,6 +30,7 @@ import {
 import { fakeCommitId } from "@/mock/ledger"
 
 import { QUOTA_RESET_IN, seedAgentTeam } from "./agent-team"
+import { seedCodexMainDemo } from "./codex-main-demo"
 import { sessionName } from "./names"
 import { seedSession, type MockSession } from "./sessions"
 
@@ -825,6 +826,19 @@ export function addTeamDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedAgentTeam({ projectId: "circus", device: "devbox", cwd: location.path, local }, now))
   // e2e-flaky waits for Fable 5.2's weekly window of Claude Max, used up until it resets.
   addModelWindows(state, now, { utilization: 1, status: "rejected", resetsAtUnixMs: now + QUOTA_RESET_IN })
+}
+
+/**
+ * Adds Codex main sessions to circus on devbox, whose worker runs Codex
+ * with ChatGPT Pro (`?mock=codexmain`): approvals, auto-reviews, questions
+ * and circus's tool cards (see `codex-main-demo.ts`).
+ */
+export function addCodexMainDemo(state: MockState, now: number = Date.now()) {
+  const project = state.projects.find((p) => p.projectId === "circus" && p.owner === SEED_OWNER_ID)
+  const location = project?.locations.find((l) => l.device === "devbox")
+  if (!location) return
+  const local = machineWorker(state, SEED_OWNER_ID, "devbox") !== undefined
+  state.sessions.push(...seedCodexMainDemo({ projectId: "circus", device: "devbox", cwd: location.path, local }, now))
 }
 
 /** Adds a remote-mode session, whose tools ran on the device (`?mock=remote`). */

@@ -34,6 +34,38 @@ The worker disables native agent tools for all managed Codex threads with
 Circus delegates through its own `agent_create` tool so each delegated
 session has its own portable transcript.
 
+## Main sessions
+
+Main sessions use Codex's full-access, ask, or auto-review mode. All three
+use an unrestricted sandbox on the execution device. Ask sends selected
+native command, file change and permission requests to Circus. Auto-review
+uses Codex's Guardian, shows review events in the session, and sends any
+requests that reach the worker through the same Circus approval flow.
+Codex agents run in full-access mode.
+
+The worker replies to a native approval request after checking for a
+matching one-time grant. If there is no grant, it declines the native
+request and records a Circus approval. The approved action can run when
+the model retries it with the same input. The Circus MCP server is
+registered with `default_tools_approval_mode = "approve"`. Its
+`library_upload` tool scans the device path and requires a Circus grant
+for that fingerprint. Agents cannot upload to the Library. Main sessions
+decline native MCP elicitations and command approvals without a command.
+
+Main sessions enable the under-development Codex feature
+`features.default_mode_request_user_input`. When the model calls the tool,
+the worker opens a Circus question card and tells the model to end its turn.
+The user's answer arrives as a user message.
+Codex 0.172.0's `request_user_input` tool requires options before it sends
+the request to the worker. The Circus question bridge also accepts the
+app-server protocol's nullable options field for free-text questions.
+
+The worker applies permission changes through `thread/settings/update`
+before the next turn. Each `turn/start` carries the mode, model, reasoning
+effort and service tier. Steers save changed settings for the next turn.
+The worker publishes token context as Codex reports it and saves the
+latest context after compaction and at turn end.
+
 ## Session runner API
 
 1. Fetch the lease's `GetLaunchEnv` before starting or resuming a thread. Pass its
@@ -89,19 +121,25 @@ path Codex selected. Codex rebuilds its history projection as it resumes
 by ID. If a writer stays loaded, the next lease retries preparation.
 The same procedure applies to local and remote leases.
 
-## Project memory
+## Project context and memory
 
-A Codex agent receives its main session's memory snapshot path on the default
-device when project auto memory is enabled and the snapshot is ready. At lease
-start the worker reads `MEMORY.md` from disk in local mode or through the
+Codex reads `CLAUDE.md` as a fallback when there is no `AGENTS.md` in a
+directory. Codex reads the text as-is and does not expand Claude Code's
+`@` references.
+
+When project auto memory is enabled and the snapshot is ready, a Codex main
+session can write its memory snapshot and an agent receives its main
+session's read-only snapshot path. At lease start the worker reads
+`MEMORY.md` from disk in local mode or through the
 device's `project_context` call in remote mode. It applies Claude Code's index
 limits and sends a nonempty index as developer context in
 `turn/start.additionalContext` under `circus_memory_*` keys. The context stays
 fixed for the lease.
 
-The developer instructions tell the agent to treat the directory as read-only,
-verify memory against current sources, and use its tools to read relevant
-topic files.
+The developer instructions tell both kinds of session to verify memory
+against current sources and read relevant topic files. Main sessions
+maintain the index and topic files. Ledger instructions use the same
+snapshot rules as Claude Code.
 
 ## Regenerating the bindings
 

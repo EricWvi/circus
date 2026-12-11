@@ -52,7 +52,6 @@ CREATE TABLE sessions_new (
     location_index      INTEGER NOT NULL DEFAULT 0,
     workspace           INTEGER NOT NULL DEFAULT 0 CHECK (workspace IN (0, 1)),
     local               INTEGER NOT NULL DEFAULT 0 CHECK (local IN (0, 1)),
-    pin_derived         INTEGER NOT NULL DEFAULT 0 CHECK (pin_derived IN (0, 1)),
     agent               TEXT NOT NULL DEFAULT 'claude_code' CHECK (agent IN ('claude_code')),
     effort              TEXT NOT NULL DEFAULT '' CHECK (effort IN ('', 'low', 'medium', 'high', 'xhigh', 'max')),
     initial_model       TEXT NOT NULL DEFAULT '',
@@ -70,7 +69,7 @@ INSERT INTO sessions_new (
     cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
     view_truncated, last_event_seq, event_count, event_batch_epoch, event_batch_seq,
     dropped_event_batches, created_at, updated_at, client_request_id, location_index,
-    workspace, local, pin_derived, agent, effort,
+    workspace, local, agent, effort,
     initial_model, initial_effort)
 SELECT
     session_id, user_id, project_id, title, last_activity_at,
@@ -88,7 +87,7 @@ SELECT
     cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
     view_truncated, last_event_seq, event_count, event_batch_epoch, event_batch_seq,
     dropped_event_batches, created_at, updated_at, client_request_id, location_index,
-    workspace, local, pin_derived, agent, effort,
+    workspace, local, agent, effort,
     initial_model, initial_effort
 FROM sessions;
 DROP TABLE sessions;

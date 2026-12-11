@@ -6,6 +6,14 @@ import { endsWithState, openAll } from "./helpers"
 /** Every tool group's header, whatever its count. */
 const anyGroup = (p: Play) => p.tp("session.tool.group", {}, { exact: true })
 
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** Codex item headers that end with an auto-review's verdict. */
+const reviewed = (p: Play) =>
+  new RegExp(
+    `(${["approved", "denied", "timed_out", "aborted"].map((s) => escape(p.t(`session.codex.review.status.${s}`))).join("|")})$`,
+  )
+
 export const teamEntries: Entry[] = [
   {
     id: "team.main",
@@ -325,6 +333,117 @@ export const teamEntries: Entry[] = [
           if (running.getAttribute("aria-expanded") === "false") await p.clickOn(running, "open the running call")
           await p.findText(p.part(p.t("session.tool.agent.peerSend.running", { name: "quiet-heron" })))
           running.scrollIntoView({ block: "start" })
+        },
+      },
+    ],
+  },
+  {
+    id: "team.codexMain",
+    category: "team",
+    title: { en: "Codex main sessions", zh: "Codex 主会话" },
+    description: {
+      en: "Codex main sessions: swift-kestrel (ask mode) with approved and denied requests and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options.",
+      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准和已拒绝的请求，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项。",
+    },
+    presets: ["codexmain"],
+    route: "/p/circus/s/codex-ask",
+    keys: [
+      "session.codex.approval.command",
+      "session.codex.approval.fileChange",
+      "session.codex.approval.permissions",
+      "session.codex.approval.noReason",
+      "session.codex.approval.retryNote",
+      "session.codex.approval.files",
+      "session.codex.approval.permissionsLabel",
+      "session.codex.approval.permissionsTitle",
+      "session.codex.approval.fileChangeTitle",
+      "session.tool.approvedRetried",
+      "session.tool.deniedByYou",
+      "session.codex.review.status.in_progress",
+      "session.codex.review.status.approved",
+      "session.codex.review.status.denied",
+      "session.codex.review.status.timed_out",
+      "session.codex.review.status.aborted",
+      "session.codex.review.status.unknown",
+      "session.codex.review.risk.low",
+      "session.codex.review.risk.medium",
+      "session.codex.review.risk.high",
+      "session.codex.review.risk.critical",
+      "session.codex.review.rationale",
+      "session.codex.review.command",
+      "session.codex.review.applyPatch",
+      "session.codex.review.networkAccess",
+      "session.codex.review.mcpToolCall",
+      "session.codex.review.requestPermissions",
+      "session.codex.review.noAction",
+      "session.question.codexTitle_other",
+      "session.question.answerPlaceholder",
+    ],
+    play: async (p) => {
+      await p.clickAll("button", anyGroup(p))
+      await openAll(p, endsWithState(p, "completed", "denied", "approvalResponded"))
+      // The pending approvals, after the turns' groups.
+      const pending = await p.findText(p.t("session.codex.approval.retryNote"))
+      pending.scrollIntoView({ block: "start" })
+    },
+    subStates: [
+      {
+        id: "decided",
+        title: { en: "Approved and denied requests", zh: "已批准和已拒绝的请求" },
+        play: async (p) => {
+          const group = await p.click("button", anyGroup(p), { index: 0 })
+          await openAll(p, endsWithState(p, "completed", "denied", "approvalResponded"))
+          group.scrollIntoView({ block: "start" })
+        },
+      },
+      {
+        id: "reviews",
+        title: { en: "Auto-review verdicts", zh: "自动审查的结论" },
+        route: "/p/circus/s/codex-review",
+        play: async (p) => {
+          await p.clickAll("button", anyGroup(p))
+          await openAll(p, reviewed(p))
+          await p.findText(p.t("session.codex.review.noAction"))
+        },
+      },
+      {
+        id: "reviewing",
+        title: { en: "Auto-review in progress", zh: "自动审查进行中" },
+        route: "/p/circus/s/codex-review",
+        play: async (p) => {
+          await p.submit("Clear the cache: review approved")
+          const reviewing = await p.findText(p.t("session.codex.review.status.in_progress"), { timeout: 20_000 })
+          reviewing.scrollIntoView({ block: "center" })
+        },
+      },
+      {
+        id: "askLive",
+        title: { en: "A file change asked about live", zh: "实时询问的文件修改" },
+        play: async (p) => {
+          await p.send("Tighten the config: approval files", { timeout: 30_000 })
+          // The seeded pending change's card, then the one just asked for.
+          const asked = await p.findText(p.t("session.codex.approval.fileChange", { device: "devbox" }), { index: 1 })
+          asked.scrollIntoView({ block: "start" })
+        },
+      },
+      {
+        id: "questions",
+        title: { en: "Codex's questions", zh: "Codex 的问题" },
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          const card = await p.findText(p.t("session.question.codexTitle", { count: 2 }), { index: 1 })
+          card.scrollIntoView({ block: "center" })
+        },
+      },
+      {
+        id: "circusTools",
+        title: { en: "circus's tool cards", zh: "circus 工具卡片" },
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          await p.click("button", anyGroup(p), { index: 0 })
+          await openAll(p, endsWithState(p, "completed", "error"))
+          const first = await p.find("button", p.part(p.t("session.tool.agent.usage.done")))
+          first.scrollIntoView({ block: "start" })
         },
       },
     ],

@@ -1,6 +1,5 @@
-// Package questions validates the model's AskUserQuestion input, carried by
-// a question approval, and the user's answers to it, and writes the input
-// that gives the answers to the model.
+// Package questions validates Claude Code and Codex question approvals and
+// formats the user's answers for the next turn.
 package questions
 
 import (
@@ -11,11 +10,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/EricWvi/circus/internal/store"
+
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 )
 
 // Tool is the name of the tool a question approval carries.
 const Tool = "AskUserQuestion"
+
+// CodexTool is the app-server requestUserInput tool.
+const CodexTool = "request_user_input"
 
 // Bounds of an AskUserQuestion input (the whole input is bounded by
 // store.MaxQuestionInputBytes) and of the answers.
@@ -42,6 +46,7 @@ type Option struct {
 
 // Question is one question of an AskUserQuestion input.
 type Question struct {
+	ID          string // Set for Codex questions.
 	Question    string
 	Header      string
 	Options     []Option
@@ -127,6 +132,53 @@ func Parse(inputJSON string) ([]Question, error) {
 	return out, nil
 }
 
+// ParseCodex validates the question array from item/tool/requestUserInput.
+func ParseCodex(inputJSON string) ([]Question, error) {
+	if len(inputJSON) > store.MaxQuestionInputBytes || !utf8.ValidString(inputJSON) {
+		return nil, errors.New("the input must be UTF-8 and at most 32 KiB")
+	}
+	var raw struct {
+		Questions []struct {
+			ID       string `json:"id"`
+			Question string `json:"question"`
+			Header   string `json:"header"`
+			IsOther  bool   `json:"isOther"`
+			IsSecret bool   `json:"isSecret"`
+			Options  []struct {
+				Label       string  `json:"label"`
+				Description *string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal([]byte(inputJSON), &raw); err != nil {
+		return nil, fmt.Errorf("invalid request_user_input JSON: %w", err)
+	}
+	if n := len(raw.Questions); n < MinQuestions || n > MaxQuestions {
+		return nil, fmt.Errorf("the input needs %d-%d questions, not %d", MinQuestions, MaxQuestions, n)
+	}
+	out := make([]Question, 0, len(raw.Questions))
+	for i, rq := range raw.Questions {
+		if rq.ID == "" || rq.Header == "" || rq.Question == "" {
+			return nil, fmt.Errorf("question %d needs an id, header and question text", i+1)
+		}
+		if len(rq.Question) > MaxQuestionBytes {
+			return nil, fmt.Errorf("question %d is longer than %d bytes", i+1, MaxQuestionBytes)
+		}
+		if len(rq.Options) > MaxOptions {
+			return nil, fmt.Errorf("question %d has more than %d options", i+1, MaxOptions)
+		}
+		q := Question{ID: rq.ID, Question: rq.Question, Header: rq.Header}
+		for j, option := range rq.Options {
+			if option.Label == "" || option.Description == nil {
+				return nil, fmt.Errorf("option %d of question %d needs a label and description", j+1, i+1)
+			}
+			q.Options = append(q.Options, Option{Label: option.Label})
+		}
+		out = append(out, q)
+	}
+	return out, nil
+}
+
 // Summary is a question approval's display: its first question.
 func Summary(qs []Question) string {
 	if len(qs) == 0 {
@@ -189,6 +241,15 @@ func CheckAnswers(qs []Question, answers []*circusv1.QuestionAnswer) error {
 // so quotes, backslashes and control characters in the user's text cannot
 // break the format.
 func AnswerText(answers []*circusv1.QuestionAnswer) string {
+	return answerText(nil, answers)
+}
+
+// CodexAnswerText includes the request's question IDs alongside its verbatim text.
+func CodexAnswerText(qs []Question, answers []*circusv1.QuestionAnswer) string {
+	return answerText(qs, answers)
+}
+
+func answerText(qs []Question, answers []*circusv1.QuestionAnswer) string {
 	var b strings.Builder
 	b.WriteString("The user answered your questions: ")
 	for i, a := range answers {
@@ -200,6 +261,11 @@ func AnswerText(answers []*circusv1.QuestionAnswer) string {
 			parts = append(parts, a.GetOther())
 		}
 		b.WriteString(quote(a.GetQuestion()))
+		if qs != nil {
+			b.WriteString(" (id ")
+			b.WriteString(quote(qs[i].ID))
+			b.WriteByte(')')
+		}
 		b.WriteByte('=')
 		b.WriteString(quote(strings.Join(parts, ", ")))
 	}

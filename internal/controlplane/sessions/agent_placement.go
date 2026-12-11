@@ -2,50 +2,89 @@ package sessions
 
 import (
 	"context"
+	"slices"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// AgentModel identifies one model in a new agent's catalog.
+// AgentModel identifies the kind, model and effort a new session needs.
 type AgentModel struct {
 	Kind   store.AgentKind
 	Model  string
 	Effort string
 }
 
-// AgentPlacement describes the chosen provider and worker, or the provider
+// SessionPlacement describes the chosen provider and worker, or the provider
 // whose quota becomes available first if all usable providers are exhausted.
-type AgentPlacement struct {
+type SessionPlacement struct {
 	ProviderID string
 	WorkerID   string
 	ResetsAt   int64
 	Local      bool
 }
 
-// PreviewAgentPlacements evaluates new agents of parent without reserving
-// capacity or changing offers. Both creation and usage use this placement.
-func (s *Service) PreviewAgentPlacements(ctx context.Context, tx store.Ops, parent store.Session, ps []store.Provider, models []AgentModel, now int64) ([]AgentPlacement, error) {
-	out := make([]AgentPlacement, len(models))
+// PreviewSessionPlacements chooses the initial mode of unpinned sessions
+// without reserving capacity or changing offers. Agent usage uses it too.
+func (s *Service) PreviewSessionPlacements(ctx context.Context, tx store.Ops, userID, deviceID string, ps []store.Provider, models []AgentModel, now int64) ([]SessionPlacement, error) {
+	out := make([]SessionPlacement, len(models))
 	if len(models) == 0 {
 		return out, nil
 	}
-	workers, err := localWorkers(ctx, tx, parent.UserID, parent.DefaultDeviceID)
+	workers, err := localWorkers(ctx, tx, userID, deviceID)
 	if err != nil {
 		return nil, err
 	}
-	g := gate{providers: s.providerFacts(parent.UserID, ps), localWorkers: workers}
+	g := gate{providers: s.providerFacts(userID, ps)}
 	s.mu.Lock()
 	defer s.unlock()
 	for i, model := range models {
-		child := store.Session{UserID: parent.UserID, DefaultDeviceID: parent.DefaultDeviceID,
+		sess := store.Session{UserID: userID, DefaultDeviceID: deviceID,
 			Agent: model.Kind, Model: model.Model, Effort: model.Effort}
-		p := s.pick(child, g.forModel(model.Model, now), nil, now, true)
-		if p.conn != nil {
-			out[i] = AgentPlacement{ProviderID: p.provider, WorkerID: p.conn.workerID, Local: p.local}
-		} else if p.reason == circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED {
-			out[i] = AgentPlacement{ProviderID: p.provider, ResetsAt: p.resetsAt, Local: p.local}
-		}
+		out[i] = s.previewPlacement(sess, g.forModel(model.Model, now), workers)
 	}
 	return out, nil
+}
+
+// previewPlacement ranks healthy local candidates first, then all candidates
+// with quota. If all candidates are exhausted, it preserves locality when a
+// local candidate can run after the reset. s.mu held.
+func (s *Service) previewPlacement(sess store.Session, g gate, workers map[string]bool) SessionPlacement {
+	remoteAvailable := s.deviceAvailable(sess)
+	var best, healthyLocal *Conn
+	var bestID, healthyID string
+	var exhausted SessionPlacement
+	for _, c := range s.conns {
+		local := workers[c.workerID]
+		if (!local && !remoteAvailable) || !s.canPlace(c, sess, g) {
+			continue
+		}
+		reason, id := s.workerReason(c.workerID, sess, g, nil, true)
+		p := g.providers[id]
+		if !slices.Contains(p.provider.WorkerIDs, c.workerID) {
+			continue
+		}
+		switch reason {
+		case circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED:
+			if best == nil || prefersConnection(c, best, id, bestID, affinity{}, g) {
+				best, bestID = c, id
+			}
+			if local && p.quota.HealthyForLocalPlacement() && (healthyLocal == nil || prefersConnection(c, healthyLocal, id, healthyID, affinity{}, g)) {
+				healthyLocal, healthyID = c, id
+			}
+		case circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED:
+			at := p.quota.ResetsAt
+			if exhausted.ResetsAt == 0 || at < exhausted.ResetsAt || at == exhausted.ResetsAt && id < exhausted.ProviderID {
+				exhausted.ProviderID, exhausted.ResetsAt = id, at
+			}
+			exhausted.Local = exhausted.Local || local
+		}
+	}
+	if healthyLocal != nil {
+		return SessionPlacement{ProviderID: healthyID, WorkerID: healthyLocal.workerID, Local: true}
+	}
+	if best != nil {
+		return SessionPlacement{ProviderID: bestID, WorkerID: best.workerID, Local: workers[best.workerID]}
+	}
+	return exhausted
 }

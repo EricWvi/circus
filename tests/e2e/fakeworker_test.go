@@ -62,11 +62,15 @@ func startFakeWorker(t *testing.T, h *harness, opts fakeworker.Options) context.
 
 func openFakeSession(t *testing.T, api circusv1connect.SessionServiceClient, project string) *sessionBrowser {
 	t.Helper()
+	return openSessionWithConfig(t, api, project, sessionConfig())
+}
+
+func openSessionWithConfig(t *testing.T, api circusv1connect.SessionServiceClient, project string, config *pb.SessionConfig) *sessionBrowser {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	t.Cleanup(cancel)
-	res, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig()}))
-	must(t, err)
-	s := &sessionBrowser{t: t, ctx: ctx, api: api, id: res.Msg.GetSession().GetSessionId()}
+	created := createSessionWhenModelReported(t, ctx, api, &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: config})
+	s := &sessionBrowser{t: t, ctx: ctx, api: api, id: created.GetSessionId()}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testwait.Timeout)
 		defer cancel()
@@ -77,6 +81,24 @@ func openFakeSession(t *testing.T, api circusv1connect.SessionServiceClient, pro
 		}
 	})
 	return s
+}
+
+// A worker started by a fixture can attach before it publishes its model
+// catalog. Wait only for that CreateSession precondition.
+func createSessionWhenModelReported(t *testing.T, ctx context.Context, api circusv1connect.SessionServiceClient, req *pb.CreateSessionRequest) *pb.Session {
+	t.Helper()
+	var created *pb.Session
+	testwait.For(t, func() bool {
+		res, err := api.CreateSession(ctx, connect.NewRequest(req))
+		var ce *connect.Error
+		if errors.As(err, &ce) && ce.Code() == connect.CodeInvalidArgument && ce.Message() == "no worker has reported this model" {
+			return false
+		}
+		must(t, err)
+		created = res.Msg.GetSession()
+		return true
+	})
+	return created
 }
 
 func TestFakeWorkerContextReplay(t *testing.T) {

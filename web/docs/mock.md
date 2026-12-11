@@ -266,6 +266,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state, edge states included ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
+| `?mock=codexmain` | Codex main sessions in circus on devbox: approvals of every kind, auto-reviews, questions and circus's tool cards ([Codex main sessions](#codex-main-sessions)) |
 | `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, a third with tool calls in every form, their issues with different owners, and Claude Max's per-model windows (as `fable`) with Fable 5.2's used up, which `e2e-flaky` waits for ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
 | `?mock=codexlogin` | "ChatGPT Pro" left logging in, as a page closed during its login leaves it ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlogin-fail` | Logins fail once their code is entered, the bound worker having dropped out ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
@@ -447,7 +448,8 @@ with the eight-model catalog `devbox` reports (GPT-6.2 Sol, the default,
 Astra and mini, with their efforts and service tiers, and five older models
 known only by their ids, enough to wrap on the row) and Codex's five-hour
 and weekly windows; and "OpenAI API", an API key whose catalog holds two of
-those models. Main sessions never offer Codex models.
+those models. A new session lists Codex's models after Claude Code's, and
+one of them makes a Codex main session ([Codex main sessions](#codex-main-sessions)).
 
 A new Codex provider's API key gets its catalog at once, which every
 worker that uses it reports. A new ChatGPT provider must be bound to a worker that reports
@@ -967,6 +969,55 @@ duration, from its RESULT). `brave-otter` reads `thumb-cache`'s turn with
 `session_read`, whose result is the text the control plane renders for a
 Codex turn (`[reasoning]`, `[tool]`, `[tool result]` lines and
 `[completed]`).
+
+## Codex main sessions
+
+A new session's model picker lists Claude Code's models, then Codex's
+(devbox's ChatGPT Pro catalog), each under its kind; the model chosen
+decides the session's kind, which the mock derives from the model as the
+server does (a model nobody offers runs Claude Code, and waits). A Codex
+model shows Codex's three permission modes (Full access, the default;
+Ask for approval; Approve for me) and the fast switch; the mock refuses
+another kind's mode, fast mode for Claude Code and an effort of the other
+kind. A Codex main session's composer lists only Codex models with each
+model's catalog efforts, and changes its mode and fast mode with the next
+message (refused for a Claude Code session or an agent); its context card
+has no compaction point and no keepalive, and turning keepalive on is
+refused. Its turns are recorded as a Codex worker records them
+(`src/api/mock/codex-main.ts`): no SDK messages, Codex's items, its
+context report (272,000 tokens, without a compaction point) and circus's
+RESULT. Words in a message:
+
+- `danger`: a risky command, which the session's mode decides: it runs
+  (Full access), comes to the user (Ask for approval) or to the reviewer
+  (Approve for me, approved);
+- `approval command`, `approval files`, `approval permissions`: an
+  approval of that kind, whatever the mode, as the worker requests one
+  for a request it declined (the declined item first for a command, the
+  request first for a file change; none for permissions); approving it
+  lets the retry run once;
+- `review approved`, `review denied`, `review timeout`, `review aborted`,
+  `review network`: an auto-review, under way for a moment as a note, then
+  its verdict on the item's card (a network review targets no item, so it
+  stays a note);
+- `question`: Codex's two questions (one with Other, one without);
+  `question text`: one without options, answered with text only;
+- `circus tools`: calls of circus's own tools (usage, agent_create,
+  agent_send, agent_list, team, session_send, issue_create and a failed
+  library_read), drawn on the cards a Claude Code session has for them.
+
+`?mock=codexmain` adds three Codex main sessions to circus on devbox
+(`src/api/mock/codex-main-demo.ts`): `swift-kestrel` (`codex-ask`, Ask for
+approval, fast on) with an approved command and permissions, a denied
+file change whose item never came, and one pending approval of each kind
+(a command, a file change with its diff, permissions);
+`amber-finch` (`codex-review`, Approve for me) with the reviewer's
+verdicts on commands (approved, denied with high and critical risk, timed
+out, stopped), a network review and reviews without a card (a file
+change, an MCP tool, permissions, an action of an unknown type, a status
+of a newer Codex) as notes;
+and `bold-marten` (`codex-chat`, Full access) with circus's tool cards, an
+answered question and a pending one with a question without options.
 
 ## Main sessions
 

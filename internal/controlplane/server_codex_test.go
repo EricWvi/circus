@@ -24,11 +24,6 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	main := wait.Recv(t, h.leases)
 	ctx := wait.Ctx(t)
 	const model, name = "codex-model", "codex-agent"
-	_, err := h.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: h.project, ClientRequestId: "codex-main",
-		Config: &pb.SessionConfig{Agent: pb.AgentKind_AGENT_KIND_CODEX, Model: model}}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "agent") {
-		t.Fatalf("main Codex creation = %v", err)
-	}
 
 	p, err := h.provider.CreateProvider(ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
 		Name: "Codex platform", Kind: pb.Provider_KIND_CODEX,
@@ -85,6 +80,12 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	}
 	if entry := visible(usage); entry == nil || !slices.Equal(entry.GetEfforts(), []string{"ultra"}) {
 		t.Fatalf("attached Codex provider = %v, want model %s", entry, model)
+	}
+	mainSession, err := h.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: h.project, ClientRequestId: "codex-main",
+		Config: &pb.SessionConfig{Model: model}}))
+	checkAgentTest(t, err)
+	if got := mainSession.Msg.GetSession().GetConfig().GetAgent(); got != pb.AgentKind_AGENT_KIND_CODEX {
+		t.Fatalf("main session uses %s, want Codex", got)
 	}
 	filter := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{Agents: []pb.AgentKind{pb.AgentKind_AGENT_KIND_CODEX}}}}
 	if entries := agentRequest(t, main, filter).GetUsage().GetEntries(); len(entries) != 1 || entries[0].GetModelId() != model {
@@ -216,6 +217,8 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	sessionCall(wc.Started(child, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
 	sessionCall(wc.Publish(child, epoch, 1,
 		&pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_ITEM, Json: `{"type":"agentMessage","text":"adjacent reply"}`},
+		&pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_REVIEW, Json: `{"method":"item/autoApprovalReview/completed","params":{"targetItemId":"command"}}`},
+		&pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CONTEXT, Json: `{"used_tokens":12,"max_tokens":100,"model":"codex-model","selected_model":"codex-model"}`},
 		&pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_RESULT, Json: `{"result":"adjacent reply","errors":[]}`},
 	))
 	sessionCall(wc.Ended(child, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_COMPLETED, nil))
@@ -225,6 +228,28 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		t.Fatalf("adjacent reply read = %v", got)
 	}
 
+	mainID := mainSession.Msg.GetSession().GetSessionId()
+	_, err = h.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{
+		SessionId: mainID, ClientMsgId: "ask", Text: "Ask a question",
+	}))
+	checkAgentTest(t, err)
+	for {
+		hint, err := events.Next(ctx)
+		checkAgentTest(t, err)
+		if hint.GetOffer().GetSessionId() == mainID {
+			break
+		}
+	}
+	mainEpoch := sessionCall(wc.Acquire(mainID, true)).GetLease().GetEpoch()
+	raw := `{"questions":[{"id":"q","header":"Question","question":"` + strings.Repeat("é", (4<<10)/2+1) + `","options":null}]}`
+	refused, err := c.Session(ctx, wc.Op(mainID, mainEpoch, &pb.RequestApproval{
+		Kind: pb.ApprovalKind_APPROVAL_KIND_QUESTION, Tool: "request_user_input", ToolUseId: "long-question", InputJson: raw,
+	}))
+	checkAgentTest(t, err)
+	if got := refused.GetRejected(); got.GetCode() != pb.SessionReply_Rejected_CODE_INVALID ||
+		!strings.Contains(got.GetMessage(), "4096") {
+		t.Fatalf("overlong question = %v", refused)
+	}
 }
 
 func TestAgentUsagePerKindAndModelQuota(t *testing.T) {

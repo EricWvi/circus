@@ -370,7 +370,7 @@ func TestSessionWithoutLedger(t *testing.T) {
 	// Keep the daemon offline so a session waiting for a snapshot cannot run.
 	// Report the same-machine worker before creation so the session is local.
 	h := newHarnessWithDaemon(t, false)
-	h.reportInstalledWorker()
+	disconnectCatalog := h.attachInstalledWorker()
 	ctx := testwait.Ctx(t)
 	browser := h.browser()
 	projects := circusv1connect.NewProjectServiceClient(browser, h.base)
@@ -385,6 +385,7 @@ func TestSessionWithoutLedger(t *testing.T) {
 	must(t, err)
 
 	s := openFakeSession(t, sessions, id)
+	disconnectCatalog()
 	if created := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); !created.GetConfig().GetLocal() {
 		t.Fatalf("expected a local session with the device offline: %v", created)
 	}
@@ -466,12 +467,13 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	sessions := circusv1connect.NewSessionServiceClient(browser, h.base)
 	ledgerAPI := circusv1connect.NewLedgerServiceClient(browser, h.base)
 	create := func() *sessionLedgerHarness {
-		res, err := sessions.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: projectID, Config: sessionConfig()}))
-		must(t, err)
-		if res.Msg.GetSession().GetLedger() == nil {
-			t.Fatalf("a new session has no ledger status: %v", res.Msg.GetSession())
+		session := createSessionWhenModelReported(t, ctx, sessions, &pb.CreateSessionRequest{
+			ClientRequestId: uuid.NewString(), ProjectId: projectID, Config: sessionConfig(),
+		})
+		if session.GetLedger() == nil {
+			t.Fatalf("a new session has no ledger status: %v", session)
 		}
-		return &sessionLedgerHarness{t: t, h: h, ctx: ctx, sessions: sessions, ledger: ledgerAPI, id: res.Msg.GetSession().GetSessionId()}
+		return &sessionLedgerHarness{t: t, h: h, ctx: ctx, sessions: sessions, ledger: ledgerAPI, id: session.GetSessionId()}
 	}
 	waitMemorySettled := func(s *sessionLedgerHarness) {
 		s.waitMemory("the memory snapshot ready and collected", func(row store.SessionLedger) bool {

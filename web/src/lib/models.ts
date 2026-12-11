@@ -4,12 +4,20 @@
 // selection kept in this browser.
 
 import type { AgentKind, Effort, ModelProvider, OfferedModel, Worker } from "@/api/types"
-import { agentOf, DEFAULT_AGENT, localWorker, runsAgent } from "@/lib/agents"
+import { AGENT_KINDS, agentOf, DEFAULT_AGENT, localWorker, runsAgent } from "@/lib/agents"
 
-/** A model and effort, as a session's composer selects them. */
+/**
+ * A model and effort, as a session's composer selects them; a Codex main
+ * session's composer also its permission mode and fast mode. Each is sent
+ * with a message and applies from the session's next turn.
+ */
 export interface ModelChoice {
   model: string
   effort: Effort
+  /** Codex main sessions only. */
+  permissionMode?: string
+  /** Codex main sessions only. */
+  fast?: boolean
 }
 
 /** The efforts a (Claude Code) session can choose, the CLI's default first. */
@@ -27,6 +35,21 @@ export const isKnownEffort = (effort: string): effort is Effort =>
 
 /** A session's effort as the server keeps it; one this client doesn't know reads as the default. */
 export const sessionEffort = (effort: string): Effort => (isKnownEffort(effort) ? effort : "")
+
+/**
+ * The efforts a session of `agent` running `model` can choose, the
+ * default ("") first: Claude Code's; for Codex the efforts the model's
+ * catalog entry lists (in Codex's order, those this client has a name
+ * for), or every Codex effort while the model isn't offered.
+ */
+export function effortsFor(agent: AgentKind, model: Pick<OfferedModel, "supportedEfforts"> | undefined): readonly Effort[] {
+  if (agent !== "codex") return EFFORTS
+  const listed = model?.supportedEfforts.filter((e): e is Effort => (CODEX_EFFORTS as readonly string[]).includes(e)) ?? []
+  return ["", ...(listed.length > 0 ? CODEX_EFFORTS.filter((e) => listed.includes(e)) : CODEX_EFFORTS)]
+}
+
+/** `effort` when the model takes it, else the default (a model of another kind, or with fewer efforts, was chosen). */
+export const keptEffort = (effort: Effort, efforts: readonly Effort[]): Effort => (efforts.includes(effort) ? effort : "")
 
 /** How the UI names a model id. */
 export interface ModelName {
@@ -201,8 +224,49 @@ export function noModelsReason(
   return online.every(reported) ? "none" : "reporting"
 }
 
+/** A model a new session can choose, with the agent kind that runs it. */
+export interface ModelOption extends OfferedModel {
+  agent: AgentKind
+}
+
+/**
+ * The models a new session in a location on `device` can choose, of every
+ * agent kind: Claude Code's, then Codex's (as `availableModels` lists each).
+ * Model ids of the two kinds don't overlap; one both offered would run
+ * Claude Code, as the server decides it, so it is listed once as Claude
+ * Code's. A model's kind decides the session's.
+ */
+export function newSessionModels(
+  workers: readonly Pick<Worker, "workerId" | "localDevices" | "agents">[],
+  providers: readonly Pick<ModelProvider, "providerId" | "workerModels">[],
+  device: string,
+): ModelOption[] {
+  const out: ModelOption[] = []
+  for (const agent of AGENT_KINDS) {
+    for (const m of availableModels(workers, providers, device, { agent })) {
+      if (!out.some((o) => o.modelId === m.modelId)) out.push({ ...m, agent })
+    }
+  }
+  return out
+}
+
+/**
+ * Why `newSessionModels` is empty: the reason of the kind closest to
+ * offering one (a worker reporting soon, then one offline, then one that
+ * offers nothing), Claude Code's when no kind is set up.
+ */
+export function newSessionNoModelsReason(
+  workers: readonly Pick<Worker, "workerId" | "localDevices" | "agents" | "online">[],
+  providers: readonly Pick<ModelProvider, "providerId" | "workerModels">[],
+  device: string,
+): NoModelsReason {
+  const reasons = AGENT_KINDS.map((agent) => noModelsReason(workers, providers, device, { agent }))
+  return (["reporting", "offline", "none"] as const).find((r) => reasons.includes(r)) ?? "setup"
+}
+
 /** What new sessions start with: the latest choice, kept in this browser. */
 export interface ModelSelection {
+  /** The kind of `model` when it was chosen; the model's kind decides the session's. */
   agent: AgentKind
   /** Empty while nothing was chosen. */
   model: string
@@ -220,12 +284,11 @@ export function loadSelection(): ModelSelection {
     if (!raw) return EMPTY
     const value: unknown = JSON.parse(raw)
     if (typeof value !== "object" || value === null) return EMPTY
-    const { model, effort } = value as Record<string, unknown>
+    const { agent, model, effort } = value as Record<string, unknown>
     return {
-      // The only agent so far.
-      agent: DEFAULT_AGENT,
+      agent: AGENT_KINDS.find((a) => a === agent) ?? DEFAULT_AGENT,
       model: typeof model === "string" ? model : "",
-      effort: typeof effort === "string" && isEffort(effort) ? effort : "",
+      effort: typeof effort === "string" && isKnownEffort(effort) ? effort : "",
     }
   } catch {
     return EMPTY

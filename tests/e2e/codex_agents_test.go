@@ -101,6 +101,29 @@ func (s *fakeCodexStack) apiProvider(t *testing.T, worker string) string {
 	return id
 }
 
+func (s *fakeCodexStack) chatProvider(t *testing.T, worker, name string, success chan<- string) string {
+	t.Helper()
+	ctx := testwait.Ctx(t)
+	res, err := s.providers.CreateProvider(ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
+		Name: name, Kind: pb.Provider_KIND_CODEX,
+		Credential: &pb.Provider_CodexChatgpt_{CodexChatgpt: &pb.Provider_CodexChatgpt{WorkerId: worker}},
+	}}))
+	must(t, err)
+	id := res.Msg.GetProvider().GetProviderId()
+	selectCodexProvider(t, s.machines, worker, id)
+	login, err := s.providers.StartCodexLogin(ctx, connect.NewRequest(&pb.StartCodexLoginRequest{ProviderId: id}))
+	must(t, err)
+	loginID := login.Msg.GetLogin().GetLoginId()
+	testwait.For(t, func() bool {
+		res, err := s.providers.GetCodexLogin(ctx, connect.NewRequest(&pb.GetCodexLoginRequest{ProviderId: id, LoginId: loginID}))
+		must(t, err)
+		return res.Msg.GetLogin().GetState() == pb.CodexLogin_STATE_AWAITING_USER
+	})
+	success <- loginID
+	s.waitProvider(t, id, func(p *pb.Provider) bool { return len(workerModelList(p, worker)) == 2 })
+	return id
+}
+
 func (s *fakeCodexStack) waitProvider(t *testing.T, id string, ready func(*pb.Provider) bool) *pb.Provider {
 	t.Helper()
 	ctx := testwait.Ctx(t)
@@ -561,23 +584,7 @@ func TestFakeWorkerCodexMovesAfterQuotaExclusion(t *testing.T) {
 			s := newFakeCodexStack(t, opts)
 			ctx := testwait.Ctx(t)
 			firstWorker := s.h.worker.PrincipalID
-			res, err := s.providers.CreateProvider(ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
-				Name: "ChatGPT A", Kind: pb.Provider_KIND_CODEX,
-				Credential: &pb.Provider_CodexChatgpt_{CodexChatgpt: &pb.Provider_CodexChatgpt{WorkerId: firstWorker}},
-			}}))
-			must(t, err)
-			first := res.Msg.GetProvider().GetProviderId()
-			selectCodexProvider(t, s.machines, firstWorker, first)
-			login, err := s.providers.StartCodexLogin(ctx, connect.NewRequest(&pb.StartCodexLoginRequest{ProviderId: first}))
-			must(t, err)
-			loginID := login.Msg.GetLogin().GetLoginId()
-			testwait.For(t, func() bool {
-				res, err := s.providers.GetCodexLogin(ctx, connect.NewRequest(&pb.GetCodexLoginRequest{ProviderId: first, LoginId: loginID}))
-				must(t, err)
-				return res.Msg.GetLogin().GetState() == pb.CodexLogin_STATE_AWAITING_USER
-			})
-			success <- loginID
-			s.waitProvider(t, first, func(p *pb.Provider) bool { return len(workerModelList(p, firstWorker)) == 2 })
+			first := s.chatProvider(t, firstWorker, "ChatGPT A", success)
 
 			dir := t.TempDir()
 			initAgentRepo(t, dir)

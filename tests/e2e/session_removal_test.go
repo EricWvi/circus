@@ -120,12 +120,14 @@ func TestSessionRemoval(t *testing.T) {
 
 	t.Run("restart resumes deletion", func(t *testing.T) {
 		h := newHarness(t)
+		disconnectCatalog := h.attachInstalledWorker()
 		api, project := browserSessionAPI(t, h)
 		ctx := t.Context()
 		created, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{
 			ProjectId: project, ClientRequestId: "restart", Config: sessionConfig(),
 		}))
 		must(t, err)
+		disconnectCatalog()
 		s := &sessionBrowser{t: t, ctx: ctx, api: api, id: created.Msg.GetSession().GetSessionId()}
 		h.waitForMemorySnapshot(t, s.id)
 		now := time.Now().UnixMilli()

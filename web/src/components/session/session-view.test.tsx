@@ -1382,7 +1382,7 @@ describe("the session's model and effort", () => {
     await open()
     expect(models()).toEqual(["claude-opus-5-5"])
     expect(document.querySelector("[data-no-models]")?.textContent).toBe(
-      "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on Devices.",
+      "No worker that can run sessions here has Claude Code or Codex installed with a provider chosen. Set one up on Devices.",
     )
   })
 

@@ -112,13 +112,13 @@ func TestSessionLogs(t *testing.T) {
 	logs := newCapture(slog.LevelDebug)
 	h, super := newHarness(t, func(c *webapi.Config) { c.Logger = slog.New(logs) })
 	ctx := t.Context()
-	p, sess := sessionSetup(t, h, super)
+	const model, mode = "https://user:MARK-MODEL-SECRET@example.invalid", "MARK-PERMISSION-MODE"
+	p, sess := sessionSetup(t, h, super, model)
 	id := sess.SessionId
 	logs.want(t, 1, "session created", "session_id", id, "user_id", h.owner.ID, "project_id", p.ProjectId, "device_id", "d1",
 		"pinned_worker_id", "", "local", "false", "effort", "")
 
 	// Free-form settings never reach the log.
-	const model, mode = "https://user:MARK-MODEL-SECRET@example.invalid", "MARK-PERMISSION-MODE"
 	marked, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "marked", ProjectId: p.ProjectId,
 		Config: &circusv1.SessionConfig{Model: model, PermissionMode: mode}})
 	if err != nil {

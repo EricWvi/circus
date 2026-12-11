@@ -7,12 +7,12 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from "react-route
 import { isApiError } from "@/api/errors"
 import { useCreateSession, useDevices, useProjects, useSessionList, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
-import type { Device, Location, Project, ProjectLocation } from "@/api/types"
+import type { AgentKind, Device, Location, Project, ProjectLocation } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { PageHeader } from "@/components/page-header"
 import { ProjectSessions } from "@/components/projects/project-sessions"
 import { ModelPanel, ModelsLoadFailed } from "@/components/session/model-panel"
-import { NewSessionPermissionPicker } from "@/components/session/permission-mode"
+import { FastToggle, PermissionModePicker } from "@/components/session/permission-mode"
 import { SessionPrompt } from "@/components/session/session-prompt"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -23,13 +23,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { useAvailableModels, useModelSelection } from "@/hooks/use-models"
+import { useModelSelection, useNewSessionModels } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { i18n } from "@/i18n/i18n"
 import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/location-form"
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@/lib/permission-mode"
+import { DEFAULT_CODEX_PERMISSION_MODE, DEFAULT_PERMISSION_MODE } from "@/lib/permission-mode"
 import { localWorker, runsAgent } from "@/lib/agents"
-import { effectiveModel, type NoModelsReason } from "@/lib/models"
+import { effectiveModel, effortsFor, keptEffort, type NoModelsReason } from "@/lib/models"
 import { issuesPath, ledgerPath, memoryPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
@@ -58,7 +58,11 @@ function ProjectHome({ project }: { project: Project }) {
   const sessions = useSessionList(project.projectId)
   const createSession = useCreateSession()
   const outbox = useOutbox()
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE)
+  // Each kind's permission mode, kept apart: the model chosen decides which applies.
+  const [claudeMode, setClaudeMode] = useState<string>(DEFAULT_PERMISSION_MODE)
+  const [codexMode, setCodexMode] = useState<string>(DEFAULT_CODEX_PERMISSION_MODE)
+  // Codex only: fast mode.
+  const [fast, setFast] = useState(false)
   // The chosen location, remembered by value: the project can change under
   // us (another tab removes or reorders locations), so the index is derived.
   // -1 when no location can be used. A page opened for a new session in a
@@ -76,11 +80,17 @@ function ProjectHome({ project }: { project: Project }) {
   const [error, setError] = useState<unknown>(null)
   // The model and effort: the latest choice, in this browser. A model the
   // location's workers no longer offer gives way to the first one they do.
-  // A main session is always Claude Code (selection.agent).
+  // The models are of every agent kind; the chosen one's kind is the
+  // session's, and decides the permission modes and the fast switch shown.
   const [selection, setSelection] = useModelSelection()
-  const available = useAvailableModels(project.locations.at(locationIndex)?.device ?? "", { agent: selection.agent })
+  const available = useNewSessionModels(project.locations.at(locationIndex)?.device ?? "")
   const models = available.models
   const model = effectiveModel(selection.model, models ?? [])
+  const offeredModel = models?.find((m) => m.modelId === model)
+  const agent: AgentKind = offeredModel?.agent ?? selection.agent
+  // An effort the model doesn't take (one of the other kind's) is the default.
+  const effort = keptEffort(selection.effort, effortsFor(agent, offeredModel))
+  const permissionMode = agent === "codex" ? codexMode : claudeMode
   // Without a model nothing starts, whatever the reason (the server would
   // take one and queue the session, but there is none to send).
   const modelBlocked = available.failed
@@ -111,13 +121,17 @@ function ProjectHome({ project }: { project: Project }) {
     inFlight.current = true
     setStarting(true)
     setError(null)
-    const config = { model, effort: selection.effort, permissionMode }
+    const config = { model, effort, permissionMode, fast: agent === "codex" && fast }
     try {
       const session = await createSession.mutateAsync({
         projectId: project.projectId,
         locationIndex,
         clientRequestId: startKey(project.projectId, locationIndex, location, config),
-        ...config,
+        // The server derives the session's kind from the model.
+        model,
+        effort,
+        permissionMode,
+        ...(config.fast ? { fast: true } : {}),
       })
       forgetStartKey(project.projectId)
       // Once the session exists, the message belongs to it: its page shows
@@ -224,7 +238,8 @@ function ProjectHome({ project }: { project: Project }) {
             {project.locations.length === 1 && (
               <OfflineLocationNotice device={project.locations[0]!.device} devices={devices.data} />
             )}
-            <NoAgentNotice device={project.locations[locationIndex]!.device} />
+            {/* The notice names Claude Code: shown while a Claude model is chosen (or none is offered). */}
+            {agent === "claude_code" && <NoAgentNotice device={project.locations[locationIndex]!.device} />}
           </>
         )}
         {error !== null && (
@@ -247,24 +262,42 @@ function ProjectHome({ project }: { project: Project }) {
             ) : (
               models !== undefined && (
                 <ModelPanel
-                  agent={selection.agent}
+                  agent={agent}
                   model={model}
-                  effort={selection.effort}
+                  effort={effort}
                   models={models}
                   disabledReason={starting ? t("projects.creatingSession") : null}
                   reason={available.reason}
                   // As on a session's page: what the workers offer may have changed since.
                   onOpenChange={(open) => open && available.refresh()}
-                  onModelChange={(next) => setSelection({ ...selection, model: next })}
+                  onModelChange={(next) => {
+                    const offered = models.find((m) => m.modelId === next)
+                    const kind = offered?.agent ?? agent
+                    setSelection({ agent: kind, model: next, effort: keptEffort(effort, effortsFor(kind, offered)) })
+                  }}
                   // A model the list fell back to is the one stored with the effort.
-                  onEffortChange={(next) => setSelection({ ...selection, model, effort: next })}
+                  onEffortChange={(next) => setSelection({ agent, model, effort: next })}
                 />
               )
             ))
           }
           actions={
             !noLocation && (
-              <NewSessionPermissionPicker value={permissionMode} disabled={starting} onChange={setPermissionMode} />
+              <>
+                <PermissionModePicker
+                  agent={agent}
+                  value={permissionMode}
+                  disabled={starting}
+                  onChange={agent === "codex" ? setCodexMode : setClaudeMode}
+                />
+                {agent === "codex" && (
+                  <FastToggle
+                    value={fast}
+                    disabledReason={starting ? t("projects.creatingSession") : null}
+                    onChange={setFast}
+                  />
+                )}
+              </>
             )
           }
         />

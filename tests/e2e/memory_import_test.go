@@ -53,6 +53,7 @@ func TestImportNativeProjectMemory(t *testing.T) {
 	}))
 	must(t, err)
 	project := created.Msg.GetProject().GetProjectId()
+	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	a := openSnapshotSession(t, h, ctx, browser, project)
 	b := openSnapshotSession(t, h, ctx, browser, project)
 	aDir := a.checkSnapshots(root, false, true)
@@ -134,7 +135,6 @@ func TestImportNativeProjectMemory(t *testing.T) {
 			"Other.md":  strings.Repeat("other\n", 8000),
 		})
 	}
-	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	for _, session := range []*sessionLedgerHarness{a, b} {
 		note := session.turnWithSnapshotNote("memory_synced", "[circus memory] ", 1, "Read the imported notes.")
 		requireSnapshotNote(t, note, "added MEMORY.md (a memory import)", "added Topic.md (a memory import)", "added Other.md (a memory import)")

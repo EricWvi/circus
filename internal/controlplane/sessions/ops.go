@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"strconv"
@@ -871,7 +872,7 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 		if in.Priority == store.InputNow {
 			prio = circusv1.InputPriority_INPUT_PRIORITY_NOW
 		}
-		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Model: in.Model, Effort: in.Effort})
+		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Model: in.Model, Effort: in.Effort, PermissionMode: in.PermissionMode, Fast: in.Fast})
 	}
 	return &circusv1.SessionReply{Result: &circusv1.SessionReply_Inputs_{Inputs: out}}
 }
@@ -1077,7 +1078,7 @@ func (c *Conn) publish(ctx context.Context, f store.Fence, r *circusv1.PublishEv
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		var codex bool
 		for _, ev := range r.GetEvents() {
-			if store.IsCodexEvent(eventKind(ev.GetKind())) || ev.GetKind() == circusv1.SessionEvent_KIND_RESULT {
+			if store.IsCodexEvent(eventKind(ev.GetKind())) || ev.GetKind() == circusv1.SessionEvent_KIND_RESULT || ev.GetKind() == circusv1.SessionEvent_KIND_CONTEXT {
 				if _, err := tx.CheckFence(ctx, f); err != nil {
 					return err
 				}
@@ -1156,17 +1157,12 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 		a.Kind, a.ExpiresAt = store.ApprovalTool, f.Now+ApprovalLifetime.Milliseconds()
 	case circusv1.ApprovalKind_APPROVAL_KIND_QUESTION:
 		switch {
-		case r.GetTool() != questions.Tool:
-			return invalidReply("a question approval's tool is " + questions.Tool)
 		case r.GetDevice() != "" || r.GetMatchKey() != "" || r.GetReason() != "":
 			return invalidReply("a question approval has no device, match_key or reason")
 		case r.GetAgentId() != "":
 			return invalidReply("only the main conversation asks questions: agent_id must be empty")
 		case r.GetInputJson() == "" || len(r.GetInputJson()) > store.MaxQuestionInputBytes:
 			return invalidReply("input_json is required, at most " + strconv.Itoa(store.MaxQuestionInputBytes) + " bytes")
-		}
-		if _, err := questions.Parse(r.GetInputJson()); err != nil {
-			return invalidReply("input_json: " + err.Error())
 		}
 		a.Kind, a.InputJSON = store.ApprovalQuestion, r.GetInputJson()
 	default:
@@ -1188,8 +1184,21 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 			return err
 		}
 		if a.Kind == store.ApprovalTool {
-			if a.DeviceID, err = newDevices(tx, sess.UserID).id(ctx, r.GetDevice()); err != nil {
-				return err
+			if r.GetDevice() != "" {
+				if a.DeviceID, err = newDevices(tx, sess.UserID).id(ctx, r.GetDevice()); err != nil {
+					return err
+				}
+			}
+		} else {
+			tool, parse := questions.Tool, questions.Parse
+			if sess.Agent == store.AgentCodex {
+				tool, parse = questions.CodexTool, questions.ParseCodex
+			}
+			if a.Tool != tool {
+				return fmt.Errorf("%w: a question approval's tool is %s", store.ErrInvalid, tool)
+			}
+			if _, err := parse(a.InputJSON); err != nil {
+				return fmt.Errorf("%w: input_json: %v", store.ErrInvalid, err)
 			}
 		}
 		if res, err = tx.RequestApproval(ctx, f, a); err != nil {
@@ -1241,13 +1250,16 @@ func (c *Conn) consumeGrant(ctx context.Context, f store.Fence, r *circusv1.Cons
 		if err != nil {
 			return err
 		}
-		dev, err := newDevices(tx, sess.UserID).id(ctx, r.GetDevice())
-		if errors.Is(err, store.ErrNotFound) {
-			// No device of that name: no grant can match. The store's
-			// read-only, deletion and broken refusals still apply.
-			dev = "unknown-device"
-		} else if err != nil {
-			return err
+		var dev string
+		if r.GetDevice() != "" {
+			dev, err = newDevices(tx, sess.UserID).id(ctx, r.GetDevice())
+			if errors.Is(err, store.ErrNotFound) {
+				// No device of that name: no grant can match. The store's
+				// read-only, deletion and broken refusals still apply.
+				dev = "unknown-device"
+			} else if err != nil {
+				return err
+			}
 		}
 		allowed, err = tx.ConsumeGrant(ctx, f, store.GrantKey{Tool: r.GetTool(), DeviceID: dev, MatchKey: r.GetMatchKey()}, r.GetToolUseId())
 		return err

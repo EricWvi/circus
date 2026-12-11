@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+const (
+	localPlacementMaxUtilization = 0.8
+	localPlacementMinResetMS     = 30 * 60_000
+)
+
 // QuotaFacts describes the windows that apply to a session's model.
 type QuotaFacts struct {
 	Excluded  bool
@@ -13,6 +18,13 @@ type QuotaFacts struct {
 	Scored    bool
 	Score     float64
 	Tightest  float64
+	// TightestForLocalPlacement ignores windows about to reset.
+	TightestForLocalPlacement float64
+}
+
+// HealthyForLocalPlacement reports whether quota favors creating a local session.
+func (q QuotaFacts) HealthyForLocalPlacement() bool {
+	return !q.Excluded && q.TightestForLocalPlacement <= localPlacementMaxUtilization
 }
 
 // AppliesTo reports whether the window limits model.
@@ -49,6 +61,9 @@ func QuotaOf(u *ProviderUsage, model string, now int64) QuotaFacts {
 			}
 		}
 		facts.Tightest = max(facts.Tightest, utilization)
+		if w.ResetsAt == 0 || w.ResetsAt <= now || remaining >= localPlacementMinResetMS {
+			facts.TightestForLocalPlacement = max(facts.TightestForLocalPlacement, utilization)
+		}
 		if remaining > 0 {
 			score := (1 - utilization) / (float64(max(minute, remaining)) / (60 * float64(minute)))
 			if !facts.Scored || score < facts.Score {

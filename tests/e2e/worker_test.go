@@ -26,7 +26,7 @@ import (
 func TestTypeScriptWorkerLink(t *testing.T) {
 	buildWorker(t)
 	h := newHarness(t)
-	h.reportInstalledWorker()
+	disconnectCatalog := h.attachInstalledWorker()
 
 	api, project := browserSessionAPI(t, h)
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
@@ -36,8 +36,9 @@ func TestTypeScriptWorkerLink(t *testing.T) {
 	}))
 	must(t, err)
 	session := reply.Msg.GetSession()
+	disconnectCatalog()
 	// The harness enrolls daemon and worker together on the same machine.
-	if !session.GetConfig().GetLocal() || session.GetPinnedWorkerId() != h.worker.PrincipalID {
+	if !session.GetConfig().GetLocal() || session.GetPinnedWorkerId() != "" {
 		t.Fatalf("session did not select its local worker: %v", session)
 	}
 	s := &sessionBrowser{t: t, ctx: ctx, api: api, id: session.GetSessionId()}

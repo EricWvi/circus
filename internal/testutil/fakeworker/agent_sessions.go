@@ -13,21 +13,26 @@ import (
 // /fake agent takes an AgentRequest as JSON and records the AgentReply as
 // the turn result.
 func (s *session) scriptAgent(t *turn, arg string) error {
+	text, err := s.agentScriptReply(arg)
+	if err != nil {
+		return err
+	}
+	return s.stream(t, text, s.w.opts.StreamDelay, plainText)
+}
+
+func (s *session) agentScriptReply(arg string) (string, error) {
 	request := &pb.AgentRequest{}
 	if err := protojson.Unmarshal([]byte(arg), request); err != nil {
-		return fmt.Errorf("decode agent request: %w", err)
+		return "", fmt.Errorf("decode agent request: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, opTimeout)
 	defer cancel()
 	reply, err := s.agentRequest(ctx, request)
 	if err != nil {
-		return err
+		return "", err
 	}
 	result, err := protojson.Marshal(reply)
-	if err != nil {
-		return err
-	}
-	return s.stream(t, string(result), s.w.opts.StreamDelay, plainText)
+	return string(result), err
 }
 
 // AgentRequester sends any AgentRequest using the fake worker's live lease.

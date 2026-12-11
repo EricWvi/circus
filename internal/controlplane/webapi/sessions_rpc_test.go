@@ -688,6 +688,7 @@ func TestSendMessageViewCap(t *testing.T) {
 // workers belong to the caller and are live.
 func TestCreateSessionOwnership(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
@@ -756,6 +757,7 @@ func (s staleLocationOps) GetProject(ctx context.Context, userID, projectID stri
 
 func TestCreateSessionRejectsForeignDeviceAtLocation(t *testing.T) {
 	h, super := newHarness(t, func(c *webapi.Config) { c.Store = staleLocationStore{c.Store} })
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "desk", "linux")
 	h.signIn(t, "bob", "bob@example.com")

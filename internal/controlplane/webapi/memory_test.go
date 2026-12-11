@@ -152,6 +152,7 @@ func TestMemorySessionNamesUseOneReadPerPage(t *testing.T) {
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	project := owner.mustCreate(t, "Memory", loc("box", "/work")).GetProjectId()
+	h.addSessionCatalog(t)
 	active, deleted := owner.mustSession(t, project), owner.mustSession(t, project)
 	merge := func(session *pb.Session, id, base string, paths ...string) string {
 		t.Helper()

@@ -482,6 +482,7 @@ func TestListOpenMemoryChangesetsRPC(t *testing.T) {
 	if err != nil || len(checked.Problems) != 1 {
 		t.Fatalf("check changeset = %v, %v", checked, err)
 	}
+	h.addSessionCatalog(t)
 	session := owner.mustSession(t, id)
 	sessionID := session.GetSessionId()
 	collected, err := memory.CheckSessionChangeset(ctx, ledger.SessionCheck{ProjectID: id, SessionID: sessionID,

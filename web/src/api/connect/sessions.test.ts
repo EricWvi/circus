@@ -13,6 +13,7 @@ import {
   Session_State,
   TurnOutcome,
 } from "@circus/proto/circus/v1/session_pb"
+import { AgentKind } from "@circus/proto/circus/v1/agent_pb"
 import { LedgerSnapshotError, PrepareWorkspaceResult_Action, WorkspaceError } from "@circus/proto/circus/v1/device_pb"
 import { SessionLedgerStatus_Applying, SessionLedgerStatus_State } from "@circus/proto/circus/v1/ledger_pb"
 import { WorkspaceStatus_State, WorkspaceStatus_Waiting } from "@circus/proto/circus/v1/workspace_pb"
@@ -280,6 +281,19 @@ describe("the Connect session client", () => {
     expect(kinds).toEqual(["ledger"])
   })
 
+  it("names Codex's auto-review events", async () => {
+    const client = sessions({
+      async *watchSession() {
+        yield { seq: 3n, tsUnixMs: 4n, kind: SessionEvent_Kind.CODEX_REVIEW, payloadJson: '{"method":"item/autoApprovalReview/started"}' }
+      },
+    })
+    const kinds: string[] = []
+    for await (const e of client.watchSession({ sessionId: "s1", afterSeq: 0, signal: new AbortController().signal })) {
+      kinds.push(e.kind)
+    }
+    expect(kinds).toEqual(["codex_review"])
+  })
+
   it("maps when the worker holding the session disconnected, 0 while it is connected", async () => {
     const client = sessions({
       listSessions: () => ({
@@ -383,6 +397,33 @@ describe("the Connect session client", () => {
     const edits = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "claude-opus-5-5", permissionMode: "acceptEdits" })
     expect(edits.permissionMode).toBe("acceptEdits")
     expect(modes).toEqual(["", "acceptEdits"])
+  })
+
+  it("leaves the agent to the server, sends Codex's mode and fast mode, and reads a Codex session's empty mode as full access", async () => {
+    const configs: unknown[] = []
+    const client = sessions({
+      createSession: (req) => {
+        configs.push({ agent: req.config?.agent, model: req.config?.model, permissionMode: req.config?.permissionMode, fast: req.config?.fast })
+        return {
+          session: {
+            ...protoSession,
+            config: { defaultDevice: "box", cwds: [], model: req.config?.model, agent: AgentKind.CODEX, fast: req.config?.fast, permissionMode: "" },
+          },
+        }
+      },
+    })
+    const created = await client.createSession({
+      projectId: "p1",
+      locationIndex: 0,
+      clientRequestId: "k1",
+      model: "gpt-6.2-sol",
+      permissionMode: "full-access",
+      fast: true,
+    })
+    expect(configs).toEqual([{ agent: AgentKind.UNSPECIFIED, model: "gpt-6.2-sol", permissionMode: "full-access", fast: true }])
+    expect(created).toMatchObject({ agent: "codex", permissionMode: "full-access", fast: true })
+    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "claude-opus-5-5" })
+    expect(configs[1]).toMatchObject({ fast: false, permissionMode: "" })
   })
 
   it("follows list pages to the end", async () => {
@@ -518,6 +559,22 @@ describe("the Connect session client", () => {
     expect(seen).toEqual([
       { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL, model: undefined, effort: undefined },
       { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "claude-sonnet-5-5", effort: "" },
+    ])
+  })
+
+  it("sends a Codex main session's permission mode and fast mode only when set", async () => {
+    const seen: unknown[] = []
+    const client = sessions({
+      sendMessage: (req) => {
+        seen.push({ permissionMode: req.permissionMode, fast: req.fast })
+        return { inputId: "in-1", eventSeq: 7n }
+      },
+    })
+    await client.sendMessage({ sessionId: "s1", clientMsgId: "c1", text: "hi", model: "gpt-6.2-sol", permissionMode: "auto-review", fast: false })
+    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "hi" })
+    expect(seen).toEqual([
+      { permissionMode: "auto-review", fast: false },
+      { permissionMode: undefined, fast: undefined },
     ])
   })
 

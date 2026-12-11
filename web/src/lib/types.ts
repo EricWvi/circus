@@ -193,6 +193,13 @@ export interface ToolCallEvent extends EventBase {
   agentText?: string
   approval?: ApprovalRequest
   /**
+   * A Codex session's approval: the Codex item the request was for, once
+   * its durable item arrived (a command, a file change, an MCP call); its
+   * card shows what the approval covers. The approval's tool is Codex's
+   * (`commandExecution`, `fileChange`, `permissions`, `mcp__<server>__<tool>`).
+   */
+  codexItem?: CodexItem
+  /**
    * The background task the call started (a Bash call with
    * `run_in_background`), once the view knows it: from the task's start or
    * the call's result. Its state is in `Transcript.bgtasks`.
@@ -210,13 +217,19 @@ export interface QuestionOption {
   preview: string
 }
 
-/** One question of the model's AskUserQuestion call, as the model wrote it. */
+/**
+ * One question the model asks, as it wrote it: of Claude Code's
+ * AskUserQuestion, or of Codex's request_user_input.
+ */
 export interface Question {
   question: string
   /** A short label, shown as a chip. */
   header: string
+  /** Empty for a question that takes only the user's own answer (a Codex question without options). */
   options: QuestionOption[]
   multiSelect: boolean
+  /** The user can give an answer of their own besides the options (Codex's isOther; always for Claude). */
+  other: boolean
 }
 
 /** The user's answer to one question: chosen option labels, their own text, or both. */
@@ -526,12 +539,46 @@ export interface CodexItemEvent extends EventBase {
   kind: "codex_item"
   item: CodexItem
   status: CodexItemStatus
+  /** The latest approval auto-review of the item (auto-review mode), when there was one. */
+  review?: CodexReview
   streaming?: boolean
   /**
    * Its durable item was too large to keep (it arrived truncated): only
    * what streamed before it is known.
    */
   truncated?: boolean
+}
+
+/**
+ * Where an approval auto-review (Codex's reviewer, in auto-review mode)
+ * stands: under way, or how it ended; a status this client doesn't know
+ * reads as `unknown`.
+ */
+export type CodexReviewStatus = "in_progress" | "approved" | "denied" | "timed_out" | "aborted" | "unknown"
+
+/** An approval auto-review, from its KIND_CODEX_REVIEW events. */
+export interface CodexReview {
+  reviewId: string
+  status: CodexReviewStatus
+  /** The reviewer's reasoning; empty when it gave none. */
+  rationale: string
+  /** The risk it assigned ("low" … "critical", Codex's word); empty when none. */
+  riskLevel: string
+  /** What was reviewed, in Codex's words (the command, the files, the host, the tool); empty when unknown. */
+  action: string
+  /** Which kind of action (Codex's `action.type`: command, applyPatch, networkAccess, mcpToolCall, ...). */
+  actionType: string
+}
+
+/**
+ * An approval auto-review whose target item isn't in the view (yet, or a
+ * network review, which targets no item): a note of its own.
+ */
+export interface CodexReviewEvent extends EventBase {
+  kind: "codex_review"
+  /** The item it reviews; empty for one without a target. */
+  targetItemId: string
+  review: CodexReview
 }
 
 /** Codex hit an error and retries the request (an error notification with willRetry). */
@@ -565,3 +612,4 @@ export type SessionEvent =
   | CliNoticeEvent
   | CodexItemEvent
   | CodexRetryEvent
+  | CodexReviewEvent

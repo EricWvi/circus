@@ -3,10 +3,10 @@
 // server creates its session once even if the failed request got through;
 // the key outlives the project page, so this holds after leaving the page
 // and coming back too. The server matches a retry by location index and
-// config (model, effort and permission mode), so a start in another
-// location, or in a different location now at the same index (edited
-// elsewhere meanwhile), or with another model, effort or permission mode,
-// takes a key of its own.
+// config (model, effort, permission mode and fast mode), so a start in
+// another location, or in a different location now at the same index
+// (edited elsewhere meanwhile), or with another model, effort, permission
+// mode or fast mode, takes a key of its own.
 
 import type { Effort } from "@/api/types"
 import { randomUuid } from "@/lib/uuid"
@@ -25,6 +25,8 @@ export interface StartConfig {
   model: string
   effort: Effort
   permissionMode: string
+  /** Codex only; false otherwise. */
+  fast: boolean
 }
 
 /**
@@ -37,7 +39,7 @@ export function startKey(
   location: { device: string; path: string },
   config: StartConfig,
 ): string {
-  const where = JSON.stringify([location.device, location.path, config.model, config.effort, config.permissionMode])
+  const where = JSON.stringify([location.device, location.path, config.model, config.effort, config.permissionMode, config.fast])
   const current = pending.get(projectId)
   if (current && current.locationIndex === locationIndex && current.location === where) return current.key
   const next = { key: randomUuid(), locationIndex, location: where }

@@ -38,7 +38,7 @@ func (o *ops) ListDueKeepalives(ctx context.Context, now int64, after store.Keep
 		return nil, err
 	}
 	rows, err := o.q.QueryContext(ctx, `SELECT keepalive_check_at, session_id FROM sessions
-        WHERE keepalive_check_at <> 0 AND keepalive_check_at <= ? AND (keepalive_check_at, session_id) > (?, ?)
+        WHERE agent = 'claude_code' AND keepalive_check_at <> 0 AND keepalive_check_at <= ? AND (keepalive_check_at, session_id) > (?, ?)
         ORDER BY keepalive_check_at, session_id LIMIT ?`, now, after.CheckAt, after.ID, limit)
 	if err != nil {
 		return nil, mapErr(err)

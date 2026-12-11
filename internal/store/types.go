@@ -965,8 +965,10 @@ type Session struct {
 	ParentSessionID             string
 	AgentInfo                   AgentInfo
 	InitialModel, InitialEffort string // Immutable creation arguments for idempotent retries.
-	Workspace                   bool   // the session uses a project default directory
-	WorkspaceBlocked            bool   // computed from workspace, ledger snapshot, and transcript storage
+	InitialPermissionMode       string
+	InitialFast                 bool
+	Workspace                   bool // the session uses a project default directory
+	WorkspaceBlocked            bool // computed from workspace, ledger snapshot, and transcript storage
 	StorageStage                StorageStage
 	TranscriptPack              string
 	ID                          string // UUIDv7, chosen by the control plane; never reused
@@ -1010,16 +1012,11 @@ type Session struct {
 	// Effort is the reasoning effort the CLI starts with: "" (the CLI's
 	// default) or one of Efforts.
 	Effort         string
-	Fast           bool   // requested at agent creation and never changed
+	Fast           bool   // mutable only for Codex main sessions
 	PermissionMode string // at most MaxIDBytes
 	// PinnedWorkerID, when set, limits a Claude Code session to one worker.
 	PinnedWorkerID string
-	// PinDerived: the control plane chose PinnedWorkerID (a local session
-	// whose client asked for no worker), so the client's request named
-	// none. It requires Local.
-	PinDerived bool
-	// Local sessions run on the default device's machine. Claude Code pins
-	// its local worker during placement.
+	// Local is set at creation. Local sessions run on the default device's machine.
 	Local bool
 	// Agent is the agent that runs the session, set at creation and never
 	// changed; CreateSession stores AgentClaudeCode for an empty one.
@@ -1064,22 +1061,17 @@ func (s Session) Refusal() error {
 	return s.State.Refusal()
 }
 
-// RequestedWorkerID is the worker the creating request pinned the session
-// to: PinnedWorkerID unless the control plane derived it (PinDerived).
-func (s Session) RequestedWorkerID() string {
-	if s.PinDerived {
-		return ""
-	}
-	return s.PinnedWorkerID
-}
-
 // MatchesCreate reports whether the creation settings match. A nil index
-// accepts the location resolved for the original request. pinnedWorkerID
-// is the worker the request named (RequestedWorkerID), not a derived pin.
-// An empty permission mode selects auto.
-func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, permissionMode string) bool {
-	return (index == nil || *index == s.LocationIndex) && pinnedWorkerID == s.RequestedWorkerID() &&
-		model == s.InitialModel && effort == s.InitialEffort && cmp.Or(permissionMode, "auto") == cmp.Or(s.PermissionMode, "auto")
+// accepts the location resolved for the original request.
+// An empty permission mode selects the kind's default.
+func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, permissionMode string, fast bool) bool {
+	if s.Agent == AgentCodex {
+		permissionMode = CanonicalCodexPermissionMode(permissionMode)
+	} else {
+		permissionMode = cmp.Or(permissionMode, "auto")
+	}
+	return (index == nil || *index == s.LocationIndex) && pinnedWorkerID == s.PinnedWorkerID &&
+		model == s.InitialModel && effort == s.InitialEffort && fast == s.InitialFast && permissionMode == s.InitialPermissionMode
 }
 
 // Efforts are the reasoning efforts a session may choose besides "", the
@@ -1434,7 +1426,8 @@ const (
 
 // Input is one message for the session's CLI.
 type Input struct {
-	Model, Effort *string // User selections; nil keeps the current value.
+	Model, Effort, PermissionMode *string // User selections; nil keeps the current value.
+	Fast                          *bool
 	// InputID (UUID, chosen by the control plane) is also the uuid of the
 	// user message the worker pushes, so the transcript proves delivery.
 	InputID     string
@@ -1810,13 +1803,19 @@ func ControlPlaneOnlyKind(kind string) bool {
 const EventKindBgTaskOutput = "BGTASK_OUTPUT"
 
 const (
-	EventKindCodexItem  = "CODEX_ITEM"
-	EventKindCodexDelta = "CODEX_DELTA"
-	EventKindCodexError = "CODEX_ERROR"
+	EventKindCodexItem   = "CODEX_ITEM"
+	EventKindCodexDelta  = "CODEX_DELTA"
+	EventKindCodexError  = "CODEX_ERROR"
+	EventKindCodexReview = "CODEX_REVIEW"
 )
 
 func IsCodexEvent(kind string) bool {
-	return kind == EventKindCodexItem || kind == EventKindCodexDelta || kind == EventKindCodexError
+	switch kind {
+	case EventKindCodexItem, EventKindCodexDelta, EventKindCodexError, EventKindCodexReview:
+		return true
+	default:
+		return false
+	}
 }
 
 // EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
@@ -1923,8 +1922,8 @@ const (
 // (ApprovalQuestion).
 //
 // A tool approval has (Tool, DeviceID, MatchKey), the grant key (the
-// command for bash, the path for write and edit), and ExpiresAt; its
-// InputJSON is empty.
+// command for Bash, the path for Write and Edit), and ExpiresAt. A local
+// Codex tool approval uses an empty device key. Its InputJSON is empty.
 //
 // A question approval has a ToolUseID, while pending InputJSON (at most
 // MaxQuestionInputBytes; dropped once resolved), and no DeviceID, MatchKey
@@ -2018,12 +2017,12 @@ type GrantKey struct {
 	MatchKey string
 }
 
-// Check validates the key's lengths.
+// Check validates the key fields. Local Codex grants use an empty device ID.
 func (k GrantKey) Check() error {
 	if err := CheckText("tool", k.Tool, MaxToolBytes, false); err != nil {
 		return err
 	}
-	if err := CheckID("device id", k.DeviceID); err != nil {
+	if err := CheckOptionalID("device id", k.DeviceID); err != nil {
 		return err
 	}
 	return CheckMatchKey(k.MatchKey)

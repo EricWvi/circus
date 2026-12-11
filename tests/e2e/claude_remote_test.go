@@ -124,5 +124,5 @@ func (s *claudeStack) enrollRemoteWorker() {
 
 func (s *claudeStack) openRemote(mode string) *sessionBrowser {
 	s.t.Helper()
-	return s.openPlaced(&pb.SessionConfig{Model: claudeModel, PermissionMode: mode}, "")
+	return s.openPlaced(&pb.SessionConfig{Model: claudeModel, PermissionMode: mode}, false)
 }

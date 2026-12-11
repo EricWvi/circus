@@ -115,30 +115,40 @@ func TestCacheProviderAffinity(t *testing.T) {
 		name    string
 		full    bool
 		expired bool
+		local   bool
 		want    int
 	}{
 		{name: "valid cache prefers busier provider"},
+		{name: "unpinned local session keeps cache affinity", local: true},
 		{name: "full affinity provider falls back without reclaim", full: true, want: 1},
 		{name: "expired cache uses least loaded provider", expired: true, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
+			first, second := 0, 1
+			if tc.local {
+				first, second = f.localWorker("first"), f.localWorker("second")
+			}
 			capacity := 2
 			if tc.full {
 				capacity = 1
 			}
-			p := f.provider(f.cfg.Secrets, "affinity", capacity, 0)
-			other := f.provider(f.cfg.Secrets, "other", 0, 1)
-			c0 := f.dial(0, "affinity")
+			p := f.provider(f.cfg.Secrets, "affinity", capacity, first)
+			other := f.provider(f.cfg.Secrets, "other", 0, second)
+			c0 := f.dial(first, "affinity")
 			ev0 := f.attach(c0, 2)
 			// Leave an idle lease that gives the affinity worker more load
 			// and is eligible for reclaim if the provider runs out of room.
 			f.heldIdle(c0, ev0, "idle")
-			c1 := f.dial(1, "other")
+			c1 := f.dial(second, "other")
 			clients := []*wc.Client{c0, c1}
 			events := []wc.Events{ev0, f.attach(c1, 2)}
 
-			f.session("cached", -1)
+			if tc.local {
+				f.localSession("cached", -1)
+			} else {
+				f.session("cached", -1)
+			}
 			expires := ms(f) + 60_000
 			if tc.expired {
 				expires = ms(f)
@@ -160,7 +170,7 @@ func TestCacheProviderAffinity(t *testing.T) {
 func TestCacheProviderAffinityChoosesLeastLoadedWorker(t *testing.T) {
 	f := newFixture(t)
 	p := f.provider(f.cfg.Secrets, "affinity", 0, 0, 1)
-	extra := f.localCodexWorker("other")
+	extra := f.localWorker("other")
 	f.provider(f.cfg.Secrets, "other", 0, extra)
 
 	c1 := f.dial(1, "less-loaded")

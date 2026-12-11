@@ -170,10 +170,10 @@ its path). Items count toward the user's storage quota; identical bytes
 share one stored object. Code: `internal/controlplane/webapi`
 (`library*.go`), `internal/objstore`, `proto/circus/v1/library.proto`.
 
-**Local mode, local session.** A session pinned to a worker on the same
-machine as its default device; Claude Code runs its built-in tools there
-directly instead of sending device calls. The control plane decides it at
-creation (`SessionConfig.local`). Wire: "Local mode".
+**Local mode, local session.** A session that runs only on its default
+device's machine, where the agent runs its native tools directly. A Claude
+Code session may carry a client pin to a specific worker. The control plane
+sets the mode at creation (`SessionConfig.local`). Wire: "Local mode".
 
 **Location.** A place a project's sessions run: a device and an absolute
 path, or no path for the device's default directory (the *workspace*). A

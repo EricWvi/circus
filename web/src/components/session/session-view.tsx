@@ -47,7 +47,7 @@ import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { modelName, runsOtherModel, saveSelection } from "@/lib/models"
+import { effortsFor, keptEffort, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
 import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
@@ -59,7 +59,7 @@ import { requestLines } from "@/lib/session-events/api-requests"
 import { anchoredLines } from "@/lib/session-events/keepalives"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { firstSeqOf } from "@/lib/session-events/transcript"
-import { codexCardOpens } from "@/lib/session-events/codex"
+import { circusOrToolCall, codexCardOpens } from "@/lib/session-events/codex"
 import { unreadLineRow } from "@/lib/unread-line"
 import { serverNow } from "@/lib/server-clock"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
@@ -74,7 +74,7 @@ import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/wor
 import { cn } from "@/lib/utils"
 import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
 import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
-import { useModelSelectionOf } from "@/state/model-selections"
+import { choiceToSend, useModelSelectionOf } from "@/state/model-selections"
 import { useSessionWatch } from "@/state/use-session-watch"
 
 import { liveTaskPreview } from "./bgtask-preview"
@@ -85,7 +85,7 @@ import { AgentComposerNotice, AgentMark, AgentStateBadge, SessionNameChip } from
 import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
-import { CodexEventItem } from "./codex-item"
+import { CodexEventItem } from "./codex-event"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
 import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
@@ -100,7 +100,7 @@ import { TitleInput } from "./title-editor"
 import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
-import { SessionPermissionMode } from "./permission-mode"
+import { FastToggle, PermissionModePicker, SessionPermissionMode } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
@@ -142,7 +142,10 @@ export function SessionView({
       transcript.events.filter(
         (e) =>
           (e.kind === "note" && e.noteKind === "agent_stopped") ||
-          (e.kind === "tool_call" && agentToolOf(e.tool) !== null && (e.output !== undefined || e.error !== undefined)),
+          (() => {
+            const call = circusOrToolCall(e)
+            return call !== null && agentToolOf(call.tool) !== null && (call.output !== undefined || call.error !== undefined)
+          })(),
       ).length,
     [transcript.events],
   )
@@ -153,7 +156,11 @@ export function SessionView({
   const usesAgents = useMemo(
     () =>
       transcript.events.some(
-        (e) => (e.kind === "note" && e.noteKind === "agent_stopped") || (e.kind === "tool_call" && agentToolOf(e.tool) !== null),
+        (e) => {
+          if (e.kind === "note") return e.noteKind === "agent_stopped"
+          const call = circusOrToolCall(e)
+          return call !== null && agentToolOf(call.tool) !== null
+        },
       ),
     [transcript.events],
   )
@@ -171,8 +178,9 @@ export function SessionView({
     () =>
       transcript.events.some((e) => {
         if (e.kind === "note") return e.noteKind === "peer_message"
-        if (e.kind !== "tool_call") return false
-        const tool = agentToolOf(e.tool)
+        const call = circusOrToolCall(e)
+        if (call === null) return false
+        const tool = agentToolOf(call.tool)
         return tool === "team" || tool === "session_send" || tool === "session_read"
       }),
     [transcript.events],
@@ -283,9 +291,9 @@ export function SessionView({
   const send = (text: string) => {
     setActionError(null)
     // New sessions start with what was last sent.
-    if (selection.model !== "") saveSelection({ agent: session.agent, ...selection })
+    if (selection.model !== "") saveSelection({ agent: session.agent, model: selection.model, effort: selection.effort })
     // The message shows in the conversation, failed or not; nothing to do here.
-    outbox.send(sessionId, text, selection).catch(() => {})
+    outbox.send(sessionId, text, choiceToSend(session, selection)).catch(() => {})
   }
 
   // Approvals that can't be decided any more: the session is read-only, or the
@@ -691,6 +699,7 @@ export function SessionView({
                             onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
                             itemOpen={(item) => itemOpen(cards, item, false)}
                             onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
+                            codex={session.agent === "codex"}
                           />,
                           ...after,
                         ]
@@ -731,7 +740,7 @@ export function SessionView({
                           }
                           onRetrySend={(clientMsgId) => {
                             // A model the session's provider refused goes as the one chosen since.
-                            outbox.retry(clientMsgId, selection).catch(() => {})
+                            outbox.retry(clientMsgId, choiceToSend(session, selection)).catch(() => {})
                           }}
                           onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
                           onResolveQuestion={resolveQuestion}
@@ -809,6 +818,8 @@ export function SessionView({
               <ReadOnlyNotice onNewSession={newSessionHere} />
             ) : (
               <SessionPrompt
+                // A Codex session's composer names Codex; Claude Code's is the composer's own.
+                placeholder={session.agent === "codex" ? t("session.codexPromptPlaceholder") : undefined}
                 busy={busy}
                 sendDisabledReason={disconnected}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
@@ -832,7 +843,13 @@ export function SessionView({
                         leased={session.leaseProviderId !== ""}
                         open={modelOpen}
                         onOpenChange={openModels}
-                        onModelChange={(model) => select({ model })}
+                        onModelChange={(model) =>
+                          // An effort the new model doesn't take (a Codex model's catalog) is the default.
+                          select({
+                            model,
+                            effort: keptEffort(selection.effort, effortsFor(session.agent, models.find((m) => m.modelId === model))),
+                          })
+                        }
                         onEffortChange={(effort) => select({ effort })}
                         runningOther={runningOther}
                       />
@@ -849,10 +866,33 @@ export function SessionView({
                       leaseProviderId={session.leaseProviderId}
                       cache={cacheStatus}
                       archived={session.archivedAtUnixMs > 0}
+                      // Keepalive is for Claude Code's prompt cache only.
+                      keepalive={session.agent !== "codex"}
                     />
                   )
                 }
-                actions={<SessionPermissionMode mode={session.permissionMode} />}
+                actions={
+                  session.agent === "codex" ? (
+                    // Codex's mode and fast mode change with the next message, from the next turn on.
+                    <>
+                      <PermissionModePicker
+                        agent="codex"
+                        value={selection.permissionMode ?? session.permissionMode}
+                        disabled={disconnected !== null}
+                        changeNote
+                        onChange={(permissionMode) => select({ permissionMode })}
+                      />
+                      <FastToggle
+                        value={selection.fast ?? session.fast}
+                        disabledReason={disconnected}
+                        changeNote
+                        onChange={(fast) => select({ fast })}
+                      />
+                    </>
+                  ) : (
+                    <SessionPermissionMode mode={session.permissionMode} />
+                  )
+                }
               />
             )}
             {waitsForFolder && <WorkspaceComposerNote />}

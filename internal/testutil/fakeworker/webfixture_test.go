@@ -303,9 +303,12 @@ func textDelta(events []*pb.SessionEvent) bool {
 // stack is a control plane with one Web user, a daemon (device "box") and
 // the fake worker, all in this process.
 type stack struct {
-	api     circusv1connect.SessionServiceClient
-	store   store.Store
-	project string
+	api        circusv1connect.SessionServiceClient
+	store      store.Store
+	project    string
+	worker     string
+	providerID string
+	providers  circusv1connect.ProviderServiceClient
 	// work is the project's directory on the device, where Bash runs.
 	work string
 	// skew moves the control plane's clock forward.
@@ -386,8 +389,9 @@ func startStack(t *testing.T) *stack {
 		}
 	})
 	worker := enroll(store.KindWorker, "worker")
-	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, base), circusv1connect.NewMachineServiceClient(client, base),
-		"fixture", worker.PrincipalID)
+	env.worker = worker.PrincipalID
+	env.providers = circusv1connect.NewProviderServiceClient(client, base)
+	env.providerID = providertest.Use(ctx, t, env.providers, circusv1connect.NewMachineServiceClient(client, base), "fixture", env.worker)
 	wg.Go(func() {
 		err := fakeworker.Run(runCtx, fakeworker.Options{Credential: worker, MaxSessions: 32, StreamDelay: 20 * time.Millisecond, NoticeClock: fakeworker.RecordingClock{Fake: clock.New()}, Logger: quiet})
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -432,6 +436,24 @@ func startStack(t *testing.T) *stack {
 // attaches.
 func (env *stack) probe(ctx context.Context, t *testing.T) {
 	t.Helper()
+	for {
+		provider, err := env.providers.GetProvider(ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: env.providerID}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(provider.Msg.GetProvider().GetWorkerModels(), func(w *pb.WorkerModels) bool {
+			return w.GetWorkerId() == env.worker && slices.ContainsFunc(w.GetModels(), func(m *pb.OfferedModel) bool {
+				return m.GetModelId() == providertest.Model
+			})
+		}) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("the worker did not report the probe model")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 	probe, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString(), Config: providertest.Config()}))
 	if err != nil {
 		t.Fatal(err)

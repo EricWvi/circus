@@ -448,7 +448,7 @@ func testSessionCreate(t *testing.T, b Backend) {
 	must(t, store.CheckSessionName(created.Session.Name))
 	want := s1
 	want.Name, want.StartDirectory = created.Session.Name, "/home/u"
-	want.InitialModel, want.InitialEffort = s1.Model, s1.Effort
+	want.InitialModel, want.InitialEffort, want.InitialPermissionMode = s1.Model, s1.Effort, s1.PermissionMode
 	want.State, want.UpdatedAt, want.LastActivityAt = store.SessionIdle, t0, t0
 	want.StorageStage = store.StorageActive
 	mustEqual(t, "GetSession", getSession(t, s, "s1"), want)

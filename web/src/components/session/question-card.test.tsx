@@ -24,6 +24,7 @@ const question = (over: Partial<QuestionEvent> = {}): QuestionEvent => ({
       question: "Which layout?",
       header: "Layout",
       multiSelect: false,
+      other: true,
       options: [
         { label: "Tabs", description: "One per section", preview: "[General|Devices]" },
         { label: "Single page", description: "Everything at once", preview: "General\nDevices" },
@@ -34,6 +35,7 @@ const question = (over: Partial<QuestionEvent> = {}): QuestionEvent => ({
       question: "Which checks?",
       header: "Checks",
       multiSelect: true,
+      other: true,
       options: [
         { label: "Unit", description: "Go and Vitest", preview: "" },
         { label: "Lint", description: "", preview: "" },

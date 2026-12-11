@@ -10,7 +10,7 @@ import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useEffortName, useModelNames } from "@/hooks/use-models"
-import { EFFORTS, type ModelName, type NoModelsReason } from "@/lib/models"
+import { effortsFor, keptEffort, type ModelName, type NoModelsReason } from "@/lib/models"
 import { cn } from "@/lib/utils"
 
 
@@ -20,8 +20,11 @@ const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50
  * The model and effort of a session, in the composer's bottom left: a
  * quiet trigger with the agent's mark, the model and the effort (left out
  * while it is the default), opening one popover with the models and the
- * efforts. The agent isn't chosen here: a main session is always Claude
- * Code, and an agent runs its provider's agent. `models` is
+ * efforts. A new session's models are of every agent kind, grouped under
+ * their kind's name (each model carries its `agent`): the model chosen
+ * decides the session's kind. A session's are those of its own kind
+ * (`agent`). The efforts are the chosen model's kind's: Claude Code's, or
+ * those the Codex model's catalog lists. `models` is
  * what the session can choose from; `model` is kept and shown, marked as
  * not offered, when the list lacks it. With no models the trigger says so,
  * and the popover says why (`reason`): what to set up, or that the workers
@@ -47,11 +50,12 @@ export function ModelPanel({
   onModelChange,
   onEffortChange,
 }: {
+  /** The session's kind, and the kind of a listed model that names none (and of `model` when it isn't listed). */
   agent: AgentKind
   /** Empty while there is none. */
   model: string
   effort: Effort
-  models: readonly OfferedModel[]
+  models: readonly (OfferedModel & { agent?: AgentKind })[]
   /** Why nothing can be chosen now; null when it can. */
   disabledReason?: string | null
   /** The provider the session's lease is with was deleted: no models, said so. */
@@ -75,13 +79,26 @@ export function ModelPanel({
   const none = model === "" && models.length === 0
   const offeredName = (m: OfferedModel): ModelName => (m.displayName ? { name: m.displayName, modelId: m.modelId } : { name: m.modelId })
   // A model not offered (any more) keeps its place first, named as the providers name it.
-  const listed: { modelId: string; offered: boolean; name: ModelName }[] = [
-    ...(model !== "" && !models.some((m) => m.modelId === model) ? [{ modelId: model, offered: false, name: nameOf(model) }] : []),
-    ...models.map((m) => ({ modelId: m.modelId, offered: true, name: offeredName(m) })),
+  const listed: { modelId: string; offered: boolean; name: ModelName; agent: AgentKind }[] = [
+    ...(model !== "" && !models.some((m) => m.modelId === model)
+      ? [{ modelId: model, offered: false, name: nameOf(model), agent }]
+      : []),
+    ...models.map((m) => ({ modelId: m.modelId, offered: true, name: offeredName(m), agent: m.agent ?? agent })),
   ]
-  const current = none ? undefined : listed.find((m) => m.modelId === model)?.name
+  // One group per kind, in the list's order; headed only when there are several.
+  const groups = listed.reduce<{ agent: AgentKind; items: typeof listed }[]>((all, m) => {
+    const group = all.find((g) => g.agent === m.agent)
+    if (group) group.items.push(m)
+    else all.push({ agent: m.agent, items: [m] })
+    return all
+  }, [])
+  const selected = listed.find((m) => m.modelId === model)
+  const current = none ? undefined : selected?.name
+  const currentAgent = selected?.agent ?? agent
+  const efforts = effortsFor(currentAgent, models.find((m) => m.modelId === model))
+  const shownEffort = keptEffort(effort, efforts)
   const label = current?.name ?? t("models.noModels")
-  const summary = effort === "" ? label : `${label} · ${effortName(effort)}`
+  const summary = shownEffort === "" ? label : `${label} · ${effortName(shownEffort)}`
   // The workers may be back in a moment: what the session has can't be checked until then.
   const waiting = models.length === 0 && !providerGone && (reason === "offline" || reason === "reporting")
   // Why there are none, and how to get some: on Devices, where workers get Claude Code and a provider.
@@ -132,7 +149,7 @@ export function ModelPanel({
             ref={triggerRef}
             type="button"
             disabled={disabledReason !== null}
-            aria-label={t("models.triggerLabel", { model: label, effort: effortName(effort) })}
+            aria-label={t("models.triggerLabel", { model: label, effort: effortName(shownEffort) })}
             aria-describedby={runningOther ? `${id}-running` : undefined}
             data-model-panel-trigger
             title={runningOther ?? current?.modelId}
@@ -141,7 +158,7 @@ export function ModelPanel({
               ITEM_FOCUS,
             )}
           >
-            <AgentMark agent={agent} className="size-3.5" />
+            <AgentMark agent={currentAgent} className="size-3.5" />
             {none && <TriangleAlertIcon className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />}
             <span className="truncate">{summary}</span>
             {runningOther && (
@@ -176,8 +193,8 @@ export function ModelPanel({
               onValueChange={onModelChange}
               className="flex max-h-60 flex-col overflow-y-auto"
             >
-              {listed.map(({ modelId, offered, name }) => {
-                return (
+              {groups.map((group) => {
+                const items = group.items.map(({ modelId, offered, name }) => (
                   <RadioGroupPrimitive.Item
                     key={modelId}
                     value={modelId}
@@ -203,6 +220,25 @@ export function ModelPanel({
                       )}
                     </span>
                   </RadioGroupPrimitive.Item>
+                ))
+                if (groups.length === 1) return items
+                return (
+                  <div
+                    key={group.agent}
+                    role="group"
+                    aria-labelledby={`${id}-kind-${group.agent}`}
+                    className="flex flex-col"
+                    data-model-kind={group.agent}
+                  >
+                    <p
+                      id={`${id}-kind-${group.agent}`}
+                      className="flex items-center gap-1.5 px-1.5 pt-1.5 pb-0.5 text-xs text-muted-foreground"
+                    >
+                      <AgentMark agent={group.agent} className="size-3" />
+                      {t(`models.kinds.${group.agent}`)}
+                    </p>
+                    {items}
+                  </div>
                 )
               })}
             </RadioGroupPrimitive.Root>
@@ -214,14 +250,14 @@ export function ModelPanel({
           <RadioGroupPrimitive.Root
             aria-labelledby={`${id}-effort`}
             orientation="horizontal"
-            value={effort === "" ? "default" : effort}
+            value={shownEffort === "" ? "default" : shownEffort}
             onValueChange={(v) => {
-              const next = EFFORTS.find((e) => (e === "" ? "default" : e) === v)
+              const next = efforts.find((e) => (e === "" ? "default" : e) === v)
               if (next !== undefined) onEffortChange(next)
             }}
             className="flex gap-px overflow-hidden rounded-md border bg-border"
           >
-            {EFFORTS.map((e) => (
+            {efforts.map((e) => (
               <RadioGroupPrimitive.Item
                 key={e === "" ? "default" : e}
                 value={e === "" ? "default" : e}

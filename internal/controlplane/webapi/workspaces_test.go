@@ -58,6 +58,7 @@ func (h *harness) markWorkspaceReady(t *testing.T, w store.Workspace) store.Work
 
 func TestWorkspaceSessionCreateAndProjection(t *testing.T) {
 	h, browser := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	p := browser.mustCreate(t, "Workspace", loc("box", ""), loc("box", "/explicit"))
@@ -137,6 +138,7 @@ func TestWorkspaceSessionCreateAndProjection(t *testing.T) {
 
 func TestRetryWorkspaceIdempotent(t *testing.T) {
 	h, browser := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	p := browser.mustCreate(t, "Workspace", loc("box", ""), loc("box", "/explicit"))
@@ -171,6 +173,7 @@ func TestRetryWorkspaceIdempotent(t *testing.T) {
 
 func TestWorkspaceConcurrentCreate(t *testing.T) {
 	h, browser := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := browser.mustCreate(t, "Workspace", loc("box", ""))
 	ctx := wait.Ctx(t)
@@ -256,6 +259,7 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 		h.device(t, name, name, "linux")
 	}
 	p := browser.mustCreate(t, "Project", loc("removed", ""))
+	h.addSessionCatalog(t)
 	sess := browser.mustSession(t, p.ProjectId)
 	previous := browser.mustSession(t, p.ProjectId)
 	workspaceCheck(t, h.st.MarkSessionDeleting(t.Context(), previous.SessionId, h.clock.Load()))
@@ -427,6 +431,7 @@ func TestDeleteProjectWorkspaceClientDisconnect(t *testing.T) {
 	})
 	h.device(t, "d1", "box", "linux")
 	p := browser.mustCreate(t, "Project", loc("box", ""))
+	h.addSessionCatalog(t)
 	sess, err := browser.createSession(t, &pb.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "before-delete"})
 	workspaceCheck(t, err)
 	w := h.markWorkspaceReady(t, h.prepareWorkspace(t, p.ProjectId, "d1"))

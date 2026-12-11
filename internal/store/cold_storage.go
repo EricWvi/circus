@@ -24,6 +24,7 @@ func (s StorageStage) Cold() bool { return s == StoragePacked || s == StorageCle
 type ColdSession struct {
 	ID, UserID, Pack              string
 	Stage                         StorageStage
+	Agent                         AgentKind
 	LastActivityAt                int64
 	LeaseEpoch                    int64 // Last lease epoch used for real work.
 	TranscriptBytes, LastEventSeq int64

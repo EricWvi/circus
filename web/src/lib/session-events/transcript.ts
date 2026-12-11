@@ -10,7 +10,7 @@ import { queueStateFromPayload, type LiveQueueReason } from "@/lib/queue-reason"
 import { cacheStatusFromPayload, type LiveCache } from "@/lib/prompt-cache"
 import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/worker-link"
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
-import { ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions"
+import { answerLine, ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions"
 import { serverNow } from "@/lib/server-clock"
 import { nativeToolName } from "@/lib/tool-names"
 
@@ -18,7 +18,9 @@ import { settleEvents, type SettleReason } from "../settle"
 import type {
   AssistantTextEvent,
   BgTaskEndedEvent,
+  CodexItem,
   CodexItemEvent,
+  CodexReview,
   NoteKind,
   QuestionEvent,
   ReasoningEvent,
@@ -55,6 +57,7 @@ import {
   readCodexDelta,
   readCodexError,
   readCodexItem,
+  readCodexReview,
 } from "./codex"
 import { keepaliveAttemptOf, type KeepaliveAttempt } from "./keepalives"
 import { codexTurnUsageOf, type CodexTurnUsage } from "./codex-usage"
@@ -217,6 +220,11 @@ interface Internal {
    * their summary and their raw content, each part by its index.
    */
   codexReasoning: Map<string, { summary: string[]; content: string[] }>
+  /**
+   * Codex approval auto-reviews by the item they target, the latest of
+   * each: an item that arrives after its review shows it.
+   */
+  codexReviews: Map<string, CodexReview>
   /** The workspace's latest recorded failure, shown once a later change supersedes it. */
   failure: {
     seq: number
@@ -272,6 +280,7 @@ export const emptyTranscript: Transcript = {
     hideSynthetic: false,
     hiddenErrors: [],
     codexReasoning: new Map(),
+    codexReviews: new Map(),
     failure: null,
     firstSeqs: new Map(),
     requests: new Map(),
@@ -282,6 +291,14 @@ export const emptyTranscript: Transcript = {
 export const messageEventId = (clientMsgId: string) => `msg:${clientMsgId}`
 
 const toolEventId = (toolUseId: string) => `tool:${toolUseId}`
+
+/**
+ * The input a Codex approval's card shows from the item it was for: an MCP
+ * call's arguments (a Library upload's `{path, name}`), as circus's tool
+ * cards take them; nothing for other items, whose cards show the item.
+ */
+const approvedInput = (item: CodexItem): { input?: Record<string, unknown> } =>
+  item.type === "mcpToolCall" && isObject(item.arguments) ? { input: item.arguments as Record<string, unknown> } : {}
 
 /** Marks, in `Internal.uuids`, the tool call whose result a message carried. */
 const RESULT_OF = "result-of:"
@@ -539,6 +556,7 @@ class Builder {
       hideSynthetic: i.hideSynthetic,
       hiddenErrors: i.hiddenErrors,
       codexReasoning: new Map(i.codexReasoning),
+      codexReviews: new Map(i.codexReviews),
       failure: i.failure,
       firstSeqs: new Map(i.firstSeqs),
       requests: new Map(i.requests),
@@ -646,6 +664,22 @@ class Builder {
 
   private put(event: SessionEvent) {
     this.internal.byId.set(event.id, event)
+    this.changed = true
+  }
+
+  /** Puts `event` where the view event `id` is, in its place (its first seq and turn kept). */
+  private replace(id: string, event: SessionEvent) {
+    const { order, byId, firstSeqs, turnEvents } = this.internal
+    const at = order.indexOf(id)
+    if (at < 0) return this.add(event)
+    order[at] = event.id
+    byId.delete(id)
+    byId.set(event.id, event)
+    const first = firstSeqs.get(id)
+    firstSeqs.delete(id)
+    if (first !== undefined && !firstSeqs.has(event.id)) firstSeqs.set(event.id, first)
+    else this.noteSeq(event.id)
+    if (turnEvents.delete(id)) turnEvents.add(event.id)
     this.changed = true
   }
 
@@ -758,7 +792,7 @@ class Builder {
       case "approval_pending":
         return this.approvalPending(p, at, raw.tsUnixMs)
       case "approval_resolved":
-        return this.approvalResolved(p)
+        return this.approvalResolved(p, at)
       case "result":
         // The turn is over: nothing answers a tool call still running in it
         // (its result may have been too large for the view).
@@ -859,6 +893,8 @@ class Builder {
       case "codex_error":
         if (raw.seq > 0) this.codexError(p, raw.seq, at)
         return
+      case "codex_review":
+        return this.codexReview(p, at)
       default:
         // Progress, notices and kinds this view doesn't know.
         return
@@ -960,10 +996,56 @@ class Builder {
       case "compaction":
         this.add({ kind: "compaction", id, at, manual: false, preTokens: null, postTokens: null, summary: "", commandOutput: "" })
         return
-      case "item":
-        this.add({ kind: "codex_item", id, at, item: view.item, status: view.status })
+      case "item": {
+        // An item a Codex approval asked about: the approval's card shows it.
+        const call = this.get(toolEventId(view.itemId))
+        if (call?.kind === "tool_call" && call.approval) {
+          this.put({ ...call, ...approvedInput(view.item), codexItem: view.item })
+          if (this.get(id)) this.remove(new Set([id]))
+          return
+        }
+        this.add(this.reviewed({ kind: "codex_item", id, at, item: view.item, status: view.status }))
         return
+      }
     }
+  }
+
+  /**
+   * An approval auto-review started or ended: shown on the card of the item
+   * it targets, or as a note of its own while that item isn't in the view
+   * (it arrives once the command or change ran, or never, as for a network
+   * review, which has no target).
+   */
+  private codexReview(p: Json, at: string) {
+    const read = readCodexReview(p)
+    if (!read) return
+    const { targetItemId, review } = read
+    if (targetItemId) {
+      this.internal.codexReviews.set(targetItemId, review)
+      const item = this.get(codexEventId(targetItemId))
+      if (item?.kind === "codex_item") {
+        this.put({ ...item, review })
+        return
+      }
+    }
+    const id = `codex-review:${review.reviewId}`
+    const existing = this.get(id)
+    if (existing) this.put({ kind: "codex_review", id, at: existing.at, targetItemId, review })
+    else this.add({ kind: "codex_review", id, at, targetItemId, review })
+  }
+
+  /** A Codex item with the review that targets it, whose note it takes the place of. */
+  private reviewed(event: CodexItemEvent): CodexItemEvent {
+    const itemId = event.id.slice(codexEventId("").length)
+    const review = this.internal.codexReviews.get(itemId)
+    if (!review) return event
+    const notes = new Set<string>()
+    for (const id of this.internal.order) {
+      const e = this.get(id)
+      if (e?.kind === "codex_review" && e.targetItemId === itemId) notes.add(id)
+    }
+    this.remove(notes)
+    return { ...event, review }
   }
 
   /**
@@ -1005,7 +1087,7 @@ class Builder {
           this.put({ ...existing, item: { ...existing.item, output, ...(outputCut ? { outputCut } : {}) } })
         } else {
           const { output, cut } = appendOutputTail("", delta.delta)
-          this.addStreaming({
+          this.addStreaming(this.reviewed({
             kind: "codex_item",
             id,
             at,
@@ -1020,7 +1102,7 @@ class Builder {
               exitCode: null,
               durationMs: null,
             },
-          })
+          }))
         }
         return
     }
@@ -1483,7 +1565,13 @@ class Builder {
    */
   private questionAnswer(uuid: string, seq: number, at: string, content: unknown) {
     const id = uuid ? `answer:${uuid}` : `answer:${seq}`
-    if (this.get(id)) return
+    const anchored = this.get(id)
+    // The row its resolution added: it keeps its place, and takes the text Claude was sent.
+    if (anchored?.kind === "question_answer") {
+      this.put({ ...anchored, text: contentText(content) })
+      return
+    }
+    if (anchored) return
     const questionId = uuid ? this.internal.answerInputs.get(uuid) : undefined
     const question = questionId ? this.get(questionId) : undefined
     const answers = question?.kind === "question" && question.answers ? question.answers : null
@@ -1696,6 +1784,23 @@ class Builder {
     this.internal.denied.add(id)
     // Asked after its turn ended: it outlasts the turn too.
     if (!this.turnOpen) this.internal.approvalsAfterTurn.add(id)
+    // A Codex approval of an item already in the view (the worker declined
+    // it at once): the approval's card takes the item's place and shows it.
+    const codex = !event && toolUseId ? this.get(codexEventId(toolUseId)) : undefined
+    if (codex?.kind === "codex_item") {
+      this.replace(codex.id, {
+        kind: "tool_call",
+        id,
+        at: codex.at,
+        tool: str(p.tool),
+        input: { command: approval.display },
+        ...approvedInput(codex.item),
+        status: "awaiting_approval",
+        approval,
+        codexItem: codex.item,
+      })
+      return
+    }
     if (event?.kind === "tool_call") {
       if (event.approval?.decision) return
       this.put({ ...event, status: "awaiting_approval", error: undefined, approval })
@@ -1746,14 +1851,24 @@ class Builder {
     else this.add(question)
   }
 
-  private approvalResolved(p: Json) {
+  private approvalResolved(p: Json, at: string) {
     const id = this.internal.approvals.get(str(p.approval_id))
     const event = id ? this.get(id) : undefined
     if (event?.kind === "question") {
       if (p.state === "answered") {
-        this.put({ ...event, status: "answered", answers: parseAnswers(p.answers) })
+        const answers = parseAnswers(p.answers)
+        this.put({ ...event, status: "answered", answers })
         const inputId = str(p.input_id)
-        if (inputId) this.internal.answerInputs.set(inputId, event.id)
+        if (inputId) {
+          this.internal.answerInputs.set(inputId, event.id)
+          // The answer message, anchored here for both kinds: a Codex worker
+          // publishes no message for it, and Claude Code's later SDK message
+          // of the same input finds this row (see `questionAnswer`).
+          const answerId = `answer:${inputId}`
+          if (!this.get(answerId)) {
+            this.add({ kind: "question_answer", id: answerId, at, answers, text: answers.map(answerLine).join("\n") })
+          }
+        }
       } else if (p.state === "dismissed" || p.state === "superseded" || p.state === "expired") {
         this.put({ ...event, status: p.state })
       }

@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 func TestAgentPlacementUsesDeviceAndCodexBinding(t *testing.T) {
 	f := newFixture(t)
 	far := f.workers[0].Identity.ID
-	nearIndex := f.localCodexWorker("near")
+	nearIndex := f.localWorker("near")
 	near := f.workers[nearIndex].Identity.ID
 	farLink := f.dial(0, "far")
 	farEvents := f.attachWith(farLink, codexAttach())
@@ -49,11 +50,10 @@ func TestAgentPlacementUsesDeviceAndCodexBinding(t *testing.T) {
 		{name: "local uses the device machine", worker: near, provider: api.ID, effort: "low", local: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			parent := store.Session{UserID: f.user.ID, DefaultDeviceID: f.device.ID, Local: true, PinnedWorkerID: near}
 			ps, err := f.st.ListProviders(ctx, f.user.ID, ms(f))
 			must(t, err)
 			models := []sessions.AgentModel{{Kind: store.AgentCodex, Model: codexTestModel, Effort: tc.effort}}
-			got, err := f.svc.PreviewAgentPlacements(ctx, f.st, parent, ps, models, ms(f))
+			got, err := f.svc.PreviewSessionPlacements(ctx, f.st, f.user.ID, f.device.ID, ps, models, ms(f))
 			must(t, err)
 			if len(got) != 1 || got[0].WorkerID != tc.worker || got[0].ProviderID != tc.provider || got[0].Local != tc.local {
 				t.Fatalf("placement = %+v, want worker %s on %s with local %t", got, tc.worker, tc.provider, tc.local)
@@ -80,10 +80,9 @@ func TestAgentPlacementPreviewIgnoresCapacityWithoutSideEffects(t *testing.T) {
 	announced := len(f.bus.live())
 
 	ctx := t.Context()
-	parent := store.Session{UserID: f.user.ID, DefaultDeviceID: f.device.ID}
 	ps, err := f.st.ListProviders(ctx, f.user.ID, ms(f))
 	must(t, err)
-	got, err := f.svc.PreviewAgentPlacements(ctx, f.st, parent, ps, []sessions.AgentModel{{Kind: store.AgentClaudeCode, Model: "m"}}, ms(f))
+	got, err := f.svc.PreviewSessionPlacements(ctx, f.st, f.user.ID, f.device.ID, ps, []sessions.AgentModel{{Kind: store.AgentClaudeCode, Model: "m"}}, ms(f))
 	must(t, err)
 	if len(got) != 1 || got[0].ProviderID != preferred.ID || got[0].WorkerID != f.workers[0].Identity.ID {
 		t.Fatalf("preview lost the best provider when full: %+v", got)
@@ -107,49 +106,110 @@ func TestAgentPlacementPreviewIgnoresCapacityWithoutSideEffects(t *testing.T) {
 	}
 }
 
-func TestAgentPlacementAcrossQuotaStates(t *testing.T) {
+func TestSessionPlacementAcrossQuotaStates(t *testing.T) {
 	f := newFixture(t)
 	far := f.provider(f.cfg.Secrets, "remote", 0, 0)
-	nearIndex := f.localCodexWorker("local")
+	nearIndex, secondIndex := f.localWorker("local"), f.localWorker("local-second")
 	near := f.provider(f.cfg.Secrets, "local", 0, nearIndex)
+	second := f.provider(f.cfg.Secrets, "local-second", 0, secondIndex)
 	f.attach(f.dial(0, "far"), 1)
 	f.attach(f.dial(nearIndex, "near"), 1)
+	f.attach(f.dial(secondIndex, "second"), 1)
 	ctx := t.Context()
-	parent := store.Session{UserID: f.user.ID, DefaultDeviceID: f.device.ID}
 	models := []sessions.AgentModel{{Kind: store.AgentClaudeCode, Model: "m"}}
-	remoteReset, localReset := ms(f)+60_000, ms(f)+120_000
+	remote := sessions.SessionPlacement{ProviderID: far.ID, WorkerID: f.workers[0].Identity.ID}
+	local := sessions.SessionPlacement{ProviderID: near.ID, WorkerID: f.workers[nearIndex].Identity.ID, Local: true}
+	otherLocal := sessions.SessionPlacement{ProviderID: second.ID, WorkerID: f.workers[secondIndex].Identity.ID, Local: true}
+	window := func(use float64, reset time.Duration) store.UsageWindow {
+		return store.UsageWindow{Name: "five_hour", Utilization: use, ResetsAt: ms(f) + reset.Milliseconds()}
+	}
 
 	for _, tc := range []struct {
-		name             string
-		localUse, farUse float64
-		want             sessions.AgentPlacement
+		name              string
+		near, second, far store.UsageWindow
+		want              sessions.SessionPlacement
 	}{
 		{
-			name:     "local quota available",
-			localUse: 0.8, farUse: 0.1,
-			want: sessions.AgentPlacement{ProviderID: near.ID, WorkerID: f.workers[nearIndex].Identity.ID, Local: true},
+			name: "healthy local wins over better remote",
+			near: window(0.8, time.Hour), second: window(0.85, time.Hour), far: window(0.1, time.Hour),
+			want: local,
 		},
 		{
-			name:     "local exhausted with remote quota available",
-			localUse: 1, farUse: 0.1,
-			want: sessions.AgentPlacement{ProviderID: far.ID, WorkerID: f.workers[0].Identity.ID},
+			name: "healthy local wins over better unhealthy local",
+			near: window(0.85, time.Hour), second: window(0.75, 5*time.Hour), far: window(0.1, time.Hour),
+			want: otherLocal,
 		},
 		{
-			name:     "both exhausted with earlier remote reset",
-			localUse: 1, farUse: 1,
-			want: sessions.AgentPlacement{ProviderID: far.ID, ResetsAt: remoteReset, Local: true},
+			name: "free choice chooses remote",
+			near: window(0.85, time.Hour), second: window(0.85, 5*time.Hour), far: window(0.1, time.Hour),
+			want: remote,
+		},
+		{
+			name: "free choice chooses local",
+			near: window(0.85, time.Hour), second: window(0.9, time.Hour), far: window(0.95, time.Hour),
+			want: local,
+		},
+		{
+			name: "near reset ignored for local health",
+			near: window(0.85, 20*time.Minute), second: window(0.9, time.Hour), far: window(0.1, time.Hour),
+			want: local,
+		},
+		{
+			name: "hard exclusion still applies to near resets",
+			near: window(1, 20*time.Minute), second: window(1, time.Hour), far: window(0.1, time.Hour),
+			want: remote,
+		},
+		{
+			name: "all excluded with connected local workers",
+			near: window(1, time.Hour), second: window(1, time.Hour), far: window(1, 20*time.Minute),
+			want: sessions.SessionPlacement{ProviderID: far.ID, ResetsAt: ms(f) + (20 * time.Minute).Milliseconds(), Local: true},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f.putUsage(near.ID, store.UsageWindow{Name: "five_hour", Utilization: tc.localUse, ResetsAt: localReset})
-			f.putUsage(far.ID, store.UsageWindow{Name: "five_hour", Utilization: tc.farUse, ResetsAt: remoteReset})
+			f.putUsage(near.ID, tc.near)
+			f.putUsage(second.ID, tc.second)
+			f.putUsage(far.ID, tc.far)
 			ps, err := f.st.ListProviders(ctx, f.user.ID, ms(f))
 			must(t, err)
-			got, err := f.svc.PreviewAgentPlacements(ctx, f.st, parent, ps, models, ms(f))
+			got, err := f.svc.PreviewSessionPlacements(ctx, f.st, f.user.ID, f.device.ID, ps, models, ms(f))
 			must(t, err)
 			if len(got) != 1 || got[0] != tc.want {
 				t.Fatalf("placement = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
+}
+
+func TestSessionPlacementOfflineWorkerAndDevice(t *testing.T) {
+	var deviceOnline atomic.Bool
+	deviceOnline.Store(true)
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.DeviceAttached = func(string) bool { return deviceOnline.Load() }
+	})
+	far := f.provider(f.cfg.Secrets, "remote", 0, 0)
+	index := f.localWorker("local")
+	near := f.provider(f.cfg.Secrets, "local", 0, index)
+	f.attach(f.dial(0, "remote"), 1)
+	at := ms(f) + time.Hour.Milliseconds()
+	f.putUsage(far.ID, store.UsageWindow{Name: "five_hour", Utilization: 1, ResetsAt: at})
+	ctx := t.Context()
+	models := []sessions.AgentModel{{Kind: store.AgentClaudeCode, Model: "m"}}
+	check := func(want sessions.SessionPlacement) {
+		t.Helper()
+		ps, err := f.st.ListProviders(ctx, f.user.ID, ms(f))
+		must(t, err)
+		got, err := f.svc.PreviewSessionPlacements(ctx, f.st, f.user.ID, f.device.ID, ps, models, ms(f))
+		must(t, err)
+		if len(got) != 1 || got[0] != want {
+			t.Fatalf("placement = %+v, want %+v", got, want)
+		}
+	}
+	check(sessions.SessionPlacement{ProviderID: far.ID, ResetsAt: at})
+
+	// When the device is unavailable, only connected local workers are usable.
+	f.putUsage(far.ID, store.UsageWindow{Name: "five_hour", Utilization: 0.1, ResetsAt: at})
+	f.putUsage(near.ID, store.UsageWindow{Name: "five_hour", Utilization: 0.85, ResetsAt: at})
+	f.attach(f.dial(index, "local"), 1)
+	deviceOnline.Store(false)
+	check(sessions.SessionPlacement{ProviderID: near.ID, WorkerID: f.workers[index].Identity.ID, Local: true})
 }

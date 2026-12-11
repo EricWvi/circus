@@ -237,14 +237,13 @@ type SessionOps interface {
 	// one transaction. The project must belong to the user (ErrNotFound
 	// otherwise). A session with the same (ProjectID, ClientRequestID)
 	// returns its current row with Created false when the resolved
-	// LocationIndex, the requested worker (RequestedWorkerID), Model,
-	// Effort and PermissionMode match. Local main sessions require
-	// PinnedWorkerID, and PinDerived requires Local (ErrInvalid).
-	// Codex sessions start as agents without a pin.
+	// LocationIndex, PinnedWorkerID, Model, Effort, PermissionMode and Fast
+	// match the original request. Codex sessions have no pin. Codex agents use the
+	// default permission mode.
 	// ErrExists reports different creation settings or a unique-key conflict.
 	// Only a fresh session checks the cap (ErrLimit) and ownership of the
 	// default device and any pinned worker (ErrNotFound). Effort must be
-	// valid (ValidEffort) and a nonempty Model a model id (ValidModel),
+	// valid (ValidAgentEffort) and a nonempty Model a model id (ValidModel),
 	// else ErrInvalid; requiring a Model is the service's job.
 	// Title starts empty
 	// and LastActivityAt starts at CreatedAt. len(cwds) ≤ MaxSessionCwds.
@@ -579,7 +578,9 @@ type SessionOps interface {
 	// Each selection on a new user input also applies to the session and to
 	// its earlier user inputs awaiting their first take. Retries compare the
 	// originally submitted fields and leave delivery selections alone.
-	// With a live lease, a model its provider does not offer is ErrModelNotOffered.
+	// With a live lease, an unavailable model is ErrModelNotOffered and an
+	// unavailable Codex effort for that model is ErrEffortNotOffered.
+	// Codex can keep its current model and effort even if the report changes.
 	// The result carries the session and its lease, so the caller nudges
 	// the holder or offers the session. A new user-kind input also sets an
 	// empty title to DeriveSessionTitle(in.Text), when nonempty, in this

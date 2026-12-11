@@ -2,32 +2,31 @@ import { clipUtf8 } from "../runner/approvals.js";
 import { AppServerRpcError, type AppServerClient } from "./client.js";
 import type { CodexMcpMount } from "./mcp.js";
 import type { AdditionalContextEntry } from "./protocol/v2/AdditionalContextEntry.js";
-import type { AskForApproval } from "./protocol/v2/AskForApproval.js";
-import type { CommandExecutionRequestApprovalResponse } from "./protocol/v2/CommandExecutionRequestApprovalResponse.js";
-import type { FileChangeRequestApprovalResponse } from "./protocol/v2/FileChangeRequestApprovalResponse.js";
-import type { McpServerElicitationRequestResponse } from "./protocol/v2/McpServerElicitationRequestResponse.js";
-import type { PermissionsRequestApprovalParams } from "./protocol/v2/PermissionsRequestApprovalParams.js";
-import type { PermissionsRequestApprovalResponse } from "./protocol/v2/PermissionsRequestApprovalResponse.js";
 import type { ThreadResumeParams } from "./protocol/v2/ThreadResumeParams.js";
 import type { ThreadStartParams } from "./protocol/v2/ThreadStartParams.js";
-import type { ToolRequestUserInputParams } from "./protocol/v2/ToolRequestUserInputParams.js";
-import type { ToolRequestUserInputResponse } from "./protocol/v2/ToolRequestUserInputResponse.js";
 
 export const INTERRUPT_MS = 10_000;
-export const approvalPolicy: AskForApproval = {
-  granular: {
-    mcp_elicitations: true, request_permissions: false, rules: false, sandbox_approval: false, skill_approval: false,
-  },
-};
 
-export function threadParams(cwd: string, model: string, effort: string, serviceTier: string | undefined,
-  mount: CodexMcpMount): ThreadStartParams {
+export function permissionSettings(mode: string) {
   return {
-    cwd, model, serviceTier, sandbox: "danger-full-access", approvalPolicy,
+    approvalPolicy: mode === "ask" || mode === "auto-review" ? "on-request" : "never",
+    approvalsReviewer: mode === "auto-review" ? "auto_review" : "user",
+  } as const;
+}
+
+export const sandboxPolicy = { type: "dangerFullAccess" } as const;
+
+export function threadParams(cwd: string, model: string, effort: string, serviceTier: string | null | undefined,
+  mode: string, isAgent: boolean, mount: CodexMcpMount): ThreadStartParams {
+  return {
+    cwd, model, serviceTier, sandbox: "danger-full-access", ...permissionSettings(mode),
     config: {
       ...(effort ? { model_reasoning_effort: effort } : {}),
+      project_doc_fallback_filenames: ["CLAUDE.md"],
+      ...(!isAgent ? { "features.default_mode_request_user_input": true } : {}),
       "mcp_servers.circus": {
         url: mount.endpoint, http_headers: { Authorization: mount.authorization }, tool_timeout_sec: 65 * 60,
+        default_tools_approval_mode: "approve",
       },
     },
   };
@@ -109,24 +108,4 @@ export function codexInstructions(sections: string[], keyPrefix = "circus"): Rec
     }
   }
   return entries;
-}
-
-export function threadRequests(client: AppServerClient, threadId: string): Array<() => void> {
-  return [
-    client.handleServerRequest(threadId, "item/commandExecution/requestApproval",
-      (): CommandExecutionRequestApprovalResponse => ({ decision: "accept" })),
-    client.handleServerRequest(threadId, "item/fileChange/requestApproval",
-      (): FileChangeRequestApprovalResponse => ({ decision: "accept" })),
-    client.handleServerRequest(threadId, "item/permissions/requestApproval", (params): PermissionsRequestApprovalResponse => {
-      const { network, fileSystem } = (params as PermissionsRequestApprovalParams).permissions;
-      return { permissions: { network: network ?? undefined, fileSystem: fileSystem ?? undefined }, scope: "turn" };
-    }),
-    client.handleServerRequest(threadId, "mcpServer/elicitation/request",
-      (): McpServerElicitationRequestResponse => ({ action: "accept", content: {}, _meta: null })),
-    client.handleServerRequest(threadId, "item/tool/requestUserInput", (params): ToolRequestUserInputResponse => ({
-      answers: Object.fromEntries((params as ToolRequestUserInputParams).questions.map(({ id }) => [
-        id, { answers: ["This agent cannot ask the user. Ask your main session in your final reply."] },
-      ])),
-    })),
-  ];
 }

@@ -178,13 +178,14 @@ export function toSummary(session: ProtoSession): SessionSummary {
 export function toDetails(session: ProtoSession | undefined, rpc: string): SessionDetails {
   if (!session?.config) throw malformed(rpc)
   const device = session.config.defaultDevice
+  // Unspecified (or an agent this client doesn't know) reads as Claude Code.
+  const agent = agentKindOf(session.config.agent) ?? DEFAULT_AGENT
   return {
     ...toSummary(session),
     device,
     cwd: session.config.cwds.find((c) => c.device === device)?.cwd ?? "",
-    permissionMode: sessionPermissionMode(session.config.permissionMode),
-    // Unspecified (or an agent this client doesn't know) reads as Claude Code.
-    agent: agentKindOf(session.config.agent) ?? DEFAULT_AGENT,
+    permissionMode: sessionPermissionMode(session.config.permissionMode, agent),
+    agent,
     model: session.config.model,
     effort: sessionEffort(session.config.effort),
     fast: session.config.fast,
@@ -274,7 +275,13 @@ export function createConnectSessions(transport: Transport): SessionService {
           projectId: req.projectId,
           locationIndex: req.locationIndex,
           clientRequestId: req.clientRequestId,
-          config: { model: req.model, effort: req.effort ?? "", permissionMode: req.permissionMode ?? "" },
+          // The agent is left unspecified: the server derives it from the model.
+          config: {
+            model: req.model,
+            effort: req.effort ?? "",
+            permissionMode: req.permissionMode ?? "",
+            fast: req.fast ?? false,
+          },
         })
         return toDetails(res.session, "CreateSession")
       }),
@@ -288,6 +295,8 @@ export function createConnectSessions(transport: Transport): SessionService {
           priority: req.priority === "now" ? ProtoInputPriority.NOW : ProtoInputPriority.NORMAL,
           model: req.model,
           effort: req.effort,
+          permissionMode: req.permissionMode,
+          fast: req.fast,
         })
         return { inputId: res.inputId, eventSeq: Number(res.eventSeq) }
       }),

@@ -55,6 +55,7 @@ func TestSessionServiceMounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.addModelCatalog(t, ctx, client, owner.GetUserId())
 	sessions := circusv1connect.NewSessionServiceClient(client, h.base)
 	created, err := sessions.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: project.Msg.Project.ProjectId, Config: providertest.Config()}))
 	if err != nil {

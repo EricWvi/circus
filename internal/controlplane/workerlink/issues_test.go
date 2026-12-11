@@ -104,7 +104,7 @@ func issueAgent(t *testing.T, l *sessionLink, now int64, root string) (store.Ses
 		AgentInfo: store.AgentInfo{Preparing: true}, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	a := created.Session
-	must(t, l.st.FinishAgentPreparation(ctx, a, store.AgentInfo{Path: root}, "", false, false, now))
+	must(t, l.st.FinishAgentPreparation(ctx, a, store.AgentInfo{Path: root}, now))
 	lease, err := l.st.AcquireLease(ctx, store.LeaseRequest{SessionID: a.ID, WorkerID: mainLease.WorkerID, BootID: mainLease.BootID,
 		ConnID: mainLease.ConnID, Now: now, ExpiresAt: now + time.Minute.Milliseconds()})
 	must(t, err)

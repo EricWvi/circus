@@ -242,7 +242,8 @@ describe("an AskUserQuestion call", () => {
       answerMessage(12, "in-3"),
       answerMessage(13, "in-2"),
     ])
-    expect(replies(t)).toEqual([second, answers])
+    // Each answer row is anchored where its question was answered; the messages fill in their text.
+    expect(replies(t)).toEqual([answers, second])
   })
 
   it("doesn't give a later answer message the answers of one that never came", () => {
@@ -255,7 +256,8 @@ describe("an AskUserQuestion call", () => {
       answered(11, "ap-2", "in-3", second),
       answerMessage(12, "in-3"),
     ])
-    expect(replies(t)).toEqual([second])
+    // The first answers' row comes from their resolution, with its own answers only.
+    expect(replies(t)).toEqual([answers, second])
   })
 
   it("doesn't count an earlier turn's text as the failure of the turn the answers started", () => {

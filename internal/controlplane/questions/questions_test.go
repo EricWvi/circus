@@ -45,3 +45,52 @@ func TestAnswerText(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
+
+func TestCodexQuestions(t *testing.T) {
+	const input = `{"questions":[{"id":"color","header":"Color","question":"Which color?","isOther":true,"isSecret":false,"options":[{"label":"Blue","description":""},{"label":"Red","description":"Warm"}]},{"id":"title","header":"Title","question":"What title?","isOther":false,"isSecret":true,"options":null}]}`
+	qs, err := questions.ParseCodex(input)
+	if err != nil || len(qs) != 2 || len(qs[1].Options) != 0 || qs[0].MultiSelect {
+		t.Fatalf("parsed = %+v, %v", qs, err)
+	}
+	for _, invalid := range []string{
+		input + "{}", `{"questions":[]}`,
+		strings.Replace(input, `"id":"color",`, "", 1),
+		strings.Replace(input, `"header":"Color",`, "", 1),
+		strings.Replace(input, `"question":"Which color?",`, "", 1),
+		strings.Replace(input, `,"description":""`, "", 1),
+		strings.Replace(input, `{"label":"Red","description":"Warm"}`, strings.Repeat(`{"label":"Red","description":"Warm"},`, 4)+`{"label":"Red","description":"Warm"}`, 1),
+		strings.Replace(input, `"description":""`, `"description":"`+strings.Repeat("x", 32<<10)+`"`, 1),
+	} {
+		if _, err := questions.ParseCodex(invalid); err == nil {
+			t.Fatalf("invalid Codex input accepted (%d bytes)", len(invalid))
+		}
+	}
+	atLimit := strings.Repeat("é", questions.MaxQuestionBytes/2)
+	if _, err := questions.ParseCodex(strings.Replace(input, "Which color?", atLimit, 1)); err != nil {
+		t.Fatalf("question at byte limit: %v", err)
+	}
+	if _, err := questions.ParseCodex(strings.Replace(input, "Which color?", atLimit+"x", 1)); err == nil {
+		t.Fatal("question over byte limit accepted")
+	}
+
+	blue := &circusv1.QuestionAnswer{Question: "Which color?", Selected: []string{"Blue"}}
+	title := &circusv1.QuestionAnswer{Question: "What title?", Other: `A "quote"`}
+	for _, invalid := range [][]*circusv1.QuestionAnswer{
+		{blue}, {title, blue}, {blue, {Question: "What title?", Selected: []string{"title"}}},
+		{{Question: "Which color?", Selected: []string{"Blue", "Red"}}, title},
+		{{Question: "Which color?", Selected: []string{"Green"}}, title},
+		{blue, {Question: "What title?"}},
+	} {
+		if err := questions.CheckAnswers(qs, invalid); err == nil {
+			t.Fatalf("invalid answers accepted: %v", invalid)
+		}
+	}
+	answers := []*circusv1.QuestionAnswer{blue, title}
+	if err := questions.CheckAnswers(qs, answers); err != nil {
+		t.Fatal(err)
+	}
+	const want = `The user answered your questions: "Which color?" (id "color")="Blue", "What title?" (id "title")="A \"quote\"". Continue with these answers in mind.`
+	if got := questions.CodexAnswerText(qs, answers); got != want {
+		t.Fatalf("answer = %q, want %q", got, want)
+	}
+}

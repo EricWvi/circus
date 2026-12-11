@@ -1,6 +1,7 @@
 package coldstorage
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -116,4 +117,104 @@ func TestClearViewStructuredToolResults(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClearCodexRollout(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/codex-rollout.jsonl")
+	requireOK(t, err)
+	lines := strings.Split(strings.TrimSpace(string(fixture)), "\n")
+	for _, line := range lines {
+		got := checkCodexClear(t, []byte(line), clearCodexRollout)
+		var before, after struct {
+			Timestamp string
+			Type      string
+			Ordinal   int
+			Payload   map[string]json.RawMessage
+		}
+		requireOK(t, json.Unmarshal([]byte(line), &before))
+		requireOK(t, json.Unmarshal(got, &after))
+		if before.Timestamp != after.Timestamp || before.Type != after.Type || before.Ordinal != after.Ordinal {
+			t.Fatalf("lost rollout record metadata: %s", got)
+		}
+		for _, key := range []string{"type", "call_id", "id", "status", "command", "cwd", "query"} {
+			if string(after.Payload[key]) != string(before.Payload[key]) {
+				t.Fatalf("changed rollout payload %q: %s", key, got)
+			}
+		}
+		if bytes.HasPrefix(before.Payload["output"], []byte("[")) && !bytes.Equal(after.Payload["output"], clearedFunctionOutput) {
+			t.Fatalf("structured tool output lost its array shape: %s", got)
+		}
+		if string(before.Payload["type"]) == `"image_generation_call"` && string(after.Payload["result"]) != `""` {
+			t.Fatalf("the replayed image result still has a body: %s", got)
+		}
+		if string(before.Payload["type"]) == `"patch_apply_end"` {
+			var changes map[string]struct{ Type, Content string }
+			requireOK(t, json.Unmarshal(after.Payload["changes"], &changes))
+			if deleted := changes["/work/deleted.txt"]; deleted.Type != "delete" || deleted.Content != Placeholder {
+				t.Fatalf("cleared delete change lost its path, type or placeholder: %s", got)
+			}
+		}
+		if string(before.Payload["type"]) == `"tool_search_output"` && string(after.Payload["tools"]) != "[]" {
+			t.Fatalf("tool search did not keep a typed tools array: %s", got)
+		}
+	}
+	if _, invalid := clearCodexRollout([]byte(`{"type":`)); !invalid {
+		t.Fatal("malformed rollout line was not flagged")
+	}
+}
+
+func TestClearCodexView(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/codex-view.jsonl")
+	requireOK(t, err)
+	for _, line := range strings.Split(strings.TrimSpace(string(fixture)), "\n") {
+		var row struct {
+			Kind    string
+			Payload json.RawMessage
+		}
+		requireOK(t, json.Unmarshal([]byte(line), &row))
+		got := checkCodexClear(t, row.Payload, func(payload []byte) ([]byte, bool) {
+			return clearCodexView(payload, row.Kind)
+		})
+		var before, after map[string]json.RawMessage
+		requireOK(t, json.Unmarshal(row.Payload, &before))
+		requireOK(t, json.Unmarshal(got, &after))
+		for _, key := range []string{"id", "status", "command", "arguments", "query", "action"} {
+			if string(after[key]) != string(before[key]) {
+				t.Fatalf("changed view metadata %q: %s", key, got)
+			}
+		}
+		switch string(after["type"]) {
+		case `"mcpToolCall"`:
+			if string(before["result"]) != "null" && !strings.Contains(string(after["result"]), string(clearedMCPContent)) {
+				t.Fatalf("MCP content lost its text block shape: %s", got)
+			}
+			if string(before["error"]) != "null" && string(after["error"]) != `{"message":"`+Placeholder+`"}` {
+				t.Fatalf("MCP error lost its object shape: %s", got)
+			}
+		case `"fileChange"`:
+			if !strings.Contains(string(after["changes"]), `"movePath":"/work/moved"`) {
+				t.Fatalf("lost patch path: %s", got)
+			}
+		}
+	}
+}
+
+func checkCodexClear(t *testing.T, raw []byte, clear func([]byte) ([]byte, bool)) []byte {
+	t.Helper()
+	got, invalid := clear(raw)
+	switch {
+	case invalid || !json.Valid(got):
+		t.Fatalf("clear produced invalid JSON: %s", got)
+	case strings.Contains(string(got), "SENSITIVE_"):
+		t.Fatalf("tool output survived: %s", got)
+	case !strings.Contains(string(raw), "SENSITIVE_") && string(got) != string(raw):
+		t.Fatalf("changed a record without tool output: %s", got)
+	case strings.Contains(string(raw), "SENSITIVE_") && !strings.Contains(string(got), Placeholder) &&
+		!strings.Contains(string(got), `"tools":[]`) && !strings.Contains(string(got), `"result":""`):
+		t.Fatalf("cleared output without a placeholder: %s", got)
+	}
+	if again, invalid := clear(got); invalid || string(again) != string(got) {
+		t.Fatalf("second clear changed %s to %s", got, again)
+	}
+	return got
 }

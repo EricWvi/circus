@@ -97,8 +97,12 @@ func (o *memoryObjects) PublishObject(ctx context.Context, key store.LibraryObje
 
 const fixtureTime = int64(1_700_000_000_000)
 
-func newColdFixture(t *testing.T) (*Manager, *sqlite.DB, *sql.DB, *memoryObjects) {
+func newColdFixture(t *testing.T, kind ...store.AgentKind) (*Manager, *sqlite.DB, *sql.DB, *memoryObjects) {
 	t.Helper()
+	agent := store.AgentClaudeCode
+	if len(kind) > 0 {
+		agent = kind[0]
+	}
 	ctx := t.Context()
 	path := sqlitetest.Path(t)
 	st, err := sqlite.Open(ctx, path, sqlite.Options{})
@@ -112,7 +116,7 @@ func newColdFixture(t *testing.T) (*Manager, *sqlite.DB, *sql.DB, *memoryObjects
 	_, err = st.CreateProject(ctx, store.Project{ID: "p", UserID: "u", Name: "Project", CreatedAt: fixtureTime, UpdatedAt: fixtureTime})
 	requireOK(t, err)
 	_, err = st.CreateSession(ctx, store.Session{ID: "s", UserID: "u", ProjectID: "p", ClientRequestID: "s",
-		DefaultDeviceID: "d", ClaudeSessionID: "s", CreatedAt: fixtureTime}, nil, 10)
+		DefaultDeviceID: "d", ClaudeSessionID: "s", CreatedAt: fixtureTime, Agent: agent}, nil, 10)
 	requireOK(t, err)
 	o := &memoryObjects{st: st, dir: t.TempDir(), data: make(map[store.LibraryObjectKey][]byte)}
 	m := New(st, o, Config{PackAfter: time.Second, ClearAfter: 2 * time.Second}, func() time.Time {
@@ -121,8 +125,12 @@ func newColdFixture(t *testing.T) (*Manager, *sqlite.DB, *sql.DB, *memoryObjects
 	return m, st, raw, o
 }
 
-func seedColdTranscript(t *testing.T, m *Manager, raw *sql.DB, data []byte, count int) {
+func seedColdTranscript(t *testing.T, m *Manager, raw *sql.DB, data []byte, count int, subpaths ...string) {
 	t.Helper()
+	var subpath string
+	if len(subpaths) > 0 {
+		subpath = subpaths[0]
+	}
 	ctx := t.Context()
 	charge := store.TranscriptCharge(store.TranscriptEntry{JSON: data})
 	tx, err := raw.BeginTx(ctx, nil)
@@ -133,9 +141,9 @@ func seedColdTranscript(t *testing.T, m *Manager, raw *sql.DB, data []byte, coun
 		_, err := tx.ExecContext(ctx, query, args...)
 		requireOK(t, err)
 	}
-	exec(`INSERT INTO transcript_subpaths (session_id, subpath, last_seq, bytes) VALUES ('s','',?,?)`, count, int64(count)*charge)
+	exec(`INSERT INTO transcript_subpaths (session_id, subpath, last_seq, bytes) VALUES ('s',?,?,?)`, subpath, count, int64(count)*charge)
 	for i := 1; i <= count; i++ {
-		exec(`INSERT INTO transcript_entries (session_id, subpath, seq, entry, bytes, epoch) VALUES ('s','',?,?,?,1)`, i, data, charge)
+		exec(`INSERT INTO transcript_entries (session_id, subpath, seq, entry, bytes, epoch) VALUES ('s',?,?,?,?,1)`, subpath, i, data, charge)
 	}
 	exec(`UPDATE sessions SET transcript_bytes = ? WHERE session_id = 's'`, int64(count)*charge)
 	exec(`UPDATE users SET transcript_bytes = ? WHERE id = 'u'`, int64(count)*charge)
@@ -428,6 +436,40 @@ func TestClearViewWritesBoundedBatches(t *testing.T) {
 	requireOK(t, err)
 	if result != (DailyResult{}) || s.StorageStage != store.StorageCleared || recording.calls < 2 || s.ViewBytes > 48*256 {
 		t.Fatalf("large view was not rewritten in batches: result=%+v stage=%s charge=%d batches=%d", result, s.StorageStage, s.ViewBytes, recording.calls)
+	}
+}
+
+func TestColdStorageClearsCodexPackAndView(t *testing.T) {
+	m, st, db, _ := newColdFixture(t, store.AgentCodex)
+	ctx := t.Context()
+	rollout, err := os.ReadFile("testdata/codex-rollout.jsonl")
+	requireOK(t, err)
+	line, _, _ := bytes.Cut(rollout, []byte("\n"))
+	_, err = st.AppendEvents(ctx, "s", nil, []store.EventInput{{
+		At: fixtureTime, Kind: store.EventKindCodexItem, Format: "codex",
+		Payload: []byte(`{"type":"commandExecution","id":"call_1","aggregatedOutput":"SENSITIVE_STDOUT"}`),
+	}}, store.DefaultMaxViewBytes)
+	requireOK(t, err)
+	seedColdTranscript(t, m, db, line, 1, codexRolloutSubpath)
+
+	_, err = m.RunDaily(ctx, func(string) bool { return false })
+	requireOK(t, err)
+	session, err := st.GetSession(ctx, "s", m.now().UnixMilli())
+	requireOK(t, err)
+	if session.StorageStage != store.StorageCleared {
+		t.Fatalf("Codex pack stage = %s", session.StorageStage)
+	}
+	requireOK(t, m.restore(ctx, queueColdRestore(t, st)))
+	entries, err := st.ReadPackEntries(ctx, "s", store.TranscriptPageRequest{Subpath: codexRolloutSubpath, Limit: 1, MaxBytes: store.MaxTranscriptPageBytes})
+	requireOK(t, err)
+	if len(entries) != 1 || !bytes.Contains(entries[0].JSON, []byte(Placeholder)) || bytes.Contains(entries[0].JSON, []byte("SENSITIVE_")) {
+		t.Fatalf("restored rollout = %+v", entries)
+	}
+	events, err := st.ReadEvents(ctx, store.EventFilter{SessionID: "s", Limit: 10, MaxBytes: store.MaxTranscriptPageBytes})
+	requireOK(t, err)
+	const want = `{"aggregatedOutput":"` + Placeholder + `","id":"call_1","type":"commandExecution"}`
+	if len(events.Events) != 1 || string(events.Events[0].Payload) != want {
+		t.Fatalf("cleared Codex view = %+v", events.Events)
 	}
 }
 

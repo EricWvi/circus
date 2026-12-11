@@ -6,83 +6,49 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// testSessionLocal: local mode and a derived pin are stored with the
-// session, validated, and the client's own request (RequestedWorkerID), not
-// the derived pin, decides whether a repeat matches.
+// testSessionLocal verifies that a replay preserves the original mode and
+// compares explicit pins with the original request.
 func testSessionLocal(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
 
-	for _, tc := range []struct {
-		name   string
-		change func(*store.Session)
-	}{
-		{"local without a pin", func(s *store.Session) { s.Local = true }},
-		{"derived pin of a remote session", func(s *store.Session) { s.PinnedWorkerID, s.PinDerived = "w1", true }},
-		{"derived pin without a worker", func(s *store.Session) { s.Local, s.PinDerived = true, true }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bad := newSession("bad", f)
-			tc.change(&bad)
-			mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 8)), store.ErrInvalid)
-		})
-	}
-
-	derived := newSession("derived", f)
-	derived.PinnedWorkerID, derived.Local, derived.PinDerived = "w1", true, true
-	created, err := s.CreateSession(ctx, derived, nil, 8)
+	local := newSession("local", f)
+	local.Local = true
+	created, err := s.CreateSession(ctx, local, nil, 8)
 	must(t, err)
-	stored := getSession(t, s, "derived")
-	mustEqual(t, "derived stored", []any{created.Created, stored.Local, stored.PinDerived, stored.PinnedWorkerID, stored.RequestedWorkerID()},
-		[]any{true, true, true, "w1", ""})
-	mustEqual(t, "derived matches no requested worker", stored.MatchesCreate(nil, "", stored.Model, stored.Effort, stored.PermissionMode), true)
-	mustEqual(t, "derived does not match its derived pin", stored.MatchesCreate(nil, "w1", stored.Model, stored.Effort, stored.PermissionMode), false)
+	stored := getSession(t, s, "local")
+	mustEqual(t, "unpinned local", []any{created.Created, stored.Local, stored.PinnedWorkerID}, []any{true, true, ""})
 
-	// A repeat compares the requested worker: one that again derives
-	// another pin (or none) matches, one naming a worker does not.
-	for _, tc := range []struct {
-		name  string
-		retry func(*store.Session)
-		ok    bool
-	}{
-		{"no worker now", func(s *store.Session) { s.PinnedWorkerID, s.Local, s.PinDerived = "", false, false }, true},
-		{"another derived worker", func(s *store.Session) { s.PinnedWorkerID = "w2" }, true},
-		{"the derived worker requested", func(s *store.Session) { s.PinDerived = false }, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			retry := derived
-			retry.ID, retry.ClaudeSessionID = "retry", "claude-retry"
-			tc.retry(&retry)
-			got, err := s.CreateSession(ctx, retry, nil, 8)
-			if !tc.ok {
-				mustIs(t, err, store.ErrExists)
-				return
-			}
-			must(t, err)
-			mustEqual(t, "repeat", got, store.SessionCreated{Session: stored})
-		})
-	}
+	retry := local
+	retry.ID, retry.ClaudeSessionID, retry.Local = "retry", "claude-retry", false
+	got, err := s.CreateSession(ctx, retry, nil, 8)
+	must(t, err)
+	mustEqual(t, "replay preserves mode", got, store.SessionCreated{Session: stored})
+	retry.PinnedWorkerID = "w1"
+	mustIs(t, errOf(s.CreateSession(ctx, retry, nil, 8)), store.ErrExists)
+
+	addWorker(t, s, "w2", f.user.ID)
+	mustIs(t, errOf(s.AcquireLease(ctx, leaseReq(local.ID, "w2", "b2", "c2", t0))), store.ErrProviderUnavailable)
+	acquire(t, s, local.ID, f.worker.ID, "b1", t0)
 
 	requested := newSession("requested", f)
 	requested.PinnedWorkerID, requested.Local = "w1", true
 	must(t, errOf(s.CreateSession(ctx, requested, nil, 8)))
 	stored = getSession(t, s, "requested")
-	mustEqual(t, "requested stored", []any{stored.Local, stored.PinDerived, stored.PinnedWorkerID, stored.RequestedWorkerID()},
-		[]any{true, false, "w1", "w1"})
+	mustEqual(t, "explicit pin", []any{stored.Local, stored.PinnedWorkerID}, []any{true, "w1"})
+	mustEqual(t, "matching pin", stored.MatchesCreate(nil, "w1", stored.Model, stored.Effort, stored.PermissionMode, stored.Fast), true)
+	mustEqual(t, "missing pin", stored.MatchesCreate(nil, "", stored.Model, stored.Effort, stored.PermissionMode, stored.Fast), false)
+
 	remote := newSession("remote", f)
 	must(t, errOf(s.CreateSession(ctx, remote, nil, 8)))
-	stored = getSession(t, s, "remote")
-	mustEqual(t, "remote stored", []any{stored.Local, stored.PinDerived, stored.PinnedWorkerID}, []any{false, false, ""})
-
-	// Lists carry the flags too.
 	page, err := s.ListSessions(ctx, store.SessionFilter{Now: t0, UserID: f.user.ID, Limit: 8})
 	must(t, err)
-	local := map[string]bool{}
+	modes := map[string]bool{}
 	for _, p := range page {
-		local[p.ID] = p.Local
+		modes[p.ID] = p.Local
 	}
-	mustEqual(t, "listed local", local, map[string]bool{"derived": true, "requested": true, "remote": false})
+	mustEqual(t, "listed local", modes, map[string]bool{"local": true, "requested": true, "remote": false})
 }
 
 // testMachineWorkers: the user's live workers with an unrevoked credential on

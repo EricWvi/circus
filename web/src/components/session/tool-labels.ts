@@ -6,6 +6,7 @@ import type { TFunction } from "i18next"
 import { agentToolOf } from "@/lib/agent-sessions"
 import { peerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
+import { circusToolCall, isCodexApproval, mcpApprovalTool } from "@/lib/session-events/codex"
 import type { CodexItem, ToolCallEvent } from "@/lib/types"
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
@@ -17,13 +18,22 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "")
  * other tools, and when those have nothing to say, what the call's card
  * header shows.
  */
-export function singleCallLabel(item: ToolGroupItem, t: TFunction): { text: string; full: string } | null {
+export function singleCallLabel(item: ToolGroupItem, t: TFunction, codex = false): { text: string; full: string } | null {
   if (item.kind === "codex_item") {
+    // A call of circus's own tools is labelled as a Claude Code session's.
+    const circus = circusToolCall(item)
+    if (circus) return singleCallLabel(circus, t)
     const text = codexItemTitle(item.item, t)
     const full = item.item.type === "commandExecution" && item.item.command ? item.item.command : text
     return { text, full }
   }
   if (item.kind !== "tool_call") return null
+  // A Codex session's approval: the item it was for, else what the request covered.
+  if (codex && isCodexApproval(item)) {
+    if (item.codexItem) return singleCallLabel({ kind: "codex_item", id: item.id, at: item.at, item: item.codexItem, status: "declined" }, t)
+    const text = codexApprovalTitle(item, t)
+    return { text, full: item.approval?.display || text }
+  }
   const { tool, input } = item
   const agent = agentToolLabel(item, t)
   if (agent) return { text: agent, full: agent }
@@ -173,4 +183,28 @@ export function codexItemTitle(item: CodexItem, t: TFunction): string {
     case "plan":
       return t("session.codex.plan")
   }
+}
+
+/** The lines of a Codex approval's display (a file change's paths), trimmed, without empty ones. */
+export const approvalDisplayLines = (display: string) =>
+  display
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+
+/** What a decided Codex approval's card is called when its item isn't in the view. */
+export function codexApprovalTitle(event: Pick<ToolCallEvent, "tool" | "approval">, t: TFunction): string {
+  const display = event.approval?.display ?? ""
+  switch (event.tool) {
+    case "commandExecution":
+      return display.split("\n")[0]?.trim() || event.tool
+    case "fileChange": {
+      const paths = approvalDisplayLines(display)
+      return paths.length === 1 ? t("session.codex.fileChange.one", { path: paths[0] }) : t("session.codex.approval.fileChangeTitle")
+    }
+    case "permissions":
+      return t("session.codex.approval.permissionsTitle")
+  }
+  const mcp = mcpApprovalTool(event.tool)
+  return mcp ? `${mcp.server} · ${mcp.tool}` : event.tool
 }

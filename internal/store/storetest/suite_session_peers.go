@@ -54,6 +54,10 @@ func testSessionCLIAlive(t *testing.T, b Backend) {
 	}))
 	req = leaseReq("keepalive", "w1", "current-boot", "keepalive-conn", t0+12)
 	req.KeepaliveOnly = true
+	provider := getProvider(t, s, f.user.ID, baseProvider, t0+12)
+	reportModels(t, s, provider, "w1", "different-model")
+	mustIs(t, errOf(s.AcquireLease(ctx, req)), store.ErrModelNotOffered)
+	reportModels(t, s, provider, "w1", "model")
 	keepalive, err := s.AcquireLease(ctx, req)
 	must(t, err)
 	mustEqual(t, "keeps only the CLI", keepalive.Lease.KeepaliveOnly, true)

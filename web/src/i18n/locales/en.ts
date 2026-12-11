@@ -938,6 +938,11 @@ export const en = {
     model: "Model",
     effort: "Effort",
     unavailable: "Not offered now",
+    // The agent kinds the new session's models are grouped under.
+    kinds: {
+      claude_code: "Claude Code",
+      codex: "Codex",
+    },
     efforts: {
       default: "Default",
       none: "None",
@@ -951,8 +956,8 @@ export const en = {
     },
     noModels: "No model",
     noModelsHint:
-      "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on <devices>Devices</devices>.",
-    noModelsReason: "No model to run it with. On Devices, install Claude Code on a worker and choose its provider first.",
+      "No worker that can run sessions here has Claude Code or Codex installed with a provider chosen. Set one up on <devices>Devices</devices>.",
+    noModelsReason: "No model to run it with. On Devices, install Claude Code or Codex on a worker and choose its provider first.",
     offlineHint: "The workers that can run sessions here are offline. Their models show once one of them connects.",
     reportingHint: "The workers that can run sessions here are reporting their models. They show in a moment.",
     leaseOfflineHint: "The worker running this session is offline. Its models show once it reconnects.",
@@ -970,6 +975,9 @@ export const en = {
   permissionMode: {
     label: "Permission mode",
     choose: "Permission mode for the new session",
+    chooseSession: "Permission mode of the session",
+    // A Codex session's mode changes with the next message.
+    nextTurnNote: "A change is sent with your next message and applies from the next turn.",
     startModeLabel: "Permission mode the session started with: {{mode}}",
     startModeNote:
       "Claude can switch modes during the session; this shows the mode it started with.",
@@ -997,6 +1005,34 @@ export const en = {
           "Tool calls run without asking; only deny rules and hooks in your Claude Code settings still stop them. Use it only where nothing can do harm.",
       },
     },
+    // Codex's own modes. Files and the network are open in all of them;
+    // they decide who answers what Codex asks about.
+    codexModes: {
+      fullAccess: {
+        name: "Full access",
+        description: "Codex reads, writes and runs commands with unrestricted file and network access, and never asks.",
+      },
+      ask: {
+        name: "Ask for approval",
+        description:
+          "File and network access stay unrestricted; commands Codex's rules flag as risky come to you for approval.",
+      },
+      autoReview: {
+        name: "Approve for me",
+        description:
+          "File and network access stay unrestricted; Codex's reviewer decides on what it would otherwise ask you about, and its verdict shows on the tool card.",
+      },
+    },
+  },
+
+  // Codex's fast mode, in a new session's options and a Codex session's composer.
+  fastMode: {
+    name: "Fast",
+    label: "Fast mode",
+    on: "Fast mode is on",
+    off: "Fast mode is off",
+    description: "Codex asks for the priority service tier, for faster replies.",
+    nextTurnNote: "A change is sent with your next message and applies from the next turn.",
   },
 
   session: {
@@ -1106,6 +1142,45 @@ export const en = {
       // {{message}} is Codex's own, not translated.
       retrying: "Codex hit an error and is retrying: {{message}}",
       retryingNoMessage: "Codex hit an error and is retrying.",
+      // Codex's reviewer (auto-review mode) on what Codex would have asked about.
+      review: {
+        status: {
+          in_progress: "Auto-review in progress",
+          approved: "Auto-review approved",
+          denied: "Auto-review denied",
+          timed_out: "Auto-review timed out",
+          aborted: "Auto-review stopped",
+          unknown: "Auto-review",
+        },
+        risk: {
+          low: "Low risk",
+          medium: "Medium risk",
+          high: "High risk",
+          critical: "Critical risk",
+        },
+        rationale: "Reviewer's reasoning",
+        // A review whose tool card isn't shown.
+        command: "A command: {{action}}",
+        applyPatch: "File changes: {{action}}",
+        networkAccess: "Network access to {{action}}",
+        mcpToolCall: "An MCP tool call: {{action}}",
+        requestPermissions: "More permissions: {{action}}",
+        noAction: "An action Codex wanted to take",
+      },
+      // A Codex approval (ask mode): the worker declined the request and
+      // Codex waits for the user; an approval lets it run once on retry.
+      approval: {
+        command: "Run this command on {{device}}?",
+        fileChange: "Change these files on {{device}}?",
+        permissions: "Give Codex these permissions on {{device}}?",
+        noReason: "Codex asks about this one in Ask for approval mode.",
+        retryNote: "Codex stopped and waits for you. If you approve, it retries and this runs once.",
+        files: "Files",
+        permissionsLabel: "Permissions",
+        // Card titles once decided, when the item itself isn't in the view.
+        permissionsTitle: "Permissions",
+        fileChangeTitle: "File changes",
+      },
     },
     // The session's name beside its title.
     name: {
@@ -1409,6 +1484,7 @@ export const en = {
     working: "Working",
     scrollToLatest: "Scroll to the latest message",
     promptPlaceholder: "Message Claude (Shift+Enter for a new line)",
+    codexPromptPlaceholder: "Message Codex (Shift+Enter for a new line)",
     uploadFiles: "Upload files",
     // Files attached to a message: uploaded to the Library, or chosen there.
     attachments: {
@@ -1453,6 +1529,10 @@ export const en = {
     question: {
       title_one: "Claude has a question",
       title_other: "Claude has {{count}} questions",
+      codexTitle_one: "Codex has a question",
+      codexTitle_other: "Codex has {{count}} questions",
+      // A question without options: only the user's own answer.
+      answerPlaceholder: "Your answer",
       chooseAny: "Choose any",
       other: "Other",
       otherPlaceholder: "Your own answer",

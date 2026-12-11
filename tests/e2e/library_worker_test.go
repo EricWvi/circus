@@ -42,11 +42,17 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		Name: "Library transfer", Locations: []*pb.Project_Location{{Device: "desk", Path: cwd}},
 	}))
 	must(t, err)
-	s := openFakeSession(t, sessions, project.Msg.GetProject().GetProjectId())
-	link, err := sessionclient.Dial(s.ctx, sessionclient.Options{URL: h.base, Token: h.worker.Token,
+	// CreateSession needs a model report, so the worker attaches and
+	// reports its models before the session is created.
+	linkCtx := t.Context()
+	link, err := sessionclient.Dial(linkCtx, sessionclient.Options{URL: h.base, Token: h.worker.Token,
 		PrincipalID: h.worker.PrincipalID, BootID: uuid.Must(uuid.NewV7()).String()})
 	must(t, err)
 	defer link.Close()
+	offers, err := link.Attach(linkCtx, &pb.Attach{MaxSessions: 1, Agents: sessionclient.ClaudeInstalled()})
+	must(t, err)
+	reportScriptedModels(t, linkCtx, link, offers, h.providerID, providertest.Model)
+	s := openFakeSession(t, sessions, project.Msg.GetProject().GetProjectId())
 
 	epoch := uint64(1)
 	request := func(r *pb.LibraryRequest) *pb.LibraryReply {
@@ -63,9 +69,6 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		t.Fatalf("without lease: %v", reply)
 	}
 	s.send("Read and upload Library items", pb.InputPriority_INPUT_PRIORITY_NORMAL)
-	offers, err := link.Attach(s.ctx, &pb.Attach{MaxSessions: 1, Agents: sessionclient.ClaudeInstalled()})
-	must(t, err)
-	reportScriptedModels(t, s.ctx, link, offers, h.providerID, providertest.Model)
 	event, err := offers.Next(s.ctx)
 	must(t, err)
 	if event.GetOffer().GetSessionId() != s.id {

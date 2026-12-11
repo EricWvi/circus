@@ -46,7 +46,9 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
  * it. It opens a card with the model the CLI runs, the context in tokens,
  * the account's usage and the cache with its keepalive switch. Opening it
  * reads the session and the providers again: which provider the session's
- * lease uses isn't pushed live.
+ * lease uses isn't pushed live. A session without keepalive (Codex: it is
+ * for Claude Code's prompt cache only) shows neither the countdown nor the
+ * cache, and its card has no compaction point when its agent reports none.
  */
 export function ContextRing({
   sessionId,
@@ -56,6 +58,7 @@ export function ContextRing({
   leaseProviderId,
   cache,
   archived,
+  keepalive: keepsAlive = true,
   serverNow = estimatedServerNow,
 }: {
   sessionId: string
@@ -70,6 +73,8 @@ export function ContextRing({
   cache: CacheStatus
   /** Archived sessions are not kept alive: the switch is disabled. */
   archived: boolean
+  /** False: the session has no prompt-cache keepalive (a Codex session): no countdown, no cache card. */
+  keepalive?: boolean
   /** The server's clock, which the cache's times are on (tests set it). */
   serverNow?: () => number
 }) {
@@ -81,7 +86,7 @@ export function ContextRing({
   // The switch as asked, until the server answers.
   const status = keepalive.asked === null ? cache : { ...cache, keepalive: keepalive.asked }
   const now = useCountdownClock(status, serverNow)
-  const countdown = cacheCountdown(status, now)
+  const countdown: Countdown = keepsAlive ? cacheCountdown(status, now) : { kind: "none" }
   const percent = contextPercent(context)
   const ring = t("session.context.ring", { percent })
   const cacheText = countdownLabel(countdown, t)
@@ -131,13 +136,15 @@ export function ContextRing({
           leaseProviderId={leaseProviderId}
           providers={providers.data ?? []}
         />
-        <CacheCard
-          status={status}
-          now={now}
-          archived={archived}
-          error={keepalive.error}
-          onKeepaliveChange={(on) => keepalive.set(on, status.keepalive)}
-        />
+        {keepsAlive && (
+          <CacheCard
+            status={status}
+            now={now}
+            archived={archived}
+            error={keepalive.error}
+            onKeepaliveChange={(on) => keepalive.set(on, status.keepalive)}
+          />
+        )}
       </PopoverContent>
     </Popover>
   )

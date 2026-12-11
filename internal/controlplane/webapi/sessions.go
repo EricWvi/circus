@@ -293,20 +293,8 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, invalidField("config.cwds", "the working directory comes from the project location")
 	case checkSessionModel(cfg.GetModel()) != "":
 		return nil, invalidField("config.model", checkSessionModel(cfg.GetModel()))
-	case !store.ValidEffort(cfg.GetEffort()):
-		return nil, invalidField("config.effort", effortProblem)
-	case cfg.GetFast():
-		return nil, invalidField("config.fast", "fast mode is only available when creating an agent")
-	case len(cfg.GetPermissionMode()) > store.MaxIDBytes:
-		return nil, invalidField("config.permission_mode", "permission mode is longer than 128 bytes")
-	case cfg.GetPermissionMode() == "plan":
-		// Its ExitPlanMode is disallowed until plan approval exists: the
-		// session could never leave plan mode.
-		return nil, invalidField("config.permission_mode", "plan mode is not supported")
 	case cfg.GetLocal():
 		return nil, invalidField("config.local", "local mode is decided by the server")
-	case cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE:
-		return nil, invalidField("config.agent", "unknown agent")
 	case len(m.GetPinnedWorkerId()) > store.MaxIDBytes:
 		return nil, invalidField("pinned_worker_id", "worker id is too long")
 	}
@@ -331,8 +319,8 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		old, err := tx.GetSessionByClientRequestID(ctx, p.ID, m.GetClientRequestId(), s.scheduler.Now().UnixMilli())
 		switch {
 		case err == nil:
-			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetEffort(), cfg.GetPermissionMode()) ||
-				old.Agent != sessionAgent(cfg) {
+			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetEffort(), cfg.GetPermissionMode(), cfg.GetFast()) ||
+				(cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(old.Agent)) {
 				return fieldError(connect.CodeAlreadyExists, "client_request_id", requestConflict)
 			}
 			out, err = s.fullSession(ctx, tx, old)
@@ -362,10 +350,41 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if err != nil || device.DeletedAt != 0 || device.UserID != u.ID {
 			return fieldError(connect.CodeFailedPrecondition, "location_index", "the location's device is not one of your devices")
 		}
-		agent := sessionAgent(cfg)
-		pin, local, derived, err := placeSession(ctx, tx, u.ID, m.GetPinnedWorkerId(), device, agent, cfg.GetModel(), cfg.GetEffort(), now)
+		ps, err := tx.ListProviders(ctx, u.ID, now)
 		if err != nil {
 			return err
+		}
+		models := agentModelReports(ps, nil)
+		agent := modelKind(models, cfg.GetModel())
+		switch {
+		case agent == "":
+			return invalidField("config.model", "no worker has reported this model")
+		case cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(agent):
+			return invalidField("config.agent", "the agent does not match the model")
+		case !modelEffortAvailable(models, agent, cfg.GetModel(), cfg.GetEffort()):
+			return invalidField("config.effort", "effort is unavailable for this model")
+		case cfg.GetFast() && agent != store.AgentCodex:
+			return invalidField("config.fast", "fast mode for main sessions requires Codex")
+		case agent == store.AgentCodex && m.GetPinnedWorkerId() != "":
+			return invalidField("pinned_worker_id", "Codex sessions cannot pin a worker")
+		}
+		if problem := checkPermissionMode(agent, cfg.GetPermissionMode()); problem != "" {
+			return invalidField("config.permission_mode", problem)
+		}
+		pin := m.GetPinnedWorkerId()
+		var local bool
+		if pin != "" {
+			local, err = pinnedWorkerLocal(ctx, tx, pin, device)
+			if err != nil {
+				return err
+			}
+		} else {
+			placements, err := s.scheduler.PreviewSessionPlacements(ctx, tx, u.ID, l.DeviceID, ps,
+				[]sessions.AgentModel{{Kind: agent, Model: cfg.GetModel(), Effort: cfg.GetEffort()}}, now)
+			if err != nil {
+				return err
+			}
+			local = placements[0].Local
 		}
 		id, err := newID()
 		if err != nil {
@@ -394,7 +413,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
 			DefaultDeviceID: l.DeviceID, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
-			PinnedWorkerID: pin, PinDerived: derived, Local: local, Agent: agent,
+			PinnedWorkerID: pin, Local: local, Agent: agent, Fast: cfg.GetFast(),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
 		cwds := []store.SessionCwd{{DeviceID: l.DeviceID, Cwd: cwd, UpdatedAt: now}}
@@ -474,53 +493,16 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 	return connect.NewResponse(&circusv1.CreateSessionResponse{Session: out}), nil
 }
 
-// placeSession decides where a new session of user runs on device: the
-// worker it is pinned to and whether it is local (that worker shares the
-// device's machine). A requested worker must be a live worker of the user;
-// the session is local exactly when it is on the device's machine.
-// Without a request, placement checks the user's live workers with an
-// unrevoked credential on the device's machine, newest connection first
-// with ties by id. The first worker whose agent runs and whose provider
-// offers the model gets a derived local pin. With no match the session
-// is remote and unpinned.
-func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, effort string, now int64) (pin string, local, derived bool, err error) {
-	if requested != "" {
-		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return "", false, false, err
-		}
-		if err != nil || worker.DeletedAt != 0 || worker.UserID != userID {
-			return "", false, false, invalidField("pinned_worker_id", "unknown worker")
-		}
-		return requested, device.MachineID != "" && worker.MachineID == device.MachineID, false, nil
+// pinnedWorkerLocal validates a client pin and compares the worker and device machines.
+func pinnedWorkerLocal(ctx context.Context, tx store.Ops, workerID string, device store.Identity) (bool, error) {
+	worker, err := tx.GetIdentity(ctx, store.KindWorker, workerID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
 	}
-	if device.MachineID == "" {
-		return "", false, false, nil
+	if err != nil || worker.DeletedAt != 0 || worker.UserID != device.UserID {
+		return false, invalidField("pinned_worker_id", "unknown worker")
 	}
-	workers, err := tx.ListMachineWorkers(ctx, userID, device.MachineID)
-	if err != nil {
-		return "", false, false, err
-	}
-	for _, worker := range workers {
-		agents, err := tx.ListWorkerAgents(ctx, worker.ID)
-		if err != nil {
-			return "", false, false, err
-		}
-		a, ok := agents.Get(agent)
-		if !ok || !a.Runs() || a.ProviderID == "" {
-			continue
-		}
-		provider, err := tx.GetProvider(ctx, userID, a.ProviderID, now)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			continue
-		case err != nil:
-			return "", false, false, err
-		case provider.OffersOn(worker.ID, model, effort):
-			return worker.ID, true, true, nil
-		}
-	}
-	return "", false, false, nil
+	return device.MachineID != "" && worker.MachineID == device.MachineID, nil
 }
 
 func storePriority(p circusv1.InputPriority) (store.InputPriority, bool) {
@@ -560,9 +542,6 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 			return nil, invalidField("model", problem)
 		}
 	}
-	if m.Effort != nil && !store.ValidEffort(m.GetEffort()) {
-		return nil, invalidField("effort", effortProblem)
-	}
 	priority, ok := storePriority(m.GetPriority())
 	if !ok {
 		return nil, invalidField("priority", "unknown priority")
@@ -591,13 +570,53 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		if err != nil {
 			return err
 		}
+		codexMain := sess.Agent == store.AgentCodex && sess.ParentSessionID == ""
+		if m.PermissionMode != nil {
+			if !codexMain {
+				return invalidField("permission_mode", "only Codex main sessions can change permission mode")
+			}
+			if problem := checkPermissionMode(sess.Agent, m.GetPermissionMode()); problem != "" {
+				return invalidField("permission_mode", problem)
+			}
+		}
+		if m.Fast != nil && !codexMain {
+			return invalidField("fast", "only Codex main sessions can change fast mode")
+		}
 		if sess.ParentSessionID != "" {
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("only the main session can send messages to its agent"))
+		}
+		model, effort := sess.Model, sess.Effort
+		if m.Model != nil {
+			model = *m.Model
+		}
+		if m.Effort != nil {
+			effort = *m.Effort
+			if !store.ValidAgentEffort(sess.Agent, effort) {
+				return invalidField("effort", "invalid effort for this agent")
+			}
+		}
+		checkKind := m.Model != nil && (!codexMain || model != sess.Model)
+		checkEffort := codexMain && sess.LeaseProviderID == "" && effort != "" && (model != sess.Model || effort != sess.Effort)
+		var unsupportedEffort bool
+		if checkKind || checkEffort {
+			ps, err := tx.ListProviders(ctx, u.ID, now)
+			if err != nil {
+				return err
+			}
+			models := agentModelReports(ps, nil)
+			if kind := modelKind(models, model); checkKind && kind != "" && kind != sess.Agent {
+				return invalidField("model", "the model belongs to a different agent kind")
+			}
+			unsupportedEffort = checkEffort && !modelEffortAvailable(models, sess.Agent, model, effort)
 		}
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
 			Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
+			PermissionMode: m.PermissionMode, Fast: m.Fast,
 		})
+		if unsupportedEffort && res.Created {
+			return invalidField("effort", "effort is unavailable for this model")
+		}
 		if err != nil {
 			return err
 		}
@@ -605,6 +624,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 			seq = res.Input.EventSeq
 			return nil
 		}
+
 		if sess.ArchivedAt != 0 {
 			if err := tx.SetSessionsArchived(ctx, u.ID, []string{sess.ID}, false, now); err != nil {
 				return err
@@ -621,6 +641,8 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if err != nil {
 		if ctx.Err() == nil {
 			switch {
+			case errors.Is(err, store.ErrEffortNotOffered):
+				return nil, invalidField("effort", "the lease's provider does not offer this effort for the model")
 			case errors.Is(err, store.ErrModelNotOffered):
 				return nil, fieldError(connect.CodeFailedPrecondition, "model", "the lease's provider does not offer this model")
 			case errors.Is(err, store.ErrExists):
@@ -888,6 +910,9 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 			if before.ParentSessionID != "" {
 				return connect.NewError(connect.CodeFailedPrecondition, errors.New("agents cannot use keepalive"))
 			}
+			if before.Agent == store.AgentCodex && m.GetKeepalive() {
+				return connect.NewError(connect.CodeFailedPrecondition, errors.New("Codex sessions cannot use keepalive"))
+			}
 			if before.ArchivedAt != 0 {
 				return connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is archived"))
 			}
@@ -915,8 +940,20 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	return connect.NewResponse(out), nil
 }
 
-// effortProblem is why an effort is refused.
-const effortProblem = "effort must be empty, low, medium, high, xhigh or max"
+func checkPermissionMode(kind store.AgentKind, mode string) string {
+	switch {
+	case kind == store.AgentCodex:
+		if !store.ValidCodexPermissionMode(mode) {
+			return "permission mode must be empty, full-access, ask or auto-review"
+		}
+	case len(mode) > store.MaxIDBytes:
+		return "permission mode is longer than 128 bytes"
+	case mode == "plan":
+		// ExitPlanMode needs plan approval before the session can leave plan mode.
+		return "plan mode is not supported"
+	}
+	return ""
+}
 
 // checkSessionModel returns why a session's model is refused, or "": it
 // is a model id as a provider's (store.ValidModel), required.
@@ -989,7 +1026,10 @@ func (s *Service) ListApprovals(ctx context.Context, req *connect.Request[circus
 
 // approvalText is the approval input: it tells the model to retry the
 // approved call.
-func approvalText(a store.Approval, device string) string {
+func approvalText(kind store.AgentKind, a store.Approval, device string) string {
+	if kind == store.AgentCodex && device == "" {
+		return fmt.Sprintf("The user approved this %s call once: %s\nRetry it now.", a.Tool, a.Display)
+	}
 	return fmt.Sprintf("The user approved this %s call on device %q once: %s\nRetry it now.", a.Tool, device, a.Display)
 }
 
@@ -1007,21 +1047,7 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 	case len(req.Msg.GetAnswers()) > questions.MaxQuestions:
 		return nil, invalidField("answers", fmt.Sprintf("at most %d answers", questions.MaxQuestions))
 	}
-	for i, a := range req.Msg.GetAnswers() {
-		switch {
-		case len(a.GetQuestion()) > questions.MaxQuestionBytes:
-			return nil, invalidField(fmt.Sprintf("answers[%d].question", i), fmt.Sprintf("the question is longer than %d bytes", questions.MaxQuestionBytes))
-		case len(a.GetSelected()) > questions.MaxOptions:
-			return nil, invalidField(fmt.Sprintf("answers[%d].selected", i), fmt.Sprintf("at most %d selected options", questions.MaxOptions))
-		case len(a.GetOther()) > questions.MaxOtherBytes:
-			return nil, invalidField(fmt.Sprintf("answers[%d].other", i), fmt.Sprintf("the answer is longer than %d bytes", questions.MaxOtherBytes))
-		}
-		for j, label := range a.GetSelected() {
-			if len(label) > questions.MaxLabelBytes {
-				return nil, invalidField(fmt.Sprintf("answers[%d].selected[%d]", i, j), fmt.Sprintf("a label is at most %d bytes", questions.MaxLabelBytes))
-			}
-		}
-	}
+
 	inputID, err := newID()
 	if err != nil {
 		return nil, s.internal(ctx, "input id", err)
@@ -1045,13 +1071,32 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 			}
 			return err
 		}
+		maxLabelBytes := questions.MaxLabelBytes
+		if sess.Agent == store.AgentCodex {
+			maxLabelBytes = store.MaxQuestionInputBytes
+		}
+		for i, a := range req.Msg.GetAnswers() {
+			switch {
+			case len(a.GetQuestion()) > questions.MaxQuestionBytes:
+				return invalidField(fmt.Sprintf("answers[%d].question", i), fmt.Sprintf("the question is longer than %d bytes", questions.MaxQuestionBytes))
+			case len(a.GetSelected()) > questions.MaxOptions:
+				return invalidField(fmt.Sprintf("answers[%d].selected", i), fmt.Sprintf("at most %d selected options", questions.MaxOptions))
+			case len(a.GetOther()) > questions.MaxOtherBytes:
+				return invalidField(fmt.Sprintf("answers[%d].other", i), fmt.Sprintf("the answer is longer than %d bytes", questions.MaxOtherBytes))
+			}
+			for j, label := range a.GetSelected() {
+				if len(label) > maxLabelBytes {
+					return invalidField(fmt.Sprintf("answers[%d].selected[%d]", i, j), fmt.Sprintf("a label is at most %d bytes", maxLabelBytes))
+				}
+			}
+		}
 		if sess.ParentSessionID != "" {
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("agents do not accept user answers or approvals"))
 		}
 		r := store.ApprovalResolution{ApprovalID: id, Approve: req.Msg.GetApprove(), At: at}
 		var event sessions.ApprovalResolvedPayload
 		if a.Kind == store.ApprovalQuestion {
-			if r, event, err = resolveQuestion(a, req.Msg, r); err != nil {
+			if r, event, err = resolveQuestion(sess.Agent, a, req.Msg, r); err != nil {
 				return err
 			}
 			r.Input = store.Input{InputID: inputID, Text: r.Input.Text, CreatedAt: at}
@@ -1064,7 +1109,7 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 				return err
 			}
 			r.GrantExpiresAt = now.Add(approvalGrantLifetime).UnixMilli()
-			r.Input = store.Input{InputID: inputID, Text: approvalText(a, device), CreatedAt: at}
+			r.Input = store.Input{InputID: inputID, Text: approvalText(sess.Agent, a, device), CreatedAt: at}
 		}
 		res, err = tx.ResolveApproval(ctx, r)
 		if err != nil {
@@ -1123,7 +1168,7 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 // set (they must be empty to dismiss), and the answers input text and the
 // event payload's kind and answers are filled in. A question no longer
 // pending only gets the shape checks (the resolution is a no-op).
-func resolveQuestion(a store.Approval, m *circusv1.ResolveApprovalRequest, r store.ApprovalResolution) (store.ApprovalResolution, sessions.ApprovalResolvedPayload, error) {
+func resolveQuestion(kind store.AgentKind, a store.Approval, m *circusv1.ResolveApprovalRequest, r store.ApprovalResolution) (store.ApprovalResolution, sessions.ApprovalResolvedPayload, error) {
 	event := sessions.ApprovalResolvedPayload{Kind: string(store.ApprovalQuestion)}
 	if !m.GetApprove() {
 		if len(m.GetAnswers()) > 0 {
@@ -1134,7 +1179,11 @@ func resolveQuestion(a store.Approval, m *circusv1.ResolveApprovalRequest, r sto
 	if a.State != store.ApprovalPending {
 		return r, event, nil
 	}
-	qs, err := questions.Parse(a.InputJSON)
+	parse := questions.Parse
+	if kind == store.AgentCodex {
+		parse = questions.ParseCodex
+	}
+	qs, err := parse(a.InputJSON)
 	if err != nil {
 		// The control plane checked the input when the worker asked.
 		return r, event, fmt.Errorf("stored question approval %s: %w", a.ApprovalID, err)
@@ -1142,7 +1191,11 @@ func resolveQuestion(a store.Approval, m *circusv1.ResolveApprovalRequest, r sto
 	if err := questions.CheckAnswers(qs, m.GetAnswers()); err != nil {
 		return r, event, invalidField("answers", err.Error())
 	}
-	r.Input.Text = questions.AnswerText(m.GetAnswers())
+	if kind == store.AgentCodex {
+		r.Input.Text = questions.CodexAnswerText(qs, m.GetAnswers())
+	} else {
+		r.Input.Text = questions.AnswerText(m.GetAnswers())
+	}
 	for _, ans := range m.GetAnswers() {
 		event.Answers = append(event.Answers, sessions.QuestionAnswerEvent{
 			Question: ans.GetQuestion(), Selected: append([]string{}, ans.GetSelected()...), Other: ans.GetOther(),
@@ -1300,14 +1353,6 @@ func (s *Service) RecoverSession(ctx context.Context, req *connect.Request[circu
 		sessions.LogLeaseEnded(ctx, s.logger, *res.Loss, sessions.LeaseEndRecovered)
 	}
 	return connect.NewResponse(&circusv1.RecoverSessionResponse{}), nil
-}
-
-// sessionAgent resolves a main session's agent after CreateSession validation.
-func sessionAgent(cfg *circusv1.SessionConfig) store.AgentKind {
-	if k, ok := sessions.AgentKindFromProto(cfg.GetAgent()); ok {
-		return k
-	}
-	return store.AgentClaudeCode
 }
 
 var errBgTaskNotFound = errors.New("background task not found")

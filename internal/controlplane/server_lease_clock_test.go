@@ -70,6 +70,8 @@ func TestLeaseProviderSharesTheClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	providertest.Report(ctx, t, h.st, owner, worker.Identity.ID, pid, providertest.Model)
+	disconnectCatalog := h.attachModelCatalog(t, ctx, worker.Identity.ID, worker.Token)
 	api := circusv1connect.NewSessionServiceClient(client, h.base)
 	sess, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "c", ProjectId: project.Msg.GetProject().GetProjectId(),
 		Config: &circusv1.SessionConfig{Model: providertest.Model}}))
@@ -77,6 +79,7 @@ func TestLeaseProviderSharesTheClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := sess.Msg.GetSession().GetSessionId()
+	disconnectCatalog()
 	wctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {

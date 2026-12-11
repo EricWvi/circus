@@ -315,8 +315,6 @@ func TestWebMachineOwnership(t *testing.T) {
 		}
 		return res.Msg.GetSession(), api
 	}
-	adminSession, adminAPI := createSession(admin, adminID)
-	bobSession, bobAPI := createSession(bob, bobID)
 	worker := enroll(bob, workerRole, circusv1.Role_ROLE_WORKER, "worker", "linux")
 	bobProviderID := providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(bob, h.base), circusv1connect.NewMachineServiceClient(bob, h.base),
 		"Bob's", worker.GetPrincipalId())
@@ -330,6 +328,14 @@ func TestWebMachineOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	event, err := hints.NextEvent(ctx)
+	checkAgentTest(t, err)
+	if event.GetAgentsWanted() == nil {
+		t.Fatalf("Bob's worker attachment = %v", event)
+	}
+	h.addModelCatalog(t, ctx, admin, adminID)
+	adminSession, adminAPI := createSession(admin, adminID)
+	bobSession, bobAPI := createSession(bob, bobID)
 	for _, pair := range []struct {
 		api circusv1connect.SessionServiceClient
 		id  string

@@ -469,8 +469,7 @@ describe("Codex agents", () => {
       "plan",
       "commandExecution",
       "webSearch",
-      "mcpToolCall",
-      "mcpToolCall",
+      // Its two calls of circus's own tools show as a Claude Code session's (below).
       "fileChange",
       "commandExecution",
       "fileChange",
@@ -478,6 +477,8 @@ describe("Codex agents", () => {
       // imageView, which has no card of its own.
       "unknown",
     ])
+    expect(screen.getByText("mcp__circus__issue_read")).toBeTruthy()
+    expect(screen.getByText("mcp__circus__library_search")).toBeTruthy()
     expect(document.querySelector("[data-codex-retry]")?.textContent).toContain("stream disconnected before completion")
     expect(document.querySelector("[data-compaction]")).toBeTruthy()
     // The final reply, as Markdown, and the turn did not fail.

@@ -64,7 +64,7 @@ const sessionCols = `name, parent_session_id, agent_path, agent_branch,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
-	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, pin_derived, effort, agent, ` + workspaceBlocked + `,
+	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, effort, agent, ` + workspaceBlocked + `,
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
@@ -73,7 +73,7 @@ const sessionCols = `name, parent_session_id, agent_path, agent_branch,
 		AND l.provider_id <> '' AND l.expires_at > ?1), ''),
 	COALESCE((SELECT COALESCE(l.provider_id, l.released_provider_id) FROM session_leases l WHERE l.session_id = sessions.session_id AND sessions.agent = 'codex'), ''),
 	COALESCE((SELECT COALESCE(l.holder_worker_id, l.released_worker_id) FROM session_leases l WHERE l.session_id = sessions.session_id AND sessions.agent = 'codex'), ''),
-	initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
+	initial_model, initial_effort, initial_permission_mode, initial_fast, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -91,9 +91,9 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
-		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
+		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
 		&x.LeaseProviderID, &x.LeaseWorkerID, &x.LastLeaseProviderID, &x.LastLeaseWorkerID,
-		&x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
+		&x.InitialModel, &x.InitialEffort, &x.InitialPermissionMode, &x.InitialFast, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
 		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
 		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
 		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
@@ -149,7 +149,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		}
 	}
 	if s.ParentSessionID == "" {
-		if s.ClientRequestID == "" || s.Name != "" || s.Fast || s.AgentInfo != (store.AgentInfo{}) {
+		if s.ClientRequestID == "" || s.Name != "" || s.Fast && s.Agent != store.AgentCodex || s.AgentInfo != (store.AgentInfo{}) {
 			return out, store.ErrInvalid
 		}
 	} else {
@@ -172,17 +172,15 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 	if s.Model != "" && !store.ValidModel(s.Model) {
 		return out, invalid("invalid model")
 	}
-	if s.Local && s.PinnedWorkerID == "" && s.ParentSessionID == "" {
-		return out, invalid("a local session needs a pinned worker")
-	}
-	if s.PinDerived && !s.Local {
-		return out, invalid("only a local session has a derived pin")
-	}
 	if s.Agent == "" {
 		s.Agent = store.AgentClaudeCode
 	}
-	if s.Agent == store.AgentCodex && (s.ParentSessionID == "" || s.PermissionMode != "" || s.PinnedWorkerID != "") {
-		return out, invalid("Codex sessions start as agents without a pin")
+	if s.Agent == store.AgentCodex {
+		if s.PinnedWorkerID != "" || s.Keepalive ||
+			(s.ParentSessionID != "" && s.PermissionMode != "") || !store.ValidCodexPermissionMode(s.PermissionMode) {
+			return out, invalid("invalid Codex permission mode, worker pin or keepalive")
+		}
+		s.PermissionMode = store.CanonicalCodexPermissionMode(s.PermissionMode)
 	}
 	if !s.Agent.Valid() {
 		return out, invalid("unknown agent %q", s.Agent)
@@ -224,7 +222,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 			old, err := tx.GetSessionByClientRequestID(ctx, s.ProjectID, s.ClientRequestID, s.CreatedAt)
 			switch {
 			case err == nil:
-				if !old.MatchesCreate(&s.LocationIndex, s.RequestedWorkerID(), s.Model, s.Effort, s.PermissionMode) || old.Agent != s.Agent {
+				if !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Fast) || old.Agent != s.Agent {
 					return fmt.Errorf("%w: client request %q was used for a different session", store.ErrExists, s.ClientRequestID)
 				}
 				out.Session = old
@@ -249,14 +247,19 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		if err != nil {
 			return err
 		}
+		initialMode := s.PermissionMode
+		if s.Agent == store.AgentClaudeCode {
+			initialMode = cmp.Or(initialMode, "auto")
+		}
 		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, default_device_id,
 			model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
-			client_request_id, location_index, workspace, local, pin_derived, effort, agent, initial_model, initial_effort,
-			name, parent_session_id, agent_preparing, start_directory, fast) VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
+			name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast)
+			VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			s.ID, s.UserID, s.ClaudeSessionID, s.DefaultDeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
-			b2i(s.Local), b2i(s.PinDerived), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast); err != nil {
+			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
+			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
@@ -1072,7 +1075,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		if err != nil {
 			return err
 		}
-		if s.Local && (s.Agent == store.AgentCodex || s.ParentSessionID != "") {
+		if s.Local {
 			var local bool
 			if err := tx.q.QueryRow(ctx, `SELECT EXISTS (
                 SELECT 1 FROM workers w JOIN devices d ON d.machine_id = w.machine_id AND d.user_id = w.user_id
@@ -1117,7 +1120,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		if own {
 			r.KeepaliveOnly = l.KeepaliveOnly
 		}
-		if !own && r.KeepaliveOnly && (!s.Keepalive || s.ArchivedAt != 0 || s.State != store.SessionIdle ||
+		if !own && r.KeepaliveOnly && (s.Agent == store.AgentCodex || !s.Keepalive || s.ArchivedAt != 0 || s.State != store.SessionIdle ||
 			s.Cache.State != store.CacheScheduled || s.Cache.Attempt.ID != "" || s.Cache.NextAt > r.Now ||
 			s.Cache.ExpiresAt <= r.Now || s.Cache.Until <= r.Now) {
 			return store.ErrLeaseHeld
@@ -1131,7 +1134,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 				return store.ErrLeaseHeld
 			}
 		}
-		if s.Agent != store.AgentCodex && s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
+		if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
 			return fmt.Errorf("%w: session is pinned to another worker", store.ErrLeaseHeld)
 		}
 		if l.Live(r.Now) && !own {
@@ -1197,16 +1200,7 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	if err != nil {
 		return "", 0, err
 	}
-	if r.KeepaliveOnly {
-		if s.Cache.ProviderID != id {
-			return "", 0, store.ErrProviderUnavailable
-		}
-		if !own && store.QuotaOf(p.Usage, s.Cache.Model, r.Now).Excluded {
-			return "", 0, store.ErrProviderExhausted
-		}
-		return id, p.CredentialVersion, nil
-	}
-	if p.Kind != store.ProviderKind(s.Agent) {
+	if p.Kind != store.ProviderKind(s.Agent) || r.KeepaliveOnly && s.Cache.ProviderID != id {
 		return "", 0, store.ErrProviderUnavailable
 	}
 	if s.Agent == store.AgentCodex && p.Credential == store.ProviderCredentialCodexChatGPT && (p.CodexWorkerID != r.WorkerID ||
@@ -1215,6 +1209,12 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	}
 	if !p.OffersOn(r.WorkerID, s.Model, s.Effort) {
 		return "", 0, fmt.Errorf("%w: provider %q", store.ErrModelNotOffered, id)
+	}
+	if r.KeepaliveOnly {
+		if !own && store.QuotaOf(p.Usage, s.Cache.Model, r.Now).Excluded {
+			return "", 0, store.ErrProviderExhausted
+		}
+		return id, p.CredentialVersion, nil
 	}
 	if !own && store.QuotaOf(p.Usage, s.Model, r.Now).Excluded {
 		return "", 0, store.ErrProviderExhausted

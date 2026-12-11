@@ -37,11 +37,15 @@ func offers(t *testing.T, ev wc.Events, want ...string) {
 // verifies that a local session waits for its pinned worker.
 func TestLocalAndRemoteOffers(t *testing.T) {
 	f := newFixture(t)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
 	f.session("remote", -1)
-	f.session("pinned", 0)
-	f.localSession("local0", 0)
-	f.localSession("local1", 1)
-	c0 := f.dial(0, "boot-0")
+	f.session("pinned", near)
+	other := f.localWorker("other")
+	f.provider(f.cfg.Secrets, "other-provider", 0, other)
+	f.localSession("local0", near)
+	f.localSession("local1", other)
+	c0 := f.dial(near, "boot-0")
 	ev0 := f.attach(c0, 8)
 	for _, id := range []string{"remote", "pinned", "local0", "local1"} {
 		f.input(id, "1", store.InputNormal)
@@ -59,7 +63,7 @@ func TestLocalAndRemoteOffers(t *testing.T) {
 		}
 	}
 
-	c1 := f.dial(1, "boot-1")
+	c1 := f.dial(other, "boot-1")
 	ev1 := f.attach(c1, 8)
 	offers(t, ev1, "local1")
 	acquire(t, c1, "local1")
@@ -71,8 +75,12 @@ func TestLocalAndRemoteOffers(t *testing.T) {
 // worker's reconnects and boot changes, and another worker never gets it.
 func TestLocalSessionStaysOnItsWorker(t *testing.T) {
 	f := newFixture(t)
-	f.localSession("local", 0)
-	c1 := f.dial(1, "boot-1")
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.localSession("local", near)
+	other := f.localWorker("other")
+	f.provider(f.cfg.Secrets, "other-provider", 0, other)
+	c1 := f.dial(other, "boot-1")
 	ev1 := f.attach(c1, 8)
 	f.input("local", "1", store.InputNormal)
 	f.settle()
@@ -82,14 +90,14 @@ func TestLocalSessionStaysOnItsWorker(t *testing.T) {
 		t.Fatalf("state %s while the worker is offline", st)
 	}
 
-	c0 := f.dial(0, "boot-0a")
+	c0 := f.dial(near, "boot-0a")
 	ev0 := f.attach(c0, 1)
 	offers(t, ev0, "local")
 	epoch := acquire(t, c0, "local")
 
 	// A reconnect on the same boot resumes it.
 	_ = c0.Close()
-	c0 = f.dial(0, "boot-0a")
+	c0 = f.dial(near, "boot-0a")
 	ev0 = f.attach(c0, 1)
 	if !call2resume(t, c0, "local", epoch) {
 		t.Fatal("resume of a local session failed")
@@ -113,14 +121,14 @@ func TestLocalSessionStaysOnItsWorker(t *testing.T) {
 	noOffer(t, ev1)
 
 	// A new boot of the pinned worker gets it again.
-	c0 = f.dial(0, "boot-0b")
+	c0 = f.dial(near, "boot-0b")
 	ev0 = f.attach(c0, 1)
 	offers(t, ev0, "local")
 	epoch = acquire(t, c0, "local")
 	// Another boot change releases that lease; the session waits for the
 	// newest boot's connection, not for the other worker.
 	f.input("local", "2", store.InputNormal)
-	c0c := f.dial(0, "boot-0c")
+	c0c := f.dial(near, "boot-0c")
 	f.settle()
 	noOffer(t, ev1)
 	ev0c := f.attach(c0c, 1)
@@ -134,10 +142,12 @@ func TestLocalSessionStaysOnItsWorker(t *testing.T) {
 // both modes and inherit an outstanding remote Offer.
 func TestResumeLocalAndRemoteLeases(t *testing.T) {
 	f := newFixture(t)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
 	f.session("remote", -1)
 	f.session("waiting", -1)
-	f.localSession("local", 0)
-	c := f.dial(0, "boot")
+	f.localSession("local", near)
+	c := f.dial(near, "boot")
 	ev := f.attach(c, 8)
 	f.input("remote", "1", store.InputNormal)
 	offers(t, ev, "remote")
@@ -148,7 +158,7 @@ func TestResumeLocalAndRemoteLeases(t *testing.T) {
 	f.input("waiting", "1", store.InputNormal)
 	offers(t, ev, "waiting") // leave the Offer outstanding
 
-	lc := f.dial(0, "boot")
+	lc := f.dial(near, "boot")
 	lev := f.attach(lc, 8)
 	offers(t, lev, "waiting")
 	r, err := lc.Resume(t.Context(), &circusv1.ResumeLeases_Held{SessionId: "remote", Epoch: remote}, &circusv1.ResumeLeases_Held{SessionId: "local", Epoch: local})
@@ -172,12 +182,14 @@ func TestResumeLocalAndRemoteLeases(t *testing.T) {
 // reconnect of the pinned worker on the same boot.
 func TestLocalOfferMovesOnReconnect(t *testing.T) {
 	f := newFixture(t)
-	f.localSession("local", 0)
-	c := f.dial(0, "boot")
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.localSession("local", near)
+	c := f.dial(near, "boot")
 	ev := f.attach(c, 8)
 	f.input("local", "1", store.InputNormal)
 	offers(t, ev, "local") // not taken
-	lc := f.dial(0, "boot")
+	lc := f.dial(near, "boot")
 	lev := f.attach(lc, 8)
 	offers(t, lev, "local")
 	if r := call(t, lc, wc.Acquire("local", true)); !r.GetLease().GetConfig().GetLocal() {
@@ -189,18 +201,56 @@ func TestLocalOfferMovesOnReconnect(t *testing.T) {
 // resume request leaves the local session's resume outcome successful.
 func TestResumeLocalWithUnknownSession(t *testing.T) {
 	f := newFixture(t)
-	f.localSession("local", 0)
-	c := f.dial(0, "boot")
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.localSession("local", near)
+	c := f.dial(near, "boot")
 	ev := f.attach(c, 8)
 	f.input("local", "1", store.InputNormal)
 	offers(t, ev, "local")
 	epoch := acquire(t, c, "local")
-	lc := f.dial(0, "boot")
+	lc := f.dial(near, "boot")
 	f.attach(lc, 8)
 	r, err := lc.Resume(t.Context(), &circusv1.ResumeLeases_Held{SessionId: "missing", Epoch: 1}, &circusv1.ResumeLeases_Held{SessionId: "local", Epoch: epoch})
 	must(t, err)
 	got := r.GetResumed().GetLeases()
 	if len(got) != 2 || got[0].GetOk() || !got[1].GetOk() || got[1].GetEpoch() != epoch {
 		t.Fatalf("resume = %v", r)
+	}
+}
+
+func TestUnpinnedLocalSessionMovesToAnotherWorkerOnItsMachine(t *testing.T) {
+	f := newFixture(t)
+	first, second := f.localWorker("first"), f.localWorker("second")
+	f.provider(f.cfg.Secrets, "local-provider", 0, first, second)
+	farEvents := f.attach(f.dial(0, "far"), 1)
+	c := f.dial(first, "first")
+	firstEvents := f.attach(c, 1)
+	f.localSession("local", -1)
+	f.input("local", "1", store.InputNormal)
+	offers(t, firstEvents, "local")
+	firstEpoch := acquire(t, c, "local")
+	turn(t, c, "local", firstEpoch, 1)
+	if got := f.get("local"); got.TurnCount != 1 || got.LastTurnOutcome != store.TurnCompleted {
+		t.Fatalf("first turn did not complete: %+v", got)
+	}
+	wantOk(t, call(t, c, wc.Release("local", firstEpoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	must(t, c.Close())
+	wait.For(t, func() bool { return len(sessions.AttachedConns(f.svc)) == 1 })
+	f.input("local", "2", store.InputNormal)
+	noOffer(t, farEvents)
+
+	replacement := f.dial(second, "second")
+	events := f.attach(replacement, 1)
+	offers(t, events, "local")
+	secondEpoch := acquire(t, replacement, "local")
+	if secondEpoch <= firstEpoch {
+		t.Fatalf("replacement epoch = %d, want later than %d", secondEpoch, firstEpoch)
+	}
+	turn(t, replacement, "local", secondEpoch, 1)
+	got := f.get("local")
+	if !got.Local || got.PinnedWorkerID != "" || got.LeaseWorkerID != f.workers[second].Identity.ID ||
+		got.TurnCount != 2 || got.LastTurnOutcome != store.TurnCompleted {
+		t.Fatalf("replacement worker did not complete the next local turn: %+v", got)
 	}
 }

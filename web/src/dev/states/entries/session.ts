@@ -503,6 +503,26 @@ export const sessionEntries: Entry[] = [
       },
       { id: "models", title: { en: "Model panel, local mode", zh: "模型面板（本机模式）" }, play: openModels },
       {
+        id: "codex",
+        title: { en: "Codex session: mode and fast mode", zh: "Codex 会话：权限模式与 fast 模式" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          // Both change with the next message, from the next turn on.
+          await p.click("button", p.t("fastMode.label"))
+          await p.click("combobox", p.t("permissionMode.chooseSession"))
+          await p.find("option", p.part(p.t("permissionMode.codexModes.ask.name")))
+          await p.findText(p.t("permissionMode.nextTurnNote"))
+        },
+      },
+      {
+        id: "codex-models",
+        title: { en: "Codex session: its models and efforts", zh: "Codex 会话：它的模型与推理强度" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-ask",
+        play: openModels,
+      },
+      {
         id: "models-remote",
         title: { en: "Model panel, remote mode", zh: "模型面板（远程模式）" },
         presets: ["remote"],
@@ -653,6 +673,13 @@ export const sessionEntries: Entry[] = [
       "providers.usage.nearLimit",
     ],
     subStates: [
+      {
+        id: "codex",
+        title: { en: "Codex session: no keepalive", zh: "Codex 会话：没有保活" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-chat",
+        play: openContext,
+      },
       { id: "short", title: { en: "5-minute tier", zh: "5 分钟档" }, route: "/p/circus/s/cache-short" },
       { id: "last-minute", title: { en: "Under a minute", zh: "不到 1 分钟" }, route: "/p/circus/s/cache-last-minute" },
       { id: "expired", title: { en: "Expired", zh: "已过期" }, route: "/p/circus/s/cache-expired" },

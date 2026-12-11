@@ -455,6 +455,7 @@ export function EventItem({
       return <CliNoticeRow event={event} />
     case "codex_item":
     case "codex_retry":
+    case "codex_review":
       // Only a Codex session has these; its renderer (`CodexEventItem`) shows them.
       return null
   }

@@ -355,6 +355,7 @@ func (c throttledConn) Read(p []byte) (int, error) {
 func TestWatchSlowLink(t *testing.T) {
 	const timeout = 300 * time.Millisecond
 	h, _ := newHarness(t, func(c *webapi.Config) { c.WatchWriteTimeout = timeout })
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	l := newPipeListener()
 	srv := &http.Server{Handler: h.server.Config.Handler}

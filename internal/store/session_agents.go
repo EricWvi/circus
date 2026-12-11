@@ -64,7 +64,7 @@ type SessionAgentOps interface {
 	PutAgentPreparation(context.Context, AgentPreparation) error
 	GetAgentPreparation(context.Context, string) (AgentPreparation, error)
 	HoldAgentPreparationSlot(context.Context, string) (bool, error)
-	FinishAgentPreparation(context.Context, Session, AgentInfo, string, bool, bool, int64) error
+	FinishAgentPreparation(context.Context, Session, AgentInfo, int64) error
 	FailAgentPreparation(context.Context, Session, string, int64) error
 	RecordAgentSetupFailure(context.Context, Session, string, int64) (bool, error)
 }

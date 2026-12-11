@@ -54,6 +54,15 @@ func (o *ops) endQuestions(ctx context.Context, sessionID string, at int64) erro
 	return o.trimResolved(ctx, sessionID)
 }
 
+// Local Codex tool approvals use the empty string as the device key. SQL
+// NULL denotes a question, which has no grant key.
+func approvalDevice(a store.Approval) any {
+	if a.Kind == store.ApprovalQuestion {
+		return nil
+	}
+	return a.DeviceID
+}
+
 func checkApproval(a store.Approval) error {
 	if err := store.CheckID("approval id", a.ApprovalID); err != nil {
 		return err
@@ -123,6 +132,9 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 		if s.ParentSessionID != "" {
 			return invalid("agents cannot request user approvals")
 		}
+		if a.Kind == store.ApprovalTool && a.DeviceID == "" && (s.Agent != store.AgentCodex || !s.Local) {
+			return invalid("a tool approval needs a device outside local Codex sessions")
+		}
 		var old store.Approval
 		if a.Kind == store.ApprovalQuestion {
 			old, err = scanApproval(tx.q.QueryRow(ctx, `SELECT `+approvalCols+` FROM session_approvals
@@ -175,7 +187,7 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 		if _, err := tx.exec(ctx, `INSERT INTO session_approvals (approval_id, session_id, user_id, kind, tool_use_id, agent_id,
 			tool, device_id, match_key, display, reason, input_json, state, created_at, expires_at)
 			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`, a.ApprovalID, f.SessionID, s.UserID, string(a.Kind), nstr(a.ToolUseID),
-			nstr(a.AgentID), a.Tool, nstr(a.DeviceID), nstr(a.MatchKey), nstr(a.Display), nstr(a.Reason), nstr(a.InputJSON),
+			nstr(a.AgentID), a.Tool, approvalDevice(a), nstr(a.MatchKey), nstr(a.Display), nstr(a.Reason), nstr(a.InputJSON),
 			a.CreatedAt, nint(a.ExpiresAt)); err != nil {
 			return err
 		}
@@ -377,6 +389,9 @@ func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey,
 		}
 		if err := s.Refusal(); err != nil {
 			return fmt.Errorf("%w: session %q", err, f.SessionID)
+		}
+		if k.DeviceID == "" && (s.Agent != store.AgentCodex || !s.Local) {
+			return invalid("a grant needs a device outside local Codex sessions")
 		}
 		// A resent request of a call that already consumed a grant gets the
 		// same answer while that grant would still be valid.

@@ -924,6 +924,10 @@ export const zhCN = {
     model: "模型",
     effort: "推理强度",
     unavailable: "当前没有提供方提供",
+    kinds: {
+      claude_code: "Claude Code",
+      codex: "Codex",
+    },
     efforts: {
       default: "默认",
       none: "无",
@@ -936,8 +940,8 @@ export const zhCN = {
       ultra: "超高",
     },
     noModels: "无可用模型",
-    noModelsHint: "能在这里运行会话的工作节点都没有装好 Claude Code 并选好提供方。请在<devices>设备</devices>页设置。",
-    noModelsReason: "没有可用的模型。请先在设备页为工作节点装好 Claude Code 并选好提供方。",
+    noModelsHint: "能在这里运行会话的工作节点都没有装好 Claude Code 或 Codex 并选好提供方。请在<devices>设备</devices>页设置。",
+    noModelsReason: "没有可用的模型。请先在设备页为工作节点装好 Claude Code 或 Codex 并选好提供方。",
     offlineHint: "能在这里运行会话的工作节点都离线了，有工作节点连接后会显示模型。",
     reportingHint: "能在这里运行会话的工作节点正在上报模型，稍后就会显示。",
     leaseOfflineHint: "运行此会话的工作节点离线了，重新连接后会显示它的模型。",
@@ -954,6 +958,8 @@ export const zhCN = {
   permissionMode: {
     label: "权限模式",
     choose: "新会话的权限模式",
+    chooseSession: "会话的权限模式",
+    nextTurnNote: "修改会随你的下一条消息发送，从下一轮开始生效。",
     startModeLabel: "会话开始时的权限模式：{{mode}}",
     startModeNote: "Claude 可能在会话中切换模式；这里显示的是会话开始时的模式。",
     modes: {
@@ -978,6 +984,29 @@ export const zhCN = {
         description: "工具调用无需询问直接运行，只有 Claude Code 设置中的拒绝规则和 hook 仍会阻止。仅用于不会造成损害的环境。",
       },
     },
+    codexModes: {
+      fullAccess: {
+        name: "完全访问",
+        description: "Codex 读写文件、运行命令，文件和网络访问不受限制，从不询问。",
+      },
+      ask: {
+        name: "需要批准",
+        description: "文件和网络访问仍不受限制；Codex 规则标记为有风险的命令交给你批准。",
+      },
+      autoReview: {
+        name: "替我批准",
+        description: "文件和网络访问仍不受限制；本该问你的操作由 Codex 的审查者决定，结论显示在工具卡片上。",
+      },
+    },
+  },
+
+  fastMode: {
+    name: "Fast",
+    label: "Fast 模式",
+    on: "Fast 模式已开启",
+    off: "Fast 模式已关闭",
+    description: "Codex 请求优先服务等级，回复更快。",
+    nextTurnNote: "修改会随你的下一条消息发送，从下一轮开始生效。",
   },
 
   session: {
@@ -1072,6 +1101,40 @@ export const zhCN = {
       truncated: "这一项太大，没有保存：只显示它之前流式传来的内容。",
       retrying: "Codex 遇到错误，正在重试：{{message}}",
       retryingNoMessage: "Codex 遇到错误，正在重试。",
+      review: {
+        status: {
+          in_progress: "自动审查中",
+          approved: "自动审查已批准",
+          denied: "自动审查已拒绝",
+          timed_out: "自动审查超时",
+          aborted: "自动审查已中止",
+          unknown: "自动审查",
+        },
+        risk: {
+          low: "低风险",
+          medium: "中等风险",
+          high: "高风险",
+          critical: "严重风险",
+        },
+        rationale: "审查理由",
+        command: "命令：{{action}}",
+        applyPatch: "文件修改：{{action}}",
+        networkAccess: "访问网络：{{action}}",
+        mcpToolCall: "MCP 工具调用：{{action}}",
+        requestPermissions: "更多权限：{{action}}",
+        noAction: "Codex 想执行的一项操作",
+      },
+      approval: {
+        command: "在 {{device}} 上运行这条命令？",
+        fileChange: "在 {{device}} 上修改这些文件？",
+        permissions: "在 {{device}} 上给 Codex 这些权限？",
+        noReason: "在“需要批准”模式下，Codex 对这项操作会先问你。",
+        retryNote: "Codex 已停下等你决定。批准后它会重试，这项操作运行一次。",
+        files: "文件",
+        permissionsLabel: "权限",
+        permissionsTitle: "权限",
+        fileChangeTitle: "文件修改",
+      },
     },
     name: {
       copy: "复制名字",
@@ -1356,6 +1419,7 @@ export const zhCN = {
     working: "处理中",
     scrollToLatest: "滚动到最新消息",
     promptPlaceholder: "给 Claude 发消息（Shift+Enter 换行）",
+    codexPromptPlaceholder: "给 Codex 发消息（Shift+Enter 换行）",
     uploadFiles: "上传文件",
     attachments: {
       attach: "添加附件",
@@ -1396,6 +1460,9 @@ export const zhCN = {
     question: {
       title_one: "Claude 有一个问题",
       title_other: "Claude 有 {{count}} 个问题",
+      codexTitle_one: "Codex 有一个问题",
+      codexTitle_other: "Codex 有 {{count}} 个问题",
+      answerPlaceholder: "你的回答",
       chooseAny: "可多选",
       other: "其他",
       otherPlaceholder: "你自己的回答",

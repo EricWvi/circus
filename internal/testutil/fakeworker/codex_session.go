@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/questions"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/google/uuid"
 )
@@ -113,6 +115,11 @@ func (s *session) appendCodexRolloutLine(line string) error {
 	return nil
 }
 
+type codexTurnSettings struct {
+	model, effort, permissionMode string
+	fast                          bool
+}
+
 func (s *session) runCodexTurn() error {
 	if err := s.takeInputs(); err != nil {
 		return err
@@ -121,6 +128,8 @@ func (s *session) runCodexTurn() error {
 		return nil
 	}
 	in := s.popInput(max(s.nowInput(), 0))
+	s.selectInput(in)
+	settings := codexTurnSettings{s.model, s.effort, s.permissionMode, s.fast}
 
 	s.localSeq++
 	r, err := s.request(wc.Started(s.id, s.epoch, s.localSeq, pb.TurnOrigin_TURN_ORIGIN_INPUT))
@@ -150,11 +159,12 @@ func (s *session) runCodexTurn() error {
 				if s.ctx.Err() != nil {
 					return err
 				}
-				return s.finishCodexTurn(t, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED, []string{err.Error()})
+				return s.finishCodexTurn(t, settings, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED, []string{err.Error()})
 			}
 		}
 		t.inputTokens += tokens(in.GetText())
-		if codexCommand(in) == "codex-error" {
+		command, arg := codexCommand(in)
+		if command == "codex-error" {
 			const failure = "scripted Codex error"
 			s.queue(pb.SessionEvent_KIND_CODEX_ERROR, object{
 				"threadId": s.codexThreadID, "turnId": turnID, "willRetry": false,
@@ -171,21 +181,108 @@ func (s *session) runCodexTurn() error {
 			break
 		}
 		if len(s.inputs) == 0 {
-			t.text = quote(in.GetText())
-			s.codexItems(turnID, t.text)
+			switch {
+			case in.GetKind() == pb.SessionReply_Inputs_Input_KIND_APPROVAL:
+				t.text, err = s.codexRetry(in.GetText())
+			case command == "approve" && settings.permissionMode == "ask":
+				t.text, err = s.codexApproval(arg)
+			case command == "ask" && !s.isAgent:
+				t.text, err = s.codexQuestion()
+			case command == "agent":
+				t.text, err = s.agentScriptReply(arg)
+			case command == "codex-settings":
+				t.text = jsonString(object{"model": settings.model, "effort": settings.effort,
+					"permission_mode": settings.permissionMode, "fast": settings.fast})
+			default:
+				t.text = quote(in.GetText())
+			}
+			if err != nil {
+				return err
+			}
+			s.codexItems(turnID, t.text, settings.permissionMode == "auto-review")
 			break
 		}
 		in = s.popInput(0)
 	}
-	return s.finishCodexTurn(t, outcome, messages)
+	return s.finishCodexTurn(t, settings, outcome, messages)
 }
 
-func codexCommand(in *input) string {
-	if in.GetKind() == pb.SessionReply_Inputs_Input_KIND_NOTE {
-		return ""
+func codexCommand(in *input) (string, string) {
+	if in.GetKind() != pb.SessionReply_Inputs_Input_KIND_USER {
+		return "", ""
 	}
-	command, _ := fakeCommand(in.GetText())
-	return command
+	return fakeCommand(in.GetText())
+}
+
+const codexApprovalTool = "commandExecution"
+
+func (s *session) codexApprovalDevice() string {
+	if s.codexDeviceID != "" {
+		return s.device
+	}
+	return ""
+}
+
+func (s *session) codexApproval(command string) (string, error) {
+	if strings.TrimSpace(command) == "" {
+		return "", errors.New("/fake approve requires a command")
+	}
+	s.rememberApproval(command)
+	r, err := s.request(wc.Op(s.id, s.epoch, &pb.RequestApproval{
+		Tool: codexApprovalTool, Device: s.codexApprovalDevice(), ToolUseId: uuid.NewString(),
+		MatchKey: approvalKey(command), Display: approvalDisplay(command), Reason: "Scripted Codex approval required",
+	}))
+	if err != nil {
+		return "", err
+	}
+	if r.GetApproval().GetApprovalId() == "" {
+		return "", fmt.Errorf("Codex approval: %v", r)
+	}
+	return "I declined the command and asked the user for approval.", nil
+}
+
+func (s *session) codexRetry(text string) (string, error) {
+	prefix := "The user approved this commandExecution call once: "
+	device := s.codexApprovalDevice()
+	if device != "" {
+		prefix = fmt.Sprintf("The user approved this %s call on device %q once: ", codexApprovalTool, device)
+	}
+	display, ok := strings.CutPrefix(text, prefix)
+	command, suffix := strings.CutSuffix(display, "\nRetry it now.")
+	if !ok || !suffix {
+		return quote(text), nil
+	}
+	if full := s.longApprovals[command]; full != "" {
+		command = full
+	}
+	r, err := s.request(wc.Op(s.id, s.epoch, &pb.ConsumeGrant{
+		Tool: codexApprovalTool, Device: device, ToolUseId: uuid.NewString(), MatchKey: approvalKey(command),
+	}))
+	if err != nil {
+		return "", err
+	}
+	if !r.GetGrant().GetAllowed() {
+		return "The Codex command grant was unavailable.", nil
+	}
+	return "Ran the approved command: " + command, nil
+}
+
+func (s *session) codexQuestion() (string, error) {
+	const display = "Which color should the button be?"
+	const input = `{"questions":[{"id":"color","header":"Color","question":"` + display + `","isOther":true,"isSecret":false,` +
+		`"options":[{"label":"Red","description":"A warm color"},{"label":"Blue","description":"A cool color"}]},` +
+		`{"id":"title","header":"Title","question":"What title should appear?","isOther":false,"isSecret":false,"options":null}]}`
+	r, err := s.request(wc.Op(s.id, s.epoch, &pb.RequestApproval{
+		Kind: pb.ApprovalKind_APPROVAL_KIND_QUESTION, Tool: questions.CodexTool, ToolUseId: uuid.NewString(),
+		Display: display, InputJson: input,
+	}))
+	if err != nil {
+		return "", err
+	}
+	if r.GetApproval().GetApprovalId() == "" {
+		return "", fmt.Errorf("Codex question: %v", r)
+	}
+	return "I asked the user two questions.", nil
 }
 
 func (s *session) deliverCodexInput(in *input) error {
@@ -211,9 +308,12 @@ func (s *session) deliverCodexInput(in *input) error {
 	return err
 }
 
-func (s *session) codexItems(turnID, reply string) {
+func (s *session) codexItems(turnID, reply string, autoReview bool) {
 	const command = "pwd"
 	commandID := uuid.NewString()
+	if autoReview {
+		s.codexReview(turnID, commandID, command)
+	}
 	s.codexDelta("item/commandExecution/outputDelta", turnID, commandID, s.cwd+"\n")
 	s.queue(pb.SessionEvent_KIND_CODEX_ITEM, object{
 		"type": "commandExecution", "id": commandID, "command": command, "cwd": s.cwd,
@@ -233,6 +333,26 @@ func (s *session) codexItems(turnID, reply string) {
 	})
 }
 
+func (s *session) codexReview(turnID, itemID, command string) {
+	reviewID := uuid.NewString()
+	now := s.w.opts.Clock.Now().UnixMilli()
+	for _, status := range []string{"inProgress", "approved"} {
+		params := object{
+			"threadId": s.codexThreadID, "turnId": turnID, "reviewId": reviewID, "targetItemId": itemID,
+			"startedAtMs": now, "action": object{"type": "command", "source": "shell", "command": command, "cwd": s.cwd},
+		}
+		review := object{"status": status, "riskLevel": nil, "userAuthorization": nil, "rationale": nil}
+		params["review"] = review
+		method := "item/autoApprovalReview/started"
+		if status == "approved" {
+			method = "item/autoApprovalReview/completed"
+			params["completedAtMs"], params["decisionSource"] = now, "agent"
+			review["riskLevel"], review["userAuthorization"], review["rationale"] = "low", "high", "Scripted approval"
+		}
+		s.queue(pb.SessionEvent_KIND_CODEX_REVIEW, object{"method": method, "params": params})
+	}
+}
+
 func (s *session) codexDelta(method, turnID, itemID, delta string) {
 	s.events = append(s.events, &pb.PublishEvents_Event{
 		Kind: pb.SessionEvent_KIND_CODEX_DELTA, Ephemeral: true,
@@ -242,13 +362,17 @@ func (s *session) codexDelta(method, turnID, itemID, delta string) {
 	})
 }
 
-func (s *session) finishCodexTurn(t *turn, outcome pb.TurnOutcome, messages []string) error {
+func (s *session) finishCodexTurn(t *turn, settings codexTurnSettings, outcome pb.TurnOutcome, messages []string) error {
 	if err := s.appendCodexRollout("result", t.text); err != nil {
 		return err
 	}
 	duration := s.w.opts.Clock.Now().Sub(t.started).Milliseconds()
 	usage := object{"input_tokens": t.inputTokens, "output_tokens": tokens(t.text),
 		"cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+	s.queue(pb.SessionEvent_KIND_CONTEXT, object{
+		"used_tokens": t.inputTokens + tokens(t.text), "max_tokens": contextWindow,
+		"model": settings.model, "selected_model": settings.model,
+	})
 	s.queue(pb.SessionEvent_KIND_RESULT, object{
 		"result": t.text, "is_error": outcome == pb.TurnOutcome_TURN_OUTCOME_ERROR,
 		"errors": messages, "duration_ms": duration, "usage": usage,
@@ -262,10 +386,10 @@ func (s *session) finishCodexTurn(t *turn, outcome pb.TurnOutcome, messages []st
 	report.CodexEnvironmentDisconnected = s.codexDeviceID != "" && outcome == pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 	usage["duration_ms"] = duration
 	report.UsageJson = jsonString(usage)
-	if s.fast {
+	if settings.fast {
 		report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "model_unsupported"}
 		for _, model := range codexModels {
-			if model.GetModelId() == s.model && slices.Contains(model.GetServiceTiers(), "priority") {
+			if model.GetModelId() == settings.model && slices.Contains(model.GetServiceTiers(), "priority") {
 				report.Fast = &pb.FastState{State: pb.FastState_STATE_ON}
 				break
 			}

@@ -11,7 +11,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-const coldCols = `sessions.session_id, user_id, transcript_pack, storage_stage,
+const coldCols = `sessions.session_id, user_id, transcript_pack, storage_stage, agent,
 	last_activity_at, transcript_bytes, last_event_seq, restore_delay, cold_daily_retry_at,
 	(SELECT l.work_epoch FROM session_leases l WHERE l.session_id = sessions.session_id)`
 
@@ -22,7 +22,7 @@ const coldIdle = `deleting = 0 AND state NOT IN ('running', 'queued') AND cold_c
 
 func scanCold(row scanner) (store.ColdSession, error) {
 	var s store.ColdSession
-	err := row.Scan(&s.ID, &s.UserID, &s.Pack, &s.Stage, &s.LastActivityAt,
+	err := row.Scan(&s.ID, &s.UserID, &s.Pack, &s.Stage, &s.Agent, &s.LastActivityAt,
 		&s.TranscriptBytes, &s.LastEventSeq, &s.RestoreDelay, &s.DailyRetryAt, &s.LeaseEpoch)
 	return s, mapErr(err)
 }

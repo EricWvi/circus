@@ -197,6 +197,10 @@ type recordingScheduler struct {
 
 func (*recordingScheduler) CodexLeaseChanged(store.Session, string, string) {}
 
+func (*recordingScheduler) PreviewSessionPlacements(_ context.Context, _ store.Ops, _, _ string, _ []store.Provider, models []sessions.AgentModel, _ int64) ([]sessions.SessionPlacement, error) {
+	return make([]sessions.SessionPlacement, len(models)), nil
+}
+
 func (r *recordingScheduler) RefreshWorkerAgents(_ context.Context, workerID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

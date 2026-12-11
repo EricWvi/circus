@@ -1,6 +1,7 @@
-// The model's AskUserQuestion input and the user's answers to it, as the
-// control plane carries them (see SessionApproval.input_json and
-// ResolveApprovalRequest.answers in proto/circus/v1/session.proto).
+// The model's questions and the user's answers to them, as the control
+// plane carries them (see SessionApproval.input_json and
+// ResolveApprovalRequest.answers in proto/circus/v1/session.proto): Claude
+// Code's AskUserQuestion input, or Codex's request_user_input questions.
 
 import type { Question, QuestionAnswer } from "./types"
 
@@ -10,10 +11,17 @@ export const ASK_USER_QUESTION = "AskUserQuestion"
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
 
+/** The tool a Codex question approval names (RequestApproval.tool). */
+export const CODEX_USER_INPUT = "request_user_input"
+
 /**
- * The questions of an AskUserQuestion input (an object, or its JSON), each
- * option label once. Null when it isn't one: no questions, or a question
- * without text or options.
+ * The questions of an AskUserQuestion input or of Codex's questions (an
+ * object, or its JSON), each option label once. A Codex question (one
+ * with Codex's `isOther`) is single-select, may have no options (it then
+ * takes only the user's own answer) and offers an answer of the user's
+ * own only with `isOther`; `isSecret` is shown as an ordinary question.
+ * Null when it isn't one: no questions, or a question without text, or a
+ * Claude question without options.
  */
 export function parseQuestions(input: unknown): Question[] | null {
   if (typeof input === "string") {
@@ -26,15 +34,23 @@ export function parseQuestions(input: unknown): Question[] | null {
   if (!isObject(input) || !Array.isArray(input.questions) || input.questions.length === 0) return null
   const questions: Question[] = []
   for (const q of input.questions) {
-    if (!isObject(q) || !str(q.question) || !Array.isArray(q.options)) return null
+    if (!isObject(q) || !str(q.question)) return null
+    const codex = typeof q.isOther === "boolean"
+    if (!Array.isArray(q.options) && !(codex && (q.options === null || q.options === undefined))) return null
     // A label is what an answer names: only the first option with a label counts.
     const labels = new Set<string>()
-    const options = q.options
+    const options = (Array.isArray(q.options) ? q.options : [])
       .filter(isObject)
       .map((o) => ({ label: str(o.label), description: str(o.description), preview: str(o.preview) }))
       .filter((o) => o.label !== "" && !labels.has(o.label) && labels.add(o.label))
-    if (options.length === 0) return null
-    questions.push({ question: str(q.question), header: str(q.header), options, multiSelect: q.multiSelect === true })
+    if (options.length === 0 && !codex) return null
+    questions.push({
+      question: str(q.question),
+      header: str(q.header),
+      options,
+      multiSelect: !codex && q.multiSelect === true,
+      other: !codex || q.isOther === true || options.length === 0,
+    })
   }
   return questions
 }

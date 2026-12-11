@@ -54,7 +54,7 @@ type session struct {
 	deleting, releaseBlocked                bool
 	released                                bool
 	providerID                              string
-	codex                                   bool
+	codex, isAgent                          bool
 	codexThreadID                           string
 	codexDeviceID                           string
 	codexRollout                            []string
@@ -67,6 +67,7 @@ type session struct {
 	localSeq, appendSeq, batchSeq           uint64
 	interrupt, gap                          uint64
 	broken                                  bool
+	permissionMode                          string
 	fast                                    bool
 	fastMode                                pb.FastState_State // set by the first user prompt
 
@@ -270,12 +271,14 @@ func (s *session) shutdownLease() {
 
 func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.sdkID = lease.GetClaudeSessionId()
+	s.isAgent = lease.GetIdentity().GetParentSessionName() != ""
 	// The session's model, which the control plane always sets; the
 	// usage of every scripted turn names it.
 	selection := lease.GetConfig().GetModel()
 	s.model = selection
 	s.effort = lease.GetConfig().GetEffort()
 	s.fast = lease.GetConfig().GetFast()
+	s.permissionMode = lease.GetConfig().GetPermissionMode()
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDefaultDevice()
 	s.codexDeviceID = lease.GetDefaultDeviceId()
@@ -694,6 +697,12 @@ func (s *session) selectInput(in *input) {
 		}
 		if in.Effort != nil {
 			s.effort = *in.Effort
+		}
+		if in.PermissionMode != nil {
+			s.permissionMode = *in.PermissionMode
+		}
+		if in.Fast != nil {
+			s.fast = *in.Fast
 		}
 	}
 }

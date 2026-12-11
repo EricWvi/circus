@@ -76,6 +76,7 @@ func (s *Service) providerForWaiter(e *entry, c *Conn) string {
 }
 
 // idleWaiters rechecks connection eligibility and actual held lease counts.
+// The scheduler has already restricted each waiter's workers to its mode.
 // An outstanding Offer reserves space, but it never justifies eviction;
 // the lease binding will schedule reclaim if it fills the connection.
 func (s *Service) idleWaiters(user string) []idleWaiter {

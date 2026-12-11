@@ -81,6 +81,9 @@ func stopMissed(c *store.SessionCache) {
 
 // SetKeepalive applies a switch change in the Web API's transaction.
 func (t KeepaliveTiming) SetKeepalive(ctx context.Context, tx store.Ops, sess store.Session, enabled bool, now int64) (store.Session, error) {
+	if enabled && sess.Agent == store.AgentCodex {
+		return sess, store.ErrInvalid
+	}
 	if sess.Keepalive == enabled {
 		return sess, nil
 	}
@@ -206,6 +209,9 @@ func (c *Conn) reportCache(ctx context.Context, f store.Fence, r *circusv1.Repor
 		before, err = tx.GetSession(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
+		}
+		if before.Agent == store.AgentCodex {
+			return store.ErrInvalid
 		}
 		after = before
 		cache := &after.Cache
@@ -585,8 +591,15 @@ func (s *Service) planDueKeepalive(ctx context.Context, tx store.Ops, sess store
 	if !s.readable(p) || store.QuotaOf(p.Usage, cache.Model, now).Excluded {
 		return action, nil
 	}
+	g := gate{}
+	if sess.Local {
+		g.localWorkers, err = localWorkers(ctx, tx, sess.UserID, sess.DefaultDeviceID)
+		if err != nil {
+			return action, err
+		}
+	}
 	s.mu.Lock()
-	action.conn = s.keepaliveWorker(sess)
+	action.conn = s.keepaliveWorker(sess, g, p)
 	s.unlock()
 	action.offer = action.conn != nil
 	cache.HadWorker = cache.HadWorker || action.offer
@@ -595,11 +608,12 @@ func (s *Service) planDueKeepalive(ctx context.Context, tx store.Ops, sess store
 
 // keepaliveWorker ignores slot counts: the offer is for a fork only. The
 // store checks the chosen provider again at acquisition.
-func (s *Service) keepaliveWorker(sess store.Session) *Conn {
+func (s *Service) keepaliveWorker(sess store.Session, g gate, p store.Provider) *Conn {
 	var best *Conn
 	for _, c := range s.conns {
-		if s.attached(c) && c.userID == sess.UserID && c.runs(sess.PinnedWorkerID) &&
-			s.runsAgent(c.workerID, sess.Agent) && s.agentProvider(c.workerID, sess.Agent) == sess.Cache.ProviderID &&
+		if s.canPlace(c, sess, g) &&
+			s.runsAgent(c.workerID, sess.Agent) && s.agentProvider(c.workerID, sess.Agent) == p.ID &&
+			p.OffersOn(c.workerID, sess.Model, sess.Effort) &&
 			(best == nil || c.seq > best.seq) {
 			best = c
 		}

@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -57,6 +58,7 @@ type Scheduler interface {
 	// its agents and their providers now allow; a failed read is retried
 	// in the background.
 	RefreshWorkerAgents(ctx context.Context, workerID string) error
+	PreviewSessionPlacements(context.Context, store.Ops, string, string, []store.Provider, []sessions.AgentModel, int64) ([]sessions.SessionPlacement, error)
 }
 
 // noScheduler stands in without a scheduler; its clock is the Web API's.
@@ -81,6 +83,10 @@ func providerIDArg(id string) error {
 		return connect.NewError(connect.CodeNotFound, errProviderNotFound)
 	}
 	return nil
+}
+
+func (noScheduler) PreviewSessionPlacements(_ context.Context, _ store.Ops, _, _ string, _ []store.Provider, models []sessions.AgentModel, _ int64) ([]sessions.SessionPlacement, error) {
+	return make([]sessions.SessionPlacement, len(models)), nil
 }
 
 func protoScheme(s store.ProviderScheme) circusv1.Provider_ApiEndpoint_Scheme {

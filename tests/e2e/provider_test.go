@@ -211,12 +211,11 @@ func (w *providerWorld) session(t *testing.T, model, pin string) *sessionBrowser
 	if pin != "" {
 		req.PinnedWorkerId = proto.String(w.worker(pin))
 	}
-	res, err := w.sessions.CreateSession(ctx, connect.NewRequest(req))
-	must(t, err)
-	if got := res.Msg.GetSession().GetConfig().GetModel(); got != model {
+	session := createSessionWhenModelReported(t, ctx, w.sessions, req)
+	if got := session.GetConfig().GetModel(); got != model {
 		t.Fatalf("created session's model %q, want %q", got, model)
 	}
-	return &sessionBrowser{t: t, ctx: ctx, api: w.sessions, id: res.Msg.GetSession().GetSessionId()}
+	return &sessionBrowser{t: t, ctx: ctx, api: w.sessions, id: session.GetSessionId()}
 }
 
 func sendModel(t *testing.T, s *sessionBrowser, text, model string, effort *string) error {

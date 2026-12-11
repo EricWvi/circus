@@ -4,7 +4,7 @@ import {
   SessionReply_Rejected_Code as RejectCode, WorkerEvent_Nudge_Reason as Reason, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
-import { LibraryTools } from "../library/index.js";
+import { LibraryTools, type AuthorizeUpload } from "../library/index.js";
 import type { Logger } from "../log.js";
 import { EventPublisher, Kind, errorPayload } from "./events.js";
 import { FencedError, ReleaseRequiredError, SessionOps, type LinkPort, type ReadyWaiter, type Semaphore } from "./ops.js";
@@ -143,11 +143,12 @@ export class SessionCore {
 
   /** Builds one set of tools with this lease's links and a runtime-scoped signal. */
   tools(cwd: () => string, signal = this.signal,
-    retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined, onLibraryFenced?: () => void): LibraryTools {
+    retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined, onLibraryFenced?: () => void,
+    authorizeUpload?: AuthorizeUpload): LibraryTools {
     const { libraryLink, agentLink, issueLink } = this.deps;
     return new LibraryTools(libraryLink, this.sessionId, this.ops.epoch, signal, retryPreparation,
       this.isAgent ? undefined : agentLink, () => this.lose("fenced on agent request"),
-      issueLink && { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request") }, onLibraryFenced);
+      issueLink && { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request") }, onLibraryFenced, authorizeUpload);
   }
 
   observeInterrupt(turnNo: bigint): void {

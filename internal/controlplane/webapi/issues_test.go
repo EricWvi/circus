@@ -102,6 +102,7 @@ func TestIssueWebAuthorizationAndValidation(t *testing.T) {
 
 func TestIssueWebFiltersSnapshotsAndPaging(t *testing.T) {
 	h, owner := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx, now := t.Context(), h.clock.Load()
 	h.device(t, "d1", "box", "linux")
 	p := owner.mustCreate(t, "Project", loc("box", "/work"))
@@ -194,6 +195,7 @@ func TestIssueWebFiltersSnapshotsAndPaging(t *testing.T) {
 
 func TestIssueWebOwnersAndTimeline(t *testing.T) {
 	h, client := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx, now := t.Context(), h.clock.Load()
 	h.device(t, "d1", "box", "linux")
 	p := client.mustCreate(t, "Project", loc("box", "/work"))

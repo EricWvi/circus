@@ -636,6 +636,7 @@ func TestProviderDeleteWhileLeased(t *testing.T) {
 	p := super.mustProvider(t, fakeProvider("Gateway"))
 	q := super.mustProvider(t, fakeProvider("Other"))
 	super.mustChoose(t, "w1", p.GetProviderId())
+	h.setWorkerOnline("w1", true)
 	if _, err := h.st.SetWorkerProviderModels(t.Context(), "w1", p.GetProviderId(), p.GetUpdatedAtUnixMs(), "test",
 		[]store.OfferedModel{{ModelID: "sonnet-fake"}}, h.clock.Load()); err != nil {
 		t.Fatal(err)
@@ -688,8 +689,8 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	// characters.
 	long := fakeProvider("Long ids")
 	long.GetApi().OpusModel = strings.Repeat("o", 256)
-	super.mustProvider(t, long)
 	offered := []string{long.GetApi().GetFableModel(), long.GetApi().GetOpusModel(), long.GetApi().GetSonnetModel(), "claude-haiku-5-5"}
+	h.addSessionCatalog(t, append(offered[:len(offered):len(offered)], "claude-opus-x")...)
 	for _, m := range offered {
 		if s, err := create(&circusv1.SessionConfig{Model: m}); err != nil || s.GetConfig().GetModel() != m {
 			t.Fatalf("model %q offered but refused: %v", m, err)

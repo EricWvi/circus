@@ -60,30 +60,65 @@ message SessionConfig {
   // sessions use the model from the last SendMessage that named one; an
   // agent's model is fixed at creation and decides its agent kind.
   string model = 3;
-  // Claude SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
-  // refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
-  // approval, which does not exist yet. Empty for Codex, which uses the
-  // agent's native full-access configuration.
+  // The agent kind's own permission mode, at most 128 bytes; each kind has
+  // its own set (no shared circus modes), checked against the session's
+  // agent kind (INVALID_ARGUMENT with field "config.permission_mode" at
+  // CreateSession, "permission_mode" at SendMessage).
+  // Claude Code: an SDK permission mode; empty selects auto. "plan" is
+  // refused: plan mode needs a plan approval, which does not exist yet.
+  // Fixed at creation.
+  // Codex: "full-access" (empty selects it), "ask" or "auto-review". The
+  // sandbox is always danger-full-access, so the mode only decides who
+  // answers Codex's approval requests: full-access sends approvalPolicy
+  // "never" with approvalsReviewer "user"; ask sends "on-request" with
+  // "user", and the worker turns each request into a circus approval
+  // (RequestApproval); auto-review sends "on-request" with "auto_review",
+  // so Codex's Guardian reviewer answers and the view shows its review on
+  // the tool card (KIND_CODEX_REVIEW). With an unrestricted sandbox, ask
+  // and auto-review only ask for commands Codex's own rules flag as
+  // dangerous or rule-gated and for MCP tool calls; ordinary commands, file
+  // changes and network access are not asked. A main session changes it
+  // with SendMessage (from the next turn on). A Codex agent's is always
+  // empty (full access).
   string permission_mode = 4;
   // Local mode: the worker runs the agent's built-in tools on the machine
   // of default_device, in that device's cwds entry. The control plane sets
   // local at creation and never changes it; CreateSession refuses it set
-  // by the client. Claude Code selects local mode and pins an eligible
-  // worker when one shares the device's machine then. In remote mode its
-  // file and shell tools run through device calls, and a client pin, if any,
-  // limits scheduling. A Codex agent selects local mode if an eligible
-  // worker of the user offers the chosen provider on the device's machine
-  // at creation. Otherwise it selects remote mode. A ChatGPT-login
-  // provider uses only its bound worker. In either mode later leases
-  // prefer the last worker and provider while they can serve the session
-  // and the provider has enough quota. Remote Codex uses the daemon's
-  // native exec-server tunnel on the default device.
+  // by the client. A local session is later scheduled only on workers on
+  // the device's machine; a remote one on any worker of the user.
+  // The same rule decides it for Claude Code and Codex, main sessions and
+  // agents. Local candidates are the workers on the device's machine that
+  // can take the session at creation (connected, running the agent kind,
+  // their current provider of that kind offering the model and effort
+  // there with readable credentials; a ChatGPT-login provider only on its
+  // bound, logged-in worker), each with its provider; capacity does not
+  // count. A candidate is healthy when its provider is not quota-excluded
+  // and the tightest usage window that applies to the model is at most
+  // 80 %, ignoring windows that reset within 30 minutes. With a healthy
+  // local candidate the session is local. Otherwise every candidate that is
+  // not quota-excluded, local or remote, is ranked together by the
+  // scheduler's usual order (quota score, windows, load), and the winner's
+  // machine decides the mode. With every candidate excluded the session is
+  // local when it has a local candidate (waiting for the reset), else
+  // remote. Remote candidates need the device attached. With a client pin
+  // (Claude Code only) the session runs only on that worker, and is local
+  // exactly when that worker is on the device's machine.
+  // In remote mode Claude Code's file and shell tools run through device
+  // calls; remote Codex uses the daemon's native exec-server tunnel on the
+  // default device.
   bool local = 5;
-  // The agent that runs the session. CreateSession defaults UNSPECIFIED to
-  // AGENT_KIND_CLAUDE_CODE and refuses other kinds (INVALID_ARGUMENT with
-  // field "config.agent"). AgentRequest.Create derives it from the chosen
-  // provider's kind. It never changes. Offers require this agent INSTALLED
-  // at the worker's target version and a provider of the same kind.
+  // The agent that runs the session. CreateSession and AgentRequest.Create
+  // derive it from model: the kind of the providers offering it
+  // (CreateSession reads every stored worker report of the user's
+  // providers, connected or not; AgentRequest.Create only live workers'),
+  // as Claude Code and Codex model ids do not overlap (if both kinds offer
+  // it, Claude Code). CreateSession refuses a model no provider of
+  // the user offers (INVALID_ARGUMENT with field "config.model"), and a
+  // set agent that differs from the derived kind (field "config.agent");
+  // UNSPECIFIED is the usual request. It never changes, so a main
+  // session's later model changes stay within its kind. Offers require
+  // this agent INSTALLED at the worker's target version and a provider of
+  // the same kind.
   AgentKind agent = 6;
   // Reasoning effort; empty uses the model's default. Claude Code accepts
   // low, medium, high, xhigh or max and may lower an unsupported level.
@@ -93,12 +128,15 @@ message SessionConfig {
   // at AgentRequest.Create. Main sessions use the last effort named by
   // SendMessage; an agent's effort is fixed at creation.
   string effort = 7;
-  // Fast mode requested by AgentRequest.Create.fast, fixed at creation.
-  // CreateSession refuses true (INVALID_ARGUMENT with field "config.fast").
+  // Fast mode. An agent's comes from AgentRequest.Create.fast and is fixed
+  // at creation. A Codex main session sets it at CreateSession and changes
+  // it with SendMessage.fast (from the next turn on); CreateSession refuses
+  // true for Claude Code (INVALID_ARGUMENT with field "config.fast").
   // Claude Code starts or resumes with the flag-tier setting fastMode: true
   // (Options.settings); otherwise the key is omitted. Codex requests
-  // serviceTier "priority" when true and uses the default tier when false.
-  // Fast support does not gate creation. See AgentInfo.fast.
+  // serviceTier "priority" on each turn/start when true and the default
+  // tier when false. Fast support does not gate creation. See
+  // AgentInfo.fast.
   bool fast = 8;
   message Cwd {
     // At most 128 bytes.
@@ -188,9 +226,14 @@ message Session {
   SessionConfig config = 7;
   // The 64 MiB durable view filled; only turn boundaries continue to be stored.
   bool view_truncated = 8;
-  // Limits scheduling to this worker. Empty permits scheduling on eligible
-  // workers of the user under SessionConfig.local and the provider's
-  // placement rules. Empty for Codex agents.
+  // The worker a client pinned the session to with
+  // CreateSessionRequest.pinned_worker_id (Claude Code only; CreateSession
+  // refuses one for a Codex model with INVALID_ARGUMENT, field
+  // "pinned_worker_id"). It limits scheduling to that worker. The control
+  // plane never sets one itself: an unpinned session is scheduled on
+  // eligible workers of the user under SessionConfig.local (a local one
+  // only on its device's machine) and the provider's placement rules;
+  // Codex sessions prefer their last provider and worker (stickiness).
   string pinned_worker_id = 9;
   // The project the session was created in.
   string project_id = 10;
@@ -281,7 +324,8 @@ message Session {
   uint64 read_seq = 22;
   // The user's prompt-cache keepalive switch for this session
   // (UpdateSession.keepalive). Off by default; archiving the session clears
-  // it.
+  // it. Always off for Codex sessions: keepalive is for Claude Code's
+  // prompt cache only.
   bool keepalive = 23;
   // The main thread's prompt cache as its worker last reported it, and the
   // keepalive's state. Unset until a worker has reported the cache.
@@ -462,7 +506,9 @@ enum QueueReason {
   // Every worker that could run it uses a provider whose secrets cannot be
   // decrypted; enter them again.
   QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE = 4;
-  // The pinned worker (or, unpinned, every worker of the user) is offline.
+  // Every worker that may run it is offline: the pinned worker, else for a
+  // local session every worker on its device's machine, else every worker
+  // of the user.
   QUEUE_REASON_WORKER_OFFLINE = 5;
   // A worker that may run it is online, but none has the session's agent
   // installed (at its target version).
@@ -492,7 +538,7 @@ enum QueueReason {
   // has no attached daemon connection: it is not offered to any worker until
   // the device connects again, which schedules it at once. A local session
   // never gets it (its worker shares the device's machine). Applies to
-  // remote Claude Code sessions and remote Codex agents.
+  // remote Claude Code and Codex sessions, main sessions and agents.
   QUEUE_REASON_DEVICE_OFFLINE = 12;
   // Agents had a fixed provider and a reason of their own; since D141 they
   // queue with the same reasons as main sessions.
@@ -547,7 +593,8 @@ message SessionEvent {
     // Recorded by the control plane only, in the RequestApproval
     // transaction that creates the approval (a deduplicated request records
     // nothing): {"approval_id","kind":"tool"|"question","tool","device",
-    // "tool_use_id","display","reason"}, plus "input_json" for a question.
+    // "tool_use_id","display","reason"}, plus "input_json" for a question
+    // (in the session's agent kind's shape, see SessionApproval.input_json).
     // It therefore precedes every APPROVAL_RESOLVED of the approval.
     KIND_APPROVAL_PENDING = 7;
     // Recorded by the control plane only, when the user resolves an
@@ -640,6 +687,13 @@ message SessionEvent {
     // the tokens of getContextUsage's category with id "autocompact_buffer"
     // (the last known value on ephemeral events). Clients show the latest
     // one.
+    // Codex: from thread/tokenUsage/updated of the session's thread,
+    // ephemeral on each notification during a turn and durable once at the
+    // end of the turn (the turn's last one) and after a context compaction.
+    // used_tokens is tokenUsage.last.totalTokens, max_tokens is
+    // modelContextWindow (no event while it is null), model and
+    // selected_model are the model the turn ran with (SessionConfig.model
+    // at turn/start), and compact_at_tokens is omitted.
     KIND_CONTEXT = 24;
     // Published by a worker (D116): an SDK message forwarded as is, for
     // the session view to show. Which messages, and whether each is durable
@@ -680,6 +734,13 @@ message SessionEvent {
     // Codex only, durable: the raw params of an app-server error
     // notification. A terminal error also goes in the turn's RESULT.errors.
     KIND_CODEX_ERROR = 30;
+    // Codex only, durable: {"method": <app-server method>, "params": <raw
+    // notification params>} for item/autoApprovalReview/started and
+    // item/autoApprovalReview/completed (auto-review permission mode).
+    // Clients show the review's state (reviewing, approved, denied, ...) on
+    // the tool card the review targets, matched by the params' target item
+    // id; a review whose target card is not shown is shown as a note.
+    KIND_CODEX_REVIEW = 31;
   }
   Kind kind = 3;
   // JSON defined by kind. Durable view payloads over 256 KiB are truncated.
@@ -746,6 +807,16 @@ message SendMessageRequest {
   // FAILED_PRECONDITION (field "model").
   optional string model = 5;
   optional string effort = 6;
+  // Codex main sessions only (INVALID_ARGUMENT with field
+  // "permission_mode" or "fast" for Claude Code and for agents): the
+  // composer's permission mode and fast switch, with SessionConfig's
+  // rules; unset keeps the current value. Stored and carried on the input
+  // like model and effort; the worker applies them from the next turn it
+  // starts (thread/settings/update before turn/start, and turn/start
+  // carries them), so a message steering a running turn changes nothing
+  // in that turn, and pending Codex approval requests are not affected.
+  optional string permission_mode = 7;
+  optional bool fast = 8;
 }
 message SendMessageResponse {
   string input_id = 1;
@@ -794,7 +865,7 @@ message UpdateSessionRequest {
   // Session.keepalive. Turning it on inside the keepalive window (and with
   // a stable prefix) starts an attempt at once; on an expired cache it
   // waits for the next real turn. FAILED_PRECONDITION for an archived
-  // session and for an agent.
+  // session, for an agent and for a Codex session (turning it on).
   optional bool keepalive = 6;
   // The model and effort change with SendMessage.
 }
@@ -803,11 +874,18 @@ message UpdateSessionRequest {
 enum ApprovalKind {
   APPROVAL_KIND_UNSPECIFIED = 0;
   // A tool call the permission mode did not allow: approving creates a
-  // one-off grant and an input asking the model to retry.
+  // one-off grant and an input asking the model to retry. Codex (ask
+  // mode): a command, file change or permissions approval request, which
+  // the worker declined at once (see RequestApproval for
+  // its tool and match_key); the retry is let through by the grant, and
+  // Codex's "accept for session" is not offered.
   APPROVAL_KIND_TOOL = 1;
-  // The model's AskUserQuestion call. The worker denied the call and told
-  // the model to end its turn; answering writes an input carrying the
-  // answers, which starts the next turn. No grant, device or match_key.
+  // The model's question to the user: Claude Code's AskUserQuestion call,
+  // or Codex's item/tool/requestUserInput request. The worker denied the
+  // call (Claude Code) or answered that the user will reply later (Codex)
+  // and told the model to end its turn; answering writes an input
+  // carrying the answers, which starts the next turn. No grant, device or
+  // match_key.
   APPROVAL_KIND_QUESTION = 2;
   // Reserved for the model's ExitPlanMode call (plan approval); not
   // requested yet.
@@ -839,9 +917,15 @@ message SessionApproval {
   // Zero for kinds that do not expire.
   int64 expires_at_unix_ms = 11;
   ApprovalKind kind = 12;
-  // QUESTION: the AskUserQuestion input as the CLI gave it to canUseTool
+  // QUESTION, in the session's agent kind's own shape, at most 32 KiB.
+  // Claude Code: the AskUserQuestion input as the CLI gave it to canUseTool
   // ({"questions":[{"question","header","options":[{"label","description",
-  // "preview"?}],"multiSelect"}]}), at most 32 KiB. Empty for TOOL.
+  // "preview"?}],"multiSelect"}]}). Codex: {"questions": [...]} with the
+  // requestUserInput params' questions as given ([{"id","header",
+  // "question","isOther","isSecret","options":[{"label","description"}] or
+  // null}]); a question with null or empty options takes only a free-text
+  // answer, and isSecret is shown as an ordinary question (the answer is
+  // stored in the transcript like any message). Empty for TOOL.
   string input_json = 13;
 }
 message ListApprovalsRequest {
@@ -860,7 +944,8 @@ message ListApprovalsResponse {
 // QUESTION: approve=true answers and requires exactly one answer per
 // question, in the questions' order, each naming its question verbatim;
 // selected labels must be the question's option labels (more than one only
-// when multiSelect), and selected and other may not both be empty. It
+// when multiSelect; Codex questions are single-select, and one without
+// options takes only other), and selected and other may not both be empty. It
 // atomically writes one input of kind ANSWER carrying the answers (no
 // grant).
 // approve=false dismisses the question and writes no input.

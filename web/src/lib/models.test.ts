@@ -6,6 +6,10 @@ import type { OfferedModel, Worker, WorkerAgent, WorkerModels } from "@/api/type
 import {
   availableModels,
   effectiveModel,
+  effortsFor,
+  keptEffort,
+  newSessionModels,
+  newSessionNoModelsReason,
   eligibleWorkers,
   loadSelection,
   modelName,
@@ -224,6 +228,52 @@ describe("the effort", () => {
   })
 })
 
+describe("the efforts of a kind and model", () => {
+  it("are Claude Code's for Claude Code, and the Codex model's catalog's for Codex", () => {
+    expect(effortsFor("claude_code", undefined)).toEqual(["", "low", "medium", "high", "xhigh", "max"])
+    // In Codex's order, without one this client has no name for.
+    expect(effortsFor("codex", offered("gpt-x", "", { supportedEfforts: ["high", "low", "warp", "minimal"] }))).toEqual(["", "minimal", "low", "high"])
+    // A model not offered (or with an empty list): every Codex effort.
+    expect(effortsFor("codex", undefined)).toEqual(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
+    expect(keptEffort("max", ["", "low", "high"])).toBe("")
+    expect(keptEffort("low", ["", "low", "high"])).toBe("low")
+  })
+})
+
+describe("a new session's models", () => {
+  const codexAgent = (providerId: string) => agent({ agent: "codex", installedVersion: "0.172.0", targetVersion: "0.172.0", providerId })
+  const workers = [
+    worker("a", "anthropic", { localDevices: ["mbp"] }),
+    { ...worker("devbox", "proxy"), agents: [agent({ providerId: "proxy" }), codexAgent("chatgpt")] },
+  ]
+  const withCodex = [
+    ...providers,
+    { providerId: "chatgpt", workerModels: [{ ...entry("w-devbox", ["gpt-6.2-sol"]), models: [offered("gpt-6.2-sol", "GPT-6.2 Sol"), offered("claude-opus-5-5")] }] },
+  ]
+
+  it("are Claude Code's, then Codex's, each with its kind, a model both offer once as Claude Code's", () => {
+    const models = newSessionModels(workers, withCodex, "mbp")
+    expect(models.map((m) => [m.modelId, m.agent])).toEqual([
+      ["claude-fable-5-2", "claude_code"],
+      ["claude-opus-5-5", "claude_code"],
+      ["claude-sonnet-5-5", "claude_code"],
+      ["claude-haiku-5-5", "claude_code"],
+      ["proxy-fable", "claude_code"],
+      ["proxy-sonnet", "claude_code"],
+      ["proxy-haiku", "claude_code"],
+      ["gpt-6.2-sol", "codex"],
+    ])
+  })
+
+  it("say why there are none by the kind closest to offering one", () => {
+    const offline = workers.map((w) => ({ ...w, online: false }))
+    expect(newSessionNoModelsReason(offline, withCodex, "mbp")).toBe("offline")
+    const reporting = workers.map((w) => ({ ...w, online: true }))
+    expect(newSessionNoModelsReason(reporting, [], "mbp")).toBe("reporting")
+    expect(newSessionNoModelsReason([], [], "mbp")).toBe("setup")
+  })
+})
+
 describe("the stored selection", () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -239,8 +289,13 @@ describe("the stored selection", () => {
   it("drops what it can't read", () => {
     window.localStorage.setItem("circus.modelSelection", "{")
     expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
-    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "codex", model: 7, effort: "ultra" }))
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "opencode", model: 7, effort: "huge" }))
     expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+  })
+
+  it("keeps a Codex model's kind and effort", () => {
+    saveSelection({ agent: "codex", model: "gpt-6.2-sol", effort: "minimal" })
+    expect(loadSelection()).toEqual({ agent: "codex", model: "gpt-6.2-sol", effort: "minimal" })
   })
 
   it("works without storage", () => {

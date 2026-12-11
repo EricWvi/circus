@@ -1,41 +1,46 @@
-import { GlobeIcon, ListChecksIcon, RotateCwIcon } from "lucide-react"
+import {
+  CircleHelpIcon,
+  GlobeIcon,
+  ListChecksIcon,
+  RotateCwIcon,
+  ShieldCheckIcon,
+  ShieldEllipsisIcon,
+  ShieldXIcon,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { MessageResponse } from "@/components/ai-elements/message"
-import { Tool, ToolContent, ToolHeader, ToolOutput, type ToolState } from "@/components/ai-elements/tool"
+import { getStatusBadge, Tool, ToolContent, ToolHeader, ToolOutput, type ToolState } from "@/components/ai-elements/tool"
+import { Badge } from "@/components/ui/badge"
 import { useFrameValue } from "@/hooks/use-frame-value"
-import { diffStat, fileChangeDiff } from "@/lib/session-events/codex"
-import type { CodexFileChange, CodexItem, CodexItemEvent, CodexItemStatus, CodexRetryEvent } from "@/lib/types"
+import { circusToolCall, diffStat, fileChangeDiff } from "@/lib/session-events/codex"
+import type {
+  ApprovalRequest,
+  CodexFileChange,
+  CodexItem,
+  CodexItemEvent,
+  CodexItemStatus,
+  CodexRetryEvent,
+  CodexReview,
+  CodexReviewEvent,
+} from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-import { EventItem } from "./event-list"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
-import { Section } from "./tool-call"
+import { Section, ToolCall } from "./tool-call"
 import { codexItemTitle } from "./tool-labels"
 
-// The Codex renderer: the session view of a Codex session shows its events
-// through `CodexEventItem`, which draws Codex's own items (commands, file
-// changes, MCP calls, web searches, plans, items it has no card for, and
-// the errors Codex retries) and leaves everything else, which Codex
-// sessions share with Claude Code's (text, reasoning, turn boundaries,
-// notes), to `EventItem`.
-
-type EventItemProps = Parameters<typeof EventItem>[0]
-
-/** A view event of a Codex session, with the props any event gets. */
-export function CodexEventItem(props: EventItemProps) {
-  const { event } = props
-  if (event.kind === "codex_item") {
-    return <CodexItemCard event={event} open={props.open} onOpenChange={props.onOpenChange} onPreview={props.onPreview} />
-  }
-  if (event.kind === "codex_retry") return <CodexRetryRow event={event} />
-  return <EventItem {...props} />
-}
+// The cards of Codex's own items (commands, file changes, MCP calls, web
+// searches, plans, items without a card of their own), the errors Codex
+// retries and its approval auto-reviews. `codex-event.tsx` routes a Codex
+// session's events to them.
 
 /** The header state of an item: a command that exited non-zero failed, whatever its status says. */
-function headerState(event: CodexItemEvent): ToolState {
+function headerState(event: CodexItemEvent, decision?: ApprovalRequest["decision"]): ToolState {
   const { item, status } = event
+  // A declined request the user then approved reads as approved: Codex retries it as a new call.
+  if (decision === "approved") return "approval-responded"
   if (event.streaming) return "input-available"
   switch (status) {
     case "in_progress":
@@ -59,20 +64,31 @@ const statusNotes = {
   interrupted: "session.codex.interrupted",
 } as const satisfies Partial<Record<CodexItemStatus, string>>
 
+const decisionKeys = {
+  approved: "session.tool.approvedRetried",
+  denied: "session.tool.deniedByYou",
+  expired: "session.tool.approvalExpired",
+} as const
+
 /**
  * A Codex item's card. Commands, file changes and MCP calls are tool
- * cards (open as `open` says); web searches a line, a plan its Markdown,
- * and an item type this client has no card for a closed card with its
- * JSON.
+ * cards (open as `open` says); a call of one of circus's own tools the
+ * card a Claude Code session shows for it; web searches a line, a plan
+ * its Markdown, and an item type this client has no card for a closed
+ * card with its JSON. An item an auto-review looked at says how it
+ * decided; one the user was asked about (`decision`) what they decided.
  */
 export function CodexItemCard({
   event,
+  decision,
   open,
   onOpenChange,
   onPreview,
   collapsible = true,
 }: {
   event: CodexItemEvent
+  /** The user's decision on the approval the item was declined for. */
+  decision?: ApprovalRequest["decision"]
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onPreview?: () => void
@@ -83,13 +99,21 @@ export function CodexItemCard({
   const { item } = event
   if (item.type === "webSearch") return <WebSearchRow item={item} />
   if (item.type === "plan") return <PlanBlock text={item.text} />
+  const circus = decision === undefined ? circusToolCall(event) : null
+  if (circus) {
+    return (
+      <ToolCall event={circus} open={open} onOpenChange={onOpenChange} onPreview={onPreview} collapsible={collapsible} />
+    )
+  }
   const preview = (part: string, title: string) => ({
     id: `${event.id}:${part}`,
     title,
     onOpen: onPreview,
     focusFallback: () => toolCallTrigger(event.id),
   })
-  const note = event.status === "declined" || event.status === "interrupted" ? statusNotes[event.status] : undefined
+  const note =
+    decision === undefined && (event.status === "declined" || event.status === "interrupted") ? statusNotes[event.status] : undefined
+  const state = headerState(event, decision)
   const title = codexItemTitle(item, t)
   let body
   switch (item.type) {
@@ -120,12 +144,22 @@ export function CodexItemCard({
         collapsible={collapsible}
         type="dynamic-tool"
         toolName={item.type}
-        state={headerState(event)}
+        state={state}
         title={title}
         className="whitespace-pre"
+        badge={
+          event.review && (
+            <>
+              {getStatusBadge(state, t)}
+              <ReviewBadge review={event.review} />
+            </>
+          )
+        }
       />
       <ToolContent className="space-y-3 border-t p-3">
+        {decision && <p className="text-xs text-muted-foreground">{t(decisionKeys[decision])}</p>}
         {note && <p className="text-xs text-muted-foreground">{t(note)}</p>}
+        {event.review && <ReviewLine review={event.review} />}
         {event.truncated && (
           <p className="text-xs text-muted-foreground" data-codex-truncated>
             {t("session.codex.truncated")}
@@ -210,7 +244,7 @@ const kindKeys = {
 } as const satisfies Record<CodexFileChange["kind"], string>
 
 /** A file change: each file with what happened to it and its diff. */
-function FileChangeBody({ changes, failed }: { changes: readonly CodexFileChange[]; failed: boolean }) {
+export function FileChangeBody({ changes, failed }: { changes: readonly CodexFileChange[]; failed: boolean }) {
   const { t } = useTranslation()
   return (
     <>
@@ -314,5 +348,84 @@ export function CodexRetryRow({ event }: { event: CodexRetryEvent }) {
         {event.message ? t("session.codex.retrying", { message: event.message }) : t("session.codex.retryingNoMessage")}
       </span>
     </p>
+  )
+}
+
+const reviewIcons = {
+  in_progress: ShieldEllipsisIcon,
+  approved: ShieldCheckIcon,
+  denied: ShieldXIcon,
+  timed_out: ShieldXIcon,
+  aborted: ShieldXIcon,
+  unknown: CircleHelpIcon,
+} as const satisfies Record<CodexReview["status"], unknown>
+
+const riskLevels = ["low", "medium", "high", "critical"] as const
+
+/** How an auto-review stands, as a small badge: under way, approved, denied, timed out or stopped. */
+export function ReviewBadge({ review }: { review: CodexReview }) {
+  const { t } = useTranslation()
+  const Icon = reviewIcons[review.status]
+  const refused = review.status === "denied" || review.status === "timed_out" || review.status === "aborted"
+  return (
+    <Badge
+      variant="outline"
+      className={cn("shrink-0 gap-1.5 rounded-full text-xs", refused && "border-destructive/50 text-destructive")}
+      data-codex-review={review.status}
+    >
+      <Icon className={cn("size-3.5", review.status === "in_progress" && "animate-pulse")} aria-hidden />
+      {t(`session.codex.review.status.${review.status}`)}
+    </Badge>
+  )
+}
+
+/** The review's risk (Codex's word when this client has no name for it) and its reasoning. */
+function ReviewLine({ review }: { review: CodexReview }) {
+  const { t } = useTranslation()
+  const risk = riskLevels.find((r) => r === review.riskLevel)
+  const riskText = risk ? t(`session.codex.review.risk.${risk}`) : review.riskLevel
+  if (!riskText && !review.rationale) return null
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground" data-codex-review-line>
+      {riskText && <p data-codex-review-risk>{riskText}</p>}
+      {review.rationale && (
+        <div className="flex flex-col gap-0.5" data-codex-review-rationale>
+          <p className="font-medium">{t("session.codex.review.rationale")}</p>
+          <p className="break-words whitespace-pre-wrap">{review.rationale}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const actionKeys = {
+  command: "session.codex.review.command",
+  execve: "session.codex.review.command",
+  writeStdin: "session.codex.review.command",
+  applyPatch: "session.codex.review.applyPatch",
+  networkAccess: "session.codex.review.networkAccess",
+  mcpToolCall: "session.codex.review.mcpToolCall",
+  requestPermissions: "session.codex.review.requestPermissions",
+} as const
+
+/**
+ * An auto-review whose item isn't in the view: one row with how it
+ * stands and what it looked at, its risk and reasoning below. A review of
+ * an item that is shown is on the item's card instead.
+ */
+export function CodexReviewNote({ event }: { event: CodexReviewEvent }) {
+  const { t } = useTranslation()
+  const { review } = event
+  // Only an action of a known type has a text (see `readCodexReview`).
+  const key = actionKeys[review.actionType as keyof typeof actionKeys]
+  const what = key && review.action ? t(key, { action: review.action }) : t("session.codex.review.noAction")
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border px-3 py-2" data-codex-review-note={review.status}>
+      <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+        <ReviewBadge review={review} />
+        <span className="min-w-0 font-mono break-all">{what}</span>
+      </p>
+      <ReviewLine review={review} />
+    </div>
   )
 }

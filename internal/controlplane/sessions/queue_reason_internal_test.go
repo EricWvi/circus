@@ -88,7 +88,7 @@ func TestQueueReason(t *testing.T) {
 		if s.agents["w1"].agents.Agents == nil || s.agentProvider("w1", store.AgentClaudeCode) != "refused" {
 			e = nil
 		}
-		picked := s.pick(sess, g, e, 0, false)
+		picked := s.pick(sess, g, e, 0)
 		got, gotFull := picked.reason, picked.full
 		if got != tc.want || !slices.Equal(gotFull, tc.wantFull) {
 			t.Errorf("%s: queueReason = %v %v, want %v %v", tc.name, got, gotFull, tc.want, tc.wantFull)

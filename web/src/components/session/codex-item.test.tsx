@@ -9,7 +9,8 @@ import type { CodexItem, CodexItemEvent, SessionEvent } from "@/lib/types"
 
 import { codexCardOpens } from "@/lib/session-events/codex"
 
-import { CodexEventItem, CodexItemCard } from "./codex-item"
+import { CodexEventItem } from "./codex-event"
+import { CodexItemCard } from "./codex-item"
 
 // happy-dom lays nothing out: every box is taller than it shows, so a
 // capped block overflows and offers to be enlarged.
@@ -158,16 +159,16 @@ describe("other Codex items", () => {
   it("shows an MCP call's arguments and its result, or its error", () => {
     render(
       <CodexItemCard
-        event={event({ type: "mcpToolCall", server: "circus", tool: "issue_read", arguments: { issue: 6 }, result: "#6 body", error: null, durationMs: 9 })}
+        event={event({ type: "mcpToolCall", server: "github", tool: "get_issue", arguments: { issue: 6 }, result: "#6 body", error: null, durationMs: 9 })}
       />,
     )
-    expect(screen.getByText("circus · issue_read")).toBeTruthy()
+    expect(screen.getByText("github · get_issue")).toBeTruthy()
     expect(card().textContent).toContain('"issue": 6')
     expect(card().textContent).toContain("#6 body")
     cleanup()
     render(
       <CodexItemCard
-        event={event({ type: "mcpToolCall", server: "circus", tool: "x", arguments: {}, result: null, error: "not available", durationMs: null }, { status: "failed" })}
+        event={event({ type: "mcpToolCall", server: "github", tool: "x", arguments: {}, result: null, error: "not available", durationMs: null }, { status: "failed" })}
       />,
     )
     expect(screen.getByText("not available")).toBeTruthy()

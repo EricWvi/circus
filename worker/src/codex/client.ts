@@ -33,7 +33,6 @@ import type { TurnStartParams } from "./protocol/v2/TurnStartParams.js";
 import type { TurnStartResponse } from "./protocol/v2/TurnStartResponse.js";
 import type { TurnSteerParams } from "./protocol/v2/TurnSteerParams.js";
 import type { TurnSteerResponse } from "./protocol/v2/TurnSteerResponse.js";
-import type { TurnEnvironmentParams } from "./protocol/v2/TurnEnvironmentParams.js";
 
 export const REQUEST_MS = 120_000;
 export const HISTORY_PAGE_BYTES = 2 << 20;
@@ -56,10 +55,10 @@ type Requests = {
   "thread/turns/list": [ThreadTurnsListParams, ThreadTurnsListResponse];
   "thread/unarchive": [ThreadUnarchiveParams, ThreadUnarchiveResponse];
   "thread/unsubscribe": [ThreadUnsubscribeParams, ThreadUnsubscribeResponse];
-  "thread/settings/update": [{
-    threadId: string; cwd: string; environments: TurnEnvironmentParams[];
-    approvalPolicy: "never"; sandboxPolicy: { type: "dangerFullAccess" };
-  }, Record<string, never>];
+  "thread/settings/update": [
+    Pick<TurnStartParams, "threadId" | "cwd" | "environments" | "approvalPolicy" | "approvalsReviewer" | "sandboxPolicy">,
+    Record<string, never>,
+  ];
   "turn/start": [TurnStartParams, TurnStartResponse];
   "turn/steer": [TurnSteerParams, TurnSteerResponse];
   "turn/interrupt": [TurnInterruptParams, TurnInterruptResponse];
@@ -77,7 +76,7 @@ export interface AppServerNotification {
   params: unknown;
 }
 
-type ServerHandler = (params: unknown, id: RequestId) => unknown;
+type ServerHandler = (params: unknown, id: RequestId, afterReply: (work: () => void) => void) => unknown;
 type NotificationListener = (params: unknown) => void;
 type ThreadListener = (notification: AppServerNotification) => void;
 type RetirementListener = (reason: Error) => void;
@@ -375,13 +374,18 @@ export class AppServerClient {
 
   async #handle(id: RequestId, handler: ServerHandler | undefined, params: unknown): Promise<void> {
     let line: string;
+    let afterReply: (() => void) | undefined;
     try {
       line = handler
-        ? JSON.stringify({ id, result: (await handler(params, id)) ?? null })
+        ? JSON.stringify({ id, result: (await handler(params, id, (work) => { afterReply = work; })) ?? null })
         : JSON.stringify({ id, error: { code: -32601, message: "No handler for this request" } });
     } catch {
+      afterReply = undefined;
       line = JSON.stringify({ id, error: { code: -32603, message: "Request handler failed" } });
     }
-    if (!this.#retired) this.#write(line + "\n");
+    if (!this.#retired) {
+      this.#write(line + "\n");
+      afterReply?.();
+    }
   }
 }

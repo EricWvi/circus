@@ -68,6 +68,19 @@ func TestSessionFlowThroughServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.Token, PrincipalID: worker.Identity.ID, BootID: uuid.Must(uuid.NewV7()).String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	hints, err := w.Attach(ctx, &circusv1.Attach{MaxSessions: 1, Agents: wc.ClaudeInstalled()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event, err := hints.NextEvent(ctx); err != nil || event.GetAgentsWanted() == nil {
+		t.Fatalf("worker attachment = %v, %v", event, err)
+	}
+
 	api := circusv1connect.NewSessionServiceClient(client, h.base)
 	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: project.Msg.Project.ProjectId, Config: providertest.Config()}))
 	if err != nil {
@@ -106,15 +119,6 @@ func TestSessionFlowThroughServer(t *testing.T) {
 		}
 	}
 
-	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.Token, PrincipalID: worker.Identity.ID, BootID: uuid.Must(uuid.NewV7()).String()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer w.Close()
-	hints, err := w.Attach(ctx, &circusv1.Attach{MaxSessions: 1, Agents: wc.ClaudeInstalled()})
-	if err != nil {
-		t.Fatal(err)
-	}
 	hint := func(match func(*circusv1.WorkerEvent) bool) *circusv1.WorkerEvent {
 		t.Helper()
 		for {
@@ -225,6 +229,17 @@ func TestSendMessageNowInterruptsAtInputTextBudget(t *testing.T) {
 		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
 	}))
 	checkAgentTest(t, err)
+	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.Token, PrincipalID: worker.Identity.ID, BootID: uuid.Must(uuid.NewV7()).String()})
+	checkAgentTest(t, err)
+	t.Cleanup(func() { _ = w.Close() })
+	hints, err := w.Attach(ctx, &circusv1.Attach{MaxSessions: 1, Agents: wc.ClaudeInstalled()})
+	checkAgentTest(t, err)
+	event, err := hints.NextEvent(ctx)
+	checkAgentTest(t, err)
+	if event.GetAgentsWanted() == nil {
+		t.Fatalf("worker attachment = %v", event)
+	}
+
 	api := circusv1connect.NewSessionServiceClient(client, h.base)
 	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{
 		ClientRequestId: "session", ProjectId: project.Msg.GetProject().GetProjectId(), Config: providertest.Config(),
@@ -232,11 +247,6 @@ func TestSendMessageNowInterruptsAtInputTextBudget(t *testing.T) {
 	checkAgentTest(t, err)
 	id := created.Msg.GetSession().GetSessionId()
 
-	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.Token, PrincipalID: worker.Identity.ID, BootID: uuid.Must(uuid.NewV7()).String()})
-	checkAgentTest(t, err)
-	t.Cleanup(func() { _ = w.Close() })
-	hints, err := w.Attach(ctx, &circusv1.Attach{MaxSessions: 1, Agents: wc.ClaudeInstalled()})
-	checkAgentTest(t, err)
 	// Each Web input leaves room for its view-event envelope. Together they fill the text budget.
 	const messageBytes = store.MaxInputTextBytes - 4096
 	for i := range 9 {

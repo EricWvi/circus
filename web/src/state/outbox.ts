@@ -2,7 +2,8 @@
 // gets its own client message id, shows at once as "sending", and stays
 // here (failed, with a retry that reuses the id and the text, so the server
 // can't take it twice) until the stream brings its INPUT_ACCEPTED event.
-// Each keeps the model and effort it was sent with.
+// Each keeps the model and effort it was sent with (and a Codex main
+// session's permission mode and fast mode).
 // It lives above the pages, so a message sent from the project page is
 // still there, failed or not, on the session page it leads to.
 
@@ -21,6 +22,9 @@ export interface OutboxMessage {
   /** What it is sent with; unset keeps the session's. */
   model?: string
   effort?: Effort
+  /** A Codex main session's; unset keeps the session's. */
+  permissionMode?: string
+  fast?: boolean
   /** ISO 8601; when it was first sent. */
   at: string
   /** `accepted` once SendMessage answered. */
@@ -107,12 +111,21 @@ export function createOutbox(
   }
 
   async function deliver(message: OutboxMessage) {
-    const { sessionId, clientMsgId, text, priority, model, effort } = message
+    const { sessionId, clientMsgId, text, priority, model, effort, permissionMode, fast } = message
     inFlight.add(clientMsgId)
     update(clientMsgId, { delivery: "sending", failure: undefined })
     onSending(sessionId)
     try {
-      const { eventSeq } = await sessions.sendMessage({ sessionId, clientMsgId, text, priority, model, effort })
+      const { eventSeq } = await sessions.sendMessage({
+        sessionId,
+        clientMsgId,
+        text,
+        priority,
+        model,
+        effort,
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
+        ...(fast !== undefined ? { fast } : {}),
+      })
       // eventSeq 0: the session's view is full, so the stream will never
       // show this message; it stays here, saying so.
       update(clientMsgId, { delivery: eventSeq === 0 ? "not_kept" : "accepted" })

@@ -213,7 +213,7 @@ enabled = false
 		})
 	})
 	close(ready)
-	h.main = s.openPlaced(&pb.SessionConfig{Model: claudeModel, PermissionMode: "default"}, localWorker.PrincipalID)
+	h.main = s.openPlaced(&pb.SessionConfig{Model: claudeModel, PermissionMode: "default"}, true)
 	if beforeAgent != nil {
 		beforeAgent(h)
 	}

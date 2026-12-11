@@ -3,7 +3,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 // The loopback Responses SSE fixture from the exec-server spike.
-type Item = { type: string; call_id?: string; role?: string; content?: Array<{ text?: string }>; output?: unknown; encrypted_content?: string };
+type Item = {
+  type: string; call_id?: string; role?: string; content?: Array<{ text?: string }>;
+  output?: unknown; encrypted_content?: string; tools?: unknown[];
+};
 type Request = { input: Item[]; tools?: unknown[]; prompt_cache_key?: string };
 
 export const customCall = (callId: string, input: string) => ({

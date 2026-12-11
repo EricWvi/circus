@@ -32,10 +32,10 @@ import type {
   SessionService,
   SessionSummary,
 } from "@/api/types"
-import { sessionPermissionMode } from "@/lib/permission-mode"
+import { isCodexPermissionMode, sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 import { LIBRARY_UPLOAD_TOOL, type UploadDisplay } from "@/lib/library-upload"
-import { answerLine, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
+import { answerLine, CODEX_USER_INPUT, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
 import { NARRATION_SIGNATURES } from "@/lib/session-events/signature-fixtures"
 import { titleFromMessage } from "@/lib/title"
 import type { SeedSession } from "@/mock/data"
@@ -48,6 +48,8 @@ import {
   type MockCacheFields,
 } from "./keepalive"
 import { ledgerStatusOf, type MockSessionLedger } from "./session-ledger"
+import { codexMainSteps } from "./codex-main"
+import { codexResult } from "./codex-team"
 import { sessionWord } from "./session-words"
 import { workspaceStatus, type MockWorkspace } from "./workspaces"
 
@@ -66,6 +68,22 @@ export interface MockApproval {
   question?: MockQuestionInput
   /** A tool approval's reason, when it isn't the mock's usual one (empty: the permission mode's own). */
   reason?: string
+  /** Set for a Codex question: its request_user_input questions. */
+  codexQuestion?: CodexQuestionInput
+  /** A Codex approval's declined item (app-server's JSON), which its retry runs; missing for one without an item. */
+  codexItem?: Record<string, unknown>
+}
+
+/** Codex's request_user_input questions, as the worker sends them (SessionApproval.input_json). */
+export interface CodexQuestionInput {
+  questions: {
+    id: string
+    header: string
+    question: string
+    isOther: boolean
+    isSecret: boolean
+    options: { label: string; description: string }[] | null
+  }[]
 }
 
 /** An AskUserQuestion input, as the model writes it. */
@@ -100,10 +118,13 @@ export interface MockSession extends MockCacheFields {
     upload?: UploadDisplay
     /** An approved call of the device's bash (remote mode), which runs as one. */
     device?: boolean
+    /** An approved Codex call: its approval's tool and declined item, which the retry runs. */
+    tool?: string
+    codexItem?: Record<string, unknown>
   }[]
   turns: number
   /** The request that created the session, for retries of it; forgotten with the session. */
-  created?: { clientRequestId: string; locationIndex: number; model: string; effort: string; permissionMode: string }
+  created?: { clientRequestId: string; locationIndex: number; model: string; effort: string; permissionMode: string; fast: boolean }
   /**
    * Local mode, set when the session is created (as the server sets
    * SessionConfig.local): its device's machine has a worker that offered
@@ -117,9 +138,9 @@ export interface MockSession extends MockCacheFields {
   model?: string
   /** The session's effort; missing for the CLI's default. */
   effort?: Effort
-  /** Fast mode requested (`SessionDetails.fast`); only an agent has it. */
+  /** Fast mode requested (`SessionDetails.fast`); an agent's, or a Codex main session's. */
   fast?: true
-  /** The agent that runs it; missing for Claude Code. Only an agent runs Codex. */
+  /** The agent that runs it; missing for Claude Code. */
   agent?: "codex"
   /** The provider the lease counts toward, from when it was taken; missing without a lease. */
   leaseProviderId?: string
@@ -447,6 +468,27 @@ export const answerText = (answers: readonly ApprovalAnswer[]) =>
   ". Continue with these answers in mind."
 
 /**
+ * Why answers don't fit Codex's questions (as the server checks them): one
+ * per question, single-select, a question without options taking only the
+ * user's own text, which needs `isOther` otherwise; null when they fit.
+ */
+function invalidCodexAnswers(input: CodexQuestionInput, answers: readonly ApprovalAnswer[]): string | null {
+  if (answers.length !== input.questions.length) return "One answer per question is needed."
+  for (const [i, q] of input.questions.entries()) {
+    const a = answers[i]
+    const options = q.options ?? []
+    if (a.question !== q.question) return "An answer names another question."
+    if (a.selected.length === 0 && a.other === "") return "An answer is empty."
+    if (a.selected.length > 1) return "Only one option can be chosen."
+    if (options.length === 0 && a.selected.length > 0) return "This question takes only your own answer."
+    if (a.selected.some((label) => !options.some((o) => o.label === label))) return "An answer chose no option of its question."
+    if (a.other !== "" && options.length > 0 && !q.isOther) return "This question takes one of its options."
+    if (utf8Length(a.other) > MAX_OTHER_BYTES) return "An answer's own text is too long."
+  }
+  return null
+}
+
+/**
  * Why answers don't fit a question's input (as the server checks them); null when they do.
  */
 function invalidAnswers(input: MockQuestionInput, answers: readonly ApprovalAnswer[]): string | null {
@@ -626,6 +668,8 @@ const REFUSAL_NOTE =
 const FALLBACK_MODEL = "claude-opus-4-8"
 /** The mock CLI's context window, and where its auto compaction starts. */
 const CONTEXT_WINDOW = 1_000_000
+/** The context window a Codex model reports (`modelContextWindow`). */
+const CODEX_CONTEXT_WINDOW = 272_000
 const COMPACT_AT = 967_000
 /** How much the context grows with each response, and with each turn's end. */
 const RESPONSE_TOKENS = 700
@@ -1508,7 +1552,7 @@ export const detailsOf = (s: MockSession, leaseOf?: LeaseOf): SessionDetails => 
   ...summaryOf(s, leaseOf),
   device: s.device,
   cwd: s.cwd,
-  permissionMode: sessionPermissionMode(s.permissionMode ?? ""),
+  permissionMode: sessionPermissionMode(s.permissionMode ?? "", s.agent ?? "claude_code"),
   agent: s.agent ?? "claude_code",
   model: s.model ?? MOCK_DEFAULT_MODEL,
   effort: s.effort ?? "",
@@ -1630,6 +1674,20 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
    * response.
    */
   function reportContext(s: MockSession, durable: boolean, grow: number) {
+    if (s.agent === "codex") {
+      // Codex's report (thread/tokenUsage/updated): no compaction point, no prompt-cache keepalive.
+      s.contextTokens = Math.min(CODEX_CONTEXT_WINDOW, (s.contextTokens ?? 18_000) + grow)
+      const payload = {
+        model: s.model ?? MOCK_DEFAULT_MODEL,
+        selected_model: s.model ?? MOCK_DEFAULT_MODEL,
+        used_tokens: s.contextTokens,
+        max_tokens: CODEX_CONTEXT_WINDOW,
+      }
+      const r = recorder(s)
+      if (durable) r.durable("context", payload)
+      else r.ephemeral("context", payload)
+      return
+    }
     s.contextTokens = Math.min(CONTEXT_WINDOW, (s.contextTokens ?? 14_000) + grow)
     const payload = {
       model: runningModel(s),
@@ -1973,6 +2031,38 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         level: "notice",
       }))
       r.durable("user", syntheticUser([textBlock(REFUSAL_NOTE)], { refused_message_id: "msg_mock_refusal" }))
+    }
+    // A Codex main session plays Codex's turns, as a Codex worker records them (`codex-main.ts`).
+    if (s.agent === "codex" && !s.parentSessionId) {
+      const startedAt = host.now()
+      turn = schedule(
+        s,
+        codexMainSteps({
+          s,
+          r,
+          input,
+          now: host.now,
+          stepMs: host.timing.stepMs,
+          reportContext: (durable, grow) => reportContext(s, durable, grow),
+          finish: (reply) => () => {
+            r.durable("result", codexResult(reply, host.now() - startedAt))
+            s.state = "idle"
+            s.lastTurnOutcome = "completed"
+            reportContext(s, true, 1_200)
+            host.turnEnded?.(s, input.text)
+          },
+          supersedeQuestions: () => {
+            for (const a of s.approvals) {
+              if ((a.question || a.codexQuestion) && a.state === "pending") {
+                a.state = "superseded"
+                r.durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "superseded" })
+              }
+            }
+          },
+        }),
+        input.inputId,
+      )
+      return
     }
     const contextAsked = /\bcontext (\d+)\b/i.exec(input.text)
     // The session's CLI asks for the 5-minute tier from now on; its next
@@ -2401,6 +2491,12 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     turns.delete(s.sessionId)
     for (const timer of turn.timers) clearTimeout(timer)
     const r = recorder(s)
+    if (s.agent === "codex") {
+      // A Codex worker records no SDK messages: the turn's end only.
+      r.durable(outcome === "stopped" ? "turn_stopped" : "turn_interrupted", { turn_no: String(s.turns), outcome })
+      s.lastTurnOutcome = outcome
+      return
+    }
     if (outcome === "stopped") {
       const streaming = turn.streaming
       if (streaming && streaming.text !== "") r.text(streaming.text, streaming.messageId, true, streaming.startedBy)
@@ -2509,7 +2605,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       await host.delay()
       return detailsOf(host.own(sessionId), host.leaseOf)
     },
-    sendMessage: async ({ sessionId, clientMsgId, text, model, effort }) => {
+    sendMessage: async ({ sessionId, clientMsgId, text, model, effort, permissionMode, fast }) => {
       await host.delay()
       const s = host.own(sessionId)
       if (text.trim() === "") throw new ApiError("invalid_argument", "The message is empty.", "text")
@@ -2526,7 +2622,20 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
       if (s.parentSessionId) throw new ApiError("failed_precondition", "Only its main session sends messages to an agent.")
       if (s.queue.length >= 32) throw new ApiError("resource_exhausted", "Too many messages wait for delivery.")
+      // Only a Codex main session changes its permission mode and fast mode with a message.
+      if (permissionMode !== undefined) {
+        if (s.agent !== "codex") throw new ApiError("invalid_argument", "Only a Codex main session changes its permission mode.", "permission_mode")
+        if (permissionMode !== "" && !isCodexPermissionMode(permissionMode)) {
+          throw new ApiError("invalid_argument", "Codex's permission modes are full-access, ask and auto-review.", "permission_mode")
+        }
+      }
+      if (fast !== undefined && s.agent !== "codex") {
+        throw new ApiError("invalid_argument", "Only a Codex main session changes its fast mode.", "fast")
+      }
       if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
+      if (permissionMode !== undefined) s.permissionMode = permissionMode
+      if (fast === true) s.fast = true
+      else if (fast === false) delete s.fast
       // Taken: an archived session comes back to the list with it.
       setArchived(s, false, host.now())
       const before = lastSeqOf(s)
@@ -2565,7 +2674,20 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         .filter((a) => a.state === "pending")
         .map(
           (a): SessionApproval =>
-            a.question
+            a.codexQuestion
+              ? {
+                  approvalId: a.approvalId,
+                  sessionId,
+                  toolUseId: a.toolUseId,
+                  tool: CODEX_USER_INPUT,
+                  device: "",
+                  display: a.command,
+                  reason: "",
+                  expiresAtUnixMs: 0,
+                  kind: "question",
+                  inputJson: JSON.stringify(a.codexQuestion),
+                }
+              : a.question
               ? {
                   approvalId: a.approvalId,
                   sessionId,
@@ -2583,7 +2705,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
                   sessionId,
                   toolUseId: a.toolUseId,
                   tool: a.tool ?? "Bash",
-                  device: s.device,
+                  // A local Codex session's approvals name no device.
+                  device: s.agent === "codex" && s.local ? "" : s.device,
                   display: a.display ?? a.command,
                   reason: a.reason ?? (a.tool === LIBRARY_UPLOAD_TOOL ? "" : APPROVAL_REASON),
                   expiresAtUnixMs: a.createdAtUnixMs + 10 * MINUTE,
@@ -2600,20 +2723,22 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       const approval = s.approvals.find((a) => a.approvalId === approvalId)!
       if (approval.state !== "pending") {
         // Answering a question that ended unanswered changes nothing; repeats are no-ops.
-        if (approval.question && approve && approval.state !== "answered") {
+        if ((approval.question || approval.codexQuestion) && approve && approval.state !== "answered") {
           throw new ApiError("failed_precondition", "The question is no longer pending.")
         }
         return
       }
       if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
-      if (approval.question) {
+      if (approval.question || approval.codexQuestion) {
         if (!approve) {
           setArchived(s, false, host.now())
           approval.state = "dismissed"
           recorder(s).durable("approval_resolved", { approval_id: approvalId, kind: "question", state: "dismissed" })
           return
         }
-        const invalid = invalidAnswers(approval.question, answers)
+        const invalid = approval.codexQuestion
+          ? invalidCodexAnswers(approval.codexQuestion, answers)
+          : invalidAnswers(approval.question!, answers)
         if (invalid) throw new ApiError("invalid_argument", invalid, "answers")
         setArchived(s, false, host.now())
         approval.state = "answered"
@@ -2631,7 +2756,14 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       recorder(s).durable("approval_resolved", { approval_id: approvalId, state: approval.state })
       if (approve) {
         const upload = approval.tool === LIBRARY_UPLOAD_TOOL && approval.display ? (JSON.parse(approval.display) as UploadDisplay) : undefined
-        s.queue.push({ inputId: nanoid(), text: approval.command, approval: true, upload, device: approval.tool === DEVICE_BASH })
+        s.queue.push({
+          inputId: nanoid(),
+          text: approval.command,
+          approval: true,
+          upload,
+          device: approval.tool === DEVICE_BASH,
+          ...(s.agent === "codex" ? { tool: approval.tool, codexItem: approval.codexItem } : {}),
+        })
         startNext(s)
       }
     },
@@ -2654,6 +2786,9 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }
       if (on !== undefined && s.parentSessionId) {
         throw new ApiError("failed_precondition", "An agent's keepalive can't be turned on.", "keepalive")
+      }
+      if (on === true && s.agent === "codex") {
+        throw new ApiError("failed_precondition", "Keepalive is for Claude Code's prompt cache only.", "keepalive")
       }
       if (checked?.ok) s.title = checked.value
       if (on !== undefined) keepalive.setSwitch(s, on)

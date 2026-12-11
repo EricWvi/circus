@@ -29,12 +29,11 @@ import (
 func openSnapshotSession(t *testing.T, h *harness, ctx context.Context, browser *http.Client, project string) *sessionLedgerHarness {
 	t.Helper()
 	sessions := circusv1connect.NewSessionServiceClient(browser, h.base)
-	res, err := sessions.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{
+	session := createSessionWhenModelReported(t, ctx, sessions, &pb.CreateSessionRequest{
 		ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig(),
-	}))
-	must(t, err)
+	})
 	return &sessionLedgerHarness{t: t, h: h, ctx: ctx, sessions: sessions,
-		ledger: circusv1connect.NewLedgerServiceClient(browser, h.base), id: res.Msg.GetSession().GetSessionId()}
+		ledger: circusv1connect.NewLedgerServiceClient(browser, h.base), id: session.GetSessionId()}
 }
 
 func (s *sessionLedgerHarness) waitMemory(what string, ready func(store.SessionLedger) bool) store.SessionLedger {
@@ -132,6 +131,7 @@ func TestSessionProjectMemory(t *testing.T) {
 		}))
 		must(t, err)
 	}
+	startScriptedWorkerAtCapacity(t, h, nil, 3)
 	open := func() *sessionLedgerHarness { return openSnapshotSession(t, h, ctx, browser, project) }
 	settings(true, true)
 	first := open()
@@ -149,7 +149,6 @@ func TestSessionProjectMemory(t *testing.T) {
 	secondDir := second.checkSnapshots(root, false, true)
 	dirty := open()
 	dirtyDir := dirty.checkSnapshots(root, false, true)
-	startScriptedWorkerAtCapacity(t, h, nil, 3)
 
 	const index = "MEMORY.md"
 	const firstBody = "# Shared project memory\n\nUse the Makefile.\n"

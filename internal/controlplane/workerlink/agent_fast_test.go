@@ -48,7 +48,7 @@ func TestReportTurnFastValidation(t *testing.T) {
 		Model: main.Model, CreatedAt: now, Fast: true, AgentInfo: store.AgentInfo{Preparing: true}}, nil, 10)
 	must(t, err)
 	agent := created.Session
-	must(t, l.st.FinishAgentPreparation(ctx, agent, store.AgentInfo{Path: "/work"}, "", false, false, now))
+	must(t, l.st.FinishAgentPreparation(ctx, agent, store.AgentInfo{Path: "/work"}, now))
 	epoch := uint64(peerLease(t, l, agent.ID, now).Epoch)
 	started := peerSessionOp(t, l, wc.Started(agent.ID, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
 	end := wc.Ended(agent.ID, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_COMPLETED, nil)

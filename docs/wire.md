@@ -1642,25 +1642,39 @@ by `internal/controlplane/webapi`.
 #### Local mode
 
 A worker runs a local session's native tools on the default device's
-machine, in that device's `cwds` entry. The control plane selects the mode
-on creation and sends it in `Lease.config.local`. Main sessions select
-their local worker during placement. An agent uses the main session's
-default device and prefers a worker on that machine that can run its
-kind, model and effort and has quota. If only a remote worker has quota,
-the agent runs remotely. When quota blocks all candidates, the agent
-waits in local mode if it has a local candidate. Capacity does not affect
-this choice. A ChatGPT login restricts placement to its bound worker. A SubmitCall
+machine, in that device's `cwds` entry. A remote session can run on any
+eligible worker when the default device is online. The control plane
+chooses the mode once at creation and sends it in `Lease.config.local`.
+Agents use their main session's default device.
+
+Claude Code and Codex main sessions and agents share the same unpinned
+placement rule. Candidates are connected workers running the agent kind
+whose current provider offers the model and effort and whose credentials
+are readable. A ChatGPT provider requires its bound worker to be logged in.
+Worker or provider capacity does not affect candidacy.
+
+A local candidate is healthy when its provider is not quota-excluded and
+its highest applicable utilization is at most 80%. The health measure
+ignores windows that reset in less than 30 minutes, counts past resets as
+zero and includes windows with unknown reset times. If there are healthy
+local candidates, the preview ranks them by quota score, window availability
+and load. Otherwise it ranks all candidates with quota together and takes
+the chosen worker's location as the session's mode. Remote candidates
+require the device to be online. If every candidate is quota-excluded, a
+session with a local candidate waits in local mode. Otherwise it waits in
+remote mode. The preview reports the earliest quota reset among the candidates.
+
+A local session can move between eligible workers on the same machine.
+A Claude Code main session with an explicit pin runs only on that worker
+and is local exactly when its worker and device share a machine. A SubmitCall
 from a local session goes through the same fence and admission as any
-session call. Everything else in this
-contract (leases, fencing, transcript, events, inputs, turns, approvals,
-stop) is the same for local sessions. The daemon still prepares the
-working directory (the session is leased only once it is ready) and
-serves the path picker.
+session call. The daemon still prepares the working directory before
+leasing and serves the path picker.
 
 #### Providers and the launch environment
 
 Each provider belongs to a Web user. A worker selects one provider per agent kind.
-Agent creation derives the kind from the requested model. Main sessions use Claude Code.
+Main and agent session creation derive the kind from the requested model.
 
 ##### Claude Code providers
 
@@ -1685,10 +1699,14 @@ installed agent offers with a provider. The control plane accepts a
 `ModelsReport` for the worker's current provider configuration and
 replaces that worker's previous list for the provider. Different workers
 can offer different models. `Provider.worker_models` shows the reports of
-attached workers using the provider, in worker ID order. Agent creation
-checks the requested model and effort against those reports. If both kinds
-offer the model, Claude Code wins. An unavailable model yields
-`MODEL_UNAVAILABLE` and directs the caller to the usage tool.
+attached workers using the provider, in worker ID order. CreateSession
+can also use stored reports from disconnected workers.
+Agent creation uses reports from attached workers. If both kinds offer
+the model, Claude Code wins. CreateSession returns INVALID_ARGUMENT on
+`config.model` for an unavailable model and on `config.agent` when a
+supplied kind disagrees. Agent creation returns `MODEL_UNAVAILABLE` and
+directs the caller to the usage tool. Explicit Codex reasoning effort
+must be listed for the selected model.
 
 The usage tool accepts an optional list of agent kinds and returns one
 `AgentReply.Usage` entry per kind and model, up to 128. Entries follow
@@ -1718,9 +1736,9 @@ until workers report again.
   connection of its current boot. A session is offered only to an online
   worker whose agent is installed and has reported the session's model for
   its chosen provider. The provider must decrypt successfully and have fewer than its `max_sessions` sessions holding leases
-  across the control plane. An unpinned local agent can run on workers on
-  its device's machine. An unpinned session with unexpired cache prefers
-  the cached provider while it has room, its quota allows the model and
+  across the control plane. A local session runs on workers on its
+  device's machine. An unpinned Claude Code session with unexpired cache
+  prefers the cached provider while it has room, its quota allows the model and
   its highest applicable utilization is at most 90%. Otherwise the
   scheduler prefers providers with scored windows, then providers with
   applying but unscorable windows, then providers without applying
@@ -1845,11 +1863,15 @@ until workers report again.
   same real time in production.
 - **Changes.** Provider edits reach the next CLI start; running CLIs keep
   their environment, and lowering `max_sessions` revokes no lease.
-  Choosing another provider for a worker's agent leaves held leases alone:
-  it applies from the next acquisition. Each user message can select a model and effort.
-  SendMessage checks the live lease's provider and returns FAILED_PRECONDITION
-  on field `model` if it does not offer the selection. Without a lease the
-  scheduler evaluates the latest model. In the same transaction, each field
+  Choosing another provider for a worker's agent leaves held leases alone.
+  It applies from the next acquisition. Each user message can select a
+  model of the session's kind and an effort.
+  SendMessage checks changes against the live lease's provider and worker,
+  including after the worker changes its provider assignment. A missing model
+  returns FAILED_PRECONDITION on `model`. An unsupported Codex effort returns
+  INVALID_ARGUMENT on `effort`. Without a lease, Codex uses stored model reports
+  to check effort and the scheduler evaluates the latest model. Codex accepts
+  its current model and effort even when the catalog changes. In the same transaction, each field
   present on a new user message updates the session config and the delivery
   selections of earlier user inputs awaiting their first take. An omitted
   field leaves that field on earlier inputs untouched. Taken inputs keep
@@ -1857,7 +1879,7 @@ until workers report again.
   and do not reapply selections. TakeInputs returns the delivery selections. An omitted field
   keeps the running CLI's value and an explicit empty effort selects its default.
   Selection changes preserve the lease and epoch. Creation retries compare the
-  original model and effort. When an unleased queue has 31 open inputs, the
+  original model, effort, permission mode and fast setting. When an unleased queue has 31 open inputs, the
   next user message must select or retain a model offered by a provider
   assigned to a worker permitted by the session pin. For an unavailable model,
   approval and answer inputs also leave the last ordinary slot available.
@@ -1896,10 +1918,10 @@ the provider. A bucket at 100% can therefore block leases for other models.
 A Codex lease requires an installed agent and an assigned provider on the
 worker. In local mode the worker must share the default
 device's machine. In remote mode the daemon must be online for a new lease,
-otherwise the agent queues with `DEVICE_OFFLINE`. Model and effort must be
+otherwise the session queues with `DEVICE_OFFLINE`. Model and effort must be
 available in the worker's model report. ChatGPT also requires a `LOGGED_IN`
-confirmation from the bound worker's current attachment. Codex agents
-share the queue reasons and quota checks of main sessions. Codex sessions
+confirmation from the bound worker's current attachment. Initial placement
+follows [Local mode](#local-mode). Codex sessions carry no worker pin and
 prefer the exact worker and provider of their latest lease, without an
 expiry. The preference applies among candidates that can take an offer
 immediately. The scheduler uses ordinary quota and load ranking when the
@@ -1912,7 +1934,7 @@ known reset time.
 A remote Codex lease includes `Lease.default_device_id`, the authenticated
 device id. The worker opens a tunnel on its newest attached connection after
 resuming leases. The control plane requires an unexpired lease for a
-remote Codex agent of the same user and default device. It forwards
+remote Codex session of the same user and default device. It forwards
 `OpenCodexTunnel` to that device's daemon with the authenticated worker and
 boot ids. The relay forwards JSON-RPC bytes unchanged and checks the binding,
 frame sequence, acknowledgement and reattach cursors.
@@ -2039,6 +2061,47 @@ decides the outcome, the worker reports `INTERRUPTED` with
 `codex_environment_disconnected`. The control plane records the
 disconnect note with that turn end.
 
+##### Codex session settings and approvals
+
+A Codex main session accepts `full-access` (also the empty default),
+`ask`, or `auto-review` for its permission mode. Session config returns
+the empty string for full access. The sandbox is always
+`danger-full-access`. Full access uses approval policy `never` with
+reviewer `user`. Ask uses `on-request` with reviewer `user`.
+Auto-review uses `on-request` with reviewer `auto_review` (Guardian).
+Codex agents use full access.
+
+Codex main sessions can set fast at creation and change permission mode
+and fast in SendMessage. An explicit false disables fast and an explicit
+empty mode restores full access. These fields follow the model and effort
+delivery rules, including updates on pending, untaken user inputs. The
+worker applies the latest selections before the next `turn/start` and
+carries them on that call. A steer affects future turns. Fast requests
+service tier `priority`. Claude Code main sessions keep their creation
+permission mode, and CreateSession refuses fast for them.
+
+In ask mode the worker immediately declines Codex's approval request and
+records a TOOL approval. A user's approval queues a retry and adds a
+one-off grant. The retried request uses its new item ID and consumes the
+grant with the same tool, device and key. Local Codex uses an empty
+device, and remote Codex uses the default device. The tools and SHA-256
+match keys are defined on `RequestApproval` in the worker-link proto.
+Guardian reviews reach the view as `CODEX_REVIEW` events. Circus MCP
+tools use approval mode `approve`, and `library_upload` requests its
+own approval.
+
+The worker enables `features.default_mode_request_user_input` for Codex
+main sessions. An `item/tool/requestUserInput` request becomes a QUESTION
+approval for `request_user_input`. The worker immediately tells Codex that the user
+will answer later and asks it to end the turn. The pending event carries
+the original JSON questions, including IDs, header, text and options.
+The Web answers with one entry per question in order, naming its text
+verbatim. Each answer can select one offered label and include free text.
+A question without options accepts free text alone. The control plane
+writes one ANSWER input with each quoted question text and ID followed
+by its quoted answer. Questions use the ordinary supersession and
+resolution rules.
+
 ##### Codex thread state and events
 
 `PatchSessionState.codex_thread_id` records the local app-server thread
@@ -2049,14 +2112,19 @@ Codex mirrors its rollout under the `codex-rollout` transcript subpath, one
 rollout line per `TranscriptEntry.json` with an empty `uuid`. A worker can
 rebuild the local file using `LoadTranscript` before resuming the thread.
 If neither the worker nor the transcript store has the recorded rollout,
-a fenced `REASON_CODEX_THREAD_LOST` release sets the agent read-only
-with `AgentInfo.codex_thread_lost` and a `KIND_SESSION_STATE` event with
-reason `codex_thread_lost`.
+a fenced `REASON_CODEX_THREAD_LOST` release sets the session read-only
+and publishes `KIND_SESSION_STATE` with reason `codex_thread_lost`.
+Agents also expose `AgentInfo.codex_thread_lost`.
 
-`CODEX_ITEM` and `CODEX_ERROR` are durable and `CODEX_DELTA` is ephemeral.
+`CODEX_ITEM`, `CODEX_ERROR` and `CODEX_REVIEW` are durable.
+`CODEX_DELTA` is ephemeral.
 A mismatched flag or use on a different agent kind consumes and rejects
 the batch. Items carry the raw app-server item object and errors carry
-the raw notification parameters. The worker publishes a durable `RESULT`
+the raw notification parameters. Reviews carry `{method,params}` for
+`item/autoApprovalReview/started` and `item/autoApprovalReview/completed`.
+Codex publishes `CONTEXT` with `last.totalTokens` and `modelContextWindow`
+from `thread/tokenUsage/updated`. It omits the compaction point and stores
+the latest context at turn end. The worker publishes a durable `RESULT`
 before ending the turn, with its final reply, error strings, duration,
 usage counters and any known cost. If a lease ends an open turn before
 its result arrives, the control plane records an interrupted result
@@ -2252,14 +2320,12 @@ multiple Nudges. It re-sends:
 - after each successful ResumeLeases outcome, that session's pending Nudge
   reasons.
 
-**Scheduling.** A session with pending work and no live lease is offered
-to its pinned worker, or else to the user's attached connection (of the
-worker's newest boot) that is not full (leases plus Offers below
-`max_sessions`) and has the fewest leases and Offers; with none it stays
-queued until a connection attaches or frees capacity. A pinned session,
-local or not, waits while its worker has no such connection; it is never
-offered to another worker. Every worker can run local and remote sessions.
-The store refuses a lease of a pinned session to any other worker. An Offer stays
+**Scheduling.** A session with pending work and no live lease gets an
+Offer on an eligible attached connection with room under `max_sessions`
+for leases and Offers. The scheduler ranks workers as described in
+[Providers and the launch environment](#providers-and-the-launch-environment).
+With no candidate it stays queued. The store checks the machine for a
+local session and enforces any explicit worker pin. An Offer stays
 reserved for its connection for 30 seconds; then the fallback scan (every 30
 seconds) offers it again, possibly elsewhere. An AcquireLease refused for any
 reason withdraws an Offer the session no longer needs.
@@ -2391,11 +2457,14 @@ next.
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids` below. |
 | GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
-| RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is the SHA-256, in 64 lowercase hex digits, of the bash command verbatim or of the write/edit path; display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
+| RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is a SHA-256 in 64 lowercase hex digits. For Claude Code it hashes the Bash command or Write/Edit path. For Codex see its approval rules above. Display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
 | TranscriptRepaired | ok | BROKEN → IDLE, or QUEUED with pending work; never touches the gap mark `transcript_gap_turn_no`. Idempotent; ok without change in any other state. |
 
 #### Prompt-cache keepalive
+
+Claude Code main sessions can enable keepalive. Turning it on for a Codex
+session returns FAILED_PRECONDITION.
 
 `ReportCache` and `ReportKeepalive` are fenced SessionRequest operations
 with `ok` replies. The control plane subtracts the reported ages from
@@ -2733,10 +2802,10 @@ expires it and creates a new one with its own card.
 | Field | Type and meaning |
 | --- | --- |
 | `approval_id` | String from RequestApproval |
-| `kind` | `tool` (a denied tool call) or `question` (the model's AskUserQuestion) |
-| `tool`, `device`, `tool_use_id` | Strings identifying the denied device tool use; `tool` is the SDK tool name. A question's `tool` is `AskUserQuestion` and its `device` is empty |
+| `kind` | `tool` for a denied tool call or `question` for a question to the user |
+| `tool`, `device`, `tool_use_id` | Strings identifying the tool use. A question names `AskUserQuestion` for Claude Code or `request_user_input` for Codex. Questions and local Codex tool approvals have an empty `device` |
 | `display`, `reason` | Strings shown in the approval prompt; `reason` is empty when the permission mode gave none, and clients then say that the permission mode denied the tool. A question's `display` is its first question and its `reason` is empty |
-| `input_json` | Question only: the AskUserQuestion input, as `SessionApproval.input_json` |
+| `input_json` | Question input in the agent kind's native shape, as specified by `SessionApproval.input_json` |
 
 **PERMISSION_DENIED**
 
@@ -3221,25 +3290,25 @@ supplied fields on that user. It accepts optional `developer_mode`,
 value outside 0, 7, 14, 30 and 90 returns INVALID_ARGUMENT. Zero disables
 auto-archive. New and existing users default to 14 days.
 
-CreateSession requires a project of the caller and optionally a
-location_index (otherwise the project's last_used_location) and pinned
-worker.
-config.default_device and config.cwds must be empty; the control plane fills
-them from the project location. config.local must be false
-(INVALID_ARGUMENT with a `config.local` field violation): the control
-plane decides it. model and permission_mode may be supplied.
+CreateSession requires a project of the caller and a model in the user's
+stored model reports. An omitted `location_index` uses the project's
+`last_used_location`. The control plane fills `config.default_device`
+and `config.cwds` from the location and requires both fields to be empty
+in the request. It decides `config.local` and returns INVALID_ARGUMENT
+on that field if the request sets it to true. The model determines the
+session's kind. A supplied `config.agent` must match it.
 
-Local mode is decided once the location's device is resolved. With a
-pinned_worker_id, the session is local exactly when that worker's machine
-is the device's machine. Without one, the control plane checks the caller's
-live workers with an unrevoked credential on the device's machine, in order
-of most recent connection (a worker that never connected counts as oldest,
-and ties go to the smallest id). The session is local and pinned to the first
-worker whose agent is wanted and installed at its target version and whose
-chosen provider has a model report from that worker covering the model and effort. Without a match, the session is remote and unpinned.
-Local mode and the pin are stored with the session and never change. Responses
-with config (GetSession, CreateSession and the writes) return config.local,
-and pinned_worker_id is the pin, derived or requested.
+Unpinned sessions use the shared [local mode](#local-mode) placement
+rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
+mode when the worker shares the default device's machine. Codex rejects
+a nonempty worker pin. An empty permission mode selects `auto` for Claude
+Code and `full-access` for Codex. Main-session fast mode is available for
+Codex.
+
+Local mode and any explicit pin are fixed at creation. Responses with
+config report `config.local`. `Session.pinned_worker_id` contains the
+explicit worker ID for a pinned Claude Code session and is empty for
+unpinned sessions of either kind.
 
 Authorization: a session belongs to the Web user who owns its project.
 Every call resolves the session (for ResolveApproval, the approval's
@@ -3268,8 +3337,8 @@ holds the session. READY supplies its absolute cwd at creation.
 `Session.workspace` is populated in create, get, list and update responses
 for a default-location session. `Project.Location.workspace` is populated
 for a default location with a workspace row.
-pinned_worker_id must name a worker
-of the caller. The location becomes the project's
+An explicit `pinned_worker_id` must name a worker of the caller. The location
+becomes the project's
 last_used_location in the same transaction, without moving the project's
 updated_at.
 
@@ -3279,12 +3348,15 @@ checking the device or session cap again or changing last_used_location.
 An explicit location_index must match the index resolved for the first
 request. After the project's locations are reordered, an explicit retry
 must send the original index. An omitted index reuses that result even
-if last_used_location has changed. The pinned_worker_id the client sent
-(omitted and empty are equivalent; a pin the control plane derived is not
-compared), config.model, and config.permission_mode (empty selects
-auto) must also match. A retry returns the first session, local or not,
-even if the caller's workers changed since. Different settings return ALREADY_EXISTS with a
-client_request_id field violation.
+if last_used_location has changed. `config.model`, `config.effort`,
+`config.permission_mode`, and `config.fast` must match their creation
+values. A supplied `config.agent` must match the stored kind. The
+request's `pinned_worker_id` must match as well. Omission and the empty
+string are equivalent for the requested pin. An empty mode compares equal to
+`auto` for Claude Code and to `full-access` for Codex. A matching retry
+returns the current session with its original placement even if workers
+or the model catalog have changed. Different settings return
+ALREADY_EXISTS with a `client_request_id` field violation.
 Concurrent requests with the same key create at most one session.
 Deleting the session releases the key for a new create.
 
@@ -3316,7 +3388,8 @@ level); an approval APPROVAL; an Interrupt that raised the level
 INTERRUPT; a read-only transition or deletion RELEASE; RecoverSession
 INPUT; every successful StopBackgroundTask BGTASK_STOP. The approval input reads "The user approved this
 <tool> call on device "<name>" once: <display>" followed by "Retry it
-now."; its grant lasts ten minutes. SendMessage refuses empty or blank
+now." Local Codex approvals omit the device phrase. The grant lasts ten
+minutes. SendMessage refuses empty or blank
 text, and a message whose INPUT_ACCEPTED event payload would exceed the 256 KiB
 payload cap (the stored form of an over-cap payload keeps no bytes at
 all, `truncated` set): INVALID_ARGUMENT with a `text` field violation. The
@@ -3476,6 +3549,12 @@ user's setting, measured from the later of last activity and last unarchive.
 It skips already-archived, deleting, running, queued, and unread sessions,
 along with sessions with pending approvals or open WatchSession streams.
 Archiving emits a live `KIND_CACHE` snapshot when it clears the switch.
+
+After 30 days cold storage replaces tool output in transcripts and durable
+view events. For Codex this covers raw outputs in `codex-rollout`, including
+copies in completed items and compaction checkpoints, and outputs in
+`CODEX_ITEM` view events. Cleared rollout records retain their schema and
+identifiers so the worker can reload them.
 
 SendMessage unarchives when it inserts a new input. ResolveApproval
 unarchives when it approves or denies a pending tool approval or answers

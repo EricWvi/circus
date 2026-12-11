@@ -9,18 +9,21 @@ import {
   availableModels,
   loadSelection,
   modelName,
+  newSessionModels,
+  newSessionNoModelsReason,
   noModelsReason,
   saveSelection,
   type ModelLease,
+  type ModelOption,
   type ModelName,
   type ModelSelection,
   type NoModelsReason,
 } from "@/lib/models"
 
 /** What the models a location's sessions can choose are made of, as far as it has loaded. */
-export interface AvailableModels {
+export interface AvailableModels<M = OfferedModel> {
   /** See `availableModels`; undefined until the workers and providers have loaded. */
-  models: OfferedModel[] | undefined
+  models: M[] | undefined
   /** Why `models` is empty, once loaded; undefined while it isn't. */
   reason: NoModelsReason | undefined
   /** A first read of the workers or the providers failed: the models can't be known. */
@@ -44,12 +47,34 @@ export function useAvailableModels(
   device: string,
   { agent, lease, local }: { agent?: AgentKind; lease?: ModelLease; local?: boolean } = {},
 ): AvailableModels {
-  const queryClient = useQueryClient()
   const options = { agent, lease, local }
+  return useModelsOf<OfferedModel>(
+    (workers, providers) => availableModels(workers, providers, device, options),
+    (workers, providers) => noModelsReason(workers, providers, device, options),
+  )
+}
+
+/**
+ * The models a new session in a location on `device` can choose, of every
+ * agent kind, each with its kind (see `newSessionModels`); polled as
+ * `useAvailableModels` polls.
+ */
+export function useNewSessionModels(device: string): AvailableModels<ModelOption> {
+  return useModelsOf(
+    (workers, providers) => newSessionModels(workers, providers, device),
+    (workers, providers) => newSessionNoModelsReason(workers, providers, device),
+  )
+}
+
+function useModelsOf<M>(
+  list: (workers: Worker[], providers: ModelProvider[]) => M[],
+  whyNone: (workers: Worker[], providers: ModelProvider[]) => NoModelsReason,
+): AvailableModels<M> {
+  const queryClient = useQueryClient()
   const of = (workers: Worker[] | undefined, providers: ModelProvider[] | undefined) => {
     if (!workers || !providers) return { models: undefined, reason: undefined }
-    const models = availableModels(workers, providers, device, options)
-    return { models, reason: models.length === 0 ? noModelsReason(workers, providers, device, options) : undefined }
+    const models = list(workers, providers)
+    return { models, reason: models.length === 0 ? whyNone(workers, providers) : undefined }
   }
   // Whether to poll, from what the lists hold now (the queries below read the same cache).
   const now = of(

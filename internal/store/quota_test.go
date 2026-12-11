@@ -23,7 +23,7 @@ func TestQuotaOf(t *testing.T) {
 				{Name: "five_hour", Utilization: 1, ResetsAt: now + hour},
 				{Name: "seven_day", Utilization: 0.2, Status: UsageRejected, ResetsAt: now + 5*hour},
 			},
-			want: QuotaFacts{Excluded: true, ResetsAt: now + 5*hour, HasWindow: true, Scored: true, Tightest: 1}},
+			want: QuotaFacts{Excluded: true, ResetsAt: now + 5*hour, HasWindow: true, Scored: true, Tightest: 1, TightestForLocalPlacement: 1}},
 		{name: "exact reset clears status and utilization",
 			windows: []UsageWindow{{Name: "five_hour", Utilization: 1, Status: UsageRejected, ResetsAt: now}},
 			want:    QuotaFacts{HasWindow: true, Scored: true, Score: 1.0 / 5}},
@@ -38,10 +38,10 @@ func TestQuotaOf(t *testing.T) {
 			want:    QuotaFacts{HasWindow: true}},
 		{name: "unknown reset",
 			windows: []UsageWindow{{Name: "five_hour", Utilization: 1, Status: UsageRejected}},
-			want:    QuotaFacts{HasWindow: true, Tightest: 1}},
+			want:    QuotaFacts{HasWindow: true, Tightest: 1, TightestForLocalPlacement: 1}},
 		{name: "model scope matches lowercased model", model: "CLAUDE-Fable",
 			windows: []UsageWindow{{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", Utilization: 1, ResetsAt: now + hour}},
-			want:    QuotaFacts{Excluded: true, ResetsAt: now + hour, HasWindow: true, Scored: true, Tightest: 1}},
+			want:    QuotaFacts{Excluded: true, ResetsAt: now + hour, HasWindow: true, Scored: true, Tightest: 1, TightestForLocalPlacement: 1}},
 		{name: "different model", model: "claude-opus",
 			windows: []UsageWindow{{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", Utilization: 1, ResetsAt: now + hour}}},
 		{name: "empty scope applies to none", model: "claude-fable",
@@ -51,7 +51,7 @@ func TestQuotaOf(t *testing.T) {
 				{Name: "five_hour", Utilization: 0.9, ResetsAt: now + hour},
 				{Name: "seven_day", Utilization: 0.5, ResetsAt: now + 10*hour},
 			},
-			want: QuotaFacts{HasWindow: true, Scored: true, Score: 0.05, Tightest: 0.9}},
+			want: QuotaFacts{HasWindow: true, Scored: true, Score: 0.05, Tightest: 0.9, TightestForLocalPlacement: 0.9}},
 		{name: "tiny denominator is bounded",
 			windows: []UsageWindow{{Name: "five_hour", Utilization: 0.91, ResetsAt: now + 1}},
 			want:    QuotaFacts{HasWindow: true, Scored: true, Score: 5.4, Tightest: 0.91}},
@@ -68,6 +68,31 @@ func TestQuotaOf(t *testing.T) {
 			}
 			if got != want {
 				t.Fatalf("QuotaOf = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestQuotaHealthForLocalPlacement(t *testing.T) {
+	const now = int64(3_600_000)
+	for _, tc := range []struct {
+		name        string
+		resetInMS   int64
+		utilization float64
+		healthy     bool
+	}{
+		{"at utilization limit", localPlacementMinResetMS, 0.8, true},
+		{"reset exactly thirty minutes away", localPlacementMinResetMS, 0.85, false},
+		{"reset just under thirty minutes away", localPlacementMinResetMS - 1, 0.85, true},
+		{"hard excluded before imminent reset", 1, 1, false},
+		{"reset already passed", -1, 1, true},
+		{"reset unknown", -now, 0.85, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := ProviderUsage{Windows: []UsageWindow{{Name: "five_hour", Utilization: tc.utilization, ResetsAt: now + tc.resetInMS}}}
+			got := QuotaOf(&u, "", now)
+			if got.HealthyForLocalPlacement() != tc.healthy {
+				t.Fatalf("health from %+v = %t, want %t", got, got.HealthyForLocalPlacement(), tc.healthy)
 			}
 		})
 	}

@@ -372,12 +372,12 @@ func TestClaudeProviderModelChange(t *testing.T) {
 	s := newProviderStack(t, main)
 	s.startProviderWorker()
 	one := s.use(s.providerSpec("one", "one", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey))
-	// No worker offers this ID, so the session starts remote and unpinned.
-	sess := s.openPlaced(&pb.SessionConfig{Model: "claude-opus-4-6"}, "")
+	s.waitProviderModel(one.GetProviderId(), providerSonnet)
+	sess := s.openConfig(&pb.SessionConfig{Model: providerSonnet})
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-	sess.send("waiting for a model", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	must(t, sendModel(t, sess, "waiting for a model", "claude-opus-4-6", nil))
 	testwait.For(t, func() bool {
 		got, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: sess.id}))
 		must(t, err)
@@ -395,7 +395,6 @@ func TestClaudeProviderModelChange(t *testing.T) {
 		}
 	}
 
-	s.waitProviderModel(one.GetProviderId(), providerSonnet)
 	must(t, sendModel(t, sess, "first model input", providerSonnet, proto.String("low")))
 	durableUntil(t, w, func(e *pb.SessionEvent) bool {
 		return e.GetKind() == pb.SessionEvent_KIND_RESULT && eventString(t, e, "result") == "First answer."

@@ -87,7 +87,7 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 	must(t, s.FailAgentPreparation(ctx, first, "", t0))
 	created, err := create(child("replacement", "quick-fox-42"))
 	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work", SharedDirectory: true}, "", false, false, t0))
+	must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work", SharedDirectory: true}, t0))
 	must(t, s.MarkSessionDeleting(ctx, created.Session.ID, t0))
 	must(t, s.DeleteSession(ctx, created.Session.ID, t0))
 	if _, err := create(child("after-delete", "quick-fox-42")); !errors.Is(err, store.ErrSessionNameTaken) {
@@ -140,7 +140,7 @@ func testAgentFast(t *testing.T, b Backend) {
 		must(t, err)
 		mustEqual(t, "created fast config", created.Session.Fast, fast)
 		mustEqual(t, "initial fast state", created.Session.AgentInfo.Fast, nil)
-		must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+		must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work"}, t0))
 		mustEqual(t, "stored fast config", getSession(t, s, child.ID).Fast, fast)
 		return acquire(t, s, child.ID, f.worker.ID, "b1", t0+1)
 	}
@@ -226,7 +226,7 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	create(idle)
 	create(started)
 	for _, c := range []store.Session{idle, started} {
-		must(t, s.FinishAgentPreparation(ctx, c, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+		must(t, s.FinishAgentPreparation(ctx, c, store.AgentInfo{Path: "/work"}, t0))
 	}
 	input := newInput(started.ID, 1)
 	must(t, errOf(s.SendAgentInput(ctx, started, "main", input, false)))
@@ -266,7 +266,7 @@ func testHeldLedgerNoteDoesNotConsumeAgentBusySlot(t *testing.T, b Backend) {
 				return created.Session
 			}
 			idle := create("idle-with-ledger-note")
-			must(t, s.FinishAgentPreparation(ctx, idle, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+			must(t, s.FinishAgentPreparation(ctx, idle, store.AgentInfo{Path: "/work"}, t0))
 			for i := range store.MaxBusyAgents - 1 {
 				create(fmt.Sprintf("preparing-%d", i))
 			}

@@ -1666,7 +1666,7 @@ func (*DaemonDownlink_CodexTunnelCredit) isDaemonDownlink_Payload() {}
 // stream first or wait for its expiry. A newer worker boot with a live lease
 // can open a fresh id once the daemon has ended and reaped the old process.
 // A new process may be opened after a terminal loss to resume threads on
-// the pinned worker. Its sequence numbers and initialize handshake start over.
+// the lease's worker. Its sequence numbers and initialize handshake start over.
 type CodexTunnelOpen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Worker-generated canonical lowercase UUIDv4. Unique to one exec-server

@@ -15,8 +15,9 @@ export const AGENT_KINDS: readonly AgentKind[] = ["claude_code", "codex"]
 export const LATER_AGENTS = ["opencode"] as const
 
 /**
- * The agent a session runs when it names none. Main sessions are always
- * Claude Code; an agent runs its provider's agent.
+ * The agent a session runs when it names none (and the kind a new
+ * session's picker starts from). A session's kind is its model's: Claude
+ * Code and Codex model ids don't overlap.
  */
 export const DEFAULT_AGENT: AgentKind = "claude_code"
 

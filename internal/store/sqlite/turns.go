@@ -17,14 +17,14 @@ import (
 const inputFields = `input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
 	created_at, taken_at, persisted_at, event_seq, note, deferred`
 
-const inputCols = inputFields + `, model, effort`
-const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort)`
+const inputCols = inputFields + `, model, effort, permission_mode, fast`
+const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort), coalesce(pending_permission_mode, permission_mode), coalesce(pending_fast, fast)`
 
 func scanInput(s scanner) (store.Input, error) {
 	var in store.Input
 	var kind, priority, state string
 	err := s.Scan(&in.InputID, &in.SessionID, &in.ClientMsgID, &kind, nullStr{&in.Text}, &priority, &state,
-		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &in.Model, &in.Effort)
+		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &in.Model, &in.Effort, &in.PermissionMode, &in.Fast)
 	in.Kind, in.Priority, in.State = store.InputKind(kind), store.InputPriority(priority), store.InputState(state)
 	return in, mapErr(err)
 }
@@ -46,7 +46,7 @@ func validNote(note string) bool {
 // input.
 const approvalMsgPrefix = "approval:"
 
-func sameSelection(a, b *string) bool {
+func sameSelection[T comparable](a, b *T) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
@@ -73,14 +73,11 @@ func checkInput(in store.Input) error {
 	if (in.Kind == store.InputNote) != (in.Note != "") || !validNote(in.Note) {
 		return invalid("a note input, and only a note input, names its category: 1..%d bytes of [a-z0-9_]", store.MaxInputNoteBytes)
 	}
-	if (in.Model != nil || in.Effort != nil) && in.Kind != store.InputUser {
-		return invalid("only user inputs may select a model or effort")
+	if (in.Model != nil || in.Effort != nil || in.PermissionMode != nil || in.Fast != nil) && in.Kind != store.InputUser {
+		return invalid("only user inputs may change session settings")
 	}
 	if in.Model != nil && !store.ValidModel(*in.Model) {
 		return invalid("invalid input model")
-	}
-	if in.Effort != nil && !store.ValidEffort(*in.Effort) {
-		return invalid("invalid input effort")
 	}
 	if in.Deferred && in.Kind != store.InputNote {
 		return invalid("only a note input may be deferred")
@@ -188,6 +185,35 @@ var startsTurn = `(CASE i.note
 	WHEN 'peer_message' THEN s.archived_at = 0 AND s.peer_turn_count < ` + peerTurnLimit + `
 	ELSE i.deferred = 0 END)`
 
+func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in store.Input) error {
+	codex := s.Agent == store.AgentCodex
+	if s.LeaseProviderID == "" || (in.Model == nil && (!codex || in.Effort == nil)) {
+		return nil
+	}
+	model, effort := s.Model, s.Effort
+	if in.Model != nil {
+		model = *in.Model
+	}
+	if in.Effort != nil {
+		effort = *in.Effort
+	}
+	if codex && model == s.Model && effort == s.Effort {
+		return nil
+	}
+	// A worker can change assignments while its lease still uses the old provider.
+	p, err := o.GetProvider(ctx, s.UserID, s.LeaseProviderID, in.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if !p.OffersOn(s.LeaseWorkerID, model, "") {
+		return store.ErrModelNotOffered
+	}
+	if codex && effort != "" && !p.OffersOn(s.LeaseWorkerID, model, effort) {
+		return store.ErrEffortNotOffered
+	}
+	return nil
+}
+
 // submitInput is SubmitInput inside a unit; in is already checked.
 func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmitted, error) {
 	var out store.InputSubmitted
@@ -201,12 +227,22 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	if s.State == store.SessionReadOnly {
 		return out, store.ErrReadOnly
 	}
+	if in.Effort != nil && !store.ValidAgentEffort(s.Agent, *in.Effort) {
+		return out, invalid("invalid input effort")
+	}
+	if in.PermissionMode != nil || in.Fast != nil {
+		if s.Agent != store.AgentCodex || s.ParentSessionID != "" ||
+			(in.PermissionMode != nil && !store.ValidCodexPermissionMode(*in.PermissionMode)) {
+			return out, invalid("invalid input permission mode or fast selection")
+		}
+	}
 	old, err := scanInput(o.q.QueryRow(ctx, `SELECT `+inputCols+` FROM session_inputs
 		WHERE session_id = ? AND client_msg_id = ?`, in.SessionID, in.ClientMsgID))
 	switch {
 	case err == nil:
 		// A persisted input no longer has its text to compare.
 		if !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
+			!sameSelection(old.PermissionMode, in.PermissionMode) || !sameSelection(old.Fast, in.Fast) ||
 			old.Kind != in.Kind || old.Note != in.Note || old.Deferred != in.Deferred || old.Priority != in.Priority ||
 			(old.State != store.InputPersisted && old.Text != in.Text) {
 			return out, fmt.Errorf("%w: client message %q was submitted with other content", store.ErrExists, in.ClientMsgID)
@@ -231,33 +267,21 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 				return out, err
 			}
 		}
-		if (in.Model != nil || in.Effort != nil && s.Agent == store.AgentCodex) && s.LeaseProviderID != "" {
-			p, err := o.GetProvider(ctx, s.UserID, s.LeaseProviderID, in.CreatedAt)
-			if err != nil {
-				return out, err
-			}
-			model, effort := s.Model, s.Effort
-			if in.Model != nil {
-				model = *in.Model
-			}
-			if in.Effort != nil {
-				effort = *in.Effort
-			}
-			if !p.OffersOn(s.LeaseWorkerID, model, effort) {
-				return out, store.ErrModelNotOffered
-			}
+		if err := o.checkLeaseInputSelection(ctx, s, in); err != nil {
+			return out, err
 		}
-		if in.Model != nil || in.Effort != nil {
+		if in.Model != nil || in.Effort != nil || in.PermissionMode != nil || in.Fast != nil {
 			if _, err := o.exec(ctx, `UPDATE session_inputs SET pending_model = coalesce(?, pending_model),
-				pending_effort = coalesce(?, pending_effort)
+				pending_effort = coalesce(?, pending_effort), pending_permission_mode = coalesce(?, pending_permission_mode),
+				pending_fast = coalesce(?, pending_fast)
 				WHERE session_id = ? AND kind = 'user' AND state = 'pending' AND taken_at IS NULL`,
-				in.Model, in.Effort, in.SessionID); err != nil {
+				in.Model, in.Effort, in.PermissionMode, in.Fast, in.SessionID); err != nil {
 				return out, err
 			}
 		}
 		if _, err := o.exec(ctx, `INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
-			state, created_at, note, deferred, model, effort) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?)`, in.InputID, in.SessionID, in.ClientMsgID,
-			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort); err != nil {
+			state, created_at, note, deferred, model, effort, permission_mode, fast) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`, in.InputID, in.SessionID, in.ClientMsgID,
+			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort, in.PermissionMode, in.Fast); err != nil {
 			return out, err
 		}
 		out.Created = true
@@ -269,8 +293,16 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		}
 		// The user's answers are the user's activity too.
 		if in.Kind == store.InputUser || in.Kind == store.InputAnswer {
+			mode := in.PermissionMode
+			if mode != nil {
+				canonical := store.CanonicalCodexPermissionMode(*mode)
+				mode = &canonical
+			}
 			if _, err := o.exec(ctx, `UPDATE sessions SET last_activity_at = max(last_activity_at, ?),
-				model = coalesce(?, model), effort = coalesce(?, effort) WHERE session_id = ?`, in.CreatedAt, in.Model, in.Effort, in.SessionID); err != nil {
+				model = coalesce(?, model), effort = coalesce(?, effort),
+				permission_mode = coalesce(?, permission_mode),
+				fast = coalesce(?, fast) WHERE session_id = ?`,
+				in.CreatedAt, in.Model, in.Effort, mode, in.Fast, in.SessionID); err != nil {
 				return out, err
 			}
 		}

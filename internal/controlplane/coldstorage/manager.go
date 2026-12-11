@@ -235,7 +235,13 @@ func (m *Manager) clear(ctx context.Context, s store.ColdSession) error {
 			if err != nil {
 				return nil, err
 			}
-			payload, bad := ClearEntry(e.JSON)
+			payload, bad := e.JSON, false
+			switch {
+			case s.Agent == store.AgentCodex && e.Subpath == codexRolloutSubpath:
+				payload, bad = clearCodexRollout(e.JSON)
+			case s.Agent != store.AgentCodex:
+				payload, bad = ClearEntry(e.JSON)
+			}
 			if bad {
 				badEntries++
 			}
@@ -290,10 +296,19 @@ func (m *Manager) clearEvents(ctx context.Context, s store.ColdSession) (bool, i
 				return false, badCount, nil
 			}
 			f.AfterSeq = e.Seq
-			if e.Truncated || (e.Kind != userEvent && e.Kind != permissionDenied && e.Kind != store.EventKindBgTaskOutput && e.Kind != bgTaskEnded) {
+			if e.Truncated {
 				continue
 			}
-			payload, bad := clearJSON(e.Payload, e.Kind)
+			var payload []byte
+			var bad bool
+			switch {
+			case s.Agent == store.AgentCodex:
+				payload, bad = clearCodexView(e.Payload, e.Kind)
+			case e.Kind == userEvent || e.Kind == permissionDenied || e.Kind == store.EventKindBgTaskOutput || e.Kind == bgTaskEnded:
+				payload, bad = clearJSON(e.Payload, e.Kind)
+			default:
+				continue
+			}
 			if bad {
 				badCount++
 			}

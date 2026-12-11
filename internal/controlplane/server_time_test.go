@@ -48,6 +48,7 @@ func TestServerTimeHeader(t *testing.T) {
 	}
 	check(t, "unary RPC", project.Header(), before, time.Now())
 
+	h.addModelCatalog(t, ctx, client, owner)
 	sessions := circusv1connect.NewSessionServiceClient(client, h.base)
 	created, err := sessions.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: project.Msg.GetProject().GetProjectId(), Config: providertest.Config()}))
 	if err != nil {

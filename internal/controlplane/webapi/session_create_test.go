@@ -19,6 +19,7 @@ import (
 
 func TestCreateSessionClientRequestID(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	for _, tc := range []struct {
@@ -43,6 +44,7 @@ func TestCreateSessionClientRequestID(t *testing.T) {
 
 func TestCreateSessionRejectsFast(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	_, err := super.createSession(t, &circusv1.CreateSessionRequest{
@@ -53,6 +55,7 @@ func TestCreateSessionRejectsFast(t *testing.T) {
 
 func TestCreateSessionRepeat(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	h.setOnline("d1", true)
@@ -103,6 +106,7 @@ func TestCreateSessionRepeat(t *testing.T) {
 
 func TestCreateSessionConflicts(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", "/other"))
 	req := &circusv1.CreateSessionRequest{
@@ -137,6 +141,7 @@ func TestCreateSessionConflicts(t *testing.T) {
 
 func TestCreateSessionPermissionModeDefault(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	for _, tc := range []struct {
@@ -165,6 +170,7 @@ func TestCreateSessionPermissionModeDefault(t *testing.T) {
 
 func TestCreateSessionRepeatAtCap(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	device := h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	// Seed the rows in bulk. Creating them individually scans the user's
@@ -214,6 +220,7 @@ func TestCreateSessionRepeatAtCap(t *testing.T) {
 
 func TestCreateSessionReuseAfterDelete(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	ctx := t.Context()
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
@@ -233,6 +240,7 @@ func TestCreateSessionReuseAfterDelete(t *testing.T) {
 
 func TestCreateSessionConcurrent(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	const n = 16
@@ -297,6 +305,7 @@ func (o *createConflictOps) CreateSession(ctx context.Context, s store.Session, 
 func TestCreateSessionRereadsAfterUniqueConflict(t *testing.T) {
 	var fail atomic.Int32
 	h, super := newHarness(t, func(c *webapi.Config) { c.Store = createConflictStore{c.Store, &fail} })
+	h.addSessionCatalog(t, "other")
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	req := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "key"}

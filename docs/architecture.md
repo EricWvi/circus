@@ -23,7 +23,7 @@ circus has three programs and a Web UI:
   Claude Code through the Claude Agent SDK and Codex through app-server.
   It leases sessions from the control plane and publishes view events.
   Claude Code has one CLI per held session and mirrors its transcript.
-  Codex agents share one app-server per worker and provider and store
+  Codex sessions share one app-server per worker and provider and store
   rollouts in the provider's local state directory and mirror them to the
   session transcript under `codex-rollout`.
 - The **Web UI** (React, `web/`) is how the user works: projects,
@@ -80,14 +80,12 @@ dials the machine instead (`internal/controlplane/machinedial`,
 
 ### Local mode
 
-Claude Code supports local and remote sessions. Local sessions are pinned
-to a worker on the device's machine, where Claude Code runs its built-in
-tools directly. In remote sessions the worker gets project context and
-runs file and shell tools on the session's device through the daemon
-link. A remote Codex agent reaches the device's native execution server
-through a tunnel over both links. Local Codex agents can run on eligible
-workers on the device's machine. The daemon prepares workspaces,
-moves Library files, keeps session snapshots and serves the path picker.
+Claude Code and Codex run local sessions on workers on the default
+device's machine, where their native tools run directly. Remote Claude
+Code runs file and shell tools through the daemon link. Remote Codex
+reaches the device's native execution server through a tunnel over both
+links. The daemon prepares workspaces, moves Library files, keeps
+session snapshots and serves the path picker.
 See [wire.md, "Local mode"](wire.md#local-mode).
 
 ## Trust boundaries
@@ -117,8 +115,9 @@ approvals and grants, transport and secrets at rest.
 ## A session, end to end
 
 A **session** is one agent conversation in a project location. Its
-**turns** run on a worker that holds the session's **lease**. Main sessions
-use Claude Code and can create Claude Code or Codex agents. The sequence
+**turns** run on a worker that holds the session's **lease**. The model
+catalog determines the kind of each new main session or agent.
+Main sessions of either kind can create agents of either kind. The sequence
 below shows Claude Code.
 
 ```mermaid
@@ -159,8 +158,9 @@ sequenceDiagram
    with `WatchSession`, which replays durable events after a sequence
    number and then streams live ones.
 2. **Scheduling.** A session with pending work and no live lease is
-   offered (**Offer**) to its pinned worker, or else to one of its user's
-   attached workers with room. The worker acquires the **lease**, which
+   offered (**Offer**) to an eligible attached worker with room. Local
+   sessions are limited to their device's machine. An explicit pin limits
+   a Claude Code main session to one worker. The worker acquires the **lease**, which
    carries a new **epoch**. Every later session operation names that
    epoch and passes the **fence**.
 3. **Launch.** Before each CLI start the worker asks for the launch
@@ -235,13 +235,23 @@ Each agent has its own view, transcript and lease. The project reserves
 session names across deletion and shutdown. Agents stay out of the main
 session list, take messages from their main session and send it a note
 when a turn ends. The scheduler chooses the provider for each lease.
-At creation an agent prefers a worker
-on its default device's machine that offers its kind, model and effort
-and has quota. If local quota is exhausted, a remote worker with quota
-can run the agent. When quota blocks all candidates, the agent waits in
-local mode if it has a local candidate.
 
 ### Scheduling
+
+The control plane chooses local or remote once for a main session or
+agent. It considers connected workers whose installed agent and current
+provider support the model and effort, with readable credentials and any
+required ChatGPT login on its bound worker. Worker and provider capacity
+do not affect the choice. A local candidate is healthy when its provider
+has quota and the highest applicable utilization is at most 80%, ignoring
+windows that reset in less than 30 minutes. Past resets count as zero.
+If there are healthy local candidates, normal quota and load ranking
+chooses among them. Otherwise it ranks all candidates with quota together
+and uses the chosen worker's location. Remote candidates require the
+device to be online. When every candidate is quota-excluded, the new
+session waits in local mode if there is a local candidate, and in remote
+mode otherwise. An explicit Claude Code pin sets the mode according to the
+pinned worker's machine.
 
 Sessions are offered to an eligible worker with a provider that offers
 their model and has room. Applying quota windows can exclude a provider
@@ -255,16 +265,29 @@ leases back (`ReleaseIdle`). Code: `internal/controlplane/sessions`
 [wire.md, "Hints"](wire.md#hints) and
 ["Providers and the launch environment"](wire.md#providers-and-the-launch-environment).
 
-Codex sessions stick to the worker and provider of their last lease.
+Unpinned Claude Code sessions can use prompt cache affinity with their previous
+provider. Codex sessions stick to the worker and provider of their last lease.
 The preference applies when both have room to take the session and the
 provider has no quota exclusion or applicable window above 90%. If the
 pair cannot take the session, the scheduler immediately considers the
 other candidates. A new holder can restore the rollout from the session
 transcript. ChatGPT providers retain their worker binding.
 
+### Codex settings and approvals
+
+Codex runs with unrestricted filesystem and network access. Its main
+sessions offer full access by default, ask for approval on selected
+actions, or use Guardian to review them automatically. In ask mode the
+worker declines a gated action immediately, then records a pending
+approval. Approving it queues a retry with a one-off grant. A Codex
+question also ends the current turn and waits for a queued answer. Codex
+agents use full access. A main session can change its permission mode,
+model, effort and fast setting for the next turn. See
+[wire.md, "Codex session settings and approvals"](wire.md#codex-session-settings-and-approvals).
+
 ### Prompt-cache keepalive
 
-The worker reports the main thread's prompt cache after each request
+The Claude Code worker reports the main thread's prompt cache after each request
 (age, TTL tier, context size, prefix stability). With the session's switch
 on, the control plane schedules a refresh shortly before the cache
 expires, for idle sessions and those waiting for an approval or answer,
@@ -323,11 +346,12 @@ name, and divergent changesets wait for an integrator. See [ledger.md](ledger.md
 
 ### Storage and cold storage
 
-The store keeps metadata only: call contents and tool output never reach
-it. SQLite runs in WAL mode with `synchronous=FULL`; durable timers live in
+Device-call records store metadata. Session transcripts and durable view
+events can include tool output. SQLite runs in WAL mode with `synchronous=FULL`; durable timers live in
 the same database and run under leases. A daily job auto-archives idle
 sessions, packs old transcripts into compressed Library objects and later
-clears their tool output. Code: `internal/store`
+clears their tool output from Claude Code transcripts, Codex rollouts and
+the stored conversation view. Code: `internal/store`
 ([doc.go](../internal/store/doc.go)), `internal/store/sqlite`,
 `internal/controlplane/timers`, `internal/controlplane/coldstorage`,
 `internal/objstore`. Operations:
@@ -363,7 +387,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/controlplane/ledgersnaps/` | Session Ledger and memory snapshot preparation, collection and rebase |
 | `internal/controlplane/machinedial/` | The control plane's outbound links to listen-mode machines |
 | `internal/controlplane/providers/` | Sealing model provider secrets and building the CLI's launch environment |
-| `internal/controlplane/questions/` | Validation of the model's AskUserQuestion input and the user's answers |
+| `internal/controlplane/questions/` | Validation of Claude Code and Codex questions and the user's answers |
 | `internal/controlplane/sessions/` | Session service on the worker link: operations, leases, scheduling, event bus |
 | `internal/controlplane/timers/` | Lease-based runner for durable control-plane timers |
 | `internal/controlplane/updates/` | Machine updates started from the Web UI |

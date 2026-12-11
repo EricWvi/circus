@@ -176,6 +176,7 @@ func TestUninstallWorkerAgent(t *testing.T) {
 // agent.
 func TestCreateSessionAgent(t *testing.T) {
 	h, super := newHarness(t)
+	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	id := uuid.NewString()

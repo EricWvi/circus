@@ -60,7 +60,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   const server = new McpServer({ name: "circus", version: "1.0.0" });
   for (const { name, description, inputSchema, handler, annotations } of definitions) {
-    server.registerTool(name, { description, inputSchema, annotations }, (args, extra) => handler(args, extra.signal));
+    server.registerTool(name, { description, inputSchema, annotations }, (args, extra) => {
+      const callId = extra._meta?.callId;
+      return handler(args, extra.signal, typeof callId === "string" && callId ? callId : undefined);
+    });
   }
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   response.once("close", () => { void server.close(); });

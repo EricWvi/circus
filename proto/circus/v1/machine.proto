@@ -225,7 +225,8 @@ message Worker {
   // Worker client version.
   string version = 8;
   // Names of the user's devices on the same machine: sessions in their
-  // locations run in local mode on this worker.
+  // locations may run in local mode on this worker (or on another worker
+  // on the same machine).
   repeated string local_devices = 9;
   // The integrator grant: the worker's credential may merge Ledger and
   // memory changesets that do not fast-forward and discard changesets

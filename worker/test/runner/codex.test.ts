@@ -1,12 +1,13 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
-import { FastState_State, InputPriority, SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { ApprovalKind, FastState_State, InputPriority, SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  AcquireLeaseSchema, CallUpdateSchema, IssueReplySchema, LibraryReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
+  AcquireLeaseSchema, AgentReplySchema, CallUpdateSchema, IssueReplySchema, LibraryReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
   SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Reject,
   WorkerEvent_Nudge_Reason as Reason, WorkerEventSchema, TranscriptEntrySchema, type CallUpdate, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
@@ -17,7 +18,7 @@ import { identityPrompt } from "../../src/agent-tools.js";
 import type { AppServerClient } from "../../src/codex/client.js";
 import { mountCodexTools } from "../../src/codex/mcp.js";
 import { CodexProcesses } from "../../src/codex/processes.js";
-import { codexInstructions } from "../../src/codex/thread.js";
+import { codexInstructions, permissionSettings } from "../../src/codex/thread.js";
 import { CodexDeviceUnavailable, type CodexTunnel } from "../../src/codex/tunnel.js";
 import { tool } from "../../src/library/tool.js";
 import { agentLibraryPrompt } from "../../src/library/index.js";
@@ -163,11 +164,14 @@ test("the pool selects Codex and registers the new thread after its first rollou
   expect(h.messages("thread/resume")).toHaveLength(0);
   expect(h.messages("thread/start")[0].params).toMatchObject({
     cwd: h.root, model: "visible", serviceTier: "priority", sandbox: "danger-full-access",
-    approvalPolicy: { granular: { mcp_elicitations: true, rules: false, request_permissions: false, sandbox_approval: false, skill_approval: false } },
-    config: { "mcp_servers.circus": {
-      url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/), tool_timeout_sec: 3_900,
-      http_headers: { Authorization: expect.stringMatching(/^Bearer /) },
-    } },
+    approvalPolicy: "never", approvalsReviewer: "user",
+    config: {
+      project_doc_fallback_filenames: ["CLAUDE.md"],
+      "mcp_servers.circus": {
+        url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/), tool_timeout_sec: 3_900,
+        http_headers: { Authorization: expect.stringMatching(/^Bearer /) }, default_tools_approval_mode: "approve",
+      },
+    },
   });
   expect(params).toMatchObject({
     threadId: h.threadId, cwd: h.root, model: "visible", effort: "high", summary: "auto", serviceTier: "priority",
@@ -469,6 +473,67 @@ test("a NOW input waits for the interrupted turn, and an interrupt nudge stops i
   expect(h.messages("turn/interrupt")).toHaveLength(2);
   expect(h.ended.map(({ outcome }) => outcome)).toEqual([TurnOutcome.STOPPED, TurnOutcome.STOPPED]);
   expect(h.results).toMatchObject([{ is_error: false }, { is_error: false }]);
+});
+
+test("a NOW input after an answer interrupts the running turn", async (t) => {
+  const h = new Harness(t, "stop-completed");
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const first = await activeTurnParams(h);
+  h.input("answer", InputPriority.NORMAL, InputKind.ANSWER);
+  await waitFor(() => h.link.taken.some(({ inputId }) => inputId === "answer"), "answer taken during the first turn");
+
+  h.link.addInput({ inputId: "urgent", kind: InputKind.USER, priority: InputPriority.NOW, text: "urgent" });
+  h.input("retry", InputPriority.NORMAL, InputKind.APPROVAL);
+  expect(await h.waitForMethod("turn/interrupt")).toEqual(first);
+  const next = await h.waitForMethod("turn/start", 2);
+  expect(next.input).toMatchObject([{ text: "answer" }, { text: "urgent" }, { text: "retry" }]);
+  expect(h.messages("turn/steer")).toEqual([]);
+  await h.finish();
+  await waitFor(() => h.ended.length === 2, "original and replacement turns ended");
+  expect(h.ended.map(({ outcome }) => outcome)).toEqual([TurnOutcome.STOPPED, TurnOutcome.COMPLETED]);
+  expect(h.messages("turn/interrupt")).toHaveLength(1);
+  expect(h.messages("turn/start")).toHaveLength(2);
+});
+
+test("a queued approval retry stays after the NOW input that precedes it", async (t) => {
+  const h = new Harness(t, "stop-completed");
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("A");
+  h.input("B", InputPriority.NOW);
+  h.input("R", InputPriority.NORMAL, InputKind.APPROVAL);
+  await h.start();
+
+  expect(await h.waitForMethod("turn/start")).toMatchObject({ clientUserMessageId: "A", input: [{ text: "A" }] });
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ input: [{ text: "B" }, { text: "R" }] });
+  expect(h.messages("turn/steer")).toEqual([]);
+  expect(h.messages("turn/interrupt")).toHaveLength(1);
+  await h.finish();
+  await waitFor(() => h.ended.length === 2, "both queued turns ended");
+  expect(h.ended.map(({ outcome }) => outcome)).toEqual([TurnOutcome.STOPPED, TurnOutcome.COMPLETED]);
+  expect(h.link.persistedInputs).toEqual(new Set(["A", "B", "R"]));
+});
+
+test("approval retries wait for the next turn while ordinary inputs still steer", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const first = await activeTurnParams(h);
+  h.link.addInput({ inputId: "retry", kind: InputKind.APPROVAL, text: "retry" });
+  h.link.addInput({ inputId: "steer", kind: InputKind.USER, text: "steer" });
+  h.link.addInput({ inputId: "answer", kind: InputKind.ANSWER, text: "answer" });
+  runner.nudge([Reason.INPUT], 0n);
+  expect(await h.waitForMethod("turn/steer")).toMatchObject({
+    expectedTurnId: first.turnId, input: [{ text: "steer" }],
+  });
+  await h.finish();
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ input: [{ text: "retry" }, { text: "answer" }] });
+  expect(h.messages("turn/steer")).toHaveLength(1);
+  expect(h.messages("turn/interrupt")).toEqual([]);
 });
 
 test("an interrupt with no response or completion ends the turn at the interrupt deadline", async (t) => {
@@ -1238,3 +1303,378 @@ test.for([Reject.INVALID, Reject.TRANSCRIPT_FULL, "fenced", "transient"] as cons
     expect(h.link.persistedInputs.size).toBe(0);
   },
 );
+
+test.each([
+  ["", "never", "user"], ["full-access", "never", "user"], ["ask", "on-request", "user"],
+  ["auto-review", "on-request", "auto_review"],
+])("maps Codex permission mode %j", (mode, approvalPolicy, approvalsReviewer) => {
+  expect(permissionSettings(mode)).toEqual({ approvalPolicy, approvalsReviewer });
+});
+
+test("steer saves settings for the next turn and a later input can clear effort and fast", async (t) => {
+  const h = new Harness(t);
+  const lease = h.link.lease;
+  lease.identity!.parentSessionName = "";
+  lease.config!.permissionMode = "ask";
+  lease.memoryPath = h.root;
+  lease.ledgerPath = join(h.root, "ledger");
+  h.input("first");
+  const runner = await h.start();
+  const first = await h.waitForMethod("turn/start");
+  expect(first).toMatchObject({ model: "visible", effort: "high", serviceTier: null, approvalPolicy: "on-request", approvalsReviewer: "user" });
+  expect(h.messages("thread/start")[0].params.config["features.default_mode_request_user_input"]).toBe(true);
+  const prompt = JSON.stringify(first.additionalContext);
+  expect(prompt).toContain("# Circus session");
+  expect(prompt).toContain("retry the same action unchanged");
+  expect(prompt).toContain("shows your questions to the user in a card");
+  expect(prompt).toContain("Update the memory");
+  expect(prompt).toContain("Read and edit the snapshot");
+  h.link.addInput({ inputId: "steer", kind: InputKind.USER, text: "steer", model: "next-model",
+    effort: "low", permissionMode: "auto-review", fast: true });
+  runner.nudge([Reason.INPUT], 0n);
+  expect(await h.waitForMethod("turn/steer")).toEqual({
+    threadId: h.threadId, expectedTurnId: expect.any(String), clientUserMessageId: "steer",
+    input: [{ type: "text", text: "steer", text_elements: [] }],
+  });
+  expect(h.messages("thread/settings/update")).toHaveLength(0);
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first turn ended");
+  h.input("next");
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({
+    model: "next-model", effort: "low", serviceTier: "priority", approvalPolicy: "on-request", approvalsReviewer: "auto_review",
+  });
+  const updates = () => h.messages().filter(({ method }) => method === "thread/settings/update" || method === "turn/start").map(({ method }) => method);
+  expect(updates()).toEqual(["turn/start", "thread/settings/update", "turn/start"]);
+  expect(h.messages("thread/settings/update")[0].params).toEqual({
+    threadId: h.threadId, approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy: { type: "dangerFullAccess" },
+  });
+  await h.finish();
+  await waitFor(() => h.ended.length === 2, "second turn ended");
+  expect(h.ended[1].fast).toMatchObject({ state: FastState_State.OFF, reason: "model_unsupported" });
+  h.link.addInput({ inputId: "clear", kind: InputKind.USER, text: "clear", effort: "", permissionMode: "", fast: false });
+  runner.nudge([Reason.INPUT], 0n);
+  const cleared = await h.waitForMethod("turn/start", 3);
+  expect(cleared).toMatchObject({
+    model: "next-model", effort: null, serviceTier: null, approvalPolicy: "never", approvalsReviewer: "user",
+    collaborationMode: { mode: "default", settings: { model: "next-model", reasoning_effort: null, developer_instructions: "" } },
+  });
+  expect(cleared.additionalContext).toEqual(first.additionalContext);
+  expect(updates()).toEqual(["turn/start", "thread/settings/update", "turn/start", "thread/settings/update", "turn/start"]);
+});
+
+async function activeTurnParams(h: Harness) {
+  const { turn } = await h.client.request<{ turn: { id: string } }>("test/activeTurn", { threadId: h.threadId });
+  return { threadId: h.threadId, turnId: turn.id };
+}
+
+async function fixtureRequest(h: Harness, id: string, method: string, params: object) {
+  await h.client.request("test/emit", { requests: [{ id, method, params }] });
+  const response = () => h.messages().find((message) => message.id === id && !message.method);
+  await waitFor(() => Boolean(response()), `reply to ${method}`);
+  expect(response()).toHaveProperty("result");
+  return response().result;
+}
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+
+test.for(["completed", "interrupting"] as const)("declines a grant that returns after the turn is %s", async (state, t) => {
+  const h = new Harness(t, "hold-interrupt");
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.lease.config!.permissionMode = "ask";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  const consuming = Promise.withResolvers<void>();
+  const grant = Promise.withResolvers<void>();
+  h.link.interceptors.push(async ({ op }) => {
+    if (op.case !== "consumeGrant") return;
+    consuming.resolve();
+    await grant.promise;
+    return reply({ case: "grant", value: { allowed: true } });
+  });
+  const response = fixtureRequest(h, "late-grant", "item/commandExecution/requestApproval", { ...base, itemId: "command", command: "pwd" });
+  try {
+    await consuming.promise;
+    if (state === "completed") {
+      await h.finish();
+      await waitFor(() => h.ended.length === 1, "turn ended with ConsumeGrant still in flight");
+    } else {
+      runner.nudge([], 1n);
+      expect(await h.waitForMethod("turn/interrupt")).toEqual(base);
+      expect(await activeTurnParams(h)).toEqual(base);
+      expect(h.ended).toHaveLength(0);
+    }
+    grant.resolve();
+    expect(await response).toEqual({ decision: "decline" });
+    expect(h.link.ops("requestApproval")).toHaveLength(0);
+  } finally {
+    grant.resolve();
+    await response.catch(() => {});
+  }
+});
+
+test("turn RESULT and lease release wait for a declined request's approval to be recorded", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.lease.config!.permissionMode = "ask";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  const requesting = Promise.withResolvers<void>();
+  const approval = Promise.withResolvers<void>();
+  const recordedAt: Record<string, number> = {};
+  h.link.interceptors.push(async ({ op }) => {
+    if (op.case === "requestApproval") {
+      requesting.resolve();
+      await approval.promise;
+    }
+    if (op.case === "publishEvents" && op.value.events.some(({ kind }) => kind === Kind.RESULT)) {
+      recordedAt.result = h.link.approvals.length;
+    }
+    if (op.case === "releaseLease") recordedAt.release = h.link.approvals.length;
+  });
+  try {
+    expect(await fixtureRequest(h, "pending-approval", "item/commandExecution/requestApproval",
+      { ...base, itemId: "command", command: "pwd" })).toEqual({ decision: "decline" });
+    await requesting.promise;
+    await h.finish();
+    runner.shutdown();
+    await h.waitForMethod("thread/unsubscribe");
+    expect(h.results).toEqual([]);
+    expect(h.ended).toEqual([]);
+    expect(h.link.released).toEqual([]);
+  } finally {
+    approval.resolve();
+  }
+  expect(await h.done).toBe("released");
+  expect(h.link.approvals).toMatchObject([{ toolUseId: "command" }]);
+  expect(h.results).toHaveLength(1);
+  expect(h.ended).toMatchObject([{ outcome: TurnOutcome.COMPLETED }]);
+  expect(h.link.released).toEqual([Release.IDLE]);
+  expect(recordedAt).toEqual({ result: 1, release: 1 });
+});
+
+test("Codex tool approvals decline before the user RPC completes and consume a retry grant once", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.lease.config!.permissionMode = "auto-review";
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  const changes = [{ diff: "+new", kind: { type: "add" }, path: "b" }, { diff: "-old", path: "a", kind: { type: "delete" } }];
+  await h.client.request("test/emit", { notifications: [
+    { method: "item/started", params: { ...base, item: { type: "fileChange", id: "patch", changes: [] } } },
+    { method: "item/fileChange/patchUpdated", params: { ...base, itemId: "patch", changes } },
+  ] });
+  const gate = Promise.withResolvers<void>();
+  h.link.interceptors.push(async ({ op }) => {
+    if (op.case === "requestApproval" && op.value.tool === "commandExecution") await gate.promise;
+  });
+  t.onTestFinished(() => gate.resolve());
+  const cases = [
+    {
+      method: "item/commandExecution/requestApproval", itemId: "exec", approvalId: "callback",
+      fields: { command: "echo hello", reason: "rule" }, tool: "commandExecution", display: "echo hello",
+      matchKey: digest("echo hello"), declined: { decision: "decline" }, allowed: { decision: "accept" },
+    },
+    {
+      method: "item/fileChange/requestApproval", itemId: "patch", tool: "fileChange", display: "b\na",
+      fields: {}, matchKey: digest('[{"path":"b","kind":{"type":"add"},"diff":"+new"},{"path":"a","kind":{"type":"delete"},"diff":"-old"}]'),
+      declined: { decision: "decline" }, allowed: { decision: "accept" },
+    },
+    {
+      method: "item/permissions/requestApproval", itemId: "permissions", tool: "permissions",
+      fields: { permissions: { network: { enabled: true }, fileSystem: null } },
+      matchKey: digest('{"fileSystem":null,"network":{"enabled":true}}'), display: '{"fileSystem":null,"network":{"enabled":true}}',
+      declined: { permissions: {}, scope: "turn" }, allowed: { permissions: { network: { enabled: true } }, scope: "turn" },
+    },
+  ];
+  for (const [i, c] of cases.entries()) {
+    expect(await fixtureRequest(h, `decline-${i}`, c.method, { ...base, itemId: c.itemId, approvalId: c.approvalId, ...c.fields }))
+      .toEqual(c.declined);
+    if (!i) {
+      expect(h.link.approvals).toHaveLength(0);
+      gate.resolve();
+    }
+    await waitFor(() => h.link.approvals.length === i + 1, `approval for ${c.tool}`);
+    expect(h.link.approvals[i]).toMatchObject({
+      kind: ApprovalKind.TOOL, tool: c.tool, display: c.display, matchKey: c.matchKey, device: "",
+      toolUseId: c.approvalId ?? c.itemId, reason: c.fields.reason ?? "",
+    });
+    h.link.grant(c.tool, c.matchKey);
+    const retry = `retry-${c.itemId}`;
+    if (c.tool === "fileChange") {
+      await h.client.request("test/emit", { notifications: [{
+        method: "item/started", params: { ...base, item: { type: "fileChange", id: retry, changes } },
+      }] });
+    }
+    expect(await fixtureRequest(h, `allow-${i}`, c.method, { ...base, itemId: retry, ...c.fields })).toEqual(c.allowed);
+    expect(h.link.consumed.has(retry)).toBe(true);
+    expect(h.link.approvals).toHaveLength(i + 1);
+  }
+  expect(h.link.ops("consumeGrant").map(({ toolUseId }) => toolUseId))
+    .toEqual(["callback", "retry-exec", "patch", "retry-patch", "permissions", "retry-permissions"]);
+  expect(await fixtureRequest(h, "unknown", cases[1].method, { ...base, itemId: "unknown" })).toEqual({ decision: "decline" });
+  expect(await fixtureRequest(h, "network", cases[0].method, { ...base, itemId: "network" })).toEqual({ decision: "decline" });
+  expect(await fixtureRequest(h, "form", "mcpServer/elicitation/request", { ...base, mode: "form" }))
+    .toEqual({ action: "decline", content: null, _meta: null });
+  expect(h.link.approvals).toHaveLength(3);
+  expect(h.link.ops("consumeGrant")).toHaveLength(6);
+  expect(JSON.stringify(h.log.lines)).toMatch(/without a (?:known item|command)/);
+});
+
+test("full-access main sessions decline native approvals and agents retain auto-acceptance", async (t) => {
+  for (const isAgent of [false, true]) {
+    const h = new Harness(t);
+    if (!isAgent) h.link.lease.identity!.parentSessionName = "";
+    h.link.lease.config!.permissionMode = isAgent ? "ask" : "full-access";
+    h.input("first");
+    await h.start();
+    expect(await h.waitForMethod("turn/start")).toMatchObject({ approvalPolicy: "never", approvalsReviewer: "user" });
+    const base = await activeTurnParams(h);
+    expect(await fixtureRequest(h, "unexpected", "item/commandExecution/requestApproval", { ...base, itemId: "command", command: "pwd" }))
+      .toEqual({ decision: isAgent ? "accept" : "decline" });
+    expect(h.link.ops("requestApproval")).toHaveLength(0);
+    expect(h.link.ops("consumeGrant")).toHaveLength(0);
+    if (isAgent) {
+      expect(h.messages("thread/start")[0].params.config["features.default_mode_request_user_input"]).toBeUndefined();
+      expect(await fixtureRequest(h, "agent-question", "item/tool/requestUserInput", {
+        ...base, itemId: "question", questions: [{ id: "question" }],
+      })).toEqual({ answers: { question: { answers: ["This agent cannot ask the user. Ask your main session in your final reply."] } } });
+      expect(h.link.approvals).toEqual([]);
+    }
+  }
+});
+
+test("Codex questions preserve raw options and return answers and retries as user inputs", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  const questions = [
+    { id: "color", question: "Which color?", header: "Color", isOther: false, isSecret: false, options: [{ label: "Blue", description: "Cool" }] },
+    { id: "name", question: "Which name?", header: "Name", isOther: true, isSecret: true, options: null },
+  ];
+  const method = "item/tool/requestUserInput";
+  const later = { answers: ["The user will answer in a later message. End your turn now."] };
+  expect(await fixtureRequest(h, "question", method, { ...base, itemId: "question-item", questions }))
+    .toEqual({ answers: { color: later, name: later } });
+  expect(h.link.approvals).toMatchObject([{
+    kind: ApprovalKind.QUESTION, tool: "request_user_input", toolUseId: "question-item",
+    device: "", matchKey: "", reason: "", display: "Which color?", inputJson: JSON.stringify({ questions }),
+  }]);
+  expect(await fixtureRequest(h, "invalid", method, { ...base, itemId: "invalid", questions: [questions[0], questions[0]] }))
+    .toEqual({ answers: { color: { answers: [expect.stringContaining("Ask it in your reply")] } } });
+  expect(await fixtureRequest(h, "empty", method, { ...base, itemId: "empty", questions: [] }))
+    .toEqual({ answers: { empty: { answers: [expect.stringContaining("Ask it in your reply")] } } });
+  expect(h.link.approvals).toHaveLength(1);
+  h.link.interceptors.push(({ op }) => op.case === "requestApproval" ? rejected(Reject.INVALID, "bad question") : undefined);
+  expect(await fixtureRequest(h, "rejected", method, { ...base, itemId: "rejected", questions }))
+    .toMatchObject({ answers: { color: { answers: [expect.stringContaining("could not be shown")] } } });
+  h.input("Blue, please", InputPriority.NORMAL, InputKind.ANSWER);
+  await waitFor(() => h.link.taken.some(({ inputId }) => inputId === "Blue, please"), "answer taken during the question turn");
+  const takes = h.link.ops("takeInputs").length;
+  runner.nudge([Reason.INPUT], 0n);
+  await waitFor(() => h.link.ops("takeInputs").length > takes, "input polling still works while the answer waits");
+  expect(h.messages("turn/steer")).toHaveLength(0);
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "question turn ended");
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ input: [{ type: "text", text: "Blue, please" }] });
+  await h.finish();
+  await waitFor(() => h.ended.length === 2, "answer turn ended");
+  h.input("Retry it unchanged", InputPriority.NORMAL, InputKind.APPROVAL);
+  expect(await h.waitForMethod("turn/start", 3)).toMatchObject({ input: [{ type: "text", text: "Retry it unchanged" }] });
+});
+
+test.for([false, true])("publishes durable and live Codex context and Guardian notifications (agent=%s)", async (isAgent, t) => {
+  const h = new Harness(t);
+  if (!isAgent) h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  const notice = (method: string, params: object) => ({ method, params: { ...base, ...params } });
+  const context = (used: number, max: number | null) => notice("thread/tokenUsage/updated", {
+    tokenUsage: { total: { totalTokens: 999 }, last: { totalTokens: used }, modelContextWindow: max },
+  });
+  const started = notice("item/autoApprovalReview/started", { targetItemId: "tool", review: { status: "inProgress" } });
+  const completed = notice("item/autoApprovalReview/completed", { targetItemId: "tool", review: { status: "approved" } });
+  await h.client.request("test/emit", { notifications: [
+    context(100, null), started, context(66, 1000),
+    notice("item/completed", { item: { id: "compact", type: "contextCompaction" } }), completed, context(33, 1000),
+  ] });
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "context turn ended");
+  const events = h.link.events.filter(({ kind }) => [Kind.CODEX_REVIEW, Kind.CONTEXT, Kind.CODEX_ITEM].some((candidate) => kind === candidate));
+  const payload = (used_tokens: number) => ({ model: "visible", selected_model: "visible", used_tokens, max_tokens: 1000 });
+  expect(events).toMatchObject([
+    { kind: Kind.CODEX_REVIEW, payload: started, ephemeral: false },
+    { kind: Kind.CONTEXT, payload: payload(66), ephemeral: true },
+    { kind: Kind.CODEX_ITEM, payload: { type: "contextCompaction" }, ephemeral: false },
+    { kind: Kind.CONTEXT, payload: payload(66), ephemeral: false },
+    { kind: Kind.CODEX_REVIEW, payload: completed, ephemeral: false },
+    { kind: Kind.CONTEXT, payload: payload(33), ephemeral: true },
+    { kind: Kind.CONTEXT, payload: payload(33), ephemeral: false },
+  ]);
+});
+
+test.for([false, true])("routes agent tools and enforces Library upload approval over Codex MCP (agent=%s)", async (isAgent, t) => {
+  const fingerprint = "a".repeat(64);
+  const agent = vi.fn(async () => create(AgentReplySchema, { result: { case: "agents", value: {} } }));
+  const calls: string[] = [];
+  const h = new Harness(t, undefined, "", {
+    agentLink: { agent },
+    libraryLink: { async libraryConnection() {
+      return { frameBytes: 1 << 20, async request(_session, _epoch, op) {
+        calls.push(op.case);
+        if (op.case === "scanDeviceUpload") return create(LibraryReplySchema, { result: { case: "scanned", value: {
+          devicePath: "/device/note.txt", kind: 1, fileCount: 1, sizeBytes: 42n, fingerprint,
+        } } });
+        if (op.case === "uploadFromDevice") {
+          expect(op.value).toMatchObject({ path: "note.txt", fingerprint });
+          return create(LibraryReplySchema, { result: { case: "item", value: { itemId: "lib_item", name: "note.txt" } } });
+        }
+        return create(LibraryReplySchema, { result: { case: "ok", value: {} } });
+      } };
+    } },
+  });
+  if (!isAgent) h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const { url, http_headers: { Authorization } } = h.messages("thread/start")[0].params.config["mcp_servers.circus"];
+  const client = await mcpClient(t, url, Authorization);
+  const tools = (await client.listTools()).tools.map(({ name }) => name);
+  const agentTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_read", "agent_list", "usage", "session_send", "team"];
+  const upload = (callId?: string) => client.callTool({
+    name: "library_upload", arguments: { path: "note.txt" }, _meta: callId ? { callId, itemId: "response-item" } : undefined,
+  });
+  if (isAgent) {
+    expect(tools.filter((name) => agentTools.includes(name))).toEqual([]);
+    expect(await upload()).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Agents cannot ask") }] });
+    expect(calls).not.toContain("scanDeviceUpload");
+    expect(h.link.approvals).toEqual([]);
+  } else {
+    expect(tools).toEqual(expect.arrayContaining(agentTools));
+    expect(await client.callTool({ name: "agent_list" })).not.toHaveProperty("isError", true);
+    expect(agent).toHaveBeenCalledExactlyOnceWith(h.link.sessionId, runner.epoch, expect.objectContaining({ case: "list" }), expect.any(AbortSignal));
+    expect(await upload("original-call")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("End your turn now") }] });
+    expect(calls).not.toContain("uploadFromDevice");
+    const [approval] = h.link.approvals;
+    expect(approval).toMatchObject({ tool: "mcp__circus__library_upload", kind: ApprovalKind.TOOL, device: "box", toolUseId: "original-call" });
+    h.link.grant(approval.tool, approval.matchKey, approval.device);
+    expect(await upload("retry-call")).toMatchObject({ content: [{ text: expect.stringContaining("circus://library/lib_item") }] });
+    expect(h.link.ops("consumeGrant").map(({ toolUseId }) => toolUseId)).toEqual(["original-call", "retry-call"]);
+    expect(calls.filter((name) => name === "uploadFromDevice")).toHaveLength(1);
+    expect(await upload()).toMatchObject({ isError: true });
+    const fallback = h.link.approvals[1].toolUseId;
+    expect(fallback).toMatch(/^[a-f0-9-]{36}$/);
+    expect(h.link.ops("consumeGrant").at(-1)?.toolUseId).toBe(fallback);
+    expect(h.log.lines).toContainEqual(expect.objectContaining({ message: expect.stringContaining("lacked an MCP call ID") }));
+  }
+});
