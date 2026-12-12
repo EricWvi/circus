@@ -394,8 +394,11 @@ added, edited or removed like any other file.
 `.circus/.gitignore` ignores the generated directories. Preparation
 starts from the memory main line's head, or an empty tree before the
 first commit. Agents have no snapshots of their own and receive their
-main session's ready paths with read-only access for Claude Code's file
-tools. Each Claude CLI start uses the current setting and the available
+main session's ready paths, read-only: Claude Code's file tools refuse
+writes there, and Codex agents are told so in their memory prompt (nothing
+enforces it). An agent gets the paths only while its default device is
+its main session's; an agent inherits that device when it is created.
+Each Claude CLI start uses the current setting and the available
 snapshot. A user's `settings.json` can override that launch behavior
 through its `env` entries.
 [Wire protocol](wire/ledger-snapshots.md#session-ledger-snapshots)
