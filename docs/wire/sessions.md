@@ -10,7 +10,7 @@ each in one store transaction bounded by 5 s (`STORE_UNAVAILABLE` past it);
 reads (LoadTranscript, ListTranscriptKeys, GetSessionState, ListDevices and
 AcquireLease's Lease reply) run off the loop, at most two at once across all
 connections.
-The user-facing Connect SessionService (the user-side API below) is served
+The user-facing Connect SessionService (the [user-side API](../web-api.md#user-side-api)) is served
 by `internal/controlplane/webapi`.
 
 ### Local mode

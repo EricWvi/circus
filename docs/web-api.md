@@ -86,7 +86,7 @@ transaction of the change, with JSON payloads:
 | RPC | Kind | Payload |
 | --- | --- | --- |
 | SendMessage, new input | `KIND_INPUT_ACCEPTED` | `{"input_id","client_msg_id","priority":"normal"\|"now","text"}`, encoded without HTML escaping; not a boundary, so a filled view drops it and event_seq is 0 |
-| RequestApproval that creates an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see APPROVAL_PENDING above); a deduplicated request records nothing |
+| RequestApproval that creates an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see [APPROVAL_PENDING](wire/turns.md#worker-event-payloads)); a deduplicated request records nothing |
 | ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
 | RequestApproval of a QUESTION that supersedes pending ones | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
 | Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
@@ -240,7 +240,7 @@ opaque payload_json, ephemeral and truncated. TURN_STARTED payload includes
 origin. Ephemeral events have seq=0 and are not stored or replayed. Durable
 view payloads over 256 KiB are truncated; after the 64 MiB view fills only
 turn boundaries are stored and Session.view_truncated is set. Interrupt
-raises the interrupt level as above. StopBackgroundTask asks the holder to
+raises the interrupt level as in [Hints](wire/leases.md#hints). StopBackgroundTask asks the holder to
 stop one running background task and returns NOT_FOUND if the task is
 absent. RecoverSession accepts a broken session's transcript gap.
 

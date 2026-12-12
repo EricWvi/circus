@@ -111,7 +111,7 @@ holder disconnects.
   by the holder of either also releases the lease atomically. For a new
   holder the user storage quota is rechecked (`STORAGE_FULL`). A successful
   fresh acquisition increments the epoch, binds worker,
-  boot and connection, and applies the recovery requeueing below.
+  boot and connection, and applies the [recovery requeueing](turns.md#recovery).
 
 A worker sets `fresh` whenever it holds no local state for the session (no
 epoch, `local_seq` or `batch_seq` counters, no pushed-input set), for
@@ -303,7 +303,7 @@ right before the worker shuts down (or the query otherwise closes) can be
 lost when no turn took it: it goes back to the worker's memory for the
 next input, which a shutdown discards; the task's loss notice still
 reaches the model with the next lease, since a task's record stays until
-the turn that tells the model of its end is persisted (below). A listed task the holder does not
+the turn that tells the model of its end is persisted ([Persistence marks](turns.md#persistence-marks)). A listed task the holder does not
 run (it ended, or it was never this CLI's) is ended with `bgtasks_ended` so
 it leaves the list, and the model is told nothing; one whose loss notice is
 still owed (waiting, pushed, or in the turn that is settling) is left to
@@ -315,18 +315,18 @@ next.
 
 | Session op | Successful SessionReply | Rules |
 | --- | --- | --- |
-| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED, READ_ONLY, DELETING and STORAGE_FULL as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one with exhausted quota for the model is PROVIDER_EXHAUSTED, and one at its cap is PROVIDER_FULL (nothing written) (Providers and the launch environment); a reattaching one is not gated. |
+| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` ([broken transcripts](turns.md#broken-transcripts)). NOT_OFFERED, READ_ONLY, DELETING and STORAGE_FULL as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one with exhausted quota for the model is PROVIDER_EXHAUSTED, and one at its cap is PROVIDER_FULL (nothing written) ([Providers and the launch environment](sessions.md#providers-and-the-launch-environment)); a reattaching one is not gated. |
 | ReleaseLease | ok | Reason IDLE, RELEASED, ERROR, FENCED, PROVIDER or CODEX_THREAD_LOST (Codex only); relinquishes ownership; repeats as above. |
 | GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72: the credential's (`ANTHROPIC_*` for an API endpoint, `CLAUDE_CODE_OAUTH_TOKEN` for an OAuth token), then the custom ones. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
 | ListTranscriptKeys | transcript_keys | At most 1024 subpaths. |
-| AppendTranscript | ok | Atomic append; at most 8 MiB encoded entries, or one larger entry fitting M. JSON is opaque and never parsed. Retry rules below. |
+| AppendTranscript | ok | Atomic append; at most 8 MiB encoded entries, or one larger entry fitting M. JSON is opaque and never parsed. Retry rules: [Transcript append and event retries](turns.md#transcript-append-and-event-retries). |
 | TakeInputs | inputs | Atomically take pending input and return all unpersisted inputs taken in this epoch in delivery order. Allow at most 32 inputs and 2 MiB of text per reply. Each input has at most 256 KiB of text, or 257 KiB for a peer note. |
-| ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules below. |
-| PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids` below. |
+| ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules: [Inputs and turns](turns.md#inputs-and-turns). |
+| PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids`: [Persistence marks](turns.md#persistence-marks). |
 | GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
-| RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is a SHA-256 in 64 lowercase hex digits. For Claude Code it hashes the Bash command or Write/Edit path. For Codex see its approval rules above. Display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
+| RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is a SHA-256 in 64 lowercase hex digits. For Claude Code it hashes the Bash command or Write/Edit path. For Codex see its [approval rules](sessions.md#codex-session-settings-and-approvals). Display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
 | TranscriptRepaired | ok | BROKEN → IDLE, or QUEUED with pending work; never touches the gap mark `transcript_gap_turn_no`. Idempotent; ok without change in any other state. |
 

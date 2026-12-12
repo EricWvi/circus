@@ -317,7 +317,7 @@ The worker registers `canUseTool` and disallows `EnterPlanMode` and
 `ExitPlanMode` (and refuses permission mode `plan`). A call the permission
 mode or an ask rule asks about reaches `canUseTool` instead of producing
 `permission_denied`: the worker publishes what it holds of the call,
-requests a TOOL approval as above (the control plane records
+requests a TOOL approval as in [Operations](leases.md#operations) (the control plane records
 `APPROVAL_PENDING`), and denies the call,
 telling the model it was sent to the user and must not be retried until
 the user approves it. Classifier, `dontAsk` and rule denials still arrive
@@ -467,7 +467,7 @@ the job id as `task_id`: BGTASK_STARTED before the `tool_result` (whose
 job's output file on the device while the session is between turns (one
 Bash call per read: its size and its last 8 KiB, marked persisted at once),
 BGTASK_ENDED with `circus_output` before the turn that
-delivers this notice, and StopBackgroundTask as above (TaskStop on the
+delivers this notice, and StopBackgroundTask as in [Stopping a background task](leases.md#stopping-a-background-task) (TaskStop on the
 device, the `bgtask_stopped` note in that turn; a job that exited by itself
 meanwhile keeps its exit status). It serves stop requests and reads output
 only between turns: a long turn delays both. On an ordinary release it

@@ -69,7 +69,7 @@ client                                   server
   | -- HTTP GET + Bearer, upgrade -------> |   401/403/503 here, no upgrade
   | -- Uplink{hello} --------------------> |   first and only frame before Welcome
   | <------------- Downlink{welcome} ----- |   or Downlink{reject}, then close
-  |  ... link (sections 3-6) ...           |
+  |  ... link (framing to ordering) ...    |
 ```
 
 The client sends exactly one Hello and nothing else until it has read the

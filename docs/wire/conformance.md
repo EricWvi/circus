@@ -8,8 +8,8 @@ subset MUST treat a Welcome with `max_in_flight_messages` other than 1 as
 incompatible (terminal), exactly like a message-limit mismatch. (The Go
 worker client accepts any valid value.)
 
-**Why this is conforming.** Welcome's limits bind both directions (section
-2), and the Go link applies them to its sender (`canStart`: at most
+**Why this is conforming.** Welcome's limits bind both directions
+([Handshake](transport.md#handshake)), and the Go link applies them to its sender (`canStart`: at most
 `min(2, max_in_flight_messages)` partial messages) and to its receiver
 (`reassembler.add`: a second partial is a protocol error). With the value 1:
 - the server never starts a fragmented message before the previous one's
