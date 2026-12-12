@@ -1,3 +1,3 @@
-- 工作过程中临时文件放在各级工作目录的 .tmp 下，例如 clone 的源码等。
-- 脚本所需依赖也放到 .tmp 下，例如 Python venv。
-- 工作区下如果有 specs，先读 specs/AGENTS.md。
+- Put temporary files under `.tmp` in the working directory at each level, for example cloned source code.
+- Put the dependencies scripts need under `.tmp` as well, for example a Python venv.
+- Documents under `docs/` come in two versions, English (`name.md`) and Chinese (`name.zh.md`). When you add or change a document, update both versions. Right under its title, each version links to the other: `English | [中文](name.zh.md)` in the English file, `[English](name.md) | 中文` in the Chinese one.
