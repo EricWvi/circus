@@ -208,11 +208,13 @@ type Client struct {
 	endpoint   string
 	machineID  string
 	hostname   string
-	mu         sync.Mutex // guards stats and gitQueries; never held while calling other components
-	stats      Stats
-	running    atomic.Bool
-	stopping   atomic.Bool
-	live       atomic.Pointer[connection]
+	// osUser and hostBootID are reported in every Hello (machineid).
+	osUser, hostBootID string
+	mu                 sync.Mutex // guards stats and gitQueries; never held while calling other components
+	stats              Stats
+	running            atomic.Bool
+	stopping           atomic.Bool
+	live               atomic.Pointer[connection]
 	// The last accepted Welcome also applies while calls survive a disconnect.
 	maxUplink         atomic.Int64
 	querySlots        chan struct{}
@@ -318,6 +320,7 @@ func New(o Options) (*Client, error) {
 		o.scanNativeMemoryHandler = fstools.ScanNativeMemory
 	}
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
+		osUser: machineid.OSUser(), hostBootID: machineid.HostBootID(),
 		querySlots: make(chan struct{}, maxDeviceQueries), nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		gitQueries: make(map[chan struct{}]struct{})}
 	if o.CodexState != "" {
@@ -562,7 +565,7 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 			_ = raw.Close()
 		}
 	}()
-	hello := &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: c.bootID, ClientVersion: c.opts.ClientVersion, Os: runtime.GOOS, Arch: runtime.GOARCH, Hostname: c.hostname, MachineId: c.machineID,
+	hello := &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: c.bootID, ClientVersion: c.opts.ClientVersion, Os: runtime.GOOS, Arch: runtime.GOARCH, Hostname: c.hostname, MachineId: c.machineID, OsUser: c.osUser, HostBootId: c.hostBootID,
 		Features: c.features}
 	welcome, options, err := wire.DialHello(handshake, raw, wire.DaemonUplink, hello, principalID, c.opts.Wire)
 	var rejected *wire.RejectError

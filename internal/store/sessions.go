@@ -391,12 +391,14 @@ type SessionOps interface {
 	// live holder, or the session is pinned to another worker), ErrReadOnly
 	// ErrDeleting or ErrBroken (a new holder for a read-only, deleting or broken session),
 	// ErrNotFound (no such session, or the worker is not the session
-	// user's).
+	// user's), ErrNotLocal (a new holder of a local session whose request
+	// is not Local).
 	//
 	// A new holder (anything but the re-attachment above) is gated in the
 	// same transaction, after the read-only, deleting and broken rules, by the provider
 	// r's worker chose for the session's agent: none chosen, or one that
-	// does not offer the session's model (Provider.Offers), is
+	// does not offer the session's model (Provider.Offers; for a
+	// keepalive-only holder the cache's model, Cache.Model), is
 	// ErrProviderUnavailable (ErrNoProvider or ErrModelNotOffered), and one whose MaxSessions other sessions
 	// already hold live leases under it is ErrProviderFull. Applicable usage
 	// can refuse it with ErrProviderExhausted. These refusals write

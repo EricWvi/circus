@@ -594,7 +594,8 @@ func TestFakeWorkerCodexMovesAfterQuotaExclusion(t *testing.T) {
 			child := a.session(created.GetSessionId())
 			a.note(agent, "completed", firstPrompt)
 			before := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-			if before.GetLeaseProviderId() != first || before.GetLeaseWorkerId() != firstWorker || before.GetTurnCount() != 1 {
+			if before.GetLeaseProviderId() != first || before.GetLeaseWorkerId() != firstWorker || before.GetTurnCount() != 1 ||
+				!before.GetConfig().GetLocal() {
 				t.Fatalf("first turn placement = %v", before)
 			}
 			release := testwait.Recv(t, releases)
@@ -614,36 +615,61 @@ func TestFakeWorkerCodexMovesAfterQuotaExclusion(t *testing.T) {
 			if !written {
 				t.Fatal("provider A quota update was not applied")
 			}
-			secondWorker := firstWorker
+			otherWorker := ""
 			if anotherWorker {
-				identity, err := s.h.st.GetIdentity(ctx, store.KindWorker, firstWorker)
-				must(t, err)
+				// A worker with an available provider on a machine of its
+				// own (one worker runs per machine; another CIRCUS_INSTANCE
+				// on this host would be one). The fake worker's Hello
+				// reports no machine, so the enrolled one counts.
 				token, _, err := auth.CreateEnrollToken(ctx, s.h.st, s.h.user(), store.KindWorker, time.Hour, time.Now())
 				must(t, err)
 				enrolled, err := auth.Enroll(ctx, s.h.st, auth.EnrollRequest{
-					Token: token, Kind: store.KindWorker, Name: "second-worker", MachineID: identity.MachineID, OS: "linux", Arch: "amd64",
+					Token: token, Kind: store.KindWorker, Name: "other-machine", MachineID: "other-machine", OS: "linux", Arch: "amd64",
 				}, time.Now())
 				must(t, err)
-				secondWorker = enrolled.Identity.ID
-				cred := credfile.File{ControlPlaneURL: s.h.base, Role: credfile.RoleWorker, PrincipalID: secondWorker, Token: enrolled.Token}
+				otherWorker = enrolled.Identity.ID
+				cred := credfile.File{ControlPlaneURL: s.h.base, Role: credfile.RoleWorker, PrincipalID: otherWorker, Token: enrolled.Token}
 				startFakeWorker(t, &harness{worker: cred}, opts)
-				s.waitWorker(t, secondWorker)
+				s.waitWorker(t, otherWorker)
+				available := createNamedCodexAPIProvider(t, s.providers, "Codex API elsewhere", "sk-fake-codex")
+				selectCodexProvider(t, s.machines, otherWorker, available)
+				s.waitProvider(t, available, func(p *pb.Provider) bool { return len(workerModelList(p, otherWorker)) == 2 })
 			}
-			second := s.apiProvider(t, secondWorker)
 			snapshot, err := s.h.st.GetSession(ctx, child.id, time.Now().UnixMilli())
 			must(t, err)
 			watch := child.watch(uint64(snapshot.LastEventSeq))
 			watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+			var second string
+			if !anotherWorker {
+				second = s.apiProvider(t, firstWorker)
+			}
 			requireAgentOK(t, a.send(agent, secondPrompt, false))
+			moving := -1 // the events of the move: all of them
+			if anotherWorker {
+				// The agent is local: the other machine's worker never takes
+				// it, and it waits for a provider on its own worker. Its
+				// worker then changes provider while it waits, which may
+				// show a passing reason until the worker reports the new
+				// provider's models: only the wait before is checked.
+				watch.until(contains(pb.SessionEvent_KIND_QUEUE, "quota_exhausted"))
+				if l := child.state(pb.Session_STATE_QUEUED, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); l.GetLeaseWorkerId() != "" {
+					t.Fatalf("a worker of another machine took the local agent: %v", l)
+				}
+				moving = len(watch.all)
+				second = s.apiProvider(t, firstWorker)
+			}
 			a.note(agent, "completed", secondPrompt)
 			state := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 			watch.until(durableContains(pb.SessionEvent_KIND_RESULT, secondPrompt))
-			for _, event := range watch.all {
+			if moving < 0 {
+				moving = len(watch.all)
+			}
+			for _, event := range watch.all[:moving] {
 				if contains(pb.SessionEvent_KIND_QUEUE, "no_provider")(event) {
 					t.Fatalf("moving Codex agent queued without a provider: %v", event)
 				}
 			}
-			if state.GetLeaseProviderId() != second || state.GetLeaseWorkerId() != secondWorker ||
+			if state.GetLeaseProviderId() != second || state.GetLeaseWorkerId() != firstWorker ||
 				state.GetPinnedWorkerId() != "" || state.GetTurnCount() != 2 || state.GetAgent().GetCodexThreadLost() {
 				t.Fatalf("second turn placement = %v", state)
 			}

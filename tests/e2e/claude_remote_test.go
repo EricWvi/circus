@@ -105,7 +105,7 @@ func TestClaudeRemoteFileSymlinks(t *testing.T) {
 
 func (s *claudeStack) enrollRemoteWorker() {
 	s.t.Helper()
-	// Start the worker with a machine identity distinct from the desk daemon.
+	// Start the worker as a machine distinct from the desk daemon's.
 	token, _, err := auth.CreateEnrollToken(s.ctx, s.h.st, s.h.user(), store.KindWorker, time.Hour, time.Now())
 	must(s.t, err)
 	worker, err := auth.Enroll(s.ctx, s.h.st, auth.EnrollRequest{
@@ -119,6 +119,10 @@ func (s *claudeStack) enrollRemoteWorker() {
 	}
 	s.h.worker = credfile.File{ControlPlaneURL: s.h.base, Role: credfile.RoleWorker, PrincipalID: worker.Identity.ID, Token: worker.Token}
 	must(s.t, credfile.Save(filepath.Join(s.h.dir, "config", "circus", "worker.json"), s.h.worker))
+	// The worker reports its machine in every Hello: an instance of its own
+	// makes it another machine than the desk daemon's, and lets it run
+	// beside a worker of this machine (one worker per machine).
+	s.workerEnv = append(s.workerEnv, "CIRCUS_INSTANCE=remote-worker")
 	s.choose(s.providerID)
 }
 

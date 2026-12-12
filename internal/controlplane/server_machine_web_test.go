@@ -22,6 +22,7 @@ import (
 	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
+	"github.com/EricWvi/circus/internal/wire"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/protobuf/proto"
@@ -652,4 +653,91 @@ func wantCode(t *testing.T, err error, code connect.Code) {
 	if connect.CodeOf(err) != code {
 		t.Fatalf("error %v, want %v", err, code)
 	}
+}
+
+// The machine list shows each identity's OS user, from its enrollment and
+// then from its latest Hello, and flags a machine whose live links report
+// different host boot ids (a cloned machine id) on both of its roles; the
+// worker of a flagged machine lists no local devices.
+func TestWebMachineListHostFacts(t *testing.T) {
+	h := newServer(t, controlplane.Config{PublicURL: testPublicURL, BcryptCost: bcrypt.MinCost}, nil)
+	ctx := wait.Ctx(t)
+	admin, _ := h.machineBrowser(t, true)
+	api := circusv1connect.NewMachineServiceClient(admin, h.base)
+	enroll := func(role circusv1.EnrollRole, protoRole circusv1.Role) *circusv1.EnrollResponse {
+		t.Helper()
+		link, err := api.CreateEnrollLink(ctx, connect.NewRequest(&circusv1.CreateEnrollLinkRequest{Role: role}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := enrollReq(linkTokens(t, link.Msg.GetLink())[0], protoRole, "desk")
+		req.Msg.OsUser, req.Msg.HostBootId = "alice", "hb-1"
+		res, err := h.enrollClient().Enroll(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg
+	}
+	desk := enroll(daemonRole, circusv1.Role_ROLE_DAEMON)
+	deskWorker := enroll(workerRole, circusv1.Role_ROLE_WORKER)
+	const machine = "machine-desk"
+	type fact struct {
+		user      string
+		duplicate bool
+		key       string
+		local     string // the worker's local_devices
+	}
+	facts := func() (fact, fact) {
+		t.Helper()
+		ds, err := api.ListDevices(ctx, connect.NewRequest(&circusv1.ListDevicesRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws, err := api.ListWorkers(ctx, connect.NewRequest(&circusv1.ListWorkersRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ds.Msg.GetDevices()) != 1 || len(ws.Msg.GetWorkers()) != 1 {
+			t.Fatalf("devices %v, workers %v", ds.Msg.GetDevices(), ws.Msg.GetWorkers())
+		}
+		d, w := ds.Msg.GetDevices()[0], ws.Msg.GetWorkers()[0]
+		return fact{d.GetOsUser(), d.GetMachineDuplicate(), d.GetMachineKey(), ""},
+			fact{w.GetOsUser(), w.GetMachineDuplicate(), w.GetMachineKey(), strings.Join(w.GetLocalDevices(), ",")}
+	}
+	if d, w := facts(); d != (fact{"alice", false, machine, ""}) || w != (fact{"alice", false, machine, "desk"}) {
+		t.Fatalf("after enrollment: %+v, %+v", d, w)
+	}
+
+	h.attachDaemonHello(t, ctx, desk.GetPrincipalId(), desk.GetLongTermToken(), &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: "boot",
+		MachineId: machine, HostBootId: "hb-1", OsUser: "bob"})
+	worker, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: deskWorker.GetLongTermToken(), PrincipalID: deskWorker.GetPrincipalId(),
+		BootID: uuid.Must(uuid.NewV7()).String(), MachineID: machine, HostBootID: "hb-1", OSUser: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait.For(t, func() bool {
+		d, w := facts()
+		return d == (fact{"bob", false, machine, ""}) && w == (fact{"bob", false, machine, "desk"})
+	})
+	// The worker's process now runs on another host with the same machine
+	// id: both roles of the machine are flagged while both links live.
+	if err := worker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	clone, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: deskWorker.GetLongTermToken(), PrincipalID: deskWorker.GetPrincipalId(),
+		BootID: uuid.Must(uuid.NewV7()).String(), MachineID: machine, HostBootID: "hb-2", OSUser: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait.For(t, func() bool {
+		d, w := facts()
+		return d.duplicate && w.duplicate && w.local == ""
+	})
+	if err := clone.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wait.For(t, func() bool {
+		d, w := facts()
+		return !d.duplicate && !w.duplicate && w.local == "desk"
+	})
 }

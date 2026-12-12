@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,16 @@ func TestWorkerRestartWithCredentials(t *testing.T) {
 		t.Errorf("restart for the worker's credential = %t, %v", restarted, err)
 	}
 	f.checkCalls(t, "systemctl --user restart circus-worker.service")
+	// The service records the identity variables of the installing shell:
+	// a shell with others gets no restart, but the advice to reinstall.
+	t.Setenv("CIRCUS_INSTANCE", "dev2")
+	restarted, err := Worker.RestartWithCredentials(filepath.Join(f.dir, "home", "config", "worker.json"))
+	var stale *IdentityEnvError
+	if restarted || !errors.As(err, &stale) || stale.Role != "worker" || !slices.Equal(stale.Names, []string{"CIRCUS_INSTANCE"}) ||
+		!strings.Contains(err.Error(), "reinstall it with `circus worker install`") {
+		t.Errorf("restart with another CIRCUS_INSTANCE = %t, %v", restarted, err)
+	}
+	f.checkCalls(t)
 }
 
 // Rewrite changes only the file; RestartIfRunning then queues the restarts

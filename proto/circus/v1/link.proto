@@ -9,7 +9,9 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // messages may be sent by either side before Welcome. Missing Hello times out
 // and closes the connection; both link servers apply the same handshake rules.
 // Both roles require boot_id. The worker sends protocol and client versions
-// and features too; os, arch, hostname and machine_id are daemon metadata.
+// and features too. Both roles send the machine metadata (os, arch, hostname,
+// machine_id, os_user, host_boot_id); the control plane updates the
+// identity's stored machine_id, hostname and os_user from each Hello.
 message Hello {
   uint32 protocol_version = 1;
   // Required, 1-128 bytes: fresh UUIDv7 per process, retained across reconnects.
@@ -34,6 +36,14 @@ message Hello {
   // process that runs as the installed user service, which the service
   // manager restarts after `circus update`.
   repeated string features = 8;
+  // Display-only name of the OS user the process runs as, at most 256
+  // bytes; may be empty.
+  string os_user = 9;
+  // Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+  // /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+  // unreadable. Changes on every OS boot; two live roles with one machine_id
+  // and different host boot ids are a duplicated machine (cloned image).
+  string host_boot_id = 10;
 }
 
 // UpdateMachine asks the role to run `circus update` for its whole machine:

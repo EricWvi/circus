@@ -221,6 +221,8 @@ export const zhCN = {
     loading: "正在加载机器",
     loadFailed: "无法加载机器。",
     machinesHeading: "机器",
+    duplicateMachine:
+      "两台运行中的电脑报告了这台机器的 ID，因此它的设备都没有本机工作节点。请在其中一台上重新生成 ID（<command>{{command}}</command>）或设置 <env>{{env}}</env>。",
     roles: {
       device: "设备",
       worker: "工作节点",

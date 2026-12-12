@@ -518,10 +518,17 @@ type Device struct {
 	// Listen mode: why the last dial failed, while the device is offline;
 	// DIAL_PROBLEM_UNSPECIFIED when online, never dialed yet, or not in
 	// listen mode. dial_detail is the error text for the user (may be empty).
-	DialProblem   DialProblem `protobuf:"varint,13,opt,name=dial_problem,json=dialProblem,proto3,enum=circus.v1.DialProblem" json:"dial_problem,omitempty"`
-	DialDetail    string      `protobuf:"bytes,14,opt,name=dial_detail,json=dialDetail,proto3" json:"dial_detail,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DialProblem DialProblem `protobuf:"varint,13,opt,name=dial_problem,json=dialProblem,proto3,enum=circus.v1.DialProblem" json:"dial_problem,omitempty"`
+	DialDetail  string      `protobuf:"bytes,14,opt,name=dial_detail,json=dialDetail,proto3" json:"dial_detail,omitempty"`
+	// The OS user of the most recent Hello or enrollment, display only; the
+	// Web titles a machine "<os_user>@<hostname>". May be empty.
+	OsUser string `protobuf:"bytes,15,opt,name=os_user,json=osUser,proto3" json:"os_user,omitempty"`
+	// Two live roles of the user report this machine_key with different
+	// host boot ids (a cloned machine id): no worker counts as local to a
+	// device on it until one of them regenerates its machine id.
+	MachineDuplicate bool `protobuf:"varint,16,opt,name=machine_duplicate,json=machineDuplicate,proto3" json:"machine_duplicate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Device) Reset() {
@@ -652,6 +659,20 @@ func (x *Device) GetDialDetail() string {
 	return ""
 }
 
+func (x *Device) GetOsUser() string {
+	if x != nil {
+		return x.OsUser
+	}
+	return ""
+}
+
+func (x *Device) GetMachineDuplicate() bool {
+	if x != nil {
+		return x.MachineDuplicate
+	}
+	return false
+}
+
 type ListDevicesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -746,9 +767,12 @@ type Worker struct {
 	Hostname       string `protobuf:"bytes,7,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	// Worker client version.
 	Version string `protobuf:"bytes,8,opt,name=version,proto3" json:"version,omitempty"`
-	// Names of the user's devices on the same machine: sessions in their
-	// locations may run in local mode on this worker (or on another worker
-	// on the same machine).
+	// Names of the user's devices on this worker's machine (the device's
+	// machine_id is that of its live connection while it is online, else the
+	// stored one): sessions in their locations may run in local mode on this
+	// worker, the only one of the user on that machine. The local match
+	// without requiring this worker to be connected. Empty while
+	// machine_duplicate is set.
 	LocalDevices []string `protobuf:"bytes,9,rep,name=local_devices,json=localDevices,proto3" json:"local_devices,omitempty"`
 	// The integrator grant: the worker's credential may merge Ledger and
 	// memory changesets that do not fast-forward and discard changesets
@@ -765,11 +789,18 @@ type Worker struct {
 	// As Device.machine_key.
 	MachineKey string `protobuf:"bytes,14,opt,name=machine_key,json=machineKey,proto3" json:"machine_key,omitempty"`
 	// As Device.dial_address, dial_problem and dial_detail.
-	DialAddress   string      `protobuf:"bytes,15,opt,name=dial_address,json=dialAddress,proto3" json:"dial_address,omitempty"`
-	DialProblem   DialProblem `protobuf:"varint,16,opt,name=dial_problem,json=dialProblem,proto3,enum=circus.v1.DialProblem" json:"dial_problem,omitempty"`
-	DialDetail    string      `protobuf:"bytes,17,opt,name=dial_detail,json=dialDetail,proto3" json:"dial_detail,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DialAddress string      `protobuf:"bytes,15,opt,name=dial_address,json=dialAddress,proto3" json:"dial_address,omitempty"`
+	DialProblem DialProblem `protobuf:"varint,16,opt,name=dial_problem,json=dialProblem,proto3,enum=circus.v1.DialProblem" json:"dial_problem,omitempty"`
+	DialDetail  string      `protobuf:"bytes,17,opt,name=dial_detail,json=dialDetail,proto3" json:"dial_detail,omitempty"`
+	// The OS user of the most recent Hello or enrollment, display only; the
+	// Web titles a machine "<os_user>@<hostname>". May be empty.
+	OsUser string `protobuf:"bytes,18,opt,name=os_user,json=osUser,proto3" json:"os_user,omitempty"`
+	// Two live roles of the user report this machine_key with different
+	// host boot ids (a cloned machine id): no worker counts as local to a
+	// device on it until one of them regenerates its machine id.
+	MachineDuplicate bool `protobuf:"varint,19,opt,name=machine_duplicate,json=machineDuplicate,proto3" json:"machine_duplicate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Worker) Reset() {
@@ -919,6 +950,20 @@ func (x *Worker) GetDialDetail() string {
 		return x.DialDetail
 	}
 	return ""
+}
+
+func (x *Worker) GetOsUser() string {
+	if x != nil {
+		return x.OsUser
+	}
+	return ""
+}
+
+func (x *Worker) GetMachineDuplicate() bool {
+	if x != nil {
+		return x.MachineDuplicate
+	}
+	return false
 }
 
 type ListWorkersRequest struct {
@@ -2211,7 +2256,7 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\n" +
 	"\bidentity\"I\n" +
 	"\x15UpdateMachineResponse\x120\n" +
-	"\x06update\x18\x01 \x01(\v2\x18.circus.v1.MachineUpdateR\x06update\"\xcf\x03\n" +
+	"\x06update\x18\x01 \x01(\v2\x18.circus.v1.MachineUpdateR\x06update\"\x95\x04\n" +
 	"\x06Device\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06online\x18\x02 \x01(\bR\x06online\x12)\n" +
@@ -2229,10 +2274,12 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\fdial_address\x18\f \x01(\tR\vdialAddress\x129\n" +
 	"\fdial_problem\x18\r \x01(\x0e2\x16.circus.v1.DialProblemR\vdialProblem\x12\x1f\n" +
 	"\vdial_detail\x18\x0e \x01(\tR\n" +
-	"dialDetail\"\x14\n" +
+	"dialDetail\x12\x17\n" +
+	"\aos_user\x18\x0f \x01(\tR\x06osUser\x12+\n" +
+	"\x11machine_duplicate\x18\x10 \x01(\bR\x10machineDuplicate\"\x14\n" +
 	"\x12ListDevicesRequest\"B\n" +
 	"\x13ListDevicesResponse\x12+\n" +
-	"\adevices\x18\x01 \x03(\v2\x11.circus.v1.DeviceR\adevices\"\xc4\x04\n" +
+	"\adevices\x18\x01 \x03(\v2\x11.circus.v1.DeviceR\adevices\"\x8a\x05\n" +
 	"\x06Worker\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -2255,7 +2302,9 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\fdial_address\x18\x0f \x01(\tR\vdialAddress\x129\n" +
 	"\fdial_problem\x18\x10 \x01(\x0e2\x16.circus.v1.DialProblemR\vdialProblem\x12\x1f\n" +
 	"\vdial_detail\x18\x11 \x01(\tR\n" +
-	"dialDetail\"\x14\n" +
+	"dialDetail\x12\x17\n" +
+	"\aos_user\x18\x12 \x01(\tR\x06osUser\x12+\n" +
+	"\x11machine_duplicate\x18\x13 \x01(\bR\x10machineDuplicate\"\x14\n" +
 	"\x12ListWorkersRequest\"T\n" +
 	"\x15SetWorkerGrantRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1e\n" +

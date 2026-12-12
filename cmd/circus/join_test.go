@@ -364,20 +364,23 @@ func TestRejoinSameNameAfterRevoke(t *testing.T) {
 	h.authenticates(fresh)
 }
 
-// A plain join never replaces anything: a taken name is refused with a
-// pointer to a rejoin link. A rejoin link (enroll-token create --replace)
-// replaces the named identity under its name and says so; it refuses
-// another --name. The replaced credential no longer authenticates.
+// A plain join from another machine never replaces anything: a taken name
+// is refused with a pointer to a rejoin link. A rejoin link (enroll-token
+// create --replace) replaces the named identity under its name and says
+// so; it refuses another --name. The replaced credential no longer
+// authenticates.
 func TestJoinRejoinLink(t *testing.T) {
 	h := newJoinHarness(t)
 	if _, err := h.join(h.link("daemon"), "--name", "box"); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := h.cred(credfile.RoleDaemon)
-	if _, err := h.join(h.link("both"), "--name", "Box", "--force"); err == nil ||
+	t.Setenv(machineid.OverrideEnv, "another-machine")
+	if _, err := h.join(h.link("both"), "--name", "Box"); err == nil ||
 		!strings.Contains(err.Error(), `a daemon named "box" already exists`) || !strings.Contains(err.Error(), "--replace <name>") {
 		t.Fatalf("plain join under a taken name: %v", err)
 	}
+	t.Setenv(machineid.OverrideEnv, "")
 
 	// --replace: one role, and an identity of the user of that kind.
 	for args, want := range map[string]string{
@@ -397,17 +400,15 @@ func TestJoinRejoinLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(notice, fmt.Sprintf(`replaces device "box" (%s)`, old.PrincipalID)) || !strings.Contains(notice, "circus join --force") {
+	if !strings.Contains(notice, fmt.Sprintf(`replaces device "box" (%s)`, old.PrincipalID)) || !strings.Contains(notice, "\n  circus join\n") {
 		t.Fatalf("enroll-token create --replace said:\n%s", notice)
 	}
-	// The credential file still needs --force; another name is refused.
-	if _, err := h.join(link); err == nil || !strings.Contains(err.Error(), "rejoin link") {
-		t.Fatalf("rejoin over a credential file: %v", err)
-	}
-	if _, err := h.join(link, "--force", "--name", "other"); err == nil || !strings.Contains(err.Error(), `this link rejoins as daemon "box"`) {
+	// Another name is refused; the credential file of this control plane
+	// needs no --force.
+	if _, err := h.join(link, "--name", "other"); err == nil || !strings.Contains(err.Error(), `this link rejoins as daemon "box"`) {
 		t.Fatalf("rejoin under another name: %v", err)
 	}
-	out, err := h.join(link, "--force")
+	out, err := h.join(link)
 	if err != nil {
 		t.Fatalf("rejoin: %v\n%s", err, out)
 	}
@@ -424,6 +425,93 @@ func TestJoinRejoinLink(t *testing.T) {
 	}
 	if ids, _ := h.st.ListIdentities(context.Background(), store.KindDevice, mustUser(t, h.st).ID); len(ids) != 1 || ids[0].ID != d.PrincipalID {
 		t.Fatalf("devices: %+v", ids)
+	}
+}
+
+// Joining this machine again with any link replaces its earlier identity
+// of the role (offline here, as no daemon runs) under its name and says so;
+// the credential file of this control plane needs no --force, one of
+// another control plane does.
+func TestJoinReplacesThisMachinesIdentity(t *testing.T) {
+	h := newJoinHarness(t)
+	if _, err := h.join(h.link("daemon"), "--name", "box"); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := h.cred(credfile.RoleDaemon)
+	out, err := h.join(h.link("daemon"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := h.cred(credfile.RoleDaemon)
+	want := fmt.Sprintf("Replaced this machine's earlier daemon %q (%s).\nJoined as daemon %q (%s).", "box", old.PrincipalID, "box", d.PrincipalID)
+	if !strings.Contains(out, want) {
+		t.Fatalf("output:\n%s\nwant it to contain:\n%s", out, want)
+	}
+	h.authenticates(d)
+	r := httptest.NewRequest("GET", "/v1/whoami", nil)
+	r.Header.Set("Authorization", "Bearer "+old.Token)
+	if _, err := auth.NewAuthenticator(h.st, auth.Options{}).Authenticate(context.Background(), r); !errors.Is(err, auth.ErrRevoked) {
+		t.Fatalf("replaced credential: %v", err)
+	}
+	id, err := h.st.GetIdentity(context.Background(), store.KindDevice, d.PrincipalID)
+	if err != nil || id.OSUser == "" || id.OSUser != machineid.OSUser() {
+		t.Fatalf("OS user %q, %v", id.OSUser, err)
+	}
+
+	// A credential of another control plane, or one that cannot be read,
+	// is kept unless --force replaces it.
+	path := filepath.Join(h.cfgDir, "circus", "daemon.json")
+	elsewhere := d
+	elsewhere.ControlPlaneURL = "https://elsewhere.example.com"
+	if err := credfile.Save(path, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	link := h.link("daemon")
+	if _, err := h.join(link); err == nil || !strings.Contains(err.Error(), "for another control plane (https://elsewhere.example.com); pass --force") {
+		t.Fatalf("over another control plane's credential: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.join(link); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("over an unreadable credential: %v", err)
+	}
+	if out, err := h.join(link, "--force"); err != nil || !strings.Contains(out, `Replaced this machine's earlier daemon "box"`) {
+		t.Fatalf("--force: %v\n%s", err, out)
+	}
+}
+
+// A credential directory the join cannot write to is found before the
+// enrollment: the link stays unused and this machine's earlier identity
+// stays enrolled.
+func TestJoinChecksTheCredentialDirectoryFirst(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to read-only directories")
+	}
+	h := newJoinHarness(t)
+	if _, err := h.join(h.link("daemon"), "--name", "box"); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := h.cred(credfile.RoleDaemon)
+	dir := filepath.Join(h.cfgDir, "circus")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	link := h.link("daemon")
+	if _, err := h.join(link); err == nil || !strings.Contains(err.Error(), "cannot save a credential in "+dir) ||
+		!strings.Contains(err.Error(), "the link is still unused") {
+		t.Fatalf("join into a read-only directory: %v", err)
+	}
+	h.authenticates(old)
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("the check left %v", entries)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.join(link); err != nil || !strings.Contains(out, `Replaced this machine's earlier daemon "box"`) {
+		t.Fatalf("join with the same link: %v\n%s", err, out)
 	}
 }
 
@@ -672,11 +760,20 @@ func TestRejoinRestartsInstalledDaemon(t *testing.T) {
 	for _, tc := range []struct {
 		name                       string
 		fail, otherPath, otherHome bool
+		// serviceEnv is recorded in the service and shellEnv set in the
+		// join's environment; staleVars are the identity variables that
+		// then differ, so the join asks for a reinstall.
+		serviceEnv, shellEnv []string
+		staleVars            string
 	}{
 		{name: "matching service"},
 		{name: "restart failure", fail: true},
 		{name: "different credentials", otherPath: true},
 		{name: "different circus home with the same credentials", otherHome: true},
+		{name: "matching identity variables", serviceEnv: []string{"CIRCUS_MACHINE_ID=clone-2"}, shellEnv: []string{"CIRCUS_MACHINE_ID=clone-2"}},
+		{name: "service with an old machine id override", serviceEnv: []string{"CIRCUS_MACHINE_ID=clone-1"}, shellEnv: []string{"CIRCUS_MACHINE_ID=clone-2"}, staleVars: "CIRCUS_MACHINE_ID"},
+		{name: "shell with an instance the service lacks", shellEnv: []string{"CIRCUS_INSTANCE=dev2"}, staleVars: "CIRCUS_INSTANCE"},
+		{name: "both differ", serviceEnv: []string{"CIRCUS_MACHINE_ID=clone-1"}, shellEnv: []string{"CIRCUS_INSTANCE=dev2"}, staleVars: "CIRCUS_MACHINE_ID and CIRCUS_INSTANCE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newJoinHarness(t)
@@ -709,6 +806,15 @@ func TestRejoinRestartsInstalledDaemon(t *testing.T) {
 				serviceHome = filepath.Join(h.cfgDir, "another-home")
 			}
 			definition := fmt.Sprintf("[Service]\nExecStart=/opt/circus daemon --service --credentials %q\nEnvironment=%q\n", servicePath, "CIRCUS_HOME="+serviceHome)
+			for _, entry := range tc.serviceEnv {
+				definition += fmt.Sprintf("Environment=%q\n", entry)
+			}
+			t.Setenv(machineid.OverrideEnv, "")
+			t.Setenv(machineid.InstanceEnv, "")
+			for _, entry := range tc.shellEnv {
+				name, value, _ := strings.Cut(entry, "=")
+				t.Setenv(name, value)
+			}
 			if err := os.WriteFile(unit, []byte(definition), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -738,6 +844,15 @@ if [ "$*" != "--user restart circus-daemon.service" ]; then exit 2; fi
 				if !errors.Is(seenErr, os.ErrNotExist) || !strings.Contains(out.String(), "Start the daemon with `circus daemon install`") ||
 					strings.Contains(out.String(), "Restarted") || errOut.Len() != 0 {
 					t.Fatalf("join with separate service: %q %q, restart marker: %v", out.String(), errOut.String(), seenErr)
+				}
+				return
+			}
+			if tc.staleVars != "" {
+				_, seenErr := os.Stat(seen)
+				want := "The installed circus daemon service runs with another " + tc.staleVars +
+					" than this shell, so it was not restarted: reinstall it with `circus daemon install` to use this one."
+				if !errors.Is(seenErr, os.ErrNotExist) || !strings.Contains(out.String(), want) || errOut.Len() != 0 {
+					t.Fatalf("join with a service of another identity: %q %q, restart marker: %v", out.String(), errOut.String(), seenErr)
 				}
 				return
 			}

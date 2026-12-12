@@ -352,7 +352,8 @@ func TestServerJoinProcess(t *testing.T) {
 		t.Fatalf("doctor: %v\n%s", err, out)
 	}
 
-	// The link is single-use; a join over the credential file needs --force.
+	// The link is single-use; a join over a credential file of another
+	// control plane needs --force.
 	if _, out, err := p.run("join", link, "--name", "other", "--ca-file", certFile, "--force"); err == nil || !strings.Contains(out, "refused the link") {
 		t.Fatalf("reused link: %v %q", err, out)
 	}
@@ -360,8 +361,17 @@ func TestServerJoinProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, out, err := p.run("join", strings.TrimSpace(link2), "--name", "laptop", "--ca-file", certFile); err == nil || !strings.Contains(out, "--force") {
-		t.Fatalf("join over existing credential: %v %q", err, out)
+	elsewhere := cred
+	elsewhere.ControlPlaneURL = "https://elsewhere.example.com"
+	if err := credfile.Save(credPath, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, err := p.run("join", strings.TrimSpace(link2), "--name", "laptop", "--ca-file", certFile); err == nil ||
+		!strings.Contains(out, "another control plane (https://elsewhere.example.com)") || !strings.Contains(out, "--force") {
+		t.Fatalf("join over another control plane's credential: %v %q", err, out)
+	}
+	if err := credfile.Save(credPath, cred); err != nil {
+		t.Fatal(err)
 	}
 	// Revocation: 403 for the next request, and doctor says so.
 	if out, errOut, err := p.run("server", "device", "list"); err != nil || !strings.Contains(out, cred.PrincipalID) || !strings.Contains(out, enrollmentEmail) {

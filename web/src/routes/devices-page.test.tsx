@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { DEVICES_LIVE_INTERVAL_MS } from "@/api/hooks"
-import { SEED_OWNER_ID, seedMachine, seedState, type MockState } from "@/api/mock/state"
+import { addMachinesDemo, SEED_OWNER_ID, seedMachine, seedState, type MockState } from "@/api/mock/state"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { addMenuTrigger, chooseAdd } from "@/test/add-menu"
@@ -305,6 +305,49 @@ describe("the machine list", () => {
     expect(within(workerRow("eric-win")).getByText("Last seen 2d ago")).toBeTruthy()
     expect(within(workerRow("cloud-runner")).getByText("Last seen just now")).toBeTruthy()
     expect(screen.queryByRole("list", { name: "Loading machines" })).toBeNull()
+  })
+
+  it("titles machines user@hostname, keeps identical titles as they are, and warns on a duplicated machine", async () => {
+    const state = seedState(NOW)
+    addMachinesDemo(state, NOW)
+    await renderDevices(state)
+    // palace-builder reported no hostname: its name alone. devbox-dev is
+    // another instance of eric on devbox: the same title, no suffix.
+    expect(machineNames()).toEqual([
+      "ci@ci-vm",
+      "circus@cloud-runner",
+      "eric@devbox",
+      "eric@devbox",
+      "eric@ERIC-WIN",
+      "eric@erics-mbp.local",
+      "palace-builder",
+    ])
+    // The rows leave out a name that is the hostname, whatever the user.
+    expect(shownNames(machineCard("circus@cloud-runner"))).toEqual([null])
+    const names = machineNames()
+    const devbox = machineCards().filter((_, i) => names[i] === "eric@devbox")
+    expect(devbox.map(shownNames)).toEqual([[null, null], ["devbox-dev"]])
+    // Only the duplicated machine warns, with both ways out.
+    const warning = /Two running computers report this machine's ID/
+    expect(within(machineCard("ci@ci-vm")).getByText(warning).textContent).toBe(
+      "Two running computers report this machine's ID, so no worker counts as local to its devices. On one of them, regenerate the ID (rm /etc/machine-id && systemd-machine-id-setup) or set CIRCUS_MACHINE_ID.",
+    )
+    expect(within(machineCard("ci@ci-vm")).getByText("CIRCUS_MACHINE_ID").tagName).toBe("CODE")
+    expect(screen.getAllByText(warning)).toHaveLength(1)
+    // One of the two computers goes offline: the warning goes.
+    state.workers.find((w) => w.workerId === "worker-ci-vm")!.online = false
+    await advance(DEVICES_LIVE_INTERVAL_MS)
+    expect(screen.queryByText(warning)).toBeNull()
+  })
+
+  it("warns on a duplicated machine in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    const state = seedState(NOW)
+    addMachinesDemo(state, NOW)
+    await renderDevices(state)
+    expect(within(machineCard("ci@ci-vm")).getByText(/两台运行中的电脑/).textContent).toBe(
+      "两台运行中的电脑报告了这台机器的 ID，因此它的设备都没有本机工作节点。请在其中一台上重新生成 ID（rm /etc/machine-id && systemd-machine-id-setup）或设置 CIRCUS_MACHINE_ID。",
+    )
   })
 
   it("reads in Chinese", async () => {

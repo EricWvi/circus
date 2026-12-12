@@ -85,6 +85,14 @@ message PairResponse {
   string os = 3;
   string arch = 4;
   string client_version = 5;
+  // Display-only name of the OS user the process runs as, at most 256
+  // bytes; may be empty.
+  string os_user = 6;
+  // Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+  // /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+  // unreadable. Changes on every OS boot; two live roles with one machine_id
+  // and different host boot ids are a duplicated machine (cloned image).
+  string host_boot_id = 7;
 }
 
 message RevokeRequest {

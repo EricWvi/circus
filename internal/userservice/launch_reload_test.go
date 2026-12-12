@@ -11,13 +11,26 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/EricWvi/circus/internal/daemonlock"
 )
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == LaunchReloadFlag {
 		os.Exit(RunLaunchReload(os.Args[2:], os.Stderr))
 	}
-	os.Exit(m.Run())
+	// The lock checks of the install tests read a temporary home, never
+	// the developer's.
+	locks, err := os.MkdirTemp("", "circus-test-locks-")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv(daemonlock.TestHomeEnv, locks); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(locks)
+	os.Exit(code)
 }
 
 func TestDetachedLaunchReloadSurvivesInstallProcessGroup(t *testing.T) {

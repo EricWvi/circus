@@ -182,6 +182,9 @@ tasks:
         SH
       - |
         export CIRCUS_HOME="$PWD/.tmp/dev"
+        # A machine of its own: joining it must not replace the real dev
+        # worker (web:dev:real-worker), which is the dev daemon's local worker.
+        export CIRCUS_INSTANCE=fake
         if [ "$CIRCUS_DEV_LISTEN" = 1 ]; then
           export CIRCUS_HOME="$PWD/.tmp/dev-listen"
         elif [ ! -f "$CIRCUS_HOME/config/worker.json" ]; then
@@ -215,6 +218,33 @@ tasks:
           fi
           worker_join_link="$("$CIRCUS_HOME/bin/circus" server enroll-token create --config web/dev.server.yaml --user "$CIRCUS_DEV_USER_EMAIL" --role worker --url http://127.0.0.1:8443)"
           printf '%s\n' "$worker_join_link" | "$CIRCUS_HOME/bin/circus" join --role worker --name web-dev-real-worker
+        fi
+        CIRCUS_BIN="$CIRCUS_HOME/bin/circus" exec node worker/dist/main.js
+
+  # A second real Node worker beside web:dev:real-worker, for scheduling
+  # between workers: one worker runs per OS user and control plane, so it
+  # sets CIRCUS_INSTANCE, which makes it a machine of its own (its own
+  # machine id and single-instance lock). Its credential, Claude Code
+  # installs and config live under .tmp/dev-real-worker-2. A daemon is local
+  # to it only when run with the same CIRCUS_INSTANCE.
+  web:dev:real-worker-2:
+    desc: Build, enroll and run a second real Node worker as CIRCUS_INSTANCE=dev2 (USER_EMAIL=<email> the first time)
+    env:
+      CIRCUS_DEV_USER_EMAIL: "{{.USER_EMAIL}}"
+    cmds:
+      - task: worker:build
+      - |
+        export CIRCUS_HOME="$PWD/.tmp/dev-real-worker-2"
+        export CIRCUS_INSTANCE=dev2
+        mkdir -p "$CIRCUS_HOME/bin"
+        go build -o "$CIRCUS_HOME/bin/circus" ./cmd/circus
+        if [ ! -f "$CIRCUS_HOME/config/worker.json" ]; then
+          if [ -z "$CIRCUS_DEV_USER_EMAIL" ]; then
+            echo "No credential yet: pass USER_EMAIL=<email> (the Web UI account to join)" >&2
+            exit 1
+          fi
+          worker_join_link="$("$CIRCUS_HOME/bin/circus" server enroll-token create --config web/dev.server.yaml --user "$CIRCUS_DEV_USER_EMAIL" --role worker --url http://127.0.0.1:8443)"
+          printf '%s\n' "$worker_join_link" | "$CIRCUS_HOME/bin/circus" join --role worker --name web-dev-real-worker-2
         fi
         CIRCUS_BIN="$CIRCUS_HOME/bin/circus" exec node worker/dist/main.js
 

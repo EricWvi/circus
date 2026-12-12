@@ -114,7 +114,7 @@ func joinCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	listen := fs.Bool("listen", false, "prepare listen-mode credentials for pairing in the Web UI")
 	daemonListen := fs.String("daemon-listen", ":28286", "daemon listen address")
 	workerListen := fs.String("worker-listen", ":28287", "worker listen address")
-	force := fs.Bool("force", false, "replace existing credential files")
+	force := fs.Bool("force", false, "replace an existing credential file (a join with a link replaces one of the same control plane without it)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -155,10 +155,11 @@ func joinCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(path); err == nil && !*force {
-			return fmt.Errorf("%s already exists: this machine has joined as %s. To join again as the same %s, use a rejoin link "+
-				"(\"Rejoin…\" on it in the Web UI) with --force; --force with any other link enrolls a new %s and leaves the earlier one enrolled",
-				path, e.role, e.role, e.role)
+		if err := checkExistingCredential(path, e.role, link.base, *force); err != nil {
+			return err
+		}
+		if err := checkWritable(path); err != nil {
+			return err
 		}
 		paths[e.role] = path
 	}
@@ -184,6 +185,7 @@ func joinCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
+	osUser, hostBoot := machineid.OSUser(), machineid.HostBootID()
 
 	// Each role is enrolled on its own (enroll.proto: no cross-role
 	// atomicity). A role that succeeded keeps its credential file even when
@@ -197,7 +199,7 @@ func joinCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 		}
 		resp, err := enroll.Enroll(context.Background(), connect.NewRequest(&circusv1.EnrollRequest{
 			OneTimeToken: e.token, Role: protoRole, Name: *name, Hostname: hostname, MachineId: machine,
-			Os: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: version,
+			Os: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: version, OsUser: osUser, HostBootId: hostBoot,
 		}))
 		if err != nil {
 			return partial(joined, e.role, joinError(err, e.role), connect.CodeOf(err))
@@ -232,9 +234,58 @@ func joinCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	return nil
 }
 
+// checkExistingCredential refuses to overwrite the credential file of role
+// at path without force unless it belongs to the control plane at base: a
+// join there replaces this machine's earlier identity (the control plane
+// revokes it, see EnrollRequest.machine_id), so the old credential is of no
+// further use. A credential of another control plane, or one that cannot
+// be read, would be lost while its identity stays enrolled.
+func checkExistingCredential(path string, role credfile.Role, base string, force bool) error {
+	if _, err := os.Stat(path); err != nil || force {
+		return nil
+	}
+	old, err := credfile.Load(path)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s already exists and cannot be read (%v); pass --force to replace it", path, err)
+	case old.ControlPlaneURL == "":
+		return fmt.Errorf("%s already holds this machine's listen-mode %s credential; pass --force to replace it "+
+			"(the earlier %s stays enrolled until you delete it in the Web UI)", path, role, role)
+	case old.ControlPlaneURL != base:
+		return fmt.Errorf("%s already holds this machine's %s credential for another control plane (%s); pass --force to replace it "+
+			"(the earlier %s stays enrolled there)", path, role, old.ControlPlaneURL, role)
+	}
+	return nil
+}
+
+// checkWritable makes sure the credential file at path can be saved, before
+// the enrollment uses the link: its directory exists or is created (0700,
+// as credfile.Save creates it) and takes a new file. A save that failed
+// after the enrollment would leave the link used and, when the join
+// replaced this machine's earlier identity, that identity revoked.
+func checkWritable(path string) error {
+	dir := filepath.Dir(path)
+	f, err := func() (*os.File, error) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		return os.CreateTemp(dir, ".circus-join-check-*")
+	}()
+	if err != nil {
+		return fmt.Errorf("cannot save a credential in %s: %w. Fix that, then join again (the link is still unused)", dir, err)
+	}
+	name := f.Name()
+	return errors.Join(f.Close(), os.Remove(name))
+}
+
 func restartJoinedDaemon(path string, out, errOut io.Writer) {
 	restarted, err := userservice.Daemon.RestartWithCredentials(path)
+	var stale *userservice.IdentityEnvError
 	switch {
+	case errors.As(err, &stale):
+		// Restarted with its old environment, the service would report
+		// the machine it was installed as, not the one just enrolled.
+		fmt.Fprintf(out, "%s.\n", capitalize(stale.Error()))
 	case err != nil:
 		fmt.Fprintf(errOut, "warning: could not restart the circus device daemon service: %v\n", err)
 	case restarted:
@@ -246,7 +297,12 @@ func restartJoinedDaemon(path string, out, errOut io.Writer) {
 
 func restartJoinedWorker(path string, out, errOut io.Writer) {
 	restarted, err := userservice.Worker.RestartWithCredentials(path)
+	var stale *userservice.IdentityEnvError
 	switch {
+	case errors.As(err, &stale):
+		// Restarted with its old environment, the service would report
+		// the machine it was installed as, not the one just enrolled.
+		fmt.Fprintf(out, "%s.\n", capitalize(stale.Error()))
 	case err != nil:
 		fmt.Fprintf(errOut, "warning: could not restart the circus worker service: %v\n", err)
 	case restarted:
@@ -254,6 +310,14 @@ func restartJoinedWorker(path string, out, errOut io.Writer) {
 	default:
 		fmt.Fprintln(out, workerJoinAdvice(path))
 	}
+}
+
+// capitalize upper-cases the first letter of an ASCII sentence.
+func capitalize(s string) string {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return s
+	}
+	return string(s[0]-'a'+'A') + s[1:]
 }
 
 // workerJoinAdvice tells how to start the worker after a join that

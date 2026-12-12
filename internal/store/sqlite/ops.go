@@ -209,7 +209,7 @@ func identityTable(kind store.PrincipalKind) (string, error) {
 }
 
 const identityCols = `id, user_id, name, machine_id, os, arch, hostname, client_version,
-	current_boot_id, last_connected_at, last_disconnected_at, created_at, deleted_at, dial_address, dial_token, dial_problem, dial_detail`
+	current_boot_id, last_connected_at, last_disconnected_at, created_at, deleted_at, dial_address, dial_token, dial_problem, dial_detail, os_user`
 
 // selectIdentityCols reads identityCols and the integrator grant, which
 // only workers have.
@@ -225,7 +225,7 @@ func scanIdentity(s scanner, kind store.PrincipalKind) (store.Identity, error) {
 	err := s.Scan(&id.ID, &id.UserID, &id.Name, &id.MachineID,
 		nullStr{&id.OS}, nullStr{&id.Arch}, nullStr{&id.Hostname}, nullStr{&id.ClientVersion},
 		nullStr{&id.CurrentBootID}, nullInt{&id.LastConnectedAt}, nullInt{&id.LastDisconnectedAt},
-		&id.CreatedAt, nullInt{&id.DeletedAt}, &id.DialAddress, &id.DialToken, &id.DialProblem, &id.DialDetail, &id.Integrator)
+		&id.CreatedAt, nullInt{&id.DeletedAt}, &id.DialAddress, &id.DialToken, &id.DialProblem, &id.DialDetail, &id.OSUser, &id.Integrator)
 	return id, mapErr(err)
 }
 
@@ -237,11 +237,11 @@ func (o *ops) CreateIdentity(ctx context.Context, id store.Identity) error {
 	if id.ID == "" || id.UserID == "" || id.Name == "" || id.MachineID == "" {
 		return invalid("identity needs id, user id, name and machine id")
 	}
-	_, err = o.exec(ctx, `INSERT INTO `+table+` (`+identityCols+`, name_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = o.exec(ctx, `INSERT INTO `+table+` (`+identityCols+`, name_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id.ID, id.UserID, id.Name, id.MachineID,
 		nstr(id.OS), nstr(id.Arch), nstr(id.Hostname), nstr(id.ClientVersion),
 		nstr(id.CurrentBootID), nint(id.LastConnectedAt), nint(id.LastDisconnectedAt),
-		id.CreatedAt, nint(id.DeletedAt), id.DialAddress, id.DialToken, id.DialProblem, id.DialDetail, store.IdentityNameKey(id.Name))
+		id.CreatedAt, nint(id.DeletedAt), id.DialAddress, id.DialToken, id.DialProblem, id.DialDetail, id.OSUser, store.IdentityNameKey(id.Name))
 	return err
 }
 
@@ -254,15 +254,20 @@ func (o *ops) UpdateHelloMetadata(ctx context.Context, kind store.PrincipalKind,
 		client_version = COALESCE(:version, client_version),
 		os = COALESCE(:os, os),
 		arch = COALESCE(:arch, arch),
-		hostname = COALESCE(:hostname, hostname)
+		hostname = COALESCE(:hostname, hostname),
+		machine_id = COALESCE(:machine, machine_id),
+		os_user = COALESCE(:os_user, os_user)
 		WHERE id = :id AND deleted_at IS NULL AND (
 			(:version IS NOT NULL AND client_version IS NOT :version) OR
 			(:os IS NOT NULL AND os IS NOT :os) OR
 			(:arch IS NOT NULL AND arch IS NOT :arch) OR
-			(:hostname IS NOT NULL AND hostname IS NOT :hostname)
+			(:hostname IS NOT NULL AND hostname IS NOT :hostname) OR
+			(:machine IS NOT NULL AND machine_id IS NOT :machine) OR
+			(:os_user IS NOT NULL AND os_user IS NOT :os_user)
 		)`, sql.Named("id", id), sql.Named("version", nstr(metadata.ClientVersion)),
 		sql.Named("os", nstr(metadata.OS)), sql.Named("arch", nstr(metadata.Arch)),
-		sql.Named("hostname", nstr(metadata.Hostname)))
+		sql.Named("hostname", nstr(metadata.Hostname)), sql.Named("machine", nstr(metadata.MachineID)),
+		sql.Named("os_user", nstr(metadata.OSUser)))
 	return n > 0, err
 }
 
@@ -294,21 +299,6 @@ func (o *ops) ListIdentities(ctx context.Context, kind store.PrincipalKind, user
 		return nil, mapErr(err)
 	}
 	return collect(rows, func(s scanner) (store.Identity, error) { return scanIdentity(s, kind) })
-}
-
-func (o *ops) ListMachineWorkers(ctx context.Context, userID, machineID string) ([]store.Identity, error) {
-	if userID == "" || machineID == "" {
-		return nil, invalid("ListMachineWorkers needs a user id and a machine id")
-	}
-	rows, err := o.q.QueryContext(ctx, `SELECT `+selectIdentityCols(store.KindWorker)+` FROM workers w
-		WHERE user_id = ? AND machine_id = ? AND deleted_at IS NULL
-			AND EXISTS (SELECT 1 FROM credentials c WHERE c.principal_kind = 'worker'
-				AND c.principal_id = w.id AND c.revoked_at IS NULL)
-		ORDER BY COALESCE(last_connected_at, 0) DESC, id`, userID, machineID)
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	return collect(rows, func(s scanner) (store.Identity, error) { return scanIdentity(s, store.KindWorker) })
 }
 
 func (o *ops) CountLiveIdentities(ctx context.Context, kind store.PrincipalKind, userID string) (int, error) {

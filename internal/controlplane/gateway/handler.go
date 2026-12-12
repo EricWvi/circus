@@ -238,7 +238,8 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		ready(err)
 		return
 	}
-	info := Connection{Target: Target{InstanceID: h.config.InstanceID, ConnectionID: p.id, DeviceID: principal.ID, BootID: hello.BootId}, UserID: principal.UserID, DeviceName: principal.Name}
+	info := Connection{Target: Target{InstanceID: h.config.InstanceID, ConnectionID: p.id, DeviceID: principal.ID, BootID: hello.BootId}, UserID: principal.UserID, DeviceName: principal.Name,
+		MachineID: auth.HelloMachineID(principal, hello), HostBootID: auth.HostBootID(hello.GetHostBootId())}
 	// One locked section: shutdown check, then registration under h.mu, so
 	// registration order and the set of older local peers of this device are
 	// consistent with the registry.

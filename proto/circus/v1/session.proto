@@ -84,25 +84,34 @@ message SessionConfig {
   // Local mode: the worker runs the agent's built-in tools on the machine
   // of default_device, in that device's cwds entry. The control plane sets
   // local at creation and never changes it; CreateSession refuses it set
-  // by the client. A local session is later scheduled only on workers on
-  // the device's machine; a remote one on any worker of the user.
-  // The same rule decides it for Claude Code and Codex, main sessions and
-  // agents. Local candidates are the workers on the device's machine that
-  // can take the session at creation (connected, running the agent kind,
-  // their current provider of that kind offering the model and effort
-  // there with readable credentials; a ChatGPT-login provider only on its
-  // bound, logged-in worker), each with its provider; capacity does not
-  // count. A candidate is healthy when its provider is not quota-excluded
-  // and the tightest usage window that applies to the model is at most
-  // 80 %, ignoring windows that reset within 30 minutes. With a healthy
-  // local candidate the session is local. Otherwise every candidate that is
-  // not quota-excluded, local or remote, is ranked together by the
-  // scheduler's usual order (quota score, windows, load), and the winner's
-  // machine decides the mode. With every candidate excluded the session is
-  // local when it has a local candidate (waiting for the reset), else
-  // remote. Remote candidates need the device attached. With a client pin
-  // (Claude Code only) the session runs only on that worker, and is local
-  // exactly when that worker is on the device's machine.
+  // by the client. A local session is later scheduled only on the worker
+  // local to the device; a remote one on any worker of the user.
+  // A worker is local to a device while the worker is connected, its
+  // machine_id equals the device's (that of the device's live connection
+  // while it is online, else the one its identity stores; a local session
+  // does not need the device online), the machine is not duplicated
+  // (Worker.machine_duplicate) and, with the device online, their host
+  // boot ids are equal or one is unknown. A device has at most one local
+  // worker: each OS user, container and CIRCUS_INSTANCE is a machine of
+  // its own. A local session whose worker is offline or not local queues
+  // (QUEUE_REASON_WORKER_OFFLINE); no other worker takes it.
+  // The same rule decides the mode for Claude Code and Codex, main
+  // sessions and agents. A candidate is a worker that can take the session
+  // at creation (connected, running the agent kind, its current provider
+  // of that kind offering the model and effort there with readable
+  // credentials; a ChatGPT-login provider only on its bound, logged-in
+  // worker), with its provider; capacity does not count. A candidate is
+  // healthy when its provider is not quota-excluded and the tightest usage
+  // window that applies to the model is at most 80 %, ignoring windows
+  // that reset within 30 minutes. When the local worker is a healthy
+  // candidate the session is local. Otherwise every candidate that is not
+  // quota-excluded, local or remote, is ranked together by the scheduler's
+  // usual order (quota score, windows, load), and the winner decides the
+  // mode. With every candidate excluded the session is local when the
+  // local worker is a candidate (waiting for the reset), else remote.
+  // Remote candidates need the device attached. With a client pin (Claude
+  // Code only) the session runs only on that worker, and is local exactly
+  // when that worker is local to the device.
   // In remote mode Claude Code's file and shell tools run through device
   // calls; remote Codex uses the daemon's native exec-server tunnel on the
   // default device.
@@ -232,8 +241,9 @@ message Session {
   // "pinned_worker_id"). It limits scheduling to that worker. The control
   // plane never sets one itself: an unpinned session is scheduled on
   // eligible workers of the user under SessionConfig.local (a local one
-  // only on its device's machine) and the provider's placement rules;
-  // Codex sessions prefer their last provider and worker (stickiness).
+  // only on the worker local to its device) and the provider's placement
+  // rules; a Codex session prefers the provider and worker of its last
+  // lease, then that provider on any worker.
   string pinned_worker_id = 9;
   // The project the session was created in.
   string project_id = 10;
@@ -507,8 +517,9 @@ enum QueueReason {
   // decrypted; enter them again.
   QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE = 4;
   // Every worker that may run it is offline: the pinned worker, else for a
-  // local session every worker on its device's machine, else every worker
-  // of the user.
+  // local session the worker local to its device (none is while that
+  // worker is offline, on another host boot, or the machine is
+  // duplicated), else every worker of the user.
   QUEUE_REASON_WORKER_OFFLINE = 5;
   // A worker that may run it is online, but none has the session's agent
   // installed (at its target version).

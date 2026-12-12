@@ -1,11 +1,15 @@
 package sessions_test
 
 import (
+	"context"
 	"maps"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/wait"
@@ -33,53 +37,55 @@ func offers(t *testing.T, ev wc.Events, want ...string) {
 	}
 }
 
-// TestLocalAndRemoteOffers covers both modes on the same connection and
-// verifies that a local session waits for its pinned worker.
+// TestLocalAndRemoteOffers covers both modes on the same connection: the
+// worker local to the session's device is its only candidate, and a worker
+// of another machine never gets a local session.
 func TestLocalAndRemoteOffers(t *testing.T) {
 	f := newFixture(t)
 	near := f.localWorker("near")
 	f.provider(f.cfg.Secrets, "local-provider", 0, near)
 	f.session("remote", -1)
 	f.session("pinned", near)
-	other := f.localWorker("other")
-	f.provider(f.cfg.Secrets, "other-provider", 0, other)
 	f.localSession("local0", near)
-	f.localSession("local1", other)
-	c0 := f.dial(near, "boot-0")
-	ev0 := f.attach(c0, 8)
+	f.localSession("local1", -1)
+	// Worker 0 runs on a machine of its own.
+	c1 := f.dial(0, "boot-1")
+	ev1 := f.attach(c1, 8)
 	for _, id := range []string{"remote", "pinned", "local0", "local1"} {
 		f.input(id, "1", store.InputNormal)
 	}
-	offers(t, ev0, "remote", "pinned", "local0")
-	noOffer(t, ev0)
-	wantRejected(t, call(t, c0, wc.Acquire("local1", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
+	offers(t, ev1, "remote")
+	f.waitReason("local1", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
+	noOffer(t, ev1)
+	wantRejected(t, call(t, c1, wc.Acquire("local1", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
 	if st := f.get("local1").State; st != store.SessionQueued {
 		t.Fatalf("local1 is %s after a refused acquisition", st)
 	}
-	for _, id := range []string{"remote", "pinned", "local0"} {
+	if l := call(t, c1, wc.Acquire("remote", true)).GetLease(); l == nil || l.GetConfig().GetLocal() {
+		t.Fatalf("lease of remote = %v", l)
+	}
+
+	c0 := f.dial(near, "boot-0")
+	ev0 := f.attach(c0, 8)
+	offers(t, ev0, "pinned", "local0", "local1")
+	for _, id := range []string{"pinned", "local0", "local1"} {
 		r := call(t, c0, wc.Acquire(id, true))
-		if l := r.GetLease(); l == nil || l.GetConfig().GetLocal() != (id == "local0") {
+		if l := r.GetLease(); l == nil || l.GetConfig().GetLocal() != (id != "pinned") {
 			t.Fatalf("lease of %s = %v", id, r)
 		}
 	}
-
-	c1 := f.dial(other, "boot-1")
-	ev1 := f.attach(c1, 8)
-	offers(t, ev1, "local1")
-	acquire(t, c1, "local1")
-	wantRejected(t, call(t, c1, wc.Acquire("pinned", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
+	noOffer(t, ev1)
 }
 
 // TestLocalSessionStaysOnItsWorker: a local session is offered only to its
-// pinned worker; while that worker is offline it waits, through the
+// pinned worker, the device's local one; while that worker is offline it waits, through the
 // worker's reconnects and boot changes, and another worker never gets it.
 func TestLocalSessionStaysOnItsWorker(t *testing.T) {
 	f := newFixture(t)
 	near := f.localWorker("near")
 	f.provider(f.cfg.Secrets, "local-provider", 0, near)
 	f.localSession("local", near)
-	other := f.localWorker("other")
-	f.provider(f.cfg.Secrets, "other-provider", 0, other)
+	other := 0 // a machine of its own
 	c1 := f.dial(other, "boot-1")
 	ev1 := f.attach(c1, 8)
 	f.input("local", "1", store.InputNormal)
@@ -219,38 +225,225 @@ func TestResumeLocalWithUnknownSession(t *testing.T) {
 	}
 }
 
-func TestUnpinnedLocalSessionMovesToAnotherWorkerOnItsMachine(t *testing.T) {
+// TestUnpinnedLocalSessionQueuesForItsWorker: an unpinned local session
+// runs on the worker local to its device; while that worker is offline it
+// queues (WORKER_OFFLINE), whatever other workers are connected, and runs
+// again when the worker returns.
+func TestUnpinnedLocalSessionQueuesForItsWorker(t *testing.T) {
 	f := newFixture(t)
-	first, second := f.localWorker("first"), f.localWorker("second")
-	f.provider(f.cfg.Secrets, "local-provider", 0, first, second)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
 	farEvents := f.attach(f.dial(0, "far"), 1)
-	c := f.dial(first, "first")
+	c := f.dial(near, "first")
 	firstEvents := f.attach(c, 1)
 	f.localSession("local", -1)
 	f.input("local", "1", store.InputNormal)
 	offers(t, firstEvents, "local")
 	firstEpoch := acquire(t, c, "local")
 	turn(t, c, "local", firstEpoch, 1)
-	if got := f.get("local"); got.TurnCount != 1 || got.LastTurnOutcome != store.TurnCompleted {
-		t.Fatalf("first turn did not complete: %+v", got)
-	}
 	wantOk(t, call(t, c, wc.Release("local", firstEpoch, circusv1.ReleaseLease_REASON_IDLE)), false)
 	must(t, c.Close())
 	wait.For(t, func() bool { return len(sessions.AttachedConns(f.svc)) == 1 })
 	f.input("local", "2", store.InputNormal)
+	f.waitReason("local", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
 	noOffer(t, farEvents)
 
-	replacement := f.dial(second, "second")
-	events := f.attach(replacement, 1)
+	back := f.dial(near, "second")
+	events := f.attach(back, 1)
 	offers(t, events, "local")
-	secondEpoch := acquire(t, replacement, "local")
+	secondEpoch := acquire(t, back, "local")
 	if secondEpoch <= firstEpoch {
-		t.Fatalf("replacement epoch = %d, want later than %d", secondEpoch, firstEpoch)
+		t.Fatalf("epoch after the return = %d, want later than %d", secondEpoch, firstEpoch)
 	}
-	turn(t, replacement, "local", secondEpoch, 1)
+	turn(t, back, "local", secondEpoch, 1)
 	got := f.get("local")
-	if !got.Local || got.PinnedWorkerID != "" || got.LeaseWorkerID != f.workers[second].Identity.ID ||
+	if !got.Local || got.PinnedWorkerID != "" || got.LeaseWorkerID != f.workers[near].Identity.ID ||
 		got.TurnCount != 2 || got.LastTurnOutcome != store.TurnCompleted {
-		t.Fatalf("replacement worker did not complete the next local turn: %+v", got)
+		t.Fatalf("the returned worker did not complete the next local turn: %+v", got)
 	}
+}
+
+// TestLocalMatchNeedsOneHostBoot: a worker on the device's machine id is
+// local to it only from the same host boot (an unknown one on either side
+// does not block the match): a link from another host boot makes the
+// machine duplicated, and a duplicated machine has no local worker.
+func TestLocalMatchNeedsOneHostBoot(t *testing.T) {
+	f := newFixture(t)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.deviceHosts("hb-1")
+	f.hostBoots[near] = "hb-2"
+	c := f.dial(near, "other-host")
+	ev := f.attach(c, 2)
+	f.localSession("local", -1)
+	f.input("local", "1", store.InputNormal)
+	f.waitReason("local", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
+	noOffer(t, ev)
+	if !f.svc.MachineDuplicated(f.user.ID, f.device.MachineID) {
+		t.Fatal("two host boots on one machine id do not make it duplicated")
+	}
+
+	// The worker on the device's host boot is local to it.
+	must(t, c.Close())
+	f.hostBoots[near] = "hb-1"
+	c = f.dial(near, "same-host")
+	ev = f.attach(c, 2)
+	offers(t, ev, "local")
+	acquire(t, c, "local")
+
+	// Another daemon link from another host on the same machine id: the
+	// machine is duplicated, and its worker takes no new local session.
+	clone := sessions.Host{ID: "clone", MachineID: f.device.MachineID, HostBootID: "hb-9"}
+	f.deviceHosts("hb-1", clone)
+	f.svc.DeviceLinksChanged(f.user.ID)
+	f.localSession("next", -1)
+	f.input("next", "1", store.InputNormal)
+	f.waitReason("next", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
+	noOffer(t, ev)
+
+	// Once the clone is gone, the worker is local again.
+	f.deviceHosts("hb-1")
+	f.svc.DeviceLinksChanged(f.user.ID)
+	offers(t, ev, "next")
+	acquire(t, c, "next")
+}
+
+// TestLeaseGateRefusesUnmatchedWorker: the store's lease gate checks the
+// local match at acquisition, so an Offer made while the worker was local
+// is refused once it no longer is (PROVIDER_UNAVAILABLE); the refusal does
+// not stand once the match is back.
+func TestLeaseGateRefusesUnmatchedWorker(t *testing.T) {
+	f := newFixture(t)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.deviceHosts("hb-1")
+	f.hostBoots[near] = "hb-1"
+	c := f.dial(near, "near")
+	ev := f.attach(c, 1)
+	f.localSession("local", -1)
+	f.input("local", "1", store.InputNormal)
+	offers(t, ev, "local")
+
+	// The scheduler is not told, so the Offer stands.
+	f.deviceHosts("hb-1", sessions.Host{ID: "clone", MachineID: f.device.MachineID, HostBootID: "hb-9"})
+	wantRejected(t, call(t, c, wc.Acquire("local", true)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	if l := f.lease("local"); l.WorkerID != "" {
+		t.Fatalf("an unmatched worker took the lease: %+v", l)
+	}
+	f.waitReason("local", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
+
+	f.deviceHosts("hb-1")
+	f.svc.DeviceLinksChanged(f.user.ID)
+	offers(t, ev, "local")
+	acquire(t, c, "local")
+}
+
+// TestLocalSessionWithTheDeviceOffline: the worker on the device's machine
+// stays local to it while the device's daemon is offline (a local
+// session's agent runs its native tools on the worker): a new session is
+// placed locally and leased there, and another machine's worker gets
+// nothing.
+func TestLocalSessionWithTheDeviceOffline(t *testing.T) {
+	var online atomic.Bool
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.DeviceAttached = func(string) bool { return online.Load() }
+	})
+	near := f.localWorker("near")
+	p := f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	farEvents := f.attach(f.dial(0, "far"), 1)
+	c := f.dial(near, "near")
+	ev := f.attach(c, 1)
+
+	ctx := t.Context()
+	ps, err := f.st.ListProviders(ctx, f.user.ID, ms(f))
+	must(t, err)
+	got, err := f.svc.PreviewSessionPlacements(ctx, f.st, f.user.ID, f.device.ID, ps,
+		[]sessions.AgentModel{{Kind: store.AgentClaudeCode, Model: "m"}}, ms(f))
+	must(t, err)
+	if want := (sessions.SessionPlacement{ProviderID: p.ID, WorkerID: f.workers[near].Identity.ID, Local: true}); len(got) != 1 || got[0] != want {
+		t.Fatalf("placement with the device offline = %+v, want %+v", got, want)
+	}
+
+	f.localSession("local", -1)
+	f.input("local", "1", store.InputNormal)
+	offers(t, ev, "local")
+	if l := call(t, c, wc.Acquire("local", true)).GetLease(); l == nil || !l.GetConfig().GetLocal() {
+		t.Fatalf("lease with the device offline = %v", l)
+	}
+	if l := f.lease("local"); l.WorkerID != f.workers[near].Identity.ID {
+		t.Fatalf("lease = %+v", l)
+	}
+	noOffer(t, farEvents)
+}
+
+// TestLocalSessionOfAReplacedDevice: a rejoin of the daemon on the same
+// machine replaces (deletes) the device identity a local session names;
+// the session keeps running on that machine's worker, matched by the
+// deleted identity's stored machine id.
+func TestLocalSessionOfAReplacedDevice(t *testing.T) {
+	var online atomic.Bool
+	online.Store(true)
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.DeviceAttached = func(string) bool { return online.Load() }
+	})
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.localSession("local", -1)
+
+	// The daemon is reinstalled: its old identity goes offline and an
+	// ordinary join on the same machine replaces it.
+	online.Store(false)
+	ctx := t.Context()
+	now := f.clk.Now()
+	token, _, err := auth.CreateEnrollToken(ctx, f.st, f.user.ID, store.KindDevice, time.Hour, now)
+	must(t, err)
+	replaced, err := auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: token, Kind: store.KindDevice, MachineID: f.device.MachineID,
+		Hostname: "host-desk", OS: "linux", Arch: "amd64",
+		Presence: func(context.Context, store.PrincipalKind, string, string) (auth.Presence, error) {
+			return auth.Presence{}, nil
+		}}, now)
+	must(t, err)
+	if len(replaced.Replaced) != 1 || replaced.Replaced[0].ID != f.device.ID {
+		t.Fatalf("the join replaced %+v, want the device %s", replaced.Replaced, f.device.ID)
+	}
+	if old, err := f.st.GetIdentity(ctx, store.KindDevice, f.device.ID); err != nil || old.DeletedAt == 0 {
+		t.Fatalf("old device = %+v, %v", old, err)
+	}
+	// The new identity's daemon is connected on the machine.
+	f.deviceHosts("", sessions.Host{ID: replaced.Identity.ID, MachineID: f.device.MachineID})
+
+	c := f.dial(near, "near")
+	ev := f.attach(c, 1)
+	f.input("local", "1", store.InputNormal)
+	offers(t, ev, "local")
+	if l := call(t, c, wc.Acquire("local", true)).GetLease(); l == nil || !l.GetConfig().GetLocal() {
+		t.Fatalf("lease of the replaced device's local session = %v", l)
+	}
+}
+
+// TestCloneLinkCloseRescans: a worker link from another host on the
+// device's machine id makes the machine duplicated, and a local session
+// queues; when that link closes the user's queued sessions are evaluated
+// again at once, without the fallback scan.
+func TestCloneLinkCloseRescans(t *testing.T) {
+	f := newFixture(t)
+	near := f.localWorker("near")
+	f.provider(f.cfg.Secrets, "local-provider", 0, near)
+	f.deviceHosts("hb-1")
+	f.hostBoots[near] = "hb-1"
+	c := f.dial(near, "near")
+	ev := f.attach(c, 1)
+	// A process of another worker identity on a clone of the machine.
+	clone, err := f.svc.Connect(t.Context(), sessions.ConnInfo{WorkerID: f.workers[0].Identity.ID, UserID: f.user.ID,
+		BootID: f.boot("clone"), MachineID: f.device.MachineID, HostBootID: "hb-2"})
+	must(t, err)
+	defer clone.Close()
+	f.localSession("local", -1)
+	f.input("local", "1", store.InputNormal)
+	f.waitReason("local", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
+	noOffer(t, ev)
+
+	clone.Close()
+	offers(t, ev, "local")
+	acquire(t, c, "local")
 }

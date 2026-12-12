@@ -116,6 +116,13 @@ type Config struct {
 	// DeviceAttached reports a ready daemon link for scheduling remote sessions.
 	// A nil callback leaves device admission to the caller.
 	DeviceAttached func(deviceID string) bool
+	// DeviceHosts returns the machine of each of the user's ready daemon
+	// links, for Hosts (the local match). Nil counts no device as connected.
+	DeviceHosts func(userID string) []Host
+	// DeviceLinks returns the machine of every daemon link of the user
+	// that has not closed yet, superseded ones included, for the
+	// duplicate-machine check (Hosts.Links). Nil uses DeviceHosts.
+	DeviceLinks func(userID string) []Host
 	// MaxMessageBytes is the link's message limit M; zero means 64 MiB. A
 	// single transcript entry may be at most M - 64 KiB, so it fits a page
 	// reply with its envelope.
@@ -418,6 +425,10 @@ type ConnInfo struct {
 	// Updatable: the worker listed wire.FeatureMachineUpdate in its Hello
 	// (it runs as the installed service), so it accepts UpdateMachine.
 	Updatable bool
+	// MachineID is the machine the worker runs on (its Hello's, else the
+	// enrolled one) and HostBootID the host boot id its Hello reported
+	// ("" unknown): see Hosts.
+	MachineID, HostBootID string
 }
 
 // ReserveConn numbers a connection about to be welcomed. Connections are
@@ -521,7 +532,8 @@ func (s *Service) checkOrder(ctx context.Context, ops store.Ops, workerID string
 // the connection must be closed; the worker reconnects.
 func (s *Service) Connect(ctx context.Context, info ConnInfo) (*Conn, error) {
 	c := &Conn{s: s, workerID: info.WorkerID, userID: info.UserID, bootID: info.BootID, fail: info.Fail,
-		queued: make(map[string]*hint), kick: make(chan struct{}, 1), updatable: info.Updatable}
+		queued: make(map[string]*hint), kick: make(chan struct{}, 1), updatable: info.Updatable,
+		host: Host{ID: info.WorkerID, MachineID: info.MachineID, HostBootID: info.HostBootID}}
 	c.seq = info.Seq
 	if c.seq == 0 {
 		c.seq = s.ReserveConn()
@@ -675,10 +687,12 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 // one at a time, or (the read functions they return) from the link's
 // operation goroutines.
 type Conn struct {
-	s                         *Service
-	id                        string
-	seq                       uint64
-	workerID, bootID, userID  string
+	s                        *Service
+	id                       string
+	seq                      uint64
+	workerID, bootID, userID string
+	// host is the worker's machine as ConnInfo reported it.
+	host                      Host
 	fail                      func(string)
 	sending                   context.CancelFunc
 	senderDone                chan struct{}
@@ -801,6 +815,13 @@ func (c *Conn) Close() {
 			}
 			s.markGone(id, e, at)
 		}
+	}
+	// A link that reported its host boot may have made its machine
+	// duplicated: without it the machine may run local sessions again, so
+	// the user's queued sessions are evaluated again (as for a daemon link,
+	// DeviceLinksChanged).
+	if c.host.HostBootID != "" {
+		s.scanUsers(c.userID)
 	}
 	c.outbox, c.queued = nil, nil
 	stop, done := c.sending, c.senderDone

@@ -152,8 +152,10 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	must(t, errOf(s.CreateSession(ctx, child, nil, 8)))
 
 	offMachine := store.LeaseRequest{SessionID: main.ID, WorkerID: "w2", BootID: "b2", ConnID: "c2", Now: t0, ExpiresAt: t0 + ttl}
-	mustIs(t, errOf(s.AcquireLease(ctx, offMachine)), store.ErrProviderUnavailable)
-	fence := acquire(t, s, main.ID, "w1", "b1", t0)
+	mustIs(t, errOf(s.AcquireLease(ctx, offMachine)), store.ErrNotLocal)
+	r, err := s.AcquireLease(ctx, localLeaseReq(main.ID, "w1", "b1", "b1-c", t0))
+	must(t, err)
+	fence := store.Fence{SessionID: main.ID, Epoch: r.Lease.Epoch, WorkerID: "w1", BootID: "b1", ConnID: "b1-c", Now: t0}
 
 	// Local grants have a device key of "", and are still one-off.
 	approval := store.Approval{ApprovalID: "allow", ToolUseID: "declined", Tool: "commandExecution",

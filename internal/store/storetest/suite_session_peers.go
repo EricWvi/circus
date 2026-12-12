@@ -50,14 +50,17 @@ func testSessionCLIAlive(t *testing.T, b Backend) {
 
 	createSession(t, s, f, "keepalive")
 	must(t, s.SaveSessionCache(ctx, "keepalive", true, store.SessionCache{
-		State: store.CacheScheduled, ProviderID: baseProvider, NextAt: t0 + 11, ExpiresAt: t0 + 22, Until: t0 + 30,
+		State: store.CacheScheduled, ProviderID: baseProvider, Model: "cached-model", NextAt: t0 + 11, ExpiresAt: t0 + 22, Until: t0 + 30,
 	}))
 	req = leaseReq("keepalive", "w1", "current-boot", "keepalive-conn", t0+12)
 	req.KeepaliveOnly = true
 	provider := getProvider(t, s, f.user.ID, baseProvider, t0+12)
 	reportModels(t, s, provider, "w1", "different-model")
 	mustIs(t, errOf(s.AcquireLease(ctx, req)), store.ErrModelNotOffered)
+	// A keepalive-only holder needs the cache's model, not the session's.
 	reportModels(t, s, provider, "w1", "model")
+	mustIs(t, errOf(s.AcquireLease(ctx, req)), store.ErrModelNotOffered)
+	reportModels(t, s, provider, "w1", "cached-model")
 	keepalive, err := s.AcquireLease(ctx, req)
 	must(t, err)
 	mustEqual(t, "keeps only the CLI", keepalive.Lease.KeepaliveOnly, true)
@@ -66,6 +69,7 @@ func testSessionCLIAlive(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "keepalive-only counts", alive, true)
 
+	reportModels(t, s, provider, "w1", "model")
 	last := acquire(t, s, "main", "w1", "current-boot", t0+14)
 	must(t, s.MarkSessionDeleting(ctx, "main", t0+15))
 	check("deleting with a lease", t0+15, false)

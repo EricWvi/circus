@@ -84,6 +84,26 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 			conn, ok, err := registry.Lookup(context.Background(), deviceID)
 			return err == nil && ok && conn.Ready
 		},
+		DeviceLinks: func(userID string) []sessions.Host {
+			if g == nil {
+				return nil
+			}
+			var out []sessions.Host
+			for _, c := range g.Links(userID) {
+				out = append(out, sessions.Host{ID: c.Target.DeviceID, MachineID: c.MachineID, HostBootID: c.HostBootID})
+			}
+			return out
+		},
+		DeviceHosts: func(userID string) []sessions.Host {
+			conns, _ := registry.ListOnline(context.Background(), userID)
+			var out []sessions.Host
+			for _, c := range conns {
+				if c.Ready {
+					out = append(out, sessions.Host{ID: c.Target.DeviceID, MachineID: c.MachineID, HostBootID: c.HostBootID})
+				}
+			}
+			return out
+		},
 		HoldSnapshotTurn: func(ctx context.Context, tx store.Ops, id string) ([]store.SessionLedger, bool, error) {
 			if snapshots == nil {
 				return nil, false, nil

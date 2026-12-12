@@ -36,6 +36,7 @@ func (s *Service) ListDevices(ctx context.Context, _ *connect.Request[circusv1.L
 	if err != nil {
 		return nil, s.internal(ctx, "machine updates", err)
 	}
+	duplicated := s.duplicatedMachines(u.ID)
 	now := s.now().UnixMilli()
 	for _, d := range devices {
 		lastSeen := max(d.LastConnectedAt, d.LastDisconnectedAt)
@@ -50,6 +51,7 @@ func (s *Service) ListDevices(ctx context.Context, _ *connect.Request[circusv1.L
 			UpdateVersion: s.offer(d, mach), Update: machineUpdateProto(mach.Update),
 			MachineKey: d.MachineID, Hostname: d.Hostname,
 			DialAddress: d.DialAddress, DialProblem: problem, DialDetail: detail,
+			OsUser: d.OSUser, MachineDuplicate: duplicated[d.MachineID],
 		})
 	}
 	return connect.NewResponse(out), nil
@@ -142,7 +144,7 @@ func (s *Service) CreateEnrollLink(ctx context.Context, req *connect.Request[cir
 // ListWorkers lists the caller's workers that are not deleted, by name.
 // Online comes from the live worker links, as ListDevices' does from the
 // daemon links; local_devices are the caller's devices on the same
-// machine.
+// machine, none while it is duplicated.
 func (s *Service) ListWorkers(ctx context.Context, _ *connect.Request[circusv1.ListWorkersRequest]) (*connect.Response[circusv1.ListWorkersResponse], error) {
 	u, err := user(ctx)
 	if err != nil {
@@ -168,33 +170,35 @@ func (s *Service) ListWorkers(ctx context.Context, _ *connect.Request[circusv1.L
 	for _, a := range agents {
 		byWorker[a.WorkerID] = append(byWorker[a.WorkerID], a)
 	}
-	byMachine := make(map[string][]string)
-	for _, d := range devices {
-		if d.MachineID != "" {
-			byMachine[d.MachineID] = append(byMachine[d.MachineID], d.Name)
-		}
-	}
 	machines, err := s.machines(ctx, u.ID)
 	if err != nil {
 		return nil, s.internal(ctx, "machine updates", err)
 	}
+	view := s.machineView(u.ID, devices)
 	out := &circusv1.ListWorkersResponse{Workers: make([]*circusv1.Worker, 0, len(workers))}
 	for _, w := range workers {
-		out.Workers = append(out.Workers, s.workerMessage(w, online[w.ID], byMachine, byWorker[w.ID], machines[w.MachineID]))
+		out.Workers = append(out.Workers, s.workerMessage(w, online[w.ID], view, byWorker[w.ID], machines[w.MachineID]))
 	}
 	return connect.NewResponse(out), nil
 }
 
 // workerMessage is the worker as ListWorkers shows it, with its agents
 // (ordered by AgentKind) and its machine's update.
-func (s *Service) workerMessage(w store.Identity, online bool, byMachine map[string][]string, agents []store.WorkerAgent, mach updates.Machine) *circusv1.Worker {
+func (s *Service) workerMessage(w store.Identity, online bool, view machineView, agents []store.WorkerAgent, mach updates.Machine) *circusv1.Worker {
 	lastSeen := max(w.LastConnectedAt, w.LastDisconnectedAt)
 	if online {
 		lastSeen = s.now().UnixMilli()
 	}
+	duplicate := view.duplicated[w.MachineID]
+	// The devices whose sessions may run locally here: the scheduler's
+	// local match (sessions.Hosts.OnMachine), on the worker's stored
+	// machine id so that an offline worker still shows its devices; none
+	// while the machine is duplicated.
 	var local []string
-	if w.MachineID != "" {
-		local = byMachine[w.MachineID]
+	for _, d := range view.devices {
+		if view.hosts.OnMachine(w.MachineID, sessions.Device{ID: d.ID, MachineID: d.MachineID}) {
+			local = append(local, d.Name)
+		}
 	}
 	problem, detail := dialStatus(w, online)
 	out := &circusv1.Worker{
@@ -202,6 +206,7 @@ func (s *Service) workerMessage(w store.Identity, online bool, byMachine map[str
 		Os: w.OS, Arch: w.Arch, Hostname: w.Hostname, Version: w.ClientVersion, LocalDevices: local,
 		Integrator: w.Integrator, UpdateVersion: s.offer(w, mach), Update: machineUpdateProto(mach.Update),
 		MachineKey: w.MachineID, DialAddress: w.DialAddress, DialProblem: problem, DialDetail: detail,
+		OsUser: w.OSUser, MachineDuplicate: duplicate,
 	}
 	for _, a := range agents {
 		out.Agents = append(out.Agents, sessions.WorkerAgentProto(a))
@@ -223,17 +228,39 @@ func (s *Service) oneWorker(ctx context.Context, userID string, w store.Identity
 	if err != nil {
 		return nil, s.internal(ctx, "list worker agents", err)
 	}
-	byMachine := make(map[string][]string)
-	for _, d := range devices {
-		if d.MachineID != "" && d.MachineID == w.MachineID {
-			byMachine[d.MachineID] = append(byMachine[d.MachineID], d.Name)
-		}
-	}
 	machines, err := s.machines(ctx, userID)
 	if err != nil {
 		return nil, s.internal(ctx, "machine updates", err)
 	}
-	return s.workerMessage(w, online[w.ID], byMachine, agents.Agents, machines[w.MachineID]), nil
+	return s.workerMessage(w, online[w.ID], s.machineView(userID, devices), agents.Agents, machines[w.MachineID]), nil
+}
+
+// machineView is what a worker's machine facts are read from: the user's
+// live links, the machine ids they show duplicated and the user's devices.
+type machineView struct {
+	hosts      sessions.Hosts
+	duplicated map[string]bool
+	devices    []store.Identity
+}
+
+func (s *Service) machineView(userID string, devices []store.Identity) machineView {
+	h := s.hostsOf(userID)
+	return machineView{hosts: h, duplicated: h.DuplicatedMachines(), devices: devices}
+}
+
+// hostsOf returns the user's live links (sessions.Hosts); none without a
+// scheduler.
+func (s *Service) hostsOf(userID string) sessions.Hosts {
+	if s.hosts == nil {
+		return sessions.Hosts{}
+	}
+	return s.hosts(userID)
+}
+
+// duplicatedMachines returns the user's machine ids that two live links
+// report with different host boot ids (sessions.Hosts.Duplicated).
+func (s *Service) duplicatedMachines(userID string) map[string]bool {
+	return s.hostsOf(userID).DuplicatedMachines()
 }
 
 // machines returns the updates of the user's machines, by machine id;

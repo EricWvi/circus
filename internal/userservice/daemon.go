@@ -19,7 +19,15 @@ func InstallDaemon(credentials string, out io.Writer) error {
 	if _, err := Daemon.current(); err != nil {
 		return err
 	}
-	holder, err := daemonlock.Holder()
+	exe, err := serviceExecutable()
+	if err != nil {
+		return err
+	}
+	args, file, err := daemonArgs(credentials)
+	if err != nil {
+		return err
+	}
+	holder, err := daemonlock.Holder(file.ControlPlaneURL)
 	if err != nil {
 		return fmt.Errorf("check daemon lock: %w", err)
 	}
@@ -31,14 +39,6 @@ func InstallDaemon(credentials string, out io.Writer) error {
 		default:
 			return holder
 		}
-	}
-	exe, err := serviceExecutable()
-	if err != nil {
-		return err
-	}
-	args, err := daemonArgs(credentials)
-	if err != nil {
-		return err
 	}
 	env, skipped, err := Environment(codextunnel.RegistryEnv)
 	if err != nil {
@@ -55,7 +55,7 @@ func WarnSkipped(out io.Writer, skipped []string) {
 	}
 }
 
-func daemonArgs(credentials string) ([]string, error) {
+func daemonArgs(credentials string) ([]string, credfile.File, error) {
 	var path string
 	var err error
 	if credentials == "" {
@@ -64,21 +64,21 @@ func daemonArgs(credentials string) ([]string, error) {
 		path, err = filepath.Abs(credentials)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("resolve daemon credentials: %w", err)
+		return nil, credfile.File{}, fmt.Errorf("resolve daemon credentials: %w", err)
 	}
 	file, err := credfile.Load(path)
 	if errors.Is(err, credfile.ErrNotFound) {
-		return nil, fmt.Errorf("load daemon credentials at %q: %w", path, err)
+		return nil, credfile.File{}, fmt.Errorf("load daemon credentials at %q: %w", path, err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("load daemon credentials at %q: %w. Run `circus join` to enroll this device", path, err)
+		return nil, credfile.File{}, fmt.Errorf("load daemon credentials at %q: %w. Run `circus join` to enroll this device", path, err)
 	}
 	if file.Role != credfile.RoleDaemon {
-		return nil, fmt.Errorf("%q contains %s credentials. Run `circus join` to enroll this device as a daemon", path, file.Role)
+		return nil, credfile.File{}, fmt.Errorf("%q contains %s credentials. Run `circus join` to enroll this device as a daemon", path, file.Role)
 	}
 	args := []string{"daemon", "--service"}
 	if credentials != "" {
 		args = append(args, "--credentials", path)
 	}
-	return args, nil
+	return args, file, nil
 }

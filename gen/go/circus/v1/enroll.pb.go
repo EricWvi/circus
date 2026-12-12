@@ -83,11 +83,26 @@ type EnrollRequest struct {
 	// that replaces an identity refuses any other name (INVALID_ARGUMENT).
 	Name     string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Hostname string `protobuf:"bytes,4,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	// Shared machine hash links identities; credentials and revocation stay separate.
+	// Shared machine hash links identities; credentials and revocation stay
+	// separate. It covers the OS machine id (or CIRCUS_MACHINE_ID), the uid,
+	// the container hostname inside a container and CIRCUS_INSTANCE, so each OS
+	// user, container and dev instance is its own machine. An ordinary token
+	// replaces the user's offline identity of the same role and machine_id
+	// (as a rejoin token does); one that is online refuses the enrollment
+	// (FAILED_PRECONDITION): still running when its host_boot_id is the same,
+	// a duplicated machine id otherwise.
 	MachineId     string `protobuf:"bytes,5,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	Os            string `protobuf:"bytes,6,opt,name=os,proto3" json:"os,omitempty"`
 	Arch          string `protobuf:"bytes,7,opt,name=arch,proto3" json:"arch,omitempty"`
 	ClientVersion string `protobuf:"bytes,8,opt,name=client_version,json=clientVersion,proto3" json:"client_version,omitempty"`
+	// Display-only name of the OS user the process runs as, at most 256
+	// bytes; may be empty.
+	OsUser string `protobuf:"bytes,9,opt,name=os_user,json=osUser,proto3" json:"os_user,omitempty"`
+	// Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+	// /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+	// unreadable. Changes on every OS boot; two live roles with one machine_id
+	// and different host boot ids are a duplicated machine (cloned image).
+	HostBootId    string `protobuf:"bytes,10,opt,name=host_boot_id,json=hostBootId,proto3" json:"host_boot_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -174,6 +189,20 @@ func (x *EnrollRequest) GetArch() string {
 func (x *EnrollRequest) GetClientVersion() string {
 	if x != nil {
 		return x.ClientVersion
+	}
+	return ""
+}
+
+func (x *EnrollRequest) GetOsUser() string {
+	if x != nil {
+		return x.OsUser
+	}
+	return ""
+}
+
+func (x *EnrollRequest) GetHostBootId() string {
+	if x != nil {
+		return x.HostBootId
 	}
 	return ""
 }
@@ -322,7 +351,7 @@ var File_circus_v1_enroll_proto protoreflect.FileDescriptor
 
 const file_circus_v1_enroll_proto_rawDesc = "" +
 	"\n" +
-	"\x16circus/v1/enroll.proto\x12\tcircus.v1\"\xf4\x01\n" +
+	"\x16circus/v1/enroll.proto\x12\tcircus.v1\"\xaf\x02\n" +
 	"\rEnrollRequest\x12$\n" +
 	"\x0eone_time_token\x18\x01 \x01(\tR\foneTimeToken\x12#\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x0f.circus.v1.RoleR\x04role\x12\x12\n" +
@@ -332,7 +361,11 @@ const file_circus_v1_enroll_proto_rawDesc = "" +
 	"machine_id\x18\x05 \x01(\tR\tmachineId\x12\x0e\n" +
 	"\x02os\x18\x06 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\a \x01(\tR\x04arch\x12%\n" +
-	"\x0eclient_version\x18\b \x01(\tR\rclientVersion\"\xae\x02\n" +
+	"\x0eclient_version\x18\b \x01(\tR\rclientVersion\x12\x17\n" +
+	"\aos_user\x18\t \x01(\tR\x06osUser\x12 \n" +
+	"\fhost_boot_id\x18\n" +
+	" \x01(\tR\n" +
+	"hostBootId\"\xae\x02\n" +
 	"\x0eEnrollResponse\x12!\n" +
 	"\fprincipal_id\x18\x01 \x01(\tR\vprincipalId\x12&\n" +
 	"\x0flong_term_token\x18\x02 \x01(\tR\rlongTermToken\x12*\n" +

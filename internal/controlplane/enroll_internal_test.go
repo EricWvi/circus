@@ -25,9 +25,11 @@ import (
 )
 
 // A ready daemon link or a registered worker link prevents rejoining an
-// identity. Once the link closes, rejoining replaces the identity, reports
-// it in the response, logs it and cuts its credential. A plain join under
-// a taken name is refused, pointing to a rejoin, whatever the machine reports.
+// identity, and a plain join from its machine. Once the link closes,
+// rejoining replaces the identity, reports it in the response, logs it and
+// cuts its credential, and a plain join from its machine does the same. A
+// plain join under a taken name from another machine is refused, pointing
+// to a rejoin.
 func TestEnrollRejoinFollowsLinks(t *testing.T) {
 	ctx := t.Context()
 	db, err := sqlite.Open(ctx, sqlitetest.Path(t), sqlite.Options{})
@@ -56,6 +58,8 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: http.DefaultTransport.(*http.Transport).Clone()}
 	t.Cleanup(client.CloseIdleConnections)
 	enrollRPC := circusv1connect.NewEnrollServiceClient(client, base)
+	// hostBoot is the host boot id the next enrollments report.
+	hostBoot := ""
 	// enroll enrolls kind with a plain token, or a rejoin token replacing
 	// the identity id when given.
 	enroll := func(kind store.PrincipalKind, name, machine string, replace ...string) (*circusv1.EnrollResponse, error) {
@@ -76,6 +80,7 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 		}
 		res, err := enrollRPC.Enroll(ctx, connect.NewRequest(&circusv1.EnrollRequest{
 			OneTimeToken: token, Role: role, Name: name, Hostname: "h", MachineId: machine, Os: "linux", Arch: "amd64", ClientVersion: "test",
+			HostBootId: hostBoot,
 		}))
 		if err != nil {
 			return nil, err
@@ -111,11 +116,11 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 		t.Helper()
 		deadline := wait.Ctx(t)
 		for {
-			online, err := s.identityOnline(ctx, kind, owner, id)
+			p, err := s.identityPresence(ctx, kind, owner, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if online == want {
+			if p.Online == want {
 				return
 			}
 			select {
@@ -148,7 +153,8 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer daemon.Close()
-	worker, err := wc.Dial(dial, wc.Options{URL: base, Token: wrk.GetLongTermToken(), PrincipalID: wrk.GetPrincipalId(), BootID: uuid.Must(uuid.NewV7()).String()})
+	worker, err := wc.Dial(dial, wc.Options{URL: base, Token: wrk.GetLongTermToken(), PrincipalID: wrk.GetPrincipalId(), BootID: uuid.Must(uuid.NewV7()).String(),
+		MachineID: "m", HostBootID: "boot-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,12 +162,21 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 	waitOnline(store.KindDevice, dev.GetPrincipalId(), true)
 	waitOnline(store.KindWorker, wrk.GetPrincipalId(), true)
 
-	// A plain join under the name is refused from any machine, pointing to
-	// a rejoin link.
-	for _, machine := range []string{"m", "other"} {
-		refused(connect.CodeAlreadyExists, store.KindDevice, "DESK", machine, "", `a daemon named "desk" already exists`,
-			`"Rejoin…" on that device in the Web UI`, "circus server enroll-token create --user <email> --role daemon --replace <name>", "--name")
-	}
+	// A plain join under the name from another machine is refused,
+	// pointing to a rejoin link.
+	refused(connect.CodeAlreadyExists, store.KindDevice, "DESK", "other", "", `a daemon named "desk" already exists`,
+		`"Rejoin…" on that device in the Web UI`, "circus server enroll-token create --user <email> --role daemon --replace <name>", "--name")
+	// A plain join from this machine is refused while its identity of the
+	// role is connected: from the same host boot (or an unknown one, as the
+	// daemon's Hello reports none) it still runs; from another boot the
+	// machine id is duplicated.
+	refused(connect.CodeFailedPrecondition, store.KindDevice, "", "m", "", `daemon "desk" (`+dev.GetPrincipalId()+") is connected from this machine now", "Stop it first")
+	hostBoot = "boot-a"
+	refused(connect.CodeFailedPrecondition, store.KindWorker, "", "m", "", `worker "desk" (`+wrk.GetPrincipalId()+") is connected from this machine now", "Stop it first")
+	hostBoot = "boot-b"
+	refused(connect.CodeFailedPrecondition, store.KindWorker, "", "m", "", "another machine with the same machine id",
+		"systemd-machine-id-setup", "CIRCUS_MACHINE_ID")
+	hostBoot = ""
 	// A rejoin while online: refused, naming the identity and what to do.
 	refused(connect.CodeFailedPrecondition, store.KindDevice, "", "m", dev.GetPrincipalId(),
 		`daemon "desk" (`+dev.GetPrincipalId()+") is connected now", "Stop it (or delete it)")
@@ -185,7 +200,8 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 			t.Fatalf("log lacks %s:\n%s", want, logs.String())
 		}
 	}
-	if !strings.Contains(logs.String(), `"reason":"rejoin target online"`) || !strings.Contains(logs.String(), `"reason":"name taken"`) {
+	if !strings.Contains(logs.String(), `"reason":"rejoin target online"`) || !strings.Contains(logs.String(), `"reason":"name taken"`) ||
+		!strings.Contains(logs.String(), `"reason":"duplicate machine id"`) || !strings.Contains(logs.String(), `"reason":"this machine's identity is running"`) {
 		t.Fatalf("log lacks the refusals:\n%s", logs.String())
 	}
 	// The replaced credential is cut like a revoked one: its link upgrade is
@@ -222,7 +238,19 @@ func TestEnrollRejoinFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitOnline(store.KindWorker, wrk.GetPrincipalId(), false)
-	if r := mustEnroll(store.KindWorker, "Desk", "m", wrk.GetPrincipalId()).GetReplaced(); r.GetPrincipalId() != wrk.GetPrincipalId() {
+	rejoined := mustEnroll(store.KindWorker, "Desk", "m", wrk.GetPrincipalId())
+	if r := rejoined.GetReplaced(); r.GetPrincipalId() != wrk.GetPrincipalId() {
 		t.Fatalf("worker replaced = %v", r)
 	}
+	// A plain join from the same machine replaces its offline identity of
+	// the role and takes its name, as `circus join` reports.
+	again := mustEnroll(store.KindWorker, "", "m")
+	if r := again.GetReplaced(); r.GetPrincipalId() != rejoined.GetPrincipalId() || r.GetName() != "desk" || again.GetName() != "desk" {
+		t.Fatalf("plain join replaced = %v, name %q", r, again.GetName())
+	}
+	// A rejoin link replaces only its target: from a machine that already
+	// has another worker it is refused, naming that worker.
+	far := mustEnroll(store.KindWorker, "far", "far-machine")
+	refused(connect.CodeFailedPrecondition, store.KindWorker, "", "m", far.GetPrincipalId(),
+		`this machine is already worker "desk" (`+again.GetPrincipalId()+")", "Delete that worker in the Web UI")
 }

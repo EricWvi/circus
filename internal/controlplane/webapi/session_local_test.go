@@ -25,6 +25,7 @@ type localWorker struct {
 	deleted     bool
 	revoked     bool
 	other       bool // a worker of another user
+	hostBoot    string
 }
 
 // addWorker creates w, with a credential, as a worker of the super user
@@ -83,7 +84,7 @@ func localPlacementHarness(t *testing.T) (*harness, *client, *sessions.Service) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.Scheduler = scheduler
+		cfg.Scheduler, cfg.Hosts = scheduler, scheduler.Hosts
 		t.Cleanup(func() {
 			if err := scheduler.Close(context.Background()); err != nil {
 				t.Error(err)
@@ -95,7 +96,8 @@ func localPlacementHarness(t *testing.T) (*harness, *client, *sessions.Service) 
 
 func attachPlacementWorker(t *testing.T, scheduler *sessions.Service, userID string, w localWorker) *sessions.Conn {
 	t.Helper()
-	c, err := scheduler.Connect(t.Context(), sessions.ConnInfo{WorkerID: w.id, UserID: userID, BootID: uuid.Must(uuid.NewV7()).String()})
+	c, err := scheduler.Connect(t.Context(), sessions.ConnInfo{WorkerID: w.id, UserID: userID, BootID: uuid.Must(uuid.NewV7()).String(),
+		MachineID: w.machine, HostBootID: w.hostBoot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +113,8 @@ func attachPlacementWorker(t *testing.T, scheduler *sessions.Service, userID str
 }
 
 // TestCreateSessionLocalMode covers explicit pins and model-aware placement
-// on the device's machine.
+// on the device's machine. A pin is local by the scheduler's rule: on the
+// device's machine (the worker may be offline), not duplicated.
 func TestCreateSessionLocalMode(t *testing.T) {
 	// The device d1 is on machine m-d1.
 	const here, elsewhere = "m-d1", "m-far"
@@ -140,24 +143,12 @@ func TestCreateSessionLocalMode(t *testing.T) {
 		{name: "deleted worker", workers: []localWorker{{id: "w1", machine: here, deleted: true}}},
 		{name: "revoked worker", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true, revoked: true}}},
 		{name: "worker of another user", workers: []localWorker{{id: "w1", machine: here, other: true}}},
-		{name: "several candidates", workers: []localWorker{
-			{id: "w-never", machine: here},
-			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
-			{id: "w-b", machine: here, connectedAt: 200, installed: true, provider: true},
-			{id: "w-a", machine: here, connectedAt: 200, installed: true, provider: true},
-			{id: "w-far", machine: elsewhere, connectedAt: 300},
-			{id: "w-gone", machine: here, connectedAt: 300, deleted: true},
-		}, want: true},
-		{name: "only the older worker offers the model", workers: []localWorker{
-			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
-			{id: "w-new", machine: here, connectedAt: 200, installed: true, provider: true},
-		}, otherModel: "w-new", want: true},
-		{name: "only the older worker runs the agent", workers: []localWorker{
-			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
-			{id: "w-new", machine: here, connectedAt: 200, provider: true},
-		}, want: true},
-		{name: "explicit pin on the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: here, connectedAt: 500}},
+		{name: "explicit pin on the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: elsewhere, connectedAt: 500}},
 			pin: "w1", wantPin: "w1", want: true},
+		{name: "explicit pin on a duplicated machine", workers: []localWorker{
+			{id: "w1", machine: here, connectedAt: 500, hostBoot: "hb-1"},
+			{id: "w2", machine: here, connectedAt: 500, hostBoot: "hb-2"},
+		}, pin: "w1", wantPin: "w1"},
 		{name: "explicit pin off the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: elsewhere}},
 			pin: "w2", wantPin: "w2"},
 		{name: "explicit pin to a deleted worker", workers: []localWorker{{id: "w1", machine: here, deleted: true}},

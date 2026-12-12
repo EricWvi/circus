@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -121,7 +122,14 @@ type fixture struct {
 	jobStops []string // StopJobs calls
 	boots    map[string]string
 	cfg      sessions.Config
-	mu       sync.Mutex
+	// hostBoots are the host boot ids the workers' links report, by
+	// worker index ("" unknown).
+	hostBoots map[int]string
+	mu        sync.Mutex
+	// deviceBoot is the host boot id the device's daemon reports ("" unknown),
+	// clones other daemon links on its machine id (a cloned machine); f.mu.
+	deviceBoot string
+	clones     []sessions.Host
 	// links counts the worker link requests the server is serving.
 	links atomic.Int64
 }
@@ -152,7 +160,7 @@ func newFixtureWith(t *testing.T, withProvider bool, opts ...option) *fixture {
 	st, err := sqlite.Open(ctx, sqlitetest.Path(t), sqlite.Options{})
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	f := &fixture{t: t, st: st, clk: clock.New(), bus: &bus{durable: map[string]uint64{}}}
+	f := &fixture{t: t, st: st, clk: clock.New(), bus: &bus{durable: map[string]uint64{}}, hostBoots: map[int]string{}}
 	now := f.clk.Now()
 	f.user = store.User{ID: "owner", Email: "owner@example.com", Role: store.RoleUser, CreatedAt: now.UnixMilli()}
 	must(t, st.CreateUser(ctx, f.user))
@@ -181,7 +189,21 @@ func newFixtureWith(t *testing.T, withProvider bool, opts ...option) *fixture {
 			f.jobStops = append(f.jobStops, id)
 			return nil
 		},
-		Online: func(context.Context, string) (map[string]bool, error) { return map[string]bool{f.device.ID: true}, nil }}
+		Online: func(context.Context, string) (map[string]bool, error) { return map[string]bool{f.device.ID: true}, nil },
+		// The device's daemon is connected, from an unknown host boot,
+		// while DeviceAttached (when a test sets it) says so.
+		DeviceHosts: func(userID string) []sessions.Host {
+			if userID != f.user.ID {
+				return nil
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			out := slices.Clone(f.clones)
+			if f.cfg.DeviceAttached == nil || f.cfg.DeviceAttached(f.device.ID) {
+				out = append(out, sessions.Host{ID: f.device.ID, MachineID: f.device.MachineID, HostBootID: f.deviceBoot})
+			}
+			return out
+		}}
 	for _, o := range opts {
 		o(&cfg)
 	}
@@ -277,7 +299,8 @@ func (f *fixture) tryDial(i int, label string) (*workerclient.Client, error) {
 // registers the connection.
 func (f *fixture) dialWelcomed(i int, label string) (*workerclient.Client, error) {
 	f.t.Helper()
-	c, err := workerclient.Dial(wait.Ctx(f.t), workerclient.Options{URL: f.srv.URL, Token: f.workers[i].Token, PrincipalID: f.workers[i].Identity.ID, BootID: f.boot(label)})
+	c, err := workerclient.Dial(wait.Ctx(f.t), workerclient.Options{URL: f.srv.URL, Token: f.workers[i].Token, PrincipalID: f.workers[i].Identity.ID, BootID: f.boot(label),
+		HostBootID: f.hostBoots[i]})
 	if err != nil {
 		return nil, err
 	}
@@ -547,4 +570,13 @@ func noOffer(t *testing.T, ev workerclient.Events) {
 			t.Fatalf("unexpected offer %v", e)
 		}
 	}
+}
+
+// deviceHosts sets the host boot id the device's daemon reports and the
+// other daemon links on its machine id; the caller tells the scheduler
+// (DeviceLinksChanged) when it should notice.
+func (f *fixture) deviceHosts(boot string, clones ...sessions.Host) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deviceBoot, f.clones = boot, clones
 }

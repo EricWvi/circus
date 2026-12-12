@@ -360,22 +360,7 @@ func daemonCall(in io.Reader, out io.Writer, tools []daemon.Tool, wait bool) err
 func daemonRun(path string, service bool, errOut io.Writer) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	mode := daemonlock.Foreground
-	if service {
-		mode = daemonlock.Service
-	}
-	lock, err := acquireDaemonLock(ctx, mode)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		if service {
-			return logServiceExit(errOut, err)
-		}
-		return err
-	}
-	defer lock.Close()
-
+	var err error
 	if path == "" {
 		path, err = credfile.Path(credfile.RoleDaemon)
 	}
@@ -392,6 +377,23 @@ func daemonRun(path string, service bool, errOut io.Writer) error {
 		}
 		return err
 	}
+	// One daemon per OS user and control plane (daemonlock), taken before
+	// anything touches the daemon's state.
+	mode := daemonlock.Foreground
+	if service {
+		mode = daemonlock.Service
+	}
+	lock, err := acquireDaemonLock(ctx, file.ControlPlaneURL, mode)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if service {
+			return logServiceExit(errOut, err)
+		}
+		return err
+	}
+	defer lock.Close()
 	state, err := circushome.DaemonState("")
 	if err != nil {
 		if service {
@@ -490,11 +492,11 @@ func reportRevokedCredential(role credfile.Role, path string, outcome userservic
 	}
 }
 
-func acquireDaemonLock(ctx context.Context, mode daemonlock.Mode) (*daemonlock.Lock, error) {
+func acquireDaemonLock(ctx context.Context, controlPlaneURL string, mode daemonlock.Mode) (*daemonlock.Lock, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for {
-		lock, err := daemonlock.Acquire(mode)
+		lock, err := daemonlock.Acquire(controlPlaneURL, mode)
 		var held *daemonlock.HeldError
 		if mode != daemonlock.Service || !errors.As(err, &held) || held.Mode != daemonlock.Service {
 			return lock, err

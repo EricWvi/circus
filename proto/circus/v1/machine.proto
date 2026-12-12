@@ -206,6 +206,13 @@ message Device {
   // listen mode. dial_detail is the error text for the user (may be empty).
   DialProblem dial_problem = 13;
   string dial_detail = 14;
+  // The OS user of the most recent Hello or enrollment, display only; the
+  // Web titles a machine "<os_user>@<hostname>". May be empty.
+  string os_user = 15;
+  // Two live roles of the user report this machine_key with different
+  // host boot ids (a cloned machine id): no worker counts as local to a
+  // device on it until one of them regenerates its machine id.
+  bool machine_duplicate = 16;
 }
 message ListDevicesRequest {}
 message ListDevicesResponse {
@@ -224,9 +231,12 @@ message Worker {
   string hostname = 7;
   // Worker client version.
   string version = 8;
-  // Names of the user's devices on the same machine: sessions in their
-  // locations may run in local mode on this worker (or on another worker
-  // on the same machine).
+  // Names of the user's devices on this worker's machine (the device's
+  // machine_id is that of its live connection while it is online, else the
+  // stored one): sessions in their locations may run in local mode on this
+  // worker, the only one of the user on that machine. The local match
+  // without requiring this worker to be connected. Empty while
+  // machine_duplicate is set.
   repeated string local_devices = 9;
   // The integrator grant: the worker's credential may merge Ledger and
   // memory changesets that do not fast-forward and discard changesets
@@ -246,6 +256,13 @@ message Worker {
   string dial_address = 15;
   DialProblem dial_problem = 16;
   string dial_detail = 17;
+  // The OS user of the most recent Hello or enrollment, display only; the
+  // Web titles a machine "<os_user>@<hostname>". May be empty.
+  string os_user = 18;
+  // Two live roles of the user report this machine_key with different
+  // host boot ids (a cloned machine id): no worker counts as local to a
+  // device on it until one of them regenerates its machine id.
+  bool machine_duplicate = 19;
 }
 message ListWorkersRequest {}
 

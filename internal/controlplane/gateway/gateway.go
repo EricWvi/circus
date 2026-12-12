@@ -60,7 +60,12 @@ func (e *PoolError) Error() string {
 type Connection struct {
 	Target             Target
 	UserID, DeviceName string
-	Ready              bool // false until reconnect synchronization is enqueued
+	// MachineID is the machine the link runs on (its Hello's, else the
+	// enrolled one; at most store.MaxMachineIDBytes) and HostBootID the
+	// host boot id its Hello reported ("" unknown; at most
+	// auth.MaxHostBootIDLen).
+	MachineID, HostBootID string
+	Ready                 bool // false until reconnect synchronization is enqueued
 }
 
 // Registry locates daemon links. Methods are concurrency-safe and replacements
@@ -87,7 +92,8 @@ type Registry interface {
 type RegistryStats struct{ Connections int }
 
 // NewRegistry constructs the process-local registry with 1-256 entries. Each
-// entry retains at most six 128-byte strings plus fixed map/record overhead.
+// entry retains at most six 128-byte strings, a machine id and a host boot id
+// plus fixed map/record overhead.
 func NewRegistry(maxConnections int) (Registry, error) {
 	if maxConnections < 1 || maxConnections > 256 {
 		return nil, fmt.Errorf("gateway: invalid registry limit")
@@ -143,6 +149,10 @@ type Handler interface {
 	RawFile(ctx context.Context, userID, deviceID string, req *circusv1.RawFileRequest) (*circusv1.RawFileResult, error)
 	// Supports reads the current live connection and its Hello features.
 	Supports(deviceID, feature string) (online, supported bool)
+	// Links returns every registered daemon link of the user that has not
+	// been released yet, superseded ones included (a cloned credential
+	// runs two daemons of one device), for the duplicate-machine check.
+	Links(userID string) []Connection
 	// Query sends an ephemeral device query on the current connection.
 	Query(ctx context.Context, deviceID string, q *circusv1.DeviceQuery) (*circusv1.DeviceQueryResult, error)
 	// UpdateMachine sends u on the device's current ready connection. It

@@ -80,8 +80,11 @@ dials the machine instead (`internal/controlplane/machinedial`,
 
 ### Local mode
 
-Claude Code and Codex run local sessions on workers on the default
-device's machine, where their native tools run directly. Remote Claude
+Claude Code and Codex run local sessions on the worker local to the
+default device, where their native tools run directly. Each OS user,
+container and `CIRCUS_INSTANCE` is a machine of its own, so a device has
+at most one local worker; a local session waits for it rather than move
+to another worker. Remote Claude
 Code runs file and shell tools through the daemon link. Remote Codex
 reaches the device's native execution server through a tunnel over both
 links. The daemon prepares workspaces, moves Library files, keeps
@@ -158,8 +161,8 @@ sequenceDiagram
    with `WatchSession`, which replays durable events after a sequence
    number and then streams live ones.
 2. **Scheduling.** A session with pending work and no live lease is
-   offered (**Offer**) to an eligible attached worker with room. Local
-   sessions are limited to their device's machine. An explicit pin limits
+   offered (**Offer**) to an eligible attached worker with room. A local
+   session is offered only to the worker local to its device. An explicit pin limits
    a Claude Code main session to one worker. The worker acquires the **lease**, which
    carries a new **epoch**. Every later session operation names that
    epoch and passes the **fence**.
@@ -242,16 +245,23 @@ The control plane chooses local or remote once for a main session or
 agent. It considers connected workers whose installed agent and current
 provider support the model and effort, with readable credentials and any
 required ChatGPT login on its bound worker. Worker and provider capacity
-do not affect the choice. A local candidate is healthy when its provider
+do not affect the choice. A candidate is healthy when its provider
 has quota and the highest applicable utilization is at most 80%, ignoring
 windows that reset in less than 30 minutes. Past resets count as zero.
-If there are healthy local candidates, normal quota and load ranking
-chooses among them. Otherwise it ranks all candidates with quota together
-and uses the chosen worker's location. Remote candidates require the
+If the worker local to the device is a healthy candidate, the session is
+local. Otherwise it ranks all candidates with quota together by the normal
+quota and load order and uses the chosen worker's location. Remote candidates require the
 device to be online. When every candidate is quota-excluded, the new
-session waits in local mode if there is a local candidate, and in remote
-mode otherwise. An explicit Claude Code pin sets the mode according to the
-pinned worker's machine.
+session waits in local mode if the local worker is a candidate, and in
+remote mode otherwise. An explicit Claude Code pin makes the session local
+exactly when the pinned worker is local to the device.
+
+A worker is local to a device while the worker is connected, both share
+the machine id (the device's live link's while it is online, else the one
+its identity stores; a local session does not need the daemon), the
+machine is not duplicated and, with the device online, their host boot ids
+match or one is unknown. A local session whose worker is offline or not
+local queues with `worker_offline`.
 
 Sessions are offered to an eligible worker with a provider that offers
 their model and has room. Applying quota windows can exclude a provider
@@ -266,11 +276,11 @@ leases back (`ReleaseIdle`). Code: `internal/controlplane/sessions`
 ["Providers and the launch environment"](wire.md#providers-and-the-launch-environment).
 
 Unpinned Claude Code sessions can use prompt cache affinity with their previous
-provider. Codex sessions stick to the worker and provider of their last lease.
-The preference applies when both have room to take the session and the
-provider has no quota exclusion or applicable window above 90%. If the
-pair cannot take the session, the scheduler immediately considers the
-other candidates. A new holder can restore the rollout from the session
+provider. A Codex session prefers the worker and provider of its last lease,
+then the same provider on any worker, then the ordinary ranking. A
+preference applies only among workers with room to take the session, and
+not while its provider is quota-excluded or has an applicable window above
+90%. A full last worker gives way at once. A new holder can restore the rollout from the session
 transcript. ChatGPT providers retain their worker binding.
 
 ### Codex settings and approvals
@@ -404,14 +414,14 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/daemon/toolcontext/` | Execution timer signal shared by dispatcher and tools |
 | `internal/daemon/workspace/` | Workspace preparation and removal on the device |
 | `internal/daemon/workspace/library/` | Library transfers on the session's device |
-| `internal/daemonlock/` | One daemon process per state directory |
 | `internal/ledger/` | Ledger and memory Git repositories and the Ledger SQLite index |
 | `internal/ledger/snapshot/` | Plain-directory copies of a ledger and change detection |
 | `internal/auth/` | Machine credentials, password and OIDC human login, setup tokens and browser sessions |
 | `internal/config/` | Strict server YAML configuration and OIDC secret override |
 | `internal/circushome/` | `CIRCUS_HOME` resolution of the CLI's local directories |
 | `internal/credfile/` | Local credential files written by `circus join` |
-| `internal/machineid/` | Machine identity reported at enrollment |
+| `internal/machineid/` | Machine facts reported at enrollment and in Hello: machine id, host boot id, OS user, `CIRCUS_INSTANCE` |
+| `internal/daemonlock/` | The daemon's single-instance lock (the worker's: `worker/src/instance-lock.ts`) |
 | `internal/machinelistener/` | The machine side of listen-mode links |
 | `internal/identifier/` | Wire grammar for call, session and agent IDs |
 | `internal/loopback/` | The shared loopback-only plaintext rule and HTTP client |

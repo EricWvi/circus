@@ -20,6 +20,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/credfile"
+	"github.com/EricWvi/circus/internal/machineid"
 	"github.com/EricWvi/circus/internal/wire"
 	"golang.org/x/net/netutil"
 )
@@ -75,7 +76,8 @@ func Run(ctx context.Context, opts Options, ln net.Listener) (credfile.File, err
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	l := &listener{opts: opts, role: role, file: opts.Credential, ctx: ctx, cancel: cancel,
-		facts: &pb.PairResponse{Hostname: hostname, MachineId: opts.MachineID, Os: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: opts.ClientVersion}}
+		facts: &pb.PairResponse{Hostname: hostname, MachineId: opts.MachineID, Os: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: opts.ClientVersion,
+			OsUser: machineid.OSUser(), HostBootId: machineid.HostBootID()}}
 	srv := &http.Server{Handler: l.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	done := make(chan error, 1)

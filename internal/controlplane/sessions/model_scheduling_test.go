@@ -115,20 +115,15 @@ func TestCacheProviderAffinity(t *testing.T) {
 		name    string
 		full    bool
 		expired bool
-		local   bool
 		want    int
 	}{
 		{name: "valid cache prefers busier provider"},
-		{name: "unpinned local session keeps cache affinity", local: true},
 		{name: "full affinity provider falls back without reclaim", full: true, want: 1},
 		{name: "expired cache uses least loaded provider", expired: true, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			first, second := 0, 1
-			if tc.local {
-				first, second = f.localWorker("first"), f.localWorker("second")
-			}
 			capacity := 2
 			if tc.full {
 				capacity = 1
@@ -144,11 +139,7 @@ func TestCacheProviderAffinity(t *testing.T) {
 			clients := []*wc.Client{c0, c1}
 			events := []wc.Events{ev0, f.attach(c1, 2)}
 
-			if tc.local {
-				f.localSession("cached", -1)
-			} else {
-				f.session("cached", -1)
-			}
+			f.session("cached", -1)
 			expires := ms(f) + 60_000
 			if tc.expired {
 				expires = ms(f)

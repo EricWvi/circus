@@ -134,7 +134,7 @@ func TestSessionRemoval(t *testing.T) {
 		worker := h.worker.PrincipalID
 		providertest.Report(s.ctx, t, h.st, h.user(), h.worker.PrincipalID, h.providerID, providertest.Model)
 		lease, err := h.st.AcquireLease(s.ctx, store.LeaseRequest{
-			SessionID: s.id, WorkerID: worker, BootID: "holder", ConnID: "old-connection", Now: now, ExpiresAt: now + 60_000,
+			SessionID: s.id, WorkerID: worker, BootID: "holder", ConnID: "old-connection", Now: now, ExpiresAt: now + 60_000, Local: true,
 		})
 		must(t, err)
 		deleteSession(t, s)

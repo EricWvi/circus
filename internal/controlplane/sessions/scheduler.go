@@ -1136,8 +1136,12 @@ func (s *Service) requeue(id string, rs reasonSet, interrupt int64) {
 // store for one evaluation; the worker's choice of provider for each
 // agent comes from its agent view (agentProvider).
 type gate struct {
-	storageFull  bool
-	localWorkers map[string]bool
+	storageFull bool
+	// hosts is set for a local session: the user's live links, taken
+	// before the read, which say whether a worker is local to the
+	// session's device (placeable).
+	hosts  *Hosts
+	device Device
 	// providers are the user's providers by id.
 	providers map[string]provFacts
 	// epoch is provEpoch before the read: a provider lease that ended or a
@@ -1187,29 +1191,48 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 		return g, err
 	}
 	g.providers = s.providerFacts(sess.UserID, ps)
-	if sess.Local {
-		g.localWorkers, err = localWorkers(tctx, s.cfg.Store, sess.UserID, sess.DefaultDeviceID)
-	}
+	g, err = s.localGate(tctx, s.cfg.Store, g, sess)
 	return g.forModel(sess.Model, now), err
 }
 
-// localWorkers constrains a local session to workers on its device.
-func localWorkers(ctx context.Context, tx store.Ops, userID, deviceID string) (map[string]bool, error) {
-	device, err := tx.GetIdentity(ctx, store.KindDevice, deviceID)
+// localGate constrains g to the worker local to a local session's device
+// (Hosts.Local); s.mu not held. A remote session takes any worker.
+func (s *Service) localGate(ctx context.Context, tx store.Ops, g gate, sess store.Session) (gate, error) {
+	if !sess.Local {
+		return g, nil
+	}
+	d, err := localDevice(ctx, tx, sess.DefaultDeviceID)
 	if err != nil {
-		return nil, err
+		return g, err
 	}
-	out := make(map[string]bool)
-	if device.MachineID != "" {
-		workers, err := tx.ListMachineWorkers(ctx, userID, device.MachineID)
-		if err != nil {
-			return nil, err
-		}
-		for _, w := range workers {
-			out[w.ID] = true
-		}
+	h := s.Hosts(sess.UserID)
+	g.hosts, g.device = &h, d
+	return g, nil
+}
+
+// localDevice reads device deviceID for the local match: the machine id
+// its identity has stored, deleted or not ("" when there is no row). A
+// device replaced by a rejoin on the same machine is deleted, and its
+// local sessions keep running on that machine's worker: local mode does
+// not use the daemon.
+func localDevice(ctx context.Context, tx store.Ops, deviceID string) (Device, error) {
+	d := Device{ID: deviceID}
+	id, err := tx.GetIdentity(ctx, store.KindDevice, deviceID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return d, nil
+	case err != nil:
+		return d, err
 	}
-	return out, nil
+	d.MachineID = id.MachineID
+	return d, nil
+}
+
+// placeable reports whether the gate's session may run on worker as far
+// as its mode goes: a remote session on any worker, a local one only on
+// the worker local to its device.
+func (g gate) placeable(worker string) bool {
+	return g.hosts == nil || g.hosts.Local(worker, g.device)
 }
 
 func (g gate) forModel(model string, now int64) gate {
@@ -1400,17 +1423,21 @@ func (s *Service) pick(sess store.Session, g gate, e *entry, now int64) placemen
 	if !s.deviceAvailable(sess) {
 		return placement{reason: circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE}
 	}
+	// Stickiness: a Codex session prefers its last (provider, worker)
+	// pair, then its last provider on any worker; a Claude Code session
+	// with a live cache prefers the cache's provider. None while that
+	// provider is excluded or its tightest window is above 90%. Only
+	// connections with an offer slot are ranked, so a full last worker
+	// gives way at once.
 	var preferred affinity
 	switch {
 	case sess.Agent == store.AgentCodex:
-		if sess.LastLeaseWorkerID != "" {
-			preferred = affinity{provider: sess.LastLeaseProviderID, worker: sess.LastLeaseWorkerID}
-		}
+		preferred = affinity{provider: sess.LastLeaseProviderID, worker: sess.LastLeaseWorkerID}
 	case sess.PinnedWorkerID == "" && now < sess.Cache.ExpiresAt:
 		preferred.provider = sess.Cache.ProviderID
 	}
 	quota := g.providers[preferred.provider].quota
-	if quota.Excluded || quota.Tightest > 0.9 {
+	if preferred.provider == "" || quota.Excluded || quota.Tightest > 0.9 {
 		preferred = affinity{}
 	}
 	out := placement{reason: circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE}
@@ -1458,16 +1485,26 @@ func (s *Service) pick(sess store.Session, g gate, e *entry, now int64) placemen
 	return out
 }
 
+// affinity is the provider, and optionally the worker, a session prefers
+// (pick); empty for none.
 type affinity struct{ provider, worker string }
 
-func (a affinity) matches(c *Conn, provider string) bool {
-	return provider == a.provider && (a.worker == "" || c.workerID == a.worker)
+// level ranks connection c using provider for a: 2 on the preferred
+// worker with the preferred provider, 1 with the preferred provider
+// elsewhere, else 0.
+func (a affinity) level(c *Conn, provider string) int {
+	switch {
+	case a.provider == "" || provider != a.provider:
+		return 0
+	case a.worker != "" && c.workerID == a.worker:
+		return 2
+	}
+	return 1
 }
 
 func prefersConnection(c, best *Conn, id, bestID string, a affinity, g gate) bool {
-	preferred, bestPreferred := a.matches(c, id), a.matches(best, bestID)
-	if preferred != bestPreferred {
-		return preferred
+	if level, bestLevel := a.level(c, id), a.level(best, bestID); level != bestLevel {
+		return level > bestLevel
 	}
 	q, b := g.providers[id].quota, g.providers[bestID].quota
 	switch {
@@ -1585,7 +1622,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 
 func (s *Service) canPlace(c *Conn, sess store.Session, g gate) bool {
 	return s.attached(c) && c.userID == sess.UserID && c.runs(sess.PinnedWorkerID) &&
-		(g.localWorkers == nil || g.localWorkers[c.workerID]) &&
+		g.placeable(c.workerID) &&
 		(sess.Agent != store.AgentCodex || s.codexCurrent(c))
 }
 

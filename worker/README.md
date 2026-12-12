@@ -42,6 +42,12 @@ own credential, Claude Code installs and config under
 task web:dev:real-worker USER_EMAIL=<email>
 ```
 
+Only one worker runs per OS user and control plane (it holds a lock under
+the OS user's home, see [docs/getting-started.md](../docs/getting-started.md#one-daemon-and-one-worker-per-os-user)).
+`task web:dev:real-worker-2 USER_EMAIL=<email>` runs a second one beside it,
+under `.tmp/dev-real-worker-2` with `CIRCUS_INSTANCE=dev2`, which makes it a
+machine of its own.
+
 For Web UI work without a model, the scripted worker
 (`task web:dev:worker`, `cmd/circus-fakeworker`) stands in for this one;
 see [web/docs/control-plane.md](../web/docs/control-plane.md).

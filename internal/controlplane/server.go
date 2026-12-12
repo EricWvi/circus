@@ -416,7 +416,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, AgentSessionDeleting: s.agentLinks.SessionDeleting, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
 		ScanNativeMemory: s.scanNativeMemory,
-		Workers:          s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityOnline})
+		Workers:          s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityPresence, Hosts: s.sessions.Hosts})
 	if err != nil {
 		libraryOwned = true // Shutdown releases the backend.
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)

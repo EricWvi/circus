@@ -5,12 +5,19 @@ export interface Machine {
   /** The roles' shared `machineKey`. */
   key: string
   /**
-   * The machine's name: the hostname the roles reported, the most current
-   * role's first (see `byCurrency`), else that role's name.
+   * The machine's title: `user@host`, where `host` is the hostname the
+   * roles reported, the most current role's first (see `byCurrency`), and
+   * `user` the OS user, likewise; the hostname alone without a user name.
+   * Without a hostname, the most current role's name. Two machines may have
+   * the same title (two instances of one OS user on one computer).
    */
   name: string
+  /** The machine's title without the user: its hostname, or the role's name standing in for it. */
+  host: string
   /** "linux/amd64", or whichever half is known, from the most current role that reported either; may be empty. */
   platform: string
+  /** One of its roles reports two running computers with its machine id. */
+  duplicate: boolean
   /** In the order given (by name). */
   devices: Device[]
   workers: Worker[]
@@ -39,7 +46,7 @@ function byCurrency(devices: Device[], workers: Worker[]): Role[] {
 
 /**
  * Groups devices and workers by machine (their `machineKey`), ordered by
- * the machines' names, ignoring case.
+ * the machines' titles (`name`), ignoring case.
  */
 export function groupMachines(devices: Device[], workers: Worker[]): Machine[] {
   const byKey = new Map<string, { devices: Device[]; workers: Worker[] }>()
@@ -53,10 +60,14 @@ export function groupMachines(devices: Device[], workers: Worker[]): Machine[] {
   const machines = [...byKey].map(([key, m]): Machine => {
     const roles = byCurrency(m.devices, m.workers)
     const reported = roles.find((r) => r.os || r.arch)
+    const hostname = roles.find((r) => r.hostname)?.hostname
+    const user = roles.find((r) => r.osUser)?.osUser
     return {
       key,
-      name: roles.find((r) => r.hostname)?.hostname ?? roles[0].name,
+      name: hostname ? (user ? `${user}@${hostname}` : hostname) : roles[0].name,
+      host: hostname ?? roles[0].name,
       platform: reported ? [reported.os, reported.arch].filter(Boolean).join("/") : "",
+      duplicate: roles.some((r) => r.machineDuplicate),
       ...m,
     }
   })

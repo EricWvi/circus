@@ -66,27 +66,85 @@ device (`circus call --device`, `revoke`, the Web UI) finds it in any case.
 
 ### Rejoining
 
-A join under a taken name is refused, whichever machine holds it: choose
-another `--name`. To join a machine again as one of your devices or
-workers (a reinstall, a lost credential, another `CIRCUS_HOME`), rejoin
-instead:
+Joining a machine again (a reinstall, a lost credential, another
+`CIRCUS_HOME`) replaces its earlier identity of that role: `circus join`
+with any link revokes your device or worker of the same role and machine
+id (see [Machine identity](#machine-identity)) exactly as deleting it would
+(see [devices.md](devices.md#deleting-and-revoking)), and without `--name`
+the new identity takes its name; `circus join` prints `Replaced this
+machine's earlier daemon "desk" (<id>).` A credential file of the same
+control plane is replaced without `--force`; one of another control plane
+(or of listen mode) still needs `--force`. The join is refused while the
+earlier identity is online:
+
+- from the same boot of this machine, it is still running: stop it
+  (`circus daemon stop`, `circus worker stop`, or the foreground process)
+  first;
+- from another machine with the same machine id, the machine id is
+  duplicated (a cloned VM or image): regenerate it on one of them, or set
+  `CIRCUS_MACHINE_ID` (see [Cloned machines](#cloned-machines)).
+
+A join under a name another machine holds is refused: choose another
+`--name`. To take over a device or worker of another machine or OS user,
+rejoin it instead:
 
 - In the Web UI, **Rejoin…** in the row's menu of an offline device or
-  worker opens the add dialog for that one role, with its name fixed. Its
-  command runs `circus join --force` (the machine still holds the old
-  credential of that role).
+  worker opens the add dialog for that one role, with its name fixed.
 - An administrator can issue the same link with `circus server
   enroll-token create --user <email> --role daemon --replace <name>` (or
   `--role worker`; not `both`).
 
-Joining with a rejoin link replaces that device or worker in one
-transaction: it is revoked exactly as deleting it would (see
-[devices.md](devices.md#deleting-and-revoking)), and the new identity takes
-its name; `circus join` prints `Replaced this machine's earlier daemon
-"desk" (<id>).` The join is refused while the old one is online (stop it,
-or delete it, first), when it was deleted since the link was issued, and
-when the join passes another `--name`. Nothing the machine reports (its
-machine id, its host name) decides what is replaced: only the link does.
+Joining with a rejoin link replaces only that device or worker, wherever it
+ran, in one transaction, and the new identity takes its name. It is refused
+while the linked one is online, when it was deleted since the link was
+issued, when the join passes another `--name`, and when this machine
+already has another device or worker of that role: delete that one in the
+Web UI first, or join with an ordinary link, which replaces it.
+
+### Machine identity
+
+A *machine* is one OS user on one OS installation: its machine id is a hash
+of the OS machine id (`/etc/machine-id`, macOS's platform UUID), the numeric
+user id, the container's host name when it runs in a container
+(`/.dockerenv` or `/run/.containerenv`), and `CIRCUS_INSTANCE` when that is
+set. The daemon and the worker of a machine report the same id, which makes
+the worker *local* to the device: it may run local-mode sessions on it.
+Two OS users on one computer, and every container, are separate machines.
+
+### One daemon and one worker per OS user
+
+Each OS user runs at most one daemon and one worker per control plane. Both
+hold a lock under the OS user's home as the passwd database records it
+(`~/.local/state/circus/locks`), whatever `HOME`, `CIRCUS_HOME` or
+`XDG_*` say; a second one refuses to start and names the running one's
+process. A daemon or worker for another control plane runs beside it.
+`CIRCUS_INSTANCE` (letters, digits, `-` and `_`, at most 32 bytes) is a
+development setting: each value is a machine of its own, with its own lock
+(see [development.md](development.md)).
+
+### Cloned machines
+
+A VM or image cloned from another keeps its `/etc/machine-id`, so both
+report one machine id. While both are online the control plane flags the
+machine as duplicated: no worker on it counts as local to a device, and the
+Web UI says so on its card. Joining a clone while the original's identity is
+online is refused. Give each clone its own machine id:
+
+```sh
+sudo rm /etc/machine-id && sudo systemd-machine-id-setup
+```
+
+and restart circus there. Where the machine id cannot be changed, set
+`CIRCUS_MACHINE_ID` to a value of its own (at most 256 bytes) for the
+daemon and the worker, and for `circus join`; it replaces the OS machine
+id in the hash. Templates should clear `/etc/machine-id` before they are
+cloned.
+
+An installed service keeps the `CIRCUS_MACHINE_ID` and `CIRCUS_INSTANCE` of
+the shell that installed it. When `circus join` runs with other values, it
+saves the credential but does not restart the service, which would report
+the old machine id: it tells you to reinstall the service (`circus daemon
+install`, `circus worker install`) from that shell.
 
 On a both-role link each role is enrolled on its own. When the daemon joins
 and the worker does not, `circus join` says how to enroll the worker alone:

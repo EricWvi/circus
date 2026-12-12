@@ -22,7 +22,7 @@ beforeEach(() => {
   saved = { ...process.env };
   dir = mkdtempSync(join(tmpdir(), "circus-run-revoked-"));
   for (const key of Object.keys(process.env)) {
-    if (key.startsWith("CIRCUS_") || key.startsWith("XDG_")) delete process.env[key];
+    if ((key.startsWith("CIRCUS_") && key !== "CIRCUS_TEST_LOCK_HOME") || key.startsWith("XDG_")) delete process.env[key];
   }
   process.env.CIRCUS_HOME = join(dir, "home");
   mkdirSync(join(dir, "home", "config"), { recursive: true, mode: 0o700 });

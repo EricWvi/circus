@@ -23,6 +23,7 @@ import (
 
 	"github.com/EricWvi/circus/internal/circushome"
 	"github.com/EricWvi/circus/internal/credfile"
+	"github.com/EricWvi/circus/internal/daemonlock"
 	"github.com/EricWvi/circus/internal/selfupdate"
 	"github.com/EricWvi/circus/internal/userservice"
 )
@@ -80,8 +81,21 @@ func Install(ctx context.Context, version string, opts Options) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	if err := checkCredential(credentials); err != nil {
+	file, err := checkCredential(credentials)
+	if err != nil {
 		return Node{}, fmt.Errorf("%w: enroll this machine as a worker first with `circus join --role worker` and a link for a worker", err)
+	}
+	// A worker run in the foreground holds the single-instance lock the
+	// service's worker would need; a running service's worker is restarted.
+	holder, err := daemonlock.WorkerHolder(file.ControlPlaneURL)
+	if err != nil {
+		return Node{}, fmt.Errorf("check the worker lock: %w", err)
+	}
+	if holder != nil && holder.Mode != daemonlock.Service {
+		if holder.Mode == daemonlock.Foreground {
+			return Node{}, fmt.Errorf("stop the foreground circus worker (pid %d) first", holder.PID)
+		}
+		return Node{}, holder
 	}
 	node, err := FindNode(ctx)
 	if err != nil {
@@ -126,18 +140,18 @@ func lockStore(ctx context.Context, out io.Writer) (store, func(), error) {
 }
 
 // checkCredential checks the worker credential file at path.
-func checkCredential(path string) error {
+func checkCredential(path string) (credfile.File, error) {
 	file, err := credfile.Load(path)
 	if errors.Is(err, credfile.ErrNotFound) {
-		return fmt.Errorf("no worker credential at %s", path)
+		return file, fmt.Errorf("no worker credential at %s", path)
 	}
 	if err != nil {
-		return fmt.Errorf("the worker credential at %s is unusable: %w", path, err)
+		return file, fmt.Errorf("the worker credential at %s is unusable: %w", path, err)
 	}
 	if file.Role != credfile.RoleWorker {
-		return fmt.Errorf("%s holds %s credentials", path, file.Role)
+		return file, fmt.Errorf("%s holds %s credentials", path, file.Role)
 	}
-	return nil
+	return file, nil
 }
 
 // withPrograms sets CIRCUS_NODE, CIRCUS_BIN and the stop file in env,

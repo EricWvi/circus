@@ -50,12 +50,23 @@ export interface WireDial {
   ca?: Buffer;
 }
 
+/** The machine facts a Hello carries; see machine.ts. */
+export interface HelloMachine {
+  hostname: string;
+  machineId: string;
+  os: string;
+  arch: string;
+  osUser: string;
+  hostBootId: string;
+}
+
 type WireOptions = (WireDial | { socket: LinkSocket }) & {
   principalId: string;
   bootId: string;
   clientVersion: string;
   /** Hello.features: capabilities beyond the protocol version. */
   features?: string[];
+  machine?: HelloMachine;
 };
 
 export function welcomeLimits(welcome: Welcome, principalId: string): Limits {
@@ -142,6 +153,8 @@ export class WireConnection {
     const hello = encodeUplink(create(WorkerUplinkSchema, {
       payload: { case: "hello", value: {
         protocolVersion: 1, bootId: opts.bootId, clientVersion: opts.clientVersion, features: opts.features ?? [],
+        hostname: opts.machine?.hostname ?? "", machineId: opts.machine?.machineId ?? "", os: opts.machine?.os ?? "",
+        arch: opts.machine?.arch ?? "", osUser: opts.machine?.osUser ?? "", hostBootId: opts.machine?.hostBootId ?? "",
       } },
     }), METADATA_BYTES);
 

@@ -7,7 +7,9 @@ import { AgentManager, claudeCode, codex } from "./agents/manager.js";
 import { CodexProcesses } from "./codex/processes.js";
 import { CodexProviders } from "./codex/providers.js";
 import { CodexTunnels } from "./codex/tunnel.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, type WorkerConfig } from "./config.js";
+import { lockWorker } from "./instance-lock.js";
+import { machineFacts } from "./machine.js";
 import { TerminalLinkError, WorkerLink } from "./link/index.js";
 import { CLAUDE_CODE_PROVIDER, CODEX_PROVIDER } from "./link/hints.js";
 import { listenWorker } from "./listener.js";
@@ -40,8 +42,20 @@ function bootID(): string {
 }
 
 async function main(running: { credential?: RunningCredential }, argv: readonly string[]): Promise<void> {
-  clearStop();
   const config = loadConfig();
+  // One worker per OS user and control plane, taken before anything
+  // touches the worker's state, including the stop reason of the worker
+  // that may hold it.
+  const lock = await lockWorker(config.url, helloFeatures(argv).length > 0 ? "service" : "foreground");
+  try {
+    await locked(running, argv, config);
+  } finally {
+    lock.close();
+  }
+}
+
+async function locked(running: { credential?: RunningCredential }, argv: readonly string[], config: WorkerConfig): Promise<void> {
+  clearStop();
   running.credential = config.credential ?? { principalId: config.principalId, token: config.token };
   const log = createLogger(config.logLevel);
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
@@ -94,7 +108,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const updater = new Updater({ log, report: (id, error, signal) => late.link!.updateFailed(id, error, signal) });
   const linkOptions = {
     bootId: bootID(), clientVersion: version, log,
-    features,
+    features, machine: machineFacts(version),
     codexAccountCommand: (command: Parameters<CodexProviders["command"]>[0]) => late.codex?.command(command),
     // The account and auto-mode fields are not reported.
     attach: { maxSessions: config.maxSessions, sdkVersion: sdkVersion(), agents: () => {

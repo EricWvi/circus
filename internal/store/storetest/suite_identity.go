@@ -36,6 +36,13 @@ func testUpdateHelloMetadata(t *testing.T, b Backend) {
 			want.ClientVersion = "0.3.0"
 			update(store.HelloMetadata{ClientVersion: want.ClientVersion}, true)
 
+			// The machine id and the OS user follow the latest Hello too.
+			want.MachineID, want.OSUser = "m-new", "alice"
+			update(store.HelloMetadata{MachineID: want.MachineID, OSUser: want.OSUser}, true)
+			update(store.HelloMetadata{MachineID: want.MachineID}, false)
+			want.OSUser = "bob"
+			update(store.HelloMetadata{OSUser: want.OSUser}, true)
+
 			want.DeletedAt = t0 + 1
 			deleted, err := s.DeleteIdentity(ctx, identity.Kind, identity.ID, want.DeletedAt)
 			must(t, err)

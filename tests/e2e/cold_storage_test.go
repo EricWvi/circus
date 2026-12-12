@@ -469,7 +469,7 @@ func appendColdFixture(t *testing.T, c *coldHarness, s *sessionBrowser, subpath 
 	c.waitForMemorySnapshot(t, s.id)
 	now := time.Now().UnixMilli()
 	r, err := c.st.AcquireLease(s.ctx, store.LeaseRequest{SessionID: s.id, WorkerID: c.worker.PrincipalID, BootID: "test-boot",
-		ConnID: "test-conn", Now: now, ExpiresAt: now + 10000})
+		ConnID: "test-conn", Now: now, ExpiresAt: now + 10000, Local: true})
 	must(t, err)
 	f := store.Fence{SessionID: s.id, WorkerID: r.Lease.WorkerID, BootID: r.Lease.BootID, ConnID: r.Lease.ConnID, Epoch: r.Lease.Epoch, Now: now}
 	_, err = c.st.AppendTranscript(s.ctx, f, store.TranscriptBatch{Subpath: subpath, BatchSeq: 1, Entries: entries},

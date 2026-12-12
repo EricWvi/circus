@@ -101,10 +101,6 @@ type Ops interface {
 	SetDialAddress(ctx context.Context, kind PrincipalKind, id, address string) error
 	// SetDialProblem records a dial outcome only while the identity still uses address.
 	SetDialProblem(ctx context.Context, kind PrincipalKind, id, address string, problem int32, detail string) error
-	// ListMachineWorkers returns the user's live workers on machineID with
-	// an unrevoked credential, most recently connected first (workers that
-	// never connected count as oldest), then by id in ascending order.
-	ListMachineWorkers(ctx context.Context, userID, machineID string) ([]Identity, error)
 	// CountLiveIdentities counts the user's non-deleted identities of this kind.
 	CountLiveIdentities(ctx context.Context, kind PrincipalKind, userID string) (int, error)
 	// ListIdentitySummaries returns live identities of this kind and their

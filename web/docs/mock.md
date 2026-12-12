@@ -260,6 +260,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=fable` | Claude Max's per-model weekly windows: `model_claude_fable_5_2` (model match `claude-fable-5-2`) at 35 %, labelled with the model `cloud-runner` offers ("Fable 5.2"), and `model_` without a model match, labelled as one model's |
 | `?mock=fablereset` | As `fable`, with the Fable 5.2 window past its reset, so the providers list shows it reset |
 | `?mock=listen` | Adds `lab-nas`, an offline machine in listen mode ([Listen mode](#listen-mode)) |
+| `?mock=machines` | The demo owner's machines report their OS users, so their cards are titled `user@hostname` (palace-builder, without a hostname, keeps its name); adds `devbox-dev`, a second worker instance on devbox whose card has the same title as devbox's, and `ci-vm`, whose device and worker report the same machine id with different host boot ids, so its card warns that the machine id is duplicated |
 | `?mock=release` | Makes the server a release (`v0.2.0`) instead of a development build, for the setup commands |
 | `?mock=many` | 14 more sessions in `circus`, more than the sidebar shows ([Sessions](#sessions)) |
 | `?mock=archived` | 120 archived sessions in `palace` ([Sessions](#sessions)) |

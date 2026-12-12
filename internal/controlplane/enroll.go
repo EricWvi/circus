@@ -31,7 +31,9 @@ func KindForRole(r circusv1.Role) (store.PrincipalKind, bool) {
 // All token failures return Unauthenticated with the same message. A full
 // identity quota returns ResourceExhausted and a taken name returns
 // AlreadyExists, pointing to a rejoin link. A rejoin whose identity is
-// online, or was deleted, returns FailedPrecondition; a rejoin that names
+// online, or was deleted, returns FailedPrecondition, as does an
+// enrollment while this machine's identity of the role is connected (from
+// this host boot: still running; from another: a duplicated machine id); a rejoin that names
 // another name, like any malformed request, InvalidArgument. A busy store
 // returns Unavailable. Other errors return Internal with a fixed message,
 // with details logged on the server.
@@ -47,7 +49,7 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 	en, err := auth.Enroll(ctx, e.s.st, auth.EnrollRequest{
 		Token: m.GetOneTimeToken(), Kind: kind, Name: m.GetName(), Hostname: m.GetHostname(),
 		MachineID: m.GetMachineId(), OS: m.GetOs(), Arch: m.GetArch(), ClientVersion: m.GetClientVersion(),
-		Online: e.s.identityOnline,
+		OSUser: m.GetOsUser(), HostBootID: m.GetHostBootId(), Presence: e.s.identityPresence,
 	}, e.s.now())
 	switch {
 	case err == nil:
@@ -68,6 +70,15 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 	case errors.Is(err, auth.ErrReplaceOnline):
 		log.InfoContext(ctx, "enrollment rejected", "reason", "rejoin target online")
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s. Stop it (or delete it), then join again with this link", err))
+	case errors.Is(err, auth.ErrStillRunning):
+		log.InfoContext(ctx, "enrollment rejected", "reason", "this machine's identity is running")
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, auth.ErrMachineHasIdentity):
+		log.InfoContext(ctx, "enrollment rejected", "reason", "rejoin from a machine with another identity")
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, auth.ErrDuplicateMachine):
+		log.WarnContext(ctx, "enrollment rejected", "reason", "duplicate machine id")
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, auth.ErrReplaceGone):
 		log.InfoContext(ctx, "enrollment rejected", "reason", "rejoin target gone")
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
@@ -87,31 +98,40 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 		ControlPlaneUrl: strings.TrimRight(e.s.cfg.PublicURL, "/"),
 		Name:            en.Identity.Name,
 	}
-	if r := en.Replaced; r.ID != "" {
+	for i, r := range en.Replaced {
 		e.s.revokeTunnelIdentity(r.Kind, r.ID)
 		if r.Kind == store.KindWorker {
 			e.s.sessions.WorkerRevoked(r.ID)
 		}
 		e.s.dialer.Stop(r.Kind, r.ID)
 		log.InfoContext(ctx, "enrollment replaced identity", "kind", r.Kind, "replaced_principal_id", r.ID,
-			"replaced_name", r.Name, "user_id", r.UserID, "revoked_credentials", en.ReplacedCredentials, "principal_id", en.Identity.ID)
-		resp.Replaced = &circusv1.EnrollResponse_ReplacedIdentity{PrincipalId: r.ID, Name: r.Name}
+			"replaced_name", r.Name, "user_id", r.UserID, "principal_id", en.Identity.ID)
+		if i == 0 {
+			resp.Replaced = &circusv1.EnrollResponse_ReplacedIdentity{PrincipalId: r.ID, Name: r.Name}
+		}
 	}
 	log.InfoContext(ctx, "enrolled", "kind", en.Identity.Kind, "principal_id", en.Identity.ID,
-		"name", en.Identity.Name, "user_id", en.Identity.UserID, "credential_id", en.CredentialID)
+		"name", en.Identity.Name, "user_id", en.Identity.UserID, "credential_id", en.CredentialID, "revoked_credentials", en.ReplacedCredentials)
 	return connect.NewResponse(resp), nil
 }
 
-// identityOnline checks whether a rejoin would replace a connected identity.
-func (s *Server) identityOnline(ctx context.Context, kind store.PrincipalKind, userID, id string) (bool, error) {
+// identityPresence tells an enrollment whether an identity it would
+// replace is connected, and from which host boot. A worker counts as
+// online until its link has finished closing; a device while its daemon
+// link is ready.
+func (s *Server) identityPresence(ctx context.Context, kind store.PrincipalKind, userID, id string) (auth.Presence, error) {
 	if kind == store.KindWorker {
-		return s.sessions.WorkerLinkConnected(userID, id), nil
+		if !s.sessions.WorkerLinkConnected(userID, id) {
+			return auth.Presence{}, nil
+		}
+		host, _ := s.sessions.WorkerHost(userID, id)
+		return auth.Presence{Online: true, HostBootID: host.HostBootID}, nil
 	}
-	ids, err := s.onlineDevices(ctx, userID)
-	if err != nil {
-		return false, err
+	conn, ok, err := s.registry.Lookup(ctx, id)
+	if err != nil || !ok || !conn.Ready || conn.UserID != userID {
+		return auth.Presence{}, err
 	}
-	return ids[id], nil
+	return auth.Presence{Online: true, HostBootID: conn.HostBootID}, nil
 }
 
 // maxLogField bounds client-controlled strings in log lines.

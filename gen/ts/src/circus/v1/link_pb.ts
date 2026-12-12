@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/link.proto.
  */
 export const file_circus_v1_link: GenFile = /*@__PURE__*/
-  fileDesc("ChRjaXJjdXMvdjEvbGluay5wcm90bxIJY2lyY3VzLnYxIpwBCgVIZWxsbxIYChBwcm90b2NvbF92ZXJzaW9uGAEgASgNEg8KB2Jvb3RfaWQYAiABKAkSFgoOY2xpZW50X3ZlcnNpb24YAyABKAkSCgoCb3MYBCABKAkSDAoEYXJjaBgFIAEoCRIQCghob3N0bmFtZRgGIAEoCRISCgptYWNoaW5lX2lkGAcgASgJEhAKCGZlYXR1cmVzGAggAygJIjMKDVVwZGF0ZU1hY2hpbmUSEQoJdXBkYXRlX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiMAoMVXBkYXRlRmFpbGVkEhEKCXVwZGF0ZV9pZBgBIAEoCRINCgVlcnJvchgCIAEoCSKeAgoHV2VsY29tZRIUCgxwcmluY2lwYWxfaWQYASABKAkSEwoLaW5zdGFuY2VfaWQYAiABKAkSHQoVaGVhcnRiZWF0X2ludGVydmFsX21zGAMgASgNEhwKFGhlYXJ0YmVhdF90aW1lb3V0X21zGAQgASgNEhkKEW1heF9tZXNzYWdlX2J5dGVzGAUgASgEEhoKEm1heF9mcmFnbWVudF9ieXRlcxgGIAEoDRIaChJuZWdvdGlhdGVkX3ZlcnNpb24YByABKA0SGwoTc2VydmVyX3RpbWVfdW5peF9tcxgIIAEoAxIeChZtYXhfaW5fZmxpZ2h0X21lc3NhZ2VzGAkgASgNEhsKE21heF9pbl9mbGlnaHRfYnl0ZXMYCiABKAQi5QEKBlJlamVjdBIkCgRjb2RlGAEgASgOMhYuY2lyY3VzLnYxLlJlamVjdC5Db2RlEg8KB21lc3NhZ2UYAiABKAkSEwoLbWluX3ZlcnNpb24YAyABKA0SEwoLbWF4X3ZlcnNpb24YBCABKA0iegoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASGAoUQ09ERV9VTkFVVEhFTlRJQ0FURUQQARIQCgxDT0RFX1JFVk9LRUQQAhIcChhDT0RFX1ZFUlNJT05fVU5TVVBQT1JURUQQAxISCg5DT0RFX0JBRF9IRUxMTxAEIi4KCUhlYXJ0YmVhdBILCgNzZXEYASABKAQSFAoMc2VudF91bml4X21zGAIgASgDIl0KCEZyYWdtZW50EhIKCm1lc3NhZ2VfaWQYASABKAQSDQoFaW5kZXgYAiABKA0SDAoEbGFzdBgDIAEoCBISCgp0b3RhbF9zaXplGAQgASgEEgwKBGRhdGEYBSABKAwioQEKBkdvQXdheRIoCgZyZWFzb24YASABKA4yGC5jaXJjdXMudjEuR29Bd2F5LlJlYXNvbhIaChJyZWNvbm5lY3RfYWZ0ZXJfbXMYAiABKA0iUQoGUmVhc29uEhYKElJFQVNPTl9VTlNQRUNJRklFRBAAEhgKFFJFQVNPTl9TSFVUVElOR19ET1dOEAESFQoRUkVBU09OX1NVUEVSU0VERUQQAkI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
+  fileDesc("ChRjaXJjdXMvdjEvbGluay5wcm90bxIJY2lyY3VzLnYxIsMBCgVIZWxsbxIYChBwcm90b2NvbF92ZXJzaW9uGAEgASgNEg8KB2Jvb3RfaWQYAiABKAkSFgoOY2xpZW50X3ZlcnNpb24YAyABKAkSCgoCb3MYBCABKAkSDAoEYXJjaBgFIAEoCRIQCghob3N0bmFtZRgGIAEoCRISCgptYWNoaW5lX2lkGAcgASgJEhAKCGZlYXR1cmVzGAggAygJEg8KB29zX3VzZXIYCSABKAkSFAoMaG9zdF9ib290X2lkGAogASgJIjMKDVVwZGF0ZU1hY2hpbmUSEQoJdXBkYXRlX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiMAoMVXBkYXRlRmFpbGVkEhEKCXVwZGF0ZV9pZBgBIAEoCRINCgVlcnJvchgCIAEoCSKeAgoHV2VsY29tZRIUCgxwcmluY2lwYWxfaWQYASABKAkSEwoLaW5zdGFuY2VfaWQYAiABKAkSHQoVaGVhcnRiZWF0X2ludGVydmFsX21zGAMgASgNEhwKFGhlYXJ0YmVhdF90aW1lb3V0X21zGAQgASgNEhkKEW1heF9tZXNzYWdlX2J5dGVzGAUgASgEEhoKEm1heF9mcmFnbWVudF9ieXRlcxgGIAEoDRIaChJuZWdvdGlhdGVkX3ZlcnNpb24YByABKA0SGwoTc2VydmVyX3RpbWVfdW5peF9tcxgIIAEoAxIeChZtYXhfaW5fZmxpZ2h0X21lc3NhZ2VzGAkgASgNEhsKE21heF9pbl9mbGlnaHRfYnl0ZXMYCiABKAQi5QEKBlJlamVjdBIkCgRjb2RlGAEgASgOMhYuY2lyY3VzLnYxLlJlamVjdC5Db2RlEg8KB21lc3NhZ2UYAiABKAkSEwoLbWluX3ZlcnNpb24YAyABKA0SEwoLbWF4X3ZlcnNpb24YBCABKA0iegoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASGAoUQ09ERV9VTkFVVEhFTlRJQ0FURUQQARIQCgxDT0RFX1JFVk9LRUQQAhIcChhDT0RFX1ZFUlNJT05fVU5TVVBQT1JURUQQAxISCg5DT0RFX0JBRF9IRUxMTxAEIi4KCUhlYXJ0YmVhdBILCgNzZXEYASABKAQSFAoMc2VudF91bml4X21zGAIgASgDIl0KCEZyYWdtZW50EhIKCm1lc3NhZ2VfaWQYASABKAQSDQoFaW5kZXgYAiABKA0SDAoEbGFzdBgDIAEoCBISCgp0b3RhbF9zaXplGAQgASgEEgwKBGRhdGEYBSABKAwioQEKBkdvQXdheRIoCgZyZWFzb24YASABKA4yGC5jaXJjdXMudjEuR29Bd2F5LlJlYXNvbhIaChJyZWNvbm5lY3RfYWZ0ZXJfbXMYAiABKA0iUQoGUmVhc29uEhYKElJFQVNPTl9VTlNQRUNJRklFRBAAEhgKFFJFQVNPTl9TSFVUVElOR19ET1dOEAESFQoRUkVBU09OX1NVUEVSU0VERUQQAkI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * Hello is the client's first message after authenticated HTTP upgrade. Bearer
@@ -18,7 +18,9 @@ export const file_circus_v1_link: GenFile = /*@__PURE__*/
  * messages may be sent by either side before Welcome. Missing Hello times out
  * and closes the connection; both link servers apply the same handshake rules.
  * Both roles require boot_id. The worker sends protocol and client versions
- * and features too; os, arch, hostname and machine_id are daemon metadata.
+ * and features too. Both roles send the machine metadata (os, arch, hostname,
+ * machine_id, os_user, host_boot_id); the control plane updates the
+ * identity's stored machine_id, hostname and os_user from each Hello.
  *
  * @generated from message circus.v1.Hello
  */
@@ -80,6 +82,24 @@ export type Hello = Message<"circus.v1.Hello"> & {
    * @generated from field: repeated string features = 8;
    */
   features: string[];
+
+  /**
+   * Display-only name of the OS user the process runs as, at most 256
+   * bytes; may be empty.
+   *
+   * @generated from field: string os_user = 9;
+   */
+  osUser: string;
+
+  /**
+   * Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+   * /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+   * unreadable. Changes on every OS boot; two live roles with one machine_id
+   * and different host boot ids are a duplicated machine (cloned image).
+   *
+   * @generated from field: string host_boot_id = 10;
+   */
+  hostBootId: string;
 };
 
 /**

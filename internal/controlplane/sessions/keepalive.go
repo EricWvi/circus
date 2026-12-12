@@ -591,15 +591,12 @@ func (s *Service) planDueKeepalive(ctx context.Context, tx store.Ops, sess store
 	if !s.readable(p) || store.QuotaOf(p.Usage, cache.Model, now).Excluded {
 		return action, nil
 	}
-	g := gate{}
-	if sess.Local {
-		g.localWorkers, err = localWorkers(ctx, tx, sess.UserID, sess.DefaultDeviceID)
-		if err != nil {
-			return action, err
-		}
+	g, err := s.localGate(ctx, tx, gate{}, sess)
+	if err != nil {
+		return action, err
 	}
 	s.mu.Lock()
-	action.conn = s.keepaliveWorker(sess, g, p)
+	action.conn = s.keepaliveWorker(sess, g, p, cache.Model)
 	s.unlock()
 	action.offer = action.conn != nil
 	cache.HadWorker = cache.HadWorker || action.offer
@@ -607,13 +604,15 @@ func (s *Service) planDueKeepalive(ctx context.Context, tx store.Ops, sess store
 }
 
 // keepaliveWorker ignores slot counts: the offer is for a fork only. The
-// store checks the chosen provider again at acquisition.
-func (s *Service) keepaliveWorker(sess store.Session, g gate, p store.Provider) *Conn {
+// worker's provider must be p and offer model, the cache's model (the
+// fork keeps the cache warm for it, whatever the session's model is now).
+// The store checks the chosen provider again at acquisition.
+func (s *Service) keepaliveWorker(sess store.Session, g gate, p store.Provider, model string) *Conn {
 	var best *Conn
 	for _, c := range s.conns {
 		if s.canPlace(c, sess, g) &&
 			s.runsAgent(c.workerID, sess.Agent) && s.agentProvider(c.workerID, sess.Agent) == p.ID &&
-			p.OffersOn(c.workerID, sess.Model, sess.Effort) &&
+			p.OffersOn(c.workerID, model, sess.Effort) &&
 			(best == nil || c.seq > best.seq) {
 			best = c
 		}

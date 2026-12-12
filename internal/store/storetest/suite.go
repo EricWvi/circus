@@ -172,7 +172,6 @@ func Run(t *testing.T, b Backend) {
 		{"SessionCreateIdempotent", testSessionCreateIdempotent},
 		{"SessionCreateConcurrent", testSessionCreateConcurrent},
 		{"SessionLocal", testSessionLocal},
-		{"MachineWorkers", testMachineWorkers},
 		{"SessionLists", testSessionLists},
 		{"SessionArchive", testSessionArchive},
 		{"SessionRead", testSessionRead},
@@ -338,7 +337,7 @@ func seedBare(t testing.TB, ops store.Ops) fixture {
 		user: store.User{ID: "u1", Name: "admin", CreatedAt: t0},
 		device: store.Identity{
 			Kind: store.KindDevice, ID: "d1", UserID: "u1", Name: "laptop", MachineID: "m1",
-			OS: "linux", Arch: "amd64", Hostname: "host1", ClientVersion: "0.1.0", CreatedAt: t0,
+			OS: "linux", Arch: "amd64", Hostname: "host1", ClientVersion: "0.1.0", CreatedAt: t0, OSUser: "eve",
 		},
 		worker: store.Identity{
 			Kind: store.KindWorker, ID: "w1", UserID: "u1", Name: "laptop", MachineID: "m1",

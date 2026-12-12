@@ -98,10 +98,12 @@ func setup(t *testing.T, configure ...func(*workerlink.Config)) *fixture {
 	t.Cleanup(func() { _ = st.Close() })
 	u := store.User{ID: "owner", Email: "owner@example.com", Role: store.RoleUser, CreatedAt: time.Now().UnixMilli()}
 	must(t, st.CreateUser(t.Context(), u))
+	// enroll enrolls name from machine "m-<name>": one role per machine,
+	// since an enrollment replaces its machine's earlier identity of the role.
 	enroll := func(k store.PrincipalKind, name string) auth.Enrollment {
 		token, _, err := auth.CreateEnrollToken(t.Context(), st, u.ID, k, time.Hour, time.Now())
 		must(t, err)
-		e, err := auth.Enroll(t.Context(), st, auth.EnrollRequest{Token: token, Kind: k, Name: name, MachineID: "m", Hostname: "host", OS: "linux", Arch: "amd64"}, time.Now())
+		e, err := auth.Enroll(t.Context(), st, auth.EnrollRequest{Token: token, Kind: k, Name: name, MachineID: "m-" + name, Hostname: "host", OS: "linux", Arch: "amd64"}, time.Now())
 		must(t, err)
 		return e
 	}

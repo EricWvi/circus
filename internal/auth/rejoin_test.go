@@ -12,25 +12,34 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// presence answers auth.EnrollRequest.Online from a set of online ids and
-// records what it was asked.
+// presence answers auth.EnrollRequest.Presence from a set of online ids
+// and their host boot ids, and records what it was asked.
 type presence struct {
 	online map[string]bool
+	boots  map[string]string
 	err    error
 	asked  []string // kind/user/id
 }
 
-func (p *presence) check(_ context.Context, kind store.PrincipalKind, userID, id string) (bool, error) {
+func (p *presence) check(_ context.Context, kind store.PrincipalKind, userID, id string) (auth.Presence, error) {
 	p.asked = append(p.asked, string(kind)+"/"+userID+"/"+id)
-	return p.online[id], p.err
+	return auth.Presence{Online: p.online[id], HostBootID: p.boots[id]}, p.err
 }
 
-// enroll enrolls kind with token, named name ("" for the default), from
-// machine, with p telling who is online.
+// hereBoot is the host boot id enrollWith reports.
+const hereBoot = "boot-here"
+
+// enrollWith enrolls kind with token, named name ("" for the default),
+// from machine booted as hereBoot, with p telling who is online.
 func (f *fixture) enrollWith(token string, kind store.PrincipalKind, name, machine string, p *presence) (auth.Enrollment, error) {
+	return f.enrollBoot(token, kind, name, machine, hereBoot, p)
+}
+
+// enrollBoot is enrollWith from a machine that reports host boot id boot.
+func (f *fixture) enrollBoot(token string, kind store.PrincipalKind, name, machine, boot string, p *presence) (auth.Enrollment, error) {
 	return auth.Enroll(context.Background(), f.st, auth.EnrollRequest{
 		Token: token, Kind: kind, Name: name, Hostname: "other-host.example", MachineID: machine,
-		OS: "linux", Arch: "amd64", ClientVersion: "test", Online: p.check,
+		OS: "linux", Arch: "amd64", ClientVersion: "test", OSUser: "alice", HostBootID: boot, Presence: p.check,
 	}, t0.Add(time.Minute))
 }
 
@@ -166,7 +175,7 @@ func TestRejoinReplacesIdentity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if en.Replaced.ID != old.Identity.ID || en.Replaced.Name != "laptop" || en.Replaced.DeletedAt != 0 || en.ReplacedCredentials != 1 {
+				if len(en.Replaced) != 1 || en.Replaced[0].ID != old.Identity.ID || en.Replaced[0].Name != "laptop" || en.Replaced[0].DeletedAt != 0 || en.ReplacedCredentials != 1 {
 					t.Fatalf("Replaced = %+v, %d credentials", en.Replaced, en.ReplacedCredentials)
 				}
 				if want := []string{string(kind) + "/" + f.user.ID + "/" + old.Identity.ID}; !slices.Equal(p.asked, want) {
@@ -235,7 +244,7 @@ func TestRejoinRefusals(t *testing.T) {
 	}
 	// The token was never used: the rejoin still goes through.
 	en, err := f.enrollWith(tok, store.KindWorker, "LAPTOP", "m-1", &presence{})
-	if err != nil || en.Replaced.ID != old.Identity.ID || en.Identity.Name != "laptop" {
+	if err != nil || len(en.Replaced) != 1 || en.Replaced[0].ID != old.Identity.ID || en.Identity.Name != "laptop" {
 		t.Fatalf("rejoin after refusals: %+v, %v", en, err)
 	}
 }
@@ -283,15 +292,15 @@ func TestRejoinTargetGone(t *testing.T) {
 	}
 }
 
-// A plain enrollment never replaces anything: a taken name is refused
-// whatever the machine and whether its holder is online.
+// A plain enrollment from another machine never replaces anything: a
+// taken name is refused whether its holder is online or not.
 func TestEnrollTakenNameRefused(t *testing.T) {
 	f := newFixture(t)
 	old := f.mustEnroll(t, store.KindWorker, "laptop")
-	for _, machine := range []string{"m-1", "m-2"} {
-		_, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "LAPTOP", machine, &presence{})
+	for _, p := range []*presence{{}, {online: map[string]bool{old.Identity.ID: true}}} {
+		_, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "LAPTOP", "m-other", p)
 		if !errors.Is(err, auth.ErrNameTaken) || !strings.Contains(err.Error(), `a worker named "laptop" already exists`) {
-			t.Fatalf("from %s: %v", machine, err)
+			t.Fatalf("online %v: %v", p.online, err)
 		}
 	}
 	if _, err := auth.NewAuthenticator(f.st, auth.Options{}).Authenticate(context.Background(), bearer(old.Token)); err != nil {
@@ -299,13 +308,184 @@ func TestEnrollTakenNameRefused(t *testing.T) {
 	}
 }
 
+// A plain enrollment replaces this machine's offline identity of the role,
+// exactly as an administrator's revoke and a rejoin do, and takes its name
+// unless it names one; the other role and other machines are untouched.
+func TestEnrollReplacesThisMachinesIdentity(t *testing.T) {
+	for _, kind := range []store.PrincipalKind{store.KindDevice, store.KindWorker} {
+		for _, name := range []string{"", "desk"} {
+			t.Run(string(kind)+"/"+name, func(t *testing.T) {
+				ctx := context.Background()
+				admin := newFixture(t)
+				revoked := setupRevocationTarget(t, admin, kind)
+				if _, _, err := auth.RevokeByName(ctx, admin.st, kind, admin.user.ID, "laptop", t0.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				want := observeRevocation(t, admin, revoked)
+
+				f := newFixture(t)
+				old := setupRevocationTarget(t, f, kind) // on m-1
+				other := store.KindWorker
+				if kind == store.KindWorker {
+					other = store.KindDevice
+				}
+				sibling, err := f.enrollWith(f.token(t, other, 0, t0), other, "laptop", "m-1", &presence{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				elsewhere, err := f.enrollWith(f.token(t, kind, 0, t0), kind, "far", "m-2", &presence{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := &presence{}
+				en, err := f.enrollWith(f.token(t, kind, 0, t0), kind, name, "m-1", p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(en.Replaced) != 1 || en.Replaced[0].ID != old.Identity.ID || en.ReplacedCredentials != 1 {
+					t.Fatalf("Replaced = %+v, %d credentials", en.Replaced, en.ReplacedCredentials)
+				}
+				wantName := name
+				if name == "" {
+					wantName = "laptop"
+				}
+				if en.Identity.Name != wantName || en.Identity.MachineID != "m-1" || en.Identity.OSUser != "alice" {
+					t.Fatalf("new identity %+v", en.Identity)
+				}
+				if want := []string{string(kind) + "/" + f.user.ID + "/" + old.Identity.ID}; !slices.Equal(p.asked, want) {
+					t.Fatalf("Presence asked %q, want %q", p.asked, want)
+				}
+				got := observeRevocation(t, f, old)
+				got.ByName, want.ByName = nil, nil
+				if got != want {
+					t.Fatalf("replacement effects\n got %+v\nwant %+v (admin revoke)", got, want)
+				}
+				a := auth.NewAuthenticator(f.st, auth.Options{})
+				for _, live := range []auth.Enrollment{sibling, elsewhere, en} {
+					if _, err := a.Authenticate(ctx, bearer(live.Token)); err != nil {
+						t.Fatalf("%s %q: %v", live.Identity.Kind, live.Identity.Name, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// An enrollment is refused, without using its token or touching anything,
+// while this machine's identity of the role is connected: from the same
+// host boot (or an unknown one) it still runs here, from another one the
+// machine id is duplicated.
+func TestEnrollRefusedWhileThisMachinesIdentityRuns(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	old, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "laptop", "m-1", &presence{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := f.token(t, store.KindWorker, 0, t0)
+	online := map[string]bool{old.Identity.ID: true}
+	for _, c := range []struct {
+		label, theirs, ours string
+		want                error
+		text                string
+	}{
+		{"same boot", hereBoot, hereBoot, auth.ErrStillRunning, `worker "laptop" (` + old.Identity.ID + `) is connected from this machine now. Stop it first`},
+		{"their boot unknown", "", hereBoot, auth.ErrStillRunning, "Stop it first"},
+		{"our boot unknown", "boot-other", "", auth.ErrStillRunning, "Stop it first"},
+		{"another boot", "boot-other", hereBoot, auth.ErrDuplicateMachine, "systemd-machine-id-setup"},
+	} {
+		p := &presence{online: online, boots: map[string]string{old.Identity.ID: c.theirs}}
+		_, err := f.enrollBoot(tok, store.KindWorker, "", "m-1", c.ours, p)
+		if !errors.Is(err, c.want) || !strings.Contains(err.Error(), c.text) {
+			t.Errorf("%s: %v", c.label, err)
+		}
+		if c.want == auth.ErrDuplicateMachine && !strings.Contains(err.Error(), "CIRCUS_MACHINE_ID") {
+			t.Errorf("%s: %v", c.label, err)
+		}
+	}
+	if _, err := f.enrollWith(tok, store.KindWorker, "", "m-1", &presence{err: errors.New("registry down")}); err == nil || !strings.Contains(err.Error(), "registry down") {
+		t.Fatalf("presence failure: %v", err)
+	}
+	if _, err := auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: tok, Kind: store.KindWorker, MachineID: "m-1"}, t0); !errors.Is(err, auth.ErrStillRunning) {
+		t.Fatalf("no presence check: %v", err)
+	}
+	if _, err := auth.NewAuthenticator(f.st, auth.Options{}).Authenticate(ctx, bearer(old.Token)); err != nil {
+		t.Fatalf("identity after refusals: %v", err)
+	}
+	// The token was never used: once the identity is offline it replaces it.
+	en, err := f.enrollWith(tok, store.KindWorker, "", "m-1", &presence{})
+	if err != nil || len(en.Replaced) != 1 || en.Replaced[0].ID != old.Identity.ID || en.Identity.Name != "laptop" {
+		t.Fatalf("enrollment after refusals: %+v, %v", en, err)
+	}
+}
+
+// The daemon role is refused the same way: from another host boot of its
+// machine id the machine is duplicated, from the same one it still runs.
+func TestEnrollRefusedWhileThisMachinesDaemonRuns(t *testing.T) {
+	f := newFixture(t)
+	old, err := f.enrollWith(f.token(t, store.KindDevice, 0, t0), store.KindDevice, "desk", "m-1", &presence{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := f.token(t, store.KindDevice, 0, t0)
+	online := map[string]bool{old.Identity.ID: true}
+	if _, err := f.enrollBoot(tok, store.KindDevice, "", "m-1", hereBoot, &presence{online: online, boots: map[string]string{old.Identity.ID: "boot-other"}}); !errors.Is(err, auth.ErrDuplicateMachine) ||
+		!strings.Contains(err.Error(), `daemon "desk" (`+old.Identity.ID+") is connected from another machine with the same machine id") {
+		t.Fatalf("another host boot: %v", err)
+	}
+	if _, err := f.enrollBoot(tok, store.KindDevice, "", "m-1", hereBoot, &presence{online: online, boots: map[string]string{old.Identity.ID: hereBoot}}); !errors.Is(err, auth.ErrStillRunning) {
+		t.Fatalf("same host boot: %v", err)
+	}
+}
+
+// A rejoin link replaces only the identity it names: from a machine that
+// already has another live identity of the role, online or offline, it is
+// refused, naming that identity, and neither identity nor the token is
+// touched.
+func TestRejoinRefusedFromAMachineWithAnotherIdentity(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	target, err := f.enrollWith(f.token(t, store.KindDevice, 0, t0), store.KindDevice, "laptop", "m-2", &presence{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, err := f.enrollWith(f.token(t, store.KindDevice, 0, t0), store.KindDevice, "desk", "m-1", &presence{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := f.rejoinToken(t, store.KindDevice, target.Identity.ID)
+	for _, p := range []*presence{{}, {online: map[string]bool{here.Identity.ID: true}}} {
+		_, err := f.enrollWith(tok, store.KindDevice, "", "m-1", p)
+		if !errors.Is(err, auth.ErrMachineHasIdentity) || !strings.Contains(err.Error(), `this machine is already daemon "desk" (`+here.Identity.ID+")") ||
+			!strings.Contains(err.Error(), "Delete that device in the Web UI") || !strings.Contains(err.Error(), "ordinary link") {
+			t.Fatalf("online %v: %v", p.online, err)
+		}
+	}
+	a := auth.NewAuthenticator(f.st, auth.Options{})
+	for _, live := range []auth.Enrollment{target, here} {
+		if _, err := a.Authenticate(ctx, bearer(live.Token)); err != nil {
+			t.Fatalf("%q after the refusal: %v", live.Identity.Name, err)
+		}
+	}
+	// Once this machine's identity is deleted, the same link rejoins and
+	// replaces its target alone.
+	if _, _, err := auth.RevokeByID(ctx, f.st, store.KindDevice, f.user.ID, here.Identity.ID, t0); err != nil {
+		t.Fatal(err)
+	}
+	en, err := f.enrollWith(tok, store.KindDevice, "", "m-1", &presence{})
+	if err != nil || len(en.Replaced) != 1 || en.Replaced[0].ID != target.Identity.ID || en.Identity.Name != "laptop" || en.ReplacedCredentials != 1 {
+		t.Fatalf("rejoin: %+v, %v", en, err)
+	}
+}
+
 // A rejoin frees the slot of the identity it replaces, so it succeeds at
-// the live identity limit.
+// the live identity limit, as does the replacement of this machine's
+// identity.
 func TestRejoinAtIdentityLimit(t *testing.T) {
 	f := newFixture(t)
 	var first auth.Enrollment
 	for i := range auth.MaxLiveWorkers {
-		en, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "w"+string(rune('a'+i)), "m-1", &presence{})
+		en, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "w"+string(rune('a'+i)), "m-"+string(rune('a'+i)), &presence{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,11 +493,16 @@ func TestRejoinAtIdentityLimit(t *testing.T) {
 			first = en
 		}
 	}
-	if _, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "new", "m-1", &presence{}); !errors.Is(err, auth.ErrIdentityLimit) {
+	if _, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "new", "m-new", &presence{}); !errors.Is(err, auth.ErrIdentityLimit) {
 		t.Fatalf("past the limit: %v", err)
 	}
-	en, err := f.enrollWith(f.rejoinToken(t, store.KindWorker, first.Identity.ID), store.KindWorker, "", "m-1", &presence{})
-	if err != nil || en.Replaced.Name != "wa" {
+	// So does a plain enrollment that replaces this machine's identity.
+	if en, err := f.enrollWith(f.token(t, store.KindWorker, 0, t0), store.KindWorker, "", "m-b", &presence{}); err != nil ||
+		len(en.Replaced) != 1 || en.Replaced[0].Name != "wb" || en.Identity.Name != "wb" {
+		t.Fatalf("replacement at the limit: %+v, %v", en.Replaced, err)
+	}
+	en, err := f.enrollWith(f.rejoinToken(t, store.KindWorker, first.Identity.ID), store.KindWorker, "", "m-new", &presence{})
+	if err != nil || len(en.Replaced) != 1 || en.Replaced[0].Name != "wa" {
 		t.Fatalf("rejoin at the limit: %+v, %v", en.Replaced, err)
 	}
 }

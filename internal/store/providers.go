@@ -92,6 +92,11 @@ var ErrProviderStale = errors.New("store: provider changed since it was read")
 // not offer the session's model. Nothing was written.
 var ErrProviderUnavailable = errors.New("store: no provider of this worker runs the session")
 
+// ErrNotLocal refuses an AcquireLease for a new holder of a local session
+// whose worker is not local to the session's device now
+// (LeaseRequest.Local). Nothing was written.
+var ErrNotLocal = errors.New("store: worker is not local to the session's device")
+
 // ErrNoProvider and ErrModelNotOffered tell why AcquireLease refused with
 // ErrProviderUnavailable (both match it): the worker chose no provider for
 // the session's agent, or its provider does not offer the session's model.

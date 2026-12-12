@@ -116,8 +116,21 @@ interface RunsAs {
   foreground?: boolean
 }
 
+/**
+ * Who and where a role runs, as its last Hello reported: the OS user
+ * (absent: none reported) and the host boot id (absent: unknown). The
+ * roles' `machineDuplicate` comes from the boot ids (see `backend.ts`).
+ */
+interface Identity {
+  osUser?: string
+  hostBootId?: string
+}
+
 /** An enrolled device. `deviceId` is unique; a name can be enrolled again. */
-export type MockDevice = Omit<Device, "updateVersion" | "update"> & { owner: string } & RunsAs
+export type MockDevice = Omit<Device, "updateVersion" | "update" | "osUser" | "machineDuplicate"> & {
+  owner: string
+} & RunsAs &
+  Identity
 
 /**
  * A stored model provider, secrets in the clear (the mock has nothing to
@@ -162,13 +175,14 @@ export interface MockProvider {
  * An enrolled worker. The devices on its machine (`localDevices`) are
  * the owner's devices with its `machineKey`.
  */
-export type MockWorker = Omit<Worker, "updateVersion" | "update" | "localDevices"> & {
+export type MockWorker = Omit<Worker, "updateVersion" | "update" | "localDevices" | "osUser" | "machineDuplicate"> & {
   owner: string
   /** The agents whose models this worker hasn't reported yet: it offers none with their providers. */
   modelsUnreported?: AgentKind[]
   /** The agents that reported no model with their providers (their CLI resolved none). */
   offersNone?: AgentKind[]
-} & RunsAs
+} & RunsAs &
+  Identity
 
 /**
  * Everything the mock server knows. Plain JSON so it can be persisted;
@@ -789,6 +803,55 @@ export function addListenDemo(state: MockState, now: number = Date.now()) {
     ...seedWorker({ ...machine, name: "lab-nas", agents: [mockAgent(machine.lastSeenUnixMs)] }),
     listen: { address: "http://192.168.1.40:28287", problem: "rejected", detail: "" },
   })
+}
+
+/** The OS users of the machines demo, by the name of their roles. */
+const DEMO_OS_USERS: Record<string, string> = {
+  devbox: "eric",
+  "eric-mbp": "eric",
+  "eric-win": "eric",
+  "cloud-runner": "circus",
+  "palace-builder": "builder",
+  "lab-nas": "admin",
+}
+
+/**
+ * Adds the machines demo (`?mock=machines`): the demo owner's machines
+ * report their OS users (palace-builder's has no hostname, so its title
+ * stays its name); `devbox-dev`, a second worker instance of eric on
+ * devbox run in the foreground, is a machine of its own with the same
+ * title as devbox; and
+ * ci-vm's device and worker run on two computers that report the same
+ * machine id (different host boot ids), so the machine is duplicated. The
+ * device is saved like any device (a later load keeps it, and this adds it
+ * only once); the workers last until the next load, like every worker.
+ */
+export function addMachinesDemo(state: MockState, now: number = Date.now()) {
+  for (const role of [...state.devices, ...state.workers]) {
+    if (role.owner !== SEED_OWNER_ID) continue
+    const user = DEMO_OS_USERS[role.name]
+    if (user) role.osUser = user
+  }
+  const online = { online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64" }
+  const ci = { ...online, osUser: "ci", machineKey: seedMachine("ci-vm") }
+  if (!state.devices.some((d) => d.deviceId === "device-ci-vm")) state.devices.push({
+    ...ci,
+    name: "ci-vm",
+    hostname: "ci-vm",
+    owner: SEED_OWNER_ID,
+    deviceId: "device-ci-vm",
+    version: "v0.1.0",
+    hostBootId: "boot-ci-vm",
+  })
+  if (state.workers.some((w) => w.workerId === "worker-ci-vm")) return
+  state.workers.push(
+    {
+      ...seedWorker({ ...online, name: "devbox-dev", agents: [mockAgent(now)], foreground: true }),
+      osUser: "eric",
+      hostname: "devbox",
+    },
+    { ...seedWorker({ ...ci, name: "ci-vm", agents: [mockAgent(now)] }), hostBootId: "boot-ci-vm-clone" },
+  )
 }
 
 /**

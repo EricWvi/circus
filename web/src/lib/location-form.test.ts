@@ -38,7 +38,9 @@ const device = (name: string, os: string, online = true): Device => ({
   updateVersion: "",
   lastSeenUnixMs: 0,
   hostname: "",
+  osUser: "",
   machineKey: `machine-${name}`,
+  machineDuplicate: false,
 })
 const devices = [device("win", "windows", false), device("mac", "darwin"), device("box", "linux")]
 const row = (key: string, d: string, path: string): LocationRow => ({ key, device: d, path })

@@ -374,7 +374,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		pin := m.GetPinnedWorkerId()
 		var local bool
 		if pin != "" {
-			local, err = pinnedWorkerLocal(ctx, tx, pin, device)
+			local, err = pinnedWorkerLocal(ctx, tx, s.hostsOf(u.ID), pin, device)
 			if err != nil {
 				return err
 			}
@@ -493,8 +493,11 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 	return connect.NewResponse(&circusv1.CreateSessionResponse{Session: out}), nil
 }
 
-// pinnedWorkerLocal validates a client pin and compares the worker and device machines.
-func pinnedWorkerLocal(ctx context.Context, tx store.Ops, workerID string, device store.Identity) (bool, error) {
+// pinnedWorkerLocal validates a client pin and reports whether the pinned
+// worker runs on the device's machine by the scheduler's local rule
+// (sessions.Hosts.OnMachine: the device's machine, not duplicated); the
+// worker may be offline.
+func pinnedWorkerLocal(ctx context.Context, tx store.Ops, hosts sessions.Hosts, workerID string, device store.Identity) (bool, error) {
 	worker, err := tx.GetIdentity(ctx, store.KindWorker, workerID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return false, err
@@ -502,7 +505,7 @@ func pinnedWorkerLocal(ctx context.Context, tx store.Ops, workerID string, devic
 	if err != nil || worker.DeletedAt != 0 || worker.UserID != device.UserID {
 		return false, invalidField("pinned_worker_id", "unknown worker")
 	}
-	return device.MachineID != "" && worker.MachineID == device.MachineID, nil
+	return hosts.OnMachine(worker.MachineID, sessions.Device{ID: device.ID, MachineID: device.MachineID}), nil
 }
 
 func storePriority(p circusv1.InputPriority) (store.InputPriority, bool) {

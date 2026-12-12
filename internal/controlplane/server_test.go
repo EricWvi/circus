@@ -200,9 +200,16 @@ func (h *harness) enrollClient() circusv1connect.EnrollServiceClient {
 	return circusv1connect.NewEnrollServiceClient(h.http, h.base)
 }
 
+// enrollReq enrolls role under name from machine "machine-<name>"
+// ("machine-1" without a name): one role per name and machine, since an
+// enrollment replaces its machine's earlier identity of the role.
 func enrollReq(token string, role circusv1.Role, name string) *connect.Request[circusv1.EnrollRequest] {
+	machine := "machine-1"
+	if name != "" {
+		machine = "machine-" + name
+	}
 	return connect.NewRequest(&circusv1.EnrollRequest{
-		OneTimeToken: token, Role: role, Name: name, Hostname: "host", MachineId: "machine-1",
+		OneTimeToken: token, Role: role, Name: name, Hostname: "host", MachineId: machine,
 		Os: "linux", Arch: "amd64", ClientVersion: "test",
 	})
 }

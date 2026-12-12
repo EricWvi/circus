@@ -56,14 +56,25 @@ func (f *fixture) useCodex(worker, provider string) {
 	f.svc.ProvidersChanged(f.user.ID)
 }
 
+// localWorker enrolls a worker named name on the device's machine and
+// returns its index: the device's only local worker (a machine runs one
+// worker per OS user and control plane; the fixture's other workers are
+// machines of their own).
 func (f *fixture) localWorker(name string) int {
 	f.t.Helper()
 	ctx := f.t.Context()
-	token, _, err := auth.CreateEnrollToken(ctx, f.st, f.user.ID, store.KindWorker, time.Hour, f.clk.Now())
+	for _, w := range f.workers {
+		if w.Identity.MachineID == f.device.MachineID {
+			f.t.Fatalf("the device's machine has worker %s already", w.Identity.Name)
+		}
+	}
+	now := f.clk.Now()
+	token, _, err := auth.CreateEnrollToken(ctx, f.st, f.user.ID, store.KindWorker, time.Hour, now)
 	must(f.t, err)
-	w, err := auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: name, MachineID: f.device.MachineID}, f.clk.Now())
+	e, err := auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: name,
+		MachineID: f.device.MachineID, Hostname: "host-desk", OS: "linux", Arch: "amd64"}, now)
 	must(f.t, err)
-	f.workers = append(f.workers, w)
+	f.workers = append(f.workers, e)
 	return len(f.workers) - 1
 }
 

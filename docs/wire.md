@@ -111,8 +111,30 @@ default 10 s, on the daemon).
 | `protocol_version` | MUST be 1 | MUST be 1 |
 | `boot_id` | MUST be 1-128 bytes; a fresh UUIDv7 per process start, kept across reconnects | A worker process MUST send a fresh UUIDv7 (canonical lowercase form) per process, kept across reconnects; it is required to Attach or drive sessions. A client that only submits calls without a session (the call CLI) sends none. Anything else, or a UUIDv7 older than the worker's current boot while that boot is alive (below), is `CODE_BAD_HELLO` |
 | `client_version` | informational | informational |
-| `os`, `arch`, `hostname`, `machine_id` | sent, informational | not checked |
+| `os`, `arch`, `hostname`, `machine_id`, `os_user` | sent; the identity's stored values follow each Hello | the same |
+| `host_boot_id` | sent; kept with the live link | the same |
 | `features` | optional capabilities for this connection | optional capabilities for this connection |
+
+Both roles send the machine facts the enrollment reported (`circus join`,
+or the listener's PairResponse): `machine_id` is the hex SHA-256 of
+`circus-machine-id:` and, joined by NUL bytes, the OS machine id (or
+`CIRCUS_MACHINE_ID`), `uid=<uid>`, `container=<hostname>` inside a
+container and `instance=<CIRCUS_INSTANCE>` when set
+(`internal/machineid`, `worker/src/machine.ts`, with shared test vectors);
+`host_boot_id` is the hex SHA-256 of `circus-boot-id:` and the OS boot id,
+empty when unreadable; `os_user` is the OS user's name, display only. A
+value over its bound (`machine_id` 255 bytes, `os_user` 256,
+`host_boot_id` 128) is ignored. None of them is used for authorization. A
+link without a `machine_id` runs on the machine its identity enrolled on.
+The control plane keeps each live link's machine id and host boot id: a
+machine is *duplicated* while two of the user's live links (daemon or
+worker) on it report different non-empty host boot ids, and a worker is
+local to a device only when the worker is connected on the device's
+machine id (that of the device's live link while it is online, else the
+one its identity stores), the machine is not duplicated and, with the
+device online, both report the same host boot (an empty one is unknown
+and does not block the match). See [Local mode](#local-mode). ListDevices and ListWorkers
+carry `os_user` and `machine_duplicate`.
 
 The control plane considers the first 32 feature names and drops entries
 outside 1–64 bytes of `[a-z0-9_.]`. Unknown names have no effect. The
@@ -1642,7 +1664,14 @@ by `internal/controlplane/webapi`.
 #### Local mode
 
 A worker runs a local session's native tools on the default device's
-machine, in that device's `cwds` entry. A remote session can run on any
+machine, in that device's `cwds` entry. Only the worker local to the
+device may: the worker is connected, its machine id equals the device's
+(that of the device's live link while it is online, else the one the
+device's identity stores), the machine is not duplicated and, with the
+device online, their host boot ids are equal or one is unknown. Each OS
+user, container and `CIRCUS_INSTANCE` is a machine of its own, so a device
+has at most one local worker. A local session does not need its device
+online. A remote session can run on any
 eligible worker when the default device is online. The control plane
 chooses the mode once at creation and sends it in `Lease.config.local`.
 Agents use their main session's default device.
@@ -1653,20 +1682,22 @@ whose current provider offers the model and effort and whose credentials
 are readable. A ChatGPT provider requires its bound worker to be logged in.
 Worker or provider capacity does not affect candidacy.
 
-A local candidate is healthy when its provider is not quota-excluded and
+A candidate is healthy when its provider is not quota-excluded and
 its highest applicable utilization is at most 80%. The health measure
 ignores windows that reset in less than 30 minutes, counts past resets as
-zero and includes windows with unknown reset times. If there are healthy
-local candidates, the preview ranks them by quota score, window availability
-and load. Otherwise it ranks all candidates with quota together and takes
-the chosen worker's location as the session's mode. Remote candidates
-require the device to be online. If every candidate is quota-excluded, a
-session with a local candidate waits in local mode. Otherwise it waits in
-remote mode. The preview reports the earliest quota reset among the candidates.
+zero and includes windows with unknown reset times. If the local worker
+is a healthy candidate, the session is local. Otherwise the preview ranks
+all candidates with quota together by quota score, window availability and
+load, and takes the chosen worker's location as the session's mode. Remote
+candidates require the device to be online. If every candidate is
+quota-excluded, a session whose local worker is a candidate waits in local
+mode. Otherwise it waits in remote mode. The preview reports the earliest quota reset among the candidates.
 
-A local session can move between eligible workers on the same machine.
+A local session runs only on the worker local to its device. While that
+worker is offline or not local (another host boot, a duplicated machine)
+the session queues with `worker_offline`; no other worker takes it.
 A Claude Code main session with an explicit pin runs only on that worker
-and is local exactly when its worker and device share a machine. A SubmitCall
+and is local exactly when that worker is local to its device. A SubmitCall
 from a local session goes through the same fence and admission as any
 session call. The daemon still prepares the working directory before
 leasing and serves the path picker.
@@ -1736,8 +1767,8 @@ until workers report again.
   connection of its current boot. A session is offered only to an online
   worker whose agent is installed and has reported the session's model for
   its chosen provider. The provider must decrypt successfully and have fewer than its `max_sessions` sessions holding leases
-  across the control plane. A local session runs on workers on its
-  device's machine. An unpinned Claude Code session with unexpired cache
+  across the control plane. A local session runs only on the worker local
+  to its device. An unpinned Claude Code session with unexpired cache
   prefers the cached provider while it has room, its quota allows the model and
   its highest applicable utilization is at most 90%. Otherwise the
   scheduler prefers providers with scored windows, then providers with
@@ -1747,7 +1778,9 @@ until workers report again.
   ties. An idle release is requested only when no worker can take the session.
   AcquireLease checks the worker's provider, model, quota and cap again in
   its transaction (`PROVIDER_UNAVAILABLE`, `PROVIDER_EXHAUSTED`,
-  `PROVIDER_FULL`). A quota refusal leaves held leases intact. The lease
+  `PROVIDER_FULL`), and for a new holder of a local session that the
+  worker is local to the device as the scheduler's live view of the links
+  has it (`PROVIDER_UNAVAILABLE`). A quota refusal leaves held leases intact. The lease
   records that provider and counts toward its cap until it ends. A session
   that cannot be leased stays QUEUED with a `queue_reason`, announced by
   ephemeral `KIND_QUEUE` events (`{"queue_reason":"<name>"}`):
@@ -1916,18 +1949,18 @@ whole previous snapshot. Codex buckets currently apply to every model on
 the provider. A bucket at 100% can therefore block leases for other models.
 
 A Codex lease requires an installed agent and an assigned provider on the
-worker. In local mode the worker must share the default
-device's machine. In remote mode the daemon must be online for a new lease,
+worker. In local mode the worker must be local to the default
+device. In remote mode the daemon must be online for a new lease,
 otherwise the session queues with `DEVICE_OFFLINE`. Model and effort must be
 available in the worker's model report. ChatGPT also requires a `LOGGED_IN`
 confirmation from the bound worker's current attachment. Initial placement
 follows [Local mode](#local-mode). Codex sessions carry no worker pin and
-prefer the exact worker and provider of their latest lease, without an
-expiry. The preference applies among candidates that can take an offer
-immediately. The scheduler uses ordinary quota and load ranking when the
-pair is unavailable or full, its provider is excluded by quota, or the
-highest applicable utilization exceeds 90%, including windows without a
-known reset time.
+prefer, without an expiry, first the exact worker and provider of their
+latest lease, then that provider on any worker, then ordinary quota and
+load ranking. The preferences apply among candidates that can take an
+offer immediately, so a full last worker gives way at once. Both are off
+while the provider is excluded by quota or its highest applicable
+utilization exceeds 90%, including windows without a known reset time.
 
 ##### Remote Codex tunnel
 
@@ -2479,7 +2512,10 @@ The scheduler uses the stored expiry and switch. With a stable prefix,
 an idle session or a session waiting for an approval or answer can get a
 `WorkerEvent.Keepalive` at the current epoch. An unleased session gets an
 `Offer{keepalive: true}` only on a worker whose chosen provider matches the
-cache report. The offer and the resulting lease are exempt from worker and provider slot
+cache report and offers the cache's model (not necessarily the session's
+current one), and for a local session only on the worker local to its
+device. AcquireLease checks the cache's provider and model for a
+keepalive-only lease. The offer and the resulting lease are exempt from worker and provider slot
 counts until `TakeInputs` delivers work, including across a fresh acquisition.
 The worker checks its local capacity before taking inputs. The store checks
 provider capacity atomically with taking them. On refusal the worker releases
@@ -3300,7 +3336,7 @@ session's kind. A supplied `config.agent` must match it.
 
 Unpinned sessions use the shared [local mode](#local-mode) placement
 rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
-mode when the worker shares the default device's machine. Codex rejects
+mode when the worker is local to the default device. Codex rejects
 a nonempty worker pin. An empty permission mode selects `auto` for Claude
 Code and `full-access` for Codex. Main-session fast mode is available for
 Codex.

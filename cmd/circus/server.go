@@ -231,8 +231,6 @@ func enrollTokenCreate(args []string, out, errOut io.Writer) error {
 		hint = "circus join --role worker"
 	}
 	if *replace != "" {
-		// The machine still holds the old credential of the role.
-		hint += " --force"
 		fmt.Fprintf(errOut, "Joining with it replaces %s %q (%s): that one is revoked, and the new one takes its name. "+
 			"The join is refused while it is online.\n", auth.AdminNoun(replaced.Kind), replaced.Name, replaced.ID)
 	}

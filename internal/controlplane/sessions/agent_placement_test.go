@@ -106,68 +106,62 @@ func TestAgentPlacementPreviewIgnoresCapacityWithoutSideEffects(t *testing.T) {
 	}
 }
 
+// TestSessionPlacementAcrossQuotaStates: the device's one local worker
+// takes a new session while its provider is healthy, else the candidates
+// are ranked; with all excluded the session stays local.
 func TestSessionPlacementAcrossQuotaStates(t *testing.T) {
 	f := newFixture(t)
 	far := f.provider(f.cfg.Secrets, "remote", 0, 0)
-	nearIndex, secondIndex := f.localWorker("local"), f.localWorker("local-second")
+	nearIndex := f.localWorker("local")
 	near := f.provider(f.cfg.Secrets, "local", 0, nearIndex)
-	second := f.provider(f.cfg.Secrets, "local-second", 0, secondIndex)
 	f.attach(f.dial(0, "far"), 1)
 	f.attach(f.dial(nearIndex, "near"), 1)
-	f.attach(f.dial(secondIndex, "second"), 1)
 	ctx := t.Context()
 	models := []sessions.AgentModel{{Kind: store.AgentClaudeCode, Model: "m"}}
 	remote := sessions.SessionPlacement{ProviderID: far.ID, WorkerID: f.workers[0].Identity.ID}
 	local := sessions.SessionPlacement{ProviderID: near.ID, WorkerID: f.workers[nearIndex].Identity.ID, Local: true}
-	otherLocal := sessions.SessionPlacement{ProviderID: second.ID, WorkerID: f.workers[secondIndex].Identity.ID, Local: true}
 	window := func(use float64, reset time.Duration) store.UsageWindow {
 		return store.UsageWindow{Name: "five_hour", Utilization: use, ResetsAt: ms(f) + reset.Milliseconds()}
 	}
 
 	for _, tc := range []struct {
-		name              string
-		near, second, far store.UsageWindow
-		want              sessions.SessionPlacement
+		name      string
+		near, far store.UsageWindow
+		want      sessions.SessionPlacement
 	}{
 		{
 			name: "healthy local wins over better remote",
-			near: window(0.8, time.Hour), second: window(0.85, time.Hour), far: window(0.1, time.Hour),
+			near: window(0.8, time.Hour), far: window(0.1, time.Hour),
 			want: local,
 		},
 		{
-			name: "healthy local wins over better unhealthy local",
-			near: window(0.85, time.Hour), second: window(0.75, 5*time.Hour), far: window(0.1, time.Hour),
-			want: otherLocal,
-		},
-		{
 			name: "free choice chooses remote",
-			near: window(0.85, time.Hour), second: window(0.85, 5*time.Hour), far: window(0.1, time.Hour),
+			near: window(0.85, time.Hour), far: window(0.1, time.Hour),
 			want: remote,
 		},
 		{
 			name: "free choice chooses local",
-			near: window(0.85, time.Hour), second: window(0.9, time.Hour), far: window(0.95, time.Hour),
+			near: window(0.85, time.Hour), far: window(0.95, time.Hour),
 			want: local,
 		},
 		{
 			name: "near reset ignored for local health",
-			near: window(0.85, 20*time.Minute), second: window(0.9, time.Hour), far: window(0.1, time.Hour),
+			near: window(0.85, 20*time.Minute), far: window(0.1, time.Hour),
 			want: local,
 		},
 		{
 			name: "hard exclusion still applies to near resets",
-			near: window(1, 20*time.Minute), second: window(1, time.Hour), far: window(0.1, time.Hour),
+			near: window(1, 20*time.Minute), far: window(0.1, time.Hour),
 			want: remote,
 		},
 		{
-			name: "all excluded with connected local workers",
-			near: window(1, time.Hour), second: window(1, time.Hour), far: window(1, 20*time.Minute),
+			name: "all excluded with a connected local worker",
+			near: window(1, time.Hour), far: window(1, 20*time.Minute),
 			want: sessions.SessionPlacement{ProviderID: far.ID, ResetsAt: ms(f) + (20 * time.Minute).Milliseconds(), Local: true},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.putUsage(near.ID, tc.near)
-			f.putUsage(second.ID, tc.second)
 			f.putUsage(far.ID, tc.far)
 			ps, err := f.st.ListProviders(ctx, f.user.ID, ms(f))
 			must(t, err)
@@ -180,6 +174,9 @@ func TestSessionPlacementAcrossQuotaStates(t *testing.T) {
 	}
 }
 
+// TestSessionPlacementOfflineWorkerAndDevice: a worker on the device's
+// machine is local to it whether or not the device is online; with the
+// device offline only that worker may take a new session.
 func TestSessionPlacementOfflineWorkerAndDevice(t *testing.T) {
 	var deviceOnline atomic.Bool
 	deviceOnline.Store(true)

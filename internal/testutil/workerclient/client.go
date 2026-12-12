@@ -63,6 +63,10 @@ type Options struct {
 	ClientVersion string
 	// Features are sent in Hello.features.
 	Features []string
+	// MachineID, HostBootID and OSUser are the machine facts sent in
+	// Hello; empty sends none, and the control plane keeps the machine id
+	// the worker enrolled with.
+	MachineID, HostBootID, OSUser string
 }
 
 // Client is one worker connection.
@@ -124,7 +128,8 @@ func handshake(hctx context.Context, conn wire.Conn, o Options) (*Client, error)
 	if version == "" {
 		version = "test"
 	}
-	hello := &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: o.BootID, ClientVersion: version, Features: o.Features}
+	hello := &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: o.BootID, ClientVersion: version, Features: o.Features,
+		MachineId: o.MachineID, HostBootId: o.HostBootID, OsUser: o.OSUser}
 	welcome, opts, err := wire.DialHello(hctx, conn, wire.WorkerUplink, hello, o.PrincipalID, o.Wire)
 	if err != nil {
 		_ = conn.Close()

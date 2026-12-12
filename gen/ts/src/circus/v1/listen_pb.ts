@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/listen.proto.
  */
 export const file_circus_v1_listen: GenFile = /*@__PURE__*/
-  fileDesc("ChZjaXJjdXMvdjEvbGlzdGVuLnByb3RvEgljaXJjdXMudjEiWwoLUGFpclJlcXVlc3QSHQoEcm9sZRgBIAEoDjIPLmNpcmN1cy52MS5Sb2xlEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIXCg9sb25nX3Rlcm1fdG9rZW4YAyABKAkiZgoMUGFpclJlc3BvbnNlEhAKCGhvc3RuYW1lGAEgASgJEhIKCm1hY2hpbmVfaWQYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIWCg5jbGllbnRfdmVyc2lvbhgFIAEoCSIlCg1SZXZva2VSZXF1ZXN0EhQKDHByaW5jaXBhbF9pZBgBIAEoCSIQCg5SZXZva2VSZXNwb25zZTKJAQoPTGlzdGVuZXJTZXJ2aWNlEjcKBFBhaXISFi5jaXJjdXMudjEuUGFpclJlcXVlc3QaFy5jaXJjdXMudjEuUGFpclJlc3BvbnNlEj0KBlJldm9rZRIYLmNpcmN1cy52MS5SZXZva2VSZXF1ZXN0GhkuY2lyY3VzLnYxLlJldm9rZVJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_enroll]);
+  fileDesc("ChZjaXJjdXMvdjEvbGlzdGVuLnByb3RvEgljaXJjdXMudjEiWwoLUGFpclJlcXVlc3QSHQoEcm9sZRgBIAEoDjIPLmNpcmN1cy52MS5Sb2xlEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIXCg9sb25nX3Rlcm1fdG9rZW4YAyABKAkijQEKDFBhaXJSZXNwb25zZRIQCghob3N0bmFtZRgBIAEoCRISCgptYWNoaW5lX2lkGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSFgoOY2xpZW50X3ZlcnNpb24YBSABKAkSDwoHb3NfdXNlchgGIAEoCRIUCgxob3N0X2Jvb3RfaWQYByABKAkiJQoNUmV2b2tlUmVxdWVzdBIUCgxwcmluY2lwYWxfaWQYASABKAkiEAoOUmV2b2tlUmVzcG9uc2UyiQEKD0xpc3RlbmVyU2VydmljZRI3CgRQYWlyEhYuY2lyY3VzLnYxLlBhaXJSZXF1ZXN0GhcuY2lyY3VzLnYxLlBhaXJSZXNwb25zZRI9CgZSZXZva2USGC5jaXJjdXMudjEuUmV2b2tlUmVxdWVzdBoZLmNpcmN1cy52MS5SZXZva2VSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_enroll]);
 
 /**
  * @generated from message circus.v1.PairRequest
@@ -77,6 +77,24 @@ export type PairResponse = Message<"circus.v1.PairResponse"> & {
    * @generated from field: string client_version = 5;
    */
   clientVersion: string;
+
+  /**
+   * Display-only name of the OS user the process runs as, at most 256
+   * bytes; may be empty.
+   *
+   * @generated from field: string os_user = 6;
+   */
+  osUser: string;
+
+  /**
+   * Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+   * /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+   * unreadable. Changes on every OS boot; two live roles with one machine_id
+   * and different host boot ids are a duplicated machine (cloned image).
+   *
+   * @generated from field: string host_boot_id = 7;
+   */
+  hostBootId: string;
 };
 
 /**

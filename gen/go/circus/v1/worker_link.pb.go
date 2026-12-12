@@ -3566,11 +3566,16 @@ func (*SessionRequest_ReportKeepalive) isSessionRequest_Op() {}
 // The provider this worker chose for the session's agent
 // (MachineService.SetWorkerAgentProvider) gates acquisition in the same
 // transaction: no provider chosen, wrong kind, model not offered, or secrets
-// unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, also check the
-// model's effort and a ChatGPT provider's binding and login state; for a
-// local session of either kind, that the worker is on the device's
-// machine. A mismatch is also PROVIDER_UNAVAILABLE.
-// A provider with a usage window that excludes the session's model
+// unreadable is Rejected PROVIDER_UNAVAILABLE. The model is the session's,
+// or for a keepalive-only lease the cache's (ReportCache.model), whose
+// provider must also be the cache's. For Codex, also check the model's
+// effort and a ChatGPT provider's binding and login state; for a new
+// holder of a local session of either kind, that the worker is local to
+// the session's device now (SessionConfig.local: connected on the
+// device's machine, same host boot, machine not duplicated), as the
+// control plane's live view of the connections has it. A mismatch is also
+// PROVIDER_UNAVAILABLE.
+// A provider with a usage window that excludes that model
 // (QUEUE_REASON_QUOTA_EXHAUSTED's rule, judged from the stored usage in the
 // same transaction) is Rejected PROVIDER_EXHAUSTED: the scheduler may have
 // offered from an older view. A provider whose max_sessions sessions
@@ -7663,7 +7668,10 @@ type WorkerEvent_Offer struct {
 	// The session has no pending input and is offered only so that a
 	// keepalive can run (SessionCache): sent only to workers whose chosen
 	// provider is the one of the session's cached prefix
-	// (ReportCache.provider_id). The worker acquires the lease as usual
+	// (ReportCache.provider_id) and offers the cache's model
+	// (ReportCache.model), not necessarily the session's current one; a
+	// local session only to the worker local to its device. The worker
+	// acquires the lease as usual
 	// but starts no CLI: it waits for the Keepalive event, runs it and then
 	// releases with REASON_IDLE, unless inputs arrive (Nudge INPUT), in
 	// which case it cancels the attempt and runs the session as usual.

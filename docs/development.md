@@ -93,13 +93,26 @@ The worker needs a worker credential (`circus join --role worker`) and a
 runs it against the Web development server with its files under
 `.tmp/dev-real-worker`. See [worker/README.md](../worker/README.md).
 
+One daemon and one worker run per OS user and control plane: a second one
+refuses to start, naming the running one. For a second development worker
+against the same control plane, `task web:dev:real-worker-2
+USER_EMAIL=<email>` runs one with `CIRCUS_INSTANCE=dev2` and its files under
+`.tmp/dev-real-worker-2`. `CIRCUS_INSTANCE` (letters, digits, `-` and `_`,
+at most 32 bytes) makes the process a machine of its own, with its own
+machine id and single-instance lock; a daemon is local to that worker only
+when it runs with the same value. The Go and worker tests set `CIRCUS_TEST_LOCK_HOME`
+(read only when set) so the daemons and workers they start lock under a
+temporary home, never under `~/.local/state/circus/locks`.
+
 ## Web UI against the control plane
 
 [web/docs/control-plane.md](../web/docs/control-plane.md) runs the
 Web UI against a local control plane (`task web:dev:server` and
 `task web:dev BACKEND=server`) with the scripted worker
 (`task web:dev:worker`), which answers `/fake` commands, and a device daemon
-(`task web:dev:daemon`).
+(`task web:dev:daemon`). The scripted worker joins with `CIRCUS_INSTANCE=fake`,
+so it is a machine of its own and never the dev daemon's local worker; the
+real Node worker (`task web:dev:real-worker`) is.
 
 For listen mode, use `task web:dev:daemon LISTEN=1` and
 `task web:dev:worker LISTEN=1` in separate terminals. Both use

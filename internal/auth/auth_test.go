@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,9 @@ var t0 = time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
 type fixture struct {
 	st   *sqlite.DB
 	user store.User
+	// machines numbers the machines enroll reports: each enrollment comes
+	// from a machine of its own, m-1 first.
+	machines atomic.Int64
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -62,9 +66,11 @@ func (f *fixture) token(t *testing.T, kind store.PrincipalKind, ttl time.Duratio
 	return tok
 }
 
+// enroll enrolls kind with token, from a machine of its own (see
+// fixture.machines), so it never replaces an earlier identity.
 func (f *fixture) enroll(token string, kind store.PrincipalKind, name string, now time.Time) (auth.Enrollment, error) {
 	return auth.Enroll(context.Background(), f.st, auth.EnrollRequest{
-		Token: token, Kind: kind, Name: name, Hostname: "host.example", MachineID: "m-1",
+		Token: token, Kind: kind, Name: name, Hostname: "host.example", MachineID: fmt.Sprintf("m-%d", f.machines.Add(1)),
 		OS: "linux", Arch: "amd64", ClientVersion: "test",
 	}, now)
 }

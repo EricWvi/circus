@@ -91,6 +91,18 @@ func (h *handler) Supports(deviceID, feature string) (online, supported bool) {
 	return true, supported
 }
 
+func (h *handler) Links(userID string) []Connection {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []Connection
+	for _, p := range h.peers {
+		if p.registered != 0 && p.info.UserID == userID {
+			out = append(out, p.info)
+		}
+	}
+	return out
+}
+
 func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.DeviceQuery) (*circusv1.DeviceQueryResult, error) {
 	feature := wire.DeviceQueryFeature(q)
 	if feature == "" {

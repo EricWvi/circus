@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Agent, IncomingMessage, request, ServerResponse, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
-import { hostname } from "node:os";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
@@ -194,8 +194,10 @@ it("atomically saves Pair, reports machine facts, and replaces the identity befo
     expect(response.headers.get("content-type")).toBe("application/proto");
     const facts = fromBinary(PairResponseSchema, new Uint8Array(await response.arrayBuffer()));
     const arch = process.arch === "x64" ? "amd64" : process.arch;
-    expect(facts).toMatchObject({ hostname: hostname(), os: process.platform, arch, clientVersion: "test", machineId: expect.stringMatching(/^[a-f0-9]{64}$/) });
-    if (process.platform === "linux") {
+    expect(facts).toMatchObject({ hostname: hostname(), os: process.platform, arch, clientVersion: "test", machineId: expect.stringMatching(/^[a-f0-9]{64}$/),
+      osUser: userInfo().username, hostBootId: expect.stringMatching(process.platform === "linux" ? /^[a-f0-9]{64}$/ : /^([a-f0-9]{64})?$/) });
+    const container = ["/.dockerenv", "/run/.containerenv"].some((marker) => existsSync(marker));
+    if (process.platform === "linux" && !container && !process.env.CIRCUS_MACHINE_ID && !process.env.CIRCUS_INSTANCE) {
       let platformId = "hostname:" + hostname();
       for (const source of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
         try {
@@ -207,7 +209,7 @@ it("atomically saves Pair, reports machine facts, and replaces the identity befo
           // Use the same platform sources as the Go CLI.
         }
       }
-      const expected = createHash("sha256").update("circus-machine-id:" + platformId).digest("hex");
+      const expected = createHash("sha256").update("circus-machine-id:" + platformId + "\0uid=" + process.getuid!()).digest("hex");
       expect(facts.machineId).toBe(expected);
     }
     expect(stored()).toEqual({ ...pending, principal_id: first.principalId, token: first.longTermToken });

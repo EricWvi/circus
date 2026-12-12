@@ -1,0 +1,153 @@
+{
+  "comment": "Shared by internal/machineid, internal/daemonlock and worker/src/machine.ts: the same inputs must give the same machine id, host boot id and lock file name in Go and TypeScript.",
+  "machine_ids": [
+    {
+      "name": "linux machine-id, uid 1000",
+      "files": {
+        "/etc/machine-id": "abc\n"
+      },
+      "override": "",
+      "uid": 1000,
+      "container": false,
+      "hostname": "box",
+      "instance": "",
+      "raw": "abc\u0000uid=1000",
+      "want": "05b77fad3ae38856ad81199166b557f005a38687eabd179c2880eaf29d17f0d6"
+    },
+    {
+      "name": "root on the same machine",
+      "files": {
+        "/etc/machine-id": "abc\n"
+      },
+      "override": "",
+      "uid": 0,
+      "container": false,
+      "hostname": "box",
+      "instance": "",
+      "raw": "abc\u0000uid=0",
+      "want": "cd8f9f751511199313d6442dac61ff8c2521031319f5c9d69a0e8c7fc35966a0"
+    },
+    {
+      "name": "dbus fallback",
+      "files": {
+        "/var/lib/dbus/machine-id": " dbus \n"
+      },
+      "override": "",
+      "uid": 1000,
+      "container": false,
+      "hostname": "box",
+      "instance": "",
+      "raw": "dbus\u0000uid=1000",
+      "want": "ec0cd631fe624be179b104101fd1c30b83aaf35a69dd3430bae2251f9758bb67"
+    },
+    {
+      "name": "uninitialized, hostname fallback",
+      "files": {
+        "/etc/machine-id": "uninitialized\n"
+      },
+      "override": "",
+      "uid": 1000,
+      "container": false,
+      "hostname": "box",
+      "instance": "",
+      "raw": "hostname:box\u0000uid=1000",
+      "want": "770974dfb4e3822f1b0f0556dc0a9d375c315bd469907a12fd8d0031c0668f98"
+    },
+    {
+      "name": "CIRCUS_MACHINE_ID replaces the OS id",
+      "files": {
+        "/etc/machine-id": "abc\n"
+      },
+      "override": "clone-2",
+      "uid": 1000,
+      "container": false,
+      "hostname": "box",
+      "instance": "",
+      "raw": "clone-2\u0000uid=1000",
+      "want": "fb8fc927bbf9ccd39927fc1325a5202075e85961084c115fcebfd50faec249aa"
+    },
+    {
+      "name": "container",
+      "files": {
+        "/etc/machine-id": "abc\n"
+      },
+      "override": "",
+      "uid": 1000,
+      "container": true,
+      "hostname": "c0ffee",
+      "instance": "",
+      "raw": "abc\u0000uid=1000\u0000container=c0ffee",
+      "want": "95570ba5773f66a94835d8ce021615df71e5264b2b2bf7909feb32414836de99"
+    },
+    {
+      "name": "instance",
+      "files": {
+        "/etc/machine-id": "abc\n"
+      },
+      "override": "",
+      "uid": 1000,
+      "container": false,
+      "hostname": "box",
+      "instance": "dev-2",
+      "raw": "abc\u0000uid=1000\u0000instance=dev-2",
+      "want": "7bdb5fc23dca570786754fc874262c5a409f2d1e627cb0a68d9f7e63537c9bda"
+    },
+    {
+      "name": "everything",
+      "files": {},
+      "override": "pinned",
+      "uid": 501,
+      "container": true,
+      "hostname": "ctr",
+      "instance": "w_2",
+      "raw": "pinned\u0000uid=501\u0000container=ctr\u0000instance=w_2",
+      "want": "0c4d2281da9490d8113cdddf0db737cd5baf198863b004e5d2775a685c3a91b1"
+    }
+  ],
+  "host_boot_ids": [
+    {
+      "raw": "5d1a6b2e-1c4f-4e8a-9a63-2f0c3e9b7d11\n",
+      "want": "fbe1734cb57f33a925954a9055c60e8f0ba8365b3235cb444daf3479ae6e9b6e"
+    },
+    {
+      "raw": "",
+      "want": ""
+    },
+    {
+      "raw": " \n",
+      "want": ""
+    }
+  ],
+  "lock_names": [
+    {
+      "url": "https://circus.example.com:8443",
+      "instance": "",
+      "role": "daemon",
+      "want": "82ca76e56ede9cfcf6e12330ccfb4793.daemon.lock"
+    },
+    {
+      "url": "https://circus.example.com:8443",
+      "instance": "",
+      "role": "worker",
+      "want": "82ca76e56ede9cfcf6e12330ccfb4793.worker.lock"
+    },
+    {
+      "url": "https://circus.example.com:8443",
+      "instance": "dev2",
+      "role": "worker",
+      "want": "e1ce1422c51b09fce6429afba805ba57.worker.lock"
+    },
+    {
+      "url": "",
+      "instance": "",
+      "role": "worker",
+      "want": "e3b0c44298fc1c149afbf4c8996fb924.worker.lock"
+    },
+    {
+      "url": "http://127.0.0.1:8443",
+      "instance": "",
+      "role": "daemon",
+      "want": "ca5ed80c77e645b7c7ec83189f36bfa8.daemon.lock"
+    }
+  ]
+}

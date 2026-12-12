@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -41,6 +42,13 @@ type daemonConnection struct {
 
 func startListener(t *testing.T, file credfile.File) *listenerFixture {
 	t.Helper()
+	return startListenerOn(t, file, "")
+}
+
+// startListenerOn is startListener for a daemon that reports machine id
+// machine ("" for this machine's).
+func startListenerOn(t *testing.T, file credfile.File, machine string) *listenerFixture {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	requireListen(t, err)
 	file.Listen = ln.Addr().String()
@@ -61,8 +69,10 @@ func startListener(t *testing.T, file credfile.File) *listenerFixture {
 		}()
 		return f
 	}
-	machine, err := machineid.Get()
-	requireListen(t, err)
+	if machine == "" {
+		machine, err = machineid.Get()
+		requireListen(t, err)
+	}
 	boot, err := uuid.NewV7()
 	requireListen(t, err)
 	go func() {
@@ -240,9 +250,17 @@ func TestConnectListeningMachinePartialNameAndRejoin(t *testing.T) {
 		t.Fatal("online rejoin paired the new listener before rejecting")
 	}
 
-	res = connectMachine(t, api, &pb.ConnectMachineRequest{Role: daemonRole, DaemonAddress: replacement.url, PairingToken: listenPairingToken, Name: "Desk"})
+	// A daemon on another machine cannot take the name.
+	elsewhere := startListenerOn(t, pending(credfile.RoleDaemon), "another-machine")
+	res = connectMachine(t, api, &pb.ConnectMachineRequest{Role: daemonRole, DaemonAddress: elsewhere.url, PairingToken: listenPairingToken, Name: "Desk"})
 	if res.GetDaemon().GetProblem() != pb.DialProblem_DIAL_PROBLEM_NAME_TAKEN || res.GetDaemon().GetId() != "" || res.GetWorker() != nil {
 		t.Fatalf("taken name: %v", res)
+	}
+	// Pairing another daemon of this machine (the same machine id) would
+	// replace the earlier one, which is still connected: refused.
+	_, err = api.ConnectMachine(wait.Ctx(t), connect.NewRequest(&pb.ConnectMachineRequest{Role: daemonRole, DaemonAddress: replacement.url, PairingToken: listenPairingToken}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "is connected from this machine now") {
+		t.Fatalf("pairing while this machine's daemon runs: %v", err)
 	}
 	daemon.stop()
 	wait.Recv(t, daemon.done)

@@ -92,6 +92,14 @@ type PairResponse struct {
 	Os            string `protobuf:"bytes,3,opt,name=os,proto3" json:"os,omitempty"`
 	Arch          string `protobuf:"bytes,4,opt,name=arch,proto3" json:"arch,omitempty"`
 	ClientVersion string `protobuf:"bytes,5,opt,name=client_version,json=clientVersion,proto3" json:"client_version,omitempty"`
+	// Display-only name of the OS user the process runs as, at most 256
+	// bytes; may be empty.
+	OsUser string `protobuf:"bytes,6,opt,name=os_user,json=osUser,proto3" json:"os_user,omitempty"`
+	// Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+	// /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+	// unreadable. Changes on every OS boot; two live roles with one machine_id
+	// and different host boot ids are a duplicated machine (cloned image).
+	HostBootId    string `protobuf:"bytes,7,opt,name=host_boot_id,json=hostBootId,proto3" json:"host_boot_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,6 +165,20 @@ func (x *PairResponse) GetArch() string {
 func (x *PairResponse) GetClientVersion() string {
 	if x != nil {
 		return x.ClientVersion
+	}
+	return ""
+}
+
+func (x *PairResponse) GetOsUser() string {
+	if x != nil {
+		return x.OsUser
+	}
+	return ""
+}
+
+func (x *PairResponse) GetHostBootId() string {
+	if x != nil {
+		return x.HostBootId
 	}
 	return ""
 }
@@ -251,14 +273,17 @@ const file_circus_v1_listen_proto_rawDesc = "" +
 	"\vPairRequest\x12#\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x0f.circus.v1.RoleR\x04role\x12!\n" +
 	"\fprincipal_id\x18\x02 \x01(\tR\vprincipalId\x12&\n" +
-	"\x0flong_term_token\x18\x03 \x01(\tR\rlongTermToken\"\x94\x01\n" +
+	"\x0flong_term_token\x18\x03 \x01(\tR\rlongTermToken\"\xcf\x01\n" +
 	"\fPairResponse\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x02 \x01(\tR\tmachineId\x12\x0e\n" +
 	"\x02os\x18\x03 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x04 \x01(\tR\x04arch\x12%\n" +
-	"\x0eclient_version\x18\x05 \x01(\tR\rclientVersion\"2\n" +
+	"\x0eclient_version\x18\x05 \x01(\tR\rclientVersion\x12\x17\n" +
+	"\aos_user\x18\x06 \x01(\tR\x06osUser\x12 \n" +
+	"\fhost_boot_id\x18\a \x01(\tR\n" +
+	"hostBootId\"2\n" +
 	"\rRevokeRequest\x12!\n" +
 	"\fprincipal_id\x18\x01 \x01(\tR\vprincipalId\"\x10\n" +
 	"\x0eRevokeResponse2\x89\x01\n" +

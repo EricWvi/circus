@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/daemonlock"
+	"github.com/EricWvi/circus/internal/machineid"
 )
 
 func TestDaemonCLIProcess(t *testing.T) {
@@ -326,14 +328,24 @@ func TestDaemonServiceExitOnMissingCredentials(t *testing.T) {
 
 func TestDaemonRefusesHeldLock(t *testing.T) {
 	t.Setenv("CIRCUS_HOME", t.TempDir())
+	t.Setenv(machineid.InstanceEnv, "")
+	path, err := credfile.Path(credfile.RoleDaemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// TestMain points the locks at a temporary home (daemonlock.TestHomeEnv).
+	url := "http://127.0.0.1:1/" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	if err := credfile.Save(path, credfile.File{Role: credfile.RoleDaemon, ControlPlaneURL: url, PrincipalID: "device", Token: "daemon-secret"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []daemonlock.Mode{daemonlock.Foreground, daemonlock.Service} {
 		t.Run(string(mode), func(t *testing.T) {
-			lock, err := daemonlock.Acquire(mode)
+			lock, err := daemonlock.Acquire(url, mode)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer lock.Close()
-			want := fmt.Sprintf("another circus daemon is running (pid %d, %s)", os.Getpid(), mode)
+			want := fmt.Sprintf("another circus daemon of this OS user is running for %s (pid %d, %s)", url, os.Getpid(), mode)
 			if mode == daemonlock.Service {
 				want += "; `circus daemon stop` it first"
 			}
@@ -351,6 +363,16 @@ func TestDaemonRefusesHeldLock(t *testing.T) {
 					t.Errorf("status %d, want %d\n%s", code, wantCode, out)
 				}
 			}
+			// Another CIRCUS_HOME with the same control plane is refused too.
+			other := t.TempDir()
+			if err := credfile.Save(filepath.Join(other, "config", "daemon.json"), credfile.File{Role: credfile.RoleDaemon, ControlPlaneURL: url, PrincipalID: "device2", Token: "daemon-secret"}); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CIRCUS_HOME", other)
+			if out, code := runDaemonCLI(t, ""); code != 1 || !strings.Contains(out, want) {
+				t.Errorf("another CIRCUS_HOME: status %d\n%s", code, out)
+			}
+			t.Setenv("CIRCUS_HOME", filepath.Dir(filepath.Dir(path)))
 		})
 	}
 }
@@ -440,8 +462,9 @@ fi
 }
 
 func TestServiceLockWaitsForPreviousService(t *testing.T) {
-	t.Setenv("CIRCUS_HOME", t.TempDir())
-	old, err := daemonlock.Acquire(daemonlock.Service)
+	t.Setenv(machineid.InstanceEnv, "")
+	url := "http://127.0.0.1:1/" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	old, err := daemonlock.Acquire(url, daemonlock.Service)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +475,7 @@ func TestServiceLockWaitsForPreviousService(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
-	if _, err := acquireDaemonLock(ctx, daemonlock.Service); !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if _, err := acquireDaemonLock(ctx, url, daemonlock.Service); !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatalf("acquisition did not wait for the deadline: %v", err)
 	} else {
 		var held *daemonlock.HeldError
@@ -466,7 +489,7 @@ func TestServiceLockWaitsForPreviousService(t *testing.T) {
 	defer timer.Stop()
 	ctx, finish := context.WithTimeout(t.Context(), 3*time.Second)
 	defer finish()
-	next, err := acquireDaemonLock(ctx, daemonlock.Service)
+	next, err := acquireDaemonLock(ctx, url, daemonlock.Service)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,8 +12,10 @@ const device = (name: string, machineKey: string, hostname = ""): Device => ({
   os: "linux",
   arch: "amd64",
   hostname,
+  osUser: "",
   version: "v0.1.0",
   machineKey,
+  machineDuplicate: false,
   updateVersion: "",
 })
 
@@ -25,9 +27,11 @@ const worker = (name: string, machineKey: string, hostname = ""): Worker => ({
   os: "linux",
   arch: "amd64",
   hostname,
+  osUser: "",
   version: "v0.1.0",
   localDevices: [],
   machineKey,
+  machineDuplicate: false,
   integrator: false,
   agents: [],
   updateVersion: "",
@@ -85,6 +89,40 @@ describe("groupMachines", () => {
     // Nothing reported: no platform, and the current role's name.
     ;[m] = groupMachines([{ ...at(device("box", "m1"), false, 1), os: "", arch: "" }], [at(worker("w", "m1"), false, 5, "")])
     expect([m.name, m.platform]).toEqual(["w", "amd64"])
+  })
+
+  it("titles a machine user@hostname with the most current role's user and hostname, and keeps the hostname as its host", () => {
+    const as = <R extends Device | Worker>(r: R, osUser: string, online = true, lastSeenUnixMs = 0): R => ({ ...r, osUser, online, lastSeenUnixMs })
+    let [m] = groupMachines([as(device("d", "m1", "box"), "eric")], [as(worker("w", "m1", "box"), "eric")])
+    expect([m.name, m.host]).toEqual(["eric@box", "box"])
+    // The user and the hostname each from the most current role that reported one.
+    ;[m] = groupMachines([as(device("d", "m1", "box"), "", true)], [as(worker("w", "m1"), "ci", false, 5)])
+    expect([m.name, m.host]).toEqual(["ci@box", "box"])
+    ;[m] = groupMachines([as(device("d", "m1", "old"), "olduser", false, 1)], [as(worker("w", "m1", "new"), "newuser", false, 9)])
+    expect(m.name).toBe("newuser@new")
+    // No user name: the hostname alone.
+    ;[m] = groupMachines([as(device("d", "m1", "box"), "")], [])
+    expect([m.name, m.host]).toEqual(["box", "box"])
+    // No hostname: the role's name, without the user.
+    ;[m] = groupMachines([as(device("d", "m1"), "eric")], [])
+    expect([m.name, m.host]).toEqual(["d", "d"])
+  })
+
+  it("leaves identical titles as they are, ordered by key", () => {
+    const as = <R extends Device | Worker>(r: R): R => ({ ...r, osUser: "eric" })
+    const machines = groupMachines([as(device("box", "m2", "devbox"))], [as(worker("box-dev", "m1", "devbox"))])
+    expect(machines.map((m) => [m.name, m.key])).toEqual([
+      ["eric@devbox", "m1"],
+      ["eric@devbox", "m2"],
+    ])
+  })
+
+  it("marks a machine duplicated when any of its roles is", () => {
+    const [m, other] = groupMachines(
+      [device("a", "m1", "a"), device("b", "m2", "b")],
+      [{ ...worker("w", "m1", "a"), machineDuplicate: true }],
+    )
+    expect([m.duplicate, other.duplicate]).toEqual([true, false])
   })
 
   it("orders machines by name ignoring case, then by key", () => {

@@ -145,6 +145,12 @@ func runE2E(m *testing.M) (code int) {
 	// Normal returns remove the run root. A testing-timeout skips defers, so the
 	// next invocation sweeps it after the OS releases runLock.
 	defer func() { _ = os.RemoveAll(runDir); _ = runLock.Close() }()
+	// Every daemon and worker of the run locks under the run's own home,
+	// never under the developer's (daemonlock.TestHomeEnv); each harness's
+	// control plane URL keeps their locks apart.
+	if err = os.Setenv("CIRCUS_TEST_LOCK_HOME", filepath.Join(runDir, "lock-home")); err != nil {
+		panic(err)
+	}
 	tempDir := filepath.Join(runDir, "temp")
 	if err = os.MkdirAll(tempDir, 0700); err != nil {
 		panic(err)

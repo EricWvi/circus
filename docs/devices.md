@@ -10,7 +10,7 @@ holding its own credential:
   user's Claude Code sessions and Codex agents.
 
 A remote Codex agent runs its app-server and stores its thread history
-on its pinned worker. The default device runs the native exec-server
+on the worker that holds its lease. The default device runs the native exec-server
 through a lease-authorized tunnel. Commands, file edits and project
 instructions use the device's start directory. A brief connection loss
 can be recovered within two minutes. If the execution environment is
@@ -145,8 +145,10 @@ place.
 Local-mode sessions run their built-in tools on this machine, in their
 working directory. Remote Codex agents use a native execution server on
 the selected device, reached through the worker and daemon links. The
-control plane fixes the mode during agent creation and pins the first worker
-to acquire a lease. Remote agents wait for the device to come online.
+control plane fixes the mode during agent creation. A local agent runs only
+on this machine's worker and waits while it is offline; a Codex agent
+prefers the worker and provider of its last lease, then that provider on
+any worker. Remote agents wait for the device to come online.
 See [architecture.md](architecture.md#local-mode).
 
 ### Installing
@@ -348,7 +350,7 @@ service removes itself: it removes its systemd unit or launchd agent and
 deletes its credential file, then stops with its terminal status. It does
 so only when the named identity is its own, the installed service still
 reads that credential file, and the file still holds the credential it ran
-with: after a rejoin's `join --force` wrote a new one there, the service
+with: after another join wrote a new one there, the service
 and the file are the new credential's and stay. The worker has `circus
 internal worker-rejected` do this while it still holds that credential. The
 worker packages and installed agents stay; `circus worker uninstall` removes
@@ -357,7 +359,8 @@ file, on the same proof and only while the file still holds the credential
 it ran with, then stops; it never changes a service. When an installed
 service of the same role reads that file, the foreground process leaves it
 to that service, which cleans up when it gets the same proof; while that
-service is stopped, the file stays and joining again needs `--force`. A
+service is stopped, the file stays and joining again replaces it (with
+`--force` when it belongs to another control plane). A
 credential the control plane does not know (401, `Circus-Auth: rejected`,
 as when it runs on an empty, another or a restored database) only stops
 the daemon or worker, which removes nothing: fix the control plane and

@@ -1075,17 +1075,6 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		if err != nil {
 			return err
 		}
-		if s.Local {
-			var local bool
-			if err := tx.q.QueryRow(ctx, `SELECT EXISTS (
-                SELECT 1 FROM workers w JOIN devices d ON d.machine_id = w.machine_id AND d.user_id = w.user_id
-                WHERE w.id = ? AND d.id = ? AND d.machine_id <> '')`, r.WorkerID, s.DefaultDeviceID).Scan(&local); err != nil {
-				return mapErr(err)
-			}
-			if !local {
-				return store.ErrProviderUnavailable
-			}
-		}
 		own := l.Live(r.Now) && l.WorkerID == r.WorkerID && l.BootID == r.BootID
 		if own && !r.Fresh {
 			// The holder again: same epoch, now on this connection.
@@ -1137,6 +1126,9 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
 			return fmt.Errorf("%w: session is pinned to another worker", store.ErrLeaseHeld)
 		}
+		if s.Local && !r.Local {
+			return fmt.Errorf("%w: worker %q, device %q", store.ErrNotLocal, r.WorkerID, s.DefaultDeviceID)
+		}
 		if l.Live(r.Now) && !own {
 			return fmt.Errorf("%w: epoch %d", store.ErrLeaseHeld, l.Epoch)
 		}
@@ -1182,7 +1174,8 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 // gateProvider checks a new holder of session s against the provider r's
 // worker chose for the session's agent and returns that provider:
 // ErrProviderUnavailable when none is chosen or it does not offer the
-// session's model, ErrProviderExhausted when its quota excludes the model,
+// session's model (a keepalive-only holder: the cache's model),
+// ErrProviderExhausted when its quota excludes the model,
 // ErrProviderFull when MaxSessions other sessions hold
 // live leases under it.
 func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRequest, own bool) (string, int64, error) {
@@ -1207,7 +1200,13 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 		p.CodexAccount.State != store.CodexLoggedIn || p.CodexAccountConnID != r.ConnID) {
 		return "", 0, store.ErrProviderUnavailable
 	}
-	if !p.OffersOn(r.WorkerID, s.Model, s.Effort) {
+	// A keepalive-only holder forks the cache, which keeps the model it
+	// was written with.
+	model := s.Model
+	if r.KeepaliveOnly {
+		model = s.Cache.Model
+	}
+	if !p.OffersOn(r.WorkerID, model, s.Effort) {
 		return "", 0, fmt.Errorf("%w: provider %q", store.ErrModelNotOffered, id)
 	}
 	if r.KeepaliveOnly {

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/EricWvi/circus/internal/credfile"
+	"github.com/EricWvi/circus/internal/daemonlock"
+	"github.com/EricWvi/circus/internal/machineid"
 	"github.com/EricWvi/circus/internal/testutil/fakerelease"
 	"github.com/EricWvi/circus/internal/userservice"
 )
@@ -74,6 +76,8 @@ func newFixture(t *testing.T) fixture {
 	t.Setenv("CIRCUS_HOME", "")
 	t.Setenv("CIRCUS_NODE", "")
 	t.Setenv("SERVICE_TEST_DIR", dir)
+	t.Setenv(daemonlock.TestHomeEnv, filepath.Join(dir, "lock-home"))
+	t.Setenv(machineid.InstanceEnv, "")
 	for _, name := range append(slices.Clone(ProxyVariables), Settings...) {
 		t.Setenv(name, "")
 		os.Unsetenv(name)

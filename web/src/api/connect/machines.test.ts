@@ -186,9 +186,11 @@ describe("listWorkers", () => {
             os: "linux",
             arch: "amd64",
             hostname: "devbox.lan",
+            osUser: "eric",
             version: "0.2.0",
             localDevices: ["devbox"],
             machineKey: "m1",
+            machineDuplicate: true,
             integrator: true,
             agents: [
               {
@@ -218,9 +220,11 @@ describe("listWorkers", () => {
         os: "linux",
         arch: "amd64",
         hostname: "devbox.lan",
+        osUser: "eric",
         version: "0.2.0",
         localDevices: ["devbox"],
         machineKey: "m1",
+        machineDuplicate: true,
         integrator: true,
         updateVersion: "",
         agents: [

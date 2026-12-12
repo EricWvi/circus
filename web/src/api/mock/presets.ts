@@ -27,6 +27,7 @@ import {
   addCacheDemo,
   addCodexMainDemo,
   addListenDemo,
+  addMachinesDemo,
   addManySessionsDemo,
   addModelWindows,
   addQueueDemo,
@@ -76,6 +77,8 @@ export const MOCK_PRESETS = {
     },
   },
   listen: { apply: addListenDemo },
+  // After listen: it names lab-nas's OS user too.
+  machines: { apply: addMachinesDemo },
   many: { apply: addManySessionsDemo },
   archived: { apply: addArchivedDemo },
   unread: { apply: addUnreadDemo },

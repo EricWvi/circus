@@ -7,6 +7,7 @@ import type {
   AuthState,
   CircusClient,
   ConnectMachineRequest,
+  Device,
   Effort,
   EnrollRole,
   CreateSessionRequest,
@@ -385,14 +386,34 @@ export function createMockBackend({
   const listen = createMockListen({ state, now, serverVersion, changed: () => changed(), sleep })
   const enroll = createMockEnroll({ state, now, serverVersion, behavior: enrollBehavior, changed: () => changed() })
 
-  /** A worker as its owner sees it: only their own devices share its machine. */
+  /**
+   * A role's OS user and whether its machine is duplicated: two of the
+   * owner's online roles with its machine key report different host boot
+   * ids (an absent one is unknown and counts as none).
+   */
+  function identityOf(owner: string, mock: MockDevice | MockWorker): Pick<Device, "osUser" | "machineDuplicate"> {
+    const boots = new Set(
+      [...state.devices, ...state.workers]
+        .filter((r) => r.owner === owner && r.machineKey === mock.machineKey && r.online && r.hostBootId)
+        .map((r) => r.hostBootId),
+    )
+    return { osUser: mock.osUser ?? "", machineDuplicate: boots.size > 1 }
+  }
+
+  /**
+   * A worker as its owner sees it: only their own devices share its machine,
+   * and none counts as local while the machine is duplicated.
+   */
   function publicWorker(owner: string, mock: MockWorker): Worker {
-    const { owner: _, foreground: __, ...worker } = mock
-    const localDevices = state.devices
-      .filter((d) => d.owner === owner && d.machineKey === mock.machineKey)
-      .map((d) => d.name)
-      .sort((a, b) => a.localeCompare(b))
-    return { ...worker, localDevices, ...updates.worker(owner, mock) }
+    const { owner: _, foreground: __, hostBootId: ___, ...worker } = mock
+    const identity = identityOf(owner, mock)
+    const localDevices = identity.machineDuplicate
+      ? []
+      : state.devices
+          .filter((d) => d.owner === owner && d.machineKey === mock.machineKey)
+          .map((d) => d.name)
+          .sort((a, b) => a.localeCompare(b))
+    return { ...worker, ...identity, localDevices, ...updates.worker(owner, mock) }
   }
 
   const hasSuper = () => state.users.some((u) => u.role === "super")
@@ -1122,8 +1143,8 @@ export function createMockBackend({
           .filter((d) => d.owner === owner)
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((mock) => {
-            const { owner: _, foreground: __, ...device } = mock
-            return { ...device, ...updates.device(owner, mock) }
+            const { owner: _, foreground: __, hostBootId: ___, ...device } = mock
+            return { ...device, ...identityOf(owner, mock), ...updates.device(owner, mock) }
           })
       }),
       listWorkers: call(() => {

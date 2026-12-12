@@ -121,10 +121,26 @@
 // if it may run the session. AcquireLease needs a current Offer to the
 // connection unless this worker and boot hold the lease.
 //
+// A worker is local to a device (Hosts.Local) while the worker is
+// connected on the device's machine id (that of the device's live link,
+// else the one its identity stores: a local session does not need the
+// daemon), the machine is not duplicated, and, with the device online,
+// their host boot ids are equal or one is unknown; a machine runs at most
+// one worker of the user. A local session is offered only to that worker
+// and queues (WORKER_OFFLINE) while there is none.
 // PreviewSessionPlacements sets the mode once for unpinned main sessions
-// and agents without considering capacity. It ranks healthy local workers
-// first, then all workers with quota. The store checks the device's machine
-// for local sessions and enforces an explicit pin at acquisition.
+// and agents without considering capacity: the local worker when healthy,
+// else all workers with quota ranked together. The store checks the local
+// match the caller saw (LeaseRequest.Local) for local sessions and
+// enforces an explicit pin at acquisition.
+//
+// A Codex session prefers the (provider, worker) pair of its last lease,
+// then that provider on any worker; an unpinned Claude Code session with
+// a live cache prefers the cache's provider. Neither applies while the
+// provider is excluded or its tightest window is above 90%, and only
+// connections with room are ranked, so a full worker gives way at once.
+// A keepalive offer and its lease need a provider offering the cache's
+// model (SessionCache.Model).
 //
 // # Providers and queue reasons
 //

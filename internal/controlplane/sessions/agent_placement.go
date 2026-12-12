@@ -31,31 +31,33 @@ func (s *Service) PreviewSessionPlacements(ctx context.Context, tx store.Ops, us
 	if len(models) == 0 {
 		return out, nil
 	}
-	workers, err := localWorkers(ctx, tx, userID, deviceID)
+	device, err := localDevice(ctx, tx, deviceID)
 	if err != nil {
 		return nil, err
 	}
+	hosts := s.Hosts(userID)
 	g := gate{providers: s.providerFacts(userID, ps)}
 	s.mu.Lock()
 	defer s.unlock()
 	for i, model := range models {
 		sess := store.Session{UserID: userID, DefaultDeviceID: deviceID,
 			Agent: model.Kind, Model: model.Model, Effort: model.Effort}
-		out[i] = s.previewPlacement(sess, g.forModel(model.Model, now), workers)
+		out[i] = s.previewPlacement(sess, g.forModel(model.Model, now), hosts, device)
 	}
 	return out, nil
 }
 
-// previewPlacement ranks healthy local candidates first, then all candidates
-// with quota. If all candidates are exhausted, it preserves locality when a
-// local candidate can run after the reset. s.mu held.
-func (s *Service) previewPlacement(sess store.Session, g gate, workers map[string]bool) SessionPlacement {
+// previewPlacement takes the worker local to the device (hosts.Local)
+// when it is a healthy candidate, else ranks all candidates with quota.
+// If all candidates are exhausted, it preserves locality when the local
+// worker can run after the reset. s.mu held.
+func (s *Service) previewPlacement(sess store.Session, g gate, hosts Hosts, device Device) SessionPlacement {
 	remoteAvailable := s.deviceAvailable(sess)
 	var best, healthyLocal *Conn
 	var bestID, healthyID string
 	var exhausted SessionPlacement
 	for _, c := range s.conns {
-		local := workers[c.workerID]
+		local := hosts.Local(c.workerID, device)
 		if (!local && !remoteAvailable) || !s.canPlace(c, sess, g) {
 			continue
 		}
@@ -69,7 +71,7 @@ func (s *Service) previewPlacement(sess store.Session, g gate, workers map[strin
 			if best == nil || prefersConnection(c, best, id, bestID, affinity{}, g) {
 				best, bestID = c, id
 			}
-			if local && p.quota.HealthyForLocalPlacement() && (healthyLocal == nil || prefersConnection(c, healthyLocal, id, healthyID, affinity{}, g)) {
+			if local && p.quota.HealthyForLocalPlacement() {
 				healthyLocal, healthyID = c, id
 			}
 		case circusv1.QueueReason_QUEUE_REASON_QUOTA_EXHAUSTED:
@@ -84,7 +86,7 @@ func (s *Service) previewPlacement(sess store.Session, g gate, workers map[strin
 		return SessionPlacement{ProviderID: healthyID, WorkerID: healthyLocal.workerID, Local: true}
 	}
 	if best != nil {
-		return SessionPlacement{ProviderID: bestID, WorkerID: best.workerID, Local: workers[best.workerID]}
+		return SessionPlacement{ProviderID: bestID, WorkerID: best.workerID, Local: hosts.Local(best.workerID, device)}
 	}
 	return exhausted
 }

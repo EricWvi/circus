@@ -287,12 +287,20 @@ export interface Device {
   arch: string
   /** The machine's hostname, as the daemon last reported it; may be empty. */
   hostname: string
+  /** The OS user the daemon last reported, for display only; may be empty. */
+  osUser: string
   version: string
   /**
    * Groups devices and workers by machine: a device and a worker on the
    * same machine have the same key. Opaque: only compare it.
    */
   machineKey: string
+  /**
+   * Two running computers report this machine (a cloned machine id): no
+   * worker counts as local to a device on it until one of them gets a new
+   * machine id.
+   */
+  machineDuplicate: boolean
   /**
    * The release an update would install, when one is offered on this card
    * (this role is online and runs as the installed service, its version is
@@ -461,6 +469,8 @@ export interface Worker {
   os: string
   arch: string
   hostname: string
+  /** As `Device.osUser`. */
+  osUser: string
   /** The worker's client version. */
   version: string
   /**
@@ -471,6 +481,8 @@ export interface Worker {
   localDevices: string[]
   /** As `Device.machineKey`. */
   machineKey: string
+  /** As `Device.machineDuplicate`. */
+  machineDuplicate: boolean
   /**
    * The integrator grant: the worker may merge ledger changesets that do
    * not fast-forward and discard changesets it did not open, for the

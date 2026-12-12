@@ -59,9 +59,10 @@ off, and only Claude has prompt-cache keepalive).
    [creation placement rule](../wire.md#local-mode). Check worker
    eligibility and which quota windows apply when choosing the mode.
    Document how the kind prefers a provider and worker on subsequent leases
-   (Claude: cache affinity while the prompt cache is valid; Codex:
-   sticks to its last provider and worker), providers bound to one
-   worker, and prompt-cache keepalive (Claude only:
+   (Claude: cache affinity while the prompt cache is valid; Codex: its
+   last provider and worker, then that provider on any worker), providers
+   bound to one worker, and prompt-cache keepalive (Claude only, on a
+   provider offering the cache's model:
    `worker/src/runner/keepalive.ts`). `internal/controlplane/sessions/scheduler.go`.
 9. **Native sub-agents and background tasks.** Either persist and show
    them, or turn them off. Claude's sub-agent transcripts are SessionStore

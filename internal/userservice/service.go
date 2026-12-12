@@ -20,6 +20,7 @@ import (
 
 	"github.com/EricWvi/circus/internal/circushome"
 	"github.com/EricWvi/circus/internal/credfile"
+	"github.com/EricWvi/circus/internal/machineid"
 )
 
 // Service is one per-user service circus manages.
@@ -206,8 +207,26 @@ func (s *Service) Stop() error { return s.withInstalled(manager.stop) }
 // Restart restarts the installed service.
 func (s *Service) Restart() error { return s.withInstalled(manager.restart) }
 
+// IdentityEnvError reports that the installed service records other values
+// of the variables in its machine's identity (CIRCUS_MACHINE_ID,
+// CIRCUS_INSTANCE) than the current environment: restarted, it would
+// report the machine id the service was installed with, not the one the
+// join enrolled. Names lists the variables that differ.
+type IdentityEnvError struct {
+	Role  credfile.Role
+	Names []string
+}
+
+func (e *IdentityEnvError) Error() string {
+	return fmt.Sprintf("the installed circus %s service runs with another %s than this shell, so it was not restarted: "+
+		"reinstall it with `circus %s install` to use this one", e.Role, strings.Join(e.Names, " and "), e.Role)
+}
+
 // RestartWithCredentials restarts the installed service if it reads the
-// credential file at path and uses the current CIRCUS_HOME.
+// credential file at path and uses the current CIRCUS_HOME. When it does,
+// but records other values of CIRCUS_MACHINE_ID or CIRCUS_INSTANCE than
+// the current environment, it is not restarted: an IdentityEnvError says
+// to reinstall it.
 func (s *Service) RestartWithCredentials(path string) (bool, error) {
 	m, err := s.current()
 	if errors.Is(err, ErrUnsupported) {
@@ -227,6 +246,15 @@ func (s *Service) RestartWithCredentials(path string) (bool, error) {
 	d := m.definition(data)
 	if d.Program() == "" || d.Env[circushome.Env] != root || filepath.Clean(d.Credentials(s.role)) != filepath.Clean(path) {
 		return false, nil
+	}
+	var differ []string
+	for _, name := range []string{machineid.OverrideEnv, machineid.InstanceEnv} {
+		if d.Env[name] != os.Getenv(name) {
+			differ = append(differ, name)
+		}
+	}
+	if len(differ) > 0 {
+		return false, &IdentityEnvError{Role: s.role, Names: differ}
 	}
 	err = m.restart()
 	return err == nil, err

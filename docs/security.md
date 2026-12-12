@@ -53,9 +53,14 @@ sections after it.
   is the same error. The token lifetime and the per-user limits on unused
   tokens and live machines are in
   [operations.md](operations.md#machines-and-enrollment).
-- **Rejoin.** A rejoin link names the device or worker it replaces; the
-  decision is made when the link is issued, never from what the joining
-  machine reports.
+- **Rejoin.** Any join replaces the user's offline device or worker of
+  the same role and reported machine id (one per machine); it is refused
+  while that one is online. Replacing it only frees a slot and a name for
+  the identity the token could enroll anyway; a machine id copied to
+  another machine shows as a duplicated machine while both are online. A
+  rejoin link also names a device or worker it replaces wherever it ran;
+  that decision is made when the link is issued, never from what the
+  joining machine reports.
 - **Long-term tokens** are random, base64url-encoded, stored only as
   SHA-256 hashes and compared in constant time. They never appear in logs
   or error strings. On the machine they sit in a credential file written
@@ -63,9 +68,10 @@ sections after it.
   others can read. Without a link argument `circus join` reads the link
   from stdin (a prompt without echo on a terminal), which keeps it out of
   the process list and the shell history.
-- **Machine-reported facts** (machine id, host name, OS, version) are
-  recorded for display and for linking the two roles of a machine, and are
-  never an input to an authorization decision.
+- **Machine-reported facts** (machine id, host boot id, host name, OS
+  user, OS, version) are recorded for display, for linking the two roles
+  of a machine and for choosing which of the user's own identities a join
+  replaces, and are never an input to an authorization decision.
 - **Listen mode.** `circus join --listen` writes a pending credential with
   a pairing token it generates. The control plane pairs by calling the
   machine's `ListenerService.Pair` with that token and hands it the new

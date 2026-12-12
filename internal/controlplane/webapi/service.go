@@ -112,8 +112,12 @@ type Config struct {
 	// OnlineWorkers reports which of a user's workers have an attached
 	// connection of their current boot. Optional (nil: every worker offline).
 	OnlineWorkers OnlineFunc
-	// RejoinOnline checks for links that would be displaced by a rejoin.
-	RejoinOnline auth.OnlineFunc
+	// RejoinOnline checks for links that would be displaced by a rejoin
+	// or the replacement of a machine's earlier identity.
+	RejoinOnline auth.PresenceFunc
+	// Hosts snapshots the user's live links for the machine list's
+	// duplicate-machine flag. Optional (nil: no machine is duplicated).
+	Hosts func(userID string) sessions.Hosts
 	// Secrets seals and opens provider secrets. Without it providers
 	// cannot be created and every provider reads as unreadable.
 	Secrets    *providers.Box
@@ -169,7 +173,8 @@ type Service struct {
 	keepaliveTiming sessions.KeepaliveTiming
 	wakeKeepalive   func()
 	onlineWorkers   OnlineFunc
-	rejoinOnline    auth.OnlineFunc
+	rejoinOnline    auth.PresenceFunc
+	hosts           func(string) sessions.Hosts
 	secrets         *providers.Box
 	workspaces      *workspaces.Manager
 	ledger          *ledger.Manager
@@ -212,7 +217,7 @@ func New(cfg Config) (*Service, error) {
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
 		scanMemory:           cfg.ScanNativeMemory,
-		revokeTunnelIdentity: cfg.RevokeTunnelIdentity, workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
+		revokeTunnelIdentity: cfg.RevokeTunnelIdentity, workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, hosts: cfg.Hosts, deviceQueries: make(map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	}

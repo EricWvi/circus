@@ -13,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/daemonlock"
+	"github.com/EricWvi/circus/internal/machineid"
 )
 
 const fakeExecutable = `/opt/circus tools/circus%"\${USER}`
@@ -373,8 +375,17 @@ func TestUnsupported(t *testing.T) {
 
 func TestInstallChecksDaemonLock(t *testing.T) {
 	f := fakeService(t, "linux")
-	saveCredential(t, "", credfile.RoleDaemon)
-	lock, err := daemonlock.Acquire(daemonlock.Foreground)
+	t.Setenv(machineid.InstanceEnv, "")
+	// TestMain points the locks at a temporary home (daemonlock.TestHomeEnv).
+	url := "https://circus.example/" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	path, err := credfile.Path(credfile.RoleDaemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := credfile.Save(path, credfile.File{Role: credfile.RoleDaemon, PrincipalID: "device", Token: "test-token", ControlPlaneURL: url}); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := daemonlock.Acquire(url, daemonlock.Foreground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +398,7 @@ func TestInstallChecksDaemonLock(t *testing.T) {
 		t.Fatalf("install = %v, want %q", err, want)
 	}
 	f.checkCalls(t)
-	lock, err = daemonlock.Acquire(daemonlock.Service)
+	lock, err = daemonlock.Acquire(url, daemonlock.Service)
 	if err != nil {
 		t.Fatal(err)
 	}

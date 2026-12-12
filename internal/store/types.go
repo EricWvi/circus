@@ -152,6 +152,9 @@ type Identity struct {
 	DialToken   []byte
 	DialProblem int32
 	DialDetail  string
+	// OSUser is the OS user the role last reported (enrollment or Hello),
+	// for display only; may be empty.
+	OSUser string
 }
 
 // IdentityNameKey is the form identity names are compared in: ASCII
@@ -171,12 +174,16 @@ func IdentityNameKey(name string) string {
 	return string(b)
 }
 
-// HelloMetadata is the mutable identity metadata reported during link handshakes.
+// HelloMetadata is the mutable identity metadata reported during link
+// handshakes. Empty fields leave the stored value.
 type HelloMetadata struct {
 	ClientVersion string
 	OS            string
 	Arch          string
 	Hostname      string
+	// MachineID is at most MaxMachineIDBytes.
+	MachineID string
+	OSUser    string
 }
 
 // IdentitySummary is a live device or worker with its owner's email for
@@ -1200,6 +1207,13 @@ type LeaseRequest struct {
 	// Fresh: the worker holds no local state for the session, so even its
 	// own lease is taken anew with the next epoch.
 	Fresh bool
+	// Local: the worker is local to the session's default device now, as
+	// the caller's live view of the links has it: the worker is connected
+	// on the device's machine (the device's live link's machine id, else
+	// the one its identity stores), that machine is not duplicated, and,
+	// with the device online, their host boot ids are equal or one is
+	// unknown. A local session takes a new holder only when set.
+	Local bool
 }
 
 // LeaseAcquired is AcquireLease's result. Reattached reports a lease this

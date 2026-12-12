@@ -30,13 +30,19 @@ func (h *harness) enrollBox(t *testing.T, ctx context.Context, user string, now 
 // attachTestDaemon completes the real daemon connection and its empty job sync.
 func (h *harness) attachTestDaemon(t *testing.T, ctx context.Context, id, token string) *wire.Link {
 	t.Helper()
+	return h.attachDaemonHello(t, ctx, id, token, &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: "boot"})
+}
+
+// attachDaemonHello is attachTestDaemon with the daemon's Hello.
+func (h *harness) attachDaemonHello(t *testing.T, ctx context.Context, id, token string, hello *circusv1.Hello) *wire.Link {
+	t.Helper()
 	url := "ws://" + strings.TrimPrefix(h.base, "http://") + "/v1/link/daemon"
 	conn, _, err := wire.DialWebSocket(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	_, opts, err := wire.DialHello(ctx, conn, wire.DaemonUplink, &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: "boot"}, id, wire.Options{})
+	_, opts, err := wire.DialHello(ctx, conn, wire.DaemonUplink, hello, id, wire.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

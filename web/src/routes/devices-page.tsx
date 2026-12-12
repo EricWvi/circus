@@ -1,6 +1,14 @@
-import { ChevronDownIcon, EllipsisIcon, FolderIcon, InfoIcon, MonitorSmartphoneIcon, PlusIcon } from "lucide-react"
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  FolderIcon,
+  InfoIcon,
+  MonitorSmartphoneIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+} from "lucide-react"
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react"
-import { useTranslation } from "react-i18next"
+import { Trans, useTranslation } from "react-i18next"
 import { Link, useLocation } from "react-router"
 
 import {
@@ -274,9 +282,10 @@ const MachinesSection = memo(function MachinesSection({
 })
 
 /**
- * A machine's card: its name, platform and update, then a row for each of
- * its roles. `devicesAt` and `workersAt` are when each list was fetched,
- * by the server's clock, which relative times count from.
+ * A machine's card: its title, platform and update, a warning when its
+ * machine id is duplicated, then a row for each of its roles. `devicesAt`
+ * and `workersAt` are when each list was fetched, by the server's clock,
+ * which relative times count from.
  */
 function MachineCard({
   machine,
@@ -320,13 +329,14 @@ function MachineCard({
           update={roles.find((r) => r.update)?.update}
         />
       </div>
+      {machine.duplicate && <DuplicateWarning />}
       <ul className="flex min-w-0 flex-col">
         {machine.devices.map((d) => (
           <DeviceRow
             key={d.deviceId}
             device={d}
             onAction={onAction}
-            machine={machine.name}
+            machine={machine.host}
             aligned={aligned}
             projects={projects}
             lastSeen={lastSeenAgo(d, devicesAt)}
@@ -336,7 +346,7 @@ function MachineCard({
           <WorkerRow
             key={w.workerId}
             worker={w}
-            machine={machine.name}
+            machine={machine.host}
             aligned={aligned}
             onAction={onAction}
             lastSeen={lastSeenAgo(w, workersAt)}
@@ -344,6 +354,35 @@ function MachineCard({
         ))}
       </ul>
     </li>
+  )
+}
+
+/** The command that gives a Linux machine a new machine id. */
+const NEW_MACHINE_ID = "rm /etc/machine-id && systemd-machine-id-setup"
+
+/** The environment variable that replaces the OS machine id. */
+const MACHINE_ID_ENV = "CIRCUS_MACHINE_ID"
+
+/** The global code size is for code blocks; a command in the warning keeps its size. */
+const INHERIT_SIZE = { fontSize: "inherit", lineHeight: "inherit" } as const
+
+/**
+ * A card's warning that two running computers report its machine id, so
+ * none of its workers counts as local to its devices, and what to do.
+ */
+function DuplicateWarning() {
+  const code = <code className="font-mono break-words text-foreground" style={INHERIT_SIZE} />
+  return (
+    <p className="flex items-start gap-2 px-4 pb-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400">
+      <TriangleAlertIcon className="mt-1 size-3 shrink-0" aria-hidden />
+      <span className="min-w-0">
+        <Trans
+          i18nKey="devices.duplicateMachine"
+          values={{ command: NEW_MACHINE_ID, env: MACHINE_ID_ENV }}
+          components={{ command: code, env: code }}
+        />
+      </span>
+    </p>
   )
 }
 
@@ -366,12 +405,12 @@ function lastSeenAgo(device: Pick<Device, "online" | "lastSeenUnixMs">, now: num
   return device.online || device.lastSeenUnixMs === 0 ? undefined : formatTimeAgo(device.lastSeenUnixMs, now)
 }
 
-/** Whether a role's name is the machine's, ignoring case: the row then leaves it out. */
+/** Whether a role's name is the machine's host (its title without the user), ignoring case: the row then leaves it out. */
 const sameName = (name: string, machine: string) => name.toLowerCase() === machine.toLowerCase()
 
 /**
  * The first line of a role's row: its status, role, name (left out when
- * it is the machine's, which the card's header shows) and version, its
+ * it is the machine's host, which the card's header shows) and version, its
  * link state and its menu, in the row's grid. The row's own label and the
  * menu's always name it. On a narrow screen the version wraps under the
  * name; every line is 20px high, and the dot, the link state and the menu
@@ -391,7 +430,7 @@ function RoleHeader({
   kind: "device" | "worker"
   id: string
   name: string
-  /** The card's name. */
+  /** The card's host (its title without the user). */
   machine: string
   /** The card has rows of both kinds, whose labels line up. */
   aligned: boolean
@@ -474,7 +513,7 @@ const DeviceRow = memo(function DeviceRow({
   onAction,
 }: {
   device: Device
-  /** The card's name; the row leaves out the device's name when it is the same. */
+  /** The card's host (its title without the user); the row leaves out the device's name when it is the same. */
   machine: string
   /** As RoleHeader's. */
   aligned: boolean

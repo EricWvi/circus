@@ -126,7 +126,8 @@ func (s *Service) connectRole(ctx context.Context, userID string, r listenRole, 
 	}
 	en, err := auth.EnrollListening(attempt, s.st, auth.EnrollRequest{
 		Kind: r.kind, Name: msg.GetName(), Hostname: facts.GetHostname(), MachineID: facts.GetMachineId(),
-		OS: facts.GetOs(), Arch: facts.GetArch(), ClientVersion: facts.GetClientVersion(), Online: s.rejoinOnline,
+		OS: facts.GetOs(), Arch: facts.GetArch(), ClientVersion: facts.GetClientVersion(),
+		OSUser: facts.GetOsUser(), HostBootID: facts.GetHostBootId(), Presence: s.rejoinOnline,
 	}, userID, msg.GetReplaceId(), credentials, r.address, sealed, s.now())
 	switch {
 	case errors.Is(err, auth.ErrNameTaken):
@@ -138,7 +139,7 @@ func (s *Service) connectRole(ctx context.Context, userID string, r listenRole, 
 	case err != nil:
 		return nil, s.listenEnrollError(ctx, err)
 	}
-	if old := en.Replaced; old.ID != "" {
+	for _, old := range en.Replaced {
 		if s.revokeTunnelIdentity != nil {
 			s.revokeTunnelIdentity(old.Kind, old.ID)
 		}
@@ -177,6 +178,8 @@ func (s *Service) listenEnrollError(ctx context.Context, err error) error {
 		return fieldError(connect.CodeNotFound, "replace_id", err.Error())
 	case errors.Is(err, auth.ErrReplaceOnline):
 		return fieldError(connect.CodeFailedPrecondition, "replace_id", err.Error())
+	case errors.Is(err, auth.ErrStillRunning), errors.Is(err, auth.ErrDuplicateMachine), errors.Is(err, auth.ErrMachineHasIdentity):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, auth.ErrIdentityLimit):
 		return connect.NewError(connect.CodeResourceExhausted, err)
 	default:

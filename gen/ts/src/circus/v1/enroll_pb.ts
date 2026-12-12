@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/enroll.proto.
  */
 export const file_circus_v1_enroll: GenFile = /*@__PURE__*/
-  fileDesc("ChZjaXJjdXMvdjEvZW5yb2xsLnByb3RvEgljaXJjdXMudjEirAEKDUVucm9sbFJlcXVlc3QSFgoOb25lX3RpbWVfdG9rZW4YASABKAkSHQoEcm9sZRgCIAEoDjIPLmNpcmN1cy52MS5Sb2xlEgwKBG5hbWUYAyABKAkSEAoIaG9zdG5hbWUYBCABKAkSEgoKbWFjaGluZV9pZBgFIAEoCRIKCgJvcxgGIAEoCRIMCgRhcmNoGAcgASgJEhYKDmNsaWVudF92ZXJzaW9uGAggASgJIt4BCg5FbnJvbGxSZXNwb25zZRIUCgxwcmluY2lwYWxfaWQYASABKAkSFwoPbG9uZ190ZXJtX3Rva2VuGAIgASgJEhkKEWNvbnRyb2xfcGxhbmVfdXJsGAMgASgJEjwKCHJlcGxhY2VkGAQgASgLMiouY2lyY3VzLnYxLkVucm9sbFJlc3BvbnNlLlJlcGxhY2VkSWRlbnRpdHkSDAoEbmFtZRgFIAEoCRo2ChBSZXBsYWNlZElkZW50aXR5EhQKDHByaW5jaXBhbF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJKj4KBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg8KC1JPTEVfREFFTU9OEAESDwoLUk9MRV9XT1JLRVIQAjJOCg1FbnJvbGxTZXJ2aWNlEj0KBkVucm9sbBIYLmNpcmN1cy52MS5FbnJvbGxSZXF1ZXN0GhkuY2lyY3VzLnYxLkVucm9sbFJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChZjaXJjdXMvdjEvZW5yb2xsLnByb3RvEgljaXJjdXMudjEi0wEKDUVucm9sbFJlcXVlc3QSFgoOb25lX3RpbWVfdG9rZW4YASABKAkSHQoEcm9sZRgCIAEoDjIPLmNpcmN1cy52MS5Sb2xlEgwKBG5hbWUYAyABKAkSEAoIaG9zdG5hbWUYBCABKAkSEgoKbWFjaGluZV9pZBgFIAEoCRIKCgJvcxgGIAEoCRIMCgRhcmNoGAcgASgJEhYKDmNsaWVudF92ZXJzaW9uGAggASgJEg8KB29zX3VzZXIYCSABKAkSFAoMaG9zdF9ib290X2lkGAogASgJIt4BCg5FbnJvbGxSZXNwb25zZRIUCgxwcmluY2lwYWxfaWQYASABKAkSFwoPbG9uZ190ZXJtX3Rva2VuGAIgASgJEhkKEWNvbnRyb2xfcGxhbmVfdXJsGAMgASgJEjwKCHJlcGxhY2VkGAQgASgLMiouY2lyY3VzLnYxLkVucm9sbFJlc3BvbnNlLlJlcGxhY2VkSWRlbnRpdHkSDAoEbmFtZRgFIAEoCRo2ChBSZXBsYWNlZElkZW50aXR5EhQKDHByaW5jaXBhbF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJKj4KBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg8KC1JPTEVfREFFTU9OEAESDwoLUk9MRV9XT1JLRVIQAjJOCg1FbnJvbGxTZXJ2aWNlEj0KBkVucm9sbBIYLmNpcmN1cy52MS5FbnJvbGxSZXF1ZXN0GhkuY2lyY3VzLnYxLkVucm9sbFJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
 
 /**
  * EnrollRequest exchanges one role-bound token for one machine-role identity.
@@ -45,7 +45,14 @@ export type EnrollRequest = Message<"circus.v1.EnrollRequest"> & {
   hostname: string;
 
   /**
-   * Shared machine hash links identities; credentials and revocation stay separate.
+   * Shared machine hash links identities; credentials and revocation stay
+   * separate. It covers the OS machine id (or CIRCUS_MACHINE_ID), the uid,
+   * the container hostname inside a container and CIRCUS_INSTANCE, so each OS
+   * user, container and dev instance is its own machine. An ordinary token
+   * replaces the user's offline identity of the same role and machine_id
+   * (as a rejoin token does); one that is online refuses the enrollment
+   * (FAILED_PRECONDITION): still running when its host_boot_id is the same,
+   * a duplicated machine id otherwise.
    *
    * @generated from field: string machine_id = 5;
    */
@@ -65,6 +72,24 @@ export type EnrollRequest = Message<"circus.v1.EnrollRequest"> & {
    * @generated from field: string client_version = 8;
    */
   clientVersion: string;
+
+  /**
+   * Display-only name of the OS user the process runs as, at most 256
+   * bytes; may be empty.
+   *
+   * @generated from field: string os_user = 9;
+   */
+  osUser: string;
+
+  /**
+   * Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+   * /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+   * unreadable. Changes on every OS boot; two live roles with one machine_id
+   * and different host boot ids are a duplicated machine (cloned image).
+   *
+   * @generated from field: string host_boot_id = 10;
+   */
+  hostBootId: string;
 };
 
 /**

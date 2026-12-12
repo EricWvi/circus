@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { agentsDirectory } from "../src/agents/install.js";
 import { codex } from "../src/agents/manager.js";
 import { stateDirectory } from "../src/process.js";
+import { acquireWorkerLock } from "../src/instance-lock.js";
 import { run } from "../src/run.js";
 import { serve, type Peer } from "./peer.js";
 import { FakeLink, reply } from "./runner/fake-link.js";
@@ -27,7 +28,7 @@ beforeEach(() => {
   mkdirSync(join(dir, "home"));
   stop = join(dir, "home", "worker-state", "stop.json");
   for (const key of Object.keys(process.env)) {
-    if (key.startsWith("CIRCUS_") || key.startsWith("XDG_")) delete process.env[key];
+    if ((key.startsWith("CIRCUS_") && key !== "CIRCUS_TEST_LOCK_HOME") || key.startsWith("XDG_")) delete process.env[key];
   }
   process.env.CIRCUS_HOME = join(dir, "home");
   process.env.CIRCUS_WORKER_STOP_FILE = stop;
@@ -212,6 +213,29 @@ test("the worker clears an earlier stop when it starts, and a failure that is re
   expect(existsSync(stop)).toBe(false);
 });
 
+
+test("a second worker for the control plane refuses to start and touches nothing", async () => {
+  credential();
+  mkdirSync(join(dir, "home", "worker-state"), { mode: 0o700 });
+  writeFileSync(stop, JSON.stringify({ reason: "config", message: "the running worker's" }), { mode: 0o600 });
+  const runtime = join(dir, "runtime");
+  mkdirSync(runtime);
+  process.env.XDG_RUNTIME_DIR = runtime;
+  const keepalive = join(stateDirectory(), "keepalive-live");
+  mkdirSync(keepalive, { recursive: true });
+  const first = acquireWorkerLock("https://127.0.0.1:1", "foreground");
+  const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  try {
+    expect(await run()).toBe(process.platform === "darwin" ? 0 : 78);
+    expect(write.mock.calls.map(([data]) => String(data)).join("")).toContain(
+      `another circus worker of this OS user is running for https://127.0.0.1:1 (pid ${process.pid}, foreground)`);
+  } finally {
+    write.mockRestore();
+    first.close();
+  }
+  expect(JSON.parse(readFileSync(stop, "utf8")).message).toBe("the running worker's");
+  expect(existsSync(keepalive)).toBe(true);
+});
 
 test("worker startup removes abandoned keepalive directories from its state directory", async () => {
   credential();

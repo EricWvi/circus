@@ -133,7 +133,9 @@ func (GoAway_Reason) EnumDescriptor() ([]byte, []int) {
 // messages may be sent by either side before Welcome. Missing Hello times out
 // and closes the connection; both link servers apply the same handshake rules.
 // Both roles require boot_id. The worker sends protocol and client versions
-// and features too; os, arch, hostname and machine_id are daemon metadata.
+// and features too. Both roles send the machine metadata (os, arch, hostname,
+// machine_id, os_user, host_boot_id); the control plane updates the
+// identity's stored machine_id, hostname and os_user from each Hello.
 type Hello struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ProtocolVersion uint32                 `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
@@ -158,7 +160,15 @@ type Hello struct {
 	// link, WorkerEvent.update_machine on the worker link), listed only by a
 	// process that runs as the installed user service, which the service
 	// manager restarts after `circus update`.
-	Features      []string `protobuf:"bytes,8,rep,name=features,proto3" json:"features,omitempty"`
+	Features []string `protobuf:"bytes,8,rep,name=features,proto3" json:"features,omitempty"`
+	// Display-only name of the OS user the process runs as, at most 256
+	// bytes; may be empty.
+	OsUser string `protobuf:"bytes,9,opt,name=os_user,json=osUser,proto3" json:"os_user,omitempty"`
+	// Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+	// /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+	// unreadable. Changes on every OS boot; two live roles with one machine_id
+	// and different host boot ids are a duplicated machine (cloned image).
+	HostBootId    string `protobuf:"bytes,10,opt,name=host_boot_id,json=hostBootId,proto3" json:"host_boot_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -247,6 +257,20 @@ func (x *Hello) GetFeatures() []string {
 		return x.Features
 	}
 	return nil
+}
+
+func (x *Hello) GetOsUser() string {
+	if x != nil {
+		return x.OsUser
+	}
+	return ""
+}
+
+func (x *Hello) GetHostBootId() string {
+	if x != nil {
+		return x.HostBootId
+	}
+	return ""
 }
 
 // UpdateMachine asks the role to run `circus update` for its whole machine:
@@ -790,7 +814,7 @@ var File_circus_v1_link_proto protoreflect.FileDescriptor
 
 const file_circus_v1_link_proto_rawDesc = "" +
 	"\n" +
-	"\x14circus/v1/link.proto\x12\tcircus.v1\"\xed\x01\n" +
+	"\x14circus/v1/link.proto\x12\tcircus.v1\"\xa8\x02\n" +
 	"\x05Hello\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x17\n" +
 	"\aboot_id\x18\x02 \x01(\tR\x06bootId\x12%\n" +
@@ -800,7 +824,11 @@ const file_circus_v1_link_proto_rawDesc = "" +
 	"\bhostname\x18\x06 \x01(\tR\bhostname\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\a \x01(\tR\tmachineId\x12\x1a\n" +
-	"\bfeatures\x18\b \x03(\tR\bfeatures\"F\n" +
+	"\bfeatures\x18\b \x03(\tR\bfeatures\x12\x17\n" +
+	"\aos_user\x18\t \x01(\tR\x06osUser\x12 \n" +
+	"\fhost_boot_id\x18\n" +
+	" \x01(\tR\n" +
+	"hostBootId\"F\n" +
 	"\rUpdateMachine\x12\x1b\n" +
 	"\tupdate_id\x18\x01 \x01(\tR\bupdateId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\"A\n" +

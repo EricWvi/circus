@@ -732,7 +732,7 @@ func TestRemovedWithLastIdentity(t *testing.T) {
 		tok, _, err := auth.CreateRejoinToken(ctx, f.st, "u1", store.KindDevice, "d3", time.Hour, now)
 		must(t, err)
 		res, err := auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: tok, Kind: store.KindDevice, MachineID: machine, ClientVersion: "v1.4.0",
-			Online: offline}, now)
+			Presence: offline}, now)
 		must(t, err)
 		f.daemons.online[res.Identity.ID] = true
 	}
@@ -748,7 +748,7 @@ func TestRemovedWithLastIdentity(t *testing.T) {
 			tok, _, err := auth.CreateRejoinToken(ctx, f.st, "u1", store.KindDevice, id.ID, time.Hour, now)
 			must(t, err)
 			_, err = auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: tok, Kind: store.KindDevice, MachineID: "m9", ClientVersion: "v1.4.0",
-				Online: offline}, now)
+				Presence: offline}, now)
 			must(t, err)
 		}
 	}
@@ -761,4 +761,6 @@ func TestRemovedWithLastIdentity(t *testing.T) {
 // check releases.
 type nopStore struct{ store.Store }
 
-func offline(context.Context, store.PrincipalKind, string, string) (bool, error) { return false, nil }
+func offline(context.Context, store.PrincipalKind, string, string) (auth.Presence, error) {
+	return auth.Presence{}, nil
+}

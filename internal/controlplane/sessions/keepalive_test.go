@@ -138,8 +138,21 @@ func nextKeepalive(t *testing.T, ev wc.Events) *pb.WorkerEvent_Keepalive {
 	}
 }
 
+// cacheModel is the model cacheReport's request ran with, which a
+// keepalive fork uses; the fixture sessions' model is "m".
+const cacheModel = "effective-model"
+
 func cacheReport(age time.Duration) *pb.ReportCache {
-	return &pb.ReportCache{RequestStartedMsAgo: age.Milliseconds(), PrefixStable: true, ContextTokens: 45000, ProviderId: baseProvider, Model: "effective-model"}
+	return &pb.ReportCache{RequestStartedMsAgo: age.Milliseconds(), PrefixStable: true, ContextTokens: 45000, ProviderId: baseProvider, Model: cacheModel}
+}
+
+// offerCacheModel has provider id offer cacheModel beside "m" on the
+// workers: a keepalive offer or lease needs the cache's model.
+func (f *fixture) offerCacheModel(id string, workers ...int) {
+	f.t.Helper()
+	for _, w := range workers {
+		f.workerModels(f.stored(id), w, "m", cacheModel)
+	}
 }
 
 func acceptInitialInput(t *testing.T, c *wc.Client, epoch uint64) {
@@ -176,7 +189,7 @@ func TestKeepaliveReportsAndSwitch(t *testing.T) {
 	f.svc.WakeKeepalive()
 	first := nextKeepalive(t, ev)
 	if first.GetEpoch() != epoch || first.GetContextTokens() != 45000 ||
-		first.GetTimeoutMs() != 45000 || first.GetStartWithinMs() != 74999 || first.GetModel() != "effective-model" {
+		first.GetTimeoutMs() != 45000 || first.GetStartWithinMs() != 74999 || first.GetModel() != cacheModel {
 		t.Fatalf("first attempt %v", first)
 	}
 	setKeepalive(t, f, "s1", false)
@@ -332,6 +345,7 @@ func TestRemoteKeepaliveWithOfflineDevice(t *testing.T) {
 	f := newFixture(t, func(cfg *sessions.Config) {
 		cfg.DeviceAttached = func(string) bool { return online.Load() }
 	})
+	f.offerCacheModel(baseProvider, 0)
 	c, ev, epoch := held(t, f)
 	acceptInitialInput(t, c, epoch)
 	wantOk(t, call(t, c, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
@@ -356,61 +370,46 @@ func TestRemoteKeepaliveWithOfflineDevice(t *testing.T) {
 	}
 }
 
-func TestLocalKeepaliveChoosesEligibleWorker(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		sameHost bool
-	}{
-		{name: "same machine without the model", sameHost: true},
-		{name: "another machine offering the model"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newBareFixture(t)
-			near := f.localWorker("keeper")
-			other := 0
-			if tc.sameHost {
-				other = f.localWorker("other")
-			}
-			p := f.provider(f.cfg.Secrets, baseProvider, 0, near, other)
-			if tc.sameHost {
-				f.workerModels(p, other, "different-model")
-			}
-			keeper := f.dial(near, "keeper")
-			events := f.attach(keeper, 1)
-			f.localSession("s1", -1)
-			f.input("s1", "warm the cache", store.InputNormal)
-			offerTo(t, events, "s1")
-			epoch := acquire(t, keeper, "s1")
-			acceptInitialInput(t, keeper, epoch)
-			wantOk(t, call(t, keeper, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
-			wantOk(t, call(t, keeper, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+// TestLocalKeepaliveStaysOnTheLocalWorker: a local session's keepalive
+// fork goes to the worker local to its device, never to a newer
+// connection of another machine's worker offering the cache's model.
+func TestLocalKeepaliveStaysOnTheLocalWorker(t *testing.T) {
+	f := newBareFixture(t)
+	near := f.localWorker("keeper")
+	p := f.provider(f.cfg.Secrets, baseProvider, 0, near, 0)
+	f.offerCacheModel(p.ID, near, 0)
+	keeper := f.dial(near, "keeper")
+	events := f.attach(keeper, 1)
+	f.localSession("s1", -1)
+	f.input("s1", "warm the cache", store.InputNormal)
+	offerTo(t, events, "s1")
+	epoch := acquire(t, keeper, "s1")
+	acceptInitialInput(t, keeper, epoch)
+	wantOk(t, call(t, keeper, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
+	wantOk(t, call(t, keeper, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
 
-			// The newer connection would win if the competing worker were eligible.
-			otherEvents := f.attach(f.dial(other, "other"), 1)
-			setKeepalive(t, f, "s1", true)
-			for {
-				if offer := next(t, events).GetOffer(); offer != nil {
-					if offer.GetSessionId() != "s1" || !offer.GetKeepalive() {
-						t.Fatalf("want a keepalive offer, got %v", offer)
-					}
-					break
-				}
+	// The newer connection would win if its worker were local.
+	otherEvents := f.attach(f.dial(0, "other"), 1)
+	setKeepalive(t, f, "s1", true)
+	for {
+		if offer := next(t, events).GetOffer(); offer != nil {
+			if offer.GetSessionId() != "s1" || !offer.GetKeepalive() {
+				t.Fatalf("want a keepalive offer, got %v", offer)
 			}
-			newEpoch := acquire(t, keeper, "s1")
-			if l := f.lease("s1"); newEpoch <= epoch || !l.KeepaliveOnly {
-				t.Fatalf("want a new keepalive-only lease, got %+v", l)
-			}
-			noKeepalive(t, otherEvents)
-			_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "followup", SessionID: "s1", ClientMsgID: "followup",
-				Kind: store.InputUser, Text: "continue", Priority: store.InputNormal, Model: new("m"), CreatedAt: ms(f)})
-			must(t, err)
-		})
+			break
+		}
 	}
+	newEpoch := acquire(t, keeper, "s1")
+	if l := f.lease("s1"); newEpoch <= epoch || !l.KeepaliveOnly {
+		t.Fatalf("want a new keepalive-only lease, got %+v", l)
+	}
+	noKeepalive(t, otherEvents)
 }
 
 func TestKeepaliveInputAdmission(t *testing.T) {
 	f := newBareFixture(t)
 	f.provider(f.cfg.Secrets, baseProvider, 1, 0, 1)
+	f.offerCacheModel(baseProvider, 0)
 	f.session("s1", 0)
 	c := f.dial(0, "keeper")
 	ev := f.attach(c, 1)
@@ -503,6 +502,7 @@ func noKeepalive(t *testing.T, ev wc.Events) {
 
 func TestKeepaliveColdAndAutoArchiveEligibility(t *testing.T) {
 	f := newFixture(t)
+	f.offerCacheModel(baseProvider, 0)
 	c, ev, epoch := held(t, f)
 	acceptInitialInput(t, c, epoch)
 	wantOk(t, call(t, c, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
@@ -735,12 +735,13 @@ func TestKeepaliveQuotaChecks(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
+			f.offerCacheModel(baseProvider, 0)
 			c, ev, epoch := held(t, f)
 			acceptInitialInput(t, c, epoch)
 			wantOk(t, call(t, c, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
 			wantOk(t, call(t, c, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
 			exhaust := func() {
-				f.putUsage(baseProvider, store.UsageWindow{Name: "model_effective", ModelScoped: true, ModelMatch: "effective-model", Utilization: 1, ResetsAt: ms(f) + time.Hour.Milliseconds()})
+				f.putUsage(baseProvider, store.UsageWindow{Name: "model_effective", ModelScoped: true, ModelMatch: cacheModel, Utilization: 1, ResetsAt: ms(f) + time.Hour.Milliseconds()})
 			}
 			if !staleOffer {
 				exhaust()
@@ -767,5 +768,45 @@ func TestKeepaliveQuotaChecks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestKeepaliveOffersTheCacheModel: the only candidate's provider offers
+// the cache's model but no longer the session's current one; it still gets
+// the keepalive offer, acquires the keepalive-only lease and runs the
+// attempt with the cache's model.
+func TestKeepaliveOffersTheCacheModel(t *testing.T) {
+	f := newBareFixture(t)
+	p := f.provider(f.cfg.Secrets, baseProvider, 0, 0)
+	f.offerCacheModel(p.ID, 0)
+	f.session("s1", -1)
+	c := f.dial(0, "keeper")
+	ev := f.attach(c, 1)
+	f.input("s1", "warm the cache", store.InputNormal)
+	offerTo(t, ev, "s1")
+	epoch := acquire(t, c, "s1")
+	acceptInitialInput(t, c, epoch)
+	wantOk(t, call(t, c, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
+	wantOk(t, call(t, c, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+
+	f.workerModels(f.stored(p.ID), 0, cacheModel)
+	if s := f.get("s1"); s.Model == cacheModel || f.stored(p.ID).OffersOn(f.workers[0].Identity.ID, s.Model, s.Effort) {
+		t.Fatalf("the provider still offers the session's model %q", s.Model)
+	}
+	setKeepalive(t, f, "s1", true)
+	for {
+		if offer := next(t, ev).GetOffer(); offer != nil {
+			if offer.GetSessionId() != "s1" || !offer.GetKeepalive() {
+				t.Fatalf("want a keepalive offer, got %v", offer)
+			}
+			break
+		}
+	}
+	newEpoch := acquire(t, c, "s1")
+	if l := f.lease("s1"); newEpoch <= epoch || !l.KeepaliveOnly || l.ProviderID != p.ID {
+		t.Fatalf("want a keepalive-only lease under %s, got %+v", p.ID, l)
+	}
+	if a := nextKeepalive(t, ev); a.GetEpoch() != newEpoch || a.GetModel() != cacheModel {
+		t.Fatalf("keepalive attempt = %v, want epoch %d with %s", a, newEpoch, cacheModel)
 	}
 }

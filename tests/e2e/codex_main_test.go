@@ -205,11 +205,16 @@ func TestSessionCreationPlacementForBothAgentKinds(t *testing.T) {
 		return slices.ContainsFunc(workerModelList(p, far), func(m *pb.OfferedModel) bool { return m.GetModelId() == providertest.Model })
 	})
 
+	// The workers' own usage reports (each fake turn sends one) must not
+	// overwrite the windows set here: these observations are an hour ahead,
+	// so every real report is older and discarded.
+	observed := time.Now().Add(time.Hour).UnixMilli()
 	putUsage := func(claude, codex string, utilization float64) {
 		t.Helper()
 		now := time.Now()
+		observed++
 		window := store.UsageWindow{Name: "five_hour", Utilization: utilization, ResetsAt: now.Add(time.Hour).UnixMilli()}
-		stored, err := s.h.st.SetProviderUsage(ctx, claude, store.ProviderUsage{ObservedAt: now.UnixMilli(), Windows: []store.UsageWindow{window}})
+		stored, err := s.h.st.SetProviderUsage(ctx, claude, store.ProviderUsage{ObservedAt: observed, Windows: []store.UsageWindow{window}})
 		must(t, err)
 		if !stored {
 			t.Fatal("Claude quota update was discarded")
@@ -218,7 +223,7 @@ func TestSessionCreationPlacementForBothAgentKinds(t *testing.T) {
 		must(t, err)
 		window.CodexLimitID, window.DurationMinutes = "codex", 300
 		stored, err = s.h.st.SetCodexProviderReport(ctx, p, store.CodexProviderReport{
-			Usage: &store.ProviderUsage{ObservedAt: now.UnixMilli(), Windows: []store.UsageWindow{window}},
+			Usage: &store.ProviderUsage{ObservedAt: observed, Windows: []store.UsageWindow{window}},
 		})
 		must(t, err)
 		if !stored {

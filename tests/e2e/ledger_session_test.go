@@ -435,7 +435,9 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 
 	// An integrator, on its own credential.
 	integratorConfig := filepath.Join(h.dir, "integrator-config")
-	integratorEnv := []string{"XDG_CONFIG_HOME=" + integratorConfig}
+	// CIRCUS_INSTANCE makes it a machine of its own: another join from
+	// this machine would replace the harness's worker.
+	integratorEnv := []string{"XDG_CONFIG_HOME=" + integratorConfig, "CIRCUS_INSTANCE=integrator"}
 	link := h.run("", 0, "server", "enroll-token", "create", "--user", enrollmentEmail, "--config", filepath.Join(filepath.Dir(h.db), "server.yaml"), "--role", "worker", "--url", h.base)
 	p := h.start(integratorEnv, link, "join", "--role", "worker", "--name", "integrator")
 	if code := h.waitCode(p, 10*time.Second); code != 0 {

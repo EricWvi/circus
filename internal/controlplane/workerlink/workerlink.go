@@ -555,6 +555,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 	if h.cfg.Sessions != nil {
 		sc, err = h.cfg.Sessions.Connect(ctx, sessions.ConnInfo{WorkerID: principal.ID, UserID: principal.UserID, BootID: hello.GetBootId(), Seq: seq,
 			Updatable: hasFeature(hello.GetFeatures(), wire.FeatureMachineUpdate),
+			MachineID: auth.HelloMachineID(principal, hello), HostBootID: auth.HostBootID(hello.GetHostBootId()),
 			Fail: func(reason string) {
 				h.cfg.Logger.WarnContext(ctx, "worker session hint closed link", "reason", reason)
 				cancel()

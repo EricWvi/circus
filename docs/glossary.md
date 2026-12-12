@@ -99,7 +99,8 @@ machine identity and its long-term credential. The CLI command is
 `circus join`; the server side is `Enroll` in `internal/auth`. A link
 `https://host/join#<token>` (or `#<daemonToken>.<workerToken>` for both
 roles) carries the tokens; tokens expire after one hour by default. A
-rejoin link replaces a named device or worker. In listen mode, joining
+join replaces this machine's earlier identity of the role, and a rejoin
+link replaces a named device or worker too. In listen mode, joining
 prepares a credential that is completed by *pairing* in the Web UI. See
 [getting-started.md](getting-started.md).
 
@@ -170,8 +171,9 @@ its path). Items count toward the user's storage quota; identical bytes
 share one stored object. Code: `internal/controlplane/webapi`
 (`library*.go`), `internal/objstore`, `proto/circus/v1/library.proto`.
 
-**Local mode, local session.** A session that runs only on its default
-device's machine, where the agent runs its native tools directly. A Claude
+**Local mode, local session.** A session that runs only on the worker
+local to its default device (same machine id, connected, same host boot,
+machine not duplicated), where the agent runs its native tools directly. A Claude
 Code session may carry a client pin to a specific worker. The control plane
 sets the mode at creation (`SessionConfig.local`). Wire: "Local mode".
 
@@ -179,10 +181,18 @@ sets the mode at creation (`SessionConfig.local`). Wire: "Local mode".
 path, or no path for the device's default directory (the *workspace*). A
 project has up to 16. Code: `internal/store` (`ProjectOps`).
 
-**Machine.** A computer enrolled in one or both roles. Its device and
-worker identities are separate, linked by the machine id it reports
-(which is never used for authorization). Machine updates and local mode
-work per machine. Code: `internal/machineid`.
+**Machine.** One OS user on one computer, inside one container and for
+one `CIRCUS_INSTANCE`, enrolled in one or both roles, with at most one
+daemon and one worker per control plane (each holds a single-instance
+lock). Its device and worker identities are separate, linked by the
+machine id it reports: a hash of the OS machine id (or
+`CIRCUS_MACHINE_ID`), the uid, the container's host name and the
+instance, never used for authorization. Joining a machine again replaces
+its earlier identity of the role. A machine is *duplicated* while two of
+its live roles report different host boot ids (a cloned machine id); no
+worker on it is then local to a device. Machine updates and local mode
+work per machine. The Web UI titles it `<OS user>@<host name>`. Code:
+`internal/machineid`, `worker/src/machine.ts`.
 
 **Model provider, provider.** Both names mean one thing: a user's
 credential for a model API, an API endpoint with a key (and optional base

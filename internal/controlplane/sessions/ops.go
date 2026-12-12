@@ -130,6 +130,9 @@ func (c *Conn) failed(ctx context.Context, f store.Fence, op string, err error) 
 // by the returned ReadFunc.
 func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (*circusv1.SessionReply, ReadFunc) {
 	s := c.s
+	// Whether this worker is local to the session's device, for the
+	// store's gate of a local session; taken before s.mu.
+	hosts := s.Hosts(c.userID)
 	// Reserve the session's entry first, so an acquired lease is always
 	// tracked (and extended); a full table refuses the acquisition.
 	s.mu.Lock()
@@ -183,6 +186,13 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		own := l.Live(now) && l.WorkerID == c.workerID && l.BootID == c.bootID
 		req := store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
 			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh, KeepaliveOnly: keepaliveOnly}
+		if sess.Local {
+			d, err := localDevice(ctx, tx, sess.DefaultDeviceID)
+			if err != nil {
+				return err
+			}
+			req.Local = hosts.Local(c.workerID, d)
+		}
 		ineligible := !own && (!offered ||
 			(!keepaliveOnly && (!s.deviceAvailable(sess) || sess.ArchivedAt != 0 && sess.State == store.SessionIdle)) ||
 			(keepaliveOnly && now > s.cfg.KeepaliveTiming.tier(sess.Cache.TTL).latestStart(sess.Cache)))
@@ -292,6 +302,10 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker's provider secrets cannot be decrypted"), nil
 	case errors.Is(err, store.ErrProviderUnavailable):
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker has no provider for the session's agent, or it does not offer the session's model"), nil
+	case errors.Is(err, store.ErrNotLocal):
+		// Not recorded as a refusal: the match is live (links, host
+		// boots), and the next evaluation reads it again.
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker is not local to the session's device"), nil
 	case errors.Is(err, store.ErrProviderExhausted):
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_EXHAUSTED, "this worker's provider has exhausted quota for the session's model"), nil
 	case errors.Is(err, store.ErrProviderFull):

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CircusClient } from "@/api/types"
 
 import { createMockBackend } from "./backend"
-import { SEED_OWNER_ID, seedState, type MockState } from "./state"
+import { addMachinesDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 function client(state: MockState = seedState()): CircusClient {
   state.cookie = SEED_OWNER_ID
@@ -36,6 +36,27 @@ describe("the mock's machines", () => {
       "palace-builder": "",
     })
     expect(workers.find((w) => w.name === "eric-mbp")!.hostname).toBe("erics-mbp.local")
+  })
+
+  it("report the roles' OS users, and a machine whose online roles report two host boot ids as duplicated", async () => {
+    const plain = client()
+    expect((await plain.machines.listDevices()).every((d) => d.osUser === "" && !d.machineDuplicate)).toBe(true)
+    const state = seedState()
+    addMachinesDemo(state)
+    const c = client(state)
+    const devices = await c.machines.listDevices()
+    const workers = await c.machines.listWorkers()
+    const byName = <R extends { name: string }>(list: R[], name: string) => list.find((r) => r.name === name)!
+    expect(byName(devices, "devbox").osUser).toBe("eric")
+    expect(byName(workers, "devbox-dev")).toMatchObject({ osUser: "eric", hostname: "devbox", machineDuplicate: false })
+    expect(byName(devices, "ci-vm")).toMatchObject({ osUser: "ci", machineDuplicate: true })
+    expect(byName(workers, "ci-vm")).toMatchObject({ osUser: "ci", machineDuplicate: true })
+    expect(devices.filter((d) => d.machineDuplicate).map((d) => d.name)).toEqual(["ci-vm"])
+    // The host boot id stays in the mock.
+    expect("hostBootId" in byName(devices, "ci-vm")).toBe(false)
+    // One of the two computers goes offline: no longer duplicated.
+    state.workers.find((w) => w.workerId === "worker-ci-vm")!.online = false
+    expect(byName(await c.machines.listDevices(), "ci-vm").machineDuplicate).toBe(false)
   })
 
   it("list the devices on a worker's machine by its key", async () => {

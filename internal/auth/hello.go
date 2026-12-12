@@ -16,7 +16,9 @@ type HelloMetadataStore interface {
 }
 
 // RefreshHelloMetadata starts a best-effort update for an accepted Hello in
-// updates. Each field uses the same byte limit as enrollment. The update
+// updates: the identity's client version, OS, architecture, hostname,
+// machine id and OS user follow its latest Hello. Each field uses the same
+// byte limit as enrollment; a longer one is left as stored. The update
 // outlives ctx by up to five seconds so a short connection still records it;
 // the link handler waits for updates in Shutdown, after its connections have
 // ended, so an update never outlives the server's shutdown and never delays
@@ -25,17 +27,19 @@ func RefreshHelloMetadata(ctx context.Context, updates *sync.WaitGroup, st Hello
 	if st == nil {
 		return
 	}
-	accepted := func(value string) string {
-		if len(value) > maxFieldLen {
+	accepted := func(value string, limit int) string {
+		if len(value) > limit {
 			return ""
 		}
 		return value
 	}
 	metadata := store.HelloMetadata{
-		ClientVersion: accepted(hello.GetClientVersion()),
-		OS:            accepted(hello.GetOs()),
-		Arch:          accepted(hello.GetArch()),
-		Hostname:      accepted(hello.GetHostname()),
+		ClientVersion: accepted(hello.GetClientVersion(), maxFieldLen),
+		OS:            accepted(hello.GetOs(), maxFieldLen),
+		Arch:          accepted(hello.GetArch(), maxFieldLen),
+		Hostname:      accepted(hello.GetHostname(), maxFieldLen),
+		MachineID:     accepted(hello.GetMachineId(), store.MaxMachineIDBytes),
+		OSUser:        accepted(hello.GetOsUser(), MaxOSUserLen),
 	}
 	if metadata == (store.HelloMetadata{}) {
 		return
@@ -59,4 +63,14 @@ func WaitUpdates(ctx context.Context, updates *sync.WaitGroup) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// HelloMachineID is the machine id a link's connection runs on: the one
+// its Hello reports, else (an empty or oversized report) the one the
+// identity had when it authenticated.
+func HelloMachineID(principal Principal, hello *circusv1.Hello) string {
+	if v := hello.GetMachineId(); v != "" && len(v) <= store.MaxMachineIDBytes {
+		return v
+	}
+	return principal.MachineID
 }

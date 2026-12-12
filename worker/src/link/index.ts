@@ -40,7 +40,7 @@ import { readBoundedFile } from "../config.js";
 import type { AgentStatus } from "@circus/proto/circus/v1/agent_pb";
 import type { Logger } from "../log.js";
 import { METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES, encodeUplink } from "../wire/codec.js";
-import { MAX_LIBRARY_SHORT_REQUESTS, MAX_LIBRARY_TRANSFERS, MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
+import { type HelloMachine, MAX_LIBRARY_SHORT_REQUESTS, MAX_LIBRARY_TRANSFERS, MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
 import { workerEndpoint, type LinkSocket } from "../wire/socket.js";
 import { SendAdmission, type SendPermit } from "./admission.js";
 import { HintQueue, validProviderId, validSessionId } from "./hints.js";
@@ -96,6 +96,8 @@ type DialOptions = Pick<LinkOptions, "token" | "principalId" | "caFile"> & { end
 interface WorkerOptions {
   bootId: string;
   clientVersion: string;
+  /** The machine facts sent in every Hello (machine.ts machineFacts). */
+  machine?: HelloMachine;
   /**
    * Hello.features. FEATURE_MACHINE_UPDATE only when the worker runs as
    * the installed service, which the service manager restarts after
@@ -264,6 +266,7 @@ class Connection implements TunnelConnection {
       bootId: opts.bootId,
       clientVersion: opts.clientVersion,
       features: opts.features,
+      machine: opts.machine,
     }, ({ requestId, payload }) => {
       switch (payload.case) {
         case "workerEvent":

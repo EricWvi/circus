@@ -203,7 +203,9 @@ func claudeEnv(env []string) []string {
 	keep := func(key string) bool {
 		switch key {
 		case "PATH", "LANG", "TZ", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "HOME",
-			"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME":
+			"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+			// Keeps test workers' single-instance locks out of the real home.
+			"CIRCUS_TEST_LOCK_HOME":
 			return true
 		}
 		return strings.HasPrefix(key, "LC_")

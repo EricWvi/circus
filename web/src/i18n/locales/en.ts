@@ -218,6 +218,8 @@ export const en = {
     loading: "Loading machines",
     loadFailed: "Couldn't load machines.",
     machinesHeading: "Machines",
+    duplicateMachine:
+      "Two running computers report this machine's ID, so no worker counts as local to its devices. On one of them, regenerate the ID (<command>{{command}}</command>) or set <env>{{env}}</env>.",
     roles: {
       device: "Device",
       worker: "Worker",

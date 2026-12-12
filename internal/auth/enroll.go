@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,19 @@ var (
 	// ErrReplaceOnline refuses a rejoin while the identity it replaces is
 	// connected. The token is not consumed.
 	ErrReplaceOnline = errors.New("the identity this link replaces is online")
+	// ErrStillRunning refuses an enrollment while the user's identity of
+	// the same role on this machine (the same machine id) is connected from
+	// the same host boot: it still runs here. The token is not consumed.
+	ErrStillRunning = errors.New("this machine's earlier identity of this role is still running")
+	// ErrDuplicateMachine refuses an enrollment while the user's identity
+	// of the same role and machine id is connected from another host boot:
+	// two machines share the machine id (a cloned image). The token is not
+	// consumed.
+	ErrDuplicateMachine = errors.New("another running machine reports this machine id")
+	// ErrMachineHasIdentity refuses a rejoin from a machine that already
+	// has a live identity of the role (the same machine id) other than the
+	// one the link replaces. The token is not consumed.
+	ErrMachineHasIdentity = errors.New("this machine already has another identity of this role")
 	// ErrReplaceGone refuses a rejoin whose identity was deleted, or is no
 	// longer the token user's, since the token was issued. The token is not
 	// consumed, but it can never be used.
@@ -45,7 +59,20 @@ const (
 	MaxNameLen = 63
 	// maxFieldLen bounds the free-form identity fields a client reports.
 	maxFieldLen = 255
+	// MaxOSUserLen bounds the reported OS user name.
+	MaxOSUserLen = 256
+	// MaxHostBootIDLen bounds a reported host boot id (a hex SHA-256).
+	MaxHostBootIDLen = 128
 )
+
+// HostBootID returns a reported host boot id, or "" (unknown) when it is
+// longer than MaxHostBootIDLen.
+func HostBootID(v string) string {
+	if len(v) > MaxHostBootIDLen {
+		return ""
+	}
+	return v
+}
 
 // CheckIdentityLimit reports ErrIdentityLimit when userID has no enrollment
 // slot for kind. Use the same transaction for this check and enrollment.
@@ -138,22 +165,35 @@ type EnrollRequest struct {
 	Token string // the one-time token; secret
 	Kind  store.PrincipalKind
 	// Name is the identity name; empty for the first label of Hostname,
-	// or, with a rejoin token, for the replaced identity's name.
+	// or for the name of the identity the enrollment replaces.
 	Name          string
 	Hostname      string
 	MachineID     string
 	OS            string
 	Arch          string
 	ClientVersion string
-	// Online reports whether the identity a rejoin token replaces is
-	// connected now; see Enroll. It is the control plane's, not the
-	// client's. Nil counts every identity as online, so no rejoin succeeds.
-	Online OnlineFunc
+	// OSUser is the reported OS user, display only (at most MaxOSUserLen).
+	OSUser string
+	// HostBootID is the reported host boot id; "" when unknown.
+	HostBootID string
+	// Presence reports whether an identity the enrollment would replace is
+	// connected now, and from which host boot; see Enroll. It is the
+	// control plane's, not the client's. Nil counts every identity as
+	// online from an unknown boot, so no replacement succeeds.
+	Presence PresenceFunc
 }
 
-// OnlineFunc reports whether the live identity id of kind, owned by
-// userID, is connected to the control plane now.
-type OnlineFunc func(ctx context.Context, kind store.PrincipalKind, userID, id string) (bool, error)
+// Presence is what the control plane knows of an identity's link now.
+type Presence struct {
+	Online bool
+	// HostBootID is the host boot id the live link reported; "" when
+	// offline or unknown.
+	HostBootID string
+}
+
+// PresenceFunc reports whether the live identity id of kind, owned by
+// userID, is connected to the control plane now, and from which host boot.
+type PresenceFunc func(ctx context.Context, kind store.PrincipalKind, userID, id string) (Presence, error)
 
 // Enrollment is the outcome of a successful Enroll.
 type Enrollment struct {
@@ -162,10 +202,12 @@ type Enrollment struct {
 	// Token is the long-term bearer token. Secret: hand it to the client and
 	// drop it.
 	Token string
-	// Replaced is the identity a rejoin token replaced, as it was before
-	// its revocation; its ID is empty for a plain enrollment.
-	// ReplacedCredentials counts the credentials the revocation revoked.
-	Replaced            store.Identity
+	// Replaced are the identities the enrollment replaced, as they were
+	// before their revocation: first the rejoin token's identity, or this
+	// machine's earlier identity of the role, then any further identity of
+	// the role on this machine. Empty when it replaced none.
+	// ReplacedCredentials counts the credentials the revocations revoked.
+	Replaced            []store.Identity
 	ReplacedCredentials int
 }
 
@@ -173,26 +215,38 @@ type Enrollment struct {
 // and its long-term credential, in one store transaction (see the package
 // doc). Token failures return ErrEnrollRejected, a full identity quota
 // ErrIdentityLimit, a taken name ErrNameTaken, malformed fields
-// ErrInvalidRequest, and a rejoin that cannot replace its identity
-// ErrReplaceOnline or ErrReplaceGone. Other errors come from the store.
-// Names are compared ignoring ASCII case (store.IdentityNameKey).
+// ErrInvalidRequest, a rejoin that cannot replace its identity
+// ErrReplaceOnline, ErrReplaceGone or ErrMachineHasIdentity, and an identity of this machine that
+// is connected ErrStillRunning or ErrDuplicateMachine. Other errors come
+// from the store. Names are compared ignoring ASCII case
+// (store.IdentityNameKey).
 //
-// A token issued by CreateRejoinToken replaces its identity: in the same
-// transaction Enroll checks that the identity is still live and the token
-// user's (ErrReplaceGone), asks req.Online whether it is connected
-// (ErrReplaceOnline), revokes it as RevokeByID does and creates the new
-// identity under its name. A request naming another name is refused
-// (ErrInvalidRequest); the hostname is not used. Nothing the client
-// reports, its machine id included, takes part in that decision.
+// A plain enrollment replaces this machine's identities of the role: the
+// user's live identities of the kind whose machine id is req.MachineID
+// (which covers the OS user, container and CIRCUS_INSTANCE, so it names one
+// place a role runs). When one of them is connected (req.Presence), Enroll
+// refuses: ErrStillRunning when its host boot id is req.HostBootID or
+// either is unknown, ErrDuplicateMachine when they differ. Otherwise it
+// revokes them as RevokeByID does and, without req.Name, the new identity
+// takes the name of the most recently seen one.
 //
-// Online is asked inside the transaction, after the token is used, and its
-// answer is final for this enrollment. An identity whose link is closing
-// counts as online until the control plane has finished closing it (it is
-// still listed as connected until then), so a rejoin that races a stopping
-// daemon or worker is refused and succeeds when retried a moment later. A
-// link that connects with the old credential after the check is cut as an
-// administrator's revocation cuts it: new connections are refused at once
-// and live ones end at their next credential check.
+// A token issued by CreateRejoinToken replaces only its identity, wherever
+// it ran: in the same transaction Enroll checks that the identity is still
+// live and the token user's (ErrReplaceGone), asks req.Presence whether it
+// is connected (ErrReplaceOnline), refuses when this machine has another
+// live identity of the role (ErrMachineHasIdentity), revokes the identity
+// as RevokeByID does and creates the new one under its name. A request
+// naming another name is refused (ErrInvalidRequest); the hostname is not
+// used.
+//
+// Presence is asked inside the transaction, after the token is used, and
+// its answer is final for this enrollment. An identity whose link is
+// closing counts as online until the control plane has finished closing it
+// (it is still listed as connected until then), so an enrollment that races
+// a stopping daemon or worker is refused and succeeds when retried a moment
+// later. A link that connects with the old credential after the check is
+// cut as an administrator's revocation cuts it: new connections are refused
+// at once and live ones end at their next credential check.
 func Enroll(ctx context.Context, st store.Store, req EnrollRequest, now time.Time) (Enrollment, error) {
 	if err := validateEnrollment(req); err != nil {
 		return Enrollment{}, err
@@ -283,6 +337,12 @@ func validateEnrollment(req EnrollRequest) error {
 			return fmt.Errorf("%w: %s longer than %d bytes", ErrInvalidRequest, field, maxFieldLen)
 		}
 	}
+	if len(req.OSUser) > MaxOSUserLen {
+		return fmt.Errorf("%w: os user longer than %d bytes", ErrInvalidRequest, MaxOSUserLen)
+	}
+	if len(req.HostBootID) > MaxHostBootIDLen {
+		return fmt.Errorf("%w: host boot id longer than %d bytes", ErrInvalidRequest, MaxHostBootIDLen)
+	}
 	return nil
 }
 
@@ -293,23 +353,41 @@ func createEnrollment(ctx context.Context, tx store.Ops, req EnrollRequest, user
 	}
 	at := now.UnixMilli()
 	name := req.Name
-	var replaced store.Identity
-	var n int
+	var replaced []store.Identity
 	if replaceID != "" {
-		replaced, err = CheckReplacement(ctx, tx, req.Kind, userID, replaceID, req.Name, req.Online)
+		target, err := CheckReplacement(ctx, tx, req.Kind, userID, replaceID, req.Name, req.Presence)
 		if err != nil {
 			return Enrollment{}, err
 		}
-		n, err = revokeIn(ctx, tx, req.Kind, replaced.ID, now)
-		if err != nil {
+		replaced = append(replaced, target)
+		name = target.Name
+	}
+	var here []store.Identity
+	if replaceID != "" {
+		// A rejoin replaces only the identity its link names.
+		if err := noOtherMachineIdentity(ctx, tx, req, userID, replaceID); err != nil {
 			return Enrollment{}, err
 		}
-		name = replaced.Name
-	} else if name == "" {
+	} else if here, err = machineIdentities(ctx, tx, req, userID); err != nil {
+		return Enrollment{}, err
+	}
+	replaced = append(replaced, here...)
+	if name == "" && len(here) > 0 {
+		name = here[0].Name
+	}
+	if name == "" {
 		name = DefaultName(req.Hostname)
 		if err := ValidateName(name); err != nil {
 			return Enrollment{}, err
 		}
+	}
+	var n int
+	for _, r := range replaced {
+		revoked, err := revokeIn(ctx, tx, req.Kind, r.ID, now)
+		if err != nil {
+			return Enrollment{}, err
+		}
+		n += revoked
 	}
 	if err := CheckIdentityLimit(ctx, tx, userID, req.Kind); err != nil {
 		return Enrollment{}, err
@@ -317,7 +395,7 @@ func createEnrollment(ctx context.Context, tx store.Ops, req EnrollRequest, user
 	id := store.Identity{
 		Kind: req.Kind, ID: credentials.PrincipalID, UserID: userID, Name: name,
 		MachineID: req.MachineID, OS: req.OS, Arch: req.Arch, Hostname: req.Hostname,
-		ClientVersion: req.ClientVersion, CreatedAt: at, DialAddress: address, DialToken: sealed,
+		ClientVersion: req.ClientVersion, CreatedAt: at, DialAddress: address, DialToken: sealed, OSUser: req.OSUser,
 	}
 	if err := tx.CreateIdentity(ctx, id); err != nil {
 		if errors.Is(err, store.ErrExists) {
@@ -334,17 +412,75 @@ func createEnrollment(ctx context.Context, tx store.Ops, req EnrollRequest, user
 		return Enrollment{}, err
 	}
 	// A rejoin from another machine leaves the replaced one's.
-	if replaced.ID != "" {
-		if err := ForgetMachine(ctx, tx, replaced.UserID, replaced.MachineID); err != nil {
+	for _, r := range replaced {
+		if err := ForgetMachine(ctx, tx, r.UserID, r.MachineID); err != nil {
 			return Enrollment{}, err
 		}
 	}
 	return Enrollment{Identity: id, CredentialID: credID, Token: credentials.Token, Replaced: replaced, ReplacedCredentials: n}, nil
 }
 
+// noOtherMachineIdentity refuses a rejoin from a machine that has a live
+// identity of the role besides the link's target: ErrMachineHasIdentity.
+func noOtherMachineIdentity(ctx context.Context, tx store.Ops, req EnrollRequest, userID, target string) error {
+	all, err := tx.ListIdentities(ctx, req.Kind, userID)
+	if err != nil {
+		return err
+	}
+	for _, id := range all {
+		if id.MachineID == req.MachineID && id.ID != target {
+			return fmt.Errorf("%w: this machine is already %s %q (%s). Delete that %s in the Web UI first, "+
+				"or join with an ordinary link, which replaces it", ErrMachineHasIdentity, RoleName(req.Kind), id.Name, id.ID, AdminNoun(req.Kind))
+		}
+	}
+	return nil
+}
+
+// machineIdentities returns the user's live identities of req.Kind on
+// req.MachineID, most recently seen first, once none of them is
+// connected: ErrStillRunning or ErrDuplicateMachine otherwise.
+func machineIdentities(ctx context.Context, tx store.Ops, req EnrollRequest, userID string) ([]store.Identity, error) {
+	all, err := tx.ListIdentities(ctx, req.Kind, userID)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Identity
+	for _, id := range all {
+		if id.MachineID != req.MachineID {
+			continue
+		}
+		p := Presence{Online: true}
+		if req.Presence != nil {
+			if p, err = req.Presence(ctx, req.Kind, userID, id.ID); err != nil {
+				return nil, fmt.Errorf("auth: check whether %s %s is online: %w", RoleName(req.Kind), id.ID, err)
+			}
+		}
+		if !p.Online {
+			out = append(out, id)
+			continue
+		}
+		if p.HostBootID != "" && req.HostBootID != "" && p.HostBootID != req.HostBootID {
+			return nil, fmt.Errorf("%w: %s %q (%s) is connected from another machine with the same machine id, a cloned machine. "+
+				"On one of the two, regenerate the machine id (`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`) "+
+				"or set %s to a value of its own, then join again", ErrDuplicateMachine, RoleName(req.Kind), id.Name, id.ID, "CIRCUS_MACHINE_ID")
+		}
+		return nil, fmt.Errorf("%w: %s %q (%s) is connected from this machine now. Stop it first, then join again",
+			ErrStillRunning, RoleName(req.Kind), id.Name, id.ID)
+	}
+	slices.SortStableFunc(out, func(a, b store.Identity) int {
+		return cmp.Compare(lastSeen(b), lastSeen(a))
+	})
+	return out, nil
+}
+
+// lastSeen is when the identity last connected, disconnected or enrolled.
+func lastSeen(id store.Identity) int64 {
+	return max(id.LastConnectedAt, id.LastDisconnectedAt, id.CreatedAt)
+}
+
 // CheckReplacement checks that a replacement target is live, owned by the
 // caller, and offline. Recheck in the transaction that actually replaces it.
-func CheckReplacement(ctx context.Context, ops store.Ops, kind store.PrincipalKind, userID, id, name string, check OnlineFunc) (store.Identity, error) {
+func CheckReplacement(ctx context.Context, ops store.Ops, kind store.PrincipalKind, userID, id, name string, check PresenceFunc) (store.Identity, error) {
 	target, err := liveIdentity(ctx, ops, kind, userID, id)
 	if errors.Is(err, ErrNoSuchIdentity) {
 		return store.Identity{}, fmt.Errorf("%w: it was deleted since the link was issued; ask for a new link", ErrReplaceGone)
@@ -356,13 +492,13 @@ func CheckReplacement(ctx context.Context, ops store.Ops, kind store.PrincipalKi
 		return store.Identity{}, fmt.Errorf("%w: this link rejoins as %s %q, which keeps its name; join without --name, or with --name %s",
 			ErrInvalidRequest, RoleName(kind), target.Name, target.Name)
 	}
-	online := true
+	p := Presence{Online: true}
 	if check != nil {
-		if online, err = check(ctx, kind, userID, target.ID); err != nil {
+		if p, err = check(ctx, kind, userID, target.ID); err != nil {
 			return store.Identity{}, fmt.Errorf("auth: check whether %s %s is online: %w", RoleName(kind), target.ID, err)
 		}
 	}
-	if online {
+	if p.Online {
 		return store.Identity{}, fmt.Errorf("%w: %s %q (%s) is connected now", ErrReplaceOnline, RoleName(kind), target.Name, target.ID)
 	}
 	return target, nil

@@ -28,11 +28,26 @@ message EnrollRequest {
   // that replaces an identity refuses any other name (INVALID_ARGUMENT).
   string name = 3;
   string hostname = 4;
-  // Shared machine hash links identities; credentials and revocation stay separate.
+  // Shared machine hash links identities; credentials and revocation stay
+  // separate. It covers the OS machine id (or CIRCUS_MACHINE_ID), the uid,
+  // the container hostname inside a container and CIRCUS_INSTANCE, so each OS
+  // user, container and dev instance is its own machine. An ordinary token
+  // replaces the user's offline identity of the same role and machine_id
+  // (as a rejoin token does); one that is online refuses the enrollment
+  // (FAILED_PRECONDITION): still running when its host_boot_id is the same,
+  // a duplicated machine id otherwise.
   string machine_id = 5;
   string os = 6;
   string arch = 7;
   string client_version = 8;
+  // Display-only name of the OS user the process runs as, at most 256
+  // bytes; may be empty.
+  string os_user = 9;
+  // Hex SHA-256 of "circus-boot-id:" + the OS boot id (Linux
+  // /proc/sys/kernel/random/boot_id, macOS kern.bootsessionuuid); empty when
+  // unreadable. Changes on every OS boot; two live roles with one machine_id
+  // and different host boot ids are a duplicated machine (cloned image).
+  string host_boot_id = 10;
 }
 
 // EnrollResponse returns the identity and credential for the requested role.

@@ -152,11 +152,11 @@ caller that is not revoked (`FAILED_PRECONDITION` otherwise); the server
 fills `default_device` and the working directory (the location's path, or
 its default directory, not created yet). The server also decides local
 mode (`config.local`, which clients may not set). A requested worker makes
-the session local when it shares the device's machine. Without a requested
-worker, the server pins the session to the caller's first live worker on that
-machine with an unrevoked credential, a wanted agent installed at its target
-version, and a provider offering the model. The server checks workers by most
-recent connection, then by id. With no match, the session is remote and unpinned.
+the session local when it is local to the device. Without a requested
+worker, the session is not pinned and the server decides the mode by the
+shared placement rule ([wire.md, "Local mode"](wire.md#local-mode)): local
+when the worker local to the device can run the model with healthy quota,
+otherwise by ranking every candidate together.
 In local mode, Claude Code runs its built-in tools directly on the machine.
 `SendMessage` records the message as a durable `KIND_INPUT_ACCEPTED` view
 event and returns its seq. A repeated `client_msg_id` returns the same input

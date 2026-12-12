@@ -6,9 +6,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/EricWvi/circus/internal/auth"
+	"github.com/EricWvi/circus/internal/store"
 )
 
-// registry owns at most limit immutable connection records, each six bounded
+// registry owns at most limit immutable connection records, each eight bounded
 // strings; it has no socket, callback queue or background work.
 type registry struct {
 	mu      sync.Mutex
@@ -22,7 +25,7 @@ func validConnection(c Connection) bool {
 			return false
 		}
 	}
-	return true
+	return len(c.MachineID) <= store.MaxMachineIDBytes && len(c.HostBootID) <= auth.MaxHostBootIDLen
 }
 func cloneConnection(c Connection) Connection {
 	c.Target.InstanceID = strings.Clone(c.Target.InstanceID)
@@ -31,6 +34,8 @@ func cloneConnection(c Connection) Connection {
 	c.Target.BootID = strings.Clone(c.Target.BootID)
 	c.UserID = strings.Clone(c.UserID)
 	c.DeviceName = strings.Clone(c.DeviceName)
+	c.MachineID = strings.Clone(c.MachineID)
+	c.HostBootID = strings.Clone(c.HostBootID)
 	return c
 }
 func (r *registry) Register(ctx context.Context, c Connection) (*Connection, error) {

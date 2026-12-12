@@ -123,15 +123,16 @@ export const devicesEntries: Entry[] = [
     category: "devices",
     title: { en: "Machine cards", zh: "机器卡片" },
     description: {
-      en: "Every machine, role row, machine update and dial address state on one page.",
-      zh: "一页列出机器、角色行、机器更新和拨号地址的各种状态。",
+      en: "Every machine, role row, machine update and dial address state on one page, with user@host titles, two machines of the same title and a duplicated machine id.",
+      zh: "一页列出机器、角色行、机器更新和拨号地址的各种状态，含 user@host 标题、两台同名机器和重复的机器 ID。",
     },
-    presets: ["listen"],
+    presets: ["listen", "machines"],
     route: "/devices",
     keys: [
       "devices.title",
       "devices.addAction",
       "devices.machinesHeading",
+      "devices.duplicateMachine",
       "devices.roles.device",
       "devices.roles.worker",
       "devices.roleRow.device",
@@ -194,7 +195,7 @@ export const devicesEntries: Entry[] = [
         id: "update-command",
         title: { en: "Update output", zh: "更新失败输出" },
         play: async (p) => {
-          await p.click("button", p.tp("devices.update.failureLabel", { name: "erics-mbp.local" }))
+          await p.click("button", p.tp("devices.update.failureLabel", { name: "eric@erics-mbp.local" }))
           await p.find("dialog", p.t("devices.update.failedTitle", { version: "v0.2.0" }))
         },
       },
@@ -202,7 +203,7 @@ export const devicesEntries: Entry[] = [
         id: "update-timeout",
         title: { en: "Update timed out", zh: "更新超时" },
         play: async (p) => {
-          await p.click("button", p.tp("devices.update.failureLabel", { name: "cloud-runner" }))
+          await p.click("button", p.tp("devices.update.failureLabel", { name: "circus@cloud-runner" }))
           await p.findText(p.t("devices.update.timedOutDetail", { version: "v0.2.0" }))
         },
       },
@@ -210,7 +211,7 @@ export const devicesEntries: Entry[] = [
         id: "update-unreachable",
         title: { en: "Machine unreachable", zh: "机器不可达" },
         play: async (p) => {
-          await p.click("button", p.tp("devices.update.failureLabel", { name: "ERIC-WIN" }))
+          await p.click("button", p.tp("devices.update.failureLabel", { name: "eric@ERIC-WIN" }))
           await p.findText(p.t("devices.update.unreachableDetail"))
         },
       },
@@ -218,7 +219,7 @@ export const devicesEntries: Entry[] = [
         id: "update-run",
         title: { en: "Update running", zh: "正在更新" },
         play: async (p) => {
-          await p.click("button", p.t("devices.update.actionLabel", { name: "devbox", version: "v0.2.0" }))
+          await p.click("button", p.t("devices.update.actionLabel", { name: "eric@devbox", version: "v0.2.0" }))
           await p.findText(p.t("devices.update.updating", { version: "v0.2.0" }), { index: 1 })
         },
       },
@@ -227,7 +228,7 @@ export const devicesEntries: Entry[] = [
         title: { en: "Update fails", zh: "更新失败" },
         presets: ["updatefail"],
         play: async (p) => {
-          await p.click("button", p.t("devices.update.actionLabel", { name: "devbox", version: "v0.2.0" }))
+          await p.click("button", p.t("devices.update.actionLabel", { name: "eric@devbox", version: "v0.2.0" }))
           reveal(await p.findText(p.t("devices.update.failedShortEmpty"), { timeout: 15_000 }))
         },
       },
@@ -277,6 +278,22 @@ export const devicesEntries: Entry[] = [
         play: async (p) => {
           await saveDialAddress(p, "http://tls.lan:28286")
           reveal(await p.findText(p.t("devices.dialProblemsShort.tls")))
+        },
+      },
+      {
+        id: "same-title",
+        title: { en: "Two machines, one title", zh: "两台同名机器" },
+        play: async (p) => {
+          // devbox-dev, a second worker instance of eric on devbox, is a machine of its own.
+          reveal(await p.find("listitem", p.t("devices.roleRow.worker", { name: "devbox-dev" })))
+        },
+      },
+      {
+        id: "duplicate",
+        title: { en: "Duplicated machine id", zh: "机器 ID 重复" },
+        play: async (p) => {
+          // ci-vm's device and worker run on two computers with the same machine id.
+          reveal(await p.find("listitem", "ci@ci-vm"))
         },
       },
       {
