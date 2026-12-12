@@ -114,7 +114,7 @@ listen mode. To deploy the release image instead, see
 | [docs/security.md](docs/security.md) | Credentials, trust boundaries, tool authorization, transport, secrets at rest |
 | [docs/ledger.md](docs/ledger.md) | The Ledger: storage, changesets, session snapshots, limits |
 | [docs/development.md](docs/development.md) | Toolchain, `task` commands, code generation, testing tiers, CI |
-| [docs/wire.md](docs/wire.md) | The normative link protocol between control plane, daemon and worker |
+| [docs/wire/](docs/wire/README.md) | The normative link protocol between control plane, daemon and worker |
 | [docs/agents/sdk-upgrade.md](docs/agents/sdk-upgrade.md) | Upgrading the Claude Agent SDK |
 | [worker/README.md](worker/README.md), [worker/DESIGN.md](worker/DESIGN.md) | The worker: running, testing, layout; its behavior in detail |
 | [web/README.md](web/README.md), [web/DESIGN.md](web/DESIGN.md) | The Web UI: running, layout, translations; session following and the Ledger views |

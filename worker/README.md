@@ -17,7 +17,7 @@ mode.
 - How it behaves (agents, SDK, providers, transcripts, approvals, Library,
   processes): [DESIGN.md](DESIGN.md).
 - Its contract with the control plane:
-  [docs/wire.md section 7](../docs/wire.md#7-worker-link-operations).
+  [docs/wire/worker-link.md](../docs/wire/worker-link.md#worker-link-operations).
 
 ## Run from source
 

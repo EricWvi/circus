@@ -1,5 +1,5 @@
 // Package workerclient is a worker-link client for tests: it speaks the
-// worker protocol of docs/wire.md over a real link, one operation at a
+// worker protocol of docs/wire/ over a real link, one operation at a
 // time or pipelined, and exposes every reply and hint as plain protobuf
 // messages, so a test can drive the control plane exactly as a worker does
 // and also break the protocol on purpose.

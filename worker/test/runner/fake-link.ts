@@ -60,7 +60,7 @@ export interface PublishedEvent {
 /**
  * FakeLink is an in-memory control plane behind the LinkPort surface: it
  * keeps leases, transcripts (with batch_seq and uuid deduplication), events,
- * inputs, turns, approvals and grants as docs/wire.md describes, closely
+ * inputs, turns, approvals and grants as docs/wire/ describes, closely
  * enough for the runner's tests. Interceptors can replace any reply.
  */
 export class FakeLink implements LinkPort {

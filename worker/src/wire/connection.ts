@@ -175,7 +175,7 @@ export class WireConnection {
       // front of it is retried like any other failure.
       const mark = status === 401 || status === 403 ? response.headers[LINK_AUTH_HEADER] : undefined;
       const principal = response.headers[LINK_PRINCIPAL_HEADER];
-      // Only a 403 proves the revocation (docs/wire.md).
+      // Only a 403 proves the revocation (docs/wire/transport.md).
       if (mark === LINK_AUTH_REVOKED && status === 403 && typeof principal === "string" && principal !== "") {
         this.fail(new TerminalLinkError(`worker upgrade HTTP ${status}: the control plane revoked the credential (worker ${principal})`,
           "refused", principal));

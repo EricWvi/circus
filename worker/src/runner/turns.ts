@@ -44,7 +44,7 @@ export class TurnReporter {
     onStarted?: () => void;
   } = {}): Promise<void> {
     try {
-      // The preceding turn's events go first (docs/wire.md, "Inputs and turns").
+      // The preceding turn's events go first (docs/wire/turns.md, "Inputs and turns").
       await this.publisher.flush();
       if (beforeReport) await beforeReport();
       check?.();

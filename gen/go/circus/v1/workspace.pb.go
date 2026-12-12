@@ -141,7 +141,7 @@ func (WorkspaceStatus_Waiting) EnumDescriptor() ([]byte, []int) {
 }
 
 // WorkspaceStatus is the user-facing state of a project's default directory
-// on one device (docs/wire.md "Workspace preparation"). The control plane
+// on one device (docs/wire/daemon-link.md "Workspace preparation"). The control plane
 // keeps one per (project, device), prepares it in the background when the
 // first session in that default location is created, and holds every such
 // session's turns until it is READY. Strings are sanitized: no credentials.

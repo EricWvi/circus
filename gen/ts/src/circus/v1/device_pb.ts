@@ -1511,7 +1511,7 @@ export const JobEvent_StateSchema: GenEnum<JobEvent_State> = /*@__PURE__*/
 /**
  * PrepareWorkspaceRequest makes sure a project's default directory exists on
  * the device: it creates an empty directory, clones repo_url into it, or
- * accepts what is there (docs/wire.md "Workspace preparation"). The control
+ * accepts what is there (docs/wire/daemon-link.md "Workspace preparation"). The control
  * plane sends it, never a worker, with a session_id of the form
  * "workspace-<workspace_id>" that no session has. Idempotent: repeating it
  * after success reports READY without changing anything. Daemons declare

@@ -541,7 +541,7 @@ func (c *Client) connect(ctx context.Context) (*connection, error) {
 				principal := response.Header.Get(wire.LinkPrincipalHeader)
 				// What became of the credential file (and the service) is
 				// said separately, so this says nothing about what to do.
-				// Only a 403 proves the revocation (docs/wire.md).
+				// Only a 403 proves the revocation (docs/wire/transport.md).
 				if response.StatusCode != http.StatusForbidden {
 					return nil, &terminalError{message: fmt.Sprintf("daemon link: HTTP %d credential refused", response.StatusCode)}
 				}

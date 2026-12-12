@@ -154,7 +154,7 @@ its default directory, not created yet). The server also decides local
 mode (`config.local`, which clients may not set). A requested worker makes
 the session local when it is local to the device. Without a requested
 worker, the session is not pinned and the server decides the mode by the
-shared placement rule ([wire.md, "Local mode"](wire.md#local-mode)): local
+shared placement rule ([wire/sessions.md, "Local mode"](wire/sessions.md#local-mode)): local
 when the worker local to the device can run the model with healthy quota,
 otherwise by ranking every candidate together.
 In local mode, Claude Code runs its built-in tools directly on the machine.
@@ -169,7 +169,7 @@ its browser session being signed out or expiring. At most 32 streams per
 Web user and 256 in all.
 
 A user can have up to 10,000 sessions, including idle and archived sessions.
-See [wire.md, "User-side API"](wire.md#user-side-api).
+See [web-api.md, "User-side API"](web-api.md#user-side-api).
 
 Deleting a session hides it immediately, even during a turn. The worker
 interrupts the turn and gives back its lease. The control plane asks online
@@ -206,7 +206,7 @@ Failed attempts back off (at least 10 seconds on the five-minute tier and
 lifetime. Keepalive requests can
 incur cache-read token charges. They appear in developer mode and leave
 conversation history, unread status and session activity unchanged.
-See [wire.md, "Prompt-cache keepalive"](wire.md#prompt-cache-keepalive).
+See [wire/leases.md, "Prompt-cache keepalive"](wire/leases.md#prompt-cache-keepalive).
 
 ## Database
 

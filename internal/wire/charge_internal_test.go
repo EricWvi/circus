@@ -145,7 +145,7 @@ func pathToField(d protoreflect.MessageDescriptor, target protoreflect.FullName,
 	return best
 }
 
-// The caps are copied literally from docs/wire.md section 5 ("Structure
+// The caps are copied literally from docs/wire/transport.md, "Decode limits" ("Structure
 // limits"), so changing a value in repeatedLimits without the document, or
 // the reverse, fails here. Do not derive these numbers from the table.
 func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
@@ -244,12 +244,12 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 	}
 	for name, limit := range want {
 		if got[name] != limit {
-			t.Errorf("%s: cap %d, wire.md says %d", name, got[name], limit)
+			t.Errorf("%s: cap %d, docs/wire/transport.md says %d", name, got[name], limit)
 		}
 	}
 	for name, limit := range got {
 		if _, ok := want[name]; !ok {
-			t.Errorf("%s: cap %d is not in wire.md", name, limit)
+			t.Errorf("%s: cap %d is not in docs/wire/transport.md", name, limit)
 		}
 	}
 }

@@ -226,7 +226,7 @@ const SHELL_TASK = "local_bash";
  * query with Claude Code's own tools in the session's working directory,
  * its transcript mirrored to the control plane, its messages published as
  * view events, its turns reported, inputs pushed, approvals requested and
- * consumed, and the lease released or dropped at the end (docs/wire.md,
+ * consumed, and the lease released or dropped at the end (docs/wire/sessions.md,
  * "Session processing contract").
  */
 export class SessionRunner {
@@ -593,7 +593,7 @@ export class SessionRunner {
       else this.#kickStops();
     }
     // The control plane keeps JOB pending until the holder reads the jobs
-    // section (docs/wire.md, the hint table), and raises it whenever
+    // section (docs/wire/leases.md, the hint table), and raises it whenever
     // earlier hints may be lost (a resumption after its restart, a
     // transcript repair).
     if (jobs) {

@@ -1,0 +1,350 @@
+# Web API
+
+## User-side API
+
+The user-side Connect API authenticates a browser session cookie, with the
+same Origin rule as ProjectService. A Bearer credential for the CLI comes
+later. AuthService.UpdateSettings requires a browser session and updates the
+supplied fields on that user. It accepts optional `developer_mode`,
+`auto_archive_days` and `display_name` and returns the updated User. An empty request or a day
+value outside 0, 7, 14, 30 and 90 returns INVALID_ARGUMENT. Zero disables
+auto-archive. New and existing users default to 14 days.
+
+CreateSession requires a project of the caller and a model in the user's
+stored model reports. An omitted `location_index` uses the project's
+`last_used_location`. The control plane fills `config.default_device`
+and `config.cwds` from the location and requires both fields to be empty
+in the request. It decides `config.local` and returns INVALID_ARGUMENT
+on that field if the request sets it to true. The model determines the
+session's kind. A supplied `config.agent` must match it.
+
+Unpinned sessions use the shared [local mode](wire/sessions.md#local-mode) placement
+rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
+mode when the worker is local to the default device. Codex rejects
+a nonempty worker pin. An empty permission mode selects `auto` for Claude
+Code and `full-access` for Codex. Main-session fast mode is available for
+Codex.
+
+Local mode and any explicit pin are fixed at creation. Responses with
+config report `config.local`. `Session.pinned_worker_id` contains the
+explicit worker ID for a pinned Claude Code session and is empty for
+unpinned sessions of either kind.
+
+Authorization: a session belongs to the Web user who owns its project.
+Every call resolves the session (for ResolveApproval, the approval's
+session) through a project of the caller, in the transaction of the
+write it authorizes, and answers NOT_FOUND for anything else, including
+the sessions of other users' projects. ListSessions with project_id
+first requires that project of the caller (NOT_FOUND otherwise); without
+it, the store lists the sessions of every project the caller owns. Store
+errors map to fixed messages: NOT_FOUND, FAILED_PRECONDITION for a
+read-only session, unmerged Ledger changes or an invalid recovery,
+RESOURCE_EXHAUSTED for the session, input and stream caps,
+ALREADY_EXISTS for a client_msg_id or client_request_id reused with
+different data, UNAVAILABLE when the store is busy, CANCELED or
+DEADLINE_EXCEEDED when the request ended, INTERNAL otherwise. Argument
+errors are INVALID_ARGUMENT with a
+google.rpc.BadRequest field violation naming the request field.
+
+A new session requires a project location on a non-revoked device of the caller.
+A missing location or unavailable device returns FAILED_PRECONDITION with
+a `location_index` field violation.
+An out-of-range location_index is INVALID_ARGUMENT. The server fills
+default_device and one main-thread working directory. A default location
+ensures its workspace in the session creation transaction. Until READY, the
+cwd is the placeholder `~/circus/projects/<project_id>` and the scheduler
+holds the session. READY supplies its absolute cwd at creation.
+`Session.workspace` is populated in create, get, list and update responses
+for a default-location session. `Project.Location.workspace` is populated
+for a default location with a workspace row.
+An explicit `pinned_worker_id` must name a worker of the caller. The location
+becomes the project's
+last_used_location in the same transaction, without moving the project's
+updated_at.
+
+CreateSession requires a client_request_id of 1 to 128 bytes, unique within
+the project. A retry with the same key returns the current session without
+checking the device or session cap again or changing last_used_location.
+An explicit location_index must match the index resolved for the first
+request. After the project's locations are reordered, an explicit retry
+must send the original index. An omitted index reuses that result even
+if last_used_location has changed. `config.model`, `config.effort`,
+`config.permission_mode`, and `config.fast` must match their creation
+values. A supplied `config.agent` must match the stored kind. The
+request's `pinned_worker_id` must match as well. Omission and the empty
+string are equivalent for the requested pin. An empty mode compares equal to
+`auto` for Claude Code and to `full-access` for Codex. A matching retry
+returns the current session with its original placement even if workers
+or the model catalog have changed. Different settings return
+ALREADY_EXISTS with a `client_request_id` field violation.
+Concurrent requests with the same key create at most one session.
+Deleting the session releases the key for a new create.
+
+The control plane records these durable view events itself, in the
+transaction of the change, with JSON payloads:
+
+| RPC | Kind | Payload |
+| --- | --- | --- |
+| SendMessage, new input | `KIND_INPUT_ACCEPTED` | `{"input_id","client_msg_id","priority":"normal"\|"now","text"}`, encoded without HTML escaping; not a boundary, so a filled view drops it and event_seq is 0 |
+| RequestApproval that creates an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see APPROVAL_PENDING above); a deduplicated request records nothing |
+| ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
+| RequestApproval of a QUESTION that supersedes pending ones | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
+| Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
+| ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`. Fork usage is omitted when the report has none. |
+| AppendTranscript reaches the session storage limit | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}`. The pending question it expires first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"question","state":"expired"}`. |
+
+These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
+`TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE`, `KIND_WORKER` and `KIND_CACHE`
+announcements) are recorded by the control plane only: a worker event batch
+with any of them, durable or ephemeral, is dropped as INVALID. A worker
+publishes `KIND_USER` for the SDK's user messages. `KIND_BGTASK_OUTPUT` is
+ephemeral only: a worker batch with a durable one is dropped as INVALID.
+
+A repeated SendMessage returns the seq stored with its input. After
+commit the server announces new durable events to watchers and hints the
+scheduler: SendMessage with a new input INPUT, plus INTERRUPT for
+INPUT_PRIORITY_NOW while a turn runs (NOW does not raise the interrupt
+level); an approval APPROVAL; an Interrupt that raised the level
+INTERRUPT; a read-only transition or deletion RELEASE; RecoverSession
+INPUT; every successful StopBackgroundTask BGTASK_STOP. The approval input reads "The user approved this
+<tool> call on device "<name>" once: <display>" followed by "Retry it
+now." Local Codex approvals omit the device phrase. The grant lasts ten
+minutes. SendMessage refuses empty or blank
+text, and a message whose INPUT_ACCEPTED event payload would exceed the 256 KiB
+payload cap (the stored form of an over-cap payload keeps no bytes at
+all, `truncated` set): INVALID_ARGUMENT with a `text` field violation. The
+check is on the payload as encoded above, so the largest accepted text is
+256 KiB less the envelope for plain text, and less for text with quotes,
+backslashes or control characters, which JSON escapes. client_msg_id may
+not start with `approval:`, the prefix of approval inputs
+(INVALID_ARGUMENT, `client_msg_id`). Resolving an approval that has expired,
+at the call or before, answers FAILED_PRECONDITION: it had no effect (an
+expiry the call itself detected is recorded). Resolving one already
+approved or denied succeeds without effect, whatever `approve` says.
+
+UpdateSession trims with the ECMAScript rule of project names and refuses
+an empty title, more than 200 characters, more than 1024 bytes and the
+characters forbidden in project names. ListSessions page tokens are
+opaque and carry the keyset of the last session returned. ListApprovals
+lists the pending approvals unexpired at the request time, with device
+names.
+
+Session.project_id is required in the store and references projects. The
+session and its project have the same Web user as owner. That user's
+devices and workers serve the session. The service authorizes through the
+project.
+
+SendMessage deduplicates by (session_id,
+client_msg_id), retaining identical content, and returns input_id/event_seq.
+A read-only session refuses SendMessage. A broken one accepts but does not
+deliver until repaired. ListSessions is paged (default 100, maximum 1000),
+optionally filtered by project_id, and ordered by last_activity_at descending,
+then session_id descending, with an exclusive keyset cursor. The default
+list includes unarchived sessions. Set `archived=true` to list archived
+sessions and use each page token with the archive filter that issued it.
+ListSessions leaves `config` unset. GetSession returns it. A Web user has
+at most 10,000 sessions. Both reads return project_id, title,
+last_activity_at_unix_ms and pending_approval_count. Those reads and
+UpdateSession return `archived_at_unix_ms`, which is zero while unarchived,
+and the session's `unread` and `read_seq`.
+Last activity starts at creation and never moves backwards. Every stored
+durable event other than KIND_WORKSPACE, KIND_LEDGER or KIND_KEEPALIVE
+and every newly accepted user-kind input sets it to max(current, its timestamp). This includes control-plane
+boundaries and retained events with dropped payloads; ephemeral or dropped
+events, approval inputs and duplicate input submissions do not move it.
+A ListSessions traversal is not a snapshot. Sessions remaining in the filter
+with unchanged activity are returned exactly once, and an already-returned
+session never repeats. A not-yet-returned session that becomes active and
+moves above the cursor is skipped in this traversal and appears on refresh.
+Deletions disappear; new sessions above the cursor also appear on refresh.
+Store expiry reads take an explicit Unix-millisecond now
+(GetSession's argument, SessionFilter.Now); pending approvals count only
+when their state is pending and expires_at > now, even before an expiry
+sweep runs, at most 32.
+
+A new user-kind SubmitInput sets an empty title atomically from the first
+nonempty text line: collapse whitespace, trim, and cut at 60 Unicode code
+points, preferring the last whitespace in the second half of the cut,
+including whitespace immediately after the first 60 characters. Whitespace
+is normalized before removing the control, zero-width and bidirectional
+characters forbidden in project names; whitespace exposed by removal is
+collapsed again. The 60-character limit excludes the appended `…`, so a
+hard-cut title can contain 61 Unicode code points including the ellipsis.
+Empty text derives no title; approval inputs and
+duplicate submissions do not set it. SubmitInput currently records no view
+event of its own. UpdateSession sets a trimmed title of 1–200 characters
+and at most 1024 bytes; the store's SetSessionTitle enforces nonempty and
+the byte cap, with character validation left to the service. Explicit title
+updates do not move activity and prevent subsequent automatic naming.
+
+DeleteProject marks the project and its sessions deleting in one
+transaction. It discards the project's Ledger data as part of removal and
+makes the project name available immediately. New sessions in that
+project return NOT_FOUND. The sweep removes the project after its sessions
+and workspace removal requests finish.
+
+DeleteProject accepts up to 32 device names in `remove_workspaces_on`.
+It requests job stops for the project's sessions before asking compatible
+devices to remove their READY workspace directories. Directory operations
+continue if the client disconnects. The response returns a result per name
+in request order, including duplicates. REMOVED includes an already absent
+directory. KEPT covers offline or outdated devices, missing READY workspaces
+and requests that did not answer within the shared 30-second removal budget.
+FAILED carries the device's removal error.
+
+DeleteUser cascades its empty projects but refuses with ErrHasSessions if
+any owned project has sessions, deleting nothing; remove those sessions
+through the chunked deletion flow first.
+
+The development migration to project-backed sessions
+deletes all old session data, their calls and device jobs and resets user
+transcript totals, because old sessions cannot be assigned a project;
+users, devices, workers and projects survive. The outcome checks accept
+stopped alongside the historical completed, interrupted and error values.
+
+WatchSession replays durable events strictly after after_seq, then
+streams live events. The stream subscribes to the process's event bus
+before its last replay read and sends an event only when its seq is above
+the last one sent, so replay and live meet without a gap or duplicate;
+evicted events are skipped. On a durable announcement the stream reads
+the store only up to the announced seq before the items queued after it.
+Ephemeral events are sent only live, in publication order relative to the
+announcements; one queued before an announcement the stream has already
+passed is skipped. This ordering is best effort: a durable event is
+announced after its commit, and a stream that reads the store between the
+two sends it before an ephemeral event published in that window. A stream that falls
+behind loses ephemeral events (each stream queues at most 256 of them and
+256 KiB of payload; a larger one never fits), never durable ones. A
+stream whose replay is empty starts with a keepalive, and a keepalive
+follows every 25 s without another message: an ephemeral event with kind
+KIND_UNSPECIFIED, seq 0 and no payload, which clients ignore. At most 32
+streams per Web user and 256 in all (RESOURCE_EXHAUSTED). The stream ends
+NOT_FOUND when the session is deleted (also by DeleteProject), UNAVAILABLE
+when the server shuts down or after about an hour (each stream draws its
+lifetime within ±10 %; the client reconnects with after_seq), and UNAUTHENTICATED within 30 s of its browser session being
+signed out, expiring or losing its user (the stream rechecks the cookie's
+session; a recheck counts as use of the session, like any request). Writes
+that make no progress for 30 s end the stream (a response is written in
+chunks of at most 32 KiB, each under its own deadline, so a slow link
+that keeps reading is never cut). Deletion and shutdown cut a write in
+progress at once. When no write is in progress, the stream's final status
+and the end of the response are written under the write timeout, so a
+client that does not read can keep the stream for up to 30 s more. A
+stream cut in the middle of a write leaves no status: the client sees a
+transport error (Connect `unknown`, "unexpected EOF") instead of
+NOT_FOUND or UNAVAILABLE. Clients treat it like UNAVAILABLE and reconnect
+with after_seq; a deleted session then answers NOT_FOUND. SessionService responses are not
+compressed by the server. Repeated replays read the store, which is a single
+SQLite connection; their cost is bounded only by the stream caps. SessionEvent carries seq, ts_unix_ms, shared kind,
+opaque payload_json, ephemeral and truncated. TURN_STARTED payload includes
+origin. Ephemeral events have seq=0 and are not stored or replayed. Durable
+view payloads over 256 KiB are truncated; after the 64 MiB view fills only
+turn boundaries are stored and Session.view_truncated is set. Interrupt
+raises the interrupt level as above. StopBackgroundTask asks the holder to
+stop one running background task and returns NOT_FOUND if the task is
+absent. RecoverSession accepts a broken session's transcript gap.
+
+SetSessionsArchived accepts 1 to 1000 distinct session IDs. It checks
+ownership through the projects and applies the whole batch atomically.
+A missing, foreign, or deleting session makes the batch return NOT_FOUND.
+Repeating the requested state preserves the timestamps. Archiving sets
+`archived_at`, and unarchiving clears it and records `unarchived_at` for
+internal use. The RPC leaves last activity and session state as they were.
+Clients refetch session and list archive state. A cleared keepalive switch also emits a live `KIND_CACHE` snapshot.
+
+SetSessionsRead uses the same batch size, distinct ID and ownership rules.
+It works in every session state. Marking read clears `unread` and moves
+`read_seq` to the latest durable seq, including for an already-read session.
+Marking a read session unread sets `unread` and moves `read_seq` to the last
+TURN_STARTED seq minus one, or to zero if there is no turn. Repeating a mark
+unread preserves its position. Read changes emit no live event and leave
+activity and archive state unchanged. Turn closure, new approvals or
+questions, and transitions to BROKEN set `unread` in their own transactions
+and preserve `read_seq`. Existing sessions start read up to their last
+durable event.
+
+The daily job applies auto-archive before cold storage, including on a
+catch-up run. It sets `archived_at` on eligible sessions older than the
+user's setting, measured from the later of last activity and last unarchive.
+It skips already-archived, deleting, running, queued, and unread sessions,
+along with sessions with pending approvals or open WatchSession streams.
+Archiving emits a live `KIND_CACHE` snapshot when it clears the switch.
+
+After 30 days cold storage replaces tool output in transcripts and durable
+view events. For Codex this covers raw outputs in `codex-rollout`, including
+copies in completed items and compaction checkpoints, and outputs in
+`CODEX_ITEM` view events. Cleared rollout records retain their schema and
+identifiers so the worker can reload them.
+
+SendMessage unarchives when it inserts a new input. ResolveApproval
+unarchives when it approves or denies a pending tool approval or answers
+or dismisses a pending question. Both do so in the same transaction as
+the user action. Repeats, refusals, and background activity preserve the
+archive state. Archived sessions remain eligible for real turns.
+
+DeleteSession requires `discard_ledger_changes` when there is an open
+Ledger or memory changeset with changes. A due Ledger collection also
+requires the flag, as does a READY Ledger snapshot while a turn runs or
+a live lease is held. In those cases, omitting the flag returns
+FAILED_PRECONDITION with LEDGER_CHANGES. A due memory collection alone
+allows deletion.
+On success it marks the session deleting. ListSessions omits it, session
+RPCs return NOT_FOUND, and an open watch ends. A session filter in
+ListChangesets requires a visible session in the named project.
+
+The lease sweep requests job stops on online devices and removes the
+session's rows when its lease ends and no non-terminal calls remain.
+It records a tombstone for 30 days after physical removal (a device's job
+times stop while it is suspended, so a long sleep must still be covered).
+SubmitCall, including calls without an epoch, refuses deleting and
+tombstoned sessions. Job reports for those sessions are dropped and
+running reports trigger StopSessionJobs on the reporting daemon. Ad hoc
+session IDs keep their usual job handling. Deleting a device marks its
+running jobs lost. Session removal also queues the session's Git refs and
+device snapshots for cleanup.
+
+## Library
+
+`LibraryService` in [library.proto](../proto/circus/v1/library.proto) serves
+Library item metadata, one directory level of a folder snapshot, folder
+upload reservations and commits, and the per-user storage totals and
+session sizes. Signed-in browsers use the same session cookie and Origin
+rules for Connect calls, streaming transfers and previews.
+
+Uploads use `PUT /v1/library/files?name=…` and
+`PUT /v1/library/uploads/<id>/files?path=…`. Both require Content-Length.
+The latter accepts exactly the declared size for that path. The download
+routes are `GET /v1/library/items/<id>`, `…/files?path=…` and `…/zip`.
+All download responses specify an attachment filename, octet-stream and
+nosniff. ZIP entries use their relative paths and the Store method.
+
+The browser can preview a file with `GET /v1/library/items/<id>/preview`.
+For a file in a folder, add `?path=<relative path>`. PNG, JPEG, GIF and WebP
+are identified by their signatures and returned whole, up to 20 MiB. A
+UTF-8 SVG with an `svg` root visible in the initial prefix is returned
+as `image/svg+xml` up to 5 MiB.
+Oversized images receive 413. The first 1 MiB identifies text without
+reading the remainder. A prefix that is valid UTF-8 without NUL bytes
+is returned as `text/plain; charset=utf-8`. An incomplete rune at the
+cut is removed. Longer files carry `Circus-Truncated: true`. Unsupported
+content receives 415.
+Preview responses are inline and use `Cache-Control: private`,
+`X-Content-Type-Options: nosniff`, and
+`Content-Security-Policy: sandbox; default-src 'none'`. The SVG policy adds
+`style-src 'unsafe-inline'`. The browser renders text itself and displays
+images from blob URLs in an `<img>`.
+
+A folder upload expires after one idle hour, with a hard limit of 24
+hours from creation. An in-flight file PUT prevents idle expiry and
+renews the idle deadline when it starts and finishes. A commit attempt on
+an active upload also renews it. The initial idle deadline appears in
+`expires_at_unix_ms`. Downloads are
+limited to eight per user and 64 in all. Upload reads and download writes
+that stall for 60 seconds end the transfer.
+
+Library resource refusals include `google.rpc.ErrorInfo` with domain
+`circus` and reason `STORAGE_FULL`, `TOO_MANY_UPLOADS`, `TOO_MANY_ITEMS`,
+`DISK_FULL`, or `LEDGER_BUSY` for retryable server contention. The HTTP
+transfers use `Circus-Error-Reason` with 413 (`STORAGE_FULL` or
+`FILE_TOO_LARGE`), 429 (`TOO_MANY_UPLOADS` or `TOO_MANY_DOWNLOADS`),
+409 (`TOO_MANY_ITEMS`) or 507 (`DISK_FULL`).

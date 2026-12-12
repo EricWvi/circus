@@ -74,7 +74,7 @@ const AGENTS: TeamAgent[] = [
     effort: "high",
     fast: { state: "on", reason: "" },
     prompt:
-      "Review the lease handling in `internal/controlplane/lease.go` against docs/wire.md. List every place where a worker that lost its lease could still change the session, with file and line, and propose a fix for each.",
+      "Review the lease handling in `internal/controlplane/lease.go` against docs/wire/leases.md. List every place where a worker that lost its lease could still change the session, with file and line, and propose a fix for each.",
   },
   {
     id: "agent-docs-sweep",
@@ -83,7 +83,7 @@ const AGENTS: TeamAgent[] = [
     model: "claude-sonnet-5-5",
     prompt: "Find the docs that still describe the old session states (`stopped`, `paused`) and update them to the current ones. Keep the wording style of each page.",
     reply:
-      "I updated **4 pages**:\n\n- `docs/architecture.md`: the state diagram and its legend\n- `docs/glossary.md`: *session state*\n- `docs/operations.md`: the cleanup section\n- `web/README.md`: one sentence\n\n`docs/wire.md` was already current. Nothing is committed yet; the changes are in my worktree on `agent/docs-sweep`.",
+      "I updated **4 pages**:\n\n- `docs/architecture.md`: the state diagram and its legend\n- `docs/glossary.md`: *session state*\n- `docs/operations.md`: the cleanup section\n- `web/README.md`: one sentence\n\n`docs/wire/` was already current. Nothing is committed yet; the changes are in my worktree on `agent/docs-sweep`.",
     followUp: {
       text: "Commit them on your branch with one commit per page.",
       reply: "Done: four commits on `agent/docs-sweep`, one per page, each titled `docs: current session states in <page>`.",

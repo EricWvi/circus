@@ -371,7 +371,7 @@ function noteText(content: unknown): string {
     .join("\n")
 }
 
-/** Notes the view shows, by their `circus_note` kind (docs/wire.md). */
+/** Notes the view shows, by their `circus_note` kind (docs/wire/turns.md). */
 const shownNotes = new Set<string>([
   "previous_turn_interrupted",
   "recovered_call",
@@ -388,7 +388,7 @@ const shownNotes = new Set<string>([
   "peer_message",
 ] satisfies NoteKind[])
 
-/** The snapshot collector's notes, of the Ledger or of memory (docs/wire.md). */
+/** The snapshot collector's notes, of the Ledger or of memory (docs/wire/turns.md). */
 const ledgerNotes = new Set<string>([
   "ledger_problems",
   "ledger_merged",
@@ -483,7 +483,7 @@ const isSubagent = (p: Json) => typeof p.parent_tool_use_id === "string" && p.pa
  * block's content_block_start to its content_block_stop or the interrupt
  * that cut it, at least 1. Sent only on a message whose one content block
  * is a streamed thinking block, never by older CLIs or on messages replayed
- * from history (docs/wire.md); undefined then, and for anything but a
+ * from history (docs/wire/turns.md); undefined then, and for anything but a
  * positive number.
  */
 const thinkingMs = (p: Json): number | undefined => {

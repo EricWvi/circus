@@ -89,7 +89,7 @@ Code runs file and shell tools through the daemon link. Remote Codex
 reaches the device's native execution server through a tunnel over both
 links. The daemon prepares workspaces, moves Library files, keeps
 session snapshots and serves the path picker.
-See [wire.md, "Local mode"](wire.md#local-mode).
+See [wire/sessions.md, "Local mode"](wire/sessions.md#local-mode).
 
 ## Trust boundaries
 
@@ -199,7 +199,7 @@ limits. Code: `internal/wire` ([doc.go](../internal/wire/doc.go)),
 `internal/controlplane/gateway` (daemon links),
 `internal/controlplane/workerlink` (worker links), `internal/daemon/link`,
 `worker/src/wire` and `worker/src/link`. Protocol:
-[wire.md](wire.md), sections 1–5.
+[wire/transport.md](wire/transport.md).
 
 ### Calls and at-most-once dispatch
 
@@ -213,8 +213,8 @@ reported `unknown` or `lost`, never run twice. Code:
 `internal/daemon` ([doc.go](../internal/daemon/doc.go)),
 `internal/daemon/bashtool`, `internal/daemon/fstools`,
 `internal/daemon/jobs`. Protocol:
-[wire.md section 6](wire.md#6-ordering-as-observed-by-the-peer) and the
-call operations of [section 7](wire.md#7-worker-link-operations).
+[wire/transport.md, "Ordering as observed by the peer"](wire/transport.md#ordering-as-observed-by-the-peer) and the
+call operations of [wire/worker-link.md](wire/worker-link.md#worker-link-operations).
 
 ### Sessions and leases
 
@@ -230,8 +230,8 @@ the user-facing half in `internal/controlplane/webapi`
 ([doc.go](../internal/controlplane/webapi/doc.go)),
 `internal/store` ([doc.go](../internal/store/doc.go)) and
 `worker/src/runner`. Protocol:
-[wire.md, "Session processing contract"](wire.md#session-processing-contract)
-and ["Fencing and leases"](wire.md#fencing-and-leases).
+[wire/sessions.md, "Session processing contract"](wire/sessions.md#session-processing-contract)
+and [wire/leases.md, "Fencing and leases"](wire/leases.md#fencing-and-leases).
 
 A main session can create named agent sessions through the worker link.
 Each agent has its own view, transcript and lease. The project reserves
@@ -272,8 +272,8 @@ leases back (`ReleaseIdle`). Code: `internal/controlplane/sessions`
 ("Scheduling" and "Providers and queue reasons" in
 [doc.go](../internal/controlplane/sessions/doc.go)),
 `internal/controlplane/providers`. Protocol:
-[wire.md, "Hints"](wire.md#hints) and
-["Providers and the launch environment"](wire.md#providers-and-the-launch-environment).
+[wire/leases.md, "Hints"](wire/leases.md#hints) and
+[wire/sessions.md, "Providers and the launch environment"](wire/sessions.md#providers-and-the-launch-environment).
 
 Unpinned Claude Code sessions can use prompt cache affinity with their previous
 provider. A Codex session prefers the worker and provider of its last lease,
@@ -293,7 +293,7 @@ approval. Approving it queues a retry with a one-off grant. A Codex
 question also ends the current turn and waits for a queued answer. Codex
 agents use full access. A main session can change its permission mode,
 model, effort and fast setting for the next turn. See
-[wire.md, "Codex session settings and approvals"](wire.md#codex-session-settings-and-approvals).
+[wire/sessions.md, "Codex session settings and approvals"](wire/sessions.md#codex-session-settings-and-approvals).
 
 ### Prompt-cache keepalive
 
@@ -306,7 +306,7 @@ within a time limit that depends on the tier (the numbers are in
 one-shot forked CLI that sends one request and is killed once the cache
 read is seen; keepalives are not activity. Code: `internal/store/keepalive.go`, `internal/controlplane/sessions`,
 `worker/src/runner/keepalive.ts` and `cache.ts`. Protocol:
-[wire.md, "Prompt-cache keepalive"](wire.md#prompt-cache-keepalive).
+[wire/leases.md, "Prompt-cache keepalive"](wire/leases.md#prompt-cache-keepalive).
 User-facing behavior: [operations.md](operations.md#prompt-cache-keepalive).
 
 ### The Library
@@ -320,9 +320,9 @@ moves between the Library and the session's device over the daemon link;
 uploads from the device need the user's approval. Code:
 `internal/controlplane/webapi` (`library*.go`), `internal/objstore`,
 `internal/daemon/workspace/library`, `worker/src/library`. Protocol:
-[wire.md, "Library transfers on the daemon link"](wire.md#library-transfers-on-the-daemon-link),
-["Library on the worker link"](wire.md#library-on-the-worker-link) and
-["Library"](wire.md#library). Operations:
+[wire/daemon-link.md, "Library transfers on the daemon link"](wire/daemon-link.md#library-transfers-on-the-daemon-link),
+[wire/worker-link.md, "Library on the worker link"](wire/worker-link.md#library-on-the-worker-link) and
+[web-api.md, "Library"](web-api.md#library). Operations:
 [operations.md](operations.md#library-storage).
 
 ### Workspaces
@@ -333,7 +333,7 @@ control plane prepares it with a device call before the session's first
 turn and removes it when the project is deleted. Code:
 `internal/controlplane/workspaces`, `internal/daemon/workspace`
 ([doc.go](../internal/daemon/workspace/doc.go)). Protocol:
-[wire.md, "Workspace preparation"](wire.md#workspace-preparation).
+[wire/daemon-link.md, "Workspace preparation"](wire/daemon-link.md#workspace-preparation).
 Agent preparation uses the same device-call path. It creates a worktree
 and runs the project's setup script inside it, or uses the shared directory
 outside Git. The agent's first input stays held until the device reports
@@ -352,7 +352,7 @@ name, and divergent changesets wait for an integrator. See [ledger.md](ledger.md
 `internal/ledger`, `internal/ledger/snapshot`,
 `internal/controlplane/ledgersnaps`, `internal/controlplane/ledgerslots`,
 `internal/daemon/ledgersnap`. Protocol:
-[wire.md, "Session ledger snapshots"](wire.md#session-ledger-snapshots).
+[wire/ledger-snapshots.md, "Session ledger snapshots"](wire/ledger-snapshots.md#session-ledger-snapshots).
 
 ### Storage and cold storage
 
@@ -375,7 +375,7 @@ and restarts the services. The control plane can start the same update
 from the Web UI by sending `UpdateMachine` to an online, installed role of
 the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 `internal/userservice`, `internal/controlplane/updates`. Protocol:
-[wire.md, "Machine updates"](wire.md#machine-updates). Operations:
+[wire/daemon-link.md, "Machine updates"](wire/daemon-link.md#machine-updates). Operations:
 [devices.md](devices.md#updating).
 
 ## Repository layout
@@ -386,7 +386,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `buf.yaml`, `buf.gen.yaml` | Protocol checks and local code generation |
 | `gen/go/circus/v1/` | Generated Go messages and Connect services |
 | `gen/ts/` | Generated TypeScript workspace package `@circus/proto` |
-| `docs/` | This documentation and the wire protocol ([wire.md](wire.md)) |
+| `docs/` | This documentation and the wire protocol ([wire/](wire/README.md)) and the Web API ([web-api.md](web-api.md)) |
 | `cmd/circus/` | The circus CLI: `server`, `join`, `daemon`, `worker`, `doctor`, `call`, `ledger`, `update`, `version`, and `internal` helpers (`exec-guard`, `worker-rejected`) |
 | `cmd/circus-fakeworker/` | Development command (build tag `dev`) running the scripted worker for the Web UI |
 | `internal/controlplane/` | circus server: enrollment, auth, HTTP, TLS, health, timers, call-path composition |

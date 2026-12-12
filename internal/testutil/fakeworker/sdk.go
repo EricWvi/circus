@@ -54,7 +54,7 @@ func sdkEnvelope(kind, sessionID, id string) object {
 	return object{"type": kind, "session_id": sessionID, "uuid": id, "parent_tool_use_id": nil}
 }
 
-// circus_note kinds of worker-written user messages (docs/wire.md).
+// circus_note kinds of worker-written user messages (docs/wire/turns.md).
 const (
 	noteApprovalRetry           = "approval_retry"
 	noteUserInterrupt           = "user_interrupt"
@@ -85,7 +85,7 @@ var ledgerNotes = map[string]bool{noteLedgerProblems: true, "ledger_merged": tru
 // sdkUser builds an SDK user message. A non-empty note marks a message the
 // worker wrote for the model rather than the user's own input or a tool
 // result: it is synthetic, and the published view event names its kind in
-// circus_note (see docs/wire.md); the transcript entry omits circus_note.
+// circus_note (see docs/wire/turns.md); the transcript entry omits circus_note.
 // Texts of the notes the real worker writes (worker/src/runner/notes.ts).
 const (
 	previousTurnInterruptedText = "The previous turn was interrupted before it finished: the process running this session stopped. " +

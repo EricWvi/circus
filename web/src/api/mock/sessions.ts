@@ -290,7 +290,7 @@ const INTERRUPTED_TOOL =
 export const envelope = (type: string, uuid: string) => ({ type, uuid, session_id: "mock", parent_tool_use_id: null })
 /**
  * A user message; `note` names the kind of one the worker wrote for the
- * model (docs/wire.md). Answers to a question are an ordinary user message.
+ * model (docs/wire/turns.md). Answers to a question are an ordinary user message.
  */
 export const userMessage = (uuid: string, content: unknown, note?: "approval_retry" | "user_interrupt" | "question_answer") => ({
   ...envelope("user", uuid),
@@ -461,7 +461,7 @@ const questionsSentResult = (id: string) =>
   toolResult(nanoid(), id, QUESTIONS_SENT, true, `Error: ${QUESTIONS_SENT}`, {
     permission_decision: { decision: "reject", reason_type: "other", source: "sdk" },
   })
-/** The message that takes the user's answers to the model, as the control plane writes it (docs/wire.md). */
+/** The message that takes the user's answers to the model, as the control plane writes it (docs/wire/turns.md). */
 export const answerText = (answers: readonly ApprovalAnswer[]) =>
   "The user answered your questions: " +
   answers.map((a) => `${JSON.stringify(a.question)}=${JSON.stringify(answerLine(a))}`).join(", ") +
@@ -1482,7 +1482,7 @@ const longReply = (topic: string) =>
     `The control plane is the only writer of the session's state. The worker reports what it sees and asks for what it needs; every change it asks for is checked against the lease it holds, so a worker that lost its lease can't change anything any more, however late its messages arrive.`,
     `- The worker sends its reports in order, each with the lease's token.\n- The control plane answers each one, or refuses it with the reason.\n- Nothing a refused report asked for has happened.`,
     `When the link breaks, the worker keeps going for up to a minute and sends what it has once it is back. After that the lease ends, a running turn ends as interrupted, and the next message starts a new lease.`,
-    `Open questions: whether ${topic} need their own section in docs/wire.md, and whether the examples should show a reconnect.`,
+    `Open questions: whether ${topic} need their own section in docs/wire/, and whether the examples should show a reconnect.`,
   ].join("\n\n")
 
 // --- The service --------------------------------------------------------

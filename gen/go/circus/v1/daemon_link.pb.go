@@ -1790,7 +1790,7 @@ func (x *CodexTunnelOpen) GetReceivedSeq() uint64 {
 //
 // Spawn the cached binary directly as "codex exec-server --listen stdio"
 // with the daemon user's environment and HOME as cwd. Use supervised
-// pipes and the daemon's subprocess rules (docs/wire.md, Workspace
+// pipes and the daemon's subprocess rules (docs/wire/daemon-link.md, Workspace
 // preparation, and internal/daemon/workspace/process.go): its own session
 // and process group and a Linux parent-death signal. On terminal close,
 // close stdin and give the stdio server 2 seconds to shut down its command
@@ -2141,7 +2141,7 @@ func (x *CodexTunnelAck) GetReceivedSeq() uint64 {
 // without credit closes the tunnel with BUFFER_LIMIT.
 //
 // Reserve and charge each credit, including received, queued and writing
-// copies, to the ingress and egress wire budgets (docs/wire.md). The relay
+// copies, to the ingress and egress wire budgets (docs/wire/transport.md). The relay
 // cap is one data frame per direction per tunnel, with at most 1 MiB of
 // charged receive/send ownership combined in that direction. Allow at most
 // 16 bound or opening tunnels and 32 MiB of data charges per physical link

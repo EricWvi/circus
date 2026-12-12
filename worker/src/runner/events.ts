@@ -10,7 +10,7 @@ export { Kind };
 // Go fake worker's (internal/testutil/fakeworker/testdata/worker_events.json,
 // compared by test/events.test.ts).
 
-/** circus_note kinds of messages the worker writes for the model (docs/wire.md). */
+/** circus_note kinds of messages the worker writes for the model (docs/wire/turns.md). */
 export type NoteKind = "approval_retry" | "user_interrupt" | "previous_turn_interrupted" | "lost_bgtask" | "history_missing" |
   "bgtask_stopped" | "job_notice" | "call_notice" | "recovered_call";
 
@@ -89,7 +89,7 @@ interface Queued {
  * EventPublisher batches a session's view events into PublishEvents
  * (at most 128 per batch, about every 100 ms), one batch in flight. A batch
  * is retried with identical content and batch_seq until it is acknowledged;
- * INVALID consumes its batch_seq (docs/wire.md). Errors other than a
+ * INVALID consumes its batch_seq (docs/wire/turns.md). Errors other than a
  * rejection end the publisher and are reported through onFatal.
  */
 export class EventPublisher {

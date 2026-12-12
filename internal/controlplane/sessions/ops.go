@@ -370,7 +370,7 @@ func (c *Conn) remember(rid uint64, id string, tok uint64) {
 // its lease is abandoned even if its reply was already handed to the link
 // (the worker drops replies of unwatched operations, so it never learned
 // the lease). This is best effort: a worker that unwatched an AcquireLease
-// must assume it may hold the lease (wire.md).
+// must assume it may hold the lease (docs/wire/leases.md).
 func (c *Conn) Unwatched(rid uint64) {
 	s := c.s
 	s.mu.Lock()

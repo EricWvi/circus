@@ -59,7 +59,7 @@ Go in `gen/go/circus/v1/`, TypeScript in `gen/ts/` (the workspace package
 `@circus/proto`). `task check-gen` requires a clean `gen/` tree after
 generation. Breaking checks are configured but will enter CI after there
 is a release to compare against. The wire protocol the messages travel in
-is [wire.md](wire.md).
+is [wire/](wire/README.md).
 
 The Web UI and the worker import the TypeScript sources directly; see
 [web/README.md](../web/README.md#generated-protocol-code).

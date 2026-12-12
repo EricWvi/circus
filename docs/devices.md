@@ -44,7 +44,7 @@ records, manifests and memory path bindings under `snapshots/` in its
 state directory. It stages installs under `.circus/.snapshot-staging/`
 and appends the wildcard `*` to `.circus/.gitignore` when needed,
 preserving existing rules.
-See the [wire protocol](wire.md#session-ledger-snapshots).
+See the [wire protocol](wire/ledger-snapshots.md#session-ledger-snapshots).
 
 A credential file holds the control plane URL, the principal ID, the
 bearer token and an optional CA bundle (`circus join --ca-file`). It is
@@ -115,7 +115,7 @@ the approved scan on the same device before their content is committed.
 The daemon prepares agent worktrees under `.circus/worktrees/` in Git
 repositories and runs the project's optional setup script there. Agents
 started outside Git share their main session's working directory. See
-[workspace preparation](wire.md#workspace-preparation).
+[workspace preparation](wire/daemon-link.md#workspace-preparation).
 
 ## Worker service
 
@@ -259,7 +259,7 @@ control-plane restart, a re-sent input notification also starts a full
 idle period, even if there is no input to take. Cache keepalive requests
 leave the idle timer unchanged, and while keepalive is on the timer is
 suspended, so the worker keeps the CLI (the exact rule is in
-[wire.md, "States"](wire.md#states)). When a queued session needs a worker or provider slot,
+[wire/turns.md, "States"](wire/turns.md#states)). When a queued session needs a worker or provider slot,
 the control plane can ask for an idle lease back sooner. It tries eligible
 leases it has yet to ask before retrying unanswered requests, preferring
 leases without a hold at each step. The released session can resume on its
@@ -422,4 +422,4 @@ machine (the daemon first), which runs `circus update`; the update
 completes when a role of the machine connects with a version at least the
 target, and fails when the executor reports an error or a deadline passes
 first. See `internal/controlplane/updates` and
-[wire.md, "Machine updates"](wire.md#machine-updates).
+[wire/daemon-link.md, "Machine updates"](wire/daemon-link.md#machine-updates).

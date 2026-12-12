@@ -56,7 +56,7 @@ off, and only Claude has prompt-cache keepalive).
    Codex: rollout upload and rebuild under subpath `codex-rollout`,
    `worker/src/runner/codex-rollout.ts`.
 8. **Scheduling rules.** Main sessions and agents share the
-   [creation placement rule](../wire.md#local-mode). Check worker
+   [creation placement rule](../wire/sessions.md#local-mode). Check worker
    eligibility and which quota windows apply when choosing the mode.
    Document how the kind prefers a provider and worker on subsequent leases
    (Claude: cache affinity while the prompt cache is valid; Codex: its
@@ -101,7 +101,7 @@ off, and only Claude has prompt-cache keepalive).
     Codex uses full access, ask or Guardian auto-review. Ask-mode
     requests and native `request_user_input` questions use the same
     asynchronous approval and answer queues. See
-    [Codex settings and approvals](../wire.md#codex-session-settings-and-approvals).
+    [Codex settings and approvals](../wire/sessions.md#codex-session-settings-and-approvals).
 16. **Main session and agent roles.** CreateSession and `agent_create`
     pick the kind from a live model report
     (`internal/controlplane/webapi/agent_link.go`). Main sessions of
@@ -130,4 +130,4 @@ off, and only Claude has prompt-cache keepalive).
     `web/src/dev/states/`); add an integration test against the real
     binary or a fake model API (for example `worker/test/codex-remote.test.ts`).
 21. **Text and docs.** i18n in English and Chinese, `docs/architecture.md`,
-    `docs/wire.md`, the kind's README.
+    `docs/wire/`, the kind's README.

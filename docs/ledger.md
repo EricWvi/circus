@@ -13,7 +13,7 @@ Code: `internal/ledger` (repository and index), `internal/ledger/snapshot`
 `internal/controlplane/ledgerslots` (write slots),
 `internal/daemon/ledgersnap` (device calls) and `cmd/circus/ledger.go` (the
 CLI). Protocol: `proto/circus/v1/ledger.proto` and
-[wire.md, "Session ledger snapshots"](wire.md#session-ledger-snapshots).
+[wire/ledger-snapshots.md, "Session ledger snapshots"](wire/ledger-snapshots.md#session-ledger-snapshots).
 
 ## Storage and recovery
 
@@ -240,7 +240,7 @@ daemon records the real work root separately when the start path has a
 symlinked ancestor.
 Agents receive their main session's ready snapshot paths as read-only
 lease paths.
-([Session ledger snapshots](wire.md#session-ledger-snapshots))
+([Session ledger snapshots](wire/ledger-snapshots.md#session-ledger-snapshots))
 
 The control plane prepares it from the main
 line's head when the preparation starts, sending the files in chunks of at
@@ -396,7 +396,7 @@ main session's ready paths with read-only access for Claude Code's file
 tools. Each Claude CLI start uses the current setting and the available
 snapshot. A user's `settings.json` can override that launch behavior
 through its `env` entries.
-[Wire protocol](wire.md#session-ledger-snapshots)
+[Wire protocol](wire/ledger-snapshots.md#session-ledger-snapshots)
 
 When loading `MEMORY.md`, Claude Code 2.1.330 trims the content and keeps
 at most the first 200 lines. If that text exceeds 25000 UTF-16 code units,
@@ -447,7 +447,7 @@ files and retains the existing index if the scan has no accepted
 `MEMORY.md`. Its commit is authored by the importing user and records
 the source device and native memory directory. The main-line advance
 notifies the snapshot manager.
-[Wire protocol](wire.md#direct-file-orders-on-daemon-links)
+[Wire protocol](wire/daemon-link.md#direct-file-orders-on-daemon-links)
 
 ## Deleting sessions and projects
 

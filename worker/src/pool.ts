@@ -73,7 +73,7 @@ export interface PoolOptions {
 const SESSION_OP_SLOTS = 48;
 const ACQUIRE_TIMEOUT_MS = 30_000;
 const ACQUIRE_ATTEMPTS = 5;
-/** An Offer stays reserved for its connection this long (docs/wire.md). */
+/** An Offer stays reserved for its connection this long (docs/wire/leases.md). */
 const OFFER_MS = 30_000;
 const MAX_WAITING_OFFERS = 256;
 const FAILURE_BACKOFF_MS = 30_000;

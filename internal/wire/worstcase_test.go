@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// String caps from docs/wire.md section 7 ("Field caps"), copied literally.
+// String caps from docs/wire/turns.md ("Rejections and field caps"), copied literally.
 const (
 	idCap          = 128
 	toolCap        = 256
@@ -64,7 +64,7 @@ func reply(r *circusv1.SessionReply) *circusv1.WorkerDownlink {
 	return &circusv1.WorkerDownlink{RequestId: math.MaxUint64, Payload: &circusv1.WorkerDownlink_SessionReply{SessionReply: r}}
 }
 
-// The worst-case sizes stated in docs/wire.md must hold, and those replies
+// The worst-case sizes stated in docs/wire/turns.md must hold, and those replies
 // must stay within M and the structural limits so the server can send them.
 // The Lease here is built by hand with state.calls empty. When the server
 // assembles Lease replies, build this case through that assembler instead,
@@ -86,7 +86,7 @@ func TestWorstCaseSessionReplies(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		m     *circusv1.WorkerDownlink
-		bound int // docs/wire.md, section 7 ("Worst-case replies")
+		bound int // docs/wire/turns.md ("Worst-case replies")
 	}{
 		{"lease", reply(&circusv1.SessionReply{Result: &circusv1.SessionReply_Lease_{Lease: &circusv1.SessionReply_Lease{
 			Epoch: math.MaxUint64, ClaudeSessionId: capped(idCap), HasTranscript: true, Reattached: true,
@@ -102,7 +102,7 @@ func TestWorstCaseSessionReplies(t *testing.T) {
 			}
 			t.Logf("%s: %d bytes", tc.name, len(data))
 			if len(data) > tc.bound {
-				t.Fatalf("%d bytes, wire.md states at most %d", len(data), tc.bound)
+				t.Fatalf("%d bytes, docs/wire/turns.md states at most %d", len(data), tc.bound)
 			}
 			if _, err := wire.Charge(tc.m, wire.DefaultMaxMessageBytes); err != nil {
 				t.Fatalf("Charge: %v", err)

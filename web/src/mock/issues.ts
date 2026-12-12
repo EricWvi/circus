@@ -77,7 +77,7 @@ const leaseBody = `A worker whose lease ended can still finish a write it starte
 
 The first worker's late write lands after the second one's. Blocked by #4: the end-to-end suite has to be stable before the fencing test can run there.`
 
-const leaseReview = `I went through \`internal/controlplane/lease.go\` against \`docs/wire.md\`. **Three places** let a worker that lost its lease still change the session:
+const leaseReview = `I went through \`internal/controlplane/lease.go\` against \`docs/wire/leases.md\`. **Three places** let a worker that lost its lease still change the session:
 
 | Where | What slips through | Fix |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ I have not written the fencing test yet: it needs two workers in the end-to-end 
 
 const docsBody = `## 总结
 
-文档已更新为当前的会话状态（\`idle\`、\`running\`、\`queued\`、\`read_only\`），共 4 页，每页一个提交，在 \`agent/docs-sweep\` 分支上。\`docs/wire.md\` 本来就是最新的。
+文档已更新为当前的会话状态（\`idle\`、\`running\`、\`queued\`、\`read_only\`），共 4 页，每页一个提交，在 \`agent/docs-sweep\` 分支上。\`docs/wire/\` 本来就是最新的。
 
 ## Original request
 
@@ -229,7 +229,7 @@ export function teamIssues(loadedAt: number): MockIssues {
       closedAtUnixMs: at(43),
       participants: [agent("docs-sweep", at(2))],
       comments: [
-        comment(3, 0, byAgent("docs-sweep"), 14, "Updated 4 pages; nothing committed yet. `docs/wire.md` was already current."),
+        comment(3, 0, byAgent("docs-sweep"), 14, "Updated 4 pages; nothing committed yet. `docs/wire/` was already current."),
         comment(3, 1, byAgent("docs-sweep"), 19, "Committed: four commits on `agent/docs-sweep`, one per page."),
         comment(3, 2, MAIN, 43, "Reviewed and merged. Closing with the summary on top."),
       ],

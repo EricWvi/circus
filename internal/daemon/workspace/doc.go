@@ -1,6 +1,6 @@
 // Package workspace implements the prepare_workspace and remove_workspace
 // device calls, which manage a project's default directory on the device
-// (docs/wire.md "Workspace preparation").
+// (docs/wire/daemon-link.md "Workspace preparation").
 //
 // Prepare resolves the path, creates its parent, takes a lock beside the
 // target, removes hidden clones that earlier attempts left, and then

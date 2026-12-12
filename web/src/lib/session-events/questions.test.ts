@@ -7,7 +7,7 @@ import type { QuestionEvent, SessionEvent } from "@/lib/types"
 
 import { applyEvents, emptyTranscript, type Transcript } from "./transcript"
 
-// Hand-written events of an AskUserQuestion call, in the shapes docs/wire.md
+// Hand-written events of an AskUserQuestion call, in the shapes docs/wire/turns.md
 // describes: the tool use, the QUESTION approval, the worker's denial
 // (an error tool result for the model), the RESULT, then the user's
 // answer (APPROVAL_RESOLVED, naming the answer input) and the message that

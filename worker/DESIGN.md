@@ -3,8 +3,7 @@
 How the worker behaves, for contributors changing it. Start with
 [README.md](README.md) for running and testing it; the user-facing service,
 settings and terminal stops are in [docs/devices.md](../docs/devices.md);
-the contract with the control plane is [docs/wire.md section
-7](../docs/wire.md#7-worker-link-operations).
+the contract with the control plane is [docs/wire/worker-link.md](../docs/wire/worker-link.md#worker-link-operations).
 
 ## Runtime
 

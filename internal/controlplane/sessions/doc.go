@@ -1,5 +1,5 @@
 // Package sessions is the control plane's session service on the worker
-// link: it serves the session operations of docs/wire.md section 7 against
+// link: it serves the session operations of docs/wire/ (sessions.md onwards) against
 // the store, keeps leases bound to live connections, and schedules sessions
 // onto workers. The user-facing half (SessionService, WatchSession) lives in
 // webapi and publishes through the event Bus of this package.
@@ -103,7 +103,7 @@
 // that token, so the end of an earlier operation never touches a later
 // acquisition. Each connection remembers its last 16 AcquireLeases
 // (request id, session, token), so an Unwatch that arrives after the slot
-// was released still abandons the lease (best effort, wire.md).
+// was released still abandons the lease (best effort, docs/wire/leases.md).
 //
 // # Scheduling
 //

@@ -2,7 +2,7 @@
 
 Domain terms used in the code, the protocol and these docs, in
 alphabetical order. "Code" names where the term lives; "wire" points into
-[wire.md](wire.md). Where two names are used for one thing, the entry
+[wire/](wire/README.md) (the user-side API into [web-api.md](web-api.md)). Where two names are used for one thing, the entry
 says so.
 
 **Agent.** The coding agent a worker runs for a session; today only
@@ -27,7 +27,7 @@ and one input that retries the call. Code: `RequestApproval` in
 **Attach.** The worker-link operation that opens a worker's hint stream:
 it advertises capacity (`max_sessions`), SDK version and
 agent states, at most once per connection. Offers, Nudges and other hints
-arrive on its stream. Wire: section 7.
+arrive on its stream. Wire: "Worker link operations".
 
 **Background task.** A task Claude Code itself runs in the background
 (for example Bash with `run_in_background`) inside a session's CLI. The
@@ -41,7 +41,7 @@ background task".
 worker's newest boot is its current one; connecting with it releases the
 leases of older boots. Device replies are fenced by the daemon's dispatch
 boot. Code: `internal/controlplane/sessions/doc.go` ("Leases"),
-`internal/controlplane/calls/DESIGN.md`; wire: section 2, "Hello".
+`internal/controlplane/calls/DESIGN.md`; wire: "Handshake", "Hello".
 
 **Broken.** A session state: its transcript is incomplete (mirroring
 failed and could not be repaired). The user recovers it by accepting the
@@ -52,7 +52,7 @@ others) submitted for a device, routed by the control plane and executed
 at most once by the daemon. Its states are accepted, dispatched, unknown,
 and a terminal result, offline, lost, rejected or cancelled. The store
 keeps only metadata. Code: `internal/controlplane/calls`,
-`internal/daemon`; wire: section 7 (`SubmitCall`, `CallUpdate`).
+`internal/daemon`; wire: "Worker link operations" (`SubmitCall`, `CallUpdate`).
 
 **Call id.** The id of a call, chosen by its submitter (1–128 bytes of
 `[A-Za-z0-9_-]`). Re-submitting the same id with identical content
