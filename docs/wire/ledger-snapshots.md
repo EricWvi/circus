@@ -1,5 +1,7 @@
 # Ledger snapshots on the daemon link
 
+English | [中文](ledger-snapshots.zh.md)
+
 ## Session ledger snapshots
 
 A main session has a plain directory on its default device for each

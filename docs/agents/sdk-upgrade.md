@@ -1,5 +1,7 @@
 # Upgrading the Claude Agent SDK
 
+English | [中文](sdk-upgrade.zh.md)
+
 The worker pins `@anthropic-ai/claude-agent-sdk` in `worker/package.json`
 (see "Claude Agent SDK" in `worker/README.md`); each SDK release bundles one
 Claude Code version, the only one the worker installs and runs. An upgrade

@@ -1,5 +1,7 @@
 # Adding an agent kind: checklist
 
+English | [中文](new-agent-checklist.zh.md)
+
 circus runs two agent kinds today: Claude Code (through the Claude Agent
 SDK) and Codex (through `codex app-server`). This checklist lists what a
 new kind has to support, layer by layer, with where each item lives for

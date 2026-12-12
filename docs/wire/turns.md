@@ -1,5 +1,7 @@
 # Transcripts, inputs and turns
 
+English | [中文](turns.zh.md)
+
 ## Transcript append and event retries
 
 - `batch_seq` starts at 1 per (epoch, subpath) and increments by one. Only

@@ -1,5 +1,7 @@
 # Daemon link operations
 
+English | [中文](daemon-link.zh.md)
+
 ## Native Codex tunnels on daemon links
 
 The control plane orders `OpenCodexTunnel` for its authenticated device and

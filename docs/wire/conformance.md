@@ -1,5 +1,7 @@
 # Conformance
 
+English | [中文](conformance.zh.md)
+
 ## Minimal implementation subset
 
 The worker-link server sends **`max_in_flight_messages = 1`** in Welcome

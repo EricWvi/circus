@@ -1,5 +1,7 @@
 # Operating the server
 
+English | [中文](operations.zh.md)
+
 This page is for whoever runs the control plane (`circus server`): its
 configuration, sign-in, the limits of the Web API, storage, backups and
 deployment. The Ledger has its own page, [ledger.md](ledger.md). The

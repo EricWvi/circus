@@ -1,5 +1,7 @@
 # Ledger
 
+English | [中文](ledger.zh.md)
+
 The Ledger is a project's record of decisions: Markdown files, one per
 decision (`D<n>-<title>.md` with a `number: D<n>` front matter field), kept
 in a bare Git repository per project with a generated `INDEX.md`. Agents

@@ -1,5 +1,7 @@
 # circus link wire protocol
 
+English | [中文](README.zh.md)
+
 This is the wire protocol between the control plane and its two kinds of
 link clients: the device daemon (`/v1/link/daemon`) and workers
 (`/v1/link/worker`). It is written so that a peer can be implemented without

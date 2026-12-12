@@ -1,5 +1,7 @@
 # Sessions on the worker link
 
+English | [中文](sessions.zh.md)
+
 ## Session processing contract
 
 The control plane implements this contract in `internal/controlplane/sessions`

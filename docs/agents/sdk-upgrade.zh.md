@@ -1,0 +1,74 @@
+# 升级 Claude Agent SDK
+
+[English](sdk-upgrade.md) | 中文
+
+worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（参见 `worker/README.md` 中的 "Claude Agent SDK"）；每个 SDK release 捆绑一个 Claude Code 版本，也就是 worker 安装和运行的唯一版本。升级应告诉我们 SDK 新增支持什么，而不仅仅是我们代码是否仍能编译。其中许多仅陈述在 `sdk.d.ts` 的文档注释中（新的消息子类型、`Query` 对象实现但未声明的控制请求、新选项、`system/init` capabilities），因此升级检查四个层面。
+
+## 1. 表面快照
+
+`worker/sdk-surface.generated.md` 记录 SDK 的 API 表面及每个条目的文档注释：SDK 和 Claude Code 版本、每个 `SDKMessage` 成员按判别符及其字段（以及到达它的联合别名，如 `SDKResultMessage`，及其文档）、每个控制请求（`SDKControlRequestInner`）及其发送方法和响应类型、`sdk.mjs` 发送但联合未列出的控制请求、`sdk.d.ts` 中每个名称以 `Response` 或 `Result` 结尾的类型（这样即使没有请求链接到它，响应变化也会出现在 diff 中）、`Query` 方法、`Options` 键、`BUILTIN_TOOL_NAMES` 以及 `sdk-tools.d.ts` 中每个工具输入 schema。
+
+名称通过 checker 解析，穿过 SDK 自身文件中的别名、交集、扩展接口和合并声明，因此声明的等价重构不会改变内容。响应类型是按请求命名的那个（`SDKControl<Name>Response`），否则是发送 `Query` 方法解析到的声明类型，否则是该方法的返回类型文本，否则是 "not declared"；哪个方法发送哪个子类型通过扫描捆绑的 `sdk.mjs` 中的 `request({subtype:"..."})` 调用来找到（一种启发式：在别处构建的请求，如 `initialize`，会显示为没有方法发送）。当应该很大的某个部分（`SDKMessage`、控制请求、`sdk.mjs` 扫描、响应和结果、`Query`、`Options`、工具输入）变得很小或为空时，脚本会失败。
+
+快照是审查辅助，不是证明。已知缺口：带类型参数的基础类型（`extends Base<string>`、`Base<T> & {...}`）以及任何声明在 SDK 自身文件之外的类型都保留为文本而不展开；方法以包装形式返回的响应（`Promise<X[]>`、`Promise<A | B>`）或通过选项回调返回的响应不会链接到其请求（如果其名称以 `Response` 或 `Result` 结尾，仍会列在 "Responses and results" 下）。
+
+用 `npm -w @circus/worker run sdk-surface` 重新生成它（`worker/scripts/sdk-surface.mjs`）。`worker/test/sdk-surface.test.ts` 在已提交文件与所安装 SDK 给出的内容不同时失败，因此 bump 会使 `npm -w @circus/worker test` 失败，直到快照重新生成；将其 diff 与 bump 一起提交。缺少快照也会以相同方式失败。测试在子进程中运行脚本（`--stdout`），子进程在其自己的进程组中，30 秒后被杀死，因此挂起的编译器会使测试失败，而不是挂起运行或留在后台。该文件仅 LF（`.gitattributes`）。脚本使用 TypeScript 的 `typescript/unstable/sync` API 读取声明；当 TypeScript 升级破坏它时，修复脚本而非快照。
+
+它是 Markdown 而不是 JSON，因为 diff 由人阅读：文档注释保留其源代码行，因此更改的句子显示为该行，类型文本无需转义。字段保持其声明顺序；消息、控制请求、工具和联合别名的成员按名称排序，因此重新排序的联合不产生 diff。
+
+阅读整个 diff。重要的是：
+
+- **新的消息类型或子类型**（`SDKMessage` 下的 `### ` 标题）：
+  每个还会使下方的编译时 triage 失败。
+- **新的控制请求或 Query 方法**：一个请求可能由 SDK 实现，而 `Query` 尚未为其声明方法（`get_task_output` 就是；`sdk.mjs` 有 `getTaskOutput`）：查找 "not declared on `Query`" 以及不在 `SDKControlRequestInner` 中的请求部分。
+- **新的 `Options` 键**，尤其是改变 CLI 发送内容的键（例如 `perTaskStopAffordance`）。
+- **worker 使用的任何内容的文档注释更改**：某个字段现在在某些情况下缺失、消息顺序或含义改变、某个 capability 现在门控某个行为。
+- **新的工具输入字段和新的内置工具**：Web UI 渲染什么以及批准显示什么（尤其是 `AskUserQuestion`）。
+
+## 2. 编译时 triage
+
+`worker/src/runner/triage.ts` 中的 `SDK_MESSAGES` 为每个 SDK 消息判别符给出一种处置：作为哪个事件转发到视图、由运行器处理（`worker/src/runner/runner.ts` 中的 `SessionRunner.#onMessage`）以及如何处理，或有意忽略。判别符是消息的 `type`，或对于带 `subtype` 字段的消息是 `<type>/<subtype>`（system 和 result 消息：`system/init`、`result/success`、`result/error_max_turns`、……；可选 subtype 为每个值给出一个键）。该表通过 `satisfies Record<SdkDiscriminant, Disposition>` 对照 SDK 的 `SDKMessage` 联合进行检查，因此在 bump 之后 `tsc`（`npm -w @circus/worker run typecheck`，以及 `task lint`）会失败：
+
+- `Property '"system/<new>"' is missing ...`（或 `"result/<new>"`）：SDK 添加了一个消息或 result 子类型。阅读快照中的文档注释并决定：忽略（视图不需要它时的默认值；如果不明显，说明原因）、转发（一种 view event 类型，需要控制面和 Web UI 认识它），或由运行器处理（在 `#onMessage` 中编写处理）。
+- `Object literal may only specify known properties, and '"..."' does not exist`：SDK 移除或重命名了一个；删除或重命名该条目及其处理。
+- `Type '"none"' is not assignable to type '"<name>"'`：SDK 现在声明了 `Undeclared` 中列出的消息（CLI 发送、SDK 未声明就传递的消息，如 `command_lifecycle`）；将其移出 `Undeclared`。
+- `unkeyable` 处指明成员类型的错误：其 `type` 或 `subtype` 不是字符串字面量（`string`、模板字面量类型、数字、只能为 `undefined` 的 subtype），或其 `type` 包含 `/`，因此没有运行时键能区分它。`mixed` 处指明类型的错误：其成员既有带 subtype 的也有不带 subtype 的。两者都无法按原样键控：有意扩展 `triage.ts`。
+
+新的 result 子类型无论其键是什么都是给运行器的 result：当 `terminal_reason` 表示它被中止时轮次以 `STOPPED`（或 `ERROR`）结束，否则仅对不带 `is_error` 的 `success` 为 `COMPLETED`，其他情况为 `ERROR`。给它共享的 `RESULT` 处置，除非它需要更多。
+
+转发的条目驱动 `sdkEvent`（`worker/src/runner/events.ts`）；运行器条目描述 `#onMessage` 中的代码，因此保持两者同步。
+
+## 3. 运行时特性检测
+
+已实现：表不认识的消息（CLI 发送类型缺少的东西）会被忽略，并按每个 worker 进程每个类型记录一次：`unknown SDK message ignored`，包含 `type`、`subtype` 和 `claude_code_version`，绝不包含 payload。只查找不带 `/` 的字符串 `type`（以及 system 消息的字符串 `subtype`）；其他任何内容都是未知。其子类型表不认识的 result（新的、缺失的或不是字符串）按每个 result 的方式处理：转发，并按上述规则确定轮次（因此是 `STOPPED` 或 `ERROR`，因为它不是 `success`）；记录为 `unknown SDK result subtype handled as a result`。类型通过其整个值区分；记录的值截断为 128 个字符。每个进程最多记录 1024 个类型：之后记录一行 `too many unknown SDK message kinds`，后续新类型不再记录。升级后在这些 worker 日志中搜索。
+
+**已计划，未实现：** 记录每个会话的 `system/init` 的 `capabilities`（CLI 自身的特性列表；其文档说应进行特性检测而非版本嗅探）和 `claude_code_version`，并在存在 capability 的地方基于 capability 而非版本门控行为（例如用于中断响应的 `interrupt_receipt_v1`）。
+
+## 4. 实时探测
+
+**已计划，未实现：** 一个脚本，在固定场景（带输出轮询和停止的后台 Bash、一个 subagent、一次中断、一个批准、一个 AskUserQuestion）通过 SDK 运行捆绑的 CLI，记录原始消息流并将运行特定的值（ID、路径、时间）替换为占位符，然后与上一版本的记录进行 diff。它消耗 API 用量，因此每次升级手动运行。
+
+在此之前：`worker/test/fixtures/sdk/` 中的重放记录（参见其 README）是针对假 Messages API 制作的，当 SDK 版本变化时应重新记录。还要阅读 SDK 和 Claude Code 在两个版本之间的上游 changelog 条目。
+
+## 清单
+
+1. 在 `worker/package.json` 中 bump `@anthropic-ai/claude-agent-sdk`（及其 peer `@anthropic-ai/sdk`、`@modelcontextprotocol/sdk`、`zod`，如果它要求），然后在仓库根运行 `npm install`，使 `package-lock.json` 具有新的 SDK 和平台包。
+2. `npm -w @circus/worker run manifest`（重写被忽略的 `worker/src/agents/claude-code.generated.ts`；构建、类型检查和测试也会运行它）和 `npm -w @circus/worker run sdk-surface`。
+3. `npm -w @circus/worker run typecheck`；triage `SDK_MESSAGES` 中的每个错误（第 2 层）并修复其他类型错误。
+4. 阅读表面 diff（第 1 层）和 changelog；记录什么是新的以及 worker 应使用什么。
+5. 更新版本引用：`worker/README.md`、`worker/DESIGN.md` 中测量的行为、`worker/test/fixtures/sdk/` 中的记录（重新记录），以及指明版本的测试（用 `git grep` 查找旧 SDK 和 Claude Code 版本）。
+6. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
+7. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
+8. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
+
+# 升级 Codex
+
+worker 在 `worker/package.json` 中固定 `@openai/codex` 并驱动 `codex app-server`（生成的协议类型在 `worker/src/codex/protocol/`）。除了重新生成协议和运行 Codex 测试外，还要检查 worker 在 Codex 本地线程存储中依赖什么，因为其中没有一个公共接口：
+
+- **Rollout 文件。** worker 逐行上传每个会话的 rollout
+  （`CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`），并在另一个 worker 或提供方上重建它
+  （`worker/src/runner/codex-rollout.ts`）。在 Codex 源代码中检查文件名方案、`session_meta` 首行，以及 worker 使用的每个 app-server 方法（线程启动和恢复、轮次启动、steer、中断、压缩、设置更新）的仅追加写入是否不变，以及新特性是否会重写、移动或压缩 rollout（`local_thread_store_compression`，在 0.172.0 中默认关闭，将冷 rollout 变为 `.zst` 文件）。检查分页 rollout 是否仍将完成的用户条目录为 `event_msg` / `item_completed`，并带有 `UserMessage` 条目的 `client_id`。worker 使用这一确切记录在追加被确认后将输入标记为已持久化。
+- **历史投影。** 在替换 rollout 之前，worker 删除线程在 `thread_history_1.sqlite` 中的行（表 `thread_items`、`thread_realtime_items`、`thread_turns`、`thread_history_projection_state`），因为 Codex 保留指向旧文件的字节偏移。公共的 `thread/delete` 可以删除生成的子树，并拒绝已附加或引用的线程，因此不适合替换这个投影。worker 在 `_sqlx_migrations` 中检查预期版本（0.172.0 中为 9），并要求清理事务中的每个表。全新的 home 可能还没有投影数据库。在提高预期版本之前，对照新的 Codex 源代码检查 `codex-rollout.ts` 中的数据库文件名、位置、迁移和清理表。还要检查当 `thread/read` 无法解析本地元数据时使用的 `state_5.sqlite` 路径查找。运行真实二进制的 rollout 测试（`worker/test/codex-rollout.test.ts`），包括替换后按 ID 恢复和 `thread/turns/list`。
+- **提供方名称。** 恢复的线程使用其 rollout 中保存的 `model_provider` 名称；每个受管理的 `CODEX_HOME` 必须定义相同的名称。
+- **问题与批准。** 主会话问题依赖开发中的 `features.default_mode_request_user_input` 标志。每次升级都重新检查该标志以及 `item/tool/requestUserInput` 请求和回复。重新检查 `thread/settings/update` 及其实验性 capability、启动、恢复和轮次启动时的权限覆盖，以及命令、文件更改、权限和 MCP elicitation 请求与回复的形状。使用假 Responses API 运行真实二进制的主会话测试，以检查问题、拒绝、重试和模式更改流程。
+- **原生 subagent。** Circus 在 app-server 启动时禁用 V1 回退、显式 V2 覆盖和模型选择的后端。检查 `features.multi_agent=false`、`features.multi_agent_v2=false` 和 `agents.enabled=false` 是否仍会移除原生协作工具。审查特性定义、工具注册和 fork RPC，寻找新的模型可访问的生成 subagent 或 fork 线程的方式。为全新的和恢复的本地与远程会话运行 Responses fixture 检查。

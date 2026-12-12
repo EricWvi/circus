@@ -1,5 +1,7 @@
 # Leases
 
+English | [中文](leases.zh.md)
+
 ## Fencing and leases
 
 Session ids are 1-128 bytes of `[A-Za-z0-9_-]`. Every SessionRequest has

@@ -1,5 +1,7 @@
 # Architecture
 
+English | [中文](architecture.zh.md)
+
 Read this page first. It names the components, says what runs where and
 who trusts whom, follows one session from the browser to the user's
 machine and back, and then points to the code, the package docs and the

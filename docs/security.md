@@ -1,5 +1,7 @@
 # Security model
 
+English | [中文](security.zh.md)
+
 This page describes the security model as the code implements it today.
 circus is early, single-user software: read "Limits" at the end before
 exposing a control plane to anyone else. Statements that could not be

@@ -1,5 +1,7 @@
 # Devices and workers
 
+English | [中文](devices.zh.md)
+
 A user's machines run two roles, each enrolled with `circus join` and
 holding its own credential:
 

@@ -1,5 +1,7 @@
 # Glossary
 
+English | [中文](glossary.zh.md)
+
 Domain terms used in the code, the protocol and these docs, in
 alphabetical order. "Code" names where the term lives; "wire" points into
 [wire/](wire/README.md) (the user-side API into [web-api.md](web-api.md)). Where two names are used for one thing, the entry

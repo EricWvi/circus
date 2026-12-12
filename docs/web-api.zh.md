@@ -1,0 +1,79 @@
+# Web API
+
+[English](web-api.md) | 中文
+
+## 用户侧 API
+
+用户侧 Connect API 认证浏览器会话 cookie，使用与 ProjectService 相同的 Origin 规则。用于 CLI 的 Bearer 凭据稍后再说。AuthService.UpdateSettings 要求浏览器会话，并更新该用户上提供的字段。它接受可选的 `developer_mode`、`auto_archive_days` 和 `display_name`，并返回更新后的 User。空请求或超出 0、7、14、30 和 90 的天数值返回 INVALID_ARGUMENT。零禁用自动归档。新用户和现有用户默认 14 天。
+
+CreateSession 要求调用者的一个项目以及用户存储的模型报告中的一个模型。省略的 `location_index` 使用项目的 `last_used_location`。控制面从该位置填充 `config.default_device` 和 `config.cwds`，并要求请求中这两个字段为空。它决定 `config.local`，如果请求将其设为 true 则对该字段返回 INVALID_ARGUMENT。模型决定会话的 kind。提供的 `config.agent` 必须与其匹配。
+
+未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 对默认设备是本地时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。主会话 fast 模式适用于 Codex。
+
+本机模式和任何显式 pin 在创建时固定。带 config 的响应报告 `config.local`。`Session.pinned_worker_id` 对已 pin 的 Claude Code 会话包含显式 worker ID，对任一 kind 的未 pin 会话为空。
+
+授权：会话属于拥有其项目的 Web 用户。每次调用都在其所授权写入的事务中，通过调用者的一个项目解析会话（对于 ResolveApproval，是审批的会话），其他情况返回 NOT_FOUND，包括其他用户项目的会话。带 project_id 的 ListSessions 首先要求调用者的该项目（否则 NOT_FOUND）；没有它时，存储列出调用者拥有的每个项目的会话。存储错误映射为固定消息：NOT_FOUND；只读会话、未合并的 Ledger 变更或无效恢复为 FAILED_PRECONDITION；会话、输入和流上限为 RESOURCE_EXHAUSTED；以不同数据复用 client_msg_id 或 client_request_id 为 ALREADY_EXISTS；存储忙碌为 UNAVAILABLE；请求结束为 CANCELED 或 DEADLINE_EXCEEDED；否则为 INTERNAL。参数错误是 INVALID_ARGUMENT，并带一个 `google.rpc.BadRequest` 字段违规，指明请求字段。
+
+新会话要求调用者一个未吊销设备上的项目位置。缺少位置或设备不可用返回 FAILED_PRECONDITION 并带 `location_index` 字段违规。超出范围的 location_index 是 INVALID_ARGUMENT。服务器填充 default_device 和一个主线程工作目录。默认位置在会话创建事务中确保其工作区。在 READY 之前，cwd 是占位符 `~/circus/projects/<project_id>`，调度器挂起会话。READY 在创建时提供其绝对 cwd。`Session.workspace` 在默认位置会话的创建、获取、列表和更新响应中填充。`Project.Location.workspace` 对具有工作区行的默认位置填充。显式的 `pinned_worker_id` 必须指名调用者的一个 worker。该位置在同一事务中成为项目的 last_used_location，但不移动项目的 updated_at。
+
+CreateSession 要求一个 1 到 128 字节的 client_request_id，在项目内唯一。使用相同键的重试返回当前会话，不再检查设备或会话上限，也不更改 last_used_location。显式的 location_index 必须与第一次请求解析出的索引匹配。项目的 locations 重新排序后，显式重试必须发送原始索引。省略的索引会复用该结果，即使 last_used_location 已改变。`config.model`、`config.effort`、`config.permission_mode` 和 `config.fast` 必须与它们的创建值匹配。提供的 `config.agent` 必须与存储的 kind 匹配。请求的 `pinned_worker_id` 也必须匹配。对于请求的 pin，省略和空字符串是等价的。空模式对 Claude Code 等于 `auto`，对 Codex 等于 `full-access`。匹配的重试返回当前会话及其原始放置，即使 worker 或模型目录已改变。不同的设置返回 ALREADY_EXISTS 并带 `client_request_id` 字段违规。使用相同键的并发请求最多创建一个会话。删除会话会释放该键以供新的创建。
+
+控制面在变更事务中自行记录这些持久视图事件，负载为 JSON：
+
+| RPC | Kind | 负载 |
+| --- | --- | --- |
+| SendMessage，新输入 | `KIND_INPUT_ACCEPTED` | `{"input_id","client_msg_id","priority":"normal"\|"now","text"}`，编码时不进行 HTML 转义；不是边界，因此已填充的视图会丢弃它，event_seq 为 0 |
+| 创建审批的 RequestApproval（worker 链路） | `KIND_APPROVAL_PENDING`（边界） | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`，问题还会加 `"input_json"`（见 [APPROVAL_PENDING](wire/turns.zh.md#worker-事件载荷)）；去重请求不记录任何内容 |
+| 解析待处理审批的 ResolveApproval | `KIND_APPROVAL_RESOLVED`（边界） | `{"approval_id","state":"approved"\|"denied"\|"expired"}`；若在解析之前已过期则为 expired（此时调用返回 FAILED_PRECONDITION）。QUESTION 审批记录 `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`，其中 `input_id` 是同一事务中写入的 `KIND_ANSWER` 输入（worker 用该 uuid 推送它，因此该回答的 `USER` 视图事件具有 `uuid` = `input_id`），或者 `{"approval_id","kind":"question","state":"dismissed"}`。回答一个不再待处理且未被回答的问题（已关闭、被取代，或因变为只读而过期）会返回 FAILED_PRECONDITION 且不记录任何内容；重复回答或关闭，或关闭一个已回答的问题，都是幂等的空操作 |
+| 取代待处理问题的 RequestApproval（QUESTION） | `KIND_APPROVAL_RESOLVED`（边界），每个被取代的审批一个，位于新审批的 `APPROVAL_PENDING` 之前 | `{"approval_id","kind":"question","state":"superseded"}` |
+| 工作区准备状态改变 | `KIND_WORKSPACE`（边界） | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`。仅限于等待原因或后台标志的变化是短暂的。每个事件时间戳等于 `WorkspaceStatus.updated_at_unix_ms` 报告的工作区版本。 |
+| ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`。当报告没有 fork 用量时省略它。 |
+| AppendTranscript 达到会话存储上限 | `KIND_SESSION_STATE`（边界） | `{"state":"read_only","reason":"transcript_full"}`。它首先使其过期的待处理问题会获得一个 `APPROVAL_RESOLVED` 事件，内容为 `{"approval_id","kind":"question","state":"expired"}`。 |
+
+这些 kind（以及 `TURN_INTERRUPTED`、`TURN_STOPPED` 和 `TRANSCRIPT_GAP_ACCEPTED`，还有仅实时的 `KIND_QUEUE`、`KIND_WORKER` 和 `KIND_CACHE` 通告）只由控制面记录：包含其中任何一项的 worker 事件批次，无论持久还是短暂，都会作为 INVALID 丢弃。worker 为 SDK 的用户消息发布 `KIND_USER`。`KIND_BGTASK_OUTPUT` 仅限短暂：包含持久版本的 worker 批次会作为 INVALID 丢弃。
+
+重复的 SendMessage 返回与其输入一起存储的 seq。提交后，服务器向观察者宣布新的持久事件并提示调度器：带新输入 INPUT 的 SendMessage，加上在轮次运行时针对 INPUT_PRIORITY_NOW 的 INTERRUPT（NOW 不会提高中断级别）；审批 APPROVAL；提高了级别的 Interrupt 为 INTERRUPT；只读转换或删除为 RELEASE；RecoverSession 为 INPUT；每次成功的 StopBackgroundTask 为 BGTASK_STOP。审批输入读取为“The user approved this <tool> call on device "<name>" once: <display>”，随后是“Retry it now.”。本地 Codex 审批省略设备短语。授权持续十分钟。SendMessage 拒绝空或空白文本，以及其 INPUT_ACCEPTED 事件负载会超过 256 KiB 负载上限的消息（超限负载的存储形式完全不保留字节，`truncated` 置位）：返回 INVALID_ARGUMENT 并带 `text` 字段违规。检查针对上述编码形式的负载，因此纯文本接受的最大文本是 256 KiB 减去 envelope，带引号、反斜杠或控制字符的文本因 JSON 转义而更小。client_msg_id 不得以 `approval:` 开头，这是审批输入的前缀（INVALID_ARGUMENT，`client_msg_id`）。解析已过期（在调用时或之前）的审批返回 FAILED_PRECONDITION：它没有效果（调用自身检测到的过期会被记录）。解析已批准或已拒绝的审批会成功且无效果，无论 `approve` 说什么。
+
+UpdateSession 使用项目名称的 ECMAScript 规则进行裁剪，并拒绝空标题、超过 200 个字符、超过 1024 字节以及项目名称中禁止的字符。ListSessions 的页面 token 是不透明的，携带最后返回会话的 keyset。ListApprovals 列出请求时未过期的待处理审批，附设备名称。
+
+Session.project_id 在存储中是必需的，并引用 projects。会话及其项目拥有相同的 Web 用户作为 owner。该用户的设备和 worker 服务该会话。服务通过项目进行授权。
+
+SendMessage 按 (session_id, client_msg_id) 去重，保留相同内容，并返回 input_id/event_seq。只读会话拒绝 SendMessage。broken 会话接受但不投递，直到修复。ListSessions 分页（默认 100，最大 1000），可选按 project_id 过滤，按 last_activity_at 降序、然后 session_id 降序排列，使用排他 keyset 游标。默认列表包括未归档会话。设置 `archived=true` 以列出已归档会话，并把每个页面 token 与签发它的归档过滤器一起使用。ListSessions 不设置 `config`。GetSession 返回它。一个 Web 用户最多有 10,000 个会话。两个读取都返回 project_id、title、last_activity_at_unix_ms 和 pending_approval_count。这些读取和 UpdateSession 返回 `archived_at_unix_ms`（未归档时为零），以及会话的 `unread` 和 `read_seq`。最后活动从创建开始，永不倒退。除 KIND_WORKSPACE、KIND_LEDGER 或 KIND_KEEPALIVE 外的每个存储持久事件，以及每个新接受的 user-kind 输入，都会把它设为 max(current, its timestamp)。这包括控制面边界和负载被丢弃的保留事件；短暂或丢弃的事件、审批输入和重复输入提交不会移动它。ListSessions 遍历不是快照。过滤器中保留且活动未变的会话恰好返回一次，已经返回的会话永不会重复。尚未返回、变为活动并移动到游标上方的会话在此次遍历中被跳过，并在刷新时出现。已删除的会消失；游标上方的新会话也会在刷新时出现。存储过期读取接受显式 Unix 毫秒 now（GetSession 的参数、SessionFilter.Now）；待处理审批仅在其状态为 pending 且 expires_at > now 时计数，即使在过期清扫运行之前，最多 32 个。
+
+新的 user-kind SubmitInput 从第一条非空文本行原子地设置空标题：折叠空白、裁剪，并在 60 个 Unicode 代码点处截断，优先选择截断后半部分的最后一个空白，包括前 60 个字符之后紧邻的空白。在移除项目名称中禁止的控制、零宽和双向字符之前先规范化空白；移除所暴露的空白会再次折叠。60 字符限制不包括追加的 `…`，因此硬截断的标题可能包含 61 个 Unicode 代码点（含省略号）。空文本不派生标题；审批输入和重复提交不会设置它。SubmitInput 目前不记录自己的视图事件。UpdateSession 设置 1–200 个字符、至多 1024 字节的裁剪标题；存储的 SetSessionTitle 强制非空和字节上限，字符验证留给服务。显式标题更新不会移动活动，并阻止后续自动命名。
+
+DeleteProject 在一个事务中把项目及其会话标记为正在删除。它在移除过程中丢弃项目的 Ledger 数据，并使项目名称立即可用。该项目中的新会话返回 NOT_FOUND。清扫在其会话和工作区移除请求完成后移除项目。
+
+DeleteProject 在 `remove_workspaces_on` 中接受最多 32 个设备名称。它在请求兼容设备移除其 READY 工作区目录之前，为项目的会话请求停止任务。如果客户端断开，目录操作继续。响应按请求顺序为每个名称返回一个结果，包括重复项。REMOVED 包括已经不存在目录。KEPT 涵盖离线或过时的设备、缺少 READY 工作区以及在共享的 30 秒移除预算内未应答的请求。FAILED 携带设备的移除错误。
+
+DeleteUser 级联删除其空项目，但若任何拥有的项目有会话，则以 ErrHasSessions 拒绝，不删除任何内容；先通过分块删除流程移除这些会话。
+
+到基于项目的会话的开发迁移会删除所有旧会话数据、其调用和设备任务，并重置用户 transcript 总量，因为旧会话无法分配项目；用户、设备、worker 和项目保留。结果检查接受 stopped 以及历史的 completed、interrupted 和 error 值。
+
+WatchSession 严格重放 after_seq 之后的持久事件，然后流式发送实时事件。流在其最后一次重放读取之前订阅进程的事件总线，并仅在其 seq 高于最后发送的 seq 时发送事件，因此重放和实时衔接无缺口或重复；被逐出的事件被跳过。对于持久公告，流只读取存储到已公告的 seq，然后读取在其后排队的事件。短暂事件仅实时发送，相对于公告按发布顺序；在流已通过的公告之前排队的事件被跳过。这种排序是尽力而为：持久事件在其提交后公告，而在两者之间读取存储的流会在该窗口内发布的短暂事件之前发送它。落后的流会丢失短暂事件（每条流最多排队 256 个短暂事件和 256 KiB 负载；更大的永远放不下），但绝不会丢失持久事件。重放为空的流以保活开始，之后每 25 秒无其他消息就会跟随一次保活：一个 kind 为 KIND_UNSPECIFIED、seq 为 0 且无负载的短暂事件，客户端会忽略它。每个 Web 用户至多 32 条流，总计 256 条（RESOURCE_EXHAUSTED）。当会话被删除（也由 DeleteProject 触发）时流以 NOT_FOUND 结束，服务器关闭或约一小时后以 UNAVAILABLE 结束（每条流在 ±10 % 内抽取其生命周期；客户端用 after_seq 重新连接），在其浏览器会话被登出、过期或失去其用户后的 30 秒内以 UNAUTHENTICATED 结束（流会重新检查 cookie 的会话；重新检查算作对该会话的使用，如同任何请求）。30 秒内没有进展的写入会结束流（响应以每块至多 32 KiB 分块写入，每块有自己的截止时间，因此持续读取的慢链路永远不会被切断）。删除和关闭会立即切断进行中的写入。当没有写入进行时，流的最终状态和响应的结束在写入超时下写入，因此不读取的客户端最多可多保留流 30 秒。在写入中途被切断的流不留下状态：客户端会看到传输错误（Connect 的 `unknown`，"unexpected EOF"），而不是 NOT_FOUND 或 UNAVAILABLE。客户端将其视为 UNAVAILABLE 并用 after_seq 重新连接；被删除的会话随后返回 NOT_FOUND。SessionService 的响应不被服务器压缩。重复重放会读取存储，而存储是单个 SQLite 连接；其成本仅受流上限约束。SessionEvent 携带 seq、ts_unix_ms、共享 kind、不透明 payload_json、ephemeral 和 truncated。TURN_STARTED 负载包含 origin。短暂事件的 seq=0，不被存储或重放。超过 256 KiB 的持久视图负载会被截断；在 64 MiB 视图填满后只存储轮次边界，并设置 Session.view_truncated。Interrupt 如[提示](wire/leases.zh.md#提示)中所述提高中断级别。StopBackgroundTask 请求持有者停止一个正在运行的后台任务，如果任务不存在则返回 NOT_FOUND。RecoverSession 接受 broken 会话的 transcript 缺口。
+
+SetSessionsArchived 接受 1 到 1000 个不同的会话 ID。它通过项目检查所有权并原子地应用整批。缺失、外来或正在删除的会话会使该批返回 NOT_FOUND。重复请求的状态会保留时间戳。归档设置 `archived_at`，取消归档清除它并记录 `unarchived_at` 供内部使用。该 RPC 保持最后活动和会话状态不变。客户端会重新获取会话和列表归档状态。被清除的保活开关还会发出一个实时的 `KIND_CACHE` 快照。
+
+SetSessionsRead 使用相同的批大小、不同 ID 和所有权规则。它在每种会话状态下都有效。标记已读会清除 `unread` 并把 `read_seq` 移到最新的持久 seq，包括对已经已读的会话。把已读会话标记为未读会设置 `unread` 并把 `read_seq` 移到最后一个 TURN_STARTED seq 减一，如果没有轮次则移到零。重复标记未读会保留其位置。已读更改不发出实时事件，并保持活动和归档状态不变。轮次关闭、新的审批或问题，以及向 BROKEN 的转换会在各自事务中设置 `unread` 并保留 `read_seq`。现有会话初始为已读，直到其最后一个持久事件。
+
+每日任务在冷存储之前应用自动归档，包括在补跑时。它在早于用户设置的符合条件的会话上设置 `archived_at`，时间从最后活动和最后一次取消归档中较晚者算起。它跳过已归档、正在删除、正在运行、排队中和未读的会话，以及有待处理审批或打开 WatchSession 流的会话。归档在清除开关时发出一个实时的 `KIND_CACHE` 快照。
+
+30 天后，冷存储在 transcript 和持久视图事件中替换工具输出。对于 Codex，这涵盖 `codex-rollout` 中的原始输出，包括已完成条目和压缩检查点中的副本，以及 `CODEX_ITEM` 视图事件中的输出。已清除的 rollout 记录保留其 schema 和标识符，以便 worker 能重新加载它们。
+
+SendMessage 在插入新输入时取消归档。ResolveApproval 在批准或拒绝待处理的工具审批，或回答或关闭待处理问题时取消归档。两者都在与用户操作相同的事务中这样做。重复、拒绝和后台活动保留归档状态。已归档会话仍然有资格进行真实轮次。
+
+当有带变更的打开 Ledger 或记忆 changeset 时，DeleteSession 需要 `discard_ledger_changes`。到期的 Ledger 收集也需要该标志，READY Ledger 快照在有轮次运行或持有活动租约时同样需要。在这些情况下，省略该标志会返回 FAILED_PRECONDITION 和 LEDGER_CHANGES。仅到期的记忆收集允许删除。成功时它把会话标记为正在删除。ListSessions 会省略它，会话 RPC 返回 NOT_FOUND，打开的观察结束。ListChangesets 中的会话过滤器要求指名项目中有可见会话。
+
+租约清扫在在线设备上请求停止任务，并在其租约结束且没有非终止调用残留时移除会话的行。它在物理移除后记录墓碑 30 天（设备挂起时其任务时间停止，因此长时间休眠仍必须覆盖）。SubmitCall（包括没有 epoch 的调用）拒绝正在删除和已立墓碑的会话。这些会话的任务报告会被丢弃，运行中的报告会触发上报 daemon 上的 StopSessionJobs。临时会话 ID 保留其通常的任务处理。删除设备会将其正在运行的任务标记为丢失。会话移除还会排队清理会话的 Git 引用和设备快照。
+
+## Library
+
+[library.proto](../proto/circus/v1/library.proto) 中的 `LibraryService` 提供 Library 条目元数据、文件夹快照的一个目录层级、文件夹上传预留与提交，以及按用户的存储总量和会话大小。已登录浏览器对 Connect 调用、流式传输和预览使用相同的会话 cookie 和 Origin 规则。
+
+上传使用 `PUT /v1/library/files?name=…` 和 `PUT /v1/library/uploads/<id>/files?path=…`。两者都要求 Content-Length。后者恰好接受为该路径声明的尺寸。下载路由是 `GET /v1/library/items/<id>`、`…/files?path=…` 和 `…/zip`。所有下载响应都指定附件文件名、octet-stream 和 nosniff。ZIP 条目使用其相对路径和 Store 方法。
+
+浏览器可以用 `GET /v1/library/items/<id>/preview` 预览文件。对于文件夹中的文件，添加 `?path=<relative path>`。PNG、JPEG、GIF 和 WebP 通过其签名识别，并完整返回，最多 20 MiB。一个在初始前缀中可见 `svg` 根元素的 UTF-8 SVG 以 `image/svg+xml` 返回，最多 5 MiB。过大的图片收到 413。前 1 MiB 在不读取其余部分的情况下识别文本。有效 UTF-8 且无 NUL 字节的前缀以 `text/plain; charset=utf-8` 返回。截断处不完整的 rune 会被移除。更长的文件带有 `Circus-Truncated: true`。不支持的内容收到 415。预览响应是内联的，并使用 `Cache-Control: private`、`X-Content-Type-Options: nosniff` 和 `Content-Security-Policy: sandbox; default-src 'none'`。SVG 策略额外添加 `style-src 'unsafe-inline'`。浏览器自行渲染文本，并在 `<img>` 中显示来自 blob URL 的图片。
+
+文件夹上传在一小时空闲后过期，从创建起有 24 小时硬限制。进行中的文件 PUT 会阻止空闲过期，并在其开始和结束时续订空闲截止时间。对活动上传的提交尝试也会续订它。初始空闲截止时间出现在 `expires_at_unix_ms` 中。下载限制为每个用户八个、总计 64 个。停滞 60 秒的上传读取和下载写入会结束传输。
+
+Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因为 `STORAGE_FULL`、`TOO_MANY_UPLOADS`、`TOO_MANY_ITEMS`、`DISK_FULL`，或对于可重试的服务器争用为 `LEDGER_BUSY`。HTTP 传输使用 `Circus-Error-Reason`，状态 413（`STORAGE_FULL` 或 `FILE_TOO_LARGE`）、429（`TOO_MANY_UPLOADS` 或 `TOO_MANY_DOWNLOADS`）、409（`TOO_MANY_ITEMS`）或 507（`DISK_FULL`）。

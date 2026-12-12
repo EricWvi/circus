@@ -1,5 +1,7 @@
 # Getting started
 
+English | [中文](getting-started.zh.md)
+
 This page runs circus on one machine: a plaintext control plane on
 loopback, one machine enrolled as a device and a worker, and the
 `circus call` debug client. It ends with listen mode, where the control

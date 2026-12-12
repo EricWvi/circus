@@ -1,5 +1,7 @@
 # Web API
 
+English | [中文](web-api.zh.md)
+
 ## User-side API
 
 The user-side Connect API authenticates a browser session cookie, with the

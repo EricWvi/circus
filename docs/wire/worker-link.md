@@ -1,5 +1,7 @@
 # Worker link
 
+English | [中文](worker-link.zh.md)
+
 ## Worker link operations
 
 Every `SubmitCall`, `CallQuery`, `CancelCall`, `Attach`, `SessionRequest`,
