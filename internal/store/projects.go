@@ -73,11 +73,12 @@ type Project struct {
 	// form is the caller's job; the store bounds it to MaxRepoURLBytes.
 	RepoURL     string
 	SetupScript string
-	// LedgerEnabled controls Ledger access and whether new sessions get a ledger.
-	LedgerEnabled bool
-	AutoMemory    *bool
-	CreatedAt     int64
-	UpdatedAt     int64
+	// LedgerAndIssues controls project Ledger and issue access. Main sessions capture it for
+	// their Ledger snapshot and issue tools, and agents inherit it.
+	LedgerAndIssues bool
+	AutoMemory      *bool
+	CreatedAt       int64
+	UpdatedAt       int64
 }
 
 // ProjectLocation is one directory of a project. The store references the
@@ -116,9 +117,9 @@ type ProjectPatch struct {
 	// RepoURL, when set, replaces the repository URL; "" clears it.
 	RepoURL     *string
 	SetupScript *string
-	// LedgerEnabled, when set, changes the Ledger setting for the project.
-	LedgerEnabled *bool
-	AutoMemory    *bool
+	// LedgerAndIssues, when set, sets the Ledger and issues switch for the project.
+	LedgerAndIssues *bool
+	AutoMemory      *bool
 	// ExpectedUpdatedAt, when set, must equal the project's UpdatedAt, else
 	// ErrProjectStale: an edit applies only to the version the caller read.
 	// It is checked only when Name, RepoURL, SetupScript or Locations is set.
@@ -127,7 +128,7 @@ type ProjectPatch struct {
 	// becomes max(UpdatedAt, previous UpdatedAt + 1), so it strictly
 	// increases, but only when the name, repository URL, setup script or locations
 	// actually change: a field set to its current value is
-	// no change. LastUsedLocation and LedgerEnabled do not move UpdatedAt.
+	// no change. LastUsedLocation and LedgerAndIssues do not move UpdatedAt.
 	UpdatedAt int64
 }
 

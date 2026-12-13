@@ -6,7 +6,7 @@
 
 **Agent。** worker 为会话运行的编码 agent；目前只有 Claude Code（`AGENT_KIND_CLAUDE_CODE`）。worker 不随附 agent，并在用户请求时安装它。代码：`proto/circus/v1/agent.proto`、`worker/src/agents`。另见 *worker agent*。
 
-**Agent 会话。** 由主会话创建的具名子会话。它以固定的模型提供方和自己的 Git worktree 运行，或在仓库之外共享主会话的目录。其主会话发送其消息，并在其轮次结束时接收 `agent_stopped` 备注。
+**Agent 会话。** 由编排者创建的具名子会话。它以固定的模型提供方和自己的 Git worktree 运行，或在仓库之外共享主会话的目录。其主会话发送其消息，并在其轮次结束时接收 `agent_stopped` 备注。
 
 **批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。当会话的权限模式拒绝某个工具使用时，会创建一个 TOOL 批准；QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准在十分钟后过期（每个会话最多 32 个）。解决一个 TOOL 批准会创建一个*授权*和一个重试该调用的输入。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
 
@@ -73,6 +73,8 @@
 **Nudge。** 向租约持有者发出的水平触发提示，表明会话有待处理的工作：原因如 INPUT、APPROVAL、JOB、INTERRUPT、RELEASE、KEEPALIVE 和 BGTASK_STOP。原因在持有者采取行动前保持待处理；Nudge 不携带权威状态。Wire："Hints"。
 
 **Offer。** 一个提示，表明控制面为某个 worker 连接预留了一个会话，该连接随后可以获取其租约。Offer 在短时间间隔内保持预留，之后被撤回。Wire："Hints"（"Scheduling"）。
+
+**Orchestrator（编排者）。** 在创建时通过 `orchestrator` 启用 agent 管理工具和说明的主会话。所有主会话都可通过协作工具查看彼此并联络。定义见 `proto/circus/v1/session.proto`。
 
 **配对。** 完成监听模式凭据：用户在 Web UI 中输入机器的 URL 和打印的配对 token，控制面拨号机器。代码：`internal/controlplane/machinedial`、`internal/machinelistener`。
 

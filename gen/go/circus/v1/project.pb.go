@@ -99,14 +99,15 @@ type Project struct {
 	// git://host/path, file:///abs/path, or scp-like user@host:path. Stored
 	// as given otherwise (not rewritten).
 	RepoUrl string `protobuf:"bytes,7,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
-	// Off for new projects. When on, main sessions created in the project
-	// get a Ledger snapshot and the Ledger prompt once the snapshot is
-	// ready. Changes to this setting apply to subsequently created sessions.
-	// Turning it off keeps the Ledger's data and existing session snapshots.
+	// Off for new projects. Main sessions capture this at creation for their
+	// Ledger snapshot and issue tools. Agents inherit their parent's setting.
+	// Turning it off keeps both kinds of data and existing snapshots and
+	// tools, but blocks issue operations (browser reads fail with
+	// FAILED_PRECONDITION, "issues are off for this project").
 	// While off, project-level Ledger reads and LedgerChangesetService calls
 	// for Ledger fail with FAILED_PRECONDITION ("the Ledger is off for this
 	// project"). Project.auto_memory governs memory independently.
-	LedgerEnabled bool `protobuf:"varint,9,opt,name=ledger_enabled,json=ledgerEnabled,proto3" json:"ledger_enabled,omitempty"`
+	LedgerAndIssues bool `protobuf:"varint,9,opt,name=ledger_and_issues,json=ledgerAndIssues,proto3" json:"ledger_and_issues,omitempty"`
 	// Agent setup script (D131), empty for none; at most 16 KiB of valid
 	// UTF-8 without NUL. When a main session creates an agent in a git
 	// repository, the agent's device runs it in the agent's new worktree
@@ -211,9 +212,9 @@ func (x *Project) GetRepoUrl() string {
 	return ""
 }
 
-func (x *Project) GetLedgerEnabled() bool {
+func (x *Project) GetLedgerAndIssues() bool {
 	if x != nil {
-		return x.LedgerEnabled
+		return x.LedgerAndIssues
 	}
 	return false
 }
@@ -518,16 +519,16 @@ type UpdateProjectRequest struct {
 	LastUsedLocation *uint32 `protobuf:"varint,4,opt,name=last_used_location,json=lastUsedLocation,proto3,oneof" json:"last_used_location,omitempty"`
 	// Replaces the repository URL when set; "" clears it.
 	RepoUrl *string `protobuf:"bytes,5,opt,name=repo_url,json=repoUrl,proto3,oneof" json:"repo_url,omitempty"`
-	// Turns the project's Ledger on or off when set (see
-	// Project.ledger_enabled). Like last_used_location, it is not guarded by
+	// Sets the Ledger and issues switch captured at session creation (see
+	// Project.ledger_and_issues). Like last_used_location, it is not guarded by
 	// expected_updated_at_unix_ms and does not move updated_at_unix_ms.
-	LedgerEnabled *bool `protobuf:"varint,8,opt,name=ledger_enabled,json=ledgerEnabled,proto3,oneof" json:"ledger_enabled,omitempty"`
+	LedgerAndIssues *bool `protobuf:"varint,8,opt,name=ledger_and_issues,json=ledgerAndIssues,proto3,oneof" json:"ledger_and_issues,omitempty"`
 	// Replaces Project.setup_script when set; "" clears it. Guarded by
 	// expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
 	// locations and repo_url do.
 	SetupScript *string `protobuf:"bytes,9,opt,name=setup_script,json=setupScript,proto3,oneof" json:"setup_script,omitempty"`
 	// Only the project owner may set this. Omission leaves the setting
-	// unchanged. Like ledger_enabled, this is not guarded by
+	// unchanged. Like ledger_and_issues, this is not guarded by
 	// expected_updated_at_unix_ms and does not move updated_at_unix_ms.
 	AutoMemory *bool `protobuf:"varint,10,opt,name=auto_memory,json=autoMemory,proto3,oneof" json:"auto_memory,omitempty"`
 	// When set, and name, locations, repo_url or setup_script is set,
@@ -613,9 +614,9 @@ func (x *UpdateProjectRequest) GetRepoUrl() string {
 	return ""
 }
 
-func (x *UpdateProjectRequest) GetLedgerEnabled() bool {
-	if x != nil && x.LedgerEnabled != nil {
-		return *x.LedgerEnabled
+func (x *UpdateProjectRequest) GetLedgerAndIssues() bool {
+	if x != nil && x.LedgerAndIssues != nil {
+		return *x.LedgerAndIssues
 	}
 	return false
 }
@@ -1021,7 +1022,7 @@ var File_circus_v1_project_proto protoreflect.FileDescriptor
 
 const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\x97\x05\n" +
+	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\x9c\x05\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -1030,8 +1031,8 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\x12last_used_location\x18\x04 \x01(\rR\x10lastUsedLocation\x12+\n" +
 	"\x12created_at_unix_ms\x18\x05 \x01(\x03R\x0fcreatedAtUnixMs\x12+\n" +
 	"\x12updated_at_unix_ms\x18\x06 \x01(\x03R\x0fupdatedAtUnixMs\x12\x19\n" +
-	"\brepo_url\x18\a \x01(\tR\arepoUrl\x12%\n" +
-	"\x0eledger_enabled\x18\t \x01(\bR\rledgerEnabled\x12!\n" +
+	"\brepo_url\x18\a \x01(\tR\arepoUrl\x12*\n" +
+	"\x11ledger_and_issues\x18\t \x01(\bR\x0fledgerAndIssues\x12!\n" +
 	"\fsetup_script\x18\n" +
 	" \x01(\tR\vsetupScript\x12$\n" +
 	"\vauto_memory\x18\v \x01(\bH\x00R\n" +
@@ -1058,15 +1059,15 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"B\n" +
 	"\x12GetProjectResponse\x12,\n" +
-	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\x91\x05\n" +
+	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\x99\x05\n" +
 	"\x14UpdateProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12J\n" +
 	"\tlocations\x18\x03 \x01(\v2,.circus.v1.UpdateProjectRequest.LocationListR\tlocations\x121\n" +
 	"\x12last_used_location\x18\x04 \x01(\rH\x01R\x10lastUsedLocation\x88\x01\x01\x12\x1e\n" +
-	"\brepo_url\x18\x05 \x01(\tH\x02R\arepoUrl\x88\x01\x01\x12*\n" +
-	"\x0eledger_enabled\x18\b \x01(\bH\x03R\rledgerEnabled\x88\x01\x01\x12&\n" +
+	"\brepo_url\x18\x05 \x01(\tH\x02R\arepoUrl\x88\x01\x01\x12/\n" +
+	"\x11ledger_and_issues\x18\b \x01(\bH\x03R\x0fledgerAndIssues\x88\x01\x01\x12&\n" +
 	"\fsetup_script\x18\t \x01(\tH\x04R\vsetupScript\x88\x01\x01\x12$\n" +
 	"\vauto_memory\x18\n" +
 	" \x01(\bH\x05R\n" +
@@ -1076,8 +1077,8 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\tlocations\x18\x01 \x03(\v2\x1b.circus.v1.Project.LocationR\tlocationsB\a\n" +
 	"\x05_nameB\x15\n" +
 	"\x13_last_used_locationB\v\n" +
-	"\t_repo_urlB\x11\n" +
-	"\x0f_ledger_enabledB\x0f\n" +
+	"\t_repo_urlB\x14\n" +
+	"\x12_ledger_and_issuesB\x0f\n" +
 	"\r_setup_scriptB\x0e\n" +
 	"\f_auto_memoryB\x1e\n" +
 	"\x1c_expected_updated_at_unix_msJ\x04\b\a\x10\bR\x13default_provider_id\"E\n" +

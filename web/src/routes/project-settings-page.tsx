@@ -105,7 +105,7 @@ export function ProjectSettingsPage() {
           />
           <SwitchField
             project={project}
-            setting="ledgerEnabled"
+            setting="ledgerAndIssues"
             label={t("ledger.title")}
             description={t("projects.ledgerDescription")}
             failed={(on, error) => t(on ? "projects.ledgerOnFailed" : "projects.ledgerOffFailed", { error })}
@@ -488,9 +488,9 @@ function SetupScriptField({
 }
 
 /** The project's settings that are switches, each saved on its own. */
-type SwitchSetting = "ledgerEnabled" | "autoMemory"
+type SwitchSetting = "ledgerAndIssues" | "autoMemory"
 
-const switchIds: Record<SwitchSetting, string> = { ledgerEnabled: "project-ledger", autoMemory: "project-auto-memory" }
+const switchIds: Record<SwitchSetting, string> = { ledgerAndIssues: "project-ledger", autoMemory: "project-auto-memory" }
 
 /**
  * A project's switch (the Ledger, auto memory), saved on its own as soon

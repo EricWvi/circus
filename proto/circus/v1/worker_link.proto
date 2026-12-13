@@ -1603,7 +1603,8 @@ message SessionReply {
     // tool's local or device working directory, including real path
     // aliases, and refuse a write if it cannot be checked. The denial
     // directs the agent to report proposed changes in its reply or an
-    // issue comment. The agent's prompt also states the restriction.
+    // issue comment. When issues is false it asks for proposed memories
+    // in the reply. The agent's prompt also states the restriction.
     // In remote Claude Code the agent may read from both snapshot paths
     // (ReadRequest.allowed_root). Bash keeps its normal access. Codex
     // receives the read-only restriction in its prompt in either mode.
@@ -1612,6 +1613,11 @@ message SessionReply {
     // distinct from the name in config.device. Use it for Open
     // and as Codex's environment id. Empty for other leases.
     string device_id = 13;
+    // Only orchestrator main sessions get agent tools and the agent prompt.
+    bool orchestrator = 14;
+    // The project enabled Ledger and issues at main session creation.
+    // Agents inherit this flag. Mount issue tools and the issue prompt only then.
+    bool issues = 15;
   }
   // The worker gives the model these identity instructions:
   //   - a main session (parent_session_name empty): its name and the
@@ -2130,9 +2136,13 @@ message LibraryReply {
 
 // AgentRequest is one agent or session tool operation on a main session this
 // worker holds. Data with ordering key agent/<session_id>, fenced like
-// LibraryRequest (a mismatch is Fenced). An agent caller is Rejected
-// NOT_ALLOWED. Resolve names in the caller's project. Read may name any
-// agent, the caller, or another main session whose CLI is not alive (Session).
+// LibraryRequest (a mismatch is Fenced). Create, Send, Stop, Shutdown,
+// List and Usage require an orchestrator. Non-orchestrators are Rejected
+// NOT_ALLOWED ("This session does not run agents."). Read, Team and
+// SendPeer are open to all main sessions. Agents cannot call these
+// operations (NOT_ALLOWED). Resolve names in the caller's project. Read may
+// name any agent, the caller, or another main session whose CLI is not alive
+// (Session).
 // Send, Stop and Shutdown can name only the caller's own agents. Other main
 // sessions' agents and unknown or out-of-scope names are Rejected NOT_FOUND.
 // Check the caller's fence in the same snapshot or transaction as the
@@ -2212,8 +2222,10 @@ message AgentRequest {
     // Stored as the agent's immutable SessionConfig.fast. Fast support
     // does not gate creation; see AgentInfo.fast and agent_stopped notes.
     bool fast = 7;
-    // 0 means no issue. Otherwise the issue must exist in this project (open
-    // or closed), else Rejected NOT_FOUND. Register the agent as a participant
+    // 0 means no issue. Otherwise the project must have Ledger and issues
+    // on, else Rejected NOT_ALLOWED ("Issues are off for this project.").
+    // The issue must exist in the project (open or closed), else Rejected
+    // NOT_FOUND. Register the agent as a participant
     // in the transaction that creates its session. Failed preparation removes
     // the registration along with the session.
     uint64 issue_number = 8;
@@ -2336,7 +2348,8 @@ message AgentReply {
       // Too many busy agents, pending peer messages or operations in flight,
       // or a reply that cannot fit within its required limits.
       CODE_LIMIT = 4;
-      // The session is an agent.
+      // The caller's role does not allow the operation, or Create named
+      // an issue while the project's Ledger and issues switch was off.
       CODE_NOT_ALLOWED = 5;
       CODE_NAME_TAKEN = 6;
       // Create: no provider of the user offers the model on a live worker.
@@ -2513,13 +2526,17 @@ message AgentReply {
 //
 // Every operation uses the caller's project and the SessionRequest lease fence
 // (session, epoch, worker, boot, connection). A mismatch is Fenced. A deleting
-// session or project is Rejected DELETING. Check the fence and deletion state
+// session or project is Rejected DELETING. If the project's Ledger and
+// issues switch is off, reject NOT_ALLOWED ("Issues are off for this project.").
+// Check the fence, project switch and deletion state
 // with the read snapshot or mutation and before device I/O. A write after
 // reading a body file must check again. Mutation checks and writes are atomic.
 // Unwatch stops reply delivery and does not cancel the operation.
 // There is no replay or deduplication after losing a reply.
 //
-// Create, Update, Close, Reopen and Brief are for main sessions. Only the
+// Create, Update, Close, Reopen and Brief are for main sessions. Creating
+// an issue, taking it over or receiving it in a handover requires a main
+// session with issue tools. Only the
 // current owner may Update, Close or Reopen, except for Update.take_over.
 // An unowned issue must be taken over before any other edit, handover,
 // Close or Reopen (NOT_ALLOWED). A release-only Update on an unowned issue
@@ -2616,13 +2633,14 @@ message IssueRequest {
     // be handed over (NOT_ALLOWED). Supply a nonempty Session.name naming
     // a main session in the same project. An invalid name is INVALID;
     // an unknown name or agent is NOT_FOUND; a deleting target
-    // is DELETING; an archived target is TARGET_ARCHIVED. A valid
-    // handover to the current owner changes no ownership.
+    // is DELETING; an archived target is TARGET_ARCHIVED. A target
+    // without issue tools is NOT_ALLOWED, including when open descendants
+    // would move. A valid handover to the current owner changes no ownership.
     optional string owner = 10;
     // True moves ownership to the caller if the current owner's CLI is
     // not alive (Session), including archived or deleted owners. If alive,
-    // reject OWNER_ALIVE. An unowned issue can always be taken over without
-    // checking CLI alive. Taking over one's own issue changes no ownership,
+    // reject OWNER_ALIVE. A caller with issue tools can take over an
+    // unowned issue without checking CLI alive. Taking over one's own issue changes no ownership,
     // regardless of liveness.
     bool take_over = 11;
     // True clears both owner fields as the current owner. A different
@@ -2772,8 +2790,11 @@ message IssueReply {
       CODE_UNAVAILABLE = 3;
       // An issue, comment, dependency, child, operation or reply limit was hit.
       CODE_LIMIT = 4;
-      // Wrong caller role, the caller does not participate in the issue, or
-      // the caller lacks owner permission. For a main session requesting
+      // The project switched off Ledger and issues, the prospective owner
+      // has no issue tools, the caller has the wrong role, the caller does
+      // not participate in the issue, or the caller lacks owner permission.
+      // If the prospective owner has no tools, tell the caller to choose a
+      // main session that has issue tools. For a main session requesting
       // Updates, direct it to Brief. For an owner permission failure on an
       // unowned issue, say to use issue_update with take_over=true first.
       // If it has an owner, name the owner and say to use issue_update with

@@ -47,9 +47,10 @@ func (c *agentTestClock) After(d time.Duration) <-chan time.Time {
 }
 
 type agentLease struct {
-	identity *pb.SessionReply_Identity
-	call     fakeworker.AgentRequester
-	release  func(context.Context) error
+	identity             *pb.SessionReply_Identity
+	orchestrator, issues bool
+	call                 fakeworker.AgentRequester
+	release              func(context.Context) error
 }
 
 type agentHarness struct {
@@ -123,7 +124,7 @@ func newAgentHarnessWithConfig(t *testing.T, online bool, cfg controlplane.Confi
 			Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 			Credential: credfile.File{ControlPlaneURL: h.base, Role: credfile.RoleWorker, PrincipalID: w.Identity.ID, Token: w.Token},
 			AgentOps: func(_ string, l *pb.SessionReply_Lease, request fakeworker.AgentRequester, release func(context.Context) error) {
-				leases <- agentLease{l.GetIdentity(), request, release}
+				leases <- agentLease{identity: l.GetIdentity(), orchestrator: l.GetOrchestrator(), issues: l.GetIssues(), call: request, release: release}
 			},
 		})
 	}()
@@ -142,7 +143,7 @@ func newAgentHarnessWithConfig(t *testing.T, online bool, cfg controlplane.Confi
 		p, err := h.st.GetProvider(ctx, owner, providerID, time.Now().UnixMilli())
 		return err == nil && p.OffersOn(w.Identity.ID, providertest.Model, "")
 	})
-	main, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: "main",
+	main, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: "main", Orchestrator: true,
 		ProjectId: projectID, Config: providertest.Config()}))
 	checkAgentTest(t, err)
 	_, err = api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{
@@ -290,7 +291,7 @@ func (h *agentHarness) waitNote(t *testing.T, status, text string) {
 func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
-	if main.identity.GetSessionName() != h.parent.GetName() || main.identity.GetUserName() != "Agent Owner" {
+	if !main.orchestrator || main.issues || main.identity.GetSessionName() != h.parent.GetName() || main.identity.GetUserName() != "Agent Owner" {
 		t.Fatalf("main lease identity = %v", main.identity)
 	}
 	const name = "brave-otter-test"
@@ -303,7 +304,7 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 	}
 	id := created.GetSessionId()
 	child := wait.Recv(t, h.leases)
-	if child.identity.GetParentSessionName() != h.parent.GetName() || child.identity.GetSessionName() != name {
+	if child.orchestrator || child.issues || child.identity.GetParentSessionName() != h.parent.GetName() || child.identity.GetSessionName() != name {
 		t.Fatalf("agent lease identity = %v", child.identity)
 	}
 	list := &pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}}

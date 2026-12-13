@@ -511,6 +511,7 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		if err != nil {
 			return err
 		}
+		lease.Orchestrator, lease.Issues = sess.Orchestrator, sess.Issues
 		lease.Identity = &circusv1.SessionReply_Identity{SessionName: sess.Name, UserName: held.UserDisplayName, Agent: ProtoAgentInfo(sess)}
 		if sess.ParentSessionID != "" {
 			parent, err := tx.GetSessionIncludingDeleting(ctx, sess.ParentSessionID, f.Now)

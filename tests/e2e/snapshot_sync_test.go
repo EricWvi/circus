@@ -31,7 +31,7 @@ func snapshotProject(t *testing.T, h *harness, browser *http.Client, name string
 	must(t, err)
 	project = created.Msg.GetProject().GetProjectId()
 	_, err = projects.UpdateProject(t.Context(), connect.NewRequest(&pb.UpdateProjectRequest{
-		ProjectId: project, LedgerEnabled: &ledgerOn, AutoMemory: &memoryOn,
+		ProjectId: project, LedgerAndIssues: &ledgerOn, AutoMemory: &memoryOn,
 	}))
 	must(t, err)
 	return project, root

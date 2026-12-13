@@ -20,7 +20,7 @@ const child = { sessionName: "swift-fox", userName: "Alex", parentSessionName: "
 const worktree = { path: "/project/.circus/worktrees/swift-fox", branch: "agent/swift-fox" };
 const shared = { path: "/project", sharedDirectory: true };
 const prompt = (identity: MessageInitShape<typeof SessionReply_IdentitySchema>) =>
-  identityPrompt(create(SessionReply_IdentitySchema, identity));
+  identityPrompt(create(SessionReply_IdentitySchema, identity), { orchestrator: !identity.parentSessionName, issues: true });
 const mainTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_read", "session_send", "team", "agent_list", "usage"];
 
 test("the main prompt describes ownership, notifications, workspace isolation and tool use", () => {
@@ -137,6 +137,7 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
   const h = startHarness(t, {
     lease: (lease) => {
       lease.identity = create(SessionReply_IdentitySchema, identity);
+      lease.orchestrator = !isAgent;
       lease.config!.permissionMode = isAgent ? "bypassPermissions" : "default";
     },
     deps: {
@@ -202,11 +203,11 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(h.link.ops("requestApproval")).toEqual([]);
   } else {
     expect(sessionHook?.onFailure).toBe("block");
-    const matcher = new RegExp(sessionHook!.matcher!);
+    const matchers = options.hooks!.PreToolUse!.flatMap(({ matcher }) => matcher ? [new RegExp(matcher)] : []);
     const writes = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_send"];
     const reads = ["team", "session_read", "agent_list", "usage"];
-    for (const tool of writes) expect(matcher.test(`mcp__circus__${tool}`)).toBe(true);
-    for (const tool of reads) expect(matcher.test(`mcp__circus__${tool}`)).toBe(false);
+    for (const tool of writes) expect(matchers.some((matcher) => matcher.test(`mcp__circus__${tool}`))).toBe(true);
+    for (const tool of reads) expect(matchers.some((matcher) => matcher.test(`mcp__circus__${tool}`))).toBe(false);
     expect(mounted.sort()).toEqual([...mainTools].sort());
     expect(allowed.sort()).toEqual(mainTools.map((name) => `mcp__circus__${name}`).sort());
     expect(options.allowDangerouslySkipPermissions).toBeUndefined();
@@ -418,4 +419,41 @@ test.for([
   expect(note).toBeGreaterThan(turn);
   expect(events[note].payload).toMatchObject({ circus_note: category, isSynthetic: true, message: { content: body } });
   expect(ended(h)).toMatchObject([{ outcome: TurnOutcome.COMPLETED, persisted: { inputIds: [inputId] } }]);
+});
+
+test.for([
+  { orchestrator: false, issues: true },
+  { orchestrator: false, issues: false },
+  { orchestrator: true, issues: false },
+])("Claude tool permissions and hooks follow the lease $orchestrator/$issues", async ({ orchestrator, issues }, t) => {
+  const h = startHarness(t, {
+    lease: (lease) => {
+      lease.identity = create(SessionReply_IdentitySchema, main);
+      Object.assign(lease, { orchestrator, issues });
+    },
+    deps: {
+      agentLink: { async agent() { throw new Error("unexpected agent request"); } },
+      issueLink: { async issue() { throw new Error("unexpected issue request"); } },
+    },
+  });
+  h.link.addInput({ inputId, text: "hello" });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn to end");
+
+  const client = await connectCircus(t, h);
+  const { tools } = await client.listTools();
+  const collaboration = ["session_read", "session_send", "team"];
+  const issueNames = ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
+    "issue_read", "issue_comments", "issue_updates", "issue_brief", "issue_search"];
+  const relevant = [...mainTools, ...issueNames];
+  const expected = [...(orchestrator ? mainTools : collaboration), ...(issues ? issueNames : [])].sort();
+  expect(tools.map(({ name }) => name).filter((name) => relevant.includes(name)).sort()).toEqual(expected);
+  const { allowedTools, hooks } = h.query.options;
+  expect(allowedTools!.map((name) => name.replace(/^mcp__circus__/, "")).filter((name) => relevant.includes(name)).sort()).toEqual(expected);
+
+  const matched = (name: string) => hooks!.PreToolUse!.some(({ matcher }) => matcher && new RegExp(matcher).test(`mcp__circus__${name}`));
+  expect(matched("session_send")).toBe(true);
+  expect(matched("agent_create")).toBe(orchestrator);
+  expect(matched("issue_comment")).toBe(issues);
+  if (orchestrator) expect(tools.find(({ name }) => name === "agent_create")!.inputSchema.properties).not.toHaveProperty("issue");
 });

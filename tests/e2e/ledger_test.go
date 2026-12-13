@@ -44,9 +44,9 @@ func (h *harness) ledgerOpen(extra []string, project string) (string, string) {
 	return m[1], m[2]
 }
 
-func setLedgerEnabled(t *testing.T, ctx context.Context, projects circusv1connect.ProjectServiceClient, id string, enabled bool) {
+func setLedgerAndIssues(t *testing.T, ctx context.Context, projects circusv1connect.ProjectServiceClient, id string, enabled bool) {
 	t.Helper()
-	_, err := projects.UpdateProject(ctx, connect.NewRequest(&circusv1.UpdateProjectRequest{ProjectId: id, LedgerEnabled: &enabled}))
+	_, err := projects.UpdateProject(ctx, connect.NewRequest(&circusv1.UpdateProjectRequest{ProjectId: id, LedgerAndIssues: &enabled}))
 	must(t, err)
 }
 
@@ -107,7 +107,7 @@ func TestLedgerChangesets(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(h.db), "ledger", projectID+".git")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("disabled project's repository: %v", err)
 	}
-	setLedgerEnabled(t, ctx, projects, projectID, true)
+	setLedgerAndIssues(t, ctx, projects, projectID, true)
 
 	// A second worker, on its own credential, will hold the grant.
 	integratorConfig := filepath.Join(h.dir, "integrator-config")
@@ -236,11 +236,11 @@ func TestLedgerChangesets(t *testing.T) {
 
 	// Discard one, and find it with its reason.
 	dropped, _ := h.ledgerOpen(nil, "Plans")
-	setLedgerEnabled(t, ctx, projects, projectID, false)
+	setLedgerAndIssues(t, ctx, projects, projectID, false)
 	wantOff("check", dropped)
 	wantOff("merge", dropped)
 	wantOff("discard", dropped, "--reason", "only reading")
-	setLedgerEnabled(t, ctx, projects, projectID, true)
+	setLedgerAndIssues(t, ctx, projects, projectID, true)
 	h.ledgerCLI(nil, 0, "discard", dropped, "--reason", "only reading")
 	out, _ = h.ledgerCLI(nil, 0, "list", "Plans", "--state", "discarded")
 	if !strings.HasPrefix(out, dropped+"\tdiscarded") || !strings.Contains(out, "reason only reading") {

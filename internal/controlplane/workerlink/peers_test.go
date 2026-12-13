@@ -536,3 +536,37 @@ func TestPeerSentCountsWrappedNoteAgainstTextBudget(t *testing.T) {
 	checkPeerSent(t, peerSend(t, l, target.Name, "x"), pb.AgentReply_PeerSent_DISPOSITION_HELD,
 		pb.AgentReply_PeerSent_HOLD_REASON_EARLIER_INPUTS, pb.Session_STATE_IDLE)
 }
+
+func TestNonOrchestratorKeepsCollaborationThroughWorkerLink(t *testing.T) {
+	l := newPeerLink(t, clock.Real{}, 0)
+	ctx := wait.Ctx(t)
+	now := time.Now().UnixMilli()
+	peer := peerMain(t, l, "other", "/work", now, false)
+	main, err := l.st.GetSession(ctx, "s1", now)
+	must(t, err)
+	call := func(op *pb.AgentRequest) *pb.AgentReply {
+		op.SessionId, op.Epoch = main.ID, l.epoch
+		r, err := l.c.Agent(ctx, op)
+		must(t, err)
+		return r
+	}
+	for _, req := range []*pb.AgentRequest{
+		{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{Name: "child", Model: main.Model, Prompt: "Work"}}},
+		{Op: &pb.AgentRequest_Send_{Send: &pb.AgentRequest_Send{Name: "child", Text: "Work"}}},
+		{Op: &pb.AgentRequest_Stop_{Stop: &pb.AgentRequest_Stop{Name: "child"}}},
+		{Op: &pb.AgentRequest_Shutdown_{Shutdown: &pb.AgentRequest_Shutdown{Name: "child"}}},
+		{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}},
+		{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}},
+	} {
+		r := call(req).GetRejected()
+		if r.GetCode() != pb.AgentReply_Rejected_CODE_NOT_ALLOWED || r.GetMessage() != "This session does not run agents." {
+			t.Fatalf("%T rejection = %v", req.Op, r)
+		}
+	}
+	if r := call(&pb.AgentRequest{Op: &pb.AgentRequest_Team_{Team: &pb.AgentRequest_Team{}}}); r.GetTeam() == nil {
+		t.Fatalf("team = %v", r)
+	}
+	if r := peerSend(t, l, peer.Name, "Hello"); r.GetPeerSent() == nil {
+		t.Fatalf("session_send = %v", r)
+	}
+}

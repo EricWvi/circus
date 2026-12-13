@@ -63,7 +63,7 @@ func testClaudeIssueFiles(t *testing.T, remote bool) {
 			if !ok {
 				return call(r, fakemodel.Use(id, "mcp__circus__issue_comment", map[string]any{"issue": 1, "body": "This comment must be denied."}))
 			}
-			if !result.IsError || !strings.Contains(result.ResultText(), "This agent is read-only and cannot change issues.") {
+			if !result.IsError || !strings.Contains(result.ResultText(), "Subagents cannot change issues or manage agents. Report back to your parent, which can do it.") {
 				return log.fail("Explore issue_comment result: %q (error: %t)", result.ResultText(), result.IsError)
 			}
 			return fakemodel.Text(explorerDone)
@@ -106,6 +106,8 @@ func testClaudeIssueFiles(t *testing.T, remote bool) {
 		Main:   main,
 	})
 	t.Cleanup(func() { log.check(t) })
+	projects := circusv1connect.NewProjectServiceClient(s.h.browser(), s.h.base)
+	setLedgerAndIssues(t, s.ctx, projects, s.project, true)
 	exportPath = filepath.Join(s.dir, export)
 	must(t, os.WriteFile(filepath.Join(s.dir, revision), []byte(edited), 0600))
 	close(ready)

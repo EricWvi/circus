@@ -1,8 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { posix } from "node:path";
 
-export const snapshotDenial = "The directory is read-only for this session. Put proposed Ledger decisions or memories in your reply or an issue comment for the main session.";
-
 export const snapshotWriteTools: ReadonlySet<string> = new Set([
   "Write", "Edit", "NotebookEdit", "mcp__device__write", "mcp__device__edit", "mcp__device__notebook_edit",
 ]);

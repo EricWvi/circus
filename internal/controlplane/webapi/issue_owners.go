@@ -8,6 +8,13 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
+func requireIssueTools(owner store.Session) error {
+	if owner.Issues {
+		return nil
+	}
+	return issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "Choose a main session that has issue tools."}
+}
+
 func checkIssueOwner(issue store.Issue, caller store.Session) error {
 	if issue.OwnerID == caller.ID {
 		return nil
@@ -30,6 +37,9 @@ func issueUpdateOwner(ctx context.Context, tx store.Ops, caller store.Session, r
 	issue := details.Issue
 	current := store.Session{ID: issue.OwnerID, Name: issue.OwnerName}
 	if req.TakeOver {
+		if err := requireIssueTools(caller); err != nil {
+			return store.Session{}, err
+		}
 		if current.ID != "" && current.ID != caller.ID {
 			alive, err := tx.SessionCLIAlive(ctx, current.ID, now)
 			if err != nil {
@@ -63,6 +73,8 @@ func issueUpdateOwner(ctx context.Context, tx store.Ops, caller store.Session, r
 	switch {
 	case target.ParentSessionID != "":
 		return store.Session{}, fmt.Errorf("%w: main session %s", store.ErrNotFound, name)
+	case !target.Issues:
+		return store.Session{}, requireIssueTools(target)
 	case target.Deleting:
 		return store.Session{}, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, fmt.Sprintf("session %s is being deleted", name)}
 	case target.ArchivedAt != 0:

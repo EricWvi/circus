@@ -12,7 +12,7 @@ Claude Code (`AGENT_KIND_CLAUDE_CODE`). A worker ships without one and
 installs it on the user's request. Code: `proto/circus/v1/agent.proto`,
 `worker/src/agents`. See also *worker agent*.
 
-**Agent session.** A named child session created by a main session.
+**Agent session.** A named child session created by an orchestrator.
 It runs with a fixed model provider and its own Git worktree, or shares
 the main session's directory outside a repository. Its main session sends
 its messages and receives `agent_stopped` notes when its turns end.
@@ -221,6 +221,11 @@ Nudge carries no authoritative state. Wire: "Hints".
 connection, which may then acquire its lease. An Offer stays reserved for
 a short interval and is withdrawn after it. Wire: "Hints"
 ("Scheduling").
+
+**Orchestrator.** A main session whose immutable `orchestrator` flag
+enables agent management tools and instructions. All main sessions can
+see and contact each other through the collaboration tools. Code
+`proto/circus/v1/session.proto`.
 
 **Pairing.** Completing a listen-mode credential: the user enters the
 machine's URL and the printed pairing token in the Web UI, and the

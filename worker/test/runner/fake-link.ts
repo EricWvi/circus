@@ -113,6 +113,7 @@ export class FakeLink implements LinkPort {
 
   constructor(cwd: string, readonly sessionId = "sess-1", readonly claudeSessionId = "00000000-0000-4000-8000-0000000000aa") {
     this.lease = create(SessionReply_LeaseSchema, {
+      orchestrator: true, issues: true,
       claudeSessionId, hasTranscript: false, state: create(SessionStateSchema), recovery: create(RecoverySchema),
       config: create(SessionConfigSchema, {
         local: true, device: "box", cwd, agent: AgentKind.CLAUDE_CODE, model: "claude-opus-5-5",

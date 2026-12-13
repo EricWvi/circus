@@ -106,6 +106,17 @@ Code it appends Ledger, Library, the remote device note, project instructions,
 identity and memory to the `claude_code` preset in that order. It skips absent sections
 and separates the others with blank lines.
 
+Every main session receives collaboration instructions and the
+`team`, `session_send` and `session_read` tools. Orchestrators also get the
+agent instructions and `agent_create`, `agent_send`, `agent_stop`,
+`agent_shutdown`, `agent_list` and `usage`. Agent sessions receive neither
+tool group. Issue tools and identity instructions follow the session's
+captured **Ledger and issues** setting. The instruction to record decisions
+in the Ledger requires a Ledger path.
+
+Claude Code uses the mounted tool groups to build `allowedTools` and
+the corresponding subagent hook matchers.
+
 Circus reads only `CLAUDE.md` in the session's start directory and its
 `@` imports. Local sessions use the worker without contacting a device.
 Remote sessions use the daemon's `project_context` result. Both collectors

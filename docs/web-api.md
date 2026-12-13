@@ -20,6 +20,11 @@ in the request. It decides `config.local` and returns INVALID_ARGUMENT
 on that field if the request sets it to true. The model determines the
 session's kind. A supplied `config.agent` must match it.
 
+`CreateSession.orchestrator` enables the agent management tools and prompt
+for a main session. It is fixed at creation and returned in
+`Session.orchestrator`. Every main session can use `team`, `session_send`
+and `session_read`. Agent sessions always report `orchestrator=false`.
+
 Unpinned sessions use the shared [local mode](wire/sessions.md#local-mode) placement
 rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
 mode when the worker is local to the session's device. Codex rejects
@@ -71,7 +76,7 @@ An explicit location_index must match the index resolved for the first
 request. After the project's locations are reordered, an explicit retry
 must send the original index. An omitted index reuses that result even
 if last_used_location has changed. `config.model`, `config.effort`,
-`config.permission_mode`, and `config.fast` must match their creation
+`config.permission_mode`, `config.fast` and `orchestrator` must match their creation
 values. A supplied `config.agent` must match the stored kind. The
 request's `pinned_worker_id` must match as well. Omission and the empty
 string are equivalent for the requested pin. An empty mode compares equal to
@@ -178,6 +183,14 @@ event of its own. UpdateSession sets a trimmed title of 1–200 characters
 and at most 1024 bytes; the store's SetSessionTitle enforces nonempty and
 the byte cap, with character validation left to the service. Explicit title
 updates do not move activity and prevent subsequent automatic naming.
+
+`UpdateProject.ledger_and_issues` toggles Ledger and issues access and is
+off for new projects. Updating this field alone needs no version check and
+leaves the project's update time intact. Main sessions capture the setting
+at creation for their Ledger snapshot and issue tools. Agents inherit it.
+Existing snapshots, tools and data are retained. While off, browser
+`IssueService` reads return FAILED_PRECONDITION with the message
+`issues are off for this project`. Auto memory is independent.
 
 DeleteProject marks the project and its sessions deleting in one
 transaction. It discards the project's Ledger data as part of removal and

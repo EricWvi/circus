@@ -9,7 +9,7 @@ const project = (...states: (WorkspaceState | `pending/${WorkspaceWaiting}` | un
   name: "p",
   repoUrl: "",
   lastUsedLocation: 0,
-  ledgerEnabled: false,
+  ledgerAndIssues: false,
   autoMemory: true,
   setupScript: "",
   createdAtUnixMs: 0,

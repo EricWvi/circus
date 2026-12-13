@@ -53,11 +53,15 @@ func (s *Service) issueWebRead(ctx context.Context, project string, fn func(cont
 		return invalidField("project_id", "give a valid project id")
 	}
 	err = s.st.ReadTx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := tx.GetProject(ctx, u.ID, project); err != nil {
+		p, err := tx.GetProject(ctx, u.ID, project)
+		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return connect.NewError(connect.CodeNotFound, errProjectNotFound)
 			}
 			return err
+		}
+		if !p.LedgerAndIssues {
+			return connect.NewError(connect.CodeFailedPrecondition, errors.New("issues are off for this project"))
 		}
 		return fn(ctx, tx)
 	})

@@ -25,7 +25,7 @@ export function useRefResolver(body: string): RefResolver {
   // names as "<name>#D" (a cheap scan; a name only seen in code costs a
   // read), as long as they keep one.
   const ids = useMemo(() => {
-    const on = (projects.data ?? []).filter((p) => p.ledgerEnabled)
+    const on = (projects.data ?? []).filter((p) => p.ledgerAndIssues)
     const others = on.filter((p) => p.projectId !== current && body.includes(`${p.name}#D`))
     const own = current !== null && on.some((p) => p.projectId === current) ? [current] : []
     return [...own, ...others.map((p) => p.projectId)]

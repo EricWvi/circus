@@ -492,6 +492,19 @@ A grant is known to the worker only once the control plane has it
 arrives), never at RequestApproval. A call is allowed on a grant only when
 `ConsumeGrant` returns `allowed` for that tool, device, key and tool use.
 
+## Tools by lease
+
+For both CLIs, the worker mounts tools and composes the identity prompt
+using the session lease. Main sessions get the collaboration tools
+(`team`, `session_send`, `session_read`). Only a main session with
+`Lease.orchestrator` also gets agent management tools. `Lease.issues`
+enables the issue prompt and tools. It is captured at main session
+creation and inherited by agents. Claude's `allowedTools`, subagent
+write hooks and keepalive mounts follow the same tool availability as
+the live Claude and Codex MCP servers. For a read-only memory snapshot
+with issues off, the file-write denial directs proposed memories to the
+main session via the agent's reply.
+
 ## Library
 
 Every Claude Code query registers the worker's in-process `circus` MCP

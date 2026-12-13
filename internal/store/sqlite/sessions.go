@@ -58,7 +58,7 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 	OR EXISTS (SELECT 1 FROM ledger_changesets c WHERE c.session_id = sessions.session_id
 		AND c.session_id <> '' AND c.state = 'open' AND c.merge_commit <> ''))`
 
-const sessionCols = `name, parent_session_id, agent_path, agent_branch,
+const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
 	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
@@ -83,7 +83,7 @@ func scanSession(s scanner) (store.Session, error) {
 	var fastReason string
 	c, a := &x.Cache, &x.Cache.Attempt
 	aInfo := &x.AgentInfo
-	err := s.Scan(&x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.Branch,
+	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.Branch,
 		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
 		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
@@ -159,7 +159,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		if err := store.CheckSessionName(s.Name); err != nil {
 			return out, err
 		}
-		if !s.AgentInfo.Preparing || s.ClientRequestID != "" {
+		if s.Orchestrator || !s.AgentInfo.Preparing || s.ClientRequestID != "" {
 			return out, store.ErrInvalid
 		}
 	}
@@ -197,8 +197,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		}
 	}
 	err := o.unit(ctx, func(tx *ops) error {
-		var exists int
-		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM projects WHERE id = ? AND user_id = ? AND deleting = 0`, s.ProjectID, s.UserID).Scan(&exists); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT ledger_and_issues FROM projects WHERE id = ? AND user_id = ? AND deleting = 0`, s.ProjectID, s.UserID).Scan(&s.Issues); err != nil {
 			return mapErr(err)
 		}
 		if s.ParentSessionID != "" {
@@ -209,6 +208,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			if parent.ProjectID != s.ProjectID || parent.DeviceID != s.DeviceID || parent.ParentSessionID != "" || parent.State == store.SessionReadOnly {
 				return store.ErrInvalid
 			}
+			s.Issues = parent.Issues
 			if err := tx.checkAgentCapacity(ctx, s.ParentSessionID); err != nil {
 				return err
 			}
@@ -216,7 +216,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			old, err := tx.GetSessionByClientRequestID(ctx, s.ProjectID, s.ClientRequestID, s.CreatedAt)
 			switch {
 			case err == nil:
-				if !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Fast) || old.Agent != s.Agent {
+				if !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Fast) || old.Agent != s.Agent || old.Orchestrator != s.Orchestrator {
 					return fmt.Errorf("%w: client request %q was used for a different session", store.ErrExists, s.ClientRequestID)
 				}
 				out.Session = old
@@ -248,12 +248,12 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
 			model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 			client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
-			name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast)
-			VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues)
+			VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast); err != nil {
+			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast, s.Orchestrator, s.Issues); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {

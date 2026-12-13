@@ -76,6 +76,7 @@ func TestClaudeRemoteFileSymlinks(t *testing.T) {
 	s.enrollRemoteWorker()
 	s.startWorker()
 	created, err := s.api.CreateSession(s.ctx, connect.NewRequest(&pb.CreateSessionRequest{
+		Orchestrator:    true,
 		ClientRequestId: uuid.NewString(), ProjectId: s.project, PinnedWorkerId: &s.h.worker.PrincipalID,
 		Config: &pb.SessionConfig{Model: claudeModel, PermissionMode: "acceptEdits"},
 	}))

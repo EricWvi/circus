@@ -5,6 +5,12 @@ import { agentLibraryPrompt, libraryPrompt } from "./library.js";
 
 export { memorySection, type MemoryScenario } from "./memory.js";
 
+export function snapshotDenial(issues: boolean): string {
+  return issues
+    ? "The directory is read-only for this session. Put proposed Ledger decisions or memories in your reply or an issue comment for the main session."
+    : "The directory is read-only for this session. Put proposed memories in your reply for the main session.";
+}
+
 export function memoryReadOnly(agent: boolean, snapshotPathsReadOnly: boolean): boolean {
   return agent || snapshotPathsReadOnly;
 }
@@ -12,6 +18,8 @@ export function memoryReadOnly(agent: boolean, snapshotPathsReadOnly: boolean): 
 export interface PromptScenario {
   cli: "claude" | "codex";
   agent: boolean;
+  orchestrator: boolean;
+  issues: boolean;
   ledger?: { path: string; readOnly: boolean };
   identity?: SessionReply_Identity;
   device?: string;
@@ -34,7 +42,7 @@ export function instructionSections(s: PromptScenario): string[] {
     s.agent ? agentLibraryPrompt : libraryPrompt,
     s.cli === "claude" ? s.device ?? "" : "",
     s.cli === "claude" ? s.projectInstructions ?? "" : "",
-    s.identity ? identityPrompt(s.identity) : "",
+    s.identity ? identityPrompt(s.identity, s) : "",
     s.cli === "codex" && !s.agent ? approvalPrompt(s.permissionMode) : "",
   ].filter(Boolean);
 }

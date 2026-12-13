@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { agentTools } from "../agent-tools.js";
+import { agentCaller, agentTools, collaborationTools } from "../agent-tools.js";
 import { issueTools } from "../issue-tools.js";
 import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "./client.js";
@@ -52,7 +52,7 @@ export class LibraryTools {
 
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
     readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
-    agentLink?: AgentLink, onAgentFenced?: () => void, issues?: IssueToolsContext, private readonly onFenced?: () => void,
+    agents?: { link: AgentLink; orchestrator: boolean; issues: boolean; onFenced?: () => void }, issues?: IssueToolsContext, private readonly onFenced?: () => void,
     authorizeUpload?: AuthorizeUpload) {
     const call = async (cancellation: AbortSignal | undefined, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
@@ -68,6 +68,7 @@ export class LibraryTools {
         return errorResult(error);
       }
     };
+    const send = agents && agentCaller(agents.link, sessionId, epoch, (signal) => this.callSignal(signal), agents.onFenced);
     this.definitions = [
       tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
         (input, signal) => call(signal, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
@@ -81,7 +82,8 @@ export class LibraryTools {
           return this.#uploadApproved(client, input, plan);
         }, false),
         { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
-      ...(agentLink ? agentTools(agentLink, sessionId, epoch, (signal) => this.callSignal(signal), onAgentFenced) : []),
+      ...(agents?.orchestrator && send ? agentTools(send, agents.issues) : []),
+      ...(send ? collaborationTools(send) : []),
       ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced) : []),
     ];
   }

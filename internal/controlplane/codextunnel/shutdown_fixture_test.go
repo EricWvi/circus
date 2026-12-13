@@ -90,7 +90,7 @@ func leaseShutdownAgent(t *testing.T, db *sqlite.DB, f *relayFixture) store.Fenc
 	_, err = db.SetWorkerAgentProvider(ctx, worker.User, worker.ID, store.AgentCodex, codex.ID)
 	must(t, err)
 	parent := store.Session{ID: "parent", ClientRequestID: "parent", UserID: worker.User, ProjectID: "project", ClaudeSessionID: "claude-parent",
-		DeviceID: dev.ID, Agent: store.AgentClaudeCode, Model: "model", PermissionMode: "auto", CreatedAt: now}
+		DeviceID: dev.ID, Agent: store.AgentClaudeCode, Model: "model", PermissionMode: "auto", CreatedAt: now, Orchestrator: true}
 	_, err = db.CreateSession(ctx, parent, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	child := store.Session{ID: "child", Name: "child", ParentSessionID: parent.ID, UserID: worker.User, ProjectID: "project", ClaudeSessionID: "codex-child",

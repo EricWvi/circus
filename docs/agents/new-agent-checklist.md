@@ -79,8 +79,12 @@ off, and only Claude has prompt-cache keepalive).
 
 ## circus features
 
-11. **circus tools.** Library and issue tools, and for main sessions the
-    agent tools (`agent_create`, `session_send`, `usage`, ...). Pick a mount
+11. **circus tools.** Mount agent tools (`agent_create`, `agent_send`,
+    `agent_stop`, `agent_shutdown`, `agent_list`, `usage`) only for
+    orchestrators. Every main session gets `team`, `session_send` and
+    `session_read`. Mount issue tools when `Lease.issues` is set, as
+    captured from the project's Ledger and issues switch at main session
+    creation and inherited by agents. Pick a mount
     (Claude: in-process SDK MCP server; Codex: worker-local HTTP MCP,
     `worker/src/codex/mcp.ts`), block mutating tools in read-only
     sessions, gate Library uploads on the user's approval card, and do
@@ -107,7 +111,7 @@ off, and only Claude has prompt-cache keepalive).
     [Codex settings and approvals](../wire/sessions.md#codex-session-settings-and-approvals).
 16. **Main session and agent roles.** CreateSession and `agent_create`
     pick the kind from a live model report
-    (`internal/controlplane/webapi/agent_link.go`). Main sessions of
+    (`internal/controlplane/webapi/agent_link.go`). Orchestrators of
     both kinds can create agents of either kind. Agent views are read-only,
     and agents notify their main session with `agent_stopped`.
     `session_read` needs a renderer for the kind

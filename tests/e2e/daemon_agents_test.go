@@ -125,6 +125,11 @@ func startDaemonAgentStack(t *testing.T, h *harness, opts fakeworker.Options) *d
 
 func (s *daemonAgentStack) open(t *testing.T, dir, script string) *daemonAgentTest {
 	t.Helper()
+	return s.openProject(t, dir, script, false)
+}
+
+func (s *daemonAgentStack) openProject(t *testing.T, dir, script string, ledgerAndIssues bool) *daemonAgentTest {
+	t.Helper()
 	projects := circusv1connect.NewProjectServiceClient(s.browser, s.h.base)
 	api := circusv1connect.NewSessionServiceClient(s.browser, s.h.base)
 	project, err := projects.CreateProject(testwait.Ctx(t), connect.NewRequest(&pb.CreateProjectRequest{
@@ -132,9 +137,9 @@ func (s *daemonAgentStack) open(t *testing.T, dir, script string) *daemonAgentTe
 	}))
 	must(t, err)
 	projectID := project.Msg.GetProject().GetProjectId()
-	if script != "" {
+	if script != "" || ledgerAndIssues {
 		_, err := projects.UpdateProject(testwait.Ctx(t), connect.NewRequest(&pb.UpdateProjectRequest{
-			ProjectId: projectID, SetupScript: &script,
+			ProjectId: projectID, SetupScript: &script, LedgerAndIssues: &ledgerAndIssues,
 		}))
 		must(t, err)
 	}

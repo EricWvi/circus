@@ -184,7 +184,11 @@ eligible work.
 
 `AgentRequest` uses a separate operation key and four in-flight slots
 per connection. It uses the calling main session's lease fence and resolves
-names within its project.
+names within its project. Create, Send, Stop, Shutdown, List and Usage
+require an orchestrator. Requests for these operations from a
+non-orchestrator receive `CODE_NOT_ALLOWED` with
+`This session does not run agents.` Read, Team and SendPeer are available
+to every main session. Agents cannot call any of these operations.
 
 | Agent op | Successful AgentReply | Scope |
 | --- | --- | --- |
@@ -223,6 +227,11 @@ starts a turn. Unarchiving also makes held notes eligible to start a turn.
 A main session keeps up to 256 pending agent notes and folds older entries
 into a summary. Each lease identifies the session and the user for the prompt,
 and an agent's lease also identifies its main session and workspace.
+`SessionReply.Lease.orchestrator` (14) is fixed at session creation and
+enables the agent tools and instructions. `SessionReply.Lease.issues` (15)
+captures the project's Ledger and issues switch at main session creation
+and enables the issue tools and instructions. Agents inherit `issues`
+from their main session and always have `orchestrator=false`.
 
 SendPeer rejects a deleting, archived or read-only target in that order and
 allows at most 31 pending or taken peer notes per target. The note text
@@ -232,3 +241,17 @@ target or one with a peer turn count of at least three holds pending peer
 notes for the next batch with a user input. Taking a user input resets the
 count. A batch without a user input increments it once when the session is
 not running and at least one peer note is taken for the first time.
+
+## Issues on the worker link
+
+`IssueRequest` uses the calling session's lease fence and project.
+While the project's Ledger and issues switch is off, issue requests
+receive `CODE_NOT_ALLOWED` with `Issues are off for this project.` The
+same code and message apply to an `AgentRequest.Create` that supplies
+`issue_number` while the switch is off.
+
+Creating an issue, taking it over or receiving it in a handover requires
+a main session with issue tools. An ineligible recipient causes
+`CODE_NOT_ALLOWED` and the reply says to choose a main session that has
+issue tools. The entire change is rejected, including changes to open
+descendants that would move with the issue.

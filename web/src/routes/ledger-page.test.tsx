@@ -65,7 +65,7 @@ describe("the ledger page of a project with the Ledger off", () => {
   /** The demo data with circus's Ledger off; the Ledger calls made are in `calls`. */
   async function renderOff(path: string) {
     const state = seedState()
-    state.projects.find((p) => p.projectId === "circus")!.ledgerEnabled = false
+    state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
     const calls: string[] = []
     const result = await renderLedger(
       path,

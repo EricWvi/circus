@@ -251,7 +251,7 @@ func (cs *changesetService) repository(kind store.RepositoryKind) *ledger.Manage
 
 func (cs *changesetService) checkKind(p store.Project, kind store.RepositoryKind) error {
 	if kind == store.LedgerKind {
-		return checkLedgerEnabled(p)
+		return checkLedgerAndIssues(p)
 	}
 	if cs.memory == nil {
 		return connect.NewError(connect.CodeUnavailable, errors.New("the memory repository is unavailable"))

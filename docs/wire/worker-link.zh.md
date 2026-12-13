@@ -161,6 +161,10 @@ worker 在每个租约的第一次轮次之前发送一次 `PrepareDevice`。
 
 `AgentRequest` 使用单独的操作键，每条连接有四个在途槽位。
 它使用发起调用的主会话的租约 fence，并在其项目内解析名称。
+Create、Send、Stop、Shutdown、List 和 Usage 仅供编排者使用。
+来自非编排者的这些请求返回 `CODE_NOT_ALLOWED`，消息为
+`This session does not run agents.`。所有主会话都可调用 Read、
+Team 和 SendPeer。Agent 无法调用上述任何操作。
 
 | Agent 操作 | 成功的 AgentReply | 作用域 |
 | --- | --- | --- |
@@ -195,7 +199,10 @@ agent 轮次结束时发布同一条笔记，但被 Shutdown 或带中断的 Sen
 下一个启动轮次的输入一并取走它们。取消归档也会使被扣留的笔记有资格
 启动轮次。主会话至多保留 256 条待处理 agent 笔记，并把更旧的条目
 合并成摘要。每个租约都为提示词标识会话和用户，agent 的租约还会标识其
-主会话和工作区。
+主会话和工作区。`SessionReply.Lease.orchestrator`（14）在会话创建时
+固定，启用 agent 工具和说明。`SessionReply.Lease.issues`（15）记录
+主会话创建时项目的 Ledger 与 issue 开关值，启用 issue 工具和说明。
+Agent 继承主会话的 `issues`，其 `orchestrator` 始终为 false。
 
 SendPeer 按该顺序拒绝正在删除、已归档或只读的目标，并允许每个目标
 至多 31 条待处理或已取用的对端笔记。笔记文本包含发送方的会话名
@@ -204,3 +211,14 @@ SendPeer 按该顺序拒绝正在删除、已归档或只读的目标，并允�
 待处理的对端笔记，等待下一批带用户输入的批次。取用一个用户输入会重置
 计数。不含用户输入的一批在会话未运行且至少有一条对端笔记首次
 被取用时，会使计数增加一次。
+
+## worker 链路上的 issue
+
+`IssueRequest` 使用调用会话的租约 fence 和项目。项目的 Ledger 与 issue
+开关关闭期间，issue 请求返回 `CODE_NOT_ALLOWED`，消息为
+`Issues are off for this project.`。此时带 `issue_number` 的
+`AgentRequest.Create` 也返回同样的错误码和消息。
+
+创建、接管或接收移交的 issue 都要求主会话拥有 issue 工具。接收方
+不符合条件时返回 `CODE_NOT_ALLOWED`，提示选择有 issue 工具的主会话。
+整个变更都会被拒绝，包括本应随该 issue 一同转移的未关闭后代。

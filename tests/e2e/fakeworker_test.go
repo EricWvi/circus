@@ -69,7 +69,7 @@ func openSessionWithConfig(t *testing.T, api circusv1connect.SessionServiceClien
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	t.Cleanup(cancel)
-	created := createSessionWhenModelReported(t, ctx, api, &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: config})
+	created := createSessionWhenModelReported(t, ctx, api, &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: config, Orchestrator: true})
 	s := &sessionBrowser{t: t, ctx: ctx, api: api, id: created.GetSessionId()}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testwait.Timeout)

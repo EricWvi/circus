@@ -398,7 +398,7 @@ func TestSessionWithoutLedger(t *testing.T) {
 		t.Fatalf("session after its first turn = %v", state)
 	}
 
-	setLedgerEnabled(t, ctx, projects, id, true)
+	setLedgerAndIssues(t, ctx, projects, id, true)
 	got, err := sessions.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
 	must(t, err)
 	view, err := ledgerAPI.GetSessionLedger(ctx, connect.NewRequest(&pb.GetSessionLedgerRequest{SessionId: s.id}))
@@ -431,7 +431,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	}))
 	must(t, err)
 	projectID := project.Msg.GetProject().GetProjectId()
-	setLedgerEnabled(t, ctx, projects, projectID, true)
+	setLedgerAndIssues(t, ctx, projects, projectID, true)
 
 	// An integrator, on its own credential.
 	integratorConfig := filepath.Join(h.dir, "integrator-config")

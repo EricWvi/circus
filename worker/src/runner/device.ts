@@ -11,7 +11,7 @@ import {
   type CallUpdate, type SessionState, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
-import { agentWriteTools } from "../agent-tools.js";
+import { agentWriteTools, collaborationWriteTools } from "../agent-tools.js";
 import { issueExportTools, issueWriteTools } from "../issue-tools.js";
 import type { DeviceCallInterrupt } from "../link/index.js";
 import { FencedError, ReleaseRequiredError, Semaphore } from "./ops.js";
@@ -38,6 +38,7 @@ const definitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema,
 const deviceWrites = [deviceAliases.Write, deviceAliases.Edit];
 export const readOnlyIssueMatcher = [...issueWriteTools, ...issueExportTools].join("|");
 export const readOnlyAgentMatcher = agentWriteTools.join("|");
+export const readOnlyCollaborationMatcher = collaborationWriteTools.join("|");
 
 type ReadOnlyMutation = PreToolUseHookInput & { agent_id: string };
 
@@ -46,13 +47,14 @@ export function isReadOnlySubagent(input: PreToolUseHookInput): boolean {
 }
 
 /** Any CLI subagent: issue and agent writes are left to the main thread. */
-function isSubagentWrite(input: PreToolUseHookInput, scope?: "device" | "issue" | "agent"): boolean {
+function isSubagentWrite(input: PreToolUseHookInput, scope?: "device" | "issue" | "agent" | "collaboration"): boolean {
   if (!input.agent_id && !isReadOnlySubagent(input)) return false;
   return ((!scope || scope === "agent") && agentWriteTools.includes(input.tool_name)) ||
+    ((!scope || scope === "collaboration") && collaborationWriteTools.includes(input.tool_name)) ||
     ((!scope || scope === "issue") && issueWriteTools.includes(input.tool_name));
 }
 
-export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue" | "agent"): input is ReadOnlyMutation {
+export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue" | "agent" | "collaboration"): input is ReadOnlyMutation {
   if (input.hook_event_name !== "PreToolUse") return false;
   if (isSubagentWrite(input, scope)) return true;
   if (!isReadOnlySubagent(input)) return false;

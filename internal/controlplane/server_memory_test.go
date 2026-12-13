@@ -92,7 +92,7 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 	project := created.Msg.GetProject()
 	enableLedger, enableMemory := kind == store.LedgerKind, kind == store.MemoryKind
 	_, err = projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{
-		ProjectId: project.GetProjectId(), LedgerEnabled: &enableLedger, AutoMemory: &enableMemory,
+		ProjectId: project.GetProjectId(), LedgerAndIssues: &enableLedger, AutoMemory: &enableMemory,
 	}))
 	if err != nil {
 		t.Fatal(err)

@@ -42,6 +42,8 @@ func newMainSessionPair(t *testing.T) *mainSessionPair {
 	disconnectCatalog := h.attachInstalledWorker()
 	defer disconnectCatalog()
 	api, project := browserSessionAPI(t, h)
+	projects := circusv1connect.NewProjectServiceClient(h.browser(), h.base)
+	setLedgerAndIssues(t, testwait.Ctx(t), projects, project, true)
 	open := func() *daemonAgentTest {
 		s := openFakeSession(t, api, project)
 		w := s.watch(0)

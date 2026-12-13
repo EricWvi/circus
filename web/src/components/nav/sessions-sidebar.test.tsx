@@ -53,13 +53,13 @@ afterEach(async () => {
 describe("a project's Ledger link", () => {
   it("is there only for projects that keep a Ledger, and follows the switch", async () => {
     const state = seedState()
-    state.projects.find((p) => p.projectId === "palace")!.ledgerEnabled = false
+    state.projects.find((p) => p.projectId === "palace")!.ledgerAndIssues = false
     const { backend, queryClient } = await renderSidebar(state)
     expect(screen.getByRole("link", { name: "Ledger of circus" }).getAttribute("href")).toBe("/p/circus/ledger")
     expect(screen.queryByRole("link", { name: "Ledger of palace" })).toBeNull()
     expect(screen.getByRole("link", { name: "palace" })).toBeTruthy()
 
-    const update = backend.client.projects.updateProject({ projectId: "palace", ledgerEnabled: true })
+    const update = backend.client.projects.updateProject({ projectId: "palace", ledgerAndIssues: true })
     await advance(0)
     await update
     void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
@@ -71,7 +71,7 @@ describe("a project's Ledger link", () => {
 describe("a project's issues link", () => {
   it("is there for every project, beside the Ledger's, and marks the open one", async () => {
     const state = seedState()
-    state.projects.find((p) => p.projectId === "palace")!.ledgerEnabled = false
+    state.projects.find((p) => p.projectId === "palace")!.ledgerAndIssues = false
     await renderSidebar(state, undefined, "palace")
     const circus = screen.getByRole("link", { name: "Issues of circus" })
     expect(circus.getAttribute("href")).toBe("/p/circus/issues")
@@ -85,7 +85,7 @@ describe("a project's issues link", () => {
 describe("a project's memory link", () => {
   it("is there for every project, whatever its Ledger and auto memory, and marks the open one", async () => {
     const state = seedState()
-    Object.assign(state.projects.find((p) => p.projectId === "palace")!, { ledgerEnabled: false, autoMemory: false })
+    Object.assign(state.projects.find((p) => p.projectId === "palace")!, { ledgerAndIssues: false, autoMemory: false })
     await renderSidebar(state, undefined, undefined, "palace")
     const circus = screen.getByRole("link", { name: "Memory of circus" })
     expect(circus.getAttribute("href")).toBe("/p/circus/memory")

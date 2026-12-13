@@ -116,7 +116,7 @@ func TestFakeWorkerIssuesWithDaemon(t *testing.T) {
 func (s *daemonAgentStack) testIssueViews(t *testing.T) {
 	dir := t.TempDir()
 	initAgentRepo(t, dir)
-	a := s.open(t, dir, "")
+	a := s.openProject(t, dir, "", true)
 	const parentTitle, firstTitle, secondTitle = "Release", "Documentation", "Fix installer"
 	const priorBody = "Installer findings"
 	parent := createIssue(a, &pb.IssueRequest_Create{Title: parentTitle, Body: proto.String("Release checklist"),
@@ -310,7 +310,7 @@ func checkForeignIssueProject(t *testing.T, h *harness, project string, number u
 func (s *daemonAgentStack) testIssueFiles(t *testing.T) {
 	dir := t.TempDir()
 	initAgentRepo(t, dir)
-	a := s.open(t, dir, "")
+	a := s.openProject(t, dir, "", true)
 	const source, body = "draft.md", "Initial draft · 第一行\r\n\r\n Last line  "
 	must(t, os.WriteFile(filepath.Join(dir, source), []byte(body), 0600))
 	number := createIssue(a, &pb.IssueRequest_Create{Title: "From a file", BodyPath: proto.String(source),

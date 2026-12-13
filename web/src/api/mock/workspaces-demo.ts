@@ -129,6 +129,8 @@ function sessionOf(project: string, f: DemoFolder, ws: MockWorkspace, taken: Set
   const sessionId = `${project}-${f.device}`
   const createdAt = ws.attemptStartedAtUnixMs > 0 ? ws.attemptStartedAtUnixMs - 2 * SECOND : ws.updatedAtUnixMs - 5 * SECOND
   const session: MockSession = {
+    orchestrator: true,
+    issues: false,
     sessionId,
     projectId: project,
     name: sessionName(taken, sessionId),
@@ -217,7 +219,7 @@ function addProject(state: MockState, id: string, folders: readonly DemoFolder[]
       repoUrl: REPO,
       locations: folders.map((f) => ({ device: f.device, path: "", deviceId: `device-${f.device}` })),
       lastUsedLocation: lastUsed,
-      ledgerEnabled: false,
+      ledgerAndIssues: false,
       createdAtUnixMs: now - 9 * DAY,
       updatedAtUnixMs: now - 9 * DAY,
     } satisfies MockProject)

@@ -186,7 +186,7 @@ describe("the mock's memory service", () => {
 
   it("serves the signed-in user's projects only, whatever their Ledger and auto memory", async () => {
     const { state, client } = backend()
-    for (const p of state.projects) Object.assign(p, { ledgerEnabled: false, autoMemory: false })
+    for (const p of state.projects) Object.assign(p, { ledgerAndIssues: false, autoMemory: false })
     expect((await client.memory.listMemoryFiles({ projectId: "circus" })).files.length).toBe(8)
     expect((await client.memory.listMemoryFiles({ projectId: "toolbox" })).files).toEqual([])
     expect((await client.memory.listMemoryHistory({ projectId: "toolbox" })).commits).toEqual([])

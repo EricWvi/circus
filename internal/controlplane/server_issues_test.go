@@ -1,6 +1,7 @@
 package controlplane_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ func TestIssueAgentRegistrationAndProjectRead(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	ctx := wait.Ctx(t)
+	// This fixture exercises the live issue gate through raw worker requests.
+	// The lease predates the change and keeps its original tools.
 	parent, err := h.st.GetSession(ctx, h.parent.SessionId, time.Now().UnixMilli())
 	checkAgentTest(t, err)
 	number, err := h.st.CreateIssue(ctx, store.Issue{ProjectID: h.project, Title: "Agent work", Body: "## Summary",
@@ -28,6 +31,18 @@ func TestIssueAgentRegistrationAndProjectRead(t *testing.T) {
 		req.GetCreate().IssueNumber = n
 		return req
 	}
+	if !main.orchestrator {
+		t.Fatal("main lease is not an orchestrator")
+	}
+	rejected := agentRequest(t, main, create(number)).GetRejected()
+	if rejected.GetCode() != pb.AgentReply_Rejected_CODE_NOT_ALLOWED || rejected.GetMessage() != "Issues are off for this project." {
+		t.Fatalf("agent Create with issues off = %v", rejected)
+	}
+	if _, err := h.st.GetAgentSession(ctx, parent.ID, name, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("agent lookup after rejection = %v, want not found", err)
+	}
+	_, err = h.st.UpdateProject(ctx, parent.UserID, h.project, store.ProjectPatch{LedgerAndIssues: new(true), UpdatedAt: time.Now().UnixMilli()})
+	checkAgentTest(t, err)
 	if r := agentRequest(t, main, create(number+1)); r.GetRejected().GetCode() != pb.AgentReply_Rejected_CODE_NOT_FOUND {
 		t.Fatalf("Agent Create for absent issue = %v", r)
 	}
@@ -73,7 +88,7 @@ func TestIssueAgentRegistrationAndProjectRead(t *testing.T) {
 	h.waitSession(t, parent.ID, func(s store.Session) bool { return s.ArchivedAt != 0 })
 
 	other, err := h.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{
-		ClientRequestId: "other-main", ProjectId: h.project, Config: providertest.Config(),
+		ClientRequestId: "other-main", Orchestrator: true, ProjectId: h.project, Config: providertest.Config(),
 	}))
 	checkAgentTest(t, err)
 	otherID := other.Msg.GetSession().GetSessionId()

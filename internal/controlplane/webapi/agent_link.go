@@ -142,6 +142,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	if req.GetCreate() != nil {
 		return a.createAgent(ctx, lease, userID, fence, req.GetCreate(), onDelivery)
 	}
+	collaboration := req.GetTeam() != nil || req.GetSendPeer() != nil || req.GetRead() != nil
 	var result *pb.AgentReply
 	var hint []pb.WorkerEvent_Nudge_Reason
 	var id string
@@ -154,7 +155,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	}
 	err := run(ctx, func(ctx context.Context, tx store.Ops) error {
 		fence.Now = a.cfg.Clock.Now().UnixMilli()
-		parent, err := agentParent(ctx, tx, userID, fence)
+		parent, err := agentParent(ctx, tx, userID, fence, collaboration)
 		if err != nil {
 			return err
 		}
@@ -254,7 +255,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	return result
 }
 
-func agentParent(ctx context.Context, tx store.Ops, userID string, f store.Fence) (store.Session, error) {
+func agentParent(ctx context.Context, tx store.Ops, userID string, f store.Fence, collaboration bool) (store.Session, error) {
 	if _, err := tx.CheckFence(ctx, f); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return store.Session{}, &store.FencedError{}
@@ -267,6 +268,8 @@ func agentParent(ctx context.Context, tx store.Ops, userID string, f store.Fence
 		return parent, err
 	case parent.UserID != userID:
 		return parent, &store.FencedError{}
+	case !collaboration && !parent.Orchestrator:
+		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "This session does not run agents."}
 	case parent.ParentSessionID != "":
 		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "agents cannot manage other agents"}
 	case parent.Deleting || parent.State == store.SessionReadOnly:
@@ -484,7 +487,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 	err = a.cfg.Store.Tx(admitCtx, func(ctx context.Context, tx store.Ops) error {
 		now := a.cfg.Clock.Now().UnixMilli()
 		fence.Now = now
-		parent, err := agentParent(ctx, tx, userID, fence)
+		parent, err := agentParent(ctx, tx, userID, fence, false)
 		if err != nil {
 			return err
 		}
@@ -492,6 +495,13 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			return &store.FencedError{Epoch: fence.Epoch}
 		}
 		if create.GetIssueNumber() != 0 {
+			project, err := tx.GetProject(ctx, userID, parent.ProjectID)
+			if err != nil {
+				return err
+			}
+			if !project.LedgerAndIssues {
+				return agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "Issues are off for this project."}
+			}
 			if _, err := tx.GetIssue(ctx, parent.ProjectID, create.GetIssueNumber(), false); err != nil {
 				if errors.Is(err, store.ErrNotFound) {
 					return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("issue #%d not found in this project", create.GetIssueNumber())}

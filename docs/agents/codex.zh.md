@@ -37,6 +37,8 @@ Codex 按 key 保留这些条目。2026-12-13 抓了两个回合的请求（主�
 
 worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `turn/start` 都通过 `additionalContext` 依次发送 Ledger、Library、身份、审批和记忆。`worker/src/codex/thread.ts` 中的 `codexInstructions` 将文本拆为每条最多 4,000 字节的条目，指令从 `circus_001` 开始编号，记忆从 `circus_memory_001` 开始编号。
 
+每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
+
 主会话的审批提示随当轮权限模式变化，条目键保持不变。Full Access 只说明如何使用 `request_user_input`。Ask 和 Auto-review 还说明如何等待审批和重试被拒绝的操作。agent 不接收这两项说明。
 
 Codex 没有原生记忆。记忆可写时，circus 提供目录、更新说明、收集器提示和截断后的索引。

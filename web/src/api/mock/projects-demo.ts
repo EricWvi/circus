@@ -36,7 +36,7 @@ function addProject(
     repoUrl: fields.repoUrl ?? "",
     locations,
     lastUsedLocation: 0,
-    ledgerEnabled: false,
+    ledgerAndIssues: false,
     createdAtUnixMs: created,
     updatedAtUnixMs: created,
   })
@@ -109,5 +109,5 @@ export function addLongTextDemo(state: MockState, now: number = Date.now()) {
 /** Turns toolbox's Ledger off, as its settings would (`?mock=ledgeroff`). */
 export function turnLedgerOff(state: MockState) {
   const toolbox = state.projects.find((p) => p.projectId === "toolbox" && p.owner === SEED_OWNER_ID)
-  if (toolbox) toolbox.ledgerEnabled = false
+  if (toolbox) toolbox.ledgerAndIssues = false
 }

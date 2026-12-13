@@ -34,6 +34,7 @@ func TestIssueWebAuthorizationAndValidation(t *testing.T) {
 	})
 	ctx := t.Context()
 	p := owner.mustCreate(t, "Project")
+	setProjectLedger(t, owner, p.ProjectId, true)
 	api := circusv1connect.NewIssueServiceClient(owner.http, h.server.URL)
 	anon := circusv1connect.NewIssueServiceClient(http.DefaultClient, h.server.URL)
 	other := h.signIn(t, "issue-user", "issue-user@example.com")
@@ -106,6 +107,7 @@ func TestIssueWebFiltersSnapshotsAndPaging(t *testing.T) {
 	ctx, now := t.Context(), h.clock.Load()
 	h.device(t, "d1", "box", "linux")
 	p := owner.mustCreate(t, "Project", loc("box", "/work"))
+	setProjectLedger(t, owner, p.ProjectId, true)
 	main := owner.mustSession(t, p.ProjectId)
 	api := circusv1connect.NewIssueServiceClient(owner.http, h.server.URL)
 	create := func(name string, typ store.IssueType, priority store.IssuePriority, parent uint64, deps ...uint64) uint64 {
@@ -199,6 +201,7 @@ func TestIssueWebOwnersAndTimeline(t *testing.T) {
 	ctx, now := t.Context(), h.clock.Load()
 	h.device(t, "d1", "box", "linux")
 	p := client.mustCreate(t, "Project", loc("box", "/work"))
+	setProjectLedger(t, client, p.ProjectId, true)
 	main := client.mustSession(t, p.ProjectId)
 	peer := client.mustSession(t, p.ProjectId)
 	actor := store.Session{ID: main.SessionId, Name: main.Name}
@@ -244,5 +247,21 @@ func TestIssueWebOwnersAndTimeline(t *testing.T) {
 		change.Kind != pb.IssueComment_KIND_OWNER_CHANGE || change.Body != "" || change.AuthorSessionId != actor.ID ||
 		change.OwnerChange.GetPreviousOwnerSessionName() != actor.Name || change.OwnerChange.GetNewOwnerSessionId() != peer.SessionId {
 		t.Fatalf("timeline pages = %v / %v", first.Msg, second.Msg)
+	}
+}
+
+func TestIssueReadsWhileSwitchOff(t *testing.T) {
+	h, owner := newHarness(t)
+	p := owner.mustCreate(t, "Project")
+	ctx := t.Context()
+	api := circusv1connect.NewIssueServiceClient(owner.http, h.server.URL)
+	_, list := api.ListIssues(ctx, connect.NewRequest(&pb.ListIssuesRequest{ProjectId: p.ProjectId}))
+	_, read := api.GetIssue(ctx, connect.NewRequest(&pb.GetIssueRequest{ProjectId: p.ProjectId, Number: 1}))
+	_, comments := api.ListIssueComments(ctx, connect.NewRequest(&pb.ListIssueCommentsRequest{ProjectId: p.ProjectId, Number: 1}))
+	for _, err := range []error{list, read, comments} {
+		wantCode(t, err, connect.CodeFailedPrecondition)
+		if e := err.(*connect.Error); e.Message() != "issues are off for this project" {
+			t.Errorf("browser issue rejection = %v", err)
+		}
 	}
 }

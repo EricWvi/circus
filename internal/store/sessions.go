@@ -237,8 +237,10 @@ type SessionOps interface {
 	// one transaction. The project must belong to the user (ErrNotFound
 	// otherwise). A session with the same (ProjectID, ClientRequestID)
 	// returns its current row with Created false when the resolved
-	// LocationIndex, PinnedWorkerID, Model, Effort, PermissionMode and Fast
-	// match the original request. Codex sessions have no pin. Codex agents use the
+	// LocationIndex, PinnedWorkerID, Model, Effort, PermissionMode, Fast and
+	// Orchestrator match the original request. Main sessions capture the
+	// project's LedgerAndIssues in Issues. An agent inherits its parent's
+	// Issues and cannot be an Orchestrator. Codex sessions have no pin. Codex agents use the
 	// default permission mode.
 	// ErrExists reports different creation settings or a unique-key conflict.
 	// Only a fresh session checks the cap (ErrLimit) and ownership of the

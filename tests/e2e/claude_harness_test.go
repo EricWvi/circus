@@ -589,7 +589,7 @@ func (s *claudeStack) openConfig(config *pb.SessionConfig) *sessionBrowser {
 
 func (s *claudeStack) openPlaced(config *pb.SessionConfig, local bool) *sessionBrowser {
 	s.t.Helper()
-	res, err := s.api.CreateSession(s.ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: s.project, Config: config}))
+	res, err := s.api.CreateSession(s.ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: s.project, Config: config, Orchestrator: true}))
 	must(s.t, err)
 	session := res.Msg.GetSession()
 	if session.GetConfig().GetLocal() != local || session.GetPinnedWorkerId() != "" ||

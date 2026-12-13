@@ -85,7 +85,7 @@ describe("projects presets", () => {
 
   it("turns toolbox's Ledger off", async () => {
     const { client } = mock(["ledgeroff"])
-    expect((await client.projects.getProject({ projectId: "toolbox" })).ledgerEnabled).toBe(false)
+    expect((await client.projects.getProject({ projectId: "toolbox" })).ledgerAndIssues).toBe(false)
   })
 })
 

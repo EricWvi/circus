@@ -523,7 +523,7 @@ export function createMockBackend({
    */
   function mainLine(projectId: string) {
     const project = ownedProject(currentUser(), projectId)
-    if (!project.ledgerEnabled) throw new ApiError("failed_precondition", LEDGER_OFF)
+    if (!project.ledgerAndIssues) throw new ApiError("failed_precondition", LEDGER_OFF)
     return ledgers.get(project.projectId) ?? []
   }
 
@@ -589,6 +589,7 @@ export function createMockBackend({
   /** The issues of one of the signed-in user's projects, with its id. */
   function projectIssues(projectId: string) {
     const project = ownedProject(currentUser(), projectId)
+    if (!project.ledgerAndIssues) throw new ApiError("failed_precondition", "issues are off for this project")
     return { projectId: project.projectId, list: issues.get(project.projectId) ?? [] }
   }
 
@@ -1030,7 +1031,7 @@ export function createMockBackend({
           repoUrl,
           locations,
           lastUsedLocation: 0,
-          ledgerEnabled: false,
+          ledgerAndIssues: false,
           createdAtUnixMs: at,
           updatedAtUnixMs: at,
         }
@@ -1058,7 +1059,7 @@ export function createMockBackend({
           locations?: Location[]
           repoUrl?: string
           lastUsedLocation?: number
-          ledgerEnabled?: boolean
+          ledgerAndIssues?: boolean
           autoMemory?: boolean
           setupScript?: string
           expectedUpdatedAt?: string
@@ -1103,9 +1104,9 @@ export function createMockBackend({
             JSON.stringify(locations) !== JSON.stringify(project.locations)
           if (moved) project.updatedAtUnixMs = nextVersion(project.updatedAtUnixMs)
           // Neither guarded nor versioned, like the last used location.
-          const ledgerEnabled = req.ledgerEnabled ?? project.ledgerEnabled
+          const ledgerAndIssues = req.ledgerAndIssues ?? project.ledgerAndIssues
           if (req.autoMemory !== undefined) project.autoMemory = req.autoMemory
-          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerEnabled, setupScript })
+          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerAndIssues, setupScript })
           changed()
           return publicProject(project)
         },
@@ -1335,7 +1336,8 @@ export function createMockBackend({
         const overtaken = retried()
         if (overtaken) return overtaken
         // A default location's folder is prepared first; the session waits for it.
-        const stored = state.projects.find((p) => p.projectId === project.projectId)?.locations[req.locationIndex]
+        const storedProject = ownedProject(owner, project.projectId)
+        const stored = storedProject.locations[req.locationIndex]
         const device = state.devices.find((d) => d.deviceId === stored?.deviceId)
         const workspace = location.path === "" && device ? workspaces.ensure(project.projectId, device) : undefined
         const at = now()
@@ -1343,6 +1345,8 @@ export function createMockBackend({
         const session: MockSession = {
           sessionId,
           projectId: project.projectId,
+          orchestrator: true,
+          issues: storedProject.ledgerAndIssues,
           name: sessionName(new Set(state.sessions.filter((x) => x.projectId === project.projectId).map((x) => x.name ?? ""))),
           title: "",
           device: location.device,
@@ -1364,8 +1368,8 @@ export function createMockBackend({
           ...(fast ? { fast: true as const } : {}),
           // Set once, as the server sets SessionConfig.local.
           ...(providers.runsLocally(owner, location.device, model, kind) ? { local: true as const } : {}),
-          // Only a project with the Ledger on gives a new session one.
-          ...(project.ledgerEnabled ? { ledger: readyLedger(sessionId, at) } : {}),
+          // The Ledger snapshot and issue tools use the switch at creation.
+          ...(storedProject.ledgerAndIssues ? { ledger: readyLedger(sessionId, at) } : {}),
         }
         state.sessions.push(session)
         return detailsOf(session, leaseOf)

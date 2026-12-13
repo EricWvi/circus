@@ -211,11 +211,12 @@ export interface Project {
   /** Index into `locations`; the default for new sessions. 0 while there are none. */
   lastUsedLocation: number
   /**
-   * The project keeps a Ledger: new sessions get a session ledger, and the
-   * Ledger can be read. Off, the project-level Ledger reads fail with
-   * `failed_precondition`; sessions created while it was on keep theirs.
+   * New sessions capture this switch for their Ledger snapshot and issue
+   * tools. Turning it off preserves existing snapshots and tools. Browser
+   * reads of the project's Ledger and issues fail with `failed_precondition`
+   * while it is off.
    */
-  ledgerEnabled: boolean
+  ledgerAndIssues: boolean
   /**
    * Claude Code's auto memory for the project's sessions, kept as the
    * project's memory: on unless turned off (a server that doesn't say
@@ -245,7 +246,7 @@ export interface ProjectService {
    * Changes the fields that are set. With `expectedUpdatedAt`, a change of
    * the name, the locations, the repository URL or the setup script applies
    * only if the project is still at that version, and fails with `aborted` otherwise.
-   * Setting only `lastUsedLocation`, `ledgerEnabled` or `autoMemory` is never refused
+   * Setting only `lastUsedLocation`, `ledgerAndIssues` or `autoMemory` is never refused
    * that way, and neither moves the version.
    */
   updateProject(req: {
@@ -256,9 +257,9 @@ export interface ProjectService {
     /** "" clears it. */
     repoUrl?: string
     lastUsedLocation?: number
-    /** Turns the project's Ledger on or off. */
-    ledgerEnabled?: boolean
-    /** Turns auto memory on or off; neither guarded nor versioned, like `ledgerEnabled`. */
+    /** Turns the project's Ledger and issues on or off. */
+    ledgerAndIssues?: boolean
+    /** Turns auto memory on or off; neither guarded nor versioned, like `ledgerAndIssues`. */
     autoMemory?: boolean
     /** "" clears it; guarded and versioned like the name. */
     setupScript?: string
@@ -682,6 +683,7 @@ export interface MachineService {
 /** A session as lists show it. */
 export interface SessionSummary {
   sessionId: string
+  orchestrator: boolean
   projectId: string
   /** Set from the first message unless renamed; empty until then. */
   title: string

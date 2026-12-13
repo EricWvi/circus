@@ -25,7 +25,7 @@ afterEach(() => {
  */
 async function renderBody(body: string, projectId = "circus", ledgerOff: string[] = []) {
   const state = seedState()
-  for (const p of state.projects) if (ledgerOff.includes(p.projectId)) p.ledgerEnabled = false
+  for (const p of state.projects) if (ledgerOff.includes(p.projectId)) p.ledgerAndIssues = false
   const reads: string[] = []
   const wrapClient = (client: CircusClient): CircusClient => ({
     ...client,

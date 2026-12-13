@@ -55,6 +55,7 @@ describe("the Connect session client", () => {
         ...protoSession,
         config: { device: "box", cwd: "/src", local: true },
         leaseProviderId: "prov-1",
+        orchestrator: true,
         leaseWorkerId: "w-1",
         archivedAtUnixMs: 7_000n,
         unread: true,
@@ -64,6 +65,7 @@ describe("the Connect session client", () => {
     expect(await client.getSession({ sessionId: "s1" })).toEqual({
       sessionId: "s1",
       projectId: "p1",
+      orchestrator: true,
       title: "Fix the build",
       state: "interrupted",
       serverState: "idle",
@@ -357,11 +359,11 @@ describe("the Connect session client", () => {
     expect(list.map((s) => s.queueResetsAtUnixMs)).toEqual([0, 0, 0, 0, 0, 0, 0, 9_000])
   })
 
-  it("sends a new session's model and effort in its config", async () => {
+  it("creates an orchestrator with the requested model and effort", async () => {
     const created: unknown[] = []
     const client = sessions({
       createSession: (req) => {
-        created.push([req.config?.model, req.config?.effort])
+        created.push([req.config?.model, req.config?.effort, req.orchestrator])
         const config = { device: "box", cwd: "", model: req.config?.model ?? "", effort: req.config?.effort ?? "" }
         return { session: { ...protoSession, config } }
       },
@@ -370,8 +372,8 @@ describe("the Connect session client", () => {
     expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "claude-opus-5-5", ""])
     await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "glm-5", effort: "xhigh" })
     expect(created).toEqual([
-      ["claude-opus-5-5", ""],
-      ["glm-5", "xhigh"],
+      ["claude-opus-5-5", "", true],
+      ["glm-5", "xhigh", true],
     ])
   })
 

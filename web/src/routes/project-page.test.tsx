@@ -77,7 +77,7 @@ describe("the Ledger link", () => {
     await renderProject("circus", seedState())
     expect(screen.getByRole("link", { name: "Ledger" }).getAttribute("href")).toBe("/p/circus/ledger")
     cleanup()
-    await renderProject("circus", withCircus((p) => (p.ledgerEnabled = false)))
+    await renderProject("circus", withCircus((p) => (p.ledgerAndIssues = false)))
     expect(screen.queryByRole("link", { name: "Ledger" })).toBeNull()
     expect(screen.getByRole("link", { name: "Project settings" })).toBeTruthy()
   })
@@ -85,14 +85,14 @@ describe("the Ledger link", () => {
 
 describe("the issues link", () => {
   it("is there whether or not the project keeps a Ledger", async () => {
-    await renderProject("circus", withCircus((p) => (p.ledgerEnabled = false)))
+    await renderProject("circus", withCircus((p) => (p.ledgerAndIssues = false)))
     expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/p/circus/issues")
   })
 })
 
 describe("the memory link", () => {
   it("is there whatever the project's Ledger and auto memory", async () => {
-    await renderProject("circus", withCircus((p) => Object.assign(p, { ledgerEnabled: false, autoMemory: false })))
+    await renderProject("circus", withCircus((p) => Object.assign(p, { ledgerAndIssues: false, autoMemory: false })))
     expect(screen.getByRole("link", { name: "Memory" }).getAttribute("href")).toBe("/p/circus/memory")
   })
 })

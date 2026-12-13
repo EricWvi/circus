@@ -969,6 +969,8 @@ const (
 type Session struct {
 	Name                        string
 	ParentSessionID             string
+	Orchestrator                bool
+	Issues                      bool
 	AgentInfo                   AgentInfo
 	InitialModel, InitialEffort string // Immutable creation arguments for idempotent retries.
 	InitialPermissionMode       string

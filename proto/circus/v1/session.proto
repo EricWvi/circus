@@ -279,7 +279,7 @@ message Session {
   // live KIND_WORKER events.
   int64 worker_disconnected_at_unix_ms = 17;
   // The Ledger snapshot status for a main session created while
-  // Project.ledger_enabled was on. Unset for an agent or a main session
+  // Project.ledger_and_issues was on. Unset for an agent or a main session
   // without a Ledger snapshot. The session page shows the Ledger drawer
   // when this status is set. LedgerService.GetSessionLedger has its changes.
   // While it is PENDING or PREPARING the session runs no turn, as for the
@@ -363,6 +363,9 @@ message Session {
   string parent_session_id = 26;
   // Set only for an agent.
   AgentInfo agent = 27;
+  // Fixed at creation. Only a main session can be an orchestrator.
+  // Enables the agent tools and agent prompt.
+  bool orchestrator = 30;
 }
 
 // AgentInfo is what an agent session has beyond a session (D131).
@@ -769,12 +772,16 @@ message CreateSessionRequest {
   // makes retries safe. Repeating (project_id, client_request_id) returns
   // the session the first request created, without checking the device or
   // the session cap again, as long as the request also repeats
-  // location_index, pinned_worker_id and config (ALREADY_EXISTS otherwise).
+  // location_index, pinned_worker_id, config and orchestrator
+  // (ALREADY_EXISTS otherwise).
   // The key is forgotten when its session is deleted.
   // The control plane generates the session's name (Session.name).
   string client_request_id = 5;
   reserved 6;
   reserved "provider_id";
+  // Fixed at creation. Only a main session can be an orchestrator.
+  // Enables the agent tools and agent prompt.
+  bool orchestrator = 7;
 }
 message CreateSessionResponse {
   Session session = 1;

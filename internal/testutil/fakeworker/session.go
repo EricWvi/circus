@@ -54,7 +54,7 @@ type session struct {
 	deleting, releaseBlocked                bool
 	released                                bool
 	providerID                              string
-	codex, isAgent                          bool
+	codex, isAgent, orchestrator, issues    bool
 	codexThreadID                           string
 	codexDeviceID                           string
 	codexRollout                            []string
@@ -272,6 +272,7 @@ func (s *session) shutdownLease() {
 func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.sdkID = lease.GetClaudeSessionId()
 	s.isAgent = lease.GetIdentity().GetParentSessionName() != ""
+	s.orchestrator, s.issues = lease.GetOrchestrator(), lease.GetIssues()
 	// The session's model, which the control plane always sets; the
 	// usage of every scripted turn names it.
 	selection := lease.GetConfig().GetModel()

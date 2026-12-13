@@ -361,7 +361,7 @@ describe("the drawer", () => {
 describe("a session whose project turned the Ledger off since", () => {
   it("keeps its own Ledger, merges it, and shows decision numbers as plain text without reading the project's Ledger", async () => {
     const state = seedState()
-    state.projects.find((p) => p.projectId === "circus")!.ledgerEnabled = false
+    state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
     const reads: string[] = []
     const record = <A extends unknown[], R>(name: string, call: (...args: A) => R) => (...args: A): R => {
       reads.push(name)

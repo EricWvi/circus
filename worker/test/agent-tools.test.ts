@@ -31,7 +31,7 @@ const cancelledCreate = "Stopped waiting; the agent may still be created. Check 
   "A preparation failure arrives as an agent_stopped note (setup_failed).";
 
 async function connect(t: TestContext, link: AgentLink) {
-  const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, link);
+  const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, { link, orchestrator: true, issues: true });
   const [consumer, provider] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "worker-test", version: "1" });
   await mountClaudeTools(tools.definitions).instance.connect(provider);

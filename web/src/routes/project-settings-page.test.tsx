@@ -842,7 +842,7 @@ describe("deleting a project with default folders", () => {
 /** The demo data, with the Ledger off for `off`. */
 function deletable(off: string[] = []): MockState {
   const state = seedState()
-  for (const p of state.projects) if (off.includes(p.projectId)) p.ledgerEnabled = false
+  for (const p of state.projects) if (off.includes(p.projectId)) p.ledgerAndIssues = false
   return state
 }
 
@@ -983,19 +983,19 @@ describe("the Ledger switch", () => {
     await advance(10)
     expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
     await advance(UPDATE_MS)
-    expect(requests).toEqual([{ projectId: "circus", ledgerEnabled: false }])
+    expect(requests).toEqual([{ projectId: "circus", ledgerAndIssues: false }])
     expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
     expect(ledgerSwitch().getAttribute("aria-busy")).toBeNull()
     const stored = state.projects.find((p) => p.projectId === "circus")!
-    expect(stored.ledgerEnabled).toBe(false)
+    expect(stored.ledgerAndIssues).toBe(false)
     expect(stored.updatedAtUnixMs).toBe(version)
     expect(nameInput().value).toBe("circus-web")
 
     fireEvent.click(ledgerSwitch())
     await advance(UPDATE_MS + 50)
-    expect(requests.at(-1)).toEqual({ projectId: "circus", ledgerEnabled: true })
+    expect(requests.at(-1)).toEqual({ projectId: "circus", ledgerAndIssues: true })
     expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
-    expect(stored.ledgerEnabled).toBe(true)
+    expect(stored.ledgerAndIssues).toBe(true)
   })
 
   it("is never guarded by the version the form was loaded from", async () => {
@@ -1006,7 +1006,7 @@ describe("the Ledger switch", () => {
     await settle(backend.client.projects.updateProject({ projectId: "circus", name: "circus-ng" }))
     fireEvent.click(ledgerSwitch())
     await advance(UPDATE_MS + 50)
-    expect(requests.at(-1)).toEqual({ projectId: "circus", ledgerEnabled: false })
+    expect(requests.at(-1)).toEqual({ projectId: "circus", ledgerAndIssues: false })
     expect(screen.queryByRole("alert")).toBeNull()
     expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
   })
@@ -1040,7 +1040,7 @@ describe("the Ledger switch", () => {
   it("names what failed when turning it on, in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     const state = seedState()
-    state.projects.find((p) => p.projectId === "toolbox")!.ledgerEnabled = false
+    state.projects.find((p) => p.projectId === "toolbox")!.ledgerAndIssues = false
     const { wrapClient } = recordUpdates([new ApiError("unavailable", "down")])
     await renderSettings("toolbox", state, wrapClient)
     expect(screen.getByText("记录决策，供会话读取和补充。更改只对新会话生效。")).toBeTruthy()

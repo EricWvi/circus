@@ -13,6 +13,9 @@ import (
 // /fake issue takes an IssueRequest as JSON and records the IssueReply as
 // the turn result. Like the agent requests, it uses the session's live lease.
 func (s *session) scriptIssue(t *turn, arg string) error {
+	if !s.issues {
+		return s.stream(t, "Issue tools are unavailable in this session.", s.w.opts.StreamDelay, plainText)
+	}
 	request := &pb.IssueRequest{}
 	if err := protojson.Unmarshal([]byte(arg), request); err != nil {
 		return fmt.Errorf("decode issue request: %w", err)

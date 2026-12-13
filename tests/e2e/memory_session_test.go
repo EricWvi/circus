@@ -30,7 +30,7 @@ func openSnapshotSession(t *testing.T, h *harness, ctx context.Context, browser 
 	t.Helper()
 	sessions := circusv1connect.NewSessionServiceClient(browser, h.base)
 	session := createSessionWhenModelReported(t, ctx, sessions, &pb.CreateSessionRequest{
-		ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig(),
+		ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig(), Orchestrator: true,
 	})
 	return &sessionLedgerHarness{t: t, h: h, ctx: ctx, sessions: sessions,
 		ledger: circusv1connect.NewLedgerServiceClient(browser, h.base), id: session.GetSessionId()}
@@ -127,7 +127,7 @@ func TestSessionProjectMemory(t *testing.T) {
 	settings := func(ledger, autoMemory bool) {
 		t.Helper()
 		_, err := projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{
-			ProjectId: project, LedgerEnabled: &ledger, AutoMemory: &autoMemory,
+			ProjectId: project, LedgerAndIssues: &ledger, AutoMemory: &autoMemory,
 		}))
 		must(t, err)
 	}
@@ -342,7 +342,7 @@ func TestRemoteAgentProjectMemory(t *testing.T) {
 			}))
 			must(t, err)
 			id := project.Msg.GetProject().GetProjectId()
-			setLedgerEnabled(t, t.Context(), projects, id, true)
+			setLedgerAndIssues(t, t.Context(), projects, id, true)
 			main := openSnapshotSession(t, h, t.Context(), browser, id)
 			dir := main.checkSnapshots(root, true, true)
 			const indexBody = "Run the project's shared test command."

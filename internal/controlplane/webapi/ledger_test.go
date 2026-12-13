@@ -33,7 +33,7 @@ func createLedgerProject(t *testing.T, owner *client) string {
 func setProjectLedger(t *testing.T, owner *client, id string, enabled bool) {
 	t.Helper()
 	_, err := owner.projects.UpdateProject(t.Context(), connect.NewRequest(&circusv1.UpdateProjectRequest{
-		ProjectId: id, LedgerEnabled: &enabled,
+		ProjectId: id, LedgerAndIssues: &enabled,
 	}))
 	if err != nil {
 		t.Fatal(err)

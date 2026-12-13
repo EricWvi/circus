@@ -1,6 +1,7 @@
 package webapi_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -364,4 +365,67 @@ func TestMergeSessionLedgerRefusesMemoryIDBeforeCollection(t *testing.T) {
 			t.Fatalf("merge refused with %s: %v", got, err)
 		}
 	}
+}
+
+func TestCreateSessionCapturesOrchestratorAndIssues(t *testing.T) {
+	h, owner := newHarness(t, withWorkers, withSnapshots)
+	h.addSessionCatalog(t)
+	ctx := t.Context()
+	h.device(t, "d1", "box", "linux")
+	p := owner.mustCreate(t, "Project", loc("box", "/work"))
+	first := &circusv1.CreateSessionRequest{
+		ProjectId: p.ProjectId, ClientRequestId: "first", Config: &circusv1.SessionConfig{Model: testModel}, Orchestrator: true,
+	}
+	create := func(req *circusv1.CreateSessionRequest, issues bool) *circusv1.Session {
+		t.Helper()
+		resp, err := owner.sessions.CreateSession(ctx, connect.NewRequest(req))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := resp.Msg.GetSession()
+		got, err := h.st.GetSession(ctx, s.GetSessionId(), h.clock.Load())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Issues != issues || got.Orchestrator != req.Orchestrator || s.GetOrchestrator() != req.Orchestrator ||
+			(s.GetLedger() != nil) != issues {
+			t.Fatalf("stored session: issues=%t orchestrator=%t, Web session=%v, want issues=%t orchestrator=%t",
+				got.Issues, got.Orchestrator, s, issues, req.Orchestrator)
+		}
+		return s
+	}
+	off := create(first, false)
+	setProjectLedger(t, owner, p.ProjectId, true)
+	onRequest := &circusv1.CreateSessionRequest{
+		ProjectId: p.ProjectId, ClientRequestId: "second", Config: &circusv1.SessionConfig{Model: testModel},
+	}
+	on := create(onRequest, true)
+	if got := create(first, false); got.GetSessionId() != off.GetSessionId() {
+		t.Fatalf("first session replayed as %s, want %s", got.GetSessionId(), off.GetSessionId())
+	}
+	setProjectLedger(t, owner, p.ProjectId, false)
+	if got := create(onRequest, true); got.GetSessionId() != on.GetSessionId() {
+		t.Fatalf("second session replayed as %s, want %s", got.GetSessionId(), on.GetSessionId())
+	}
+	parent, err := h.st.GetSession(ctx, on.GetSessionId(), h.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := store.Session{
+		ID: "child", Name: "child", ClaudeSessionID: "cli-child", Agent: parent.Agent,
+		UserID: parent.UserID, ProjectID: parent.ProjectID, ParentSessionID: parent.ID,
+		DeviceID: parent.DeviceID, CreatedAt: h.clock.Load(), Model: parent.Model,
+		AgentInfo: store.AgentInfo{Preparing: true}, Orchestrator: true,
+	}
+	if _, err := h.st.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("create orchestrator agent: %v, want invalid", err)
+	}
+	child.Orchestrator = false
+	created, err := h.st.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
+	if err != nil || !created.Session.Issues || created.Session.Orchestrator {
+		t.Fatalf("child did not inherit issue tools from its main session: %+v, %v", created.Session, err)
+	}
+	first.Orchestrator = false
+	_, err = owner.sessions.CreateSession(ctx, connect.NewRequest(first))
+	wantCode(t, err, connect.CodeAlreadyExists)
 }

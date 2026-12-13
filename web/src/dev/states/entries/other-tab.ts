@@ -55,7 +55,7 @@ export const createElsewhere = (p: Play, name: string) =>
       repoUrl: "",
       locations: [],
       lastUsedLocation: 0,
-      ledgerEnabled: false,
+      ledgerAndIssues: false,
       createdAtUnixMs: at,
       updatedAtUnixMs: at,
     })

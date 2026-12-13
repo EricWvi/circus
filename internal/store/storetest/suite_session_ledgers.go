@@ -850,7 +850,7 @@ func testAutoMemorySetting(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "setting-only timestamp", got.UpdatedAt, p.UpdatedAt)
 	mustEqual(t, "explicitly disabled", got.AutoMemoryEnabled(), false)
-	got, err = s.UpdateProject(ctx, p.UserID, p.ID, store.ProjectPatch{LedgerEnabled: new(true), UpdatedAt: t0 + 2})
+	got, err = s.UpdateProject(ctx, p.UserID, p.ID, store.ProjectPatch{LedgerAndIssues: new(true), UpdatedAt: t0 + 2})
 	must(t, err)
 	mustEqual(t, "Ledger enable leaves auto memory disabled", got.AutoMemoryEnabled(), false)
 }

@@ -220,7 +220,7 @@ test("keeps local memory context fixed for the lease under its own keys", async 
   expect(memory[0][1].value).toContain(h.root);
   expect(memory.map(([, { value }]) => value).join("").split("\n\n").at(-1)).toBe(index.split("\n").slice(0, 200).join("\n"));
   expect(Object.fromEntries(entries.filter(([key]) => !key.startsWith("circus_memory_")))).toEqual(codexInstructions([
-    ledgerPrompt(lease.ledgerPath, true), agentLibraryPrompt, identityPrompt(lease.identity!),
+    ledgerPrompt(lease.ledgerPath, true), agentLibraryPrompt, identityPrompt(lease.identity!, lease),
   ]));
   await h.finish();
   await waitFor(() => h.ended.length === 1, "first turn ended");
@@ -1705,4 +1705,36 @@ test.for([false, true])("routes agent tools and Library uploads over Codex MCP, 
     expect(h.link.ops("consumeGrant").at(-1)?.toolUseId).toBe(fallback);
     expect(h.log.lines).toContainEqual(expect.objectContaining({ message: expect.stringContaining("lacked an MCP call ID") }));
   }
+});
+
+test.for([
+  { agent: false, orchestrator: true, issues: true },
+  { agent: false, orchestrator: true, issues: false },
+  { agent: false, orchestrator: false, issues: true },
+  { agent: false, orchestrator: false, issues: false },
+  { agent: true, orchestrator: false, issues: true },
+  { agent: true, orchestrator: false, issues: false },
+])("Codex MCP follows the lease $agent/$orchestrator/$issues", async ({ agent, orchestrator, issues }, t) => {
+  const h = new Harness(t, undefined, "", {
+    agentLink: { async agent() { throw new Error("unexpected agent request"); } },
+    issueLink: { async issue() { throw new Error("unexpected issue request"); } },
+  });
+  const { lease } = h.link;
+  if (!agent) lease.identity!.parentSessionName = "";
+  Object.assign(lease, { orchestrator, issues });
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+
+  const { url, http_headers: { Authorization } } = h.messages("thread/start")[0].params.config["mcp_servers.circus"];
+  const client = await mcpClient(t, url, Authorization);
+  const { tools } = await client.listTools();
+  const expected = [
+    "library_list", "library_read",
+    ...(!agent ? ["library_upload", "team", "session_read", "session_send"] : []),
+    ...(orchestrator ? ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "agent_list", "usage"] : []),
+    ...(issues ? ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
+      "issue_read", "issue_comments", "issue_updates", "issue_brief", "issue_search"] : []),
+  ];
+  expect(tools.map(({ name }) => name).sort()).toEqual(expected.sort());
 });

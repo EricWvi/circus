@@ -42,6 +42,10 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程设备说明、项目指令、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
+每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
+
+Claude Code 根据已挂载的工具组设置 `allowedTools` 和相应的子代理 hook 匹配规则。
+
 circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。
 
 CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是另一套更小的上下文：远程模式下的设备说明和项目指令，别的都没有。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。

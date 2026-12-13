@@ -253,7 +253,7 @@ export class CodexSessionRunner {
       ending: () => this.#core.ending,
     });
     this.#prompt = {
-      agent: this.#core.isAgent, identity: lease.identity,
+      agent: this.#core.isAgent, identity: lease.identity, orchestrator: this.#core.orchestrator, issues: this.#core.issues,
       ledger: { path: lease.ledgerPath, readOnly: lease.snapshotPathsReadOnly },
     };
   }

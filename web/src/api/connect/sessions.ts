@@ -144,6 +144,7 @@ export function toSummary(session: ProtoSession): SessionSummary {
   const serverState = states[session.state] ?? "unspecified"
   return {
     sessionId: session.sessionId,
+    orchestrator: session.orchestrator,
     projectId: session.projectId,
     title: session.title,
     serverState,
@@ -275,6 +276,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           projectId: req.projectId,
           locationIndex: req.locationIndex,
           clientRequestId: req.clientRequestId,
+          orchestrator: true,
           // The agent is left unspecified: the server derives it from the model.
           config: {
             model: req.model,

@@ -87,7 +87,7 @@ export interface MockProject {
   locations: MockLocation[]
   lastUsedLocation: number
   /** The project keeps a Ledger: on for the demo projects, off for new ones. */
-  ledgerEnabled: boolean
+  ledgerAndIssues: boolean
   /** Auto memory; unset means on, as for new projects. Off for the demo `palace`. */
   autoMemory?: boolean
   createdAtUnixMs: number
@@ -256,7 +256,7 @@ export function seedState(now: number = Date.now()): MockState {
       name: p.name,
       locations: p.locations.map((l) => ({ ...l, deviceId: `device-${l.device}` })),
       lastUsedLocation: Math.max(0, lastUsed),
-      ledgerEnabled: true,
+      ledgerAndIssues: true,
       ...(p.id === "palace" ? { autoMemory: false } : {}),
       repoUrl: "",
       ...(p.id === "circus" ? { setupScript: CIRCUS_SETUP_SCRIPT } : {}),

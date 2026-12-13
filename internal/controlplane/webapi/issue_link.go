@@ -80,11 +80,15 @@ func issueCaller(ctx context.Context, tx store.Ops, f store.Fence, userID string
 	if caller.Deleting {
 		return caller, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, "the calling session is being deleted"}
 	}
-	if _, err := tx.GetProject(ctx, userID, caller.ProjectID); err != nil {
+	project, err := tx.GetProject(ctx, userID, caller.ProjectID)
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return caller, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, "the project is being deleted"}
 		}
 		return caller, err
+	}
+	if !project.LedgerAndIssues {
+		return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "Issues are off for this project."}
 	}
 	switch req.GetOp().(type) {
 	case *pb.IssueRequest_Create_, *pb.IssueRequest_Update_, *pb.IssueRequest_Close_, *pb.IssueRequest_Reopen_, *pb.IssueRequest_Brief_:
@@ -95,6 +99,9 @@ func issueCaller(ctx context.Context, tx store.Ops, f store.Fence, userID string
 		if caller.ParentSessionID == "" {
 			return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "issue_updates is for agents; use issue_brief"}
 		}
+	}
+	if req.GetCreate() != nil {
+		return caller, requireIssueTools(caller)
 	}
 	return caller, nil
 }

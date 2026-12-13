@@ -28,6 +28,8 @@ export const worktreeOf = (cwd: string, name: string) => `${cwd}/.circus/worktre
 export function blank(id: string, place: TeamPlace, at: number, fields: Partial<MockSession>): MockSession {
   return {
     sessionId: id,
+    orchestrator: true,
+    issues: true,
     projectId: place.projectId,
     title: "",
     device: place.device,

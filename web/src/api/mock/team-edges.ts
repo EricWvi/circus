@@ -204,6 +204,7 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
   const session = blank(agent.id, place, at, {
     name: agent.name,
     parentSessionId: TEAM_CALLS_ID,
+    orchestrator: false,
     agentInfo: agentInfoOf(agent, place.cwd),
     model: agent.model,
     effort: "",

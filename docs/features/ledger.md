@@ -233,7 +233,16 @@ See [Memory](#memory) for the worst cases at these bounds.
 
 ## Session snapshots
 
-A main session created while its project's Ledger setting is on gets a
+The project's **Ledger and issues** switch (`ledger_and_issues`) starts off
+for new projects. Each main session captures it at creation. Agents inherit
+their main session's value. Sessions created with the switch on receive
+issue tools and issue instructions. Turning it off preserves Ledger and
+issue data and the tools and snapshots of existing sessions. While off, issue
+tools and browser issue reads reject requests. Project Ledger reads and
+Ledger changeset operations also reject requests. Auto memory has its own
+switch.
+
+A main session created while **Ledger and issues** is on gets a
 copy at `<work_root>/.circus/<session_name>/ledger/` on its device.
 `work_root` is the session's absolute start directory and `session_name`
 is its immutable name. The control plane stores both and the device
@@ -423,11 +432,18 @@ The decision ledger snapshot is at `/project/.circus/main/ledger`, in the main s
 The directory is read-only for this session. Start with `INDEX.md`. Put proposed Ledger decisions in your reply or an issue comment for the main session.
 ```
 
-The write guard's denial reason, shared with project memory
-(`worker/src/runner/snapshots.ts`):
+The write guard gets its denial reason from `worker/src/prompts/`. The
+Ledger and project memory share this wording when the session has issue tools.
 
 ```
 The directory is read-only for this session. Put proposed Ledger decisions or memories in your reply or an issue comment for the main session.
+```
+
+When a session has only a read-only memory snapshot because **Ledger and
+issues** was off at creation, the write guard uses this wording.
+
+```
+The directory is read-only for this session. Put proposed memories in your reply for the main session.
 ```
 
 ### Notes
@@ -519,7 +535,7 @@ case folding. Files retain their original UTF-8 bytes. `MEMORY.md` can be
 added, edited or removed like any other file.
 
 **Auto memory** in project settings defaults to on and is independent of
-**Ledger**. Main sessions created with it on get a snapshot at
+**Ledger and issues**. Main sessions created with it on get a snapshot at
 `<work_root>/.circus/<session_name>/memory/`. The daemon ensures
 `.circus/.gitignore` ignores the generated directories. Preparation
 starts from the memory main line's head, or an empty tree before the
@@ -558,7 +574,7 @@ conflict reads, merge and discard. The **Memory** page at
 It shows first-parent history and links to the originating session when
 available. `MemoryService` retains the session ID after deletion and
 returns an empty name. A history page token pins its first-parent traversal.
-The page remains available with Auto memory or Ledger turned off.
+The page remains available with either Auto memory or Ledger and issues turned off.
 
 `ListOpenMemoryChangesets` returns up to 64 open changesets for project
 readers, newest opened first and with ties ordered by changeset ID.

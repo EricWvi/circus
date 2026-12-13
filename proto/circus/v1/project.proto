@@ -80,14 +80,15 @@ message Project {
   string repo_url = 7;
   reserved 8;
   reserved "default_provider_id";
-  // Off for new projects. When on, main sessions created in the project
-  // get a Ledger snapshot and the Ledger prompt once the snapshot is
-  // ready. Changes to this setting apply to subsequently created sessions.
-  // Turning it off keeps the Ledger's data and existing session snapshots.
+  // Off for new projects. Main sessions capture this at creation for their
+  // Ledger snapshot and issue tools. Agents inherit their parent's setting.
+  // Turning it off keeps both kinds of data and existing snapshots and
+  // tools, but blocks issue operations (browser reads fail with
+  // FAILED_PRECONDITION, "issues are off for this project").
   // While off, project-level Ledger reads and LedgerChangesetService calls
   // for Ledger fail with FAILED_PRECONDITION ("the Ledger is off for this
   // project"). Project.auto_memory governs memory independently.
-  bool ledger_enabled = 9;
+  bool ledger_and_issues = 9;
   // Agent setup script (D131), empty for none; at most 16 KiB of valid
   // UTF-8 without NUL. When a main session creates an agent in a git
   // repository, the agent's device runs it in the agent's new worktree
@@ -147,16 +148,16 @@ message UpdateProjectRequest {
   optional uint32 last_used_location = 4;
   // Replaces the repository URL when set; "" clears it.
   optional string repo_url = 5;
-  // Turns the project's Ledger on or off when set (see
-  // Project.ledger_enabled). Like last_used_location, it is not guarded by
+  // Sets the Ledger and issues switch captured at session creation (see
+  // Project.ledger_and_issues). Like last_used_location, it is not guarded by
   // expected_updated_at_unix_ms and does not move updated_at_unix_ms.
-  optional bool ledger_enabled = 8;
+  optional bool ledger_and_issues = 8;
   // Replaces Project.setup_script when set; "" clears it. Guarded by
   // expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
   // locations and repo_url do.
   optional string setup_script = 9;
   // Only the project owner may set this. Omission leaves the setting
-  // unchanged. Like ledger_enabled, this is not guarded by
+  // unchanged. Like ledger_and_issues, this is not guarded by
   // expected_updated_at_unix_ms and does not move updated_at_unix_ms.
   optional bool auto_memory = 10;
   reserved 7;

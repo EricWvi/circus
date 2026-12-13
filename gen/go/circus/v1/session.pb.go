@@ -1223,7 +1223,7 @@ type Session struct {
 	// live KIND_WORKER events.
 	WorkerDisconnectedAtUnixMs int64 `protobuf:"varint,17,opt,name=worker_disconnected_at_unix_ms,json=workerDisconnectedAtUnixMs,proto3" json:"worker_disconnected_at_unix_ms,omitempty"`
 	// The Ledger snapshot status for a main session created while
-	// Project.ledger_enabled was on. Unset for an agent or a main session
+	// Project.ledger_and_issues was on. Unset for an agent or a main session
 	// without a Ledger snapshot. The session page shows the Ledger drawer
 	// when this status is set. LedgerService.GetSessionLedger has its changes.
 	// While it is PENDING or PREPARING the session runs no turn, as for the
@@ -1306,7 +1306,10 @@ type Session struct {
 	//   - it has no agent tools itself (no nesting).
 	ParentSessionId string `protobuf:"bytes,26,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
 	// Set only for an agent.
-	Agent         *AgentInfo `protobuf:"bytes,27,opt,name=agent,proto3" json:"agent,omitempty"`
+	Agent *AgentInfo `protobuf:"bytes,27,opt,name=agent,proto3" json:"agent,omitempty"`
+	// Fixed at creation. Only a main session can be an orchestrator.
+	// Enables the agent tools and agent prompt.
+	Orchestrator  bool `protobuf:"varint,30,opt,name=orchestrator,proto3" json:"orchestrator,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1528,6 +1531,13 @@ func (x *Session) GetAgent() *AgentInfo {
 		return x.Agent
 	}
 	return nil
+}
+
+func (x *Session) GetOrchestrator() bool {
+	if x != nil {
+		return x.Orchestrator
+	}
+	return false
 }
 
 // AgentInfo is what an agent session has beyond a session (D131).
@@ -1939,12 +1949,16 @@ type CreateSessionRequest struct {
 	// makes retries safe. Repeating (project_id, client_request_id) returns
 	// the session the first request created, without checking the device or
 	// the session cap again, as long as the request also repeats
-	// location_index, pinned_worker_id and config (ALREADY_EXISTS otherwise).
+	// location_index, pinned_worker_id, config and orchestrator
+	// (ALREADY_EXISTS otherwise).
 	// The key is forgotten when its session is deleted.
 	// The control plane generates the session's name (Session.name).
 	ClientRequestId string `protobuf:"bytes,5,opt,name=client_request_id,json=clientRequestId,proto3" json:"client_request_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Fixed at creation. Only a main session can be an orchestrator.
+	// Enables the agent tools and agent prompt.
+	Orchestrator  bool `protobuf:"varint,7,opt,name=orchestrator,proto3" json:"orchestrator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateSessionRequest) Reset() {
@@ -2010,6 +2024,13 @@ func (x *CreateSessionRequest) GetClientRequestId() string {
 		return x.ClientRequestId
 	}
 	return ""
+}
+
+func (x *CreateSessionRequest) GetOrchestrator() bool {
+	if x != nil {
+		return x.Orchestrator
+	}
+	return false
 }
 
 type CreateSessionResponse struct {
@@ -3678,8 +3699,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x05local\x18\x05 \x01(\bR\x05local\x12*\n" +
 	"\x05agent\x18\x06 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x16\n" +
 	"\x06effort\x18\a \x01(\tR\x06effort\x12\x12\n" +
-	"\x04fast\x18\b \x01(\bR\x04fast\"\xe3\n" +
-	"\n" +
+	"\x04fast\x18\b \x01(\bR\x04fast\"\x87\v\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -3711,7 +3731,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x05cache\x18\x18 \x01(\v2\x17.circus.v1.SessionCacheR\x05cache\x12\x12\n" +
 	"\x04name\x18\x19 \x01(\tR\x04name\x12*\n" +
 	"\x11parent_session_id\x18\x1a \x01(\tR\x0fparentSessionId\x12*\n" +
-	"\x05agent\x18\x1b \x01(\v2\x14.circus.v1.AgentInfoR\x05agent\"\x8f\x01\n" +
+	"\x05agent\x18\x1b \x01(\v2\x14.circus.v1.AgentInfoR\x05agent\x12\"\n" +
+	"\forchestrator\x18\x1e \x01(\bR\forchestrator\"\x8f\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3792,14 +3813,15 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fKIND_CODEX_ITEM\x10\x1c\x12\x14\n" +
 	"\x10KIND_CODEX_DELTA\x10\x1d\x12\x14\n" +
 	"\x10KIND_CODEX_ERROR\x10\x1e\x12\x15\n" +
-	"\x11KIND_CODEX_REVIEW\x10\x1f\"\xa9\x02\n" +
+	"\x11KIND_CODEX_REVIEW\x10\x1f\"\xcd\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12*\n" +
 	"\x0elocation_index\x18\x04 \x01(\rH\x01R\rlocationIndex\x88\x01\x01\x12*\n" +
-	"\x11client_request_id\x18\x05 \x01(\tR\x0fclientRequestIdB\x13\n" +
+	"\x11client_request_id\x18\x05 \x01(\tR\x0fclientRequestId\x12\"\n" +
+	"\forchestrator\x18\a \x01(\bR\forchestratorB\x13\n" +
 	"\x11_pinned_worker_idB\x11\n" +
 	"\x0f_location_indexJ\x04\b\x06\x10\aR\vprovider_id\"E\n" +
 	"\x15CreateSessionResponse\x12,\n" +

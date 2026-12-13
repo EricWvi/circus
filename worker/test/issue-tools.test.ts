@@ -24,7 +24,7 @@ const ok = { case: "ok", value: {} } as const;
 const content = (text: string) => [{ type: "text", text }];
 
 async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/work", onFenced?: () => void) {
-  const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, undefined, { link, cwd, onFenced });
+  const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced });
   const [consumer, provider] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "worker-test", version: "1" });
   await mountClaudeTools(tools.definitions).instance.connect(provider);

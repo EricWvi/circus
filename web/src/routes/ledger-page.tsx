@@ -31,7 +31,7 @@ export function LedgerPage() {
   if (!projects.data) return <BarePage />
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project) return <Navigate to="/" replace />
-  if (!project.ledgerEnabled) return <LedgerOff project={project} />
+  if (!project.ledgerAndIssues) return <LedgerOff project={project} />
   return (
     <LedgerProjectContext.Provider value={project.projectId}>
       <LedgerHome key={project.projectId} project={project} />

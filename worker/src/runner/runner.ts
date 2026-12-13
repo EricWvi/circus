@@ -22,7 +22,7 @@ import {
   type SessionState_Call, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
-import { agentToolNames } from "../agent-tools.js";
+import { agentToolNames, collaborationToolNames } from "../agent-tools.js";
 import { issueToolNames } from "../issue-tools.js";
 import type { AgentLink, IssueLink } from "../link/index.js";
 import { LibraryClient } from "../library/client.js";
@@ -64,12 +64,13 @@ import { RetainedBudget, TRANSCRIPT_REPAIR_ATTEMPTS, TranscriptLostError, Transc
 import { TurnReporter, type ReportedTurn } from "./turns.js";
 import { isResult, triage } from "./triage.js";
 import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, isReadOnlyMutation, isReadOnlySubagent, keepaliveDeviceServer,
-  nativeDeviceTool, readOnlyAgentMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
+  nativeDeviceTool, readOnlyAgentMatcher, readOnlyCollaborationMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
 import { memoryIndexText, readLocalMemoryIndex } from "./memory.js";
 import { loadDeviceContext, ProjectContextError } from "./project-context.js";
 import { remoteEnvironment } from "./remote-launch.js";
 import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
-import { expandToolHome, inDirectory, inLocalSnapshot, snapshotDenial, snapshotWritePath, snapshotWriteTools } from "./snapshots.js";
+import { snapshotDenial } from "../prompts/index.js";
+import { expandToolHome, inDirectory, inLocalSnapshot, snapshotWritePath, snapshotWriteTools } from "./snapshots.js";
 
 export type QueryFactory = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -466,7 +467,7 @@ export class SessionRunner {
           this.#remoteCwd = launch.cwd;
         }
       }
-      const agentLink: AgentLink | undefined = !this.#core.isAgent && this.deps.agentLink
+      const agentLink: AgentLink | undefined = this.#core.mountsCollaboration
         ? { async agent() { throw new Error("Keepalive does not run agent tools."); } } : undefined;
       const issueLink: IssueLink = { async issue() { throw new Error("Keepalive does not run issue tools."); } };
       return {
@@ -474,8 +475,9 @@ export class SessionRunner {
         options: {
           ...withMemory(launch, env, { path, readOnly, index, onDevice: remote }), env,
           mcpServers: {
-            circus: mountClaudeTools(new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink, undefined,
-              this.deps.issueLink ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).definitions),
+            circus: mountClaudeTools(new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined,
+              agentLink ? { link: agentLink, orchestrator: this.#core.orchestrator, issues: this.#core.issues } : undefined,
+              this.#core.mountsIssueTools ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).definitions),
             ...(remote ? { device: keepaliveDeviceServer() } : {}),
           },
           // Keep the callback and tool surface of the main CLI. A fork has
@@ -1033,8 +1035,9 @@ export class SessionRunner {
         hookSpecificOutput: { hookEventName: "SubagentStart" as const, additionalContext: subagentContext },
       })] }] } : {}), PreToolUse: [
         { hooks: [hook], onFailure: "block" },
-        ...(this.deps.issueLink ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-        ...(!this.#core.isAgent && this.deps.agentLink ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        ...(this.#core.mountsIssueTools ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        ...(this.#core.mountsAgentTools ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        ...(this.#core.mountsCollaboration ? [{ matcher: readOnlyCollaborationMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
       ] },
       // With canUseTool, a call the permission mode asks about reaches the
@@ -1075,14 +1078,16 @@ export class SessionRunner {
       cwd: this.#remoteCwd ?? (this.#cwd || undefined),
       settingSources: [], strictMcpConfig: true,
       systemPrompt: claudeSystemPrompt({
-        agent: this.#core.isAgent, device: this.#remotePrompt, projectInstructions: instructions, identity: this.#identity,
+        agent: this.#core.isAgent, orchestrator: this.#core.orchestrator, issues: this.#core.issues,
+        device: this.#remotePrompt, projectInstructions: instructions, identity: this.#identity,
         ledger: { path: this.#ledgerPath, readOnly: this.#snapshotsReadOnly },
       }),
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases } : {}),
       allowedTools: [
         ...READ_TOOLS,
-        ...(!this.#core.isAgent && this.deps.agentLink ? agentToolNames : []),
-        ...(this.deps.issueLink ? issueToolNames : []),
+        ...(this.#core.mountsAgentTools ? agentToolNames : []),
+        ...(this.#core.mountsCollaboration ? collaborationToolNames : []),
+        ...(this.#core.mountsIssueTools ? issueToolNames : []),
       ],
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
@@ -2226,12 +2231,12 @@ export class SessionRunner {
         const cwd = this.#deviceTools?.cwd ?? input.cwd;
         if (!path || !posix.isAbsolute(cwd) || cwd.includes("\0") ||
           writeSnapshots.some((root) => !posix.isAbsolute(root) || root.includes("\0"))) {
-          reason = snapshotDenial;
+          reason = snapshotDenial(this.#core.issues);
         } else {
           const home = this.#deviceTools ? this.#deviceTools.home : homedir();
           const target = posix.resolve(cwd, expandToolHome(path, home));
           if (writeSnapshots.some((root) => inDirectory(root, target)) ||
-            (!device && await inLocalSnapshot(target, writeSnapshots)) || signal.aborted) reason = snapshotDenial;
+            (!device && await inLocalSnapshot(target, writeSnapshots)) || signal.aborted) reason = snapshotDenial(this.#core.issues);
         }
       }
       if (reason) {
@@ -2239,8 +2244,9 @@ export class SessionRunner {
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
       }
     }
-    if ((this.deps.issueLink && isReadOnlyMutation(input, "issue")) ||
-      (!this.#core.isAgent && this.deps.agentLink && isReadOnlyMutation(input, "agent"))) return {};
+    if ((this.#core.mountsIssueTools && isReadOnlyMutation(input, "issue")) ||
+      (this.#core.mountsAgentTools && isReadOnlyMutation(input, "agent")) ||
+      (this.#core.mountsCollaboration && isReadOnlyMutation(input, "collaboration"))) return {};
     if (!signal.aborted && this.#snapshotsReadOnly && device?.allowSnapshotRead(input.tool_use_id, input.tool_name, input.tool_input, readSnapshots)) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow",
         permissionDecisionReason: "The session is allowed to read this snapshot." } };

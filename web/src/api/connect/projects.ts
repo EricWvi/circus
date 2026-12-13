@@ -29,7 +29,7 @@ export function toProject(project: ProtoProject | undefined, rpc: string): Proje
       ...(l.workspace ? { workspace: toWorkspace(l.workspace) } : {}),
     })),
     lastUsedLocation: project.lastUsedLocation,
-    ledgerEnabled: project.ledgerEnabled,
+    ledgerAndIssues: project.ledgerAndIssues,
     // Unset means on.
     autoMemory: project.autoMemory ?? true,
     setupScript: project.setupScript,
@@ -72,7 +72,7 @@ export function createConnectProjects(transport: Transport): ProjectService {
           name: req.name,
           repoUrl: req.repoUrl,
           lastUsedLocation: req.lastUsedLocation,
-          ledgerEnabled: req.ledgerEnabled,
+          ledgerAndIssues: req.ledgerAndIssues,
           autoMemory: req.autoMemory,
           setupScript: req.setupScript,
           locations: req.locations && { locations: toProtoLocations(req.locations) },

@@ -36,9 +36,12 @@ const descriptions = {
     "The scheduler picks providers.",
 };
 
-export const agentToolNames = Object.keys(descriptions).map((name) => `mcp__circus__${name}`);
-export const agentWriteTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_send"]
-  .map((name) => `mcp__circus__${name}`);
+const collaborationNames = ["session_read", "session_send", "team"];
+const mcpName = (name: string) => `mcp__circus__${name}`;
+export const agentToolNames = Object.keys(descriptions).filter((name) => !collaborationNames.includes(name)).map(mcpName);
+export const collaborationToolNames = collaborationNames.map(mcpName);
+export const agentWriteTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown"].map(mcpName);
+export const collaborationWriteTools = [mcpName("session_send")];
 
 const target = { name: sessionName.describe("Name of one of your agents.") };
 const message = z.string().min(1).refine((value) => Buffer.byteLength(value) <= AGENT_TEXT_BYTES, "Use at most 256 KiB of UTF-8 text.");
@@ -98,9 +101,9 @@ function agentErrorText(op: AgentOp, signal: AbortSignal, error: unknown): strin
   return error instanceof Error ? error.message : "The request failed.";
 }
 
-export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, callSignal: (signal?: AbortSignal) => AbortSignal,
+export function agentCaller(link: AgentLink, sessionId: string, epoch: bigint, callSignal: (signal?: AbortSignal) => AbortSignal,
   onFenced?: () => void) {
-  async function call<K extends Success>(cancellation: AbortSignal | undefined, op: AgentOp, expected: K,
+  return async function call<K extends Success>(cancellation: AbortSignal | undefined, op: AgentOp, expected: K,
     format: (value: Results[K]) => string): Promise<CallToolResult> {
     const signal = callSignal(cancellation);
     try {
@@ -116,8 +119,12 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
     } catch (error) {
       return failed(agentErrorText(op, signal, error));
     }
-  }
+  };
+}
 
+type AgentCaller = ReturnType<typeof agentCaller>;
+
+export function agentTools(call: AgentCaller, issues: boolean) {
   return [
     tool("agent_create", descriptions.agent_create, {
       name: sessionName.describe("A project-wide unique name, up to 48 characters. Use lowercase letters, digits and single hyphens between words."),
@@ -131,9 +138,9 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       base: z.string().refine((value) => Buffer.byteLength(value) <= 256 && !value.startsWith("-") && !value.includes("\0"),
         "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
         .describe("Git commit-ish for the worktree. Omit to start at HEAD of your worktree."),
-      issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant."),
+      ...(issues ? { issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant.") } : {}),
     }, async ({ name, prompt, model, fast, effort, base, issue }, signal) => {
-      const number = issue === undefined ? 0n : parseIssueNumber(issue);
+      const number = typeof issue === "number" || typeof issue === "string" ? parseIssueNumber(issue) : 0n;
       const firstMessage = number
         ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
         : prompt;
@@ -163,25 +170,6 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
     tool("agent_shutdown", descriptions.agent_shutdown, target, ({ name }, signal) => call(signal, {
       case: "shutdown", value: create(AgentRequest_ShutdownSchema, { name }),
     }, "ok", () => `${name} shut down.`)),
-    tool("session_read", descriptions.session_read, {
-      name: sessionName.describe("Name of the session or agent in this project."),
-      turn: z.number().int().nonnegative().optional().describe("1-based turn number. Omit or use 0 for the latest turn."),
-      page_token: z.string().optional().describe("Next page token from the same turn. Use its returned turn number to continue reading."),
-    }, ({ name, turn, page_token }, signal) => call(signal, {
-      case: "read", value: create(AgentRequest_ReadSchema, { name, turn: BigInt(turn ?? 0), pageToken: page_token }),
-    }, "transcript", ({ turn, turns, text, nextPageToken }) =>
-      `Session ${name}, turn ${turn} of ${turns}${nextPageToken ? ` (next page token: ${nextPageToken})` : ""}\n\n${text}`), readOnly),
-    tool("session_send", descriptions.session_send, {
-      name: sessionName.describe("Name of another main session in this project."),
-      message: message.refine((value) => value.isWellFormed(), "Use valid UTF-8 text.").describe("Message for that session."),
-    }, ({ name, message }, signal) => call(signal, {
-      case: "sendPeer", value: create(AgentRequest_SendPeerSchema, { name, text: message }),
-    }, "peerSent", renderPeerSent)),
-    tool("team", descriptions.team, {
-      include_archived: z.boolean().optional().describe("Include archived main sessions. The caller is always included."),
-    }, ({ include_archived }, signal) => call(signal, {
-      case: "team", value: create(AgentRequest_TeamSchema, { includeArchived: include_archived }),
-    }, "team", renderTeam), readOnly),
     tool("agent_list", descriptions.agent_list, {}, (_input, signal) => call(signal, {
       case: "list", value: create(AgentRequest_ListSchema),
     }, "agents", ({ agents }) => agents.length === 0 ? "No agents." : table(
@@ -213,6 +201,30 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
         return fields.join(" · ");
       }).join("\n");
     }), readOnly),
+  ];
+}
+
+export function collaborationTools(call: AgentCaller) {
+  return [
+    tool("session_read", descriptions.session_read, {
+      name: sessionName.describe("Name of the session or agent in this project."),
+      turn: z.number().int().nonnegative().optional().describe("1-based turn number. Omit or use 0 for the latest turn."),
+      page_token: z.string().optional().describe("Next page token from the same turn. Use its returned turn number to continue reading."),
+    }, ({ name, turn, page_token }, signal) => call(signal, {
+      case: "read", value: create(AgentRequest_ReadSchema, { name, turn: BigInt(turn ?? 0), pageToken: page_token }),
+    }, "transcript", ({ turn, turns, text, nextPageToken }) =>
+      `Session ${name}, turn ${turn} of ${turns}${nextPageToken ? ` (next page token: ${nextPageToken})` : ""}\n\n${text}`), readOnly),
+    tool("session_send", descriptions.session_send, {
+      name: sessionName.describe("Name of another main session in this project."),
+      message: message.refine((value) => value.isWellFormed(), "Use valid UTF-8 text.").describe("Message for that session."),
+    }, ({ name, message }, signal) => call(signal, {
+      case: "sendPeer", value: create(AgentRequest_SendPeerSchema, { name, text: message }),
+    }, "peerSent", renderPeerSent)),
+    tool("team", descriptions.team, {
+      include_archived: z.boolean().optional().describe("Include archived main sessions. The caller is always included."),
+    }, ({ include_archived }, signal) => call(signal, {
+      case: "team", value: create(AgentRequest_TeamSchema, { includeArchived: include_archived }),
+    }, "team", renderTeam), readOnly),
   ];
 }
 

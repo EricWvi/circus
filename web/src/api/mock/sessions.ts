@@ -97,6 +97,8 @@ export interface MockQuestionInput {
 }
 
 export interface MockSession extends MockCacheFields {
+  orchestrator: boolean
+  issues: boolean
   sessionId: string
   projectId: string
   title: string
@@ -1165,6 +1167,8 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
   const at = loadedAt - seed.minutesAgo * MINUTE
   const session: MockSession = {
     sessionId: seed.id,
+    orchestrator: true,
+    issues: true,
     projectId: seed.projectId,
     title: "",
     device: seed.device,
@@ -1504,6 +1508,7 @@ export function summaryOf(s: MockSession, leaseOf: LeaseOf = recordedLease): Ses
   const pendingApprovalCount = s.approvals.filter((a) => a.state === "pending").length
   return {
     sessionId: s.sessionId,
+    orchestrator: !s.parentSessionId && s.orchestrator,
     projectId: s.projectId,
     title: s.title,
     serverState: s.state,

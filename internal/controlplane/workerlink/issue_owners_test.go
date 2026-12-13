@@ -3,6 +3,7 @@ package workerlink_test
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -281,5 +282,66 @@ func TestConcurrentIssueTakeoversRespectCurrentOwner(t *testing.T) {
 	read := issueCall(t, l.c, "s1", l.epoch, issueRead(n)).GetRead()
 	if len(read.GetComments()) != 1 || read.GetIssue().GetOwnerSessionId() == absent.ID {
 		t.Fatalf("takeover wrote incorrect history: %v", read)
+	}
+}
+
+func TestIssueOwnershipRequiresIssueToolsThroughWorkerLink(t *testing.T) {
+	l := newPeerLink(t, clock.Real{}, 0)
+	ctx := t.Context()
+	now := time.Now().UnixMilli()
+	b, err := l.st.GetSession(ctx, "s1", now)
+	must(t, err)
+	setSwitch := func(enabled bool) {
+		t.Helper()
+		_, err := l.st.UpdateProject(ctx, b.UserID, b.ProjectID, store.ProjectPatch{
+			LedgerAndIssues: &enabled, UpdatedAt: now,
+		})
+		must(t, err)
+	}
+	setSwitch(false)
+	a := peerMain(t, l, "without-issue-tools", "", now, false)
+	setSwitch(true)
+	if a.Issues || !b.Issues {
+		t.Fatalf("captured issue flags: A=%t B=%t, want false/true", a.Issues, b.Issues)
+	}
+	aLease := peerLease(t, l, a.ID, now)
+	callA := func(req *pb.IssueRequest) *pb.IssueReply {
+		return issueCall(t, l.c, a.ID, uint64(aLease.Epoch), req)
+	}
+	callB := func(req *pb.IssueRequest) *pb.IssueReply {
+		return issueCall(t, l.c, b.ID, l.epoch, req)
+	}
+	create := func(title string, parent uint64) uint64 {
+		t.Helper()
+		r := callB(issueCreate(title, "Body", parent))
+		if r.GetCreated() == nil {
+			t.Fatalf("create %q = %v", title, r)
+		}
+		return r.GetCreated().GetNumber()
+	}
+	root := create("Root", 0)
+	child := create("Child", root)
+	details := func(n uint64) store.IssueDetails {
+		t.Helper()
+		d, err := l.st.GetIssue(ctx, b.ProjectID, n, true)
+		must(t, err)
+		return d
+	}
+	beforeRoot, beforeChild := details(root), details(child)
+	const choose = "Choose a main session that has issue tools."
+	issueCode(t, callB(issueUpdate(&pb.IssueRequest_Update{
+		Number: root, Owner: &a.Name, Title: new("Rejected edit"),
+	})), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, choose)
+	if !reflect.DeepEqual(details(root), beforeRoot) || !reflect.DeepEqual(details(child), beforeChild) {
+		t.Fatal("rejected handover changed the root or child issue")
+	}
+
+	issueCode(t, callA(issueCreate("Rejected create", "Body", 0)), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, choose)
+	checkOwnerCount(t, callB(issueUpdate(&pb.IssueRequest_Update{Number: root, Release: true})), 2)
+	beforeRoot, beforeChild = details(root), details(child)
+	issueCode(t, callA(issueUpdate(&pb.IssueRequest_Update{Number: root, TakeOver: true})),
+		pb.IssueReply_Rejected_CODE_NOT_ALLOWED, choose)
+	if !reflect.DeepEqual(details(root), beforeRoot) || !reflect.DeepEqual(details(child), beforeChild) {
+		t.Fatal("rejected takeover changed the root or child issue")
 	}
 }

@@ -166,7 +166,7 @@ function ProjectHome({ project }: { project: Project }) {
       <PageHeader
         actions={
           <div className="flex items-center gap-1">
-            {project.ledgerEnabled && (
+            {project.ledgerAndIssues && (
               <Button variant="ghost" size="icon-sm" asChild>
                 <Link to={ledgerPath(project.projectId)} aria-label={t("ledger.title")} title={t("ledger.title")}>
                   <BookOpenIcon />

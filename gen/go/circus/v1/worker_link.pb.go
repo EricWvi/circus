@@ -990,7 +990,8 @@ const (
 	// Too many busy agents, pending peer messages or operations in flight,
 	// or a reply that cannot fit within its required limits.
 	AgentReply_Rejected_CODE_LIMIT AgentReply_Rejected_Code = 4
-	// The session is an agent.
+	// The caller's role does not allow the operation, or Create named
+	// an issue while the project's Ledger and issues switch was off.
 	AgentReply_Rejected_CODE_NOT_ALLOWED AgentReply_Rejected_Code = 5
 	AgentReply_Rejected_CODE_NAME_TAKEN  AgentReply_Rejected_Code = 6
 	// Create: no provider of the user offers the model on a live worker.
@@ -1192,8 +1193,11 @@ const (
 	IssueReply_Rejected_CODE_UNAVAILABLE IssueReply_Rejected_Code = 3
 	// An issue, comment, dependency, child, operation or reply limit was hit.
 	IssueReply_Rejected_CODE_LIMIT IssueReply_Rejected_Code = 4
-	// Wrong caller role, the caller does not participate in the issue, or
-	// the caller lacks owner permission. For a main session requesting
+	// The project switched off Ledger and issues, the prospective owner
+	// has no issue tools, the caller has the wrong role, the caller does
+	// not participate in the issue, or the caller lacks owner permission.
+	// If the prospective owner has no tools, tell the caller to choose a
+	// main session that has issue tools. For a main session requesting
 	// Updates, direct it to Brief. For an owner permission failure on an
 	// unowned issue, say to use issue_update with take_over=true first.
 	// If it has an owner, name the owner and say to use issue_update with
@@ -6140,9 +6144,13 @@ func (*LibraryReply_Scanned) isLibraryReply_Result() {}
 
 // AgentRequest is one agent or session tool operation on a main session this
 // worker holds. Data with ordering key agent/<session_id>, fenced like
-// LibraryRequest (a mismatch is Fenced). An agent caller is Rejected
-// NOT_ALLOWED. Resolve names in the caller's project. Read may name any
-// agent, the caller, or another main session whose CLI is not alive (Session).
+// LibraryRequest (a mismatch is Fenced). Create, Send, Stop, Shutdown,
+// List and Usage require an orchestrator. Non-orchestrators are Rejected
+// NOT_ALLOWED ("This session does not run agents."). Read, Team and
+// SendPeer are open to all main sessions. Agents cannot call these
+// operations (NOT_ALLOWED). Resolve names in the caller's project. Read may
+// name any agent, the caller, or another main session whose CLI is not alive
+// (Session).
 // Send, Stop and Shutdown can name only the caller's own agents. Other main
 // sessions' agents and unknown or out-of-scope names are Rejected NOT_FOUND.
 // Check the caller's fence in the same snapshot or transaction as the
@@ -6577,13 +6585,17 @@ func (*AgentReply_Usage_) isAgentReply_Result() {}
 //
 // Every operation uses the caller's project and the SessionRequest lease fence
 // (session, epoch, worker, boot, connection). A mismatch is Fenced. A deleting
-// session or project is Rejected DELETING. Check the fence and deletion state
+// session or project is Rejected DELETING. If the project's Ledger and
+// issues switch is off, reject NOT_ALLOWED ("Issues are off for this project.").
+// Check the fence, project switch and deletion state
 // with the read snapshot or mutation and before device I/O. A write after
 // reading a body file must check again. Mutation checks and writes are atomic.
 // Unwatch stops reply delivery and does not cancel the operation.
 // There is no replay or deduplication after losing a reply.
 //
-// Create, Update, Close, Reopen and Brief are for main sessions. Only the
+// Create, Update, Close, Reopen and Brief are for main sessions. Creating
+// an issue, taking it over or receiving it in a handover requires a main
+// session with issue tools. Only the
 // current owner may Update, Close or Reopen, except for Update.take_over.
 // An unowned issue must be taken over before any other edit, handover,
 // Close or Reopen (NOT_ALLOWED). A release-only Update on an unowned issue
@@ -9233,7 +9245,8 @@ type SessionReply_Lease struct {
 	// tool's local or device working directory, including real path
 	// aliases, and refuse a write if it cannot be checked. The denial
 	// directs the agent to report proposed changes in its reply or an
-	// issue comment. The agent's prompt also states the restriction.
+	// issue comment. When issues is false it asks for proposed memories
+	// in the reply. The agent's prompt also states the restriction.
 	// In remote Claude Code the agent may read from both snapshot paths
 	// (ReadRequest.allowed_root). Bash keeps its normal access. Codex
 	// receives the read-only restriction in its prompt in either mode.
@@ -9241,7 +9254,12 @@ type SessionReply_Lease struct {
 	// Remote Codex only. The device's stable authenticated id,
 	// distinct from the name in config.device. Use it for Open
 	// and as Codex's environment id. Empty for other leases.
-	DeviceId      string `protobuf:"bytes,13,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	DeviceId string `protobuf:"bytes,13,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	// Only orchestrator main sessions get agent tools and the agent prompt.
+	Orchestrator bool `protobuf:"varint,14,opt,name=orchestrator,proto3" json:"orchestrator,omitempty"`
+	// The project enabled Ledger and issues at main session creation.
+	// Agents inherit this flag. Mount issue tools and the issue prompt only then.
+	Issues        bool `protobuf:"varint,15,opt,name=issues,proto3" json:"issues,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9365,6 +9383,20 @@ func (x *SessionReply_Lease) GetDeviceId() string {
 		return x.DeviceId
 	}
 	return ""
+}
+
+func (x *SessionReply_Lease) GetOrchestrator() bool {
+	if x != nil {
+		return x.Orchestrator
+	}
+	return false
+}
+
+func (x *SessionReply_Lease) GetIssues() bool {
+	if x != nil {
+		return x.Issues
+	}
+	return false
 }
 
 // The worker gives the model these identity instructions:
@@ -11147,8 +11179,10 @@ type AgentRequest_Create struct {
 	// Stored as the agent's immutable SessionConfig.fast. Fast support
 	// does not gate creation; see AgentInfo.fast and agent_stopped notes.
 	Fast bool `protobuf:"varint,7,opt,name=fast,proto3" json:"fast,omitempty"`
-	// 0 means no issue. Otherwise the issue must exist in this project (open
-	// or closed), else Rejected NOT_FOUND. Register the agent as a participant
+	// 0 means no issue. Otherwise the project must have Ledger and issues
+	// on, else Rejected NOT_ALLOWED ("Issues are off for this project.").
+	// The issue must exist in the project (open or closed), else Rejected
+	// NOT_FOUND. Register the agent as a participant
 	// in the transaction that creates its session. Failed preparation removes
 	// the registration along with the session.
 	IssueNumber   uint64 `protobuf:"varint,8,opt,name=issue_number,json=issueNumber,proto3" json:"issue_number,omitempty"`
@@ -12745,13 +12779,14 @@ type IssueRequest_Update struct {
 	// be handed over (NOT_ALLOWED). Supply a nonempty Session.name naming
 	// a main session in the same project. An invalid name is INVALID;
 	// an unknown name or agent is NOT_FOUND; a deleting target
-	// is DELETING; an archived target is TARGET_ARCHIVED. A valid
-	// handover to the current owner changes no ownership.
+	// is DELETING; an archived target is TARGET_ARCHIVED. A target
+	// without issue tools is NOT_ALLOWED, including when open descendants
+	// would move. A valid handover to the current owner changes no ownership.
 	Owner *string `protobuf:"bytes,10,opt,name=owner,proto3,oneof" json:"owner,omitempty"`
 	// True moves ownership to the caller if the current owner's CLI is
 	// not alive (Session), including archived or deleted owners. If alive,
-	// reject OWNER_ALIVE. An unowned issue can always be taken over without
-	// checking CLI alive. Taking over one's own issue changes no ownership,
+	// reject OWNER_ALIVE. A caller with issue tools can take over an
+	// unowned issue without checking CLI alive. Taking over one's own issue changes no ownership,
 	// regardless of liveness.
 	TakeOver bool `protobuf:"varint,11,opt,name=take_over,json=takeOver,proto3" json:"take_over,omitempty"`
 	// True clears both owner fields as the current owner. A different
@@ -14855,7 +14890,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xf3\x1d\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xaf\x1e\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14896,7 +14931,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x15\n" +
 	"\x11CODE_STORAGE_FULL\x10\f\x12\x1b\n" +
-	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\xad\x04\n" +
+	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\xe9\x04\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -14915,7 +14950,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\vmemory_path\x18\v \x01(\tR\n" +
 	"memoryPath\x127\n" +
 	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x12\x1b\n" +
-	"\tdevice_id\x18\r \x01(\tR\bdeviceId\x1a\xa6\x01\n" +
+	"\tdevice_id\x18\r \x01(\tR\bdeviceId\x12\"\n" +
+	"\forchestrator\x18\x0e \x01(\bR\forchestrator\x12\x16\n" +
+	"\x06issues\x18\x0f \x01(\bR\x06issues\x1a\xa6\x01\n" +
 	"\bIdentity\x12!\n" +
 	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12.\n" +

@@ -198,6 +198,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     const session = blank(agent.id, place, clock, {
       name: agent.name,
       parentSessionId: main.sessionId,
+      orchestrator: false,
       agentInfo: agentInfoOf(agent, place.cwd, loadedAt - 4 * MINUTE),
       model: agent.model,
       effort: agent.effort ?? "",

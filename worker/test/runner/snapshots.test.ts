@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test, vi } from "vitest";
 import { approvalSubject } from "../../src/runner/approvals.js";
-import { snapshotDenial } from "../../src/runner/snapshots.js";
+import { snapshotDenial } from "../../src/prompts/index.js";
 import { reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
 import { contextReply, withDeviceContext } from "./remote-fixtures.js";
@@ -67,7 +67,7 @@ test.for([true, false])("the local snapshot hook guards only read-only threads (
     await waitFor(() => !!h.query, "query created");
     expect(h.query.options.hooks!.PreToolUse![0].onFailure).toBe("block");
     const hook = preToolUse(h, cwd);
-    const denied = { permissionDecision: "deny", permissionDecisionReason: snapshotDenial };
+    const denied = { permissionDecision: "deny", permissionDecisionReason: snapshotDenial(true) };
     const grantDecision = await hook("Write", { file_path: file });
     if (agent) {
       expect(grantDecision).toMatchObject(denied);
@@ -141,7 +141,7 @@ test.for([true, false])("the remote snapshot hook is lexical with device home kn
     await h.start();
     await waitFor(() => !!h.query, "query created");
     const hook = preToolUse(h, "/worker/empty");
-    const denied = { permissionDecision: "deny", permissionDecisionReason: snapshotDenial };
+    const denied = { permissionDecision: "deny", permissionDecisionReason: snapshotDenial(true) };
     rmSync(ledger, { recursive: true });
     expect(await hook("mcp__device__write", { file_path: "../main/.circus/main/ledger/decision.md" })).toMatchObject(denied);
     expect(await hook("mcp__device__edit", { file_path: join(memory, "../memory") })).toMatchObject(denied);
@@ -177,6 +177,31 @@ test.for([true, false])("the remote snapshot hook is lexical with device home kn
     h.runner?.shutdown();
     await h.done;
     vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a memory-only agent gets a write denial that directs memories to its main session", async () => {
+  const { root, cwd, memory } = setup();
+  const h = new Harness([fixture("text").steps], {
+    lease: (lease, link) => {
+      lease.identity = create(SessionReply_IdentitySchema, { sessionName: "child", parentSessionName: "main" });
+      Object.assign(lease, { orchestrator: false, issues: false, snapshotPathsReadOnly: true, memoryPath: memory });
+      lease.config!.cwd = cwd;
+      link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath: memory } });
+    },
+  });
+  try {
+    h.link.addInput({ inputId: crypto.randomUUID(), text: "Check the memory snapshot." });
+    await h.start();
+    await waitFor(() => !!h.query, "query created");
+    expect(await preToolUse(h, cwd)("Write", { file_path: join(memory, "MEMORY.md") })).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: "The directory is read-only for this session. Put proposed memories in your reply for the main session.",
+    });
+  } finally {
+    h.runner?.shutdown();
+    await h.done;
     rmSync(root, { recursive: true, force: true });
   }
 });

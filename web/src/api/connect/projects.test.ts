@@ -30,7 +30,7 @@ const protoProject = {
     { device: "old", path: "", effectivePath: "~/circus/projects/p1", deviceRevoked: true, locationId: "l2" },
   ],
   lastUsedLocation: 1,
-  ledgerEnabled: true,
+  ledgerAndIssues: true,
   setupScript: "pnpm install",
   createdAtUnixMs: 1_700_000_000_000n,
   updatedAtUnixMs: BIG,
@@ -75,7 +75,7 @@ describe("projects over Connect", () => {
         { device: "old", path: "", locationId: "l2", effectivePath: "~/circus/projects/p1", deviceRevoked: true },
       ],
       lastUsedLocation: 1,
-      ledgerEnabled: true,
+      ledgerAndIssues: true,
       // Unset: on, as for a project that predates the setting.
       autoMemory: true,
       setupScript: "pnpm install",
@@ -131,16 +131,16 @@ describe("projects over Connect", () => {
     expect(received?.repoUrl).toBeUndefined()
     expect(received?.locations).toBeUndefined()
     expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
-    expect(received?.ledgerEnabled).toBeUndefined()
+    expect(received?.ledgerAndIssues).toBeUndefined()
     expect(received?.autoMemory).toBeUndefined()
     // Auto memory goes alone, false included.
     await client.updateProject({ projectId: "p1", autoMemory: false })
     expect(received?.autoMemory).toBe(false)
-    expect(received?.ledgerEnabled).toBeUndefined()
+    expect(received?.ledgerAndIssues).toBeUndefined()
     expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
     // The Ledger switch goes alone, false included.
-    await client.updateProject({ projectId: "p1", ledgerEnabled: false })
-    expect(received?.ledgerEnabled).toBe(false)
+    await client.updateProject({ projectId: "p1", ledgerAndIssues: false })
+    expect(received?.ledgerAndIssues).toBe(false)
     expect(received?.name).toBeUndefined()
     expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
     // "" clears the repository URL, so it must be sent, not dropped.

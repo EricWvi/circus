@@ -153,7 +153,7 @@ function ProjectGroup({
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerEnabled ? "group-has-data-[sidebar=menu-action]/menu-item:pr-20" : "group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
+        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerAndIssues ? "group-has-data-[sidebar=menu-action]/menu-item:pr-20" : "group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
           <Link
             to={projectPath(project.projectId)}
             aria-current={active ? "page" : undefined}
@@ -202,7 +202,7 @@ function ProjectGroup({
           >
             <BrainIcon />
           </ProjectAction>
-          {project.ledgerEnabled && (
+          {project.ledgerAndIssues && (
             <ProjectAction
               to={ledgerPath(project.projectId)}
               label={t("ledger.ledgerOf", { name: project.name })}

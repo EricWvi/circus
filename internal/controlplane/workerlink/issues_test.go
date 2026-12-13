@@ -746,3 +746,37 @@ func TestIssueFileOutputChecksFenceAfterSnapshot(t *testing.T) {
 		})
 	}
 }
+
+func TestIssueSwitchThroughWorkerLink(t *testing.T) {
+	clk := clock.Real{}
+	l := newSessionLink(t, clk, nil, nil, func(cfg *workerlink.Config, st *sqlite.DB) {
+		cfg.Issue = (webapi.IssueLink{Store: st, Clock: clk}).LinkIssue
+	})
+	lease, err := l.c.Session(wait.Ctx(t), wc.Acquire("s1", true))
+	must(t, err)
+	if !lease.GetLease().GetIssues() {
+		t.Fatalf("lease did not capture the issue switch: %v", lease)
+	}
+	call := func(req *pb.IssueRequest) *pb.IssueReply {
+		return issueCall(t, l.c, "s1", lease.GetLease().GetEpoch(), req)
+	}
+	if r := call(issueCreate("Existing issue", "Body", 0)); r.GetCreated().GetNumber() != 1 {
+		t.Fatalf("create = %v", r)
+	}
+	for _, enabled := range []bool{false, true} {
+		_, err := l.st.UpdateProject(t.Context(), "owner", "p", store.ProjectPatch{
+			LedgerAndIssues: &enabled, UpdatedAt: clk.Now().UnixMilli(),
+		})
+		must(t, err)
+		if !enabled {
+			for _, req := range []*pb.IssueRequest{issueRead(1), issueCreate("Rejected issue", "Body", 0)} {
+				r := call(req).GetRejected()
+				if r.GetCode() != pb.IssueReply_Rejected_CODE_NOT_ALLOWED || r.GetMessage() != "Issues are off for this project." {
+					t.Fatalf("rejection = %v", r)
+				}
+			}
+		} else if r := call(issueRead(1)); r.GetRead().GetIssue().GetTitle() != "Existing issue" {
+			t.Fatalf("read after re-enabling = %v", r)
+		}
+	}
+}

@@ -1986,7 +1986,7 @@ export const RemoveWorkspaceResult_OutcomeSchema: GenEnum<RemoveWorkspaceResult_
 /**
  * SnapshotLocator identifies a snapshot on the main session's
  * device. The control plane creates Ledger snapshots for main sessions
- * created while Project.ledger_enabled is on. For main sessions, memory
+ * created while Project.ledger_and_issues is on. For main sessions, memory
  * snapshots are enabled independently by Project.auto_memory. Agents
  * have no snapshots.
  * The paths are <work_root>/.circus/<session_name>/ledger/ and

@@ -57,12 +57,18 @@ afterEach(() => {
 })
 
 describe("the mock's Ledger switch", () => {
+  it("drops version 11 caches with the old Ledger field", () => {
+    const { projects, ...state } = seedState(NOW)
+    const oldProjects = projects.map(({ ledgerAndIssues, ...project }) => ({ ...project, ledgerEnabled: ledgerAndIssues }))
+    expect(parsePersisted(JSON.stringify({ version: 11, state: { ...state, projects: oldProjects } }))).toBeNull()
+  })
+
   it("is on for the demo projects and off for new ones", async () => {
     const { client } = mock()
     const projects = await settle(client.projects.listProjects())
-    expect(projects.map((p) => [p.projectId, p.ledgerEnabled])).toEqual(projects.map((p) => [p.projectId, true]))
+    expect(projects.map((p) => [p.projectId, p.ledgerAndIssues])).toEqual(projects.map((p) => [p.projectId, true]))
     const created = await settle(client.projects.createProject({ name: "fresh", repoUrl: "", locations: [] }))
-    expect(created.ledgerEnabled).toBe(false)
+    expect(created.ledgerAndIssues).toBe(false)
   })
 
   it("turns the Ledger off and on without a version check and without moving the version", async () => {
@@ -70,15 +76,15 @@ describe("the mock's Ledger switch", () => {
     const before = await settle(client.projects.getProject({ projectId: "circus" }))
     // A stale expected version doesn't refuse it.
     const off = await settle(
-      client.projects.updateProject({ projectId: "circus", ledgerEnabled: false, expectedUpdatedAt: "1" }),
+      client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false, expectedUpdatedAt: "1" }),
     )
-    expect(off.ledgerEnabled).toBe(false)
+    expect(off.ledgerAndIssues).toBe(false)
     expect(off.updatedAtUnixMs).toBe(before.updatedAtUnixMs)
     // Other changes leave it as it is.
     const renamed = await settle(client.projects.updateProject({ projectId: "circus", name: "circus-web" }))
-    expect(renamed.ledgerEnabled).toBe(false)
-    const on = await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: true }))
-    expect(on.ledgerEnabled).toBe(true)
+    expect(renamed.ledgerAndIssues).toBe(false)
+    const on = await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: true }))
+    expect(on.ledgerAndIssues).toBe(true)
     expect(on.updatedAtUnixMs).toBe(renamed.updatedAtUnixMs)
   })
 
@@ -88,7 +94,7 @@ describe("the mock's Ledger switch", () => {
     const decision = await settle(client.ledger.getDecision({ projectId: "circus", number: 4 }))
     const history = await settle(client.ledger.listDecisionHistory({ projectId: "circus", number: 4 }))
 
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: false }))
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false }))
     for (const call of [
       () => client.ledger.getLedger({ projectId: "circus" }),
       () => client.ledger.getDecision({ projectId: "circus", number: 4 }),
@@ -102,28 +108,51 @@ describe("the mock's Ledger switch", () => {
     // Another project's Ledger is still there.
     expect((await settle(client.ledger.getLedger({ projectId: "palace" }))).entries.length).toBeGreaterThan(0)
 
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: true }))
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: true }))
     expect(await settle(client.ledger.getLedger({ projectId: "circus" }))).toEqual(ledger)
     expect(await settle(client.ledger.getDecision({ projectId: "circus", number: 4 }))).toEqual(decision)
     expect(await settle(client.ledger.listDecisionHistory({ projectId: "circus", number: 4 }))).toEqual(history)
   })
 
-  it("gives a new session a session ledger only while the project's Ledger is on, and never later", async () => {
-    const { client } = mock()
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: false }))
+  it("creates orchestrators and captures the Ledger and issues switch", async () => {
+    const { client, state } = mock()
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false }))
     const off = await settle(client.sessions.createSession(newSession("circus")))
     expect(off.ledger).toBeUndefined()
+    expect(off.orchestrator).toBe(true)
 
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: true }))
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: true }))
     const on = await settle(client.sessions.createSession(newSession("circus")))
     expect(on.ledger).toMatchObject({ state: "ready" })
+    expect(on.orchestrator).toBe(true)
+    expect(state.sessions.find((s) => s.sessionId === off.sessionId)?.issues).toBe(false)
     // The one created while off doesn't get one now.
     expect((await settle(client.sessions.getSession({ sessionId: off.sessionId }))).ledger).toBeUndefined()
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false }))
+    expect(state.sessions.find((s) => s.sessionId === on.sessionId)?.issues).toBe(true)
+  })
+
+  it("blocks browser issue reads while off and retains the issues", async () => {
+    const { client } = mock()
+    const req = { projectId: "circus" }
+    const before = await settle(client.issues.listIssues(req))
+    await settle(client.projects.updateProject({ ...req, ledgerAndIssues: false }))
+    for (const call of [
+      () => client.issues.listIssues(req),
+      () => client.issues.getIssue({ ...req, number: 1 }),
+      () => client.issues.listIssueComments({ ...req, number: 1 }),
+    ]) {
+      const error = await refusal(call())
+      expect(error.code).toBe("failed_precondition")
+      expect(error.message).toBe("issues are off for this project")
+    }
+    await settle(client.projects.updateProject({ ...req, ledgerAndIssues: true }))
+    expect(await settle(client.issues.listIssues(req))).toEqual(before)
   })
 
   it("leaves a session created while on its session ledger: read, diff and merge keep working", async () => {
     const { client } = mock()
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: false }))
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false }))
     expect((await settle(client.sessions.getSession({ sessionId: "web-vite" }))).ledger).toMatchObject({ state: "ready" })
     const snapshot = await settle(client.ledger.getSessionLedger({ sessionId: "web-vite" }))
     expect(snapshot.entries.length).toBe(5)
@@ -136,16 +165,16 @@ describe("the mock's Ledger switch", () => {
     expect(added.length).toBeGreaterThan(0)
 
     // Its merge is in the Ledger once it is on again.
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: true }))
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: true }))
     const after = await settle(client.ledger.getLedger({ projectId: "circus" }))
     for (const n of added) expect(after.entries.some((e) => e.number === n)).toBe(true)
   })
 
   it("keeps the switch across a page load", async () => {
     const { client, state } = mock()
-    await settle(client.projects.updateProject({ projectId: "circus", ledgerEnabled: false }))
+    await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false }))
     const loaded = parsePersisted(serialize(state))!
-    expect(loaded.projects.find((p) => p.projectId === "circus")?.ledgerEnabled).toBe(false)
-    expect(loaded.projects.find((p) => p.projectId === "palace")?.ledgerEnabled).toBe(true)
+    expect(loaded.projects.find((p) => p.projectId === "circus")?.ledgerAndIssues).toBe(false)
+    expect(loaded.projects.find((p) => p.projectId === "palace")?.ledgerAndIssues).toBe(true)
   })
 })

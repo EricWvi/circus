@@ -74,6 +74,8 @@ export function isLeaseAbort(error: unknown): boolean {
 export class SessionCore {
   readonly ops: SessionOps;
   readonly isAgent: boolean;
+  readonly orchestrator: boolean;
+  readonly issues: boolean;
   readonly publisher: EventPublisher;
   readonly #abort = new AbortController();
   readonly #log: Logger;
@@ -101,6 +103,8 @@ export class SessionCore {
   constructor(lease: SessionReply_Lease, readonly sessionId: string, private readonly deps: SessionCoreDeps,
     private readonly lifecycle: SessionLifecycle) {
     this.isAgent = Boolean(lease.identity?.parentSessionName);
+    this.orchestrator = !this.isAgent && lease.orchestrator;
+    this.issues = lease.issues;
     this.#initial = { state: lease.state, recovery: lease.recovery };
     this.#log = deps.log;
     this.#idleMs = deps.idleMs ?? IDLE_MS;
@@ -141,14 +145,18 @@ export class SessionCore {
     return true;
   }
 
+  get mountsCollaboration(): boolean { return !this.isAgent && Boolean(this.deps.agentLink); }
+  get mountsAgentTools(): boolean { return this.orchestrator && this.mountsCollaboration; }
+  get mountsIssueTools(): boolean { return this.issues && Boolean(this.deps.issueLink); }
+
   /** Builds one set of tools with this lease's links and a runtime-scoped signal. */
   tools(cwd: () => string, signal = this.signal,
     retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined, onLibraryFenced?: () => void,
     authorizeUpload?: AuthorizeUpload): LibraryTools {
     const { libraryLink, agentLink, issueLink } = this.deps;
     return new LibraryTools(libraryLink, this.sessionId, this.ops.epoch, signal, retryPreparation,
-      this.isAgent ? undefined : agentLink, () => this.lose("fenced on agent request"),
-      issueLink && { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request") }, onLibraryFenced, authorizeUpload);
+      this.mountsCollaboration && agentLink ? { link: agentLink, orchestrator: this.orchestrator, issues: this.issues, onFenced: () => this.lose("fenced on agent request") } : undefined,
+      this.issues && issueLink ? { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request") } : undefined, onLibraryFenced, authorizeUpload);
   }
 
   observeInterrupt(turnNo: bigint): void {

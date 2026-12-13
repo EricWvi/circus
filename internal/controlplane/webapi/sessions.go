@@ -155,8 +155,8 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
-		ArchivedAtUnixMs: sess.ArchivedAt,
-		Keepalive:        sess.Keepalive, Cache: sessions.ProtoCache(sess.Cache),
+		ArchivedAtUnixMs: sess.ArchivedAt, Orchestrator: sess.Orchestrator,
+		Keepalive: sess.Keepalive, Cache: sessions.ProtoCache(sess.Cache),
 		Unread: sess.Unread, ReadSeq: uint64(sess.ReadSeq),
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 		LeaseProviderId:            sess.LeaseProviderID,
@@ -309,6 +309,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		switch {
 		case err == nil:
 			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetEffort(), cfg.GetPermissionMode(), cfg.GetFast()) ||
+				old.Orchestrator != m.GetOrchestrator() ||
 				(cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(old.Agent)) {
 				return fieldError(connect.CodeAlreadyExists, "client_request_id", requestConflict)
 			}
@@ -402,7 +403,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
 			DeviceID: l.DeviceID, StartDirectory: cwd, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
-			PinnedWorkerID: pin, Local: local, Agent: agent, Fast: cfg.GetFast(),
+			PinnedWorkerID: pin, Local: local, Agent: agent, Fast: cfg.GetFast(), Orchestrator: m.GetOrchestrator(),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
 		res, err := tx.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
@@ -410,7 +411,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			return err
 		}
 		if res.Created && s.snapshots != nil {
-			if p.LedgerEnabled {
+			if res.Session.Issues {
 				head, err := tx.GetLedgerHead(ctx, p.ID)
 				if err != nil {
 					return err

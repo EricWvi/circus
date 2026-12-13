@@ -25,6 +25,16 @@ func (s *session) agentScriptReply(arg string) (string, error) {
 	if err := protojson.Unmarshal([]byte(arg), request); err != nil {
 		return "", fmt.Errorf("decode agent request: %w", err)
 	}
+	if s.isAgent {
+		return "Agent and collaboration tools are unavailable in this session.", nil
+	}
+	switch request.GetOp().(type) {
+	case *pb.AgentRequest_Create_, *pb.AgentRequest_Send_, *pb.AgentRequest_Stop_,
+		*pb.AgentRequest_Shutdown_, *pb.AgentRequest_List_, *pb.AgentRequest_Usage_:
+		if !s.orchestrator {
+			return "This session does not run agents.", nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, opTimeout)
 	defer cancel()
 	reply, err := s.agentRequest(ctx, request)

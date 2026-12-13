@@ -61,7 +61,9 @@ circus ledger export <project> --dir <dir>  # prints the commit
 
 ## 会话快照
 
-在其项目的 Ledger 设置开启时创建的主会话，会在其设备上的 `<work_root>/.circus/<session_name>/ledger/` 获得一个副本。`work_root` 是会话的绝对启动目录，`session_name` 是其不可变名称。控制面存储两者，设备在第一次准备之前也会存储，并为每次调用复用该绑定。当启动路径有符号链接祖先时，daemon 会单独记录真实工作根。agent 接收其主会话的就绪快照路径，作为只读租约路径（[会话 ledger 快照](../wire/ledger-snapshots.zh.md#会话-ledger-快照)）。
+新项目的 **Ledger 与 issue** 开关（`ledger_and_issues`）默认关闭。主会话在创建时记录开关值，agent 继承主会话的值。开启时创建的会话获得 issue 工具和说明。关闭开关会保留 Ledger 和 issue 数据，也会保留已有会话的工具和快照。关闭期间，issue 工具、浏览器的 issue 读取、项目级 Ledger 读取和 Ledger changeset 操作都会拒绝请求。自动记忆有独立开关。
+
+在其项目的 **Ledger 与 issue** 开关开启时创建的主会话，会在其设备上的 `<work_root>/.circus/<session_name>/ledger/` 获得一个副本。`work_root` 是会话的绝对启动目录，`session_name` 是其不可变名称。控制面存储两者，设备在第一次准备之前也会存储，并为每次调用复用该绑定。当启动路径有符号链接祖先时，daemon 会单独记录真实工作根。agent 接收其主会话的就绪快照路径，作为只读租约路径（[会话 ledger 快照](../wire/ledger-snapshots.zh.md#会话-ledger-快照)）。
 
 控制面在准备开始时从主线头部准备它，发送时每块至多 8 MiB（且为消息上限的一半）和 4096 个文件，生成的 `INDEX.md` 单独发送（最多约 11 MiB，是 4096 个决策的最大值）。每个快照都包含 `INDEX.md`，没有决策的项目也包含：空 ledger（尚无提交）只有其索引，一个空表，说明 ledger 尚无决策，因此 agent 永远不必去别处寻找它。会话的第一个轮次在设备离线或快照准备期间等待，与工作区一样，worker 在租约中获得快照路径（`Lease.ledger_path`）并告知模型。agent 接收主会话的路径和一个更短的提示，要求它们把提议的 Ledger 决策放入回复或 issue 评论中。在 Claude Code 中，worker 会为 agent 会话中的这些快照以及 Explore 和 Plan 子 agent 阻止文件写入工具。远程 Claude agent 即使快照位于其自身启动目录之外也可以读取它。失败（包括 daemon 没有 ledger 调用或设备被吊销）会使会话没有 ledger（`FAILED`）。在快照存在之前创建的会话没有快照。
 
@@ -121,10 +123,16 @@ The decision ledger snapshot is at `/project/.circus/main/ledger`, in the main s
 The directory is read-only for this session. Start with `INDEX.md`. Put proposed Ledger decisions in your reply or an issue comment for the main session.
 ```
 
-写入拦截的拒绝原因，和项目记忆共用（`worker/src/runner/snapshots.ts`）：
+写入拦截的拒绝文案由 `worker/src/prompts/` 生成。会话拥有 issue 工具时，Ledger 和项目记忆共用以下文案。
 
 ```
 The directory is read-only for this session. Put proposed Ledger decisions or memories in your reply or an issue comment for the main session.
+```
+
+如果会话创建时 **Ledger 与 issue** 开关处于关闭状态，且会话只有只读记忆快照，写入拦截使用以下文案。
+
+```
+The directory is read-only for this session. Put proposed memories in your reply for the main session.
 ```
 
 ### 通知
@@ -199,13 +207,13 @@ Re-read INDEX.md and affected decision files before relying on them.
 
 项目记忆是共享的 Markdown，Claude Code 的自动记忆在一个项目中跨会话读取和写入它。它在 SQLite 旁的 Git 仓库 `memory/<project_id>.git` 共享 Ledger 的 changeset、发布和恢复机制。其主线最多持有 200 个扁平 Markdown 文件，每个文件至多 64 KiB，总计 2 MiB。名称匹配 `[A-Za-z0-9._-]+\.md`，至多 255 字节，并在 ASCII 大小写折叠下不同。文件保留其原始 UTF-8 字节。`MEMORY.md` 可以像任何其他文件一样添加、编辑或删除。
 
-项目设置中的**自动记忆**默认为开启，并且独立于 **Ledger**。在开启它时创建的主会话会在 `<work_root>/.circus/<session_name>/memory/` 获得快照。daemon 确保 `.circus/.gitignore` 忽略生成的目录。准备从记忆主线的头部开始，或在第一次提交之前从空树开始。agent 没有自己的快照，拿到的是主会话的就绪路径，且为只读：Claude Code 的文件工具会拒绝在那里写入；Codex agent 只在记忆提示里被告知只读，没有机制强制。agent 创建时继承主会话的设备。每次 Claude CLI 启动都使用当前设置和可用快照。Claude Code 不加载用户的 `settings.json`，其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](../wire/ledger-snapshots.zh.md#会话-ledger-快照)
+项目设置中的**自动记忆**默认为开启，并且独立于 **Ledger 与 issue**。在开启它时创建的主会话会在 `<work_root>/.circus/<session_name>/memory/` 获得快照。daemon 确保 `.circus/.gitignore` 忽略生成的目录。准备从记忆主线的头部开始，或在第一次提交之前从空树开始。agent 没有自己的快照，拿到的是主会话的就绪路径，且为只读：Claude Code 的文件工具会拒绝在那里写入；Codex agent 只在记忆提示里被告知只读，没有机制强制。agent 创建时继承主会话的设备。每次 Claude CLI 启动都使用当前设置和可用快照。Claude Code 不加载用户的 `settings.json`，其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](../wire/ledger-snapshots.zh.md#会话-ledger-快照)
 
 加载 `MEMORY.md` 时，Claude Code 2.1.330 会裁剪内容并最多保留前 200 行。如果该文本超过 25000 个 UTF-16 代码单元，它会在索引 25000 或之前的最后一个换行处截断，排除该换行。如果第一行本身就超过 25000 个代码单元，它保留该行的前 25000 个代码单元。Memory 页面标记相同的截断点。
 
 控制面在每次主会话轮次后使用相同的队列和写入槽位收集两种 kind。当记忆 changeset 的 base 树在仓库锁下仍等于主线时，它会以会话的名义自动发布无问题的记忆 changeset。然后它 rebase 设备快照。base 树不同的记忆 changeset 会完整保持打开，等待 integrator，即使其文件不相交或双方写入了相同字节。相同的文件内容或双方都删除在集成期间无需解决。一个 worker integrator 授权覆盖 Ledger 和记忆 changeset。记忆同步遵循与 Ledger 相同的空闲和轮次启动检查。通过记忆提交入口发布时，会通过 `MainLineAdvanced` 调度受影响的快照。
 
-使用 `circus ledger open|list|export --kind memory` 选择记忆仓库。导出在 `ReadMainLine` 中每页发送仓库 kind。Changeset id 在检查、base 和冲突读取、合并和丢弃时选择其仓库。位于 `/p/<project>/memory` 的 **Memory** 页面列出文件及其可选的 front matter 字段。它显示一级父提交历史，并在可用时链接到原始会话。`MemoryService` 在删除后保留会话 ID 并返回空名称。历史页面 token 固定其一级父遍历。该页面在自动记忆或 Ledger 关闭时仍然可用。
+使用 `circus ledger open|list|export --kind memory` 选择记忆仓库。导出在 `ReadMainLine` 中每页发送仓库 kind。Changeset id 在检查、base 和冲突读取、合并和丢弃时选择其仓库。位于 `/p/<project>/memory` 的 **Memory** 页面列出文件及其可选的 front matter 字段。它显示一级父提交历史，并在可用时链接到原始会话。`MemoryService` 在删除后保留会话 ID 并返回空名称。历史页面 token 固定其一级父遍历。关闭自动记忆或 Ledger 与 issue 开关时，该页面仍然可用。
 
 `ListOpenMemoryChangesets` 为项目读者返回最多 64 个打开的 changeset，最新打开者在前，并列时按 changeset ID 排序。每行在可用时包含其源会话、更改路径和问题计数、最后一次收集时间，以及其 base 树是否仍与主线匹配。
 
