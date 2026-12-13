@@ -4,7 +4,7 @@ English | [中文](operations.zh.md)
 
 This page is for whoever runs the control plane (`circus server`): its
 configuration, sign-in, the limits of the Web API, storage, backups and
-deployment. The Ledger has its own page, [ledger.md](ledger.md). The
+deployment. The Ledger has its own page, [ledger.md](features/ledger.md). The
 security model behind these settings is in [security.md](security.md).
 
 ## Configuration
@@ -107,7 +107,7 @@ can issue tokens regardless of that count. A user can enroll up to 32 live
 devices and 4 live workers. `ListDevices` lists only the caller's devices,
 including when the caller is the super user. `SetWorkerGrant` turns the
 integrator grant of one of the caller's workers on or off (see
-[ledger.md](ledger.md#changesets)); `ListWorkers` shows it. The grant ends
+[ledger.md](features/ledger.md#changesets)); `ListWorkers` shows it. The grant ends
 when the worker is revoked.
 
 The Web UI's **Add device** dialog takes an optional name, checked as it is
@@ -185,7 +185,7 @@ read-only at the entry or session storage limit. Users whose transcripts
 reach the user-wide limit can finish running turns and queue more input.
 Queued turns start once deletion frees enough transcript storage. Deleting
 a session with Ledger changes is described in
-[ledger.md](ledger.md#deleting-sessions-and-projects).
+[ledger.md](features/ledger.md#deleting-sessions-and-projects).
 
 ### Prompt-cache keepalive
 
@@ -380,7 +380,7 @@ The daemon-link pools are not the whole process budget. At the default
 | Call router | 512 MiB | pending requests 256 MiB plus distinct buffered updates 256 MiB (one global charge per shared immutable clone) |
 | Session service (worker-link side) | about 4,649 MiB | 8 read replies × 2·M = 1,024 MiB; 32 × 96 MiB = 3,072 MiB for converted inline requests and queued replies; session table, hint queues, reclaim and other scheduler bookkeeping about 145 MiB; log batches (32 + 1) × 5.4 MiB ≈ 178 MiB; provider reports about 230 MiB. Boot changes can also hold lease-loss log records until their links register. See `internal/controlplane/sessions/doc.go`. |
 | Session watch streams | about 888 MiB | 256 streams × about 3.47 MiB each: the bus queue and the batch being delivered (2 × 272 KiB), one replay page (about 294 KiB), the stored event being converted (256 KiB, plus 512 KiB when its UTF-8 must be repaired) and its JSON encoding (up to 1.5 MiB, in a pooled buffer of up to about 1.9 MiB; SessionService does not compress responses); see `internal/controlplane/sessions/bus.go` |
-| Ledger | about 2,095 MiB | `LedgerService`: 4 requests, of which at most 2 read a session's ledger (about 95 MiB each) and the others about 45 MiB = 280 MiB; the 3 ledger write slots (checks, merges and conflict reads, sessions' collections and rebases included) of up to about 199 MiB each plus 4 lighter changeset requests of up to about 36 MiB = 741 MiB; session snapshot operations, 16 at once, each holding up to about 67 MiB of device results and requests = 1,072 MiB; snapshot queues under 2 MiB; see [ledger.md](ledger.md#memory) |
+| Ledger | about 2,095 MiB | `LedgerService`: 4 requests, of which at most 2 read a session's ledger (about 95 MiB each) and the others about 45 MiB = 280 MiB; the 3 ledger write slots (checks, merges and conflict reads, sessions' collections and rebases included) of up to about 199 MiB each plus 4 lighter changeset requests of up to about 36 MiB = 741 MiB; session snapshot operations, 16 at once, each holding up to about 67 MiB of device results and requests = 1,072 MiB; snapshot queues under 2 MiB; see [ledger.md](features/ledger.md#memory) |
 
 The table totals about 15.34 GiB (15,708 MiB) as a worst-case live ownership
 bound. RSS measures resident memory and varies with workload and allocator

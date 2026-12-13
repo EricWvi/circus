@@ -1,0 +1,20 @@
+# Features
+
+English | [中文](README.zh.md)
+
+One page per circus feature that the model works with: what it does in a
+session, its limits, and, in a "Prompts" section, everything circus tells
+the model about it, for Claude Code and Codex, main sessions and agents.
+
+The "Prompts" sections cover main sessions and agents. Claude Code's CLI
+subagents (Explore, Plan, general-purpose and the like) get a separate,
+smaller context through the `SubagentStart` hook: the device note in remote
+mode and the project instructions, nothing else. None of circus's feature
+sections (Ledger, Library, memory, identity) reaches them, although they
+can call the main thread's circus tools. See
+[agents/claude-code.md, "What circus adds"](../agents/claude-code.md#what-circus-adds).
+
+| Page | What it covers |
+| --- | --- |
+| [ledger.md](ledger.md) | The Ledger and project memory: storage, changesets, session snapshots, notes, limits |
+| [library.md](library.md) | The Library in sessions: list, read and upload tools, upload approval |

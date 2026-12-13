@@ -43,7 +43,7 @@ const (
 	mergeSessionTimeout = 3 * time.Minute
 	// Of the requests in flight, at most this many read a session's
 	// ledger (GetSessionLedger, GetSessionLedgerDiff), in total and per
-	// user. See docs/ledger.md ("Memory").
+	// user. See docs/features/ledger.md ("Memory").
 	maxSessionLedgerReads        = 2
 	maxSessionLedgerReadsPerUser = 1
 )

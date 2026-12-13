@@ -160,7 +160,7 @@ Claude Code worker 在每次请求后报告主线程的提示缓存（年龄、T
 
 ### Ledger 与项目记忆
 
-每个项目为其决策 Ledger 和 Markdown 记忆各自拥有独立的 Git 仓库。主会话在创建时获得已启用种类的快照。agent 会收到其主会话的就绪快照路径，并以只读方式访问文件工具。控制面在每次主会话轮次后收集变更。owner 或 integrator 合并 Ledger changeset。无问题的记忆 changeset 若能快进，会以会话的名义自动发布，有分歧的 changeset 则等待 integrator。参见 [ledger.zh.md](ledger.zh.md)。代码：`internal/ledger`、`internal/ledger/snapshot`、`internal/controlplane/ledgersnaps`、`internal/controlplane/ledgerslots`、`internal/daemon/ledgersnap`。协议：[wire/ledger-snapshots.zh.md, "会话 Ledger 快照"](wire/ledger-snapshots.zh.md#会话-ledger-快照)。
+每个项目为其决策 Ledger 和 Markdown 记忆各自拥有独立的 Git 仓库。主会话在创建时获得已启用种类的快照。agent 会收到其主会话的就绪快照路径，并以只读方式访问文件工具。控制面在每次主会话轮次后收集变更。owner 或 integrator 合并 Ledger changeset。无问题的记忆 changeset 若能快进，会以会话的名义自动发布，有分歧的 changeset 则等待 integrator。参见 [ledger.zh.md](features/ledger.zh.md)。代码：`internal/ledger`、`internal/ledger/snapshot`、`internal/controlplane/ledgersnaps`、`internal/controlplane/ledgerslots`、`internal/daemon/ledgersnap`。协议：[wire/ledger-snapshots.zh.md, "会话 Ledger 快照"](wire/ledger-snapshots.zh.md#会话-ledger-快照)。
 
 ### 存储与冷存储
 

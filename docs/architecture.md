@@ -350,7 +350,7 @@ with read-only access for file tools.
 The control plane collects changes after every main-session turn. An
 owner or integrator merges Ledger changesets. Problem-free memory
 changesets that fast-forward are published automatically in the session's
-name, and divergent changesets wait for an integrator. See [ledger.md](ledger.md). Code:
+name, and divergent changesets wait for an integrator. See [ledger.md](features/ledger.md). Code:
 `internal/ledger`, `internal/ledger/snapshot`,
 `internal/controlplane/ledgersnaps`, `internal/controlplane/ledgerslots`,
 `internal/daemon/ledgersnap`. Protocol:

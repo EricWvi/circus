@@ -65,7 +65,7 @@ attaches to the existing call; other content is `CALL_MISMATCH`. Code:
 top of a main-line commit, checked, then merged or discarded. Each
 session has at most one open changeset, filled from its ledger snapshot.
 Code: `LedgerChangesetService` in `proto/circus/v1/ledger.proto`,
-`internal/ledger`, `cmd/circus/ledger.go`. See [ledger.md](ledger.md).
+`internal/ledger`, `cmd/circus/ledger.go`. See [ledger.md](features/ledger.md).
 
 **Cold storage.** The stages of an idle session's transcript: active (in
 SQLite), packed (moved to a compressed, reference-counted object in the
@@ -157,7 +157,7 @@ and leases".
 
 **Ledger.** A project's record of decisions, kept as a bare Git
 repository per project with a generated `INDEX.md` and a SQLite index.
-See [ledger.md](ledger.md).
+See [ledger.md](features/ledger.md).
 
 **Ledger snapshot.** A session's copy of its project's Ledger on the
 session's device, at `.circus/<session-name>/ledger/` in its start

@@ -112,9 +112,14 @@ Remote sessions use the daemon's `project_context` result. Both collectors
 confine real paths to that directory, visit each file once, limit a chain
 to five files and share a 256 KiB content budget. The append starts this
 section with “Codebase instructions are shown below” and labels each file
-by path. `SubagentStart` supplies the same section to subagents. Remote
-subagents also receive the device note. CLI subagents report to their
-parent CLI, so they get no identity note, in either mode.
+by path.
+
+CLI subagents (Explore, Plan, general-purpose and the like) get a separate,
+smaller context through `SubagentStart`: the device note in remote mode and
+the project instructions, nothing else. They report to their parent CLI,
+so they get no identity note, and the Ledger, Library and memory sections
+are not part of it either. They can still call the main thread's circus
+tools.
 
 The worker saves the rendered project instructions, including an empty
 section, with the Claude session ID. CLI restarts, later leases on that

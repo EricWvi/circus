@@ -2,7 +2,7 @@
 
 [English](operations.md) | 中文
 
-本页面向运行控制面（`circus server`）的人：它的配置、登录、Web API 的限制、存储、备份和部署。Ledger 有自己的页面，[ledger.zh.md](ledger.zh.md)。这些设置背后的安全模型在 [security.zh.md](security.zh.md)。
+本页面向运行控制面（`circus server`）的人：它的配置、登录、Web API 的限制、存储、备份和部署。Ledger 有自己的页面，[ledger.zh.md](features/ledger.zh.md)。这些设置背后的安全模型在 [security.zh.md](security.zh.md)。
 
 ## 配置
 
@@ -36,7 +36,7 @@ OIDC 是可选的。配置 `oidc.issuer`、`oidc.client_id`，以及可选的 `o
 
 ## 机器与注册
 
-`ProjectService` 和 `MachineService`（`proto/circus/v1/project.proto`、`machine.proto`）使用相同的 cookie 和 Origin 规则。任何已登录用户都可以调用 `MachineService.CreateEnrollLink` 为其账户注册设备、worker 或两者。该链接使用 `public_url`，一小时后过期，并为每个角色携带一个 token。Web 签发允许每个用户最多 16 个未使用、未过期的 token。CLI 签发的 token 计入此额度，而 CLI 可以不受该数量限制地签发 token。一个用户最多可注册 32 个活动设备和 4 个活动 worker。`ListDevices` 只列出调用者的设备，包括调用者是超级用户时。`SetWorkerGrant` 打开或关闭调用者某个 worker 的 integrator 授权（见 [ledger.zh.md](ledger.zh.md#changeset)）；`ListWorkers` 显示它。该授权在 worker 被吊销时结束。
+`ProjectService` 和 `MachineService`（`proto/circus/v1/project.proto`、`machine.proto`）使用相同的 cookie 和 Origin 规则。任何已登录用户都可以调用 `MachineService.CreateEnrollLink` 为其账户注册设备、worker 或两者。该链接使用 `public_url`，一小时后过期，并为每个角色携带一个 token。Web 签发允许每个用户最多 16 个未使用、未过期的 token。CLI 签发的 token 计入此额度，而 CLI 可以不受该数量限制地签发 token。一个用户最多可注册 32 个活动设备和 4 个活动 worker。`ListDevices` 只列出调用者的设备，包括调用者是超级用户时。`SetWorkerGrant` 打开或关闭调用者某个 worker 的 integrator 授权（见 [ledger.zh.md](features/ledger.zh.md#changeset)）；`ListWorkers` 显示它。该授权在 worker 被吊销时结束。
 
 Web UI 的**添加设备**对话框接受一个可选名称，输入时按服务器规则检查；它打印的命令随后使用 `--name <name>` 加入，没有名称时使用机器的主机名加入。带 `replace_id` 的 `CreateEnrollLink` 为调用者的某个设备（daemon 角色）或 worker（worker 角色）签发重新加入链接；`ListDevices` 报告每个设备的 id。
 
@@ -52,7 +52,7 @@ Web UI 的**添加设备**对话框接受一个可选名称，输入时按服务
 
 一个用户最多可以有 10,000 个会话，包括空闲和已归档会话。参见 [web-api.zh.md, "用户侧 API"](web-api.zh.md#用户侧-api)。
 
-删除会话会立即隐藏它，即使在轮次期间也是如此。worker 中断该轮次并归还其租约。控制面请求在线设备停止后台任务，并在所有调用终止且其租约结束后移除会话。一个设备在重新连接时若仍带有已删除会话的运行中任务，会被请求停止它。删除项目会隐藏其所有会话，在移除工作区目录之前请求停止它们的任务，并按设备返回结果。项目名称在删除被接受后即可复用。会话 transcript 在条目或会话存储上限时变为只读。transcript 达到用户级上限的用户可以完成正在运行的轮次并排队更多输入。排队的轮次在删除释放足够的 transcript 存储后开始。删除带有 Ledger 变更的会话在 [ledger.zh.md](ledger.zh.md#删除会话与项目) 中描述。
+删除会话会立即隐藏它，即使在轮次期间也是如此。worker 中断该轮次并归还其租约。控制面请求在线设备停止后台任务，并在所有调用终止且其租约结束后移除会话。一个设备在重新连接时若仍带有已删除会话的运行中任务，会被请求停止它。删除项目会隐藏其所有会话，在移除工作区目录之前请求停止它们的任务，并按设备返回结果。项目名称在删除被接受后即可复用。会话 transcript 在条目或会话存储上限时变为只读。transcript 达到用户级上限的用户可以完成正在运行的轮次并排队更多输入。排队的轮次在删除释放足够的 transcript 存储后开始。删除带有 Ledger 变更的会话在 [ledger.zh.md](features/ledger.zh.md#删除会话与项目) 中描述。
 
 ### 提示缓存保活
 
@@ -121,7 +121,7 @@ daemon 链路池并非整个进程预算。在默认 64 MiB 消息限制（M）�
 | 调用路由器 | 512 MiB | 待处理请求 256 MiB 加上不同的缓冲更新 256 MiB（每个共享不可变克隆一次全局计费） |
 | 会话服务（worker 链路一侧） | 约 4,649 MiB | 8 个读取回复 × 2·M = 1,024 MiB；32 × 96 MiB = 3,072 MiB（转换后的内联请求和排队的回复）；会话表、提示队列、回收和其他调度器簿记约 145 MiB；日志批次 (32 + 1) × 5.4 MiB ≈ 178 MiB；提供方报告约 230 MiB。boot 变更也可能保留租约丢失日志记录，直到其链路注册。见 `internal/controlplane/sessions/doc.go`。 |
 | 会话观察流 | 约 888 MiB | 256 条流 × 各约 3.47 MiB：总线队列和正在交付的批次（2 × 272 KiB）、一个重放页（约 294 KiB）、正在转换的存储事件（256 KiB，若其 UTF-8 需要修复则再加 512 KiB）及其 JSON 编码（最多 1.5 MiB，位于最多约 1.9 MiB 的池化缓冲区中；SessionService 不压缩响应）；见 `internal/controlplane/sessions/bus.go` |
-| Ledger | 约 2,095 MiB | `LedgerService`：4 个请求，其中至多 2 个读取会话的 ledger（各约 95 MiB），其他约 45 MiB = 280 MiB；3 个 ledger 写入槽位（包括检查、合并与冲突读取，以及会话的收集和 rebase）每个最多约 199 MiB，加上 4 个较轻的 changeset 请求每个最多约 36 MiB = 741 MiB；会话快照操作，一次 16 个，每个持有最多约 67 MiB 的设备结果和请求 = 1,072 MiB；快照队列低于 2 MiB；见 [ledger.zh.md](ledger.zh.md#内存) |
+| Ledger | 约 2,095 MiB | `LedgerService`：4 个请求，其中至多 2 个读取会话的 ledger（各约 95 MiB），其他约 45 MiB = 280 MiB；3 个 ledger 写入槽位（包括检查、合并与冲突读取，以及会话的收集和 rebase）每个最多约 199 MiB，加上 4 个较轻的 changeset 请求每个最多约 36 MiB = 741 MiB；会话快照操作，一次 16 个，每个持有最多约 67 MiB 的设备结果和请求 = 1,072 MiB；快照队列低于 2 MiB；见 [ledger.zh.md](features/ledger.zh.md#内存) |
 
 该表合计约 15.34 GiB（15,708 MiB）作为最坏情况下的活动所有权边界。RSS 度量常驻内存，并随工作负载和分配器行为而变化。该表不包括 SQLite、TLS 和内核缓冲区、操作临时空间以及运行时开销。把 `GOMEMLIMIT` 设为你可分配给服务器的 Go 内存预算，并为 Go 运行时之外的内存留出空间。在小型机器上，降低 `worker_connections` 以减少最坏情况的内存预算。在默认消息限制下，每增加一个 worker 套接字，worker 链路预算增加约 155 MiB（包括小型更新），会话服务增加约 104 MiB（内联操作、提示和日志记录）。交给总线的仅实时会话事件会计入每个观察者的队列（每个最多 256 KiB 负载），并计入观察流的数字。见 `internal/controlplane/gateway`、`internal/controlplane/workerlink`、`internal/controlplane/sessions`（doc.go 和 bus.go）以及 [`internal/controlplane/calls/DESIGN.md`](../internal/controlplane/calls/DESIGN.md)。
 

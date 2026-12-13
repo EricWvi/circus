@@ -22,7 +22,7 @@
 
 **调用 ID。** 调用的 ID，由其提交者选择（1–128 字节的 `[A-Za-z0-9_-]`）。以相同内容重新提交相同 ID 会附着到现有调用；其他内容为 `CALL_MISMATCH`。代码：`internal/identifier`。
 
-**Changeset。** Ledger 变更的唯一方式：基于主线提交的一组开放的更改，检查后合并或丢弃。每个会话最多有一个开放的 changeset，由其 ledger 快照填充。代码：`proto/circus/v1/ledger.proto` 中的 `LedgerChangesetService`、`internal/ledger`、`cmd/circus/ledger.go`。参见 [ledger.zh.md](ledger.zh.md)。
+**Changeset。** Ledger 变更的唯一方式：基于主线提交的一组开放的更改，检查后合并或丢弃。每个会话最多有一个开放的 changeset，由其 ledger 快照填充。代码：`proto/circus/v1/ledger.proto` 中的 `LedgerChangesetService`、`internal/ledger`、`cmd/circus/ledger.go`。参见 [ledger.zh.md](features/ledger.zh.md)。
 
 **冷存储。** 空闲会话 transcript 的各个阶段：active（在 SQLite 中）、packed（默认 14 天后移动到 Library 存储后端中压缩的、引用计数的对象）和 cleared（默认 30 天后替换工具输出）。Web 视图仍在 SQLite 中。代码：`internal/controlplane/coldstorage`。参见 [operations.zh.md](operations.zh.md#会话冷存储)。
 
@@ -54,7 +54,7 @@
 
 **租约。** worker 运行会话的权利，由一个 worker boot 持有并绑定到一个连接。它存活 60 秒，并在其连接存活时每 20 秒延长；断开的持有者可以恢复它（`ResumeLeases`）直到它过期。每个会话最多一个活跃租约。代码：`internal/controlplane/sessions/doc.go`（"Leases"）；wire："Fencing and leases"。
 
-**Ledger。** 项目的决策记录，每个项目保存为一个裸 Git 仓库，带有生成的 `INDEX.md` 和一个 SQLite 索引。参见 [ledger.zh.md](ledger.zh.md)。
+**Ledger。** 项目的决策记录，每个项目保存为一个裸 Git 仓库，带有生成的 `INDEX.md` 和一个 SQLite 索引。参见 [ledger.zh.md](features/ledger.zh.md)。
 
 **Ledger 快照。** 会话在其设备上对其项目 Ledger 的副本，位于其起始目录中的 `.circus/<session-name>/ledger/`。agent 用普通工具编辑它，控制面在每个轮次后收集它。代码：`internal/controlplane/ledgersnaps`、`internal/daemon/ledgersnap`；wire："Session ledger snapshots"。
 
