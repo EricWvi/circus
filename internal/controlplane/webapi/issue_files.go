@@ -61,7 +61,7 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 		if err != nil {
 			return err
 		}
-		device, err := tx.GetIdentity(ctx, store.KindDevice, caller.DefaultDeviceID)
+		device, err := tx.GetIdentity(ctx, store.KindDevice, caller.DeviceID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return issueDeviceUnavailable
@@ -73,7 +73,7 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 		} else {
 			root = caller.StartDirectory
 			if root == "" {
-				root, err = sessions.DefaultStartDirectory(ctx, tx, caller)
+				root, err = sessions.StartDirectory(ctx, tx, caller)
 				if err != nil {
 					return err
 				}
@@ -107,7 +107,7 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 	if content != nil {
 		req.Op = &pb.RawFileRequest_Write_{Write: &pb.RawFileRequest_Write{Content: []byte(*content)}}
 	}
-	result, err := s.Files.RawFile(ctx, caller.UserID, caller.DefaultDeviceID, req)
+	result, err := s.Files.RawFile(ctx, caller.UserID, caller.DeviceID, req)
 	switch {
 	case err == nil:
 	case errors.Is(err, wire.ErrBusy):
@@ -132,7 +132,7 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 }
 
 var issueDeviceUnavailable = issueRejection{pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE,
-	"the session's default device is offline, disconnected, or did not answer; reconnect the device and retry"}
+	"the session's device is offline, disconnected, or did not answer; reconnect the device and retry"}
 
 func fileFailureRule(code pb.RawFileResult_Failure_Code) string {
 	switch code {

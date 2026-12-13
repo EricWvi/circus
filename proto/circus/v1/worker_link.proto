@@ -331,8 +331,8 @@ message WorkerDownlink {
 // app-server configuration separate. Authentication and rollouts stay on
 // the lease's worker, with a single ChatGPT credential refresh owner per
 // provider. Register the loopback URL through environment/add with
-// environmentId = Lease.default_device_id. Set the initial cwd from the
-// default device entry in Lease.config.cwds. Send only the thread's device
+// environmentId = Lease.device_id. Set the initial cwd from
+// Lease.config.cwd. Send only the thread's device
 // environment and its cwd in thread/start.environments and in every
 // turn/start.environments. The pinned app-server has no environments
 // parameter on thread/resume. For every resume, supply the device cwd and
@@ -373,6 +373,7 @@ message Unwatch {}
 // is not part of that identity: every submission is admitted against the
 // lease on its own.
 message SubmitCall {
+  // Explicit route. A device other than the session's gets CODE_UNKNOWN_DEVICE.
   string device = 1;
   DeviceCall call = 2;
   // Required, nonzero. The control plane admits the call only if
@@ -1038,7 +1039,9 @@ message JobKey {
 }
 
 // PatchSessionState is an idempotent upsert/mark operation. Cwds are keyed by
-// (agent_id, device), files by (device, path), background tasks by task_id.
+// agent_id (empty for the main thread), files by (device, path), background
+// tasks by task_id. Remote Claude Code reads and updates only the main
+// thread's cwd. Its built-in subagents resolve paths against that directory.
 // Handed jobs are not persisted until marked persisted; a new epoch requeues
 // notices handed by any earlier epoch and not persisted.
 message PatchSessionState {
@@ -1076,8 +1079,7 @@ message PatchSessionState {
   message Cwd {
     // Empty for the main thread; at most 128 bytes.
     string agent_id = 1;
-    // At most 128 bytes.
-    string device = 2;
+    reserved 2;
     // Absolute device path, at most 4 KiB.
     string cwd = 3;
   }
@@ -1260,7 +1262,7 @@ message PublishEvents {
 // it once instead. A model that sees the decline is told by the session's
 // instructions that the user was asked and that it should end its turn;
 // an approval sends it the usual "retry" input. tool_use_id is the
-// request's itemId (approvalId when present); device is the default
+// request's itemId (approvalId when present); device is the session
 // device in remote mode and empty in local mode; tool and match_key are:
 //   - item/commandExecution/requestApproval: tool "commandExecution",
 //     match_key the SHA-256 of the command string as Codex gives it;
@@ -1557,7 +1559,7 @@ message SessionReply {
     SessionState state = 4;
     Recovery recovery = 5;
     // Codex uses config.agent and config.local to choose its execution
-    // path. Only remote Codex uses CodexTunnelOpen for default_device_id.
+    // path. Only remote Codex uses CodexTunnelOpen for device_id.
     SessionConfig config = 6;
     // This worker and boot already held the lease; the epoch is unchanged.
     bool reattached = 7;
@@ -1570,7 +1572,7 @@ message SessionReply {
     // equal value clears it.
     uint64 transcript_gap_turn_no = 8;
     // Absolute path of the main session's READY Ledger snapshot on
-    // default_device. Only main sessions created while the project's
+    // device. Only main sessions created while the project's
     // Ledger was enabled get a snapshot. Its view follows the main line
     // as specified by SessionLedgerStatus. An agent gets its main
     // session's path with read-only access and sees each installed
@@ -1582,10 +1584,10 @@ message SessionReply {
     // Who the session is, for its prompt. Always set. Codex puts the circus
     // identity, Library and issue instructions in turn/start.additionalContext,
     // at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
-    // the session's working directory on the default device.
+    // the session's working directory on the device.
     Identity identity = 10;
     // Absolute path of the main session's memory snapshot on
-    // default_device. Empty when auto memory is off or the snapshot is
+    // device. Empty when auto memory is off or the snapshot is
     // not ready or failed. Its view follows the memory main line under
     // the same rules as ledger_path. A Claude agent reads its main
     // session's directory and sees updates as soon as they are installed.
@@ -1606,10 +1608,10 @@ message SessionReply {
     // (ReadRequest.allowed_root). Bash keeps its normal access. Codex
     // receives the read-only restriction in its prompt in either mode.
     bool snapshot_paths_read_only = 12;
-    // Remote Codex only. The default device's stable authenticated id,
-    // distinct from the name in config.default_device. Use it for Open
+    // Remote Codex only. The device's stable authenticated id,
+    // distinct from the name in config.device. Use it for Open
     // and as Codex's environment id. Empty for other leases.
-    string default_device_id = 13;
+    string device_id = 13;
   }
   // The worker gives the model these identity instructions:
   //   - a main session (parent_session_name empty): its name and the
@@ -1949,11 +1951,10 @@ message SessionReply {
 //     soon as the control plane, or for a check the device, has served it.
 //   - Transfer (DownloadToDevice, UploadFromDevice): answered once the
 //     device has finished it.
-// Device checks and transfers run on the session's default_device over
+// Device checks and transfers run on the session's device over
 // that daemon's link (LibraryTransfer in daemon_link.proto), in the
-// session's working directory there (SessionConfig.cwds' entry for
-// default_device). File content never crosses the worker link for a
-// transfer.
+// main thread's current directory from session state. File content never
+// crosses the worker link for a transfer.
 //
 // Every LibraryRequest and every LibraryReply fits one frame (at most
 // 256 KiB with its envelope, so it is never fragmented). The worker keeps
@@ -2177,11 +2178,11 @@ message AgentRequest {
   // provider: it is scheduled exactly as a main session is, so the
   // scheduler picks the provider for each lease (usage windows, cache
   // affinity, load). It shares the main session's
-  // project, user and default_device. Keepalive is off, preparing is set,
+  // project, user and device. Keepalive is off, preparing is set,
   // and the prompt is held as its first input (shown as from the main
   // session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
   // dangerFullAccess with automatic approval. The control plane then
-  // prepares the agent's directory on the main session's default device
+  // prepares the agent's directory on the main session's device
   // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
   // directory, the project's setup_script), only while that device is
   // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
@@ -2415,7 +2416,7 @@ message AgentReply {
       QueueReason queue_reason = 5;
       bool archived = 6;
       bool cli_alive = 7;
-      // SessionConfig.cwds' start directory for default_device.
+      // SessionConfig.cwd.
       string start_directory = 8;
       int64 last_activity_at_unix_ms = 9;
       // True for the first entry. Identify it as the caller in tool output.
@@ -2533,7 +2534,7 @@ message AgentReply {
 // For file arguments, the worker resolves relative paths against the session's
 // current cwd and sends absolute, lexically cleaned paths. A path field, when
 // present, must be nonempty. In both local and remote modes, the control plane
-// uses RawFileRequest on the session's default_device, with the root from
+// uses RawFileRequest on the session's device, with the root from
 // trusted session state: the main session's start directory or the agent's
 // AgentInfo.path (its worktree, or the shared start directory for a non-git
 // project). See RawFileRequest for confinement, UTF-8, the 256 KiB content
@@ -2777,7 +2778,7 @@ message IssueReply {
       // take_over=true when the owner's CLI is no longer alive, or ask the
       // owner with session_send.
       CODE_NOT_ALLOWED = 5;
-      // The default device is offline, disconnected or did not respond in
+      // The device is offline, disconnected or did not respond in
       // time. No issue changes were made.
       CODE_DEVICE_UNAVAILABLE = 6;
       // List the open direct children by number and say to close them first.

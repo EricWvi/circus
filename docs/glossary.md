@@ -174,7 +174,7 @@ share one stored object. Code: `internal/controlplane/webapi`
 (`library*.go`), `internal/objstore`, `proto/circus/v1/library.proto`.
 
 **Local mode, local session.** A session that runs only on the worker
-local to its default device (same machine id, connected, same host boot,
+local to its device (same machine id, connected, same host boot,
 machine not duplicated), where the agent runs its native tools directly. A Claude
 Code session may carry a client pin to a specific worker. The control plane
 sets the mode at creation (`SessionConfig.local`). Wire: "Local mode".

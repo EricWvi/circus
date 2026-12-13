@@ -19,7 +19,7 @@ func testIssues(t *testing.T, b Backend) {
 		a := newSession(id, f)
 		a.ParentSessionID, a.Name, a.ClientRequestID = main.ID, id, ""
 		a.AgentInfo = store.AgentInfo{Preparing: true}
-		c, err := s.CreateSession(ctx, a, nil, store.DefaultMaxSessionsPerUser)
+		c, err := s.CreateSession(ctx, a, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 		return c.Session
 	}

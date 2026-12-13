@@ -311,7 +311,7 @@ func TestWebMachineOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 		sess, err := h.st.GetSession(ctx, res.Msg.GetSession().GetSessionId(), time.Now().UnixMilli())
-		if err != nil || sess.UserID != ownerID || (ownerID == bobID && sess.DefaultDeviceID != bobDevice.GetPrincipalId()) {
+		if err != nil || sess.UserID != ownerID || (ownerID == bobID && sess.DeviceID != bobDevice.GetPrincipalId()) {
 			t.Fatalf("stored session = %+v, error = %v", sess, err)
 		}
 		return res.Msg.GetSession(), api

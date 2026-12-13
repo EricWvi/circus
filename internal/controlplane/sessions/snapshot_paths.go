@@ -17,7 +17,7 @@ func readySnapshotPath(ctx context.Context, tx store.Ops, sess store.Session, ki
 	if errors.Is(err, store.ErrNotFound) {
 		return "", nil
 	}
-	if err == nil && l.DeviceID == sess.DefaultDeviceID && l.State == store.SessionLedgerReady {
+	if err == nil && l.State == store.SessionLedgerReady {
 		return l.Path, nil
 	}
 	return "", err
@@ -38,17 +38,30 @@ func effectiveMemoryPath(ctx context.Context, tx store.Ops, sess store.Session) 
 	return path, nil
 }
 
-// AllowSnapshotRead validates scoped reads against a fenced lease before
-// they are forwarded. The daemon enforces real-path containment.
+// ErrSessionDeviceMismatch means a call targets a different device of the session owner.
+var ErrSessionDeviceMismatch = errors.New("call device differs from session device")
+
+// AllowSnapshotRead checks the call's device and any scoped read against
+// the fenced session. The daemon enforces real-path containment.
 func AllowSnapshotRead(ctx context.Context, tx store.Ops, f store.Fence, device string, call *pb.DeviceCall) (bool, error) {
 	memoryDir := call.GetProjectContext().GetMemoryDir()
 	root := call.GetRead().GetAllowedRoot()
-	if memoryDir == "" && root == "" {
-		return true, nil
-	}
 	sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
 	if err != nil {
 		return false, err
+	}
+	target, err := tx.GetIdentityByName(ctx, store.KindDevice, sess.UserID, device)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if target.ID != sess.DeviceID {
+		return false, ErrSessionDeviceMismatch
+	}
+	if memoryDir == "" && root == "" {
+		return true, nil
 	}
 	// The daemon checks containment for ordinary start-directory reads.
 	// Project locations can change while a main session is still running.
@@ -59,12 +72,8 @@ func AllowSnapshotRead(ctx context.Context, tx store.Ops, f store.Fence, device 
 	if err != nil {
 		return false, err
 	}
-	defaultDevice, err := newDevices(tx, sess.UserID).name(ctx, sess.DefaultDeviceID)
-	if err != nil {
-		return false, err
-	}
 	if memoryDir != "" {
-		return device == defaultDevice && memoryDir == l.MemoryPath, nil
+		return memoryDir == l.MemoryPath, nil
 	}
-	return !sess.Local && device == defaultDevice && (root == l.LedgerPath || root == l.MemoryPath), nil
+	return !sess.Local && (root == l.LedgerPath || root == l.MemoryPath), nil
 }

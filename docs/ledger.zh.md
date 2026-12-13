@@ -61,7 +61,7 @@ circus ledger export <project> --dir <dir>  # prints the commit
 
 ## 会话快照
 
-在其项目的 Ledger 设置开启时创建的主会话，会在其默认设备上的 `<work_root>/.circus/<session_name>/ledger/` 获得一个副本。`work_root` 是会话的绝对启动目录，`session_name` 是其不可变名称。控制面存储两者，设备在第一次准备之前也会存储，并为每次调用复用该绑定。当启动路径有符号链接祖先时，daemon 会单独记录真实工作根。agent 接收其主会话的就绪快照路径，作为只读租约路径（[会话 ledger 快照](wire/ledger-snapshots.zh.md#会话-ledger-快照)）。
+在其项目的 Ledger 设置开启时创建的主会话，会在其设备上的 `<work_root>/.circus/<session_name>/ledger/` 获得一个副本。`work_root` 是会话的绝对启动目录，`session_name` 是其不可变名称。控制面存储两者，设备在第一次准备之前也会存储，并为每次调用复用该绑定。当启动路径有符号链接祖先时，daemon 会单独记录真实工作根。agent 接收其主会话的就绪快照路径，作为只读租约路径（[会话 ledger 快照](wire/ledger-snapshots.zh.md#会话-ledger-快照)）。
 
 控制面在准备开始时从主线头部准备它，发送时每块至多 8 MiB（且为消息上限的一半）和 4096 个文件，生成的 `INDEX.md` 单独发送（最多约 11 MiB，是 4096 个决策的最大值）。每个快照都包含 `INDEX.md`，没有决策的项目也包含：空 ledger（尚无提交）只有其索引，一个空表，说明 ledger 尚无决策，因此 agent 永远不必去别处寻找它。会话的第一个轮次在设备离线或快照准备期间等待，与工作区一样，worker 在租约中获得快照路径（`Lease.ledger_path`）并告知模型。agent 接收主会话的路径和一个更短的提示，要求它们把提议的 Ledger 决策放入回复或 issue 评论中。在 Claude Code 中，worker 会为 agent 会话中的这些快照以及 Explore 和 Plan 子 agent 阻止文件写入工具。远程 Claude agent 即使快照位于其自身启动目录之外也可以读取它。失败（包括 daemon 没有 ledger 调用或设备被吊销）会使会话没有 ledger（`FAILED`）。在快照存在之前创建的会话没有快照。
 
@@ -87,7 +87,7 @@ circus ledger export <project> --dir <dir>  # prints the commit
 
 项目记忆是共享的 Markdown，Claude Code 的自动记忆在一个项目中跨会话读取和写入它。它在 SQLite 旁的 Git 仓库 `memory/<project_id>.git` 共享 Ledger 的 changeset、发布和恢复机制。其主线最多持有 200 个扁平 Markdown 文件，每个文件至多 64 KiB，总计 2 MiB。名称匹配 `[A-Za-z0-9._-]+\.md`，至多 255 字节，并在 ASCII 大小写折叠下不同。文件保留其原始 UTF-8 字节。`MEMORY.md` 可以像任何其他文件一样添加、编辑或删除。
 
-项目设置中的**自动记忆**默认为开启，并且独立于 **Ledger**。在开启它时创建的主会话会在 `<work_root>/.circus/<session_name>/memory/` 获得快照。daemon 确保 `.circus/.gitignore` 忽略生成的目录。准备从记忆主线的头部开始，或在第一次提交之前从空树开始。agent 没有自己的快照，拿到的是主会话的就绪路径，且为只读：Claude Code 的文件工具会拒绝在那里写入；Codex agent 只在记忆提示里被告知只读，没有机制强制。只有 agent 的默认设备与其主会话相同时才拿得到这些路径；agent 创建时继承主会话的默认设备。每次 Claude CLI 启动都使用当前设置和可用快照。Claude Code 不加载用户的 `settings.json`，其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](wire/ledger-snapshots.zh.md#会话-ledger-快照)
+项目设置中的**自动记忆**默认为开启，并且独立于 **Ledger**。在开启它时创建的主会话会在 `<work_root>/.circus/<session_name>/memory/` 获得快照。daemon 确保 `.circus/.gitignore` 忽略生成的目录。准备从记忆主线的头部开始，或在第一次提交之前从空树开始。agent 没有自己的快照，拿到的是主会话的就绪路径，且为只读：Claude Code 的文件工具会拒绝在那里写入；Codex agent 只在记忆提示里被告知只读，没有机制强制。agent 创建时继承主会话的设备。每次 Claude CLI 启动都使用当前设置和可用快照。Claude Code 不加载用户的 `settings.json`，其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](wire/ledger-snapshots.zh.md#会话-ledger-快照)
 
 加载 `MEMORY.md` 时，Claude Code 2.1.330 会裁剪内容并最多保留前 200 行。如果该文本超过 25000 个 UTF-16 代码单元，它会在索引 25000 或之前的最后一个换行处截断，排除该换行。如果第一行本身就超过 25000 个代码单元，它保留该行的前 25000 个代码单元。Memory 页面标记相同的截断点。
 

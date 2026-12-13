@@ -6,15 +6,15 @@
 
 用户侧 Connect API 认证浏览器会话 cookie，使用与 ProjectService 相同的 Origin 规则。用于 CLI 的 Bearer 凭据稍后再说。AuthService.UpdateSettings 要求浏览器会话，并更新该用户上提供的字段。它接受可选的 `developer_mode`、`auto_archive_days` 和 `display_name`，并返回更新后的 User。空请求或超出 0、7、14、30 和 90 的天数值返回 INVALID_ARGUMENT。零禁用自动归档。新用户和现有用户默认 14 天。
 
-CreateSession 要求调用者的一个项目以及用户存储的模型报告中的一个模型。省略的 `location_index` 使用项目的 `last_used_location`。控制面从该位置填充 `config.default_device` 和 `config.cwds`，并要求请求中这两个字段为空。它决定 `config.local`，如果请求将其设为 true 则对该字段返回 INVALID_ARGUMENT。模型决定会话的 kind。提供的 `config.agent` 必须与其匹配。
+CreateSession 要求调用者的一个项目以及用户存储的模型报告中的一个模型。省略的 `location_index` 使用项目的 `last_used_location`。控制面从该位置填充 `config.device` 和 `config.cwd`，并要求请求中这两个字段为空。它决定 `config.local`，如果请求将其设为 true 则对该字段返回 INVALID_ARGUMENT。模型决定会话的 kind。提供的 `config.agent` 必须与其匹配。
 
-未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 对默认设备是本地时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。主会话 fast 模式适用于 Codex。
+未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 与会话设备同机时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。主会话 fast 模式适用于 Codex。
 
 本机模式和任何显式 pin 在创建时固定。带 config 的响应报告 `config.local`。`Session.pinned_worker_id` 对已 pin 的 Claude Code 会话包含显式 worker ID，对任一 kind 的未 pin 会话为空。
 
 授权：会话属于拥有其项目的 Web 用户。每次调用都在其所授权写入的事务中，通过调用者的一个项目解析会话（对于 ResolveApproval，是审批的会话），其他情况返回 NOT_FOUND，包括其他用户项目的会话。带 project_id 的 ListSessions 首先要求调用者的该项目（否则 NOT_FOUND）；没有它时，存储列出调用者拥有的每个项目的会话。存储错误映射为固定消息：NOT_FOUND；只读会话、未合并的 Ledger 变更或无效恢复为 FAILED_PRECONDITION；会话、输入和流上限为 RESOURCE_EXHAUSTED；以不同数据复用 client_msg_id 或 client_request_id 为 ALREADY_EXISTS；存储忙碌为 UNAVAILABLE；请求结束为 CANCELED 或 DEADLINE_EXCEEDED；否则为 INTERNAL。参数错误是 INVALID_ARGUMENT，并带一个 `google.rpc.BadRequest` 字段违规，指明请求字段。
 
-新会话要求调用者一个未吊销设备上的项目位置。缺少位置或设备不可用返回 FAILED_PRECONDITION 并带 `location_index` 字段违规。超出范围的 location_index 是 INVALID_ARGUMENT。服务器填充 default_device 和一个主线程工作目录。默认位置在会话创建事务中确保其工作区。在 READY 之前，cwd 是占位符 `~/circus/projects/<project_id>`，调度器挂起会话。READY 在创建时提供其绝对 cwd。`Session.workspace` 在默认位置会话的创建、获取、列表和更新响应中填充。`Project.Location.workspace` 对具有工作区行的默认位置填充。显式的 `pinned_worker_id` 必须指名调用者的一个 worker。该位置在同一事务中成为项目的 last_used_location，但不移动项目的 updated_at。
+新会话要求调用者一个未吊销设备上的项目位置。缺少位置或设备不可用返回 FAILED_PRECONDITION 并带 `location_index` 字段违规。超出范围的 location_index 是 INVALID_ARGUMENT。服务器填充 `config.device` 和启动目录 `config.cwd`。默认位置在会话创建事务中确保其工作区。在 READY 之前，cwd 是占位符 `~/circus/projects/<project_id>`，调度器挂起会话。READY 在创建时提供其绝对 cwd。`Session.workspace` 在默认位置会话的创建、获取、列表和更新响应中填充。`Project.Location.workspace` 对具有工作区行的默认位置填充。显式的 `pinned_worker_id` 必须指名调用者的一个 worker。该位置在同一事务中成为项目的 last_used_location，但不移动项目的 updated_at。
 
 CreateSession 要求一个 1 到 128 字节的 client_request_id，在项目内唯一。使用相同键的重试返回当前会话，不再检查设备或会话上限，也不更改 last_used_location。显式的 location_index 必须与第一次请求解析出的索引匹配。项目的 locations 重新排序后，显式重试必须发送原始索引。省略的索引会复用该结果，即使 last_used_location 已改变。`config.model`、`config.effort`、`config.permission_mode` 和 `config.fast` 必须与它们的创建值匹配。提供的 `config.agent` 必须与存储的 kind 匹配。请求的 `pinned_worker_id` 也必须匹配。对于请求的 pin，省略和空字符串是等价的。空模式对 Claude Code 等于 `auto`，对 Codex 等于 `full-access`。匹配的重试返回当前会话及其原始放置，即使 worker 或模型目录已改变。不同的设置返回 ALREADY_EXISTS 并带 `client_request_id` 字段违规。使用相同键的并发请求最多创建一个会话。删除会话会释放该键以供新的创建。
 

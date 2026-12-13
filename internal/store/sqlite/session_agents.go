@@ -208,8 +208,8 @@ func (o *ops) FinishAgentPreparation(ctx context.Context, agent store.Session, i
 		if n == 0 {
 			return store.ErrNotFound
 		}
-		if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, device_id, cwd, updated_at)
-			VALUES (?, '', ?, ?, ?)`, agent.ID, agent.DefaultDeviceID, info.Path, now); err != nil {
+		if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, cwd, updated_at)
+			VALUES (?, '', ?, ?)`, agent.ID, info.Path, now); err != nil {
 			return err
 		}
 		_, err = tx.exec(ctx, `DELETE FROM agent_preparations WHERE session_id = ?`, agent.ID)

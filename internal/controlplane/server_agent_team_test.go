@@ -335,7 +335,7 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 	if entries := l.Msg.GetSessions(); len(entries) != 1 || entries[0].GetSessionId() != id || entries[0].GetUnread() {
 		t.Fatalf("children list = %v", l.Msg)
 	}
-	if cwds := l.Msg.Sessions[0].GetConfig().GetCwds(); len(cwds) != 1 || cwds[0].GetCwd() != readyAgent(name).GetPath() {
+	if cwd := l.Msg.Sessions[0].GetConfig().GetCwd(); cwd != readyAgent(name).GetPath() {
 		t.Fatalf("child config = %v", l.Msg.Sessions[0].GetConfig())
 	}
 	_, err = h.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: id, ClientMsgId: "rejected", Text: "no"}))

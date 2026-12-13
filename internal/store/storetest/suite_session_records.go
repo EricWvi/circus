@@ -30,17 +30,17 @@ func testSessionRecords(t *testing.T, b Backend) {
 	// and the whole patch leaves nothing.
 	var cwds []store.SessionCwd
 	for i := range store.MaxSessionCwds {
-		cwds = append(cwds, store.SessionCwd{AgentID: fmt.Sprint("a", i), DeviceID: "d1", Cwd: "/x"})
+		cwds = append(cwds, store.SessionCwd{AgentID: fmt.Sprint("a", i), Cwd: "/x"})
 	}
 	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: cwds}))
 	mustIs(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{
-		Cwds: []store.SessionCwd{{AgentID: "a0", DeviceID: "d1", Cwd: "/changed"}, {AgentID: "new", DeviceID: "d1", Cwd: "/y"}},
+		Cwds: []store.SessionCwd{{AgentID: "a0", Cwd: "/changed"}, {AgentID: "new", Cwd: "/y"}},
 	}), store.ErrLimit)
 	r := get(store.RecordCwds)
 	mustEqual(t, "cwds", []any{len(r.Cwds), r.Cwds[0].Cwd}, []any{store.MaxSessionCwds, "/x"})
 	// Updating an existing key is not a new row.
-	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{AgentID: "a0", DeviceID: "d1", Cwd: "/changed", UpdatedAt: t0 + 3}}}))
-	mustEqual(t, "updated cwd", get(store.RecordCwds).Cwds[0], store.SessionCwd{AgentID: "a0", DeviceID: "d1", Cwd: "/changed", UpdatedAt: t0 + 3})
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{AgentID: "a0", Cwd: "/changed", UpdatedAt: t0 + 3}}}))
+	mustEqual(t, "updated cwd", get(store.RecordCwds).Cwds[0], store.SessionCwd{AgentID: "a0", Cwd: "/changed", UpdatedAt: t0 + 3})
 
 	// Files: past the cap the least recently touched record is evicted.
 	sum := make([]byte, 32)
@@ -568,7 +568,7 @@ func testSessionUnitAtomic(t *testing.T, b Backend) {
 	fence := acquire(t, s, "s1", "w1", "b1", t0)
 	var cwds []store.SessionCwd
 	for i := range store.MaxSessionCwds + 1 {
-		cwds = append(cwds, store.SessionCwd{AgentID: fmt.Sprint("a", i), DeviceID: "d1", Cwd: "/x"})
+		cwds = append(cwds, store.SessionCwd{AgentID: fmt.Sprint("a", i), Cwd: "/x"})
 	}
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		mustIs(t, tx.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: cwds}), store.ErrLimit)

@@ -15,14 +15,24 @@ GetSessionState、ListDevices 以及 AcquireLease 的 Lease 应答）在循环�
 
 ### 本机模式
 
-worker 在默认设备的机器上、在该设备的 `cwds` 条目中运行本机会话的原生工具。只有与
+无论本机还是远程模式，每个主会话都只使用一台设备，agent 继承主会话的设备。
+主会话和 agent 创建后都不能更换设备。`SessionConfig.device` 指定设备名称。
+
+`SessionConfig.cwd` 是会话的启动目录，最长 4 KiB。可运行的租约提供设备上的绝对路径。
+默认工作区进入 READY 状态前，Web API 返回 `~/circus/projects/<project_id>`。
+agent 仍在准备时，启动目录可以为空。
+
+`SessionState.cwds` 按 `agent_id` 存储当前目录，空 ID 表示主线程。远程 Claude Code
+只读取和更新主线程的记录。即使内置子代理执行过 `cd`，后续相对路径仍按主线程的
+当前目录解析。每个 Circus agent 都在独立的会话中运行，有自己的工作目录。
+
+本机会话的原生工具在会话的设备上运行，从 `SessionConfig.cwd` 启动。只有与
 该设备同机的 worker 才可以：worker 已连接，其机器 id 等于设备的机器 id（设备在线时
 为设备实时链路的机器 id，否则为设备身份中存储的那个），该机器没有重复，并且在设备
 在线时二者的宿主 boot id 相等或其中一个未知。每个操作系统用户、容器和
 `CIRCUS_INSTANCE` 都是各自独立的机器，因此一个设备至多有一个本机 worker。本机会话
-不需要其设备在线。当默认设备在线时，远程会话可以在任何合格的 worker 上运行。控制面
-在创建时一次性选定模式，并通过 `Lease.config.local` 下发。agent 使用其主会话的默认
-设备。
+不需要其设备在线。当会话的设备在线时，远程会话可以在任何合格的 worker 上运行。控制面
+在创建时一次性选定模式，并通过 `Lease.config.local` 下发。
 
 Claude Code 和 Codex 的主会话与 agent 共享同一条未固定放置规则。候选者是已连接的
 worker，它运行该 agent 类型，其当前提供方提供该模型和 effort，并且其凭据可读。
@@ -72,7 +82,7 @@ effort 必须为所选模型列出。
 usage 工具接受一个可选的 agent 类型列表，并为每种类型和模型返回一个
 `AgentReply.Usage` 条目，最多 128 个。条目先按 agent 类型排序，再按提供方 ID 和 worker ID
 顺序中的首次提供排序。每个条目报告适用的配额窗口，对于 Codex 还报告调度器为使用主
-会话默认设备的新 agent 会选择的那个 worker 上的 effort。预览像创建时一样选择本机或
+会话的设备的新 agent 会选择的那个 worker 上的 effort。预览像创建时一样选择本机或
 远程放置，跳过容量门控，并且没有缓存亲和性或 worker 固定。如果配额阻塞了所有其他
 方面可用的提供方，该条目报告本机与远程候选中最早的重置时间以及该提供方适用的窗口，
 外加所提供 Codex effort 的并集。如果达到链路的应答字节上限，应答以最后一个完整放得下
@@ -203,7 +213,7 @@ effort、默认模型和服务层级。单独的 `CodexProviderReport` 消息按
 用量。观测不改变提供方配置版本。每个 Codex 用量快照替换整个先前的快照。Codex 的桶目前
 适用于该提供方上的每个模型。因此一个达到 100% 的桶可能阻塞其他模型的租约。
 
-Codex 租约要求 worker 上已安装 agent 且已分配提供方。在本机模式下，worker 必须是默认
+Codex 租约要求 worker 上已安装 agent 且已分配提供方。在本机模式下，worker 必须是会话
 设备的本机 worker。在远程模式下，新租约要求 daemon 在线，否则会话以 `DEVICE_OFFLINE`
 排队。模型和 effort 必须在 worker 的模型上报中可用。ChatGPT 还要求来自所绑定 worker
 当前挂接的 `LOGGED_IN` 确认。初始放置遵循[本机模式](#本机模式)。Codex 会话不携带
@@ -214,8 +224,8 @@ worker 固定，并且在不设过期时间的情况下，依次优先选择其�
 
 #### 远程 Codex 隧道
 
-远程 Codex 租约包含 `Lease.default_device_id`，即已认证的设备 id。worker 在恢复租约之后
-在其最新的已挂接连接上打开一个隧道。控制面要求存在同一用户和同一默认设备的远程 Codex
+远程 Codex 租约包含 `Lease.device_id`，即已认证的设备 id。worker 在恢复租约之后
+在其最新的已挂接连接上打开一个隧道。控制面要求存在同一用户和同一设备的远程 Codex
 会话的未过期租约。它把 `OpenCodexTunnel` 连同已认证的 worker 和 boot id 转发给该设备的
 daemon。中继原样转发 JSON-RPC 字节，并检查绑定、帧序列、确认和重新挂接游标。
 
@@ -276,7 +286,7 @@ worker 有两分钟时间发出质询。尝试在设备码过期时间或自其�
 #### 远程 Codex 执行
 
 当远程 Codex 租约取到可执行输入时，worker 打开一个原生 exec-server 隧道。它使用
-`Lease.default_device_id` 和 worker 固定的 Codex 制品清单。仅有一条断开附注时，输入保持
+`Lease.device_id` 和 worker 固定的 Codex 制品清单。仅有一条断开附注时，输入保持
 待处理，而不会打开隧道。如果设备离线，或隧道在建立期间过期，worker 会上报不可用并以空闲
 方式释放租约，以便控制面可以将待处理输入排队。该设备上的其他租约共享该流。最后一个租约
 结束之后，worker 发送 `NO_LEASES`，并将流状态最多保留十分钟。这使后续租约可以复用设备
@@ -316,7 +326,7 @@ Codex 主会话可以在创建时设置 fast，并在 SendMessage 中更改权�
 
 在 ask 模式下，worker 立即拒绝 Codex 的审批请求，并记录一个 TOOL 审批。用户的批准会
 排队一次重试并添加一个一次性 grant。重试的请求使用其新的 item ID，并以相同的工具、设备
-和键消耗该 grant。本机 Codex 使用空设备，远程 Codex 使用默认设备。工具和 SHA-256 匹配键
+和键消耗该 grant。本机 Codex 使用空设备，远程 Codex 使用会话的设备。工具和 SHA-256 匹配键
 定义在 worker-link proto 的 `RequestApproval` 上。Guardian 审查以 `CODEX_REVIEW` 事件到达
 视图。Circus MCP 工具使用审批模式 `approve`，`library_upload` 会请求其自身的审批。
 

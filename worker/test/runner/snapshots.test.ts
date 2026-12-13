@@ -50,14 +50,14 @@ test.for([true, false])("the local snapshot hook guards only read-only threads (
   const h = new Harness([fixture("text").steps], {
     lease: (lease, link) => {
       lease.config!.permissionMode = "bypassPermissions";
-      lease.config!.cwds[0].cwd = cwd;
+      lease.config!.cwd = cwd;
       lease.ledgerPath = ledger;
       lease.memoryPath = memory;
       lease.snapshotPathsReadOnly = agent;
       if (agent) lease.identity = create(SessionReply_IdentitySchema, { sessionName: "child", parentSessionName: "main" });
       link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath: memory } });
       const grant = approvalSubject("Write", { file_path: file }, cwd)!;
-      link.grant(grant.tool, grant.matchKey, lease.config!.defaultDevice);
+      link.grant(grant.tool, grant.matchKey, lease.config!.device);
       lease.state!.grants.push(create(SessionState_GrantSchema, link.grants[0]));
     },
   });
@@ -125,8 +125,8 @@ test.for([true, false])("the remote snapshot hook is lexical with device home kn
     lease: (lease, link) => {
       lease.config!.local = false;
       lease.config!.permissionMode = "acceptEdits";
-      lease.config!.cwds[0].cwd = root;
-      lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { device: lease.config!.defaultDevice, cwd }));
+      lease.config!.cwd = root;
+      lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd }));
       lease.ledgerPath = ledger;
       lease.memoryPath = memory;
       lease.snapshotPathsReadOnly = true;

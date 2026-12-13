@@ -52,7 +52,7 @@ const activeCallStates = `('accepted', 'dispatched', 'running', 'unknown')`
 // (store.SessionLedger.HoldsTurns): waiting for its device, prepared, or
 // with a merge or discard still to apply that no problem stops.
 const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stage <> 'active' OR (sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM workspaces w
-	WHERE w.project_id = sessions.project_id AND w.device_id = sessions.default_device_id AND w.state = 'ready'))
+	WHERE w.project_id = sessions.project_id AND w.device_id = sessions.device_id AND w.state = 'ready'))
 	OR EXISTS (SELECT 1 FROM session_ledgers sl WHERE sl.session_id = sessions.session_id
 		AND (sl.state IN ('pending', 'preparing') OR (sl.state = 'ready' AND sl.pending <> '' AND sl.problem_count = 0)))
 	OR EXISTS (SELECT 1 FROM ledger_changesets c WHERE c.session_id = sessions.session_id
@@ -60,7 +60,7 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 
 const sessionCols = `name, parent_session_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
-	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, default_device_id, model, permission_mode,
+	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
@@ -85,7 +85,7 @@ func scanSession(s scanner) (store.Session, error) {
 	aInfo := &x.AgentInfo
 	err := s.Scan(&x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.Branch,
 		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
-		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DefaultDeviceID, nullStr{&x.Model},
+		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
@@ -132,10 +132,10 @@ func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, client
 	return scanSession(o.q.QueryRow(ctx, sessionByClientRequestIDQuery, now, projectID, clientRequestID))
 }
 
-func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.SessionCwd, maxSessions int) (store.SessionCreated, error) {
+func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions int) (store.SessionCreated, error) {
 	var out store.SessionCreated
 	for _, c := range []struct{ what, v string }{
-		{"session id", s.ID}, {"user id", s.UserID}, {"project id", s.ProjectID}, {"claude session id", s.ClaudeSessionID}, {"default device id", s.DefaultDeviceID},
+		{"session id", s.ID}, {"user id", s.UserID}, {"project id", s.ProjectID}, {"claude session id", s.ClaudeSessionID}, {"device id", s.DeviceID},
 	} {
 		if err := store.CheckID(c.what, c.v); err != nil {
 			return out, err
@@ -191,15 +191,9 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 	if maxSessions < 1 {
 		return out, invalid("maxSessions must be positive")
 	}
-	if len(cwds) > store.MaxSessionCwds {
-		return out, invalid("at most %d working directories", store.MaxSessionCwds)
-	}
-	for _, c := range cwds {
-		if err := checkCwd(c); err != nil {
+	if s.StartDirectory != "" {
+		if err := checkCwd(store.SessionCwd{Cwd: s.StartDirectory}); err != nil {
 			return out, err
-		}
-		if c.AgentID == "" && c.DeviceID == s.DefaultDeviceID {
-			s.StartDirectory = c.Cwd
 		}
 	}
 	err := o.unit(ctx, func(tx *ops) error {
@@ -212,7 +206,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 			if err != nil {
 				return err
 			}
-			if parent.ProjectID != s.ProjectID || parent.ParentSessionID != "" || parent.State == store.SessionReadOnly {
+			if parent.ProjectID != s.ProjectID || parent.DeviceID != s.DeviceID || parent.ParentSessionID != "" || parent.State == store.SessionReadOnly {
 				return store.ErrInvalid
 			}
 			if err := tx.checkAgentCapacity(ctx, s.ParentSessionID); err != nil {
@@ -251,12 +245,12 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		if s.Agent == store.AgentClaudeCode {
 			initialMode = cmp.Or(initialMode, "auto")
 		}
-		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, default_device_id,
+		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
 			model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 			client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
 			name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast)
 			VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			s.ID, s.UserID, s.ClaudeSessionID, s.DefaultDeviceID, nstr(s.Model), nstr(s.PermissionMode),
+			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
 			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast); err != nil {
@@ -265,10 +259,8 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
 			return err
 		}
-		for _, c := range cwds {
-			if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, device_id, cwd, updated_at)
-				VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET cwd = excluded.cwd`,
-				s.ID, c.AgentID, c.DeviceID, c.Cwd, s.CreatedAt); err != nil {
+		if s.StartDirectory != "" {
+			if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, cwd, updated_at) VALUES (?, '', ?, ?)`, s.ID, s.StartDirectory, s.CreatedAt); err != nil {
 				return err
 			}
 		}
@@ -284,9 +276,6 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 
 func checkCwd(c store.SessionCwd) error {
 	if err := store.CheckOptionalID("agent id", c.AgentID); err != nil {
-		return err
-	}
-	if err := store.CheckID("device id", c.DeviceID); err != nil {
 		return err
 	}
 	return store.CheckText("working directory", c.Cwd, store.MaxPathBytes, false)
@@ -547,29 +536,13 @@ func listSessionsQuery(f store.SessionFilter) (string, []any) {
 	return q + ` ORDER BY last_activity_at ` + order + `, session_id ` + order + ` LIMIT ?`, append(args, f.Limit)
 }
 
-func (o *ops) ListSessionCwds(ctx context.Context, sessionID string) ([]store.SessionCwd, error) {
+func (o *ops) GetSessionCwd(ctx context.Context, sessionID string) (store.SessionCwd, error) {
 	if err := store.CheckID("session id", sessionID); err != nil {
-		return nil, err
+		return store.SessionCwd{}, err
 	}
-	var out []store.SessionCwd
-	err := o.unit(ctx, func(tx *ops) error {
-		var one int
-		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM sessions WHERE session_id = ? AND deleting = 0`, sessionID).Scan(&one); err != nil {
-			return mapErr(err)
-		}
-		rows, err := tx.q.QueryContext(ctx, `SELECT agent_id, device_id, cwd, updated_at FROM session_cwds
-			WHERE session_id = ? AND agent_id = '' ORDER BY device_id LIMIT ?`, sessionID, store.MaxSessionCwds)
-		if err != nil {
-			return mapErr(err)
-		}
-		out, err = collect(rows, func(s scanner) (store.SessionCwd, error) {
-			var c store.SessionCwd
-			err := s.Scan(&c.AgentID, &c.DeviceID, &c.Cwd, &c.UpdatedAt)
-			return c, mapErr(err)
-		})
-		return err
-	})
-	return out, err
+	return scanCwd(o.q.QueryRow(ctx, `SELECT '', COALESCE(c.cwd, ''), COALESCE(c.updated_at, 0)
+		FROM sessions s LEFT JOIN session_cwds c ON c.session_id = s.session_id AND c.agent_id = ''
+		WHERE s.session_id = ? AND s.deleting = 0`, sessionID))
 }
 
 func (o *ops) MarkSessionDeleting(ctx context.Context, sessionID string, at int64) error {
@@ -1127,7 +1100,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			return fmt.Errorf("%w: session is pinned to another worker", store.ErrLeaseHeld)
 		}
 		if s.Local && !r.Local {
-			return fmt.Errorf("%w: worker %q, device %q", store.ErrNotLocal, r.WorkerID, s.DefaultDeviceID)
+			return fmt.Errorf("%w: worker %q, device %q", store.ErrNotLocal, r.WorkerID, s.DeviceID)
 		}
 		if l.Live(r.Now) && !own {
 			return fmt.Errorf("%w: epoch %d", store.ErrLeaseHeld, l.Epoch)

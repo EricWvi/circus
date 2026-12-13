@@ -24,14 +24,14 @@ var errRollback = errors.New("storetest: rollback")
 
 func newSession(id string, f fixture) store.Session {
 	return store.Session{
-		ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "session-project", ClaudeSessionID: "claude-" + id, DefaultDeviceID: f.device.ID,
+		ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "session-project", ClaudeSessionID: "claude-" + id, DeviceID: f.device.ID,
 		Model: "model", PermissionMode: "auto", Agent: store.AgentClaudeCode, CreatedAt: t0,
 	}
 }
 
 func createSession(t testing.TB, ops store.Ops, f fixture, id string) {
 	t.Helper()
-	must(t, errOf(ops.CreateSession(context.Background(), newSession(id, f), nil, store.DefaultMaxSessionsPerUser)))
+	must(t, errOf(ops.CreateSession(context.Background(), newSession(id, f), store.DefaultMaxSessionsPerUser)))
 }
 
 // addWorker adds a worker identity of the user, whose Claude Code uses
@@ -263,7 +263,7 @@ func busySession(t testing.TB, s store.Store, f fixture) store.Fence {
 	_, err := s.PutJob(ctx, store.Job{DeviceID: "d1", BootID: "b1", JobID: "j1", UserID: "u1", SessionID: "s1", CallID: "c1", State: store.JobRunning, LastSeq: 1})
 	must(t, err)
 	must(t, s.PatchSessionRecords(ctx, good, store.RecordsPatch{
-		Cwds:  []store.SessionCwd{{DeviceID: "d1", Cwd: "/home"}},
+		Cwds:  []store.SessionCwd{{Cwd: "/home"}},
 		Files: []store.SessionFile{{DeviceID: "d1", Path: "/home/a", SHA256: make([]byte, 32), MtimeMs: 1}},
 		Jobs:  []store.SessionJob{{CallID: "c1", JobID: "j1", Description: "sleep"}},
 	}))
@@ -343,7 +343,7 @@ var fencedMethods = []fencedMethod{
 	}},
 	{"PatchSessionRecords", func(ctx context.Context, ops store.Ops, f store.Fence) error {
 		return ops.PatchSessionRecords(ctx, f, store.RecordsPatch{
-			Cwds: []store.SessionCwd{{DeviceID: "d1", Cwd: "/tmp"}}, ReturnedCallIDs: []string{"c1"},
+			Cwds: []store.SessionCwd{{Cwd: "/tmp"}}, ReturnedCallIDs: []string{"c1"},
 			HandedJobCalls: []string{"c1"}, BgTasksStarted: []store.BgTask{{TaskID: "t1", Kind: "agent"}},
 		})
 	}},
@@ -443,7 +443,8 @@ func testSessionCreate(t *testing.T, b Backend) {
 
 	s1 := newSession("s1", f)
 	s1.PinnedWorkerID = "w2"
-	created, err := s.CreateSession(ctx, s1, []store.SessionCwd{{DeviceID: "d1", Cwd: "/home/u"}}, 2)
+	s1.StartDirectory = "/home/u"
+	created, err := s.CreateSession(ctx, s1, 2)
 	must(t, err)
 	must(t, store.CheckSessionName(created.Session.Name))
 	want := s1
@@ -457,21 +458,21 @@ func testSessionCreate(t *testing.T, b Backend) {
 	mustEqual(t, "new lease", l, store.Lease{SessionID: "s1"})
 	sameID := newSession(s1.ID, f)
 	sameID.ClientRequestID = "other-key"
-	mustIs(t, errOf(s.CreateSession(ctx, sameID, nil, 2)), store.ErrExists)
+	mustIs(t, errOf(s.CreateSession(ctx, sameID, 2)), store.ErrExists)
 	dup := newSession("s-dup", f)
 	dup.ClaudeSessionID = s1.ClaudeSessionID
-	mustIs(t, errOf(s.CreateSession(ctx, dup, nil, 2)), store.ErrExists)
+	mustIs(t, errOf(s.CreateSession(ctx, dup, 2)), store.ErrExists)
 
-	// The default device and the pinned worker belong to the user.
+	// The device and the pinned worker belong to the user.
 	foreign := newSession("s-foreign", f)
 	foreign.PinnedWorkerID = "w-other"
-	mustIs(t, errOf(s.CreateSession(ctx, foreign, nil, 2)), store.ErrNotFound)
+	mustIs(t, errOf(s.CreateSession(ctx, foreign, 2)), store.ErrNotFound)
 	foreign = newSession("s-foreign", f)
-	foreign.DefaultDeviceID = "nope"
-	mustIs(t, errOf(s.CreateSession(ctx, foreign, nil, 2)), store.ErrNotFound)
+	foreign.DeviceID = "nope"
+	mustIs(t, errOf(s.CreateSession(ctx, foreign, 2)), store.ErrNotFound)
 
 	// Sessions per user: exactly the cap is accepted, one more is not.
-	createSessionMax := func(id string) error { return errOf(s.CreateSession(ctx, newSession(id, f), nil, 2)) }
+	createSessionMax := func(id string) error { return errOf(s.CreateSession(ctx, newSession(id, f), 2)) }
 	must(t, createSessionMax("s2"))
 	mustIs(t, createSessionMax("s3"), store.ErrLimit)
 
@@ -481,7 +482,7 @@ func testSessionCreate(t *testing.T, b Backend) {
 	fence := acquire(t, s, "s1", "w2", "b1", t0)
 	recs, err := s.GetSessionRecords(ctx, fence, records(store.RecordCwds))
 	must(t, err)
-	mustEqual(t, "initial cwds", recs.Cwds, []store.SessionCwd{{DeviceID: "d1", Cwd: "/home/u", UpdatedAt: t0}})
+	mustEqual(t, "initial cwds", recs.Cwds, []store.SessionCwd{{Cwd: "/home/u", UpdatedAt: t0}})
 
 	// Keyset pages.
 	page, err := s.ListSessions(ctx, store.SessionFilter{Now: t0, UserID: "u1", Limit: 1})
@@ -531,11 +532,11 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 	for _, key := range []string{"", first.ClientRequestID + "x"} {
 		bad := first
 		bad.ClientRequestID = key
-		mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 1)), store.ErrInvalid)
+		mustIs(t, errOf(s.CreateSession(ctx, bad, 1)), store.ErrInvalid)
 		mustIs(t, errOf(s.GetSessionByClientRequestID(ctx, first.ProjectID, key, t0)), store.ErrInvalid)
 	}
 
-	created, err := s.CreateSession(ctx, first, nil, 1)
+	created, err := s.CreateSession(ctx, first, 1)
 	must(t, err)
 	stored := getSession(t, s, first.ID)
 	mustEqual(t, "fresh create", created, store.SessionCreated{Session: stored, Created: true})
@@ -550,12 +551,12 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 	current := getSession(t, s, first.ID)
 	retry := first
 	retry.ID, retry.ClaudeSessionID, retry.CreatedAt = "retry", "claude-retry", t0+2
-	repeated, err := s.CreateSession(ctx, retry, nil, 1)
+	repeated, err := s.CreateSession(ctx, retry, 1)
 	must(t, err)
 	mustEqual(t, "repeat", repeated, store.SessionCreated{Session: current})
 	defaultMode := retry
 	defaultMode.PermissionMode = ""
-	repeated, err = s.CreateSession(ctx, defaultMode, nil, 1)
+	repeated, err = s.CreateSession(ctx, defaultMode, 1)
 	must(t, err)
 	mustEqual(t, "repeat with default permission mode", repeated, store.SessionCreated{Session: current})
 	for _, tc := range []struct {
@@ -570,7 +571,7 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 		t.Run(tc.name, func(t *testing.T) {
 			different := retry
 			tc.change(&different)
-			mustIs(t, errOf(s.CreateSession(ctx, different, nil, 1)), store.ErrExists)
+			mustIs(t, errOf(s.CreateSession(ctx, different, 1)), store.ErrExists)
 		})
 	}
 
@@ -578,7 +579,7 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 	must(t, err)
 	other := retry
 	other.ID, other.ClaudeSessionID, other.ProjectID = "other", "claude-other", "other-project"
-	created, err = s.CreateSession(ctx, other, nil, 2)
+	created, err = s.CreateSession(ctx, other, 2)
 	must(t, err)
 	mustEqual(t, "other project", created.Created, true)
 	mustEqual(t, "other session", created.Session.ID, other.ID)
@@ -587,7 +588,7 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 	mustIs(t, errOf(s.GetSessionByClientRequestID(ctx, first.ProjectID, first.ClientRequestID, t0+2)), store.ErrNotFound)
 	must(t, s.DeleteSession(ctx, first.ID, t0+2))
 	mustIs(t, errOf(s.GetSessionByClientRequestID(ctx, first.ProjectID, first.ClientRequestID, t0+2)), store.ErrNotFound)
-	created, err = s.CreateSession(ctx, retry, nil, 2)
+	created, err = s.CreateSession(ctx, retry, 2)
 	must(t, err)
 	mustEqual(t, "reused key created", created.Created, true)
 	mustEqual(t, "reused key session", created.Session.ID, retry.ID)
@@ -608,7 +609,7 @@ func testSessionCreateConcurrent(t *testing.T, b Backend) {
 			sess := newSession(fmt.Sprintf("session-%d", i), f)
 			sess.ClientRequestID = "shared"
 			<-start
-			results[i], errs[i] = handles[i%len(handles)].CreateSession(ctx, sess, nil, 1)
+			results[i], errs[i] = handles[i%len(handles)].CreateSession(ctx, sess, 1)
 		})
 	}
 	close(start)

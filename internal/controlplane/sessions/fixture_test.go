@@ -344,12 +344,13 @@ func (f *fixture) attachWith(c *workerclient.Client, a *circusv1.Attach) workerc
 // index or -1.
 func (f *fixture) session(id string, pinned int) {
 	f.t.Helper()
-	s := store.Session{ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "claude-" + id, DefaultDeviceID: f.device.ID,
+	s := store.Session{ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "claude-" + id, DeviceID: f.device.ID,
 		Model: "m", PermissionMode: "auto", CreatedAt: ms(f)}
 	if pinned >= 0 {
 		s.PinnedWorkerID = f.workers[pinned].Identity.ID
 	}
-	if _, err := f.st.CreateSession(f.t.Context(), s, []store.SessionCwd{{DeviceID: f.device.ID, Cwd: "/work"}}, store.DefaultMaxSessionsPerUser); err != nil {
+	s.StartDirectory = "/work"
+	if _, err := f.st.CreateSession(f.t.Context(), s, store.DefaultMaxSessionsPerUser); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -357,12 +358,13 @@ func (f *fixture) session(id string, pinned int) {
 // localSession creates a local session; pinned names a worker index or -1.
 func (f *fixture) localSession(id string, pinned int) {
 	f.t.Helper()
-	s := store.Session{ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "claude-" + id, DefaultDeviceID: f.device.ID,
+	s := store.Session{ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "claude-" + id, DeviceID: f.device.ID,
 		Model: "m", PermissionMode: "auto", CreatedAt: ms(f), Local: true}
 	if pinned >= 0 {
 		s.PinnedWorkerID = f.workers[pinned].Identity.ID
 	}
-	if _, err := f.st.CreateSession(f.t.Context(), s, []store.SessionCwd{{DeviceID: f.device.ID, Cwd: "/work"}}, store.DefaultMaxSessionsPerUser); err != nil {
+	s.StartDirectory = "/work"
+	if _, err := f.st.CreateSession(f.t.Context(), s, store.DefaultMaxSessionsPerUser); err != nil {
 		f.t.Fatal(err)
 	}
 }

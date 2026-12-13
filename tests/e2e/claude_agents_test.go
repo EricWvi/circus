@@ -125,8 +125,8 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 	}
 	agent, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: id}))
 	must(t, err)
-	if cwds := agent.Msg.GetConfig().GetCwds(); agent.Msg.GetTurnCount() != 1 || agent.Msg.GetConfig().GetPermissionMode() != "bypassPermissions" ||
-		len(cwds) != 1 || cwds[0].GetCwd() != worktree {
+	if cwd := agent.Msg.GetConfig().GetCwd(); agent.Msg.GetTurnCount() != 1 || agent.Msg.GetConfig().GetPermissionMode() != "bypassPermissions" ||
+		cwd != worktree {
 		t.Fatalf("agent after its turn: %v", agent.Msg)
 	}
 	log.check(t)

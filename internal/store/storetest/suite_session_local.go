@@ -15,18 +15,18 @@ func testSessionLocal(t *testing.T, b Backend) {
 
 	local := newSession("local", f)
 	local.Local = true
-	created, err := s.CreateSession(ctx, local, nil, 8)
+	created, err := s.CreateSession(ctx, local, 8)
 	must(t, err)
 	stored := getSession(t, s, "local")
 	mustEqual(t, "unpinned local", []any{created.Created, stored.Local, stored.PinnedWorkerID}, []any{true, true, ""})
 
 	retry := local
 	retry.ID, retry.ClaudeSessionID, retry.Local = "retry", "claude-retry", false
-	got, err := s.CreateSession(ctx, retry, nil, 8)
+	got, err := s.CreateSession(ctx, retry, 8)
 	must(t, err)
 	mustEqual(t, "replay preserves mode", got, store.SessionCreated{Session: stored})
 	retry.PinnedWorkerID = "w1"
-	mustIs(t, errOf(s.CreateSession(ctx, retry, nil, 8)), store.ErrExists)
+	mustIs(t, errOf(s.CreateSession(ctx, retry, 8)), store.ErrExists)
 
 	// A new holder of a local session must be local to its device, as the
 	// caller's live view has it (LeaseRequest.Local).
@@ -39,14 +39,14 @@ func testSessionLocal(t *testing.T, b Backend) {
 
 	requested := newSession("requested", f)
 	requested.PinnedWorkerID, requested.Local = "w1", true
-	must(t, errOf(s.CreateSession(ctx, requested, nil, 8)))
+	must(t, errOf(s.CreateSession(ctx, requested, 8)))
 	stored = getSession(t, s, "requested")
 	mustEqual(t, "explicit pin", []any{stored.Local, stored.PinnedWorkerID}, []any{true, "w1"})
 	mustEqual(t, "matching pin", stored.MatchesCreate(nil, "w1", stored.Model, stored.Effort, stored.PermissionMode, stored.Fast), true)
 	mustEqual(t, "missing pin", stored.MatchesCreate(nil, "", stored.Model, stored.Effort, stored.PermissionMode, stored.Fast), false)
 
 	remote := newSession("remote", f)
-	must(t, errOf(s.CreateSession(ctx, remote, nil, 8)))
+	must(t, errOf(s.CreateSession(ctx, remote, 8)))
 	page, err := s.ListSessions(ctx, store.SessionFilter{Now: t0, UserID: f.user.ID, Limit: 8})
 	must(t, err)
 	modes := map[string]bool{}

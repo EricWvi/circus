@@ -323,9 +323,9 @@ func TestSessionLedgerRPCsDoNotExposeAgentSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := store.Session{ID: "child", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID,
-		UserID: main.UserID, DefaultDeviceID: main.DefaultDeviceID, ClaudeSessionID: "claude-child",
+		UserID: main.UserID, DeviceID: main.DeviceID, ClaudeSessionID: "claude-child",
 		Model: main.Model, CreatedAt: h.clock.Load(), AgentInfo: store.AgentInfo{Preparing: true}}
-	if _, err := h.st.CreateSession(ctx, agent, nil, store.DefaultMaxSessionsPerUser); err != nil {
+	if _, err := h.st.CreateSession(ctx, agent, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
 	api := circusv1connect.NewLedgerServiceClient(super.http, h.server.URL)

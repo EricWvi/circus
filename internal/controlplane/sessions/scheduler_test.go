@@ -165,8 +165,8 @@ func TestWorkspaceSchedulingGate(t *testing.T) {
 	must(t, err)
 	_, err = f.st.CreateSession(ctx, store.Session{
 		ID: "blocked", ClientRequestID: "blocked", ClaudeSessionID: "workspace-claude",
-		UserID: f.user.ID, ProjectID: w.ProjectID, DefaultDeviceID: f.device.ID, Model: "m", CreatedAt: ms(f), Workspace: true,
-	}, []store.SessionCwd{{DeviceID: f.device.ID, Cwd: store.DefaultWorkspacePath(w.ProjectID)}}, 10)
+		UserID: f.user.ID, ProjectID: w.ProjectID, DeviceID: f.device.ID, Model: "m", CreatedAt: ms(f), Workspace: true,
+		StartDirectory: store.DefaultWorkspacePath(w.ProjectID)}, 10)
 	must(t, err)
 	f.input("blocked", "message", store.InputNormal)
 	c := f.dial(0, "boot")
@@ -194,7 +194,7 @@ func TestWorkspaceSchedulingGate(t *testing.T) {
 	workspaces.Publish(nil, f.svc, change)
 	offerTo(t, events, "blocked")
 	reply := call(t, c, wc.Acquire("blocked", true))
-	if cwd := reply.GetLease().GetConfig().GetCwds()[0].GetCwd(); cwd != "/home/device/project" {
+	if cwd := reply.GetLease().GetConfig().GetCwd(); cwd != "/home/device/project" {
 		t.Fatalf("lease cwd = %q", cwd)
 	}
 }

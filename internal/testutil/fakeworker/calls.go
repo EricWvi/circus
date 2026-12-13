@@ -221,7 +221,7 @@ func (s *session) callTool(t *turn, u toolCall, arg string, hook bool) (*pb.Call
 	patch := &pb.PatchSessionState{ReturnedCallIds: []string{call.GetCallId()}}
 	result := update.GetResult()
 	if cwd := result.GetBash().GetCwd(); cwd != "" && cwd != s.cwd {
-		patch.Cwds = []*pb.PatchSessionState_Cwd{{Device: s.device, Cwd: cwd}}
+		patch.Cwds = []*pb.PatchSessionState_Cwd{{Cwd: cwd}}
 		s.cwd = cwd
 	}
 	if read := result.GetRead(); read.GetSha256() != "" {

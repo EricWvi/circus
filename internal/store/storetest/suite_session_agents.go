@@ -15,7 +15,7 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	f := seed(t, s)
 	ctx := t.Context()
-	main, err := s.CreateSession(ctx, newSession("main", f), nil, store.DefaultMaxSessionsPerUser)
+	main, err := s.CreateSession(ctx, newSession("main", f), store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	must(t, store.CheckSessionName(main.Session.Name))
 	child := func(id, name string) store.Session {
@@ -25,8 +25,15 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 		return s
 	}
 	create := func(ses store.Session) (store.SessionCreated, error) {
-		return s.CreateSession(ctx, ses, nil, store.DefaultMaxSessionsPerUser)
+		return s.CreateSession(ctx, ses, store.DefaultMaxSessionsPerUser)
 	}
+	other := store.Identity{Kind: store.KindDevice, ID: "d2", UserID: f.user.ID, Name: "desktop", MachineID: "m2", CreatedAt: t0}
+	must(t, s.CreateIdentity(ctx, other))
+	mismatched := child("wrong-device", "red-otter")
+	mismatched.DeviceID = other.ID
+	_, err = create(mismatched)
+	mustIs(t, err, store.ErrInvalid)
+
 	if _, err := create(child("conflict", main.Session.Name)); !errors.Is(err, store.ErrSessionNameTaken) {
 		t.Fatalf("create with main's name: %v", err)
 	}
@@ -129,14 +136,14 @@ func testAgentFast(t *testing.T, b Backend) {
 	createSession(t, s, f, "main")
 	main := newSession("fast-main", f)
 	main.Fast = true
-	mustIs(t, errOf(s.CreateSession(ctx, main, nil, store.DefaultMaxSessionsPerUser)), store.ErrInvalid)
+	mustIs(t, errOf(s.CreateSession(ctx, main, store.DefaultMaxSessionsPerUser)), store.ErrInvalid)
 	create := func(name string, fast bool) store.Fence {
 		t.Helper()
 		child := newSession(name, f)
 		child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
 		child.AgentInfo = store.AgentInfo{Preparing: true}
 		child.Fast = fast
-		created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+		created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 		mustEqual(t, "created fast config", created.Session.Fast, fast)
 		mustEqual(t, "initial fast state", created.Session.AgentInfo.Fast, nil)
@@ -220,7 +227,7 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	}
 	create := func(c store.Session) {
 		t.Helper()
-		must(t, errOf(s.CreateSession(ctx, c, nil, store.DefaultMaxSessionsPerUser)))
+		must(t, errOf(s.CreateSession(ctx, c, store.DefaultMaxSessionsPerUser)))
 	}
 	idle, started := child("idle"), child("starting")
 	create(idle)
@@ -237,7 +244,7 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	mustEqual(t, "acquired before STARTED", getSession(t, s, started.ID).State, store.SessionIdle)
 	checkLimit := func() {
 		t.Helper()
-		mustIs(t, errOf(s.CreateSession(ctx, child("blocked"), nil, store.DefaultMaxSessionsPerUser)), store.ErrLimit)
+		mustIs(t, errOf(s.CreateSession(ctx, child("blocked"), store.DefaultMaxSessionsPerUser)), store.ErrLimit)
 		mustIs(t, errOf(s.SendAgentInput(ctx, idle, "main", newInput(idle.ID, 1), false)), store.ErrLimit)
 	}
 	checkLimit()
@@ -261,7 +268,7 @@ func testHeldLedgerNoteDoesNotConsumeAgentBusySlot(t *testing.T, b Backend) {
 				child := newSession(name, f)
 				child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
 				child.AgentInfo = store.AgentInfo{Preparing: true}
-				created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+				created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 				must(t, err)
 				return created.Session
 			}
@@ -324,7 +331,7 @@ func testAgentAcceptedEventEscaping(t *testing.T, b Backend) {
 	c := newSession("escaping", f)
 	c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", "escaping"
 	c.AgentInfo = store.AgentInfo{Preparing: true}
-	must(t, errOf(s.CreateSession(ctx, c, nil, store.DefaultMaxSessionsPerUser)))
+	must(t, errOf(s.CreateSession(ctx, c, store.DefaultMaxSessionsPerUser)))
 	in := newInput(c.ID, 1)
 	in.Text = strings.Repeat(`"<&\é`, store.MaxInputTextBytes/6)
 	const sender = "careful-otter"

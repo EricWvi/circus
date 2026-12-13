@@ -356,11 +356,7 @@ func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, se
 			return nil, err
 		}
 		for _, c := range page.Cwds {
-			name, err := d.name(ctx, c.DeviceID)
-			if err != nil {
-				return nil, err
-			}
-			st.Cwds = append(st.Cwds, &circusv1.PatchSessionState_Cwd{AgentId: c.AgentID, Device: name, Cwd: c.Cwd})
+			st.Cwds = append(st.Cwds, &circusv1.PatchSessionState_Cwd{AgentId: c.AgentID, Cwd: c.Cwd})
 		}
 		for _, fr := range page.Files {
 			name, err := d.name(ctx, fr.DeviceID)

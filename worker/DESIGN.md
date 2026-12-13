@@ -466,7 +466,7 @@ explicit deny rule or a hook, which decided on purpose. A PreToolUse hook
 also consumes a matching grant for every call and allows it, which covers a
 retry the permission mode would have let through anyway.
 
-The device is the session's `default_device` (where local tools run), in
+The device is the session's `device` (where local tools run), in
 RequestApproval, ConsumeGrant and when reading grants. The tool is the
 SDK's tool name. A grant is for one use within ten minutes and matches the
 next call of that tool whose match key is the same: for Write and Edit that

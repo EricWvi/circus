@@ -344,7 +344,7 @@ export const DaemonDownlinkSchema: GenMessage<DaemonDownlink> = /*@__PURE__*/
  *
  * Authorize only on the worker's newest connection for its current boot,
  * with an unexpired, unfenced lease bound to that connection for a remote
- * Codex agent of the same user and default device. Idle leases count. Check
+ * Codex agent of the same user and device. Idle leases count. Check
  * authority before checking device connectivity, again before returning
  * Opened, and throughout relay. Return NOT_AUTHORIZED for missing authority,
  * including a foreign or unknown device. If authority ends after opening,
@@ -379,7 +379,7 @@ export type CodexTunnelOpen = Message<"circus.v1.CodexTunnelOpen"> & {
   tunnelId: string;
 
   /**
-   * Lease.default_device_id. 1 to 64 ASCII letters, digits, '-' or '_',
+   * Lease.device_id. 1 to 64 ASCII letters, digits, '-' or '_',
    * excluding Codex's reserved ids "local" and "none".
    *
    * @generated from field: string device_id = 2;

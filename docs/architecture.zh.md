@@ -58,7 +58,7 @@ flowchart LR
 
 ### 本机模式
 
-Claude Code 和 Codex 在默认设备本地的 worker 上运行本机会话，其原生工具直接运行。每个操作系统用户、容器和 `CIRCUS_INSTANCE` 都是一台独立的机器，因此一个设备至多有一个本机 worker；本机会话会等待它，而不是迁移到另一个 worker。远程 Claude Code 通过 daemon 链路运行文件和 shell 工具。远程 Codex 通过跨越两条链路的隧道访问设备的原生执行服务器。daemon 准备工作区、搬运 Library 文件、保存会话快照并提供路径选择器。参见 [wire/sessions.zh.md, "本机模式"](wire/sessions.zh.md#本机模式)。
+Claude Code 和 Codex 在与会话设备同机的 worker 上运行本机会话，其原生工具直接运行。每个操作系统用户、容器和 `CIRCUS_INSTANCE` 都是一台独立的机器，因此一个设备至多有一个本机 worker；本机会话会等待它，而不是迁移到另一个 worker。远程 Claude Code 通过 daemon 链路运行文件和 shell 工具。远程 Codex 通过跨越两条链路的隧道访问设备的原生执行服务器。daemon 准备工作区、搬运 Library 文件、保存会话快照并提供路径选择器。参见 [wire/sessions.zh.md, "本机模式"](wire/sessions.zh.md#本机模式)。
 
 ## 信任边界
 

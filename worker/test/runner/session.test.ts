@@ -689,7 +689,7 @@ describe("release, idle and lease loss", () => {
   });
 
   test("a missing working directory is reported and the lease released with ERROR", async () => {
-    const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.config!.cwds[0].cwd = "/nonexistent/circus"; } }));
+    const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.config!.cwd = "/nonexistent/circus"; } }));
     await h.start();
     expect(await h.done).toBe("failed");
     expect(h.link.durable()[0].payload.message).toContain("/nonexistent/circus");

@@ -48,7 +48,7 @@ Web UI 的**添加设备**对话框接受一个可选名称，输入时按服务
 
 `SessionService`（`proto/circus/v1/session.proto`）以相同的 cookie 和 Origin 规则向 Web UI 提供会话。会话属于拥有其项目的 Web 用户。只有该用户的 worker 服务其会话，且会话配额按用户适用。每次调用都通过调用者的一个项目解析会话，其他情况返回 `NOT_FOUND`；不带项目的 `ListSessions` 跨越调用者的项目。它默认列出未归档会话，使用 `archived=true` 时列出已归档会话。`SetSessionsArchived` 一次归档或取消归档最多 1,000 个会话。已归档会话仍可运行、打开、重命名和删除。`SetSessionsRead` 在一个请求中把最多 1,000 个会话标记为已读或未读。`sessions` 表存储未读标志以及用于查找第一条未读消息的持久事件位置。结束一个轮次、创建审批或问题，或进入 broken 状态会设置该标志。标记为已读会把位置推进到最新的持久事件。把已读会话标记为未读会把它移到最后一个轮次之前，如果没有轮次则移到零。
 
-`CreateSession` 在调用者一个未吊销的设备上的项目位置（`location_index`，或项目最后使用的位置，然后会记录它）开始，否则返回 `FAILED_PRECONDITION`；服务器填充 `default_device` 和工作目录（该位置的路径，或其默认目录，尚未创建）。服务器还决定本机模式（`config.local`，客户端不得设置）。请求的 worker 在其对设备是本地时使会话为本机。没有请求的 worker 时，会话未被 pin，服务器按共享放置规则（[wire/sessions.zh.md, "本机模式"](wire/sessions.zh.md#本机模式)）决定模式：当设备本地的 worker 能以健康配额运行该模型时为本机，否则把所有候选一起排序。在本机模式下，Claude Code 直接在机器上运行其内置工具。`SendMessage` 把消息记录为持久的 `KIND_INPUT_ACCEPTED` 视图事件并返回其 seq。重复的 `client_msg_id` 返回相同的输入和 seq。新消息或生效的审批解析也会取消归档会话。`WatchSession` 在 `after_seq` 之后重放持久事件，然后跟随实时事件，包括短暂事件；空闲流每 25 秒收到一次保活（一种 `KIND_UNSPECIFIED` 类型的短暂事件）。流在约一小时后结束（±10 %），并在其浏览器会话被登出或过期后的 30 秒内结束。每个 Web 用户至多 32 条流，总计 256 条。
+`CreateSession` 在调用者一个未吊销的设备上的项目位置（`location_index`，或项目最后使用的位置，然后会记录它）开始，否则返回 `FAILED_PRECONDITION`；服务器填充 `device` 和工作目录（该位置的路径，或其默认目录，尚未创建）。服务器还决定本机模式（`config.local`，客户端不得设置）。请求的 worker 在其对设备是本地时使会话为本机。没有请求的 worker 时，会话未被 pin，服务器按共享放置规则（[wire/sessions.zh.md, "本机模式"](wire/sessions.zh.md#本机模式)）决定模式：当设备本地的 worker 能以健康配额运行该模型时为本机，否则把所有候选一起排序。在本机模式下，Claude Code 直接在机器上运行其内置工具。`SendMessage` 把消息记录为持久的 `KIND_INPUT_ACCEPTED` 视图事件并返回其 seq。重复的 `client_msg_id` 返回相同的输入和 seq。新消息或生效的审批解析也会取消归档会话。`WatchSession` 在 `after_seq` 之后重放持久事件，然后跟随实时事件，包括短暂事件；空闲流每 25 秒收到一次保活（一种 `KIND_UNSPECIFIED` 类型的短暂事件）。流在约一小时后结束（±10 %），并在其浏览器会话被登出或过期后的 30 秒内结束。每个 Web 用户至多 32 条流，总计 256 条。
 
 一个用户最多可以有 10,000 个会话，包括空闲和已归档会话。参见 [web-api.zh.md, "用户侧 API"](web-api.zh.md#用户侧-api)。
 
@@ -72,7 +72,7 @@ SQLite 数据库默认为 `$XDG_DATA_HOME/circus/circus.db`（`~/.local/share/ci
 
 Library 保存每个用户上传的文件和文件夹快照。在对话中，`circus://library/<item_id>` 引用一个条目。文件夹中的文件会附加其相对路径，每一段都做 URL 编码。对话预览通过仅限浏览器的沙箱化端点提供文本和受支持的图片（见 [security.zh.md](security.zh.md#library-预览)）。下载是附件。
 
-持有会话租约的 worker 可以列出条目、读取内联内容，并请求控制面在会话的默认设备上传输文件。daemon 把条目下载到会话工作区，或在批准后扫描并上传本地文件和文件夹。上传的条目即使在其源会话被删除后仍保留源会话 ID。未完成的上传在传输结束时释放其预留。
+持有会话租约的 worker 可以列出条目、读取内联内容，并请求控制面在会话的设备上传输文件。daemon 把条目下载到会话工作区，或在批准后扫描并上传本地文件和文件夹。上传的条目即使在其源会话被删除后仍保留源会话 ID。未完成的上传在传输结束时释放其预留。
 
 `user_storage_quota_bytes` 设置默认为每个用户 20 GiB。配额合并逻辑会话 transcript 字节、Library 条目的原始大小，以及未完成文件夹上传的预留。会话 Web 视图被排除。来自同一用户的相同字节共享一个存储对象，每个条目仍按其完整大小计入用量。达到配额时，会话在开始另一轮之前排队。超过配额的上传会被拒绝。删除 Library 条目或会话，或中止或使文件夹上传过期，会触发对排队会话的另一次评估。
 

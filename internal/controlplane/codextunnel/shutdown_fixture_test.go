@@ -90,12 +90,12 @@ func leaseShutdownAgent(t *testing.T, db *sqlite.DB, f *relayFixture) store.Fenc
 	_, err = db.SetWorkerAgentProvider(ctx, worker.User, worker.ID, store.AgentCodex, codex.ID)
 	must(t, err)
 	parent := store.Session{ID: "parent", ClientRequestID: "parent", UserID: worker.User, ProjectID: "project", ClaudeSessionID: "claude-parent",
-		DefaultDeviceID: dev.ID, Agent: store.AgentClaudeCode, Model: "model", PermissionMode: "auto", CreatedAt: now}
-	_, err = db.CreateSession(ctx, parent, nil, store.DefaultMaxSessionsPerUser)
+		DeviceID: dev.ID, Agent: store.AgentClaudeCode, Model: "model", PermissionMode: "auto", CreatedAt: now}
+	_, err = db.CreateSession(ctx, parent, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	child := store.Session{ID: "child", Name: "child", ParentSessionID: parent.ID, UserID: worker.User, ProjectID: "project", ClaudeSessionID: "codex-child",
-		DefaultDeviceID: dev.ID, Agent: store.AgentCodex, Model: "model", CreatedAt: now, AgentInfo: store.AgentInfo{Preparing: true}}
-	created, err := db.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+		DeviceID: dev.ID, Agent: store.AgentCodex, Model: "model", CreatedAt: now, AgentInfo: store.AgentInfo{Preparing: true}}
+	created, err := db.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	must(t, db.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work/child"}, now))
 	l := store.LeaseRequest{WorkerID: worker.ID, BootID: worker.Boot, ConnID: worker.Conn, Now: now, ExpiresAt: now + time.Minute.Milliseconds()}

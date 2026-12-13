@@ -26,8 +26,8 @@ func wantDeleteError(t *testing.T, err error, code connect.Code, message string)
 
 func projectSession(t *testing.T, h *harness, projectID, id string) store.Session {
 	t.Helper()
-	sess := store.Session{ID: id, ClientRequestID: id, UserID: h.owner.ID, ProjectID: projectID, ClaudeSessionID: "claude-" + id, DefaultDeviceID: "d1", Model: testModel, CreatedAt: h.clock.Load()}
-	if _, err := h.st.CreateSession(t.Context(), sess, nil, 100); err != nil {
+	sess := store.Session{ID: id, ClientRequestID: id, UserID: h.owner.ID, ProjectID: projectID, ClaudeSessionID: "claude-" + id, DeviceID: "d1", Model: testModel, CreatedAt: h.clock.Load()}
+	if _, err := h.st.CreateSession(t.Context(), sess, 100); err != nil {
 		t.Fatal(err)
 	}
 	return sess

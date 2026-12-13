@@ -160,7 +160,6 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.CallUpdate.DeviceOffline.online_devices": 256,
 		"circus.v1.WorkerEvent.Nudge.reasons":               6,
 		"circus.v1.GetSessionState.sections":                5,
-		"circus.v1.SessionConfig.cwds":                      256,
 		"circus.v1.PatchSessionState.cwds":                  256,
 		"circus.v1.SessionState.cwds":                       256,
 		"circus.v1.PatchSessionState.files":                 4096,

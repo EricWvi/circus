@@ -143,7 +143,7 @@ Go 发送方细节，仅供参考（`Link.next`）：每个调度轮次至多写
 
 ## daemon 链路上的 Library 传输
 
-控制面解析会话的默认设备及其工作目录，然后在该用户当前设备连接上
+控制面解析会话的设备及其工作目录，然后在该用户当前设备连接上
 发送 `LibraryTransfer{transfer_id, session_id, cwd, op}`。正是这条连接
 拥有其传输 ID。下载和上传共享两个活动槽位。设备检查（`Scan` 和
 `Prepare`）共享四个活动槽位。每一类都有自己的 FIFO。一次 scan 读取
@@ -230,7 +230,7 @@ Hello 中声明了 `device_call.prepare_workspace` 或
 daemon 失败仍为 `DaemonFault`。
 
 对于 agent，控制面把 `PrepareWorkspaceRequest.worktree` 以
-`worktree-<agent session id>` 为会话 ID 发送给主会话已连接的默认设备。
+`worktree-<agent session id>` 为会话 ID 发送给主会话已连接的设备。
 daemon 使用主会话的起始目录。在仓库中，它在
 `<git top>/.circus/worktrees/<name>` 创建 `agent/<name>`，并在那里运行
 项目的 setup 脚本。在仓库之外，它返回共享目录。后台结果会为后续调用的

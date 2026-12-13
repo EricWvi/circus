@@ -105,18 +105,20 @@ func TestPatchAndState(t *testing.T) {
 	c, _, epoch := held(t, f)
 	sha := strings.Repeat("ab", 32)
 	p := &circusv1.PatchSessionState{
-		Cwds:           []*circusv1.PatchSessionState_Cwd{{AgentId: "agent", Device: "Desk", Cwd: "/sub"}},
+		Cwds:           []*circusv1.PatchSessionState_Cwd{{AgentId: "agent", Cwd: "/sub"}},
 		Files:          []*circusv1.PatchSessionState_FileRecord{{Device: "DESK", Path: "/a", Sha256: sha, MtimeUnixMs: 7}},
 		BgtasksStarted: []*circusv1.PatchSessionState_BackgroundTask{{TaskId: "task", ToolUseId: "tu", Kind: "agent", Description: "d"}},
 	}
 	wantOk(t, call(t, c, wc.Patch("s1", epoch, p)), false)
 	st := call(t, c, wc.State("s1", epoch)).GetState().GetState()
-	if len(st.GetCwds()) != 2 || len(st.GetFiles()) != 1 || st.GetFiles()[0].GetSha256() != sha || st.GetFiles()[0].GetDevice() != "desk" || st.GetReadOnly() {
+	if len(st.GetCwds()) != 2 || st.GetCwds()[0].GetAgentId() != "" || st.GetCwds()[0].GetCwd() != "/work" ||
+		st.GetCwds()[1].GetAgentId() != "agent" || st.GetCwds()[1].GetCwd() != "/sub" ||
+		len(st.GetFiles()) != 1 || st.GetFiles()[0].GetSha256() != sha || st.GetFiles()[0].GetDevice() != "desk" || st.GetReadOnly() {
 		t.Fatalf("state %v", st)
 	}
 	wantRejected(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Files: []*circusv1.PatchSessionState_FileRecord{{Device: "desk", Path: "/b", Sha256: "xyz"}}})), circusv1.SessionReply_Rejected_CODE_INVALID)
-	wantRejected(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Cwds: []*circusv1.PatchSessionState_Cwd{{Device: "nope", Cwd: "/x"}}})), circusv1.SessionReply_Rejected_CODE_NOT_FOUND)
-	wantRejected(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Cwds: []*circusv1.PatchSessionState_Cwd{{Device: "desk", Cwd: strings.Repeat("x", 4097)}}})), circusv1.SessionReply_Rejected_CODE_INVALID)
+	wantRejected(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Files: []*circusv1.PatchSessionState_FileRecord{{Device: "nope", Path: "/x", Sha256: sha}}})), circusv1.SessionReply_Rejected_CODE_NOT_FOUND)
+	wantRejected(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Cwds: []*circusv1.PatchSessionState_Cwd{{Cwd: strings.Repeat("x", 4097)}}})), circusv1.SessionReply_Rejected_CODE_INVALID)
 	tasks := func(from, n int) []*circusv1.PatchSessionState_BackgroundTask {
 		var out []*circusv1.PatchSessionState_BackgroundTask
 		for i := range n {

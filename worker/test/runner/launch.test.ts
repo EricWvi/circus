@@ -393,7 +393,7 @@ describe("launch environment", () => {
           lease.hasTranscript = !replace && id === conversation;
           lease.identity = create(SessionReply_IdentitySchema, { sessionName: "helper", parentSessionName: "main" });
           lease.config!.local = local;
-          lease.config!.cwds[0].cwd = local ? root : "/device/project";
+          lease.config!.cwd = local ? root : "/device/project";
           lease.memoryPath = memoryPath;
         },
         deps: { keepalives, remote: { root, tools: async () => ["Agent"],
@@ -470,7 +470,7 @@ describe("launch environment", () => {
         lease.hasTranscript = true;
         lease.config!.local = false;
         lease.config!.fast = true;
-        lease.config!.cwds[0].cwd = "/device/project";
+        lease.config!.cwd = "/device/project";
         lease.ledgerPath = ledger;
         lease.memoryPath = first;
         lease.snapshotPathsReadOnly = true;

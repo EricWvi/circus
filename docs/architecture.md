@@ -83,7 +83,7 @@ dials the machine instead (`internal/controlplane/machinedial`,
 ### Local mode
 
 Claude Code and Codex run local sessions on the worker local to the
-default device, where their native tools run directly. Each OS user,
+device, where their native tools run directly. Each OS user,
 container and `CIRCUS_INSTANCE` is a machine of its own, so a device has
 at most one local worker; a local session waits for it rather than move
 to another worker. Remote Claude

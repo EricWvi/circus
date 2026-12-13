@@ -4,7 +4,7 @@ English | [中文](ledger-snapshots.zh.md)
 
 ## Session ledger snapshots
 
-A main session has a plain directory on its default device for each
+A main session has a plain directory on its device for each
 repository enabled at creation. Ledger uses
 `<work_root>/.circus/<session_name>/ledger/` and memory uses
 `<work_root>/.circus/<session_name>/memory/`. The control plane persists
@@ -329,7 +329,7 @@ repository lock. The normal rebase then updates the session's snapshot.
 A non-fast-forward memory changeset waits for an integrator.
 
 `Lease.ledger_path` and `Lease.memory_path` identify ready snapshots on the
-lease's default device. An agent receives its main session's paths with
+session's device. An agent receives its main session's paths with
 `snapshot_paths_read_only`. `GetLaunchEnv` supplies the effective memory
 path at each Claude Code CLI start using the current setting and snapshot
 readiness. A worker that submits `ProjectContextRequest.memory_dir` must

@@ -44,8 +44,8 @@ func TestReportTurnFastValidation(t *testing.T) {
 	main, err := l.st.GetSession(ctx, "s1", now)
 	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "fast-agent", Name: "fast-agent", ParentSessionID: main.ID,
-		UserID: main.UserID, ProjectID: main.ProjectID, ClaudeSessionID: "agent-transcript", DefaultDeviceID: main.DefaultDeviceID,
-		Model: main.Model, CreatedAt: now, Fast: true, AgentInfo: store.AgentInfo{Preparing: true}}, nil, 10)
+		UserID: main.UserID, ProjectID: main.ProjectID, ClaudeSessionID: "agent-transcript", DeviceID: main.DeviceID,
+		Model: main.Model, CreatedAt: now, Fast: true, AgentInfo: store.AgentInfo{Preparing: true}}, 10)
 	must(t, err)
 	agent := created.Session
 	must(t, l.st.FinishAgentPreparation(ctx, agent, store.AgentInfo{Path: "/work"}, now))

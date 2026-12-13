@@ -154,7 +154,7 @@ func TestSessionFlowThroughServer(t *testing.T) {
 	h.attachTestDaemon(t, ctx, daemon.Identity.ID, daemon.Token)
 	hint(func(e *circusv1.WorkerEvent) bool { return e.GetOffer().GetSessionId() == id })
 	lease := session(wc.Acquire(id, true)).GetLease()
-	if lease.GetEpoch() != 1 || lease.GetConfig().GetDefaultDevice() != "box" {
+	if lease.GetEpoch() != 1 || lease.GetConfig().GetDevice() != "box" {
 		t.Fatalf("lease %v", lease)
 	}
 	epoch := lease.GetEpoch()

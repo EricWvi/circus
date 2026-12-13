@@ -458,7 +458,7 @@ worker 链路的关闭和撤销会中止连接。
 | `WorkerEvent.Nudge.reasons` | 6，非 packed 枚举 |
 | `GetSessionState.sections` | 5，非 packed 枚举 |
 | `Attach.agents`、`ReportAgents.agents`、`WorkerEvent.AgentsWanted.agents` | 各 16 |
-| `SessionConfig.cwds`、`PatchSessionState.cwds`、`SessionState.cwds` | 各 256 |
+| `PatchSessionState.cwds`、`SessionState.cwds` | 各 256 |
 | `PatchSessionState.files`、`SessionState.files` | 各 4096 |
 | `AppendTranscript.entries`、`SessionReply.TranscriptPage.entries` | 各 8189（8192 个节点减去三个包含消息）；主要受字节约束 |
 | `ReportTurn.Persisted.input_ids`、`SessionReply.Inputs.inputs` | 各 32 |
@@ -483,8 +483,7 @@ worker 链路的关闭和撤销会中止连接。
 | `PrepareLedgerRequest.files`、`CollectLedgerRequest.known`、`CollectLedgerResult.changes`、`CollectLedgerResult.reverted`、`RebaseLedgerRequest.edits`、`RebaseLedgerRequest.known` | 各 4096（`MaxLedgerSnapshotFiles`） |
 | `CollectLedgerResult.problems` | 1024 |
 
-`SessionConfig.cwds` 中的默认设备条目是冻结的会话起始
-目录。之后 worker 的工作目录记录不会改变该条目，
+`SessionConfig.cwd` 是固定的会话启动目录。之后 worker 的工作目录记录不会改变该路径，
 也不会改变在准备 agent worktree 时发送给设备的目录。
 
 用户侧 RPC 的响应上限登记在同一张表中：

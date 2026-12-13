@@ -242,7 +242,7 @@ func TestWorkspacePreparationWithFakeDaemon(t *testing.T) {
 	s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	second := workspaceSession(t, ctx, api, project)
 	if second.GetWorkspace().GetState() != pb.WorkspaceStatus_STATE_READY ||
-		second.GetConfig().GetCwds()[0].GetCwd() != actualPath || strings.Contains(second.GetWorkspace().GetRepoUrl(), token) {
+		second.GetConfig().GetCwd() != actualPath || strings.Contains(second.GetWorkspace().GetRepoUrl(), token) {
 		t.Fatalf("second session = %v", second)
 	}
 	if w, err := h.st.GetWorkspaceByID(ctx, strings.TrimPrefix(retry.GetSessionId(), "workspace-")); err != nil || w.Attempt != 2 {
@@ -376,7 +376,7 @@ func TestWorkspaceReattachAfterControlPlaneRestart(t *testing.T) {
 	if err := testwait.Recv(t, seen); !errors.Is(err, context.Canceled) {
 		t.Fatalf("retained-result recovery: %v", err)
 	}
-	if out.GetConfig().GetCwds()[0].GetCwd() != path {
+	if out.GetConfig().GetCwd() != path {
 		t.Fatalf("recovered session = %v", out)
 	}
 }

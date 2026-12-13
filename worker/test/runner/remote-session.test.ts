@@ -42,7 +42,7 @@ function remote(steps: Step[], link: RecoveryLink, configure?: HarnessOptions["l
   const h = new Harness([steps], {
     lease: (lease, fake) => {
       lease.config!.local = false;
-      lease.config!.cwds[0].cwd = "/Users/demo/project";
+      lease.config!.cwd = "/Users/demo/project";
       configure?.(lease, fake);
     },
     deps: { remote: { link, root, tools: async () => ["TaskStop", "Agent"] }, taskOutputIntervalMs: 30, ...deps },
@@ -111,7 +111,7 @@ Run project checks.
   const link = { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit };
   const h = remote(turn(0), link, (lease) => {
     lease.ledgerPath = "/Users/demo/ledger";
-    lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { device: "box", cwd: "/different/current/cwd" }));
+    lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd: "/different/current/cwd" }));
   });
   input(h);
   await h.start();

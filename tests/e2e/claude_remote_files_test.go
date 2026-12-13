@@ -169,7 +169,7 @@ func TestClaudeRemoteDefaultApprovals(t *testing.T) {
 	s.startWorker()
 	sess := s.openRemote("default")
 	w := remoteWatch(t, sess)
-	sess.send("Check the default device permissions.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	sess.send("Check the device permissions.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	events := remoteDone(t, w)
 	approvals, err := sess.api.ListApprovals(sess.ctx, connect.NewRequest(&pb.ListApprovalsRequest{SessionId: sess.id}))
 	must(t, err)

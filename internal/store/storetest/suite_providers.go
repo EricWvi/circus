@@ -502,7 +502,7 @@ func testIdleLeases(t *testing.T, b Backend) {
 		// Created in reverse order: least recent activity is not id order.
 		sess := newSession(id, f)
 		sess.CreatedAt = t0 - int64(i)
-		must(t, errOf(s.CreateSession(ctx, sess, nil, store.DefaultMaxSessionsPerUser)))
+		must(t, errOf(s.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)))
 		fences[id] = acquireWith(t, s, id, "w1", "b1", prov, t0+int64(i))
 	}
 	useProvider(t, s, "w1", "p1")
@@ -702,24 +702,24 @@ func testSessionModel(t *testing.T, b Backend) {
 
 	bad := newSession("s0", f)
 	bad.Effort = "extreme"
-	mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 10)), store.ErrInvalid)
+	mustIs(t, errOf(s.CreateSession(ctx, bad, 10)), store.ErrInvalid)
 	bad = newSession("s0", f)
 	bad.Model = "has space"
-	mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 10)), store.ErrInvalid)
+	mustIs(t, errOf(s.CreateSession(ctx, bad, 10)), store.ErrInvalid)
 	long := newSession("long", f)
 	long.Model = strings.Repeat("m", store.MaxProviderModelBytes)
-	must(t, errOf(s.CreateSession(ctx, long, nil, 10)))
+	must(t, errOf(s.CreateSession(ctx, long, 10)))
 	sess := newSession("s1", f)
 	sess.Effort = "high"
-	must(t, errOf(s.CreateSession(ctx, sess, nil, 10)))
+	must(t, errOf(s.CreateSession(ctx, sess, 10)))
 	mustEqual(t, "created", []string{getSession(t, s, "s1").Model, getSession(t, s, "s1").Effort}, []string{"model", "high"})
 	repeat := newSession("s1-again", f)
 	repeat.ClientRequestID, repeat.Effort = "s1", "low"
-	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
+	mustIs(t, errOf(s.CreateSession(ctx, repeat, 10)), store.ErrExists)
 	repeat.Effort, repeat.Model = "high", "other"
-	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
+	mustIs(t, errOf(s.CreateSession(ctx, repeat, 10)), store.ErrExists)
 	repeat.Model = "model"
-	res, err := s.CreateSession(ctx, repeat, nil, 10)
+	res, err := s.CreateSession(ctx, repeat, 10)
 	must(t, err)
 	mustEqual(t, "repeat", []any{res.Created, res.Session.ID}, []any{false, "s1"})
 	got := getSession(t, s, "s1")
@@ -734,11 +734,11 @@ func testSessionModel(t *testing.T, b Backend) {
 	a, err := s.SubmitInput(ctx, in)
 	must(t, err)
 	mustEqual(t, "selection", []string{a.Session.Model, a.Session.Effort}, []string{"claude-opus-5-5", ""})
-	res, err = s.CreateSession(ctx, repeat, nil, 10)
+	res, err = s.CreateSession(ctx, repeat, 10)
 	must(t, err)
 	mustEqual(t, "original request after selection", res.Created, false)
 	repeat.Model, repeat.Effort = "claude-opus-5-5", ""
-	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
+	mustIs(t, errOf(s.CreateSession(ctx, repeat, 10)), store.ErrExists)
 	in.Effort = nil
 	mustIs(t, errOf(s.SubmitInput(ctx, in)), store.ErrExists)
 
@@ -749,7 +749,7 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	ctx := t.Context()
 	sess := newSession("queued", seed(t, s))
 	sess.Model = "unavailable"
-	must(t, errOf(s.CreateSession(ctx, sess, nil, 10)))
+	must(t, errOf(s.CreateSession(ctx, sess, 10)))
 	for i := range store.MaxOpenInputs - 1 {
 		must(t, errOf(s.SubmitInput(ctx, newInput(sess.ID, i+1))))
 	}
@@ -784,7 +784,7 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	child.ID, child.Name, child.ClaudeSessionID = "child", "child", "child-claude"
 	child.ClientRequestID, child.ParentSessionID, child.Model = "", sess.ID, "model"
 	child.AgentInfo = store.AgentInfo{Preparing: true}
-	made, err := s.CreateSession(ctx, child, nil, 10)
+	made, err := s.CreateSession(ctx, child, 10)
 	must(t, err)
 	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, t0))
 	for i := range store.MaxOpenInputs {
@@ -1020,11 +1020,11 @@ func testProviderQuotaLeaseGate(t *testing.T, b Backend) {
 	useProvider(t, s, "w1", p.ID)
 	reportModels(t, s, p, "w1", "model", "claude-fable")
 	main := newSession("main", f)
-	must(t, errOf(s.CreateSession(ctx, main, nil, 10)))
+	must(t, errOf(s.CreateSession(ctx, main, 10)))
 	child := newSession("child", f)
 	child.Name, child.ParentSessionID, child.ClientRequestID = "child", main.ID, ""
 	child.Model, child.AgentInfo = "claude-fable", store.AgentInfo{Preparing: true}
-	made, err := s.CreateSession(ctx, child, nil, 10)
+	made, err := s.CreateSession(ctx, child, 10)
 	must(t, err)
 	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, t0))
 	reset := t0 + 1_000

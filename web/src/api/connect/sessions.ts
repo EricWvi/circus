@@ -177,13 +177,13 @@ export function toSummary(session: ProtoSession): SessionSummary {
 /** A session with its config, which GetSession and the writes return. */
 export function toDetails(session: ProtoSession | undefined, rpc: string): SessionDetails {
   if (!session?.config) throw malformed(rpc)
-  const device = session.config.defaultDevice
+  const device = session.config.device
   // Unspecified (or an agent this client doesn't know) reads as Claude Code.
   const agent = agentKindOf(session.config.agent) ?? DEFAULT_AGENT
   return {
     ...toSummary(session),
     device,
-    cwd: session.config.cwds.find((c) => c.device === device)?.cwd ?? "",
+    cwd: session.config.cwd,
     permissionMode: sessionPermissionMode(session.config.permissionMode, agent),
     agent,
     model: session.config.model,

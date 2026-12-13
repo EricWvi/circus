@@ -98,7 +98,7 @@ func (o *ops) CodexTunnelAuthorities(ctx context.Context, scopes []store.CodexTu
 		EXISTS (SELECT 1 FROM workers WHERE id = a.worker AND user_id = a.user AND current_boot_id = a.boot AND deleted_at IS NULL),
 		COALESCE((SELECT MAX(l.expires_at) FROM session_leases l JOIN sessions s USING (session_id)
 			WHERE l.holder_worker_id = a.worker AND l.holder_boot_id = a.boot AND (a.conn = '' OR l.holder_conn_id = a.conn)
-			AND l.expires_at > ?2 AND s.user_id = a.user AND s.default_device_id = a.device
+			AND l.expires_at > ?2 AND s.user_id = a.user AND s.device_id = a.device
 			AND s.agent = 'codex' AND NOT s.local AND s.state <> 'read_only'), 0)
 	FROM scopes a ORDER BY a.key`, string(data), now)
 	if err != nil {
@@ -115,7 +115,7 @@ func (o *ops) MarkCodexEnvironmentLost(ctx context.Context, device, worker, boot
 	_, err := o.exec(ctx, `UPDATE session_turns SET codex_environment_lost = 1 WHERE ended_at IS NULL
 		AND (session_id, epoch) IN (
 			SELECT s.session_id, l.epoch FROM session_leases l JOIN sessions s USING (session_id)
-			WHERE l.holder_worker_id = ?1 AND l.holder_boot_id = ?2 AND s.default_device_id = ?3
+			WHERE l.holder_worker_id = ?1 AND l.holder_boot_id = ?2 AND s.device_id = ?3
 			AND s.agent = 'codex' AND NOT s.local)`, worker, boot, device)
 	return err
 }

@@ -100,8 +100,8 @@ func issueAgent(t *testing.T, l *sessionLink, now int64, root string) (store.Ses
 	mainLease, err := l.st.GetLease(ctx, main.ID)
 	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "agent", UserID: main.UserID, ProjectID: main.ProjectID,
-		ClaudeSessionID: "agent-transcript", DefaultDeviceID: main.DefaultDeviceID, ParentSessionID: main.ID, Name: "issue-agent", Model: main.Model,
-		AgentInfo: store.AgentInfo{Preparing: true}, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser)
+		ClaudeSessionID: "agent-transcript", DeviceID: main.DeviceID, ParentSessionID: main.ID, Name: "issue-agent", Model: main.Model,
+		AgentInfo: store.AgentInfo{Preparing: true}, CreatedAt: now}, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	a := created.Session
 	must(t, l.st.FinishAgentPreparation(ctx, a, store.AgentInfo{Path: root}, now))
@@ -231,7 +231,7 @@ func issueTestProjectPath(t *testing.T, st *sqlite.DB, now int64, root string) {
 	sess, err := st.GetSession(ctx, "s1", now)
 	must(t, err)
 	_, err = st.UpdateProject(ctx, project.UserID, project.ID, store.ProjectPatch{ExpectedUpdatedAt: &project.UpdatedAt,
-		Locations: []store.ProjectLocation{{DeviceID: sess.DefaultDeviceID, Path: root}}, UpdatedAt: now + 1})
+		Locations: []store.ProjectLocation{{DeviceID: sess.DeviceID, Path: root}}, UpdatedAt: now + 1})
 	must(t, err)
 }
 
@@ -304,7 +304,7 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 	stub = func(_ context.Context, user, device string, r *pb.RawFileRequest) (*pb.RawFileResult, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if user != "owner" || device != mainSession.DefaultDeviceID || r.MaxBytes != store.MaxIssueBodyBytes ||
+		if user != "owner" || device != mainSession.DeviceID || r.MaxBytes != store.MaxIssueBodyBytes ||
 			r.AllowedRoot != "/work/project" && r.AllowedRoot != "/work/agent" || !strings.HasPrefix(r.Path, r.AllowedRoot+"/") {
 			t.Errorf("unexpected raw file order for %s/%s: %v", user, device, r)
 		}
@@ -416,7 +416,7 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 		mu.Lock()
 		expectedErr = offline
 		mu.Unlock()
-		issueCode(t, main(update), pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE, "default device")
+		issueCode(t, main(update), pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE, "device")
 	}
 	for _, tc := range []struct {
 		err  error

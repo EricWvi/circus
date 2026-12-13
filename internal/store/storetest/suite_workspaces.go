@@ -143,11 +143,8 @@ func testWorkspaceReadyTransaction(t *testing.T, b Backend) {
 		if id == "explicit" {
 			sess.CreatedAt++
 		}
-		cwds := []store.SessionCwd{
-			{DeviceID: f.device.ID, Cwd: store.DefaultWorkspacePath(w.ProjectID)},
-			{DeviceID: "other-device", Cwd: "/another-device"},
-		}
-		_, err := db.CreateSession(ctx, sess, cwds, store.DefaultMaxSessionsPerUser)
+		sess.StartDirectory = store.DefaultWorkspacePath(w.ProjectID)
+		_, err := db.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 	}
 	err = db.MarkSessionDeleting(ctx, "deleting", t0+1)
@@ -177,9 +174,9 @@ func testWorkspaceReadyTransaction(t *testing.T, b Backend) {
 	mustIs(t, err, errRollback)
 	before := getSession(t, db, "a")
 	mustEqual(t, "rolled back session", before.WorkspaceBlocked && before.LastEventSeq == 1, true)
-	cwds, err := db.ListSessionCwds(ctx, "a")
+	cwd, err := db.GetSessionCwd(ctx, "a")
 	must(t, err)
-	mustEqual(t, "rolled back cwd", cwds[0].Cwd, store.DefaultWorkspacePath(w.ProjectID))
+	mustEqual(t, "rolled back cwd", cwd.Cwd, store.DefaultWorkspacePath(w.ProjectID))
 	change, err = ready(db, ctx)
 	must(t, err)
 	mustEqual(t, "ready events", change.Notices, []store.WorkspaceNotice{{SessionID: "a", Seq: 2}, {SessionID: "b", Seq: 2}})
@@ -191,14 +188,14 @@ func testWorkspaceReadyTransaction(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "session ordering after workspace events", []string{paged[0].ID, paged[1].ID}, []string{"a", "explicit"})
 	for _, id := range []string{"a", "b", "explicit"} {
-		cwds, err := db.ListSessionCwds(ctx, id)
+		cwd, err := db.GetSessionCwd(ctx, id)
 		must(t, err)
 		want := "/actual/root"
 		if id == "explicit" {
 			want = store.DefaultWorkspacePath(w.ProjectID)
 		}
-		mustEqual(t, "cwd "+id, cwds[0].Cwd, want)
-		mustEqual(t, "other device cwd "+id, cwds[1].Cwd, "/another-device")
+		mustEqual(t, "cwd "+id, cwd.Cwd, want)
+		mustEqual(t, "main thread "+id, cwd.AgentID, "")
 	}
 	page, err := db.ReadEvents(ctx, store.EventFilter{SessionID: "a", Limit: 8, MaxBytes: 4096})
 	must(t, err)

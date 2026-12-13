@@ -42,8 +42,8 @@ func (f *fixture) createMemory(workspace, withLedger bool) store.Session {
 	f.t.Helper()
 	ctx := f.t.Context()
 	res, err := f.st.CreateSession(ctx, store.Session{ID: "s1", ClientRequestID: "s1", UserID: "u1", ProjectID: "p1",
-		ClaudeSessionID: "claude-s1", DefaultDeviceID: "d1", StartDirectory: f.dev.root,
-		Workspace: workspace, Model: providertest.Model, CreatedAt: f.m.now()}, nil, 100)
+		ClaudeSessionID: "claude-s1", DeviceID: "d1", StartDirectory: f.dev.root,
+		Workspace: workspace, Model: providertest.Model, CreatedAt: f.m.now()}, 100)
 	check(f.t, err)
 	head, err := f.memory.Head(ctx, "p1")
 	check(f.t, err)

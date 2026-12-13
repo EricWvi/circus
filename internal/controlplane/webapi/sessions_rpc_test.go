@@ -219,7 +219,7 @@ func TestListSessionsAcrossStorePages(t *testing.T) {
 	for i := range store.MaxPageSize + 10 {
 		now := h.clock.Load() + int64(i)
 		id := fmt.Sprintf("s%03d", i)
-		if _, err := h.st.CreateSession(t.Context(), store.Session{ID: id, ClientRequestID: id, UserID: h.owner.ID, ProjectID: p.ProjectId, ClaudeSessionID: fmt.Sprint("c", i), DefaultDeviceID: "d1", CreatedAt: now, UpdatedAt: now, LastActivityAt: now}, nil, 1000); err != nil {
+		if _, err := h.st.CreateSession(t.Context(), store.Session{ID: id, ClientRequestID: id, UserID: h.owner.ID, ProjectID: p.ProjectId, ClaudeSessionID: fmt.Sprint("c", i), DeviceID: "d1", CreatedAt: now, UpdatedAt: now, LastActivityAt: now}, 1000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -255,7 +255,7 @@ func TestUpdateSessionTitle(t *testing.T) {
 	}
 	h.clock.Add(5000)
 	got, err := update("  Release notes 　")
-	if err != nil || got.Title != "Release notes" || got.Config.DefaultDevice != "box" || got.LastActivityAtUnixMs != sess.LastActivityAtUnixMs {
+	if err != nil || got.Title != "Release notes" || got.Config.Device != "box" || got.LastActivityAtUnixMs != sess.LastActivityAtUnixMs {
 		t.Fatalf("update = %v, %v", got, err)
 	}
 	if got, err := update(strings.Repeat("界", 200)); err != nil || got.Title != strings.Repeat("界", 200) {

@@ -479,7 +479,7 @@ Attach，或 `max_sessions` 超出 1..64 的 Attach，会关闭链路。它们�
 | 64 位十六进制数字 | `match_key`；`FileRecord.sha256`（或空） |
 | 256 B | `tool`；`SessionConfig.model` 和每个提供方模型 id；每个 Attach 字符串；`Devices.Device` 的 `os`、`arch` 和 `hostname` |
 | 1 KiB | `subpath`、作业和后台任务的 `description`、`display`、`reason`、`Rejected.message` |
-| 4 KiB | `Cwd.cwd`、`FileRecord.path`、`Job.output_path`、`usage_json` |
+| 4 KiB | `SessionConfig.cwd`、`PatchSessionState.Cwd.cwd`、`FileRecord.path`、`Job.output_path`、`usage_json` |
 | 256 KiB | 普通输入文本 |
 | 257 KiB | 包装后的 `peer_message` 输入文本 |
 
@@ -487,8 +487,8 @@ Attach，或 `max_sessions` 超出 1..64 的 Attach，会关闭链路。它们�
 
 | 应答 | 编码字节数 |
 | --- | --- |
-| Lease | 26,737,781（≤ 25.5 MiB）：files 16.8 MiB，jobs 5.8 MiB，cwds 1.1 MiB，config cwds 1.0 MiB，recovery calls 0.7 MiB，其余低于 0.2 MiB |
-| SessionStateReply，所有区段 | 25,562,376（≤ 24.5 MiB） |
+| Lease | 25,624,697（≤ 25.5 MiB）：files 16.8 MiB，jobs 5.8 MiB，cwds 1.0 MiB，recovery calls 0.7 MiB，其余低于 0.2 MiB |
+| SessionStateReply，所有区段 | 25,528,842（≤ 24.5 MiB） |
 | TranscriptKeys | 1,051,668（≤ 1028 KiB） |
 
 全部适配 M 以及[解码限制](transport.zh.md#解码限制)的结构限制；`Lease.state` 把调用留给

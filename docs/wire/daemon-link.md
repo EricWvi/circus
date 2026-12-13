@@ -177,7 +177,7 @@ on a daemon. Excess orders receive `BUSY` and can be retried with a fresh ID.
 
 ## Library transfers on the daemon link
 
-The control plane resolves the session's default device and its working
+The control plane resolves the session's device and its working
 directory, then sends `LibraryTransfer{transfer_id, session_id, cwd, op}` on
 that user's current device connection. That exact connection owns its
 transfer IDs. Downloads and uploads share two active slots. Device checks
@@ -285,7 +285,7 @@ in their current Hello. Results carry `DeviceResult.prepare_workspace` or
 
 For an agent, the control plane sends `PrepareWorkspaceRequest.worktree`
 under `worktree-<agent session id>` to the main session's connected
-default device. The daemon uses the main session's starting directory.
+device. The daemon uses the main session's starting directory.
 In a repository it creates `agent/<name>` at
 `<git top>/.circus/worktrees/<name>` and runs the project's setup script
 there. Outside a repository it returns the shared directory. A background

@@ -115,7 +115,7 @@ export class FakeLink implements LinkPort {
     this.lease = create(SessionReply_LeaseSchema, {
       claudeSessionId, hasTranscript: false, state: create(SessionStateSchema), recovery: create(RecoverySchema),
       config: create(SessionConfigSchema, {
-        local: true, defaultDevice: "box", cwds: [{ device: "box", cwd }], agent: AgentKind.CLAUDE_CODE, model: "claude-opus-5-5",
+        local: true, device: "box", cwd, agent: AgentKind.CLAUDE_CODE, model: "claude-opus-5-5",
       }),
     });
   }

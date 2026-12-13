@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"errors"
 	"path"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
 	for _, kind := range []store.RepositoryKind{store.LedgerKind, store.MemoryKind} {
 		p := path.Join("/work", ".circus", parent.Name, kind.String())
 		must(t, f.st.CreateSessionLedger(ctx, store.SessionLedger{SessionID: parent.ID, ProjectID: parent.ProjectID,
-			UserID: parent.UserID, DeviceID: parent.DefaultDeviceID, Kind: kind, WorkRoot: "/work", SessionName: parent.Name,
+			UserID: parent.UserID, DeviceID: parent.DeviceID, Kind: kind, WorkRoot: "/work", SessionName: parent.Name,
 			State: store.SessionLedgerReady, Path: p, CreatedAt: ms(f), UpdatedAt: ms(f)}))
 		if kind == store.LedgerKind {
 			ledgerPath = p
@@ -28,9 +29,9 @@ func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
 		}
 	}
 	child := store.Session{ID: "child", Name: "helper", ParentSessionID: parent.ID, ProjectID: parent.ProjectID,
-		UserID: parent.UserID, DefaultDeviceID: parent.DefaultDeviceID, ClaudeSessionID: "claude-child",
+		UserID: parent.UserID, DeviceID: parent.DeviceID, ClaudeSessionID: "claude-child",
 		Model: parent.Model, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true}}
-	res, err := f.st.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+	res, err := f.st.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	must(t, f.st.FinishAgentPreparation(ctx, res.Session, store.AgentInfo{Path: "/agent-worktree"}, ms(f)))
 	c := f.dial(0, "boot")
@@ -53,11 +54,19 @@ func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
 	assert := func(dev string, req *pb.DeviceCall, expected bool) {
 		t.Helper()
 		ok, err := sessions.AllowSnapshotRead(ctx, f.st, fence, dev, req)
-		if err != nil || ok != expected {
-			t.Fatalf("scoped call %v to %s: %v %v, want %v", req, dev, ok, err, expected)
+		var wantErr error
+		if dev == "other-device" {
+			wantErr = sessions.ErrSessionDeviceMismatch
+		}
+		if !errors.Is(err, wantErr) || ok != expected {
+			t.Fatalf("scoped call %v to %s: %v %v, want %v %v", req, dev, ok, err, expected, wantErr)
 		}
 	}
+	must(t, f.st.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "other", Name: "other-device", UserID: parent.UserID, MachineID: "other-machine", CreatedAt: ms(f)}))
 	device := f.device.Name
+	assert(device, &pb.DeviceCall{}, true)
+	assert("other-device", &pb.DeviceCall{}, false)
+	assert("other-device", scopedRead("/agent-worktree"), false)
 	assert(device, projectContext(memoryPath), true)
 	assert(device, projectContext(ledgerPath), false)
 	assert("other-device", projectContext(memoryPath), false)
@@ -121,7 +130,7 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 	parent := f.get("parent")
 	memoryPath := "/work/.circus/parent/memory"
 	must(t, f.st.CreateSessionLedger(ctx, store.SessionLedger{
-		SessionID: parent.ID, ProjectID: parent.ProjectID, UserID: parent.UserID, DeviceID: parent.DefaultDeviceID,
+		SessionID: parent.ID, ProjectID: parent.ProjectID, UserID: parent.UserID, DeviceID: parent.DeviceID,
 		Kind: store.MemoryKind, WorkRoot: "/work", SessionName: parent.Name, State: store.SessionLedgerReady,
 		Path: memoryPath, CreatedAt: ms(f), UpdatedAt: ms(f),
 	}))

@@ -72,7 +72,7 @@ func testCodexLeaseRollout(t *testing.T, b Backend) {
 	child.Name, child.ParentSessionID, child.Agent, child.PermissionMode = "child", "parent", store.AgentCodex, ""
 	child.ClientRequestID = ""
 	child.AgentInfo.Preparing = true
-	created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+	created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work"}, t0))
 	placement := func(now int64) []any {
@@ -136,9 +136,9 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	} {
 		bad := main
 		change(&bad)
-		mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 8)), store.ErrInvalid)
+		mustIs(t, errOf(s.CreateSession(ctx, bad, 8)), store.ErrInvalid)
 	}
-	got, err := s.CreateSession(ctx, main, nil, 8)
+	got, err := s.CreateSession(ctx, main, 8)
 	must(t, err)
 	mustEqual(t, "unpinned local Codex main", []any{got.Created, got.Session.Local, got.Session.PinnedWorkerID, got.Session.Fast, got.Session.PermissionMode},
 		[]any{true, true, "", true, ""})
@@ -147,9 +147,9 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	child.Agent, child.ParentSessionID, child.Name, child.ClientRequestID = store.AgentCodex, main.ID, "child", ""
 	child.AgentInfo.Preparing = true
 	child.PermissionMode = "ask"
-	mustIs(t, errOf(s.CreateSession(ctx, child, nil, 8)), store.ErrInvalid)
+	mustIs(t, errOf(s.CreateSession(ctx, child, 8)), store.ErrInvalid)
 	child.PermissionMode = ""
-	must(t, errOf(s.CreateSession(ctx, child, nil, 8)))
+	must(t, errOf(s.CreateSession(ctx, child, 8)))
 
 	offMachine := store.LeaseRequest{SessionID: main.ID, WorkerID: "w2", BootID: "b2", ConnID: "c2", Now: t0, ExpiresAt: t0 + ttl}
 	mustIs(t, errOf(s.AcquireLease(ctx, offMachine)), store.ErrNotLocal)

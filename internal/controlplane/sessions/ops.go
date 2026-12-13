@@ -187,7 +187,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		req := store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
 			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh, KeepaliveOnly: keepaliveOnly}
 		if sess.Local {
-			d, err := localDevice(ctx, tx, sess.DefaultDeviceID)
+			d, err := localDevice(ctx, tx, sess.DeviceID)
 			if err != nil {
 				return err
 			}
@@ -452,70 +452,46 @@ func (s *Service) abandon(id string, tok uint64, unwatched bool) {
 	}
 }
 
-// leaseStartDirs resolves project locations independently of the mutable shell cwds.
-// The session's selected location takes precedence when its device has several.
-func leaseStartDirs(ctx context.Context, tx store.Ops, d *devices, sess store.Session) ([]*circusv1.SessionConfig_Cwd, error) {
+// StartDirectory resolves the session's start path independently of shell changes.
+func StartDirectory(ctx context.Context, tx store.Ops, sess store.Session) (string, error) {
 	if sess.ParentSessionID != "" {
-		name, err := d.name(ctx, sess.DefaultDeviceID)
-		if err != nil {
-			return nil, err
-		}
-		return []*circusv1.SessionConfig_Cwd{{Device: name, Cwd: sess.AgentInfo.Path}}, nil
+		return sess.AgentInfo.Path, nil
 	}
-
+	if sess.Workspace {
+		w, err := tx.GetWorkspace(ctx, sess.ProjectID, sess.DeviceID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+		if w.State == store.WorkspaceReady {
+			return w.Path, nil
+		}
+		return store.DefaultWorkspacePath(sess.ProjectID), nil
+	}
+	if sess.StartDirectory != "" {
+		return sess.StartDirectory, nil
+	}
+	// When no path was recorded, prefer the selected location on this device.
 	project, err := tx.GetProject(ctx, sess.UserID, sess.ProjectID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	var starts []*circusv1.SessionConfig_Cwd
-	seen := make(map[string]bool, len(project.Locations))
-	appendLocation := func(location store.ProjectLocation) error {
-		if seen[location.DeviceID] {
-			return nil
-		}
-		name, err := d.name(ctx, location.DeviceID)
-		if err != nil {
-			return err
-		}
-		cwd := location.Path
-		if cwd == "" {
-			cwd = store.DefaultWorkspacePath(project.ID)
-			if w := location.Workspace; w != nil && w.State == store.WorkspaceReady {
-				cwd = w.Path
-			}
-		}
-		starts = append(starts, &circusv1.SessionConfig_Cwd{Device: name, Cwd: cwd})
-		seen[location.DeviceID] = true
-		return nil
-	}
-
-	switch {
-	case sess.Workspace:
-		w, err := tx.GetWorkspace(ctx, sess.ProjectID, sess.DefaultDeviceID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nil, err
-		}
-		if err := appendLocation(store.ProjectLocation{DeviceID: sess.DefaultDeviceID, Workspace: &w}); err != nil {
-			return nil, err
-		}
-	case sess.StartDirectory != "":
-		if err := appendLocation(store.ProjectLocation{DeviceID: sess.DefaultDeviceID, Path: sess.StartDirectory}); err != nil {
-			return nil, err
-		}
-	case int(sess.LocationIndex) < len(project.Locations):
-		location := project.Locations[sess.LocationIndex]
-		if location.DeviceID == sess.DefaultDeviceID {
-			if err := appendLocation(location); err != nil {
-				return nil, err
-			}
+	var selected *store.ProjectLocation
+	for i := range project.Locations {
+		location := &project.Locations[i]
+		if location.DeviceID == sess.DeviceID && (selected == nil || uint32(i) == sess.LocationIndex) {
+			selected = location
 		}
 	}
-	for _, location := range project.Locations {
-		if err := appendLocation(location); err != nil {
-			return nil, err
-		}
+	if selected == nil {
+		return "", nil
 	}
-	return starts, nil
+	if selected.Path != "" {
+		return selected.Path, nil
+	}
+	if w := selected.Workspace; w != nil && w.State == store.WorkspaceReady {
+		return w.Path, nil
+	}
+	return store.DefaultWorkspacePath(sess.ProjectID), nil
 }
 
 // leaseReply reads the Lease reply of an acquired lease in one transaction.
@@ -569,17 +545,17 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 				}
 			}
 		}
-		def, err := d.name(ctx, sess.DefaultDeviceID)
+		device, err := d.name(ctx, sess.DeviceID)
 		if err != nil {
 			return err
 		}
-		lease.Config = &circusv1.SessionConfig{DefaultDevice: def, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
+		lease.Config = &circusv1.SessionConfig{Device: device, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
 			Local: sess.Local, Agent: AgentKindProto(sess.Agent), Fast: sess.Fast}
-		if lease.Config.Cwds, err = leaseStartDirs(ctx, tx, d, sess); err != nil {
+		if lease.Config.Cwd, err = StartDirectory(ctx, tx, sess); err != nil {
 			return err
 		}
 		if sess.Agent == store.AgentCodex && !sess.Local {
-			lease.DefaultDeviceId = sess.DefaultDeviceID
+			lease.DeviceId = sess.DeviceID
 		}
 		lease.TranscriptGapTurnNo = uint64(max(sess.TranscriptGapTurnNo, 0))
 		lease.SnapshotPathsReadOnly = sess.ParentSessionID != ""
@@ -997,11 +973,7 @@ func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessio
 		}
 		d := newDevices(tx, sess.UserID)
 		for _, cw := range r.GetCwds() {
-			dev, err := d.id(ctx, cw.GetDevice())
-			if err != nil {
-				return err
-			}
-			p.Cwds = append(p.Cwds, store.SessionCwd{AgentID: cw.GetAgentId(), DeviceID: dev, Cwd: cw.GetCwd()})
+			p.Cwds = append(p.Cwds, store.SessionCwd{AgentID: cw.GetAgentId(), Cwd: cw.GetCwd()})
 		}
 		for i, fr := range r.GetFiles() {
 			dev, err := d.id(ctx, fr.GetDevice())
@@ -1549,23 +1521,4 @@ func inputKinds(inputs []store.Input) string {
 		out += ",answer=" + strconv.Itoa(answer)
 	}
 	return out
-}
-
-// DefaultStartDirectory returns the default device's entry in the lease config.
-func DefaultStartDirectory(ctx context.Context, tx store.Ops, sess store.Session) (string, error) {
-	d := newDevices(tx, sess.UserID)
-	starts, err := leaseStartDirs(ctx, tx, d, sess)
-	if err != nil {
-		return "", err
-	}
-	device, err := d.name(ctx, sess.DefaultDeviceID)
-	if err != nil {
-		return "", err
-	}
-	for _, cfg := range starts {
-		if cfg.Device == device {
-			return cfg.Cwd, nil
-		}
-	}
-	return "", nil
 }

@@ -483,7 +483,7 @@ func TestCodexRelayCloseReasons(t *testing.T) {
 			f.st.set(func(_, _, _, _, _, _ string, _ int64) (store.CodexTunnelAuthority, error) {
 				return store.CodexTunnelAuthority{DeviceValid: true, BootCurrent: true}, nil
 			})
-			f.r.LeaseChanged(store.Session{Agent: store.AgentCodex, DefaultDeviceID: f.open.DeviceId}, f.worker.ep.ID, f.worker.ep.Boot)
+			f.r.LeaseChanged(store.Session{Agent: store.AgentCodex, DeviceID: f.open.DeviceId}, f.worker.ep.ID, f.worker.ep.Boot)
 		}},
 		{pb.CodexTunnelClose_REASON_DEVICE_REVOKED, func(f *relayFixture) {
 			f.r.DeviceRevoked(f.daemon.ep.ID, f.daemon.ep.Credential)
@@ -1196,7 +1196,7 @@ func TestCodexRelayPausesDataWhenLeaseAuthorityIsInvalidated(t *testing.T) {
 		}
 		return store.CodexTunnelAuthority{DeviceValid: true, BootCurrent: true}, nil
 	})
-	f.r.LeaseChanged(store.Session{Agent: store.AgentCodex, DefaultDeviceID: f.open.DeviceId}, f.worker.ep.ID, f.worker.ep.Boot)
+	f.r.LeaseChanged(store.Session{Agent: store.AgentCodex, DeviceID: f.open.DeviceId}, f.worker.ep.ID, f.worker.ep.Boot)
 	wait.Recv(t, entered)
 	f.data(f.worker, f.frame(1))
 	wait.For(t, func() bool {

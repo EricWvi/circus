@@ -4,7 +4,7 @@
 
 ## 会话 Ledger 快照
 
-主会话在其默认设备上，为创建时启用的每个仓库各有一个普通目录。Ledger 使用
+主会话在其设备上，为创建时启用的每个仓库各有一个普通目录。Ledger 使用
 `<work_root>/.circus/<session_name>/ledger/`，memory 使用
 `<work_root>/.circus/<session_name>/memory/`。控制面在准备快照之前持久化
 设备与 `SnapshotLocator`。其 work root 是绝对的起始目录，适用时包括项目
@@ -260,7 +260,7 @@ UTF-8 字节和一个截断标志）、`ABSENT`（已存在的目录中缺少索
 的 rebase 会更新会话的快照。不能 fast-forward 的 memory 变更集等待
 集成者处理。
 
-`Lease.ledger_path` 和 `Lease.memory_path` 标识租约默认设备上的就绪快照。
+`Lease.ledger_path` 和 `Lease.memory_path` 标识会话的设备上的就绪快照。
 agent 通过 `snapshot_paths_read_only` 接收其主会话的路径。`GetLaunchEnv`
 在每次 Claude Code CLI 启动时使用当前设置和快照就绪状态提供生效的
 memory 路径。提交 `ProjectContextRequest.memory_dir` 的 worker 必须使用

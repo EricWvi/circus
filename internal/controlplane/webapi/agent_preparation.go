@@ -110,7 +110,7 @@ func (a *AgentService) prepareAgent(ctx context.Context, child store.Session) er
 }
 
 func (a *AgentService) prepareAttempt(ctx context.Context, child store.Session, p store.AgentPreparation) (bool, error) {
-	device, err := a.cfg.Store.GetIdentity(ctx, store.KindDevice, child.DefaultDeviceID)
+	device, err := a.cfg.Store.GetIdentity(ctx, store.KindDevice, child.DeviceID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && device.DeletedAt != 0) {
 		return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, pb.WorkspaceError_WORKSPACE_ERROR_DEVICE_REVOKED.String())
 	}

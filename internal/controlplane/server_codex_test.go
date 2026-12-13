@@ -130,7 +130,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		return resp
 	}
 	lease := sessionCall(wc.Acquire(child, true)).GetLease()
-	if lease == nil || lease.GetConfig().GetLocal() || lease.GetDefaultDeviceId() != h.box.Identity.ID {
+	if lease == nil || lease.GetConfig().GetLocal() || lease.GetDeviceId() != h.box.Identity.ID {
 		t.Fatalf("expected remote Codex lease with the device id, got %v", lease)
 	}
 	epoch := lease.GetEpoch()

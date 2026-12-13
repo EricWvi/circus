@@ -240,7 +240,7 @@ start it again unless the user asks."。它陈述的是用户要求了什么，�
 | AppendTranscript | ok | 原子追加；已编码条目至多 8 MiB，或一个适配 M 的更大条目。JSON 是不透明的，绝不解析。重试规则：[transcript 追加与事件重试](turns.zh.md#transcript-追加与事件重试)。 |
 | TakeInputs | inputs | 原子地取走待处理输入，并按投递顺序返回该 epoch 中取走的所有未持久化输入。每个应答至多 32 个输入和 2 MiB 文本。每个输入至多 256 KiB 文本，peer 附注为 257 KiB。 |
 | ReportTurn | turn | STARTED 和 ENDED 返回同一个分配的 turn_no。规则：[输入与轮次](turns.zh.md#输入与轮次)。 |
-| PatchSessionState | ok | 幂等的 upsert/标记。cwd 以 (agent_id, device) 为键，文件以 (device, path) 为键，CLI 任务以 task_id 为键。空的 sha256 会遗忘某个文件。在 MCP 返回时立即把返回的调用标记为已返回，把作业在投递给 SDK 时标记为已交付；`persisted` 和 `awaiting_call_ids`：[持久化标记](turns.zh.md#持久化标记)。 |
+| PatchSessionState | ok | 幂等的 upsert/标记。cwd 以 `agent_id` 为键，文件以 (device, path) 为键，CLI 任务以 task_id 为键。空的 sha256 会遗忘某个文件。在 MCP 返回时立即把返回的调用标记为已返回，把作业在投递给 SDK 时标记为已交付；`persisted` 和 `awaiting_call_ids`：[持久化标记](turns.zh.md#持久化标记)。 |
 | GetSessionState | state | 空的区段 = 全部；否则至多五个不同的区段（cwds、files、jobs、calls、grants、bgtask stops），或单独使用 `SECTION_NONE` 只获取 `read_only`、`deleting`、`interrupt_turn_no` 和 `keepalive_hold`。这四个字段总是被返回。每次读取都会确认 Nudge KEEPALIVE。`SECTION_JOBS` 确认 Nudge JOB，`SECTION_BGTASK_STOPS`（`bgtask_stop_ids`）确认 Nudge BGTASK_STOP。仅元数据；调用输出请使用 CallQuery。 |
 | PublishEvents | ok | 每批至多 128 个，通常每 100 ms 一次；共享 SessionEvent.Kind，带 json 和 ephemeral。`batch_seq` 按 epoch 计，重试规则同 AppendTranscript。 |
 | RequestApproval | approval | TOOL：按 (session, tool, device, match_key) 合并待处理请求；应答包含 approval_id 和 deduplicated。`match_key` 是 64 位小写十六进制数字组成的 SHA-256。对于 Claude Code，它对 Bash 命令或 Write/Edit 路径进行哈希。对于 Codex 见其[审批规则](sessions.zh.md#codex-会话设置与审批)。显示、原因和 tool_use_id 不会改变它。QUESTION：按 tool_use_id 合并；新的问题会取代会话的待处理问题（各产生一个 `APPROVAL_RESOLVED` 的 `superseded` 事件）。 |

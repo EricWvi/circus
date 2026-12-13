@@ -116,7 +116,7 @@ func newColdFixture(t *testing.T, kind ...store.AgentKind) (*Manager, *sqlite.DB
 	_, err = st.CreateProject(ctx, store.Project{ID: "p", UserID: "u", Name: "Project", CreatedAt: fixtureTime, UpdatedAt: fixtureTime})
 	requireOK(t, err)
 	_, err = st.CreateSession(ctx, store.Session{ID: "s", UserID: "u", ProjectID: "p", ClientRequestID: "s",
-		DefaultDeviceID: "d", ClaudeSessionID: "s", CreatedAt: fixtureTime, Agent: agent}, nil, 10)
+		DeviceID: "d", ClaudeSessionID: "s", CreatedAt: fixtureTime, Agent: agent}, 10)
 	requireOK(t, err)
 	o := &memoryObjects{st: st, dir: t.TempDir(), data: make(map[store.LibraryObjectKey][]byte)}
 	m := New(st, o, Config{PackAfter: time.Second, ClearAfter: 2 * time.Second}, func() time.Time {

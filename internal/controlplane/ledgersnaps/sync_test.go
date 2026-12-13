@@ -36,8 +36,8 @@ func (f *fixture) addSnapshot(id string, kind store.RepositoryKind) store.Sessio
 	f.t.Helper()
 	ctx := f.t.Context()
 	res, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1",
-		ClaudeSessionID: "claude-" + id, Model: providertest.Model, DefaultDeviceID: "d1", StartDirectory: f.dev.root,
-		CreatedAt: f.m.now()}, nil, 100)
+		ClaudeSessionID: "claude-" + id, Model: providertest.Model, DeviceID: "d1", StartDirectory: f.dev.root,
+		CreatedAt: f.m.now()}, 100)
 	check(f.t, err)
 	if !kind.Valid() {
 		return store.SessionLedger{}

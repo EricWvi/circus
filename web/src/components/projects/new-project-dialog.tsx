@@ -86,7 +86,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
     repoUrlId: "new-project-repo-url",
   })
 
-  // Rows created before the devices loaded get the default device now,
+  // Rows created before the devices loaded get their initial device now,
   // without touching anything already typed.
   const [defaulted, setDefaulted] = useState(devices.data !== undefined)
   if (!defaulted && devices.data) {

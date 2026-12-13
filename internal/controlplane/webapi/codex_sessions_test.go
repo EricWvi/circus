@@ -179,10 +179,10 @@ func TestSendCodexMainSettings(t *testing.T) {
 		t.Fatalf("new input did not carry the selection: %+v", in)
 	}
 
-	child := store.Session{ID: "codex-child", ProjectID: project, UserID: h.owner.ID, DefaultDeviceID: "d1",
+	child := store.Session{ID: "codex-child", ProjectID: project, UserID: h.owner.ID, DeviceID: "d1",
 		ClaudeSessionID: "child-thread", ParentSessionID: id, Name: "codex-child", CreatedAt: now,
 		Agent: store.AgentCodex, Model: "codex-two", AgentInfo: store.AgentInfo{Preparing: true}}
-	if _, err := h.st.CreateSession(t.Context(), child, nil, store.DefaultMaxSessionsPerUser); err != nil {
+	if _, err := h.st.CreateSession(t.Context(), child, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
 	id = child.ID

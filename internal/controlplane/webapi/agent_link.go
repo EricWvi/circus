@@ -414,7 +414,7 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 		}
 		offerings[m.AgentModel] = append(offerings[m.AgentModel], m)
 	}
-	placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DefaultDeviceID, ps, models[:min(128, len(models))], now)
+	placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DeviceID, ps, models[:min(128, len(models))], now)
 	if err != nil {
 		return nil, err
 	}
@@ -516,7 +516,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			permissionMode = "bypassPermissions"
 		}
 
-		online, _ := a.cfg.Supports(parent.DefaultDeviceID, wire.FeaturePrepareWorkspace)
+		online, _ := a.cfg.Supports(parent.DeviceID, wire.FeaturePrepareWorkspace)
 		if !online {
 			return agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, "the main session's device is offline"}
 		}
@@ -524,21 +524,21 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if err != nil {
 			return err
 		}
-		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DefaultDeviceID)
+		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DeviceID)
 		if err != nil {
 			return err
 		}
-		placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DefaultDeviceID, ps,
+		placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DeviceID, ps,
 			[]sessions.AgentModel{{Kind: kind, Model: create.GetModel(), Effort: effort}}, now)
 		if err != nil {
 			return err
 		}
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
-			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: kind, Local: placements[0].Local,
+			ClaudeSessionID: claudeID, CreatedAt: now, DeviceID: parent.DeviceID, Agent: kind, Local: placements[0].Local,
 			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: permissionMode,
 			AgentInfo: store.AgentInfo{Preparing: true},
-		}, nil, store.DefaultMaxSessionsPerUser)
+		}, store.DefaultMaxSessionsPerUser)
 		if err != nil {
 			return err
 		}
@@ -551,12 +551,12 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if _, err := tx.SendAgentInput(ctx, child, parent.Name, input, true); err != nil {
 			return err
 		}
-		dir, err := sessions.DefaultStartDirectory(ctx, tx, parent)
+		dir, err := sessions.StartDirectory(ctx, tx, parent)
 		if err != nil {
 			return err
 		}
 		if _, problem := checkPath(dir, device.OS); len(dir) > store.MaxPathBytes || problem != "" || !isAbsolutePath(dir, device.OS) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, "WORKSPACE_ERROR_INVALID_REQUEST: main session has no absolute start directory on its default device"}
+			return agentRejection{pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, "WORKSPACE_ERROR_INVALID_REQUEST: main session has no absolute start directory on its device"}
 		}
 		project, err := tx.GetProject(ctx, userID, parent.ProjectID)
 		if err != nil {

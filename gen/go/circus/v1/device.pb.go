@@ -1857,9 +1857,11 @@ type BashRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Shell command to execute.
 	Command string `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
-	// Absolute working directory tracked by the worker per session, agent, and
-	// device. Required and absolute. A deleted directory falls back to working_dirs[0];
-	// a missing start folder is an error.
+	// Required absolute working directory. Remote Claude Code uses the main
+	// thread's current directory even for built-in subagents. Only a main-thread
+	// cd updates it. Each Circus agent has its own session and directory.
+	// A deleted directory falls back to working_dirs[0]. A missing start folder
+	// is an error.
 	Cwd string `protobuf:"bytes,2,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// Whether to run the command as a background job; its lifetime then uses
 	// timeout_ms, defaulting to 30 minutes and capped at two hours.
@@ -3436,7 +3438,7 @@ func (x *RemoveWorkspaceResult) GetErrorDetail() string {
 	return ""
 }
 
-// SnapshotLocator identifies a snapshot on the main session's default
+// SnapshotLocator identifies a snapshot on the main session's
 // device. The control plane creates Ledger snapshots for main sessions
 // created while Project.ledger_enabled is on. For main sessions, memory
 // snapshots are enabled independently by Project.auto_memory. Agents
@@ -3488,7 +3490,7 @@ type SnapshotLocator struct {
 	// [A-Za-z0-9_-]+.
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Required. The main session's absolute start directory on its
-	// default device, at most 4096 bytes, lexically clean. A worktree
+	// device, at most 4096 bytes, lexically clean. A worktree
 	// start uses that worktree's start directory.
 	WorkRoot string `protobuf:"bytes,2,opt,name=work_root,json=workRoot,proto3" json:"work_root,omitempty"`
 	// Required. The immutable main Session.name, 1 to 48 bytes matching

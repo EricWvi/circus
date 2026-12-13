@@ -108,7 +108,7 @@ func seedSessionBatch(t *testing.T, sessions ...store.Session) *DB {
 	_, err := d.CreateProject(ctx, store.Project{ID: "p", UserID: "u", Name: "Project", CreatedAt: now, UpdatedAt: now})
 	must(err)
 	for _, sess := range sessions {
-		sess.UserID, sess.ProjectID, sess.DefaultDeviceID = "u", "p", "d"
+		sess.UserID, sess.ProjectID, sess.DeviceID = "u", "p", "d"
 		sess.ClaudeSessionID, sess.CreatedAt = sess.ID, now
 		if sess.ParentSessionID == "" {
 			sess.ClientRequestID = sess.ID
@@ -116,7 +116,7 @@ func seedSessionBatch(t *testing.T, sessions ...store.Session) *DB {
 			sess.Name = sess.ID
 			sess.AgentInfo = store.AgentInfo{Preparing: true}
 		}
-		_, err := d.CreateSession(ctx, sess, nil, 10)
+		_, err := d.CreateSession(ctx, sess, 10)
 		must(err)
 	}
 	return d

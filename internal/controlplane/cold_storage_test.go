@@ -53,7 +53,7 @@ func TestDailyAutoArchive(t *testing.T) {
 			must(err)
 			for _, id := range []string{"session", "watched"} {
 				_, err = st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "user", ProjectID: "project",
-					DefaultDeviceID: "device", ClaudeSessionID: id, CreatedAt: old}, nil, 10)
+					DeviceID: "device", ClaudeSessionID: id, CreatedAt: old}, 10)
 				must(err)
 			}
 			s, err := New(ctx, st, Config{Listen: "127.0.0.1:0", DevInsecure: true,
@@ -116,7 +116,7 @@ func TestAutoArchiveWaitsForEveryWatchStream(t *testing.T) {
 	_, err = st.CreateProject(ctx, store.Project{ID: "project", UserID: userID, Name: "Project", CreatedAt: old, UpdatedAt: old})
 	must(err)
 	_, err = st.CreateSession(ctx, store.Session{ID: sessionID, ClientRequestID: sessionID, UserID: userID, ProjectID: "project",
-		DefaultDeviceID: "device", ClaudeSessionID: sessionID, CreatedAt: old}, nil, 10)
+		DeviceID: "device", ClaudeSessionID: sessionID, CreatedAt: old}, 10)
 	must(err)
 	token, err := auth.NewToken()
 	must(err)

@@ -493,7 +493,7 @@ Further size rules:
 | `WorkerEvent.Nudge.reasons` | 6, unpacked enums |
 | `GetSessionState.sections` | 5, unpacked enums |
 | `Attach.agents`, `ReportAgents.agents`, `WorkerEvent.AgentsWanted.agents` | 16 each |
-| `SessionConfig.cwds`, `PatchSessionState.cwds`, `SessionState.cwds` | 256 each |
+| `PatchSessionState.cwds`, `SessionState.cwds` | 256 each |
 | `PatchSessionState.files`, `SessionState.files` | 4096 each |
 | `AppendTranscript.entries`, `SessionReply.TranscriptPage.entries` | 8189 each (8192 nodes minus the three containing messages); primarily byte-bounded |
 | `ReportTurn.Persisted.input_ids`, `SessionReply.Inputs.inputs` | 32 each |
@@ -518,8 +518,8 @@ Further size rules:
 | `PrepareLedgerRequest.files`, `CollectLedgerRequest.known`, `CollectLedgerResult.changes`, `CollectLedgerResult.reverted`, `RebaseLedgerRequest.edits`, `RebaseLedgerRequest.known` | 4096 each (`MaxLedgerSnapshotFiles`) |
 | `CollectLedgerResult.problems` | 1024 |
 
-The default-device entry in `SessionConfig.cwds` is the frozen session start
-directory. Later worker working-directory records do not change that entry
+`SessionConfig.cwd` is the frozen session start
+directory. Later worker working-directory records do not change that path
 or the directory sent to the device when preparing an agent worktree.
 
 User-side RPC response caps are registered in the same table:

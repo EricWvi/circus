@@ -501,9 +501,11 @@ export type BashRequest = Message<"circus.v1.BashRequest"> & {
   command: string;
 
   /**
-   * Absolute working directory tracked by the worker per session, agent, and
-   * device. Required and absolute. A deleted directory falls back to working_dirs[0];
-   * a missing start folder is an error.
+   * Required absolute working directory. Remote Claude Code uses the main
+   * thread's current directory even for built-in subagents. Only a main-thread
+   * cd updates it. Each Circus agent has its own session and directory.
+   * A deleted directory falls back to working_dirs[0]. A missing start folder
+   * is an error.
    *
    * @generated from field: string cwd = 2;
    */
@@ -1982,7 +1984,7 @@ export const RemoveWorkspaceResult_OutcomeSchema: GenEnum<RemoveWorkspaceResult_
   enumDesc(file_circus_v1_device, 25, 0);
 
 /**
- * SnapshotLocator identifies a snapshot on the main session's default
+ * SnapshotLocator identifies a snapshot on the main session's
  * device. The control plane creates Ledger snapshots for main sessions
  * created while Project.ledger_enabled is on. For main sessions, memory
  * snapshots are enabled independently by Project.auto_memory. Agents
@@ -2042,7 +2044,7 @@ export type SnapshotLocator = Message<"circus.v1.SnapshotLocator"> & {
 
   /**
    * Required. The main session's absolute start directory on its
-   * default device, at most 4096 bytes, lexically clean. A worktree
+   * device, at most 4096 bytes, lexically clean. A worktree
    * start uses that worktree's start directory.
    *
    * @generated from field: string work_root = 2;

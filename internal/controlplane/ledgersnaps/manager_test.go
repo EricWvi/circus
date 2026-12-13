@@ -394,7 +394,7 @@ func (f *fixture) createIn(id, project string) {
 	ctx := f.t.Context()
 	now := time.Now().UnixMilli()
 	res, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: project, ClaudeSessionID: "c-" + id, Model: providertest.Model,
-		DefaultDeviceID: "d1", StartDirectory: f.dev.root, CreatedAt: now}, nil, 100)
+		DeviceID: "d1", StartDirectory: f.dev.root, CreatedAt: now}, 100)
 	check(f.t, err)
 	head, err := f.st.GetLedgerHead(ctx, project)
 	check(f.t, err)
@@ -2197,7 +2197,7 @@ func TestSweepMovesOn(t *testing.T) {
 	for i := range sweepPage + 1 {
 		id := fmt.Sprintf("s%02d", i)
 		_, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, Model: providertest.Model,
-			DefaultDeviceID: "d1", StartDirectory: f.dev.root, CreatedAt: now}, nil, 100)
+			DeviceID: "d1", StartDirectory: f.dev.root, CreatedAt: now}, 100)
 		check(t, err)
 		cs := fmt.Sprintf("01a20000-0000-7000-8000-0000000000%02d", i)
 		check(t, f.st.CreateLedgerChangeset(ctx, store.LedgerChangeset{ID: cs, ProjectID: "p1", SessionID: id, State: store.LedgerChangesetOpen,

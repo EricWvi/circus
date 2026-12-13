@@ -60,7 +60,7 @@
 
 **Library、Library 条目。** 每个用户存储的文件和文件夹快照。一个条目是一个上传的文件或文件夹；在对话中它被引用为 `circus://library/<item_id>`（文件夹中的文件追加其路径）。条目计入用户的存储配额；相同的字节共享一个存储对象。代码：`internal/controlplane/webapi`（`library*.go`）、`internal/objstore`、`proto/circus/v1/library.proto`。
 
-**本地模式、本地会话。** 只在对其默认设备本地的 worker 上运行的会话（相同机器 ID、已连接、相同主机 boot、机器不重复），其中 agent 直接运行其原生工具。Claude Code 会话可以携带到特定 worker 的客户端 pin。控制面在创建时设置模式（`SessionConfig.local`）。Wire："Local mode"。
+**本地模式、本地会话。** 只在与会话设备同机的 worker 上运行的会话（相同机器 ID、已连接、相同主机 boot、机器不重复），其中 agent 直接运行其原生工具。Claude Code 会话可以携带到特定 worker 的客户端 pin。控制面在创建时设置模式（`SessionConfig.local`）。Wire："Local mode"。
 
 **位置。** 项目的会话运行的地方：一个设备和一个绝对路径，或设备默认目录（*工作区*）的无路径。一个项目最多有 16 个。代码：`internal/store`（`ProjectOps`）。
 

@@ -31,7 +31,7 @@ func TestJobEndedHook(t *testing.T) {
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
 	for _, id := range []string{"s-a", "s-b", "s-c"} {
-		if _, err := f.db.CreateSession(f.ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u", ProjectID: "p", ClaudeSessionID: "c-" + id, Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+		if _, err := f.db.CreateSession(f.ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u", ProjectID: "p", ClaudeSessionID: "c-" + id, Model: providertest.Model, DeviceID: "d", CreatedAt: 1}, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,7 +39,7 @@ func TestJobEndedHook(t *testing.T) {
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindDevice, ID: "d2", UserID: "u2", Name: "desk2", MachineID: "m2", CreatedAt: 1}))
 	_, err = f.db.CreateProject(f.ctx, store.Project{ID: "p2", UserID: "u2", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DeviceID: "d2", CreatedAt: 1}, 10); err != nil {
 		t.Fatal(err)
 	}
 	l := f.connect("boot")
@@ -101,7 +101,7 @@ func TestSessionAdmission(t *testing.T) {
 	providertest.Stored(f.ctx, t, f.db, nil, "u", "w")
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", Model: providertest.Model, DeviceID: "d", CreatedAt: 1}, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()
@@ -141,6 +141,24 @@ func TestSessionAdmission(t *testing.T) {
 			}
 		})
 	}
+	t.Run("session device and snapshot scope", func(t *testing.T) {
+		must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindDevice, ID: "other", UserID: "u", Name: "laptop", MachineID: "other-machine", CreatedAt: 1}))
+		check := func(device string, call *circusv1.DeviceCall, want circusv1.CallUpdate_Rejected_Code) {
+			t.Helper()
+			sub, err := f.router.SubmitSession(f.ctx, "u", device, call, good)
+			must(t, err)
+			defer sub.Close()
+			update, err := sub.Next(f.ctx)
+			must(t, err)
+			if update.GetRejected().GetCode() != want {
+				t.Fatalf("call %s on %s: %v, want %v", call.CallId, device, update, want)
+			}
+		}
+		check("laptop", sessionCall("wrong-device"), circusv1.CallUpdate_Rejected_CODE_UNKNOWN_DEVICE)
+		call := sessionCall("wrong-memory")
+		call.Tool = &circusv1.DeviceCall_ProjectContext{ProjectContext: &circusv1.ProjectContextRequest{Cwd: "/work", MemoryDir: "/unassigned"}}
+		check("desk", call, circusv1.CallUpdate_Rejected_CODE_INVALID)
+	})
 	if u := first("ok", good); u.GetOffline() == nil {
 		t.Fatalf("admitted %v", u)
 	}
@@ -263,7 +281,7 @@ func TestNonSessionCallOtherUsersSession(t *testing.T) {
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindDevice, ID: "d2", UserID: "u2", Name: "desk2", MachineID: "m2", CreatedAt: 1}))
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p2", UserID: "u2", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DeviceID: "d2", CreatedAt: 1}, 10); err != nil {
 		t.Fatal(err)
 	}
 	s, err := f.router.Submit(f.ctx, "u", "desk", &circusv1.DeviceCall{CallId: "mine", SessionId: "theirs", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Command: "true", Cwd: "/tmp"}}})
@@ -285,7 +303,7 @@ func TestSnapshotCallRequiresStoredLocator(t *testing.T) {
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "Project", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
 	created, err := f.db.CreateSession(f.ctx, store.Session{ID: "main", UserID: "u", ProjectID: "p",
-		ClientRequestID: "main", ClaudeSessionID: "claude-main", DefaultDeviceID: "d", CreatedAt: 1}, nil, 10)
+		ClientRequestID: "main", ClaudeSessionID: "claude-main", DeviceID: "d", CreatedAt: 1}, 10)
 	must(t, err)
 	const workRoot = "/work"
 	tName := created.Session.Name

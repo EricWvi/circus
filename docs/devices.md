@@ -12,7 +12,7 @@ holding its own credential:
   user's Claude Code sessions and Codex agents.
 
 A remote Codex agent runs its app-server and stores its thread history
-on the worker that holds its lease. The default device runs the native exec-server
+on the worker that holds its lease. The session's device runs the native exec-server
 through a lease-authorized tunnel. Commands, file edits and project
 instructions use the device's start directory. A brief connection loss
 can be recovered within two minutes. If the execution environment is

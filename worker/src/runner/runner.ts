@@ -251,7 +251,7 @@ export class SessionRunner {
   readonly #abortGraceMs: number;
   readonly #shutdownGraceMs: number;
   readonly #config?: SessionConfig;
-  /** The device approvals and grants name: the session's default device, where its tools run. */
+  /** The device approvals and grants name: the session's device, where its tools run. */
   readonly #device: string;
   readonly #gapAtLease: bigint;
   /** The session's ledger snapshot, empty when none; fixed for the lease. */
@@ -349,9 +349,9 @@ export class SessionRunner {
     this.#keepaliveHold = lease.state?.keepaliveHold ?? false;
     this.#config = lease.config;
     this.#beginning = lease.config?.local === false;
-    this.#device = lease.config?.defaultDevice ?? "";
-    this.#startCwd = lease.config?.cwds.find((entry) => entry.device === this.#device)?.cwd ?? "";
-    this.#cwd = lease.state?.cwds.find((entry) => entry.device === this.#device && !entry.agentId)?.cwd ?? this.#startCwd;
+    this.#device = lease.config?.device ?? "";
+    this.#startCwd = lease.config?.cwd ?? "";
+    this.#cwd = lease.state?.cwds.find((entry) => !entry.agentId)?.cwd ?? this.#startCwd;
     this.#gapAtLease = lease.transcriptGapTurnNo;
     this.#ledgerPath = lease.ledgerPath;
     this.#memoryPath = lease.memoryPath;

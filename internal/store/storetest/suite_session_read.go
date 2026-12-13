@@ -19,8 +19,8 @@ func testSessionRead(t *testing.T, b Backend) {
 	}
 	must(t, errOf(s.CreateProject(ctx, newProject("bob-project", f.bob.ID, "Bob"))))
 	foreign := newSession("foreign", f.fixture)
-	foreign.ProjectID, foreign.UserID, foreign.DefaultDeviceID = "bob-project", f.bob.ID, "d9"
-	must(t, errOf(s.CreateSession(ctx, foreign, nil, 100)))
+	foreign.ProjectID, foreign.UserID, foreign.DeviceID = "bob-project", f.bob.ID, "d9"
+	must(t, errOf(s.CreateSession(ctx, foreign, 100)))
 	must(t, s.MarkSessionDeleting(ctx, "deleting", t0+1))
 	ids := []string{"a", "empty"}
 	must(t, s.SetSessionsArchived(ctx, owner, ids, true, t0+2))

@@ -147,9 +147,9 @@ func (f *fixture) codexSessionInMode(id string, local bool) {
 	ctx := f.t.Context()
 	child, err := f.st.CreateSession(ctx, store.Session{
 		ID: id, Name: id, ParentSessionID: "parent", UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "unused-" + id,
-		DefaultDeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
+		DeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
 		Local: local, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true},
-	}, nil, store.DefaultMaxSessionsPerUser)
+	}, store.DefaultMaxSessionsPerUser)
 	must(f.t, err)
 	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, ms(f)))
 	f.input(id, "go", store.InputNormal)
@@ -614,7 +614,7 @@ func TestRemoteCodexDeviceOfflineAndWorkerMove(t *testing.T) {
 	f.svc.DeviceLinksChanged(f.user.ID)
 	offerTo(t, ev, "remote-child")
 	lease := call(t, c, wc.Acquire("remote-child", true)).GetLease()
-	if lease.GetDefaultDeviceId() != f.device.ID || lease.GetConfig().GetLocal() || f.get("remote-child").LeaseWorkerID != f.workers[0].Identity.ID {
+	if lease.GetDeviceId() != f.device.ID || lease.GetConfig().GetLocal() || f.get("remote-child").LeaseWorkerID != f.workers[0].Identity.ID {
 		t.Fatalf("remote lease = %v", lease)
 	}
 	stored, err := f.st.GetLease(t.Context(), "remote-child")

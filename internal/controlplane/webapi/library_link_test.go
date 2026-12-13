@@ -34,8 +34,8 @@ func libraryTestFence(t *testing.T, f libraryFixture) store.Fence {
 	_, err := f.store.CreateProject(ctx, store.Project{ID: "project", UserID: libraryTestUser, Name: "Project", CreatedAt: now, UpdatedAt: now})
 	libraryMust(t, err)
 	_, err = f.store.CreateSession(ctx, store.Session{ID: "session", ProjectID: "project", UserID: libraryTestUser,
-		ClientRequestID: "request", ClaudeSessionID: "claude", DefaultDeviceID: string(store.KindDevice),
-		Model: providertest.Model, CreatedAt: now}, []store.SessionCwd{{DeviceID: string(store.KindDevice), Cwd: t.TempDir(), UpdatedAt: now}}, store.DefaultMaxSessionsPerUser)
+		ClientRequestID: "request", ClaudeSessionID: "claude", DeviceID: string(store.KindDevice),
+		Model: providertest.Model, CreatedAt: now, StartDirectory: t.TempDir()}, store.DefaultMaxSessionsPerUser)
 	libraryMust(t, err)
 	lease, err := f.store.AcquireLease(ctx, store.LeaseRequest{SessionID: "session", WorkerID: string(store.KindWorker),
 		BootID: "boot", ConnID: "conn", Now: now, ExpiresAt: now + time.Hour.Milliseconds()})

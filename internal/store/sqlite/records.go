@@ -117,9 +117,9 @@ func (o *ops) PatchSessionRecords(ctx context.Context, f store.Fence, p store.Re
 			if at == 0 {
 				at = now
 			}
-			if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, device_id, cwd, updated_at)
-				VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET cwd = excluded.cwd, updated_at = excluded.updated_at`,
-				sid, c.AgentID, c.DeviceID, c.Cwd, at); err != nil {
+			if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, cwd, updated_at)
+				VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET cwd = excluded.cwd, updated_at = excluded.updated_at`,
+				sid, c.AgentID, c.Cwd, at); err != nil {
 				return err
 			}
 		}
@@ -255,7 +255,7 @@ func scanBgTask(s scanner) (store.BgTask, error) {
 
 func scanCwd(s scanner) (store.SessionCwd, error) {
 	var c store.SessionCwd
-	return c, mapErr(s.Scan(&c.AgentID, &c.DeviceID, &c.Cwd, &c.UpdatedAt))
+	return c, mapErr(s.Scan(&c.AgentID, &c.Cwd, &c.UpdatedAt))
 }
 
 func scanFile(s scanner) (store.SessionFile, error) {
@@ -310,11 +310,11 @@ func last[T any](xs []T, key func(T) [2]string) [2]string {
 }
 
 var recordSections = []recordSection{
-	{store.RecordCwds, `SELECT agent_id, device_id, cwd, updated_at FROM session_cwds WHERE session_id = ?`,
-		`(agent_id, device_id)`, `agent_id, device_id`,
+	{store.RecordCwds, `SELECT agent_id, cwd, updated_at FROM session_cwds WHERE session_id = ?`,
+		`(agent_id, '')`, `agent_id`,
 		func(rows *sql.Rows, out *store.SessionRecords, b *pageBudget) (bool, [2]string, error) {
 			full, err := pageRows(rows, scanCwd, &out.Cwds, b)
-			return full, last(out.Cwds, func(c store.SessionCwd) [2]string { return [2]string{c.AgentID, c.DeviceID} }), err
+			return full, last(out.Cwds, func(c store.SessionCwd) [2]string { return [2]string{c.AgentID, ""} }), err
 		}},
 	{store.RecordFiles, `SELECT device_id, path, sha256, mtime_ms, touched_at FROM session_files WHERE session_id = ?`,
 		`(device_id, path)`, `device_id, path`,

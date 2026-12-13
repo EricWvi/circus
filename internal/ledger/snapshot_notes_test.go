@@ -23,7 +23,7 @@ func TestSnapshotSourcesAndMergeAuthors(t *testing.T) {
 	create := func(id string) string {
 		t.Helper()
 		created, err := db.CreateSession(ctx, store.Session{ID: id, UserID: "owner", ProjectID: "project",
-			ClientRequestID: id, ClaudeSessionID: "cli-" + id, DefaultDeviceID: "device", CreatedAt: now}, nil, 10)
+			ClientRequestID: id, ClaudeSessionID: "cli-" + id, DeviceID: "device", CreatedAt: now}, 10)
 		check(t, err)
 		return created.Session.Name
 	}

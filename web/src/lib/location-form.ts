@@ -77,7 +77,7 @@ export function osLabel(os: string): string {
   return { darwin: "macOS", linux: "Linux", windows: "Windows" }[os] ?? os
 }
 
-/** An empty row on the default device: the device's default directory. */
+/** An empty row starts in the preselected device's default directory. */
 export const newRow = (devices: readonly Device[]): LocationRow => ({
   key: nanoid(),
   device: defaultDevice(devices),

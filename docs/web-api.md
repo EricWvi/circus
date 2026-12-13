@@ -14,15 +14,15 @@ auto-archive. New and existing users default to 14 days.
 
 CreateSession requires a project of the caller and a model in the user's
 stored model reports. An omitted `location_index` uses the project's
-`last_used_location`. The control plane fills `config.default_device`
-and `config.cwds` from the location and requires both fields to be empty
+`last_used_location`. The control plane fills `config.device`
+and `config.cwd` from the location and requires both fields to be empty
 in the request. It decides `config.local` and returns INVALID_ARGUMENT
 on that field if the request sets it to true. The model determines the
 session's kind. A supplied `config.agent` must match it.
 
 Unpinned sessions use the shared [local mode](wire/sessions.md#local-mode) placement
 rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
-mode when the worker is local to the default device. Codex rejects
+mode when the worker is local to the session's device. Codex rejects
 a nonempty worker pin. An empty permission mode selects `auto` for Claude
 Code and `full-access` for Codex. Main-session fast mode is available for
 Codex.
@@ -52,7 +52,7 @@ A new session requires a project location on a non-revoked device of the caller.
 A missing location or unavailable device returns FAILED_PRECONDITION with
 a `location_index` field violation.
 An out-of-range location_index is INVALID_ARGUMENT. The server fills
-default_device and one main-thread working directory. A default location
+`config.device` and the start directory `config.cwd`. A default location
 ensures its workspace in the session creation transaction. Until READY, the
 cwd is the placeholder `~/circus/projects/<project_id>` and the scheduler
 holds the session. READY supplies its absolute cwd at creation.

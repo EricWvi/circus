@@ -178,7 +178,7 @@ func (h *harness) foreignSession(t *testing.T, webUser, projectID, sessionID str
 	if err := h.st.CreateIdentity(t.Context(), store.Identity{Kind: store.KindDevice, ID: deviceID, UserID: webUser, Name: "desk", MachineID: deviceID, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.st.CreateSession(t.Context(), store.Session{ID: sessionID, ClientRequestID: sessionID, UserID: webUser, ProjectID: projectID, ClaudeSessionID: "claude-" + sessionID, DefaultDeviceID: deviceID, CreatedAt: now, UpdatedAt: now, LastActivityAt: now}, nil, 100); err != nil {
+	if _, err := h.st.CreateSession(t.Context(), store.Session{ID: sessionID, ClientRequestID: sessionID, UserID: webUser, ProjectID: projectID, ClaudeSessionID: "claude-" + sessionID, DeviceID: deviceID, CreatedAt: now, UpdatedAt: now, LastActivityAt: now}, 100); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -314,8 +314,8 @@ func TestCreateSessionLocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := first.Config
-	if first.ProjectId != p.ProjectId || first.State != circusv1.Session_STATE_IDLE || cfg.DefaultDevice != "box" || cfg.Model != "claude-opus-5-5" || cfg.PermissionMode != "acceptEdits" ||
-		len(cfg.Cwds) != 1 || cfg.Cwds[0].Device != "box" || cfg.Cwds[0].Cwd != "/work" || first.LastActivityAtUnixMs != h.clock.Load() || first.Title != "" {
+	if first.ProjectId != p.ProjectId || first.State != circusv1.Session_STATE_IDLE || cfg.Device != "box" || cfg.Model != "claude-opus-5-5" || cfg.PermissionMode != "acceptEdits" ||
+		cfg.Cwd != "/work" || first.LastActivityAtUnixMs != h.clock.Load() || first.Title != "" {
 		t.Fatalf("first session = %v", first)
 	}
 	// A location without a path starts in the project's default directory,
@@ -324,7 +324,7 @@ func TestCreateSessionLocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := second.Config.Cwds[0].Cwd; got != "~/circus/projects/"+p.ProjectId {
+	if got := second.Config.Cwd; got != "~/circus/projects/"+p.ProjectId {
 		t.Fatalf("default cwd = %q", got)
 	}
 	resp, err := super.projects.GetProject(ctx, connect.NewRequest(&circusv1.GetProjectRequest{ProjectId: p.ProjectId}))
@@ -332,21 +332,21 @@ func TestCreateSessionLocations(t *testing.T) {
 		t.Fatalf("project after create = %v, %v", resp, err)
 	}
 	third := super.mustSession(t, p.ProjectId)
-	if third.Config.Cwds[0].Cwd != second.Config.Cwds[0].Cwd {
+	if third.Config.Cwd != second.Config.Cwd {
 		t.Fatalf("last used location not used: %v", third.Config)
 	}
 	got := super.getSession(t, first.SessionId)
-	if got.Config.DefaultDevice != "box" || got.Config.Cwds[0].Cwd != "/work" || got.Config.Model != "claude-opus-5-5" {
+	if got.Config.Device != "box" || got.Config.Cwd != "/work" || got.Config.Model != "claude-opus-5-5" {
 		t.Fatalf("GetSession config = %v", got.Config)
 	}
 
 	// Arguments.
 	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "bad-index", ProjectId: p.ProjectId, LocationIndex: new(uint32(3))})
 	wantField(t, err, connect.CodeInvalidArgument, "location_index")
-	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "default-device", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{DefaultDevice: "box"}})
-	wantField(t, err, connect.CodeInvalidArgument, "config.default_device")
-	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "cwds", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Cwds: []*circusv1.SessionConfig_Cwd{{Device: "box", Cwd: "/"}}}})
-	wantField(t, err, connect.CodeInvalidArgument, "config.cwds")
+	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "device", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Device: "box"}})
+	wantField(t, err, connect.CodeInvalidArgument, "config.device")
+	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "cwd", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Cwd: "/"}})
+	wantField(t, err, connect.CodeInvalidArgument, "config.cwd")
 	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "model", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Model: strings.Repeat("m", 257)}})
 	wantField(t, err, connect.CodeInvalidArgument, "config.model")
 	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "permission-mode", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{PermissionMode: strings.Repeat("m", 129)}})
@@ -391,7 +391,7 @@ func TestCreateSessionLocations(t *testing.T) {
 	// Every created session is owned by the Web user.
 	for _, s := range []*circusv1.Session{first, second, third, pinned} {
 		stored, err := h.st.GetSession(ctx, s.SessionId, h.clock.Load())
-		if err != nil || stored.UserID != h.owner.ID || stored.DefaultDeviceID != "d1" || stored.ProjectID != p.ProjectId {
+		if err != nil || stored.UserID != h.owner.ID || stored.DeviceID != "d1" || stored.ProjectID != p.ProjectId {
 			t.Fatalf("stored %v, %v", stored, err)
 		}
 	}

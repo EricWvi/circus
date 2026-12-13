@@ -664,7 +664,7 @@ are not part of the decoder ([Decode limits](transport.md#decode-limits)).
 | 64 hex digits | `match_key`; `FileRecord.sha256` (or empty) |
 | 256 B | `tool`; `SessionConfig.model` and every provider model id; every Attach string; `Devices.Device` `os`, `arch` and `hostname` |
 | 1 KiB | `subpath`, job and background task `description`, `display`, `reason`, `Rejected.message` |
-| 4 KiB | `Cwd.cwd`, `FileRecord.path`, `Job.output_path`, `usage_json` |
+| 4 KiB | `SessionConfig.cwd`, `PatchSessionState.Cwd.cwd`, `FileRecord.path`, `Job.output_path`, `usage_json` |
 | 256 KiB | ordinary input text |
 | 257 KiB | wrapped `peer_message` input text |
 
@@ -673,8 +673,8 @@ are not part of the decoder ([Decode limits](transport.md#decode-limits)).
 
 | Reply | Encoded bytes |
 | --- | --- |
-| Lease | 26,737,781 (≤ 25.5 MiB): files 16.8 MiB, jobs 5.8 MiB, cwds 1.1 MiB, config cwds 1.0 MiB, recovery calls 0.7 MiB, the rest under 0.2 MiB |
-| SessionStateReply, all sections | 25,562,376 (≤ 24.5 MiB) |
+| Lease | 25,624,697 (≤ 25.5 MiB): files 16.8 MiB, jobs 5.8 MiB, cwds 1.0 MiB, recovery calls 0.7 MiB, the rest under 0.2 MiB |
+| SessionStateReply, all sections | 25,528,842 (≤ 24.5 MiB) |
 | TranscriptKeys | 1,051,668 (≤ 1028 KiB) |
 
 All fit M and the structure limits of [Decode limits](transport.md#decode-limits); `Lease.state` leaves calls

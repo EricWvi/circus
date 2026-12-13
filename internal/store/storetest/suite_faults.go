@@ -219,7 +219,8 @@ func crashScript(f fixture) []crashStep {
 		{"session", 1, func(ctx context.Context, s store.Store) error {
 			sess := newSession("s1", f)
 			sess.Effort = "high"
-			return errOf(s.CreateSession(ctx, sess, []store.SessionCwd{{DeviceID: "d1", Cwd: "/w"}}, 10))
+			sess.StartDirectory = "/w"
+			return errOf(s.CreateSession(ctx, sess, 10))
 		}},
 		{"lease", 1, func(ctx context.Context, s store.Store) error {
 			_, err := s.AcquireLease(ctx, store.LeaseRequest{SessionID: "s1", WorkerID: "w1", BootID: "wb1", ConnID: "wc1", Now: t0 + 10, ExpiresAt: t0 + 10 + ttl})

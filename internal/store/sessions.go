@@ -211,7 +211,7 @@ const MaxSessionBatch = 1000
 //	                            same Tx
 //	WatchSession                ReadEvents
 //	ListSessions / GetSession   ListSessions (SessionFilter.WebUserID) / GetSession and
-//	                            ListSessionCwds
+//	                            GetSessionCwd
 //	ListApprovals               ListApprovals
 //	ResolveApproval             ResolveApproval
 //	Interrupt                   InterruptSession
@@ -233,7 +233,7 @@ type SessionOps interface {
 
 	// CreateSession inserts s in state idle with turn count, usage and byte
 	// counters zero, creates its lease row (epoch 0, no holder) and its
-	// initial working directories cwds (AgentID "" is the main thread), in
+	// main thread directory from StartDirectory when set, in
 	// one transaction. The project must belong to the user (ErrNotFound
 	// otherwise). A session with the same (ProjectID, ClientRequestID)
 	// returns its current row with Created false when the resolved
@@ -242,17 +242,17 @@ type SessionOps interface {
 	// default permission mode.
 	// ErrExists reports different creation settings or a unique-key conflict.
 	// Only a fresh session checks the cap (ErrLimit) and ownership of the
-	// default device and any pinned worker (ErrNotFound). Effort must be
+	// device and any pinned worker (ErrNotFound). Effort must be
 	// valid (ValidAgentEffort) and a nonempty Model a model id (ValidModel),
 	// else ErrInvalid; requiring a Model is the service's job.
 	// Title starts empty
-	// and LastActivityAt starts at CreatedAt. len(cwds) ≤ MaxSessionCwds.
+	// and LastActivityAt starts at CreatedAt.
 	//
 	// The epoch starts over for a new session, so session ids must never
 	// be reused: a deleted session's id given to a new one would let a
 	// message still in flight for the old one pass the new one's fence at
 	// epoch 1. The control plane mints UUIDv7 ids and never reuses them.
-	CreateSession(ctx context.Context, s Session, cwds []SessionCwd, maxSessions int) (SessionCreated, error)
+	CreateSession(ctx context.Context, s Session, maxSessions int) (SessionCreated, error)
 	// GetSessionByClientRequestID finds the session for the given project and
 	// nonempty client request key, or returns ErrNotFound. Callers authorize
 	// through the project. now has the same semantics as in GetSession.
@@ -274,11 +274,9 @@ type SessionOps interface {
 	// increases past the cursor is skipped until refresh. In ascending
 	// order, an already-read session whose activity increases can repeat.
 	ListSessions(ctx context.Context, f SessionFilter) ([]Session, error)
-	// ListSessionCwds returns the session's main-thread working directories
-	// (AgentID ""), ordered by device id, at most MaxSessionCwds. It takes no
-	// fence: the user-facing API shows them. ErrNotFound if the session is
-	// absent.
-	ListSessionCwds(ctx context.Context, sessionID string) ([]SessionCwd, error)
+	// GetSessionCwd returns the main thread's current directory, or a zero
+	// value before initialization. An absent session returns ErrNotFound.
+	GetSessionCwd(ctx context.Context, sessionID string) (SessionCwd, error)
 
 	// SetSessionTitle unconditionally sets a nonempty title of at most
 	// MaxSessionTitleBytes. Character validation is the service's job.

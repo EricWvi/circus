@@ -15,7 +15,7 @@ const contextWindow = 1_000_000
 // as a remote Claude worker does when it prepares to launch.
 func (s *session) memoryIndex(t *turn) error {
 	call := &pb.DeviceCall{CallId: uuid.NewString(), SessionId: s.id, Tool: &pb.DeviceCall_ProjectContext{
-		ProjectContext: &pb.ProjectContextRequest{Cwd: s.cwd, MemoryDir: s.memoryPath},
+		ProjectContext: &pb.ProjectContextRequest{Cwd: s.root, MemoryDir: s.memoryPath},
 	}}
 	update, _, err := s.submit(t, &pb.SubmitCall{Device: s.device, Call: call, SessionEpoch: s.epoch, ToolUseId: uuid.NewString()})
 	if err != nil {

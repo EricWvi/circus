@@ -312,8 +312,8 @@ printf 'setup stderr\n' >&2
 		}
 		a.note(name, "completed", "first task in the shared directory")
 		config := a.session(created.GetSessionId()).state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED).GetConfig()
-		if cwds := config.GetCwds(); len(cwds) != 1 || cwds[0].GetCwd() != dir {
-			t.Fatalf("shared-directory cwd = %v, want %s", cwds, dir)
+		if cwd := config.GetCwd(); cwd != dir {
+			t.Fatalf("shared-directory cwd = %v, want %s", cwd, dir)
 		}
 		requireAgentPathMissing(t, filepath.Join(dir, "setup-ran"))
 		requireAgentPathMissing(t, agentWorktree(dir, name))

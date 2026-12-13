@@ -228,7 +228,7 @@ const rejectionText: Record<Code, string> = {
   [Code.UNAVAILABLE]: "The issue store is unavailable. Retry shortly.",
   [Code.LIMIT]: "An issue operation or data limit was reached.",
   [Code.NOT_ALLOWED]: "This session cannot perform the requested issue operation.",
-  [Code.DEVICE_UNAVAILABLE]: "The session's default device is unavailable. Reconnect it and retry.",
+  [Code.DEVICE_UNAVAILABLE]: "The session's device is unavailable. Reconnect it and retry.",
   [Code.CHILDREN_OPEN]: "Close the open direct children first.",
   [Code.SUMMARY_MISSING]: "The issue body needs a summary heading.",
   [Code.CYCLE]: "The change would create an issue relation cycle.",

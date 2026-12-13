@@ -28,7 +28,7 @@ func TestColdJobQueuesRestore(t *testing.T) {
 
 	for _, id := range []string{"end", "first-report-terminal", "registered-after-end", "registered-new-job-id"} {
 		_, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u", ProjectID: "p",
-			ClaudeSessionID: id, DefaultDeviceID: "d", CreatedAt: now}, nil, 10)
+			ClaudeSessionID: id, DeviceID: "d", CreatedAt: now}, 10)
 		must(err)
 		ok, err := d.PackSession(ctx, store.ColdSession{ID: id, UserID: "u", Stage: store.StorageActive, LastActivityAt: now},
 			key, 1, now, false)
@@ -94,7 +94,7 @@ func TestColdViewRechecksEventsAtBatchAndSwap(t *testing.T) {
 	_, err := d.CreateProject(ctx, store.Project{ID: "p", UserID: "u", Name: "Project", CreatedAt: now, UpdatedAt: now})
 	must(err)
 	_, err = d.CreateSession(ctx, store.Session{ID: "s", UserID: "u", ProjectID: "p", ClientRequestID: "s",
-		DefaultDeviceID: "d", ClaudeSessionID: "s", CreatedAt: now}, nil, 10)
+		DeviceID: "d", ClaudeSessionID: "s", CreatedAt: now}, 10)
 	must(err)
 	old := []byte(`"old view"`)
 	_, err = d.AppendEvents(ctx, "s", nil, []store.EventInput{{At: now, Kind: "USER", Payload: old}}, store.DefaultMaxViewBytes)

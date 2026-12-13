@@ -81,7 +81,7 @@ try {
   assert.ok(epoch > 0n);
   assert.ok(lease.config);
   assert.equal(lease.config.local, true);
-  assert.equal(lease.config.defaultDevice, "desk");
+  assert.equal(lease.config.device, "desk");
   link.setHeld(sessionId, epoch);
   const { inputs } = await session(epoch, { case: "takeInputs", value: create(TakeInputsSchema) }, "inputs");
   assert.equal(inputs.length, 1);

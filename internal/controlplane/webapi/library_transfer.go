@@ -38,21 +38,15 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 	if err != nil {
 		return nil, err
 	}
-	cwds, err := l.cfg.Store.ListSessionCwds(ctx, f.SessionID)
+	current, err := l.cfg.Store.GetSessionCwd(ctx, f.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	var cwd string
-	for _, entry := range cwds {
-		if entry.DeviceID == session.DefaultDeviceID {
-			cwd = entry.Cwd
-			break
-		}
-	}
-	if l.deviceLibrary == nil || session.DefaultDeviceID == "" || !filepath.IsAbs(cwd) {
+	cwd := current.Cwd
+	if l.deviceLibrary == nil || session.DeviceID == "" || !filepath.IsAbs(cwd) {
 		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "session device or working directory unavailable"), nil
 	}
-	run, err := l.deviceLibrary(ctx, user, session.DefaultDeviceID)
+	run, err := l.deviceLibrary(ctx, user, session.DeviceID)
 	if errors.Is(err, gateway.ErrNoRoute) {
 		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "session device unavailable"), nil
 	}

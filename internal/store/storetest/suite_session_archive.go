@@ -26,9 +26,9 @@ func testSessionArchive(t *testing.T, b Backend) {
 		case "e":
 			ss.CreatedAt++
 		case "foreign":
-			ss.UserID, ss.ProjectID, ss.DefaultDeviceID = f.bob.ID, "other-project", "d9"
+			ss.UserID, ss.ProjectID, ss.DeviceID = f.bob.ID, "other-project", "d9"
 		}
-		must(t, errOf(s.CreateSession(ctx, ss, nil, 100)))
+		must(t, errOf(s.CreateSession(ctx, ss, 100)))
 	}
 
 	a, bBefore := getSession(t, s, "a"), getSession(t, s, "b")

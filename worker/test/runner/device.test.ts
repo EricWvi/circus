@@ -23,7 +23,7 @@ async function fixture() {
   const patch = vi.fn<ConstructorParameters<typeof RemoteDevice>[6]>(async () => {});
   const returned = vi.fn();
   const state = create(SessionStateSchema, {
-    cwds: [{ device: "box", cwd: "/project/resumed" }, { device: "box", agentId: "agent-1", cwd: "/project/agent" }, { device: "other", cwd: "/wrong" }],
+    cwds: [{ agentId: "agent-1", cwd: "/project/agent" }, { cwd: "/project/resumed" }],
     files: [{ device: "box", path: "/project/resumed/old.txt", sha256: firstHash }],
   });
   const device = new RemoteDevice({ deviceCall }, "session-1", 5n, "box", "/project", state, patch, returned);
@@ -74,7 +74,7 @@ test("Bash starts in the main thread's restored cwd, and only the main thread pe
         type: "text", text: "# Environment update\n - Primary working directory: /project/resumed/new (was /project/resumed)",
       }],
     });
-    expect(f.patch.mock.lastCall?.[0].cwds).toMatchObject([{ agentId: "", device: "box", cwd: "/project/resumed/new" }]);
+    expect(f.patch.mock.lastCall?.[0].cwds).toMatchObject([{ agentId: "", cwd: "/project/resumed/new" }]);
     f.respond(output("line"));
     await f.invoke("read", { file_path: "a", offset: 0, limit: 2 }, { "claudecode/toolUseId": "toolu_subagent" });
     await f.invoke("read", { file_path: "a" });

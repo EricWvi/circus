@@ -29,7 +29,7 @@ func TestSessionTurn(t *testing.T) {
 	_, err = h.st.CreateProject(ctx, store.Project{ID: "e2e-project", UserID: user, Name: "e2e", CreatedAt: now, UpdatedAt: now})
 	must(t, err)
 	if _, err := h.st.CreateSession(ctx, store.Session{ID: "e2e-session", ClientRequestID: "e2e-session", UserID: user, ProjectID: "e2e-project", ClaudeSessionID: "e2e-claude",
-		DefaultDeviceID: devices[0].ID, Model: providertest.Model, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser); err != nil {
+		DeviceID: devices[0].ID, Model: providertest.Model, CreatedAt: now}, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
 	in, err := h.st.SubmitInput(ctx, store.Input{InputID: "e2e-input", SessionID: "e2e-session", ClientMsgID: "m1", Kind: store.InputUser,
@@ -54,7 +54,7 @@ func TestSessionTurn(t *testing.T) {
 	r, err := c.Session(ctx, sessionclient.Acquire("e2e-session", true))
 	must(t, err)
 	epoch := r.GetLease().GetEpoch()
-	if epoch != 1 || r.GetLease().GetConfig().GetDefaultDevice() != "desk" {
+	if epoch != 1 || r.GetLease().GetConfig().GetDevice() != "desk" {
 		t.Fatalf("lease %v", r)
 	}
 	r, err = c.Session(ctx, sessionclient.TakeInputs("e2e-session", epoch))

@@ -16,10 +16,10 @@ func readSessionWorkspace(ctx context.Context, ops store.Ops, sess store.Session
 	if !sess.Workspace {
 		return nil, nil
 	}
-	w, err := ops.GetWorkspace(ctx, sess.ProjectID, sess.DefaultDeviceID)
+	w, err := ops.GetWorkspace(ctx, sess.ProjectID, sess.DeviceID)
 	if errors.Is(err, store.ErrNotFound) {
 		// A missing row still blocks scheduling.
-		device, err := ops.GetIdentity(ctx, store.KindDevice, sess.DefaultDeviceID)
+		device, err := ops.GetIdentity(ctx, store.KindDevice, sess.DeviceID)
 		if err != nil {
 			return nil, err
 		}
@@ -69,7 +69,7 @@ func (s *Service) RetryWorkspace(ctx context.Context, req *connect.Request[circu
 		if !sess.Workspace {
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("the session does not use a project workspace"))
 		}
-		w, err := tx.GetWorkspace(ctx, sess.ProjectID, sess.DefaultDeviceID)
+		w, err := tx.GetWorkspace(ctx, sess.ProjectID, sess.DeviceID)
 		if err != nil {
 			return err
 		}

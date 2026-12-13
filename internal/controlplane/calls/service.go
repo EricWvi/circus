@@ -133,6 +133,9 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 				return err
 			}
 			allowed, err := sessions.AllowSnapshotRead(ctx, tx, f, name, call)
+			if errors.Is(err, sessions.ErrSessionDeviceMismatch) {
+				return refusal{circusv1.CallUpdate_Rejected_CODE_UNKNOWN_DEVICE}
+			}
 			if err == nil && !allowed {
 				return refusal{circusv1.CallUpdate_Rejected_CODE_INVALID}
 			}
@@ -199,7 +202,7 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 				return refusal{circusv1.CallUpdate_Rejected_CODE_INVALID}
 			}
 			d, err := tx.GetIdentityByName(ctx, store.KindDevice, user, name)
-			if errors.Is(err, store.ErrNotFound) || (err == nil && d.ID != agent.DefaultDeviceID) {
+			if errors.Is(err, store.ErrNotFound) || (err == nil && d.ID != agent.DeviceID) {
 				return refusal{circusv1.CallUpdate_Rejected_CODE_UNKNOWN_DEVICE}
 			}
 			return err

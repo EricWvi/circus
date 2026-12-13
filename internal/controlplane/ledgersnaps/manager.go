@@ -1,5 +1,5 @@
 // Package ledgersnaps keeps Ledger and memory snapshots on main sessions'
-// default devices. It prepares enabled snapshots when a main session is
+// devices. It prepares enabled snapshots when a main session is
 // created (the first turn waits for it), collects its changes after every
 // turn into the session's changeset, renames new decisions in it after a
 // merge (rebase_ledger), writes it again after a discard, tells the agent

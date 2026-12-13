@@ -258,12 +258,12 @@ test.for(["read", "failed", "offline"] as const)("loads remote memory once at le
   });
   const lease = h.link.lease;
   lease.config!.local = false;
-  lease.defaultDeviceId = tunnel.deviceId;
+  lease.deviceId = tunnel.deviceId;
   lease.memoryPath = "/device/memory";
   await h.start();
   const submit = await called.promise;
   expect(submit).toMatchObject({
-    device: lease.config!.defaultDevice, sessionEpoch: h.runner!.epoch,
+    device: lease.config!.device, sessionEpoch: h.runner!.epoch,
     call: { sessionId: h.link.sessionId, tool: { case: "projectContext", value: { cwd: h.root, memoryDir: lease.memoryPath } } },
   });
   h.input("pending");
@@ -311,7 +311,7 @@ test("a native environment disconnect interrupts the current turn without closin
     codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
   });
   h.link.lease.config!.local = false;
-  h.link.lease.defaultDeviceId = tunnel.deviceId;
+  h.link.lease.deviceId = tunnel.deviceId;
   h.input("run");
   await h.start();
   await h.waitForMethod("turn/start");
@@ -350,7 +350,7 @@ test.for(["suspended", "closed"] as const)("an initialization failure on a %s tu
     } },
   });
   h.link.lease.config!.local = false;
-  h.link.lease.defaultDeviceId = tunnel.deviceId;
+  h.link.lease.deviceId = tunnel.deviceId;
   h.input("pending");
   await h.start();
   await started.promise;

@@ -150,7 +150,7 @@ export async function tunnelPeer(binary: string) {
   const failure = Promise.withResolvers<never>();
   void failure.promise.catch(() => {});
   const authorized = (deviceId: string) => [...sessions.values()].some(({ lease, epoch, released }) =>
-    lease.defaultDeviceId === deviceId && epoch > released.length);
+    lease.deviceId === deviceId && epoch > released.length);
 
   const drive = async (peer: Peer) => {
     const disconnected = once(peer.ws, "close").then(() => undefined);

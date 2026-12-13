@@ -157,9 +157,9 @@ function setup(strategies: Launch[], runner: Partial<RunnerDeps> = {}, spawn: Ke
 
 test("a keepalive-only lease runs one isolated fork and reports before releasing idle", async () => {
   const h = setup([{ read: 9_500, write: 1_024 }]);
-  const cwd = join(h.link.lease.config!.cwds[0].cwd, "current");
+  const cwd = join(h.link.lease.config!.cwd, "current");
   mkdirSync(cwd);
-  h.link.lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { device: h.link.lease.config!.defaultDevice, cwd }));
+  h.link.lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd }));
   try {
     await h.offer();
     await waitFor(() => h.link.ops("getState").length === 1, "initial state read");
@@ -598,10 +598,10 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
   });
   if (remote) {
     h.link.lease.config!.local = false;
-    h.link.lease.config!.cwds[0].cwd = "/remote/project";
+    h.link.lease.config!.cwd = "/remote/project";
     h.link.lease.ledgerPath = "/remote/ledger";
   } else {
-    writeFileSync(join(h.link.lease.config!.cwds[0].cwd, "CLAUDE.md"), "Original local instructions");
+    writeFileSync(join(h.link.lease.config!.cwd, "CLAUDE.md"), "Original local instructions");
   }
   const memoryPath = remote ? "/remote/project/.circus/main/memory" : join(root, ".circus/main/memory");
   h.link.lease.memoryPath = memoryPath;
@@ -704,7 +704,7 @@ test.for(["path", "read-only flag"])("a changed memory %s skips the keepalive be
     remote: { root: testRoot, tools: async () => ["Agent"], link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } },
   });
   h.link.lease.config!.local = false;
-  h.link.lease.config!.cwds[0].cwd = "/remote/main";
+  h.link.lease.config!.cwd = "/remote/main";
   h.link.lease.memoryPath = before;
   let memoryPath = before;
   h.link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath } });

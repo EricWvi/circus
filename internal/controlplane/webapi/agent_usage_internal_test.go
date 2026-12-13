@@ -30,7 +30,7 @@ func TestAgentUsageWithoutDeviceLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := NewAgentService(AgentConfig{Sessions: scheduler})
-	parent := store.Session{DefaultDeviceID: "missing"}
+	parent := store.Session{DeviceID: "missing"}
 	reply, err := a.agentUsage(t.Context(), st, parent, nil, 1, 1, 1<<20)
 	if entries := reply.GetUsage().GetEntries(); err != nil || len(entries) != 0 || st.deviceReads != 0 {
 		t.Fatalf("Claude usage = %v, %v, with %d device lookups", reply, err, st.deviceReads)

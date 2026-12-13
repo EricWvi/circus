@@ -291,7 +291,7 @@ var stateRules = []stateRule{
 		return nil
 	}},
 	{"PatchSessionRecords", func(ctx context.Context, s store.Store, f store.Fence) error {
-		return s.PatchSessionRecords(ctx, f, store.RecordsPatch{Cwds: []store.SessionCwd{{DeviceID: "d1", Cwd: "/late"}}})
+		return s.PatchSessionRecords(ctx, f, store.RecordsPatch{Cwds: []store.SessionCwd{{Cwd: "/late"}}})
 	}},
 	{"AppendEvents", func(ctx context.Context, s store.Store, f store.Fence) error {
 		_, err := s.AppendEvents(ctx, "s1", &store.EventPublish{Fence: f, BatchSeq: 1}, []store.EventInput{{Kind: "result", At: f.Now}}, store.DefaultMaxViewBytes)
@@ -519,18 +519,18 @@ func testStringCaps(t *testing.T, b Backend) {
 		{"session id", id, func(v string) error {
 			sess := newSession(v, f)
 			sess.ClaudeSessionID = "cl-" + fmt.Sprint(len(v))
-			return errOf(s.CreateSession(ctx, sess, nil, 100))
+			return errOf(s.CreateSession(ctx, sess, 100))
 		}},
 		{"model", store.MaxProviderModelBytes, func(v string) error {
 			sess := newSession(fmt.Sprint("m", len(v)), f)
 			sess.ClaudeSessionID, sess.Model = sess.ID, v
-			return errOf(s.CreateSession(ctx, sess, nil, 100))
+			return errOf(s.CreateSession(ctx, sess, 100))
 		}},
 		{"cwd", path, func(v string) error {
-			return s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{DeviceID: "d1", Cwd: v}}})
+			return s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{Cwd: v}}})
 		}},
 		{"agent id", id, func(v string) error {
-			return s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{AgentID: v, DeviceID: "d1", Cwd: "/"}}})
+			return s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{AgentID: v, Cwd: "/"}}})
 		}},
 		{"file path", path, func(v string) error {
 			return s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Files: []store.SessionFile{{DeviceID: "d1", Path: v, SHA256: make([]byte, 32)}}})
@@ -631,7 +631,7 @@ func testRecordsPaging(t *testing.T, b Backend) {
 	}
 	var cwds []store.SessionCwd
 	for i := range 5 {
-		cwds = append(cwds, store.SessionCwd{AgentID: fmt.Sprint("a", i), DeviceID: "d1", Cwd: "/w", UpdatedAt: t0})
+		cwds = append(cwds, store.SessionCwd{AgentID: fmt.Sprint("a", i), Cwd: "/w", UpdatedAt: t0})
 	}
 	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Files: files, Cwds: cwds,
 		BgTasksStarted: []store.BgTask{{TaskID: "t1", Kind: "agent"}, {TaskID: "t2", Kind: "agent"}}}))

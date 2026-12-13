@@ -21,7 +21,7 @@ func everyOp(id string, epoch uint64) map[string]*circusv1.SessionRequest {
 		"append":   wc.Append(id, epoch, "", 1, &circusv1.TranscriptEntry{Uuid: "fenced-entry", Json: `{}`}),
 		"take":     wc.TakeInputs(id, epoch),
 		"report":   wc.Started(id, epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT),
-		"patch":    wc.Patch(id, epoch, &circusv1.PatchSessionState{Cwds: []*circusv1.PatchSessionState_Cwd{{Device: "desk", Cwd: "/fenced"}}}),
+		"patch":    wc.Patch(id, epoch, &circusv1.PatchSessionState{Cwds: []*circusv1.PatchSessionState_Cwd{{Cwd: "/fenced"}}}),
 		"state":    wc.State(id, epoch),
 		"publish":  wc.Publish(id, epoch, 1, &circusv1.PublishEvents_Event{Kind: circusv1.SessionEvent_KIND_ASSISTANT, Json: `{}`}),
 		"approval": wc.Op(id, epoch, &circusv1.RequestApproval{ToolUseId: "t", Tool: "bash", Device: "desk", MatchKey: matchKey}),

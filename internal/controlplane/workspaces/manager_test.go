@@ -275,8 +275,8 @@ func TestWorkspaceWaitingAndScan(t *testing.T) {
 			}
 			_, err := f.st.CreateSession(t.Context(), store.Session{
 				ID: "s", ClientRequestID: "s", ClaudeSessionID: "sdk", UserID: w.UserID,
-				ProjectID: w.ProjectID, DefaultDeviceID: w.DeviceID, Workspace: true, CreatedAt: f.now(),
-			}, nil, 10)
+				ProjectID: w.ProjectID, DeviceID: w.DeviceID, Workspace: true, CreatedAt: f.now(),
+			}, 10)
 			check(t, err)
 			watcher, err := f.bus.Watch("s", "u")
 			check(t, err)

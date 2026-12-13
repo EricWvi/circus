@@ -41,9 +41,9 @@ func peerMain(t *testing.T, l *sessionLink, id, dir string, now int64, workspace
 	must(t, err)
 	created, err := l.st.CreateSession(t.Context(), store.Session{
 		ID: id, ClientRequestID: id, UserID: main.UserID, ProjectID: main.ProjectID,
-		ClaudeSessionID: id, DefaultDeviceID: main.DefaultDeviceID, Model: main.Model,
+		ClaudeSessionID: id, DeviceID: main.DeviceID, Model: main.Model,
 		StartDirectory: dir, Workspace: workspace, CreatedAt: now,
-	}, nil, 256)
+	}, 256)
 	must(t, err)
 	return created.Session
 }
@@ -111,9 +111,9 @@ func TestTeamThroughWorkerLink(t *testing.T) {
 	for i := store.MaxBusyAgents - 1; i >= 0; i-- {
 		name := fmt.Sprintf("busy-%d", i)
 		a, err := l.st.CreateSession(ctx, store.Session{ID: name, Name: name, ParentSessionID: caller.ID,
-			UserID: caller.UserID, ProjectID: caller.ProjectID, DefaultDeviceID: caller.DefaultDeviceID,
+			UserID: caller.UserID, ProjectID: caller.ProjectID, DeviceID: caller.DeviceID,
 			ClaudeSessionID: name, Model: caller.Model, AgentInfo: store.AgentInfo{Preparing: true},
-			CreatedAt: now}, nil, 256)
+			CreatedAt: now}, 256)
 		must(t, err)
 		if i == 0 {
 			enrolled = a.Session.ID

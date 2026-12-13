@@ -29,7 +29,7 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 	must(errProject)
 	must(useTestProvider(ctx, d, "u1", "w1", now))
 	for _, id := range []string{"s1", "keep"} {
-		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, DefaultDeviceID: "d1", Model: "claude-opus-5-5", CreatedAt: now}, nil, 10); err != nil {
+		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, DeviceID: "d1", Model: "claude-opus-5-5", CreatedAt: now}, 10); err != nil {
 			t.Fatal(err)
 		}
 	}

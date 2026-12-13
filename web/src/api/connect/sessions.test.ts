@@ -53,7 +53,7 @@ describe("the Connect session client", () => {
     const client = sessions({
       getSession: () => ({
         ...protoSession,
-        config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }], local: true },
+        config: { device: "box", cwd: "/src", local: true },
         leaseProviderId: "prov-1",
         leaseWorkerId: "w-1",
         archivedAtUnixMs: 7_000n,
@@ -105,7 +105,7 @@ describe("the Connect session client", () => {
       queueReason: QueueReason.QUOTA_EXHAUSTED,
       queueResetsAtUnixMs: 1_765_400_000_000n,
       leaseProviderId: "",
-      config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "claude-sonnet-5-5", effort: "high", fast: true },
+      config: { device: "box", cwd: "/src/.circus/worktrees/docs-sweep", model: "claude-sonnet-5-5", effort: "high", fast: true },
       agent: {
         path: "/src/.circus/worktrees/docs-sweep",
         branch: "agent/docs-sweep",
@@ -149,7 +149,7 @@ describe("the Connect session client", () => {
   it("reads an agent's fast mode, none reported or a state it doesn't know as not reported", async () => {
     const agentInfo = { path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0n }
     const listed = async (fast: { state: FastState_State; reason: string } | undefined) => {
-      const agent = { ...protoSession, parentSessionId: "main-1", config: { defaultDevice: "box", cwds: [], fast: true }, agent: { ...agentInfo, fast } }
+      const agent = { ...protoSession, parentSessionId: "main-1", config: { device: "box", cwd: "", fast: true }, agent: { ...agentInfo, fast } }
       const client = sessions({ listSessions: () => ({ sessions: [agent], nextPageToken: "" }) })
       return (await client.listAgents({ parentSessionId: "main-1" }))[0]!
     }
@@ -171,7 +171,7 @@ describe("the Connect session client", () => {
       keepaliveUntilUnixMs: 99_000n,
       prefixStable: true,
     }
-    let read = { ...protoSession, keepalive: true, cache, config: { defaultDevice: "box", cwds: [] } }
+    let read = { ...protoSession, keepalive: true, cache, config: { device: "box", cwd: "" } }
     const client = sessions({ getSession: () => read })
     expect(await client.getSession({ sessionId: "s1" })).toMatchObject({
       keepalive: true,
@@ -362,7 +362,7 @@ describe("the Connect session client", () => {
     const client = sessions({
       createSession: (req) => {
         created.push([req.config?.model, req.config?.effort])
-        const config = { defaultDevice: "box", cwds: [], model: req.config?.model ?? "", effort: req.config?.effort ?? "" }
+        const config = { device: "box", cwd: "", model: req.config?.model ?? "", effort: req.config?.effort ?? "" }
         return { session: { ...protoSession, config } }
       },
     })
@@ -378,7 +378,7 @@ describe("the Connect session client", () => {
   it("reads an effort this client doesn't know as the default", async () => {
     const client = sessions({
       // Codex's levels (ultra, minimal, ...) are known; this one isn't.
-      getSession: () => ({ ...protoSession, config: { defaultDevice: "box", cwds: [], model: "claude-opus-5-5", effort: "turbo" } }),
+      getSession: () => ({ ...protoSession, config: { device: "box", cwd: "", model: "claude-opus-5-5", effort: "turbo" } }),
     })
     expect((await client.getSession({ sessionId: "s1" })).effort).toBe("")
   })
@@ -389,7 +389,7 @@ describe("the Connect session client", () => {
       createSession: (req) => {
         modes.push(req.config?.permissionMode)
         return {
-          session: { ...protoSession, config: { defaultDevice: "box", cwds: [], permissionMode: req.config?.permissionMode ?? "" } },
+          session: { ...protoSession, config: { device: "box", cwd: "", permissionMode: req.config?.permissionMode ?? "" } },
         }
       },
     })
@@ -407,7 +407,7 @@ describe("the Connect session client", () => {
         return {
           session: {
             ...protoSession,
-            config: { defaultDevice: "box", cwds: [], model: req.config?.model, agent: AgentKind.CODEX, fast: req.config?.fast, permissionMode: "" },
+            config: { device: "box", cwd: "", model: req.config?.model, agent: AgentKind.CODEX, fast: req.config?.fast, permissionMode: "" },
           },
         }
       },
@@ -529,7 +529,7 @@ describe("the Connect session client", () => {
       createSession: (req) => {
         seen.push({ projectId: req.projectId, locationIndex: req.locationIndex, clientRequestId: req.clientRequestId })
         if (req.locationIndex === 1) throw new ConnectError("key reused", Code.AlreadyExists)
-        return { session: { ...protoSession, config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src" }] } } }
+        return { session: { ...protoSession, config: { device: "box", cwd: "/src" } } }
       },
     })
     const created = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "key-1", model: "claude-opus-5-5" })
@@ -664,7 +664,7 @@ describe("the Connect session client", () => {
       updateSession: (req) => {
         title = req.title ?? ""
         keepalive = req.keepalive
-        return { ...protoSession, title: req.title, viewTruncated: true, config: { defaultDevice: "box", cwds: [] } }
+        return { ...protoSession, title: req.title, viewTruncated: true, config: { device: "box", cwd: "" } }
       },
     })
     expect(await client.updateSession({ sessionId: "s1", title: "Renamed" })).toMatchObject({
@@ -680,7 +680,7 @@ describe("the Connect session client", () => {
     const client = sessions({
       updateSession: (req) => {
         sent.push([req.title, req.keepalive])
-        return { ...protoSession, keepalive: req.keepalive ?? false, config: { defaultDevice: "box", cwds: [] } }
+        return { ...protoSession, keepalive: req.keepalive ?? false, config: { device: "box", cwd: "" } }
       },
     })
     expect(await client.updateSession({ sessionId: "s1", keepalive: true })).toMatchObject({ keepalive: true })
@@ -719,7 +719,7 @@ describe("the Connect session client", () => {
       },
       getSession: () => ({
         ...protoSession,
-        config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/home/u/circus/projects/p1" }] },
+        config: { device: "box", cwd: "/home/u/circus/projects/p1" },
         workspace: {
           state: WorkspaceStatus_State.READY,
           device: "box",

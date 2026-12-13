@@ -463,7 +463,7 @@ func (m *Manager) prepare(ctx context.Context, l store.SessionLedger, sess store
 				return
 			}
 		}
-		root, err = sessions.DefaultStartDirectory(ctx, m.cfg.Store, sess)
+		root, err = sessions.StartDirectory(ctx, m.cfg.Store, sess)
 		if err != nil {
 			m.later(ctx, sid, l.Kind, err)
 			return

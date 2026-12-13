@@ -58,11 +58,11 @@ test.each([true, false])("launches local=%s with the expected permissions, cwd, 
   const h = new Harness([fixture("text").steps], {
     lease: ({ config, state }) => {
       config!.local = local;
-      if (!local) config!.cwds[0].cwd = "/only-present-on-device";
+      if (!local) config!.cwd = "/only-present-on-device";
       else {
-        const cwd = join(config!.cwds[0].cwd, "restored");
+        const cwd = join(config!.cwd, "restored");
         mkdirSync(cwd);
-        state!.cwds.push(create(PatchSessionState_CwdSchema, { device: config!.defaultDevice, cwd }));
+        state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd }));
       }
     },
     deps: { remote: { root, tools, link: withDeviceContext({ deviceCall: async () => { throw new Error("unexpected call"); } }) } },
@@ -118,11 +118,11 @@ test("approves a remote file tool under its native name and resolves relative pa
     lease: ({ config, state }) => {
       config!.local = false;
       config!.permissionMode = "default";
-      config!.cwds[0].cwd = "/project";
+      config!.cwd = "/project";
       state!.grants.push(create(SessionState_GrantSchema, readGrant));
       state!.cwds.push(
-        create(PatchSessionState_CwdSchema, { device: "box", cwd }),
-        create(PatchSessionState_CwdSchema, { device: "box", agentId: "subagent", cwd: "/old/subagent" }),
+        create(PatchSessionState_CwdSchema, { cwd }),
+        create(PatchSessionState_CwdSchema, { agentId: "subagent", cwd: "/old/subagent" }),
       );
     },
     deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall: recordFileCalls(calls) }) } },
@@ -183,8 +183,8 @@ test.each(["default", "acceptEdits", "auto", "dontAsk", "bypassPermissions"])("r
     lease: ({ config, state }) => {
       config!.local = false;
       config!.permissionMode = mode;
-      config!.cwds[0].cwd = "/project";
-      state!.cwds.push(create(PatchSessionState_CwdSchema, { device: "box", cwd: "/project/sub" }));
+      config!.cwd = "/project";
+      state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd: "/project/sub" }));
     },
     deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall: recordFileCalls(calls) }) } },
   });
@@ -335,7 +335,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     state!.grants.push(create(SessionState_GrantSchema, grant));
   }
   state!.cwds.push(create(PatchSessionState_CwdSchema, {
-    device: "box", cwd: "/project-on-the-device/restored",
+    cwd: "/project-on-the-device/restored",
   }));
   const inputId = crypto.randomUUID();
   session.addInput({ inputId, kind: InputKind.USER, text: "Remote device integration" });
@@ -436,7 +436,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     ]);
     expect(calls[2].call?.agentId).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(session.ops("patchState").flatMap(({ cwds }) => cwds)).toMatchObject([
-      { agentId: "", device: "box", cwd: "/project-on-the-device/restored/lib" },
+      { agentId: "", cwd: "/project-on-the-device/restored/lib" },
     ]);
     expect(agentMessages).toHaveLength(2);
     expect(JSON.stringify(agentMessages[0])).toContain("SubagentStart hook additional context: # Device");

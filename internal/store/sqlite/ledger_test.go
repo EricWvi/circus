@@ -375,7 +375,7 @@ func deleteFixture(t *testing.T, rows int) *DB {
 func addSession(t *testing.T, d *DB) {
 	t.Helper()
 	if _, err := d.CreateSession(t.Context(), store.Session{ID: "s1", ClientRequestID: "s1", UserID: "owner", ProjectID: "p",
-		ClaudeSessionID: "c1", DefaultDeviceID: "d1", CreatedAt: 10}, nil, 10); err != nil {
+		ClaudeSessionID: "c1", DeviceID: "d1", CreatedAt: 10}, 10); err != nil {
 		t.Fatal(err)
 	}
 }

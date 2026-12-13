@@ -27,7 +27,7 @@ func capped(n int) string { return strings.Repeat("x", n) }
 func worstState(withCalls bool) *circusv1.SessionState {
 	s := &circusv1.SessionState{ReadOnly: true, Deleting: true, InterruptTurnNo: math.MaxUint64}
 	for range 256 {
-		s.Cwds = append(s.Cwds, &circusv1.PatchSessionState_Cwd{AgentId: capped(idCap), Device: capped(idCap), Cwd: capped(pathCap)})
+		s.Cwds = append(s.Cwds, &circusv1.PatchSessionState_Cwd{AgentId: capped(idCap), Cwd: capped(pathCap)})
 	}
 	for range 4096 {
 		s.Files = append(s.Files, &circusv1.PatchSessionState_FileRecord{Device: capped(idCap), Path: capped(pathCap), Sha256: capped(sha256HexBytes), MtimeUnixMs: -1})
@@ -75,10 +75,8 @@ func TestWorstCaseSessionReplies(t *testing.T) {
 	for range 64 {
 		recovery.LostBgtasks = append(recovery.LostBgtasks, &circusv1.PatchSessionState_BackgroundTask{TaskId: capped(idCap), ToolUseId: capped(idCap), Kind: capped(idCap), Description: capped(textCap)})
 	}
-	config := &circusv1.SessionConfig{DefaultDevice: capped(idCap), Model: capped(256), PermissionMode: capped(idCap), Effort: "medium"}
-	for range 256 {
-		config.Cwds = append(config.Cwds, &circusv1.SessionConfig_Cwd{Device: capped(idCap), Cwd: capped(pathCap)})
-	}
+	config := &circusv1.SessionConfig{Device: capped(idCap), Model: capped(256), PermissionMode: capped(idCap), Effort: "medium"}
+	config.Cwd = capped(pathCap)
 	keys := &circusv1.SessionReply_TranscriptKeys{}
 	for range 1024 {
 		keys.Subpaths = append(keys.Subpaths, capped(textCap))

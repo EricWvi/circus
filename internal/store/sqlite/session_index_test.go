@@ -29,15 +29,15 @@ func TestSessionClientRequestIDIndex(t *testing.T) {
 	}
 	_, err := d.CreateSession(ctx, store.Session{
 		ID: "original", ClientRequestID: "shared", ProjectID: "first", UserID: "owner", ClaudeSessionID: "claude-original",
-		DefaultDeviceID: "device", CreatedAt: now,
-	}, nil, 10)
+		DeviceID: "device", CreatedAt: now,
+	}, 10)
 	must(err)
 
 	// Bypass CreateSession's lookup to exercise the database constraint.
 	insert := func(id, project string, key any) (int, error) {
 		return d.exec(ctx, `INSERT INTO sessions (session_id, claude_session_id, project_id, client_request_id,
-			user_id, state, default_device_id, created_at, updated_at, last_activity_at)
-			SELECT ?, ?, ?, ?, user_id, state, default_device_id, created_at, updated_at, last_activity_at
+			user_id, state, device_id, created_at, updated_at, last_activity_at)
+			SELECT ?, ?, ?, ?, user_id, state, device_id, created_at, updated_at, last_activity_at
 			FROM sessions WHERE session_id = 'original'`, id, "claude-"+id, project, key)
 	}
 	if _, err := insert("duplicate", "first", "shared"); !errors.Is(err, store.ErrExists) {

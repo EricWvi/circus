@@ -62,8 +62,8 @@ func TestSessionClientRequestIDMigration(t *testing.T) {
 	}
 	res, err := d.CreateSession(ctx, store.Session{
 		ID: "new", ClientRequestID: "old1", UserID: "u", ProjectID: "p",
-		ClaudeSessionID: "claude3", DefaultDeviceID: "d", CreatedAt: 2,
-	}, nil, 10)
+		ClaudeSessionID: "claude3", DeviceID: "d", CreatedAt: 2,
+	}, 10)
 	must(err)
 	if !res.Created || res.Session.ID != "new" {
 		t.Fatalf("create with legacy session id as key = %+v", res)
@@ -220,7 +220,7 @@ func TestSessionProjectMigration(t *testing.T) {
 	must(useTestProvider(ctx, d, "owner", "worker", 10))
 	for i, outcome := range []store.TurnOutcome{store.TurnCompleted, store.TurnInterrupted, store.TurnError, store.TurnStopped} {
 		id := fmt.Sprintf("new%d", i)
-		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "owner", ProjectID: "new-project", ClaudeSessionID: id, DefaultDeviceID: "device", Model: "claude-opus-5-5", CreatedAt: 10}, nil, 100); err != nil {
+		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "owner", ProjectID: "new-project", ClaudeSessionID: id, DeviceID: "device", Model: "claude-opus-5-5", CreatedAt: 10}, 100); err != nil {
 			t.Fatal(err)
 		}
 		lease, err := d.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: "worker", BootID: "boot", ConnID: "conn", Now: 10, ExpiresAt: 100})
@@ -280,7 +280,8 @@ func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 		INSERT INTO sessions(session_id,user_id,claude_session_id,state,default_device_id,created_at,updated_at,project_id,last_activity_at)
 			VALUES('one','u','claude1','idle','d',1,1,'p',1),('two','u','claude2','queued','d',1,1,'p',1),('explicit','u','claude3','idle','d',1,1,'p',1);
 		INSERT INTO session_cwds(session_id,agent_id,device_id,cwd,updated_at)
-			VALUES ('one','','d','~/circus/projects/p',1),('two','','d','~/circus/projects/p',1),('explicit','','d','/a/b',1);`)
+			VALUES ('one','','d','~/circus/projects/p',1),('two','','d','~/circus/projects/p',1),('explicit','','d','/a/b',1),
+                   ('explicit','','other','/unrelated',2),('explicit','thread','d','/sub',3);`)
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -289,6 +290,14 @@ func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	cwd, err := db.GetSessionCwd(ctx, "explicit")
+	if err != nil || cwd.Cwd != "/a/b" || cwd.UpdatedAt != 1 {
+		t.Fatalf("migrated main cwd: %+v, %v", cwd, err)
+	}
+	var sub string
+	if err := db.sqldb.QueryRowContext(ctx, `SELECT cwd FROM session_cwds WHERE session_id='explicit' AND agent_id='thread'`).Scan(&sub); err != nil || sub != "/sub" {
+		t.Fatalf("migrated subagent cwd: %q, %v", sub, err)
+	}
 	rows, err := db.ListProjectWorkspaces(ctx, "p", "", 10)
 	if err != nil || len(rows) != 1 || rows[0].State != store.WorkspacePending || len(rows[0].ID) != 32 || rows[0].DeviceID != "d" {
 		t.Fatalf("backfilled workspaces: %+v, %v", rows, err)
@@ -296,7 +305,7 @@ func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 	for _, id := range []string{"one", "two", "explicit"} {
 		s, err := db.GetSession(ctx, id, 1)
 		want := id != "explicit"
-		if err != nil || s.Workspace != want || s.WorkspaceBlocked != want {
+		if err != nil || s.DeviceID != "d" || s.Workspace != want || s.WorkspaceBlocked != want {
 			t.Fatalf("backfilled session %s: %+v, %v", id, s, err)
 		}
 	}

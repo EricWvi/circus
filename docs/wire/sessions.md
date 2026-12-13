@@ -17,8 +17,23 @@ by `internal/controlplane/webapi`.
 
 ### Local mode
 
-A worker runs a local session's native tools on the default device's
-machine, in that device's `cwds` entry. Only the worker local to the
+In local and remote mode, each main session uses exactly one device. Its
+agents inherit that device. Neither the main session nor its agents can
+change devices after creation. `SessionConfig.device` names the device.
+
+`SessionConfig.cwd` is the session's start directory (at most 4 KiB).
+A runnable lease supplies an absolute path on the device. Until a default
+workspace is READY, the Web API returns `~/circus/projects/<project_id>`.
+An agent's start directory can be empty while it is being prepared.
+
+`SessionState.cwds` stores one current directory per `agent_id`. The empty
+ID identifies the main thread. Remote Claude Code reads and updates only
+that entry. Its built-in subagents resolve relative paths against the main
+thread's current directory, even after a subagent runs `cd`. Each Circus
+agent runs in a separate session with its own working directory.
+
+A local session runs native tools on the session's device, starting in
+`SessionConfig.cwd`. Only the worker local to the
 device may: the worker is connected, its machine id equals the device's
 (that of the device's live link while it is online, else the one the
 device's identity stores), the machine is not duplicated and, with the
@@ -26,9 +41,8 @@ device online, their host boot ids are equal or one is unknown. Each OS
 user, container and `CIRCUS_INSTANCE` is a machine of its own, so a device
 has at most one local worker. A local session does not need its device
 online. A remote session can run on any
-eligible worker when the default device is online. The control plane
+eligible worker when the session's device is online. The control plane
 chooses the mode once at creation and sends it in `Lease.config.local`.
-Agents use their main session's default device.
 
 Claude Code and Codex main sessions and agents share the same unpinned
 placement rule. Candidates are connected workers running the agent kind
@@ -98,7 +112,7 @@ The usage tool accepts an optional list of agent kinds and returns one
 agent kind, then first offering in provider ID and worker ID order. Each
 entry reports the applying quota windows and, for Codex, efforts from
 the worker the scheduler would pick for a new agent using the main
-session's default device. The preview chooses local or remote placement
+session's device. The preview chooses local or remote placement
 like creation, skips capacity gates, and has no cache affinity or worker
 pin. If quota blocks all otherwise usable providers, the entry reports the
 earliest reset across local and remote candidates and that provider's
@@ -303,7 +317,7 @@ whole previous snapshot. Codex buckets currently apply to every model on
 the provider. A bucket at 100% can therefore block leases for other models.
 
 A Codex lease requires an installed agent and an assigned provider on the
-worker. In local mode the worker must be local to the default
+worker. In local mode the worker must be local to the session's
 device. In remote mode the daemon must be online for a new lease,
 otherwise the session queues with `DEVICE_OFFLINE`. Model and effort must be
 available in the worker's model report. ChatGPT also requires a `LOGGED_IN`
@@ -318,10 +332,10 @@ utilization exceeds 90%, including windows without a known reset time.
 
 #### Remote Codex tunnel
 
-A remote Codex lease includes `Lease.default_device_id`, the authenticated
+A remote Codex lease includes `Lease.device_id`, the authenticated
 device id. The worker opens a tunnel on its newest attached connection after
 resuming leases. The control plane requires an unexpired lease for a
-remote Codex session of the same user and default device. It forwards
+remote Codex session of the same user and device. It forwards
 `OpenCodexTunnel` to that device's daemon with the authenticated worker and
 boot ids. The relay forwards JSON-RPC bytes unchanged and checks the binding,
 frame sequence, acknowledgement and reattach cursors.
@@ -409,7 +423,7 @@ account report is required to confirm the account state.
 #### Remote Codex execution
 
 The worker opens a native exec-server tunnel when a remote Codex lease
-takes actionable input. It uses `Lease.default_device_id` and the
+takes actionable input. It uses `Lease.device_id` and the
 worker's pinned Codex artifact manifest. A disconnect note by itself
 keeps the input pending without opening a tunnel. If the device is
 offline or the tunnel expires during setup, the worker reports the
@@ -471,7 +485,7 @@ In ask mode the worker immediately declines Codex's approval request and
 records a TOOL approval. A user's approval queues a retry and adds a
 one-off grant. The retried request uses its new item ID and consumes the
 grant with the same tool, device and key. Local Codex uses an empty
-device, and remote Codex uses the default device. The tools and SHA-256
+device, and remote Codex uses the session's device. The tools and SHA-256
 match keys are defined on `RequestApproval` in the worker-link proto.
 Guardian reviews reach the view as `CODEX_REVIEW` events. Circus MCP
 tools use approval mode `approve`, and `library_upload` requests its

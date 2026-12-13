@@ -21,10 +21,10 @@ func TestLeaseCwdSeparatesStartAndCurrent(t *testing.T) {
 	offerTo(t, events, "s1")
 	epoch := acquire(t, c, "s1")
 	wantOk(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{
-		Cwds: []*circusv1.PatchSessionState_Cwd{{Device: "desk", Cwd: "/work/sub"}},
+		Cwds: []*circusv1.PatchSessionState_Cwd{{Cwd: "/work/sub"}},
 	})), false)
 	lease := call(t, c, wc.Acquire("s1", false)).GetLease()
-	if got := lease.GetConfig().GetCwds()[0].GetCwd(); got != "/work" {
+	if got := lease.GetConfig().GetCwd(); got != "/work" {
 		t.Fatalf("start cwd = %q", got)
 	}
 	if got := lease.GetState().GetCwds()[0].GetCwd(); got != "/work/sub" {
@@ -45,8 +45,8 @@ func TestTurnLifecycle(t *testing.T) {
 	r := call(t, c, wc.Acquire("s1", true))
 	l := r.GetLease()
 	if l == nil || l.GetEpoch() != 1 || l.GetReattached() || l.GetClaudeSessionId() != "claude-s1" || l.GetHasTranscript() ||
-		l.GetConfig().GetDefaultDevice() != "desk" || len(l.GetConfig().GetCwds()) != 1 || l.GetConfig().GetCwds()[0].GetCwd() != "/work" ||
-		len(l.GetState().GetCwds()) != 1 || l.GetState().GetCwds()[0].GetDevice() != "desk" || l.GetState().GetReadOnly() {
+		l.GetConfig().GetDevice() != "desk" || l.GetConfig().GetCwd() != "/work" ||
+		len(l.GetState().GetCwds()) != 1 || l.GetState().GetCwds()[0].GetCwd() != "/work" || l.GetState().GetReadOnly() {
 		t.Fatalf("lease %v", r)
 	}
 	if f.get("s1").State != store.SessionIdle {

@@ -151,7 +151,7 @@ unread moves it to just before the last turn, or to zero if there is no turn.
 `CreateSession` starts in a project location (`location_index`,
 or the project's last used one, which it then records) on a device of the
 caller that is not revoked (`FAILED_PRECONDITION` otherwise); the server
-fills `default_device` and the working directory (the location's path, or
+fills `device` and the working directory (the location's path, or
 its default directory, not created yet). The server also decides local
 mode (`config.local`, which clients may not set). A requested worker makes
 the session local when it is local to the device. Without a requested
@@ -238,7 +238,7 @@ browser-only, sandboxed endpoint (see
 [security.md](security.md#library-previews)). Downloads are attachments.
 
 A worker holding a session lease can list items, read inline content and
-ask the control plane to transfer files on the session's default device.
+ask the control plane to transfer files on the session's device.
 The daemon downloads items into the session workspace or scans and uploads
 local files and folders after approval. Uploaded items retain the source
 session ID even after that session is deleted. An unfinished upload releases

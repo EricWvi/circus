@@ -73,7 +73,7 @@ func TestWorkspaceSessionCreateAndProjection(t *testing.T) {
 	}
 	first := create("first", 0)
 	if first.GetWorkspace().GetState() != pb.WorkspaceStatus_STATE_PENDING || first.GetWorkspace().GetDevice() != "box" ||
-		first.Config.GetCwds()[0].GetCwd() != store.DefaultWorkspacePath(p.ProjectId) {
+		first.Config.GetCwd() != store.DefaultWorkspacePath(p.ProjectId) {
 		t.Fatalf("first session = %v", first)
 	}
 	page, err := h.st.ReadEvents(ctx, store.EventFilter{SessionID: first.SessionId, Limit: 4, MaxBytes: 4096})
@@ -101,17 +101,17 @@ func TestWorkspaceSessionCreateAndProjection(t *testing.T) {
 	}
 	w = h.markWorkspaceReady(t, h.prepareWorkspace(t, p.ProjectId, "d1"))
 	third := create("third", 0)
-	if third.GetWorkspace().GetState() != pb.WorkspaceStatus_STATE_READY || third.Config.GetCwds()[0].GetCwd() != w.Path ||
+	if third.GetWorkspace().GetState() != pb.WorkspaceStatus_STATE_READY || third.Config.GetCwd() != w.Path ||
 		strings.Contains(third.GetWorkspace().GetRepoUrl(), "omitted") {
 		t.Fatalf("ready session = %v", third)
 	}
 	explicit := create("explicit", 1)
-	if explicit.GetWorkspace() != nil || explicit.Config.GetCwds()[0].GetCwd() != "/explicit" {
+	if explicit.GetWorkspace() != nil || explicit.Config.GetCwd() != "/explicit" {
 		t.Fatalf("explicit session = %v", explicit)
 	}
 	for _, s := range []string{first.SessionId, second.SessionId, third.SessionId} {
 		got := browser.getSession(t, s)
-		if !proto.Equal(got.GetWorkspace(), third.GetWorkspace()) || got.Config.GetCwds()[0].Cwd != w.Path {
+		if !proto.Equal(got.GetWorkspace(), third.GetWorkspace()) || got.Config.Cwd != w.Path {
 			t.Fatalf("get session = %v", got)
 		}
 	}

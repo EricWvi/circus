@@ -37,7 +37,7 @@ func newJobFixture(t *testing.T, configure ...func(*calls.Config, *gateway.Confi
 	providertest.Stored(f.ctx, t, f.db, nil, "u", "w")
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", Model: providertest.Model, DeviceID: "d", CreatedAt: 1}, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()
@@ -235,7 +235,7 @@ func TestCrossUserJobRegistration(t *testing.T) {
 	providertest.Stored(f.ctx, t, f.db, nil, "u2", "w2")
 	_, err = f.db.CreateProject(f.ctx, store.Project{ID: "p2", UserID: "u2", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DeviceID: "d2", CreatedAt: 1}, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()
@@ -276,7 +276,7 @@ func TestNonAdmittedCallRegistersNoJob(t *testing.T) {
 	must(t, err)
 	defer s2.Close()
 	j.dispatched("loose2")
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "later", ClientRequestID: "later", UserID: "u", ProjectID: "p", ClaudeSessionID: "c-later", Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "later", ClientRequestID: "later", UserID: "u", ProjectID: "p", ClaudeSessionID: "c-later", Model: providertest.Model, DeviceID: "d", CreatedAt: 1}, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()

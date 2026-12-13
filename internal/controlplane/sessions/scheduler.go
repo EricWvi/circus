@@ -514,7 +514,7 @@ func (s *Service) DeviceLinksChanged(userID string) {
 }
 
 func (s *Service) deviceAvailable(sess store.Session) bool {
-	return sess.Local || s.cfg.DeviceAttached == nil || s.cfg.DeviceAttached(sess.DefaultDeviceID)
+	return sess.Local || s.cfg.DeviceAttached == nil || s.cfg.DeviceAttached(sess.DeviceID)
 }
 
 // scanUsers queues a full evaluation of the queued sessions of the users;
@@ -1201,7 +1201,7 @@ func (s *Service) localGate(ctx context.Context, tx store.Ops, g gate, sess stor
 	if !sess.Local {
 		return g, nil
 	}
-	d, err := localDevice(ctx, tx, sess.DefaultDeviceID)
+	d, err := localDevice(ctx, tx, sess.DeviceID)
 	if err != nil {
 		return g, err
 	}

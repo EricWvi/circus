@@ -208,11 +208,11 @@ export class CodexSessionRunner {
   constructor(lease: SessionReply_Lease, readonly sessionId: string, private readonly deps: CodexRunnerDeps) {
     this.epoch = lease.epoch;
     const config = lease.config;
-    const device = config?.defaultDevice ?? "";
-    const startDirectory = config?.cwds.find((entry) => entry.device === device)?.cwd ?? "";
-    this.#deviceId = config?.local ? undefined : lease.defaultDeviceId;
+    const device = config?.device ?? "";
+    const startDirectory = config?.cwd ?? "";
+    this.#deviceId = config?.local ? undefined : lease.deviceId;
     this.#cwd = config?.local
-      ? lease.state?.cwds.find((entry) => entry.device === device && !entry.agentId)?.cwd ?? startDirectory
+      ? lease.state?.cwds.find((entry) => !entry.agentId)?.cwd ?? startDirectory
       : startDirectory;
     this.#threadId = lease.state?.codexThreadId ?? "";
     this.#core = new SessionCore(lease, sessionId, deps, {
@@ -306,7 +306,7 @@ export class CodexSessionRunner {
         const link = this.deps.remote?.link;
         if (!link) throw new Error("The device call link is unavailable.");
         // Project context is excluded from tool recovery and persistence.
-        const device = new RemoteDevice(link, this.sessionId, this.epoch, lease.config!.defaultDevice, this.#cwd,
+        const device = new RemoteDevice(link, this.sessionId, this.epoch, lease.config!.device, this.#cwd,
           undefined, async () => {}, () => {});
         const { memoryIndex } = await loadDeviceContext(device, path, signal);
         if (memoryIndex?.outcome === IndexOutcome.FAILED) warn(memoryIndex.errorDetail || "the device could not read MEMORY.md");

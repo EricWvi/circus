@@ -1200,7 +1200,7 @@ const (
 	// take_over=true when the owner's CLI is no longer alive, or ask the
 	// owner with session_send.
 	IssueReply_Rejected_CODE_NOT_ALLOWED IssueReply_Rejected_Code = 5
-	// The default device is offline, disconnected or did not respond in
+	// The device is offline, disconnected or did not respond in
 	// time. No issue changes were made.
 	IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE IssueReply_Rejected_Code = 6
 	// List the open direct children by number and say to close them first.
@@ -2642,9 +2642,10 @@ func (*Unwatch) Descriptor() ([]byte, []int) {
 // is not part of that identity: every submission is admitted against the
 // lease on its own.
 type SubmitCall struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Device string                 `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
-	Call   *DeviceCall            `protobuf:"bytes,2,opt,name=call,proto3" json:"call,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Explicit route. A device other than the session's gets CODE_UNKNOWN_DEVICE.
+	Device string      `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
+	Call   *DeviceCall `protobuf:"bytes,2,opt,name=call,proto3" json:"call,omitempty"`
 	// Required, nonzero. The control plane admits the call only if
 	// call.session_id's unexpired lease is held at this epoch by this
 	// connection's worker and boot and bound to this connection, and the
@@ -4202,7 +4203,9 @@ func (x *JobKey) GetJobId() string {
 }
 
 // PatchSessionState is an idempotent upsert/mark operation. Cwds are keyed by
-// (agent_id, device), files by (device, path), background tasks by task_id.
+// agent_id (empty for the main thread), files by (device, path), background
+// tasks by task_id. Remote Claude Code reads and updates only the main
+// thread's cwd. Its built-in subagents resolve paths against that directory.
 // Handed jobs are not persisted until marked persisted; a new epoch requeues
 // notices handed by any earlier epoch and not persisted.
 type PatchSessionState struct {
@@ -4684,7 +4687,7 @@ func (x *PublishEvents) GetBatchSeq() uint64 {
 // it once instead. A model that sees the decline is told by the session's
 // instructions that the user was asked and that it should end its turn;
 // an approval sends it the usual "retry" input. tool_use_id is the
-// request's itemId (approvalId when present); device is the default
+// request's itemId (approvalId when present); device is the session
 // device in remote mode and empty in local mode; tool and match_key are:
 //   - item/commandExecution/requestApproval: tool "commandExecution",
 //     match_key the SHA-256 of the command string as Codex gives it;
@@ -5686,11 +5689,10 @@ func (*SessionReply_LaunchEnv_) isSessionReply_Result() {}
 //   - Transfer (DownloadToDevice, UploadFromDevice): answered once the
 //     device has finished it.
 //
-// Device checks and transfers run on the session's default_device over
+// Device checks and transfers run on the session's device over
 // that daemon's link (LibraryTransfer in daemon_link.proto), in the
-// session's working directory there (SessionConfig.cwds' entry for
-// default_device). File content never crosses the worker link for a
-// transfer.
+// main thread's current directory from session state. File content never
+// crosses the worker link for a transfer.
 //
 // Every LibraryRequest and every LibraryReply fits one frame (at most
 // 256 KiB with its envelope, so it is never fragmented). The worker keeps
@@ -6596,7 +6598,7 @@ func (*AgentReply_Usage_) isAgentReply_Result() {}
 // For file arguments, the worker resolves relative paths against the session's
 // current cwd and sends absolute, lexically cleaned paths. A path field, when
 // present, must be nonempty. In both local and remote modes, the control plane
-// uses RawFileRequest on the session's default_device, with the root from
+// uses RawFileRequest on the session's device, with the root from
 // trusted session state: the main session's start directory or the agent's
 // AgentInfo.path (its worktree, or the shared start directory for a non-git
 // project). See RawFileRequest for confinement, UTF-8, the 256 KiB content
@@ -8424,8 +8426,6 @@ type PatchSessionState_Cwd struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty for the main thread; at most 128 bytes.
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	// At most 128 bytes.
-	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
 	// Absolute device path, at most 4 KiB.
 	Cwd           string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -8465,13 +8465,6 @@ func (*PatchSessionState_Cwd) Descriptor() ([]byte, []int) {
 func (x *PatchSessionState_Cwd) GetAgentId() string {
 	if x != nil {
 		return x.AgentId
-	}
-	return ""
-}
-
-func (x *PatchSessionState_Cwd) GetDevice() string {
-	if x != nil {
-		return x.Device
 	}
 	return ""
 }
@@ -9194,7 +9187,7 @@ type SessionReply_Lease struct {
 	State         *SessionState `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
 	Recovery      *Recovery     `protobuf:"bytes,5,opt,name=recovery,proto3" json:"recovery,omitempty"`
 	// Codex uses config.agent and config.local to choose its execution
-	// path. Only remote Codex uses CodexTunnelOpen for default_device_id.
+	// path. Only remote Codex uses CodexTunnelOpen for device_id.
 	Config *SessionConfig `protobuf:"bytes,6,opt,name=config,proto3" json:"config,omitempty"`
 	// This worker and boot already held the lease; the epoch is unchanged.
 	Reattached bool `protobuf:"varint,7,opt,name=reattached,proto3" json:"reattached,omitempty"`
@@ -9207,7 +9200,7 @@ type SessionReply_Lease struct {
 	// equal value clears it.
 	TranscriptGapTurnNo uint64 `protobuf:"varint,8,opt,name=transcript_gap_turn_no,json=transcriptGapTurnNo,proto3" json:"transcript_gap_turn_no,omitempty"`
 	// Absolute path of the main session's READY Ledger snapshot on
-	// default_device. Only main sessions created while the project's
+	// device. Only main sessions created while the project's
 	// Ledger was enabled get a snapshot. Its view follows the main line
 	// as specified by SessionLedgerStatus. An agent gets its main
 	// session's path with read-only access and sees each installed
@@ -9219,10 +9212,10 @@ type SessionReply_Lease struct {
 	// Who the session is, for its prompt. Always set. Codex puts the circus
 	// identity, Library and issue instructions in turn/start.additionalContext,
 	// at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
-	// the session's working directory on the default device.
+	// the session's working directory on the device.
 	Identity *SessionReply_Identity `protobuf:"bytes,10,opt,name=identity,proto3" json:"identity,omitempty"`
 	// Absolute path of the main session's memory snapshot on
-	// default_device. Empty when auto memory is off or the snapshot is
+	// device. Empty when auto memory is off or the snapshot is
 	// not ready or failed. Its view follows the memory main line under
 	// the same rules as ledger_path. A Claude agent reads its main
 	// session's directory and sees updates as soon as they are installed.
@@ -9243,12 +9236,12 @@ type SessionReply_Lease struct {
 	// (ReadRequest.allowed_root). Bash keeps its normal access. Codex
 	// receives the read-only restriction in its prompt in either mode.
 	SnapshotPathsReadOnly bool `protobuf:"varint,12,opt,name=snapshot_paths_read_only,json=snapshotPathsReadOnly,proto3" json:"snapshot_paths_read_only,omitempty"`
-	// Remote Codex only. The default device's stable authenticated id,
-	// distinct from the name in config.default_device. Use it for Open
+	// Remote Codex only. The device's stable authenticated id,
+	// distinct from the name in config.device. Use it for Open
 	// and as Codex's environment id. Empty for other leases.
-	DefaultDeviceId string `protobuf:"bytes,13,opt,name=default_device_id,json=defaultDeviceId,proto3" json:"default_device_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	DeviceId      string `protobuf:"bytes,13,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionReply_Lease) Reset() {
@@ -9365,9 +9358,9 @@ func (x *SessionReply_Lease) GetSnapshotPathsReadOnly() bool {
 	return false
 }
 
-func (x *SessionReply_Lease) GetDefaultDeviceId() string {
+func (x *SessionReply_Lease) GetDeviceId() string {
 	if x != nil {
-		return x.DefaultDeviceId
+		return x.DeviceId
 	}
 	return ""
 }
@@ -11119,11 +11112,11 @@ func (x *LibraryReply_Chunk) GetSha256() string {
 // provider: it is scheduled exactly as a main session is, so the
 // scheduler picks the provider for each lease (usage windows, cache
 // affinity, load). It shares the main session's
-// project, user and default_device. Keepalive is off, preparing is set,
+// project, user and device. Keepalive is off, preparing is set,
 // and the prompt is held as its first input (shown as from the main
 // session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
 // dangerFullAccess with automatic approval. The control plane then
-// prepares the agent's directory on the main session's default device
+// prepares the agent's directory on the main session's device
 // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
 // directory, the project's setup_script), only while that device is
 // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
@@ -12300,7 +12293,7 @@ type AgentReply_Team_Entry struct {
 	QueueReason QueueReason `protobuf:"varint,5,opt,name=queue_reason,json=queueReason,proto3,enum=circus.v1.QueueReason" json:"queue_reason,omitempty"`
 	Archived    bool        `protobuf:"varint,6,opt,name=archived,proto3" json:"archived,omitempty"`
 	CliAlive    bool        `protobuf:"varint,7,opt,name=cli_alive,json=cliAlive,proto3" json:"cli_alive,omitempty"`
-	// SessionConfig.cwds' start directory for default_device.
+	// SessionConfig.cwd.
 	StartDirectory       string `protobuf:"bytes,8,opt,name=start_directory,json=startDirectory,proto3" json:"start_directory,omitempty"`
 	LastActivityAtUnixMs int64  `protobuf:"varint,9,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
 	// True for the first entry. Identify it as the caller in tool output.
@@ -14714,7 +14707,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x06JobKey\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x17\n" +
 	"\aboot_id\x18\x02 \x01(\tR\x06bootId\x12\x15\n" +
-	"\x06job_id\x18\x03 \x01(\tR\x05jobId\"\xd2\x06\n" +
+	"\x06job_id\x18\x03 \x01(\tR\x05jobId\"\xc0\x06\n" +
 	"\x11PatchSessionState\x124\n" +
 	"\x04cwds\x18\x01 \x03(\v2 .circus.v1.PatchSessionState.CwdR\x04cwds\x12=\n" +
 	"\x05files\x18\x02 \x03(\v2'.circus.v1.PatchSessionState.FileRecordR\x05files\x12*\n" +
@@ -14725,11 +14718,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"handedJobs\x12=\n" +
 	"\tpersisted\x18\a \x01(\v2\x1f.circus.v1.ReportTurn.PersistedR\tpersisted\x12*\n" +
 	"\x11awaiting_call_ids\x18\b \x03(\tR\x0fawaitingCallIds\x12+\n" +
-	"\x0fcodex_thread_id\x18\t \x01(\tH\x00R\rcodexThreadId\x88\x01\x01\x1aJ\n" +
+	"\x0fcodex_thread_id\x18\t \x01(\tH\x00R\rcodexThreadId\x88\x01\x01\x1a8\n" +
 	"\x03Cwd\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x12\x10\n" +
-	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x1at\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x10\n" +
+	"\x03cwd\x18\x03 \x01(\tR\x03cwdJ\x04\b\x02\x10\x03\x1at\n" +
 	"\n" +
 	"FileRecord\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x12\n" +
@@ -14861,7 +14853,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x82\x1e\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xf3\x1d\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14902,7 +14894,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x15\n" +
 	"\x11CODE_STORAGE_FULL\x10\f\x12\x1b\n" +
-	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\xbc\x04\n" +
+	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\xad\x04\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -14920,8 +14912,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	" \x01(\v2 .circus.v1.SessionReply.IdentityR\bidentity\x12\x1f\n" +
 	"\vmemory_path\x18\v \x01(\tR\n" +
 	"memoryPath\x127\n" +
-	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x12*\n" +
-	"\x11default_device_id\x18\r \x01(\tR\x0fdefaultDeviceId\x1a\xa6\x01\n" +
+	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x12\x1b\n" +
+	"\tdevice_id\x18\r \x01(\tR\bdeviceId\x1a\xa6\x01\n" +
 	"\bIdentity\x12!\n" +
 	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12.\n" +

@@ -25,7 +25,6 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.BashRequest.working_dirs", 256},
 	{"circus.v1.CallUpdate.DeviceOffline.online_devices", 256},
 	{"circus.v1.WorkerEvent.Nudge.reasons", 6},
-	{"circus.v1.SessionConfig.cwds", 256},
 	{"circus.v1.AppendTranscript.entries", MaxDecodeNodes - 3},
 	{"circus.v1.ReportTurn.Persisted.input_ids", 32},
 	{"circus.v1.ReportTurn.Persisted.call_ids", 1024},

@@ -71,7 +71,7 @@ type session struct {
 	fast                                    bool
 	fastMode                                pb.FastState_State // set by the first user prompt
 
-	// ledgerPath is the lease's ledger snapshot on the default device,
+	// ledgerPath is the lease's ledger snapshot on the device,
 	// empty when the session has none.
 	ledgerPath string
 	memoryPath string
@@ -280,19 +280,14 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.fast = lease.GetConfig().GetFast()
 	s.permissionMode = lease.GetConfig().GetPermissionMode()
 	s.usedTokens = 15000
-	s.device = lease.GetConfig().GetDefaultDevice()
-	s.codexDeviceID = lease.GetDefaultDeviceId()
+	s.device = lease.GetConfig().GetDevice()
+	s.codexDeviceID = lease.GetDeviceId()
 	s.ledgerPath = lease.GetLedgerPath()
 	s.memoryPath = lease.GetMemoryPath()
-	for _, dir := range lease.GetConfig().GetCwds() {
-		if dir.GetDevice() == s.device {
-			s.root = dir.GetCwd()
-			break
-		}
-	}
+	s.root = lease.GetConfig().GetCwd()
 	s.cwd = s.root
 	for _, dir := range lease.GetState().GetCwds() {
-		if dir.GetDevice() == s.device && dir.GetAgentId() == "" {
+		if dir.GetAgentId() == "" {
 			s.cwd = dir.GetCwd()
 			break
 		}

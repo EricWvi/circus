@@ -229,7 +229,7 @@ func (r *Relay) LeaseChanged(s store.Session, worker, boot string) {
 	defer r.mu.Unlock()
 	r.authorityRevision++
 	for _, t := range r.routes {
-		if t.worker == worker && t.boot == boot && t.device == s.DefaultDeviceID {
+		if t.worker == worker && t.boot == boot && t.device == s.DeviceID {
 			r.invalidate(t)
 		}
 	}

@@ -7,7 +7,7 @@
 - **设备 daemon**（`circus daemon`），在机器上执行工具调用、Library 传输、工作区准备以及 Ledger 和 memory 快照；
 - **worker**（`worker/` 中的 TypeScript 程序），运行用户的 Claude Code 会话和 Codex agent。
 
-远程 Codex agent 在其持有租约的 worker 上运行 app-server 并保存其线程历史。默认设备通过一条经租约授权的隧道运行原生 exec-server。命令、文件编辑和项目指令使用设备的起始目录。短暂的连接中断可以在两分钟内恢复。如果执行环境在一轮进行中丢失，worker 会报告该被中断的轮次，会话会收到一条断开说明。
+远程 Codex agent 在其持有租约的 worker 上运行 app-server 并保存其线程历史。会话的设备通过一条经租约授权的隧道运行原生 exec-server。命令、文件编辑和项目指令使用设备的起始目录。短暂的连接中断可以在两分钟内恢复。如果执行环境在一轮进行中丢失，worker 会报告该被中断的轮次，会话会收到一条断开说明。
 
 同一设备上使用不同提供方的远程 Codex agent 通过该设备的执行隧道轮流运行。提供方切换会等待当前轮次结束，然后为下一个提供方启动 app-server 并恢复其线程。
 

@@ -6,7 +6,7 @@
 // in circus_note, synthetic unless it is a ledger note) or answer
 // (KIND_ANSWER), gets a streamed Markdown reply quoting the input.
 //
-//	/fake bash <command>     Run Bash on the session's default device and cwd.
+//	/fake bash <command>     Run Bash on the session's device and cwd.
 //	/fake read <path>        Read a file on that device, relative to the session cwd.
 //	/fake approve <command> Deny Bash and request a grant. Approval retries Bash.
 //	/fake ask               Ask two questions (AskUserQuestion, one multiSelect)

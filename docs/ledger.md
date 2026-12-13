@@ -234,7 +234,7 @@ See [Memory](#memory) for the worst cases at these bounds.
 ## Session snapshots
 
 A main session created while its project's Ledger setting is on gets a
-copy at `<work_root>/.circus/<session_name>/ledger/` on its default device.
+copy at `<work_root>/.circus/<session_name>/ledger/` on its device.
 `work_root` is the session's absolute start directory and `session_name`
 is its immutable name. The control plane stores both and the device
 before the first prepare and reuses that binding for every call. The
@@ -396,8 +396,7 @@ starts from the memory main line's head, or an empty tree before the
 first commit. Agents have no snapshots of their own and receive their
 main session's ready paths, read-only: Claude Code's file tools refuse
 writes there, and Codex agents are told so in their memory prompt (nothing
-enforces it). An agent gets the paths only while its default device is
-its main session's; an agent inherits that device when it is created.
+enforces it). Agents inherit their main session's device at creation.
 Each Claude CLI start uses the current setting and the available
 snapshot. Claude Code skips the user's `settings.json`, so its `env`
 entries cannot override the worker's memory settings.

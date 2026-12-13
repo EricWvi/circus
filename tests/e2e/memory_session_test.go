@@ -364,11 +364,11 @@ func TestRemoteAgentProjectMemory(t *testing.T) {
 				lease.GetLedgerPath() != mainLease.lease.GetLedgerPath() || lease.GetMemoryPath() != mainLease.lease.GetMemoryPath() {
 				t.Fatalf("agent lease snapshot paths: %v", lease)
 			}
-			cwds := lease.GetConfig().GetCwds()
-			if len(cwds) == 0 {
+			cwd := lease.GetConfig().GetCwd()
+			if cwd == "" {
 				t.Fatal("agent lease has no start directory")
 			}
-			agent.checkSnapshots(cwds[0].GetCwd(), false, false)
+			agent.checkSnapshots(cwd, false, false)
 			for _, kind := range []string{"ledger", "memory"} {
 				requireAgentPathMissing(t, filepath.Join(root, ".circus", agent.session().GetName(), kind))
 			}

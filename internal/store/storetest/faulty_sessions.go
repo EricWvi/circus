@@ -7,12 +7,12 @@ import (
 )
 
 // Session operations. CheckFence, AdmitSessionCall, LoadTranscript,
-// HasTranscriptUUID, ListSessionCwds and ReadEvents are reads, like Get* and List*; every
+// HasTranscriptUUID, GetSessionCwd and ReadEvents are reads, like Get* and List*; every
 // other method is a write point. DeleteSession is one write point however
 // many transactions it runs.
 
-func (o *faultyOps) CreateSession(ctx context.Context, s store.Session, cwds []store.SessionCwd, maxSessions int) (v store.SessionCreated, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.CreateSession(ctx, s, cwds, maxSessions); return err })
+func (o *faultyOps) CreateSession(ctx context.Context, s store.Session, maxSessions int) (v store.SessionCreated, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.CreateSession(ctx, s, maxSessions); return err })
 	return v, err
 }
 
@@ -39,8 +39,8 @@ func (o *faultyOps) ListSessions(ctx context.Context, f store.SessionFilter) (v 
 	return v, err
 }
 
-func (o *faultyOps) ListSessionCwds(ctx context.Context, sessionID string) (v []store.SessionCwd, err error) {
-	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListSessionCwds(ctx, sessionID); return err })
+func (o *faultyOps) GetSessionCwd(ctx context.Context, sessionID string) (v store.SessionCwd, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetSessionCwd(ctx, sessionID); return err })
 	return v, err
 }
 

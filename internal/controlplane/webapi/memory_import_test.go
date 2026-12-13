@@ -398,7 +398,7 @@ func TestMemoryImportRPCs(t *testing.T) {
 }
 
 func TestMemoryImportDefaultLocation(t *testing.T) {
-	const deviceID = "import-default-device"
+	const deviceID = "import-device"
 	var memory *ledger.Manager
 	var scans atomic.Int32
 	h, owner := newHarness(t, func(cfg *webapi.Config) {

@@ -195,28 +195,16 @@ func (s *Service) fullSession(ctx context.Context, ops store.Ops, sess store.Ses
 }
 
 func sessionConfig(ctx context.Context, names *deviceNames, sess store.Session) (*circusv1.SessionConfig, error) {
-	device, err := names.name(ctx, sess.DefaultDeviceID)
+	device, err := names.name(ctx, sess.DeviceID)
 	if err != nil {
 		return nil, err
 	}
-	cwds, err := names.ops.ListSessionCwds(ctx, sess.ID)
+	cwd, err := sessions.StartDirectory(ctx, names.ops, sess)
 	if err != nil {
 		return nil, err
 	}
-	config := &circusv1.SessionConfig{DefaultDevice: device, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
-		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Fast: sess.Fast}
-	for _, c := range cwds {
-		name, err := names.name(ctx, c.DeviceID)
-		if err != nil {
-			return nil, err
-		}
-		cwd := c.Cwd
-		if c.DeviceID == sess.DefaultDeviceID && sess.StartDirectory != "" {
-			cwd = sess.StartDirectory
-		}
-		config.Cwds = append(config.Cwds, &circusv1.SessionConfig_Cwd{Device: name, Cwd: cwd})
-	}
-	return config, nil
+	return &circusv1.SessionConfig{Device: device, Cwd: cwd, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
+		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Fast: sess.Fast}, nil
 }
 
 // protoEvent converts a stored view event. Kinds are the proto names
@@ -287,10 +275,10 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, invalidField("client_request_id", "client request id is required")
 	case len(m.GetClientRequestId()) > store.MaxIDBytes:
 		return nil, invalidField("client_request_id", "client request id is too long")
-	case cfg.GetDefaultDevice() != "":
-		return nil, invalidField("config.default_device", "the device comes from the project location")
-	case len(cfg.GetCwds()) > 0:
-		return nil, invalidField("config.cwds", "the working directory comes from the project location")
+	case cfg.GetDevice() != "":
+		return nil, invalidField("config.device", "the device comes from the project location")
+	case cfg.GetCwd() != "":
+		return nil, invalidField("config.cwd", "the working directory comes from the project location")
 	case checkSessionModel(cfg.GetModel()) != "":
 		return nil, invalidField("config.model", checkSessionModel(cfg.GetModel()))
 	case cfg.GetLocal():
@@ -412,12 +400,11 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		sess := store.Session{
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
-			DefaultDeviceID: l.DeviceID, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
+			DeviceID: l.DeviceID, StartDirectory: cwd, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
 			PinnedWorkerID: pin, Local: local, Agent: agent, Fast: cfg.GetFast(),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
-		cwds := []store.SessionCwd{{DeviceID: l.DeviceID, Cwd: cwd, UpdatedAt: now}}
-		res, err := tx.CreateSession(ctx, sess, cwds, store.DefaultMaxSessionsPerUser)
+		res, err := tx.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
 		if err != nil {
 			return err
 		}
@@ -487,7 +474,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			s.snapshots.Kick(c.ID)
 		}
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "session created", slog.String("session_id", c.ID), slog.String("user_id", c.UserID),
-			slog.String("project_id", c.ProjectID), slog.String("device_id", c.DefaultDeviceID), slog.String("pinned_worker_id", c.PinnedWorkerID),
+			slog.String("project_id", c.ProjectID), slog.String("device_id", c.DeviceID), slog.String("pinned_worker_id", c.PinnedWorkerID),
 			slog.Bool("local", c.Local), slog.String("effort", c.Effort))
 	}
 	return connect.NewResponse(&circusv1.CreateSessionResponse{Session: out}), nil
@@ -772,7 +759,7 @@ func (s *Service) ListSessions(ctx context.Context, req *connect.Request[circusv
 				summary.Ledger = ledgersnaps.Status(l)
 			}
 			if sess.Workspace {
-				key := [2]string{sess.ProjectID, sess.DefaultDeviceID}
+				key := [2]string{sess.ProjectID, sess.DeviceID}
 				status, ok := statuses[key]
 				if !ok {
 					status, err = readSessionWorkspace(ctx, s.st, sess)

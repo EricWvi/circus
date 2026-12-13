@@ -40,7 +40,7 @@ func (s *Service) PreviewSessionPlacements(ctx context.Context, tx store.Ops, us
 	s.mu.Lock()
 	defer s.unlock()
 	for i, model := range models {
-		sess := store.Session{UserID: userID, DefaultDeviceID: deviceID,
+		sess := store.Session{UserID: userID, DeviceID: deviceID,
 			Agent: model.Kind, Model: model.Model, Effort: model.Effort}
 		out[i] = s.previewPlacement(sess, g.forModel(model.Model, now), hosts, device)
 	}

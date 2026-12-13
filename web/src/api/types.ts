@@ -851,7 +851,7 @@ export type QueueReason =
 
 /** A session with where it runs, as GetSession returns it. */
 export interface SessionDetails extends SessionSummary {
-  /** Default device the session's tools execute on. */
+  /** Device the session's tools execute on. */
   device: string
   /** The main thread's working directory on that device. */
   cwd: string

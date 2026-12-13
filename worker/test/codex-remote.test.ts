@@ -118,8 +118,8 @@ async function fixture(t: TestContext) {
     fake.lease.config!.local = false;
     fake.lease.config!.agent = AgentKind.CODEX;
     fake.lease.config!.model = "gpt-6.2-sol";
-    fake.lease.defaultDeviceId = deviceId;
-    fake.lease.state!.cwds = [create(PatchSessionState_CwdSchema, { device: "box", cwd: join(dirname(cwd), "wrong") })];
+    fake.lease.deviceId = deviceId;
+    fake.lease.state!.cwds = [create(PatchSessionState_CwdSchema, { cwd: join(dirname(cwd), "wrong") })];
     fake.launchEnv = () => reply({ case: "launchEnv", value: {
       providerId: "provider", providerUpdatedAtUnixMs: 1n, codexApiKey: "fixture-key",
     } });
@@ -261,7 +261,7 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
     }) });
     for (const method of ["thread/settings/update", "turn/start"]) {
       expect(messages).toContainEqual({ id: expect.any(Number), method, params: expect.objectContaining({
-        cwd, environments: [{ environmentId: session.lease.defaultDeviceId, cwd }],
+        cwd, environments: [{ environmentId: session.lease.deviceId, cwd }],
       }) });
     }
   }

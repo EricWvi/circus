@@ -121,7 +121,7 @@ func (o *ops) CreateSessionLedger(ctx context.Context, l store.SessionLedger) er
 	return o.unit(ctx, func(tx *ops) error {
 		var exists bool
 		if err := tx.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE session_id = ? AND user_id = ?
-			AND project_id = ? AND default_device_id = ? AND parent_session_id IS NULL)`,
+			AND project_id = ? AND device_id = ? AND parent_session_id IS NULL)`,
 			l.SessionID, l.UserID, l.ProjectID, l.DeviceID).Scan(&exists); err != nil {
 			return mapErr(err)
 		}

@@ -36,7 +36,7 @@ const SessionDeleted = "session deleted"
 // NewSessionLedger is the snapshot row of a new session: waiting to be
 // prepared from head, the main line's head (empty for an empty ledger).
 func NewSessionLedger(sess store.Session, head string, kind ...store.RepositoryKind) store.SessionLedger {
-	return store.SessionLedger{Kind: store.RepositoryKindOrLedger(kind...), SessionID: sess.ID, UserID: sess.UserID, ProjectID: sess.ProjectID, DeviceID: sess.DefaultDeviceID,
+	return store.SessionLedger{Kind: store.RepositoryKindOrLedger(kind...), SessionID: sess.ID, UserID: sess.UserID, ProjectID: sess.ProjectID, DeviceID: sess.DeviceID,
 		State: store.SessionLedgerPending, BaseCommit: head, ViewCommit: head, CreatedAt: sess.CreatedAt, UpdatedAt: sess.CreatedAt}
 }
 

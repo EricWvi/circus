@@ -70,7 +70,7 @@ func newSessionLink(t *testing.T, clk clock.Clock, hook func(*circusv1.WorkerDow
 	at := clk.Now().UnixMilli()
 	_, err = st.CreateProject(ctx, store.Project{ID: "p", UserID: u.ID, Name: "p", CreatedAt: at, UpdatedAt: at})
 	must(t, err)
-	if _, err := st.CreateSession(ctx, store.Session{ID: "s1", ClientRequestID: "s1", UserID: u.ID, ProjectID: "p", ClaudeSessionID: "c", DefaultDeviceID: device.Identity.ID, Model: providertest.Model, CreatedAt: at}, nil, 10); err != nil {
+	if _, err := st.CreateSession(ctx, store.Session{ID: "s1", ClientRequestID: "s1", UserID: u.ID, ProjectID: "p", ClaudeSessionID: "c", DeviceID: device.Identity.ID, Model: providertest.Model, CreatedAt: at}, 10); err != nil {
 		t.Fatal(err)
 	}
 	_, err = st.SubmitInput(ctx, store.Input{InputID: "i1", SessionID: "s1", ClientMsgID: "m", Kind: store.InputUser, Text: "hi", Priority: store.InputNormal, CreatedAt: at})

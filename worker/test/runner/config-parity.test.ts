@@ -317,7 +317,7 @@ test.for([
     h = new Harness([], {
       lease: (lease, link) => {
         lease.config!.local = local;
-        lease.config!.cwds[0].cwd = deviceCwd;
+        lease.config!.cwd = deviceCwd;
         lease.config!.model = "claude-haiku-5-5";
         lease.config!.permissionMode = "default";
         lease.memoryPath = enabled ? memoryPath : "";

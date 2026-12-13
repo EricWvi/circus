@@ -182,7 +182,7 @@ export class RemoteDevice {
     readonly device: string, readonly startCwd: string, state: SessionState | undefined,
     readonly patch: (patch: MessageInitShape<typeof PatchSessionStateSchema>, signal?: AbortSignal) => Promise<void>,
     readonly returned: (callId: string) => void) {
-    this.#cwd = state?.cwds.find((row) => row.device === device && !row.agentId)?.cwd ?? startCwd;
+    this.#cwd = state?.cwds.find((row) => !row.agentId)?.cwd ?? startCwd;
     for (const row of state?.files ?? []) {
       if (row.device === device) this.#files.set(row.path, row.sha256);
     }
@@ -394,7 +394,7 @@ export class RemoteDevice {
       // A parallel command started in the old directory can finish after a
       // cd. Its unchanged cwd must not undo that other command's cd.
       if (cwd !== tool.value.cwd && cwd !== old) {
-        patch.cwds.push(create(PatchSessionState_CwdSchema, { device: this.device, cwd }));
+        patch.cwds.push(create(PatchSessionState_CwdSchema, { cwd }));
         output.content.push(text(`# Environment update\n - Primary working directory: ${cwd} (was ${old})`));
       }
     }

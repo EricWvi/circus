@@ -169,13 +169,13 @@ func testAgentLeases(t *testing.T, b Backend) {
 	addWorker(t, s, "w2", "u1")
 	def := newSession("s1", f)
 	def.Agent = ""
-	must(t, errOf(s.CreateSession(ctx, def, nil, store.DefaultMaxSessionsPerUser)))
+	must(t, errOf(s.CreateSession(ctx, def, store.DefaultMaxSessionsPerUser)))
 	sess, err := s.GetSession(ctx, "s1", t0)
 	must(t, err)
 	mustEqual(t, "default agent", sess.Agent, store.AgentClaudeCode)
 	bad := newSession("s2", f)
 	bad.Agent = "codex"
-	mustIs(t, errOf(s.CreateSession(ctx, bad, nil, store.DefaultMaxSessionsPerUser)), store.ErrInvalid)
+	mustIs(t, errOf(s.CreateSession(ctx, bad, store.DefaultMaxSessionsPerUser)), store.ErrInvalid)
 
 	held := func(worker string, now int64) bool {
 		t.Helper()

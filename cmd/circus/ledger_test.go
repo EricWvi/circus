@@ -546,8 +546,8 @@ func TestLedgerSessionChangesets(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := h.st.CreateSession(ctx, store.Session{ID: "session-1", UserID: "owner", ProjectID: "p1",
-		ClientRequestID: "session-1", ClaudeSessionID: "claude-session-1", DefaultDeviceID: "ledger-device", CreatedAt: now},
-		nil, store.DefaultMaxSessionsPerUser); err != nil {
+		ClientRequestID: "session-1", ClaudeSessionID: "claude-session-1", DeviceID: "ledger-device", CreatedAt: now},
+		store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.st.CreateLedgerChangeset(ctx, store.LedgerChangeset{ID: "scs-1", ProjectID: "p1", State: store.LedgerChangesetOpen,

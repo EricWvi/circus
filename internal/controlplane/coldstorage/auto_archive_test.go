@@ -27,7 +27,7 @@ func TestAutoArchiveEligibility(t *testing.T) {
 	insert := func(id, owner string, activity, archived, unarchived int64, state store.SessionState, deleting, unread bool) {
 		t.Helper()
 		_, err := raw.ExecContext(ctx, `INSERT INTO sessions
-			(session_id, user_id, project_id, default_device_id, claude_session_id, created_at, updated_at,
+			(session_id, user_id, project_id, device_id, claude_session_id, created_at, updated_at,
 			 last_activity_at, archived_at, unarchived_at, state, deleting, unread)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, owner, "p-"+owner, "d-"+owner, id, fixtureTime, fixtureTime, activity, archived, unarchived, state, deleting, unread)
@@ -138,7 +138,7 @@ func TestAutoArchiveBatches(t *testing.T) {
 	// The original fixture plus 1001 more rows have the same activity time.
 	_, err := raw.ExecContext(ctx, `WITH RECURSIVE ids(i) AS (
 		VALUES (1) UNION ALL SELECT i + 1 FROM ids WHERE i < 1001
-	) INSERT INTO sessions (session_id, user_id, project_id, default_device_id, claude_session_id,
+	) INSERT INTO sessions (session_id, user_id, project_id, device_id, claude_session_id,
 		state, created_at, updated_at, last_activity_at)
 	SELECT 's-' || i, 'u', 'p', 'd', 's-' || i, 'idle', ?1, ?1, ?1 FROM ids`, fixtureTime)
 	requireOK(t, err)

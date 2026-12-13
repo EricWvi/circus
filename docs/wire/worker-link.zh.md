@@ -33,7 +33,7 @@ LibraryRequest 得到一个 LibraryReply。SubmitCall 保留其现有的流。
 
 | 上行载荷 | 作用 | 回复（每个都带该操作的 `request_id`） | 操作结束于 |
 | --- | --- | --- | --- |
-| `SubmitCall{device, call, session_epoch, tool_use_id}` | 向名为 `device`（1-128 字节）的用户设备提交一个 `DeviceCall`。`call.call_id` 和 `call.session_id`：1-128 字节的 `[A-Za-z0-9_-]`；`agent_id`：为空或使用同一语法；恰好一个工具。 | 一串 `CallUpdate`：零个或多个非终态更新，然后一个终态更新（除非链路先关闭或操作先被 Unwatch）。 | 在其终态更新时，或在 Unwatch 时。 |
+| `SubmitCall{device, call, session_epoch, tool_use_id}` | 提交一个 `DeviceCall`。`SubmitCall.device`（1-128 字节）必须指定会话的设备，否则返回 `CODE_UNKNOWN_DEVICE`。`call.call_id` 和 `call.session_id`：1-128 字节的 `[A-Za-z0-9_-]`；`agent_id`：为空或使用同一语法；恰好一个工具。 | 一串 `CallUpdate`：零个或多个非终态更新，然后一个终态更新（除非链路先关闭或操作先被 Unwatch）。 | 在其终态更新时，或在 Unwatch 时。 |
 | `CallQuery{call_id}` | 读取调用的当前状态。 | 恰好一个 `CallUpdate`（可能是非终态，例如 `unknown`，或 `rejected NOT_FOUND`）。 | 在该回复时（或 Unwatch 时）。 |
 | `CancelCall{call_id}` | 在派发前取消；派发后则记录该意图（以 daemon 的结果为准）。意图按接收顺序记录，因此不会越过同一调用更早的 Submit。 | 恰好一个 `CallUpdate`：在意图被记录之后读取的调用状态（调用可能在此期间已完成）。`cancelled`：在派发前被取消。`dispatched` 或 `unknown`：意图已记录，由 daemon 的结果决定。终态结果（`result`、`lost` 等）：调用已经完成；若它已完成但当前无法读取其结果，则为带原因 `DEVICE_OFFLINE` 的 `unknown`。`rejected NOT_FOUND`：该用户没有此调用；`rejected INVALID`：ID 无效。 | 在该回复时（或 Unwatch 时）。无论哪种情况，意图都会保持记录。 |
 | `Attach` | 宣告 1..64 的会话容量、SDK/账号/check 元数据，以及 worker 所支持的每个 agent 的状态（`agents`，至多 16 个，每种一个）；每条连接至多一次，即使经过 Unwatch 也是如此。 | WorkerEvent 流：先是 AgentsWanted（用户对 worker 各 agent 的意愿，完整给出，每个都带用户的安装请求计数 `attempt`；每当它们变化时再次发送；worker 仅在 attempt 更大时重试 FAILED 安装），然后是 ProvidersWanted、Offer、Nudge、LeaseRevoked、ReleaseIdle 和 UpdateMachine（仅在其 Hello 列出了 `machine_update` 的连接上；见“机器更新”），并以仍为该 worker 挂起的所有 Offer 开始。提示（除 UpdateMachine 外的每个事件）是电平触发的，可能重复或合并，且不携带权威状态；UpdateMachine 是一次性命令，只发送一次且从不重复。账号仅被记录。 | Unwatch 或断开连接。 |

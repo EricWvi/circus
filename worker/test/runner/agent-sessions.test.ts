@@ -217,9 +217,9 @@ test("remote issue file paths use the latest main-thread device cwd", async (t) 
   const h = startHarness(t, {
     lease: ({ config, state }) => {
       config!.local = false;
-      config!.cwds[0].cwd = "/project";
+      config!.cwd = "/project";
       state!.cwds.push(
-        create(PatchSessionState_CwdSchema, { device: config!.defaultDevice, cwd }),
+        create(PatchSessionState_CwdSchema, { cwd }),
       );
     },
     deps: {
@@ -371,7 +371,7 @@ test("a remote agent includes its identity in the existing SubagentStart context
       lease.identity = create(SessionReply_IdentitySchema, identity);
       lease.config!.local = false;
       lease.config!.permissionMode = "bypassPermissions";
-      lease.config!.cwds[0].cwd = worktree.path;
+      lease.config!.cwd = worktree.path;
     },
     deps,
   });

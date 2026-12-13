@@ -799,8 +799,7 @@ const (
 	// MaxSessionEvents bounds a session's stored events by count; the
 	// oldest are evicted past it.
 	MaxSessionEvents = 10000
-	// MaxSessionCwds bounds a session's working-directory rows (agent ×
-	// device).
+	// MaxSessionCwds bounds a session's working-directory rows, one per thread.
 	MaxSessionCwds = 256
 	// MaxSessionFiles bounds a session's file records; the least recently
 	// touched are evicted past it, and an evicted path counts as never read.
@@ -1011,8 +1010,8 @@ type Session struct {
 	ClaudeSessionID string
 	CodexThreadID   string
 	State           SessionState
-	DefaultDeviceID string // a device of UserID
-	StartDirectory  string // default device's starting directory
+	DeviceID        string // Fixed at creation and inherited by agents.
+	StartDirectory  string // Session start path, independent of later shell changes.
 	// Model is the model the session's CLI starts with (ValidModel); it
 	// runs only on a worker whose provider offers it.
 	Model string
@@ -1023,7 +1022,7 @@ type Session struct {
 	PermissionMode string // at most MaxIDBytes
 	// PinnedWorkerID, when set, limits a Claude Code session to one worker.
 	PinnedWorkerID string
-	// Local is set at creation. Local sessions run on the default device's machine.
+	// Local is set at creation. Local sessions run on the device's machine.
 	Local bool
 	// Agent is the agent that runs the session, set at creation and never
 	// changed; CreateSession stores AgentClaudeCode for an empty one.
@@ -1207,7 +1206,7 @@ type LeaseRequest struct {
 	// Fresh: the worker holds no local state for the session, so even its
 	// own lease is taken anew with the next epoch.
 	Fresh bool
-	// Local: the worker is local to the session's default device now, as
+	// Local: the worker is local to the session's device now, as
 	// the caller's live view of the links has it: the worker is connected
 	// on the device's machine (the device's live link's machine id, else
 	// the one its identity stores), that machine is not duplicated, and,
@@ -1611,17 +1610,16 @@ type TurnFilter struct {
 	Limit       int
 }
 
-// SessionCwd is the working directory of one agent on one device.
+// SessionCwd is the working directory of one thread.
 type SessionCwd struct {
 	AgentID   string // "" for the main thread
-	DeviceID  string
 	Cwd       string // at most MaxPathBytes
 	UpdatedAt int64
 }
 
 // Size is the row's page size.
 func (c SessionCwd) Size() int64 {
-	return int64(len(c.AgentID) + len(c.DeviceID) + len(c.Cwd) + rowOverhead)
+	return int64(len(c.AgentID) + len(c.Cwd) + rowOverhead)
 }
 
 // SessionFile is the read record of one file: what the session last saw.
@@ -1725,7 +1723,7 @@ const (
 
 // RecordsCursor is the exclusive position after the last row of a
 // GetSessionRecords page: the row's section and its key. Keys are
-// (AgentID, DeviceID) for cwds, (DeviceID, Path) for files, (CallID, "")
+// (AgentID, "") for cwds, (DeviceID, Path) for files, (CallID, "")
 // for jobs, (TaskID, "") for background tasks and (GrantID, "") for grants.
 type RecordsCursor struct {
 	Section    RecordSections // exactly one section

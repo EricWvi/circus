@@ -142,7 +142,7 @@ func (o *ops) MarkWorkspaceReady(ctx context.Context, id string, expect store.Wo
 	})
 }
 
-const workspaceSessions = `workspace = 1 AND project_id = ? AND default_device_id = ?`
+const workspaceSessions = `workspace = 1 AND project_id = ? AND device_id = ?`
 
 func (o *ops) changeWorkspace(ctx context.Context, id string, expect store.WorkspaceExpect, patch func(store.Workspace) store.WorkspacePatch) (store.WorkspaceChange, error) {
 	if err := store.CheckID("workspace id", id); err != nil {
@@ -190,9 +190,9 @@ func (o *ops) changeWorkspace(ctx context.Context, id string, expect store.Works
 			if _, err := tx.exec(ctx, `UPDATE sessions SET start_directory = ? WHERE `+workspaceSessions, p.Path, w.ProjectID, w.DeviceID); err != nil {
 				return err
 			}
-			if _, err := tx.exec(ctx, `UPDATE session_cwds SET cwd = ?, updated_at = ? WHERE agent_id = '' AND device_id = ?
+			if _, err := tx.exec(ctx, `UPDATE session_cwds SET cwd = ?, updated_at = ? WHERE agent_id = ''
 				AND session_id IN (SELECT session_id FROM sessions WHERE `+workspaceSessions+`)`,
-				p.Path, p.ReadyAt, w.DeviceID, w.ProjectID, w.DeviceID); err != nil {
+				p.Path, p.ReadyAt, w.ProjectID, w.DeviceID); err != nil {
 				return err
 			}
 		}

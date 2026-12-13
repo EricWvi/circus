@@ -46,7 +46,7 @@ async function remoteHarness(link: DeviceLink, steps: Step[] = [], afterReady: S
   ]], {
     lease: ({ config }) => {
       config!.local = false;
-      config!.cwds[0].cwd = "/project";
+      config!.cwd = "/project";
     },
     deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext(link) }, shutdownGraceMs: 10 },
   });

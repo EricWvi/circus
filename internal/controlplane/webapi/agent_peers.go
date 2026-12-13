@@ -52,7 +52,7 @@ func (a *AgentService) teamEntry(ctx context.Context, tx store.Ops, id, caller s
 	if err != nil {
 		return nil, err
 	}
-	dir, err := sessions.DefaultStartDirectory(ctx, tx, s)
+	dir, err := sessions.StartDirectory(ctx, tx, s)
 	if err != nil {
 		return nil, err
 	}

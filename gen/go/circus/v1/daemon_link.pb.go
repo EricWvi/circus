@@ -1646,7 +1646,7 @@ func (*DaemonDownlink_CodexTunnelCredit) isDaemonDownlink_Payload() {}
 //
 // Authorize only on the worker's newest connection for its current boot,
 // with an unexpired, unfenced lease bound to that connection for a remote
-// Codex agent of the same user and default device. Idle leases count. Check
+// Codex agent of the same user and device. Idle leases count. Check
 // authority before checking device connectivity, again before returning
 // Opened, and throughout relay. Return NOT_AUTHORIZED for missing authority,
 // including a foreign or unknown device. If authority ends after opening,
@@ -1673,7 +1673,7 @@ type CodexTunnelOpen struct {
 	// stream, including its suspended and idle periods. Never reuse an id
 	// for a new stream.
 	TunnelId string `protobuf:"bytes,1,opt,name=tunnel_id,json=tunnelId,proto3" json:"tunnel_id,omitempty"`
-	// Lease.default_device_id. 1 to 64 ASCII letters, digits, '-' or '_',
+	// Lease.device_id. 1 to 64 ASCII letters, digits, '-' or '_',
 	// excluding Codex's reserved ids "local" and "none".
 	DeviceId string `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	// The worker build's app-server version, as in its installed AgentStatus

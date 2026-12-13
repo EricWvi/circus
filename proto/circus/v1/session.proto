@@ -40,16 +40,16 @@ service SessionService {
 // Session, approval, input, message and worker ids are at most 128 bytes
 // throughout this service.
 message SessionConfig {
-  // User-unique device name (at most 128 bytes) used when a tool does not
-  // name a device.
-  string default_device = 1;
-  // Initial main-thread working directories, at most 256, one per device:
-  // the session's start directories (its location's path, or the project
-  // workspace), never the current directory after a cd. In remote mode the
-  // default device's entry is the start folder. Claude Code uses it in
-  // BashRequest.working_dirs[0] and tracks its current directories in
-  // session state. Codex uses it as the native device environment's cwd.
-  repeated Cwd cwds = 2;
+  // User-unique device name (at most 128 bytes). In both local and remote
+  // mode each main session uses exactly one device. Its agents inherit that
+  // device. Neither the main session nor its agents can change it.
+  string device = 1;
+  // Session start directory, at most 4 KiB. A runnable lease supplies an
+  // absolute device path. Before a default workspace is READY, the Web API
+  // returns ~/circus/projects/<project_id>. A preparing agent may have no
+  // path yet. Claude Code uses the start directory in BashRequest.working_dirs[0]
+  // and Codex uses it as the native environment's initial cwd.
+  string cwd = 2;
   // Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
   // without whitespace or control characters: a real model id, never an
   // alias. A worker runs the session only with a provider whose
@@ -82,7 +82,7 @@ message SessionConfig {
   // empty (full access).
   string permission_mode = 4;
   // Local mode: the worker runs the agent's built-in tools on the machine
-  // of default_device, in that device's cwds entry. The control plane sets
+  // of the session's device, starting in cwd. The control plane sets
   // local at creation and never changes it; CreateSession refuses it set
   // by the client. A local session is later scheduled only on the worker
   // local to the device; a remote one on any worker of the user.
@@ -114,7 +114,7 @@ message SessionConfig {
   // when that worker is local to the device.
   // In remote mode Claude Code's file and shell tools run through device
   // calls; remote Codex uses the daemon's native exec-server tunnel on the
-  // default device.
+  // device.
   bool local = 5;
   // The agent that runs the session. CreateSession and AgentRequest.Create
   // derive it from model: the kind of the providers offering it
@@ -147,12 +147,6 @@ message SessionConfig {
   // tier when false. Fast support does not gate creation. See
   // AgentInfo.fast.
   bool fast = 8;
-  message Cwd {
-    // At most 128 bytes.
-    string device = 1;
-    // Absolute device path, at most 4 KiB.
-    string cwd = 2;
-  }
 }
 
 // InputPriority controls input delivery even while a turn is running.
@@ -380,7 +374,7 @@ message AgentInfo {
   reserved "provider_id";
   // The agent's working directory on the session's device: its worktree
   // "<top>/.circus/worktrees/<name>", or, with shared_directory, the main
-  // session's start directory. Also the agent's SessionConfig.cwds entry.
+  // session's start directory. Also the agent's SessionConfig.cwd.
   // Empty while preparing.
   string path = 2;
   // "agent/<name>"; empty with shared_directory.
@@ -545,7 +539,7 @@ enum QueueReason {
   // Reading the session (its view, GetSession, WatchSession) never
   // restores it; pending work does.
   QUEUE_REASON_RESTORING = 11;
-  // A remote-mode session (SessionConfig.local false) whose default_device
+  // A remote-mode session (SessionConfig.local false) whose device
   // has no attached daemon connection: it is not offered to any worker until
   // the device connects again, which schedules it at once. A local session
   // never gets it (its worker shares the device's machine). Applies to
@@ -761,7 +755,7 @@ message SessionEvent {
 }
 
 message CreateSessionRequest {
-  // config.default_device and config.cwds must be empty: the control
+  // config.device and config.cwd must be empty: the control
   // plane fills them from the project location. model is required;
   // effort and permission_mode may be set.
   SessionConfig config = 1;
