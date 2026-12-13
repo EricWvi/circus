@@ -4,7 +4,7 @@
 
 # Decision ledger
 
-The decision ledger snapshot is at `/project/.circus/main/ledger`, under `.circus/<main session name>/ledger/` in the main session's working tree.
+The decision ledger snapshot is at `/project/.circus/main/ledger`, in the main session's working tree.
 The directory is read-only for this session. Start with `INDEX.md`. Put proposed Ledger decisions in your reply or an issue comment for the main session.
 
 # Library

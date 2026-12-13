@@ -30,7 +30,7 @@ const memoryNoteMarker = "[circus memory] "
 // maxNoteListed bounds the problems or files one note lists.
 const maxNoteListed = 100
 
-const formatRules = "Decision files are named <dir>/D<number>-<name>.md and start with front matter of exactly two keys, " +
+const formatRules = "Decision files are named <dir>/D<number>-<name>.md, where <dir> is one or more nested directories, and start with front matter of exactly two keys, " +
 	"`number` and `title`, followed by a blank line; a new decision takes a temporary number D?<letters> " +
 	"(one to four lowercase letters) in its front matter and file name. Existing decisions cannot be removed, only moved " +
 	"or renamed, and the generated INDEX.md cannot be changed. The ledger holds no other files."

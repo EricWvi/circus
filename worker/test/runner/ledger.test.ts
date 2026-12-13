@@ -21,9 +21,9 @@ describe("ledger snapshot in the system prompt", () => {
   test("the section states the directory and the decision file rules", () => {
     const prompt = ledgerPrompt(LEDGER);
     expect(prompt).toContain(`\`${LEDGER}\``);
-    expect(prompt).toContain("`.circus/<main session name>/ledger/` in the main session's working tree");
+    expect(prompt).toContain(`\`${LEDGER}\`, in the main session's working tree.`);
     expect(prompt).toContain("`<dir>/D<n>-<title>.md`");
-    expect(prompt).toContain("the directory is its category");
+    expect(prompt).toContain("`<dir>` is one or more nested directories that form its category");
     expect(prompt).toContain("exactly `number` (e.g. `D12`) and `title`");
     expect(prompt).toContain("Only decision files belong there");
     expect(prompt).toContain("Decisions are never deleted");
@@ -32,6 +32,7 @@ describe("ledger snapshot in the system prompt", () => {
     expect(prompt).toContain("`D?a`, `D?b`, … (one to four lowercase letters)");
     expect(prompt).toContain("numbers are assigned when the changes are merged");
     expect(prompt).toContain("Changes are collected after each turn");
+    expect(prompt).toContain("Collected changes wait for the user or an integrator to merge them");
   });
 
   test("the section keeps the agent to the directory and its index", () => {
