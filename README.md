@@ -112,7 +112,7 @@ listen mode. To deploy the release image instead, see
 | [docs/devices.md](docs/devices.md) | The daemon and worker services: install, settings, update, uninstall, revocation |
 | [docs/operations.md](docs/operations.md) | Running the server: configuration, sign-in, limits, storage, cold storage, backups, deployment |
 | [docs/security.md](docs/security.md) | Credentials, trust boundaries, tool authorization, transport, secrets at rest |
-| [docs/features/](docs/features/README.md) | Features the model works with (the Ledger and project memory, the Library): behavior, limits and the prompts circus injects |
+| [docs/features/](docs/features/README.md) | Features the model works with (agents and issues, the Ledger and project memory, the Library): behavior, limits and the prompts circus injects |
 | [docs/development.md](docs/development.md) | Toolchain, `task` commands, code generation, testing tiers, CI |
 | [docs/wire/](docs/wire/README.md) | The normative link protocol between control plane, daemon and worker |
 | [docs/agents/sdk-upgrade.md](docs/agents/sdk-upgrade.md) | Upgrading the Claude Agent SDK |

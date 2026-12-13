@@ -1,0 +1,101 @@
+# agent 与 issue
+
+[English](agents.md) | 中文
+
+主会话可以运行 **agent**：有名字的后台会话，领一个任务去做，做完向主会话汇报。同一项目的多个主会话也会同时工作，通过 circus 互相协调。**issue** 跨会话跟踪项目的任务、进度和待解决的问题。
+
+两个设置决定谁拿到什么：
+
+- **编排者**（按会话，建会话时定格，新建会话框里默认勾选）：只有编排者主会话能运行 agent。agent 永远不是编排者。
+- **Ledger 与 issue**（按项目，`Project.ledger_and_issues`）：会话在创建时定格。打开时会话拿到 Ledger 快照（见 [ledger.zh.md](ledger.zh.md)）和 issue 工具；关闭时两者都没有。开关关着时，控制面拒绝 issue 操作，开关打开时建的会话也一样；Web 隐藏 issue 页和 Ledger 页。数据保留。
+
+其余部分见：协议在 [wire/worker-link.zh.md](../wire/worker-link.zh.md)，worker 一侧在 [worker/DESIGN.md](../../worker/DESIGN.md)（英文）。
+
+## 工具
+
+所有工具都来自 worker 的 `circus` MCP 服务器（`worker/src/agent-tools.ts`、`worker/src/issue-tools.ts`）。
+
+| 组 | 工具 | 谁拿到 |
+| --- | --- | --- |
+| agent | `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` | 编排者主会话 |
+| 协作 | `team`、`session_send`、`session_read` | 所有主会话 |
+| issue | `issue_create`、`issue_update`、`issue_comment`、`issue_close`、`issue_reopen`、`issue_read`、`issue_comments`、`issue_updates`、`issue_brief`、`issue_search` | **Ledger 与 issue** 打开时建的会话（主会话和 agent；create、update、close、reopen、brief 只给主会话，updates 只给 agent） |
+
+控制面执行同样的规则：不是编排者的会话发来 agent 请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关着时的 issue 请求回 `CODE_NOT_ALLOWED`（"Issues are off for this project."）；issue 不能转交给没有 issue 工具的会话（"Choose a main session that has issue tools."）。
+
+Claude Code 里，CLI 子代理（任何带 `agent_id` 的调用）可以用读工具，但 PreToolUse hook 会拒绝它的 issue 写入和 agent 写操作：
+
+```
+Subagents cannot change issues or manage agents. Report back to your parent, which can do it.
+```
+
+## 提示词
+
+本节逐字列出 circus 给每个会话加的身份段（`worker/src/prompts/identity.ts`，快照在 `worker/test/prompts/__snapshots__/`）。Claude Code 和 Codex 拿到的文字相同：Claude Code 追加到系统提示末尾，Codex 作为 `turn/start.additionalContext` 的一条（developer 消息）。CLI 子代理没有身份段（见[功能](README.zh.md)）。运行中的通知（如 `agent_stopped`、`<peer-notification>`）和工具描述这里暂不涉及。
+
+### 主会话
+
+身份段由几块拼成：
+
+| 块 | 何时出现 |
+| --- | --- |
+| 身份 | 总是 |
+| agent | 编排者 |
+| 协作 | 总是（所有主会话） |
+| issue | 会话有 issue 工具 |
+| "Record decisions in the Ledger." | 会话还有就绪的 Ledger 快照（只在快照准备失败时缺） |
+| "Pass `issue` to …" | 编排者且有 issue 工具 |
+
+所有块都在时的全文（有 issue 和 Ledger 的编排者；名字是测试值，真实主会话的名字是生成的，比如 `brave-otter`）：
+
+```
+# Circus session
+You are "main". The user's name is "Alex".
+Agents are named background workers that cannot talk to the user. An agent's turn ends with an agent_stopped note to you.
+The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.
+Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. The scheduler picks providers. Use `mcp__circus__agent_list` for agent kind and status.
+Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.
+Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, so keep their work apart. The create result says which applies.
+Use `mcp__circus__agent_send` for an adjustment during the current turn. Set interrupt to stop that turn and change direction. Use `mcp__circus__agent_stop` to stop without a new instruction.
+Use `mcp__circus__agent_shutdown` when the agent is finished. Removing its worktree and branch afterward is your job.
+Other main sessions in this project may be working at the same time, each talking with its own user. Call `mcp__circus__team` before assigning work in a shared directory. Use `mcp__circus__session_send` to coordinate.
+A <peer-notification> comes from another main session and carries that session's message. Cooperate, ask your own user about anything that depends on their intent, and reply only when needed.
+Use `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.
+Use issues to track tasks, progress, open questions, research and bugs. Record decisions in the Ledger. You are the author and owner of issues you create, and comments notify nobody.
+Issues have an owner. Only the owner can edit, close or reopen an issue. Use `mcp__circus__issue_update` with `owner` to hand it over or `release` to leave it for a later session. An ownership change also applies to the issue's open descendants with the same previous owner. Traversal goes through closed and differently owned issues.
+Use `mcp__circus__issue_update` with `take_over` to take over an unowned issue or one whose owner's CLI is no longer alive. If the owner is still alive, ask it with `mcp__circus__session_send`.
+Pass `issue` to `mcp__circus__agent_create` to register the agent as a participant.
+Use `mcp__circus__issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).
+Before closing an issue, read it in full, set its title to the outcome, and start its body with `## 总结` or `## Summary`.
+For a long body, use `mcp__circus__issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `mcp__circus__issue_update` with `body_file`.
+```
+
+第 3–9 行是 agent 块，第 10–12 行是协作块，其余是 issue 块。
+
+### agent
+
+```
+# Circus agent
+You are "helper". The user's name is "Alex". Your main session is "main".
+Your working directory is "/project/.circus/worktrees/helper" on branch "agent/helper".
+Every message comes from your main session. You cannot ask the user questions or talk to them directly.
+Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.
+Use `mcp__circus__issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.
+Use `mcp__circus__issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.
+```
+
+不在 Git 仓库里时，工作目录那行写作 `…, shared with your main session and other agents.`。最后两行只在有 issue 工具时出现。
+
+### 快照写入拦截
+
+Claude Code agent 试图写入 Ledger 或记忆快照时，拿到下面两种原因之一（`worker/src/prompts/index.ts`）：
+
+```
+The directory is read-only for this session. Put proposed Ledger decisions or memories in your reply or an issue comment for the main session.
+```
+
+```
+The directory is read-only for this session. Put proposed memories in your reply for the main session.
+```
+
+第二种用于没有 issue 工具、只有记忆快照的会话。
