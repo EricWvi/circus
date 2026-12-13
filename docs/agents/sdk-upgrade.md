@@ -25,7 +25,10 @@ npm -w worker run capture -- --compare <runA> <runB>
 
 Use the printed run names from before and after the upgrade. Each capture
 runs all scenarios twice against localhost with private homes. Check both
-keepalive prompt prefixes and the normalized double run for PASS. Inspect
+keepalive prompt prefixes, the Codex `codex-ask-switch` checks (a second
+turn that switches Ask to Full Access keeps the first request as its prefix
+and appends only the changed circus entry) and the normalized double run for
+PASS. Inspect
 [full-body differences](claude-code.md#measuring) separately. Under
 `worker/.tmp/prompt-capture/<run>/`, each scenario has redacted requests
 (JSON), a normalized dump (TXT) and sizes (TSV). Sizes count original UTF-8

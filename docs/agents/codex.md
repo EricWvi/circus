@@ -63,9 +63,18 @@ mode, model and effort), not in the prompt.
 `prompt_cache_key` is the thread id, so the cache is partitioned per thread;
 this is why a thread keeps its cache across a change of account (D142). The
 circus entries sit after the environment context and before the turn's
-input, so a change in them misses only from there on. Whether a later turn
-repeats the entries or relies on the earlier ones in the history has not been
-measured; capture two turns before relying on either.
+input, so a change in them misses only from there on.
+
+Codex keeps the entries by key. A capture of two turns (main session in Full
+Access and Ask, and an agent, 2026-12-13) showed the second request starting
+with the first one's items byte for byte: unchanged entries are not sent
+again, and the turn only appends the previous reply and the new input. When
+an entry's text changes, Codex appends the new version at the end of the
+history and the old one stays: switching a main session from Ask to Full
+Access appended Codex's own `<permissions instructions>` and the new
+`circus_004`, about 600 bytes, without touching the cached prefix. Other
+circus entries do not change during a session (the memory index is saved
+per session), so a permission change is the only case that appends.
 
 ## What circus adds
 

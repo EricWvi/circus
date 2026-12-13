@@ -29,6 +29,7 @@ function normalize(text: string, root: string) {
     .replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi, "<UUID>")
     .replace(/(device_id\\":\\")[0-9a-f]+/g, "$1<DEVICE>")
     .replace(/(turn_started_at_unix_ms\\":)\d+/g, "$1<TIME>")
+    .replace(/\b(msg_)?resp_\d+/g, "$1resp_<ID>")
     .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<PORT>")
     .replace(/("content-length":\s*")\d+/g, "$1<LENGTH>")
     .replace(/(cc_version=\d+\.\d+\.\d+\.)[a-f0-9]+/g, "$1<HASH>")
@@ -45,7 +46,7 @@ export function render(dir: string) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".usage.json"))) {
     const { root, requests } = readCapture(join(dir, file));
     const name = file.slice(0, -5);
-    const labels = ["first", "fork", "second"];
+    const labels = name.endsWith("-switch") ? ["first", "second"] : ["first", "fork", "second"];
     const dump: string[] = [];
     const rows = ["section\tbytes\tcharacters"];
     if (name.startsWith("claude-keepalive")) {
@@ -55,6 +56,16 @@ export function render(dir: string) {
       if (!match) throw new Error(name + " prompt prefix differs");
       const identical = prefix(requests[1], true) === prefix(requests[2], true);
       console.log(`Keepalive request body including metadata: ${identical ? "PASS" : "FAIL"}`);
+    }
+    if (name.endsWith("-switch")) {
+      console.log(name);
+      const [first, second] = requests.map(({ body }) => body.input ?? []);
+      const match = JSON.stringify(second.slice(0, first.length)) === JSON.stringify(first);
+      console.log(`Codex second turn keeps the first request as its prefix: ${match ? "PASS" : "FAIL"}`);
+      if (!match) throw new Error(name + " second turn does not extend the first request");
+      const added = JSON.stringify(second.slice(first.length));
+      const appended = added.includes("<circus_004>") && !added.includes("<circus_001>");
+      console.log(`Codex switch appends only the changed circus entry: ${appended ? "PASS" : "FAIL"}`);
     }
     for (const [i, request] of requests.entries()) {
       const { method, path, headers, body } = request;

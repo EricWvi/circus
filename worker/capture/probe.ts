@@ -181,7 +181,7 @@ function identity(agent: boolean, cwd: string) {
 }
 
 const scenarios = ["claude-main", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-keepalive",
-  "codex-main", "codex-ask", "codex-agent", "codex-main-claudemd"];
+  "codex-main", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
 
 for (const name of scenarios) {
   test(name, async ({ onTestFinished }) => {
@@ -213,7 +213,7 @@ for (const name of scenarios) {
     if (isCodex) {
       config.agent = AgentKind.CODEX;
       config.model = "gpt-6.2-sol";
-      config.permissionMode = name === "codex-ask" ? "ask" : "full-access";
+      config.permissionMode = name.startsWith("codex-ask") ? "ask" : "full-access";
     }
     fake.lease.identity = identity(agent, p.cwd);
     fake.lease.ledgerPath = p.ledger;
@@ -260,8 +260,8 @@ for (const name of scenarios) {
     const done = runner.start();
     onTestFinished(async () => { runner.lose("capture done"); await done; });
 
-    async function turn(text: string, number: number) {
-      fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind: InputKind.USER });
+    async function turn(text: string, number: number, permissionMode?: string) {
+      fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind: InputKind.USER, permissionMode });
       runner.nudge([Reason.INPUT], 0n);
       await Promise.race([
         waitFor(() => fake.reports.filter(({ phase }) => phase === Phase.ENDED).length === number, "turn ended", 180_000),
@@ -270,6 +270,10 @@ for (const name of scenarios) {
       if (fake.reports.at(-1)?.outcome !== TurnOutcome.COMPLETED) throw new Error(`Turn ${number} failed`);
     }
     await turn(first, 1);
+    // A second Codex turn that switches Ask to Full Access: unchanged
+    // additionalContext entries must not be sent again.
+    const switched = name === "codex-ask-switch";
+    if (switched) await turn("Reply OK again.", 2, "full-access");
     if (keepalive && runner instanceof SessionRunner) {
       await waitFor(() => fake.entries().some((entry) => entry.type === "assistant"), "main transcript");
       runner.keepalive(create(WorkerEvent_KeepaliveSchema, {
@@ -282,7 +286,7 @@ for (const name of scenarios) {
       await turn("Reply OK again.", 2);
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
-    if (requests.length !== (keepalive ? 3 : 1)) {
+    if (requests.length !== (keepalive ? 3 : switched ? 2 : 1)) {
       throw new Error(`Unexpected request count: ${requests.length}. ${JSON.stringify(log.lines).slice(-1500)}`);
     }
     if (hostile) {
