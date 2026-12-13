@@ -30,7 +30,7 @@ func LedgerProblems(snapshotPath string, problems []Problem) string {
 		if p.Path == "" || p.Path == "." {
 			fmt.Fprintf(&b, "- %s\n", p.Message)
 		} else {
-			fmt.Fprintf(&b, "- %s: %s\n", p.Path, p.Message)
+			fmt.Fprintf(&b, "- %s: %s\n", strconv.QuoteToGraphic(p.Path), p.Message)
 		}
 	}
 	b.WriteString(ledgerFormatRules)
@@ -62,4 +62,4 @@ func LedgerFolded(snapshotPath string) string {
 
 // LedgerAndMemoryFolded replaces held Ledger notes past their bound in a
 // session that also has a memory snapshot.
-const LedgerAndMemoryFolded = LedgerMarker + "Earlier snapshot updates had too many notes to keep. Re-read the Ledger and memory snapshots available to this session before using their contents."
+const LedgerAndMemoryFolded = LedgerMarker + "Earlier snapshot updates had too many notes to keep. Re-read the ledger and memory snapshots available to this session before using their contents."

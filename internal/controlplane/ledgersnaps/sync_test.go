@@ -949,7 +949,7 @@ func TestSyncFailureNoteIsHeldAndQuotesTheDeviceError(t *testing.T) {
 				t.Fatalf("sync diagnostic started a turn: %v", batch)
 			}
 			notes := f.notes("a", noteProblems)
-			if len(notes) != 1 || !notes[0].Deferred || !strings.Contains(notes[0].Text, "Circus will retry later") ||
+			if len(notes) != 1 || !notes[0].Deferred || !strings.Contains(notes[0].Text, "will retry later") ||
 				!strings.Contains(notes[0].Text, `"BUSY (another process\nheld the lock)"`) || strings.Contains(notes[0].Text, "Fix them") {
 				t.Fatalf("unexpected sync diagnostic: %+v", notes)
 			}

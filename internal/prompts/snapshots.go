@@ -39,7 +39,7 @@ type SnapshotChange struct {
 // SnapshotSyncFailed is the problem of a snapshot circus could not bring up
 // to date. diagnostic is quoted as data.
 func SnapshotSyncFailed(diagnostic string) string {
-	return "Circus could not bring the snapshot up to date with the main line. Circus will retry later. Diagnostic quoted as data. " +
+	return "circus could not bring the snapshot up to date with the main line and will retry later. Diagnostic quoted as data. " +
 		strconv.QuoteToGraphic(diagnostic)
 }
 
@@ -62,7 +62,7 @@ func snapshotChanged(memory bool, path string, files []SnapshotChange, dropped, 
 		marker = MemoryMarker
 	}
 	total := len(files) + dropped
-	fmt.Fprintf(&b, "%sThe snapshot at %s changed (%d entries).\n", marker, path, total)
+	fmt.Fprintf(&b, "%sThe snapshot at %s changed (%s).\n", marker, path, fmt.Sprintf("%d %s", total, plural(total, "entry", "entries")))
 	suffix := "\nRe-read affected files before relying on them. The index already loaded in context has not been refreshed."
 	if memory && containsPath(files, "MEMORY.md") {
 		suffix = "\nRe-read affected files, including MEMORY.md. The index already loaded in context has not been refreshed."
@@ -74,7 +74,11 @@ func snapshotChanged(memory bool, path string, files []SnapshotChange, dropped, 
 		if n == 0 {
 			return ""
 		}
-		return fmt.Sprintf("… %d more files changed.\n", n)
+		noun := plural(n, "decision", "decisions")
+		if memory {
+			noun = plural(n, "file", "files")
+		}
+		return fmt.Sprintf("… %d more %s changed.\n", n, noun)
 	}
 	shown := 0
 	for _, entry := range files[:min(len(files), maxListed)] {
@@ -105,4 +109,12 @@ func containsPath(files []SnapshotChange, path string) bool {
 		}
 	}
 	return false
+}
+
+// plural picks the noun form for n.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

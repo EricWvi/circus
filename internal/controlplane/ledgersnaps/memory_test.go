@@ -399,7 +399,7 @@ func TestLedgerMergeNoteListsFirstHundredIncludingRenumbering(t *testing.T) {
 	}
 	f.m.process(ctx, "s1")
 	notes := f.notes("s1", noteMerged)
-	if len(notes) != 1 || !strings.Contains(notes[0].Text, "2 more files changed") {
+	if len(notes) != 1 || !strings.Contains(notes[0].Text, "2 more decisions changed") {
 		t.Fatalf("bounded conflict note: %+v", notes)
 	}
 	for i := range 102 {

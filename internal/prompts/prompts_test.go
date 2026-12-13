@@ -144,7 +144,7 @@ func TestCodexGolden(t *testing.T) {
 // explains a conflict file the device restored.
 func TestLedgerProblems(t *testing.T) {
 	text := LedgerProblems("/snap", []Problem{{Path: "notes.txt", Message: "unexpected file"}, {Message: "too many files"}})
-	if !strings.Contains(text, "/snap") || !strings.Contains(text, "- notes.txt: unexpected file\n") ||
+	if !strings.Contains(text, "/snap") || !strings.Contains(text, "- \"notes.txt\": unexpected file\n") ||
 		!strings.Contains(text, "- too many files\n") || strings.Contains(text, "conflict") {
 		t.Fatalf("text:\n%s", text)
 	}
