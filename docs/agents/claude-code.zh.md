@@ -44,7 +44,7 @@ worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Co
 
 circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。
 
-CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是另一套更小的上下文：远程模式下的设备说明和项目指令，别的都没有。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们仍能调用主线程的 circus 工具。
+CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是另一套更小的上下文：远程模式下的设备说明和项目指令，别的都没有。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
 
 worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存。即使文件有变化，CLI 重启、同一 worker 上的后续租约和保活分叉都会复用这段文字。若没有保存的前缀，本地启动时会重新读取文件。远程租约仍会刷新设备环境，有已保存的前缀时会忽略新返回的文件内容。
 

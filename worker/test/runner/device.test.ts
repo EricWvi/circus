@@ -195,7 +195,8 @@ test("TaskStop forwards task IDs and maps routing outcomes to MCP errors", async
 
 test.each(["Explore", "Plan", "general-purpose", undefined])("read-only hook for %s checks agent type and mutation tools", async (agentType) => {
   const common = { hook_event_name: "PreToolUse" as const, session_id: "session", cwd: "/worker", transcript_path: "", agent_type: agentType,
-    tool_input: {}, tool_use_id: "toolu_1" };
+    ...(agentType ? { agent_id: "subagent" } : {}), tool_input: {}, tool_use_id: "toolu_1" };
+  const readOnly = agentType === "Explore" || agentType === "Plan";
   const writes = ["mcp__device__write", "mcp__device__edit", "mcp__circus__issue_create", "mcp__circus__issue_update",
     "mcp__circus__issue_comment", "mcp__circus__issue_close", "mcp__circus__issue_reopen",
     "mcp__circus__session_send", "mcp__circus__agent_create", "mcp__circus__agent_send",
@@ -205,14 +206,19 @@ test.each(["Explore", "Plan", "general-purpose", undefined])("read-only hook for
     "mcp__circus__agent_list", "mcp__circus__usage"];
   for (const tool_name of [...writes, ...reads]) {
     const output = await denyReadOnlyMutation({ ...common, tool_name }, "toolu_1", { signal: userSignal });
-    if (writes.includes(tool_name) && (agentType === "Explore" || agentType === "Plan")) {
+    const circusWrite = writes.includes(tool_name) && tool_name.startsWith("mcp__circus__");
+    if (agentType && circusWrite) {
+      // Every CLI subagent leaves issue and agent writes to the main thread.
+      expect(output).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny",
+        permissionDecisionReason: "Subagents cannot change issues or manage agents. Report back to your parent, which can do it." } });
+    } else if (writes.includes(tool_name) && readOnly) {
       expect(output).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("read-only") } });
     } else expect(output).toEqual({});
   }
   for (const tool_name of ["mcp__circus__issue_read", "mcp__circus__issue_comments"]) {
     const output = await denyReadOnlyMutation({ ...common, tool_name, tool_input: { to_file: "output.md" } }, "toolu_1",
       { signal: userSignal });
-    if (agentType === "Explore" || agentType === "Plan") {
+    if (readOnly) {
       expect(output).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("read-only") } });
     } else expect(output).toEqual({});
   }

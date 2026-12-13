@@ -4,7 +4,7 @@
 
 每个和模型打交道的 circus 功能一页：它在会话里做什么、有哪些上限，以及在"提示词"一节逐字列出 circus 就它对模型说的全部内容，覆盖 Claude Code 和 Codex 的主会话与 agent。
 
-"提示词"一节覆盖主会话和 agent。Claude Code 的 CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` hook 拿到的是另一套更小的上下文：远程模式下的设备说明和项目指令，别的都没有。circus 各功能的段落（Ledger、Library、记忆、身份）都不带，不过子代理能调用主线程的 circus 工具。见 [agents/claude-code.zh.md，"circus 追加的内容"](../agents/claude-code.zh.md#circus-追加的内容)。
+"提示词"一节覆盖主会话和 agent。Claude Code 的 CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` hook 拿到的是另一套更小的上下文：远程模式下的设备说明和项目指令，别的都没有。circus 各功能的段落（Ledger、Library、记忆、身份）都不带，子代理能调用主线程的 circus 工具，但 issue 和 agent 的写操作除外。见 [agents/claude-code.zh.md，"circus 追加的内容"](../agents/claude-code.zh.md#circus-追加的内容)。
 
 | 页面 | 内容 |
 | --- | --- |

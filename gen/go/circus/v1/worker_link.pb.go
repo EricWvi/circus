@@ -6590,10 +6590,12 @@ func (*AgentReply_Usage_) isAgentReply_Result() {}
 // is a successful no-op. A main session may name issues with any owner or
 // no owner as parents or dependencies when creating or updating its own
 // issue. Permission follows the issue being changed. Updates is for agent
-// sessions. Comment, Read, Comments and Search are for both. A read-only
-// subagent (such as Explore or Plan)
-// may read but not write (create, update, comment, close, reopen). The worker
-// enforces this because the control plane sees only the containing session.
+// sessions. Comment, Read, Comments and Search are for both. A CLI subagent
+// (any agent_id, Explore and Plan included) may read but not write (create,
+// update, comment, close, reopen); nor may it use the agent tools that
+// write (create, send, stop, shutdown, session_send). Explore and Plan may
+// not export to files either. The worker enforces this because the control
+// plane sees only the containing session.
 //
 // For file arguments, the worker resolves relative paths against the session's
 // current cwd and sends absolute, lexically cleaned paths. A path field, when

@@ -39,29 +39,34 @@ const deviceWrites = [deviceAliases.Write, deviceAliases.Edit];
 export const readOnlyIssueMatcher = [...issueWriteTools, ...issueExportTools].join("|");
 export const readOnlyAgentMatcher = agentWriteTools.join("|");
 
-type ReadOnlyMutation = PreToolUseHookInput & { agent_type: "Explore" | "Plan" };
+type ReadOnlyMutation = PreToolUseHookInput & { agent_id: string };
 
 export function isReadOnlySubagent(input: PreToolUseHookInput): boolean {
   return input.agent_type === "Explore" || input.agent_type === "Plan";
 }
 
-export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue" | "agent"): input is ReadOnlyMutation {
-  if (input.hook_event_name !== "PreToolUse" || !isReadOnlySubagent(input)) return false;
-  if ((!scope || scope === "device") && deviceWrites.includes(input.tool_name)) return true;
-  if ((!scope || scope === "agent") && agentWriteTools.includes(input.tool_name)) return true;
-  return (!scope || scope === "issue") && (issueWriteTools.includes(input.tool_name) ||
-    (issueExportTools.includes(input.tool_name) && input.tool_input !== null &&
-      typeof input.tool_input === "object" && Object.hasOwn(input.tool_input, "to_file")));
+/** Any CLI subagent: issue and agent writes are left to the main thread. */
+function isSubagentWrite(input: PreToolUseHookInput, scope?: "device" | "issue" | "agent"): boolean {
+  if (!input.agent_id && !isReadOnlySubagent(input)) return false;
+  return ((!scope || scope === "agent") && agentWriteTools.includes(input.tool_name)) ||
+    ((!scope || scope === "issue") && issueWriteTools.includes(input.tool_name));
 }
+
+export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue" | "agent"): input is ReadOnlyMutation {
+  if (input.hook_event_name !== "PreToolUse") return false;
+  if (isSubagentWrite(input, scope)) return true;
+  if (!isReadOnlySubagent(input)) return false;
+  if ((!scope || scope === "device") && deviceWrites.includes(input.tool_name)) return true;
+  return (!scope || scope === "issue") && issueExportTools.includes(input.tool_name) && input.tool_input !== null &&
+    typeof input.tool_input === "object" && Object.hasOwn(input.tool_input, "to_file");
+}
+
+export const subagentWriteDenial = "Subagents cannot change issues or manage agents. Report back to your parent, which can do it.";
 
 export const denyReadOnlyMutation: HookCallback = async (input) => isReadOnlyMutation(input) ? {
   hookSpecificOutput: {
     hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: issueWriteTools.includes(input.tool_name)
-      ? "This agent is read-only and cannot change issues."
-      : agentWriteTools.includes(input.tool_name)
-        ? "This agent is read-only and cannot send messages or manage agents."
-        : "This agent is read-only: it cannot write or edit files.",
+    permissionDecisionReason: isSubagentWrite(input) ? subagentWriteDenial : "This agent is read-only: it cannot write or edit files.",
   },
 } : {};
 

@@ -32,7 +32,7 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   expect(section).toContain("cannot talk to the user");
   expect(section).toContain("agent_stopped");
   expect(section.split("\n")).toContain(
-    "Use `fast` with `agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
+    "Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
   );
   expect(section).toContain("The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.");
   expect(section).toContain(".circus/worktrees/<name>");
@@ -40,19 +40,19 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   expect(section).toContain("Set interrupt to stop that turn");
   expect(section).toContain("Removing its worktree and branch afterward is your job.");
   expect(section).toContain("comments notify nobody");
-  expect(section).toContain("Use `issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).");
+  expect(section).toContain("Use `mcp__circus__issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).");
   expect(section).toContain("start its body with `## 总结` or `## Summary`");
   expect(section).toContain("(the file holds only the body)");
-  expect(section).toContain("then use `issue_update` with `body_file`");
+  expect(section).toContain("then use `mcp__circus__issue_update` with `body_file`");
   expect(section).toContain("Other main sessions in this project may be working at the same time, each talking with its own user.");
   expect(section).toContain("Call `mcp__circus__team` before assigning work in a shared directory. Use `mcp__circus__session_send` to coordinate.");
   expect(section).toContain("A <peer-notification> comes from another main session");
   expect(section).toContain("ask your own user about anything that depends on their intent, and reply only when needed.");
   expect(section).toContain("Only the owner can edit, close or reopen an issue.");
   expect(section).toContain("You are the author and owner of issues you create");
-  expect(section).toContain("Use `issue_update` with `owner` to hand it over or `release` to leave it for a later session.");
+  expect(section).toContain("Use `mcp__circus__issue_update` with `owner` to hand it over or `release` to leave it for a later session.");
   expect(section).toContain("the issue's open descendants with the same previous owner. Traversal goes through closed and differently owned issues.");
-  expect(section).toContain("Use `take_over` to take over an unowned issue or one whose owner's CLI is no longer alive.");
+  expect(section).toContain("Use `mcp__circus__issue_update` with `take_over` to take over an unowned issue or one whose owner's CLI is no longer alive.");
   expect(section).toContain("If the owner is still alive, ask it with `mcp__circus__session_send`.");
   expect(section).toContain("yourself, any agent of the project, or another main session whose CLI is not alive.");
 });
@@ -64,8 +64,8 @@ test("the agent prompt names its parent, its user and its Git worktree and branc
     'Your working directory is "/project/.circus/worktrees/swift-fox" on branch "agent/swift-fox".',
     "Every message comes from your main session. You cannot ask the user questions or talk to them directly.",
     "Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.",
-    "Use `issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
-    "Use `issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.",
+    "Use `mcp__circus__issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
+    "Use `mcp__circus__issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.",
   ].join("\n"));
 });
 
@@ -175,6 +175,13 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
       hookSpecificOutput: { permissionDecision: "deny" },
     });
   }
+  const comment = { hook_event_name: "PreToolUse" as const, session_id: "", cwd: h.cwd, transcript_path: "",
+    tool_name: "mcp__circus__issue_comment", tool_input: { issue: 12, body: "x" }, tool_use_id: "comment" };
+  // Any CLI subagent, not only Explore and Plan, leaves issue writes to the main thread.
+  expect(await mutationHook.hooks[0]({ ...comment, agent_type: "general-purpose", agent_id: "helper" }, "comment",
+    { signal: new AbortController().signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny",
+    permissionDecisionReason: expect.stringContaining("Subagents cannot change issues") } });
+  expect(await mutationHook.hooks[0](comment, "comment", { signal: new AbortController().signal })).toEqual({});
   const mounted = names.filter((name) => /^(agent_|session_|team$|usage$)/.test(name));
   const allowed = options.allowedTools!.filter((name) => /^mcp__circus__(agent_|session_|team$|usage$)/.test(name));
   const sessionHook = options.hooks!.PreToolUse!.find((hook) => hook.matcher?.includes("mcp__circus__session_send"));

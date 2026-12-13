@@ -20,8 +20,8 @@ export function identityPrompt(identity: SessionReply_Identity): string {
       workspace,
       "Every message comes from your main session. You cannot ask the user questions or talk to them directly.",
       "Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.",
-      "Use `issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
-      "Use `issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.",
+      "Use `mcp__circus__issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
+      "Use `mcp__circus__issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.",
     ].filter(Boolean).join("\n");
   }
   return [
@@ -32,7 +32,7 @@ export function identityPrompt(identity: SessionReply_Identity): string {
     "Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. " +
       "The scheduler picks providers. " +
       "Use `mcp__circus__agent_list` for agent kind and status and `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.",
-    "Use `fast` with `agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
+    "Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
     "Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, " +
       "so keep their work apart. The create result says which applies.",
     "Use `mcp__circus__agent_send` for an adjustment during the current turn. Set interrupt to stop that turn and change direction. " +
@@ -43,11 +43,11 @@ export function identityPrompt(identity: SessionReply_Identity): string {
     "A <peer-notification> comes from another main session and carries that session's message. " +
       "Cooperate, ask your own user about anything that depends on their intent, and reply only when needed.",
     "Use issues to track tasks, progress, open questions, research and bugs. Record decisions in the Ledger. You are the author and owner of issues you create, and comments notify nobody.",
-    "Issues have an owner. Only the owner can edit, close or reopen an issue. Use `issue_update` with `owner` to hand it over or `release` to leave it for a later session. " +
+    "Issues have an owner. Only the owner can edit, close or reopen an issue. Use `mcp__circus__issue_update` with `owner` to hand it over or `release` to leave it for a later session. " +
       ownershipChangeScope,
-    "Use `take_over` to take over an unowned issue or one whose owner's CLI is no longer alive. If the owner is still alive, ask it with `mcp__circus__session_send`.",
-    "Pass `issue` to `agent_create` to register the agent as a participant. Use `issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).",
+    "Use `mcp__circus__issue_update` with `take_over` to take over an unowned issue or one whose owner's CLI is no longer alive. If the owner is still alive, ask it with `mcp__circus__session_send`.",
+    "Pass `issue` to `mcp__circus__agent_create` to register the agent as a participant. Use `mcp__circus__issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).",
     "Before closing an issue, read it in full, set its title to the outcome, and start its body with `## 总结` or `## Summary`.",
-    "For a long body, use `issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `issue_update` with `body_file`.",
+    "For a long body, use `mcp__circus__issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `mcp__circus__issue_update` with `body_file`.",
   ].join("\n");
 }

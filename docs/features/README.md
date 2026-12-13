@@ -10,8 +10,8 @@ The "Prompts" sections cover main sessions and agents. Claude Code's CLI
 subagents (Explore, Plan, general-purpose and the like) get a separate,
 smaller context through the `SubagentStart` hook: the device note in remote
 mode and the project instructions, nothing else. None of circus's feature
-sections (Ledger, Library, memory, identity) reaches them, although they
-can call the main thread's circus tools. See
+sections (Ledger, Library, memory, identity) reaches them. They can call
+the main thread's circus tools, except issue and agent writes. See
 [agents/claude-code.md, "What circus adds"](../agents/claude-code.md#what-circus-adds).
 
 | Page | What it covers |

@@ -118,8 +118,11 @@ CLI subagents (Explore, Plan, general-purpose and the like) get a separate,
 smaller context through `SubagentStart`: the device note in remote mode and
 the project instructions, nothing else. They report to their parent CLI,
 so they get no identity note, and the Ledger, Library and memory sections
-are not part of it either. They can still call the main thread's circus
-tools.
+are not part of it either. They can call the main thread's circus tools,
+but a PreToolUse hook refuses issue and agent writes from any subagent
+("Subagents cannot change issues or manage agents. Report back to your
+parent, which can do it."), and file writes and issue exports to files
+from Explore and Plan.
 
 The worker saves the rendered project instructions, including an empty
 section, with the Claude session ID. CLI restarts, later leases on that
