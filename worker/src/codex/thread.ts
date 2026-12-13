@@ -1,3 +1,4 @@
+import { instructionSections, type PromptScenario } from "../prompts/index.js";
 import { clipUtf8 } from "../runner/approvals.js";
 import { AppServerRpcError, type AppServerClient } from "./client.js";
 import type { CodexMcpMount } from "./mcp.js";
@@ -93,6 +94,10 @@ export async function waitForStop(work: Promise<unknown>, signal: AbortSignal, m
   } finally {
     stop.removeEventListener("abort", wake);
   }
+}
+
+export function codexAdditionalContext(scenario: Omit<PromptScenario, "cli">, memory: Record<string, AdditionalContextEntry>) {
+  return { ...codexInstructions(instructionSections({ ...scenario, cli: "codex" })), ...memory };
 }
 
 export function codexInstructions(sections: string[], keyPrefix = "circus"): Record<string, AdditionalContextEntry> {

@@ -40,11 +40,19 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 ## circus 追加的内容
 
-worker 以 `systemPrompt: {type: "preset", preset: "claude_code", append}` 启动（`worker/src/runner/runner.ts` 的 `#launchOptions`）。追加内容依次是：Ledger 提示（可写版或只读版）、`memoryNotePrompt`、Library 提示（主会话版或 agent 版）、远程模式下的设备提示，以及身份提示。agent 启动时还多一句 "The memory directory is read-only for this session."（`worker/src/runner/launch.ts`）。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程设备说明、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
-设置 `autoMemoryDirectory` 还会让 CLI 加上自己的 `# Memory` 段（约 0.7k tokens）和 `MEMORY.md` 那条 reminder。这一段让模型直接写记忆，对记忆只读的 agent 也是这么写的。
+记忆可写时，worker 设置 `autoMemoryEnabled: true` 和 `autoMemoryDirectory`，由 Claude Code 加载原生自动记忆。circus 只在末尾追加收集器提示。记忆只读或没有目录时，worker 关闭原生自动记忆，不设置目录。
 
-实测开销：主会话里 circus 的追加内容约 1.8k tokens。算上 CLI 的 Memory 段和 circus 工具名，circus 给第一个请求增加约 2.8k tokens。
+只要 Claude 会话 ID、记忆路径和只读标志相同，worker 就会在 CLI 重启和跨租约恢复时复用保存的只读索引。若 worker 没有保存的启动前缀，主进程启动时会从本地或设备读取当前索引。
+
+有匹配的启动前缀时，保活分叉会逐字节复现 circus 追加的提示。记忆路径或只读标志变化时，worker 跳过分叉并报告 `PREFIX_CHANGED`。没有保存的前缀时，本地保活分叉会重新生成追加的提示，记忆只读时会重读索引。远程保活则跳过分叉并报告 `FAILED`。
+
+只有记忆可写时才会加入收集器提示。记忆目录不能有子目录，最多存放 200 个 UTF-8 文件，每个文件最多 64 KiB，总计最多 2 MiB。文件名须匹配 `[A-Za-z0-9._-]+\.md`，不超过 255 字节，忽略大小写后不能重名。
+
+对于 agent 和设置了 `snapshotPathsReadOnly` 的会话，两种 CLI 共用同一段只读记忆说明。circus 指明目录，说明如何读取和核实记忆，禁止写入，并附上截断后的 `MEMORY.md` 索引。只读索引为空或没有记忆路径时，省略记忆段。各场景的快照测试见 `worker/test/prompts.test.ts`，快照文件见 `worker/test/prompts/__snapshots__/`。
+
+2026-12-12 在本次改动前实测，主会话中 circus 追加的提示约占 1.8k 个 token，计入 CLI 的 Memory 段和 circus 工具名后约占 2.8k 个 token。这些数据有待重新测量。
 
 ## 当前的加载来源
 

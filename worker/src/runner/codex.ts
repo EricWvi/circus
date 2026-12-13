@@ -11,7 +11,7 @@ import {
   SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as RejectCode, WorkerEvent_Nudge_Reason as Reason,
   type SessionReply_Inputs_Input as Input, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { identityPrompt } from "../agent-tools.js";
+import { memoryReadOnly, memorySection, type PromptScenario } from "../prompts/index.js";
 import { AppServerRpcError, HISTORY_PAGE_BYTES, type AppServerClient, type AppServerNotification } from "../codex/client.js";
 import { catalogFor } from "../codex/discovery.js";
 import { CodexEvents, codexItemJson } from "../codex/events.js";
@@ -32,20 +32,19 @@ import type { TurnCompletedNotification } from "../codex/protocol/v2/TurnComplet
 import type { TurnStartedNotification } from "../codex/protocol/v2/TurnStartedNotification.js";
 import type { TurnStartParams } from "../codex/protocol/v2/TurnStartParams.js";
 import type { UserInput } from "../codex/protocol/v2/UserInput.js";
-import { codexInstructions, missingRollout, permissionSettings, resumeThread, sandboxPolicy, steerTurnEnded,
+import { codexAdditionalContext, codexInstructions, missingRollout, permissionSettings, resumeThread, sandboxPolicy, steerTurnEnded,
   threadParams, unloadThread, waitForStop } from "../codex/thread.js";
 import { CodexTurnUsage, CodexUsage } from "../codex/turn-usage.js";
-import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
+import { LibraryTools } from "../library/index.js";
 import { LibraryClient } from "../library/client.js";
 import { clipUtf8, type ApprovalSubject } from "./approvals.js";
-import { CodexApprovals, codexApprovalPrompt, fileChangeSubject } from "./codex-approvals.js";
+import { CodexApprovals, fileChangeSubject } from "./codex-approvals.js";
 import {
   CODEX_ROLLOUT, RolloutFollower, resetRolloutProjection, restoreRollout, rolloutPath, rolloutUserMessageId, unreadableRolloutPath,
 } from "./codex-rollout.js";
 import { DeviceOfflineError, RemoteDevice, type DeviceLink } from "./device.js";
 import { Kind, errorPayload } from "./events.js";
 import { inputView, SessionInputs } from "./inputs.js";
-import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
 import { memoryIndexText, readLocalMemoryIndex, truncateMemoryIndex } from "./memory.js";
 import { noteEvents, recoveryNotes, systemReminder, type Note } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError, type Semaphore } from "./ops.js";
@@ -182,7 +181,8 @@ export class CodexSessionRunner {
   #environmentLosses = 0;
   #waitingForInputNudge = false;
   #settings: TurnSettings;
-  readonly #context: ReturnType<typeof codexInstructions>;
+  readonly #prompt: Omit<PromptScenario, "cli">;
+  #memoryContext: ReturnType<typeof codexInstructions> = {};
   readonly #library: LibraryTools;
   readonly #publishedInputs = new Set<string>();
   readonly #publishedNotes = new WeakSet<Note>();
@@ -251,12 +251,10 @@ export class CodexSessionRunner {
       settled: () => this.#idle(),
       ending: () => this.#core.ending,
     });
-    this.#context = codexInstructions([
-      lease.ledgerPath ? ledgerPrompt(lease.ledgerPath, lease.snapshotPathsReadOnly) : "",
-      this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
-      lease.identity ? identityPrompt(lease.identity) : "",
-      this.#core.isAgent ? "" : codexApprovalPrompt,
-    ]);
+    this.#prompt = {
+      agent: this.#core.isAgent, identity: lease.identity,
+      ledger: { path: lease.ledgerPath, readOnly: lease.snapshotPathsReadOnly },
+    };
   }
 
   get ending(): boolean { return this.#core.ending; }
@@ -324,22 +322,11 @@ export class CodexSessionRunner {
       }
       return;
     }
-    const index = truncateMemoryIndex(text);
-    const readOnly = this.#core.isAgent || lease.snapshotPathsReadOnly;
-    if (!index && readOnly) return;
-    // The UTF-16 limit can split a surrogate pair. Send valid Unicode over JSON-RPC.
-    const prompt = [
-      `This is the project's shared memory, written by the main sessions. The memory directory is ${path}${local ? "" : " on the device"}.` +
-        (index ? " Below is its index, MEMORY.md." : ""),
-      "Each memory is one Markdown file with front matter (name, description, type). If a memory is relevant to your task, read its file with your tools.",
-      "Memories can be stale. Verify a fact against the code or other sources before relying on it.",
-      readOnly
-        ? "The memory directory is read-only for you. Do not create, edit, or delete files in it. If you learn something worth remembering, say so in your final reply and let the main session decide."
-        : "Update the memory when you learn durable project facts or user preferences. Write each topic in its own Markdown file and keep MEMORY.md as an index with a short link to each topic.",
-      ...(!readOnly ? [memoryNotePrompt] : []),
-      ...(index ? ["", index.toWellFormed()] : []),
-    ].join("\n");
-    Object.assign(this.#context, codexInstructions([prompt], "circus_memory"));
+    const prompt = memorySection({
+      cli: "codex", path, onDevice: !local, index: truncateMemoryIndex(text),
+      readOnly: memoryReadOnly(this.#core.isAgent, lease.snapshotPathsReadOnly),
+    });
+    this.#memoryContext = codexInstructions([prompt], "circus_memory");
   }
 
   async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean): Promise<string | undefined> {
@@ -815,7 +802,8 @@ export class CodexSessionRunner {
         collaborationMode: { mode: "default", settings: { model: settings.model, reasoning_effort: null, developer_instructions: "" } },
       } : {}),
       ...permissions, sandboxPolicy,
-      additionalContext: this.#context, environments: this.#environments(),
+      additionalContext: codexAdditionalContext({ ...this.#prompt, permissionMode: settings.permissionMode }, this.#memoryContext),
+      environments: this.#environments(),
     };
     const start = thread.client.request("turn/start", startParams).then(({ turn: native }) => {
       if (this.#seenTurns.has(native.id) && native.id !== turn.nativeId) {

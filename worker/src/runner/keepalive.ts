@@ -32,7 +32,7 @@ interface Attempt {
   request: WorkerEvent_Keepalive;
   deadline: number;
   signal: AbortSignal;
-  prepare(signal: AbortSignal): Promise<ForkLaunch>;
+  prepare(signal: AbortSignal): Promise<ForkLaunch | AttemptResult>;
   done: ReturnType<typeof Promise.withResolvers<AttemptResult>>;
 }
 
@@ -166,7 +166,9 @@ export class Keepalives {
     try {
       prepSignal.throwIfAborted();
       dir = await mkdtemp(join(this.root, DIR_PREFIX + process.pid + "-"));
-      const { ops, claudeSessionId, options, loadSlots } = await attempt.prepare(prepSignal);
+      const prepared = await attempt.prepare(prepSignal);
+      if ("outcome" in prepared) return prepared;
+      const { ops, claudeSessionId, options, loadSlots } = prepared;
       const conflict = this.policyConflict(options.env ?? {});
       if (conflict) return { outcome: Outcome.FAILED, message: conflict };
       const tmp = join(dir, "tmp");

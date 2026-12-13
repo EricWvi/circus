@@ -7,7 +7,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import {
-  CallUpdateSchema, PatchSessionState_CwdSchema, ReportKeepalive_Outcome as Outcome, ReleaseLease_Reason, SessionReply_Rejected_Code as Code, TranscriptEntrySchema, WorkerEventSchema,
+  PatchSessionState_CwdSchema, ReportKeepalive_Outcome as Outcome, ReleaseLease_Reason, SessionReply_Rejected_Code as Code, TranscriptEntrySchema, WorkerEventSchema,
   WorkerEvent_KeepaliveSchema, WorkerEvent_Nudge_Reason as Reason, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, expect, test, vi } from "vitest";
@@ -548,6 +548,37 @@ test("a keepalive-only lease reuses the last main CLI launch from a released lea
   } finally { await h.pool.shutdown(2_000); }
 });
 
+test("a local read-only keepalive reuses the main launch index after MEMORY.md changes", async () => {
+  const h = setup([{}]);
+  const memoryPath = dirname(h.cfg);
+  const file = join(memoryPath, "MEMORY.md");
+  writeFileSync(file, "Saved index\n".repeat(200) + "Beyond the limit");
+  h.link.lease.snapshotPathsReadOnly = true;
+  h.link.lease.memoryPath = memoryPath;
+  h.link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath } });
+  try {
+    h.link.addInput({ inputId: crypto.randomUUID(), text: "Read the index." });
+    await h.offer(false);
+    await waitFor(() => h.link.reports.length >= 2, "the main turn ended");
+    const main = h.replay.instances[0].options;
+    expect(main.systemPrompt).toMatchObject({ append: expect.stringContaining("Saved index") });
+    expect(main.systemPrompt).toMatchObject({ append: expect.not.stringContaining("Beyond the limit") });
+    expect(main.settings).toEqual({ autoMemoryEnabled: false });
+    expect(main.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+    h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
+    await waitFor(() => h.pool.held === 0, "main CLI released");
+    writeFileSync(file, "Changed index");
+    await h.offer();
+    h.dispatch("read-only");
+    const cli = await h.running();
+    expect(cli.options.systemPrompt).toEqual(main.systemPrompt);
+    expect(cli.options.settings).toMatchObject({ autoMemoryEnabled: false });
+    expect(cli.options.settings).not.toHaveProperty("autoMemoryDirectory");
+    writeFileSync(cli.go, "");
+    await waitFor(() => h.pool.held === 0, "fork released");
+  } finally { await h.pool.shutdown(2_000); }
+});
+
 test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI prefix with inert tools", async (mode) => {
   const remote = mode === "remote";
   const root = mkdtempSync(join(testRoot, "worker-ka-remote-"));
@@ -656,15 +687,9 @@ test("remote keepalive without a remembered prefix reports failure without calli
   } finally { await h.pool.shutdown(2_000); }
 });
 
-test("a keepalive refresh with a whole context error releases the lease without starting the fork", async () => {
+test.for(["path", "read-only flag"])("a changed memory %s skips the keepalive before contacting the device", async (change) => {
   const before = "/remote/main/.circus/main/memory";
-  const after = "/remote/another/.circus/another/memory";
-  const error = "The device could not read project context.";
-  const submit = vi.fn(async ({ call }: SubmitCall) => create(CallUpdateSchema, {
-    callId: call!.callId, update: { case: "result", value: { callId: call!.callId, output: {
-      isError: true, content: [{ block: { case: "text", value: error } }],
-    } } },
-  })).mockImplementationOnce(async (call) => contextReply(call));
+  const submit = vi.fn(async (call: SubmitCall) => contextReply(call));
   const h = setup([], {
     remote: { root: testRoot, tools: async () => ["Agent"], link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } },
   });
@@ -679,15 +704,17 @@ test("a keepalive refresh with a whole context error releases the lease without 
     await waitFor(() => h.link.reports.length >= 2, "the main turn ended");
     h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
     await waitFor(() => h.pool.held === 0, "main CLI released");
-    memoryPath = after;
+    if (change === "path") memoryPath = "/remote/another/.circus/another/memory";
+    else h.link.lease.snapshotPathsReadOnly = true;
     await h.offer();
-    h.dispatch("context-error");
-    await waitFor(() => h.pool.held === 0, "the failed keepalive lease was released");
+    h.dispatch("memory-changed");
+    await waitFor(() => h.pool.held === 0, "the skipped keepalive lease was released");
     expect(h.children).toEqual([]);
-    expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE, ReleaseLease_Reason.ERROR]);
-    expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error }]);
+    expect(h.reports()).toEqual([expect.objectContaining({ outcome: Outcome.PREFIX_CHANGED, startedMsAgo: 0n })]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE, ReleaseLease_Reason.IDLE]);
+    expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR)).toEqual([]);
     expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
-      .toEqual([before, after]);
+      .toEqual([before]);
   } finally { await h.pool.shutdown(2_000); }
 });
 

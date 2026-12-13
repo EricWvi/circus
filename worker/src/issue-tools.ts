@@ -11,6 +11,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { ownershipChangeScope } from "./prompts/identity.js";
 import { tool } from "./library/tool.js";
 import { LinkLostError, type IssueLink, type IssueOp } from "./link/index.js";
 import { sessionName } from "./session-name.js";
@@ -23,9 +24,6 @@ const otherIssueReadTools = [
   "issue_updates", "issue_brief", "issue_search",
 ].map((name) => `mcp__circus__${name}`);
 export const issueToolNames = [...issueWriteTools, ...issueExportTools, ...otherIssueReadTools];
-export const ownershipChangeScope = "An ownership change also applies to the issue's open descendants with the same previous owner. " +
-  "Traversal goes through closed and differently owned issues.";
-
 // The proto package exposes the issue enums through its worker-link types.
 type Issue = NonNullable<IssueReply_ReadResult["issue"]>;
 type IssueReference = IssueReply_ReadResult["children"][number];

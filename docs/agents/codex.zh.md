@@ -31,9 +31,17 @@
 
 ## circus 追加的内容
 
-circus 不动基础指令，每个回合都把自己的文字作为 `turn/start.additionalContext` 发出（`worker/src/runner/codex.ts` 的 `codexInstructions`），按每条最多 4,000 字节切分。顺序是：Ledger 提示、Library 提示、身份提示、审批提示（`codexApprovalPrompt`，只有主会话有），最后是记忆条目。Codex 没有原生记忆，记忆段由 circus 自己写：一段记忆目录说明（agent 是只读版）和 `MEMORY.md` 索引，按 Claude Code 的索引上限截断。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `turn/start` 都通过 `additionalContext` 依次发送 Ledger、Library、身份、审批和记忆。`worker/src/codex/thread.ts` 中的 `codexInstructions` 将文本拆为每条最多 4,000 字节的条目，指令从 `circus_001` 开始编号，记忆从 `circus_memory_001` 开始编号。
 
-主会话里 circus 的条目约 1.6k token。
+主会话的审批提示随当轮权限模式变化，条目键保持不变。Full Access 只说明如何使用 `request_user_input`。Ask 和 Auto-review 还说明如何等待审批和重试被拒绝的操作。agent 不接收这两项说明。
+
+Codex 没有原生记忆。记忆可写时，circus 提供目录、更新说明、收集器提示和截断后的索引。
+
+只有记忆可写时才会加入收集器提示。记忆目录不能有子目录，最多存放 200 个 UTF-8 文件，每个文件最多 64 KiB，总计最多 2 MiB。文件名须匹配 `[A-Za-z0-9._-]+\.md`，不超过 255 字节，忽略大小写后不能重名。
+
+对于 agent 和设置了 `snapshotPathsReadOnly` 的会话，两种 CLI 共用同一段只读记忆说明。circus 指明目录，说明如何读取和核实记忆，禁止写入，并附上截断后的 `MEMORY.md` 索引。只读索引为空或没有记忆路径时，省略记忆段。各场景的快照测试见 `worker/test/prompts.test.ts`，快照文件见 `worker/test/prompts/__snapshots__/`。
+
+2026-12-12 在本次改动前实测，主会话中 circus 的条目约占 1.6k 个 token。这一数据有待重新测量。
 
 会改变模型所见内容的启动设置（`worker/src/codex/processes.ts`、`worker/src/codex/thread.ts`）：
 

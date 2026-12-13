@@ -70,16 +70,34 @@ measured; capture two turns before relying on either.
 
 ## What circus adds
 
-Circus leaves the base instructions alone and passes its text as
-`turn/start.additionalContext` on every turn (`codexInstructions` in
-`worker/src/runner/codex.ts`), split into entries of at most 4,000 bytes. The
-order is: the Ledger prompt, the Library prompt, the identity prompt, the
-approval prompt (`codexApprovalPrompt`, main sessions only), then the memory
-entries. Codex has no native memory, so circus writes the memory section
-itself: a note about the memory directory (read-only for an agent) and the
-`MEMORY.md` index, truncated to Claude Code's index limits.
+The worker builds both CLIs' prompts in `worker/src/prompts/`. On each
+`turn/start`, Codex receives Ledger, Library, identity, approval and memory
+in that order through `additionalContext`. `codexInstructions` in
+`worker/src/codex/thread.ts` splits the text into entries of at most 4,000
+bytes, using `circus_001` onwards for instructions and `circus_memory_001`
+onwards for memory.
 
-Circus's entries are about 1.6k tokens for a main session.
+For main sessions the approval entry follows the turn's permission mode
+and keeps its key across changes. Full Access explains only
+`request_user_input`. Ask and Auto-review also explain how to wait for
+approval and retry a declined action. Agents receive neither instruction.
+
+Codex has no native memory. For writable memory, circus supplies the
+directory, update instructions, collector note and truncated index.
+
+Only writable memory gets the collector note. It specifies a flat directory
+with at most 200 UTF-8 files, 64 KiB per file and 2 MiB total. Names must
+match `[A-Za-z0-9._-]+\.md`, fit in 255 bytes and be unique ignoring case.
+
+Agents and sessions with `snapshotPathsReadOnly` share the same read-only
+memory section across both CLIs. Circus names the directory, explains how
+to read and verify memories, prohibits writes and includes the truncated
+`MEMORY.md` index. An empty read-only index or a missing memory path leaves
+out the section. See `worker/test/prompts.test.ts` and the per-scenario
+snapshots in `worker/test/prompts/__snapshots__/`.
+
+On 2026-12-12, before this change, circus's entries measured about 1.6k
+tokens for a main session. This figure needs to be measured again.
 
 Launch settings that change what the model sees (`worker/src/codex/processes.ts`,
 `worker/src/codex/thread.ts`):

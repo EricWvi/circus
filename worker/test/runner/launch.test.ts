@@ -1,18 +1,19 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { create } from "@bufbuild/protobuf";
 import { ProjectContextResult_MemoryIndexSchema, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import {
-  GetSessionState_Section, ReleaseLease_Reason, ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_LaunchEnvSchema,
+  GetSessionState_Section, ReleaseLease_Reason, ReportTurn_Phase, SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_LaunchEnvSchema,
   SessionReply_Rejected_Code as Code,
   WorkerEvent_Nudge_Reason as Reason, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { LinkLostError } from "../../src/link/index.js";
 import { createLogger } from "../../src/log.js";
+import { Keepalives } from "../../src/runner/keepalive.js";
 import { CliProcesses } from "../../src/process.js";
 import { MANAGED_BY_HOST, MEMORY_INDEX, isCleared, launchPlan, withMemory } from "../../src/runner/launch.js";
 import { memoryIndexText } from "../../src/runner/memory.js";
@@ -82,7 +83,7 @@ describe("launch plan", () => {
     const overrides = [MEMORY_INDEX, "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE", "CLAUDE_CODE_REMOTE_MEMORY_DIR", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"];
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("k", overrides.map((name) => ({ name, value: "provider" })))),
       Object.fromEntries(overrides.map((name) => [name.toLowerCase(), "inherited"])));
-    const options = withMemory({ settings: { fastMode: true } }, plan.env, path, false, remote ? "Device index" : undefined);
+    const options = withMemory({ settings: { fastMode: true } }, plan.env, { path, readOnly: false, onDevice: remote, index: remote ? "Device index" : "" });
     expect(options.settings).toEqual(path
       ? { fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: path }
       : { fastMode: true, autoMemoryEnabled: false });
@@ -102,7 +103,7 @@ describe("launch plan", () => {
     const warn = vi.fn();
     const index = memoryIndexText(create(ProjectContextResult_MemoryIndexSchema, { outcome, content: Buffer.from(content) }), warn);
     const env = {};
-    withMemory({}, env, "/device/memory", false, index);
+    withMemory({}, env, { path: "/device/memory", readOnly: false, onDevice: true, index });
     expect(env).toEqual({ [MEMORY_INDEX]: expected });
     expect(memoryIndexText(undefined, warn)).toBe("");
     expect(warn).not.toHaveBeenCalled();
@@ -124,7 +125,7 @@ describe("launch plan", () => {
     const warn = vi.fn();
     const index = memoryIndexText(create(ProjectContextResult_MemoryIndexSchema, { outcome: IndexOutcome.READ, content }), warn);
     const env = {};
-    withMemory({}, env, "/device/memory", false, index);
+    withMemory({}, env, { path: "/device/memory", readOnly: false, onDevice: true, index });
     expect(env).toEqual({ [MEMORY_INDEX]: "" });
     expect(warn).toHaveBeenCalledExactlyOnceWith(reason);
   });
@@ -319,6 +320,97 @@ describe("launch environment", () => {
     await h.done;
   });
 
+  test("a local agent uses read-only memory even without the snapshot flag", async () => {
+    const dir = resolve(import.meta.dirname, "../../../.tmp");
+    mkdirSync(dir, { recursive: true });
+    const memoryPath = mkdtempSync(join(dir, "agent-memory-"));
+    const h = new Harness([text()], { lease: (lease) => {
+      lease.identity = create(SessionReply_IdentitySchema, { sessionName: "helper", parentSessionName: "main" });
+      lease.snapshotPathsReadOnly = false;
+      lease.memoryPath = memoryPath;
+    } });
+    try {
+      writeFileSync(join(memoryPath, "MEMORY.md"), "Agent index");
+      launches(h, [{ ...provider("key"), memoryPath }]);
+      h.link.addInput({ inputId: ID1, text: "hello" });
+      await h.start();
+      await waitFor(() => ended(h).length === 1, "ENDED");
+      expect(h.query.options.settings).toEqual({ autoMemoryEnabled: false });
+      expect(h.query.options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+      expect(h.query.options.systemPrompt).toMatchObject({
+        append: expect.stringMatching(/The memory directory is read-only for you.*\n\nAgent index$/),
+      });
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+      rmSync(memoryPath, { recursive: true, force: true });
+    }
+  });
+
+  test.for(["local", "remote"])("a %s agent keeps its read-only index across CLI starts and leases until a new conversation", async (mode) => {
+    const dir = resolve(import.meta.dirname, "../../../.tmp");
+    mkdirSync(dir, { recursive: true });
+    const root = mkdtempSync(join(dir, "agent-prefix-"));
+    const local = mode === "local";
+    const memoryPath = local ? root : "/device/project/memory";
+    const file = join(root, "MEMORY.md");
+    const unexpected = (): never => { throw new Error("Unexpected keepalive fork"); };
+    const keepalives = new Keepalives(root, unexpected, unexpected);
+    const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [], {
+      outcome: IndexOutcome.READ, content: readFileSync(file),
+    }));
+    const conversation = crypto.randomUUID();
+    const run = async (id: string, replace = false) => {
+      const h = new Harness(replace ? [authFailed(), text()] : [text()], {
+        lease: (lease) => {
+          lease.claudeSessionId = id;
+          lease.hasTranscript = !replace && id === conversation;
+          lease.identity = create(SessionReply_IdentitySchema, { sessionName: "helper", parentSessionName: "main" });
+          lease.config!.local = local;
+          lease.config!.cwds[0].cwd = local ? root : "/device/project";
+          lease.memoryPath = memoryPath;
+        },
+        deps: { keepalives, remote: { root, tools: async () => ["Agent"],
+          link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } } },
+      });
+      launches(h, ["first", "second"].map((key) => ({ ...provider(key), memoryPath })));
+      try {
+        h.link.addInput({ inputId: ID1, text: "one" });
+        await h.start();
+        await waitFor(() => ended(h).length === 1, "first turn ended");
+        const prompt = h.query.options.systemPrompt;
+        if (replace) {
+          await waitFor(() => h.query.closed, "first CLI closed");
+          writeFileSync(file, "Changed within the lease");
+          h.link.addInput({ inputId: ID2, text: "two" });
+          h.runner.nudge([Reason.INPUT], 0n);
+          await waitFor(() => ended(h).length === 2, "replacement turn ended");
+          expect(h.replay.instances[1].options.resume).toBe(id);
+          expect(h.replay.instances[1].options.systemPrompt).toEqual(prompt);
+        }
+        return prompt;
+      } finally {
+        h.runner.shutdown();
+        await h.done;
+        rmSync(h.cwd, { recursive: true, force: true });
+      }
+    };
+    try {
+      writeFileSync(file, "Original index");
+      const first = await run(conversation, true);
+      expect(first).toMatchObject({ append: expect.stringContaining("Original index") });
+      writeFileSync(file, "Changed between leases");
+      expect(await run(conversation)).toEqual(first);
+      expect(await run(crypto.randomUUID())).toMatchObject({ append: expect.stringContaining("Changed between leases") });
+      if (!local) {
+        expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
+          .toEqual([memoryPath, "", memoryPath]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("remote resume reuses the lease index and replacement launches refresh it when memory changes", async () => {
     const dir = resolve(import.meta.dirname, "../../../.tmp");
     mkdirSync(dir, { recursive: true });
@@ -361,14 +453,20 @@ describe("launch environment", () => {
         if (index < paths.length - 1) await waitFor(() => h.replay.instances[index].closed, `query ${index} closed`);
       }
       expect(h.replay.instances.map(({ options }) => options.resume)).toEqual(paths.map(() => h.link.claudeSessionId));
-      expect(h.replay.instances.map(({ options }) => options.settings)).toEqual(paths.map((autoMemoryDirectory) =>
-        autoMemoryDirectory ? { fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory } : { fastMode: true, autoMemoryEnabled: false }));
+      expect(h.replay.instances.map(({ options }) => options.settings)).toEqual(paths.map(() =>
+        ({ fastMode: true, autoMemoryEnabled: false })));
       const allowed = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow",
         permissionDecisionReason: "The session is allowed to read this snapshot." } };
       expect(h.replay.instances.map(({ hookResults }) => hookResults)).toEqual(paths.map((path) =>
         [allowed, path === first ? allowed : {}, path === changed ? allowed : {}]));
-      expect(h.replay.instances.map(({ options }) => options.env?.[MEMORY_INDEX])).toEqual(["Index 1", undefined, "Index 2", "Index 3"]);
-      expect(h.replay.instances.map(({ options }) => options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY)).toEqual([undefined, "1", undefined, undefined]);
+      const appends = h.replay.instances.map(({ options }) => (options.systemPrompt as { append: string }).append);
+      expect(appends.map((append) => append.match(/Index \d+$/)?.[0])).toEqual(["Index 1", undefined, "Index 2", "Index 3"]);
+      for (const [i, path] of paths.entries()) {
+        if (path) expect(appends[i]).toContain(`The memory directory is ${path} on the device.`);
+        else expect(appends[i]).not.toContain("The memory directory");
+      }
+      expect(h.replay.instances.map(({ options }) => options.env?.[MEMORY_INDEX])).toEqual(paths.map(() => undefined));
+      expect(h.replay.instances.map(({ options }) => options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY)).toEqual(paths.map(() => "1"));
       expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir)).toEqual([first, first, changed]);
     } finally {
       h.runner?.shutdown();

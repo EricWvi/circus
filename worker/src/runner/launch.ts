@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import type { EffortLevel, Options, Settings } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
 import { isParentClaudeSessionVariable } from "../agents/claude-env.js";
+import { instructionSections, memorySection, type MemoryScenario, type PromptScenario } from "../prompts/index.js";
+import { truncateMemoryIndex } from "./memory.js";
 
 // The environment of a Claude Code CLI, which always starts with the lease's
 // provider.
@@ -100,30 +102,38 @@ export type LaunchOptions = Pick<Options, "cwd" | "settingSources" | "systemProm
   "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable" |
   "tools" | "toolAliases" | "strictMcpConfig"> & { settings?: Settings };
 
-/** A remote index belongs to the launch prefix, even when its text is empty. */
+/** A read-only or remote index belongs to the launch prefix, even when its text is empty. */
 export interface LaunchPrefix {
   options: LaunchOptions;
   memoryPath: string;
   memoryIndex?: string;
+  memoryReadOnly: boolean;
+}
+
+export function claudeSystemPrompt(scenario: Omit<PromptScenario, "cli">) {
+  const append = instructionSections({ ...scenario, cli: "claude" }).join("\n\n");
+  return { type: "preset", preset: "claude_code", append } as const;
 }
 
 /** Applies the memory settings to a fresh launch or a fork of a saved prefix. */
-export function withMemory(options: LaunchOptions, env: Record<string, string>, path: string,
-  readOnly: boolean, remoteIndex?: string): LaunchOptions {
+export function withMemory(options: LaunchOptions, env: Record<string, string>,
+  { path, readOnly, index, onDevice }: Omit<MemoryScenario, "cli">): LaunchOptions {
   for (const name of Object.keys(env)) {
     if (MEMORY_ENV.includes(name.toUpperCase())) delete env[name];
   }
-  if (!path) {
-    env[DISABLE_MEMORY] = "1";
-    return { ...options, settings: { ...options.settings, autoMemoryEnabled: false } };
-  }
-  if (remoteIndex !== undefined) env[MEMORY_INDEX] = remoteIndex;
+  const native = !!path && !readOnly;
+  if (!native) env[DISABLE_MEMORY] = "1";
+  else if (onDevice) env[MEMORY_INDEX] = index;
+
   const prompt = options.systemPrompt;
+  const memory = memorySection({
+    cli: "claude", path, readOnly, onDevice, index: readOnly ? truncateMemoryIndex(index) : "",
+  });
   return {
     ...options,
-    settings: { ...options.settings, autoMemoryEnabled: true, autoMemoryDirectory: path },
-    ...(readOnly && typeof prompt === "object" && !Array.isArray(prompt) && prompt.type === "preset" ? {
-      systemPrompt: { ...prompt, append: `${prompt.append ?? ""}\n\nThe memory directory is read-only for this session.` },
+    settings: { ...options.settings, autoMemoryEnabled: native, ...(native ? { autoMemoryDirectory: path } : {}) },
+    ...(memory && typeof prompt === "object" && !Array.isArray(prompt) && prompt.type === "preset" ? {
+      systemPrompt: { ...prompt, append: [prompt.append, memory].filter(Boolean).join("\n\n") },
     } : {}),
   };
 }

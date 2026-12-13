@@ -14,21 +14,21 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { expect, test, vi, type TestContext } from "vitest";
-import { identityPrompt } from "../../src/agent-tools.js";
+import { identityPrompt } from "../../src/prompts/identity.js";
 import type { AppServerClient } from "../../src/codex/client.js";
 import { mountCodexTools } from "../../src/codex/mcp.js";
 import { CodexProcesses } from "../../src/codex/processes.js";
 import { codexInstructions, permissionSettings } from "../../src/codex/thread.js";
 import { CodexDeviceUnavailable, type CodexTunnel } from "../../src/codex/tunnel.js";
 import { tool } from "../../src/library/tool.js";
-import { agentLibraryPrompt } from "../../src/library/index.js";
+import { agentLibraryPrompt } from "../../src/prompts/library.js";
 import { SessionPool } from "../../src/pool.js";
 import { spawnGuardedStdio } from "../../src/process.js";
 import { CodexSessionRunner, type CodexRunnerDeps } from "../../src/runner/codex.js";
 import { CODEX_ROLLOUT } from "../../src/runner/codex-rollout.js";
 import { EventPublisher } from "../../src/runner/events.js";
 import { SessionInputs } from "../../src/runner/inputs.js";
-import { ledgerPrompt } from "../../src/runner/ledger.js";
+import { ledgerPrompt } from "../../src/prompts/ledger.js";
 import { Semaphore } from "../../src/runner/ops.js";
 import { FakeLink, rejected, reply } from "./fake-link.js";
 import { captureLogger, FakeProcesses, waitFor } from "./harness.js";
@@ -1311,6 +1311,30 @@ test.each([
   expect(permissionSettings(mode)).toEqual({ approvalPolicy, approvalsReviewer });
 });
 
+test("switching from full access to ask changes only the approval entry at the same key", async (t) => {
+  const h = new Harness(t);
+  const lease = h.link.lease;
+  lease.identity!.parentSessionName = "";
+  lease.config!.permissionMode = "full-access";
+  lease.memoryPath = h.root;
+  h.input("first");
+  const runner = await h.start();
+  const first = await h.waitForMethod("turn/start");
+  const questions = first.additionalContext.circus_003.value;
+  expect(questions).toContain("request_user_input");
+  expect(questions).not.toContain("retry the same action unchanged");
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first turn ended");
+  h.link.addInput({ inputId: "ask", kind: InputKind.USER, text: "ask", permissionMode: "ask" });
+  runner.nudge([Reason.INPUT], 0n);
+  const next = await h.waitForMethod("turn/start", 2);
+  expect(next.additionalContext).toEqual({
+    ...first.additionalContext,
+    circus_003: { kind: "application", value: expect.stringContaining("retry the same action unchanged") },
+  });
+  expect(next.additionalContext.circus_003.value.endsWith(questions)).toBe(true);
+});
+
 test("steer saves settings for the next turn and a later input can clear effort and fast", async (t) => {
   const h = new Harness(t);
   const lease = h.link.lease;
@@ -1358,7 +1382,10 @@ test("steer saves settings for the next turn and a later input can clear effort 
     model: "next-model", effort: null, serviceTier: null, approvalPolicy: "never", approvalsReviewer: "user",
     collaborationMode: { mode: "default", settings: { model: "next-model", reasoning_effort: null, developer_instructions: "" } },
   });
-  expect(cleared.additionalContext).toEqual(first.additionalContext);
+  expect(cleared.additionalContext).toEqual({
+    ...first.additionalContext,
+    circus_004: { kind: "application", value: first.additionalContext.circus_004.value.split("\n").at(-1) },
+  });
   expect(updates()).toEqual(["turn/start", "thread/settings/update", "turn/start", "thread/settings/update", "turn/start"]);
 });
 

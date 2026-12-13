@@ -3,8 +3,10 @@ import {
   ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
-import { libraryPrompt } from "../../src/library/index.js";
-import { ledgerNoteMarker, ledgerPrompt, memoryNotePrompt } from "../../src/runner/ledger.js";
+import { libraryPrompt } from "../../src/prompts/library.js";
+import { ledgerNoteMarker, ledgerPrompt } from "../../src/prompts/ledger.js";
+import { memoryNotePrompt } from "../../src/prompts/memory.js";
+import { reply } from "./fake-link.js";
 import { Harness, waitFor, type HarnessOptions } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
 
@@ -69,14 +71,16 @@ describe("ledger snapshot in the system prompt", () => {
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
     expect(h.query.options.systemPrompt).toEqual({
-      type: "preset", preset: "claude_code", append: [ledgerPrompt(LEDGER), memoryNotePrompt, libraryPrompt].join("\n\n"),
+      type: "preset", preset: "claude_code", append: [ledgerPrompt(LEDGER), libraryPrompt].join("\n\n"),
     });
     h.runner.shutdown();
     await h.done;
   });
 
   test("a memory note is ordinary user input and its prefix is explained without a ledger path", async () => {
-    const h = new Harness([text()]);
+    const h = new Harness([text()], { lease: (_, link) => {
+      link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath: "/project/memory" } });
+    } });
     const content = "[circus memory] Your memory changes were merged.";
     h.link.addInput({ inputId: NOTE, text: content, kind: InputKind.NOTE, note: "ledger_merged" });
     h.link.addInput({ inputId: USER, text: "hello" });

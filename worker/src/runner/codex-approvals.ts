@@ -57,11 +57,6 @@ export function fileChangeSubject(changes: FileUpdateChange[]): ApprovalSubject 
     changes.map(({ path }) => path).join("\n"));
 }
 
-export const codexApprovalPrompt = [
-  "In Ask for approval or Auto-review mode, a command, file change, permission request, or tool call that Circus declines has been sent to the user for approval. End your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry the same action unchanged.",
-  "When you use request_user_input, Circus shows your questions to the user in a card. End your turn and wait for the user's answer in the next message.",
-].join("\n");
-
 export class CodexApprovals {
   readonly #native: ApprovalRpc;
   readonly #library: ApprovalRpc;

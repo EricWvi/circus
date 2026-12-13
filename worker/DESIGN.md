@@ -121,9 +121,9 @@ ERROR and an error event. The SDK's own platform packages are never needed.
 
 Each session runs one `query()` on the main thread with: `cwd` the
 `SessionConfig.cwds` entry of `default_device`; `settingSources: ['user',
-'project', 'local']`; the `claude_code` preset system prompt, with a section
-describing the session's ledger snapshot appended when the lease has a
-`ledger_path` (`src/runner/ledger.ts`); the session's
+'project', 'local']`; the `claude_code` preset system prompt, with
+Ledger, Library, remote device, identity and memory sections from
+`src/prompts/` appended when applicable; the session's
 permission mode (`auto` when empty); partial messages; `sessionId`, or
 `resume` once the session has a transcript; the control-plane SessionStore
 with eager flushing; the in-process `circus` MCP server (`mcpServers`, see
@@ -153,6 +153,16 @@ setter slot occupied until the SDK responds. A skipped explicit selection
 becomes unknown so a later input can reapply it. A replacement CLI after an authentication failure starts
 with the latest selections received for that session.
 `persistSession` is left at its default (see below).
+
+Only writable memory enables Claude Code's native auto memory and adds
+the collector note. For agents and read-only snapshots the worker uses
+the same truncated index and read-only instructions as Codex. The worker
+reuses the read-only index across CLI starts and leases while it retains
+the launch prefix for the same Claude session ID, memory path and read-only
+flag. With a matching saved prefix, a keepalive fork reproduces the system
+prompt append byte for byte. A changed path or flag skips the fork with
+`PREFIX_CHANGED`. Without a saved prefix a local fork rebuilds the append,
+rereading any read-only index. A remote fork is skipped and reports `FAILED`.
 
 SDK behaviour the worker relies on, measured with this version against a
 fake Messages API (`test/fixtures/sdk/` holds the recordings its tests

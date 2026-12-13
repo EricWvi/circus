@@ -103,21 +103,41 @@ the cache from `system[2]` on.
 
 ## What circus adds
 
-The worker launches with `systemPrompt: {type: "preset", preset:
-"claude_code", append}` (`#launchOptions` in `worker/src/runner/runner.ts`).
-The append is, in order: the Ledger prompt (writable or read-only version),
-`memoryNotePrompt`, the Library prompt (main session or agent version), the
-device prompt in remote mode, and the identity prompt. An agent's launch adds
-"The memory directory is read-only for this session." (`worker/src/runner/launch.ts`).
+The worker builds both CLIs' prompts in `worker/src/prompts/`. For Claude
+Code it appends Ledger, Library, remote device instructions, identity and
+memory to the `claude_code` preset in that order. It skips absent sections
+and separates the others with blank lines.
 
-Setting `autoMemoryDirectory` also makes the CLI add its own `# Memory`
-section (about 0.7k tokens) and the `MEMORY.md` reminder. That section tells
-the model to write memories directly, even for an agent whose memory is
-read-only.
+Writable memory uses Claude Code's native auto memory with
+`autoMemoryEnabled: true` and `autoMemoryDirectory`. Circus adds only the
+collector note to the append. With read-only memory or no directory, the
+worker disables native auto memory and leaves the directory unset.
 
-Measured cost: circus's append is about 1.8k tokens for a main session.
-Including the CLI's Memory section and the circus tool names, circus adds
-about 2.8k tokens to the first request.
+For the same Claude session ID, memory path and read-only flag, the worker
+reuses the saved read-only index across CLI starts and leases. If the worker
+has no saved launch prefix, a real launch reads the current index locally
+or from the device.
+
+With a matching saved launch prefix, a keepalive fork reproduces circus's
+append byte for byte. A changed memory path or read-only flag skips the
+fork with `PREFIX_CHANGED`. Without a saved prefix a local fork rebuilds
+the append and rereads any read-only index. A remote fork is skipped and
+reports `FAILED`.
+
+Only writable memory gets the collector note. It specifies a flat directory
+with at most 200 UTF-8 files, 64 KiB per file and 2 MiB total. Names must
+match `[A-Za-z0-9._-]+\.md`, fit in 255 bytes and be unique ignoring case.
+
+Agents and sessions with `snapshotPathsReadOnly` share the same read-only
+memory section across both CLIs. Circus names the directory, explains how
+to read and verify memories, prohibits writes and includes the truncated
+`MEMORY.md` index. An empty read-only index or a missing memory path leaves
+out the section. See `worker/test/prompts.test.ts` and the per-scenario
+snapshots in `worker/test/prompts/__snapshots__/`.
+
+On 2026-12-12, before this change, circus's append measured about 1.8k
+tokens for a main session, or about 2.8k tokens including the CLI's Memory
+section and circus tool names. These figures need to be measured again.
 
 ## Load inputs today
 

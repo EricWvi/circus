@@ -10,7 +10,7 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test, type TestContext } from "vitest";
-import { identityPrompt } from "../../src/agent-tools.js";
+import { identityPrompt } from "../../src/prompts/identity.js";
 import { Harness, waitFor, type HarnessOptions } from "./harness.js";
 import { fixture } from "./replay.js";
 import { contextReply, withDeviceContext } from "./remote-fixtures.js";

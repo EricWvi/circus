@@ -17,18 +17,18 @@ import {
   PatchSessionState_BackgroundTaskSchema, ReleaseLease_Reason,
   ModelsReportSchema, ProviderReportSchema, ReportTurn_PersistedSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
-  ReportKeepaliveSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
+  ReportKeepalive_Outcome as KeepaliveOutcome, ReportKeepaliveSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
   type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type SessionState,
   type SessionState_Call, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
-import { agentToolNames, identityPrompt } from "../agent-tools.js";
+import { agentToolNames } from "../agent-tools.js";
 import { issueToolNames } from "../issue-tools.js";
 import type { AgentLink, IssueLink } from "../link/index.js";
 import { LibraryClient } from "../library/client.js";
 import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
 import { mountClaudeTools } from "../library/claude.js";
-import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
+import { LibraryTools } from "../library/index.js";
 import { uploadSubject } from "../library/upload-approval.js";
 import type { Logger } from "../log.js";
 import { makeCliDirectory, type CliProcessesPort } from "../process.js";
@@ -49,10 +49,12 @@ import {
 import {
   BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, isProviderCapacityRejection,
 } from "./ops.js";
-import { isEffortLevel, launchPlan, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
+import { claudeSystemPrompt, isEffortLevel, launchPlan, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
-import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
+import { memoryReadOnly } from "../prompts/index.js";
+import { identityPrompt } from "../prompts/identity.js";
+import { devicePrompt } from "../prompts/device.js";
 import { SessionInputs, inputView } from "./inputs.js";
 import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
@@ -63,9 +65,9 @@ import { TurnReporter, type ReportedTurn } from "./turns.js";
 import { isResult, triage } from "./triage.js";
 import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, isReadOnlyMutation, isReadOnlySubagent, keepaliveDeviceServer,
   nativeDeviceTool, readOnlyAgentMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
-import { memoryIndexText } from "./memory.js";
+import { memoryIndexText, readLocalMemoryIndex } from "./memory.js";
 import { loadDeviceContext, ProjectContextError } from "./project-context.js";
-import { devicePrompt, remoteEnvironment } from "./remote-launch.js";
+import { remoteEnvironment } from "./remote-launch.js";
 import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
 import { expandToolHome, inDirectory, inLocalSnapshot, snapshotDenial, snapshotWritePath, snapshotWriteTools } from "./snapshots.js";
 
@@ -255,7 +257,7 @@ export class SessionRunner {
   readonly #ledgerPath: string;
   readonly #memoryPath: string;
   readonly #snapshotsReadOnly: boolean;
-  readonly #identityPrompt: string;
+  readonly #identity: SessionReply_Lease["identity"];
 
   #cwd: string;
   #localCwd?: string;
@@ -352,11 +354,12 @@ export class SessionRunner {
     this.#ledgerPath = lease.ledgerPath;
     this.#memoryPath = lease.memoryPath;
     this.#snapshotsReadOnly = lease.snapshotPathsReadOnly;
-    this.#identityPrompt = lease.identity ? identityPrompt(lease.identity) : "";
+    this.#identity = lease.identity;
     this.#shutdownGraceMs = deps.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
     this.epoch = lease.epoch;
     this.#log = deps.log;
     this.#claudeSessionId = lease.claudeSessionId;
+    this.#lastLaunch = deps.keepalives?.lastLaunch(this.#claudeSessionId);
     this.#hasTranscript = lease.hasTranscript;
     this.#core = new SessionCore(lease, sessionId, deps, {
       begin: (initial) => this.#begin(initial),
@@ -442,25 +445,21 @@ export class SessionRunner {
         throw error;
       });
       const remote = this.#config?.local === false;
-      const remembered = this.#lastLaunch ?? attempts.lastLaunch(this.#claudeSessionId);
+      const remembered = this.#lastLaunch;
+      const path = reply.memoryPath;
+      const readOnly = this.#memoryReadOnly;
+      if (remembered && (remembered.memoryPath !== path || remembered.memoryReadOnly !== readOnly)) {
+        return { outcome: KeepaliveOutcome.PREFIX_CHANGED, message: "The memory configuration changed." };
+      }
       if (remote && !remembered?.options.toolAliases) throw new Error("No remote CLI launch is available to reproduce the prefix.");
       const launch = remembered?.options ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
       if (!launch.cwd || !launch.pathToClaudeCodeExecutable || !this.#hasTranscript) {
         throw new Error("session has no launch options or transcript");
       }
       const { env } = launchPlan(reply, this.deps.env ?? process.env, launch.cwd);
-      let index: string | undefined;
+      const index = !remembered && readOnly && path ? await this.#localMemoryIndex(path) : remembered?.memoryIndex ?? "";
       if (remote) {
         Object.assign(env, remoteEnvironment);
-        if (reply.memoryPath) {
-          if (remembered?.memoryPath === reply.memoryPath) {
-            index = remembered.memoryIndex;
-          } else {
-            const context = await this.#loadDeviceContext(this.#deviceTools ?? this.#remoteDevice(), reply.memoryPath, signal);
-            if (!context) throw new Error("Could not refresh the device's project context.");
-            index = this.#memoryIndex(context);
-          }
-        }
         if (this.#keepaliveOnly && !this.#remoteCwd) {
           mkdirSync(launch.cwd, { recursive: true, mode: 0o700 });
           this.#remoteCwd = launch.cwd;
@@ -472,7 +471,7 @@ export class SessionRunner {
       return {
         ops, claudeSessionId: this.#claudeSessionId, loadSlots: this.deps.loadSlots,
         options: {
-          ...withMemory(launch, env, reply.memoryPath, this.#snapshotsReadOnly, index), env,
+          ...withMemory(launch, env, { path, readOnly, index, onDevice: remote }), env,
           mcpServers: {
             circus: mountClaudeTools(new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink, undefined,
               this.deps.issueLink ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).definitions),
@@ -719,10 +718,12 @@ export class SessionRunner {
       if (!remote) throw new Error("Device tools are unavailable.");
       this.#remoteCwd ??= makeCliDirectory(remote.root, "remote");
       const device = this.#remoteDevice(state);
-      const context = await this.#loadDeviceContext(device, this.#memoryPath, this.#core.signal);
+      const saved = this.#savedMemoryIndex(this.#memoryPath);
+      // Refresh device instructions on every lease without rereading a saved index.
+      const context = await this.#loadDeviceContext(device, saved === undefined ? this.#memoryPath : "", this.#core.signal);
       if (!context || this.#core.ending) return;
       this.#remotePrompt = devicePrompt(this.#startCwd, context);
-      this.#remoteMemory = { path: this.#memoryPath, index: this.#memoryIndex(context) };
+      this.#remoteMemory = { path: this.#memoryPath, index: saved ?? this.#memoryIndex(context) };
       this.#deviceTools = device;
       this.#remoteTasks = new RemoteTasks(device, remote.link, this.#claudeSessionId, this.#publisher, this.#log,
         this.#core.signal, (error) => this.#core.fatal(error), this.deps.taskOutputIntervalMs ?? TASK_OUTPUT_INTERVAL_MS,
@@ -768,6 +769,26 @@ export class SessionRunner {
         await ops.call({ case: "patchState", value: create(PatchSessionStateSchema, patch) });
       },
       (callId) => this.#returnedCalls.add(callId));
+  }
+
+  get #memoryReadOnly(): boolean {
+    return memoryReadOnly(this.#core.isAgent, this.#snapshotsReadOnly);
+  }
+
+  // Even an empty read-only index is part of the conversation's system prompt.
+  #savedMemoryIndex(path: string): string | undefined {
+    const launch = this.#lastLaunch;
+    return this.#memoryReadOnly && launch?.memoryReadOnly && launch.memoryPath === path ? launch.memoryIndex : undefined;
+  }
+
+  async #localMemoryIndex(path: string): Promise<string> {
+    const warn = (reason: string) => this.#log.warn("could not read project memory index", { session_id: this.sessionId, reason });
+    try {
+      return await readLocalMemoryIndex(path, warn);
+    } catch (error) {
+      warn(String(error).slice(0, 1024));
+      return "";
+    }
   }
 
   #memoryIndex(context: ProjectContextResult): string {
@@ -911,19 +932,20 @@ export class SessionRunner {
     const tools = this.#deviceTools ? await this.deps.remote!.tools(executable) : undefined;
     if (!this.#mayStart()) return undefined;
     const plan = launchPlan(reply, this.deps.env ?? process.env, this.#remoteCwd ?? this.#cwd);
-    let index: string | undefined;
+    let index = this.#savedMemoryIndex(reply.memoryPath);
     if (this.#deviceTools) {
       Object.assign(plan.env, remoteEnvironment);
       if (this.#remoteMemory?.path !== reply.memoryPath) {
-        if (reply.memoryPath) {
+        if (reply.memoryPath && index === undefined) {
           const context = await this.#loadDeviceContext(this.#deviceTools, reply.memoryPath, this.#core.signal);
           if (!context) return undefined;
-          this.#remoteMemory = { path: reply.memoryPath, index: this.#memoryIndex(context) };
-        } else {
-          this.#remoteMemory = { path: "", index: "" };
+          index = this.#memoryIndex(context);
         }
+        this.#remoteMemory = { path: reply.memoryPath, index: index ?? "" };
       }
       if (reply.memoryPath) index = this.#remoteMemory.index;
+    } else if (reply.memoryPath && this.#memoryReadOnly && index === undefined) {
+      index = await this.#localMemoryIndex(reply.memoryPath);
     }
     if (!this.#mayStart()) return undefined;
     if (plan.skipped.length) {
@@ -990,10 +1012,10 @@ export class SessionRunner {
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
     const remotePrompt = this.#remotePrompt;
-    const subagentContext = remotePrompt && this.#core.isAgent ? `${remotePrompt}\n\n${this.#identityPrompt}` : remotePrompt;
+    const subagentContext = remotePrompt && this.#identity?.parentSessionName ? `${remotePrompt}\n\n${identityPrompt(this.#identity)}` : remotePrompt;
     const launch = this.#launchOptions(executable, tools, remotePrompt);
     const options: Options = {
-      ...withMemory(launch, plan.env, reply.memoryPath, this.#snapshotsReadOnly, index),
+      ...withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device }),
       mcpServers: { circus: mountClaudeTools(library.definitions), ...(device ? { device: device.server } : {}) },
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
@@ -1014,7 +1036,7 @@ export class SessionRunner {
       env: plan.env,
     };
     const query = this.deps.query({ prompt, options });
-    this.#lastLaunch = { options: launch, memoryPath: reply.memoryPath, memoryIndex: index };
+    this.#lastLaunch = { options: launch, memoryPath: reply.memoryPath, memoryIndex: index, memoryReadOnly: this.#memoryReadOnly };
     this.deps.keepalives?.rememberLaunch(this.#claudeSessionId, this.#lastLaunch);
     this.#cache.launch(plan.providerId, plan.env.CLAUDE_CODE_PROMPT_CACHE_TTL, options.resume !== undefined);
     const poller = new TaskOutputPoller(
@@ -1044,11 +1066,10 @@ export class SessionRunner {
     return {
       cwd: this.#remoteCwd ?? (this.#cwd || undefined),
       settingSources: tools ? [] : ["user", "project", "local"],
-      systemPrompt: { type: "preset", preset: "claude_code", append: [
-        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath, this.#snapshotsReadOnly) : "", memoryNotePrompt,
-        this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
-        remotePrompt, this.#identityPrompt,
-      ].filter(Boolean).join("\n\n") },
+      systemPrompt: claudeSystemPrompt({
+        agent: this.#core.isAgent, device: remotePrompt, identity: this.#identity,
+        ledger: { path: this.#ledgerPath, readOnly: this.#snapshotsReadOnly },
+      }),
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases, strictMcpConfig: true } : {}),
       allowedTools: [
         ...READ_TOOLS,
