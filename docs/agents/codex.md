@@ -1,0 +1,153 @@
+# Codex: notes for circus
+
+English | [中文](codex.zh.md)
+
+What we have learned about Codex that circus needs in order to keep
+supporting it. Only facts that affect how the worker launches `codex
+app-server`, what ends up in the model's context and whether the prompt cache
+holds belong here; general Codex documentation does not. The Claude Code
+counterpart is [claude-code.md](claude-code.md); upgrade steps are in
+[sdk-upgrade.md](sdk-upgrade.md).
+
+Unless stated otherwise, the facts below were measured on 2026-12-12 with
+Codex 0.172.0 (the binary the worker pins), launched by the worker's real
+`CodexSessionRunner` and `CodexProcesses` against a fake Responses API that
+recorded each request.
+
+## Principle
+
+The same rule as for Claude Code ([claude-code.md](claude-code.md#principle-control-the-loading-not-the-content)):
+circus cannot control the base instructions, the tools or the skills list,
+which change with every Codex release, but it controls the inputs Codex loads
+from, and every app-server that continues the same thread must load from the
+same inputs. Local and remote mode differ only in whether commands run
+through the daemon.
+
+## Request shape
+
+The first request of a turn is one streaming `POST /v1/responses` in the
+"lite" form (header `x-openai-internal-codex-responses-lite: true`): `instructions` is empty and the
+`tools` field is unused. Everything is an ordered `input` array:
+
+1. **developer, `additional_tools`**: namespace `functions` with `exec`,
+   `wait`, `request_user_input`, `request_user_input_async` and
+   `send_message_to_user_async`; namespace `clock` with `sleep`. About 4.9k
+   tokens, almost all of it `exec`.
+2. **developer**: the base instructions ("You are Codex, an agent based on
+   GPT-6…"), about 5.1k tokens.
+3. **developer**: `<skills_instructions>` (the skill roots and the available
+   skills), `<permissions instructions>` (follows circus's permission mode),
+   `<collaboration_mode>`, and `<tools>Deferred tool namespaces: -
+   mcp__circus</tools>`.
+4. **user**: the project instructions (`# AGENTS.md instructions for <cwd>`)
+   and `<environment_context>` (cwd, shell, date, time zone, permissions).
+5. **developer**, one message per circus context entry, each wrapped in a tag
+   named after its key (`<circus_001>`, …, `<circus_memory_001>`). See "What
+   circus adds".
+6. **user**: the turn's input.
+
+`exec` is a code-mode tool: the model writes JavaScript that runs in a V8
+isolate and calls nested tools through a global `tools` object (`apply_patch`,
+`exec_command`, `write_stdin`, `view_image`, the MCP resource tools, the goal
+tools, `clock__curr_time`). The circus MCP server is a deferred namespace, and
+its tools are called as `tools.mcp__circus__agent_create(...)`, so the
+`mcp__circus__…` names in circus's prompts match what the model sees.
+
+Other body fields: `model`, `reasoning.effort` (Codex picks its own default,
+`low` in the capture, when circus sets no effort), `store: false`,
+`parallel_tool_calls: false` and `prompt_cache_key`. Metering data travels in
+HTTP headers (`originator: circus`, `x-codex-turn-metadata` with the sandbox
+mode, model and effort), not in the prompt.
+
+## Prompt caching
+
+`prompt_cache_key` is the thread id, so the cache is partitioned per thread;
+this is why a thread keeps its cache across a change of account (D142). The
+circus entries sit after the environment context and before the turn's
+input, so a change in them misses only from there on. Whether a later turn
+repeats the entries or relies on the earlier ones in the history has not been
+measured; capture two turns before relying on either.
+
+## What circus adds
+
+Circus leaves the base instructions alone and passes its text as
+`turn/start.additionalContext` on every turn (`codexInstructions` in
+`worker/src/runner/codex.ts`), split into entries of at most 4,000 bytes. The
+order is: the Ledger prompt, the Library prompt, the identity prompt, the
+approval prompt (`codexApprovalPrompt`, main sessions only), then the memory
+entries. Codex has no native memory, so circus writes the memory section
+itself: a note about the memory directory (read-only for an agent) and the
+`MEMORY.md` index, truncated to Claude Code's index limits.
+
+Circus's entries are about 1.6k tokens for a main session.
+
+Launch settings that change what the model sees (`worker/src/codex/processes.ts`,
+`worker/src/codex/thread.ts`):
+
+- `agents.enabled=false`, `features.multi_agent=false` and
+  `features.multi_agent_v2=false`: no Codex subagent tools (they would add
+  about 1.6k tokens); circus agents replace them.
+- `features.default_mode_request_user_input` on for main sessions only, so
+  `request_user_input` works outside Plan mode. An agent still gets the tool,
+  described as "only available in Plan mode", and the worker answers its calls
+  with "This agent cannot ask the user".
+- `project_doc_fallback_filenames = ["CLAUDE.md"]`: a project without
+  `AGENTS.md` gets its `CLAUDE.md`, still under the `# AGENTS.md instructions`
+  heading. `@` imports are not expanded.
+- `mcp_servers.circus` with `default_tools_approval_mode = "approve"`.
+- `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` sets the `originator` header.
+
+## Load inputs today
+
+| Input | Local | Remote |
+|---|---|---|
+| `CODEX_HOME` | worker-managed, one per provider under the worker's data directory (`codex/<sha256 of the provider id>`) | the provider's home plus `remote/<device id>`, with an `environments.toml` that points at the device and sets `include_local = false` |
+| Environment | the worker's, minus `OPENAI_*`, `CODEX_*` and the parent Claude session variables | same |
+| `HOME` | the worker's real `HOME` | same |
+| Project instructions | `AGENTS.md`, else `CLAUDE.md`, read by Codex in the project | read by Codex on the device through the exec server |
+
+Because `CODEX_HOME` is not `~/.codex`, the user's `~/.codex/AGENTS.md`,
+`config.toml` and plugins are not loaded.
+
+Known gaps against the principle:
+
+- **User skills come from `HOME`.** Codex reads `$HOME/.agents/skills`; with
+  the real `HOME` a user's skills enter every session (in the measurement 29
+  skills instead of the 4 built-in ones, about +3.6k tokens, including skills
+  synced from claude.ai that Codex cannot use). Changing `HOME` would also
+  change it for the commands the model runs, so this needs a Codex setting,
+  not a different `HOME`.
+- **ChatGPT login is not covered.** The capture used an API key. With a
+  ChatGPT login, plugins and apps (ChatGPT connectors) may add tools or
+  instructions; capture once through a recording proxy with a real ChatGPT
+  provider.
+- **New tools the worker does not handle.** 0.172 added
+  `request_user_input_async` and `send_message_to_user_async` (main session
+  and agents) and the goal tools; `worker/src/codex/protocol` has no types for
+  the async tools, and what happens when the model calls them is unknown.
+
+## Context baseline
+
+Context used by the first request, counted with tiktoken `o200k_base` and
+scaled by 1.036 (a real `codex exec` request reported 3.6 % more than
+`o200k_base` for the same body; the GPT-6 tokenizer was not available):
+
+| Scenario | Tokens |
+|---|---|
+| Main session, empty `HOME` | ≈13.0k |
+| Agent, empty `HOME` | ≈12.1k |
+| Main session with a user's `~/.agents/skills` | ≈16.8k |
+
+By source (main session, `o200k_base`): tools 39 %, base instructions 40 %,
+skills, permissions, collaboration mode and deferred tools 7 %, project
+instructions and environment 2 %, circus's entries 13 %.
+
+## Measuring
+
+Point the app-server at a fake Responses API by appending `-c` overrides to
+the worker's command line: a `model_provider` entry with the fake base URL and
+`requires_openai_auth = false`, logged in with an API key. Everything else
+(the `thread/start` config, the circus MCP mount, `additionalContext`) comes
+from the worker's code. A ChatGPT login cannot be used this way: the worker
+hands the ChatGPT tokens to the `CODEX_HOME` it manages, so `auth.json`
+cannot be copied in.

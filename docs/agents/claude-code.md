@@ -1,0 +1,192 @@
+# Claude Code: notes for circus
+
+English | [中文](claude-code.zh.md)
+
+What we have learned about Claude Code that circus needs in order to keep
+supporting it. Only facts that affect how the worker launches the CLI, what
+ends up in the model's context and whether the prompt cache holds belong
+here; general Claude Code documentation does not. The Codex counterpart is
+[codex.md](codex.md).
+
+Unless stated otherwise, the facts below were measured on 2026-12-12 with
+Claude Code 2.1.330 (Agent SDK 0.3.330), launched by the worker's real
+`SessionRunner` against a fake Messages API that recorded each request.
+
+## Principle: control the loading, not the content
+
+Circus does not control most of what the CLI sends. The system prompt, the
+built-in tools and their descriptions, the skills list and the reminders
+change with every Claude Code release, and differ between credential types
+(see "API key and OAuth" below). Version pinning and the upgrade checks in
+[sdk-upgrade.md](sdk-upgrade.md) make such changes visible; they cannot stop
+them.
+
+What circus does control is the set of inputs the CLI loads from:
+environment variables, `HOME` and `CLAUDE_CONFIG_DIR`, setting sources,
+MCP configuration, hooks, the working directory and its ancestors, and
+circus's own system prompt append. The prompt cache only hits, and keepalive
+only pays off, when two requests share a byte-identical prefix, so the rule
+is: **every CLI process that continues the same conversation must load from
+the same inputs**. That covers the main CLI across restarts and leases, local
+and remote mode (they differ only in whether tools go through the daemon),
+and the keepalive fork. Anything taken from the user's machine (the real
+`~/.claude`, `~/.claude.json`, CLAUDE.md files above the project) is an input
+circus does not control and should not be loaded.
+
+## Request shape
+
+The first request of a session is one `POST /v1/messages?beta=true`
+(streaming). No auxiliary request (title generation and the like) is sent
+before it. In order:
+
+- **`tools`**: the directly loaded tools (13 for a main session: Agent,
+  AskUserQuestion, Bash, Edit, Read, Write, ListAgents, ReportFindings,
+  ScheduleWakeup, Skill, ToolSearch, Workflow and a `defer_loading`
+  placeholder). All other tools, circus MCP tools included, are deferred:
+  only their names reach the context, and the model loads a definition through
+  ToolSearch. Tool definitions are about 58 % of the first request.
+- **`system`**: three text blocks.
+  1. A billing header, `x-anthropic-billing-header: cc_version=…;
+     cc_entrypoint=sdk-ts;`, with no `cache_control`.
+  2. The SDK identity line.
+  3. The main prompt, followed by circus's append (see below).
+- **`messages[0]`** (user): `<system-reminder>` blocks for the project
+  instructions (CLAUDE.md with its `@` imports expanded, and the auto memory
+  `MEMORY.md`), the git status and the attribution rules, then the user's
+  first prompt as is.
+- **`messages[1]`** (role `system`, a mid-conversation system turn):
+  environment (cwd, platform, model), the deferred tool names, the subagent
+  types, the skills list (about 2.3k tokens), permission mode notes and the
+  date.
+
+Other body fields that circus influences: `model`, `output_config.effort`
+(`medium` when circus sets no effort), and `safeguards`, which carries the
+permission mode, cwd, `HOME` and the allow and deny rules (circus's
+`allowedTools` appear there with source `cliArg`).
+
+## Prompt caching
+
+The CLI marks cache breakpoints with `cache_control: {"type": "ephemeral"}`
+on `system[1]`, `system[2]` and `messages[1].content[0]`. A breakpoint caches
+the prefix up to and including its block, in the order `tools`, `system`,
+`messages`; `ephemeral` is the only type and the cache expires unless it is
+read again within its TTL.
+
+- With an OAuth token the breakpoints carry `ttl: "1h"` (and the
+  `extended-cache-ttl-2025-04-11` beta). With an API key there is no `ttl`,
+  which means 5 minutes. Keepalive intervals have to follow the TTL actually
+  sent.
+- Because `tools` come first, any difference in the directly loaded tools
+  (for example an MCP server whose tools are not deferred) misses the whole
+  cache. A difference in deferred tool names, skills or environment misses
+  from `messages[1]` on.
+- Circus's append is part of `system[2]` and is fixed for the life of a CLI
+  process; changing it misses everything after `system[1]`.
+
+The CLI's main prompt says "The system may send updates, reminders, or
+modifications to rules via mid-conversation system turns." Such a turn is a
+`role: "system"` message inside `messages`, not the top-level `system`
+field. The API only accepts it after a user message, as the last message or
+followed by an assistant turn, so it is always appended at the current end
+of the conversation and every byte before it stays the same: the cache still
+hits, and from the next request on the new message is part of the prefix.
+`messages[1]` of the first request is such a turn. We captured only the
+first request; that later changes (newly loaded deferred tools, environment
+updates) arrive as new system turns instead of edits to `messages[1]`
+follows from this rule but was not measured.
+
+For circus this means: anything circus wants to change in the model's
+instructions during a session (for example the approval notes after a
+permission mode change) has to be appended as a new message, the way Codex
+receives `additionalContext`, never by editing `system[2]`, which would miss
+the cache from `system[2]` on.
+
+## What circus adds
+
+The worker launches with `systemPrompt: {type: "preset", preset:
+"claude_code", append}` (`#launchOptions` in `worker/src/runner/runner.ts`).
+The append is, in order: the Ledger prompt (writable or read-only version),
+`memoryNotePrompt`, the Library prompt (main session or agent version), the
+device prompt in remote mode, and the identity prompt. An agent's launch adds
+"The memory directory is read-only for this session." (`worker/src/runner/launch.ts`).
+
+Setting `autoMemoryDirectory` also makes the CLI add its own `# Memory`
+section (about 0.7k tokens) and the `MEMORY.md` reminder. That section tells
+the model to write memories directly, even for an agent whose memory is
+read-only.
+
+Measured cost: circus's append is about 1.8k tokens for a main session.
+Including the CLI's Memory section and the circus tool names, circus adds
+about 2.8k tokens to the first request.
+
+## Load inputs today
+
+| Input | Local main CLI | Remote main CLI | Keepalive fork |
+|---|---|---|---|
+| `settingSources` | `user`, `project`, `local` | none | same as the main CLI |
+| `strictMcpConfig` | off: `~/.claude.json` and project `.mcp.json` servers load | on | on |
+| Hooks | run | run | `disableAllHooks: true` |
+| Tool list | CLI preset | fixed list from the preset probe | same as the main CLI |
+| Working directory | the project | a private directory (`makeCliDirectory`) | same as the main CLI |
+| `HOME`, `CLAUDE_CONFIG_DIR` | the worker's real `HOME`, no `CLAUDE_CONFIG_DIR` | the worker's real `HOME`, no `CLAUDE_CONFIG_DIR` | same as the main CLI |
+
+Known gaps against the principle above:
+
+- **Local mode loads the user's environment.** With the `user` setting
+  source and the real `HOME`, the user's `~/.claude/CLAUDE.md`, skills,
+  plugins, settings and MCP servers enter the context (a user configuration
+  added about 1k tokens in the measurement). The CLI also walks up from the
+  working directory and loads every ancestor `CLAUDE.md` and
+  `.claude/CLAUDE.md`; a project under `/home/<user>/…` therefore picks up
+  `/home/<user>/.claude/CLAUDE.md` as "project instructions" even with an
+  isolated `HOME`.
+- **The local keepalive fork does not load what the main CLI loads.** It adds
+  `strictMcpConfig` and `disableAllHooks` (`worker/src/runner/keepalive.ts`).
+  When the main CLI has user or project MCP servers, or a SessionStart hook
+  injects text, the fork's prefix differs and the keepalive writes a cache
+  entry nobody reads. The fork also rereads CLAUDE.md, skills, plugins and
+  settings when it starts, so a file changed since the main CLI started has
+  the same effect.
+- **claude.ai connectors are not disabled explicitly.** The worker sets
+  neither `ENABLE_CLAUDEAI_MCP_SERVERS=false` nor `disableClaudeAiConnectors`.
+  Providers use a long-lived OAuth token (`CLAUDE_CODE_OAUTH_TOKEN`), which
+  does not load connectors, so this only matters if a provider ever uses
+  claude.ai login credentials.
+
+## Context baseline
+
+Context used by the first request (input plus cache creation plus cache read,
+real API, OAuth, 2.1.330):
+
+| Scenario | Tokens |
+|---|---|
+| Main session, empty `HOME` | 19,355 |
+| Agent, empty `HOME` | 16,659 |
+| Main session with a user's `~/.claude` configuration | 20,408 |
+
+The `used_tokens` of the worker's `KIND_CONTEXT` event matched these numbers.
+An agent uses about 2.7k fewer tokens, mostly because it has no
+AskUserQuestion tool (about 1.5k) and shorter Ledger, Library and identity
+prompts. The `count_tokens` endpoint reports about 2.2k more than the real
+request for the same body, so use it only for relative sizes.
+
+## API key and OAuth
+
+The same launch produces different requests depending on the credential:
+
+- OAuth adds the `oauth-2025-04-20` and `extended-cache-ttl-2025-04-11`
+  betas and the 1-hour TTL on the cache breakpoints.
+- OAuth adds the RemoteTrigger deferred tool and the `schedule` skill.
+- ScheduleWakeup's description is written for a 5-minute cache with an API
+  key and for a 1-hour cache with OAuth.
+
+Compare captures of the same credential type when checking an upgrade.
+
+## Measuring
+
+Without the user's proxy variables (`HTTPS_PROXY` and the like) in the CLI's
+environment, real API requests from this network fail with 403
+`network_edge_blocked`; the production worker inherits them from its
+environment. A capture against a fake Messages API needs no credentials or
+proxy: point `ANTHROPIC_BASE_URL` at it and answer every request with a short
+text reply.

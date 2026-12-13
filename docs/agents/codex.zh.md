@@ -1,0 +1,77 @@
+# Codex：circus 笔记
+
+[English](codex.md) | 中文
+
+这里记录我们对 Codex 的了解中，circus 持续支持它需要用到的部分。只收会影响三件事的事实：worker 怎样启动 `codex app-server`、什么内容进入模型的上下文、提示缓存能不能命中。一般性的 Codex 文档不放在这里。Claude Code 的对应笔记是 [claude-code.zh.md](claude-code.zh.md)，升级步骤见 [sdk-upgrade.zh.md](sdk-upgrade.zh.md)。
+
+除非另有说明，下面的事实都是 2026-12-12 测得的：Codex 0.172.0（worker 锁定的二进制），由 worker 真实的 `CodexSessionRunner` 和 `CodexProcesses` 启动，对着一个记录每个请求的假 Responses API。
+
+## 原则
+
+和 Claude Code 相同（见 [claude-code.zh.md](claude-code.zh.md#原则控制加载环节而不是内容)）：基础指令、工具和 skills 列表每个 Codex 版本都会变，circus 控制不了；circus 能控制的是 Codex 从哪些输入加载。继续同一个 thread 的每个 app-server 都必须从相同的输入加载。本机模式和远程模式只差命令是否经 daemon 执行。
+
+## 请求结构
+
+一个回合的第一个请求是一次流式的 `POST /v1/responses`，用的是 "lite" 形态（请求头 `x-openai-internal-codex-responses-lite: true`）：`instructions` 为空，`tools` 字段不用。所有内容按顺序放在 `input` 数组里：
+
+1. **developer，`additional_tools`**：命名空间 `functions` 有 `exec`、`wait`、`request_user_input`、`request_user_input_async`、`send_message_to_user_async`；命名空间 `clock` 有 `sleep`。约 4.9k token，几乎都是 `exec`。
+2. **developer**：基础指令（"You are Codex, an agent based on GPT-6…"），约 5.1k token。
+3. **developer**：`<skills_instructions>`（skill 根目录和可用的 skills）、`<permissions instructions>`（随 circus 的权限档变化）、`<collaboration_mode>`，以及 `<tools>Deferred tool namespaces: - mcp__circus</tools>`。
+4. **user**：项目指令（`# AGENTS.md instructions for <cwd>`）和 `<environment_context>`（cwd、shell、日期、时区、权限）。
+5. **developer**：circus 的每个上下文条目各占一条消息，用以条目 key 命名的标签包住（`<circus_001>`、…、`<circus_memory_001>`），见"circus 追加的内容"。
+6. **user**：本回合的输入。
+
+`exec` 是代码模式工具：模型写 JavaScript，在 V8 隔离环境里运行，通过全局 `tools` 对象调用嵌套工具（`apply_patch`、`exec_command`、`write_stdin`、`view_image`、MCP 资源工具、goal 工具、`clock__curr_time`）。circus MCP 服务是一个延迟加载的命名空间，工具以 `tools.mcp__circus__agent_create(...)` 的形式调用，所以 circus 提示词里的 `mcp__circus__…` 名字和模型看到的一致。
+
+其他字段：`model`、`reasoning.effort`（circus 不设 effort 时由 Codex 自己选默认值，抓包里是 `low`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
+
+## 提示缓存
+
+`prompt_cache_key` 等于 thread id，缓存按 thread 分区；所以一个 thread 换账号后仍能命中缓存（D142）。circus 的条目在环境上下文之后、本回合输入之前，改动它们只会让从这里往后的部分失效。后续回合是重复发送这些条目，还是依赖历史里已有的那份，没有测过；依赖其中任何一种之前，先抓两个回合的请求对比。
+
+## circus 追加的内容
+
+circus 不动基础指令，每个回合都把自己的文字作为 `turn/start.additionalContext` 发出（`worker/src/runner/codex.ts` 的 `codexInstructions`），按每条最多 4,000 字节切分。顺序是：Ledger 提示、Library 提示、身份提示、审批提示（`codexApprovalPrompt`，只有主会话有），最后是记忆条目。Codex 没有原生记忆，记忆段由 circus 自己写：一段记忆目录说明（agent 是只读版）和 `MEMORY.md` 索引，按 Claude Code 的索引上限截断。
+
+主会话里 circus 的条目约 1.6k token。
+
+会改变模型所见内容的启动设置（`worker/src/codex/processes.ts`、`worker/src/codex/thread.ts`）：
+
+- `agents.enabled=false`、`features.multi_agent=false`、`features.multi_agent_v2=false`：没有 Codex 的子 agent 工具（否则约多 1.6k token），由 circus agent 代替。
+- `features.default_mode_request_user_input` 只对主会话打开，这样 `request_user_input` 在 Plan 模式之外也能用。agent 仍然拿到这个工具，描述是 "only available in Plan mode"，worker 对它的调用回复 "This agent cannot ask the user"。
+- `project_doc_fallback_filenames = ["CLAUDE.md"]`：项目没有 `AGENTS.md` 时读 `CLAUDE.md`，标题仍是 `# AGENTS.md instructions`。`@` 引用不展开。
+- `mcp_servers.circus` 设 `default_tools_approval_mode = "approve"`。
+- `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` 设定 `originator` 请求头。
+
+## 当前的加载来源
+
+| 输入 | 本机 | 远程 |
+|---|---|---|
+| `CODEX_HOME` | 由 worker 管理，每个提供方一个，在 worker 数据目录下（`codex/<提供方 id 的 sha256>`） | 提供方的目录加 `remote/<设备 id>`，里面的 `environments.toml` 指向设备，并设 `include_local = false` |
+| 环境变量 | worker 的环境，去掉 `OPENAI_*`、`CODEX_*` 和父级 Claude 会话的变量 | 同左 |
+| `HOME` | worker 真实的 `HOME` | 同左 |
+| 项目指令 | 项目里的 `AGENTS.md`，没有则 `CLAUDE.md`，由 Codex 读取 | 由 Codex 经 exec server 在设备上读取 |
+
+因为 `CODEX_HOME` 不是 `~/.codex`，用户的 `~/.codex/AGENTS.md`、`config.toml` 和 plugins 不会加载。
+
+和原则不符的已知问题：
+
+- **用户 skills 来自 `HOME`。** Codex 读 `$HOME/.agents/skills`；用真实 `HOME` 时，用户的 skills 会进入每个会话（实测从 4 个内置 skills 变成 29 个，约 +3.6k token，其中有从 claude.ai 同步来、Codex 用不上的 skills）。改 `HOME` 也会改变模型所执行命令的 `HOME`，所以要靠 Codex 的设置解决，不能换 `HOME`。
+- **没覆盖 ChatGPT 登录。** 抓包用的是 API key。ChatGPT 登录下，plugins 和 apps（ChatGPT connectors）可能会加工具或指令；要用真实的 ChatGPT 提供方，经记录请求的代理抓一次。
+- **worker 没处理的新工具。** 0.172 新增了 `request_user_input_async`、`send_message_to_user_async`（主会话和 agent 都有）和 goal 工具；`worker/src/codex/protocol` 里没有异步工具的类型，模型调用它们会发生什么还不清楚。
+
+## 上下文基准
+
+第一个请求用掉的上下文，用 tiktoken `o200k_base` 计数，再乘 1.036（同一请求体，真实的 `codex exec` 请求报的数比 `o200k_base` 多 3.6%；没有 GPT-6 的 tokenizer）：
+
+| 场景 | token |
+|---|---|
+| 主会话，空 `HOME` | ≈13.0k |
+| agent，空 `HOME` | ≈12.1k |
+| 主会话，带用户的 `~/.agents/skills` | ≈16.8k |
+
+按来源（主会话，`o200k_base`）：工具 39%，基础指令 40%，skills、权限、协作模式和延迟工具 7%，项目指令和环境 2%，circus 的条目 13%。
+
+## 测量
+
+在 worker 的 app-server 命令行后追加 `-c` 覆盖，让它连到假 Responses API：一个带假 base URL、`requires_openai_auth = false` 的 `model_provider`，用 API key 登录。其余部分（`thread/start` 的配置、circus MCP 挂载、`additionalContext`）都来自 worker 的代码。ChatGPT 登录不能这样测：worker 把 ChatGPT token 交给它管理的 `CODEX_HOME`，不能拷入 `auth.json`。
