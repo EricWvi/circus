@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/EricWvi/circus/internal/ledger"
 	"github.com/EricWvi/circus/internal/ledger/snapshot"
 	"github.com/EricWvi/circus/internal/memoryfmt"
+	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/google/uuid"
 )
@@ -170,7 +170,7 @@ func (m *Manager) update(ctx context.Context, sessionID string, kind store.Repos
 }
 
 // submitNote gives the agent n in tx. A deferred note at the bound of
-// the session's held notes first folds them into one (foldedText), so
+// the session's held notes first folds them into one, so
 // none is dropped without a word.
 func (m *Manager) submitNote(ctx context.Context, tx store.Ops, snapshot store.SessionLedger, n *note) (bool, error) {
 	input := func(category, text string) (store.Input, error) {
@@ -207,14 +207,14 @@ func (m *Manager) submitNote(ctx context.Context, tx store.Ops, snapshot store.S
 		return tx.RecordSnapshotNote(ctx, in, snapshot.Kind, changes, ids)
 	}
 	if n.deferred {
-		text := foldedText(snapshot.Path)
+		text := prompts.LedgerFolded(snapshot.Path)
 		if snapshot.Kind == store.MemoryKind {
-			text = memoryNoteMarker + "Earlier snapshot updates had too many notes to keep. Re-read your memory and any other session snapshots you use."
+			text = prompts.MemoryFolded
 		} else if m.cfg.Memory != nil {
 			_, err := tx.GetSessionLedger(ctx, snapshot.SessionID, store.MemoryKind)
 			switch {
 			case err == nil:
-				text = noteMarker + "Earlier snapshot updates had too many notes to keep. Re-read the Ledger and memory snapshots available to this session before using their contents."
+				text = prompts.LedgerAndMemoryFolded
 			case !errors.Is(err, store.ErrNotFound):
 				return false, err
 			}
@@ -251,7 +251,7 @@ func problemsNote(ctx context.Context, tx store.Ops, l *store.SessionLedger, all
 	if l.Kind == store.MemoryKind {
 		prev := l.NotedHash
 		l.NotedHash = hash
-		return &note{category: noteProblems, text: memoryProblemsText(l.Path, all),
+		return &note{category: noteProblems, text: problemsText(l.Kind, l.Path, all),
 			deferred: true, refused: func(x *store.SessionLedger) { x.NotedHash = prev }}, nil
 	}
 	n, err := tx.CountNotesSinceUserInput(ctx, l.SessionID)
@@ -260,7 +260,7 @@ func problemsNote(ctx context.Context, tx store.Ops, l *store.SessionLedger, all
 	}
 	prev := l.NotedHash
 	l.NotedHash = hash
-	return &note{category: noteProblems, text: problemsText(l.Path, all), refused: func(x *store.SessionLedger) { x.NotedHash = prev }}, nil
+	return &note{category: noteProblems, text: problemsText(l.Kind, l.Path, all), refused: func(x *store.SessionLedger) { x.NotedHash = prev }}, nil
 }
 
 // publish announces a change of the session's snapshot to its watchers.
@@ -309,18 +309,13 @@ func (m *Manager) later(ctx context.Context, sessionID string, kind store.Reposi
 			return true, nil, nil
 		}
 		l.CollectionCurrent = false
-		message := "Circus could not bring the snapshot up to date with the main line. Circus will retry later. Diagnostic quoted as data. " +
-			strconv.QuoteToGraphic(clipText(cmpErr(cause, errCollectFailed).Error(), 512))
+		message := prompts.SnapshotSyncFailed(clipText(cmpErr(cause, errCollectFailed).Error(), 512))
 		l.Problems = []store.LedgerProblem{{Message: clipText(message, store.MaxSessionLedgerMessageBytes)}}
 		l.ProblemCount = uint32(len(l.Problems))
 		if l.Attempts != maxDeviceFailures {
 			return true, nil, nil
 		}
-		marker := noteMarker
-		if kind == store.MemoryKind {
-			marker = memoryNoteMarker
-		}
-		return true, &note{category: noteProblems, text: marker + message, deferred: true, syncFailure: true}, nil
+		return true, &note{category: noteProblems, text: noteMarker(kind) + message, deferred: true, syncFailure: true}, nil
 	})
 	if err != nil {
 		m.logError("schedule retry", sessionID, err)
@@ -567,9 +562,9 @@ func (m *Manager) reset(ctx context.Context, l store.SessionLedger) {
 		if x.Pending != store.SessionLedgerReset || x.PendingChangeset != l.PendingChangeset {
 			return false, nil, nil
 		}
-		n := &note{category: noteDiscarded, text: discardedText(x.Path, x.PendingChangeset, x.PendingReason), deferred: true}
+		n := &note{category: noteDiscarded, text: prompts.LedgerDiscarded(x.Path, x.PendingChangeset, x.PendingReason), deferred: true}
 		if x.Kind == store.MemoryKind {
-			n.text = memoryDiscardedText(x.Path, x.PendingChangeset, x.PendingReason)
+			n.text = prompts.MemoryDiscarded(x.Path, x.PendingChangeset, x.PendingReason)
 		}
 		x.BaseCommit, x.Known, x.Problems, x.Warnings, x.ChangeCount, x.ProblemCount = x.ViewCommit, nil, nil, nil, 0, 0
 		x.Pending, x.PendingChangeset, x.PendingReason, x.NotedHash, x.Attempts, x.RetryAt = "", "", "", "", 0, 0

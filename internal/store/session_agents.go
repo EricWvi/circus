@@ -3,9 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
-	"unicode/utf8"
 )
 
 const (
@@ -75,41 +72,6 @@ type TeamBusyAgent struct {
 	Preparing    bool
 	IssueNumbers []uint64
 	MoreIssues   uint32
-}
-
-// AgentNoteResult bounds result text before it is put in a notification.
-func AgentNoteResult(result string) string {
-	const resultLimit = 8 << 10
-	result = strings.ToValidUTF8(result, "�")
-	if len(result) > resultLimit {
-		cut := resultLimit
-		for !utf8.RuneStart(result[cut]) {
-			cut--
-		}
-		result = fmt.Sprintf("%s\n[truncated: %d more bytes; session_read shows the whole turn]", result[:cut], len(result)-cut)
-	}
-	return result
-}
-
-// AgentNote formats a turn or setup outcome for the main session.
-func AgentNote(name, status, result string, fast *FastState) string {
-	var mode string
-	if fast != nil {
-		switch fast.State {
-		case FastOff:
-			mode = "off"
-		case FastCooldown:
-			mode = "cooldown"
-		}
-	}
-	var line string
-	if mode != "" {
-		if fast.Reason != "" {
-			mode += " (" + fast.Reason + ")"
-		}
-		line = "<fast>" + mode + "</fast>\n"
-	}
-	return fmt.Sprintf("<agent-notification>\n<name>%s</name>\n<status>%s</status>\n%s<result>%s</result>\n</agent-notification>", name, status, line, result)
 }
 
 const WorktreeSessionPrefix = "worktree-"

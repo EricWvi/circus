@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -968,8 +969,7 @@ func (o *ops) noteCodexEnvironmentLost(ctx context.Context, session string, turn
 		SELECT ?1, session_id, ?1, 'note', ?2, 'normal', 'pending', ?3, ?4, 1 FROM sessions
 		WHERE session_id = ?5 AND state <> 'read_only' AND deleting = 0
 		AND NOT EXISTS (SELECT 1 FROM session_inputs WHERE session_id = ?5 AND note = ?4 AND state <> 'persisted')`,
-		id, "[circus codex] The execution device disconnected. Commands from the interrupted turn may not have completed.",
-		at, note, session)
+		id, prompts.CodexEnvironmentLost, at, note, session)
 	return err
 }
 

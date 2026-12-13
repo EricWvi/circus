@@ -436,6 +436,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/workerclient/` | Single authenticated worker connection used by `circus call` |
 | `internal/wire/` | Bounded protobuf transport over authenticated binary WebSocket, its scheduling table and the raw Hello handshake |
 | `internal/wire/wiretest/` | Bounded in-memory duplex Conn with directional faults |
+| `internal/prompts/` | Texts the control plane writes for the model: notes, notifications and answers, with golden files |
 | `internal/store/` | Control-plane domain types and the Store interface |
 | `internal/store/sqlite/` | SQLite store backend (WAL, synchronous=FULL, embedded migrations) |
 | `internal/store/sqlite/sqlitetest/` | Fresh migrated SQLite databases for tests |

@@ -19,6 +19,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/questions"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/ledger"
+	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/google/uuid"
 )
@@ -1018,9 +1019,9 @@ func (s *Service) ListApprovals(ctx context.Context, req *connect.Request[circus
 // approved call.
 func approvalText(kind store.AgentKind, a store.Approval, device string) string {
 	if kind == store.AgentCodex && device == "" {
-		return fmt.Sprintf("The user approved this %s call once: %s\nRetry it now.", a.Tool, a.Display)
+		return prompts.ApprovalRetry(a.Tool, a.Display)
 	}
-	return fmt.Sprintf("The user approved this %s call on device %q once: %s\nRetry it now.", a.Tool, device, a.Display)
+	return prompts.ApprovalRetryOnDevice(a.Tool, device, a.Display)
 }
 
 func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circusv1.ResolveApprovalRequest]) (*connect.Response[circusv1.ResolveApprovalResponse], error) {

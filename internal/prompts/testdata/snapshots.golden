@@ -1,0 +1,142 @@
+=== SnapshotSyncFailed ===
+Circus could not bring the snapshot up to date with the main line. Circus will retry later. Diagnostic quoted as data. "rebase: exit status 1\n"
+
+=== LedgerSnapshotChanged ===
+[circus ledger] The snapshot at /snap/ledger changed (2 entries).
+- added D1 Alpha (main, fix-login)
+- modified D2 Beta
+
+Re-read affected files before relying on them. The index already loaded in context has not been refreshed.
+
+=== LedgerSnapshotChanged/dropped ===
+[circus ledger] The snapshot at /snap/ledger changed (6 entries).
+- added D1 Alpha (main, fix-login)
+- modified D2 Beta
+… 4 more files changed.
+
+Re-read the whole snapshot. The index already loaded in context has not been refreshed.
+
+=== LedgerSnapshotChanged/byte bound ===
+[circus ledger] The snapshot at /snap/ledger changed (2 entries).
+… 2 more files changed.
+
+Re-read affected files before relying on them. The index already loaded in context has not been refreshed.
+
+=== MemorySnapshotChanged ===
+[circus memory] The snapshot at /snap/memory changed (1 entries).
+- modified topic.md (main)
+
+Re-read affected files before relying on them. The index already loaded in context has not been refreshed.
+
+=== MemorySnapshotChanged/MEMORY.md ===
+[circus memory] The snapshot at /snap/memory changed (2 entries).
+- modified topic.md (main)
+- modified MEMORY.md
+
+Re-read affected files, including MEMORY.md. The index already loaded in context has not been refreshed.
+
+=== MemorySnapshotChanged/past the bound ===
+[circus memory] The snapshot at /snap/memory changed (103 entries).
+- added t0.md
+- added t1.md
+- added t2.md
+- added t3.md
+- added t4.md
+- added t5.md
+- added t6.md
+- added t7.md
+- added t8.md
+- added t9.md
+- added t10.md
+- added t11.md
+- added t12.md
+- added t13.md
+- added t14.md
+- added t15.md
+- added t16.md
+- added t17.md
+- added t18.md
+- added t19.md
+- added t20.md
+- added t21.md
+- added t22.md
+- added t23.md
+- added t24.md
+- added t25.md
+- added t26.md
+- added t27.md
+- added t28.md
+- added t29.md
+- added t30.md
+- added t31.md
+- added t32.md
+- added t33.md
+- added t34.md
+- added t35.md
+- added t36.md
+- added t37.md
+- added t38.md
+- added t39.md
+- added t40.md
+- added t41.md
+- added t42.md
+- added t43.md
+- added t44.md
+- added t45.md
+- added t46.md
+- added t47.md
+- added t48.md
+- added t49.md
+- added t50.md
+- added t51.md
+- added t52.md
+- added t53.md
+- added t54.md
+- added t55.md
+- added t56.md
+- added t57.md
+- added t58.md
+- added t59.md
+- added t60.md
+- added t61.md
+- added t62.md
+- added t63.md
+- added t64.md
+- added t65.md
+- added t66.md
+- added t67.md
+- added t68.md
+- added t69.md
+- added t70.md
+- added t71.md
+- added t72.md
+- added t73.md
+- added t74.md
+- added t75.md
+- added t76.md
+- added t77.md
+- added t78.md
+- added t79.md
+- added t80.md
+- added t81.md
+- added t82.md
+- added t83.md
+- added t84.md
+- added t85.md
+- added t86.md
+- added t87.md
+- added t88.md
+- added t89.md
+- added t90.md
+- added t91.md
+- added t92.md
+- added t93.md
+- added t94.md
+- added t95.md
+- added t96.md
+- added t97.md
+- added t98.md
+- added t99.md
+… 3 more files changed.
+
+Re-read affected files before relying on them. The index already loaded in context has not been refreshed.

@@ -226,6 +226,7 @@ Claude Code worker 在每次请求后报告主线程的提示缓存（年龄、T
 | `internal/workerclient/` | `circus call` 使用的单个已认证 worker 连接 |
 | `internal/wire/` | 已认证二进制 WebSocket 上的有界 protobuf 传输、其调度表和原始 Hello 握手 |
 | `internal/wire/wiretest/` | 带方向性故障的有界内存双工 Conn |
+| `internal/prompts/` | 控制面写给模型的文本：提醒、通知和回答，附 golden 文件 |
 | `internal/store/` | 控制面领域类型和 Store 接口 |
 | `internal/store/sqlite/` | SQLite 存储后端（WAL、synchronous=FULL、内嵌迁移） |
 | `internal/store/sqlite/sqlitetest/` | 用于测试的全新已迁移 SQLite 数据库 |

@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -78,8 +78,6 @@ func (a *AgentService) queueReason(state store.SessionState, id string) pb.Queue
 	return pb.QueueReason_QUEUE_REASON_UNSPECIFIED
 }
 
-var peerUserEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-
 func (a *AgentService) sendPeer(ctx context.Context, tx store.Ops, caller store.Session, req *pb.AgentRequest_SendPeer, now int64) (*pb.AgentReply, string, bool, error) {
 	target, err := tx.GetProjectNamedSession(ctx, caller.ProjectID, req.GetName(), now)
 	missing := agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("no other main session named %s in this project", req.GetName())}
@@ -103,10 +101,7 @@ func (a *AgentService) sendPeer(ctx context.Context, tx store.Ops, caller store.
 	if err != nil {
 		return nil, "", false, err
 	}
-	text := fmt.Sprintf("<peer-notification>\n<name>%s</name>\n<user>%s</user>\n"+
-		"This is from another main session talking with its own user, not yours.\n"+
-		"<message>%s</message>\n</peer-notification>", caller.Name, peerUserEscaper.Replace(user.DisplayName), req.GetText())
-	in, err := agentInput(target.ID, text, false, now)
+	in, err := agentInput(target.ID, prompts.PeerNotification(caller.Name, user.DisplayName, req.GetText()), false, now)
 	if err != nil {
 		return nil, "", false, err
 	}

@@ -3,7 +3,7 @@
 // decision ledger. The control plane collects the directory's changes after
 // each turn and validates them (proto/circus/v1/ledger.proto, "Files").
 
-/** Starts the text of every ledger note (internal/controlplane/ledgersnaps/notes.go). */
+/** Starts the text of every ledger note (internal/prompts/snapshots.go). */
 export const ledgerNoteMarker = "[circus ledger]";
 
 /**

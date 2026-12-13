@@ -1,0 +1,7 @@
+=== PeerNotification ===
+<peer-notification>
+<name>planner</name>
+<user>Ada &lt;ada&gt; &amp; co</user>
+This is from another main session talking with its own user, not yours.
+<message>Can you look at <this>?</message>
+</peer-notification>

@@ -1,0 +1,5 @@
+=== QuestionAnswers ===
+The user answered your questions: "Which color?"="Blue, Green", "Say \"why\""="Other, because <b>\n". Continue with these answers in mind.
+
+=== QuestionAnswers/with IDs ===
+The user answered your questions: "Which color?" (id "color")="Blue, Green", "Say \"why\"" (id "why")="Other, because <b>\n". Continue with these answers in mind.

@@ -1,0 +1,7 @@
+=== ApprovalRetry ===
+The user approved this shell call once: git push
+Retry it now.
+
+=== ApprovalRetryOnDevice ===
+The user approved this Bash call on device "laptop" once: rm -rf build
+Retry it now.

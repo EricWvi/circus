@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/google/uuid"
 )
@@ -276,7 +277,7 @@ func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result
 	}
 	id := agentNoteID(agent.ID, turn)
 	submitted, err := o.submitInput(ctx, store.Input{InputID: id, ClientMsgID: id, SessionID: parent.ID, CreatedAt: at,
-		Kind: store.InputNote, Note: "agent_stopped", Text: store.AgentNote(agent.Name, status, result, fast),
+		Kind: store.InputNote, Note: "agent_stopped", Text: agentNotification(agent.Name, status, result, fast),
 		Priority: store.InputNormal})
 	if err != nil || !submitted.Created {
 		return false, err
@@ -284,7 +285,20 @@ func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result
 	return parent.ArchivedAt == 0, o.foldAgentNotes(ctx, parent.ID, id)
 }
 
-const agentNoteSummary = "Older agent notifications were dropped:\n"
+// agentNotification is the agent_stopped note of a turn or setup outcome.
+func agentNotification(name, status, result string, fast *store.FastState) string {
+	var mode, reason string
+	if fast != nil {
+		switch fast.State {
+		case store.FastOff:
+			mode = prompts.FastModeOff
+		case store.FastCooldown:
+			mode = prompts.FastModeCooldown
+		}
+		reason = fast.Reason
+	}
+	return prompts.AgentNotification(name, status, result, mode, reason)
+}
 
 func (o *ops) foldAgentNotes(ctx context.Context, parentID, newID string) error {
 	var excess int
@@ -299,7 +313,7 @@ func (o *ops) foldAgentNotes(ctx context.Context, parentID, newID string) error 
 	rows, err := o.q.QueryContext(ctx, `SELECT input_id, text FROM session_inputs
 		WHERE session_id = ? AND note = 'agent_stopped' AND state = 'pending' AND input_id <> ?
 		ORDER BY (substr(text, 1, ?) = ?) DESC, created_at, input_id LIMIT ?`,
-		parentID, newID, len(agentNoteSummary), agentNoteSummary, excess+1)
+		parentID, newID, len(prompts.AgentsDroppedPrefix), prompts.AgentsDroppedPrefix, excess+1)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -313,21 +327,18 @@ func (o *ops) foldAgentNotes(ctx context.Context, parentID, newID string) error 
 	}
 	var lines []string
 	for _, n := range notes {
-		if summary, ok := strings.CutPrefix(n.text, agentNoteSummary); ok {
+		if summary, ok := strings.CutPrefix(n.text, prompts.AgentsDroppedPrefix); ok {
 			lines = append(lines, strings.Split(strings.TrimSuffix(summary, "\n"), "\n")...)
 		} else {
-			_, tags, _ := strings.Cut(n.text, "<name>")
-			name, tags, _ := strings.Cut(tags, "</name>\n<status>")
-			outcome, _, _ := strings.Cut(tags, "</status>")
-			lines = append(lines, name+": "+outcome)
+			lines = append(lines, prompts.AgentDroppedLine(n.text))
 		}
 	}
 	// Keep the latest dropped names and outcomes if even the summary fills.
 	if len(lines) > 128 {
-		lines = append([]string{"[earlier notifications omitted]"}, lines[len(lines)-127:]...)
+		lines = append([]string{prompts.AgentsDroppedOmitted}, lines[len(lines)-127:]...)
 	}
 	if _, err := o.exec(ctx, `UPDATE session_inputs SET text = ? WHERE input_id = ?`,
-		agentNoteSummary+strings.Join(lines, "\n"), notes[0].id); err != nil {
+		prompts.AgentsDropped(lines), notes[0].id); err != nil {
 		return err
 	}
 	for _, n := range notes[1:] {
@@ -358,13 +369,13 @@ func (o *ops) captureAgentResult(ctx context.Context, sessionID string, events [
 		}
 		if event.Kind == "RESULT" {
 			if data.Result != "" {
-				result = new(store.AgentNoteResult(data.Result))
+				result = new(prompts.AgentResult(data.Result))
 			}
 			if message := strings.Join(data.Errors, "\n"); message != "" {
-				problem = new(store.AgentNoteResult(message))
+				problem = new(prompts.AgentResult(message))
 			}
 		} else if data.Message != "" {
-			problem = new(store.AgentNoteResult(data.Message))
+			problem = new(prompts.AgentResult(data.Message))
 		}
 	}
 	if result == nil && problem == nil {

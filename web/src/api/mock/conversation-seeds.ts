@@ -76,7 +76,7 @@ const TOOL_USE = "toolu_01Mock9RecoveredCall"
  * call's late notice, a note of a kind this client doesn't know, and an
  * agent's and another main session's notes not in their usual shape. The
  * texts are the worker's and the control plane's (worker/src/runner/notes.ts,
- * remote-tasks.ts, internal/controlplane/ledgersnaps/notes.go).
+ * remote-tasks.ts, internal/prompts).
  */
 export function addNotesDemo(state: MockState, now: number) {
   const made = added(state, now, seed(NOTES_DEMO_ID, "Notes demo: every note Claude gets", 30))

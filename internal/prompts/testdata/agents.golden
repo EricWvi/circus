@@ -1,0 +1,38 @@
+=== AgentNotification ===
+<agent-notification>
+<name>reviewer</name>
+<status>completed</status>
+<result>All tests pass.</result>
+</agent-notification>
+
+=== AgentNotification/fast off ===
+<agent-notification>
+<name>reviewer</name>
+<status>failed</status>
+<fast>off</fast>
+<result>rate limited</result>
+</agent-notification>
+
+=== AgentNotification/fast cooldown ===
+<agent-notification>
+<name>reviewer</name>
+<status>completed</status>
+<fast>cooldown (rate limit)</fast>
+<result>done</result>
+</agent-notification>
+
+=== AgentResult ===
+short result
+
+=== AgentResult/truncated ===
+xxxxxxx
+[truncated: 5 more bytes; session_read shows the whole turn]
+
+=== AgentDroppedLine ===
+reviewer: completed
+
+=== AgentsDropped ===
+Older agent notifications were dropped:
+[earlier notifications omitted]
+reviewer: completed
+builder: interrupted

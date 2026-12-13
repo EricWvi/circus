@@ -3,13 +3,13 @@
 package questions
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -231,53 +231,25 @@ func CheckAnswers(qs []Question, answers []*circusv1.QuestionAnswer) error {
 	return nil
 }
 
-// AnswerText is the input that gives checked answers to the model, after
-// the tool result Claude Code writes for an answered AskUserQuestion:
-//
-//	The user answered your questions: "<question>"="<answer>", .... Continue with these answers in mind.
-//
-// An answer is its selected labels joined with ", ", then the user's own
-// answer after them. Each question and answer is quoted as a JSON string,
-// so quotes, backslashes and control characters in the user's text cannot
-// break the format.
+// AnswerText is the input that gives checked answers to the model
+// (prompts.QuestionAnswers), after the tool result Claude Code writes for
+// an answered AskUserQuestion.
 func AnswerText(answers []*circusv1.QuestionAnswer) string {
-	return answerText(nil, answers)
+	return prompts.QuestionAnswers(promptAnswers(nil, answers), false)
 }
 
 // CodexAnswerText includes the request's question IDs alongside its verbatim text.
 func CodexAnswerText(qs []Question, answers []*circusv1.QuestionAnswer) string {
-	return answerText(qs, answers)
+	return prompts.QuestionAnswers(promptAnswers(qs, answers), qs != nil)
 }
 
-func answerText(qs []Question, answers []*circusv1.QuestionAnswer) string {
-	var b strings.Builder
-	b.WriteString("The user answered your questions: ")
+func promptAnswers(qs []Question, answers []*circusv1.QuestionAnswer) []prompts.QuestionAnswer {
+	out := make([]prompts.QuestionAnswer, len(answers))
 	for i, a := range answers {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		parts := append([]string(nil), a.GetSelected()...)
-		if a.GetOther() != "" {
-			parts = append(parts, a.GetOther())
-		}
-		b.WriteString(quote(a.GetQuestion()))
+		out[i] = prompts.QuestionAnswer{Question: a.GetQuestion(), Selected: a.GetSelected(), Other: a.GetOther()}
 		if qs != nil {
-			b.WriteString(" (id ")
-			b.WriteString(quote(qs[i].ID))
-			b.WriteByte(')')
+			out[i].ID = qs[i].ID
 		}
-		b.WriteByte('=')
-		b.WriteString(quote(strings.Join(parts, ", ")))
 	}
-	b.WriteString(". Continue with these answers in mind.")
-	return b.String()
-}
-
-// quote is s as a JSON string, without HTML escaping.
-func quote(s string) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s) // a string always encodes
-	return strings.TrimSuffix(buf.String(), "\n")
+	return out
 }
