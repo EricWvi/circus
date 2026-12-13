@@ -113,7 +113,8 @@ confine real paths to that directory, visit each file once, limit a chain
 to five files and share a 256 KiB content budget. The append starts this
 section with “Codebase instructions are shown below” and labels each file
 by path. `SubagentStart` supplies the same section to subagents. Remote
-subagents also receive the device note and, for agents, the identity note.
+subagents also receive the device note. CLI subagents report to their
+parent CLI, so they get no identity note, in either mode.
 
 The worker saves the rendered project instructions, including an empty
 section, with the Claude session ID. CLI restarts, later leases on that

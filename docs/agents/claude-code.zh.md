@@ -42,7 +42,7 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程设备说明、项目指令、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
-circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。`SubagentStart` 将同一段文字传给子代理。远程子代理还会收到设备说明，所属会话为 agent 时也会收到身份说明。
+circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。`SubagentStart` 将同一段文字传给子代理。远程子代理还会收到设备说明。CLI 子代理把结果交给上级 CLI，所以两种模式下都不注入身份说明。
 
 worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存。即使文件有变化，CLI 重启、同一 worker 上的后续租约和保活分叉都会复用这段文字。若没有保存的前缀，本地启动时会重新读取文件。远程租约仍会刷新设备环境，有已保存的前缀时会忽略新返回的文件内容。
 

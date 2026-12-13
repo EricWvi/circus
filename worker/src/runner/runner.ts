@@ -53,7 +53,6 @@ import { claudeSystemPrompt, isEffortLevel, launchPlan, withMemory, type LaunchO
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { memoryReadOnly } from "../prompts/index.js";
-import { identityPrompt } from "../prompts/identity.js";
 import { collectProjectInstructions } from "../prompts/project-instructions.js";
 import { devicePrompt, projectInstructions } from "../prompts/device.js";
 import { SessionInputs, inputView } from "./inputs.js";
@@ -1019,9 +1018,9 @@ export class SessionRunner {
         ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
-    const subagentContext = [this.#remotePrompt, instructions,
-      this.#remotePrompt && this.#identity?.parentSessionName ? identityPrompt(this.#identity) : "",
-    ].filter(Boolean).join("\n\n");
+    // CLI subagents report to this CLI, not to a main session, so they get
+    // no circus identity: only the device note and project instructions.
+    const subagentContext = [this.#remotePrompt, instructions].filter(Boolean).join("\n\n");
     const launch = this.#launchOptions(executable, instructions, tools);
     const options: Options = {
       ...withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device }),

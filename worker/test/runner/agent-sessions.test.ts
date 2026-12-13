@@ -363,7 +363,7 @@ test("a fenced issue call through the Claude mount drops the lease", async (t) =
   expect(h.link.released).toEqual([]);
 });
 
-test("a remote agent includes its identity in the existing SubagentStart context", async (t) => {
+test("a remote agent's CLI subagents get the device note but not its identity", async (t) => {
   const identity = { ...child, agent: worktree };
   const deps: NonNullable<HarnessOptions["deps"]> = {};
   const h = startHarness(t, {
@@ -384,9 +384,9 @@ test("a remote agent includes its identity in the existing SubagentStart context
     { hook_event_name: "SubagentStart", agent_id: "native-child", agent_type: "Explore", session_id: "", transcript_path: "", cwd: "" },
     undefined, { signal: new AbortController().signal },
   );
-  expect(result).toMatchObject({ hookSpecificOutput: {
-    hookEventName: "SubagentStart", additionalContext: expect.stringContaining(`\n\n${prompt(identity)}`),
-  } });
+  const context = (result as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+  expect(context).toContain("# Device");
+  expect(context).not.toContain("# Circus agent");
 });
 
 test.for([
