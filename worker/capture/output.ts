@@ -48,9 +48,11 @@ export function render(dir: string) {
     const labels = ["first", "fork", "second"];
     const dump: string[] = [];
     const rows = ["section\tbytes\tcharacters"];
-    if (name === "claude-keepalive") {
+    if (name.startsWith("claude-keepalive")) {
+      console.log(name);
       const match = prefix(requests[1]) === prefix(requests[2]);
       console.log(`Keepalive prompt prefix (tools, system, history): ${match ? "PASS" : "FAIL"}`);
+      if (!match) throw new Error(name + " prompt prefix differs");
       const identical = prefix(requests[1], true) === prefix(requests[2], true);
       console.log(`Keepalive request body including metadata: ${identical ? "PASS" : "FAIL"}`);
     }

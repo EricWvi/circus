@@ -145,9 +145,10 @@ credential, proxy, agent socket or git variable of the caller gets
 through. Telemetry, error reporting, auto-updates and other non-essential
 traffic are disabled, so nothing reaches a real account or the network. The sessions' project
 directories live in `<TMPDIR or /tmp>/circus-e2e-<uid>/e2e-run-*` (flock'd
-and swept like the main run root), never under the user's home or this
-repository: Claude Code reads the `CLAUDE.md` files of every ancestor of its
-working directory, which would include the real `~/.claude/CLAUDE.md`.
+and swept like the main run root), outside the user's home and this
+repository. The worker sets `CLAUDE_CONFIG_DIR` to `<data>/claude-config`.
+Circus loads the project's `CLAUDE.md` and its in-project imports. Ancestor
+instructions and `~/.claude/CLAUDE.md` are excluded.
 
 `TestCodexLiveAgent` also installs the pinned Codex package from the local
 test registry. It creates an OpenAI API-key provider using

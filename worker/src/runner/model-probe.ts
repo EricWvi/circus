@@ -95,7 +95,7 @@ export class ClaudeModelProbes {
       let cli: ReturnType<QueryFactory> | undefined;
       let offered: OfferedModel[] | undefined;
       try {
-        const plan = launchPlan(launch, this.options.env ?? process.env, cwd);
+        const plan = launchPlan(launch, this.options.env ?? process.env);
         stage = "SDK query";
         cli = query({ prompt, options: {
           cwd, env: plan.env, pathToClaudeCodeExecutable: executable, settingSources: [],

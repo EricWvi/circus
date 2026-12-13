@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import { join } from "node:path";
+import { dataDirectory } from "../agents/install.js";
 import type { EffortLevel, Options, Settings } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
 import { isParentClaudeSessionVariable } from "../agents/claude-env.js";
@@ -44,7 +46,7 @@ export function isEffortLevel(effort: string): effort is EffortLevel {
 }
 
 /**
- * Inherited variables that select a credential, an endpoint or a model,
+ * Inherited variables that select a config directory, credential, endpoint or model,
  * besides every ANTHROPIC_* and CLAUDE_CODE_3P_* variable. From Claude Code
  * 2.1.330: OAuth tokens and their file descriptors, the cloud-provider
  * switches and their auth skips, the gateway and host-auth hand-offs, the
@@ -52,6 +54,7 @@ export function isEffortLevel(effort: string): effort is EffortLevel {
  * mode classifier and model catalog choices.
  */
 const CLEARED = new Set([
+  "CLAUDE_CONFIG_DIR",
   "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
   "CLAUDE_CODE_OAUTH_SCOPES", "CLAUDE_CODE_OAUTH_CLIENT_ID", "CLAUDE_CODE_CUSTOM_OAUTH_URL",
   "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_API_BASE_URL",
@@ -102,9 +105,10 @@ export type LaunchOptions = Pick<Options, "cwd" | "settingSources" | "systemProm
   "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable" |
   "tools" | "toolAliases" | "strictMcpConfig"> & { settings?: Settings };
 
-/** A read-only or remote index belongs to the launch prefix, even when its text is empty. */
+/** Project instructions and a read-only or remote index belong to the prefix even when empty. */
 export interface LaunchPrefix {
   options: LaunchOptions;
+  projectInstructions: string;
   memoryPath: string;
   memoryIndex?: string;
   memoryReadOnly: boolean;
@@ -139,7 +143,7 @@ export function withMemory(options: LaunchOptions, env: Record<string, string>,
 }
 
 /** Builds the CLI environment from the worker's environment and a GetLaunchEnv reply. */
-export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv, cwd = process.cwd()): LaunchPlan {
+export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv): LaunchPlan {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !isCleared(name)) env[name] = value;
@@ -152,7 +156,32 @@ export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEn
     }
     env[name] = value;
   }
-  if (env.CLAUDE_CONFIG_DIR !== undefined) env.CLAUDE_CONFIG_DIR = resolve(cwd, env.CLAUDE_CONFIG_DIR);
+  env.CLAUDE_CONFIG_DIR = ensureClaudeConfigDirectory(base);
   env[MANAGED_BY_HOST] = "1";
   return { env, providerId: reply.providerId, skipped };
+}
+
+function ensureClaudeConfigDirectory(base: NodeJS.ProcessEnv): string {
+  const config = join(dataDirectory(base), "claude-config");
+  // Recursive creation also accepts a directory just created by another worker.
+  mkdirSync(config, { recursive: true, mode: 0o700 });
+  const info = lstatSync(config);
+  const uid = process.getuid?.();
+  if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) {
+    throw new Error(`Claude config directory must be a directory owned by this user: ${config}`);
+  }
+  if ((info.mode & 0o7777) !== 0o700) {
+    // Tighten only the directory we checked, even if the path is replaced.
+    const fd = openSync(config, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      const current = fstatSync(fd);
+      if (current.dev !== info.dev || current.ino !== info.ino || current.uid !== info.uid) {
+        throw new Error(`Claude config directory changed during open: ${config}`);
+      }
+      fchmodSync(fd, 0o700);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return config;
 }

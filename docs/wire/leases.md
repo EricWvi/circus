@@ -36,10 +36,9 @@ as `ProjectContextRequest.memory_dir`. Before each Claude CLI launch,
 `autoMemoryEnabled` to false in the CLI flag settings and sets
 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. With a path, the flag settings enable
 auto memory and set `autoMemoryDirectory` so local Claude Code can load
-the index directly. The flag settings override the user's native memory
-toggle. Environment entries in the user's `settings.json` can still
-override this behavior, including `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0`
-and `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`.
+the index directly. The CLI skips user, project and local settings.
+The user's `settings.json` cannot override the memory toggle or directory
+through its `env` entries.
 
 In remote mode, the worker passes the device's typed index in
 `CLAUDE_COWORK_MEMORY_INDEX_CONTENT`. Absent or failed index reads

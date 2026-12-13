@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { basename, join } from "node:path";
 import { readBoundedFile } from "../config.js";
 
@@ -72,12 +72,12 @@ function dropIns(dir: string): string[] {
  * candidate: a higher policy source may merge in keys from lower sources.
  */
 export function managedSettingsConflict(env: NodeJS.ProcessEnv, systemConfig = SYSTEM_CONFIG): string | undefined {
-  const config = env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+  const config = env.CLAUDE_CONFIG_DIR;
   let files: string[];
   try {
     const dropInDir = join(systemConfig, "managed-settings.d");
     files = [join(systemConfig, "managed-settings.json"), ...dropIns(dropInDir),
-      join(config, "remote-settings.json"), join(config, "policy-limits.json")];
+      ...(config ? [join(config, "remote-settings.json"), join(config, "policy-limits.json")] : [])];
     if (process.platform === "darwin") {
       const dir = "/Library/Managed Preferences";
       const plist = "com.anthropic.claudecode.plist";

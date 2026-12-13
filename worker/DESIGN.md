@@ -119,11 +119,21 @@ ERROR and an error event. The SDK's own platform packages are never needed.
 
 ## Claude Agent SDK
 
-Each session runs one `query()` on the main thread with: `cwd` the
-`SessionConfig.cwds` entry of `default_device`; `settingSources: ['user',
-'project', 'local']`; the `claude_code` preset system prompt, with
-Ledger, Library, remote device, identity and memory sections from
-`src/prompts/` appended when applicable; the session's
+Each session runs one `query()` on the main thread. Local sessions run
+in the project with the preset tools. Remote sessions use a private
+directory and the device tool set. Both use `settingSources: []` and
+`strictMcpConfig: true`. User and project settings, hooks, skills, plugins,
+MCP servers and ancestor instructions are excluded. System policy remains
+in effect.
+
+The worker appends Ledger, Library, the remote device note, project
+instructions, identity and memory to the `claude_code` preset when applicable.
+The local worker or remote daemon expands the start directory's `CLAUDE.md`
+and its in-project imports. The worker saves this section with the launch
+prefix across CLI restarts, leases and forks for the same Claude session ID.
+`SubagentStart` supplies the project text and any remote context.
+
+The remaining query options include the session's
 permission mode (`auto` when empty); partial messages; `sessionId`, or
 `resume` once the session has a transcript; the control-plane SessionStore
 with eager flushing; the in-process `circus` MCP server (`mcpServers`, see
@@ -214,27 +224,17 @@ replay):
   2-17 ms). An `interrupt()` spares background
   Bash; `close()` kills it.
 - A query that resumes from the SessionStore makes the SDK create a
-  private `CLAUDE_CONFIG_DIR` (`$TMPDIR/claude-resume-*`) holding the
-  transcript it loaded from the store and copies of the credentials and
-  settings; the SDK deletes it when the query ends. The worker's spawn hook
-  (`prepareResumeLaunch` in `src/process.ts`) links every entry of the real
-  config directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`) that the SDK did
-  not create into that directory, merging through directories the SDK made.
-  When it finds the SDK's transcript there, it starts the CLI with
-  `--resume=<that JSONL path>` and the real `CLAUDE_CONFIG_DIR`: the resumed
-  CLI sees the same user configuration as a new one (agents, skills,
-  plugins, hooks, project memory, and CLAUDE.md at its usual path: Claude
-  Code treats a CLAUDE.md under a new path, symlink or not, as another
-  instruction), writes to the real config directory, and its first request
-  can read the prompt cache, while its
-  transcript writes and mirror frames stay rooted at the SDK's path.
-  Without that transcript it runs in the SDK's directory with the linked
-  entries. Keepalive forks are launched the same way
-  (`src/runner/keepalive.ts`). The worker removes the SDK's directory once
-  the CLI is gone (see "Claude Code processes").
+  private `$TMPDIR/claude-resume-*` directory holding the transcript.
+  `prepareResumeLaunch` links missing entries from the worker's config
+  directory, skipping symlinks and preserving SDK files. When it finds
+  the staged JSONL it passes its path to `--resume` and restores the fixed
+  `CLAUDE_CONFIG_DIR` for the CLI. Otherwise it keeps the original SDK
+  options. The SDK retains its staging path for transcript writes and
+  mirror frames. Keepalive forks use the same process and load options,
+  omitting programmatic hooks. The worker removes the staging directory
+  after exit (see "Claude Code processes").
 - Every CLI takes its model credential from the lease provider's launch
-  environment, never from a login stored on this machine, so the copied
-  credentials in the SDK's directory are not what it authenticates with.
+  environment, independently of any login on this machine.
   The SDK's `getOAuthToken` option is honoured by the CLI only for a few
   host entrypoints; the worker does not use it. After a turn whose model
   call failed authentication (`authentication_failed`), the worker replaces
@@ -306,8 +306,13 @@ the session ends with ERROR.
   With `CLAUDE_CODE_ENTRYPOINT` absent, SDK 0.3.330 sets it to `sdk-ts`
   for the Claude Code subprocess. An inherited IDE entrypoint can make the
   CLI reject the worker's API-key authentication. Machine settings such as
-  `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, `API_TIMEOUT_MS`,
+  `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, `API_TIMEOUT_MS`,
   `CLAUDE_CODE_ENABLE_TASKS`, and `MCP_CONNECTION_NONBLOCKING` still apply.
+- The worker replaces inherited `CLAUDE_CONFIG_DIR` with
+  `<data>/claude-config`, created with mode 0700. All sessions and the
+  model probe share it. Only the CLI writes its contents. No user config
+  or transcripts are migrated. The remote preset probe uses a disposable
+  directory. `HOME` stays unchanged for commands such as git and ssh.
 - The model: the real model ID in `SessionConfig.model` is passed to the
   CLI as is, so no `model` in a settings file chooses it.
 - The effort: `SessionConfig.effort` (`low`, `medium`, `high`, `xhigh` or
@@ -358,7 +363,8 @@ variables (`test/runner/launch.test.ts` checks a debug-level run). Which
 of the provider's variables the model's tools can still see is in
 [docs/security.md](../docs/security.md#model-credentials-inside-the-cli).
 
-Measured with Claude Code 2.1.330 against the fake Messages API
+Historical experiments with user and project sources enabled used
+Claude Code 2.1.330 against the fake Messages API
 (`internal/testutil/fakemodel`), the CLI in a private network namespace,
 `settingSources: ['user', 'project', 'local']`, fake keys only:
 

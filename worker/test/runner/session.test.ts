@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
@@ -703,7 +703,7 @@ describe("query options", () => {
     await waitFor(() => ended(h).length === 1, "ENDED");
     const options = h.query.options;
     expect(options).toMatchObject({
-      cwd: h.cwd, settingSources: ["user", "project", "local"], systemPrompt: { type: "preset", preset: "claude_code" },
+      cwd: h.cwd, settingSources: [], strictMcpConfig: true, systemPrompt: { type: "preset", preset: "claude_code" },
       permissionMode: "auto", includePartialMessages: true, sessionId: h.link.claudeSessionId, sessionStoreFlush: "eager", model: "claude-test",
     });
     expect(options.resume).toBeUndefined();
@@ -1206,11 +1206,9 @@ describe("broken transcripts", () => {
     (call.op.value as { entries: Array<{ json: string }> }).entries.some((e) => JSON.parse(e.json).type === "assistant");
 
   test("after mirror_error the repair resends exactly the unacknowledged batches; nothing is imported", async () => {
-    // A stale transcript in the real config directory, which a resumed
-    // query never wrote to: the repair must not use it.
-    const config = mkdtempSync(join(tmpdir(), "circus-config-"));
-    const previous = process.env.CLAUDE_CONFIG_DIR;
-    process.env.CLAUDE_CONFIG_DIR = config;
+    // Repair must ignore stale transcripts even in the active worker config.
+    const data = mkdtempSync(join(tmpdir(), "circus-config-"));
+    const config = join(data, "claude-config");
     try {
       let down = true;
       // The CLI annotates the interrupt the worker sends after mirror_error.
@@ -1223,7 +1221,7 @@ describe("broken transcripts", () => {
         },
       });
       const h = withInput(new Harness([mirror, steps("text")], {
-        replay: { retryDelays: [10, 10] }, deps: { appendBudgetMs: 50 },
+        replay: { retryDelays: [10, 10] }, deps: { appendBudgetMs: 50, env: { ...process.env, CIRCUS_HOME: data } },
         lease: (lease) => { lease.hasTranscript = true; },
       }));
       const project = join(config, "projects", h.cwd.replace(/[^a-zA-Z0-9]/g, "-"));
@@ -1267,8 +1265,7 @@ describe("broken transcripts", () => {
       h.runner.shutdown();
       await h.done;
     } finally {
-      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-      else process.env.CLAUDE_CONFIG_DIR = previous;
+      rmSync(data, { recursive: true, force: true });
     }
   });
 

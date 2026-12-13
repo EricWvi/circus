@@ -401,7 +401,7 @@ type ProjectContextResult_ContextFile_Scope int32
 
 const (
 	ProjectContextResult_ContextFile_SCOPE_UNSPECIFIED ProjectContextResult_ContextFile_Scope = 0
-	// ~/.claude/CLAUDE.md and its imports.
+	// Legacy user scope. The daemon no longer sends these files.
 	ProjectContextResult_ContextFile_SCOPE_USER ProjectContextResult_ContextFile_Scope = 1
 	// <cwd>/CLAUDE.md and its imports.
 	ProjectContextResult_ContextFile_SCOPE_PROJECT ProjectContextResult_ContextFile_Scope = 2
@@ -2291,7 +2291,7 @@ func (x *ProjectContextRequest) GetMemoryDir() string {
 type ProjectContextResult struct {
 	state       protoimpl.MessageState            `protogen:"open.v1"`
 	Environment *ProjectContextResult_Environment `protobuf:"bytes,1,opt,name=environment,proto3" json:"environment,omitempty"`
-	// Depth-first, user tree first, each top file before its imports. The
+	// Project files in depth-first order, each before its imports. The
 	// contents of all entries together are at most 256 KiB; entries past the
 	// budget are omitted and the last kept one is marked truncated.
 	Files []*ProjectContextResult_ContextFile `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
@@ -4377,9 +4377,9 @@ func (x *ProjectContextResult_Environment) GetHome() string {
 // "#fragment" stripped, relative to the importing file's real directory,
 // "~/" for the home directory, or absolute; only text file extensions
 // native accepts; at most 5 files along a chain; each file at most once
-// across both trees. HTML comments are stripped from content and a leading
-// UTF-8 BOM is dropped. Imports from the user file are unrestricted;
-// the project file itself and its imports (at any depth) are read only
+// in the project tree. The daemon no longer sends user-scope files. HTML
+// comments are stripped and a leading UTF-8 BOM is dropped.
+// The project file itself and its imports (at any depth) are read only
 // when the resolved real path is inside cwd (native does this for
 // imports without an approval for external includes; circus also
 // confines a symlinked top file, so a cloned repository cannot point it

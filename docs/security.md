@@ -156,10 +156,11 @@ remote Codex leases on that device. See [architecture.md](architecture.md#local-
 
 Each session starts with a Claude Code permission mode chosen at creation
 (`auto` when none): `auto`, `default`, `acceptEdits`, `dontAsk` or
-`bypassPermissions`. Claude Code applies it together with the deny rules,
-ask rules and hooks of the user's own Claude Code settings on the worker
-machine (the worker loads the `user`, `project` and `local` setting
-sources). In `auto`, Claude Code's own classifier decides which calls run
+`bypassPermissions`. Claude Code applies the session mode alongside
+machine-managed policy and the worker's explicit SDK options, including
+tool permissions, permission callbacks and hooks. Both local and remote
+sessions use `settingSources: []`. Deny rules, ask rules and hooks from
+user, project and local settings do not apply. In `auto`, Claude Code's own classifier decides which calls run
 without asking (the Web UI: "A classifier lets safe tool calls run; the
 rest come to you for approval"); the classifier is part of Claude Code, not
 circus. `bypassPermissions` runs every call that deny rules and hooks do

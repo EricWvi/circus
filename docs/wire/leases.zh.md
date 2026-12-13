@@ -27,9 +27,8 @@ SubmitCall（调用 CLI 的那种）不是会话调用：它和以前一样被�
 `memory_path`。在每次 Claude CLI 启动之前，`LaunchEnv.memory_path` 提供当前路径。空路径会
 在 CLI 标志设置中把 `autoMemoryEnabled` 设为 false，并设置
 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`。有路径时，标志设置启用自动记忆并设置
-`autoMemoryDirectory`，以便本机 Claude Code 可以直接加载索引。该标志设置覆盖用户原生的
-记忆开关。用户 `settings.json` 中的环境条目仍然可以覆盖此行为，包括
-`CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` 和 `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`。
+`autoMemoryDirectory`，以便本机 Claude Code 可以直接加载索引。CLI 不加载用户、项目和本地设置。
+用户无法通过 `settings.json` 的 `env` 条目覆盖自动记忆开关或目录。
 
 在远程模式下，worker 将设备的类型化索引传入 `CLAUDE_COWORK_MEMORY_INDEX_CONTENT`。索引
 读取缺失或失败会得到空值。对于返回的索引，如果超过 64 KiB、包含 NUL 或不是有效的 UTF-8，

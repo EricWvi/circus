@@ -117,7 +117,7 @@ worker 从 `$CIRCUS_HOME/config/worker.json` 读取 `circus join` 写入的凭�
 
 一个 worker 默认最多持有 16 个会话（`CIRCUS_WORKER_MAX_SESSIONS`，1–64），每个持有的会话一个 CLI 进程。空闲会话默认最多保持其租约 3600 秒（`CIRCUS_WORKER_IDLE_SECONDS`，1–86400）。真实轮次和用户操作会重置空闲计时器；控制面重启后，重新发送的输入通知也会启动一个完整的空闲期，即使没有要接收的输入。缓存保活请求不改变空闲计时器；保活开启期间计时器暂停，因此 worker 会保留 CLI（确切规则见 [wire/turns.zh.md 的 "States"](wire/turns.zh.md#状态)）。当排队会话需要 worker 或提供方槽位时，控制面可以要求提前归还空闲租约。它会在重试未答复的请求之前，先尝试尚未询问过的合格租约，每一步都优先选择没有 hold 的租约。被释放的会话可以在下一次输入时恢复。
 
-Claude Code 以 worker 的环境运行（`CLAUDE_CONFIG_DIR` 保持不变），但其凭据和端点变量被替换为租约提供方的：每个 CLI 都从提供方启动，绝不使用本机的登录（参见 [worker/DESIGN.md](../worker/DESIGN.md#providers-and-the-launch-environment)）。
+Claude Code 保留 worker 的 `HOME`，将 `CLAUDE_CONFIG_DIR` 设为 `<data>/claude-config`。每个 CLI 都从租约提供方获取凭据和端点变量，不使用本机的登录（参见 [worker/DESIGN.md](../worker/DESIGN.md#providers-and-the-launch-environment)）。
 
 ### worker 上的 Claude Code
 

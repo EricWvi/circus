@@ -194,11 +194,10 @@ export class Keepalives {
           extraArgs: { "no-session-persistence": null },
           maxTurns: 1,
           includePartialMessages: true,
-          strictMcpConfig: true,
           hooks: undefined,
           settings: {
             ...(typeof options.settings === "object" ? options.settings : {}),
-            env: limits, disableAllHooks: true,
+            env: limits,
           },
           env: {
             ...options.env, TMPDIR: tmp,
@@ -213,7 +212,7 @@ export class Keepalives {
             }
             if (fork || result) throw new Error("keepalive cannot spawn another process");
             if (!resume) throw new Error("SDK did not materialize a private resume directory");
-            const conflict = this.policyConflict(spawnOptions.env);
+            const conflict = this.policyConflict(options.env ?? {});
             if (conflict) {
               finish({ outcome: Outcome.FAILED, message: conflict });
               throw new Error("managed settings conflict");

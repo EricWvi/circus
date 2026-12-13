@@ -50,9 +50,8 @@ before it. In order:
      cc_entrypoint=sdk-ts;`, with no `cache_control`.
   2. The SDK identity line.
   3. The main prompt, followed by circus's append (see below).
-- **`messages[0]`** (user): `<system-reminder>` blocks for the project
-  instructions (CLAUDE.md with its `@` imports expanded, and the auto memory
-  `MEMORY.md`), the git status and the attribution rules, then the user's
+- **`messages[0]`** (user): `<system-reminder>` blocks for native auto memory
+  (`MEMORY.md` when enabled), git status and attribution rules, then the user's
   first prompt as is.
 - **`messages[1]`** (role `system`, a mid-conversation system turn):
   environment (cwd, platform, model), the deferred tool names, the subagent
@@ -103,9 +102,24 @@ the cache from `system[2]` on.
 ## What circus adds
 
 The worker builds both CLIs' prompts in `worker/src/prompts/`. For Claude
-Code it appends Ledger, Library, remote device instructions, identity and
-memory to the `claude_code` preset in that order. It skips absent sections
+Code it appends Ledger, Library, the remote device note, project instructions,
+identity and memory to the `claude_code` preset in that order. It skips absent sections
 and separates the others with blank lines.
+
+Circus reads only `CLAUDE.md` in the session's start directory and its
+`@` imports. Local sessions use the worker without contacting a device.
+Remote sessions use the daemon's `project_context` result. Both collectors
+confine real paths to that directory, visit each file once, limit a chain
+to five files and share a 256 KiB content budget. The append starts this
+section with “Codebase instructions are shown below” and labels each file
+by path. `SubagentStart` supplies the same section to subagents. Remote
+subagents also receive the device note and, for agents, the identity note.
+
+The worker saves the rendered project instructions, including an empty
+section, with the Claude session ID. CLI restarts, later leases on that
+worker and keepalive forks reuse the saved text even if files change.
+Without a saved prefix, a local launch reads the files again. Remote leases
+still refresh the device environment and ignore new files for a saved prefix.
 
 Writable memory uses Claude Code's native auto memory with
 `autoMemoryEnabled: true` and `autoMemoryDirectory`. Circus adds only the
@@ -142,30 +156,31 @@ section and circus tool names. These figures need to be measured again.
 
 | Input | Local main CLI | Remote main CLI | Keepalive fork |
 |---|---|---|---|
-| `settingSources` | `user`, `project`, `local` | none | same as the main CLI |
-| `strictMcpConfig` | off: `~/.claude.json` and project `.mcp.json` servers load | on | on |
-| Hooks | run | run | `disableAllHooks: true` |
-| Tool list | CLI preset | fixed list from the preset probe | same as the main CLI |
-| Working directory | the project | a private directory (`makeCliDirectory`) | same as the main CLI |
-| `HOME`, `CLAUDE_CONFIG_DIR` | the worker's real `HOME`, no `CLAUDE_CONFIG_DIR` | the worker's real `HOME`, no `CLAUDE_CONFIG_DIR` | same as the main CLI |
+| `settingSources` | `[]` | `[]` | `[]` |
+| `strictMcpConfig` | on | on | inherited from main |
+| Programmatic hooks | worker hooks | worker hooks | none |
+| Tool list | CLI preset | fixed list from the preset probe | same as main |
+| Working directory | project | private directory (`makeCliDirectory`) | same as main |
+| Project instructions | worker | daemon | saved append when available |
+| `HOME` | unchanged | unchanged | unchanged |
+| `CLAUDE_CONFIG_DIR` | `<data>/claude-config` | same | same |
 
-Known gaps against the principle above:
+The worker creates the shared directory with mode 0700 and overrides any
+inherited config path. Only Claude Code populates it. Resumes link entries
+into the SDK staging directory, skipping symlinks. The CLI uses the fixed
+config path when the staged transcript is found and stays in the SDK
+directory otherwise. The model probe uses the fixed path. The remote preset
+probe has a disposable directory. Git and SSH still use the user's home.
 
-- **Local mode loads the user's environment.** With the `user` setting
-  source and the real `HOME`, the user's `~/.claude/CLAUDE.md`, skills,
-  plugins, settings and MCP servers enter the context (a user configuration
-  added about 1k tokens in the measurement). The CLI also walks up from the
-  working directory and loads every ancestor `CLAUDE.md` and
-  `.claude/CLAUDE.md`; a project under `/home/<user>/…` therefore picks up
-  `/home/<user>/.claude/CLAUDE.md` as "project instructions" even with an
-  isolated `HOME`.
-- **The local keepalive fork does not load what the main CLI loads.** It adds
-  `strictMcpConfig` and `disableAllHooks` (`worker/src/runner/keepalive.ts`).
-  When the main CLI has user or project MCP servers, or a SessionStart hook
-  injects text, the fork's prefix differs and the keepalive writes a cache
-  entry nobody reads. The fork also rereads CLAUDE.md, skills, plugins and
-  settings when it starts, so a file changed since the main CLI started has
-  the same effect.
+Neither mode loads user or project settings, hooks, skills, plugins,
+`~/.claude.json`, project `.mcp.json` or ancestor instructions. Only
+programmatically supplied MCP servers are available. Machine-managed
+settings still apply. Only remote mode disables Git instructions. Forks
+omit worker hooks and inherit strict MCP configuration. Removing
+`disableAllHooks` left normalized requests unchanged.
+
+### Remaining limitation
+
 - **claude.ai connectors are not disabled explicitly.** The worker sets
   neither `ENABLE_CLAUDEAI_MCP_SERVERS=false` nor `disableClaudeAiConnectors`.
   Providers use a long-lived OAuth token (`CLAUDE_CODE_OAUTH_TOKEN`), which
@@ -174,7 +189,7 @@ Known gaps against the principle above:
 
 ## Context baseline
 
-Context used by the first request (input plus cache creation plus cache read,
+Historical measurements before input isolation (input plus cache creation plus cache read,
 real API, OAuth, 2.1.330):
 
 | Scenario | Tokens |
@@ -207,7 +222,8 @@ Run `npm -w worker run capture` from the repository root. See
 [setup and comparison](sdk-upgrade.md#capture-model-requests). The real
 runner uses a fake OAuth credential and a local Messages API for the local
 main session, read-only agent, remote main session with a fake device and
-local keepalive. The last dump contains the first turn, fork and second main
+local keepalive. The hostile local main and keepalive scenarios check for
+leaks from home, ancestors and project settings. Each keepalive dump contains the first turn, fork and second main
 request in order. The prefix check compares the original tools, system blocks
 and message history byte for byte, dropping cache markers and the last user
 message. A separate check compares the entire request body with the same

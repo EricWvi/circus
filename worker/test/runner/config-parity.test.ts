@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { query, type Options, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
@@ -54,15 +54,16 @@ function userConfig(config: string, project: string): string {
   writeFileSync(join(config, "plugins", "known_marketplaces.json"), JSON.stringify({
     "parity-market": { source: { source: "directory", path: market }, installLocation: market },
   }));
+  // Keep the hook and its markers reachable even when the CLI uses the worker config.
   writeFileSync(join(config, "settings.json"), JSON.stringify({
     enabledPlugins: { [pluginId]: true },
-    hooks: { SessionStart: [{ hooks: [{ type: "command", command: 'sh "$CLAUDE_CONFIG_DIR/hooks/start.sh"' }] }] },
+    hooks: { SessionStart: [{ hooks: [{ type: "command", command: 'sh "$HOME/.claude/hooks/start.sh"' }] }] },
   }));
   writeFileSync(join(config, "hooks", "start.sh"), [
-    'if test -f "$CLAUDE_CONFIG_DIR/hook-runs"; then',
-    `  printf 'saved on resume\\n' > "$CLAUDE_CONFIG_DIR/projects/${projectKey}/memory/resumed.md"`,
+    'if test -f "$HOME/.claude/hook-runs"; then',
+    `  printf 'saved on resume\\n' > "$HOME/.claude/projects/${projectKey}/memory/resumed.md"`,
     "fi",
-    'printf "start\\n" >> "$CLAUDE_CONFIG_DIR/hook-runs"',
+    'printf "start\\n" >> "$HOME/.claude/hook-runs"',
   ].join("\n"));
   return projectMemory;
 }
@@ -95,7 +96,7 @@ function fakeMessages(requests: MessageBody[]) {
     if (useAgent) {
       event("content_block_start", { index: 0, content_block: { type: "tool_use", id: "toolu_parity_agent", name: "Agent", input: {} } });
       event("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
-        description: "Run parity agent", subagent_type: "worker-agent", prompt: agentPrompt,
+        description: "Run parity agent", subagent_type: "general-purpose", prompt: agentPrompt,
       }) } });
     } else {
       event("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
@@ -112,7 +113,7 @@ function withoutBreakpoints(body: unknown): unknown {
   return JSON.parse(JSON.stringify(body, (key, value) => key === "cache_control" ? undefined : value));
 }
 
-test("fresh, resumed and forked CLIs send the same user configuration to Messages", async () => {
+test("fresh, resumed and forked CLIs exclude user configuration from Messages", async () => {
   const temp = resolve(import.meta.dirname, "../../../.tmp");
   mkdirSync(temp, { recursive: true });
   const root = mkdtempSync(join(temp, "config-parity-"));
@@ -126,21 +127,23 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
     if (typeof address !== "object" || !address) throw new Error("local Messages server did not start");
     const baseUrl = "http://127.0.0.1:" + address.port;
     const cwd = join(root, "project");
-    const config = join(root, "config");
+    const config = join(root, "home", ".claude");
     const home = join(root, "home");
     const attempts = join(root, "attempts");
     for (const dir of [cwd, home, attempts]) mkdirSync(dir);
     execFileSync("git", ["init", "--quiet"], { cwd });
     const projectMemory = userConfig(config, cwd);
+    const workerConfig = join(root, "claude-config");
+    mkdirSync(workerConfig);
     const env = {
-      HOME: home, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: config,
+      HOME: home, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: workerConfig,
       ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "local-fixture-only",
       HTTP_PROXY: baseUrl, HTTPS_PROXY: baseUrl, ALL_PROXY: baseUrl, NO_PROXY: "127.0.0.1",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     };
     const options: Options = {
-      cwd, env, model: "claude-haiku-5-5", permissionMode: "default", settingSources: ["user", "project", "local"],
+      cwd, env, model: "claude-haiku-5-5", permissionMode: "default", settingSources: [], strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       canUseTool: async (tool, input) => tool === "Agent"
         ? { behavior: "allow", updatedInput: input }
@@ -174,8 +177,9 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
       try {
         for await (const message of cli) {
           if (message.type === "system" && message.subtype === "init") {
-            expect(message.skills).toEqual(expect.arrayContaining(["worker-skill", "parity-addon:plugin-skill"]));
-            expect(message.agents).toContain("worker-agent");
+            expect(message.skills).not.toContain("worker-skill");
+            expect(message.skills).not.toContain("parity-addon:plugin-skill");
+            expect(message.agents).not.toContain("worker-agent");
           }
           if (message.type === "result") {
             prompt.end();
@@ -189,7 +193,7 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
       }
       expect(transcripts.get("")!.some((entry) => JSON.stringify(entry).includes(resumed ? resumePrompt : "Reply on a fresh session."))).toBe(true);
     }
-    expect(readFileSync(join(projectMemory, "resumed.md"), "utf8")).toBe("saved on resume\n");
+    expect(existsSync(join(projectMemory, "resumed.md"))).toBe(false);
     expect(subpaths()).toEqual([expect.stringMatching(/^subagents\/agent-[a-f0-9]+$/)]);
     const [agentPath] = subpaths();
     expect(JSON.stringify(transcripts.get(agentPath))).toContain(agentPrompt);
@@ -213,7 +217,7 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
     }));
     expect(report.outcome).toBe(ReportKeepalive_Outcome.OK);
     expect(link.ops("loadTranscript").map(({ subpath }) => subpath)).toContain(agentPath);
-    expect(readFileSync(join(config, "hook-runs"), "utf8")).toBe("start\nstart\n");
+    expect(existsSync(join(config, "hook-runs"))).toBe(false);
     expect(requests).toHaveLength(3);
     const [fresh, resumed, fork] = requests;
     const system = (body: MessageBody) => body.system.filter((block) => !block.text?.startsWith("x-anthropic-billing-header:"));
@@ -224,7 +228,7 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
       expect(withoutBreakpoints(body.messages[0])).toEqual(withoutBreakpoints(fresh.messages[0]));
     }
     for (const body of requests) {
-      expect(JSON.stringify(body.messages).split(instruction)).toHaveLength(2);
+      expect(JSON.stringify(body)).not.toContain(instruction);
     }
   } finally {
     server.closeAllConnections();
@@ -252,21 +256,25 @@ test.for([
   const deviceCwd = local ? cwd : join(root, "remote-only");
   const memoryPath = join(deviceCwd, ".circus/main/memory");
   const deviceIndex = local ? "The local managed memory fixture." : "The injected remote memory fixture.";
-  const nativeMemory = join(config, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+  const workerConfig = join(root, "claude-config");
+  const nativeMemory = (dir: string) => join(dir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), "memory");
   const inherited = {
-    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_COWORK_MEMORY_PATH_OVERRIDE: nativeMemory,
-    CLAUDE_CODE_REMOTE_MEMORY_DIR: nativeMemory, CLAUDE_COWORK_MEMORY_INDEX_CONTENT: "The inherited memory fixture.",
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_COWORK_MEMORY_PATH_OVERRIDE: nativeMemory(config),
+    CLAUDE_CODE_REMOTE_MEMORY_DIR: nativeMemory(config), CLAUDE_COWORK_MEMORY_INDEX_CONTENT: "The inherited memory fixture.",
   };
   const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [], enabled ? {
     outcome: IndexOutcome.READ, content: Buffer.from(deviceIndex),
   } : undefined));
   let h: Harness | undefined;
   try {
-    mkdirSync(nativeMemory, { recursive: true });
-    writeFileSync(join(nativeMemory, "MEMORY.md"), memory + "\n");
+    // Exercise both inherited overrides and native discovery in the actual CLI directory.
+    for (const dir of [config, workerConfig]) {
+      mkdirSync(nativeMemory(dir), { recursive: true });
+      writeFileSync(join(nativeMemory(dir), "MEMORY.md"), memory + "\n");
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ autoMemoryEnabled: !enabled }));
+    }
     mkdirSync(cwd);
     execFileSync("git", ["init", "--quiet"], { cwd });
-    writeFileSync(join(config, "settings.json"), JSON.stringify({ autoMemoryEnabled: !enabled }));
     if (local) {
       mkdirSync(memoryPath, { recursive: true });
       writeFileSync(join(memoryPath, "MEMORY.md"), deviceIndex + "\n");
@@ -277,7 +285,7 @@ test.for([
     if (typeof address !== "object" || !address) throw new Error("local Messages server did not start");
     const baseUrl = "http://127.0.0.1:" + address.port;
     const env = {
-      HOME: root, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: config,
+      HOME: root, CIRCUS_HOME: root, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: config,
       HTTP_PROXY: baseUrl, HTTPS_PROXY: baseUrl, ALL_PROXY: baseUrl, NO_PROXY: "127.0.0.1",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     };
@@ -289,7 +297,7 @@ test.for([
       const cli = query({ prompt, options: {
         cwd, pathToClaudeCodeExecutable: executable, model: "claude-haiku-5-5", permissionMode: "default",
         settingSources: ["user", "project", "local"], systemPrompt: { type: "preset", preset: "claude_code" },
-        env: { ...env, ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "local-fixture-only" },
+        env: { ...env, CLAUDE_CONFIG_DIR: workerConfig, ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "local-fixture-only" },
         persistSession: false,
       } });
       try {

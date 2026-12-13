@@ -399,8 +399,8 @@ writes there, and Codex agents are told so in their memory prompt (nothing
 enforces it). An agent gets the paths only while its default device is
 its main session's; an agent inherits that device when it is created.
 Each Claude CLI start uses the current setting and the available
-snapshot. A user's `settings.json` can override that launch behavior
-through its `env` entries.
+snapshot. Claude Code skips the user's `settings.json`, so its `env`
+entries cannot override the worker's memory settings.
 [Wire protocol](wire/ledger-snapshots.md#session-ledger-snapshots)
 
 When loading `MEMORY.md`, Claude Code 2.1.330 trims the content and keeps

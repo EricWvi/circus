@@ -1,16 +1,17 @@
 import { create } from "@bufbuild/protobuf";
-import { ProjectContextResultSchema } from "@circus/proto/circus/v1/device_pb";
+import { ProjectContextResultSchema, ProjectContextResult_ContextFile_Scope as Scope } from "@circus/proto/circus/v1/device_pb";
 import { SessionReply_IdentitySchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test } from "vitest";
 import { codexAdditionalContext, codexInstructions } from "../src/codex/thread.js";
-import { devicePrompt } from "../src/prompts/device.js";
+import { devicePrompt, projectInstructions } from "../src/prompts/device.js";
 import { memoryReadOnly, memorySection } from "../src/prompts/index.js";
 import { claudeSystemPrompt, withMemory } from "../src/runner/launch.js";
 import { deviceEnvironment } from "./runner/remote-fixtures.js";
 
-const device = devicePrompt("/device/project", create(ProjectContextResultSchema, {
-  environment: deviceEnvironment, files: [{ path: "/device/project/CLAUDE.md", content: "Run project checks." }],
-}));
+const context = create(ProjectContextResultSchema, {
+  environment: deviceEnvironment, files: [{ scope: Scope.PROJECT, path: "/device/project/CLAUDE.md", content: "Run project checks." }],
+});
+const device = devicePrompt("/device/project", context);
 const index = "# Project memory\n- [Build](build.md)";
 
 function scenario(agent: boolean, remote: boolean, snapshotPathsReadOnly: boolean) {
@@ -33,7 +34,7 @@ test.for([
 ])("$name", async ({ name, agent = false, remote = false, snapshotPathsReadOnly = false, noMemory }) => {
   const { instructions, memory } = scenario(agent, remote, snapshotPathsReadOnly);
   if (noMemory) memory.path = "";
-  const systemPrompt = claudeSystemPrompt({ ...instructions, device: remote ? device : undefined });
+  const systemPrompt = claudeSystemPrompt({ ...instructions, device: remote ? device : undefined, projectInstructions: remote ? projectInstructions(context.files) : "" });
   const options = withMemory({ systemPrompt }, {}, memory);
   const { append } = options.systemPrompt as typeof systemPrompt;
   const snapshot = JSON.stringify(options.settings, null, 2) + "\n\n" + append + "\n";

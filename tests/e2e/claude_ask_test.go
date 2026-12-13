@@ -247,13 +247,11 @@ func approvalOf(t *testing.T, events []*pb.SessionEvent, toolUseID string) strin
 	return ""
 }
 
-// TestClaudeAskModes: in each permission mode, a Bash call the mode asks
-// about reaches the worker's canUseTool, which asks the user for approval
-// and denies the call; once approved, the model's retry runs (the
-// PreToolUse hook allows it, and canUseTool too where an ask rule asks
-// again after the hook). A denied approval is not retried. Auto mode asks
-// nothing by itself here (the fake's check flags or allows a call, never
-// asks), so in auto mode an ask rule of the project's settings asks.
+// TestClaudeAskModes exercises Bash approvals without settings files.
+// Default and acceptEdits ask through canUseTool. In auto, a flagged verdict
+// makes the CLI deny the call directly. The worker requests approval from
+// the permission_denied event. The grant allows the retry even when flagged
+// again. A denied approval never causes a retry.
 func TestClaudeAskModes(t *testing.T) {
 	for _, mode := range []string{"default", "acceptEdits", "auto"} {
 		t.Run(mode, func(t *testing.T) { testAskMode(t, mode) })
@@ -262,7 +260,21 @@ func TestClaudeAskModes(t *testing.T) {
 
 func testAskMode(t *testing.T, mode string) {
 	var log scriptLog
-	// Node writes the file: no permission mode allows it without asking.
+	const reason = "Scripted Bash approval required"
+	wantDenial := "sent to the user for approval"
+	if mode == "auto" {
+		wantDenial = reason
+	}
+	bash := func(r *fakemodel.Request, id, command string) *fakemodel.Response {
+		response := fakemodel.Tools(fakemodel.Bash(id, command))
+		if mode == "auto" {
+			if r.Safeguards == nil {
+				return log.fail("auto request for %s lacks safeguards", id)
+			}
+			response.Flagged = map[string]string{id: reason}
+		}
+		return response
+	}
 	const command = `node -e "require('fs').appendFileSync('approved.txt', 'ran\n')"; echo approved`
 	const deniedCommand = `node -e "require('fs').writeFileSync('denied.txt', '')"`
 	main := func(r *fakemodel.Request) *fakemodel.Response {
@@ -275,8 +287,11 @@ func testAskMode(t *testing.T, mode string) {
 		case r.Contains("deny me"):
 			switch r.Assistants() {
 			case 0:
-				return fakemodel.Tools(fakemodel.Bash("toolu_deny", deniedCommand))
+				return bash(r, "toolu_deny", deniedCommand)
 			case 1:
+				if b, ok := r.ToolResult("toolu_deny"); !ok || !b.IsError || !strings.Contains(b.ResultText(), wantDenial) {
+					return log.fail("denied result %+v", b)
+				}
 				return fakemodel.Text("I need approval to run this Bash command.")
 			}
 			return log.fail("unexpected step %d: %.500s", r.Assistants(), r.Last().Text())
@@ -285,9 +300,9 @@ func testAskMode(t *testing.T, mode string) {
 		}
 		switch r.Assistants() {
 		case 0:
-			return fakemodel.Tools(fakemodel.Bash("toolu_asked", command))
+			return bash(r, "toolu_asked", command)
 		case 1:
-			if b, ok := r.ToolResult("toolu_asked"); !ok || !b.IsError || !strings.Contains(b.ResultText(), "sent to the user for approval") {
+			if b, ok := r.ToolResult("toolu_asked"); !ok || !b.IsError || !strings.Contains(b.ResultText(), wantDenial) {
 				return log.fail("asked result %+v", b)
 			}
 			return fakemodel.Text("I need approval to run this Bash command.")
@@ -295,7 +310,7 @@ func testAskMode(t *testing.T, mode string) {
 			if !r.Contains("The user approved") {
 				return log.fail("approval input missing: %.500s", r.Last().Text())
 			}
-			return fakemodel.Tools(fakemodel.Bash("toolu_retry", command))
+			return bash(r, "toolu_retry", command)
 		case 3:
 			if b, ok := r.ToolResult("toolu_retry"); !ok || b.IsError || !strings.Contains(b.ResultText(), "approved") {
 				return log.fail("retry result %+v", b)
@@ -305,12 +320,6 @@ func testAskMode(t *testing.T, mode string) {
 		return log.fail("unexpected step %d", r.Assistants())
 	}
 	s := newClaudeStack(t, fakemodel.Options{Main: main})
-	if mode == "auto" {
-		// Auto mode's check allows the call (the fake flags nothing); an
-		// ask rule of the project's settings makes the mode ask.
-		must(t, os.MkdirAll(filepath.Join(s.dir, ".claude"), 0o755))
-		must(t, os.WriteFile(filepath.Join(s.dir, ".claude", "settings.json"), []byte(`{"permissions":{"ask":["Bash(node:*)"]}}`), 0o644))
-	}
 	s.startWorker()
 	sess := s.open(mode)
 	w := sess.watch(0)
@@ -323,6 +332,13 @@ func testAskMode(t *testing.T, mode string) {
 	if pending == nil || eventString(t, pending, "kind") != "tool" || eventString(t, pending, "display") != command ||
 		eventString(t, pending, "tool_use_id") != "toolu_asked" {
 		t.Fatalf("approval card %v", pending)
+	}
+	if mode == "auto" {
+		denied := lastOfKind(events, pb.SessionEvent_KIND_PERMISSION_DENIED)
+		if denied == nil || eventString(t, denied, "tool_use_id") != "toolu_asked" ||
+			eventString(t, denied, "decision_reason_type") != "classifier" || eventString(t, pending, "reason") != reason {
+			t.Fatalf("classifier denial %v, approval card %v", denied, pending)
+		}
 	}
 	if n := countKind(w.durable, pb.SessionEvent_KIND_APPROVAL_PENDING); n != 1 {
 		t.Fatalf("%d approval cards for one call", n)

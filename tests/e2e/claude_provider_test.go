@@ -239,7 +239,8 @@ func (s *providerStack) checkToolEnv(marker string, secrets ...string) {
 			s.t.Errorf("the Bash environment lacks %s:\n%s", want, out)
 		}
 	}
-	for _, name := range []string{"ANTHROPIC_API_KEY=", "ANTHROPIC_AUTH_TOKEN=", "CLAUDE_CODE_OAUTH_TOKEN="} {
+	for _, name := range []string{"ANTHROPIC_API_KEY=", "ANTHROPIC_AUTH_TOKEN=", "CLAUDE_CODE_OAUTH_TOKEN=",
+		"E2E_USER_SETTINGS=", "E2E_PROJECT_SETTINGS="} {
 		if strings.Contains(out, name) {
 			s.t.Errorf("the Bash environment has %s:\n%s", name, out)
 		}
@@ -305,15 +306,15 @@ func TestClaudeProviderSchemes(t *testing.T) {
 
 // TestClaudeProviderConflictingConfig: the worker machine is configured
 // against the provider: its inherited environment carries another key,
-// endpoint and an OAuth token; the user's settings.json sets env, an
-// apiKeyHelper and a model; the project's settings.local.json sets its own
-// env and model. Only the provider's endpoint and key and the session's
-// model are used.
+// endpoint and an OAuth token. Settings in the inherited config, home and
+// project also conflict. Ordinary env markers detect settings loading even
+// when provider-managed authentication masks the conflicting credentials.
 func TestClaudeProviderConflictingConfig(t *testing.T) {
 	var log scriptLog
 	s := newProviderStack(t, envScript(&log))
 	settings := map[string]any{
 		"env": map[string]string{
+			"E2E_USER_SETTINGS":  "loaded",
 			"ANTHROPIC_BASE_URL": s.front.url("user"), "ANTHROPIC_API_KEY": userSettingsKey,
 			"ANTHROPIC_AUTH_TOKEN": "circus-e2e-user-settings-token", "ANTHROPIC_MODEL": "user-env-model",
 			"ANTHROPIC_DEFAULT_OPUS_MODEL": "user-opus-model",
@@ -323,11 +324,15 @@ func TestClaudeProviderConflictingConfig(t *testing.T) {
 	}
 	data, err := json.Marshal(settings)
 	must(t, err)
-	must(t, os.WriteFile(filepath.Join(s.config, "settings.json"), data, 0o600))
+	for _, dir := range []string{s.config, filepath.Join(s.home, ".claude")} {
+		must(t, os.MkdirAll(dir, 0o700))
+		must(t, os.WriteFile(filepath.Join(dir, "settings.json"), data, 0o600))
+	}
 	must(t, os.MkdirAll(filepath.Join(s.dir, ".claude"), 0o700))
 	project := map[string]any{
 		"env": map[string]string{
-			"ANTHROPIC_BASE_URL": s.front.url("project"), "ANTHROPIC_API_KEY": "sk-ant-api03-circus-e2e-project-key",
+			"E2E_PROJECT_SETTINGS": "loaded",
+			"ANTHROPIC_BASE_URL":   s.front.url("project"), "ANTHROPIC_API_KEY": "sk-ant-api03-circus-e2e-project-key",
 			"ANTHROPIC_DEFAULT_OPUS_MODEL": "project-opus-model", "CLAUDE_CODE_USE_BEDROCK": "1",
 		},
 		"model": "project-settings-model",
@@ -478,10 +483,10 @@ func TestClaudeProviderResume(t *testing.T) {
 
 	sess.send("second provider input", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	streamed(t, w, answering)
-	// The resumed CLI runs with the SDK's temporary config directory.
+	// The worker records the SDK staging directory for cleanup on resume.
 	resumed := s.liveCLI(sess.id)
 	if dir := resumeDirOf(t, s.claudeStack, resumed); !strings.Contains(filepath.Base(dir), "claude-resume-") {
-		t.Fatalf("resumed CLI's config directory %q", dir)
+		t.Fatalf("SDK resume staging directory %q", dir)
 	}
 	answering.Release()
 	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })

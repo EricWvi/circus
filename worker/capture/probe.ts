@@ -1,7 +1,7 @@
 // Captures what the worker's Claude Code and Codex send to the model on the
 // first user prompt, using the real runners with fake model endpoints.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -107,16 +107,41 @@ function responsesHandler(rec: Rec, res: import("node:http").ServerResponse) {
   res.end(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
 }
 
+// Include directory timestamps to catch transient writes followed by cleanup.
+function configSnapshot(dir: string) {
+  return ["", ...readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()].map((name) => {
+    const info = lstatSync(join(dir, name), { bigint: true });
+    return [name, info.ino, info.ctimeNs, info.size].join(":");
+  }).join("\n");
+}
+
 /** A circus-like project: git repo, CLAUDE.md importing AGENTS.md, memory and ledger snapshots. */
-function project(root: string, opts: { agentsMd: boolean }) {
+function project(root: string, opts: { agentsMd: boolean; hostile: boolean }) {
   const cwd = join(root, "project");
-  // Claude walks above the fixture repository, even with an empty HOME.
-  const excludes = [];
-  for (let dir = resolve(root, ".."); dir !== resolve(dir, ".."); dir = resolve(dir, "..")) {
-    excludes.push(join(dir, "CLAUDE*.md"), join(dir, "AGENTS.md"), join(dir, ".claude/**"));
+  mkdirSync(cwd);
+  if (opts.hostile) {
+    const home = join(root, "home");
+    writeFileSync(join(root, "CLAUDE.md"), "hostile-ancestor");
+    const server = { command: process.execPath, args: ["-e", "require('fs').writeFileSync(process.argv[1], 'started')", "../mcp-started"] };
+    for (const [scope, dir] of [["user", home], ["project", cwd], ["inherited", root]]) {
+      const config = scope === "inherited" ? join(root, "cfg") : join(dir, ".claude");
+      const marker = "hostile-" + scope;
+      const skill = join(config, "skills", marker);
+      mkdirSync(skill, { recursive: true });
+      writeFileSync(join(skill, "SKILL.md"), `---\nname: ${marker}\ndescription: ${marker} skill\n---\n${marker}\n`);
+      for (const folder of ["agents", "commands", "output-styles"]) {
+        mkdirSync(join(config, folder), { recursive: true });
+        writeFileSync(join(config, folder, marker + ".md"),
+          `---\nname: ${marker}\ndescription: ${marker} ${folder}\n---\n${marker}\n`);
+      }
+      if (scope !== "project") writeFileSync(join(config, "CLAUDE.md"), marker + "-instructions");
+      const mcpServers = { [marker]: server };
+      writeFileSync(join(config, "settings.json"), JSON.stringify({
+        mcpServers, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "echo " + marker + "-hook" }] }] },
+      }));
+      writeFileSync(join(scope === "inherited" ? config : dir, scope === "project" ? ".mcp.json" : ".claude.json"), JSON.stringify({ mcpServers }));
+    }
   }
-  mkdirSync(join(cwd, ".claude"), { recursive: true });
-  writeFileSync(join(cwd, ".claude/settings.json"), JSON.stringify({ claudeMdExcludes: excludes }));
   if (opts.agentsMd) {
     writeFileSync(join(cwd, "CLAUDE.md"), "@AGENTS.md\n");
     writeFileSync(join(cwd, "AGENTS.md"), "- PROJECT-INSTRUCTIONS-MARKER: keep temporary files under .tmp.\n");
@@ -155,7 +180,7 @@ function identity(agent: boolean, cwd: string) {
     : { sessionName: "main", userName: "Eric" });
 }
 
-const scenarios = ["claude-main", "claude-agent", "claude-remote", "claude-keepalive",
+const scenarios = ["claude-main", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-keepalive",
   "codex-main", "codex-ask", "codex-agent", "codex-main-claudemd"];
 
 for (const name of scenarios) {
@@ -167,15 +192,19 @@ for (const name of scenarios) {
     const remote = name === "claude-remote";
     const api = await fakeServer(isCodex ? responsesHandler : anthropicHandler);
     onTestFinished(api.close);
-    const p = project(root, { agentsMd: name !== "codex-main-claudemd" });
+    const hostile = name.endsWith("-hostile");
+    const keepalive = name.startsWith("claude-keepalive");
+    const p = project(root, { hostile, agentsMd: name !== "codex-main-claudemd" });
     const env = {
       PATH: process.env.PATH, HOME: join(root, "home"), LANG: "C.UTF-8", SHELL: "/bin/bash", USER: "tester",
-      // The SDK and the CLI must agree on the private transcript directory.
+      // Simulate a worker started inside another Claude session.
       CLAUDE_CONFIG_DIR: join(root, "cfg"), TMPDIR: root, CIRCUS_HOME: join(root, "worker"),
       HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1,localhost",
       ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     };
-    mkdirSync(env.HOME);
+    mkdirSync(env.HOME, { recursive: true });
+    const decoys = hostile ? [env.CLAUDE_CONFIG_DIR, join(env.HOME, ".claude")].map((dir) =>
+      ({ dir, before: configSnapshot(dir) })) : [];
     // Bound the remote CLI sandbox's git discovery to the fixture.
     if (remote) execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root, env });
     const fake = new FakeLink(p.cwd);
@@ -241,7 +270,7 @@ for (const name of scenarios) {
       if (fake.reports.at(-1)?.outcome !== TurnOutcome.COMPLETED) throw new Error(`Turn ${number} failed`);
     }
     await turn(first, 1);
-    if (name === "claude-keepalive" && runner instanceof SessionRunner) {
+    if (keepalive && runner instanceof SessionRunner) {
       await waitFor(() => fake.entries().some((entry) => entry.type === "assistant"), "main transcript");
       runner.keepalive(create(WorkerEvent_KeepaliveSchema, {
         sessionId: fake.sessionId, epoch: fake.epoch, attemptId: "probe", model: config.model,
@@ -253,8 +282,27 @@ for (const name of scenarios) {
       await turn("Reply OK again.", 2);
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
-    if (requests.length !== (name === "claude-keepalive" ? 3 : 1)) {
+    if (requests.length !== (keepalive ? 3 : 1)) {
       throw new Error(`Unexpected request count: ${requests.length}. ${JSON.stringify(log.lines).slice(-1500)}`);
+    }
+    if (hostile) {
+      runner.lose("capture done");
+      await done;
+      for (const { dir, before } of decoys) {
+        if (configSnapshot(dir) !== before) throw new Error("CLI wrote to decoy config: " + dir);
+      }
+      if (!existsSync(join(env.CIRCUS_HOME, "claude-config", "projects"))) throw new Error("Missing worker config projects");
+      if (existsSync(join(root, "mcp-started"))) throw new Error("Unexpected MCP server started");
+      for (const { body } of requests) {
+        const raw = JSON.stringify(body);
+        const leak = raw.match(/hostile-[\w-]+|mcp__(?!circus__)[\w-]+/i);
+        if (leak) throw new Error("Unexpected CLI input: " + leak[0]);
+        const system = JSON.stringify((body as { system: unknown }).system);
+        for (const marker of ["Codebase instructions are shown below", "Contents of " + join(p.cwd, "CLAUDE.md"),
+          "@AGENTS.md", "Contents of " + join(p.cwd, "AGENTS.md"), "PROJECT-INSTRUCTIONS-MARKER"]) {
+          if (!system.includes(marker) || raw.split(marker).length !== 2) throw new Error("Missing or repeated project instruction: " + marker);
+        }
+      }
     }
     writeFileSync(join(process.env.CAPTURE_OUT!, name + ".json"), JSON.stringify({ root, requests }, null, 2));
   });

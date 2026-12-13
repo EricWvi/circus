@@ -34,21 +34,18 @@ type contextFiles struct {
 func collectContextFiles(ctx context.Context, home, cwd string, memoryIndex bool) []*circusv1.ProjectContextResult_ContextFile {
 	realCwd, _ := filepath.EvalSymlinks(cwd)
 	c := contextFiles{ctx: ctx, home: home, cwd: realCwd, seen: make(map[string]bool), remaining: contextLimit, memoryIndex: memoryIndex}
-	if home != "" {
-		c.file(filepath.Join(home, ".claude", "CLAUDE.md"), "", circusv1.ProjectContextResult_ContextFile_SCOPE_USER, 0)
-	}
 	if !forbiddenPath(cwd) {
-		c.file(filepath.Join(cwd, "CLAUDE.md"), "", circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT, 0)
+		c.file(filepath.Join(cwd, "CLAUDE.md"), "", 0)
 	}
 	return c.files
 }
 
-func (c *contextFiles) file(path, parent string, scope circusv1.ProjectContextResult_ContextFile_Scope, hops int) {
+func (c *contextFiles) file(path, parent string, hops int) {
 	if c.stopped || c.ctx.Err() != nil || forbiddenPath(path) {
 		return
 	}
 	top := parent == ""
-	entry := &circusv1.ProjectContextResult_ContextFile{Path: path, ImportedBy: parent, Scope: scope}
+	entry := &circusv1.ProjectContextResult_ContextFile{Path: path, ImportedBy: parent, Scope: circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT}
 	maxFiles := wire.MaxProjectContextFiles
 	if c.memoryIndex {
 		// Reserve one node in the device replay acknowledgment.
@@ -57,12 +54,8 @@ func (c *contextFiles) file(path, parent string, scope circusv1.ProjectContextRe
 	atFileLimit := len(c.files) >= maxFiles
 	recordError := func(err error) {
 		if top && !errors.Is(err, os.ErrNotExist) && c.ctx.Err() == nil {
-			if atFileLimit {
-				c.truncate()
-			} else {
-				entry.Error = err.Error()
-				c.files = append(c.files, entry)
-			}
+			entry.Error = err.Error()
+			c.files = append(c.files, entry)
 		}
 	}
 
@@ -80,19 +73,15 @@ func (c *contextFiles) file(path, parent string, scope circusv1.ProjectContextRe
 	// Project files, the top CLAUDE.md included, stay inside the real cwd:
 	// a committed symlink must not pull in a file from elsewhere on the
 	// device.
-	root := ""
-	if scope == circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT {
-		if !within(c.cwd, real) {
-			return
-		}
-		root = c.cwd
+	if !within(c.cwd, real) {
+		return
 	}
 	entry.Path = real
 	remaining := c.remaining
 	if atFileLimit {
 		remaining = 0
 	}
-	raw, overflow, err := readContextPrefix(c.ctx, real, root, remaining)
+	raw, overflow, err := readContextPrefix(c.ctx, real, c.cwd, remaining)
 	if err != nil {
 		recordError(err)
 		return
@@ -125,7 +114,7 @@ func (c *contextFiles) file(path, parent string, scope circusv1.ProjectContextRe
 			break
 		}
 		if resolved := c.importPath(real, name); resolved != "" {
-			c.file(resolved, real, scope, hops+1)
+			c.file(resolved, real, hops+1)
 		}
 	}
 }

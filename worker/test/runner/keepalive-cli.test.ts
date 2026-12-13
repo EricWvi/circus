@@ -59,7 +59,7 @@ test.skipIf(!existsSync(cli))("bundled CLI posts once and ignores competing sett
     const userId = randomUUID();
     const options = {
       cwd, pathToClaudeCodeExecutable: cli, permissionMode: "default" as const,
-      settingSources: ["user", "project", "local"] as const,
+      settingSources: [] as const, strictMcpConfig: true,
       env: { HOME: dir, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: cfg, CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
         ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: "sk-ant-fake-local-only" },
     };

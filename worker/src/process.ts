@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
-  closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
+  closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeSync, type Stats,
 } from "node:fs";
 import { lstat, open, opendir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -169,24 +169,30 @@ export function resumeDirectory(env: SpawnOptions["env"], own = process.env.CLAU
 function linkConfigEntries(source: string, target: string, log: Pick<Logger, "warn">): void {
   let names: string[];
   try {
+    if (!lstatSync(source).isDirectory()) return;
     names = readdirSync(source);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") log.warn("could not read user config directory for resume", { path: source, code: code ?? "unknown" });
+    if (code !== "ENOENT") log.warn("could not read worker config directory for resume", { path: source, code: code ?? "unknown" });
     return;
   }
   for (const name of names) {
     const from = join(source, name);
     const to = join(target, name);
     try {
+      const info = lstatSync(from);
+      if (info.isSymbolicLink()) {
+        log.warn("skipping symlink in worker config directory", { path: from });
+        continue;
+      }
       const staged = lstatSync(to, { throwIfNoEntry: false });
       if (!staged) symlinkSync(from, to);
       // Merge through SDK-created directories such as projects/<key>, leaving
       // their transcript and any SDK-generated files at the same paths.
-      else if (staged.isDirectory() && statSync(from).isDirectory()) linkConfigEntries(from, to, log);
+      else if (staged.isDirectory() && info.isDirectory()) linkConfigEntries(from, to, log);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "EEXIST") log.warn("could not link user config entry for resume", { path: from, code: code ?? "unknown" });
+      if (code !== "EEXIST") log.warn("could not link worker config entry for resume", { path: from, code: code ?? "unknown" });
     }
   }
 }
@@ -195,13 +201,13 @@ function linkConfigEntries(source: string, target: string, log: Pick<Logger, "wa
 export function prepareResumeLaunch(
   options: SpawnOptions, resume: ResumeDir, env: NodeJS.ProcessEnv, log: Pick<Logger, "warn">,
 ): SpawnOptions {
-  const source = env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude");
+  const source = env.CLAUDE_CONFIG_DIR;
   const args = [...options.args];
   const resumeArg = args.findIndex((arg) => arg.startsWith("--resume="));
   const id = args[resumeArg]?.slice("--resume=".length);
   let transcript: string | undefined;
   if (id && /^[a-f0-9-]+$/i.test(id)) {
-    // Find the SDK's transcript before exposing any of the user's projects.
+    // Find the SDK's transcript before exposing any worker projects.
     const projects = join(resume.dir, "projects");
     try {
       for (const project of readdirSync(projects, { withFileTypes: true })) {
@@ -217,14 +223,14 @@ export function prepareResumeLaunch(
     }
     if (!transcript) log.warn("could not find the SDK resume transcript");
   }
+  if (!source) return options;
   linkConfigEntries(source, resume.dir, log);
   if (!transcript) return options;
-  // Claude treats a new CLAUDE.md path as a new instruction even when the
-  // file is a symlink. --resume also accepts the SDK's local JSONL path,
-  // which keeps writes and mirror frames rooted there under the same ID.
+  // An explicit JSONL path keeps writes and mirror frames in staging
+  // while the CLI uses the same config directory as a fresh launch.
   args[resumeArg] = "--resume=" + transcript;
   // Leave the SDK's environment object alone so its mirror uses the staging path.
-  return { ...options, args, env: { ...options.env, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR } };
+  return { ...options, args, env: { ...options.env, CLAUDE_CONFIG_DIR: source } };
 }
 
 /** Removes only the SDK directory identified at spawn. */
@@ -306,21 +312,30 @@ async function removePeerFiles(cli: CliIdentity, options: SpawnOptions): Promise
   const { pid } = cli;
   if (pidAlive(pid)) return;
   const cwd = options.cwd ?? process.cwd();
-  const config = resolve(cwd, options.env.CLAUDE_CONFIG_DIR || join(options.env.HOME ?? homedir(), ".claude"));
+  if (!options.env.CLAUDE_CONFIG_DIR) return;
+  const config = resolve(cwd, options.env.CLAUDE_CONFIG_DIR);
   const sessions = join(config, "sessions");
+  const directory = await lstat(config).catch(() => undefined);
+  if (!directory?.isDirectory()) return;
+  const peers = await lstat(sessions).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? undefined : null);
+  if (peers === null || (peers && !peers.isDirectory())) return;
   const registryPath = join(sessions, `${pid}.json`);
   const remove = async (path: string, matches: (info: Stats) => boolean, expected?: Stats) => {
     try {
       const info = expected ?? await lstat(path);
       if (!matches(info)) return;
       const current = await lstat(path);
+      if (dirname(path) === sessions) {
+        const parent = lstatSync(sessions);
+        if (!peers || !parent.isDirectory() || parent.ino !== peers.ino || parent.dev !== peers.dev) return;
+      }
       // The process may have been reaped before this callback ran.
       if (info.dev === current.dev && info.ino === current.ino && !pidAlive(pid)) unlinkSync(path);
     } catch {
       // The CLI may have removed it already, or the directory may be inaccessible.
     }
   };
-  const registry = await readPeerRegistry(registryPath, cli);
+  const registry = peers ? await readPeerRegistry(registryPath, cli) : undefined;
   if (registry) await remove(registryPath, (info) => info.isFile(), registry.info);
 
   const uid = process.getuid?.();
@@ -340,6 +355,7 @@ async function removePeerFiles(cli: CliIdentity, options: SpawnOptions): Promise
     }
   }
 
+  if (!peers) return;
   const prefix = `${pid}.`;
   try {
     for await (const { name } of await opendir(sessions)) {

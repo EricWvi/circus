@@ -132,14 +132,11 @@ func TestProjectContextUnreadableFiles(t *testing.T) {
 	}
 	result := runContext(t, home, dir)
 	files := result.GetProjectContext().GetFiles()
-	if result.GetOutput().GetIsError() || len(files) != 2 {
+	if result.GetOutput().GetIsError() || len(files) != 1 {
 		t.Fatal(result)
 	}
-	for i, path := range []string{userPath, projectPath} {
-		f := files[i]
-		if f.Path != path || f.Error == "" || f.Content != "" || f.Truncated || f.ImportedBy != "" {
-			t.Fatalf("expected an unreadable file at %s: %v", path, f)
-		}
+	if f := files[0]; f.Path != projectPath || f.Error == "" || f.Content != "" || f.Truncated || f.ImportedBy != "" {
+		t.Fatalf("expected an unreadable file at %s: %v", projectPath, f)
 	}
 }
 
@@ -178,18 +175,15 @@ func TestProjectContextTreesAndConfinement(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := runContext(t, home, cwdAlias).GetProjectContext().GetFiles()
-	user := circusv1.ProjectContextResult_ContextFile_SCOPE_USER
 	project := circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT
 	assertContextOrder(t, files, []contextEntry{
-		{topUser, "", user},
-		{outside, topUser, user},
-		{shared, topUser, user},
 		{topProject, "", project},
+		{shared, topProject, project},
 		{helper, topProject, project},
 		{nested, helper, project},
 	})
-	if files[1].Content != "user can read outside" || files[5].Content != "nested beside the real file" ||
-		!strings.Contains(files[3].Content, "@leaving.md @shared.md @alias.md") {
+	if files[1].Content != "shared once" || files[3].Content != "nested beside the real file" ||
+		!strings.Contains(files[0].Content, "@leaving.md @shared.md @alias.md") {
 		t.Fatal(files)
 	}
 }
@@ -309,10 +303,10 @@ func TestProjectContextImportDepth(t *testing.T) {
 
 func TestProjectContextSharedBudget(t *testing.T) {
 	dir := contextDir(t)
-	userPath := filepath.Join(dir, ".claude", "CLAUDE.md")
+	padding := filepath.Join(dir, "padding.md")
 	projectPath := filepath.Join(dir, "CLAUDE.md")
-	writeContext(t, userPath, strings.Repeat("u", contextLimit-18)+"\n")
-	writeContext(t, projectPath, "@large.md\n")
+	writeContext(t, padding, strings.Repeat("u", contextLimit-30)+"\n")
+	writeContext(t, projectPath, "@padding.md @large.md\n")
 	writeContext(t, filepath.Join(dir, "large.md"), "fits\nthis line goes past the budget\n@omitted.md")
 	writeContext(t, filepath.Join(dir, "omitted.md"), "should be omitted")
 	files := runContext(t, dir, dir).GetProjectContext().GetFiles()
@@ -324,12 +318,11 @@ func TestProjectContextSharedBudget(t *testing.T) {
 	// Filling the budget exactly leaves the completed file intact when the
 	// remaining imports are repeats, missing, or refused.
 	project := "@large.md @large.md @missing.md @/proc/self/environ"
-	writeContext(t, userPath, "")
 	writeContext(t, projectPath, project)
 	full := strings.Repeat("x", contextLimit-len(project))
 	writeContext(t, filepath.Join(dir, "large.md"), full)
 	files = runContext(t, dir, dir).GetProjectContext().GetFiles()
-	if len(files) != 3 || files[2].Content != full || files[2].Truncated {
+	if len(files) != 2 || files[1].Content != full || files[1].Truncated {
 		t.Fatalf("repeated import truncated an exact fit, got %d files", len(files))
 	}
 	// A real entry after that exact fit is omitted and marks the last
@@ -339,7 +332,7 @@ func TestProjectContextSharedBudget(t *testing.T) {
 	full = strings.Repeat("x", contextLimit-len(project))
 	writeContext(t, filepath.Join(dir, "large.md"), full)
 	files = runContext(t, dir, dir).GetProjectContext().GetFiles()
-	if len(files) != 3 || files[2].Content != full || !files[2].Truncated {
+	if len(files) != 2 || files[1].Content != full || !files[1].Truncated {
 		t.Fatalf("omitted entry did not mark the last retained file, got %d files", len(files))
 	}
 }
@@ -436,7 +429,7 @@ func TestProjectContextRespectsWireFileLimit(t *testing.T) {
 	files := make([]*circusv1.ProjectContextResult_ContextFile, wire.MaxProjectContextFiles)
 	files[len(files)-1] = last
 	c := contextFiles{ctx: t.Context(), cwd: dir, seen: map[string]bool{}, remaining: 1, files: files}
-	c.file(next, filepath.Join(dir, "CLAUDE.md"), circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT, 1)
+	c.file(next, filepath.Join(dir, "CLAUDE.md"), 1)
 	if len(c.files) != len(files) || !last.Truncated {
 		t.Fatal("new entry should be omitted at the wire file limit")
 	}

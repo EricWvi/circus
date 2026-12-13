@@ -54,7 +54,8 @@ import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { memoryReadOnly } from "../prompts/index.js";
 import { identityPrompt } from "../prompts/identity.js";
-import { devicePrompt } from "../prompts/device.js";
+import { collectProjectInstructions } from "../prompts/project-instructions.js";
+import { devicePrompt, projectInstructions } from "../prompts/device.js";
 import { SessionInputs, inputView } from "./inputs.js";
 import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
@@ -264,6 +265,7 @@ export class SessionRunner {
   #startCwd: string;
   #remoteCwd?: string;
   #remotePrompt?: string;
+  #remoteInstructions?: string;
   #remoteMemory?: { path: string; index: string };
   #deviceTools?: RemoteDevice;
   #remoteTasks?: RemoteTasks;
@@ -452,11 +454,11 @@ export class SessionRunner {
         return { outcome: KeepaliveOutcome.PREFIX_CHANGED, message: "The memory configuration changed." };
       }
       if (remote && !remembered?.options.toolAliases) throw new Error("No remote CLI launch is available to reproduce the prefix.");
-      const launch = remembered?.options ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
+      const launch = remembered?.options ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE), await this.#localInstructions());
       if (!launch.cwd || !launch.pathToClaudeCodeExecutable || !this.#hasTranscript) {
         throw new Error("session has no launch options or transcript");
       }
-      const { env } = launchPlan(reply, this.deps.env ?? process.env, launch.cwd);
+      const { env } = launchPlan(reply, this.deps.env ?? process.env);
       const index = !remembered && readOnly && path ? await this.#localMemoryIndex(path) : remembered?.memoryIndex ?? "";
       if (remote) {
         Object.assign(env, remoteEnvironment);
@@ -719,10 +721,11 @@ export class SessionRunner {
       this.#remoteCwd ??= makeCliDirectory(remote.root, "remote");
       const device = this.#remoteDevice(state);
       const saved = this.#savedMemoryIndex(this.#memoryPath);
-      // Refresh device instructions on every lease without rereading a saved index.
+      // Refresh the device environment while retaining the saved project text and read-only index.
       const context = await this.#loadDeviceContext(device, saved === undefined ? this.#memoryPath : "", this.#core.signal);
       if (!context || this.#core.ending) return;
       this.#remotePrompt = devicePrompt(this.#startCwd, context);
+      this.#remoteInstructions = this.#lastLaunch?.projectInstructions ?? projectInstructions(context.files);
       this.#remoteMemory = { path: this.#memoryPath, index: saved ?? this.#memoryIndex(context) };
       this.#deviceTools = device;
       this.#remoteTasks = new RemoteTasks(device, remote.link, this.#claudeSessionId, this.#publisher, this.#log,
@@ -779,6 +782,10 @@ export class SessionRunner {
   #savedMemoryIndex(path: string): string | undefined {
     const launch = this.#lastLaunch;
     return this.#memoryReadOnly && launch?.memoryReadOnly && launch.memoryPath === path ? launch.memoryIndex : undefined;
+  }
+
+  async #localInstructions(): Promise<string> {
+    return projectInstructions(await collectProjectInstructions(this.#startCwd, this.deps.env?.HOME ?? homedir()));
   }
 
   async #localMemoryIndex(path: string): Promise<string> {
@@ -931,7 +938,8 @@ export class SessionRunner {
     // The reply holds secrets: only the provider id and counts are logged.
     const tools = this.#deviceTools ? await this.deps.remote!.tools(executable) : undefined;
     if (!this.#mayStart()) return undefined;
-    const plan = launchPlan(reply, this.deps.env ?? process.env, this.#remoteCwd ?? this.#cwd);
+    const plan = launchPlan(reply, this.deps.env ?? process.env);
+    const instructions = this.#lastLaunch?.projectInstructions ?? this.#remoteInstructions ?? await this.#localInstructions();
     let index = this.#savedMemoryIndex(reply.memoryPath);
     if (this.#deviceTools) {
       Object.assign(plan.env, remoteEnvironment);
@@ -1011,9 +1019,10 @@ export class SessionRunner {
         ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
-    const remotePrompt = this.#remotePrompt;
-    const subagentContext = remotePrompt && this.#identity?.parentSessionName ? `${remotePrompt}\n\n${identityPrompt(this.#identity)}` : remotePrompt;
-    const launch = this.#launchOptions(executable, tools, remotePrompt);
+    const subagentContext = [this.#remotePrompt, instructions,
+      this.#remotePrompt && this.#identity?.parentSessionName ? identityPrompt(this.#identity) : "",
+    ].filter(Boolean).join("\n\n");
+    const launch = this.#launchOptions(executable, instructions, tools);
     const options: Options = {
       ...withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device }),
       mcpServers: { circus: mountClaudeTools(library.definitions), ...(device ? { device: device.server } : {}) },
@@ -1036,7 +1045,7 @@ export class SessionRunner {
       env: plan.env,
     };
     const query = this.deps.query({ prompt, options });
-    this.#lastLaunch = { options: launch, memoryPath: reply.memoryPath, memoryIndex: index, memoryReadOnly: this.#memoryReadOnly };
+    this.#lastLaunch = { options: launch, projectInstructions: instructions, memoryPath: reply.memoryPath, memoryIndex: index, memoryReadOnly: this.#memoryReadOnly };
     this.deps.keepalives?.rememberLaunch(this.#claudeSessionId, this.#lastLaunch);
     this.#cache.launch(plan.providerId, plan.env.CLAUDE_CODE_PROMPT_CACHE_TTL, options.resume !== undefined);
     const poller = new TaskOutputPoller(
@@ -1060,17 +1069,17 @@ export class SessionRunner {
     return this.#deviceTools?.cwd ?? this.#localCwd ?? this.#cwd;
   }
 
-  #launchOptions(executable: string | undefined, tools?: string[], remotePrompt?: string): LaunchOptions {
+  #launchOptions(executable: string | undefined, instructions: string, tools?: string[]): LaunchOptions {
     const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
     const effort = this.#config?.effort ?? "";
     return {
       cwd: this.#remoteCwd ?? (this.#cwd || undefined),
-      settingSources: tools ? [] : ["user", "project", "local"],
+      settingSources: [], strictMcpConfig: true,
       systemPrompt: claudeSystemPrompt({
-        agent: this.#core.isAgent, device: remotePrompt, identity: this.#identity,
+        agent: this.#core.isAgent, device: this.#remotePrompt, projectInstructions: instructions, identity: this.#identity,
         ledger: { path: this.#ledgerPath, readOnly: this.#snapshotsReadOnly },
       }),
-      ...(tools ? { tools: [...tools], toolAliases: deviceAliases, strictMcpConfig: true } : {}),
+      ...(tools ? { tools: [...tools], toolAliases: deviceAliases } : {}),
       allowedTools: [
         ...READ_TOOLS,
         ...(!this.#core.isAgent && this.deps.agentLink ? agentToolNames : []),

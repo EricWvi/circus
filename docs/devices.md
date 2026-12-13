@@ -267,10 +267,9 @@ leases it has yet to ask before retrying unanswered requests, preferring
 leases without a hold at each step. The released session can resume on its
 next input.
 
-Claude Code runs with the environment of the worker (`CLAUDE_CONFIG_DIR` is
-left alone) with its credential and endpoint variables replaced by the
-lease's provider's: every CLI starts with a provider, never with a login of
-this machine (see
+Claude Code keeps the worker's `HOME` and uses `<data>/claude-config`
+for `CLAUDE_CONFIG_DIR`. Every CLI gets credentials and endpoint variables
+from the lease provider, independently of any login on this machine (see
 [worker/DESIGN.md](../worker/DESIGN.md#providers-and-the-launch-environment)).
 
 ### Claude Code on the worker

@@ -61,6 +61,7 @@ export interface HarnessOptions {
 /** A runner on a FakeLink lease, with a replayed query. */
 export class Harness {
   readonly cwd = mkdtempSync(join(tmpdir(), "circus-runner-"));
+  readonly data = join(this.cwd, ".worker");
   readonly link: FakeLink;
   readonly replay: Replay;
   readonly processes = new FakeProcesses();
@@ -83,6 +84,7 @@ export class Harness {
     const deps: RunnerDeps = {
       link: this.link, ready: async () => {}, slots: new Semaphore(48), loadSlots: new Semaphore(1), log: this.log,
       query: this.replay.factory, processes: this.processes, agentExecutable: () => CLAUDE_EXECUTABLE, ...this.opts.deps,
+      env: { ...(this.opts.deps?.env ?? process.env), CIRCUS_HOME: this.opts.deps?.env?.CIRCUS_HOME ?? this.data },
     };
     this.runner = new SessionRunner(reply.result.value, this.link.sessionId, deps);
     this.done = this.runner.start();

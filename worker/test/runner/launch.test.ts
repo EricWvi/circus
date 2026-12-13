@@ -1,16 +1,17 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { create } from "@bufbuild/protobuf";
-import { ProjectContextResult_MemoryIndexSchema, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
+import { ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndexSchema, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import {
   GetSessionState_Section, ReleaseLease_Reason, ReportTurn_Phase, SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_LaunchEnvSchema,
   SessionReply_Rejected_Code as Code,
   WorkerEvent_Nudge_Reason as Reason, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
+import { dataDirectory } from "../../src/agents/install.js";
 import { LinkLostError } from "../../src/link/index.js";
 import { createLogger } from "../../src/log.js";
 import { Keepalives } from "../../src/runner/keepalive.js";
@@ -50,8 +51,12 @@ const provider = (key: string, extra: Array<{ name: string; value: string }> = [
 });
 const launchReply = (value: LaunchInit) => reply({ case: "launchEnv", value });
 
+const data = mkdtempSync(join(tmpdir(), "launch-test-"));
+afterAll(() => rmSync(data, { recursive: true, force: true }));
+
 /** What a worker machine logged in to Claude Code, with a cloud provider configured, inherits. */
 const inherited: NodeJS.ProcessEnv = {
+  CIRCUS_HOME: data,
   PATH: "/usr/bin:/bin", HOME: "/home/worker", LANG: "C.UTF-8", HTTPS_PROXY: "http://proxy:3128",
   ANTHROPIC_API_KEY: "inherited-api-key", ANTHROPIC_BASE_URL: "http://inherited.example", ANTHROPIC_AUTH_TOKEN: "inherited-token",
   ANTHROPIC_MODEL: "inherited-model", ANTHROPIC_CUSTOM_HEADERS: "x-inherited: 1",
@@ -82,7 +87,7 @@ describe("launch plan", () => {
   ])("composes memory settings for remote=$remote with path $path", ({ remote, path }) => {
     const overrides = [MEMORY_INDEX, "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE", "CLAUDE_CODE_REMOTE_MEMORY_DIR", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"];
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("k", overrides.map((name) => ({ name, value: "provider" })))),
-      Object.fromEntries(overrides.map((name) => [name.toLowerCase(), "inherited"])));
+      { CIRCUS_HOME: data, ...Object.fromEntries(overrides.map((name) => [name.toLowerCase(), "inherited"])) });
     const options = withMemory({ settings: { fastMode: true } }, plan.env, { path, readOnly: false, onDevice: remote, index: remote ? "Device index" : "" });
     expect(options.settings).toEqual(path
       ? { fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: path }
@@ -130,16 +135,31 @@ describe("launch plan", () => {
     expect(warn).toHaveBeenCalledExactlyOnceWith(reason);
   });
 
-  test("resolves a relative Claude config directory against the session working directory", () => {
-    const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key")), {
-      ...inherited, CLAUDE_CONFIG_DIR: "../user-config",
-    }, "/sessions/project");
-    expect(plan.env.CLAUDE_CONFIG_DIR).toBe("/sessions/user-config");
+  test("replaces the inherited config directory with a fixed worker directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "worker-config-"));
+    try {
+      const reply = create(SessionReply_LaunchEnvSchema, provider("provider-key"));
+      const plan = launchPlan(reply, { ...inherited, CIRCUS_HOME: root, CLAUDE_CONFIG_DIR: "../user-config" });
+      const config = join(root, "claude-config");
+      expect(plan.env.CLAUDE_CONFIG_DIR).toBe(config);
+      expect(statSync(config).mode & 0o777).toBe(0o700);
+      expect(readdirSync(config)).toEqual([]);
+      chmodSync(config, 0o755);
+      expect(launchPlan(reply, { ...inherited, CIRCUS_HOME: root }).env.CLAUDE_CONFIG_DIR).toBe(config);
+      expect(statSync(config).mode & 0o777).toBe(0o700);
+      const other = join(root, "other");
+      mkdirSync(other);
+      symlinkSync(config, join(other, "claude-config"));
+      expect(() => launchPlan(reply, { CIRCUS_HOME: other })).toThrow(/owned by this user/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("a provider's variables replace every inherited credential and endpoint variable", () => {
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key", [{ name: "MY_FLAG", value: "on" }])), inherited);
     expect(plan.env).toEqual({
+      CIRCUS_HOME: data, CLAUDE_CONFIG_DIR: join(data, "claude-config"),
       PATH: "/usr/bin:/bin", HOME: "/home/worker", LANG: "C.UTF-8", HTTPS_PROXY: "http://proxy:3128",
       ANTHROPIC_BASE_URL: "http://127.0.0.1:9/provider", ANTHROPIC_API_KEY: "provider-key", ANTHROPIC_DEFAULT_OPUS_MODEL: "provider-opus",
       MY_FLAG: "on", [MANAGED_BY_HOST]: "1",
@@ -169,10 +189,11 @@ describe("launch plan", () => {
       CLAUDE_CODE_ENABLE_TASKS: "0", MCP_CONNECTION_NONBLOCKING: "1",
     };
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key")), {
-      ...Object.fromEntries(parentNames.map((name) => [name, "parent"])),
+      CIRCUS_HOME: data, ...Object.fromEntries(parentNames.map((name) => [name, "parent"])),
       ...tuning,
     });
     expect(plan.env).toEqual({
+      CIRCUS_HOME: data, CLAUDE_CONFIG_DIR: join(data, "claude-config"),
       ...tuning, [MANAGED_BY_HOST]: "1",
       ANTHROPIC_API_KEY: "provider-key", ANTHROPIC_BASE_URL: "http://127.0.0.1:9/provider", ANTHROPIC_DEFAULT_OPUS_MODEL: "provider-opus",
     });
@@ -180,6 +201,7 @@ describe("launch plan", () => {
 
   test("the cleared names (worker/README.md lists them)", () => {
     const cleared = [
+      "CLAUDE_CONFIG_DIR",
       "ANTHROPIC_UNIX_SOCKET", "anthropic_api_key", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
       "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
       "CLAUDE_CODE_OAUTH_SCOPES", "CLAUDE_CODE_OAUTH_CLIENT_ID", "CLAUDE_CODE_CUSTOM_OAUTH_URL",
@@ -199,7 +221,7 @@ describe("launch plan", () => {
       "CLAUDE_CODE_3P_SEEDED_OPUS_DEFAULT", "CLAUDE_CODE_3P_PROBE_WROTE_SONNET_DEFAULT",
     ];
     for (const name of cleared) expect(isCleared(name), name).toBe(true);
-    for (const name of ["PATH", "HOME", "HTTPS_PROXY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "AWS_PROFILE"]) {
+    for (const name of ["PATH", "HOME", "HTTPS_PROXY", "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "AWS_PROFILE"]) {
       expect(isCleared(name), name).toBe(false);
     }
   });
@@ -217,7 +239,7 @@ describe("launch plan", () => {
     ])), inherited);
     expect(plan.env?.PATH).toBe("/usr/bin:/bin");
     expect(plan.env?.HOME).toBe("/home/worker");
-    expect(plan.env).not.toHaveProperty("CLAUDE_CONFIG_DIR");
+    expect(plan.env.CLAUDE_CONFIG_DIR).toBe(join(dataDirectory(inherited), "claude-config"));
     expect(plan.env?.[MANAGED_BY_HOST]).toBe("1");
     expect(plan.env).not.toHaveProperty("CIRCUS_X");
     expect(plan.env).not.toHaveProperty("NUL");
@@ -229,6 +251,7 @@ describe("launch plan", () => {
       providerId: "prov-oauth", env: [{ name: "CLAUDE_CODE_OAUTH_TOKEN", value: "provider-oauth-token" }, { name: "MY_FLAG", value: "on" }],
     }), inherited);
     expect(plan.env).toEqual({
+      CIRCUS_HOME: data, CLAUDE_CONFIG_DIR: join(data, "claude-config"),
       PATH: "/usr/bin:/bin", HOME: "/home/worker", LANG: "C.UTF-8", HTTPS_PROXY: "http://proxy:3128",
       CLAUDE_CODE_OAUTH_TOKEN: "provider-oauth-token", MY_FLAG: "on", [MANAGED_BY_HOST]: "1",
     });
@@ -347,16 +370,19 @@ describe("launch environment", () => {
     }
   });
 
-  test.for(["local", "remote"])("a %s agent keeps its read-only index across CLI starts and leases until a new conversation", async (mode) => {
+  test.for(["local", "remote"])("a %s agent keeps its project instructions and read-only index across CLI starts and leases until a new conversation", async (mode) => {
     const dir = resolve(import.meta.dirname, "../../../.tmp");
     mkdirSync(dir, { recursive: true });
     const root = mkdtempSync(join(dir, "agent-prefix-"));
     const local = mode === "local";
     const memoryPath = local ? root : "/device/project/memory";
+    const project = join(root, "CLAUDE.md");
     const file = join(root, "MEMORY.md");
     const unexpected = (): never => { throw new Error("Unexpected keepalive fork"); };
     const keepalives = new Keepalives(root, unexpected, unexpected);
-    const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [], {
+    const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [
+      { scope: Scope.PROJECT, path: "/device/project/CLAUDE.md", content: readFileSync(project, "utf8") },
+    ], {
       outcome: IndexOutcome.READ, content: readFileSync(file),
     }));
     const conversation = crypto.randomUUID();
@@ -381,6 +407,11 @@ describe("launch environment", () => {
         const prompt = h.query.options.systemPrompt;
         if (replace) {
           await waitFor(() => h.query.closed, "first CLI closed");
+          const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
+          const result = await hook({ hook_event_name: "SubagentStart", agent_id: "a", agent_type: "Explore", session_id: "", transcript_path: "", cwd: "" },
+            undefined, { signal: new AbortController().signal });
+          expect(result).toMatchObject({ hookSpecificOutput: { additionalContext: expect.stringContaining("Original instructions") } });
+          writeFileSync(project, "New instructions");
           writeFileSync(file, "Changed within the lease");
           h.link.addInput({ inputId: ID2, text: "two" });
           h.runner.nudge([Reason.INPUT], 0n);
@@ -396,12 +427,16 @@ describe("launch environment", () => {
       }
     };
     try {
+      writeFileSync(project, "Original instructions");
       writeFileSync(file, "Original index");
       const first = await run(conversation, true);
       expect(first).toMatchObject({ append: expect.stringContaining("Original index") });
+      expect(first).toMatchObject({ append: expect.stringContaining("Original instructions") });
       writeFileSync(file, "Changed between leases");
       expect(await run(conversation)).toEqual(first);
-      expect(await run(crypto.randomUUID())).toMatchObject({ append: expect.stringContaining("Changed between leases") });
+      const fresh = await run(crypto.randomUUID());
+      expect(fresh).toMatchObject({ append: expect.stringContaining("Changed between leases") });
+      expect(fresh).toMatchObject({ append: expect.stringContaining("New instructions") });
       if (!local) {
         expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
           .toEqual([memoryPath, "", memoryPath]);

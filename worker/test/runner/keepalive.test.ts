@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
@@ -69,7 +69,7 @@ function standIn(root: string, strategies: Launch[]) {
         spawnClaudeCodeProcess: (spawnOptions) => {
           cli.args = spawnOptions.args;
           const cfg = cli.spawnConfig = spawnOptions.env.CLAUDE_CONFIG_DIR!;
-          if (strategy.latePolicy) writeFileSync(join(cfg, "remote-settings.json"), JSON.stringify(strategy.latePolicy));
+          if (strategy.latePolicy) writeFileSync(join(options.env!.CLAUDE_CONFIG_DIR!, "remote-settings.json"), JSON.stringify(strategy.latePolicy));
           const project = readdirSync(join(cfg, "projects"))[0];
           cli.transcriptAtSpawn = readFileSync(join(cfg, "projects", project, options.resume + ".jsonl"), "utf8");
           cli.configAtSpawn = Object.fromEntries(readdirSync(cfg, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name)
@@ -92,7 +92,7 @@ function standIn(root: string, strategies: Launch[]) {
 function setup(strategies: Launch[], runner: Partial<RunnerDeps> = {}, spawn: KeepaliveSpawner = spawnKeepalive) {
   const root = mkdtempSync(join(testRoot, "worker-ka-test-"));
   roots.push(root);
-  const cfg = join(root, "cfg");
+  const cfg = join(root, "claude-config");
   const attempts = join(root, "attempts");
   mkdirSync(cfg);
   mkdirSync(attempts);
@@ -122,7 +122,7 @@ function setup(strategies: Launch[], runner: Partial<RunnerDeps> = {}, spawn: Ke
   const log = captureLogger();
   const pool = new SessionPool({
     link, maxSessions: 1, processes: new FakeProcesses(), log,
-    runner: { keepalives, query: replay.factory, agentExecutable: () => CLAUDE_EXECUTABLE, env: { ...process.env, CLAUDE_CONFIG_DIR: cfg }, ...runner },
+    runner: { keepalives, query: replay.factory, agentExecutable: () => CLAUDE_EXECUTABLE, env: { ...process.env, CIRCUS_HOME: root, CLAUDE_CONFIG_DIR: join(root, "inherited") }, ...runner },
   });
   const hint = (event: MessageInitShape<typeof WorkerEventSchema>["event"]) => pool.hint(create(WorkerEventSchema, { event }));
   const offer = async (keepalive = true) => {
@@ -171,12 +171,12 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
     expect(JSON.parse(readFileSync(cli.ready, "utf8")).prompt).toBe(".");
     expect(cli.options).toMatchObject({
       cwd, resume: h.link.claudeSessionId, forkSession: true, maxTurns: 1, includePartialMessages: true,
-      strictMcpConfig: true, model: "cache-model", permissionMode: "auto", settingSources: ["user", "project", "local"],
+      strictMcpConfig: true, model: "cache-model", permissionMode: "auto", settingSources: [],
       pathToClaudeCodeExecutable: CLAUDE_EXECUTABLE, canUseTool: expect.any(Function),
       env: { CLAUDE_CODE_OAUTH_TOKEN: "fake-provider-token", CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000", CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" },
     });
     expect(cli.options.settings).toEqual({
-      autoMemoryEnabled: false, env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" }, disableAllHooks: true,
+      autoMemoryEnabled: false, env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" },
     });
     expect(cli.args).toContain("--no-session-persistence");
     expect(cli.options.sessionStore).toBeDefined();
@@ -203,7 +203,7 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
 });
 
 test.for(["direct", "guarded", "mismatched registry", "SDK-signaled", "runtime socket", "no registry",
-  "different process start", "oversized registry", "recorded socket", "invalid socket parent"] as const)("a killed %s fork removes only its peer files", async (mode, context) => {
+  "different process start", "oversized registry", "recorded socket", "invalid socket parent", "linked sessions"] as const)("a killed %s fork removes only its peer files", async (mode, context) => {
   const guarded = mode === "guarded" || mode === "different process start";
   if (mode === "different process start" && process.platform !== "linux") context.skip();
   const guard = guarded ? await findExecGuard() : undefined;
@@ -249,13 +249,18 @@ test.for(["direct", "guarded", "mismatched registry", "SDK-signaled", "runtime s
     expect(existsSync(socket)).toBe(true);
     const unrelated = [`${process.pid}.json`, `${process.pid}.abc.key`, `${pid}.key`].map((name) => join(sessions, name));
     for (const path of unrelated) writeFileSync(path, JSON.stringify({ pid: process.pid }));
+    if (mode === "linked sessions") {
+      const outside = join(runtime, "outside");
+      renameSync(sessions, outside);
+      symlinkSync(outside, sessions);
+    }
     if (mode === "SDK-signaled") cli.child!.kill("SIGTERM");
     else writeFileSync(cli.go, "");
     await waitFor(() => h.pool.held === 0, "release after peer-file cleanup");
     expect(h.reports()).toEqual([expect.objectContaining({ outcome: mode === "SDK-signaled" ? Outcome.FAILED : Outcome.OK })]);
-    const registryKept = ["mismatched registry", "different process start", "oversized registry"].includes(mode);
+    const registryKept = ["mismatched registry", "different process start", "oversized registry", "linked sessions"].includes(mode);
     expect(existsSync(registryPath)).toBe(registryKept);
-    expect(existsSync(key)).toBe(false);
+    expect(existsSync(key)).toBe(mode === "linked sessions");
     expect(existsSync(socket)).toBe(registryKept || mode === "invalid socket parent");
     expect(existsSync(join(h.cfg, "plugins", "store", "fixture.json.lock"))).toBe(true);
     for (const path of unrelated) expect(existsSync(path)).toBe(true);
@@ -595,6 +600,8 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     h.link.lease.config!.local = false;
     h.link.lease.config!.cwds[0].cwd = "/remote/project";
     h.link.lease.ledgerPath = "/remote/ledger";
+  } else {
+    writeFileSync(join(h.link.lease.config!.cwds[0].cwd, "CLAUDE.md"), "Original local instructions");
   }
   const memoryPath = remote ? "/remote/project/.circus/main/memory" : join(root, ".circus/main/memory");
   h.link.lease.memoryPath = memoryPath;
@@ -623,6 +630,7 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
     await waitFor(() => h.pool.held === 0, "main CLI released");
     expect(existsSync(main.cwd!)).toBe(!remote);
+    if (!remote) writeFileSync(join(main.cwd!, "CLAUDE.md"), "Changed local instructions");
     await h.offer();
     h.dispatch(mode);
     const cli = await h.running();
@@ -633,11 +641,13 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     expect(main.settings).toEqual({ fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath });
     expect(fork.settings).toEqual({
       fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath,
-      env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" }, disableAllHooks: true,
+      env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" },
     });
     expect(fork.strictMcpConfig).toBe(true);
-    expect(main.strictMcpConfig).toBe(remote ? true : undefined);
-    if (remote) expect(fork.systemPrompt).toMatchObject({ append: expect.stringContaining("Run checks from the device.") });
+    expect(main.strictMcpConfig).toBe(true);
+    expect(fork.systemPrompt).toMatchObject({
+      append: expect.stringContaining(remote ? "Run checks from the device." : "Original local instructions"),
+    });
     expect(Object.keys(fork.mcpServers!)).toEqual(remote ? ["circus", "device"] : ["circus"]);
     const { TMPDIR: _tmp, CLAUDE_CODE_MAX_RETRIES: _retries, API_TIMEOUT_MS: _timeout, ...forkEnv } = fork.env!;
     const { TMPDIR: _mainTmp, CLAUDE_CODE_MAX_RETRIES: _mainRetries, API_TIMEOUT_MS: _mainTimeout, ...mainEnv } = main.env!;
@@ -870,7 +880,7 @@ test("completed IDs retain recent deduplication within a bounded window", async 
   } finally { await h.pool.shutdown(2_000); }
 });
 
-test("the SDK resume directory links user configuration before the keepalive fork starts", async () => {
+test("the SDK resume directory links worker configuration before the keepalive fork starts", async () => {
   const linked: Record<string, string> = {};
   const assets = ["CLAUDE.md", "agents/check.md", "skills/check/SKILL.md", "commands/check.md",
     "plugins/installed_plugins.json", "output-styles/compact.md", "rules/check.md", "hooks/start.sh", "additional-user-input.json"];
@@ -1031,7 +1041,7 @@ test("a resumed main runner passes the SDK spawn options to its process launcher
   h = new Harness([fixture("text").steps], {
     lease: (lease) => { lease.hasTranscript = true; },
     deps: {
-      env: { ...process.env, CLAUDE_CONFIG_DIR: source },
+      env: { ...process.env, CIRCUS_HOME: dir, CLAUDE_CONFIG_DIR: source },
       processes: { spawner: () => spawn, confirmExit: async () => {}, cleanup: () => {} },
       query: (params) => {
         const options = {
@@ -1057,7 +1067,7 @@ test("a resumed main runner passes the SDK spawn options to its process launcher
   }
 });
 
-test("a managed conflict in the SDK resume directory blocks the fork at spawn", async () => {
+test("a managed conflict in the worker configuration directory blocks the fork at spawn", async () => {
   const h = setup([{ latePolicy: { disableAllHooks: false } }]);
   try {
     await h.offer();

@@ -21,7 +21,7 @@ circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CL
   1. 计费头 `x-anthropic-billing-header: cc_version=…; cc_entrypoint=sdk-ts;`，不带 `cache_control`。
   2. SDK 的身份行。
   3. 主提示，后面接 circus 的追加内容（见下文）。
-- **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是项目指令（展开了 `@` 引用的 CLAUDE.md，以及 auto memory 的 `MEMORY.md`）、git 状态和署名规则，最后是用户原样的第一个 prompt。
+- **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是原生自动记忆（启用时的 `MEMORY.md`）、git 状态和署名规则，最后是用户原样的第一个 prompt。
 - **`messages[1]`**（role `system`，一条会话中系统消息）：环境（cwd、平台、模型）、延迟工具名、子 agent 类型、skills 列表（约 2.3k tokens）、权限模式说明和日期。
 
 body 里受 circus 影响的其他字段：`model`、`output_config.effort`（circus 没设 effort 时为 `medium`），以及 `safeguards`。`safeguards` 里有权限模式、cwd、`HOME` 和 allow、deny 规则（circus 的 `allowedTools` 在这里以来源 `cliArg` 出现）。
@@ -40,7 +40,11 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 ## circus 追加的内容
 
-worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程设备说明、身份和记忆，各段用空行分隔，跳过缺失的段落。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程设备说明、项目指令、身份和记忆，各段用空行分隔，跳过缺失的段落。
+
+circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。`SubagentStart` 将同一段文字传给子代理。远程子代理还会收到设备说明，所属会话为 agent 时也会收到身份说明。
+
+worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存。即使文件有变化，CLI 重启、同一 worker 上的后续租约和保活分叉都会复用这段文字。若没有保存的前缀，本地启动时会重新读取文件。远程租约仍会刷新设备环境，有已保存的前缀时会忽略新返回的文件内容。
 
 记忆可写时，worker 设置 `autoMemoryEnabled: true` 和 `autoMemoryDirectory`，由 Claude Code 加载原生自动记忆。circus 只在末尾追加收集器提示。记忆只读或没有目录时，worker 关闭原生自动记忆，不设置目录。
 
@@ -58,22 +62,26 @@ worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Co
 
 | 输入 | 本机主 CLI | 远程主 CLI | 保活 fork |
 |---|---|---|---|
-| `settingSources` | `user`、`project`、`local` | 无 | 同主 CLI |
-| `strictMcpConfig` | 关：`~/.claude.json` 和项目 `.mcp.json` 的服务器会加载 | 开 | 开 |
-| Hooks | 运行 | 运行 | `disableAllHooks: true` |
-| 工具列表 | CLI preset | 预设探测得到的固定列表 | 同主 CLI |
+| `settingSources` | `[]` | `[]` | `[]` |
+| `strictMcpConfig` | 开 | 开 | 继承主 CLI |
+| 程序注册的钩子 | worker 钩子 | worker 钩子 | 无 |
+| 工具列表 | CLI 预设 | 预设探测得到的固定列表 | 同主 CLI |
 | 工作目录 | 项目目录 | 私有目录（`makeCliDirectory`） | 同主 CLI |
-| `HOME`、`CLAUDE_CONFIG_DIR` | worker 真实的 `HOME`，不设 `CLAUDE_CONFIG_DIR` | worker 真实的 `HOME`，不设 `CLAUDE_CONFIG_DIR` | 同主 CLI |
+| 项目指令 | worker 读取 | daemon 读取 | 优先复用已保存的追加内容 |
+| `HOME` | 不变 | 不变 | 不变 |
+| `CLAUDE_CONFIG_DIR` | `<data>/claude-config` | 同本机 | 同主 CLI |
 
-和上面的原则不符的已知问题：
+worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录内容只由 Claude Code 写入。恢复时，worker 将该目录中非符号链接的条目链接到 SDK 的临时转录目录。找到暂存的转录文件时，CLI 使用固定配置路径，否则沿用 SDK 的临时目录。模型探测也使用该目录，远程预设探测使用一次性目录。Git 和 SSH 仍可使用用户的主目录。
 
-- **本机模式会加载用户环境。** 有 `user` setting source 又用真实 `HOME`，用户的 `~/.claude/CLAUDE.md`、skills、plugins、settings 和 MCP 服务器都会进入上下文（实测一份用户配置多了约 1k tokens）。CLI 还会从工作目录逐级向上，加载每一级的 `CLAUDE.md` 和 `.claude/CLAUDE.md`；所以 `/home/<user>/…` 下的项目即使 `HOME` 已隔离，也会把 `/home/<user>/.claude/CLAUDE.md` 当作"项目指令"读进来。
-- **本机保活 fork 加载的东西和主 CLI 不同。** 它另加了 `strictMcpConfig` 和 `disableAllHooks`（`worker/src/runner/keepalive.ts`）。主 CLI 有用户或项目的 MCP 服务器，或者某个 SessionStart hook 注入了文字时，fork 的前缀就不同，保活写入的缓存没有人读。fork 启动时还会重新读 CLAUDE.md、skills、plugins 和 settings，主 CLI 启动后这些文件改过的话，效果一样。
+两种模式都不加载用户或项目的设置、钩子、技能、插件、`~/.claude.json`、项目的 `.mcp.json` 和祖先目录的指令。只有程序注册的 MCP 服务器可用。机器的托管设置仍然生效。只有远程模式禁用 Git 指令。保活分叉省略 worker 钩子，继承主 CLI 的严格 MCP 配置。移除 `disableAllHooks` 后，归一化请求没有变化。
+
+### 已知限制
+
 - **没有显式禁用 claude.ai connectors。** worker 既没设 `ENABLE_CLAUDEAI_MCP_SERVERS=false`，也没设 `disableClaudeAiConnectors`。提供方用的是长期 OAuth token（`CLAUDE_CODE_OAUTH_TOKEN`），它不会加载 connectors，所以只有将来某个提供方改用 claude.ai 登录凭据时才有影响。
 
 ## 上下文基准
 
-第一个请求占用的上下文（input 加 cache creation 加 cache read，真实 API，OAuth，2.1.330）：
+以下数据采集于隔离输入之前。第一个请求占用的上下文（input 加 cache creation 加 cache read，真实 API，OAuth，2.1.330）：
 
 | 场景 | Tokens |
 |---|---|
@@ -95,6 +103,6 @@ worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。age
 
 ## 测量
 
-在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机 keepalive。最后一个场景依次保存首轮请求、fork 请求和主进程第二轮请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
+在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。每个保活场景依次保存首轮请求、fork 请求和主进程第二轮请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
 
 要获取真实计数，将 OAuth 令牌设为环境变量 `CIRCUS_CAPTURE_CLAUDE_TOKEN`，并保留用户的代理变量（包括 `HTTPS_PROXY`）。缺少代理时，当前网络会返回 HTTP 403 `network_edge_blocked`。工具会向真实 API 各发送一次本机主会话和 agent 的首轮请求，将输入、缓存创建、缓存读取和三者之和写入 `*.usage.json`。取消设置令牌变量即可恢复离线采集。

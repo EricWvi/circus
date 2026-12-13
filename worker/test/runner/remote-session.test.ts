@@ -100,11 +100,7 @@ Every tool call (bash, read, write, edit) runs on the user's device, not on the 
 
 Of the environments given in this conversation (working directory, platform, OS, shell, git status), the one whose working directory is /Users/demo/project is the one every tool runs in. Any other one describes a computer no tool runs on: don't take a platform, shell or path for a tool call from it. Nothing has changed and there is no need to check. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.
 
-Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
-
-Contents of /Users/demo/.claude/CLAUDE.md (user's private global instructions for all projects):
-
-Use concise replies.
+Codebase instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
 
 Contents of /Users/demo/project/CLAUDE.md (project instructions, checked into the codebase):
 

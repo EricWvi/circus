@@ -46,7 +46,7 @@ function setup(t: TestContext, spawnMode?: "live" | "record-failure") {
     query, processes, log,
     env: {
       ANTHROPIC_API_KEY: "inherited", CLAUDE_CODE_OAUTH_TOKEN: "inherited", ANTHROPIC_BASE_URL: "inherited",
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "inherited", HOME: "/worker-home", CLAUDE_CONFIG_DIR: "config",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "inherited", HOME: "/worker-home", CIRCUS_HOME: root, CLAUDE_CONFIG_DIR: "config",
     },
   });
   t.onTestFinished(async () => {
@@ -70,7 +70,7 @@ test.for(["", "2.1.329"])("skips the installed version and probes for reported v
   expect(options).toMatchObject({ pathToClaudeCodeExecutable: "/installed/claude", settingSources: [], persistSession: false });
   expect(options.env).toEqual({
     HOME: "/worker-home", CLAUDE_CODE_OAUTH_TOKEN: "provider-token", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
-    ANTHROPIC_DEFAULT_OPUS_MODEL: "gateway-opus[1m]", CLAUDE_CONFIG_DIR: join(options.cwd!, "config"),
+    ANTHROPIC_DEFAULT_OPUS_MODEL: "gateway-opus[1m]", CIRCUS_HOME: h.root, CLAUDE_CONFIG_DIR: join(h.root, "claude-config"),
   });
   expect(dirname(options.cwd!)).toBe(h.root);
   expect(basename(options.cwd!)).toMatch(new RegExp(`^model-probe-${process.pid}-(?:[a-f0-9]{16}|unknown)-[a-zA-Z0-9]{6}$`));

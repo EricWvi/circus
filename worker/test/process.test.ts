@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
 import { describe, expect, test, vi } from "vitest";
-import { CliProcesses, ensureStateDirectory, findExecGuard, makeCliDirectory, resumeDirectory, stateDirectory } from "../src/process.js";
+import { CliProcesses, ensureStateDirectory, findExecGuard, makeCliDirectory, prepareResumeLaunch, resumeDirectory, stateDirectory } from "../src/process.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
 
 const standin = fileURLToPath(new URL("./fixtures/exec-guard-standin.sh", import.meta.url));
@@ -357,7 +357,7 @@ describe.skipIf(!linux)("CLI processes", () => {
     return dir;
   };
 
-  test("the main resume directory links user entries without copying their contents", async () => {
+  test("the main resume directory links worker entries without copying their contents", async () => {
     const base = mkdtempSync(join(tmpdir(), "circus-resume-config-"));
     const source = join(base, "config");
     const resume = resumeDir();
@@ -394,7 +394,27 @@ describe.skipIf(!linux)("CLI processes", () => {
     }
   });
 
-  test("a config link failure is logged and the CLI still starts", async () => {
+  test("a missing SDK transcript keeps the original staging options", () => {
+    const dir = resumeDir();
+    const config = mkdtempSync(join(tmpdir(), "circus-config-"));
+    try {
+      const env = { CLAUDE_CONFIG_DIR: dir };
+      const id = randomUUID();
+      const options = { command: "claude", args: ["--resume=" + id], env, signal: new AbortController().signal };
+      mkdirSync(join(dir, "projects"));
+      mkdirSync(join(config, "projects", "project"), { recursive: true });
+      writeFileSync(join(config, "projects", "project", id + ".jsonl"), "stale");
+      const launch = prepareResumeLaunch(options, resumeDirectory(env)!, { CLAUDE_CONFIG_DIR: config }, captureLogger());
+      expect(launch).toBe(options);
+      expect(launch.env.CLAUDE_CONFIG_DIR).toBe(dir);
+      expect(launch.args).toEqual(["--resume=" + id]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(config, { recursive: true, force: true });
+    }
+  });
+
+  test("symlinked config directories are skipped and the CLI still starts", async () => {
     const base = mkdtempSync(join(tmpdir(), "circus-resume-config-"));
     const source = join(base, "config");
     const resume = resumeDir();
@@ -402,7 +422,11 @@ describe.skipIf(!linux)("CLI processes", () => {
     const processes = new CliProcesses(base, undefined, log);
     try {
       mkdirSync(source);
-      symlinkSync("projects", join(source, "projects"));
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      writeFileSync(join(outside, "private"), "private");
+      symlinkSync(outside, join(source, "projects"));
+      symlinkSync(outside, join(source, "sessions"));
       mkdirSync(join(resume, "projects"));
       writeFileSync(join(source, "another.json"), "user config");
       const env = { ...process.env, CLAUDE_CONFIG_DIR: source };
@@ -413,9 +437,11 @@ describe.skipIf(!linux)("CLI processes", () => {
       await processes.confirmExit("s");
       expect(child.exitCode).toBe(0);
       expect(log.lines).toContainEqual({
-        level: "warn", message: "could not link user config entry for resume",
-        fields: { path: join(source, "projects"), code: "ELOOP" },
+        level: "warn", message: "skipping symlink in worker config directory",
+        fields: { path: join(source, "projects") },
       });
+      expect(readdirSync(join(resume, "projects"))).toEqual([]);
+      expect(lstatSync(join(resume, "sessions"), { throwIfNoEntry: false })).toBeUndefined();
       expect(readlinkSync(join(resume, "another.json"))).toBe(join(source, "another.json"));
     } finally {
       await processes.confirmExit("s");

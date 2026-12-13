@@ -1,0 +1,327 @@
+[
+  {
+    "name": "Markdown and confinement",
+    "cwd": "project",
+    "files": {
+      "project/CLAUDE.md": "\ufeff@a.md#abc **@b.md** [@hello\\ world.txt](@ignored.md) @missing.md @../outside.md @bad.bin\n`@ignored.md` <!-- @ignored.md --> @a.md\n\n    @ignored.md\n> ```md\n> @ignored.md\n> ```\n1. ~~~\n   @ignored.md\n   ~~~\n<!-- block\n@ignored.md -->\nstart `code\n@ignored.md ` end\n",
+      "project/a.md": "@CLAUDE.md",
+      "project/b.md": "B",
+      "project/hello world.txt": "hello",
+      "project/ignored.md": "ignored",
+      "outside.md": "outside",
+      "project/bad.bin": "binary",
+      "project/.claude/CLAUDE.md": "user"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@a.md#abc **@b.md** [@hello\\ world.txt](@ignored.md) @missing.md @../outside.md @bad.bin\n`@ignored.md`  @a.md\n\n    @ignored.md\n> ```md\n> @ignored.md\n> ```\n1. ~~~\n   @ignored.md\n   ~~~\nstart `code\n@ignored.md ` end\n",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/a.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "@CLAUDE.md",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/b.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "B",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/hello world.txt",
+        "imported_by": "project/CLAUDE.md",
+        "content": "hello",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "five files per chain",
+    "cwd": "project",
+    "files": {
+      "project/CLAUDE.md": "@1",
+      "project/1": "@2",
+      "project/2": "@3",
+      "project/3": "@4",
+      "project/4": "@5",
+      "project/5": "@6"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@1",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/1",
+        "imported_by": "project/CLAUDE.md",
+        "content": "@2",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/2",
+        "imported_by": "project/1",
+        "content": "@3",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/3",
+        "imported_by": "project/2",
+        "content": "@4",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/4",
+        "imported_by": "project/3",
+        "content": "@5",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "outside top symlink",
+    "cwd": "project",
+    "files": {
+      "outside.md": "outside"
+    },
+    "symlinks": {
+      "project/CLAUDE.md": "../outside.md"
+    },
+    "expected": []
+  },
+  {
+    "name": "real parent and home",
+    "cwd": "project",
+    "files": {
+      "project/CLAUDE.md": "@alias.md @dir/file.md @~/ok.ts",
+      "project/dir/file.md": "@next",
+      "project/dir/next": "nested",
+      "project/ok.ts": "ok"
+    },
+    "symlinks": {
+      "project/alias.md": "dir/file.md"
+    },
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@alias.md @dir/file.md @~/ok.ts",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/dir/file.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "@next",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/dir/next",
+        "imported_by": "project/dir/file.md",
+        "content": "nested",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/ok.ts",
+        "imported_by": "project/CLAUDE.md",
+        "content": "ok",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "unreadable top directory",
+    "cwd": "project",
+    "files": {
+      "project/CLAUDE.md/child": ""
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "",
+        "truncated": false,
+        "error": true
+      }
+    ]
+  },
+  {
+    "name": "byte budget cuts at complete lines",
+    "cwd": "project",
+    "files": {
+      "project/CLAUDE.md": "@big.md\n",
+      "project/big.md": "fits\r\n{256KiB}"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@big.md\n",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/big.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "fits\r\n",
+        "truncated": true,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "multibyte text crosses the last line",
+    "cwd": "project",
+    "padding": 262126,
+    "files": {
+      "project/CLAUDE.md": "@big.md\n",
+      "project/big.md": "保留\n{padding}🙂"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@big.md\n",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/big.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "保留\n",
+        "truncated": true,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "home and symlink outside the project",
+    "cwd": "project",
+    "home": "home",
+    "files": {
+      "project/CLAUDE.md": "@~/outside.md @escape.md",
+      "home/outside.md": "private",
+      "project/outside.md": "wrong home"
+    },
+    "symlinks": {
+      "project/escape.md": "../home/outside.md"
+    },
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@~/outside.md @escape.md",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "absolute paths and proc aliases",
+    "cwd": "project",
+    "files": {
+      "project/CLAUDE.md": "@/proc/self/root{root}/project/rejected.md @/./proc/self/root{root}/project/rejected.md @{root}/project/ok.md",
+      "project/rejected.md": "forbidden",
+      "project/ok.md": "absolute"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@/proc/self/root{root}/project/rejected.md @/./proc/self/root{root}/project/rejected.md @{root}/project/ok.md",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/ok.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "absolute",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "exact fit followed by another real entry",
+    "cwd": "project",
+    "padding": 262125,
+    "files": {
+      "project/CLAUDE.md": "@exact.md @extra.md",
+      "project/exact.md": "{padding}",
+      "project/extra.md": "extra"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "@exact.md @extra.md",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/exact.md",
+        "imported_by": "project/CLAUDE.md",
+        "content": "{padding}",
+        "truncated": true,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "file count limit",
+    "cwd": "project",
+    "numbered": 8185,
+    "files": {
+      "project/CLAUDE.md": "{imports}"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "{imports}",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/{i}",
+        "imported_by": "project/CLAUDE.md",
+        "content": "",
+        "truncated": false,
+        "error": false,
+        "repeat": 8183
+      },
+      {
+        "path": "project/8184",
+        "imported_by": "project/CLAUDE.md",
+        "content": "",
+        "truncated": true,
+        "error": false
+      }
+    ]
+  }
+]

@@ -155,9 +155,7 @@ func runE2E(m *testing.M) (code int) {
 	if err = os.MkdirAll(tempDir, 0700); err != nil {
 		panic(err)
 	}
-	// Real Claude Code reads CLAUDE.md files of every ancestor of its
-	// working directory, so its projects live outside the user's home and
-	// this repository (see outsideRoot).
+	// Keep fixture projects outside the user's home and this repository (see outsideRoot).
 	outside, releaseOutside, err := outsideRoot(os.TempDir())
 	if err != nil {
 		panic(err)

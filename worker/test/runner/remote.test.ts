@@ -76,11 +76,11 @@ test.each([true, false])("launches local=%s with the expected permissions, cwd, 
     if (local) {
       expect(tools).not.toHaveBeenCalled();
       expect(cwd).toBe(join(h.cwd, "restored"));
-      expect(options.settingSources).toEqual(["user", "project", "local"]);
+      expect(options.settingSources).toEqual([]);
       expect(Object.keys(options.mcpServers!)).toEqual(["circus"]);
       expect(options.tools).toBeUndefined();
       expect(options.toolAliases).toBeUndefined();
-      expect(options.strictMcpConfig).toBeUndefined();
+      expect(options.strictMcpConfig).toBe(true);
     } else {
       expect(tools).toHaveBeenCalledOnce();
       expect(cwd.startsWith(join(root, "remote-"))).toBe(true);
@@ -310,7 +310,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
   model.listen(0, "127.0.0.1");
   await once(model, "listening");
   const env = {
-    HOME: home, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    CIRCUS_HOME: root, HOME: home, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: join(home, ".claude"),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   };
   const options: Options[] = [];
