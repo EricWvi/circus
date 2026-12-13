@@ -74,7 +74,16 @@ history and the old one stays: switching a main session from Ask to Full
 Access appended Codex's own `<permissions instructions>` and the new
 `circus_004`, about 600 bytes, without touching the cached prefix. Other
 circus entries do not change during a session (the memory index is saved
-per session), so a permission change is the only case that appends.
+per session), so a permission change is the only case that appends within
+one app-server process.
+
+The store of sent entries lives only in the app-server's memory. A thread
+resumed by a new app-server (after the lease is released when idle for an
+hour, a worker restart, a lease on another worker or a provider change)
+starts with an empty store, so its first turn appends every circus entry
+again, about 6.8 KB for a main session, after the existing history. The
+cached prefix stays intact. The capture scenario `codex-main-resume` shows
+this.
 
 ## What circus adds
 

@@ -29,7 +29,9 @@
 
 `prompt_cache_key` 等于 thread id，缓存按 thread 分区；所以一个 thread 换账号后仍能命中缓存（D142）。circus 的条目在环境上下文之后、本回合输入之前，改动它们只会让从这里往后的部分失效。
 
-Codex 按 key 保留这些条目。2026-12-13 抓了两个回合的请求（主会话的 Full Access 和 Ask 档，以及 agent），第二个请求开头与第一个请求的各项逐字节相同：内容没变的条目不会重发，这一回合只追加上一回合的回复和新的输入。条目内容变了时，Codex 把新版追加到历史末尾，旧版留在历史里：主会话从 Ask 切到 Full Access 时，追加了 Codex 自己的 `<permissions instructions>` 和新版 `circus_004`，约 600 字节，缓存前缀不受影响。其他 circus 条目在会话中途不会变（记忆索引按会话保存），所以切换权限档是唯一会追加的情况。
+Codex 按 key 保留这些条目。2026-12-13 抓了两个回合的请求（主会话的 Full Access 和 Ask 档，以及 agent），第二个请求开头与第一个请求的各项逐字节相同：内容没变的条目不会重发，这一回合只追加上一回合的回复和新的输入。条目内容变了时，Codex 把新版追加到历史末尾，旧版留在历史里：主会话从 Ask 切到 Full Access 时，追加了 Codex 自己的 `<permissions instructions>` 和新版 `circus_004`，约 600 字节，缓存前缀不受影响。其他 circus 条目在会话中途不会变（记忆索引按会话保存），所以在同一个 app-server 进程里，切换权限档是唯一会追加的情况。
+
+已发送条目的记录只在 app-server 的内存里。线程由新的 app-server 恢复时（会话空闲一小时释放租约、worker 重启、租约换到另一台 worker、切换提供方），记录是空的，第一回合会在已有历史之后把全部 circus 条目再追加一遍，主会话约 6.8 KB。缓存前缀不受影响。抓包场景 `codex-main-resume` 可以看到这一点。
 
 ## circus 追加的内容
 

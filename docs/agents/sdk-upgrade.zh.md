@@ -13,7 +13,7 @@ npm -w worker run capture
 npm -w worker run capture -- --compare <runA> <runB>
 ```
 
-用升级前后打印的运行名称进行比较。每次采集都用独立的空主目录和本机模拟服务连续运行全部场景两次。确认两次 keepalive 提示前缀检查、Codex 的 `codex-ask-switch` 检查（第二回合从 Ask 切到 Full Access，请求开头保持为第一个请求，只追加变化的 circus 条目）和归一化比对均为 PASS。另行检查[完整请求体的差异](claude-code.zh.md#测量)。每个场景在 `worker/.tmp/prompt-capture/<run>/` 下生成脱敏请求（JSON）、归一化文本（TXT）和大小表（TSV）。大小按原始 UTF-8 字节数和 Unicode 字符数统计，文本块按纯文本计，工具、整条消息和整个 input 条目按紧凑 JSON 计。父子行的统计范围有重叠。在升级说明里记录变化的部分、大小差异和前缀检查结果。采集独立于测试套件运行。
+用升级前后打印的运行名称进行比较。每次采集都用独立的空主目录和本机模拟服务连续运行全部场景两次。确认两次 keepalive 提示前缀检查、Codex 的 `codex-ask-switch` 检查（第二回合从 Ask 切到 Full Access，请求开头保持为第一个请求，只追加变化的 circus 条目；`codex-main-resume` 的请求开头保持为第一个请求）和归一化比对均为 PASS。恢复那一行会报告 Codex 恢复线程后是否仍把 circus 条目再追加一遍。另行检查[完整请求体的差异](claude-code.zh.md#测量)。每个场景在 `worker/.tmp/prompt-capture/<run>/` 下生成脱敏请求（JSON）、归一化文本（TXT）和大小表（TSV）。大小按原始 UTF-8 字节数和 Unicode 字符数统计，文本块按纯文本计，工具、整条消息和整个 input 条目按紧凑 JSON 计。父子行的统计范围有重叠。在升级说明里记录变化的部分、大小差异和前缀检查结果。采集独立于测试套件运行。
 
 ## 1. 表面快照
 

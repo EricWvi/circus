@@ -181,7 +181,7 @@ function identity(agent: boolean, cwd: string) {
 }
 
 const scenarios = ["claude-main", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-keepalive",
-  "codex-main", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
+  "codex-main", "codex-main-resume", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
 
 for (const name of scenarios) {
   test(name, async ({ onTestFinished }) => {
@@ -231,7 +231,7 @@ for (const name of scenarios) {
     const log = captureLogger();
     const deps = { link: fake, ready: async () => {}, slots: new Semaphore(48), log, agentLink: stub, issueLink: stub };
     const processes = new CliProcesses(root, undefined, log);
-    const codexProcesses = new CodexProcesses({
+    const newCodexProcesses = () => new CodexProcesses({
       executable: () => codexBin, clientVersion: "capture", env,
       spawn: (options) => spawnGuardedStdio({ ...options, args: [...options.args,
         "-c", 'model_provider="fixture"',
@@ -241,8 +241,9 @@ for (const name of scenarios) {
         "-c", "model_providers.fixture.requires_openai_auth=false",
       ] }),
     });
+    let codexProcesses = newCodexProcesses();
     onTestFinished(() => codexProcesses.close());
-    const runner = isCodex
+    let runner = isCodex
       ? new CodexSessionRunner(lease.result.value, fake.sessionId, { ...deps, codexProcesses })
       : new SessionRunner(lease.result.value, fake.sessionId, {
         ...deps, loadSlots: new Semaphore(1), query, processes, agentExecutable: () => claudeBin, env,
@@ -257,7 +258,7 @@ for (const name of scenarios) {
           },
         },
       });
-    const done = runner.start();
+    let done = runner.start();
     onTestFinished(async () => { runner.lose("capture done"); await done; });
 
     async function turn(text: string, number: number, permissionMode?: string) {
@@ -274,6 +275,21 @@ for (const name of scenarios) {
     // additionalContext entries must not be sent again.
     const switched = name === "codex-ask-switch";
     if (switched) await turn("Reply OK again.", 2, "full-access");
+    // A worker restart: a new app-server resumes the thread for the second
+    // turn. Its additionalContext store starts empty.
+    const resumed = name === "codex-main-resume";
+    if (resumed) {
+      const threadId = fake.ops("patchState").findLast((patch) => patch.codexThreadId)?.codexThreadId;
+      if (!threadId) throw new Error("No Codex thread id");
+      runner.lose("worker restart");
+      await done;
+      await codexProcesses.close();
+      codexProcesses = newCodexProcesses();
+      lease.result.value.state!.codexThreadId = threadId;
+      runner = new CodexSessionRunner(lease.result.value, fake.sessionId, { ...deps, codexProcesses });
+      done = runner.start();
+      await turn("Reply OK again.", 2);
+    }
     if (keepalive && runner instanceof SessionRunner) {
       await waitFor(() => fake.entries().some((entry) => entry.type === "assistant"), "main transcript");
       runner.keepalive(create(WorkerEvent_KeepaliveSchema, {
@@ -286,7 +302,7 @@ for (const name of scenarios) {
       await turn("Reply OK again.", 2);
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
-    if (requests.length !== (keepalive ? 3 : switched ? 2 : 1)) {
+    if (requests.length !== (keepalive ? 3 : switched || resumed ? 2 : 1)) {
       throw new Error(`Unexpected request count: ${requests.length}. ${JSON.stringify(log.lines).slice(-1500)}`);
     }
     if (hostile) {

@@ -46,7 +46,8 @@ export function render(dir: string) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".usage.json"))) {
     const { root, requests } = readCapture(join(dir, file));
     const name = file.slice(0, -5);
-    const labels = name.endsWith("-switch") ? ["first", "second"] : ["first", "fork", "second"];
+    const twoTurns = name.endsWith("-switch") || name.endsWith("-resume");
+    const labels = twoTurns ? ["first", "second"] : ["first", "fork", "second"];
     const dump: string[] = [];
     const rows = ["section\tbytes\tcharacters"];
     if (name.startsWith("claude-keepalive")) {
@@ -57,15 +58,20 @@ export function render(dir: string) {
       const identical = prefix(requests[1], true) === prefix(requests[2], true);
       console.log(`Keepalive request body including metadata: ${identical ? "PASS" : "FAIL"}`);
     }
-    if (name.endsWith("-switch")) {
+    if (twoTurns) {
       console.log(name);
       const [first, second] = requests.map(({ body }) => body.input ?? []);
       const match = JSON.stringify(second.slice(0, first.length)) === JSON.stringify(first);
       console.log(`Codex second turn keeps the first request as its prefix: ${match ? "PASS" : "FAIL"}`);
       if (!match) throw new Error(name + " second turn does not extend the first request");
       const added = JSON.stringify(second.slice(first.length));
-      const appended = added.includes("<circus_004>") && !added.includes("<circus_001>");
-      console.log(`Codex switch appends only the changed circus entry: ${appended ? "PASS" : "FAIL"}`);
+      if (name.endsWith("-switch")) {
+        const appended = added.includes("<circus_004>") && !added.includes("<circus_001>");
+        console.log(`Codex switch appends only the changed circus entry: ${appended ? "PASS" : "FAIL"}`);
+      } else {
+        // Known: a resumed thread starts with an empty additionalContext store.
+        console.log(`Codex resume appends the circus entries again: ${added.includes("<circus_001>") ? "yes" : "no"}`);
+      }
     }
     for (const [i, request] of requests.entries()) {
       const { method, path, headers, body } = request;
