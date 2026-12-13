@@ -1650,7 +1650,7 @@ test.for([false, true])("publishes durable and live Codex context and Guardian n
   ]);
 });
 
-test.for([false, true])("routes agent tools and enforces Library upload approval over Codex MCP (agent=%s)", async (isAgent, t) => {
+test.for([false, true])("routes agent tools and Library uploads over Codex MCP, without the upload tool for agents (agent=%s)", async (isAgent, t) => {
   const fingerprint = "a".repeat(64);
   const agent = vi.fn(async () => create(AgentReplySchema, { result: { case: "agents", value: {} } }));
   const calls: string[] = [];
@@ -1683,7 +1683,8 @@ test.for([false, true])("routes agent tools and enforces Library upload approval
   });
   if (isAgent) {
     expect(tools.filter((name) => agentTools.includes(name))).toEqual([]);
-    expect(await upload()).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Agents cannot ask") }] });
+    expect(tools).toContain("library_list");
+    expect(tools).not.toContain("library_upload");
     expect(calls).not.toContain("scanDeviceUpload");
     expect(h.link.approvals).toEqual([]);
   } else {

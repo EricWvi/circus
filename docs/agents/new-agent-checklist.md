@@ -83,7 +83,8 @@ off, and only Claude has prompt-cache keepalive).
     agent tools (`agent_create`, `session_send`, `usage`, ...). Pick a mount
     (Claude: in-process SDK MCP server; Codex: worker-local HTTP MCP,
     `worker/src/codex/mcp.ts`), block mutating tools in read-only
-    sessions, and ask the user before Library uploads.
+    sessions, gate Library uploads on the user's approval card, and do
+    not offer the upload tool to agents.
     `worker/src/library/index.ts`, `worker/src/agent-tools.ts`, `worker/src/issue-tools.ts`.
 12. **Project context.** Which instruction files the agent reads
     (CLAUDE.md, AGENTS.md), how circus instructions are injected,

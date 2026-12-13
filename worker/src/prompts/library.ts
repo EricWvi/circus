@@ -3,8 +3,8 @@ const libraryIntro = [
   "The Library holds this user's files and folder snapshots. Use Markdown links like `[name](circus://library/<item_id>)` " +
     "when referring to Library items in replies. For a file in a folder, append its path using a slash and percent-encode each path segment.",
 ];
-const libraryInputs = "- Do not modify original inputs, including the read-only copies in `.circus/library/`.";
-const libraryOutputs = "- Write outputs under `.circus/local/`.";
+const libraryInputs = "- Library copies under `.circus/library/` are read-only. Do not modify them.";
+const libraryOutputs = "- Write files you derive from Library items that do not belong in the project, such as converted files or reports, under `.circus/local/`.";
 export const libraryPrompt = [
   ...libraryIntro,
   "Use `mcp__circus__library_list` to browse, `mcp__circus__library_read` to download a copy and view text or images, " +
@@ -12,7 +12,8 @@ export const libraryPrompt = [
   libraryInputs,
   "- Writing to the Library always creates a new item. Never overwrite an existing file or folder.",
   libraryOutputs,
-  "- Before uploading to the Library, ask the user for approval and say exactly which file or folder you will upload.",
+  "- Each upload shows the user an approval card with the path, file count, size and name. The call is declined until the user " +
+    "approves it, and then you will be told to retry it.",
 ].join("\n");
 export const agentLibraryPrompt = [
   ...libraryIntro,

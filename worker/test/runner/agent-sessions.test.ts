@@ -204,7 +204,7 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(allowed.sort()).toEqual(mainTools.map((name) => `mcp__circus__${name}`).sort());
     expect(options.allowDangerouslySkipPermissions).toBeUndefined();
     expect(options.disallowedTools).not.toContain("AskUserQuestion");
-    expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Before uploading to the Library, ask the user for approval") });
+    expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Each upload shows the user an approval card") });
     expect(options.systemPrompt).not.toMatchObject({ append: expect.stringContaining("tell your main session") });
   }
 });

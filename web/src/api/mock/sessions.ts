@@ -2230,7 +2230,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           textBlock(
             `Library copy is available at "${s.cwd}/.circus/library/screenshot 2026-11-30.png" (880640 bytes). It is a read-only copy of ` +
               "[screenshot 2026-11-30.png](circus://library/lib_screenshot) (Library item lib_screenshot). Do not modify it. " +
-              'You can use Bash or other tools to work with the copy. Write outputs under ".circus/local/".',
+              'You can use Bash or other tools to work with the copy. Write derived files that do not belong in the project under ".circus/local/".',
           ),
           { type: "image", source: { type: "base64", media_type: "image/png", data: SAMPLE_PNG } },
         ]),

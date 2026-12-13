@@ -143,7 +143,7 @@ export async function readLibrary(client: LibraryClient,
   const copy = await client.downloadToDevice(id, path);
   const note = `Library copy is available at ${JSON.stringify(copy.devicePath)} (${copy.sizeBytes} bytes). It is a read-only copy of ` +
     `${libraryLink(id, path ? path.slice(path.lastIndexOf("/") + 1) : name, path || undefined)} (Library item ${id}). Do not modify it. ` +
-    'You can use Bash or other tools to work with the copy. Write outputs under ".circus/local/".';
+    'You can use Bash or other tools to work with the copy. Write derived files that do not belong in the project under ".circus/local/".';
   const result = { content: [{ type: "text" as const, text: note }] };
   if (folder && (!path || copy.fileCount !== 1)) return result;
   try {

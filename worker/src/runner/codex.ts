@@ -37,6 +37,7 @@ import { codexAdditionalContext, codexInstructions, missingRollout, permissionSe
 import { CodexTurnUsage, CodexUsage } from "../codex/turn-usage.js";
 import { LibraryTools } from "../library/index.js";
 import { LibraryClient } from "../library/client.js";
+import { UPLOAD_TOOL } from "../library/contract.js";
 import { clipUtf8, type ApprovalSubject } from "./approvals.js";
 import { CodexApprovals, fileChangeSubject } from "./codex-approvals.js";
 import {
@@ -491,7 +492,11 @@ export class CodexSessionRunner {
       return;
     }
     if (!this.#mount) {
-      const mount = await mountCodexTools(this.#library.definitions);
+      // Agents cannot ask the user, so they get no upload tool (as with Claude's disallowedTools).
+      const tools = this.#core.isAgent
+        ? this.#library.definitions.filter(({ name }) => `mcp__circus__${name}` !== UPLOAD_TOOL)
+        : this.#library.definitions;
+      const mount = await mountCodexTools(tools);
       if (signal.aborted) mount.unregister();
       signal.throwIfAborted();
       this.#mount = mount;

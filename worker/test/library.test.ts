@@ -151,7 +151,7 @@ test("Library read downloads the text to the device and applies the range only t
   expect(callText(result)).toBe(
     `Library copy is available at "${devicePath}" (${data.length} bytes). It is a read-only copy of ` +
     '[text.txt](circus://library/lib_example) (Library item lib_example). Do not modify it. ' +
-    'You can use Bash or other tools to work with the copy. Write outputs under ".circus/local/".\n\n2\tsecond',
+    'You can use Bash or other tools to work with the copy. Write derived files that do not belong in the project under ".circus/local/".\n\n2\tsecond',
   );
   expect(requests).toMatchObject([
     { case: "getItem", value: { itemId: "lib_example" } },
@@ -418,8 +418,8 @@ test("Library tools and their four rules appear next to the ledger in the CLI pr
   const append = typeof prompt === "object" && !Array.isArray(prompt) && prompt.type === "preset" ? prompt.append : undefined;
   for (const fragment of [
     "/test/ledger", "# Library", "circus://library/<item_id>", "when referring to Library items in replies", "mcp__circus__library_list",
-    "mcp__circus__library_read", UPLOAD_TOOL, "Do not modify original inputs", ".circus/library/", "always creates a new item",
-    "Write outputs under `.circus/local/`", "ask the user for approval and say exactly which file or folder",
+    "mcp__circus__library_read", UPLOAD_TOOL, "are read-only. Do not modify them", ".circus/library/", "always creates a new item",
+    "do not belong in the project, such as converted files or reports, under `.circus/local/`", "approval card with the path, file count, size and name",
   ]) expect(append).toContain(fragment);
 });
 
