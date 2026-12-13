@@ -276,7 +276,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           projectId: req.projectId,
           locationIndex: req.locationIndex,
           clientRequestId: req.clientRequestId,
-          orchestrator: true,
+          orchestrator: req.orchestrator ?? false,
           // The agent is left unspecified: the server derives it from the model.
           config: {
             model: req.model,

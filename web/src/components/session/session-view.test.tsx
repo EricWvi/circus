@@ -302,6 +302,42 @@ describe("a reply", () => {
   })
 })
 
+describe("issue references in a session's messages", () => {
+  /** circus's session after a reply quoting "See #1."; the issues read are in `reads`. */
+  async function replyWithRef(issuesOn: boolean) {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = issuesOn
+    const reads: number[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      state,
+      wrapClient: (client) => ({
+        ...client,
+        issues: { ...client.issues, getIssue: (req) => (reads.push(req.number), client.issues.getIssue(req)) },
+      }),
+    })
+    await type("See #1.")
+    await advance(5_000)
+    expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
+    return reads
+  }
+  /** The references shown as issues: links, or muted text for one that doesn't exist. */
+  const issueRefs = () => [...document.querySelectorAll("a[href*='/issues/'], span[title=\"#1 doesn't exist\"]")]
+
+  it("are looked up while the project's issues are on", async () => {
+    const reads = await replyWithRef(true)
+    expect(reads).toContain(1)
+    // circus has no issues without the team demo: #1 shows as one that doesn't exist.
+    expect(issueRefs().length).toBeGreaterThan(0)
+  })
+
+  it("stay text, read from nowhere, while the project's issues are off", async () => {
+    const reads = await replyWithRef(false)
+    expect(reads).toEqual([])
+    expect(issueRefs()).toEqual([])
+    expect(document.body.textContent).toContain("See #1.")
+  })
+})
+
 describe("approvals", () => {
   it("approves the call through the server", async () => {
     const resolved: unknown[] = []

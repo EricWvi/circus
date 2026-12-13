@@ -315,8 +315,8 @@ export const projectsEntries: Entry[] = [
     category: "projects",
     title: { en: "New session area", zh: "新会话区域" },
     description: {
-      en: "What sits above a project's composer: the location picker with its marks, and the notices for no locations, an offline device and missing Claude Code.",
-      zh: "项目页输入框上方的内容：带标记的位置选择器，以及没有位置、设备离线、缺少 Claude Code 等提示。",
+      en: "What sits above a project's composer: the location picker with its marks (or the only location's name), the orchestrator checkbox with its explanation, and the notices for no locations, an offline device and missing Claude Code.",
+      zh: "项目页输入框上方的内容：带标记的位置选择器（或唯一位置的名字）、编排者复选框及其说明，以及没有位置、设备离线、缺少 Claude Code 等提示。",
     },
     // The location picker, whose device is offline.
     landmark: (p) => p.find("combobox", p.t("projects.location")).then(() => {}),
@@ -324,6 +324,8 @@ export const projectsEntries: Entry[] = [
     keys: [
       "projects.newSession",
       "projects.location",
+      "projects.orchestrator",
+      "projects.orchestratorExplanation",
       "common.offline",
       "projects.defaultPathMark",
       "projects.deviceRemoved",
@@ -344,6 +346,22 @@ export const projectsEntries: Entry[] = [
         play: async (p) => {
           await p.click("combobox", p.t("projects.location"))
           await p.find("option", p.part("eric-win"))
+        },
+      },
+      {
+        id: "orchestrator",
+        title: { en: "Orchestrator explanation", zh: "编排者说明" },
+        play: async (p) => {
+          await p.hoverText(p.t("projects.orchestrator"))
+          await p.find("tooltip", p.t("projects.orchestratorExplanation"))
+        },
+      },
+      {
+        id: "notOrchestrator",
+        title: { en: "Not an orchestrator", zh: "不是编排者" },
+        play: async (p) => {
+          const box = await p.click("checkbox", p.t("projects.orchestrator"))
+          await p.until("unchecked", () => box.getAttribute("aria-checked") === "false")
         },
       },
       {
@@ -560,8 +578,8 @@ export const projectsEntries: Entry[] = [
     category: "projects",
     title: { en: "Project settings", zh: "项目设置" },
     description: {
-      en: "General fields, the setup script, the Ledger and auto memory switches, saving and deleting the project. Locations have their own entry.",
-      zh: "常规字段、启动脚本、Ledger 与自动记忆开关、保存与删除项目。位置另见单独的条目。",
+      en: "General fields, the setup script, the Ledger and issues switch, the auto memory switch, saving and deleting the project. Locations have their own entry.",
+      zh: "常规字段、启动脚本、Ledger 与 issue 开关、自动记忆开关、保存与删除项目。位置另见单独的条目。",
     },
     route: "/p/circus/settings",
     keys: [
@@ -575,8 +593,8 @@ export const projectsEntries: Entry[] = [
       "projects.setupScript.variables",
       "projects.setupScript.size",
       "projects.setupScript.sizeOver",
-      "ledger.title",
-      "projects.ledgerDescription",
+      "projects.ledgerAndIssues",
+      "projects.ledgerAndIssuesDescription",
       "projects.autoMemory",
       "projects.autoMemoryDescription",
       "common.save",

@@ -129,6 +129,25 @@ number. A switch next to its filter shows instead one list of every decision,
 newest (highest number) first, with each one's directory after its title;
 the choice is kept in `localStorage` as `circus-ledger-view`.
 
+A project's Ledger and issues are one switch (`Project.ledgerAndIssues`,
+in the project settings). While it is off, the sidebar and the project page
+show neither the Ledger's entry nor the issues', and the Ledger and issues
+pages (any address under them) read nothing and say where to turn it on.
+
+## New session area
+
+Above the project page's composer sits the location: a picker with more
+than one location, only its name with one (with the offline notice when
+its device is offline). Beside it, an "Orchestrator" checkbox, checked on
+every visit (never remembered), sets `CreateSession.orchestrator`. Its
+explanation is not a tooltip component: a popover laid out like one shows
+after 500 ms of the pointer resting on the label (not on the box), and
+while the box has visible (keyboard) focus, not after a click on the box or
+the label; it moves left to stay inside a narrow window
+(`orchestrator-checkbox.tsx`). A long location truncates so the checkbox
+stays in view. The choice
+is part of the start's request key, like the model and the location.
+
 ## Memory page
 
 `/p/:projectId/memory` shows what Claude Code's auto memory keeps for a

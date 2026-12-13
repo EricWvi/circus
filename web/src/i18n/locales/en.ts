@@ -634,6 +634,9 @@ export const en = {
     startPlaceholder: "Start a session (Shift+Enter for a new line)",
     creatingSession: "Creating session",
     location: "Location",
+    orchestrator: "Orchestrator",
+    orchestratorExplanation:
+      "When checked, this session can create and manage agents. Unchecked, it cannot create agents but still works with other main sessions.",
     startConflict: "Couldn't start the session: the request clashed with an earlier one. Send again to start it.",
     locationGone: "Choose one of the project's locations.",
     sessions: "Sessions",
@@ -642,7 +645,9 @@ export const en = {
     deleteProject: "Delete project",
     deleteTitle: "Delete {{name}}?",
     deleteAllData: "All of the project's data is deleted too.",
-    ledgerDescription: "A record of decisions that sessions read and add to. Only new sessions follow a change.",
+    ledgerAndIssues: "Ledger and issues",
+    ledgerAndIssuesDescription:
+      "The decision Ledger and issues, which sessions read and add to. A change applies to sessions created afterwards; turning them off keeps their data.",
     setupScript: {
       title: "Agent setup script",
       description:
@@ -652,8 +657,8 @@ export const en = {
       size: "{{used}} of {{max}} KiB",
       sizeOver: "{{used}} of {{max}} bytes: {{over}} over the limit",
     },
-    ledgerOnFailed: "Couldn't turn the Ledger on: {{error}}",
-    ledgerOffFailed: "Couldn't turn the Ledger off: {{error}}",
+    ledgerAndIssuesOnFailed: "Couldn't turn the Ledger and issues on: {{error}}",
+    ledgerAndIssuesOffFailed: "Couldn't turn the Ledger and issues off: {{error}}",
     autoMemory: "Auto memory",
     autoMemoryDescription: "Sessions keep what they learn about the project as its memory and load it when they start. A change takes effect from the next session start.",
     autoMemoryOnFailed: "Couldn't turn auto memory on: {{error}}",
@@ -2030,7 +2035,7 @@ export const en = {
     emptyTitle: "No decisions yet",
     emptyDescription: "Decisions appear here once they are merged.",
     offTitle: "The Ledger is off for this project",
-    offDescription: "Turn it on in the project settings to keep a record of decisions.",
+    offDescription: "Turn on the Ledger and issues in the project settings to keep a record of decisions.",
     selectPrompt: "Choose a decision to read it.",
     backToList: "All decisions",
     notFoundTitle: "There is no {{ref}} in this Ledger",
@@ -2181,6 +2186,8 @@ export const en = {
   issues: {
     title: "Issues",
     issuesOf: "Issues of {{name}}",
+    offTitle: "Issues are off for this project",
+    offDescription: "Turn on the Ledger and issues in the project settings to track work as issues.",
     filters: "Filter issues",
     stateLabel: "State",
     state: {

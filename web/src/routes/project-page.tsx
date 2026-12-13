@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { BookOpenIcon, BotOffIcon, BrainIcon, CircleDotIcon, FolderIcon, SettingsIcon, WifiOffIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router"
 
@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/page-header"
 import { ProjectSessions } from "@/components/projects/project-sessions"
 import { ModelPanel, ModelsLoadFailed } from "@/components/session/model-panel"
 import { FastToggle, PermissionModePicker } from "@/components/session/permission-mode"
+import { OrchestratorCheckbox } from "@/components/session/orchestrator-checkbox"
 import { SessionPrompt } from "@/components/session/session-prompt"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -63,6 +64,8 @@ function ProjectHome({ project }: { project: Project }) {
   const [codexMode, setCodexMode] = useState<string>(DEFAULT_CODEX_PERMISSION_MODE)
   // Codex only: fast mode.
   const [fast, setFast] = useState(false)
+  // Not remembered: every visit starts an orchestrator unless unchecked.
+  const [orchestrator, setOrchestrator] = useState(true)
   // The chosen location, remembered by value: the project can change under
   // us (another tab removes or reorders locations), so the index is derived.
   // -1 when no location can be used. A page opened for a new session in a
@@ -121,7 +124,7 @@ function ProjectHome({ project }: { project: Project }) {
     inFlight.current = true
     setStarting(true)
     setError(null)
-    const config = { model, effort, permissionMode, fast: agent === "codex" && fast }
+    const config = { model, effort, permissionMode, fast: agent === "codex" && fast, orchestrator }
     try {
       const session = await createSession.mutateAsync({
         projectId: project.projectId,
@@ -132,6 +135,7 @@ function ProjectHome({ project }: { project: Project }) {
         effort,
         permissionMode,
         ...(config.fast ? { fast: true } : {}),
+        orchestrator,
       })
       forgetStartKey(project.projectId)
       // Once the session exists, the message belongs to it: its page shows
@@ -167,17 +171,19 @@ function ProjectHome({ project }: { project: Project }) {
         actions={
           <div className="flex items-center gap-1">
             {project.ledgerAndIssues && (
-              <Button variant="ghost" size="icon-sm" asChild>
-                <Link to={ledgerPath(project.projectId)} aria-label={t("ledger.title")} title={t("ledger.title")}>
-                  <BookOpenIcon />
-                </Link>
-              </Button>
+              <>
+                <Button variant="ghost" size="icon-sm" asChild>
+                  <Link to={ledgerPath(project.projectId)} aria-label={t("ledger.title")} title={t("ledger.title")}>
+                    <BookOpenIcon />
+                  </Link>
+                </Button>
+                <Button variant="ghost" size="icon-sm" asChild>
+                  <Link to={issuesPath(project.projectId)} aria-label={t("issues.title")} title={t("issues.title")}>
+                    <CircleDotIcon />
+                  </Link>
+                </Button>
+              </>
             )}
-            <Button variant="ghost" size="icon-sm" asChild>
-              <Link to={issuesPath(project.projectId)} aria-label={t("issues.title")} title={t("issues.title")}>
-                <CircleDotIcon />
-              </Link>
-            </Button>
             <Button variant="ghost" size="icon-sm" asChild>
               <Link to={memoryPath(project.projectId)} aria-label={t("memory.title")} title={t("memory.title")}>
                 <BrainIcon />
@@ -223,18 +229,26 @@ function ProjectHome({ project }: { project: Project }) {
           </p>
         ) : (
           <>
-            {/* A single location has nothing to choose: sessions just run there. */}
-            {project.locations.length > 1 && (
-              <div className="flex min-w-0">
-                <LocationPicker
-                  project={project}
-                  devices={devices.data}
-                  value={locationIndex}
-                  disabled={starting}
-                  onChange={(i) => setChosen(project.locations[i])}
-                />
-              </div>
-            )}
+            <div className="flex min-w-0 items-center gap-2">
+              {/* A single location has nothing to choose: it is only named. */}
+              {project.locations.length > 1 ? (
+                // Lets a long location truncate, so the checkbox stays in view.
+                <div className="flex min-w-0">
+                  <LocationPicker
+                    project={project}
+                    devices={devices.data}
+                    value={locationIndex}
+                    disabled={starting}
+                    onChange={(i) => setChosen(project.locations[i])}
+                  />
+                </div>
+              ) : (
+                <p className="flex h-8 min-w-0 items-center px-2 text-xs text-muted-foreground">
+                  <LocationName location={project.locations[0]!} />
+                </p>
+              )}
+              <OrchestratorCheckbox checked={orchestrator} disabled={starting} onCheckedChange={setOrchestrator} />
+            </div>
             {project.locations.length === 1 && (
               <OfflineLocationNotice device={project.locations[0]!.device} devices={devices.data} />
             )}
@@ -307,9 +321,9 @@ function ProjectHome({ project }: { project: Project }) {
 }
 
 /**
- * Says that the device of a project's only location is offline: no
- * location shows above the composer then, so nothing else would. A new
- * session there waits for it.
+ * Says that the device of a project's only location is offline: the
+ * location is only named above the composer then, without the picker's
+ * marks, so nothing else would. A new session there waits for it.
  */
 function OfflineLocationNotice({ device, devices }: { device: string; devices: Device[] | undefined }) {
   const { t } = useTranslation()
@@ -418,6 +432,26 @@ function RepoUrl({ url }: { url: string }) {
 
 const locationKey = (l: Location) => `${l.device}\n${l.path}`
 
+/** A location as `device:directory`, with its marks (default folder, removed device) and any `children` after them. */
+function LocationName({ location: l, children }: { location: ProjectLocation; children?: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className={cn("truncate font-mono", l.deviceRevoked && "line-through decoration-muted-foreground/60")}>
+        {`${l.device}:${locationDirectory(l)}`}
+      </span>
+      {l.path === "" && <LocationMark text={t("projects.defaultPathMark")} />}
+      {l.deviceRevoked && <LocationMark text={t("projects.deviceRemoved")} alarming />}
+      {children}
+    </span>
+  )
+}
+
+function LocationMark({ text, alarming = false }: { text: string; alarming?: boolean }) {
+  return <span className={cn("shrink-0", alarming ? "text-destructive" : "text-muted-foreground")}>{text}</span>
+}
+
 function LocationPicker({
   project,
   devices,
@@ -436,19 +470,10 @@ function LocationPicker({
   const offline = (device: string) => devices?.find((d) => d.name === device)?.online === false
   const current = project.locations[value]
 
-  const mark = (text: string, alarming = false) => (
-    <span className={cn("shrink-0", alarming ? "text-destructive" : "text-muted-foreground")}>{text}</span>
-  )
   const content = (l: ProjectLocation) => (
-    <span className="flex min-w-0 items-center gap-2">
-      <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <span className={cn("truncate font-mono", l.deviceRevoked && "line-through decoration-muted-foreground/60")}>
-        {`${l.device}:${locationDirectory(l)}`}
-      </span>
-      {l.path === "" && mark(t("projects.defaultPathMark"))}
-      {l.deviceRevoked && mark(t("projects.deviceRemoved"), true)}
-      {!l.deviceRevoked && offline(l.device) && mark(t("common.offline"))}
-    </span>
+    <LocationName location={l}>
+      {!l.deviceRevoked && offline(l.device) && <LocationMark text={t("common.offline")} />}
+    </LocationName>
   )
 
   return (

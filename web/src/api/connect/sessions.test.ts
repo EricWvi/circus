@@ -359,7 +359,7 @@ describe("the Connect session client", () => {
     expect(list.map((s) => s.queueResetsAtUnixMs)).toEqual([0, 0, 0, 0, 0, 0, 0, 9_000])
   })
 
-  it("creates an orchestrator with the requested model and effort", async () => {
+  it("creates a session with the requested model, effort and orchestrator choice", async () => {
     const created: unknown[] = []
     const client = sessions({
       createSession: (req) => {
@@ -368,12 +368,21 @@ describe("the Connect session client", () => {
         return { session: { ...protoSession, config } }
       },
     })
-    const first = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "claude-opus-5-5" })
+    const first = await client.createSession({
+      projectId: "p1",
+      locationIndex: 0,
+      clientRequestId: "k1",
+      model: "claude-opus-5-5",
+      orchestrator: true,
+    })
     expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "claude-opus-5-5", ""])
-    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "glm-5", effort: "xhigh" })
+    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "glm-5", effort: "xhigh", orchestrator: false })
+    // Not asked: not an orchestrator, as on the server.
+    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k3", model: "glm-5" })
     expect(created).toEqual([
       ["claude-opus-5-5", "", true],
-      ["glm-5", "xhigh", true],
+      ["glm-5", "xhigh", false],
+      ["glm-5", "", false],
     ])
   })
 

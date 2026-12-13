@@ -51,6 +51,8 @@ export interface Play {
   clickAll(role: ByRoleMatcher, name?: Name, options?: Omit<FindOptions, "index">): Promise<number>
   /** Moves the pointer over it (tooltips, hover cards). */
   hover(role: ByRoleMatcher, name?: Name, options?: FindOptions): Promise<HTMLElement>
+  /** Moves the pointer over the element whose own text is `text` (a label's explanation). */
+  hoverText(text: Name, options?: FindOptions): Promise<HTMLElement>
   /** Replaces the value of a text field. */
   type(role: ByRoleMatcher, name: Name | undefined, text: string, options?: FindOptions): Promise<HTMLElement>
   /** Replaces the value of a field found before. */
@@ -272,6 +274,12 @@ export function createPlay(exclude: () => Element | null, onStep: (label: string
     hover: (role, name, o) =>
       step(`hover ${String(role)}${describe(name)}`, async () => {
         const el = await find(role, name, o)
+        await hoverElement(el)
+        return el
+      }),
+    hoverText: (text, o) =>
+      step(`hover text${describe(text)}`, async () => {
+        const el = await findText(text, o)
         await hoverElement(el)
         return el
       }),

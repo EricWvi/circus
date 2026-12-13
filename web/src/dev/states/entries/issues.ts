@@ -13,8 +13,8 @@ export const issuesEntries: Entry[] = [
     category: "issues",
     title: { en: "Issue list", zh: "Issue 列表" },
     description: {
-      en: "The filters and rows with state, type, priority, sub-issue progress and each kind of owner; the empty and filtered-empty lists.",
-      zh: "筛选栏，以及带状态、类型、优先级、子 issue 进度和各种 owner 的行；空列表和筛选后为空的列表。",
+      en: "The filters and rows with state, type, priority, sub-issue progress and each kind of owner; the empty and filtered-empty lists, and a project with the Ledger and issues off.",
+      zh: "筛选栏，以及带状态、类型、优先级、子 issue 进度和各种 owner 的行；空列表和筛选后为空的列表，以及关闭了 Ledger 与 issue 的项目。",
     },
     presets: ["team"],
     route: "/p/circus/issues",
@@ -49,9 +49,20 @@ export const issuesEntries: Entry[] = [
       "issues.emptyTitle.closed",
       "issues.emptyTitle.all",
       "issues.emptyDescription",
+      "issues.offTitle",
+      "issues.offDescription",
     ],
     subStates: [
       { id: "all", title: { en: "All issues", zh: "全部 issue" }, route: "/p/circus/issues?state=all" },
+      {
+        id: "off",
+        title: { en: "Ledger and issues off", zh: "未开启 Ledger 与 issue" },
+        presets: ["ledgeroff"],
+        route: "/p/toolbox/issues",
+        play: async (p) => {
+          await p.findText(p.t("issues.offTitle"))
+        },
+      },
       { id: "filtered", title: { en: "No matches", zh: "筛选后为空" }, route: "/p/circus/issues?state=closed&type=bug" },
       { id: "empty", title: { en: "No open issues", zh: "没有未关闭的 issue" }, route: "/p/palace/issues" },
       { id: "emptyclosed", title: { en: "No closed issues", zh: "没有已关闭的 issue" }, route: "/p/palace/issues?state=closed" },

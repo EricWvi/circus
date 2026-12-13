@@ -126,7 +126,15 @@ export interface MockSession extends MockCacheFields {
   }[]
   turns: number
   /** The request that created the session, for retries of it; forgotten with the session. */
-  created?: { clientRequestId: string; locationIndex: number; model: string; effort: string; permissionMode: string; fast: boolean }
+  created?: {
+    clientRequestId: string
+    locationIndex: number
+    model: string
+    effort: string
+    permissionMode: string
+    fast: boolean
+    orchestrator: boolean
+  }
   /**
    * Local mode, set when the session is created (as the server sets
    * SessionConfig.local): its device's machine has a worker that offered

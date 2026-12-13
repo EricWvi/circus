@@ -69,16 +69,22 @@ describe("a project's Ledger link", () => {
 })
 
 describe("a project's issues link", () => {
-  it("is there for every project, beside the Ledger's, and marks the open one", async () => {
+  it("is there beside the Ledger's, marks the open one, and follows the Ledger and issues switch", async () => {
     const state = seedState()
     state.projects.find((p) => p.projectId === "palace")!.ledgerAndIssues = false
-    await renderSidebar(state, undefined, "palace")
+    const { backend, queryClient } = await renderSidebar(state, undefined, "toolbox")
     const circus = screen.getByRole("link", { name: "Issues of circus" })
     expect(circus.getAttribute("href")).toBe("/p/circus/issues")
     expect(circus.getAttribute("aria-current")).toBeNull()
-    const palace = screen.getByRole("link", { name: "Issues of palace" })
-    expect(palace.getAttribute("href")).toBe("/p/palace/issues")
-    expect(palace.getAttribute("aria-current")).toBe("page")
+    expect(screen.getByRole("link", { name: "Issues of toolbox" }).getAttribute("aria-current")).toBe("page")
+    expect(screen.queryByRole("link", { name: "Issues of palace" })).toBeNull()
+
+    const update = backend.client.projects.updateProject({ projectId: "palace", ledgerAndIssues: true })
+    await advance(0)
+    await update
+    void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
+    await advance(50)
+    expect(screen.getByRole("link", { name: "Issues of palace" }).getAttribute("href")).toBe("/p/palace/issues")
   })
 })
 

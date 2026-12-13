@@ -960,15 +960,17 @@ function recordUpdates(fail: ApiError[] = []) {
   return { requests, wrapClient }
 }
 
-const ledgerSwitch = () => screen.getByRole("switch", { name: "Ledger" })
+const ledgerSwitch = () => screen.getByRole("switch", { name: "Ledger and issues" })
 
-describe("the Ledger switch", () => {
+describe("the Ledger and issues switch", () => {
   it("shows whether the project keeps a Ledger, and turns it off and on at once, on its own", async () => {
     const { requests, wrapClient } = recordUpdates()
     const { state } = await renderSettings("circus", seedState(), wrapClient)
     expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
-    expect(ledgerSwitch().getAttribute("aria-describedby")).toBe("project-ledger-description")
-    expect(screen.getByText("A record of decisions that sessions read and add to. Only new sessions follow a change.")).toBeTruthy()
+    expect(ledgerSwitch().getAttribute("aria-describedby")).toBe("project-ledger-and-issues-description")
+    expect(screen.getByText(
+        "The decision Ledger and issues, which sessions read and add to. A change applies to sessions created afterwards; turning them off keeps their data.",
+      )).toBeTruthy()
     const version = state.projects.find((p) => p.projectId === "circus")!.updatedAtUnixMs
     // An edit in progress is neither sent nor lost.
     fireEvent.change(nameInput(), { target: { value: "circus-web" } })
@@ -1029,7 +1031,7 @@ describe("the Ledger switch", () => {
     await renderSettings("circus", seedState(), wrapClient)
     fireEvent.click(ledgerSwitch())
     await advance(UPDATE_MS + 50)
-    expect(screen.getByRole("alert").textContent).toBe("Couldn't turn the Ledger off: Can't reach the server. Try again.")
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't turn the Ledger and issues off: Can't reach the server. Try again.")
     expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
     fireEvent.click(ledgerSwitch())
     await advance(UPDATE_MS + 50)
@@ -1043,10 +1045,10 @@ describe("the Ledger switch", () => {
     state.projects.find((p) => p.projectId === "toolbox")!.ledgerAndIssues = false
     const { wrapClient } = recordUpdates([new ApiError("unavailable", "down")])
     await renderSettings("toolbox", state, wrapClient)
-    expect(screen.getByText("记录决策，供会话读取和补充。更改只对新会话生效。")).toBeTruthy()
-    fireEvent.click(screen.getByRole("switch", { name: "Ledger" }))
+    expect(screen.getByText("决策 Ledger 与 issue，供会话读取和补充。更改只对之后新建的会话生效；关闭后数据仍会保留。")).toBeTruthy()
+    fireEvent.click(screen.getByRole("switch", { name: "Ledger 与 issue" }))
     await advance(UPDATE_MS + 50)
-    expect(screen.getByRole("alert").textContent).toBe("无法开启 Ledger：无法连接服务器，请重试。")
+    expect(screen.getByRole("alert").textContent).toBe("无法开启 Ledger 与 issue：无法连接服务器，请重试。")
   })
 })
 

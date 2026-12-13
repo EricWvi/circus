@@ -82,6 +82,47 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
+describe("the issues of a project with the Ledger and issues off", () => {
+  /** The demo data with circus's switch off; the issue calls made are in `calls`. */
+  async function renderOff(initial: string) {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
+    const calls: string[] = []
+    const result = await renderIssues(initial, {
+      state,
+      wrapClient: (client) => {
+        const recorded = recording(calls)(client)
+        return {
+          ...recorded,
+          issues: { ...recorded.issues, getIssue: (req) => (calls.push(`get ${req.number}`), client.issues.getIssue(req)) },
+        }
+      },
+    })
+    return { ...result, calls }
+  }
+
+  it("says so on the list and links to the project settings, reading nothing", async () => {
+    const { router, calls } = await renderOff("/p/circus/issues")
+    expect(screen.getByRole("heading", { level: 1, name: "Issues" })).toBeTruthy()
+    expect(screen.getByText("Issues are off for this project")).toBeTruthy()
+    expect(screen.getByText("Turn on the Ledger and issues in the project settings to track work as issues.")).toBeTruthy()
+    expect(document.querySelector("li[data-issue]")).toBeNull()
+    fireEvent.click(screen.getByRole("link", { name: "Project settings" }))
+    await advance(10)
+    expect(router.state.location.pathname).toBe("/p/circus/settings")
+    expect(calls).toEqual([])
+  })
+
+  it("says the same for an issue's address, in Chinese too", async () => {
+    await i18n.changeLanguage("zh-CN")
+    const { calls } = await renderOff("/p/circus/issues/1")
+    expect(screen.getByText("这个项目没有启用 issue")).toBeTruthy()
+    expect(screen.getByText("在项目设置中开启 Ledger 与 issue 后即可用 issue 跟踪工作。")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "项目设置" }).getAttribute("href")).toBe("/p/circus/settings")
+    expect(calls).toEqual([])
+  })
+})
+
 describe("the issue list", () => {
   it("shows the open issues by default, newest update first, with their marks", async () => {
     await renderIssues("/p/circus/issues")

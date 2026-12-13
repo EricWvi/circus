@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useServerClock } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { issuePath, parseIssueSegment, projectPath } from "@/lib/tree"
+import { issuePath, parseIssueSegment, projectPath, projectSettingsPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { BarePage, LoadError } from "./page-states"
@@ -27,7 +27,8 @@ import { BarePage, LoadError } from "./page-states"
  * A project's issues, read-only: the list (`/p/:projectId/issues`, its
  * filters in the query: `?state=closed&type=bug&priority=p1`), or one
  * issue (`/p/:projectId/issues/12`). Sessions write them; here they are
- * only read.
+ * only read. A project with its Ledger and issues off reads nothing and
+ * says where to turn them on.
  */
 export function IssuesPage() {
   const { projectId, issue: segment } = useParams()
@@ -38,6 +39,7 @@ export function IssuesPage() {
   if (!projects.data) return <BarePage />
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project) return <Navigate to="/" replace />
+  if (!project.ledgerAndIssues) return <IssuesOff project={project} />
 
   if (segment !== undefined) {
     const number = parseIssueSegment(segment)
@@ -56,6 +58,29 @@ export function IssuesPage() {
   return (
     <IssuesFrame project={project}>
       <IssueList key={project.projectId} project={project} />
+    </IssuesFrame>
+  )
+}
+
+/** In place of the issues while they are off: where to turn them on. */
+function IssuesOff({ project }: { project: Project }) {
+  const { t } = useTranslation()
+  return (
+    <IssuesFrame project={project}>
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CircleDotIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("issues.offTitle")}</EmptyTitle>
+          <EmptyDescription>{t("issues.offDescription")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" asChild>
+            <Link to={projectSettingsPath(project.projectId)}>{t("projects.projectSettings")}</Link>
+          </Button>
+        </EmptyContent>
+      </Empty>
     </IssuesFrame>
   )
 }

@@ -41,11 +41,12 @@ async function refusal(promise: Promise<unknown>): Promise<ApiError> {
   throw new Error("did not fail")
 }
 
-const newSession = (projectId: string) => ({
+const newSession = (projectId: string, orchestrator = true) => ({
   model: "claude-opus-5-5",
   projectId,
   locationIndex: 0,
   clientRequestId: crypto.randomUUID(),
+  orchestrator,
 })
 
 beforeEach(() => {
@@ -130,6 +131,21 @@ describe("the mock's Ledger switch", () => {
     expect((await settle(client.sessions.getSession({ sessionId: off.sessionId }))).ledger).toBeUndefined()
     await settle(client.projects.updateProject({ projectId: "circus", ledgerAndIssues: false }))
     expect(state.sessions.find((s) => s.sessionId === on.sessionId)?.issues).toBe(true)
+  })
+
+  it("stores whether a session is an orchestrator, false when not asked, and refuses a retry that asks otherwise", async () => {
+    const { client, state } = mock()
+    const plain = await settle(client.sessions.createSession(newSession("circus", false)))
+    expect(plain.orchestrator).toBe(false)
+    expect(state.sessions.find((s) => s.sessionId === plain.sessionId)?.orchestrator).toBe(false)
+    const { orchestrator: _, ...unasked } = newSession("circus")
+    expect((await settle(client.sessions.createSession(unasked))).orchestrator).toBe(false)
+
+    const req = newSession("circus")
+    const first = await settle(client.sessions.createSession(req))
+    expect((await settle(client.sessions.createSession(req))).sessionId).toBe(first.sessionId)
+    const error = await refusal(client.sessions.createSession({ ...req, orchestrator: false }))
+    expect(error.code).toBe("already_exists")
   })
 
   it("blocks browser issue reads while off and retains the issues", async () => {

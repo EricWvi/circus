@@ -106,9 +106,11 @@ export function ProjectSettingsPage() {
           <SwitchField
             project={project}
             setting="ledgerAndIssues"
-            label={t("ledger.title")}
-            description={t("projects.ledgerDescription")}
-            failed={(on, error) => t(on ? "projects.ledgerOnFailed" : "projects.ledgerOffFailed", { error })}
+            label={t("projects.ledgerAndIssues")}
+            description={t("projects.ledgerAndIssuesDescription")}
+            failed={(on, error) =>
+              t(on ? "projects.ledgerAndIssuesOnFailed" : "projects.ledgerAndIssuesOffFailed", { error })
+            }
           />
           <SwitchField
             project={project}
@@ -490,10 +492,10 @@ function SetupScriptField({
 /** The project's settings that are switches, each saved on its own. */
 type SwitchSetting = "ledgerAndIssues" | "autoMemory"
 
-const switchIds: Record<SwitchSetting, string> = { ledgerAndIssues: "project-ledger", autoMemory: "project-auto-memory" }
+const switchIds: Record<SwitchSetting, string> = { ledgerAndIssues: "project-ledger-and-issues", autoMemory: "project-auto-memory" }
 
 /**
- * A project's switch (the Ledger, auto memory), saved on its own as soon
+ * A project's switch (the Ledger and issues, auto memory), saved on its own as soon
  * as it is flipped (not with the form, and not guarded by the form's
  * version, which it doesn't move). While a change is in flight the switch
  * shows the requested state and ignores further presses (it stays

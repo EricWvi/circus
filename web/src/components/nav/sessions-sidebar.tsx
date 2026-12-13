@@ -153,7 +153,7 @@ function ProjectGroup({
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerAndIssues ? "group-has-data-[sidebar=menu-action]/menu-item:pr-20" : "group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
+        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerAndIssues && "group-has-data-[sidebar=menu-action]/menu-item:pr-20", rowStates)}>
           <Link
             to={projectPath(project.projectId)}
             aria-current={active ? "page" : undefined}
@@ -186,14 +186,16 @@ function ProjectGroup({
               "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:focus-within:opacity-100 md:hover:opacity-100",
           )}
         >
-          <ProjectAction
-            to={issuesPath(project.projectId)}
-            label={t("issues.issuesOf", { name: project.name })}
-            title={t("issues.title")}
-            active={issuesActive}
-          >
-            <CircleDotIcon />
-          </ProjectAction>
+          {project.ledgerAndIssues && (
+            <ProjectAction
+              to={issuesPath(project.projectId)}
+              label={t("issues.issuesOf", { name: project.name })}
+              title={t("issues.title")}
+              active={issuesActive}
+            >
+              <CircleDotIcon />
+            </ProjectAction>
+          )}
           <ProjectAction
             to={memoryPath(project.projectId)}
             label={t("memory.memoryOf", { name: project.name })}

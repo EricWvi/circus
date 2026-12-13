@@ -625,6 +625,8 @@ export const zhCN = {
     startPlaceholder: "开始会话（Shift+Enter 换行）",
     creatingSession: "正在创建会话",
     location: "位置",
+    orchestrator: "编排者",
+    orchestratorExplanation: "勾选后，这个会话可以创建和管理 agent。不勾选时不能创建 agent，但仍能和其他主会话协作。",
     startConflict: "无法开始会话：请求与之前的一次请求冲突。再次发送即可开始。",
     locationGone: "请选择项目中的一个位置。",
     sessions: "会话",
@@ -633,7 +635,8 @@ export const zhCN = {
     deleteProject: "删除项目",
     deleteTitle: "删除 {{name}}？",
     deleteAllData: "这个项目的全部数据也会被删除。",
-    ledgerDescription: "记录决策，供会话读取和补充。更改只对新会话生效。",
+    ledgerAndIssues: "Ledger 与 issue",
+    ledgerAndIssuesDescription: "决策 Ledger 与 issue，供会话读取和补充。更改只对之后新建的会话生效；关闭后数据仍会保留。",
     setupScript: {
       title: "Agent 初始化脚本",
       description:
@@ -643,8 +646,8 @@ export const zhCN = {
       size: "{{used}} / {{max}} KiB",
       sizeOver: "{{used}} / {{max}} 字节：超出上限 {{over}} 字节",
     },
-    ledgerOnFailed: "无法开启 Ledger：{{error}}",
-    ledgerOffFailed: "无法关闭 Ledger：{{error}}",
+    ledgerAndIssuesOnFailed: "无法开启 Ledger 与 issue：{{error}}",
+    ledgerAndIssuesOffFailed: "无法关闭 Ledger 与 issue：{{error}}",
     autoMemory: "自动记忆",
     autoMemoryDescription: "会话会把了解到的项目信息保存为项目的记忆，并在启动时加载。更改从下一次会话启动时生效。",
     autoMemoryOnFailed: "无法开启自动记忆：{{error}}",
@@ -1906,7 +1909,7 @@ export const zhCN = {
     emptyTitle: "还没有决策",
     emptyDescription: "决策合并后会显示在这里。",
     offTitle: "这个项目没有启用 Ledger",
-    offDescription: "在项目设置中开启后即可记录决策。",
+    offDescription: "在项目设置中开启 Ledger 与 issue 后即可记录决策。",
     selectPrompt: "选择一条决策来阅读。",
     backToList: "全部决策",
     notFoundTitle: "这个 Ledger 中没有 {{ref}}",
@@ -2053,6 +2056,8 @@ export const zhCN = {
   issues: {
     title: "Issue",
     issuesOf: "{{name}} 的 issue",
+    offTitle: "这个项目没有启用 issue",
+    offDescription: "在项目设置中开启 Ledger 与 issue 后即可用 issue 跟踪工作。",
     filters: "筛选 issue",
     stateLabel: "状态",
     state: {

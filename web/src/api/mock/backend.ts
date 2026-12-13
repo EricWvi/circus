@@ -1286,6 +1286,7 @@ export function createMockBackend({
         const model = req.model ?? ""
         const effort = req.effort ?? ""
         const fast = req.fast === true
+        const orchestrator = req.orchestrator === true
         // The model decides the session's agent kind, which checks the effort, the mode and fast mode.
         const kind = providers.kindOfModel(owner, model)
         checkEffort(effort, "config.effort", kind)
@@ -1305,6 +1306,7 @@ export function createMockBackend({
               earlier.created!.model !== model ||
               earlier.created!.effort !== effort ||
               earlier.created!.fast !== fast ||
+              earlier.created!.orchestrator !== orchestrator ||
               sessionPermissionMode(earlier.created!.permissionMode, kind) !== sessionPermissionMode(permissionMode, kind))
           ) {
             throw new ApiError("already_exists", "client_request_id was used for another request.", "client_request_id")
@@ -1345,7 +1347,7 @@ export function createMockBackend({
         const session: MockSession = {
           sessionId,
           projectId: project.projectId,
-          orchestrator: true,
+          orchestrator,
           issues: storedProject.ledgerAndIssues,
           name: sessionName(new Set(state.sessions.filter((x) => x.projectId === project.projectId).map((x) => x.name ?? ""))),
           title: "",
@@ -1359,7 +1361,7 @@ export function createMockBackend({
           approvals: [],
           queue: [],
           turns: 0,
-          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, fast },
+          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, fast, orchestrator },
           ...(workspace ? { workspace } : {}),
           model,
           effort: effort as Effort,

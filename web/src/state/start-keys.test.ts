@@ -6,7 +6,7 @@ afterEach(() => forgetAllStartKeys())
 
 describe("start keys", () => {
   const at = { device: "devbox", path: "/src/circus" }
-  const config = { model: "claude-opus-5-5", effort: "high", permissionMode: "acceptEdits", fast: false } as const
+  const config = { model: "claude-opus-5-5", effort: "high", permissionMode: "acceptEdits", fast: false, orchestrator: true } as const
 
   it("keeps the key for a start sent again with the same config", () => {
     const first = startKey("p1", 0, at, config)
@@ -29,8 +29,13 @@ describe("start keys", () => {
   })
 
   it("takes a new key when fast mode changed (a Codex session's)", () => {
-    const codex = { model: "gpt-6.2-sol", effort: "", permissionMode: "ask", fast: false } as const
+    const codex = { model: "gpt-6.2-sol", effort: "", permissionMode: "ask", fast: false, orchestrator: true } as const
     const slow = startKey("p1", 0, at, codex)
     expect(startKey("p1", 0, at, { ...codex, fast: true })).not.toBe(slow)
+  })
+
+  it("takes a new key when the orchestrator choice changed", () => {
+    const orchestrator = startKey("p1", 0, at, config)
+    expect(startKey("p1", 0, at, { ...config, orchestrator: false })).not.toBe(orchestrator)
   })
 })

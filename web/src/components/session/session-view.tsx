@@ -541,8 +541,9 @@ export function SessionView({
   }
 
   return (
-    // "#12" in the messages is an issue of the session's project.
-    <IssueProjectContext.Provider value={project.projectId}>
+    // "#12" in the messages is an issue of the session's project; plain
+    // text while the project's issues are off (reading them would fail).
+    <IssueProjectContext.Provider value={project.ledgerAndIssues ? project.projectId : null}>
     <AgentLinksContext.Provider value={agentLinks}>
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}

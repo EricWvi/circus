@@ -285,7 +285,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=workspaces` | Two projects of default folders with a session in each folder, every folder state at once ([Default folders demo](#default-folders-demo)) |
 | `?mock=shared` | Three projects that use circus's folders ([Projects demos](#projects-demos)) |
 | `?mock=longtext` | Projects with 64-character names, sessions with long titles and from 9, 40 and 400 days ago, a project with neither sessions nor locations ([Projects demos](#projects-demos)) |
-| `?mock=ledgeroff` | Turns toolbox's Ledger off ([Ledgers](#ledgers)) |
+| `?mock=ledgeroff` | Turns toolbox's Ledger and issues off ([Ledgers](#ledgers)) |
 | `?mock=ledgeredges` | One decision in toolbox, whose history has a move at a page's end ([Ledgers](#ledgers)) |
 | `?mock=memoryedges` | Only a long `MEMORY.md` in toolbox, and changesets not collected ([Memory](#memory)) |
 | `?mock=manyissues` | 70 issues in palace, with the edge cases of an issue ([Issues](#issues)) |
@@ -582,7 +582,10 @@ naming the new model from the next reply on. While the session holds a
 lease, a model its provider doesn't offer is refused with
 `failed_precondition`, as on the server. A new session
 keeps the permission mode it was created with (`auto` when none); the mock
-accepts any mode, as the control plane does. The session's composer shows
+accepts any mode, as the control plane does. It is an orchestrator when the
+request says so (the project page's checkbox, checked by default) and not
+otherwise, as on the server; a retry with the same key must ask the same,
+like the rest of the request. The mock's agents don't depend on it. The session's composer shows
 it, without a way to change it, as the start mode: Claude can leave it
 during the session (after a plan is approved, say), and no event tells the
 view. Stopping the turn and continuing a broken session work as on the
@@ -1095,7 +1098,9 @@ their results.
 ## Issues
 
 Issues live in the tab's memory; without `?mock=team` every project has
-none, so its issue list is empty. `?mock=team` gives circus the team's
+none, so its issue list is empty. While a project's Ledger and issues are
+off, reading its issues fails with `failed_precondition` ("issues are off
+for this project"), as on the server; its issues are kept. `?mock=team` gives circus the team's
 issues (`src/mock/issues.ts`, read by `src/api/mock/issues.ts` with the
 server's filters, order, page tokens and refusals), opened by
 `brave-otter` but for #7 and #8, with the team's agents as participants
@@ -1169,7 +1174,8 @@ with 25 versions: the 20th newest, the last of the history's first page,
 moved it and gave it a new title, so it says where it moved to and that
 it was retitled until the next page brings the version before; one
 version has neither an author nor a session ("not from a session").
-`?mock=ledgeroff` turns `toolbox`'s Ledger off, as its settings would.
+`?mock=ledgeroff` turns `toolbox`'s Ledger and issues off, as its settings
+would: its Ledger and issue entries are gone and both pages say they are off.
 
 A session's Ledger diff sends each side whole up to 256 KiB, and cuts a
 longer one one byte past it, marked truncated, as the server does.

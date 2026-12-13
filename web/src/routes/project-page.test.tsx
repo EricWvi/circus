@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -69,6 +69,7 @@ afterEach(async () => {
   cleanup()
   forgetAllStartKeys()
   vi.useRealTimers()
+  vi.restoreAllMocks()
   await i18n.changeLanguage("en")
 })
 
@@ -84,9 +85,12 @@ describe("the Ledger link", () => {
 })
 
 describe("the issues link", () => {
-  it("is there whether or not the project keeps a Ledger", async () => {
-    await renderProject("circus", withCircus((p) => (p.ledgerAndIssues = false)))
+  it("is there while the project keeps the Ledger and issues, and gone while they are off", async () => {
+    await renderProject("circus", seedState())
     expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/p/circus/issues")
+    cleanup()
+    await renderProject("circus", withCircus((p) => (p.ledgerAndIssues = false)))
+    expect(screen.queryByRole("link", { name: "Issues" })).toBeNull()
   })
 })
 
@@ -157,14 +161,14 @@ describe("locations", () => {
     expect(state.projects.find((p) => p.projectId === "circus")!.lastUsedLocation).toBe(1)
   })
 
-  it("shows no location when there is only one, and starts the session there", async () => {
+  it("names the only location without a picker, and starts the session there", async () => {
     const state = withCircus((p) => {
       p.locations = [at("devbox", "/srv/only")]
       p.lastUsedLocation = 0
     })
     await renderProject("circus", state)
     expect(screen.queryByRole("combobox", { name: "Location" })).toBeNull()
-    expect(screen.queryByText(/\/srv\/only/)).toBeNull()
+    expect(screen.getByText("devbox:/srv/only")).toBeTruthy()
 
     const before = new Set(state.sessions.map((s) => s.sessionId))
     fireEvent.change(composer(), { target: { value: "Hello" } })
@@ -184,6 +188,126 @@ describe("locations", () => {
     await advance(50)
     expect(screen.getByText("eric-win is offline. A new session here waits until it is back online.")).toBeTruthy()
     expect(composer().disabled).toBe(false)
+  })
+})
+
+describe("the orchestrator checkbox", () => {
+  type CreateReq = Parameters<CircusClient["sessions"]["createSession"]>[0]
+  const checkbox = () => screen.getByRole("checkbox", { name: "Orchestrator" })
+  const label = () => screen.getByText("Orchestrator", { selector: "label" })
+  const EXPLANATION =
+    "When checked, this session can create and manage agents. Unchecked, it cannot create agents but still works with other main sessions."
+  const explanation = () => screen.queryByRole("tooltip")
+
+  async function start(state: MockState) {
+    const creates: CreateReq[] = []
+    const result = await renderProject("circus", state, (client) => ({
+      ...client,
+      sessions: { ...client.sessions, createSession: (req) => (creates.push(req), client.sessions.createSession(req)) },
+    }))
+    return { ...result, creates }
+  }
+  const send = async (text: string) => {
+    fireEvent.change(composer(), { target: { value: text } })
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(1000)
+  }
+
+  it("starts checked and creates an orchestrator", async () => {
+    const state = seedState()
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    const { creates } = await start(state)
+    expect(checkbox().getAttribute("aria-checked")).toBe("true")
+    await send("Hello")
+    expect(creates.map((c) => c.orchestrator)).toEqual([true])
+    expect(state.sessions.find((s) => !before.has(s.sessionId))!.orchestrator).toBe(true)
+  })
+
+  it("creates a session that is not an orchestrator once unchecked, and is checked again on the next visit", async () => {
+    const state = seedState()
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    const { creates } = await start(state)
+    fireEvent.click(checkbox())
+    await advance(0)
+    expect(checkbox().getAttribute("aria-checked")).toBe("false")
+    await send("Hello")
+    expect(creates.map((c) => c.orchestrator)).toEqual([false])
+    expect(state.sessions.find((s) => !before.has(s.sessionId))!.orchestrator).toBe(false)
+
+    cleanup()
+    await start(state)
+    expect(checkbox().getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("is beside the only location too", async () => {
+    await start(withCircus((p) => (p.locations = [at("devbox", "/srv/only")])))
+    const row = checkbox().parentElement!.parentElement!
+    expect(within(row).getByText("devbox:/srv/only")).toBeTruthy()
+  })
+
+  it("explains itself after a short rest of the pointer on its label, not on the box", async () => {
+    await start(seedState())
+    fireEvent.pointerOver(checkbox(), { pointerType: "mouse" })
+    await advance(1000)
+    expect(explanation()).toBeNull()
+    fireEvent.pointerOut(checkbox(), { pointerType: "mouse" })
+
+    fireEvent.pointerOver(label(), { pointerType: "mouse" })
+    await advance(300)
+    expect(explanation()).toBeNull()
+    await advance(300)
+    expect(explanation()!.textContent).toBe(EXPLANATION)
+    fireEvent.pointerOut(label(), { pointerType: "mouse" })
+    await advance(0)
+    expect(explanation()).toBeNull()
+
+    // Leaving before the delay shows nothing.
+    fireEvent.pointerOver(label(), { pointerType: "mouse" })
+    await advance(300)
+    fireEvent.pointerOut(label(), { pointerType: "mouse" })
+    await advance(1000)
+    expect(explanation()).toBeNull()
+  })
+
+  it("explains itself while the box has keyboard focus, not after a click on the box or its label", async () => {
+    await start(seedState())
+    // The browser's call, which happy-dom doesn't make (its :focus-visible
+    // is :focus): focus after a pointer press is not visible focus.
+    let pointerFocus = false
+    const matches = Element.prototype.matches
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      return selector === ":focus-visible" && pointerFocus ? false : matches.call(this, selector)
+    })
+    pointerFocus = true
+    for (const target of [label(), checkbox()]) {
+      fireEvent.pointerDown(target, { pointerType: "mouse" })
+      fireEvent.click(target)
+      act(() => checkbox().focus())
+      await advance(0)
+      expect(explanation()).toBeNull()
+      act(() => checkbox().blur())
+    }
+    expect(checkbox().getAttribute("aria-checked")).toBe("true")
+
+    pointerFocus = false
+    act(() => checkbox().focus())
+    await advance(0)
+    expect(explanation()!.textContent).toBe(EXPLANATION)
+    expect(checkbox().getAttribute("aria-describedby")).toBe(explanation()!.id)
+    fireEvent.keyDown(checkbox(), { key: "Escape" })
+    await advance(0)
+    expect(explanation()).toBeNull()
+  })
+
+  it("reads in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await start(seedState())
+    fireEvent.pointerOver(screen.getByText("编排者", { selector: "label" }), { pointerType: "mouse" })
+    await advance(600)
+    expect(screen.getByRole("checkbox", { name: "编排者" })).toBeTruthy()
+    expect(explanation()!.textContent).toBe(
+      "勾选后，这个会话可以创建和管理 agent。不勾选时不能创建 agent，但仍能和其他主会话协作。",
+    )
   })
 })
 

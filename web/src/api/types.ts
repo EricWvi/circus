@@ -1056,6 +1056,11 @@ export interface CreateSessionRequest {
   permissionMode?: string
   /** Codex models only: fast mode (the priority service tier). */
   fast?: boolean
+  /**
+   * The session can create and manage agents; fixed once created. Missing
+   * is false, as on the server.
+   */
+  orchestrator?: boolean
 }
 
 export interface SessionService {
