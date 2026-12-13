@@ -130,7 +130,7 @@ export function addNotesDemo(state: MockState, now: number) {
       note(
         "ledger_merged",
         `[circus ledger] The snapshot at ${SNAPSHOT} changed (2 entries).\n- added D18 Reconnect with a countdown (brave-otter)\n- modified D12 Mock states panel (quiet-heron)\n` +
-          "Re-read affected files before relying on them. The index already loaded in context has not been refreshed.",
+          "Re-read INDEX.md and affected decision files before relying on them.",
       ),
       note(
         "ledger_discarded",

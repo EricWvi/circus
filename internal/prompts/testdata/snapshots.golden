@@ -6,7 +6,7 @@ circus could not bring the snapshot up to date with the main line and will retry
 - added D1 Alpha (main, fix-login)
 - modified D2 Beta
 
-Re-read affected files before relying on them. The index already loaded in context has not been refreshed.
+Re-read INDEX.md and affected decision files before relying on them.
 
 === LedgerSnapshotChanged/dropped ===
 [circus ledger] The snapshot at /snap/ledger changed (6 entries).
@@ -14,13 +14,13 @@ Re-read affected files before relying on them. The index already loaded in conte
 - modified D2 Beta
 … 4 more decisions changed.
 
-Re-read the whole snapshot. The index already loaded in context has not been refreshed.
+Re-read the whole snapshot, starting with INDEX.md.
 
 === LedgerSnapshotChanged/byte bound ===
 [circus ledger] The snapshot at /snap/ledger changed (2 entries).
 … 2 more decisions changed.
 
-Re-read affected files before relying on them. The index already loaded in context has not been refreshed.
+Re-read INDEX.md and affected decision files before relying on them.
 
 === MemorySnapshotChanged ===
 [circus memory] The snapshot at /snap/memory changed (1 entry).

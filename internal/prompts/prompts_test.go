@@ -90,7 +90,7 @@ func TestSnapshotsGolden(t *testing.T) {
 		{"SnapshotSyncFailed", SnapshotSyncFailed("rebase: exit status 1\n")},
 		{"LedgerSnapshotChanged", LedgerSnapshotChanged("/snap/ledger", ledger, 0, 1<<20)},
 		{"LedgerSnapshotChanged/dropped", LedgerSnapshotChanged("/snap/ledger", ledger, 4, 1<<20)},
-		{"LedgerSnapshotChanged/byte bound", LedgerSnapshotChanged("/snap/ledger", ledger, 0, 220)},
+		{"LedgerSnapshotChanged/byte bound", LedgerSnapshotChanged("/snap/ledger", ledger, 0, 180)},
 		{"MemorySnapshotChanged", MemorySnapshotChanged("/snap/memory", memory[:1], 0, 1<<20)},
 		{"MemorySnapshotChanged/MEMORY.md", MemorySnapshotChanged("/snap/memory", memory, 0, 1<<20)},
 		{"MemorySnapshotChanged/past the bound", MemorySnapshotChanged("/snap/memory", many, 0, 1<<20)},

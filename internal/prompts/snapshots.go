@@ -63,12 +63,19 @@ func snapshotChanged(memory bool, path string, files []SnapshotChange, dropped, 
 	}
 	total := len(files) + dropped
 	fmt.Fprintf(&b, "%sThe snapshot at %s changed (%s).\n", marker, path, fmt.Sprintf("%d %s", total, plural(total, "entry", "entries")))
-	suffix := "\nRe-read affected files before relying on them. The index already loaded in context has not been refreshed."
-	if memory && containsPath(files, "MEMORY.md") {
-		suffix = "\nRe-read affected files, including MEMORY.md. The index already loaded in context has not been refreshed."
-	}
+	// The Ledger's INDEX.md is never in context; the memory index is.
+	suffix := "\nRe-read INDEX.md and affected decision files before relying on them."
 	if dropped > 0 {
-		suffix = "\nRe-read the whole snapshot. The index already loaded in context has not been refreshed."
+		suffix = "\nRe-read the whole snapshot, starting with INDEX.md."
+	}
+	if memory {
+		suffix = "\nRe-read affected files before relying on them. The index already loaded in context has not been refreshed."
+		if containsPath(files, "MEMORY.md") {
+			suffix = "\nRe-read affected files, including MEMORY.md. The index already loaded in context has not been refreshed."
+		}
+		if dropped > 0 {
+			suffix = "\nRe-read the whole snapshot. The index already loaded in context has not been refreshed."
+		}
 	}
 	omitted := func(n int) string {
 		if n == 0 {
