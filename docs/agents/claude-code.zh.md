@@ -34,7 +34,7 @@ CLI 用 `cache_control: {"type": "ephemeral"}` 在 `system[1]`、`system[2]` 和
 - `tools` 排在最前，所以直接加载的工具只要有差异（比如某个 MCP 服务器的工具没被延迟加载），整段缓存都不命中。延迟工具名、skills 或环境有差异，从 `messages[1]` 起不命中。
 - circus 的追加内容在 `system[2]` 里，在一个 CLI 进程的生命期内不变；改了它，`system[1]` 之后全部不命中。
 
-CLI 的主提示里有一句："The system may send updates, reminders, or modifications to rules via mid-conversation system turns."。这种消息是 `messages` 里的一条 `role: "system"` 消息，不是顶层 `system` 字段。API 只接受它跟在 user 消息后面，并且是最后一条消息或后面紧跟 assistant 回复。所以它总是追加在对话当前的末尾，前面的字节一个都不变：缓存照样命中，从下一个请求起这条新消息也成为前缀的一部分。第一个请求的 `messages[1]` 就是这样一条消息。我们只抓了第一个请求；之后的变化（新加载的延迟工具、环境更新）以新的系统消息到达，而不是去改 `messages[1]`，这是从上述规则推出来的，没有实测。
+CLI 的主提示里有一句："The system may send updates, reminders, or modifications to rules via mid-conversation system turns."。这种消息是 `messages` 里的一条 `role: "system"` 消息，不是顶层 `system` 字段。API 只接受它跟在 user 消息后面，并且是最后一条消息或后面紧跟 assistant 回复。所以它总是追加在对话当前的末尾，前面的字节一个都不变：缓存照样命中，从下一个请求起这条新消息也成为前缀的一部分。第一个请求的 `messages[1]` 就是这样一条消息。keepalive 采集检查了同一会话在配置不变时的两轮请求，未覆盖新加载的延迟工具和环境更新。
 
 对 circus 来说，这意味着：会话中途想改变给模型的指令（比如切换权限模式后的审批说明），都必须作为新消息追加，就像 Codex 收 `additionalContext` 那样；绝不能去改 `system[2]`，那样从 `system[2]` 起缓存全部失效。
 
@@ -95,4 +95,6 @@ worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。age
 
 ## 测量
 
-CLI 环境里没有用户的代理变量（`HTTPS_PROXY` 之类）时，从这个网络发出的真实 API 请求会以 403 `network_edge_blocked` 失败；生产 worker 从自己的环境继承这些变量。对假 Messages API 抓包不需要凭据也不需要代理：把 `ANTHROPIC_BASE_URL` 指向它，对每个请求回一句简短文本即可。
+在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机 keepalive。最后一个场景依次保存首轮请求、fork 请求和主进程第二轮请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
+
+要获取真实计数，将 OAuth 令牌设为环境变量 `CIRCUS_CAPTURE_CLAUDE_TOKEN`，并保留用户的代理变量（包括 `HTTPS_PROXY`）。缺少代理时，当前网络会返回 HTTP 403 `network_edge_blocked`。工具会向真实 API 各发送一次本机主会话和 agent 的首轮请求，将输入、缓存创建、缓存读取和三者之和写入 `*.usage.json`。取消设置令牌变量即可恢复离线采集。

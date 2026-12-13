@@ -17,7 +17,7 @@ recorded each request.
 ## Principle
 
 The same rule as for Claude Code ([claude-code.md](claude-code.md#principle-control-the-loading-not-the-content)):
-circus cannot control the base instructions, the tools or the skills list,
+circus cannot control the base instructions or tool definitions,
 which change with every Codex release, but it controls the inputs Codex loads
 from, and every app-server that continues the same thread must load from the
 same inputs. Local and remote mode differ only in whether commands run
@@ -35,8 +35,7 @@ The first request of a turn is one streaming `POST /v1/responses` in the
    tokens, almost all of it `exec`.
 2. **developer**: the base instructions ("You are Codex, an agent based on
    GPT-6…"), about 5.1k tokens.
-3. **developer**: `<skills_instructions>` (the skill roots and the available
-   skills), `<permissions instructions>` (follows circus's permission mode),
+3. **developer**: `<permissions instructions>` (follows circus's permission mode),
    `<collaboration_mode>`, and `<tools>Deferred tool namespaces: -
    mcp__circus</tools>`.
 4. **user**: the project instructions (`# AGENTS.md instructions for <cwd>`)
@@ -102,6 +101,7 @@ tokens for a main session. This figure needs to be measured again.
 Launch settings that change what the model sees (`worker/src/codex/processes.ts`,
 `worker/src/codex/thread.ts`):
 
+- `skills.include_instructions=false` removes the entire skills catalog.
 - `agents.enabled=false`, `features.multi_agent=false` and
   `features.multi_agent_v2=false`: no Codex subagent tools (they would add
   about 1.6k tokens); circus agents replace them.
@@ -127,14 +127,14 @@ Launch settings that change what the model sees (`worker/src/codex/processes.ts`
 Because `CODEX_HOME` is not `~/.codex`, the user's `~/.codex/AGENTS.md`,
 `config.toml` and plugins are not loaded.
 
+Codex still scans skill directories including `$HOME/.agents/skills`.
+With the catalog disabled, neither built-in nor user skill listings reach
+the model. Commands retain the worker's real `HOME`. The four captures
+with an empty home all lost the `<skills_instructions>` block (2,255 bytes
+in this worktree, including the temporary skill root path).
+
 Known gaps against the principle:
 
-- **User skills come from `HOME`.** Codex reads `$HOME/.agents/skills`; with
-  the real `HOME` a user's skills enter every session (in the measurement 29
-  skills instead of the 4 built-in ones, about +3.6k tokens, including skills
-  synced from claude.ai that Codex cannot use). Changing `HOME` would also
-  change it for the commands the model runs, so this needs a Codex setting,
-  not a different `HOME`.
 - **ChatGPT login is not covered.** The capture used an API key. With a
   ChatGPT login, plugins and apps (ChatGPT connectors) may add tools or
   instructions; capture once through a recording proxy with a real ChatGPT
@@ -146,7 +146,7 @@ Known gaps against the principle:
 
 ## Context baseline
 
-Context used by the first request, counted with tiktoken `o200k_base` and
+Historical measurements with the catalog enabled, counted with tiktoken `o200k_base` and
 scaled by 1.036 (a real `codex exec` request reported 3.6 % more than
 `o200k_base` for the same body; the GPT-6 tokenizer was not available):
 
@@ -162,7 +162,12 @@ instructions and environment 2 %, circus's entries 13 %.
 
 ## Measuring
 
-Point the app-server at a fake Responses API by appending `-c` overrides to
+Run `npm -w worker run capture` at the repository root. See
+[setup and comparison](sdk-upgrade.md#capture-model-requests). Check the
+local Full Access and Ask main sessions, the agent and the project with
+only `CLAUDE.md` for the absence of `<skills_instructions>`.
+
+The tool points the app-server at a fake Responses API by appending `-c` overrides to
 the worker's command line: a `model_provider` entry with the fake base URL and
 `requires_openai_auth = false`, logged in with an API key. Everything else
 (the `thread/start` config, the circus MCP mount, `additionalContext`) comes

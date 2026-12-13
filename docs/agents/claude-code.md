@@ -90,10 +90,9 @@ field. The API only accepts it after a user message, as the last message or
 followed by an assistant turn, so it is always appended at the current end
 of the conversation and every byte before it stays the same: the cache still
 hits, and from the next request on the new message is part of the prefix.
-`messages[1]` of the first request is such a turn. We captured only the
-first request; that later changes (newly loaded deferred tools, environment
-updates) arrive as new system turns instead of edits to `messages[1]`
-follows from this rule but was not measured.
+`messages[1]` of the first request is such a turn. The keepalive capture
+checks an unchanged conversation across two turns. It does not exercise
+newly loaded deferred tools or environment updates.
 
 For circus this means: anything circus wants to change in the model's
 instructions during a session (for example the approval notes after a
@@ -204,9 +203,20 @@ Compare captures of the same credential type when checking an upgrade.
 
 ## Measuring
 
-Without the user's proxy variables (`HTTPS_PROXY` and the like) in the CLI's
-environment, real API requests from this network fail with 403
-`network_edge_blocked`; the production worker inherits them from its
-environment. A capture against a fake Messages API needs no credentials or
-proxy: point `ANTHROPIC_BASE_URL` at it and answer every request with a short
-text reply.
+Run `npm -w worker run capture` from the repository root. See
+[setup and comparison](sdk-upgrade.md#capture-model-requests). The real
+runner uses a fake OAuth credential and a local Messages API for the local
+main session, read-only agent, remote main session with a fake device and
+local keepalive. The last dump contains the first turn, fork and second main
+request in order. The prefix check compares the original tools, system blocks
+and message history byte for byte, dropping cache markers and the last user
+message. A separate check compares the entire request body with the same
+exclusions. On 2.1.330 the prompt passes while the full body differs in
+session metadata and `safeguards`.
+
+For real counts, export an OAuth token as `CIRCUS_CAPTURE_CLAUDE_TOKEN` and
+keep your proxy variables (including `HTTPS_PROXY`) in the environment.
+Without them this network returns HTTP 403 `network_edge_blocked`. This
+sends the local main and agent first requests once each to the real API
+and writes `*.usage.json` with input, cache creation, cache read and their
+sum. Unset the variable to return to offline capture.

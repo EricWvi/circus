@@ -280,6 +280,7 @@ export class CodexProcesses {
       "-c", "agents.enabled=false",
       "-c", "features.multi_agent=false",
       "-c", "features.multi_agent_v2=false",
+      "-c", "skills.include_instructions=false",
     ];
     if (launch.codexApiKey !== undefined || remote) args.push("-c", 'cli_auth_credentials_store="ephemeral"');
     const spawn = this.options.spawn ?? spawnGuardedStdio;

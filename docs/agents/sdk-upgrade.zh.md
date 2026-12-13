@@ -4,6 +4,17 @@
 
 worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（参见 `worker/README.md` 中的 "Claude Agent SDK"）；每个 SDK release 捆绑一个 Claude Code 版本，也就是 worker 安装和运行的唯一版本。升级应告诉我们 SDK 新增支持什么，而不仅仅是我们代码是否仍能编译。其中许多仅陈述在 `sdk.d.ts` 的文档注释中（新的消息子类型、`Query` 对象实现但未声明的控制请求、新选项、`system/init` capabilities），因此升级检查四个层面。
 
+## 采集模型请求
+
+升级 Claude Agent SDK 或 Codex 前，在仓库根目录运行 `npm ci`，并在 `/devices` 页面对应的 worker 行安装固定版本的 Claude Code。工具从 worker 的 agent 目录查找两个可执行文件，也可以使用 npm 安装的固定版本 Codex。升级后重复准备和采集步骤。
+
+```sh
+npm -w worker run capture
+npm -w worker run capture -- --compare <runA> <runB>
+```
+
+用升级前后打印的运行名称进行比较。每次采集都用独立的空主目录和本机模拟服务连续运行全部场景两次。确认两次 keepalive 提示前缀检查和归一化比对均为 PASS。另行检查[完整请求体的差异](claude-code.zh.md#测量)。每个场景在 `worker/.tmp/prompt-capture/<run>/` 下生成脱敏请求（JSON）、归一化文本（TXT）和大小表（TSV）。大小按原始 UTF-8 字节数和 Unicode 字符数统计，文本块按纯文本计，工具、整条消息和整个 input 条目按紧凑 JSON 计。父子行的统计范围有重叠。在升级说明里记录变化的部分、大小差异和前缀检查结果。采集独立于测试套件运行。
+
 ## 1. 表面快照
 
 `worker/sdk-surface.generated.md` 记录 SDK 的 API 表面及每个条目的文档注释：SDK 和 Claude Code 版本、每个 `SDKMessage` 成员按判别符及其字段（以及到达它的联合别名，如 `SDKResultMessage`，及其文档）、每个控制请求（`SDKControlRequestInner`）及其发送方法和响应类型、`sdk.mjs` 发送但联合未列出的控制请求、`sdk.d.ts` 中每个名称以 `Response` 或 `Result` 结尾的类型（这样即使没有请求链接到它，响应变化也会出现在 diff 中）、`Query` 方法、`Options` 键、`BUILTIN_TOOL_NAMES` 以及 `sdk-tools.d.ts` 中每个工具输入 schema。
@@ -62,6 +73,8 @@ worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（�
 8. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
 
 # 升级 Codex
+
+升级前后都要[采集模型请求](#采集模型请求)，确认所有 Codex 请求中都没有 `<skills_instructions>`。
 
 worker 在 `worker/package.json` 中固定 `@openai/codex` 并驱动 `codex app-server`（生成的协议类型在 `worker/src/codex/protocol/`）。除了重新生成协议和运行 Codex 测试外，还要检查 worker 在 Codex 本地线程存储中依赖什么，因为其中没有一个公共接口：
 

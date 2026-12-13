@@ -210,6 +210,7 @@ it("initializes once per process with an isolated home and performs ephemeral AP
   expect(args).toEqual([
     "app-server", "-c", "thread_unload_delay_secs=0",
     "-c", "agents.enabled=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
+    "-c", "skills.include_instructions=false",
     "-c", 'cli_auth_credentials_store="ephemeral"',
   ]);
   expect(t.messages()).toEqual([

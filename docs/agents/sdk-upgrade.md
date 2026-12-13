@@ -11,6 +11,29 @@ message subtypes, control requests the `Query` object implements without
 declaring them, new options, `system/init` capabilities), so the upgrade
 checks four layers.
 
+## Capture model requests
+
+Before changing either pin, run `npm ci` at the repository root. Install the
+pinned Claude Code from the worker's row on `/devices`. The tool looks in the
+worker's agent directory for both binaries and can also use the pinned
+Codex package installed by npm. Repeat the setup and capture after upgrading.
+
+```sh
+npm -w worker run capture
+npm -w worker run capture -- --compare <runA> <runB>
+```
+
+Use the printed run names from before and after the upgrade. Each capture
+runs all scenarios twice against localhost with private homes. Check both
+keepalive prompt prefixes and the normalized double run for PASS. Inspect
+[full-body differences](claude-code.md#measuring) separately. Under
+`worker/.tmp/prompt-capture/<run>/`, each scenario has redacted requests
+(JSON), a normalized dump (TXT) and sizes (TSV). Sizes count original UTF-8
+bytes and Unicode characters, using plain text for text blocks and compact
+JSON for tools and whole messages or input items. Nested rows overlap.
+Record changed sections, size differences and prefix results in the upgrade
+notes. Capture runs separately from the test suite.
+
 ## 1. Surface snapshot
 
 `worker/sdk-surface.generated.md` records the SDK's API surface with every
@@ -183,6 +206,9 @@ the SDK and of Claude Code between the two versions.
    the commit or the change's description.
 
 # Upgrading Codex
+
+[Capture model requests](#capture-model-requests) before and after upgrading.
+Check that no Codex request contains `<skills_instructions>`.
 
 The worker pins `@openai/codex` in `worker/package.json` and drives
 `codex app-server` (generated protocol types in
