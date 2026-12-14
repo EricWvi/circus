@@ -10,12 +10,17 @@ The "Prompts" sections cover main sessions and agents. Claude Code's CLI
 subagents (Explore, Plan, general-purpose and the like) get a separate,
 smaller context through the `SubagentStart` hook: the device note in remote
 mode and the project instructions, nothing else. None of circus's feature
-sections (Ledger, Library, memory, identity) reaches them. They can call
+sections (Ledger, Library, memory, identity) reaches them. When the main
+session's memory is writable, a general-purpose subagent's first message
+still carries Claude Code's natively loaded `MEMORY.md` index, with the
+memory directory's path, but not the native `# Memory` instructions;
+Explore gets neither (captured on 2.1.330). They can call
 the main thread's circus tools, except issue and agent writes. See
 [agents/claude-code.md, "What circus adds"](../agents/claude-code.md#what-circus-adds).
 
 | Page | What it covers |
 | --- | --- |
 | [agent-issue.md](agent-issue.md) | Agents, collaboration between main sessions and issues: the orchestrator flag, the Ledger and issues switch, tools, identity prompts |
-| [ledger.md](ledger.md) | The Ledger and project memory: storage, changesets, session snapshots, notes, limits |
+| [ledger.md](ledger.md) | The Ledger: storage, changesets, session snapshots, notes, limits |
 | [library.md](library.md) | The Library in sessions: list, read and upload tools, upload approval |
+| [memory.md](memory.md) | Project memory: storage, snapshots, publication, import, and the prompts of both CLIs |

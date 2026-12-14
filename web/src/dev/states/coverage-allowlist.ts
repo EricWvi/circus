@@ -208,8 +208,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "sessionList.renameFailed",
       "settings.autoArchiveFailed",
       "settings.developerModeFailed",
-      "projects.autoMemoryOnFailed",
-      "projects.autoMemoryOffFailed",
       "projects.ledgerAndIssuesOnFailed",
       "projects.ledgerAndIssuesOffFailed",
       "userMenu.signOutFailed",

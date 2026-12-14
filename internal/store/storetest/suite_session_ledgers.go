@@ -835,26 +835,6 @@ func testMemorySnapshotIsolation(t *testing.T, b Backend) {
 	}
 }
 
-func testAutoMemorySetting(t *testing.T, b Backend) {
-	s, _ := open(t, b)
-	ctx := t.Context()
-	f := seed(t, s)
-	p, err := s.GetProject(ctx, f.user.ID, "session-project")
-	must(t, err)
-	if p.AutoMemory != nil || !p.AutoMemoryEnabled() {
-		t.Fatalf("unset value: %+v", p)
-	}
-	stale := p.UpdatedAt - 1
-	got, err := s.UpdateProject(ctx, p.UserID, p.ID,
-		store.ProjectPatch{AutoMemory: new(false), UpdatedAt: t0 + 1, ExpectedUpdatedAt: &stale})
-	must(t, err)
-	mustEqual(t, "setting-only timestamp", got.UpdatedAt, p.UpdatedAt)
-	mustEqual(t, "explicitly disabled", got.AutoMemoryEnabled(), false)
-	got, err = s.UpdateProject(ctx, p.UserID, p.ID, store.ProjectPatch{LedgerAndIssues: new(true), UpdatedAt: t0 + 2})
-	must(t, err)
-	mustEqual(t, "Ledger enable leaves auto memory disabled", got.AutoMemoryEnabled(), false)
-}
-
 func testSnapshotNoteStaysHeldAfterLeaseLoss(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()

@@ -30,8 +30,6 @@ export function toProject(project: ProtoProject | undefined, rpc: string): Proje
     })),
     lastUsedLocation: project.lastUsedLocation,
     ledgerAndIssues: project.ledgerAndIssues,
-    // Unset means on.
-    autoMemory: project.autoMemory ?? true,
     setupScript: project.setupScript,
     createdAtUnixMs: Number(project.createdAtUnixMs),
     updatedAtUnixMs: project.updatedAtUnixMs.toString(),
@@ -73,7 +71,6 @@ export function createConnectProjects(transport: Transport): ProjectService {
           repoUrl: req.repoUrl,
           lastUsedLocation: req.lastUsedLocation,
           ledgerAndIssues: req.ledgerAndIssues,
-          autoMemory: req.autoMemory,
           setupScript: req.setupScript,
           locations: req.locations && { locations: toProtoLocations(req.locations) },
           expectedUpdatedAtUnixMs:

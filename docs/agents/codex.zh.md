@@ -41,7 +41,7 @@ worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `t
 
 主会话的审批提示随当轮权限模式变化，条目键保持不变。Full Access 只说明如何使用 `request_user_input`。Ask 和 Auto-review 还说明如何等待审批和重试被拒绝的操作。agent 不接收这两项说明。
 
-Codex 没有原生记忆。记忆可写时，circus 提供目录、更新说明、收集器提示和截断后的索引。
+Codex 没有原生记忆。记忆可写时，circus 提供目录、改编自 Claude Code 原生 `# Memory` 段的说明（文件格式和规则相同）、收集器提示和截断后的索引。全文见 [features/memory.zh.md](../features/memory.zh.md#codex-主会话)。
 
 只有记忆可写时才会加入收集器提示。记忆目录不能有子目录，最多存放 200 个 UTF-8 文件，每个文件最多 64 KiB，总计最多 2 MiB。文件名须匹配 `[A-Za-z0-9._-]+\.md`，不超过 255 字节，忽略大小写后不能重名。
 

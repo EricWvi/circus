@@ -19,7 +19,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-func snapshotProject(t *testing.T, h *harness, browser *http.Client, name string, ledgerOn, memoryOn bool) (project, root string) {
+func snapshotProject(t *testing.T, h *harness, browser *http.Client, name string, ledgerOn bool) (project, root string) {
 	t.Helper()
 	root = filepath.Join(h.dir, "project")
 	must(t, os.Mkdir(root, 0o700))
@@ -31,7 +31,7 @@ func snapshotProject(t *testing.T, h *harness, browser *http.Client, name string
 	must(t, err)
 	project = created.Msg.GetProject().GetProjectId()
 	_, err = projects.UpdateProject(t.Context(), connect.NewRequest(&pb.UpdateProjectRequest{
-		ProjectId: project, LedgerAndIssues: &ledgerOn, AutoMemory: &memoryOn,
+		ProjectId: project, LedgerAndIssues: &ledgerOn,
 	}))
 	must(t, err)
 	return project, root
@@ -112,7 +112,7 @@ func TestMainSessionsSyncProjectMemory(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	browser := h.browser()
-	project, root := snapshotProject(t, h, browser, "Shared memory", false, true)
+	project, root := snapshotProject(t, h, browser, "Shared memory", false)
 	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	a := openSnapshotSession(t, h, ctx, browser, project)
 	b := openSnapshotSession(t, h, ctx, browser, project)
@@ -188,12 +188,12 @@ func TestMainSessionsSyncLedger(t *testing.T) {
 	ctx := t.Context()
 	browser := h.browser()
 	const projectName = "Shared ledger"
-	project, root := snapshotProject(t, h, browser, projectName, true, false)
+	project, root := snapshotProject(t, h, browser, projectName, true)
 	startScriptedWorkerAtCapacity(t, h, nil, 2)
 	a := openSnapshotSession(t, h, ctx, browser, project)
 	b := openSnapshotSession(t, h, ctx, browser, project)
-	a.checkSnapshots(root, true, false)
-	bDir := filepath.Join(b.checkSnapshots(root, true, false), "ledger")
+	a.checkSnapshots(root, true, true)
+	bDir := filepath.Join(b.checkSnapshots(root, true, true), "ledger")
 	const kind = store.LedgerKind
 	merge := func(s *sessionLedgerHarness, changes *pb.GetSessionLedgerResponse, temporary string, assigned uint32) string {
 		t.Helper()
@@ -273,7 +273,7 @@ func TestMemorySyncBeforeFirstTurn(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	browser := h.browser()
-	project, root := snapshotProject(t, h, browser, "Memory at turn start", false, true)
+	project, root := snapshotProject(t, h, browser, "Memory at turn start", false)
 	startScriptedWorker(t, h, nil)
 	b := openSnapshotSession(t, h, ctx, browser, project)
 	dir := b.checkSnapshots(root, false, true)

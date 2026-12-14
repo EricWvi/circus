@@ -3399,8 +3399,8 @@ export const TranscriptRepairedSchema: GenMessage<TranscriptRepaired> = /*@__PUR
  * GetLaunchEnv returns the configuration the worker uses to start an agent.
  * In SessionRequest it uses the lease's provider. For Claude Code the worker
  * calls it before every CLI start (a new session, a resume, a replacement
- * query) and never caches it across starts, so edits of the lease's provider
- * and the project's auto memory setting reach the next CLI. The worker
+ * query) and never caches it across starts, so provider edits reach
+ * the next CLI. The worker
  * first removes every inherited authentication and endpoint variable
  * (ANTHROPIC_*, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_BEDROCK,
  * CLAUDE_CODE_USE_VERTEX, CLAUDE_CODE_USE_FOUNDRY, AWS_BEARER_TOKEN_BEDROCK
@@ -4071,8 +4071,8 @@ export type SessionReply_Lease = Message<"circus.v1.SessionReply.Lease"> & {
 
   /**
    * Absolute path of the main session's memory snapshot on
-   * device. Empty when auto memory is off or the snapshot is
-   * not ready or failed. Its view follows the memory main line under
+   * device. Empty if the snapshot is not ready or failed.
+   * Its view follows the memory main line under
    * the same rules as ledger_path. A Claude agent reads its main
    * session's directory and sees updates as soon as they are installed.
    * A Codex agent receives its main session's path read-only. The worker
@@ -4714,20 +4714,20 @@ export type SessionReply_LaunchEnv = Message<"circus.v1.SessionReply.LaunchEnv">
   /**
    * Claude Code leased launches only. The effective memory path for
    * this CLI start, resolved as for Lease.memory_path using the current
-   * project setting and snapshot readiness. This value supersedes the
+   * snapshot readiness. This value supersedes the
    * lease's initial value for the launch. It also binds a subsequent
    * ProjectContextRequest.memory_dir on this lease.
    *
    * Remove inherited and provider values of
    * CLAUDE_COWORK_MEMORY_PATH_OVERRIDE, CLAUDE_CODE_REMOTE_MEMORY_DIR,
-   * and CLAUDE_COWORK_MEMORY_INDEX_CONTENT. With an empty path, set
-   * CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in both local and remote mode.
+   * and CLAUDE_COWORK_MEMORY_INDEX_CONTENT. With an empty or read-only
+   * path, set CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in local and remote mode.
    * Otherwise unset that variable and set autoMemoryDirectory to the
    * device path in the CLI's settings, alongside settings such as
    * fastMode. Use those settings on resume and in keepalive forks.
    * In local mode Claude Code loads the index directly. In remote mode
    * use the typed project_context index at lease start, refreshing it
-   * if a later launch enables memory or changes its path. Pass the
+   * if the path becomes available or changes. Pass the
    * returned UTF-8 text as CLAUDE_COWORK_MEMORY_INDEX_CONTENT, including
    * an empty index. For an absent or failed index, or bytes containing
    * NUL (which cannot be sent in the environment), use an empty value.

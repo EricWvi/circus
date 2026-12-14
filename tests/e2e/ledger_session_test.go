@@ -367,7 +367,7 @@ func edit(path, old, new string) map[string]string {
 }
 
 func TestSessionWithoutLedger(t *testing.T) {
-	// Keep the daemon offline so a session waiting for a snapshot cannot run.
+	// Create the session offline, then bring the daemon online for memory preparation.
 	// Report the same-machine worker before creation so the session is local.
 	h := newHarnessWithDaemon(t, false)
 	disconnectCatalog := h.attachInstalledWorker()
@@ -381,8 +381,6 @@ func TestSessionWithoutLedger(t *testing.T) {
 	}))
 	must(t, err)
 	id := project.Msg.GetProject().GetProjectId()
-	_, err = projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{ProjectId: id, AutoMemory: new(false)}))
-	must(t, err)
 
 	s := openFakeSession(t, sessions, id)
 	disconnectCatalog()
@@ -390,6 +388,7 @@ func TestSessionWithoutLedger(t *testing.T) {
 		t.Fatalf("expected a local session with the device offline: %v", created)
 	}
 	startScriptedWorker(t, h, nil)
+	h.restartDaemon()
 	watch := s.watch(0)
 	s.send("/fake ledger-path", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	watch.until(durableContains(pb.SessionEvent_KIND_ASSISTANT, "ledger path: none"))

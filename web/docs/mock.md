@@ -1212,9 +1212,7 @@ author; the page doesn't link it), and one change a worker made
 (`cloud-runner`, the worker that opened the changeset); `old_notes.md` was
 added and later removed. `palace` has two files, imported from
 `palace-builder` by Eric (the first commit, no session) and changed by a
-session since; its auto memory is off (the page says so; the memory still
-reads). `toolbox` has none. A project created in the mock has auto memory
-on, as a new project on the server does; its settings turn it off and on.
+session since. `toolbox` has none.
 
 `circus` also has four memory changesets waiting for an integrator, which
 the memory page lists: one whose base is the head (it fast-forwards) with

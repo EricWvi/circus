@@ -32,19 +32,20 @@ unpersisted call limit.
 
 At lease start, a remote Claude worker supplies the lease's `memory_path`
 as `ProjectContextRequest.memory_dir`. Before each Claude CLI launch,
-`LaunchEnv.memory_path` supplies the current path. An empty path sets
+`LaunchEnv.memory_path` supplies the current path. For an empty or read-only path,
+the worker sets
 `autoMemoryEnabled` to false in the CLI flag settings and sets
-`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. With a path, the flag settings enable
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. With a writable path, the flag settings enable
 auto memory and set `autoMemoryDirectory` so local Claude Code can load
 the index directly. The CLI skips user, project and local settings.
-The user's `settings.json` cannot override the memory toggle or directory
+The user's `settings.json` cannot override the native memory settings
 through its `env` entries.
 
 In remote mode, the worker passes the device's typed index in
 `CLAUDE_COWORK_MEMORY_INDEX_CONTENT`. Absent or failed index reads
 yield an empty value. The worker also logs and discards a returned index
 that exceeds 64 KiB, contains NUL, or is invalid UTF-8. If a later
-launch enables memory or changes its path, the worker refreshes the
+launch gets a new or changed path, the worker refreshes the
 index. A failure of the context call itself is handled as at lease start.
 A keepalive fork using the same path reuses the original launch's index.
 

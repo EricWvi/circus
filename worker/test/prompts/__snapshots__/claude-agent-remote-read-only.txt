@@ -41,7 +41,7 @@ Use `mcp__circus__issue_comment` on the issue you work on to record deliverables
 Use `mcp__circus__issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.
 
 This is the project's shared memory, written by the main sessions. The memory directory is /device/project/.circus/main/memory on the device. Below is its index, MEMORY.md.
-Each memory is one Markdown file with front matter (name, description, type). If a memory is relevant to your task, read its file with your tools.
+Each memory is one Markdown file with front matter (`name`, `description`, `metadata.type`). If a memory is relevant to your task, read its file with your tools.
 Memories can be stale. Verify a fact against the code or other sources before relying on it.
 The memory directory is read-only for you. Do not create, edit, or delete files in it. If you learn something worth remembering, say so in your final reply and let the main session decide.
 

@@ -106,7 +106,7 @@ type Project struct {
 	// FAILED_PRECONDITION, "issues are off for this project").
 	// While off, project-level Ledger reads and LedgerChangesetService calls
 	// for Ledger fail with FAILED_PRECONDITION ("the Ledger is off for this
-	// project"). Project.auto_memory governs memory independently.
+	// project"). Project memory is independent of this setting.
 	LedgerAndIssues bool `protobuf:"varint,9,opt,name=ledger_and_issues,json=ledgerAndIssues,proto3" json:"ledger_and_issues,omitempty"`
 	// Agent setup script (D131), empty for none; at most 16 KiB of valid
 	// UTF-8 without NUL. When a main session creates an agent in a git
@@ -122,13 +122,7 @@ type Project struct {
 	// (setsid). Not run for an agent outside a git repository. The
 	// agents already created keep what their script did; a change applies
 	// to agents created afterwards.
-	SetupScript string `protobuf:"bytes,10,opt,name=setup_script,json=setupScript,proto3" json:"setup_script,omitempty"`
-	// Managed project auto memory for Claude Code. An unset value means
-	// on, including for newly created projects and projects that predate
-	// this setting. An explicit false turns it off. Changes take effect
-	// at the next CLI start, including a resume, via GetLaunchEnv. Turning
-	// it off keeps the project's memory and its read-only Web views.
-	AutoMemory    *bool `protobuf:"varint,11,opt,name=auto_memory,json=autoMemory,proto3,oneof" json:"auto_memory,omitempty"`
+	SetupScript   string `protobuf:"bytes,10,opt,name=setup_script,json=setupScript,proto3" json:"setup_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -224,13 +218,6 @@ func (x *Project) GetSetupScript() string {
 		return x.SetupScript
 	}
 	return ""
-}
-
-func (x *Project) GetAutoMemory() bool {
-	if x != nil && x.AutoMemory != nil {
-		return *x.AutoMemory
-	}
-	return false
 }
 
 type CreateProjectRequest struct {
@@ -527,10 +514,6 @@ type UpdateProjectRequest struct {
 	// expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
 	// locations and repo_url do.
 	SetupScript *string `protobuf:"bytes,9,opt,name=setup_script,json=setupScript,proto3,oneof" json:"setup_script,omitempty"`
-	// Only the project owner may set this. Omission leaves the setting
-	// unchanged. Like ledger_and_issues, this is not guarded by
-	// expected_updated_at_unix_ms and does not move updated_at_unix_ms.
-	AutoMemory *bool `protobuf:"varint,10,opt,name=auto_memory,json=autoMemory,proto3,oneof" json:"auto_memory,omitempty"`
 	// When set, and name, locations, repo_url or setup_script is set,
 	// the update applies only if the project's updated_at_unix_ms still
 	// equals this value (the version the caller read, such as an edit form
@@ -626,13 +609,6 @@ func (x *UpdateProjectRequest) GetSetupScript() string {
 		return *x.SetupScript
 	}
 	return ""
-}
-
-func (x *UpdateProjectRequest) GetAutoMemory() bool {
-	if x != nil && x.AutoMemory != nil {
-		return *x.AutoMemory
-	}
-	return false
 }
 
 func (x *UpdateProjectRequest) GetExpectedUpdatedAtUnixMs() int64 {
@@ -1022,7 +998,7 @@ var File_circus_v1_project_proto protoreflect.FileDescriptor
 
 const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\x9c\x05\n" +
+	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\xf9\x04\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -1034,9 +1010,7 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\brepo_url\x18\a \x01(\tR\arepoUrl\x12*\n" +
 	"\x11ledger_and_issues\x18\t \x01(\bR\x0fledgerAndIssues\x12!\n" +
 	"\fsetup_script\x18\n" +
-	" \x01(\tR\vsetupScript\x12$\n" +
-	"\vauto_memory\x18\v \x01(\bH\x00R\n" +
-	"autoMemory\x88\x01\x01\x1a\xdf\x01\n" +
+	" \x01(\tR\vsetupScript\x1a\xdf\x01\n" +
 	"\bLocation\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12%\n" +
@@ -1044,8 +1018,7 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\x0edevice_revoked\x18\x04 \x01(\bR\rdeviceRevoked\x128\n" +
 	"\tworkspace\x18\x05 \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x12\x1f\n" +
 	"\vlocation_id\x18\x06 \x01(\tR\n" +
-	"locationIdB\x0e\n" +
-	"\f_auto_memoryJ\x04\b\b\x10\tR\x13default_provider_id\"\x9b\x01\n" +
+	"locationIdJ\x04\b\b\x10\tJ\x04\b\v\x10\fR\x13default_provider_idR\vauto_memory\"\x9b\x01\n" +
 	"\x14CreateProjectRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x129\n" +
 	"\tlocations\x18\x02 \x03(\v2\x1b.circus.v1.Project.LocationR\tlocations\x12\x19\n" +
@@ -1059,7 +1032,7 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"B\n" +
 	"\x12GetProjectResponse\x12,\n" +
-	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\x99\x05\n" +
+	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\xf6\x04\n" +
 	"\x14UpdateProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
@@ -1068,20 +1041,17 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\x12last_used_location\x18\x04 \x01(\rH\x01R\x10lastUsedLocation\x88\x01\x01\x12\x1e\n" +
 	"\brepo_url\x18\x05 \x01(\tH\x02R\arepoUrl\x88\x01\x01\x12/\n" +
 	"\x11ledger_and_issues\x18\b \x01(\bH\x03R\x0fledgerAndIssues\x88\x01\x01\x12&\n" +
-	"\fsetup_script\x18\t \x01(\tH\x04R\vsetupScript\x88\x01\x01\x12$\n" +
-	"\vauto_memory\x18\n" +
-	" \x01(\bH\x05R\n" +
-	"autoMemory\x88\x01\x01\x12A\n" +
-	"\x1bexpected_updated_at_unix_ms\x18\x06 \x01(\x03H\x06R\x17expectedUpdatedAtUnixMs\x88\x01\x01\x1aI\n" +
+	"\fsetup_script\x18\t \x01(\tH\x04R\vsetupScript\x88\x01\x01\x12A\n" +
+	"\x1bexpected_updated_at_unix_ms\x18\x06 \x01(\x03H\x05R\x17expectedUpdatedAtUnixMs\x88\x01\x01\x1aI\n" +
 	"\fLocationList\x129\n" +
 	"\tlocations\x18\x01 \x03(\v2\x1b.circus.v1.Project.LocationR\tlocationsB\a\n" +
 	"\x05_nameB\x15\n" +
 	"\x13_last_used_locationB\v\n" +
 	"\t_repo_urlB\x14\n" +
 	"\x12_ledger_and_issuesB\x0f\n" +
-	"\r_setup_scriptB\x0e\n" +
-	"\f_auto_memoryB\x1e\n" +
-	"\x1c_expected_updated_at_unix_msJ\x04\b\a\x10\bR\x13default_provider_id\"E\n" +
+	"\r_setup_scriptB\x1e\n" +
+	"\x1c_expected_updated_at_unix_msJ\x04\b\n" +
+	"\x10\vJ\x04\b\a\x10\bR\vauto_memoryR\x13default_provider_id\"E\n" +
 	"\x15UpdateProjectResponse\x12,\n" +
 	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"g\n" +
 	"\x14DeleteProjectRequest\x12\x1d\n" +
@@ -1179,7 +1149,6 @@ func file_circus_v1_project_proto_init() {
 	}
 	file_circus_v1_device_proto_init()
 	file_circus_v1_workspace_proto_init()
-	file_circus_v1_project_proto_msgTypes[0].OneofWrappers = []any{}
 	file_circus_v1_project_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

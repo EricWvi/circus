@@ -95,8 +95,8 @@ describe("the issues link", () => {
 })
 
 describe("the memory link", () => {
-  it("is there whatever the project's Ledger and auto memory", async () => {
-    await renderProject("circus", withCircus((p) => Object.assign(p, { ledgerAndIssues: false, autoMemory: false })))
+  it("is there regardless of the project's Ledger", async () => {
+    await renderProject("circus", withCircus((p) => Object.assign(p, { ledgerAndIssues: false })))
     expect(screen.getByRole("link", { name: "Memory" }).getAttribute("href")).toBe("/p/circus/memory")
   })
 })

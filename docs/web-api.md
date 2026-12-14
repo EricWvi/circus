@@ -190,7 +190,7 @@ leaves the project's update time intact. Main sessions capture the setting
 at creation for their Ledger snapshot and issue tools. Agents inherit it.
 Existing snapshots, tools and data are retained. While off, browser
 `IssueService` reads return FAILED_PRECONDITION with the message
-`issues are off for this project`. Auto memory is independent.
+`issues are off for this project`. Project memory remains available.
 
 DeleteProject marks the project and its sessions deleting in one
 transaction. It discards the project's Ledger data as part of removal and

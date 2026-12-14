@@ -1352,7 +1352,7 @@ test("steer saves settings for the next turn and a later input can clear effort 
   expect(prompt).toContain("# Circus session");
   expect(prompt).toContain("retry the same action unchanged");
   expect(prompt).toContain("shows your questions to the user in a card");
-  expect(prompt).toContain("Update the memory");
+  expect(prompt).toContain("Each memory is one file holding one fact");
   expect(prompt).toContain("Read and edit the snapshot");
   h.link.addInput({ inputId: "steer", kind: InputKind.USER, text: "steer", model: "next-model",
     effort: "low", permissionMode: "auto-review", fast: true });

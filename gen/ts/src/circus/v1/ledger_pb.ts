@@ -2702,7 +2702,7 @@ export const LedgerChangesetService: GenService<{
  * MemoryService reads a project's memory and imports native memory from
  * a device. It uses LedgerService's browser session cookie and Origin
  * checks. Reads use LedgerService's project ownership check. The Ledger
- * and auto memory settings do not gate these RPCs. Invalid input is
+ * setting does not gate these RPCs. Invalid input is
  * INVALID_ARGUMENT with a google.rpc.BadRequest field violation naming
  * the field.
  *

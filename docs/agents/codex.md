@@ -108,7 +108,9 @@ and keeps its key across changes. Full Access explains only
 approval and retry a declined action. Agents receive neither instruction.
 
 Codex has no native memory. For writable memory, circus supplies the
-directory, update instructions, collector note and truncated index.
+directory, instructions adapted from Claude Code's native `# Memory`
+section (same file format and rules), the collector note and the truncated
+index. The full text is in [features/memory.md](../features/memory.md#codex-main-session).
 
 Only writable memory gets the collector note. It specifies a flat directory
 with at most 200 UTF-8 files, 64 KiB per file and 2 MiB total. Names must

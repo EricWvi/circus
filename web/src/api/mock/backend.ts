@@ -529,8 +529,7 @@ export function createMockBackend({
 
   /**
    * The memory main line of one of the signed-in user's projects; empty
-   * for a project without memory. Neither the Ledger nor auto memory
-   * gates it.
+   * for a project without memory. Ledger access is independent.
    */
   function memoryLine(projectId: string) {
     const project = ownedProject(currentUser(), projectId)
@@ -915,10 +914,8 @@ export function createMockBackend({
     },
   })
 
-  const publicProject = ({ owner, updatedAtUnixMs, setupScript, autoMemory, ...project }: MockProject): Project => ({
+  const publicProject = ({ owner, updatedAtUnixMs, setupScript, ...project }: MockProject): Project => ({
     ...project,
-    // Unset means on, as on the server.
-    autoMemory: autoMemory ?? true,
     setupScript: setupScript ?? "",
     locations: project.locations.map(({ deviceId, ...l }) => {
       const workspace = l.path === "" ? workspaces.get(`${project.projectId}/${deviceId}`) : undefined
@@ -1060,7 +1057,6 @@ export function createMockBackend({
           repoUrl?: string
           lastUsedLocation?: number
           ledgerAndIssues?: boolean
-          autoMemory?: boolean
           setupScript?: string
           expectedUpdatedAt?: string
         }) => {
@@ -1105,7 +1101,6 @@ export function createMockBackend({
           if (moved) project.updatedAtUnixMs = nextVersion(project.updatedAtUnixMs)
           // Neither guarded nor versioned, like the last used location.
           const ledgerAndIssues = req.ledgerAndIssues ?? project.ledgerAndIssues
-          if (req.autoMemory !== undefined) project.autoMemory = req.autoMemory
           Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerAndIssues, setupScript })
           changed()
           return publicProject(project)

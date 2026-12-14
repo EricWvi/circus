@@ -124,16 +124,9 @@ func TestSessionProjectMemory(t *testing.T) {
 	}))
 	must(t, err)
 	project := created.Msg.GetProject().GetProjectId()
-	settings := func(ledger, autoMemory bool) {
-		t.Helper()
-		_, err := projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{
-			ProjectId: project, LedgerAndIssues: &ledger, AutoMemory: &autoMemory,
-		}))
-		must(t, err)
-	}
 	startScriptedWorkerAtCapacity(t, h, nil, 3)
 	open := func() *sessionLedgerHarness { return openSnapshotSession(t, h, ctx, browser, project) }
-	settings(true, true)
+	setLedgerAndIssues(t, ctx, projects, project, true)
 	first := open()
 	firstDir := first.checkSnapshots(root, true, true)
 	ignore, err := os.Stat(filepath.Join(root, ".circus", ".gitignore"))
@@ -142,9 +135,7 @@ func TestSessionProjectMemory(t *testing.T) {
 		t.Fatal(".circus/.gitignore is not a regular file")
 	}
 	agentGit(t, root, "check-ignore", filepath.Join(firstDir, "ledger", "INDEX.md"), filepath.Join(firstDir, "memory", "MEMORY.md"))
-	settings(true, false)
-	open().checkSnapshots(root, true, false)
-	settings(false, true)
+	setLedgerAndIssues(t, ctx, projects, project, false)
 	second := open()
 	secondDir := second.checkSnapshots(root, false, true)
 	dirty := open()

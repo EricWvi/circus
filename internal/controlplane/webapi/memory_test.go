@@ -84,18 +84,12 @@ func TestMemoryAPIAndChangesetKindIsolation(t *testing.T) {
 		t.Fatalf("memory main line: %v %v", exported, err)
 	}
 
-	toggle, err := owner.projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{
-		ProjectId: project.GetProjectId(), AutoMemory: new(false),
-	}))
-	if err != nil || toggle.Msg.GetProject().AutoMemory == nil || toggle.Msg.GetProject().GetAutoMemory() {
-		t.Fatalf("auto memory update: %v %v", toggle, err)
-	}
 	api := circusv1connect.NewMemoryServiceClient(owner.http, h.server.URL)
 	files, err := api.ListMemoryFiles(ctx, connect.NewRequest(&pb.ListMemoryFilesRequest{ProjectId: project.GetProjectId()}))
 	if err != nil || files.Msg.GetHeadCommit() != head2 || len(files.Msg.GetFiles()) != 2 ||
 		files.Msg.GetFiles()[0].GetPath() != "MEMORY.md" || files.Msg.GetFiles()[0].GetName() != "Index" ||
 		files.Msg.GetFiles()[0].GetSessionName() != "" || files.Msg.GetFiles()[0].GetSessionId() != "" {
-		t.Fatalf("file list with settings off: %v %v", files, err)
+		t.Fatalf("file list with Ledger off: %v %v", files, err)
 	}
 	_, err = api.GetMemoryFile(ctx, connect.NewRequest(&pb.GetMemoryFileRequest{ProjectId: project.GetProjectId(), Path: "Topic.md", Commit: head}))
 	wantCode(t, err, connect.CodeNotFound)

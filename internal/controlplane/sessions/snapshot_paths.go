@@ -27,15 +27,7 @@ func effectiveMemoryPath(ctx context.Context, tx store.Ops, sess store.Session) 
 	if sess.Agent != store.AgentClaudeCode && sess.Agent != store.AgentCodex {
 		return "", nil
 	}
-	path, err := readySnapshotPath(ctx, tx, sess, store.MemoryKind)
-	if err != nil || path == "" {
-		return "", err
-	}
-	p, err := tx.GetProject(ctx, sess.UserID, sess.ProjectID)
-	if err != nil || !p.AutoMemoryEnabled() {
-		return "", err
-	}
-	return path, nil
+	return readySnapshotPath(ctx, tx, sess, store.MemoryKind)
 }
 
 // ErrSessionDeviceMismatch means a call targets a different device of the session owner.

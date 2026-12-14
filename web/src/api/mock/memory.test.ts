@@ -50,6 +50,11 @@ async function rejection(run: () => unknown): Promise<ApiError> {
 const names = (sessionId: string) => ({ s2: "second", s3: "third" })[sessionId] ?? ""
 
 describe("frontMatterOf", () => {
+  it("prefers Claude Code's metadata.type over a top-level type", () => {
+    expect(frontMatterOf("---\nname: N\nmetadata:\n  type: feedback\n---\nbody")).toEqual({ name: "N", type: "feedback" })
+    expect(frontMatterOf("---\ntype: project\nmetadata:\n  type: user\n---\n")).toEqual({ type: "user" })
+    expect(frontMatterOf("---\ntype: project\nother:\n  type: user\n---\n")).toEqual({ type: "project" })
+  })
   it("reads name, description and type when they are strings", () => {
     expect(frontMatterOf("---\nname: N\ndescription: \"d: e\"\ntype: feedback\nother: x\n---\nbody")).toEqual({
       name: "N",
@@ -184,9 +189,9 @@ describe("the mock's memory service", () => {
     return { state, client: createMockBackend({ state, latency: () => 0 }).client }
   }
 
-  it("serves the signed-in user's projects only, whatever their Ledger and auto memory", async () => {
+  it("serves the signed-in user's projects only, regardless of their Ledger", async () => {
     const { state, client } = backend()
-    for (const p of state.projects) Object.assign(p, { ledgerAndIssues: false, autoMemory: false })
+    for (const p of state.projects) Object.assign(p, { ledgerAndIssues: false })
     expect((await client.memory.listMemoryFiles({ projectId: "circus" })).files.length).toBe(8)
     expect((await client.memory.listMemoryFiles({ projectId: "toolbox" })).files).toEqual([])
     expect((await client.memory.listMemoryHistory({ projectId: "toolbox" })).commits).toEqual([])
@@ -212,18 +217,6 @@ describe("the mock's memory service", () => {
     const { client } = backend()
     await client.projects.deleteProject({ projectId: "circus" })
     expect((await rejection(() => client.memory.listMemoryFiles({ projectId: "circus" }))).code).toBe("not_found")
-  })
-
-  it("keeps auto memory unset (on) until it is set, without moving the project's version", async () => {
-    const { state, client } = backend()
-    const created = await client.projects.createProject({ name: "fresh", repoUrl: "", locations: [] })
-    expect(created.autoMemory).toBe(true)
-    expect(state.projects.find((p) => p.projectId === created.projectId)?.autoMemory).toBeUndefined()
-    const off = await client.projects.updateProject({ projectId: created.projectId, autoMemory: false })
-    expect(off.autoMemory).toBe(false)
-    expect(off.updatedAtUnixMs).toBe(created.updatedAtUnixMs)
-    expect((await client.projects.updateProject({ projectId: created.projectId, name: "fresh2" })).autoMemory).toBe(false)
-    expect((await client.projects.getProject({ projectId: "palace" })).autoMemory).toBe(false)
   })
 })
 

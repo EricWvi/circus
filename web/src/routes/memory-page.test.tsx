@@ -147,18 +147,11 @@ describe("the memory page's files", () => {
     expect(screen.getByText("No memory yet")).toBeTruthy()
     expect(screen.getByText("Sessions save what they learn about the project here, and load it when they start.")).toBeTruthy()
     expect(rows()).toEqual([])
-    // Auto memory is on there.
-    expect(document.querySelector("[data-auto-memory-off]")).toBeNull()
   })
 
-  it("still shows the memory of a project with auto memory off, saying so", async () => {
-    const { router } = await renderMemory("/p/palace/memory")
+  it("lists the selected project's files", async () => {
+    await renderMemory("/p/palace/memory")
     expect(rows()).toEqual(["MEMORY.md", "thumbnails.md"])
-    const note = document.querySelector<HTMLElement>("[data-auto-memory-off]")!
-    expect(note.textContent).toContain("Auto memory is off for this project")
-    fireEvent.click(within(note).getByRole("link", { name: "Project settings" }))
-    await advance(10)
-    expect(at(router)).toBe("/p/palace/settings")
   })
 
   it("shows a skeleton while loading, and offers to try again after a failure", async () => {

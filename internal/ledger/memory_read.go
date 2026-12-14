@@ -239,31 +239,53 @@ func memoryFrontMatter(text string) (name, description, kind *string) {
 			if root.Kind != yaml.MappingNode {
 				return nil, nil, nil
 			}
-			seen := make(map[string]bool)
-			for i := 0; i < len(root.Content); i += 2 {
-				key, value := root.Content[i], root.Content[i+1]
-				if key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
-					continue
-				}
-				if seen[key.Value] {
-					return nil, nil, nil
-				}
-				seen[key.Value] = true
-				if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str" || !utf8.ValidString(value.Value) {
-					continue
-				}
-				switch key.Value {
-				case "name":
-					name = &value.Value
-				case "description":
-					description = &value.Value
-				case "type":
-					kind = &value.Value
+			fields, ok := stringFields(root)
+			if !ok {
+				return nil, nil, nil
+			}
+			// Claude Code writes the type under metadata; a top-level type
+			// is the fallback.
+			kind = fields["type"]
+			if metadata := mappingValue(root, "metadata"); metadata != nil {
+				if nested, ok := stringFields(metadata); ok && nested["type"] != nil {
+					kind = nested["type"]
 				}
 			}
-			return name, description, kind
+			return fields["name"], fields["description"], kind
 		}
 		offset += len(line) + 1
 	}
 	return nil, nil, nil
+}
+
+// stringFields returns the mapping's UTF-8 string scalar values by key;
+// it fails when a key repeats.
+func stringFields(mapping *yaml.Node) (map[string]*string, bool) {
+	fields := make(map[string]*string)
+	seen := make(map[string]bool)
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key, value := mapping.Content[i], mapping.Content[i+1]
+		if key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
+			continue
+		}
+		if seen[key.Value] {
+			return nil, false
+		}
+		seen[key.Value] = true
+		if value.Kind == yaml.ScalarNode && value.ShortTag() == "!!str" && utf8.ValidString(value.Value) {
+			fields[key.Value] = &value.Value
+		}
+	}
+	return fields, true
+}
+
+// mappingValue returns the mapping stored under key, or nil.
+func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		k, v := mapping.Content[i], mapping.Content[i+1]
+		if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!str" && k.Value == key && v.Kind == yaml.MappingNode {
+			return v
+		}
+	}
+	return nil
 }

@@ -509,7 +509,7 @@ func testNativeCodexProjectMemory(t *testing.T, local bool) {
 	if !slices.ContainsFunc(requests[0].Developer, func(message string) bool {
 		return strings.Contains(message, "This is the project's shared memory, written by the main sessions.") &&
 			strings.Contains(message, wantLocation+". Below is its index, MEMORY.md.") &&
-			strings.Contains(message, "front matter (name, description, type)") &&
+			strings.Contains(message, "front matter (`name`, `description`, `metadata.type`)") &&
 			strings.Contains(message, "Memories can be stale.") &&
 			strings.Contains(message, "The memory directory is read-only for you.") &&
 			strings.Contains(message, strings.TrimSpace(index)) &&

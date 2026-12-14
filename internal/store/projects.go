@@ -76,7 +76,6 @@ type Project struct {
 	// LedgerAndIssues controls project Ledger and issue access. Main sessions capture it for
 	// their Ledger snapshot and issue tools, and agents inherit it.
 	LedgerAndIssues bool
-	AutoMemory      *bool
 	CreatedAt       int64
 	UpdatedAt       int64
 }
@@ -119,7 +118,6 @@ type ProjectPatch struct {
 	SetupScript *string
 	// LedgerAndIssues, when set, sets the Ledger and issues switch for the project.
 	LedgerAndIssues *bool
-	AutoMemory      *bool
 	// ExpectedUpdatedAt, when set, must equal the project's UpdatedAt, else
 	// ErrProjectStale: an edit applies only to the version the caller read.
 	// It is checked only when Name, RepoURL, SetupScript or Locations is set.
@@ -264,6 +262,3 @@ func CheckSetupScript(script string) error {
 	}
 	return nil
 }
-
-// AutoMemoryEnabled reports the effective project setting.
-func (p Project) AutoMemoryEnabled() bool { return p.AutoMemory == nil || *p.AutoMemory }

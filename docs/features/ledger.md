@@ -239,8 +239,7 @@ their main session's value. Sessions created with the switch on receive
 issue tools and issue instructions. Turning it off preserves Ledger and
 issue data and the tools and snapshots of existing sessions. While off, issue
 tools and browser issue reads reject requests. Project Ledger reads and
-Ledger changeset operations also reject requests. Auto memory has its own
-switch.
+Ledger changeset operations also reject requests. Project memory remains available.
 
 A main session created while **Ledger and issues** is on gets a
 copy at `<work_root>/.circus/<session_name>/ledger/` on its device.
@@ -525,79 +524,8 @@ with `… N more decisions changed.` and the last line becomes
 
 ## Project memory
 
-Project memory is the shared Markdown that Claude Code's auto memory
-reads and writes across sessions in one project. Its Git repository at
-`memory/<project_id>.git` beside SQLite shares the Ledger changeset,
-publication and recovery machinery. Its main line holds up to 200 flat
-Markdown files, with at most 64 KiB per file and 2 MiB total. Names match
-`[A-Za-z0-9._-]+\.md`, are at most 255 bytes and are distinct under ASCII
-case folding. Files retain their original UTF-8 bytes. `MEMORY.md` can be
-added, edited or removed like any other file.
-
-**Auto memory** in project settings defaults to on and is independent of
-**Ledger and issues**. Main sessions created with it on get a snapshot at
-`<work_root>/.circus/<session_name>/memory/`. The daemon ensures
-`.circus/.gitignore` ignores the generated directories. Preparation
-starts from the memory main line's head, or an empty tree before the
-first commit. Agents have no snapshots of their own and receive their
-main session's ready paths, read-only: Claude Code's file tools refuse
-writes there, and Codex agents are told so in their memory prompt (nothing
-enforces it). Agents inherit their main session's device at creation.
-Each Claude CLI start uses the current setting and the available
-snapshot. Claude Code skips the user's `settings.json`, so its `env`
-entries cannot override the worker's memory settings.
-[Wire protocol](../wire/ledger-snapshots.md#session-ledger-snapshots)
-
-When loading `MEMORY.md`, Claude Code 2.1.330 trims the content and keeps
-at most the first 200 lines. If that text exceeds 25000 UTF-16 code units,
-it cuts at the last newline at or before index 25000, excluding that
-newline. If the first line alone exceeds 25000 code units, it keeps the
-first 25000 code units of that line. The Memory page marks the same cutoff.
-
-The control plane collects both kinds after every main-session turn
-using the same queue and write slots. It automatically publishes a
-problem-free memory changeset in the session's name when its base tree
-still equals main under the repository lock. Then it rebases the device
-snapshot. A memory changeset with a different base tree stays open in full
-for an integrator, even if its files are disjoint or both sides wrote the
-same bytes. Identical file contents or a deletion on both sides need no
-resolution during integration. One worker integrator grant covers both
-Ledger and memory changesets. Memory sync follows the same idle and turn-start checks as Ledger.
-Publishing through the memory commit entry point schedules affected
-snapshots through `MainLineAdvanced`.
-
-Use `circus ledger open|list|export --kind memory` to select the memory
-repository. Exports send the repository kind in `ReadMainLine` on every
-page. Changeset ids select their repository for check, base and
-conflict reads, merge and discard. The **Memory** page at
-`/p/<project>/memory` lists files and their optional front matter fields.
-It shows first-parent history and links to the originating session when
-available. `MemoryService` retains the session ID after deletion and
-returns an empty name. A history page token pins its first-parent traversal.
-The page remains available with either Auto memory or Ledger and issues turned off.
-
-`ListOpenMemoryChangesets` returns up to 64 open changesets for project
-readers, newest opened first and with ties ordered by changeset ID.
-Each row includes its source session when available, changed path and
-problem counts, the last collection time, and whether its base tree
-still matches main.
-
-The project owner can preview native Claude Code memory from a bound
-location on an online device. A default location needs a ready workspace.
-Project reads return a stable opaque ID for each binding, derived from
-the project ID, device ID and stored path. Preview reports accepted files,
-their hashes, skipped files and the current memory head. A confirmation
-scans again and checks the binding, head and accepted-file fingerprint
-before publishing.
-
-Import requires empty project memory. The tree may contain only
-`MEMORY.md`, and that file may contain only blank lines or lines starting
-with `#` after whitespace. An import publishes exactly the accepted
-files and retains the existing index if the scan has no accepted
-`MEMORY.md`. Its commit is authored by the importing user and records
-the source device and native memory directory. The main-line advance
-notifies the snapshot manager.
-[Wire protocol](../wire/daemon-link.md#direct-file-orders-on-daemon-links)
+Project memory shares this page's changeset, publication and snapshot
+machinery. See [memory.md](memory.md).
 
 ## Deleting sessions and projects
 

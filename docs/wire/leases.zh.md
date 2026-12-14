@@ -24,15 +24,15 @@ SubmitCall（调用 CLI 的那种）不是会话调用：它和以前一样被�
 上限，并从模型恢复和未持久化调用上限中排除。
 
 在租约开始时，远程 Claude worker 以 `ProjectContextRequest.memory_dir` 提供租约的
-`memory_path`。在每次 Claude CLI 启动之前，`LaunchEnv.memory_path` 提供当前路径。空路径会
+`memory_path`。在每次 Claude CLI 启动之前，`LaunchEnv.memory_path` 提供当前路径。路径为空或只读时，worker 会
 在 CLI 标志设置中把 `autoMemoryEnabled` 设为 false，并设置
-`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`。有路径时，标志设置启用自动记忆并设置
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`。路径可写时，标志设置启用原生自动记忆并设置
 `autoMemoryDirectory`，以便本机 Claude Code 可以直接加载索引。CLI 不加载用户、项目和本地设置。
-用户无法通过 `settings.json` 的 `env` 条目覆盖自动记忆开关或目录。
+用户无法通过 `settings.json` 的 `env` 条目覆盖原生记忆设置。
 
 在远程模式下，worker 将设备的类型化索引传入 `CLAUDE_COWORK_MEMORY_INDEX_CONTENT`。索引
 读取缺失或失败会得到空值。对于返回的索引，如果超过 64 KiB、包含 NUL 或不是有效的 UTF-8，
-worker 也会记录并丢弃它。如果后续启动启用记忆或更改其路径，worker 会刷新索引。上下文调用
+worker 也会记录并丢弃它。如果后续启动时记忆路径变为可用或发生变化，worker 会刷新索引。上下文调用
 本身的失败按租约开始时的情形处理。使用相同路径的保活 fork 会复用原始启动的索引。
 
 **连接绑定。** 租约绑定到获取它或最后恢复它的连接。ResumeLeases 和幂等的 AcquireLease 会

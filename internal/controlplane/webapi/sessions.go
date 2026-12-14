@@ -420,7 +420,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 					return err
 				}
 			}
-			if p.AutoMemoryEnabled() && s.memory != nil {
+			if s.memory != nil {
 				if err := tx.CreateSessionLedger(ctx, ledgersnaps.NewSessionLedger(res.Session, "", store.MemoryKind)); err != nil {
 					return err
 				}

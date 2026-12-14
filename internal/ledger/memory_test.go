@@ -204,6 +204,21 @@ func TestMemoryFrontMatterRequiresUTF8StringScalars(t *testing.T) {
 	}
 }
 
+func TestMemoryFrontMatterReadsNestedType(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"name: a\nmetadata:\n  type: feedback\n", "feedback"},
+		{"name: a\ntype: project\nmetadata:\n  type: user\n", "user"},
+		{"name: a\ntype: project\nmetadata:\n  other: x\n", "project"},
+		{"name: a\ntype: project\nmetadata: plain\n", "project"},
+		{"name: a\nmetadata:\n  type: [x]\n", ""},
+	} {
+		_, _, kind := memoryFrontMatter("---\n" + tc.yaml + "---\nBody\n")
+		if tc.want == "" && kind != nil || tc.want != "" && (kind == nil || *kind != tc.want) {
+			t.Errorf("%q resolved type %v, want %q", tc.yaml, kind, tc.want)
+		}
+	}
+}
+
 func TestMemoryIntegratorCannotMergeConvergedChanges(t *testing.T) {
 	decisions, db := openLedger(t, nil, "p1")
 	m := memoryManager(t, decisions, db)

@@ -89,9 +89,9 @@ describe("a project's issues link", () => {
 })
 
 describe("a project's memory link", () => {
-  it("is there for every project, whatever its Ledger and auto memory, and marks the open one", async () => {
+  it("is there for every project, regardless of its Ledger, and marks the open one", async () => {
     const state = seedState()
-    Object.assign(state.projects.find((p) => p.projectId === "palace")!, { ledgerAndIssues: false, autoMemory: false })
+    Object.assign(state.projects.find((p) => p.projectId === "palace")!, { ledgerAndIssues: false })
     await renderSidebar(state, undefined, undefined, "palace")
     const circus = screen.getByRole("link", { name: "Memory of circus" })
     expect(circus.getAttribute("href")).toBe("/p/circus/memory")

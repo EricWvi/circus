@@ -150,9 +150,8 @@ is part of the start's request key, like the model and the location.
 
 ## Memory page
 
-`/p/:projectId/memory` shows what Claude Code's auto memory keeps for a
-project's sessions, read-only and whatever the project's Ledger and auto
-memory settings: its files (`MEMORY.md`, the index, first), `?view=history`
+`/p/:projectId/memory` shows project memory read-only, even when Ledger
+and issues are off. It lists files (`MEMORY.md`, the index, first), `?view=history`
 its commits newest first with the files each changed, and
 `/p/:projectId/memory/<file>` one file, `?at=<commit>` as of that commit.
 Files are written by agents: their front matter shows as plain text and

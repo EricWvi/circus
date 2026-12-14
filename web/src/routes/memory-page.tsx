@@ -21,7 +21,7 @@ import { shortCommit } from "@/lib/ledger-tree"
 import { MEMORY_INDEX, validCommitId, validMemoryName } from "@/lib/memory"
 import { useServerClock } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { memoryFilePath, memoryPath, projectPath, projectSettingsPath } from "@/lib/tree"
+import { memoryFilePath, memoryPath, projectPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { BarePage, LoadError } from "./page-states"
@@ -30,11 +30,9 @@ const focusRing = "rounded-sm outline-none focus-visible:ring-2 focus-visible:ri
 const textLink = cn("text-foreground underline underline-offset-4 hover:text-primary", focusRing)
 
 /**
- * A project's memory, read-only: what Claude Code's auto memory keeps for
- * the project's sessions. Its files (`/p/:projectId/memory`), its commits
+ * Read-only project memory. Its files (`/p/:projectId/memory`), its commits
  * (`?view=history`), or one file (`/p/:projectId/memory/MEMORY.md`,
- * `?at=<commit>` for it as of a commit). Sessions write it; here it is
- * only read, whether auto memory is on or off.
+ * `?at=<commit>` for it as of a commit).
  */
 export function MemoryPage() {
   const { projectId, file } = useParams()
@@ -80,7 +78,6 @@ function MemoryHeader({ project }: { project: Project }) {
   )
 }
 
-/** The files or the history, under tabs, with a note while auto memory is off. */
 function MemoryHome({ project, history }: { project: Project; history: boolean }) {
   const { t } = useTranslation()
   // Relative times follow the server's clock once it is known.
@@ -92,14 +89,6 @@ function MemoryHome({ project, history }: { project: Project; history: boolean }
     )
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
-      {!project.autoMemory && (
-        <p role="note" className="rounded-lg border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground" data-auto-memory-off>
-          {t("memory.autoMemoryOff")}{" "}
-          <Link to={projectSettingsPath(project.projectId)} className={textLink}>
-            {t("projects.projectSettings")}
-          </Link>
-        </p>
-      )}
       <nav className="flex gap-4 border-b" aria-label={t("memory.views")}>
         <Link to={memoryPath(project.projectId)} aria-current={history ? undefined : "page"} className={tab(!history)}>
           <ListTreeIcon aria-hidden />

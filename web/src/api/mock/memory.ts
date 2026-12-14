@@ -63,8 +63,18 @@ export function frontMatterOf(content: string): Pick<MemoryFile, "name" | "descr
   const { frontMatter } = splitFrontMatter(content)
   if (frontMatter === null) return {}
   const out: Record<string, string> = {}
+  let parent = ""
   for (const line of frontMatter.split(/\r?\n/)) {
-    if (line.trim() === "" || /^\s/.test(line)) continue
+    if (line.trim() === "") continue
+    // Claude Code writes the type under metadata, which wins over a
+    // top-level type.
+    const nested = /^\s+type:\s+(.*)$/.exec(line)
+    if (nested && parent === "metadata") {
+      const value = nested[1]!.trim()
+      if (value !== "" && !/^[[{|>"']/.test(value)) out["metadata.type"] = value
+    }
+    if (/^\s/.test(line)) continue
+    parent = /^metadata:\s*$/.test(line) ? "metadata" : ""
     const field = /^([A-Za-z_][\w-]*):(?:\s+(.*))?$/.exec(line)
     if (!field) return {}
     const [, key, raw = ""] = field
@@ -76,10 +86,11 @@ export function frontMatterOf(content: string): Pick<MemoryFile, "name" | "descr
     else if (/^["']/.test(value)) return {}
     out[key!] = value
   }
+  const type = out["metadata.type"] ?? out.type
   return {
     ...(out.name !== undefined ? { name: out.name } : {}),
     ...(out.description !== undefined ? { description: out.description } : {}),
-    ...(out.type !== undefined ? { type: out.type } : {}),
+    ...(type !== undefined ? { type } : {}),
   }
 }
 

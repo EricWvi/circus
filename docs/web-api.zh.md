@@ -44,7 +44,7 @@ SendMessage 按 (session_id, client_msg_id) 去重，保留相同内容，并返
 
 新的 user-kind SubmitInput 从第一条非空文本行原子地设置空标题：折叠空白、裁剪，并在 60 个 Unicode 代码点处截断，优先选择截断后半部分的最后一个空白，包括前 60 个字符之后紧邻的空白。在移除项目名称中禁止的控制、零宽和双向字符之前先规范化空白；移除所暴露的空白会再次折叠。60 字符限制不包括追加的 `…`，因此硬截断的标题可能包含 61 个 Unicode 代码点（含省略号）。空文本不派生标题；审批输入和重复提交不会设置它。SubmitInput 目前不记录自己的视图事件。UpdateSession 设置 1–200 个字符、至多 1024 字节的裁剪标题；存储的 SetSessionTitle 强制非空和字节上限，字符验证留给服务。显式标题更新不会移动活动，并阻止后续自动命名。
 
-`UpdateProject.ledger_and_issues` 控制项目的 Ledger 与 issue 访问，新项目默认关闭。仅更新该字段无需版本检查，也不会改变项目更新时间。主会话在创建时记录开关值，用于决定 Ledger 快照和 issue 工具是否可用。Agent 继承主会话的值。已有快照、工具和数据都会保留。关闭期间，浏览器的 `IssueService` 读取返回 FAILED_PRECONDITION，消息为 `issues are off for this project`。自动记忆独立设置。
+`UpdateProject.ledger_and_issues` 控制项目的 Ledger 与 issue 访问，新项目默认关闭。仅更新该字段无需版本检查，也不会改变项目更新时间。主会话在创建时记录开关值，用于决定 Ledger 快照和 issue 工具是否可用。Agent 继承主会话的值。已有快照、工具和数据都会保留。关闭期间，浏览器的 `IssueService` 读取返回 FAILED_PRECONDITION，消息为 `issues are off for this project`。项目记忆仍然可用。
 
 DeleteProject 在一个事务中把项目及其会话标记为正在删除。它在移除过程中丢弃项目的 Ledger 数据，并使项目名称立即可用。该项目中的新会话返回 NOT_FOUND。清扫在其会话和工作区移除请求完成后移除项目。
 

@@ -31,6 +31,9 @@ function normalize(text: string, root: string) {
     .replace(/(turn_started_at_unix_ms\\":)\d+/g, "$1<TIME>")
     .replace(/\b(msg_)?resp_\d+/g, "$1resp_<ID>")
     .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<PORT>")
+    // Claude Code's background subagent IDs and its munged temporary project directory.
+    .replace(/\ba[0-9a-f]{16}\b/g, "<AGENT>")
+    .replace(/-tmp-project-[A-Za-z0-9]{6}-project/g, "-tmp-project-<ID>-project")
     .replace(/("content-length":\s*")\d+/g, "$1<LENGTH>")
     .replace(/(cc_version=\d+\.\d+\.\d+\.)[a-f0-9]+/g, "$1<HASH>")
     .replace(/cch=[\da-f]+/g, "cch=<HASH>")
@@ -47,7 +50,19 @@ export function render(dir: string) {
     const { root, requests } = readCapture(join(dir, file));
     const name = file.slice(0, -5);
     const twoTurns = name.endsWith("-switch") || name.endsWith("-resume");
-    const labels = twoTurns ? ["first", "second"] : ["first", "fork", "second"];
+    let labels = twoTurns ? ["first", "second"] : ["first", "fork", "second"];
+    if (name === "claude-subagent") {
+      // The main thread's two requests, then each subagent's first request,
+      // in a fixed order: the subagents run concurrently.
+      const label = ({ body }: Request) => {
+        const raw = JSON.stringify(body);
+        return raw.match(/SUBAGENT-PROMPT ([\w-]+)/)?.[1] && !raw.includes("tool_result")
+          ? "subagent " + raw.match(/SUBAGENT-PROMPT ([\w-]+)/)![1]
+          : raw.includes("tool_result") ? "second" : "first";
+      };
+      requests.sort((a, b) => label(a).localeCompare(label(b)));
+      labels = requests.map(label);
+    }
     const dump: string[] = [];
     const rows = ["section\tbytes\tcharacters"];
     if (name.startsWith("claude-keepalive")) {

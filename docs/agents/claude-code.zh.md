@@ -21,7 +21,7 @@ circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CL
   1. 计费头 `x-anthropic-billing-header: cc_version=…; cc_entrypoint=sdk-ts;`，不带 `cache_control`。
   2. SDK 的身份行。
   3. 主提示，后面接 circus 的追加内容（见下文）。
-- **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是原生自动记忆（启用时的 `MEMORY.md`）、git 状态和署名规则，最后是用户原样的第一个 prompt。
+- **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是原生自动记忆（快照可写时的 `MEMORY.md`）、git 状态和署名规则，最后是用户原样的第一个 prompt。
 - **`messages[1]`**（role `system`，一条会话中系统消息）：环境（cwd、平台、模型）、延迟工具名、子 agent 类型、skills 列表（约 2.3k tokens）、权限模式说明和日期。
 
 body 里受 circus 影响的其他字段：`model`、`output_config.effort`（circus 没设 effort 时为 `medium`），以及 `safeguards`。`safeguards` 里有权限模式、cwd、`HOME` 和 allow、deny 规则（circus 的 `allowedTools` 在这里以来源 `cliArg` 出现）。
@@ -109,6 +109,6 @@ worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。age
 
 ## 测量
 
-在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。每个保活场景依次保存首轮请求、fork 请求和主进程第二轮请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
+在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。子代理场景让主线程启动一个 general-purpose 和一个 Explore 子代理，记录各自的第一个请求；它用 `bypassPermissions` 运行，因为 auto 模式的分类器会拒绝模拟的 Agent 调用。每个保活场景依次保存首轮请求、fork 请求和主进程第二轮请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
 
 要获取真实计数，将 OAuth 令牌设为环境变量 `CIRCUS_CAPTURE_CLAUDE_TOKEN`，并保留用户的代理变量（包括 `HTTPS_PROXY`）。缺少代理时，当前网络会返回 HTTP 403 `network_edge_blocked`。工具会向真实 API 各发送一次本机主会话和 agent 的首轮请求，将输入、缓存创建、缓存读取和三者之和写入 `*.usage.json`。取消设置令牌变量即可恢复离线采集。

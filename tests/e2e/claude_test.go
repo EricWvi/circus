@@ -18,7 +18,6 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
-	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakemodel"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
@@ -989,17 +988,13 @@ func TestClaudeMissingDirectory(t *testing.T) {
 	s := newClaudeStack(t, fakemodel.Options{Main: func(r *fakemodel.Request) *fakemodel.Response {
 		return &fakemodel.Response{Status: 400, ErrorType: "invalid_request_error", Error: "no model call expected"}
 	}})
-	// Keep the directory empty for removal and exercise the worker's
-	// missing-cwd error without a snapshot preparation competing for it.
-	projects := circusv1connect.NewProjectServiceClient(s.h.browser(), s.h.base)
-	_, err := projects.UpdateProject(s.ctx, connect.NewRequest(&pb.UpdateProjectRequest{ProjectId: s.project, AutoMemory: new(false)}))
-	must(t, err)
 	s.startWorker()
 	sess := s.open("")
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-	must(t, os.Remove(s.dir))
+	s.h.waitForMemorySnapshot(t, sess.id)
+	must(t, os.RemoveAll(s.dir))
 	sess.send("nowhere to run", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	events := durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_ERROR })
 	if got := strings.Join(kinds(events), " "); got != "INPUT_ACCEPTED ERROR" ||

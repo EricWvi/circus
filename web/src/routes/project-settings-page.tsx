@@ -103,22 +103,7 @@ export function ProjectSettingsPage() {
             otherProjects={projects.data.filter((p) => p.projectId !== project.projectId)}
             reload={reload}
           />
-          <SwitchField
-            project={project}
-            setting="ledgerAndIssues"
-            label={t("projects.ledgerAndIssues")}
-            description={t("projects.ledgerAndIssuesDescription")}
-            failed={(on, error) =>
-              t(on ? "projects.ledgerAndIssuesOnFailed" : "projects.ledgerAndIssuesOffFailed", { error })
-            }
-          />
-          <SwitchField
-            project={project}
-            setting="autoMemory"
-            label={t("projects.autoMemory")}
-            description={t("projects.autoMemoryDescription")}
-            failed={(on, error) => t(on ? "projects.autoMemoryOnFailed" : "projects.autoMemoryOffFailed", { error })}
-          />
+          <LedgerSwitch project={project} />
           <DeleteSection project={project} />
         </div>
       </div>
@@ -489,38 +474,13 @@ function SetupScriptField({
   )
 }
 
-/** The project's settings that are switches, each saved on its own. */
-type SwitchSetting = "ledgerAndIssues" | "autoMemory"
-
-const switchIds: Record<SwitchSetting, string> = { ledgerAndIssues: "project-ledger-and-issues", autoMemory: "project-auto-memory" }
-
-/**
- * A project's switch (the Ledger and issues, auto memory), saved on its own as soon
- * as it is flipped (not with the form, and not guarded by the form's
- * version, which it doesn't move). While a change is in flight the switch
- * shows the requested state and ignores further presses (it stays
- * enabled, only marked busy, so focus stays on it); then it shows the
- * project the server returned. A failure is shown until the next try.
- */
-function SwitchField({
-  project,
-  setting,
-  label,
-  description,
-  failed,
-}: {
-  project: Project
-  setting: SwitchSetting
-  label: string
-  description: string
-  /** What a failure to turn it on or off says, with the server's message. */
-  failed: (on: boolean, error: string) => string
-}) {
+/** Save immediately without changing the form version. Keep focus while saving. */
+function LedgerSwitch({ project }: { project: Project }) {
   const { t } = useTranslation()
   const change = useUpdateProject()
   const pending = change.isPending
-  const checked = pending ? change.variables[setting] === true : project[setting]
-  const id = switchIds[setting]
+  const checked = pending ? change.variables.ledgerAndIssues === true : project.ledgerAndIssues
+  const id = "project-ledger-and-issues"
   return (
     <section className="flex flex-col gap-2">
       <Field orientation="horizontal">
@@ -531,20 +491,22 @@ function SwitchField({
           aria-describedby={`${id}-description`}
           className="aria-busy:cursor-progress aria-busy:opacity-70"
           onCheckedChange={(on) => {
-            if (!pending) change.mutate({ projectId: project.projectId, [setting]: on })
+            if (!pending) change.mutate({ projectId: project.projectId, ledgerAndIssues: on })
           }}
         />
         <FieldContent>
           <div className="flex items-center gap-2">
-            <FieldLabel htmlFor={id}>{label}</FieldLabel>
+            <FieldLabel htmlFor={id}>{t("projects.ledgerAndIssues")}</FieldLabel>
             {pending && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
           </div>
-          <FieldDescription id={`${id}-description`}>{description}</FieldDescription>
+          <FieldDescription id={`${id}-description`}>{t("projects.ledgerAndIssuesDescription")}</FieldDescription>
         </FieldContent>
       </Field>
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {failed(change.variables[setting] === true, projectErrorMessage(change.error))}
+          {t(change.variables.ledgerAndIssues ? "projects.ledgerAndIssuesOnFailed" : "projects.ledgerAndIssuesOffFailed", {
+            error: projectErrorMessage(change.error),
+          })}
         </p>
       )}
     </section>

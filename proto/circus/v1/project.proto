@@ -87,7 +87,7 @@ message Project {
   // FAILED_PRECONDITION, "issues are off for this project").
   // While off, project-level Ledger reads and LedgerChangesetService calls
   // for Ledger fail with FAILED_PRECONDITION ("the Ledger is off for this
-  // project"). Project.auto_memory governs memory independently.
+  // project"). Project memory is independent of this setting.
   bool ledger_and_issues = 9;
   // Agent setup script (D131), empty for none; at most 16 KiB of valid
   // UTF-8 without NUL. When a main session creates an agent in a git
@@ -104,12 +104,8 @@ message Project {
   // agents already created keep what their script did; a change applies
   // to agents created afterwards.
   string setup_script = 10;
-  // Managed project auto memory for Claude Code. An unset value means
-  // on, including for newly created projects and projects that predate
-  // this setting. An explicit false turns it off. Changes take effect
-  // at the next CLI start, including a resume, via GetLaunchEnv. Turning
-  // it off keeps the project's memory and its read-only Web views.
-  optional bool auto_memory = 11;
+  reserved 11;
+  reserved "auto_memory";
 }
 
 message CreateProjectRequest {
@@ -156,10 +152,8 @@ message UpdateProjectRequest {
   // expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
   // locations and repo_url do.
   optional string setup_script = 9;
-  // Only the project owner may set this. Omission leaves the setting
-  // unchanged. Like ledger_and_issues, this is not guarded by
-  // expected_updated_at_unix_ms and does not move updated_at_unix_ms.
-  optional bool auto_memory = 10;
+  reserved 10;
+  reserved "auto_memory";
   reserved 7;
   reserved "default_provider_id";
   // When set, and name, locations, repo_url or setup_script is set,

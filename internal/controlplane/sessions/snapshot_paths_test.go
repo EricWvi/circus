@@ -75,20 +75,9 @@ func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
 	assert(device, scopedRead("/agent-worktree"), true)
 	assert(device, scopedRead("/work"), false)
 	assert("other-device", scopedRead(memoryPath), false)
-	_, err = f.st.UpdateProject(ctx, parent.UserID, parent.ProjectID, store.ProjectPatch{AutoMemory: new(false), UpdatedAt: ms(f)})
-	must(t, err)
 	launch := call(t, c, wc.LaunchEnv(child.ID, assign.GetEpoch())).GetLaunchEnv()
-	if launch == nil || launch.GetMemoryPath() != "" {
-		t.Fatalf("disabled launch memory assignment: %v", launch)
-	}
-	assert(device, projectContext(memoryPath), false)
-	assert(device, scopedRead(memoryPath), false)
-	assert(device, scopedRead(ledgerPath), true)
-	_, err = f.st.UpdateProject(ctx, parent.UserID, parent.ProjectID, store.ProjectPatch{AutoMemory: new(true), UpdatedAt: ms(f)})
-	must(t, err)
-	launch = call(t, c, wc.LaunchEnv(child.ID, assign.GetEpoch())).GetLaunchEnv()
 	if launch == nil || launch.GetMemoryPath() != memoryPath {
-		t.Fatalf("enabled launch memory assignment: %v", launch)
+		t.Fatalf("launch memory assignment: %v", launch)
 	}
 	assert(device, projectContext(memoryPath), true)
 }
@@ -134,14 +123,14 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 		Kind: store.MemoryKind, WorkRoot: "/work", SessionName: parent.Name, State: store.SessionLedgerReady,
 		Path: memoryPath, CreatedAt: ms(f), UpdatedAt: ms(f),
 	}))
-	f.codexSessionInMode("enabled", false)
-	offerTo(t, ev, "enabled")
-	lease := call(t, c, wc.Acquire("enabled", true)).GetLease()
+	f.codexSessionInMode("child", false)
+	offerTo(t, ev, "child")
+	lease := call(t, c, wc.Acquire("child", true)).GetLease()
 	if lease.GetConfig().GetLocal() || !lease.GetSnapshotPathsReadOnly() || lease.GetMemoryPath() != memoryPath {
-		t.Fatalf("enabled remote Codex lease: %v", lease)
+		t.Fatalf("remote Codex lease: %v", lease)
 	}
-	stored := f.lease("enabled")
-	fence := store.Fence{SessionID: "enabled", WorkerID: stored.WorkerID, BootID: stored.BootID,
+	stored := f.lease("child")
+	fence := store.Fence{SessionID: "child", WorkerID: stored.WorkerID, BootID: stored.BootID,
 		ConnID: stored.ConnID, Epoch: stored.Epoch, Now: ms(f)}
 	assertRead := func(device, directory string, want bool) {
 		t.Helper()
@@ -156,9 +145,7 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 	assertRead(f.device.Name, "/work/.circus/other/memory", false)
 	assertRead("other-device", memoryPath, false)
 
-	_, err := f.st.UpdateProject(ctx, parent.UserID, parent.ProjectID, store.ProjectPatch{AutoMemory: new(false), UpdatedAt: ms(f)})
-	must(t, err)
-	launch := call(t, c, wc.LaunchEnv("enabled", lease.GetEpoch())).GetLaunchEnv()
+	launch := call(t, c, wc.LaunchEnv("child", lease.GetEpoch())).GetLaunchEnv()
 	if launch == nil {
 		t.Fatal("missing Codex launch environment")
 	}
@@ -166,19 +153,12 @@ func TestCodexAgentMemorySnapshot(t *testing.T) {
 		t.Fatalf("Codex launch memory path = %q, want empty", got)
 	}
 	assertRead(f.device.Name, memoryPath, true)
-	inputs := call(t, c, wc.TakeInputs("enabled", lease.GetEpoch())).GetInputs().GetInputs()
+	inputs := call(t, c, wc.TakeInputs("child", lease.GetEpoch())).GetInputs().GetInputs()
 	if len(inputs) != 1 {
-		t.Fatalf("enabled Codex inputs: %v", inputs)
+		t.Fatalf("Codex inputs: %v", inputs)
 	}
-	wantOk(t, call(t, c, wc.Patch("enabled", lease.GetEpoch(), &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{
+	wantOk(t, call(t, c, wc.Patch("child", lease.GetEpoch(), &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{
 		InputIds: []string{inputs[0].GetInputId()},
 	}})), false)
-	wantOk(t, call(t, c, wc.Release("enabled", lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE)), false)
-
-	f.codexSessionInMode("disabled", false)
-	offerTo(t, ev, "disabled")
-	lease = call(t, c, wc.Acquire("disabled", true)).GetLease()
-	if lease == nil || lease.GetMemoryPath() != "" {
-		t.Fatalf("disabled Codex lease: %v", lease)
-	}
+	wantOk(t, call(t, c, wc.Release("child", lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE)), false)
 }

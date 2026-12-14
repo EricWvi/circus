@@ -90,9 +90,9 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 		t.Fatal(err)
 	}
 	project := created.Msg.GetProject()
-	enableLedger, enableMemory := kind == store.LedgerKind, kind == store.MemoryKind
+	enableLedger := kind == store.LedgerKind
 	_, err = projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{
-		ProjectId: project.GetProjectId(), LedgerAndIssues: &enableLedger, AutoMemory: &enableMemory,
+		ProjectId: project.GetProjectId(), LedgerAndIssues: &enableLedger,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 		var lookupErr error
 		t.Cleanup(func() {
 			if t.Failed() {
-				t.Logf("last memory snapshot state: %+v (%v)", last, lookupErr)
+				t.Logf("last %s snapshot state: %+v (%v)", kind, last, lookupErr)
 			}
 		})
 		wait.For(t, func() bool {
@@ -140,7 +140,7 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 				}
 			},
 			LaunchEnv: func(id string, reply *pb.SessionReply) {
-				if enableMemory {
+				if kind == store.MemoryKind {
 					launches <- launch{id, reply.GetLaunchEnv().GetMemoryPath()}
 				}
 			}})
@@ -173,10 +173,10 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 		data = "---\nnumber: D?a\ntitle: Topic\n---\n\nRemember this.\n"
 	}
 	fake.mu.Lock()
-	fake.edits[first.GetSessionId()] = []*pb.CollectLedgerResult_Change{
+	fake.edits[snapshotKey{first.GetSessionId(), kind}] = []*pb.CollectLedgerResult_Change{
 		{Path: local, Change: &pb.CollectLedgerResult_Change_Content{Content: data}},
 	}
-	fake.sleepSession = second.GetSessionId()
+	fake.sleepSnapshot = snapshotKey{second.GetSessionId(), kind}
 	fake.mu.Unlock()
 	send(first, "publish")
 	awaitLaunch(first)
@@ -234,24 +234,33 @@ func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) 
 	})
 }
 
+type snapshotKey struct {
+	sessionID string
+	kind      store.RepositoryKind
+}
+
+func keyForSnapshot(loc *pb.SnapshotLocator) snapshotKey {
+	return snapshotKey{loc.GetSessionId(), store.RepositoryKind(loc.GetKind())}
+}
+
 type syncDaemonFixture struct {
 	mu                      sync.Mutex
-	edits                   map[string][]*pb.CollectLedgerResult_Change
-	sleepSession            string
+	edits                   map[snapshotKey][]*pb.CollectLedgerResult_Change
+	sleepSnapshot           snapshotKey
 	syncEntered, resumeSync chan struct{}
 }
 
 func serveSnapshotFixture(t *testing.T, daemon *wire.Link, kind store.RepositoryKind) *syncDaemonFixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	fake := &syncDaemonFixture{edits: make(map[string][]*pb.CollectLedgerResult_Change), syncEntered: make(chan struct{}),
+	fake := &syncDaemonFixture{edits: make(map[snapshotKey][]*pb.CollectLedgerResult_Change), syncEntered: make(chan struct{}),
 		resumeSync: make(chan struct{})}
 	done := make(chan struct{})
 	t.Cleanup(func() { cancel(); <-done })
 	go func() {
 		defer close(done)
-		locators := make(map[string]*pb.SnapshotLocator)
-		bases := make(map[string]string)
+		locators := make(map[snapshotKey]*pb.SnapshotLocator)
+		bases := make(map[snapshotKey]string)
 		for {
 			msg, err := daemon.Receive(ctx)
 			if err != nil {
@@ -266,28 +275,29 @@ func serveSnapshotFixture(t *testing.T, daemon *wire.Link, kind store.Repository
 			switch in := call.GetTool().(type) {
 			case *pb.DeviceCall_PrepareLedger:
 				loc = in.PrepareLedger.GetLocator()
-				id := loc.GetSessionId()
+				id := keyForSnapshot(loc)
 				locators[id] = loc
 				bases[id] = in.PrepareLedger.GetBaseCommit()
 				if bases[id] != ledger.EmptyTreeID || !in.PrepareLedger.GetLast() {
 					t.Error("expected one prepare chunk for the empty repository")
 				}
 				res.Detail = &pb.DeviceResult_PrepareLedger{PrepareLedger: &pb.PrepareLedgerResult{
-					Outcome: pb.PrepareLedgerResult_OUTCOME_READY, Path: path.Join(loc.GetWorkRoot(), ".circus", loc.GetSessionName(), kind.String())}}
+					Outcome: pb.PrepareLedgerResult_OUTCOME_READY, Path: path.Join(loc.GetWorkRoot(), ".circus", loc.GetSessionName(), id.kind.String())}}
 			case *pb.DeviceCall_CollectLedger:
 				loc = in.CollectLedger.GetLocator()
-				out := &pb.CollectLedgerResult{Outcome: pb.CollectLedgerResult_OUTCOME_COLLECTED, CurrentBaseCommit: bases[loc.GetSessionId()]}
+				id := keyForSnapshot(loc)
+				out := &pb.CollectLedgerResult{Outcome: pb.CollectLedgerResult_OUTCOME_COLLECTED, CurrentBaseCommit: bases[id]}
 				fake.mu.Lock()
-				out.Changes = fake.edits[loc.GetSessionId()]
+				out.Changes = fake.edits[id]
 				fake.mu.Unlock()
 				res.Detail = &pb.DeviceResult_CollectLedger{CollectLedger: out}
 			case *pb.DeviceCall_RebaseLedger:
 				loc = in.RebaseLedger.GetLocator()
-				id := loc.GetSessionId()
+				id := keyForSnapshot(loc)
 				fake.mu.Lock()
-				pause := fake.sleepSession == id
+				pause := fake.sleepSnapshot == id
 				if pause {
-					fake.sleepSession = ""
+					fake.sleepSnapshot = snapshotKey{}
 				}
 				delete(fake.edits, id)
 				fake.mu.Unlock()
@@ -307,9 +317,12 @@ func serveSnapshotFixture(t *testing.T, daemon *wire.Link, kind store.Repository
 			default:
 				t.Errorf("unexpected fixture call %T", in)
 			}
-			if loc != nil && (store.RepositoryKind(loc.GetKind()) != kind ||
-				call.GetSessionId() != store.LedgerSnapshotSessionPrefix+loc.GetSessionId() || !proto.Equal(loc, locators[loc.GetSessionId()])) {
-				t.Errorf("invalid or changed snapshot locator %v", loc)
+			if loc != nil {
+				id := keyForSnapshot(loc)
+				if (id.kind != kind && id.kind != store.MemoryKind) ||
+					call.GetSessionId() != store.LedgerSnapshotSessionPrefix+id.sessionID || !proto.Equal(loc, locators[id]) {
+					t.Errorf("invalid or changed snapshot locator %v", loc)
+				}
 			}
 			if err := daemon.Send(ctx, &pb.DaemonUplink{Payload: &pb.DaemonUplink_Result{Result: res}}); err != nil {
 				return

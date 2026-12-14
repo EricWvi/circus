@@ -578,8 +578,8 @@ export const projectsEntries: Entry[] = [
     category: "projects",
     title: { en: "Project settings", zh: "项目设置" },
     description: {
-      en: "General fields, the setup script, the Ledger and issues switch, the auto memory switch, saving and deleting the project. Locations have their own entry.",
-      zh: "常规字段、启动脚本、Ledger 与 issue 开关、自动记忆开关、保存与删除项目。位置另见单独的条目。",
+      en: "General fields, the setup script, the Ledger and issues switch, saving and deleting the project. Locations have their own entry.",
+      zh: "常规字段、启动脚本、Ledger 与 issue 开关、保存与删除项目。位置另见单独的条目。",
     },
     route: "/p/circus/settings",
     keys: [
@@ -595,8 +595,6 @@ export const projectsEntries: Entry[] = [
       "projects.setupScript.sizeOver",
       "projects.ledgerAndIssues",
       "projects.ledgerAndIssuesDescription",
-      "projects.autoMemory",
-      "projects.autoMemoryDescription",
       "common.save",
       "common.saved",
       "projects.deleteProject",
@@ -615,7 +613,7 @@ export const projectsEntries: Entry[] = [
       { id: "circus", title: { en: "With a setup script", zh: "有启动脚本" } },
       {
         id: "palace",
-        title: { en: "Auto memory off, no script", zh: "自动记忆关闭、没有脚本" },
+        title: { en: "Without a setup script", zh: "没有启动脚本" },
         route: "/p/palace/settings",
       },
       {

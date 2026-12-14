@@ -3440,9 +3440,8 @@ func (x *RemoveWorkspaceResult) GetErrorDetail() string {
 
 // SnapshotLocator identifies a snapshot on the main session's
 // device. The control plane creates Ledger snapshots for main sessions
-// created while Project.ledger_and_issues is on. For main sessions, memory
-// snapshots are enabled independently by Project.auto_memory. Agents
-// have no snapshots.
+// created while Project.ledger_and_issues is on. Every main session gets
+// a memory snapshot. Agents share their main session's snapshots read-only.
 // The paths are <work_root>/.circus/<session_name>/ledger/ and
 // <work_root>/.circus/<session_name>/memory/.
 //

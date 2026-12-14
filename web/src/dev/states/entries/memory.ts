@@ -99,7 +99,6 @@ export const memoryEntries: Entry[] = [
       "memory.import.notEmptyFiles",
       "memory.import.notEmptyIndex",
       "memory.import.noLocations",
-      "memory.autoMemoryOff",
       "memory.emptyTitle",
       "memory.emptyDescription",
       "memory.historyTitle",
@@ -107,7 +106,6 @@ export const memoryEntries: Entry[] = [
       "memory.loadMore",
     ],
     subStates: [
-      { id: "autooff", title: { en: "Auto memory off", zh: "自动记忆已关闭" }, route: "/p/palace/memory" },
       { id: "empty", title: { en: "Empty memory", zh: "记忆为空" }, route: "/p/toolbox/memory" },
       {
         id: "nolocations",

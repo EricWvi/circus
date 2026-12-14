@@ -659,10 +659,6 @@ export const en = {
     },
     ledgerAndIssuesOnFailed: "Couldn't turn the Ledger and issues on: {{error}}",
     ledgerAndIssuesOffFailed: "Couldn't turn the Ledger and issues off: {{error}}",
-    autoMemory: "Auto memory",
-    autoMemoryDescription: "Sessions keep what they learn about the project as its memory and load it when they start. A change takes effect from the next session start.",
-    autoMemoryOnFailed: "Couldn't turn auto memory on: {{error}}",
-    autoMemoryOffFailed: "Couldn't turn auto memory off: {{error}}",
     deleting: "Deleting",
     alsoDeleteFolder: "Also delete {{path}} on {{device}}",
     checkingDevices: "Checking which devices are online",
@@ -2071,8 +2067,7 @@ export const en = {
     previewFailed: "Couldn't load {{ref}}.",
   },
 
-  // A project's memory, read-only: what Claude Code's auto memory keeps
-  // for the project's sessions, its files and its history.
+  // Read-only project memory files and history.
   memory: {
     title: "Memory",
     memoryOf: "Memory of {{name}}",
@@ -2083,7 +2078,6 @@ export const en = {
     loadFailed: "Couldn't load the memory.",
     emptyTitle: "No memory yet",
     emptyDescription: "Sessions save what they learn about the project here, and load it when they start.",
-    autoMemoryOff: "Auto memory is off for this project: sessions don't load or save memory. What is here stays readable.",
     readOnly: "Sessions write the memory; here it can only be read, or imported from a device while it is empty.",
     index: "Index",
     indexTip: "Sessions load this file when they start",

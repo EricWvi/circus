@@ -51,7 +51,7 @@ before it. In order:
   2. The SDK identity line.
   3. The main prompt, followed by circus's append (see below).
 - **`messages[0]`** (user): `<system-reminder>` blocks for native auto memory
-  (`MEMORY.md` when enabled), git status and attribution rules, then the user's
+  (`MEMORY.md` when the snapshot is writable), git status and attribution rules, then the user's
   first prompt as is.
 - **`messages[1]`** (role `system`, a mid-conversation system turn):
   environment (cwd, platform, model), the deferred tool names, the subagent
@@ -243,7 +243,10 @@ Run `npm -w worker run capture` from the repository root. See
 runner uses a fake OAuth credential and a local Messages API for the local
 main session, read-only agent, remote main session with a fake device and
 local keepalive. The hostile local main and keepalive scenarios check for
-leaks from home, ancestors and project settings. Each keepalive dump contains the first turn, fork and second main
+leaks from home, ancestors and project settings. The subagent scenario has
+the main thread start a general-purpose and an Explore subagent and records
+each one's first request; it runs in `bypassPermissions`, because auto mode's
+classifier refuses the fake Agent calls. Each keepalive dump contains the first turn, fork and second main
 request in order. The prefix check compares the original tools, system blocks
 and message history byte for byte, dropping cache markers and the last user
 message. A separate check compares the entire request body with the same

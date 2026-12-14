@@ -127,7 +127,7 @@ Codex reads `CLAUDE.md` as a fallback when there is no `AGENTS.md` in a
 directory. Codex reads the text as-is and does not expand Claude Code's
 `@` references.
 
-When project auto memory is enabled and the snapshot is ready, a Codex main
+When the memory snapshot is ready, a Codex main
 session can write its memory snapshot and an agent receives its main
 session's read-only snapshot path. At lease start the worker reads
 `MEMORY.md` from disk in local mode or through the

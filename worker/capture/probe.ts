@@ -70,24 +70,57 @@ async function fakeServer(handle: (rec: Rec, res: import("node:http").ServerResp
   };
 }
 
-/** A Messages API that answers every request with the text OK. */
-function anthropicHandler(rec: Rec, res: import("node:http").ServerResponse) {
+// The subagents the claude-subagent scenario starts from its first turn.
+const subagentMarker = "SUBAGENT-PROMPT";
+const subagents = ["general-purpose", "Explore"];
+
+/**
+ * A Messages API that answers every request with the text OK. With spawn,
+ * the first main-thread request instead calls the Agent tool once per
+ * subagent type, so the capture records each subagent's first request.
+ */
+function anthropicHandler(spawn = false) {
+  let spawned = false;
+  return (rec: Rec, res: import("node:http").ServerResponse) => {
+    const raw = JSON.stringify(rec.body ?? "");
+    if (spawn && !spawned && rec.path.split("?")[0] === "/v1/messages" && raw.includes(first) &&
+      !raw.includes(subagentMarker) && !raw.includes("tool_result")) {
+      spawned = true;
+      return answer(rec, res, subagents.map((type, i) => ({ type: "tool_use", id: `toolu_fake_${i}`, name: "Agent",
+        input: { description: `Probe ${type}`, prompt: `${subagentMarker} ${type}: reply with the single word OK.`, subagent_type: type } })));
+    }
+    return answer(rec, res);
+  };
+}
+
+type Block = { type: "tool_use"; id: string; name: string; input: unknown };
+
+function answer(rec: Rec, res: import("node:http").ServerResponse, tools: Block[] = []) {
   const path = rec.path.split("?")[0];
   if (rec.method === "POST" && path === "/v1/messages/count_tokens") return res.end(JSON.stringify({ input_tokens: 1 }));
   if (rec.method !== "POST" || path !== "/v1/messages") return res.writeHead(404, { "content-type": "application/json" })
     .end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "fake" } }));
   const body = rec.body as { model?: string; stream?: boolean };
   const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const stop = tools.length ? "tool_use" : "end_turn";
+  const content = tools.length ? tools : [{ type: "text", text: "OK" }];
   const message = { id: `msg_fake_${Date.now()}`, type: "message", role: "assistant", model: body.model,
-    content: [{ type: "text", text: "OK" }], stop_reason: "end_turn", stop_sequence: null, usage };
+    content, stop_reason: stop, stop_sequence: null, usage };
   if (!body.stream) return res.end(JSON.stringify(message));
   res.writeHead(200, { "content-type": "text/event-stream" });
   const ev = (d: { type: string; [key: string]: unknown }) => res.write(`event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`);
   ev({ type: "message_start", message: { ...message, content: [], stop_reason: null } });
-  ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
-  ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "OK" } });
-  ev({ type: "content_block_stop", index: 0 });
-  ev({ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
+  if (!tools.length) {
+    ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "OK" } });
+    ev({ type: "content_block_stop", index: 0 });
+  }
+  for (const [index, tool] of tools.entries()) {
+    ev({ type: "content_block_start", index, content_block: { ...tool, input: {} } });
+    ev({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } });
+    ev({ type: "content_block_stop", index });
+  }
+  ev({ type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } });
   ev({ type: "message_stop" });
   res.end();
 }
@@ -180,7 +213,7 @@ function identity(agent: boolean, cwd: string) {
     : { sessionName: "main", userName: "Eric" });
 }
 
-const scenarios = ["claude-main", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-keepalive",
+const scenarios = ["claude-main", "claude-subagent", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-keepalive",
   "codex-main", "codex-main-resume", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
 
 for (const name of scenarios) {
@@ -190,7 +223,8 @@ for (const name of scenarios) {
     const isCodex = name.startsWith("codex");
     const agent = name.endsWith("-agent");
     const remote = name === "claude-remote";
-    const api = await fakeServer(isCodex ? responsesHandler : anthropicHandler);
+    const subagent = name === "claude-subagent";
+    const api = await fakeServer(isCodex ? responsesHandler : anthropicHandler(subagent));
     onTestFinished(api.close);
     const hostile = name.endsWith("-hostile");
     const keepalive = name.startsWith("claude-keepalive");
@@ -215,6 +249,8 @@ for (const name of scenarios) {
       config.model = "gpt-6.2-sol";
       config.permissionMode = name.startsWith("codex-ask") ? "ask" : "full-access";
     }
+    // Skip auto mode's classifier, which would refuse the fake Agent calls.
+    if (subagent) config.permissionMode = "bypassPermissions";
     fake.lease.identity = identity(agent, p.cwd);
     fake.lease.ledgerPath = p.ledger;
     fake.lease.memoryPath = p.memory;
@@ -271,6 +307,12 @@ for (const name of scenarios) {
       if (fake.reports.at(-1)?.outcome !== TurnOutcome.COMPLETED) throw new Error(`Turn ${number} failed`);
     }
     await turn(first, 1);
+    // Subagents run in the background: wait for each one's first request.
+    if (subagent) {
+      await waitFor(() => subagents.every((type) => api.records.some((r) =>
+        JSON.stringify(r.body ?? "").includes(`${subagentMarker} ${type}`) && (r.body as { tools?: unknown[] }).tools?.length)),
+      "subagent requests", 60_000);
+    }
     // A second Codex turn that switches Ask to Full Access: unchanged
     // additionalContext entries must not be sent again.
     const switched = name === "codex-ask-switch";
@@ -302,7 +344,7 @@ for (const name of scenarios) {
       await turn("Reply OK again.", 2);
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
-    if (requests.length !== (keepalive ? 3 : switched || resumed ? 2 : 1)) {
+    if (subagent ? requests.length < 2 + subagents.length : requests.length !== (keepalive ? 3 : switched || resumed ? 2 : 1)) {
       throw new Error(`Unexpected request count: ${requests.length}. ${JSON.stringify(log.lines).slice(-1500)}`);
     }
     if (hostile) {

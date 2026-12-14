@@ -218,13 +218,6 @@ export interface Project {
    */
   ledgerAndIssues: boolean
   /**
-   * Claude Code's auto memory for the project's sessions, kept as the
-   * project's memory: on unless turned off (a server that doesn't say
-   * means on). A change applies from each session's next start; turning
-   * it off keeps the memory, which can still be read.
-   */
-  autoMemory: boolean
-  /**
    * The agent setup script, empty for none: at most `MAX_SETUP_SCRIPT_BYTES`
    * of UTF-8 without NUL. It runs in each new agent's worktree.
    */
@@ -246,7 +239,7 @@ export interface ProjectService {
    * Changes the fields that are set. With `expectedUpdatedAt`, a change of
    * the name, the locations, the repository URL or the setup script applies
    * only if the project is still at that version, and fails with `aborted` otherwise.
-   * Setting only `lastUsedLocation`, `ledgerAndIssues` or `autoMemory` is never refused
+   * Setting only `lastUsedLocation` or `ledgerAndIssues` is never refused
    * that way, and neither moves the version.
    */
   updateProject(req: {
@@ -259,8 +252,6 @@ export interface ProjectService {
     lastUsedLocation?: number
     /** Turns the project's Ledger and issues on or off. */
     ledgerAndIssues?: boolean
-    /** Turns auto memory on or off; neither guarded nor versioned, like `ledgerAndIssues`. */
-    autoMemory?: boolean
     /** "" clears it; guarded and versioned like the name. */
     setupScript?: string
     expectedUpdatedAt?: ProjectVersion
