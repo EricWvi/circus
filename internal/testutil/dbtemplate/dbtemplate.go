@@ -107,3 +107,14 @@ func (tp *Template) seed(path string) (err error) {
 	}
 	return nil
 }
+
+// Derive builds a new template by updating a private copy of tp.
+// As with New, update must close the database before returning.
+func (tp *Template) Derive(update func(path string) error) *Template {
+	return New(func(path string) error {
+		if err := tp.seed(path); err != nil {
+			return err
+		}
+		return update(path)
+	})
+}

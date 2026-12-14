@@ -26,6 +26,14 @@ type Backend struct {
 // LargeFixtures prepares reachable store states for expensive contract cases.
 // Backends without a bulk loader build the same states through store.Ops.
 type LargeFixtures struct {
+	// LedgerReplacementRows, when positive, spans multiple staging
+	// transactions on either side of the replacement's midpoint.
+	LedgerReplacementRows int
+	SessionFiles          func(t testing.TB, tx store.Ops, fence store.Fence, count int)
+	SessionRecordJobs     func(t testing.TB, tx store.Ops, fence store.Fence, first, end int)
+	TranscriptRows        func(t testing.TB, tx store.Ops, fence store.Fence, userID, subpath string, body []byte, count int)
+	AgentNotes            func(t testing.TB, s store.Store, parent string, at int64, first, end int)
+
 	IssueChildrenAndComments func(t testing.TB, tx store.Ops, issue store.Issue, root uint64, author store.Session)
 	Issues                   func(t testing.TB, tx store.Ops, issue store.Issue, through uint64)
 	Projects                 func(t testing.TB, tx store.Ops, user store.User, location store.ProjectLocation, count int)

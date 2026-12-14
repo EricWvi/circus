@@ -364,11 +364,23 @@ func testAgentNoteBacklog(t *testing.T, b Backend) {
 	f := seed(t, s)
 	ctx := t.Context()
 	createSession(t, s, f, "main")
-	for i := range 260 {
+	record := func(i int) {
+		t.Helper()
 		c := store.Session{ID: fmt.Sprintf("agent-%d", i), Name: fmt.Sprintf("agent-%d", i), ParentSessionID: "main"}
 		inserted, err := s.RecordAgentSetupFailure(ctx, c, "failed", t0+int64(i))
 		must(t, err)
 		mustEqual(t, "inserts deliverable notes", inserted, true)
+	}
+	record(0)
+	first := 1
+	if b.LargeFixtures != nil && b.LargeFixtures.AgentNotes != nil {
+		// The first submission queues the parent. Fill to just below the cap
+		// before submitting the cap-reaching note and four that trigger folding.
+		b.LargeFixtures.AgentNotes(t, s, "main", t0, first, 255)
+		first = 255
+	}
+	for i := first; i < 260; i++ {
+		record(i)
 	}
 	n, err := s.CountNotesSinceUserInput(ctx, "main")
 	must(t, err)

@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,32 +10,14 @@ import (
 func TestSessionPeersAndIssueOwnersMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, migration := range ms {
-		if migration.version >= 52 {
-			break
-		}
-		_, err = raw.ExecContext(ctx, migration.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, migration.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	path, raw := migrationDB(t, 51)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users (id,name,created_at,email,role) VALUES ('u','User',1,'u@example.com','user');
 		INSERT INTO devices (id,user_id,name,name_key,machine_id,created_at) VALUES ('d','u','Device','device','m',1);
 		INSERT INTO projects (id,user_id,name,name_key,created_at,updated_at) VALUES ('p','u','Project','project',1,1);

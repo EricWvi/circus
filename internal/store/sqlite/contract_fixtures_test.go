@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"golang.org/x/text/cases"
@@ -15,6 +16,11 @@ func raceFixtures() *storetest.LargeFixtures {
 		return nil
 	}
 	return &storetest.LargeFixtures{
+		LedgerReplacementRows:    4*ledgerInstallRows + 2,
+		SessionFiles:             seedSessionFiles,
+		SessionRecordJobs:        seedSessionRecordJobs,
+		TranscriptRows:           seedTranscriptRows,
+		AgentNotes:               seedAgentNotes,
 		IssueChildrenAndComments: seedIssueChildrenAndComments,
 		Issues:                   seedIssues,
 		Projects:                 seedProjects,
@@ -146,6 +152,55 @@ func seedTranscriptSubpaths(t testing.TB, tx store.Ops, fence store.Fence, userI
 	fixtureExec(t, o.q, fixtureRows+`INSERT INTO transcript_entries (session_id, subpath, seq, entry, bytes, epoch)
 		SELECT ?2, 'p' || (n - 1), 1, ?3, ?4, ?5 FROM fixture_rows`, count, fence.SessionID, body, charge, fence.Epoch)
 	if err := o.chargeTranscript(t.Context(), fence.SessionID, userID, int64(count)*charge); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedSessionFiles(t testing.TB, tx store.Ops, fence store.Fence, count int) {
+	t.Helper()
+	fixtureExec(t, tx.(*ops).q, fixtureRows+`INSERT INTO session_files
+		(session_id, device_id, path, sha256, mtime_ms, touched_at)
+		SELECT ?2, 'd1', printf('/f%05d', n - 1), zeroblob(32), 1, ?3 + n - 1 FROM fixture_rows`,
+		count, fence.SessionID, fence.Now)
+}
+
+func seedSessionRecordJobs(t testing.TB, tx store.Ops, fence store.Fence, first, end int) {
+	t.Helper()
+	fixtureExec(t, tx.(*ops).q, fixtureRows+`INSERT INTO session_jobs
+		(session_id, call_id, device_id, boot_id, job_id, description, created_at)
+		SELECT ?2, 'c' || (n + ?3 - 1), 'd1', ?4, 'j' || (n + ?3 - 1), 'd', ?5 FROM fixture_rows`,
+		end-first, fence.SessionID, first, fence.BootID, fence.Now)
+}
+
+func seedTranscriptRows(t testing.TB, tx store.Ops, fence store.Fence, userID, subpath string, body []byte, count int) {
+	t.Helper()
+	o := tx.(*ops)
+	charge := store.TranscriptCharge(store.TranscriptEntry{JSON: body})
+	total := int64(count) * charge
+	fixtureExec(t, o.q, `INSERT INTO transcript_subpaths
+		(session_id, subpath, last_seq, bytes, batch_epoch, last_batch_seq)
+		VALUES (?, ?, ?, ?, ?, ?)`, fence.SessionID, subpath, count, total, fence.Epoch, (count+499)/500)
+	fixtureExec(t, o.q, fixtureRows+`INSERT INTO transcript_entries (session_id, subpath, seq, entry, bytes, epoch)
+		SELECT ?2, ?3, n, ?4, ?5, ?6 FROM fixture_rows`, count, fence.SessionID, subpath, body, charge, fence.Epoch)
+	if err := o.chargeTranscript(t.Context(), fence.SessionID, userID, total); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedAgentNotes(t testing.TB, s store.Store, parent string, at int64, first, end int) {
+	t.Helper()
+	err := s.Tx(t.Context(), func(_ context.Context, tx store.Ops) error {
+		q := tx.(*ops).q
+		for i := first; i < end; i++ {
+			name := fmt.Sprintf("agent-%d", i)
+			id := agentNoteID(name, 0)
+			fixtureExec(t, q, `INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, note, priority, state, text, created_at)
+				VALUES (?, ?, ?, 'note', 'agent_stopped', 'normal', 'pending', ?, ?)`,
+				id, parent, id, agentNotification(name, "setup_failed", "failed", nil), at+int64(i))
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 }

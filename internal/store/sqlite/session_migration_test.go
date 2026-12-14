@@ -16,57 +16,42 @@ import (
 func TestSessionClientRequestIDMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, m := range ms[:9] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	_, raw := migrationDB(t, 9)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users(id,name,created_at) VALUES('u','user',1);
 		INSERT INTO projects(id,user_id,name,name_key,created_at,updated_at) VALUES('p','u','Project','project',1,1);
 		INSERT INTO devices(id,user_id,name,machine_id,created_at) VALUES('d','u','device','machine',1);
 		INSERT INTO sessions(session_id,user_id,claude_session_id,state,default_device_id,created_at,updated_at,project_id,last_activity_at)
 			VALUES('old1','u','claude1','idle','d',1,1,'p',1),('old2','u','claude2','idle','d',1,1,'p',1);`)
 	must(err)
-	must(raw.Close())
-
-	d, err := Open(ctx, path, Options{})
+	_, err = migrateThrough(ctx, raw, 10)
 	must(err)
-	defer d.Close()
 	for _, id := range []string{"old1", "old2"} {
-		old, err := d.GetSession(ctx, id, 1)
-		must(err)
+		var old store.Session
+		must(raw.QueryRowContext(ctx, `SELECT client_request_id FROM sessions WHERE session_id = ?`, id).Scan(nullStr{&old.ClientRequestID}))
 		if old.ClientRequestID != "" {
 			t.Fatalf("legacy session %s has a client request key: %q", id, old.ClientRequestID)
 		}
-		if _, err := d.GetSessionByClientRequestID(ctx, "p", id, 1); !errors.Is(err, store.ErrNotFound) {
-			t.Fatalf("lookup by legacy session id %s: %v", id, err)
+		var found string
+		err := raw.QueryRowContext(ctx, `SELECT session_id FROM sessions WHERE project_id = 'p' AND client_request_id = ?`, id).Scan(&found)
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("lookup by legacy session id %s: found %q, %v", id, found, err)
 		}
 	}
-	res, err := d.CreateSession(ctx, store.Session{
-		ID: "new", ClientRequestID: "old1", UserID: "u", ProjectID: "p",
-		ClaudeSessionID: "claude3", DeviceID: "d", CreatedAt: 2,
-	}, 10)
+	_, err = raw.ExecContext(ctx, `INSERT INTO sessions
+		(session_id, user_id, claude_session_id, state, default_device_id, created_at, updated_at, project_id, last_activity_at, client_request_id)
+		VALUES ('new','u','claude3','idle','d',2,2,'p',2,'old1')`)
 	must(err)
-	if !res.Created || res.Session.ID != "new" {
-		t.Fatalf("create with legacy session id as key = %+v", res)
+	var id string
+	must(raw.QueryRowContext(ctx, `SELECT session_id FROM sessions WHERE project_id = 'p' AND client_request_id = 'old1'`).Scan(&id))
+	if id != "new" {
+		t.Fatalf("create with legacy session id as key = %q", id)
 	}
 }
 
@@ -252,26 +237,12 @@ func TestSessionProjectMigration(t *testing.T) {
 func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
+	path, raw := migrationDB(t, 10)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := raw.ExecContext(ctx, query, args...); err != nil {
 			t.Fatal(err)
 		}
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	for _, m := range ms[:10] {
-		exec(m.sql)
-		exec(`INSERT INTO schema_migrations VALUES (?,1)`, m.version)
 	}
 	exec(`
 		INSERT INTO users(id,name,created_at) VALUES('u','user',1);
@@ -316,32 +287,14 @@ func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 func TestSessionLocalMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, m := range ms {
-		if m.version >= 14 {
-			break
-		}
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	_, raw := migrationDB(t, 13)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users(id,name,created_at) VALUES('u','user',1);
 		INSERT INTO projects(id,user_id,name,name_key,created_at,updated_at) VALUES('p','u','Project','project',1,1);
 		INSERT INTO devices(id,user_id,name,machine_id,created_at) VALUES('d','u','device','machine',1);
@@ -349,13 +302,11 @@ func TestSessionLocalMigration(t *testing.T) {
 		INSERT INTO sessions(session_id,user_id,claude_session_id,state,default_device_id,pinned_worker_id,created_at,updated_at,project_id,last_activity_at,client_request_id)
 			VALUES('old','u','claude1','idle','d','w',1,1,'p',1,'key');`)
 	must(err)
-	must(raw.Close())
-
-	d, err := Open(ctx, path, Options{})
+	_, err = migrateThrough(ctx, raw, 14)
 	must(err)
-	defer d.Close()
-	old, err := d.GetSession(ctx, "old", 1)
-	must(err)
+	var old store.Session
+	must(raw.QueryRowContext(ctx, `SELECT local, pinned_worker_id FROM sessions WHERE session_id = 'old'`).
+		Scan(&old.Local, nullStr{&old.PinnedWorkerID}))
 	if old.Local || old.PinnedWorkerID != "w" {
 		t.Fatalf("legacy session = local %v, pin %q", old.Local, old.PinnedWorkerID)
 	}
@@ -367,30 +318,14 @@ func TestSessionLocalMigration(t *testing.T) {
 func TestSessionInputNoteMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	raw.SetMaxOpenConns(1)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	_, err = raw.ExecContext(ctx, `PRAGMA foreign_keys = ON; CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, m := range ms[:18] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	_, raw := migrationDB(t, 18)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users(id,name,created_at) VALUES('u','user',1);
 		INSERT INTO projects(id,user_id,name,name_key,created_at,updated_at) VALUES('p','u','Project','project',1,1);
 		INSERT INTO devices(id,user_id,name,machine_id,created_at) VALUES('d','u','device','machine',1);
@@ -401,14 +336,12 @@ func TestSessionInputNoteMigration(t *testing.T) {
 		INSERT INTO session_inputs(input_id,session_id,client_msg_id,kind,text,priority,state,taken_epoch,created_at,taken_at,persisted_at)
 			VALUES('i2','s','approval:a','approval',NULL,'normal','persisted',1,1,2,3);`)
 	must(err)
-	must(raw.Close())
-
-	d, err := Open(ctx, path, Options{})
+	d, err := migrateThrough(ctx, raw, 19)
 	must(err)
-	defer d.Close()
 	var got []store.Input
 	must(d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		rows, err := tx.(*ops).q.QueryContext(ctx, `SELECT `+inputCols+` FROM session_inputs WHERE session_id = 's' ORDER BY created_at, input_id`)
+		rows, err := tx.(*ops).q.QueryContext(ctx, `SELECT input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
+			created_at, taken_at, persisted_at, event_seq, note, 0, NULL, NULL, NULL, NULL FROM session_inputs WHERE session_id = 's' ORDER BY created_at, input_id`)
 		if err != nil {
 			return err
 		}
@@ -429,29 +362,14 @@ func TestSessionInputNoteMigration(t *testing.T) {
 func TestSessionRemovalMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, m := range ms[:37] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	_, raw := migrationDB(t, 37)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users (id, name, created_at, transcript_bytes) VALUES ('u', 'User', 1, 66);
 		INSERT INTO devices (id, user_id, name, name_key, machine_id, created_at)
 			VALUES ('d', 'u', 'Device', 'device', 'm', 1);
@@ -477,16 +395,14 @@ func TestSessionRemovalMigration(t *testing.T) {
 			(SELECT length(payload) FROM session_events WHERE session_id = sessions.session_id)
 			WHERE session_id IN ('user', 'quota');`)
 	must(err)
-	must(raw.Close())
-
-	d, err := Open(ctx, path, Options{})
+	d, err := migrateThrough(ctx, raw, 39)
 	must(err)
-	t.Cleanup(func() { _ = d.Close() })
 	for id, want := range map[string]store.SessionState{
 		"user": store.SessionIdle, "quota": store.SessionReadOnly, "broken": store.SessionBroken, "pending": store.SessionQueued,
 	} {
-		s, err := d.GetSession(ctx, id, 2)
-		must(err)
+		var s store.Session
+		must(raw.QueryRowContext(ctx, `SELECT state, deleting, archived_at, unarchived_at FROM sessions WHERE session_id = ?`, id).
+			Scan(&s.State, &s.Deleting, &s.ArchivedAt, &s.UnarchivedAt))
 		if s.State != want || s.Deleting || s.ArchivedAt != 0 || s.UnarchivedAt != 0 {
 			t.Errorf("%s migrated to %+v, want %s", id, s, want)
 		}
@@ -494,8 +410,8 @@ func TestSessionRemovalMigration(t *testing.T) {
 	var oldColumns, entries int
 	must(d.q.QueryRow(ctx, `SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name IN ('stopped_at', 'reason')`).Scan(&oldColumns))
 	must(d.q.QueryRow(ctx, `SELECT COUNT(*) FROM transcript_entries WHERE session_id = 'user'`).Scan(&entries))
-	l, err := d.GetLease(ctx, "user")
-	must(err)
+	var l store.Lease
+	must(raw.QueryRowContext(ctx, `SELECT epoch FROM session_leases WHERE session_id = 'user'`).Scan(&l.Epoch))
 	total, err := d.UserTranscriptBytes(ctx, "u")
 	must(err)
 	if oldColumns != 0 || entries != 1 || total != 66 || l.Epoch != 5 {
@@ -528,12 +444,7 @@ func TestSessionMigrationForeignKeysAreScoped(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			raw, err := sql.Open("sqlite", filepath.Join(t.TempDir(), dbName)+"?_pragma=foreign_keys(1)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = raw.Close() })
-			raw.SetMaxOpenConns(1)
+			_, raw := migrationDB(t, 37)
 			d := &DB{sqldb: raw}
 			d.ops = ops{q: poolQuerier{d}, db: d}
 			if err := d.migrateSchema(ctx, tc.migrations); err == nil {

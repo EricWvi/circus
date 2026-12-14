@@ -2,8 +2,6 @@ package sqlite
 
 import (
 	"bytes"
-	"database/sql"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,13 +17,6 @@ import (
 func TestProviderOAuthMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	raw.SetMaxOpenConns(1)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -38,14 +29,7 @@ func TestProviderOAuthMigration(t *testing.T) {
 	if !strings.Contains(ms[before].name, "provider_oauth") {
 		t.Fatalf("migration %d is %s", before+1, ms[before].name)
 	}
-	_, err = raw.ExecContext(ctx, `PRAGMA foreign_keys = ON; CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, m := range ms[:before] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
+	path, raw := migrationDB(t, before)
 	sealed := []byte{0, 1, 2, 3, 0xfe, 0xff}
 	_, err = raw.ExecContext(ctx, `
 		INSERT INTO users(id,name,created_at) VALUES('u','user',1);

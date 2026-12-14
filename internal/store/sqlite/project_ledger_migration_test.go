@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"path/filepath"
 	"testing"
 
 	"github.com/EricWvi/circus/internal/store"
@@ -11,44 +9,30 @@ import (
 func TestProjectLedgerMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	const previousVersion = 36
-	for _, m := range ms[:previousVersion] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	_, raw := migrationDB(t, 36)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users (id, name, created_at) VALUES ('owner', 'Owner', 1);
 		INSERT INTO projects (id, user_id, name, name_key, created_at, updated_at)
 			VALUES ('old', 'owner', 'Existing', 'existing', 2, 3)`)
 	must(err)
-	must(raw.Close())
-
-	db, err := Open(ctx, path, Options{})
+	_, err = migrateThrough(ctx, raw, 37)
 	must(err)
-	t.Cleanup(func() { _ = db.Close() })
-	old, err := db.GetProject(ctx, "owner", "old")
-	must(err)
+	var old store.Project
+	must(raw.QueryRowContext(ctx, `SELECT ledger_enabled, updated_at FROM projects WHERE id = 'old' AND user_id = 'owner'`).
+		Scan(&old.LedgerAndIssues, &old.UpdatedAt))
 	if !old.LedgerAndIssues || old.UpdatedAt != 3 {
 		t.Errorf("migrated project = %+v, want Ledger on and original update time", old)
 	}
+	// The current store API still defaults new projects to Ledger off.
+	db := openSeeded(t, t.TempDir(), Options{})
+	t.Cleanup(func() { _ = db.Close() })
+	must(db.CreateUser(ctx, store.User{ID: "owner", Name: "Owner", CreatedAt: 1}))
 	created, err := db.CreateProject(ctx, store.Project{
 		ID: "new", UserID: "owner", Name: "New", CreatedAt: 4, UpdatedAt: 4, LedgerAndIssues: true,
 	})
@@ -61,28 +45,14 @@ func TestProjectLedgerMigration(t *testing.T) {
 func TestOrchestrationTogglesMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
-	must(err)
-	t.Cleanup(func() { _ = raw.Close() })
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	ms, err := migrations()
-	must(err)
-	const previousVersion = 67
-	for _, m := range ms[:previousVersion] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `
+	path, raw := migrationDB(t, 67)
+	_, err := raw.ExecContext(ctx, `
 		INSERT INTO users (id, name, created_at) VALUES ('owner', 'Owner', 1);
 		INSERT INTO devices (id, user_id, name, name_key, machine_id, created_at) VALUES ('box', 'owner', 'Box', 'box', 'machine', 1);
 		INSERT INTO projects (id, user_id, name, name_key, created_at, updated_at, ledger_enabled)

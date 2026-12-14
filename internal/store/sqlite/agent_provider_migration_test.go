@@ -2,8 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,13 +16,6 @@ import (
 func TestAgentProviderMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	raw.SetMaxOpenConns(1)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -37,14 +28,7 @@ func TestAgentProviderMigration(t *testing.T) {
 	if !strings.Contains(ms[before].name, "agent_providers") {
 		t.Fatalf("migration %d is %s", before+1, ms[before].name)
 	}
-	_, err = raw.ExecContext(ctx, `PRAGMA foreign_keys = ON; CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
-	must(err)
-	for _, m := range ms[:before] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
-		must(err)
-	}
+	_, raw := migrationDB(t, before)
 	// one has a single provider and a wish, two has two providers, gone
 	// is deleted, none has none.
 	_, err = raw.ExecContext(ctx, `
@@ -62,11 +46,8 @@ func TestAgentProviderMigration(t *testing.T) {
 		INSERT INTO sessions(session_id,user_id,claude_session_id,state,default_device_id,created_at,updated_at,project_id,last_activity_at,model,provider_id)
 			VALUES('s','u','claude','idle','d',1,1,'p',1,'opus','p1');`)
 	must(err)
-	must(raw.Close())
-
-	d, err := Open(ctx, path, Options{})
+	d, err := migrateThrough(ctx, raw, 30)
 	must(err)
-	defer d.Close()
 	choices := map[string]string{}
 	for _, w := range []string{"one", "two", "gone", "none"} {
 		wa, err := d.ListWorkerAgents(ctx, w)
@@ -81,13 +62,18 @@ func TestAgentProviderMigration(t *testing.T) {
 	if want := map[string]string{"one": "p1"}; !reflect.DeepEqual(choices, want) {
 		t.Fatalf("choices = %v, want %v", choices, want)
 	}
-	p, err := d.GetProvider(ctx, "u", "p1", 1)
+	rows, err := raw.QueryContext(ctx, `SELECT worker_id FROM worker_agents WHERE provider_id = 'p1' ORDER BY worker_id`)
 	must(err)
-	if !reflect.DeepEqual(p.WorkerIDs, []string{"one"}) {
-		t.Fatalf("p1 workers = %v", p.WorkerIDs)
+	workers, err := collect(rows, func(row scanner) (id string, err error) {
+		err = row.Scan(&id)
+		return
+	})
+	must(err)
+	if !reflect.DeepEqual(workers, []string{"one"}) {
+		t.Fatalf("p1 workers = %v", workers)
 	}
-	sess, err := d.GetSession(ctx, "s", 1)
-	must(err)
+	var sess store.Session
+	must(raw.QueryRowContext(ctx, `SELECT model, effort FROM sessions WHERE session_id = 's'`).Scan(&sess.Model, &sess.Effort))
 	if sess.Model != "opus" || sess.Effort != "" {
 		t.Fatalf("session after the migration: %+v", sess)
 	}

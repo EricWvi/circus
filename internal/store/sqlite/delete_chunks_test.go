@@ -38,6 +38,15 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 		r, err := d.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: "w1", BootID: "b1", ConnID: "c", Now: now, ExpiresAt: now + 1000})
 		must(err)
 		f := store.Fence{SessionID: id, Epoch: r.Lease.Epoch, WorkerID: "w1", BootID: "b1", ConnID: "c", Now: now}
+		if n > store.DeleteChunkRows {
+			must(d.Tx(ctx, func(_ context.Context, tx store.Ops) error {
+				seedTranscriptRows(t, tx, f, "u1", "p", []byte(`{"n":1}`), n)
+				return nil
+			}))
+			_, err = d.ReleaseLease(ctx, f)
+			must(err)
+			return
+		}
 		for i, seq := 0, int64(1); i < n; i, seq = i+500, seq+1 {
 			var es []store.TranscriptEntry
 			for j := i; j < min(i+500, n); j++ {

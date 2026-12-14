@@ -45,7 +45,15 @@ func testSessionRecords(t *testing.T, b Backend) {
 	// Files: past the cap the least recently touched record is evicted.
 	sum := make([]byte, 32)
 	var files []store.SessionFile
-	for i := range store.MaxSessionFiles {
+	firstFile := 0
+	if b.LargeFixtures != nil && b.LargeFixtures.SessionFiles != nil {
+		firstFile = store.MaxSessionFiles - 1
+		must(t, s.Tx(ctx, func(_ context.Context, tx store.Ops) error {
+			b.LargeFixtures.SessionFiles(t, tx, fence, firstFile)
+			return nil
+		}))
+	}
+	for i := firstFile; i < store.MaxSessionFiles; i++ {
 		files = append(files, store.SessionFile{DeviceID: "d1", Path: fmt.Sprintf("/f%05d", i), SHA256: sum, MtimeMs: 1, TouchedAt: t0 + int64(i)})
 	}
 	for i := 0; i < len(files); i += store.MaxPatchItems {
@@ -79,8 +87,19 @@ func testSessionRecords(t *testing.T, b Backend) {
 	for i := range store.MaxSessionJobs {
 		jobs = append(jobs, store.SessionJob{CallID: fmt.Sprint("c", i), JobID: fmt.Sprint("j", i), Description: "d"})
 	}
-	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: jobs[:store.MaxPatchItems]}))
-	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: jobs[store.MaxPatchItems:]}))
+	if b.LargeFixtures != nil && b.LargeFixtures.SessionRecordJobs != nil {
+		// Register the jobs inspected by the test and the last allowed job
+		// through PatchSessionRecords. Fill the intervening jobs in bulk.
+		must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: jobs[:2]}))
+		must(t, s.Tx(ctx, func(_ context.Context, tx store.Ops) error {
+			b.LargeFixtures.SessionRecordJobs(t, tx, fence, 2, len(jobs)-1)
+			return nil
+		}))
+		must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: jobs[len(jobs)-1:]}))
+	} else {
+		must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: jobs[:store.MaxPatchItems]}))
+		must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: jobs[store.MaxPatchItems:]}))
+	}
 	extra := store.SessionJob{CallID: fmt.Sprint("c", store.MaxSessionJobs), JobID: "extra"}
 	mustIs(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: []store.SessionJob{extra}}), store.ErrLimit)
 	sessionCall(t, s, f, "foreign", "other-session", store.CallCompleted)
@@ -474,6 +493,10 @@ func testSessionDelete(t *testing.T, b Backend) {
 	// More entries than one delete chunk.
 	n := 2*store.DeleteChunkRows + 10
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		if b.LargeFixtures != nil && b.LargeFixtures.TranscriptRows != nil {
+			b.LargeFixtures.TranscriptRows(t, tx, good, f.user.ID, "bulk", []byte("{}"), n)
+			return nil
+		}
 		for i := 0; i < n; i += 500 {
 			var es []store.TranscriptEntry
 			for j := i; j < min(i+500, n); j++ {

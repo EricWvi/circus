@@ -119,6 +119,18 @@ func TestContract(t *testing.T) { storetest.Run(t, backend) }
 func TestSettings(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	// Reset the template's persistent journal mode so Open must enable WAL
+	// on the first connection as well as configure the other pragmas.
+	path := filepath.Join(dir, dbName)
+	template.Seed(t, path)
+	raw := mustOpenSQL(t, path)
+	var journal string
+	if err := raw.QueryRowContext(t.Context(), "PRAGMA journal_mode = DELETE").Scan(&journal); err != nil || journal != "delete" {
+		t.Fatalf("reset journal mode = %q, %v", journal, err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	d := openAt(t, dir, Options{BusyTimeout: 1234 * time.Millisecond})
 	defer d.Close()
 	ctx := t.Context()
@@ -241,7 +253,8 @@ func TestMigrations(t *testing.T) {
 		want = append(want, i+1)
 	}
 
-	d := openAt(t, dir, Options{})
+	// The template is built by Open starting from an empty file.
+	d := openSeeded(t, dir, Options{})
 	if got := versions(d); !slices.Equal(got, want) {
 		t.Fatalf("versions = %v, want %v", got, want)
 	}
@@ -350,26 +363,14 @@ func TestCheckSettingsBusyTimeout(t *testing.T) {
 func TestMachineOwnershipMigrationRetiresLegacyIdentities(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
+	_, raw := migrationDB(t, 4)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ms, err := migrations()
-	must(err)
-	for _, m := range ms[:4] {
-		_, err = raw.ExecContext(ctx, m.sql)
-		must(err)
-	}
-	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
- INSERT INTO schema_migrations VALUES (1,1),(2,1),(3,1),(4,1);
+	_, err := raw.ExecContext(ctx, `
  INSERT INTO users(id,name,created_at) VALUES ('legacy','admin',1);
  INSERT INTO users(id,name,created_at,email,role) VALUES ('web','web',1,'web@example.com','user');
  INSERT INTO devices(id,user_id,name,machine_id,created_at) VALUES
@@ -397,11 +398,12 @@ func TestMachineOwnershipMigrationRetiresLegacyIdentities(t *testing.T) {
 			credentials = append(credentials, credential{kind, owner, token})
 		}
 	}
-	must(raw.Close())
-	st, err := Open(ctx, path, Options{})
+	db, err := migrateThrough(ctx, raw, 9)
 	must(err)
-	defer st.Close()
-	u, err := st.GetUser(ctx, "legacy")
+	st := retirementStore{DB: db}
+	var u store.User
+	err = raw.QueryRowContext(ctx, `SELECT email, role, name FROM users WHERE id = 'legacy'`).
+		Scan(nullStr{&u.Email}, nullStr{(*string)(&u.Role)}, &u.Name)
 	if err != nil || u.Email != "" || u.Role != "" || u.Name != "admin" {
 		t.Fatalf("legacy user: %+v %v", u, err)
 	}
@@ -433,23 +435,34 @@ func TestMachineOwnershipMigrationRetiresLegacyIdentities(t *testing.T) {
 	if len(tokens) != 2 || tokens[0] != "used" || tokens[1] != "web" {
 		t.Fatalf("remaining token rows = %v", tokens)
 	}
-	if _, err = st.GetSuperUser(ctx); !errors.Is(err, store.ErrNotFound) {
+	var super string
+	if err = raw.QueryRowContext(ctx, `SELECT id FROM users WHERE role = 'super'`).Scan(&super); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("unexpected super user: %v", err)
 	}
 }
 
+// retirementStore supplies the identity fields used by authentication
+// from the version 9 schema. Credential lookup and authentication run
+// through their production implementations.
+type retirementStore struct{ *DB }
+
+func (s retirementStore) GetIdentity(ctx context.Context, kind store.PrincipalKind, id string) (store.Identity, error) {
+	table, err := identityTable(kind)
+	if err != nil {
+		return store.Identity{}, err
+	}
+	out := store.Identity{Kind: kind, ID: id}
+	err = s.q.QueryRow(ctx, `SELECT user_id, name, machine_id, deleted_at FROM `+table+` WHERE id = ?`, id).
+		Scan(&out.UserID, &out.Name, &out.MachineID, nullInt{&out.DeletedAt})
+	return out, mapErr(err)
+}
+
 // migrateWithIdentities applies the migrations before the identity name
 // keys, inserts the given devices (id, name, deleted_at or 0) of user u,
-// and opens the store, which applies the rest.
-func migrateWithIdentities(t *testing.T, devices [][3]any) (*DB, error) {
+// and applies the name key migration on that database.
+func migrateWithIdentities(t *testing.T, devices [][3]any) (*sql.DB, error) {
 	t.Helper()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), dbName)
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
 	ms, err := migrations()
 	if err != nil {
 		t.Fatal(err)
@@ -458,17 +471,7 @@ func migrateWithIdentities(t *testing.T, devices [][3]any) (*DB, error) {
 	if !strings.Contains(ms[before].name, "identity_name_keys") {
 		t.Fatalf("migration %d is %s", before+1, ms[before].name)
 	}
-	if _, err := raw.ExecContext(ctx, `PRAGMA foreign_keys = ON; CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range ms[:before] {
-		if _, err := raw.ExecContext(ctx, m.sql); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version); err != nil {
-			t.Fatal(err)
-		}
-	}
+	_, raw := migrationDB(t, before)
 	if _, err := raw.ExecContext(ctx, `INSERT INTO users(id,name,created_at) VALUES('u','user',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -478,10 +481,8 @@ func migrateWithIdentities(t *testing.T, devices [][3]any) (*DB, error) {
 			t.Fatal(err)
 		}
 	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return Open(ctx, path, Options{})
+	_, err = migrateThrough(ctx, raw, before+1)
+	return raw, err
 }
 
 // The name key migration fills name_key for existing rows, deleted ones
@@ -489,17 +490,18 @@ func migrateWithIdentities(t *testing.T, devices [][3]any) (*DB, error) {
 func TestIdentityNameKeyMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	d, err := migrateWithIdentities(t, [][3]any{{"live", "Desk-1", 0}, {"gone", "desk-1", 5}})
+	raw, err := migrateWithIdentities(t, [][3]any{{"live", "Desk-1", 0}, {"gone", "desk-1", 5}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
-	got, err := d.GetIdentityByName(ctx, store.KindDevice, "u", "DESK-1")
+	var got store.Identity
+	err = raw.QueryRowContext(ctx, `SELECT id, name FROM devices WHERE user_id = 'u' AND name_key = ? AND deleted_at IS NULL`,
+		store.IdentityNameKey("DESK-1")).Scan(&got.ID, &got.Name)
 	if err != nil || got.ID != "live" || got.Name != "Desk-1" {
 		t.Fatalf("lookup after migration: %+v, %v", got, err)
 	}
 	var keys []string
-	rows, err := d.sqldb.QueryContext(ctx, `SELECT name_key FROM devices ORDER BY id`)
+	rows, err := raw.QueryContext(ctx, `SELECT name_key FROM devices ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +518,8 @@ func TestIdentityNameKeyMigration(t *testing.T) {
 	if !slices.Equal(keys, []string{"desk-1", "desk-1"}) {
 		t.Fatalf("name keys = %q", keys)
 	}
-	if err := d.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "new", UserID: "u", Name: "DESK-1", MachineID: "m", CreatedAt: 9}); !errors.Is(err, store.ErrExists) {
+	if _, err := raw.ExecContext(ctx, `INSERT INTO devices(id,user_id,name,machine_id,created_at,name_key)
+		VALUES('new','u','DESK-1','m',9,?)`, store.IdentityNameKey("DESK-1")); !errors.Is(mapErr(err), store.ErrExists) {
 		t.Fatalf("name differing in case only: %v", err)
 	}
 	// The triggers keep the key equal to lower(name) for writers that
@@ -528,7 +531,7 @@ func TestIdentityNameKeyMigration(t *testing.T) {
 		`UPDATE devices SET name = 'Renamed' WHERE id = 'live'`,
 		`UPDATE devices SET name_key = 'x' WHERE id = 'gone'`,
 	} {
-		if _, err := d.sqldb.ExecContext(ctx, stmt); err == nil || !strings.Contains(err.Error(), "name_key must be lower(name)") {
+		if _, err := raw.ExecContext(ctx, stmt); err == nil || !strings.Contains(err.Error(), "name_key must be lower(name)") {
 			t.Errorf("%s: %v", stmt, err)
 		}
 	}
@@ -539,9 +542,8 @@ func TestIdentityNameKeyMigration(t *testing.T) {
 // leaves the schema as it was.
 func TestIdentityNameKeyMigrationRefusesCollisions(t *testing.T) {
 	t.Parallel()
-	d, err := migrateWithIdentities(t, [][3]any{{"a", "Box", 0}, {"b", "box", 0}, {"c", "BOX", 7}, {"d", "other", 0}})
+	_, err := migrateWithIdentities(t, [][3]any{{"a", "Box", 0}, {"b", "box", 0}, {"c", "BOX", 7}, {"d", "other", 0}})
 	if err == nil {
-		d.Close()
 		t.Fatal("migration accepted two live names differing only in case")
 	}
 	// The error names the migration, the colliding live names and their

@@ -178,8 +178,14 @@ func testLedgerStagedReplacement(t *testing.T, b Backend) {
 	oldPage, _, err := s.ListLedgerHistory(ctx, projectID, 0, "", 10)
 	must(t, err)
 
-	// Far more rows than one bounded transaction holds.
-	newEntries, newVersions := ledgerAdditions(second, store.MaxLedgerDecisions)
+	// Stage several transactions before pausing. This tests visibility
+	// after a committed batch and the final head check independently.
+	numbers := store.MaxLedgerDecisions
+	if b.LargeFixtures != nil && b.LargeFixtures.LedgerReplacementRows > 0 {
+		numbers = b.LargeFixtures.LedgerReplacementRows
+	}
+	newEntries, newVersions := ledgerAdditions(second, numbers)
+	last := uint32(numbers - 1)
 	halfway, resume := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
@@ -202,12 +208,14 @@ func testLedgerStagedReplacement(t *testing.T, b Backend) {
 			return err
 		}
 		mustEqual(t, "index during a replacement", index, old)
-		page, _, err := s.ListLedgerHistory(ctx, projectID, store.MaxLedgerDecisions-1, "", 10)
-		if err != nil {
-			return err
+		for _, number := range []uint32{uint32(numbers/2 - 2), last} {
+			page, _, err := s.ListLedgerHistory(ctx, projectID, number, "", 10)
+			if err != nil {
+				return err
+			}
+			mustEqual(t, "staged versions are invisible", len(page), 0)
 		}
-		mustEqual(t, "staged versions are invisible", len(page), 0)
-		page, _, err = s.ListLedgerHistory(ctx, projectID, 0, "", 10)
+		page, _, err := s.ListLedgerHistory(ctx, projectID, 0, "", 10)
 		mustEqual(t, "history during a replacement", page, oldPage)
 		return err
 	}))
@@ -240,8 +248,8 @@ func testLedgerStagedReplacement(t *testing.T, b Backend) {
 	must(t, s.ReplaceLedgerIndex(ctx, projectID, first, second, false, newEntries, slicesSeq(newVersions)))
 	index, err = s.GetLedgerIndex(ctx, projectID)
 	must(t, err)
-	mustEqual(t, "replacement after a failure", index, store.LedgerIndex{Head: second, NextNumber: store.MaxLedgerDecisions, Entries: sortedLedgerEntries(newEntries)})
-	for _, number := range []uint32{0, store.MaxLedgerDecisions - 1} {
+	mustEqual(t, "replacement after a failure", index, store.LedgerIndex{Head: second, NextNumber: uint32(numbers), Entries: sortedLedgerEntries(newEntries)})
+	for _, number := range []uint32{0, last} {
 		page, more, err := s.ListLedgerHistory(ctx, projectID, number, "", 10)
 		must(t, err)
 		mustEqual(t, "one version each", page, []store.LedgerVersion{newVersions[number]})
@@ -280,10 +288,11 @@ func testLedgerStagedReplacement(t *testing.T, b Backend) {
 	mustEqual(t, "advanced history", page, []store.LedgerVersion{advanced, newVersions[0]})
 
 	// A suffix is bounded like the versions of one commit.
+	_, suffixVersions := ledgerAdditions(second, store.MaxLedgerDecisions)
 	mustIs(t, s.ReplaceLedgerIndex(ctx, projectID, third, first, true, nil, func(yield func(store.LedgerVersion, error) bool) {
 		for i := range store.MaxLedgerDecisions + 1 {
-			v := newVersions[i%len(newVersions)]
-			v.Commit, v.Position, v.Added, v.ContentChanged = first, int64(2+i/len(newVersions)), false, true
+			v := suffixVersions[i%len(suffixVersions)]
+			v.Commit, v.Position, v.Added, v.ContentChanged = first, int64(2+i/len(suffixVersions)), false, true
 			if !yield(v, nil) {
 				return
 			}
