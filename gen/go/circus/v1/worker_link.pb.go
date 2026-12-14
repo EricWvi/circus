@@ -13306,17 +13306,15 @@ func (*IssueRequest_Brief) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{41, 8}
 }
 
-// One hit per matching issue. Search title, body and comments for a
-// case-insensitive literal substring (Unicode default case folding before
-// SQL LIKE; escape %, _ and the escape character). Matches in the title
-// come first, then updated_at_unix_ms descending and number descending.
-// The result contains at most 50 hits.
+// Match any literal keyword in the title, body or ordinary comments
+// using Unicode default case folding. Whitespace, %, _ and backslash
+// are literal. Embedded NUL does not terminate the search.
 type IssueRequest_Search struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Valid UTF-8, 1 to 256 bytes. Whitespace is part of the query.
-	Query string `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
 	// False searches open issues only.
 	IncludeClosed bool `protobuf:"varint,2,opt,name=include_closed,json=includeClosed,proto3" json:"include_closed,omitempty"`
+	// One to eight distinct strings, each valid UTF-8 of 1 to 256 bytes.
+	Queries       []string `protobuf:"bytes,3,rep,name=queries,proto3" json:"queries,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13351,18 +13349,18 @@ func (*IssueRequest_Search) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{41, 9}
 }
 
-func (x *IssueRequest_Search) GetQuery() string {
-	if x != nil {
-		return x.Query
-	}
-	return ""
-}
-
 func (x *IssueRequest_Search) GetIncludeClosed() bool {
 	if x != nil {
 		return x.IncludeClosed
 	}
 	return false
+}
+
+func (x *IssueRequest_Search) GetQueries() []string {
+	if x != nil {
+		return x.Queries
+	}
+	return nil
 }
 
 // Update, Close or Reopen succeeded.
@@ -13990,6 +13988,8 @@ func (x *IssueReply_BriefResult) GetOmittedUnownedIssues() uint32 {
 	return 0
 }
 
+// Up to 50 issues, ordered by matched keyword count, any title match,
+// updated_at_unix_ms and issue number, all descending.
 type IssueReply_SearchResult struct {
 	state         protoimpl.MessageState         `protogen:"open.v1"`
 	Hits          []*IssueReply_SearchResult_Hit `protobuf:"bytes,1,rep,name=hits,proto3" json:"hits,omitempty"`
@@ -14357,9 +14357,11 @@ type IssueReply_SearchResult_Hit struct {
 	Title  string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	Open   bool                   `protobuf:"varint,3,opt,name=open,proto3" json:"open,omitempty"`
 	// Original text from the title, else body, else earliest matching
-	// comment. Start at the first match and keep up to 256 bytes ending
-	// at a UTF-8 boundary.
-	Snippet       string `protobuf:"bytes,4,opt,name=snippet,proto3" json:"snippet,omitempty"`
+	// comment. Start at the earliest match of any keyword and keep
+	// up to 256 bytes ending at a UTF-8 boundary.
+	Snippet string `protobuf:"bytes,4,opt,name=snippet,proto3" json:"snippet,omitempty"`
+	// Matched keywords in request order.
+	Matched       []string `protobuf:"bytes,5,rep,name=matched,proto3" json:"matched,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14420,6 +14422,13 @@ func (x *IssueReply_SearchResult_Hit) GetSnippet() string {
 		return x.Snippet
 	}
 	return ""
+}
+
+func (x *IssueReply_SearchResult_Hit) GetMatched() []string {
+	if x != nil {
+		return x.Matched
+	}
+	return nil
 }
 
 var File_circus_v1_worker_link_proto protoreflect.FileDescriptor
@@ -15284,7 +15293,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\awindows\x18\x05 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x12\x1c\n" +
 	"\texhausted\x18\x06 \x01(\bR\texhausted\x12)\n" +
 	"\x11resets_at_unix_ms\x18\a \x01(\x03R\x0eresetsAtUnixMsB\b\n" +
-	"\x06resultJ\x04\b\f\x10\rR\tproviders\"\xbf\x0f\n" +
+	"\x06resultJ\x04\b\f\x10\rR\tproviders\"\xd0\x0f\n" +
 	"\fIssueRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -15362,11 +15371,11 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageTokenB\t\n" +
 	"\a_number\x1a\a\n" +
-	"\x05Brief\x1aE\n" +
-	"\x06Search\x12\x14\n" +
-	"\x05query\x18\x01 \x01(\tR\x05query\x12%\n" +
-	"\x0einclude_closed\x18\x02 \x01(\bR\rincludeClosedB\x04\n" +
-	"\x02op\"\x9e\x1c\n" +
+	"\x05Brief\x1aV\n" +
+	"\x06Search\x12%\n" +
+	"\x0einclude_closed\x18\x02 \x01(\bR\rincludeClosed\x12\x18\n" +
+	"\aqueries\x18\x03 \x03(\tR\aqueriesJ\x04\b\x01\x10\x02R\x05queryB\x04\n" +
+	"\x02op\"\xb8\x1c\n" +
 	"\n" +
 	"IssueReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.IssueReply.OkH\x00R\x02ok\x128\n" +
@@ -15464,14 +15473,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\fparticipants\x18\t \x03(\v2!.circus.v1.IssueReply.ParticipantR\fparticipants\x12*\n" +
 	"\x11new_comment_count\x18\n" +
 	" \x01(\rR\x0fnewCommentCount\x12K\n" +
-	"\x0enewest_comment\x18\v \x01(\v2$.circus.v1.IssueReply.CommentPreviewR\rnewestComment\x1a\xad\x01\n" +
+	"\x0enewest_comment\x18\v \x01(\v2$.circus.v1.IssueReply.CommentPreviewR\rnewestComment\x1a\xc7\x01\n" +
 	"\fSearchResult\x12:\n" +
-	"\x04hits\x18\x01 \x03(\v2&.circus.v1.IssueReply.SearchResult.HitR\x04hits\x1aa\n" +
+	"\x04hits\x18\x01 \x03(\v2&.circus.v1.IssueReply.SearchResult.HitR\x04hits\x1a{\n" +
 	"\x03Hit\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04open\x18\x03 \x01(\bR\x04open\x12\x18\n" +
-	"\asnippet\x18\x04 \x01(\tR\asnippet\x1a<\n" +
+	"\asnippet\x18\x04 \x01(\tR\asnippet\x12\x18\n" +
+	"\amatched\x18\x05 \x03(\tR\amatched\x1a<\n" +
 	"\aWritten\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +

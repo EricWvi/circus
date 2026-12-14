@@ -142,6 +142,7 @@ type IssueBriefEntry struct {
 
 type IssueSearchHit struct {
 	IssueRef
+	Matched []string
 	Snippet string
 }
 
@@ -163,7 +164,7 @@ type IssueOps interface {
 	// when visit stops the traversal. An error from visit aborts the advance.
 	VisitIssueBrief(ctx context.Context, project, authorID string, visit func(IssueBriefEntry, int) (bool, error)) error
 	ListIssueBriefUnowned(ctx context.Context, project, owner string) (issues []IssueRef, totalUnowned, totalOwned int, err error)
-	SearchIssues(ctx context.Context, project, query string, includeClosed bool) ([]IssueSearchHit, error)
+	SearchIssues(ctx context.Context, project string, queries []string, includeClosed bool) ([]IssueSearchHit, error)
 }
 
 func CheckIssueTitle(s string) error {

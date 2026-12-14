@@ -170,7 +170,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 }
 func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget) error {
 	var usageWindows, usageEfforts, modelEfforts, modelTiers int
-	var issueComments, issueDependencies, issueParticipants int
+	var issueComments, issueDependencies, issueParticipants, issueKeywords int
 	var teamAgents, teamIssues int
 	b.nodes++
 	if depth >= 32 || b.nodes > MaxDecodeNodes {
@@ -278,6 +278,8 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 						count = &issueDependencies
 					case "circus.v1.IssueReply.BriefResult.Entry.participants":
 						count = &issueParticipants
+					case "circus.v1.IssueReply.SearchResult.Hit.matched":
+						count = &issueKeywords
 					case "circus.v1.AgentReply.Usage.Entry.windows":
 						count = &usageWindows
 					case "circus.v1.AgentReply.Usage.Entry.efforts":

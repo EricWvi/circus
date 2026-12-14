@@ -434,12 +434,13 @@ worker 链路的关闭和撤销会中止连接。
 | `ListDirectoryResult.entries` 元素 | 1000（`MaxDirectoryEntries`） |
 | `ScanNativeMemoryResult.Scan.files`、`ScanNativeMemoryResult.Scan.skipped` | 各 200，应用层合计 200 |
 | `LibraryTransferRequest.DeclareFiles.files` | 1000 |
-| `IssueRequest.Create.depends_on`、`IssueRequest.Update.add_depends_on`、`IssueRequest.Update.remove_depends_on`、`IssueRequest.Comments.comment_ids` | 各 65534，受信封字段预算约束。issue 处理器执行更小的操作限制并返回拒绝。 |
+| `IssueRequest.Create.depends_on`、`IssueRequest.Update.add_depends_on`、`IssueRequest.Update.remove_depends_on`、`IssueRequest.Comments.comment_ids`、`IssueRequest.Search.queries` | 各 65534，受信封字段预算约束。issue 处理器执行更小的操作限制并返回拒绝。 |
 | `Issue.depends_on`、`IssueReply.ReadResult.dependencies`、`IssueReply.BriefResult.Entry.open_dependencies` | 每个 issue 各 64 |
 | `IssueReply.ReadResult.children` | 1000 |
 | `IssueReply.ReadResult.participants` | 8189，受信封节点预算约束 |
 | `IssueReply.ReadResult.comments`、`IssueReply.UpdatesResult.Entry.comments` | 每个 issue 各 8188，受信封节点预算约束 |
 | `IssueReply.CommentsResult.comments`、`IssueReply.SearchResult.hits` | 各 50 |
+| `IssueReply.SearchResult.Hit.matched` | 每条结果 8 个 |
 | `IssueReply.UpdatesResult.issues`、`IssueReply.BriefResult.issues` | 各 8189，受信封节点预算约束 |
 | `IssueReply.BriefResult.Entry.participants` | 每个条目 8188，受信封节点预算约束 |
 | `AgentReply.Agents.agents` | 1000 |

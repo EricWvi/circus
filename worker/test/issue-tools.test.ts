@@ -80,7 +80,7 @@ test("maps all issue tools and preserves optional field presence and comment ID 
   expect((await call("updates", { issue })).content).toEqual(content("No issue updates."));
   expect((await call("updates", { page_token: "opaque" })).isError).toBeUndefined();
   expect((await call("brief")).content).toEqual(content("You own no open issues."));
-  expect((await call("search", { query: " queue%_ ", include_closed: true })).content).toEqual(content("No matching issues."));
+  expect((await call("search", { queries: [" queue%_ ", "a\0b"], include_closed: true })).content).toEqual(content("No matching issues."));
   expect(requests).toMatchObject([
     { case: "create", value: { ...draft, body: "", type: 2, priority: 2, parentNumber: 10n, dependsOn: [8n, 9n] } },
     { case: "update", value: { number: 12n } },
@@ -94,7 +94,7 @@ test("maps all issue tools and preserves optional field presence and comment ID 
     { case: "updates", value: { number: 12n, pageToken: "" } },
     { case: "updates", value: { pageToken: "opaque" } },
     { case: "brief" },
-    { case: "search", value: { query: " queue%_ ", includeClosed: true } },
+    { case: "search", value: { queries: [" queue%_ ", "a\0b"], includeClosed: true } },
   ]);
   for (const field of ["title", "body", "type", "priority", "parentNumber", "owner"]) {
     expect(requests[1].value).not.toHaveProperty(field);
@@ -206,7 +206,13 @@ test("rejects invalid input locally with actionable messages", async (t) => {
     ["comments", { issue, comment_ids: Array(51).fill("comment2") }, /50/],
     ["comments", { issue, comment_ids: ["comment2", "comment2"] }, /distinct comment IDs/],
     ["updates", { issue, page_token: "opaque" }, /without an issue number/],
-    ["search", { query: "测".repeat(86) }, /256 bytes/],
+    ["search", { query: "old" }, /queries/],
+    ["search", { queries: [] }, /1/],
+    ["search", { queries: Array.from({ length: 9 }, (_, i) => String(i)) }, /8/],
+    ["search", { queries: ["x", "x"] }, /distinct keywords/],
+    ["search", { queries: ["ok", ""] }, /256 bytes/],
+    ["search", { queries: ["\ud800"] }, /UTF-8/],
+    ["search", { queries: ["测".repeat(86)] }, /256 bytes/],
   ];
   for (const [name, args, message] of invalid) {
     expect(await call(name, args), name).toMatchObject({ isError: true, content: content(expect.stringMatching(message)) });
@@ -237,7 +243,7 @@ test("renders issue details, full comments, grouped updates, the brief tree, and
       { parentNumber: 14n, number: 15n, title: "Grandchild", type: 3, priority: 4 },
       { number: 18n, title: "Another root", type: 1, priority: 1 },
     ], omittedIssues: 2, unownedIssues: [{ number: 19n, title: "Unassigned" }], omittedUnownedIssues: 4 } },
-    { case: "search", value: { hits: [{ ...closedChild, snippet: "queue\npatch" }, { ...dependency, snippet: "queue" }] } },
+    { case: "search", value: { hits: [{ ...closedChild, matched: ["queue", "retry\nfailed", "try\u2028again"], snippet: "queue\npatch" }, { ...dependency, matched: ["queue"], snippet: "queue" }] } },
   ]);
   expect((await call("read", { issue })).content).toEqual(content([
     "# #12 Fix the queue", "bug/p1 · open · author: main · owner: peer",
@@ -260,8 +266,8 @@ test("renders issue details, full comments, grouped updates, the brief tree, and
     "", "2 issues omitted. Use issue_search or issue_read for the rest.",
     "", "## Issues without an active owner", "", "- #19 Unassigned", "", "4 issues without an active owner omitted.",
   ].join("\n")));
-  expect((await call("search", { query: "queue" })).content)
-    .toEqual(content("- #13 Patch (closed) — queue patch\n- #8 Dependency (open) — queue"));
+  expect((await call("search", { queries: ["queue", "retry\nfailed", "try\u2028again"] })).content)
+    .toEqual(content("- #13 Patch (closed) — matched: \"queue\", \"retry\\nfailed\", \"try\\u2028again\" — queue patch\n- #8 Dependency (open) — matched: \"queue\" — queue"));
 });
 
 test("issue_read and issue_updates render ownership changes in order with ordinary comments", async (t) => {

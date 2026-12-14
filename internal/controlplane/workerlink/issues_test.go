@@ -57,8 +57,8 @@ func issueUpdate(patch *pb.IssueRequest_Update) *pb.IssueRequest {
 	return &pb.IssueRequest{Op: &pb.IssueRequest_Update_{Update: patch}}
 }
 
-func issueSearch(query string) *pb.IssueRequest {
-	return &pb.IssueRequest{Op: &pb.IssueRequest_Search_{Search: &pb.IssueRequest_Search{Query: query}}}
+func issueSearch(queries ...string) *pb.IssueRequest {
+	return &pb.IssueRequest{Op: &pb.IssueRequest_Search_{Search: &pb.IssueRequest_Search{Queries: queries}}}
 }
 
 func issueClose(number uint64) *pb.IssueRequest {
@@ -134,6 +134,7 @@ func TestIssueOperationsThroughWorkerLink(t *testing.T) {
 	issueCode(t, main(issueUpdates(nil)), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "use issue_brief")
 	issueCode(t, main(issueRead(0)), pb.IssueReply_Rejected_CODE_INVALID, "number")
 	issueCode(t, main(issueRead(^uint64(0))), pb.IssueReply_Rejected_CODE_NOT_FOUND, "issue #")
+	issueCode(t, main(issueSearch("a", "b", "c", "d", "e", "f", "g", "h", "i")), pb.IssueReply_Rejected_CODE_INVALID, "1 to 8")
 	issueCode(t, main(issueSearch("")), pb.IssueReply_Rejected_CODE_INVALID, "query")
 	issueCode(t, main(issueComment(1, "")), pb.IssueReply_Rejected_CODE_INVALID, "body")
 	issueCode(t, main(issueCreate("invalid\u2028title", "", 0)), pb.IssueReply_Rejected_CODE_INVALID, "title")
@@ -203,8 +204,8 @@ func TestIssueOperationsThroughWorkerLink(t *testing.T) {
 	issueCode(t, main(issueComments(1, "abcdefgh", id)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "abcdefgh")
 	issueCode(t, main(issueComments(1, id, id)), pb.IssueReply_Rejected_CODE_INVALID, "distinct")
 	issueCode(t, main(issueComments(1, make([]string, 51)...)), pb.IssueReply_Rejected_CODE_INVALID, "1 to 50")
-	hits := child(issueSearch("STRASSE")).GetSearch().GetHits()
-	if len(hits) != 1 || hits[0].GetSnippet() != "Straße" {
+	hits := child(issueSearch("SSE", "absent", "STRASSE")).GetSearch().GetHits()
+	if len(hits) != 1 || hits[0].GetSnippet() != "Straße" || !slices.Equal(hits[0].GetMatched(), []string{"SSE", "STRASSE"}) {
 		t.Fatalf("Search = %v", hits)
 	}
 	faulty.FailWrite(2, store.ErrBusy) // fail the commit after the Brief mark write

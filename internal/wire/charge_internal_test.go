@@ -224,6 +224,7 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.IssueRequest.Update.add_depends_on":             65534,
 		"circus.v1.IssueRequest.Update.remove_depends_on":          65534,
 		"circus.v1.IssueRequest.Comments.comment_ids":              65534,
+		"circus.v1.IssueRequest.Search.queries":                    65534,
 		"circus.v1.Issue.depends_on":                               64,
 		"circus.v1.IssueReply.ReadResult.children":                 1000,
 		"circus.v1.IssueReply.ReadResult.dependencies":             64,
@@ -236,6 +237,7 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.IssueReply.BriefResult.Entry.open_dependencies": 64,
 		"circus.v1.IssueReply.BriefResult.Entry.participants":      8188,
 		"circus.v1.IssueReply.SearchResult.hits":                   50,
+		"circus.v1.IssueReply.SearchResult.Hit.matched":            8,
 	}
 	got := map[protoreflect.FullName]int{}
 	for _, r := range repeatedLimits {
@@ -271,5 +273,34 @@ func TestBriefRelationLimitsApplyToEachEntry(t *testing.T) {
 	}
 	if _, err = Charge(m, DefaultMaxMessageBytes); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSearchKeywordLimitAppliesToEachHit(t *testing.T) {
+	hit := &circusv1.IssueReply_SearchResult_Hit{Matched: []string{"a", "b", "c", "d", "e", "f", "g", "h"}}
+	result := &circusv1.IssueReply_SearchResult{Hits: []*circusv1.IssueReply_SearchResult_Hit{hit, proto.CloneOf(hit)}}
+	m := &circusv1.WorkerDownlink{RequestId: 1, Payload: &circusv1.WorkerDownlink_IssueReply{
+		IssueReply: &circusv1.IssueReply{Result: &circusv1.IssueReply_Search{Search: result}},
+	}}
+	raw, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Decode(WorkerDownlink, raw, DefaultMaxMessageBytes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Charge(m, DefaultMaxMessageBytes); err != nil {
+		t.Fatal(err)
+	}
+
+	result.Hits = result.Hits[:1]
+	hit.Matched = append(hit.Matched, "i")
+	raw, err = proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(WorkerDownlink, raw, DefaultMaxMessageBytes); err == nil ||
+		!strings.Contains(err.Error(), "repeated field limit: circus.v1.IssueReply.SearchResult.Hit.matched") {
+		t.Fatalf("Decode error = %v, want matched keyword limit", err)
 	}
 }

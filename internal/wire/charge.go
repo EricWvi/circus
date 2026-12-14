@@ -90,6 +90,7 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.IssueRequest.Update.add_depends_on", MaxDecodeFields - 2},
 	{"circus.v1.IssueRequest.Update.remove_depends_on", MaxDecodeFields - 2},
 	{"circus.v1.IssueRequest.Comments.comment_ids", MaxDecodeFields - 2},
+	{"circus.v1.IssueRequest.Search.queries", MaxDecodeFields - 2},
 	{"circus.v1.Issue.depends_on", 64},
 	{"circus.v1.IssueReply.ReadResult.children", 1000},
 	{"circus.v1.IssueReply.ReadResult.dependencies", 64},
@@ -105,6 +106,7 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.IssueReply.BriefResult.Entry.open_dependencies", 64},
 	{"circus.v1.IssueReply.BriefResult.Entry.participants", MaxDecodeNodes - 4},
 	{"circus.v1.IssueReply.SearchResult.hits", 50},
+	{"circus.v1.IssueReply.SearchResult.Hit.matched", 8},
 	{"circus.v1.RebaseLedgerRequest.known", MaxLedgerSnapshotFiles},
 }
 

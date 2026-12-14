@@ -10,6 +10,7 @@ import (
 )
 
 func testIssues(t *testing.T, b Backend) {
+	t.Run("Search", func(t *testing.T) { testIssueSearch(t, b) })
 	s, _ := open(t, b)
 	f := seed(t, s)
 	ctx := t.Context()
@@ -111,15 +112,40 @@ func testIssues(t *testing.T, b Backend) {
 		{"\x00ÜNI", "\x00Ünicode"},
 		{"ÜNI", "Ünicode"},
 	} {
-		hits, err := s.SearchIssues(ctx, project, tc.query, false)
+		hits, err := s.SearchIssues(ctx, project, []string{tc.query}, false)
 		must(t, err)
 		if len(hits) != 1 || hits[0].Number != root || hits[0].Snippet != tc.snippet {
 			t.Fatalf("search %q = %+v", tc.query, hits)
 		}
 	}
-	hits, err := s.SearchIssues(ctx, project, "_x%", true)
+	hits, err := s.SearchIssues(ctx, project, []string{"_x%"}, true)
 	must(t, err)
 	mustEqual(t, "LIKE wildcards are literal", len(hits), 0)
+
+	for _, queries := range [][]string{
+		nil, {"1", "2", "3", "4", "5", "6", "7", "8", "9"}, {"ok", ""}, {"a", "a"},
+		{"Auth", "auth"}, {"Straße", "STRASSE"}, {"ok", "\xff"}, {strings.Repeat("é", 128) + "x"},
+	} {
+		_, err := s.SearchIssues(ctx, project, queries, false)
+		mustIs(t, err, store.ErrInvalid)
+	}
+	queries := []string{"ÜNI", "late", "joining", "before joining", "missing", " before", "\x00Ü", strings.Repeat("é", 128)}
+	hits, err = s.SearchIssues(ctx, project, queries, false)
+	must(t, err)
+	mustEqual(t, "earliest matching comment and position", hits[0].Snippet, "before joining")
+	mustEqual(t, "comment keywords", hits[0].Matched, []string{"ÜNI", "late", "joining", "before joining", "\x00Ü"})
+	hits, err = s.SearchIssues(ctx, project, []string{"BODY", "root", "STRASSE", "_%\\", "joining", "root "}, false)
+	must(t, err)
+	mustEqual(t, "earliest title match", hits[0].Snippet, "Straße _%\\ root")
+	mustEqual(t, "keywords across fields", hits[0].Matched, []string{"BODY", "root", "STRASSE", "_%\\", "joining"})
+	hits, err = s.SearchIssues(ctx, project, []string{"child", "finished"}, false)
+	must(t, err)
+	mustEqual(t, "open only", len(hits), 1)
+	mustEqual(t, "open child", hits[0].Number, grandchild)
+	hits, err = s.SearchIssues(ctx, project, []string{"child", "finished"}, true)
+	must(t, err)
+	mustEqual(t, "include closed", len(hits), 2)
+	mustEqual(t, "closed child first", hits[0].Number, child)
 
 	brief := func(stop bool) []store.IssueBriefEntry {
 		t.Helper()
@@ -252,4 +278,65 @@ func testIssueLimits(t *testing.T, b Backend) {
 		mustIs(t, errOf(tx.CreateIssue(ctx, i)), store.ErrLimit)
 		return nil
 	}))
+}
+
+func testIssueSearch(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	main := getSession(t, s, "main")
+	project := main.ProjectID
+	add := func(title, body string, at int64) uint64 {
+		t.Helper()
+		n, err := s.CreateIssue(ctx, store.Issue{ProjectID: project, Title: title, Body: body,
+			Type: 1, Priority: 2, AuthorID: main.ID, AuthorName: main.Name, CreatedAt: at})
+		must(t, err)
+		return n
+	}
+	both := add("First", "prefix beta alpha beta", t0)
+	_, err := s.AddIssueComment(ctx, project, both, main, "alpha", t0)
+	must(t, err)
+	title := add("Alpha", "alpha", t0)
+	newer := add("Second", "beta", t0+2)
+	older := add("Third", "alpha", t0+1)
+	last := add("Fourth", "beta", t0+1)
+	hits, err := s.SearchIssues(ctx, project, []string{"alpha", "BETA"}, false)
+	must(t, err)
+	var numbers []uint64
+	for _, hit := range hits {
+		numbers = append(numbers, hit.Number)
+	}
+	mustEqual(t, "count, title, recency, number", numbers, []uint64{both, title, newer, last, older})
+	mustEqual(t, "request order", hits[0].Matched, []string{"alpha", "BETA"})
+	mustEqual(t, "first body match", hits[0].Snippet, "beta alpha beta")
+	mustEqual(t, "one match per keyword", hits[1].Matched, []string{"alpha"})
+
+	prefix := "beta" + strings.Repeat("x", 251)
+	var newest uint64
+	for range store.MaxIssueSearchHits {
+		newest = add("More", prefix+"é", t0+3)
+	}
+	hits, err = s.SearchIssues(ctx, project, []string{"alpha", "beta"}, false)
+	must(t, err)
+	mustEqual(t, "hit limit", len(hits), store.MaxIssueSearchHits)
+	mustEqual(t, "rank before limiting", hits[0].Number, both)
+	mustEqual(t, "newest body hit", hits[2].Number, newest)
+	mustEqual(t, "UTF-8 snippet boundary", hits[2].Snippet, prefix)
+
+	longKeyword := strings.Repeat("é", 128)
+	root := add("root", "", t0)
+	hits, err = s.SearchIssues(ctx, project, []string{"root", "r_ot", "r%t"}, false)
+	must(t, err)
+	mustEqual(t, "literal root hits", len(hits), 1)
+	mustEqual(t, "literal root issue", hits[0].Number, root)
+	mustEqual(t, "wildcards are literal even when another keyword matches", hits[0].Matched, []string{"root"})
+
+	longHit := add("Long keyword", longKeyword, t0)
+	queries := []string{"absent-1", "absent-2", "absent-3", "absent-4", "absent-5", "absent-6", "absent-7", longKeyword}
+	hits, err = s.SearchIssues(ctx, project, queries, false)
+	must(t, err)
+	mustEqual(t, "eighth keyword hits", len(hits), 1)
+	mustEqual(t, "eighth keyword issue", hits[0].Number, longHit)
+	mustEqual(t, "matched 256-byte keyword", hits[0].Matched, []string{longKeyword})
 }

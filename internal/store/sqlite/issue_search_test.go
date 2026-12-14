@@ -31,7 +31,7 @@ func TestIssueSearchSnippetAllocation(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	// The match starts at the second folded byte of ß, near the end of each body.
-	hits, err := db.SearchIssues(ctx, project, "sz", false)
+	hits, err := db.SearchIssues(ctx, project, []string{"sz"}, false)
 	runtime.ReadMemStats(&after)
 	if err != nil {
 		t.Fatal(err)

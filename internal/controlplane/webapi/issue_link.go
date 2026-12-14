@@ -250,10 +250,10 @@ func (s IssueLink) issueOperation(ctx context.Context, tx store.Ops, caller stor
 	case *pb.IssueRequest_Brief_:
 		return s.issueBrief(ctx, tx, caller, budget)
 	case *pb.IssueRequest_Search_:
-		hits, err := tx.SearchIssues(ctx, project, op.Search.GetQuery(), op.Search.GetIncludeClosed())
+		hits, err := tx.SearchIssues(ctx, project, op.Search.GetQueries(), op.Search.GetIncludeClosed())
 		out := &pb.IssueReply_SearchResult{}
 		for _, h := range hits {
-			out.Hits = append(out.Hits, &pb.IssueReply_SearchResult_Hit{Number: h.Number, Title: h.Title, Open: h.Open, Snippet: h.Snippet})
+			out.Hits = append(out.Hits, &pb.IssueReply_SearchResult_Hit{Number: h.Number, Title: h.Title, Open: h.Open, Snippet: h.Snippet, Matched: h.Matched})
 		}
 		return &pb.IssueReply{Result: &pb.IssueReply_Search{Search: out}}, err
 	default:

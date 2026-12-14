@@ -255,3 +255,16 @@ a main session with issue tools. An ineligible recipient causes
 `CODE_NOT_ALLOWED` and the reply says to choose a main session that has
 issue tools. The entire change is rejected, including changes to open
 descendants that would move with the issue.
+
+`IssueRequest.Search.queries` takes one to eight distinct UTF-8 strings of
+1 to 256 bytes each. Any literal substring match in the title, body or an
+ordinary comment counts after Unicode case folding. Whitespace, `%`, `_`,
+backslash and NUL are literal. Only open issues qualify by default.
+Set `include_closed` to include closed issues.
+
+`SearchResult` returns up to 50 issues. Each hit lists the original keywords
+in `matched` in request order. Results sort by keyword count, any title
+match, update time and issue number, all descending. The snippet uses the
+first matching source in order of title, body and comments from oldest to
+newest. It starts at the earliest match of any keyword in that source and
+keeps up to 256 bytes of original text ending at a UTF-8 boundary.

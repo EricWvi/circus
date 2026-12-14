@@ -59,8 +59,8 @@ func (o *faultyOps) VisitIssueBrief(ctx context.Context, project, ownerID string
 	return o.write(ctx, func(x store.Ops) error { return x.VisitIssueBrief(ctx, project, ownerID, visit) })
 }
 
-func (o *faultyOps) SearchIssues(ctx context.Context, project, query string, includeClosed bool) (v []store.IssueSearchHit, err error) {
-	err = o.read(ctx, func(x store.Ops) error { v, err = x.SearchIssues(ctx, project, query, includeClosed); return err })
+func (o *faultyOps) SearchIssues(ctx context.Context, project string, queries []string, includeClosed bool) (v []store.IssueSearchHit, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.SearchIssues(ctx, project, queries, includeClosed); return err })
 	return
 }
 

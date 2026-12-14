@@ -132,6 +132,31 @@ describe("protobuf limits", () => {
     expect(() => measureUplink(report(33), METADATA_BYTES)).toThrow("repeated field limit: ModelsReport.models");
   });
 
+  it.each([8, 9])("encodes a search with %i keywords for server validation", (count) => {
+    const queries = Array.from({ length: count }, (_, i) => String(i));
+    const request = create(WorkerUplinkSchema, {
+      requestId: 4n, payload: { case: "issue", value: {
+        sessionId: "s", epoch: 1n, op: { case: "search", value: { queries } },
+      } },
+    });
+    const bytes = encodeUplink(request, METADATA_BYTES);
+    expect(decodeEnvelope(WorkerUplinkSchema, bytes, METADATA_BYTES)).toEqual(request);
+  });
+
+  it("limits matched keywords independently for each issue", () => {
+    const decode = (count: number) => {
+      const hit = (size: number) => ({ matched: Array.from({ length: size }, (_, i) => String(i)) });
+      const message = create(WorkerDownlinkSchema, {
+        requestId: 4n, payload: { case: "issueReply", value: {
+          result: { case: "search", value: { hits: [hit(8), hit(count)] } },
+        } },
+      });
+      return decodeEnvelope(WorkerDownlinkSchema, toBinary(WorkerDownlinkSchema, message), METADATA_BYTES);
+    };
+    expect(() => decode(8)).not.toThrow();
+    expect(() => decode(9)).toThrow("repeated field limit: IssueReply.SearchResult.Hit.matched");
+  });
+
   it("counts each Team limit independently for its parent", () => {
     const agent = (issues: number) => ({ issueNumbers: Array.from({ length: issues }, (_, i) => BigInt(128 + i)) });
     const entry = (agents: number) => ({ busyAgents: Array.from({ length: agents }, () => agent(16)) });

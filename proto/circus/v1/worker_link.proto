@@ -2728,16 +2728,17 @@ message IssueRequest {
   // the mark and do not count as new comments.
   message Brief {}
 
-  // One hit per matching issue. Search title, body and comments for a
-  // case-insensitive literal substring (Unicode default case folding before
-  // SQL LIKE; escape %, _ and the escape character). Matches in the title
-  // come first, then updated_at_unix_ms descending and number descending.
-  // The result contains at most 50 hits.
+  // Match any literal keyword in the title, body or ordinary comments
+  // using Unicode default case folding. Whitespace, %, _ and backslash
+  // are literal. Embedded NUL does not terminate the search.
   message Search {
-    // Valid UTF-8, 1 to 256 bytes. Whitespace is part of the query.
-    string query = 1;
+    reserved 1;
+    reserved "query";
+
     // False searches open issues only.
     bool include_closed = 2;
+    // One to eight distinct strings, each valid UTF-8 of 1 to 256 bytes.
+    repeated string queries = 3;
   }
 }
 
@@ -2926,6 +2927,8 @@ message IssueReply {
     }
   }
 
+  // Up to 50 issues, ordered by matched keyword count, any title match,
+  // updated_at_unix_ms and issue number, all descending.
   message SearchResult {
     repeated Hit hits = 1;
     message Hit {
@@ -2933,9 +2936,11 @@ message IssueReply {
       string title = 2;
       bool open = 3;
       // Original text from the title, else body, else earliest matching
-      // comment. Start at the first match and keep up to 256 bytes ending
-      // at a UTF-8 boundary.
+      // comment. Start at the earliest match of any keyword and keep
+      // up to 256 bytes ending at a UTF-8 boundary.
       string snippet = 4;
+      // Matched keywords in request order.
+      repeated string matched = 5;
     }
   }
 

@@ -42,6 +42,7 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "IssueRequest.Update.add_depends_on": MAX_FIELDS - 2,
   "IssueRequest.Update.remove_depends_on": MAX_FIELDS - 2,
   "IssueRequest.Comments.comment_ids": MAX_FIELDS - 2,
+  "IssueRequest.Search.queries": MAX_FIELDS - 2,
   "Issue.depends_on": 64,
   "IssueReply.ReadResult.children": 1000,
   "IssueReply.ReadResult.dependencies": 64,
@@ -53,6 +54,7 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "IssueReply.BriefResult.Entry.open_dependencies": 64,
   "IssueReply.BriefResult.Entry.participants": MAX_NODES - 4,
   "IssueReply.SearchResult.hits": 50,
+  "IssueReply.SearchResult.Hit.matched": 8,
   "CallUpdate.DeviceOffline.online_devices": 256,
   "ToolOutput.content": 128,
   "BashRequest.working_dirs": 256,
@@ -282,6 +284,7 @@ class Scanner extends Budget {
     if (desc.typeName === "circus.v1.AgentReply.Usage.Entry" ||
       desc.typeName === "circus.v1.AgentReply.Team.Entry" ||
       desc.typeName === "circus.v1.AgentReply.Team.BusyAgent" ||
+      desc.typeName === "circus.v1.IssueReply.SearchResult.Hit" ||
       desc.typeName === "circus.v1.IssueReply.BriefResult.Entry") repeated = new Map();
     let removed = 0;
     const fields = fieldsFor(desc);

@@ -469,12 +469,13 @@ Further size rules:
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |
 | `LibraryTransferRequest.DeclareFiles.files` | 1000 |
-| `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |
+| `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids`, `IssueRequest.Search.queries` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |
 | `Issue.depends_on`, `IssueReply.ReadResult.dependencies`, `IssueReply.BriefResult.Entry.open_dependencies` | 64 each, per issue |
 | `IssueReply.ReadResult.children` | 1000 |
 | `IssueReply.ReadResult.participants` | 8189, subject to the envelope node budget |
 | `IssueReply.ReadResult.comments`, `IssueReply.UpdatesResult.Entry.comments` | 8188 each, per issue, subject to the envelope node budget |
 | `IssueReply.CommentsResult.comments`, `IssueReply.SearchResult.hits` | 50 each |
+| `IssueReply.SearchResult.Hit.matched` | 8 per hit |
 | `IssueReply.UpdatesResult.issues`, `IssueReply.BriefResult.issues` | 8189 each, subject to the envelope node budget |
 | `IssueReply.BriefResult.Entry.participants` | 8188 per entry, subject to the envelope node budget |
 | `AgentReply.Agents.agents` | 1000 |

@@ -69,8 +69,10 @@ const toFile = file.describe("Write Markdown to this path, absolute or relative 
 const commentIds = z.array(z.string().regex(/^[a-z2-7]{8}$/, "Use an 8-character lowercase base32 comment ID."))
   .min(1).max(50).refine((ids) => new Set(ids).size === ids.length, "Use distinct comment IDs.")
   .describe("One to 50 comment IDs, in the order to return them.");
-const query = z.string().refine((value) => value.isWellFormed() && value.length > 0 && Buffer.byteLength(value) <= 256,
-  "Use 1 to 256 bytes of valid UTF-8.");
+const queries = z.array(z.string().refine((value) => value.isWellFormed() && value.length > 0 && Buffer.byteLength(value) <= 256,
+  "Use 1 to 256 bytes of valid UTF-8."))
+  .min(1).max(8).refine((items) => new Set(items).size === items.length, "Use distinct keywords.")
+  .describe("One to eight UTF-8 keywords, 1 to 256 bytes each. Keywords must be distinct ignoring case. Whitespace is literal.");
 const readOnly = { annotations: { readOnlyHint: true } };
 
 function filePath(value: string | undefined, cwd: () => string): string | undefined {
@@ -218,12 +220,12 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
     }, "updates", renderUpdates), readOnly),
     tool("issue_brief", "Show your open issues as a tree with new comment counts, plus issues without an active owner (open issues with no owner or with an archived or deleted owner).", {},
       (_, signal) => call(signal, () => ({ case: "brief", value: create(IssueRequest_BriefSchema) }), "brief", renderBrief), readOnly),
-    tool("issue_search", "Search issue titles, bodies and comments for a literal substring.", {
-      query, include_closed: z.boolean().optional().describe("Include closed issues. Defaults to open issues only."),
+    tool("issue_search", "Search issue titles, bodies and comments for any of one to eight literal keywords. List the keywords each issue matched, with issues matching more keywords first.", {
+      queries, include_closed: z.boolean().optional().describe("Include closed issues. Defaults to open issues only."),
     }, (input, signal) => call(signal, () => ({
-      case: "search", value: create(IssueRequest_SearchSchema, { query: input.query, includeClosed: input.include_closed }),
+      case: "search", value: create(IssueRequest_SearchSchema, { queries: input.queries, includeClosed: input.include_closed }),
     }), "search", ({ hits }) => hits.map((hit) =>
-      `- ${reference(hit)} — ${oneLine(hit.snippet)}`).join("\n") || "No matching issues."), readOnly),
+      `- ${reference(hit)} — matched: ${hit.matched.map(quoteKeyword).join(", ")} — ${oneLine(hit.snippet)}`).join("\n") || "No matching issues."), readOnly),
   ].filter(({ name }) => !hidden.has(name));
 }
 
@@ -253,6 +255,11 @@ function rejection({ code, message }: IssueReply_Rejected): string {
     return `${text}\nUse issue_update so the first nonblank line is exactly \`## 总结\` or \`## Summary\`.`;
   }
   return text;
+}
+
+function quoteKeyword(keyword: string): string {
+  return JSON.stringify(keyword).replace(/[\u0085\u2028\u2029]/g,
+    (separator) => "\\u" + separator.charCodeAt(0).toString(16).padStart(4, "0"));
 }
 
 const oneLine = (text: string): string => text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").trim();

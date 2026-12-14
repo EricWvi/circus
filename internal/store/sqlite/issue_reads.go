@@ -463,42 +463,81 @@ var issueLikeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 // SQLite LIKE stops at NUL. Use its length-aware literal search for strings
 // containing NUL so a valid UTF-8 query can still find text on either side.
-const issueLike = `(CASE WHEN instr(?3, char(0)) OR instr(%s, char(0))
-	THEN instr(%s, ?3) > 0 ELSE %s LIKE ?2 ESCAPE '\' END)`
+const issueLike = `(CASE WHEN instr(k.needle, char(0)) OR instr(%[1]s, char(0))
+	THEN instr(%[1]s, k.needle) > 0 ELSE %[1]s LIKE k.pattern ESCAPE '\' END)`
 
 func issueMatch(column string) string {
-	return fmt.Sprintf(issueLike, column, column, column)
+	return fmt.Sprintf(issueLike, column)
 }
 
-func (o *ops) SearchIssues(ctx context.Context, project, query string, includeClosed bool) ([]store.IssueSearchHit, error) {
+func (o *ops) SearchIssues(ctx context.Context, project string, queries []string, includeClosed bool) ([]store.IssueSearchHit, error) {
 	if err := store.CheckID("project id", project); err != nil {
 		return nil, err
 	}
-	if len(query) == 0 || len(query) > 256 || !utf8.ValidString(query) {
-		return nil, invalid("search query must be valid UTF-8, 1 to 256 bytes")
+	if len(queries) < 1 || len(queries) > 8 {
+		return nil, invalid("give 1 to 8 search queries")
 	}
 	fold := cases.Fold()
-	needle := fold.String(query)
-	matchTitle, matchBody, matchComment := issueMatch("i.folded_title"), issueMatch("i.folded_body"), issueMatch("c.folded_body")
-	q := `SELECT i.number, i.title, i.closed_at = 0, ` + matchTitle + ` AS title_hit,
-		CASE WHEN ` + matchTitle + ` THEN i.title WHEN ` + matchBody + ` THEN i.body ELSE
-			(SELECT c.body FROM issue_comments c WHERE c.project_id = i.project_id AND c.number = i.number AND c.kind = 1 AND ` + matchComment + `
-			 ORDER BY c.sequence LIMIT 1) END AS hit
-		FROM issues i WHERE i.project_id = ?1 AND (?4 OR i.closed_at = 0) AND hit IS NOT NULL
-		ORDER BY title_hit DESC, i.updated_at DESC, i.number DESC LIMIT ?5`
-	rows, err := o.q.QueryContext(ctx, q, project, "%"+issueLikeEscaper.Replace(needle)+"%", needle, includeClosed, store.MaxIssueSearchHits)
+	seen := make(map[string]struct{}, len(queries))
+	var needles [][]byte
+	var values []string
+	var args []any
+	for i, query := range queries {
+		if len(query) == 0 || len(query) > 256 || !utf8.ValidString(query) {
+			return nil, invalid("search query must be valid UTF-8, 1 to 256 bytes")
+		}
+		needle := fold.String(query)
+		if _, duplicate := seen[needle]; duplicate {
+			return nil, invalid("search queries must be distinct after case folding")
+		}
+		seen[needle] = struct{}{}
+		needles = append(needles, []byte(needle))
+		values = append(values, "(?, ?, ?)")
+		args = append(args, 1<<i, needle, "%"+issueLikeEscaper.Replace(needle)+"%")
+	}
+
+	// Each issue/keyword pair contributes at most one bit. The minimum
+	// source picks the title (-1), body (0), or earliest comment (positive
+	// sequence). Materialize only these small values, not the issue bodies.
+	q := `WITH keywords(bit, needle, pattern) AS (VALUES ` + strings.Join(values, ",") + `),
+		matches AS MATERIALIZED (
+			SELECT i.number, k.bit, CASE
+				WHEN ` + issueMatch("i.folded_title") + ` THEN -1
+				WHEN ` + issueMatch("i.folded_body") + ` THEN 0
+				ELSE (SELECT c.sequence FROM issue_comments c
+					WHERE c.project_id = i.project_id AND c.number = i.number AND c.kind = 1
+					AND ` + issueMatch("c.folded_body") + ` ORDER BY c.sequence LIMIT 1)
+			END AS source
+			FROM issues i CROSS JOIN keywords k
+			WHERE i.project_id = ? AND (? OR i.closed_at = 0)
+		), hits AS (
+			SELECT number, sum(bit) AS mask, count(*) AS score, min(source) AS source
+			FROM matches WHERE source IS NOT NULL GROUP BY number
+		)
+		SELECT i.number, i.title, i.closed_at = 0, h.mask,
+			CASE h.source WHEN -1 THEN i.title WHEN 0 THEN i.body ELSE c.body END
+		FROM hits h JOIN issues i ON i.project_id = ? AND i.number = h.number
+		LEFT JOIN issue_comments c ON c.project_id = i.project_id AND c.number = i.number AND c.sequence = h.source
+		ORDER BY h.score DESC, (h.source = -1) DESC, i.updated_at DESC, i.number DESC LIMIT ?`
+	args = append(args, project, includeClosed, project, store.MaxIssueSearchHits)
+	rows, err := o.q.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	defer rows.Close()
 	var hits []store.IssueSearchHit
-	snippets := issueSnippetSearch{fold: fold, needle: []byte(needle)}
+	snippets := issueSnippetSearch{fold: fold, needles: needles}
 	for rows.Next() {
 		var h store.IssueSearchHit
-		var titleHit bool
+		var mask int
 		var text string
-		if err := rows.Scan(&h.Number, &h.Title, &h.Open, &titleHit, &text); err != nil {
+		if err := rows.Scan(&h.Number, &h.Title, &h.Open, &mask, &text); err != nil {
 			return nil, mapErr(err)
+		}
+		for i, query := range queries {
+			if mask&(1<<i) != 0 {
+				h.Matched = append(h.Matched, query)
+			}
 		}
 		h.Snippet = snippets.snippet(text)
 		hits = append(hits, h)
@@ -508,14 +547,19 @@ func (o *ops) SearchIssues(ctx context.Context, project, query string, includeCl
 
 type issueSnippetSearch struct {
 	fold           cases.Caser
-	needle         []byte
+	needles        [][]byte
 	source, folded []byte
 }
 
 func (s *issueSnippetSearch) snippet(text string) string {
 	s.source = append(s.source[:0], text...)
 	s.folded, _, _ = transform.Append(s.fold, s.folded[:0], s.source)
-	offset := bytes.Index(s.folded, s.needle)
+	offset := -1
+	for _, needle := range s.needles {
+		if pos := bytes.Index(s.folded, needle); pos >= 0 && (offset < 0 || pos < offset) {
+			offset = pos
+		}
+	}
 	if offset < 0 {
 		return ""
 	}
