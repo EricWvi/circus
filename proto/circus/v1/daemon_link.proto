@@ -928,8 +928,8 @@ message LibraryTransfer {
   // The session whose Library tool call this is; 1-128 bytes, charset
   // [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
   string session_id = 2;
-  // The session's working directory on this device; absolute, at most
-  // 4 KiB.
+  // The session's start directory on this device (an agent's worktree),
+  // not the main thread's current directory; absolute, at most 4 KiB.
   string cwd = 3;
   oneof op {
     Download download = 10;

@@ -3984,8 +3984,8 @@ type LibraryTransfer struct {
 	// The session whose Library tool call this is; 1-128 bytes, charset
 	// [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
 	SessionId string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	// The session's working directory on this device; absolute, at most
-	// 4 KiB.
+	// The session's start directory on this device (an agent's worktree),
+	// not the main thread's current directory; absolute, at most 4 KiB.
 	Cwd string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// Types that are valid to be assigned to Op:
 	//

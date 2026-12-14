@@ -11,6 +11,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -38,11 +39,13 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 	if err != nil {
 		return nil, err
 	}
-	current, err := l.cfg.Store.GetSessionCwd(ctx, f.SessionID)
+	// Copies land in, and relative upload paths start from, the session's
+	// start directory (an agent's worktree), whatever directory the main
+	// thread has moved to: the one .circus the session prepared.
+	cwd, err := sessions.StartDirectory(ctx, l.cfg.Store, session)
 	if err != nil {
 		return nil, err
 	}
-	cwd := current.Cwd
 	if l.deviceLibrary == nil || session.DeviceID == "" || !filepath.IsAbs(cwd) {
 		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "session device or working directory unavailable"), nil
 	}

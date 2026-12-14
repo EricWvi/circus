@@ -28,12 +28,14 @@ told. The rest is documented elsewhere:
 The worker serves three tools from its in-process `circus` MCP server
 (`worker/src/library/`). File content moves between the Library and the
 session's device over the daemon link, so the tools work the same in local
-and remote mode.
+and remote mode. Downloads land in, and relative upload paths start from,
+the session's start directory (an agent's worktree), not the main thread's
+current directory, so the session keeps one `.circus/`.
 
 - **`library_list`** lists the user's top-level items, or the entries of one
   directory in a folder, in pages of about 20 KiB.
 - **`library_read`** downloads a copy of an item, or of one file or
-  directory in a folder, to `<cwd>/.circus/library/` on the device. The
+  directory in a folder, to `.circus/library/` in the session's start directory on the device. The
   daemon verifies its size and SHA-256 and installs it read-only (mode
   0400); a cached copy whose metadata still matches is reused. Text (with
   line numbers, `offset` and `limit`) and images up to 5 MiB also come back
@@ -47,7 +49,7 @@ and remote mode.
   after the approval fails the upload. There is no "always allow". Agents do
   not get this tool.
 
-The daemon prepares `.circus/` in the session's working directory before
+The daemon prepares `.circus/` in the session's start directory before
 the first turn: it ignores itself in Git, and `.circus/local/` is the place
 for files derived from Library items that do not belong in the project. An
 agent's `.circus/local/` lives in its worktree and goes with it.
@@ -101,8 +103,8 @@ Use `mcp__circus__library_list` to browse and `mcp__circus__library_read` to dow
 | Tool | Description | Parameters |
 | --- | --- | --- |
 | `library_list` | List this user's top-level Library items or the entries of one folder directory. | `item_id`: Folder item ID. Omit to list top-level items. `path`: Directory path inside the folder. `page_token`: Next page token from an earlier list result. |
-| `library_read` | Download an immutable Library item or file to the main working directory, with inline text or image content when possible. | `item_id`: Library item ID. `path`: File path inside the folder. Omit to download the whole item. `offset`: First line of inline text, counting from 1. `limit`: Maximum lines of inline text. |
-| `library_upload` | With the user's approval, upload a local file or folder as a new Library item. | `path`: Local file or folder path, absolute or relative to the session's main working directory. `name`: Name for the new Library item. Defaults to the local basename. |
+| `library_read` | Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible. | `item_id`: Library item ID. `path`: File path inside the folder. Omit to download the whole item. `offset`: First line of inline text, counting from 1. `limit`: Maximum lines of inline text. |
+| `library_upload` | With the user's approval, upload a local file or folder as a new Library item. | `path`: Local file or folder path, absolute or relative to the session's start directory. `name`: Name for the new Library item. Defaults to the local basename. |
 
 ### Tool results
 

@@ -203,7 +203,7 @@ test("Library read bounds default text and reports a line that cannot fit inline
   const { call, requests } = await setup(t, reading("lib_example", "long.txt", data));
   const result = callText(await call("library_read", { item_id: "lib_example" }));
   expect(result).toContain("1\tshort line");
-  expect(result).toContain("Use the Read tool");
+  expect(result).toContain("Read the rest from that copy with your file tools");
   expect(callText(await call("library_read", { item_id: "lib_example", offset: 2 }))).toContain("Line 2 is too long");
   expect(requests.map((op) => op.case)).toEqual([
     "getItem", "downloadToDevice", "readChunk", "getItem", "downloadToDevice", "readChunk",
@@ -224,7 +224,7 @@ for (const offset of [256, 258]) test(`Library bounds ReadChunk to the first 256
   else expect(shown).not.toMatch(/\n\d+\t/);
   expect(shown).not.toMatch(/257\t|OUTSIDE THE WINDOW|Binary data|beyond the end|\ufffd/);
   expect(shown).toContain("Inline text is limited to the first 256 KiB.");
-  expect(shown).toContain(`The device copy at "${devicePath}" is complete. Use the Read tool`);
+  expect(shown).toContain(`The device copy at "${devicePath}" is complete. Read the rest from that copy with your file tools`);
   expect(requests.filter((op) => op.case === "readChunk").map(({ value }) => [value.offset, value.length]))
     .toEqual([[0n, CHUNK], [BigInt(CHUNK), window - CHUNK]]);
 });

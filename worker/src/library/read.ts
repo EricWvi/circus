@@ -45,7 +45,7 @@ async function inlineFile(client: LibraryClient, id: string, path: string, size:
   }
   if (first.subarray(0, 5).toString("ascii") === "%PDF-") return text(BINARY_NOTE);
   const copyAdvice = textEnd < size
-    ? `The device copy at ${JSON.stringify(devicePath)} is complete. Use the Read tool on that path for the remaining text.`
+    ? `The device copy at ${JSON.stringify(devicePath)} is complete. Read the rest from that copy with your file tools.`
     : undefined;
   return text(await textLines(fileChunks(client, id, path, size, textEnd, first), note, offset, limit, copyAdvice));
 }

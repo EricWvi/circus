@@ -2375,8 +2375,8 @@ export type LibraryTransfer = Message<"circus.v1.LibraryTransfer"> & {
   sessionId: string;
 
   /**
-   * The session's working directory on this device; absolute, at most
-   * 4 KiB.
+   * The session's start directory on this device (an agent's worktree),
+   * not the main thread's current directory; absolute, at most 4 KiB.
    *
    * @generated from field: string cwd = 3;
    */

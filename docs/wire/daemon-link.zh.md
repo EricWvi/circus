@@ -143,7 +143,7 @@ Go 发送方细节，仅供参考（`Link.next`）：每个调度轮次至多写
 
 ## daemon 链路上的 Library 传输
 
-控制面解析会话的设备及其工作目录，然后在该用户当前设备连接上
+控制面解析会话的设备及其起始目录（agent 为它的 worktree，不是主线程当前所在的目录），然后在该用户当前设备连接上
 发送 `LibraryTransfer{transfer_id, session_id, cwd, op}`。正是这条连接
 拥有其传输 ID。下载和上传共享两个活动槽位。设备检查（`Scan` 和
 `Prepare`）共享四个活动槽位。每一类都有自己的 FIFO。一次 scan 读取

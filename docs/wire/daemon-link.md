@@ -177,8 +177,9 @@ on a daemon. Excess orders receive `BUSY` and can be retried with a fresh ID.
 
 ## Library transfers on the daemon link
 
-The control plane resolves the session's device and its working
-directory, then sends `LibraryTransfer{transfer_id, session_id, cwd, op}` on
+The control plane resolves the session's device and its start
+directory (an agent's worktree; not the main thread's current directory),
+then sends `LibraryTransfer{transfer_id, session_id, cwd, op}` on
 that user's current device connection. That exact connection owns its
 transfer IDs. Downloads and uploads share two active slots. Device checks
 (`Scan` and `Prepare`) share four active slots. Each class has its own FIFO.

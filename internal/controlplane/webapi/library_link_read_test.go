@@ -217,3 +217,34 @@ func TestLibraryWorkerReadReleasesStreamAfterEveryChunk(t *testing.T) {
 		t.Fatalf("one-shot reads opened the object %d times", n)
 	}
 }
+
+// A session's Library copies land in its start directory even after the
+// main thread has changed directory, so the session keeps one .circus.
+func TestLibraryTransferUsesStartDirectoryNotCurrentDirectory(t *testing.T) {
+	const content = "file contents"
+	objects := &libraryReadStore{open: func(context.Context, string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(content)), nil
+	}}
+	f := newLibraryFixture(t, objects, 1<<20, nil)
+	seedLibraryRead(t, f, int64(len(content)))
+	fence := libraryTestFence(t, f)
+	sess, err := f.store.GetSession(t.Context(), fence.SessionID, fence.Now)
+	libraryMust(t, err)
+	libraryMust(t, f.store.PatchSessionRecords(t.Context(), fence, store.RecordsPatch{
+		Cwds: []store.SessionCwd{{Cwd: sess.StartDirectory + "/sub"}},
+	}))
+	cwds := make(chan string, 1)
+	f.library.SetDeviceLibrary(func(context.Context, string, string) (gateway.LibraryRunner, error) {
+		return func(_ context.Context, order *pb.LibraryTransfer, _ gateway.LibraryStep, _ func()) (*pb.LibraryTransferResult, error) {
+			cwds <- order.GetCwd()
+			return nil, errors.New("stop after the order")
+		}, nil
+	})
+	req := &pb.LibraryRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.LibraryRequest_DownloadToDevice_{
+		DownloadToDevice: &pb.LibraryRequest_DownloadToDevice{ItemId: "lib_file"},
+	}}
+	f.library.LinkLibrary(t.Context(), t.Context(), libraryTestUser, fence, req, wire.DefaultMaxFragmentBytes)
+	if got := wait.Recv(t, cwds); got != sess.StartDirectory {
+		t.Fatalf("transfer cwd = %q, want the start directory %q", got, sess.StartDirectory)
+	}
+}

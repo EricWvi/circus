@@ -30,7 +30,7 @@ const readFields = {
   limit: z.number().int().positive().optional().describe("Maximum lines of inline text."),
 };
 const uploadFields = {
-  path: z.string().min(1).max(32_768).describe("Local file or folder path, absolute or relative to the session's main working directory."),
+  path: z.string().min(1).max(32_768).describe("Local file or folder path, absolute or relative to the session's start directory."),
   name: z.string().max(255).optional().describe("Name for the new Library item. Defaults to the local basename."),
 };
 const uploadInput = z.object(uploadFields);
@@ -74,7 +74,8 @@ export class LibraryTools {
     this.definitions = [
       tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
         (input, signal) => call(signal, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
-      tool("library_read", "Download an immutable Library item or file to the main working directory, with inline text or image content when possible.",
+      tool("library_read", "Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), " +
+        "with inline text or image content when possible.",
         readFields, (input, signal) => call(signal, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
       tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
         (input, signal, callId) => call(signal, async (client) => {

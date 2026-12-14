@@ -15,13 +15,13 @@ Library 保存用户上传的文件和文件夹快照。它属于用户而不属
 
 ## 在会话里
 
-worker 通过进程内的 `circus` MCP 服务器提供三个工具（`worker/src/library/`）。文件内容经 daemon 链路在 Library 和会话设备之间传输，所以本机模式和远程模式下工具的行为相同。
+worker 通过进程内的 `circus` MCP 服务器提供三个工具（`worker/src/library/`）。文件内容经 daemon 链路在 Library 和会话设备之间传输，所以本机模式和远程模式下工具的行为相同。下载的位置和上传时相对路径的起点都是会话的起始目录（agent 是它的 worktree），不随主线程 `cd` 变化，所以一个会话只有一个 `.circus/`。
 
 - **`library_list`** 列出用户的顶层条目，或某个文件夹里一个目录的条目，每页约 20 KiB。
-- **`library_read`** 把条目（或文件夹里的一个文件、一个目录）的副本下载到设备上的 `<cwd>/.circus/library/`。daemon 校验大小和 SHA-256 后以只读方式（权限 0400）放好；元数据仍然一致的缓存副本直接复用。文本（带行号，支持 `offset`、`limit`）和 5 MiB 以内的图片同时直接放进工具结果；其他类型只给路径，由模型用自己的工具处理副本。
+- **`library_read`** 把条目（或文件夹里的一个文件、一个目录）的副本下载到设备上会话起始目录下的 `.circus/library/`。daemon 校验大小和 SHA-256 后以只读方式（权限 0400）放好；元数据仍然一致的缓存副本直接复用。文本（带行号，支持 `offset`、`limit`）和 5 MiB 以内的图片同时直接放进工具结果；其他类型只给路径，由模型用自己的工具处理副本。
 - **`library_upload`** 把本地文件或文件夹（只接受普通文件和目录）新建为一个条目。不论权限档，每次都要用户批准：daemon 先扫描路径，用户在审批卡片上看到绝对路径、类型、文件数、字节数和名字；批准绑定扫描得出的指纹，批准后内容变了上传就失败。没有"总是允许"。agent 没有这个工具。
 
-daemon 在第一轮之前准备会话工作目录下的 `.circus/`：它在 Git 里忽略自己，`.circus/local/` 用来放由 Library 内容派生、又不属于项目的文件。agent 的 `.circus/local/` 在它的 worktree 里，随 worktree 一起删除。
+daemon 在第一轮之前准备会话起始目录下的 `.circus/`：它在 Git 里忽略自己，`.circus/local/` 用来放由 Library 内容派生、又不属于项目的文件。agent 的 `.circus/local/` 在它的 worktree 里，随 worktree 一起删除。
 
 ## 提示词
 
@@ -66,8 +66,8 @@ Use `mcp__circus__library_list` to browse and `mcp__circus__library_read` to dow
 | 工具 | 描述 | 参数 |
 | --- | --- | --- |
 | `library_list` | List this user's top-level Library items or the entries of one folder directory. | `item_id`：Folder item ID. Omit to list top-level items. `path`：Directory path inside the folder. `page_token`：Next page token from an earlier list result. |
-| `library_read` | Download an immutable Library item or file to the main working directory, with inline text or image content when possible. | `item_id`：Library item ID. `path`：File path inside the folder. Omit to download the whole item. `offset`：First line of inline text, counting from 1. `limit`：Maximum lines of inline text. |
-| `library_upload` | With the user's approval, upload a local file or folder as a new Library item. | `path`：Local file or folder path, absolute or relative to the session's main working directory. `name`：Name for the new Library item. Defaults to the local basename. |
+| `library_read` | Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible. | `item_id`：Library item ID. `path`：File path inside the folder. Omit to download the whole item. `offset`：First line of inline text, counting from 1. `limit`：Maximum lines of inline text. |
+| `library_upload` | With the user's approval, upload a local file or folder as a new Library item. | `path`：Local file or folder path, absolute or relative to the session's start directory. `name`：Name for the new Library item. Defaults to the local basename. |
 
 ### 工具结果
 
