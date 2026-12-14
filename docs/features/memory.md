@@ -2,13 +2,16 @@
 
 English | [中文](memory.zh.md)
 
-Project memory is the shared Markdown that the project's Claude Code and
-Codex sessions keep about the project and the user: one fact per file,
-with `MEMORY.md` as the index. Every main session reads and writes it
-through a **memory snapshot** on its device; agents read their main
-session's snapshot. Changes reach the main line through changesets, with
-the same machinery as the [Ledger](ledger.md). It is always on. The Web UI
-shows it read-only on `/p/<project>/memory`.
+Project memory is what the project's Claude Code and Codex sessions
+remember about the project and the user, kept as shared Markdown: one fact
+per file, with `MEMORY.md` as the index.
+
+- Every main session reads and writes it through a **memory snapshot** on
+  its device. Agents read their main session's snapshot.
+- Changes reach the main line through changesets, with the same machinery
+  as the [Ledger](ledger.md).
+- It is always on.
+- The Web UI shows it read-only on `/p/<project>/memory`.
 
 Code: `internal/ledger` (repository, `memory_read.go`),
 `internal/memoryfmt` (format limits), `internal/controlplane/ledgersnaps`
@@ -18,85 +21,126 @@ Code: `internal/ledger` (repository, `memory_read.go`),
 
 ## Storage and limits
 
-Claude Code and Codex sessions share project memory as Markdown files.
-The Git repository at
-`memory/<project_id>.git` beside SQLite shares the Ledger changeset,
-publication and recovery machinery. Its main line holds up to 200 flat
-Markdown files, with at most 64 KiB per file and 2 MiB total. Names match
-`[A-Za-z0-9._-]+\.md`, are at most 255 bytes and are distinct under ASCII
-case folding. Files retain their original UTF-8 bytes. `MEMORY.md` can be
-added, edited or removed like any other file.
+Each project's memory is a Git repository at `memory/<project_id>.git`
+beside the SQLite database. It shares the Ledger's changeset, publication
+and recovery machinery.
+
+Its main line holds flat Markdown files, within these limits:
+
+- up to 200 files, with at most 64 KiB per file and 2 MiB in total;
+- names match `[A-Za-z0-9._-]+\.md`, are at most 255 bytes, and are
+  distinct under ASCII case folding.
+
+Files retain their original UTF-8 bytes. `MEMORY.md` is an ordinary file:
+it can be added, edited or removed like any other.
 
 ## Session snapshots
 
 Every main session gets a memory snapshot at
-`<work_root>/.circus/<session_name>/memory/`. The daemon ensures
-`.circus/.gitignore` ignores the generated directories. Preparation
-starts from the memory main line's head, or an empty tree before the
-first commit. Agents have no snapshots of their own and receive their
-main session's ready paths, read-only: Claude Code's file tools refuse
-writes there, and Codex agents are told so in their memory prompt (nothing
-enforces it). Agents inherit their main session's device at creation.
-Each Claude CLI start uses the latest available snapshot path.
-Claude Code skips the user's `settings.json`, so its `env`
-entries cannot override the worker's memory settings.
+`<work_root>/.circus/<session_name>/memory/`. The daemon ensures that
+`.circus/.gitignore` ignores the generated directories. Preparation starts
+from the memory main line's head, or from an empty tree before the first
+commit.
+
+Agents have no snapshots of their own. They receive their main session's
+ready paths, read-only:
+
+- Claude Code's file tools refuse writes there.
+- Codex agents are told so in their memory prompt, but nothing enforces it.
+
+Agents inherit their main session's device at creation. Each Claude CLI
+start uses the latest available snapshot path. Claude Code skips the user's
+`settings.json`, so its `env` entries cannot override the worker's memory
+settings.
 [Wire protocol](../wire/ledger-snapshots.md#session-ledger-snapshots)
 
-When loading `MEMORY.md`, Claude Code 2.1.330 trims the content and keeps
-at most the first 200 lines. If that text exceeds 25000 UTF-16 code units,
-it cuts at the last newline at or before index 25000, excluding that
-newline. If the first line alone exceeds 25000 code units, it keeps the
-first 25000 code units of that line. The Memory page marks the same cutoff.
+Only the start of a long `MEMORY.md` reaches the model. When loading it,
+Claude Code 2.1.330:
+
+1. trims the content and keeps at most the first 200 lines;
+2. if that text exceeds 25000 UTF-16 code units, cuts it at the last
+   newline at or before index 25000, excluding that newline;
+3. if the first line alone exceeds 25000 code units, keeps the first 25000
+   code units of that line.
+
+The Memory page marks the same cutoff.
 
 ## Collection and publication
 
-The control plane collects both kinds after every main-session turn
-using the same queue and write slots. It automatically publishes a
-problem-free memory changeset in the session's name when its base tree
-still equals main under the repository lock. Then it rebases the device
-snapshot. A memory changeset with a different base tree stays open in full
-for an integrator, even if its files are disjoint or both sides wrote the
-same bytes. Identical file contents or a deletion on both sides need no
-resolution during integration. One worker integrator grant covers both
-Ledger and memory changesets. Memory sync follows the same idle and turn-start checks as Ledger.
-Publishing through the memory commit entry point schedules affected
-snapshots through `MainLineAdvanced`.
+Memory changes are published automatically when nothing else changed in
+the meantime; otherwise they wait for an integrator, like Ledger changesets.
+
+After every main-session turn, the control plane collects both kinds of
+snapshot, using the same queue and write slots.
+
+- When a memory changeset has no problems and its base tree still equals
+  main under the repository lock, the control plane publishes it
+  automatically, in the session's name. Then it rebases the device
+  snapshot.
+- A memory changeset with a different base tree stays open, in full, for an
+  integrator, even if its files are disjoint from main's changes or both
+  sides wrote the same bytes. During integration, identical file contents
+  or a deletion on both sides need no resolution.
+
+One worker integrator grant covers both Ledger and memory changesets.
+Memory sync follows the same idle and turn-start checks as the Ledger's
+(see [Ledger, "Turns during a sync"](ledger.md#turns-during-a-sync)). A commit
+through `CommitMemory`, the memory repository's direct commit function
+(imports use it), schedules the affected snapshots through
+`MainLineAdvanced`.
 
 ## CLI and Web
 
-Use `circus ledger open|list|export --kind memory` to select the memory
-repository. Exports send the repository kind in `ReadMainLine` on every
-page. Changeset ids select their repository for check, base and
-conflict reads, merge and discard. The **Memory** page at
-`/p/<project>/memory` lists files and their optional front matter fields.
-It shows first-parent history and links to the originating session when
-available. `MemoryService` retains the session ID after deletion and
-returns an empty name. A history page token pins its first-parent traversal.
-The page remains available when **Ledger and issues** is off.
+`circus ledger` works on memory too. `open`, `list` and `export` take
+`--kind memory` to select the memory repository; exports send the
+repository kind in `ReadMainLine` on every page. The other commands need
+no flag: a changeset id selects its repository for check, base and conflict
+reads, merge and discard.
 
-`ListOpenMemoryChangesets` returns up to 64 open changesets for project
-readers, newest opened first and with ties ordered by changeset ID.
-Each row includes its source session when available, changed path and
-problem counts, the last collection time, and whether its base tree
-still matches main.
+The **Memory** page at `/p/<project>/memory`:
+
+- lists the files and their optional front matter fields;
+- shows the publications on the main line (first-parent history, without
+  the side branches merged into it), and links to the originating session
+  when available. `MemoryService` retains the session ID after the session
+  is deleted, and returns an empty name. A history page token pins where
+  the traversal starts, so new publications do not shift the pages;
+- remains available when **Ledger and issues** is off.
+
+`ListOpenMemoryChangesets` returns up to 64 open changesets to project
+readers, newest opened first, with ties ordered by changeset ID. Each row
+includes:
+
+- its source session, when available;
+- changed path and problem counts;
+- the last collection time;
+- whether its base tree still matches main. When it no longer does,
+  another session published first: the changeset is not published
+  automatically and waits for an integrator.
 
 ## Importing native memory
 
-The project owner can preview native Claude Code memory from a bound
-location on an online device. A default location needs a ready workspace.
-Project reads return a stable opaque ID for each binding, derived from
-the project ID, device ID and stored path. Preview reports accepted files,
-their hashes, skipped files and the current memory head. A confirmation
-scans again and checks the binding, head and accepted-file fingerprint
-before publishing.
+The project owner can seed project memory from Claude Code's native memory
+on a device. An import is a preview followed by a confirmation:
 
-Import requires empty project memory. The tree may contain only
-`MEMORY.md`, and that file may contain only blank lines or lines starting
-with `#` after whitespace. An import publishes exactly the accepted
-files and retains the existing index if the scan has no accepted
-`MEMORY.md`. Its commit is authored by the importing user and records
-the source device and native memory directory. The main-line advance
-notifies the snapshot manager.
+- **Source.** A location bound to the project, on an online device. A
+  default location needs a ready workspace. Project reads return a stable,
+  opaque ID for each binding, derived from the project ID, device ID and
+  stored path.
+- **Preview.** Reports the accepted files and their hashes, the skipped
+  files and the current memory head.
+- **Confirmation.** Scans again, and checks the binding, the head and the
+  accepted-file fingerprint before publishing.
+
+Import requires empty project memory: the tree may contain only
+`MEMORY.md`, and that file only blank lines, or lines that start with `#`
+after whitespace.
+
+An import publishes exactly the accepted files. If the scan has no
+accepted `MEMORY.md`, the existing index is retained. The commit is
+authored by the importing user and records the source device and native
+memory directory. The main-line advance notifies the snapshot manager, which
+schedules the project's idle snapshots to sync.
 [Wire protocol](../wire/daemon-link.md#direct-file-orders-on-daemon-links)
 
 ## Prompts

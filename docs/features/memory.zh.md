@@ -2,35 +2,84 @@
 
 [English](memory.md) | 中文
 
-项目记忆是项目里 Claude Code 和 Codex 会话共享的 Markdown，记录关于项目和用户的事实：一个事实一个文件，`MEMORY.md` 是索引。每个主会话通过设备上的**记忆快照**读写它，agent 读主会话的快照。改动通过 changeset 进入主线，机制和 [Ledger](ledger.zh.md) 相同。记忆一直开着。Web 界面在 `/p/<project>/memory` 只读展示。
+项目记忆是项目里的 Claude Code 和 Codex 会话对项目和用户记下的事情，以共享的 Markdown 保存：一个事实一个文件，`MEMORY.md` 是索引。
+
+- 每个主会话通过设备上的**记忆快照**读写它；agent 读主会话的快照。
+- 改动通过 changeset 进入主线，机制和 [Ledger](ledger.zh.md) 相同。
+- 记忆始终开启。
+- Web 界面在 `/p/<project>/memory` 只读展示。
 
 代码：`internal/ledger`（仓库，`memory_read.go`）、`internal/memoryfmt`（格式上限）、`internal/controlplane/ledgersnaps`（会话快照，与 Ledger 共用）、`worker/src/runner/memory.ts`（加载索引）和 `worker/src/prompts/memory.ts`（提示词）。协议：[wire/ledger-snapshots.zh.md，"会话 Ledger 快照"](../wire/ledger-snapshots.zh.md#会话-ledger-快照)。
 
 ## 存储与上限
 
-Claude Code 和 Codex 会话通过 Markdown 文件共享项目记忆。项目记忆在 SQLite 旁的 Git 仓库 `memory/<project_id>.git` 共享 Ledger 的 changeset、发布和恢复机制。其主线最多持有 200 个扁平 Markdown 文件，每个文件至多 64 KiB，总计 2 MiB。名称匹配 `[A-Za-z0-9._-]+\.md`，至多 255 字节，并在 ASCII 大小写折叠下不同。文件保留其原始 UTF-8 字节。`MEMORY.md` 可以像任何其他文件一样添加、编辑或删除。
+每个项目的记忆是 SQLite 数据库旁边的一个 Git 仓库 `memory/<project_id>.git`，与 Ledger 共用 changeset、发布和恢复机制。
+
+主线上只有一层 Markdown 文件，上限如下：
+
+- 最多 200 个文件，每个至多 64 KiB，总计至多 2 MiB；
+- 文件名匹配 `[A-Za-z0-9._-]+\.md`，至多 255 字节，按 ASCII 忽略大小写后互不相同。
+
+文件保留原始的 UTF-8 字节。`MEMORY.md` 是普通文件，可以像其他文件一样添加、编辑或删除。
 
 ## 会话快照
 
-每个主会话都会在 `<work_root>/.circus/<session_name>/memory/` 获得快照。daemon 确保 `.circus/.gitignore` 忽略生成的目录。准备从记忆主线的头部开始，或在第一次提交之前从空树开始。agent 没有自己的快照，拿到的是主会话的就绪路径，且为只读：Claude Code 的文件工具会拒绝在那里写入；Codex agent 只在记忆提示里被告知只读，没有机制强制。agent 创建时继承主会话的设备。每次 Claude CLI 启动都使用当前可用的快照路径。Claude Code 不加载用户的 `settings.json`，其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](../wire/ledger-snapshots.zh.md#会话-ledger-快照)
+每个主会话都在 `<work_root>/.circus/<session_name>/memory/` 有一份记忆快照。daemon 会确保 `.circus/.gitignore` 忽略这些生成的目录。准备时从记忆主线的头部开始；还没有提交时从空树开始。
 
-加载 `MEMORY.md` 时，Claude Code 2.1.330 会裁剪内容并最多保留前 200 行。如果该文本超过 25000 个 UTF-16 代码单元，它会在索引 25000 或之前的最后一个换行处截断，排除该换行。如果第一行本身就超过 25000 个代码单元，它保留该行的前 25000 个代码单元。Memory 页面标记相同的截断点。
+agent 没有自己的快照，拿到的是主会话已就绪的路径，只读：
+
+- Claude Code 的文件工具会拒绝在那里写入。
+- Codex agent 只在记忆提示里被告知只读，没有机制强制。
+
+agent 创建时继承主会话的设备。每次启动 Claude CLI 都用当前可用的最新快照路径。Claude Code 不读用户的 `settings.json`，所以其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](../wire/ledger-snapshots.zh.md#会话-ledger-快照)
+
+`MEMORY.md` 太长时，只有开头部分会到达模型。Claude Code 2.1.330 加载它时：
+
+1. 去掉首尾空白，最多保留前 200 行；
+2. 如果这段文本超过 25000 个 UTF-16 码元，就在下标 25000 及之前的最后一个换行处截断，不含这个换行；
+3. 如果第一行本身就超过 25000 个码元，保留这一行的前 25000 个码元。
+
+Memory 页面会标出同样的截断位置。
 
 ## 收集与发布
 
-控制面在每次主会话轮次后使用相同的队列和写入槽位收集两种 kind。当记忆 changeset 的 base 树在仓库锁下仍等于主线时，它会以会话的名义自动发布无问题的记忆 changeset。然后它 rebase 设备快照。base 树不同的记忆 changeset 会完整保持打开，等待 integrator，即使其文件不相交或双方写入了相同字节。相同的文件内容或双方都删除在集成期间无需解决。一个 worker integrator 授权覆盖 Ledger 和记忆 changeset。记忆同步遵循与 Ledger 相同的空闲和轮次启动检查。通过记忆提交入口发布时，会通过 `MainLineAdvanced` 调度受影响的快照。
+如果期间主线没有别的改动，记忆的改动会自动发布；否则和 Ledger changeset 一样，等 integrator 处理。
+
+每个主会话轮次结束后，控制面用同一个队列和同一组写入槽位收集两种快照。
+
+- 记忆 changeset 没有问题，且在仓库锁下它的 base 树仍等于主线时，控制面以会话的名义自动发布它，然后对设备上的快照做 rebase。
+- base 树不同的记忆 changeset 整个保持打开，等 integrator 处理，即使它改的文件与主线的改动不相交，或双方写入了相同的字节。在集成时，双方文件内容相同或都删除了同一文件，不需要解决。
+
+一个 worker 的 integrator 授权同时覆盖 Ledger 和记忆的 changeset。记忆同步遵循与 Ledger 相同的空闲和轮次启动检查（见 [Ledger 的"同步期间的轮次"](ledger.zh.md#同步期间的轮次)）。通过 `CommitMemory`（记忆仓库直接提交的函数，导入用的就是它）提交时，会经由 `MainLineAdvanced` 调度受影响的快照。
 
 ## CLI 与 Web
 
-使用 `circus ledger open|list|export --kind memory` 选择记忆仓库。导出在 `ReadMainLine` 中每页发送仓库 kind。Changeset id 在检查、base 和冲突读取、合并和丢弃时选择其仓库。位于 `/p/<project>/memory` 的 **Memory** 页面列出文件及其可选的 front matter 字段。它显示一级父提交历史，并在可用时链接到原始会话。`MemoryService` 在删除后保留会话 ID 并返回空名称。历史页面 token 固定其一级父遍历。关闭 **Ledger 与 issue** 时，该页面仍然可用。
+`circus ledger` 也能操作记忆。`open`、`list` 和 `export` 用 `--kind memory` 选择记忆仓库；导出时每一页的 `ReadMainLine` 请求都带上仓库 kind。其他命令不需要这个参数：检查、base 读取、冲突读取、合并和丢弃都由 changeset id 确定仓库。
 
-`ListOpenMemoryChangesets` 为项目读者返回最多 64 个打开的 changeset，最新打开者在前，并列时按 changeset ID 排序。每行在可用时包含其源会话、更改路径和问题计数、最后一次收集时间，以及其 base 树是否仍与主线匹配。
+位于 `/p/<project>/memory` 的 **Memory** 页面：
+
+- 列出文件及其可选的 front matter 字段；
+- 显示主线上一次次的发布（只沿一级父提交走，不展开合入的旁支），能找到时链接到发起的会话。会话删除后，`MemoryService` 仍保留会话 ID，名字返回空。历史的分页 token 固定了遍历的起点，翻页期间有新发布也不会错位；
+- **Ledger 与 issue** 关闭时仍然可用。
+
+`ListOpenMemoryChangesets` 向项目读者返回最多 64 个打开的 changeset，最新开启的在前，同时开启的按 changeset ID 排序。每行包括：
+
+- 来源会话（能找到时）；
+- 改动路径数和问题数；
+- 最近一次收集的时间；
+- 它的 base 树是否仍与主线一致。不一致说明别的会话先发布了，这个 changeset 不会自动发布，要等 integrator 处理。
 
 ## 导入原生记忆
 
-项目 owner 可以从在线设备上的绑定位置预览原生 Claude Code 记忆。默认位置需要就绪的工作区。项目读取为每个绑定返回一个稳定的不透明 ID，由项目 ID、设备 ID 和存储路径派生。预览报告已接受的文件、它们的哈希、跳过的文件以及当前记忆头部。确认会再次扫描，并在发布前检查绑定、头部和已接受文件的指纹。
+项目 owner 可以用设备上 Claude Code 的原生记忆来初始化项目记忆。导入分预览和确认两步：
 
-导入要求项目记忆为空。树只能包含 `MEMORY.md`，并且该文件在去除空白后只能包含空行或以 `#` 开头的行。导入恰好发布已接受的文件，如果扫描没有已接受的 `MEMORY.md`，则保留现有索引。其提交由导入用户创作，并记录源设备和原生记忆目录。主线推进通知快照管理器。[Wire 协议](../wire/daemon-link.zh.md#daemon-链路上的直接文件指令)
+- **来源。** 在线设备上绑定到项目的一个位置。默认位置需要已就绪的工作区。读取项目时，每个绑定会返回一个稳定、不透明的 ID，由项目 ID、设备 ID 和存储的路径派生。
+- **预览。** 报告接受的文件及其哈希、跳过的文件，以及当前的记忆头部。
+- **确认。** 重新扫描一遍，发布前核对绑定、头部和接受文件的指纹。
+
+导入要求项目记忆为空：树里只能有 `MEMORY.md`，而且这个文件只能有空行，或去掉前导空白后以 `#` 开头的行。
+
+导入恰好发布接受的文件。扫描结果里没有被接受的 `MEMORY.md` 时，保留现有索引。导入提交的作者是执行导入的用户，并记录来源设备和原生记忆目录。主线前进会通知快照管理器，由它调度项目中空闲的快照去同步。[Wire 协议](../wire/daemon-link.zh.md#daemon-链路上的直接文件指令)
 
 ## 提示词
 
