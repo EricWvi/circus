@@ -156,8 +156,9 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
   const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name);
   expect(names).toContain("library_read");
-  const issues = ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
-    "issue_read", "issue_comments", "issue_updates", "issue_brief", "issue_search"];
+  const issues = isAgent
+    ? ["issue_comment", "issue_read", "issue_comments", "issue_updates", "issue_search"]
+    : ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen", "issue_read", "issue_comments", "issue_brief", "issue_search"];
   expect(names.filter((name) => name.startsWith("issue_")).sort()).toEqual([...issues].sort());
   expect(options.allowedTools).toEqual(expect.arrayContaining(issues.map((name) => `mcp__circus__${name}`)));
   const mutationHook = options.hooks!.PreToolUse!.find((hook) => hook.matcher?.includes("mcp__circus__issue_comment"))!;
@@ -444,7 +445,7 @@ test.for([
   const { tools } = await client.listTools();
   const collaboration = ["session_read", "session_send", "team"];
   const issueNames = ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
-    "issue_read", "issue_comments", "issue_updates", "issue_brief", "issue_search"];
+    "issue_read", "issue_comments", "issue_brief", "issue_search"];
   const relevant = [...mainTools, ...issueNames];
   const expected = [...(orchestrator ? mainTools : collaboration), ...(issues ? issueNames : [])].sort();
   expect(tools.map(({ name }) => name).filter((name) => relevant.includes(name)).sort()).toEqual(expected);

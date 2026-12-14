@@ -156,7 +156,7 @@ export class SessionCore {
     const { libraryLink, agentLink, issueLink } = this.deps;
     return new LibraryTools(libraryLink, this.sessionId, this.ops.epoch, signal, retryPreparation,
       this.mountsCollaboration && agentLink ? { link: agentLink, orchestrator: this.orchestrator, issues: this.issues, onFenced: () => this.lose("fenced on agent request") } : undefined,
-      this.issues && issueLink ? { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request") } : undefined, onLibraryFenced, authorizeUpload);
+      this.issues && issueLink ? { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request"), agent: this.isAgent } : undefined, onLibraryFenced, authorizeUpload);
   }
 
   observeInterrupt(turnNo: bigint): void {

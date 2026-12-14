@@ -40,6 +40,8 @@ interface IssueToolsContext {
   link: IssueLink;
   cwd: () => string;
   onFenced?: () => void;
+  /** An agent session: it gets the agent-side issue tools. */
+  agent?: boolean;
 }
 const INLINE_LIST_BYTES = 20 << 10;
 const PERMIT_MS = 60_000;
@@ -84,7 +86,7 @@ export class LibraryTools {
         { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
       ...(agents?.orchestrator && send ? agentTools(send, agents.issues) : []),
       ...(send ? collaborationTools(send) : []),
-      ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced) : []),
+      ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced, issues.agent) : []),
     ];
   }
 

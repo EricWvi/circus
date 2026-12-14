@@ -1148,6 +1148,7 @@ test("a fenced Library call through HTTP MCP ends the runner as lost", async (t)
 test("HTTP MCP routes tool calls by token; lease loss unregisters and stops only that thread", async (t) => {
   const issue = vi.fn(async () => create(IssueReplySchema, { result: { case: "brief", value: {} } }));
   const h = new Harness(t, undefined, "", { issueLink: { issue } });
+  h.link.lease.identity!.parentSessionName = "";
   h.input("first");
   const runner = await h.start();
   await h.waitForMethod("turn/start");
@@ -1733,8 +1734,8 @@ test.for([
     "library_list", "library_read",
     ...(!agent ? ["library_upload", "team", "session_read", "session_send"] : []),
     ...(orchestrator ? ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "agent_list", "usage"] : []),
-    ...(issues ? ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
-      "issue_read", "issue_comments", "issue_updates", "issue_brief", "issue_search"] : []),
+    ...(issues ? ["issue_comment", "issue_read", "issue_comments", "issue_search",
+      ...(agent ? ["issue_updates"] : ["issue_create", "issue_update", "issue_close", "issue_reopen", "issue_brief"])] : []),
   ];
   expect(tools.map(({ name }) => name).sort()).toEqual(expected.sort());
 });

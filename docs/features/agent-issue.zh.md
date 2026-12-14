@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | agent | `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` | 编排者主会话 |
 | 协作 | `team`、`session_send`、`session_read` | 所有主会话 |
-| issue | `issue_create`、`issue_update`、`issue_comment`、`issue_close`、`issue_reopen`、`issue_read`、`issue_comments`、`issue_updates`、`issue_brief`、`issue_search` | **Ledger 与 issue** 打开时建的会话（主会话和 agent；create、update、close、reopen、brief 只给主会话，updates 只给 agent） |
+| issue | 主会话：`issue_create`、`issue_update`、`issue_close`、`issue_reopen`、`issue_brief`；agent：`issue_updates`；两者都有：`issue_comment`、`issue_read`、`issue_comments`、`issue_search` | **Ledger 与 issue** 打开时建的会话；每种角色只挂自己能用的工具 |
 
 控制面执行同样的规则：不是编排者的会话发来 agent 请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关着时的 issue 请求回 `CODE_NOT_ALLOWED`（"Issues are off for this project."）；issue 不能转交给没有 issue 工具的会话（"Choose a main session that has issue tools."）。
 

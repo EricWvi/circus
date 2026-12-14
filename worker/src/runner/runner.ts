@@ -23,7 +23,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { agentToolNames, collaborationToolNames } from "../agent-tools.js";
-import { issueToolNames } from "../issue-tools.js";
+import { issueToolNamesFor } from "../issue-tools.js";
 import type { AgentLink, IssueLink } from "../link/index.js";
 import { LibraryClient } from "../library/client.js";
 import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
@@ -1087,7 +1087,7 @@ export class SessionRunner {
         ...READ_TOOLS,
         ...(this.#core.mountsAgentTools ? agentToolNames : []),
         ...(this.#core.mountsCollaboration ? collaborationToolNames : []),
-        ...(this.#core.mountsIssueTools ? issueToolNames : []),
+        ...(this.#core.mountsIssueTools ? issueToolNamesFor(this.#core.isAgent) : []),
       ],
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),

@@ -9,6 +9,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { expect, test, vi, type TestContext } from "vitest";
 import { mountClaudeTools } from "../src/library/claude.js";
+import { issueToolNamesFor } from "../src/issue-tools.js";
 import { LibraryTools } from "../src/library/index.js";
 import { type IssueLink, type IssueOp } from "../src/link/index.js";
 import { decodeEnvelope } from "../src/wire/codec.js";
@@ -23,18 +24,27 @@ type Result = NonNullable<MessageInitShape<typeof IssueReplySchema>["result"]>;
 const ok = { case: "ok", value: {} } as const;
 const content = (text: string) => [{ type: "text", text }];
 
-async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/work", onFenced?: () => void) {
-  const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced });
+async function mount(t: TestContext, tools: LibraryTools) {
   const [consumer, provider] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "worker-test", version: "1" });
   await mountClaudeTools(tools.definitions).instance.connect(provider);
   await client.connect(consumer);
   t.onTestFinished(() => client.close());
+  return client;
+}
+
+// A main session's tools, plus an agent's for the agent-only issue_updates.
+async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/work", onFenced?: () => void) {
+  const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced });
+  const agentTools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced, agent: true });
+  const client = await mount(t, tools);
+  const agentClient = await mount(t, agentTools);
   return {
     tools,
     listTools: () => client.listTools(),
+    listAgentTools: () => agentClient.listTools(),
     call: async (name: string, args: Record<string, unknown> = {}) =>
-      await client.callTool({ name: `issue_${name}`, arguments: args }) as CallToolResult,
+      await (name === "updates" ? agentClient : client).callTool({ name: `issue_${name}`, arguments: args }) as CallToolResult,
   };
 }
 
@@ -457,4 +467,15 @@ test("sends and receives issue payloads above the metadata limit and across frag
     } });
   }
   expect((await reading).result).toMatchObject(result);
+});
+
+test("main sessions and agents get only the issue tools their role may call", async (t) => {
+  const { listTools, listAgentTools } = await connect(t, { async issue() { throw new Error("unused"); } });
+  const names = async (list: typeof listTools) => (await list()).tools.map(({ name }) => name).filter((name) => name.startsWith("issue_")).sort();
+  expect(await names(listTools)).toEqual(["issue_brief", "issue_close", "issue_comment", "issue_comments", "issue_create",
+    "issue_read", "issue_reopen", "issue_search", "issue_update"]);
+  expect(await names(listAgentTools)).toEqual(["issue_comment", "issue_comments", "issue_read", "issue_search", "issue_updates"]);
+  expect(issueToolNamesFor(false)).not.toContain("mcp__circus__issue_updates");
+  expect(issueToolNamesFor(true)).toEqual(["mcp__circus__issue_comment", "mcp__circus__issue_read", "mcp__circus__issue_comments",
+    "mcp__circus__issue_updates", "mcp__circus__issue_search"]);
 });

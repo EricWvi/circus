@@ -24,6 +24,15 @@ const otherIssueReadTools = [
   "issue_updates", "issue_brief", "issue_search",
 ].map((name) => `mcp__circus__${name}`);
 export const issueToolNames = [...issueWriteTools, ...issueExportTools, ...otherIssueReadTools];
+/** Issue tools only a main session may call; agents do not get them. */
+const mainOnlyTools = new Set(["issue_create", "issue_update", "issue_close", "issue_reopen", "issue_brief"]);
+/** Issue tools only an agent may call; main sessions do not get them. */
+const agentOnlyTools = new Set(["issue_updates"]);
+/** The issue tools a session of this role gets, by their MCP names. */
+export function issueToolNamesFor(agent: boolean): string[] {
+  const hidden = agent ? mainOnlyTools : agentOnlyTools;
+  return issueToolNames.filter((name) => !hidden.has(name.slice("mcp__circus__".length)));
+}
 // The proto package exposes the issue enums through its worker-link types.
 type Issue = NonNullable<IssueReply_ReadResult["issue"]>;
 type IssueReference = IssueReply_ReadResult["children"][number];
@@ -91,7 +100,7 @@ type Results = { [R in Result as R["case"]]: R["value"] };
 type Success = Exclude<keyof Results, "fenced" | "rejected">;
 
 export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cwd: () => string,
-  callSignal: (signal?: AbortSignal) => AbortSignal, onFenced?: () => void) {
+  callSignal: (signal?: AbortSignal) => AbortSignal, onFenced?: () => void, agent = false) {
   async function call<K extends Success>(cancellation: AbortSignal | undefined, request: () => IssueOp, expected: K,
     format: (reply: Results[K]) => string): Promise<CallToolResult> {
     const signal = callSignal(cancellation);
@@ -117,8 +126,9 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
     return { content: [{ type: "text", text }] };
   }
 
+  const hidden = agent ? mainOnlyTools : agentOnlyTools;
   return [
-    tool("issue_create", "Create an open issue in this project. Main sessions only.", {
+    tool("issue_create", "Create an open issue in this project.", {
       title, body, body_file: bodyFile, type: issueType, priority: issuePriority,
       parent: issueNumber.optional(), depends_on: dependencies,
     }, (input, signal) => call(signal, () => ({
@@ -128,7 +138,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         parentNumber: parseIssueNumber(input.parent ?? 0), dependsOn: input.depends_on?.map(parseIssueNumber),
       }),
     }), "created", ({ number }) => `Created #${number}.`)),
-    tool("issue_update", `Edit an issue you own or change its owner. ${ownershipChangeScope} Omitted fields stay as they are. Main sessions only.`, {
+    tool("issue_update", `Edit an issue you own or change its owner. ${ownershipChangeScope} Omitted fields stay as they are.`, {
       ...target, title: title.optional(), body, body_file: bodyFile, type: issueType.optional(), priority: issuePriority.optional(),
       parent: z.union([issueNumber, z.literal(0)]).optional().describe("Parent issue number, or 0 to detach."),
       add_depends_on: dependencies, remove_depends_on: dependencies,
@@ -169,11 +179,11 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         }),
       };
     }, "commented", ({ commentId }) => `Added comment ${commentId} to #${parseIssueNumber(input.issue)}.`)),
-    tool("issue_close", "Close an issue after adding a summary and closing its direct children. Main sessions only.", target,
+    tool("issue_close", "Close an issue after adding a summary (the body's first nonblank line is `## 总结` or `## Summary`) and closing its direct children.", target,
       ({ issue }, signal) => call(signal, () => ({
         case: "close", value: create(IssueRequest_CloseSchema, { number: parseIssueNumber(issue) }),
       }), "ok", () => `Closed #${parseIssueNumber(issue)}.`)),
-    tool("issue_reopen", "Reopen a closed issue. Main sessions only.", target,
+    tool("issue_reopen", "Reopen a closed issue.", target,
       ({ issue }, signal) => call(signal, () => ({
         case: "reopen", value: create(IssueRequest_ReopenSchema, { number: parseIssueNumber(issue) }),
       }), "ok", () => `Reopened #${parseIssueNumber(issue)}.`)),
@@ -195,7 +205,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         return to_file === undefined ? call(signal, request, "comments", ({ comments }) => comments.map((comment) =>
           renderComment(comment.id, comment.authorSessionName, comment.body)).join("\n\n")) : call(signal, request, "written", renderWritten);
       }),
-    tool("issue_updates", "See what changed in issues you joined since your last comment or registration. Agent sessions only.", {
+    tool("issue_updates", "See what changed in issues you joined since your last comment or registration.", {
       issue: issueNumber.optional(),
       page_token: z.string().optional().describe("Next page token from an earlier issue_updates result. Omit issue to page."),
     }, ({ issue, page_token }, signal) => call(signal, () => {
@@ -206,7 +216,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         }),
       };
     }, "updates", renderUpdates), readOnly),
-    tool("issue_brief", "Show your open issues as a tree with new comment counts, plus issues without an active owner (open issues with no owner or with an archived or deleted owner). Main sessions only.", {},
+    tool("issue_brief", "Show your open issues as a tree with new comment counts, plus issues without an active owner (open issues with no owner or with an archived or deleted owner).", {},
       (_, signal) => call(signal, () => ({ case: "brief", value: create(IssueRequest_BriefSchema) }), "brief", renderBrief), readOnly),
     tool("issue_search", "Search issue titles, bodies and comments for a literal substring.", {
       query, include_closed: z.boolean().optional().describe("Include closed issues. Defaults to open issues only."),
@@ -214,7 +224,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
       case: "search", value: create(IssueRequest_SearchSchema, { query: input.query, includeClosed: input.include_closed }),
     }), "search", ({ hits }) => hits.map((hit) =>
       `- ${reference(hit)} — ${oneLine(hit.snippet)}`).join("\n") || "No matching issues."), readOnly),
-  ];
+  ].filter(({ name }) => !hidden.has(name));
 }
 
 function failure(text: string): CallToolResult {

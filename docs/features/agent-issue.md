@@ -32,7 +32,7 @@ All tools come from the worker's `circus` MCP server (`worker/src/agent-tools.ts
 | --- | --- | --- |
 | Agents | `agent_create`, `agent_send`, `agent_stop`, `agent_shutdown`, `agent_list`, `usage` | Orchestrator main sessions |
 | Collaboration | `team`, `session_send`, `session_read` | Every main session |
-| Issues | `issue_create`, `issue_update`, `issue_comment`, `issue_close`, `issue_reopen`, `issue_read`, `issue_comments`, `issue_updates`, `issue_brief`, `issue_search` | Sessions created while **Ledger and issues** was on (main sessions and agents; create, update, close, reopen and brief are for main sessions, updates for agents) |
+| Issues | Main sessions: `issue_create`, `issue_update`, `issue_close`, `issue_reopen`, `issue_brief`; agents: `issue_updates`; both: `issue_comment`, `issue_read`, `issue_comments`, `issue_search` | Sessions created while **Ledger and issues** was on; each role gets only its own tools |
 
 The control plane enforces the same rules: agent requests from a session
 that is not an orchestrator get `CODE_NOT_ALLOWED` ("This session does not

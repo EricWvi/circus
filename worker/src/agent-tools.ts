@@ -31,7 +31,8 @@ const descriptions = {
     "For a live main session, use session_send. Returns messages, tool calls and results in pages.",
   session_send: "Send a message to another main session in this project. The result reports its disposition at acceptance.",
   team: "List the project's main sessions and their busy agents. Call before assigning work in a shared directory.",
-  agent_list: "List your agents, newest first, including shut-down agents. Shows names, kind (Claude Code or Codex), and current status.",
+  agent_list: "List your agents, newest first, including shut-down agents, as a table: name, kind (Claude Code or Codex), status, " +
+    "provider, model, effort, turn count, last turn outcome and directory.",
   usage: "List available models, Codex reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. " +
     "The scheduler picks providers.",
 };
@@ -134,11 +135,13 @@ export function agentTools(call: AgentCaller, issues: boolean) {
         "Only Opus and Fable support it, and the provider's account must allow it. " +
         "The actual state appears in agent_list and in <fast> lines of agent notifications."),
       effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional()
-        .describe("Reasoning effort supported by the model. Omit for the CLI default."),
+        .describe("Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. " +
+          "Omit for the CLI default."),
       base: z.string().refine((value) => Buffer.byteLength(value) <= 256 && !value.startsWith("-") && !value.includes("\0"),
         "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
-        .describe("Git commit-ish for the worktree. Omit to start at HEAD of your worktree."),
-      ...(issues ? { issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant.") } : {}),
+        .describe("Git commit-ish to start the agent's worktree from. Omit to start at HEAD of your worktree. " +
+          "Ignored outside a Git repository, where the agent shares your directory."),
+      ...(issues ? { issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it.") } : {}),
     }, async ({ name, prompt, model, fast, effort, base, issue }, signal) => {
       const number = typeof issue === "number" || typeof issue === "string" ? parseIssueNumber(issue) : 0n;
       const firstMessage = number
