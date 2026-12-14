@@ -6,9 +6,9 @@ import { sleep } from "./ops.js";
 
 export class ProjectContextError extends Error {}
 
-export async function loadDeviceContext(device: RemoteDevice, memoryDir: string, lease: AbortSignal) {
+export async function loadDeviceContext(device: RemoteDevice, memoryDir: string, lease: AbortSignal, purpose: "memory" | "launch" | "probe" = "memory") {
   const request = { case: "projectContext", value: create(ProjectContextRequestSchema, {
-    cwd: device.startCwd, memoryDir,
+    cwd: device.startCwd, memoryDir, skipGit: purpose === "memory", probeGit: purpose === "probe",
   }) } as const;
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new ProjectContextError("Reading the device's project context timed out.")), 30_000);

@@ -299,7 +299,8 @@ staged copy during preparation or reset.
 **Remote reads and memory index.** For a remote file read, the main
 session's snapshot path can be used as `ReadRequest.allowed_root`. The
 daemon applies the existing real-path containment check. Write and edit
-calls use their own request's confinement. When `project_context`
+calls use their own request's confinement. Memory-only loads skip the
+[device Git snapshot](leases.md) with `skip_git`. When `project_context`
 supplies `memory_dir`, the daemon reads only the regular file
 `MEMORY.md` through descriptors without following symlinks or imports.
 For an owned snapshot path in locator form, the daemon validates the

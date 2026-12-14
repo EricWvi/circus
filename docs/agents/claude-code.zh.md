@@ -10,7 +10,7 @@
 
 CLI 发出的大部分内容 circus 控制不了。系统提示、内置工具和它们的描述、skills 列表和各种 reminders，每个 Claude Code 版本都会变，不同凭据类型下也不一样（见下文"API key 和 OAuth"）。锁定版本和 [sdk-upgrade.md](sdk-upgrade.md) 里的升级检查能让这些变化被看见，但阻止不了。
 
-circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CLAUDE_CONFIG_DIR`、setting sources、MCP 配置、hooks、工作目录及其上级目录，以及 circus 自己追加的系统提示。只有两个请求的前缀逐字节相同时，提示缓存才会命中，保活才有意义。所以规则是：**延续同一段对话的每个 CLI 进程，都必须从相同的输入加载**。这包括主 CLI 跨重启和跨租约、本机模式和远程模式（两者只差工具走不走 daemon），以及保活 fork。来自用户机器的东西（真实的 `~/.claude`、`~/.claude.json`、项目上级目录里的 CLAUDE.md）都是 circus 控制不了的输入，不应加载。
+circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CLAUDE_CONFIG_DIR`、setting sources、MCP 配置、hooks、工作目录及其上级目录，以及 circus 自己追加的系统提示。只有两个请求的前缀逐字节相同时，提示缓存才会命中，保活才有意义。所以规则是：**延续同一段对话的每个 CLI 进程，都必须从相同的输入加载**。这包括主 CLI 跨重启和跨租约、本机模式和远程模式，以及保活 fork。来自用户机器的东西（真实的 `~/.claude`、`~/.claude.json`、项目上级目录里的 CLAUDE.md）都是 circus 控制不了的输入，不应加载。
 
 ## 请求结构
 
@@ -40,7 +40,7 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 ## circus 追加的内容
 
-worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程设备说明、项目指令、身份和记忆，各段用空行分隔，跳过缺失的段落。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程模式的固定 `# Device` 规则、项目指令、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
 每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
 
@@ -48,9 +48,11 @@ Claude Code 根据已挂载的工具组设置 `allowedTools` 和相应的子代�
 
 circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。
 
-CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是另一套更小的上下文：远程模式下的设备说明和项目指令，别的都没有。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
+在[远程模式](../features/remote-mode.zh.md)下，worker 会在输入前加上设备提醒，直到在主对话记录中看到带提醒的用户消息或钩子附件。CLI 恢复时原样重放设备环境、时区和 Git 快照。自动压缩、`/compact` 或 `/clear` 后，内联设置 `settings.hooks.SessionStart` 中匹配 `compact|clear` 的命令立即提供当前租约的设备块。命令读取 worker 原子替换的私有文件。原生环境和日期消息仍描述 worker。
 
-worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存。即使文件有变化，CLI 重启、同一 worker 上的后续租约和保活分叉都会复用这段文字。若没有保存的前缀，本地启动时会重新读取文件。远程租约仍会刷新设备环境，有已保存的前缀时会忽略新返回的文件内容。
+CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是另一套更小的上下文：项目指令，远程模式下还在其前面依次加上固定规则和当前租约的设备提醒。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
+
+worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存。即使文件有变化，CLI 重启、同一 worker 上的后续租约和保活分叉都会复用这段文字。若没有保存的前缀，本地启动时会重新读取文件。远程租约恢复时探测仓库，在后台获取完整 Git 状态，有已保存的前缀时会忽略新返回的文件内容。
 
 记忆可写时，worker 设置 `autoMemoryEnabled: true` 和 `autoMemoryDirectory`，由 Claude Code 加载原生自动记忆。circus 只在末尾追加收集器提示。记忆只读或没有目录时，worker 关闭原生自动记忆，不设置目录。
 
@@ -72,12 +74,13 @@ worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存�
 | `strictMcpConfig` | 开 | 开 | 继承主 CLI |
 | 程序注册的钩子 | worker 钩子 | worker 钩子 | 无 |
 | 工具列表 | CLI 预设 | 预设探测得到的固定列表 | 同主 CLI |
-| 工作目录 | 项目目录 | 私有目录（`makeCliDirectory`） | 同主 CLI |
+| 工作目录 | 项目目录 | 按会话固定的私有目录（`acquireRemoteDirectory`） | 同主 CLI |
+| 设备信息 | 原生 | 首条写入记录的输入，压缩或清空时由钩子提供 | 重放对话记录 |
 | 项目指令 | worker 读取 | daemon 读取 | 优先复用已保存的追加内容 |
 | `HOME` | 不变 | 不变 | 不变 |
-| `CLAUDE_CONFIG_DIR` | `<data>/claude-config` | 同本机 | 同主 CLI |
+| `CLAUDE_CONFIG_DIR` | `<data>/claude-config` | 新启动用共享目录，恢复用 SDK 暂存目录 | 同本机 |
 
-worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录内容只由 Claude Code 写入。恢复时，worker 将该目录中非符号链接的条目链接到 SDK 的临时转录目录。找到暂存的转录文件时，CLI 使用固定配置路径，否则沿用 SDK 的临时目录。模型探测也使用该目录，远程预设探测使用一次性目录。Git 和 SSH 仍可使用用户的主目录。
+worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录内容只由 Claude Code 写入。恢复时，worker 将该目录中非符号链接的条目链接到 SDK 的临时转录目录。找到暂存的转录文件时，本机主 CLI 和保活分叉使用固定配置路径。远程主 CLI 恢复时保留 SDK 暂存目录，以便 `/clear` 切换 CLI 会话 UUID 后继续镜像新 JSONL。请求中的 `rule_roots.userSettings` 元数据随之变化，提示前缀不变。模型探测使用固定路径，远程预设探测使用一次性目录。Git 和 SSH 仍可使用用户的主目录。
 
 两种模式都不加载用户或项目的设置、钩子、技能、插件、`~/.claude.json`、项目的 `.mcp.json` 和祖先目录的指令。只有程序注册的 MCP 服务器可用。机器的托管设置仍然生效。只有远程模式禁用 Git 指令。保活分叉省略 worker 钩子，继承主 CLI 的严格 MCP 配置。移除 `disableAllHooks` 后，归一化请求没有变化。
 
@@ -109,6 +112,8 @@ worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。age
 
 ## 测量
 
-在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。子代理场景让主线程启动一个 general-purpose 和一个 Explore 子代理，记录各自的第一个请求；它用 `bypassPermissions` 运行，因为 auto 模式的分类器会拒绝模拟的 Agent 调用。每个保活场景依次保存首轮请求、fork 请求和主进程第二轮请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
+`claude-remote-resume` 在租约之间修改 Git 历史，检查原设备块紧挨首条输入、恢复时逐字节重放且没有目录更新。`claude-remote-boundaries` 在 `/compact` 期间排入下一条输入，还覆盖 `/help`、`/clear` 和恢复。`claude-remote-auto` 在工具调用中报告 990,000 个输入令牌，触发轮次内自动压缩。`claude-remote-clear-keepalive` 在第二次租约清空会话，第三次租约检查新历史、设备块及保活前缀。`claude-remote-help` 在只执行本地命令后恢复。`claude-remote-fresh` 丢弃镜像记录并保留本地 JSONL，再全新启动。本机恢复、日期、UTC 和远程 SessionStart 钩子场景覆盖原生附件。设置 `CAPTURE_MIDNIGHT=1` 可采集同一进程内的跨日变化，等待时间按选定时区到午夜的剩余时间计算。
+
+在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机与远程 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。本机与远程子代理场景让主线程启动一个 general-purpose 和一个 Explore 子代理，记录各自的第一个请求。子代理首条用户消息必须包含自己的提示，请求中不能有工具结果。它用 `bypassPermissions` 运行，因为 auto 模式的分类器会拒绝模拟的 Agent 调用。每个保活场景最后两条请求依次为 fork 请求和主进程的下一条请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
 
 要获取真实计数，将 OAuth 令牌设为环境变量 `CIRCUS_CAPTURE_CLAUDE_TOKEN`，并保留用户的代理变量（包括 `HTTPS_PROXY`）。缺少代理时，当前网络会返回 HTTP 403 `network_edge_blocked`。工具会向真实 API 各发送一次本机主会话和 agent 的首轮请求，将输入、缓存创建、缓存读取和三者之和写入 `*.usage.json`。取消设置令牌变量即可恢复离线采集。

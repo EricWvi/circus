@@ -30,6 +30,25 @@ and produces no session-view event or model-visible output blocks. It counts
 toward the active call limit and is excluded from model recovery and the
 unpersisted call limit.
 
+For [remote Claude Code](../features/remote-mode.md), the daemon returns
+`environment.time_zone` (an IANA name from `TZ` or the `/etc/localtime`
+link under `zoneinfo/`, empty if unknown). Presence of `ProjectContextResult.git`
+marks a repository at the requested start directory. It carries linked
+worktree status, current and main branches, Git user, short status (2000
+UTF-16 units plus a truncation notice) and five recent commits. A leading `:` in `TZ` is optional and paths under
+`zoneinfo/` resolve to their IANA suffix.
+
+Memory-only requests set `skip_git`. A resumed lease sets `probe_git`
+for a two-second `rev-parse` probe. After successful discovery the daemon
+returns `git.status_unavailable` for a probe or an incomplete snapshot.
+The worker keeps the repository and worktree flags and omits `# gitStatus`.
+After a successful resume probe the worker requests full status in the
+background for boundary hooks and subagents. The main CLI can start
+while this request is in flight.
+Each command has ten seconds and a 64 KiB stdout buffer. The full snapshot
+has 25 seconds total. Commands use `--no-optional-locks` and a private
+process group that the daemon terminates on timeout or return.
+
 At lease start, a remote Claude worker supplies the lease's `memory_path`
 as `ProjectContextRequest.memory_dir`. Before each Claude CLI launch,
 `LaunchEnv.memory_path` supplies the current path. For an empty or read-only path,

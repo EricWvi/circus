@@ -23,6 +23,10 @@ SubmitCall（调用 CLI 的那种）不是会话调用：它和以前一样被�
 `tool_use_id`。该调用不需要审批，也不产生会话视图事件或模型可见的输出块。它计入活动调用
 上限，并从模型恢复和未持久化调用上限中排除。
 
+[Claude Code 远程模式](../features/remote-mode.zh.md)下，daemon 返回 `environment.time_zone`，取 `TZ` 或 `/etc/localtime` 链接目标中 `zoneinfo/` 下的 IANA 名称，未知时为空。`ProjectContextResult.git` 存在表示请求的起始目录位于仓库内，包含关联 worktree 标志、当前分支、主分支、Git 用户、短状态（2000 个 UTF-16 码元加截断提醒）和最近五个提交。`TZ` 可带前导冒号，`zoneinfo/` 下的路径取其后的 IANA 名称。
+
+只读记忆索引的请求设置 `skip_git`。恢复租约时设置 `probe_git`，只运行限时两秒的 `rev-parse`。探测成功后，如果只请求探测或快照不完整，daemon 设置 `git.status_unavailable`。worker 保留仓库和 worktree 标志，省略 `# gitStatus`，恢复时探测成功后在后台请求完整状态，供边界钩子和子代理使用。主 CLI 可以在请求完成前启动。每条命令限时十秒，标准输出缓冲区上限为 64 KiB。完整快照合计限时 25 秒。每条命令使用 `--no-optional-locks` 和独立进程组，daemon 在超时或返回时终止整个进程组。
+
 在租约开始时，远程 Claude worker 以 `ProjectContextRequest.memory_dir` 提供租约的
 `memory_path`。在每次 Claude CLI 启动之前，`LaunchEnv.memory_path` 提供当前路径。路径为空或只读时，worker 会
 在 CLI 标志设置中把 `autoMemoryEnabled` 设为 false，并设置

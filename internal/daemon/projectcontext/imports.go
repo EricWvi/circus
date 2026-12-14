@@ -22,18 +22,18 @@ const (
 )
 
 type contextFiles struct {
-	ctx         context.Context
-	home, cwd   string
-	seen        map[string]bool
-	files       []*circusv1.ProjectContextResult_ContextFile
-	remaining   int
-	stopped     bool
-	memoryIndex bool
+	ctx           context.Context
+	home, cwd     string
+	seen          map[string]bool
+	files         []*circusv1.ProjectContextResult_ContextFile
+	remaining     int
+	stopped       bool
+	reservedNodes int
 }
 
-func collectContextFiles(ctx context.Context, home, cwd string, memoryIndex bool) []*circusv1.ProjectContextResult_ContextFile {
+func collectContextFiles(ctx context.Context, home, cwd string, reservedNodes int) []*circusv1.ProjectContextResult_ContextFile {
 	realCwd, _ := filepath.EvalSymlinks(cwd)
-	c := contextFiles{ctx: ctx, home: home, cwd: realCwd, seen: make(map[string]bool), remaining: contextLimit, memoryIndex: memoryIndex}
+	c := contextFiles{ctx: ctx, home: home, cwd: realCwd, seen: make(map[string]bool), remaining: contextLimit, reservedNodes: reservedNodes}
 	if !forbiddenPath(cwd) {
 		c.file(filepath.Join(cwd, "CLAUDE.md"), "", 0)
 	}
@@ -46,12 +46,8 @@ func (c *contextFiles) file(path, parent string, hops int) {
 	}
 	top := parent == ""
 	entry := &circusv1.ProjectContextResult_ContextFile{Path: path, ImportedBy: parent, Scope: circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT}
-	maxFiles := wire.MaxProjectContextFiles
-	if c.memoryIndex {
-		// Reserve one node in the device replay acknowledgment.
-		maxFiles--
-	}
-	atFileLimit := len(c.files) >= maxFiles
+	// Each optional Git or memory message costs one replay acknowledgment node.
+	atFileLimit := len(c.files) >= wire.MaxProjectContextFiles-c.reservedNodes
 	recordError := func(err error) {
 		if top && !errors.Is(err, os.ErrNotExist) && c.ctx.Err() == nil {
 			entry.Error = err.Error()

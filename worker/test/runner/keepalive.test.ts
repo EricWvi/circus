@@ -638,7 +638,12 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     const prefix = ({ cwd, tools, toolAliases, settingSources, systemPrompt }: Options) =>
       ({ cwd, tools, toolAliases, settingSources, systemPrompt });
     expect(prefix(fork)).toEqual(prefix(main));
-    expect(main.settings).toEqual({ fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath });
+    expect(main.settings).toEqual({
+      fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath,
+      ...(remote ? { hooks: { SessionStart: [
+        { matcher: "compact|clear", hooks: [{ type: "command", command: expect.stringMatching(/^\/bin\/cat .*device\.json'$/) }] },
+      ] } } : {}),
+    });
     expect(fork.settings).toEqual({
       fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath,
       env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" },

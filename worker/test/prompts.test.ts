@@ -3,7 +3,7 @@ import { ProjectContextResultSchema, ProjectContextResult_ContextFile_Scope as S
 import { SessionReply_IdentitySchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test } from "vitest";
 import { codexAdditionalContext, codexInstructions } from "../src/codex/thread.js";
-import { devicePrompt, projectInstructions } from "../src/prompts/device.js";
+import { devicePrompt, deviceReminder, projectInstructions } from "../src/prompts/device.js";
 import { memoryReadOnly, memorySection, snapshotDenial } from "../src/prompts/index.js";
 import { claudeSystemPrompt, withMemory } from "../src/runner/launch.js";
 import { deviceEnvironment } from "./runner/remote-fixtures.js";
@@ -11,7 +11,21 @@ import { deviceEnvironment } from "./runner/remote-fixtures.js";
 const context = create(ProjectContextResultSchema, {
   environment: deviceEnvironment, files: [{ scope: Scope.PROJECT, path: "/device/project/CLAUDE.md", content: "Run project checks." }],
 });
-const device = devicePrompt("/device/project", context);
+test("device snapshot omits unknown facts and matches native Git formatting", async () => {
+  const plain = deviceReminder("/device/project", context);
+  expect(plain).toContain("Is a git repository: false");
+  expect(plain).not.toMatch(/Time zone|gitStatus|worktree/);
+  const repo = create(ProjectContextResultSchema, {
+    environment: { ...deviceEnvironment, timeZone: "Asia/Shanghai" },
+    git: { isWorktree: true, currentBranch: "topic", mainBranch: "main", userName: "Alex", recentCommits: "abc1234 init" },
+  });
+  await expect(deviceReminder("/device/project", repo)).toMatchFileSnapshot("./prompts/__snapshots__/claude-device.txt");
+  repo.git!.userName = "";
+  repo.git!.status = " M README.md";
+  const dirty = deviceReminder("/device/project", repo);
+  expect(dirty).not.toContain("Git user:");
+  expect(dirty).toContain("Status:\n M README.md");
+});
 const index = "# Project memory\n- [Build](build.md)";
 
 function scenario(agent: boolean, remote: boolean, snapshotPathsReadOnly: boolean, orchestrator: boolean, issues: boolean) {
@@ -38,7 +52,7 @@ test.for([
 ])("$name", async ({ name, agent = false, remote = false, snapshotPathsReadOnly = false, noMemory, orchestrator = !agent, issues = true }) => {
   const { instructions, memory } = scenario(agent, remote, snapshotPathsReadOnly, orchestrator, issues);
   if (noMemory) memory.path = "";
-  const systemPrompt = claudeSystemPrompt({ ...instructions, device: remote ? device : undefined, projectInstructions: remote ? projectInstructions(context.files) : "" });
+  const systemPrompt = claudeSystemPrompt({ ...instructions, device: remote ? devicePrompt : undefined, projectInstructions: remote ? projectInstructions(context.files) : "" });
   const options = withMemory({ systemPrompt }, {}, memory);
   const { append } = options.systemPrompt as typeof systemPrompt;
   const snapshot = JSON.stringify(options.settings, null, 2) + "\n\n" + append + "\n";

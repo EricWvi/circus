@@ -12,6 +12,7 @@ import (
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/daemon/gitexec"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/textutil"
 )
@@ -96,14 +97,14 @@ func (c *Client) runUpdate() string {
 	out := &tailWriter{max: updateOutputTail}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return killProcessGroup(cmd.Process.Pid) }
+	cmd.Cancel = func() error { return gitexec.KillGroup(cmd.Process.Pid) }
 	// A helper that inherited the output pipes cannot hold the result.
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
-	if cmd.Process != nil && killProcessGroup(cmd.Process.Pid) == nil {
+	if cmd.Process != nil && gitexec.KillGroup(cmd.Process.Pid) == nil {
 		// The command has exited; what it left in its group goes too
 		// (reaped when this process adopted it as PID 1 or a subreaper).
-		_ = reapProcessGroup(cmd.Process.Pid)
+		_ = gitexec.ReapGroup(cmd.Process.Pid)
 	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// It succeeded, but a process it left held the output open.

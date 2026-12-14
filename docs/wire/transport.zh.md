@@ -453,7 +453,7 @@ worker 链路的关闭和撤销会中止连接。
 | `AgentReply.Usage.Entry.windows`、`AgentReply.Usage.Entry.efforts` | 每个模型 16 个 windows 和 8 个 efforts |
 | `LibraryReply.Items.items`、`LibraryReply.Entries.entries`、`ListFolderEntriesResponse.entries` | 分别为 100、200 和 200 |
 | `ToolOutput.content` 元素 | 128 |
-| `ProjectContextResult.files` | 8185（8192 个节点减去带环境和输出的重放确认中的七个节点） |
+| `ProjectContextResult.files` | 8185（8192 个节点减去带环境和输出的重放确认中的七个节点）。`git` 和 `memory_index` 存在时各多预留一个节点。 |
 | `BashRequest.working_dirs` 元素 | 256 |
 | `CallUpdate.DeviceOffline.online_devices` 元素 | 256 |
 | `WorkerEvent.Nudge.reasons` | 6，非 packed 枚举 |

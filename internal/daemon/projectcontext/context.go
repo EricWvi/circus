@@ -64,13 +64,21 @@ func (t *Tool) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	result := &circusv1.ProjectContextResult{
 		Environment: &circusv1.ProjectContextResult_Environment{
 			Platform: platform, Arch: arch, OsVersion: osVersion(), Hostname: hostname,
-			Shell: t.shell, Home: home,
+			Shell: t.shell, Home: home, TimeZone: timeZone(os.Getenv("TZ"), "/etc/localtime"),
 		},
-		Files: collectContextFiles(ctx, home, cwd, req.GetMemoryDir() != ""),
+	}
+	reserved := 0
+	if !req.GetSkipGit() {
+		result.Git = gitSnapshot(ctx, cwd, req.GetProbeGit())
+		if result.Git != nil {
+			reserved++
+		}
 	}
 	if dir := req.GetMemoryDir(); dir != "" {
 		result.MemoryIndex = t.readMemoryIndex(ctx, dir)
+		reserved++
 	}
+	result.Files = collectContextFiles(ctx, home, cwd, reserved)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

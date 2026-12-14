@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
 import { describe, expect, test, vi } from "vitest";
-import { CliProcesses, ensureStateDirectory, findExecGuard, makeCliDirectory, prepareResumeLaunch, resumeDirectory, stateDirectory } from "../src/process.js";
+import { acquireRemoteDirectory, CliProcesses, ensureStateDirectory, findExecGuard, makeCliDirectory, prepareResumeLaunch, resumeDirectory, stateDirectory } from "../src/process.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
 
 const standin = fileURLToPath(new URL("./fixtures/exec-guard-standin.sh", import.meta.url));
@@ -394,6 +394,27 @@ describe.skipIf(!linux)("CLI processes", () => {
     }
   });
 
+  test("remote resumes keep the watched project directory for UUID changes on clear", () => {
+    const dir = resumeDir();
+    const config = mkdtempSync(join(tmpdir(), "circus-config-"));
+    try {
+      const id = randomUUID();
+      const env = { CLAUDE_CONFIG_DIR: dir };
+      const project = join(dir, "projects", "project");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(project, id + ".jsonl"), "SDK transcript");
+      writeFileSync(join(config, "shared"), "config");
+      const options = { command: "claude", args: ["--resume=" + id], env, signal: new AbortController().signal };
+      const launch = prepareResumeLaunch(options, resumeDirectory(env)!, { CLAUDE_CONFIG_DIR: config }, captureLogger(), true);
+      expect(launch.env.CLAUDE_CONFIG_DIR).toBe(dir);
+      expect(launch.args).toEqual(["--resume=" + id]);
+      expect(readlinkSync(join(dir, "shared"))).toBe(join(config, "shared"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(config, { recursive: true, force: true });
+    }
+  });
+
   test("a missing SDK transcript keeps the original staging options", () => {
     const dir = resumeDir();
     const config = mkdtempSync(join(tmpdir(), "circus-config-"));
@@ -622,7 +643,7 @@ test("worker startup removes orphaned CLI directories and preserves live owners"
   mkdirSync(base, { recursive: true });
   const root = mkdtempSync(join(base, "cli-directories-"));
   try {
-    const active = [makeCliDirectory(root, "remote"), makeCliDirectory(root, "preset"), makeCliDirectory(root, "model-probe")];
+    const active = [makeCliDirectory(root, "preset"), makeCliDirectory(root, "model-probe")];
     const orphaned = [
       "remote-2147483647-unknown-a123bc",
       `preset-${process.pid}-0000000000000000-a123bc`,
@@ -637,5 +658,28 @@ test("worker startup removes orphaned CLI directories and preserves live owners"
     new CliProcesses(root, undefined, captureLogger()).cleanupAll();
     expect(readdirSync(root).sort()).toEqual([...active.map((path) => path.slice(root.length + 1)), "other-abc123", "remote-link12"].sort());
     for (const dir of active) expect(readdirSync(dir)).toEqual([]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("remote directories survive live owners and are reclaimed across leases", () => {
+  const root = mkdtempSync(resolve(import.meta.dirname, "../../.tmp/remote-cli-"));
+  try {
+    const first = acquireRemoteDirectory(root, "session");
+    const next = acquireRemoteDirectory(root, "session");
+    const other = acquireRemoteDirectory(root, "other");
+    expect(next.cwd).toBe(first.cwd);
+    expect(other.cwd).not.toBe(first.cwd);
+    first.release();
+    const stale = join(root, "remote-" + "0".repeat(64));
+    mkdirSync(join(stale, "owner-2147483647-unknown-a123bc"), { recursive: true });
+    new CliProcesses(root, undefined, captureLogger()).cleanupAll();
+    expect(existsSync(stale)).toBe(false);
+    expect(readdirSync(next.cwd)).toEqual([]);
+    next.release();
+    expect(existsSync(first.cwd)).toBe(false);
+    const resumed = acquireRemoteDirectory(root, "session");
+    expect(resumed.cwd).toBe(first.cwd);
+    resumed.release();
+    other.release();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

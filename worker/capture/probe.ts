@@ -14,8 +14,9 @@ import {
   WorkerEvent_KeepaliveSchema, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as Outcome } from "@circus/proto/circus/v1/device_pb";
-import { AgentInfoSchema, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { AgentInfoSchema, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import { test } from "vitest";
+import { subagentPrompt } from "./output.ts";
 import { CodexProcesses } from "../src/codex/processes.js";
 import { CliProcesses, spawnKeepalive, spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
@@ -79,10 +80,16 @@ const subagents = ["general-purpose", "Explore"];
  * the first main-thread request instead calls the Agent tool once per
  * subagent type, so the capture records each subagent's first request.
  */
-function anthropicHandler(spawn = false) {
+function anthropicHandler(spawn = false, auto = false) {
   let spawned = false;
   return (rec: Rec, res: import("node:http").ServerResponse) => {
     const raw = JSON.stringify(rec.body ?? "");
+    // Report a nearly full context at a tool call. The CLI must compact
+    // and continue the same turn without another SDK user message.
+    if (auto && !spawned && rec.path.split("?")[0] === "/v1/messages" && raw.includes(first)) {
+      spawned = true;
+      return answer(rec, res, [{ type: "tool_use", id: "toolu_auto", name: "ToolSearch", input: { query: "select:Read" } }], 990_000);
+    }
     if (spawn && !spawned && rec.path.split("?")[0] === "/v1/messages" && raw.includes(first) &&
       !raw.includes(subagentMarker) && !raw.includes("tool_result")) {
       spawned = true;
@@ -95,13 +102,13 @@ function anthropicHandler(spawn = false) {
 
 type Block = { type: "tool_use"; id: string; name: string; input: unknown };
 
-function answer(rec: Rec, res: import("node:http").ServerResponse, tools: Block[] = []) {
+function answer(rec: Rec, res: import("node:http").ServerResponse, tools: Block[] = [], tokens = 1) {
   const path = rec.path.split("?")[0];
   if (rec.method === "POST" && path === "/v1/messages/count_tokens") return res.end(JSON.stringify({ input_tokens: 1 }));
   if (rec.method !== "POST" || path !== "/v1/messages") return res.writeHead(404, { "content-type": "application/json" })
     .end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "fake" } }));
   const body = rec.body as { model?: string; stream?: boolean };
-  const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const usage = { input_tokens: tokens, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const stop = tools.length ? "tool_use" : "end_turn";
   const content = tools.length ? tools : [{ type: "text", text: "OK" }];
   const message = { id: `msg_fake_${Date.now()}`, type: "message", role: "assistant", model: body.model,
@@ -213,21 +220,77 @@ function identity(agent: boolean, cwd: string) {
     : { sessionName: "main", userName: "Eric" });
 }
 
-const scenarios = ["claude-main", "claude-subagent", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-keepalive",
+const scenarios = ["claude-main", "claude-subagent", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-remote-keepalive", "claude-keepalive",
+  "claude-remote-auto", "claude-remote-clear-keepalive", "claude-main-resume", "claude-remote-resume", "claude-remote-boundaries", "claude-remote-fresh", "claude-remote-help", "claude-date-resume", "claude-utc", "claude-utc-resume", "claude-date-midnight", "claude-remote-subagent", "claude-remote-hook-resume",
   "codex-main", "codex-main-resume", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
 
+// Time zones 25 hours apart: at any moment their dates differ.
+const behindZone = "Pacific/Pago_Pago";
+const aheadZone = "Pacific/Kiritimati";
+
+/** A UTC+14 or UTC-11 zone whose date differs from the UTC date now. */
+function zoneOffUtcDate() {
+  const day = (timeZone: string) => new Date().toLocaleDateString("en-CA", { timeZone });
+  return day(aheadZone) !== day("UTC") ? aheadZone : behindZone;
+}
+
+/**
+ * The IANA zone whose next local midnight comes soonest. The CLI ignores
+ * POSIX TZ strings such as "<X>-08:18" (it falls back to UTC), so only zone
+ * names work. Whole-hour offsets guarantee a candidate within one hour
+ * after the startup margin, even when fractional offsets leave a gap.
+ */
+function zoneBeforeMidnight() {
+  const candidates = [...Array.from({ length: 27 }, (_, i) => i - 12).map((east) => east === 0 ? "Etc/UTC" : `Etc/GMT${east > 0 ? "-" : "+"}${Math.abs(east)}`),
+    "Asia/Kolkata", "Asia/Kathmandu", "Asia/Kabul", "Asia/Tehran", "Asia/Yangon", "Australia/Darwin", "Australia/Eucla",
+    "Australia/Adelaide", "America/St_Johns", "Pacific/Marquesas", "Pacific/Chatham"];
+  const now = new Date();
+  const untilMidnight = (tz: string) => {
+    const [h, m, sec] = now.toLocaleTimeString("en-GB", { timeZone: tz, hour12: false }).split(":").map(Number);
+    return 86_400 - ((h % 24) * 3600 + m * 60 + sec);
+  };
+  const tz = candidates.filter((zone) => untilMidnight(zone) > 180)
+    .reduce((best, tz) => untilMidnight(tz) < untilMidnight(best) ? tz : best);
+  return { tz, before: dateIn(tz), at: now.getTime() + untilMidnight(tz) * 1000 };
+}
+
+/** The local date in an IANA zone now. */
+function dateIn(tz: string) {
+  return new Date().toLocaleDateString("en-CA", { timeZone: tz });
+}
+
+
 for (const name of scenarios) {
-  test(name, async ({ onTestFinished }) => {
+  // The midnight scenario waits for a local midnight, so
+  // it runs only when asked: CAPTURE_MIDNIGHT=1.
+  const waits = name === "claude-date-midnight";
+  test.skipIf(waits && !process.env.CAPTURE_MIDNIGHT)(name, async ({ onTestFinished }) => {
     const root = mkdtempSync(resolve(".tmp/project-"));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const isCodex = name.startsWith("codex");
     const agent = name.endsWith("-agent");
-    const remote = name === "claude-remote";
-    const subagent = name === "claude-subagent";
-    const api = await fakeServer(isCodex ? responsesHandler : anthropicHandler(subagent));
+    const remote = name.startsWith("claude-remote");
+    const subagent = name.endsWith("-subagent");
+    // A new lease: the CLI ends and a new runner resumes the transcript.
+    const auto = name === "claude-remote-auto";
+    const clear = name === "claude-remote-clear-keepalive";
+    const boundaries = name === "claude-remote-boundaries";
+    const fresh = name === "claude-remote-fresh";
+    const help = name === "claude-remote-help";
+    const claudeResume = clear || boundaries || fresh || help || !isCodex && name.endsWith("-resume");
+    const midnight = name === "claude-date-midnight";
+    const handler = isCodex ? responsesHandler : anthropicHandler(subagent, auto);
+    // Hold the first summary request until the SDK takes the queued input.
+    let releaseSummary: (() => void) | undefined;
+    let messageCount = 0;
+    const api = await fakeServer((rec, res) => {
+      if (boundaries && rec.path.split("?")[0] === "/v1/messages" && ++messageCount === 2) {
+        releaseSummary = () => handler(rec, res);
+      } else handler(rec, res);
+    });
     onTestFinished(api.close);
     const hostile = name.endsWith("-hostile");
-    const keepalive = name.startsWith("claude-keepalive");
+    const keepalive = name.includes("-keepalive");
     const p = project(root, { hostile, agentsMd: name !== "codex-main-claudemd" });
     const env = {
       PATH: process.env.PATH, HOME: join(root, "home"), LANG: "C.UTF-8", SHELL: "/bin/bash", USER: "tester",
@@ -235,7 +298,15 @@ for (const name of scenarios) {
       CLAUDE_CONFIG_DIR: join(root, "cfg"), TMPDIR: root, CIRCUS_HOME: join(root, "worker"),
       HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1,localhost",
       ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    };
+    } as Record<string, string>;
+    // The CLI's TZ for each lease: a date change across a resume, a UTC
+    // remote environment (assumedUtc) after a non-UTC lease, or a local
+    // midnight within one process.
+    const zone = name === "claude-utc-resume" ? zoneOffUtcDate() : undefined;
+    const beforeMidnight = midnight ? zoneBeforeMidnight() : undefined;
+    const zones = name === "claude-date-resume" ? [behindZone, aheadZone]
+      : zone ? [zone, "UTC"] : name === "claude-utc" ? ["UTC"] : beforeMidnight ? [beforeMidnight.tz] : [];
+    if (zones[0]) env.TZ = zones[0];
     mkdirSync(env.HOME, { recursive: true });
     const decoys = hostile ? [env.CLAUDE_CONFIG_DIR, join(env.HOME, ".claude")].map((dir) =>
       ({ dir, before: configSnapshot(dir) })) : [];
@@ -260,6 +331,13 @@ for (const name of scenarios) {
       ...(isCodex ? { codexApiKey: "fixture" } : { env: [
         { name: "ANTHROPIC_BASE_URL", value: `http://127.0.0.1:${api.port}` },
         { name: "CLAUDE_CODE_OAUTH_TOKEN", value: "sk-ant-oat01-fake" },
+        // assumedUtc needs a cloud environment: CLAUDE_CODE_REMOTE without
+        // CLAUDE_CODE_ENVIRONMENT_KIND. The worker clears it from its own
+        // environment, so it comes as a provider variable.
+        // The assumedUtc text is also behind the tengu_peppy_nest flag, off
+        // without a served flag value: these scenarios record that the
+        // remote UTC environment alone still gets "Today's date is".
+        ...(name.startsWith("claude-utc") ? [{ name: "CLAUDE_CODE_REMOTE", value: "1" }] : []),
       ] }),
     } });
     const lease = await fake.session(fake.sessionId, 0n, { case: "acquireLease", value: create(AcquireLeaseSchema, { fresh: true }) });
@@ -279,38 +357,80 @@ for (const name of scenarios) {
     });
     let codexProcesses = newCodexProcesses();
     onTestFinished(() => codexProcesses.close());
+    // A SessionStart hook with additionalContext, a candidate place for a
+    // device context: what the CLI does with it at startup and on resume.
+    const hooked: typeof query = (args) => query({ ...args, options: { ...args.options, hooks: { ...args.options?.hooks,
+      SessionStart: [{ hooks: [async (input) => ({ hookSpecificOutput: { hookEventName: "SessionStart" as const,
+        additionalContext: input.hook_event_name === "SessionStart" && input.source === "resume"
+          ? "SESSION-START-RESUME-MARKER" : "SESSION-START-MARKER: device context" } })] }] } } });
+    const queued: typeof query = ({ prompt, options }) => {
+      if (typeof prompt === "string") throw new Error("Expected a streaming prompt");
+      return query({ options, prompt: (async function* () {
+        for await (const message of prompt) {
+          yield message;
+          if (message.message.content === "After compact.") releaseSummary?.();
+        }
+      })() });
+    };
+    const cliQuery = boundaries ? queued : name.includes("-hook") ? hooked : query;
+    const keepalives = new Keepalives(root, query, spawnKeepalive);
+    const remoteTools = remotePresetTools(query, processes, root, env);
+    // Each lease starts a new runner with the worker's shared dependencies.
+    let currentBranch = "main";
+    const claudeRunner = (value: typeof lease.result.value, cliEnv: Record<string, string>) => new SessionRunner(value, fake.sessionId, {
+      ...deps, loadSlots: new Semaphore(1), query: cliQuery, processes, agentExecutable: () => claudeBin, env: cliEnv, keepalives,
+      remote: {
+        root, tools: remoteTools,
+        link: {
+          ...withDeviceContext(stubDevice),
+          deviceCall: async (call) => contextReply(call, ["CLAUDE.md", "AGENTS.md"].map((file) => ({
+            scope: Scope.PROJECT, path: join(p.cwd, file), content: readFileSync(join(p.cwd, file), "utf8"),
+          })), { outcome: Outcome.READ, content: readFileSync(join(p.memory, "MEMORY.md")) }, "", {
+            currentBranch, mainBranch: "main", userName: "Alex",
+            status: execFileSync("git", ["--no-optional-locks", "status", "--short"], { cwd: p.cwd, env, encoding: "utf8" }).trimEnd(),
+            recentCommits: execFileSync("git", ["--no-optional-locks", "log", "--oneline", "-n", "5"], { cwd: p.cwd, env, encoding: "utf8" }).trim(),
+          }),
+        },
+      },
+    });
     let runner = isCodex
       ? new CodexSessionRunner(lease.result.value, fake.sessionId, { ...deps, codexProcesses })
-      : new SessionRunner(lease.result.value, fake.sessionId, {
-        ...deps, loadSlots: new Semaphore(1), query, processes, agentExecutable: () => claudeBin, env,
-        keepalives: new Keepalives(root, query, spawnKeepalive),
-        remote: {
-          root, tools: remotePresetTools(query, processes, root, env),
-          link: {
-            ...withDeviceContext(stubDevice),
-            deviceCall: async (call) => contextReply(call, ["CLAUDE.md", "AGENTS.md"].map((file) => ({
-              scope: Scope.PROJECT, path: join(p.cwd, file), content: readFileSync(join(p.cwd, file), "utf8"),
-            })), { outcome: Outcome.READ, content: readFileSync(join(p.memory, "MEMORY.md")) }),
-          },
-        },
-      });
+      : claudeRunner(lease.result.value, env);
     let done = runner.start();
     onTestFinished(async () => { runner.lose("capture done"); await done; });
 
     async function turn(text: string, number: number, permissionMode?: string) {
+      // Only STARTED carries origin. Sequence numbers restart on each
+      // lease, so pair reports within this input's window.
+      const offset = fake.reports.length;
+      const inputEnd = () => {
+        const reports = fake.reports.slice(offset);
+        const start = reports.find((r) => r.phase === Phase.STARTED && r.origin === TurnOrigin.INPUT);
+        return reports.find((r) => r.phase === Phase.ENDED && r.localSeq === start?.localSeq);
+      };
       fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind: InputKind.USER, permissionMode });
       runner.nudge([Reason.INPUT], 0n);
       await Promise.race([
-        waitFor(() => fake.reports.filter(({ phase }) => phase === Phase.ENDED).length === number, "turn ended", 180_000),
+        waitFor(() => !!inputEnd(), "turn ended", 180_000),
         done.then((end) => { throw new Error(`Lease ended early (${String(end)}): ${JSON.stringify(log.lines).slice(-2000)}`); }),
       ]);
-      if (fake.reports.at(-1)?.outcome !== TurnOutcome.COMPLETED) throw new Error(`Turn ${number} failed`);
+      if (inputEnd()?.outcome !== TurnOutcome.COMPLETED) {
+        throw new Error(`Turn ${number} failed: ${JSON.stringify(inputEnd(), (_, v) => typeof v === "bigint" ? String(v) : v)} ${JSON.stringify(log.lines).slice(-1500)}`);
+      }
     }
-    await turn(first, 1);
+    if (boundaries) {
+      await turn("/help", 1);
+      await turn(first, 2);
+      const compact = turn("/compact", 3);
+      await waitFor(() => !!releaseSummary, "summary request");
+      await Promise.all([compact, turn("After compact.", 4)]);
+      await turn("/clear", 5);
+      await turn("After clear.", 6);
+    } else await turn(help ? "/help" : first, 1);
     // Subagents run in the background: wait for each one's first request.
     if (subagent) {
       await waitFor(() => subagents.every((type) => api.records.some((r) =>
-        JSON.stringify(r.body ?? "").includes(`${subagentMarker} ${type}`) && (r.body as { tools?: unknown[] }).tools?.length)),
+        r.path.split("?")[0] === "/v1/messages" && subagentPrompt(r.body)?.startsWith(`${subagentMarker} ${type}:`))),
       "subagent requests", 60_000);
     }
     // A second Codex turn that switches Ask to Full Access: unchanged
@@ -332,7 +452,65 @@ for (const name of scenarios) {
       done = runner.start();
       await turn("Reply OK again.", 2);
     }
+    // A new lease for the same session: the CLI ends, the git state or the
+    // CLI's time zone changes, and a new runner resumes the transcript.
+    const mirroredClear = () => {
+      const entries = fake.entries();
+      const index = entries.findIndex((e) => e.type === "user" && JSON.stringify(e.message).includes("After clear."));
+      return index >= 0 && entries.slice(index + 1).some((e) => e.type === "assistant");
+    };
+    if (claudeResume) {
+      await waitFor(() => fake.entries().some((entry) => help ? entry.subtype === "local_command" : entry.type === "assistant"), "main transcript");
+      if (boundaries) await waitFor(mirroredClear, "post-clear transcript");
+      runner.lose("new lease");
+      await done;
+      if (name === "claude-main-resume" || name === "claude-remote-resume") {
+        writeFileSync(join(p.cwd, "CHANGED.md"), "changed between leases\n");
+        const date = "2000-01-02T00:00:00Z";
+        for (const args of [["add", "CHANGED.md"], ["commit", "-q", "-m", "second lease"]]) {
+          execFileSync("git", args, { cwd: p.cwd, stdio: "ignore", env: {
+            PATH: process.env.PATH, HOME: root, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
+            GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
+          } });
+        }
+      }
+      if (fresh) {
+        // Simulate losing the first lease before any batch reached the control plane.
+        const projects = join(env.CIRCUS_HOME, "claude-config", "projects");
+        if (!readdirSync(projects).some((key) => existsSync(join(projects, key, fake.claudeSessionId + ".jsonl")))) {
+          throw new Error("Expected the CLI to leave a local transcript");
+        }
+        fake.transcripts.clear();
+      }
+      fake.lease.hasTranscript = !fresh;
+      const next = await fake.session(fake.sessionId, 0n, { case: "acquireLease", value: create(AcquireLeaseSchema, {}) });
+      if (next.result.case !== "lease") throw new Error("no second lease");
+      if (clear) currentBranch = "second-lease";
+      runner = claudeRunner(next.result.value, zones[1] ? { ...env, TZ: zones[1] } : env);
+      done = runner.start();
+      if (clear) {
+        await turn("/clear", 2);
+        await turn("After clear.", 3);
+        await waitFor(mirroredClear, "resumed post-clear transcript");
+        runner.lose("third lease");
+        await done;
+        const third = await fake.session(fake.sessionId, 0n, { case: "acquireLease", value: create(AcquireLeaseSchema, {}) });
+        if (third.result.case !== "lease") throw new Error("no third lease");
+        currentBranch = "third-lease";
+        runner = claudeRunner(third.result.value, env);
+        done = runner.start();
+      }
+      await turn("Reply OK again.", clear ? 4 : boundaries ? 7 : 2);
+    }
+    // One CLI process across local midnight.
+    if (midnight && beforeMidnight) {
+      const remaining = Math.max(0, beforeMidnight.at - Date.now());
+      await waitFor(() => dateIn(beforeMidnight.tz) !== beforeMidnight.before, "local midnight", remaining + 5_000);
+      await new Promise((r) => setTimeout(r, 2_000));
+      await turn("Reply OK again.", 2);
+    }
     if (keepalive && runner instanceof SessionRunner) {
+      if (clear) await waitFor(() => fake.entries().filter((e) => e.type === "assistant").length >= 3, "third lease transcript");
       await waitFor(() => fake.entries().some((entry) => entry.type === "assistant"), "main transcript");
       runner.keepalive(create(WorkerEvent_KeepaliveSchema, {
         sessionId: fake.sessionId, epoch: fake.epoch, attemptId: "probe", model: config.model,
@@ -341,10 +519,14 @@ for (const name of scenarios) {
       await waitFor(() => fake.ops("reportKeepalive").length > 0, "keepalive report", 30_000);
       const [report] = fake.ops("reportKeepalive");
       if (!report.inputTokens) throw new Error(`Keepalive failed: ${report.outcome} ${report.message}`);
-      await turn("Reply OK again.", 2);
+      await turn(clear ? "After keepalive." : "Reply OK again.", clear ? 5 : 2);
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
-    if (subagent ? requests.length < 2 + subagents.length : requests.length !== (keepalive ? 3 : switched || resumed ? 2 : 1)) {
+    const expected = clear ? 5 : auto ? 4 : help ? 1 : boundaries ? 6 :
+      subagent ? 2 + subagents.length : keepalive ? 3 : switched || resumed || claudeResume || midnight ? 2 : 1;
+    // Subagents, and nonessential requests such as a title when that traffic is on, add requests.
+    const extra = subagent || !env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
+    if (extra ? requests.length < expected : requests.length !== expected) {
       throw new Error(`Unexpected request count: ${requests.length}. ${JSON.stringify(log.lines).slice(-1500)}`);
     }
     if (hostile) {
@@ -366,8 +548,59 @@ for (const name of scenarios) {
         }
       }
     }
-    writeFileSync(join(process.env.CAPTURE_OUT!, name + ".json"), JSON.stringify({ root, requests }, null, 2));
-  });
+    if (auto || clear || boundaries) {
+      const after = auto ? [3] : clear ? [1, 2, 3, 4] : [3, 4, 5];
+      for (const i of after) {
+        const { messages } = requests[i].body as { messages: { role: string; content: unknown }[] };
+        const hook = messages.find((m) => m.role === "system" && JSON.stringify(m.content).includes("SessionStart hook additional context:"));
+        if (!hook || !JSON.stringify(hook.content).includes("# Device environment") ||
+            JSON.stringify(messages).split("# Device environment").length !== 2 ||
+            clear && !JSON.stringify(hook.content).includes("Current branch: second-lease")) {
+          throw new Error("Expected one mirrored boundary hook in request " + i);
+        }
+      }
+      if (auto && !fake.entries().some((e) => e.subtype === "compact_boundary" &&
+          (e.compactMetadata as { trigger?: string })?.trigger === "auto")) throw new Error("Missing automatic compaction");
+    }
+    if (clear) {
+      const last = JSON.stringify((requests[2].body as { messages: unknown }).messages);
+      if (!last.includes("After clear.") || !last.includes("Reply OK again.") || last.includes(first)) throw new Error("Lost post-clear conversation");
+    }
+    if (fresh || help) {
+      const messages = JSON.stringify((requests.at(-1)!.body as {messages: unknown}).messages);
+      if (!messages.includes("Reply OK again.") || messages.includes(first) || messages.split("# Device environment").length !== 2) {
+        throw new Error("Missing snapshot or stale history after a new lease");
+      }
+    }
+    if (boundaries) {
+      if (fake.events.some((e) => String(e.payload.message).includes("Saving the transcript failed"))) throw new Error("Mirror failed");
+      const history = requests.map(({body}) => JSON.stringify((body as {messages: unknown}).messages));
+      for (const [index, text] of [[0, first], [-3, "After compact."], [-2, "After clear."], [-1, "Reply OK again."]] as const) {
+        const messages = history.at(index)!;
+        if (!messages.includes(text) || messages.split("# Device environment").length !== 2 ||
+            (index < 0 && messages.includes(first)) || (index >= -2 && index < 0 && messages.includes("After compact."))) {
+          throw new Error("Unexpected history for " + text);
+        }
+      }
+    }
+    if (name === "claude-remote-resume") {
+      const snapshots = requests.map(({ body }) => {
+        const { messages } = body as { messages: { content: { text: string }[] }[] };
+        const blocks = messages[0].content;
+        const snapshot = blocks.at(-2)?.text;
+        if (!snapshot?.includes("# Device environment") || !snapshot.includes("# gitStatus") ||
+          blocks.at(-1)?.text !== first || JSON.stringify(messages).split("# Device environment").length !== 2 ||
+          JSON.stringify(messages).includes("# Environment update") || snapshot.includes("second lease")) {
+          throw new Error("Unexpected device snapshot placement or environment update");
+        }
+        return snapshot;
+      });
+      if (snapshots[0] !== snapshots[1]) throw new Error("Device snapshot changed on resume");
+    }
+    const transcript = auto || claudeResume || midnight ? fake.entries() : undefined;
+    writeFileSync(join(process.env.CAPTURE_OUT!, name + ".json"), JSON.stringify({ root, requests, transcript, zones }, null, 2));
+  // One hour of offsets, startup margin and two input turn budgets.
+  }, waits ? 60 * 60_000 + 3 * 180_000 + 10_000 : undefined);
 }
 
 const stubDevice = { async deviceCall(): Promise<never> { throw new Error("Unexpected device call"); } };

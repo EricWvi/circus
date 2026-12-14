@@ -1,0 +1,28 @@
+<system-reminder>
+As you answer the user's questions, you can use the following context:
+# Device environment
+ - Primary working directory: /device/project
+ - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.
+ - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m "<unique-tag>"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.
+ - Is a git repository: true
+ - Platform: darwin
+ - Architecture: arm64
+ - OS Version: Darwin 24.1.0
+ - Hostname: device.local
+ - Shell: zsh
+ - Time zone: Asia/Shanghai
+# gitStatus
+This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.
+
+Current branch: topic
+
+Main branch (you will usually use this for PRs): main
+
+Git user: Alex
+
+Status:
+(clean)
+
+Recent commits:
+abc1234 init
+</system-reminder>

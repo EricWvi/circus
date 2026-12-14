@@ -68,6 +68,8 @@ func TestClaudeRemotePromptContext(t *testing.T) {
 	}
 	s := newClaudeStack(t, options)
 	s.enrollRemoteWorker()
+	initAgentRepo(t, s.dir)
+	agentGit(t, s.dir, "config", "user.name", "Device User")
 	path := filepath.Join(s.dir, "CLAUDE.md")
 	const instruction = "Use the device project context marker.\n"
 	must(t, os.WriteFile(path, []byte(instruction), 0o600))
@@ -81,22 +83,44 @@ func TestClaudeRemotePromptContext(t *testing.T) {
 
 	first := s.waitFake(func(r *fakemodel.Request) bool { return r.Main && r.Assistants() == 0 && r.Contains(start) })
 	sub := s.waitFake(func(r *fakemodel.Request) bool { return isSubagent(r) })
-	device := "# Device\nEvery tool call (bash, read, write, edit) runs on the user's device"
+	device := "# Device\nEvery file and shell tool call runs on the user's device"
 	cwd := " - Primary working directory: " + s.dir
 	project := "Contents of " + path + " (project instructions, checked into the codebase):\n\n" + instruction
 	startNote := strings.Index(first.System, device)
 	startProject := strings.Index(first.System, project)
-	if startNote < 0 || startProject < startNote || !strings.Contains(first.System[startNote:startProject], cwd) {
-		t.Fatalf("first system prompt lacks the device note with %q and the project section %q", cwd, project)
+	if startNote < 0 || startProject < startNote || strings.Contains(first.System[startNote:startProject], cwd) {
+		t.Fatalf("expected the fixed device rule followed by project instructions %q", project)
 	}
-	deviceContext := first.System[startNote : startProject+len(project)]
-	if !strings.Contains(sub.Last().Text(), "SubagentStart hook additional context: "+deviceContext) {
-		t.Fatal("first subagent request lacks the same device note and project context from SubagentStart")
+	blocks := first.Messages[0].Content
+	if len(blocks) < 2 || blocks[len(blocks)-1].Text != start {
+		t.Fatal("expected the device snapshot and user input in the same message")
+	}
+	snapshot := blocks[len(blocks)-2].Text
+	for _, want := range []string{"# Device environment", cwd, "Is a git repository: true", "# gitStatus", "Current branch: main", "Git user: Device User", "Initial commit"} {
+		if !strings.Contains(snapshot, want) {
+			t.Fatalf("missing %q in %q", want, snapshot)
+		}
+	}
+	for _, event := range events {
+		if event.GetKind() == pb.SessionEvent_KIND_USER && strings.Contains(event.GetPayloadJson(), "# Device environment") {
+			t.Fatal("device snapshot leaked into a user view event")
+		}
+	}
+	rule, instructions, ok := strings.Cut(first.System[startNote:startProject+len(project)], "\n\n")
+	// The CLI escapes reminder tags in hook output before sending it to the model.
+	hookSnapshot := strings.ReplaceAll(snapshot, "<", "&lt;")
+	if !ok || !strings.Contains(sub.Last().Text(), "SubagentStart hook additional context: "+rule+"\n\n"+hookSnapshot+"\n\n"+instructions) {
+		t.Fatal("first subagent request lacks the device rule, snapshot and project context from SubagentStart")
 	}
 
+	agentGit(t, s.dir, "config", "user.name", "Changed User")
 	restartRemoteWorker(t, s, firstWorker, sess)
 	remoteDone(t, w)
 	second := s.waitFake(func(r *fakemodel.Request) bool { return r.Main && r.Contains("Check the new remote lease.") })
+	if strings.Count(second.Text(), snapshot) != 1 || strings.Contains(second.Text(), "Changed User") ||
+		strings.Contains(second.Text(), "# Environment update") {
+		t.Fatal("expected the original device snapshot and stable worker directory after restart")
+	}
 	if first.System != second.System {
 		b := strings.Split(second.System, "\n")
 		for i, a := range strings.Split(first.System, "\n") {

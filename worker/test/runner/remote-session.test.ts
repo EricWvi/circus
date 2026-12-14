@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
@@ -17,7 +18,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { RecoveryLink } from "../../src/runner/device.js";
 import { rejected, reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
-import { contextReply, withDeviceContext } from "./remote-fixtures.js";
+import { contextReply, seedSnapshot, withDeviceContext } from "./remote-fixtures.js";
 import type { Step } from "./replay.js";
 
 const temp = resolve(import.meta.dirname, "../../../.tmp");
@@ -83,22 +84,160 @@ async function connect(options: Options) {
   return client;
 }
 
+const mirrorInput = (index: number): Step => ({ t: "call", fn: async (q) => {
+  const { uuid, message } = q.pushed[index];
+  await q.store.append({ sessionId: q.sessionId, projectKey: "project" }, [{ type: "user", uuid, message }]);
+} });
+
+test.each([false, true])("a local command without a mirrored user block leaves the reminder pending (new lease: %s)", async (restart) => {
+  const help = turn(0, [{ t: "append", entries: [{ type: "system", subtype: "local_command", content: "Help" }] }]);
+  const h = remote(restart ? help : [...help, ...turn(1)], withDeviceContext({ deviceCall: async (call) => contextReply(call) }));
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "/help" });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "local command");
+  if (restart) {
+    h.runner.shutdown();
+    await h.done;
+    h.link.lease.hasTranscript = true;
+    h.replay.scripts.push(turn(0));
+  }
+  input(h);
+  if (restart) await h.start();
+  else h.runner.nudge([Reason.INPUT], 0n);
+  await waitFor(() => ended(h).length === 2, "first model turn");
+  expect(JSON.stringify(h.replay.instances.at(-1)!.pushed.at(-1)!.message.content)).toContain("# Device environment");
+});
+
+test.each([false, true])("a compact boundary renews the reminder (new lease: %s)", async (restart) => {
+  const boundary = { type: "system", subtype: "compact_boundary" };
+  // A successful command without the actual context attachment is insufficient.
+  const success = { type: "attachment", attachment: { type: "hook_success", hookName: "SessionStart:compact" } };
+  const initial = turn(0, [mirrorInput(0), { t: "append", entries: [boundary, success] }, { t: "msg", m: boundary }]);
+  const h = remote(restart ? initial : [...initial, ...turn(1)], withDeviceContext({ deviceCall: async (call) => contextReply(call) }));
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "compact boundary");
+  if (restart) {
+    h.runner.shutdown();
+    await h.done;
+    h.link.lease.hasTranscript = true;
+    h.replay.scripts.push(turn(0));
+  }
+  input(h);
+  if (restart) await h.start();
+  else h.runner.nudge([Reason.INPUT], 0n);
+  await waitFor(() => ended(h).length === 2, "post-compaction turn");
+  expect(JSON.stringify(h.replay.instances.at(-1)!.pushed.at(-1)!.message.content)).toContain("# Device environment");
+});
+
+test.each(["compact", "clear"])("a mirrored %s hook supplies the block before input and on replay", async (source) => {
+  let reminder: string;
+  const hook: Step = { t: "call", fn: async (q) => {
+    const sessionId = source === "clear" ? crypto.randomUUID() : q.sessionId;
+    await q.store.append({ sessionId, projectKey: "project" }, [
+      ...(source === "compact" ? [{ type: "system", subtype: "compact_boundary" }] : []),
+      { type: "attachment", parentUuid: null, sessionId, attachment: { type: "hook_success", hookName: "SessionStart:" + source } },
+      { type: "attachment", sessionId, attachment: { type: "hook_additional_context", hookEvent: "SessionStart", content: [reminder] } },
+      ...(source === "clear" ? [{ type: "system", subtype: "local_command", commandRun: { command: "clear" } }] : []),
+    ]);
+  } };
+  const h = remote(turn(0, [mirrorInput(0)]),
+    withDeviceContext({ deviceCall: async (call) => contextReply(call) }));
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "first input");
+  const content = h.query.pushed[0].message.content;
+  if (typeof content === "string" || content[0].type !== "text") throw new Error("expected first reminder");
+  reminder = content[0].text;
+  h.runner.shutdown();
+  await h.done;
+  h.link.lease.hasTranscript = true;
+  h.replay.scripts.push([...turn(0, [hook]), ...turn(1, [mirrorInput(1)])]);
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "/" + source });
+  await h.start();
+  await waitFor(() => ended(h).length === 2, "boundary");
+  input(h);
+  h.runner.nudge([Reason.INPUT], 0n);
+  await waitFor(() => ended(h).length === 3, "post-boundary input");
+  expect(h.replay.instances[1].pushed[1].message.content).toBe("Run the test.");
+  h.runner.shutdown();
+  await h.done;
+  h.link.lease.hasTranscript = true;
+  h.replay.scripts.push(turn(0));
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 4, "resumed input");
+  expect(h.replay.instances.at(-1)!.pushed[0].message.content).toBe("Run the test.");
+});
+
+test("resume probes Git and shares the background snapshot with boundary hooks and subagents", async () => {
+  const ready = Promise.withResolvers<void>();
+  const submit = vi.fn(async (call: SubmitCall) => {
+    const tool = call.call!.tool;
+    if (tool.case !== "projectContext") throw new Error("unexpected device request");
+    if (tool.value.probeGit) return contextReply(call, [], undefined, "", { statusUnavailable: true });
+    await ready.promise;
+    return contextReply(call, [], undefined, "", { currentBranch: "current", mainBranch: "main", recentCommits: "abc init" });
+  });
+  const h = remote(turn(0), { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit }, (lease, fake) => {
+    lease.hasTranscript = true;
+    seedSnapshot(fake);
+  });
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "resumed without waiting on git status");
+  expect(submit).toHaveBeenCalledTimes(2);
+  const settings = h.query.options.settings;
+  const action = typeof settings === "object" && settings.hooks?.SessionStart[0].hooks[0];
+  if (!action || action.type !== "command") throw new Error("expected a command hook");
+  const { command } = action;
+  const hookContext = () => JSON.parse(execSync(command, { encoding: "utf8" })).hookSpecificOutput.additionalContext;
+  expect(hookContext()).toContain("Is a git repository: true");
+  expect(hookContext()).not.toContain("# gitStatus");
+  expect(h.query.pushed[0].message.content).toBe("Run the test.");
+  const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
+  const start = () => hook({ hook_event_name: "SubagentStart", agent_id: "child", agent_type: "Explore",
+    session_id: "", transcript_path: "", cwd: "" }, undefined, { signal: new AbortController().signal });
+  vi.useFakeTimers();
+  try {
+    const pending = start();
+    await vi.advanceTimersByTimeAsync(3_000);
+    const fallback = JSON.stringify(await pending);
+    expect(fallback).toContain("Is a git repository: true");
+    expect(fallback).not.toContain("Current branch:");
+    ready.resolve();
+    expect(JSON.stringify(await start())).toContain("Current branch: current");
+    expect(hookContext()).toContain("Current branch: current");
+    expect(submit).toHaveBeenCalledTimes(2);
+  } finally {
+    ready.resolve();
+    vi.useRealTimers();
+  }
+});
+
+test("only the first input of a new remote conversation carries the snapshot", async () => {
+  const h = remote([...turn(0, [mirrorInput(0)]), ...turn(1)], withDeviceContext({ deviceCall: async (call) => contextReply(call) }));
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "first input");
+  input(h);
+  h.runner.nudge([Reason.INPUT], 0n);
+  await waitFor(() => ended(h).length === 2, "second input");
+  expect(JSON.stringify(h.query.pushed[0].message.content)).toContain("# Device environment");
+  expect(h.query.pushed[1].message.content).toBe("Run the test.");
+});
+
 test("uses the same ordered device append throughout a lease and across launches", async () => {
+  let launches = 0;
   const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [
     { path: "/Users/demo/.claude/CLAUDE.md", scope: Scope.USER, content: "Use concise replies.\n" },
     { path: "/Users/demo/.claude/private.md", scope: Scope.USER, error: "Permission denied" },
     { path: "/Users/demo/project/CLAUDE.md", scope: Scope.PROJECT, content: "Run project checks.", truncated: true },
-  ]));
+  ], undefined, "", ++launches === 1 ? undefined : {
+    currentBranch: "second-lease", mainBranch: "main", recentCommits: "abc init",
+  }));
   const append = `# Device
-Every tool call (bash, read, write, edit) runs on the user's device, not on the computer running this conversation.
- - Primary working directory: /Users/demo/project
- - Platform: darwin
- - Architecture: arm64
- - OS Version: Darwin 24.1.0
- - Hostname: device.local
- - Shell: zsh
-
-Of the environments given in this conversation (working directory, platform, OS, shell, git status), the one whose working directory is /Users/demo/project is the one every tool runs in. Any other one describes a computer no tool runs on: don't take a platform, shell or path for a tool call from it. Nothing has changed and there is no need to check. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.
+Every file and shell tool call runs on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.
 
 Codebase instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
 
@@ -109,29 +248,49 @@ Run project checks.
 
 `;
   const link = { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit };
-  const h = remote(turn(0), link, (lease) => {
+  const h = remote(turn(0, [mirrorInput(0)]), link, (lease) => {
     lease.ledgerPath = "/Users/demo/ledger";
     lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd: "/different/current/cwd" }));
   });
   input(h);
   await h.start();
   await waitFor(() => ended(h).length === 1, "first lease finished its turn");
+  const reminder = `<system-reminder>
+As you answer the user's questions, you can use the following context:
+# Device environment
+ - Primary working directory: /Users/demo/project
+ - Is a git repository: false
+ - Platform: darwin
+ - Architecture: arm64
+ - OS Version: Darwin 24.1.0
+ - Hostname: device.local
+ - Shell: zsh
+</system-reminder>`;
+  expect(h.query.pushed[0].message.content).toEqual([{ type: "text", text: reminder }, { type: "text", text: "Run the test." }]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.USER).map(({ payload }) => payload)).toMatchObject([{ message: { content: "Run the test." } }]);
   const first = h.query.options.systemPrompt;
   expect(first).toMatchObject({ append: expect.stringContaining(h.link.lease.ledgerPath) });
   expect(first).toMatchObject({ append: expect.stringMatching(/Library[\s\S]*# Device/) });
-  expect((first as { append: string }).append.split("# Device")[1]).toBe(append.slice("# Device".length));
+  expect((first as { append: string }).append.endsWith(append)).toBe(true);
   const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
   expect(await hook({ hook_event_name: "SubagentStart", agent_id: "a", agent_type: "Explore", session_id: "", transcript_path: "", cwd: "" },
     undefined, { signal: new AbortController().signal })).toEqual({
-    hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: append },
+    hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: append.replace("\n\nCodebase", `\n\n${reminder}\n\nCodebase`) },
   });
   h.runner.shutdown();
   await h.done;
+  h.link.lease.hasTranscript = true;
   h.replay.scripts.push(turn(0));
   input(h);
   await h.start();
   await waitFor(() => ended(h).length === 2, "second lease finished its turn");
   expect(h.replay.instances[1].options.systemPrompt).toEqual(first);
+  expect(h.replay.instances[1].options.cwd).toBe(h.replay.instances[0].options.cwd);
+  expect(h.replay.instances[1].pushed[0].message.content).toBe("Run the test.");
+  const resumedHook = h.replay.instances[1].options.hooks!.SubagentStart![0].hooks[0];
+  expect(JSON.stringify(await resumedHook({ hook_event_name: "SubagentStart", agent_id: "b", agent_type: "Explore",
+    session_id: "", transcript_path: "", cwd: "" }, undefined, { signal: new AbortController().signal })))
+    .toContain("Current branch: second-lease");
   expect(submit.mock.calls.map(([r]) => [r.toolUseId, r.call?.tool])).toEqual([1, 2].map((epoch) => [
     `circus-context-${epoch}`, { case: "projectContext", value: expect.objectContaining({ cwd: "/Users/demo/project" }) },
   ]));
@@ -457,6 +616,8 @@ test("a lost job uses the existing lost-task notice and starts a turn without us
 test("a recovered task with no remaining job gets the lost-task note before the next user message", async () => {
   const taskId = "job-no-longer-on-the-device";
   const h = remote(turn(0), withDeviceContext({ deviceCall: async () => { throw new Error("job is gone"); } }), (lease, fake) => {
+    lease.hasTranscript = true;
+    seedSnapshot(fake);
     lease.recovery!.lostBgtasks.push(create(PatchSessionState_BackgroundTaskSchema, {
       taskId, toolUseId: "toolu_gone_job", kind: "local_bash", description: "Old command",
     }));
@@ -571,6 +732,8 @@ test("a stop queued during startup reaches the taken-over job without a false lo
     return result(call, { text: "Stopped" });
   });
   const h = remote(turn(0), { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit }, (lease, fake) => {
+    lease.hasTranscript = true;
+    seedSnapshot(fake);
     lease.state!.jobs.push(job);
     lease.recovery!.lostBgtasks.push(create(PatchSessionState_BackgroundTaskSchema, {
       taskId: job.key!.jobId, toolUseId: job.toolUseId, kind: "local_bash", description: job.description,

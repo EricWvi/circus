@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { constants as osConstants, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
+import { DatabaseSync } from "node:sqlite";
 import type { Logger } from "./log.js";
 
 // Claude Code CLI processes of the worker's sessions.
@@ -199,9 +200,15 @@ function linkConfigEntries(source: string, target: string, log: Pick<Logger, "wa
 
 /** Use the normal config identity with the SDK's private transcript and mirror paths. */
 export function prepareResumeLaunch(
-  options: SpawnOptions, resume: ResumeDir, env: NodeJS.ProcessEnv, log: Pick<Logger, "warn">,
+  options: SpawnOptions, resume: ResumeDir, env: NodeJS.ProcessEnv, log: Pick<Logger, "warn">, keepStaging = false,
 ): SpawnOptions {
   const source = env.CLAUDE_CONFIG_DIR;
+  // A remote /clear rotates the UUID. Its new JSONL must stay in the
+  // directory watched by the SDK, even after the original resume ends.
+  if (keepStaging) {
+    if (source) linkConfigEntries(source, resume.dir, log);
+    return options;
+  }
   const args = [...options.args];
   const resumeArg = args.findIndex((arg) => arg.startsWith("--resume="));
   const id = args[resumeArg]?.slice("--resume=".length);
@@ -411,7 +418,7 @@ function guardedCli(prefix: string, guardPid: number): CliIdentity | undefined {
 
 export interface CliProcessesPort {
   /** The spawnClaudeCodeProcess function for one session. */
-  spawner(sessionId: string, env?: NodeJS.ProcessEnv): (options: SpawnOptions) => SpawnedProcess;
+  spawner(sessionId: string, env?: NodeJS.ProcessEnv, keepStaging?: boolean): (options: SpawnOptions) => SpawnedProcess;
   /** Waits for exit, requesting teardown after a grace period. */
   confirmExit(sessionId: string): Promise<void>;
   /** Kills what is left of the session's recorded CLI and forgets it. */
@@ -438,18 +445,18 @@ export class CliProcesses implements CliProcessesPort {
     this.#self = self ?? { pid: process.pid, start: linux ? readStat(process.pid)?.start ?? "" : "" };
   }
 
-  spawner(sessionId: string, env = process.env): (options: SpawnOptions) => SpawnedProcess {
+  spawner(sessionId: string, env = process.env, keepStaging = false): (options: SpawnOptions) => SpawnedProcess {
     return (options) => {
-      const child = this.spawn(sessionId, options, env);
+      const child = this.spawn(sessionId, options, env, keepStaging);
       if (!child.stdin || !child.stdout) throw new Error("Claude Code process has no stdio pipes");
       return child as ChildProcess & SpawnedProcess;
     };
   }
 
-  spawn(sessionId: string, options: SpawnOptions, env = process.env): ChildProcess {
+  spawn(sessionId: string, options: SpawnOptions, env = process.env, keepStaging = false): ChildProcess {
     if (this.#live.has(sessionId)) throw new Error(`session ${sessionId} already has a CLI process`);
     const resumeDir = resumeDirectory(options.env, env.CLAUDE_CONFIG_DIR);
-    const launch = resumeDir ? prepareResumeLaunch(options, resumeDir, env, this.log) : options;
+    const launch = resumeDir ? prepareResumeLaunch(options, resumeDir, env, this.log, keepStaging) : options;
     const pidPrefix = join(this.dir, `cli-${this.#self.pid}-`);
     const child = spawnCli(launch, this.guard, pidPrefix);
     let tail = "";
@@ -808,18 +815,64 @@ function workerBirth(pid: number): string {
 }
 
 /** Ownership is in the directory name so the CLI's working directory stays empty. */
-export function makeCliDirectory(root: string, kind: "remote" | "preset" | "model-probe"): string {
+export function makeCliDirectory(root: string, kind: "preset" | "model-probe"): string {
   return mkdtempSync(join(root, `${kind}-${process.pid}-${workerBirth(process.pid)}-`));
+}
+
+// As in instance-lock, use an empty SQLite file for its cross-process
+// lock. Closing the connection releases it even if the worker crashes.
+function withRemoteLock<T>(root: string, fn: () => T): T {
+  using guard = new DatabaseSync(join(root, ".remote-guard"), { timeout: 10_000 });
+  guard.exec("BEGIN EXCLUSIVE");
+  return fn();
+}
+
+// Keep the CLI path stable across worker restarts. Ownership markers live
+// beside the empty cwd. Serialize acquisition, release and startup sweeps
+// across workers sharing the state root, including overlapping leases.
+export function acquireRemoteDirectory(root: string, sessionId: string) {
+  const dir = join(root, "remote-" + createHash("sha256").update(sessionId).digest("hex"));
+  const cwd = join(dir, "cwd");
+  return withRemoteLock(root, () => {
+    mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const marker = mkdtempSync(join(dir, `owner-${process.pid}-${workerBirth(process.pid)}-`));
+    return { cwd, ownerDir: marker, release: () => withRemoteLock(root, () => {
+      rmSync(marker, { recursive: true, force: true });
+      sweepRemoteDirectory(dir);
+    }) };
+  });
+}
+
+function liveOwner(owner: RegExpExecArray): boolean {
+  const pid = Number(owner[1]);
+  const birth = workerBirth(pid);
+  return pidAlive(pid) && (owner[2] === "unknown" || birth === "unknown" || owner[2] === birth);
+}
+
+function sweepRemoteDirectory(dir: string): void {
+  let active = false;
+  for (const entry of readdirSync(dir)) {
+    const owner = /^owner-(\d+)-([a-f0-9]{16}|unknown)-[a-zA-Z0-9]{6}$/.exec(entry);
+    if (!owner) continue;
+    if (liveOwner(owner)) active = true;
+    else rmSync(join(dir, entry), { recursive: true, force: true });
+  }
+  if (!active) rmSync(dir, { recursive: true, force: true });
 }
 
 function sweepCliDirectories(root: string, otherWorker: boolean): void {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
+    if (/^remote-[a-f0-9]{64}$/.test(entry.name)) {
+      withRemoteLock(root, () => {
+        const path = join(root, entry.name);
+        if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) sweepRemoteDirectory(path);
+      });
+      continue;
+    }
     const owner = /^(?:remote|preset|model-probe)-(\d+)-([a-f0-9]{16}|unknown)-[a-zA-Z0-9]{6}$/.exec(entry.name);
     if (owner) {
-      const pid = Number(owner[1]);
-      const birth = workerBirth(pid);
-      if (pidAlive(pid) && (owner[2] === "unknown" || birth === "unknown" || owner[2] === birth)) continue;
+      if (liveOwner(owner)) continue;
     } else if (otherWorker || !/^(?:remote|preset|model-probe)-[a-zA-Z0-9]{6}$/.test(entry.name)) {
       // Earlier directories had no owner in their names. Leave them alone
       // while another worker in this state directory still has a live CLI.

@@ -8,6 +8,15 @@ type Request = {
   body: { system?: Block[]; messages?: Item[]; tools?: Block[]; input?: Item[]; instructions?: string };
 };
 
+// Match the child's own prompt, never the parent's tool input or result.
+export function subagentPrompt(body: unknown): string | undefined {
+  const { messages, tools } = body as Request["body"];
+  if (!tools?.length || !messages || messages.some(({ content }) =>
+    Array.isArray(content) && content.some((block) => block.type === "tool_result"))) return;
+  const content = messages.find((m) => m.role === "user")?.content;
+  return typeof content === "string" ? content : content?.findLast((b) => b.type === "text")?.text;
+}
+
 export function readCapture(path: string): { root: string; requests: Request[] } {
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -33,12 +42,35 @@ function normalize(text: string, root: string) {
     .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<PORT>")
     // Claude Code's background subagent IDs and its munged temporary project directory.
     .replace(/\ba[0-9a-f]{16}\b/g, "<AGENT>")
-    .replace(/-tmp-project-[A-Za-z0-9]{6}-project/g, "-tmp-project-<ID>-project")
+    .replace(/-tmp-project-[A-Za-z0-9]{6}-(project|remote)/g, "-tmp-project-<ID>-$1")
     .replace(/("content-length":\s*")\d+/g, "$1<LENGTH>")
     .replace(/(cc_version=\d+\.\d+\.\d+\.)[a-f0-9]+/g, "$1<HASH>")
     .replace(/cch=[\da-f]+/g, "cch=<HASH>")
-    .replace(/(Today's date is |<current_date>)\d{4}-\d\d-\d\d/g, "$1<DATE>")
+    .replace(/(Today's date is (?:now )?|<current_date>)\d{4}-\d\d-\d\d/g, "$1<DATE>")
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, "<TIME>");
+}
+
+// A string content is the same prompt as one text block: the CLI sends the
+// block form only where it puts a cache breakpoint.
+const bare = (value: unknown) => JSON.stringify(value, (key, v) => key === "cache_control" ? undefined
+  : key === "content" && typeof v === "string" ? [{ type: "text", text: v }] : v);
+
+/**
+ * Reports which parts of a Claude second request (after a resume or within
+ * one CLI) repeat the first request byte for byte, ignoring cache_control.
+ */
+function claudePrefix(name: string, [first, second]: Request[]) {
+  const a = first.body;
+  const b = second.body;
+  const system = (a.system ?? []).map((block, i) => bare(block) === bare(b.system?.[i]) ? "same" : "changed");
+  const before = a.messages ?? [];
+  const after = b.messages ?? [];
+  let kept = 0;
+  while (kept < before.length && bare(before[kept]) === bare(after[kept])) kept++;
+  console.log(name);
+  console.log(`  tools: ${bare(a.tools) === bare(b.tools) ? "same" : "changed"}; system blocks: ${system.join(", ")}` +
+    `${(b.system?.length ?? 0) !== system.length ? ` (count ${system.length} -> ${b.system?.length ?? 0})` : ""}`);
+  console.log(`  messages: the first ${kept} of the first request's ${before.length} repeat unchanged; the second request has ${after.length}`);
 }
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
@@ -49,31 +81,35 @@ export function render(dir: string) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".usage.json"))) {
     const { root, requests } = readCapture(join(dir, file));
     const name = file.slice(0, -5);
-    const twoTurns = name.endsWith("-switch") || name.endsWith("-resume");
+    const twoTurns = /-(switch|resume|midnight)$/.test(name);
     let labels = twoTurns ? ["first", "second"] : ["first", "fork", "second"];
-    if (name === "claude-subagent") {
+    if (name === "claude-remote-fresh") labels = ["first", "fresh"];
+    if (name === "claude-remote-clear-keepalive") labels = ["first", "cleared", "resumed", "fork", "after fork"];
+    if (name === "claude-remote-boundaries" || name === "claude-remote-auto") labels = requests.map((_, i) => `request-${i}`);
+    if (name.endsWith("-subagent")) {
       // The main thread's two requests, then each subagent's first request,
       // in a fixed order: the subagents run concurrently.
       const label = ({ body }: Request) => {
         const raw = JSON.stringify(body);
-        return raw.match(/SUBAGENT-PROMPT ([\w-]+)/)?.[1] && !raw.includes("tool_result")
-          ? "subagent " + raw.match(/SUBAGENT-PROMPT ([\w-]+)/)![1]
-          : raw.includes("tool_result") ? "second" : "first";
+        const child = subagentPrompt(body)?.match(/^SUBAGENT-PROMPT ([\w-]+):/)?.[1];
+        return child ? "subagent " + child : raw.includes("tool_result") ? "second" : "first";
       };
       requests.sort((a, b) => label(a).localeCompare(label(b)));
       labels = requests.map(label);
     }
     const dump: string[] = [];
     const rows = ["section\tbytes\tcharacters"];
-    if (name.startsWith("claude-keepalive")) {
+    if (name.includes("-keepalive")) {
       console.log(name);
-      const match = prefix(requests[1]) === prefix(requests[2]);
+      const [fork, main] = requests.slice(-2);
+      const match = prefix(fork) === prefix(main);
       console.log(`Keepalive prompt prefix (tools, system, history): ${match ? "PASS" : "FAIL"}`);
       if (!match) throw new Error(name + " prompt prefix differs");
-      const identical = prefix(requests[1], true) === prefix(requests[2], true);
+      const identical = prefix(fork, true) === prefix(main, true);
       console.log(`Keepalive request body including metadata: ${identical ? "PASS" : "FAIL"}`);
     }
-    if (twoTurns) {
+    if (twoTurns && name.startsWith("claude")) claudePrefix(name, requests);
+    if (twoTurns && name.startsWith("codex")) {
       console.log(name);
       const [first, second] = requests.map(({ body }) => body.input ?? []);
       const match = JSON.stringify(second.slice(0, first.length)) === JSON.stringify(first);

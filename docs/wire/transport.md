@@ -488,7 +488,7 @@ Further size rules:
 | `AgentReply.Usage.Entry.windows`, `AgentReply.Usage.Entry.efforts` | 16 windows and 8 efforts per model |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
-| `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output) |
+| `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output). Reserve one more node each for `git` and `memory_index` when present. |
 | `BashRequest.working_dirs` elements | 256 |
 | `CallUpdate.DeviceOffline.online_devices` elements | 256 |
 | `WorkerEvent.Nudge.reasons` | 6, unpacked enums |

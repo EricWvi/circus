@@ -257,6 +257,10 @@ message ProjectContextRequest {
   // real work root, checking ownership and the work-root binding. Other
   // directories are opened without following symlinks in any component.
   string memory_dir = 2;
+  // Memory-only loads can skip the Git snapshot.
+  bool skip_git = 3;
+  // On resume only identify the checkout and worktree. skip_git takes precedence.
+  bool probe_git = 4;
 }
 
 // ProjectContextResult carries the device environment and its CLAUDE.md
@@ -281,6 +285,27 @@ message ProjectContextResult {
     string shell = 5;
     // The user's home directory on the device.
     string home = 6;
+    // IANA name from TZ or the device's localtime link, empty if unknown.
+    string time_zone = 7;
+  }
+  // A snapshot of the session's start directory on the device.
+  message Git {
+    // True for a linked worktree, not the primary checkout.
+    bool is_worktree = 1;
+    // Current branch name or HEAD for a detached checkout.
+    string current_branch = 2;
+    // Valid origin/HEAD target, then origin/main or origin/master, else main.
+    string main_branch = 3;
+    // Effective git config user.name, empty when unset.
+    string user_name = 4;
+    // git status --short, empty when clean, cut at 2000 characters
+    // with Claude Code's truncation notice appended when longer.
+    string status = 5;
+    // git log --oneline -n 5, newest first.
+    string recent_commits = 6;
+    // Only repository membership and is_worktree are known. Omit gitStatus
+    // after a probe, an unsafe configuration, a timeout or any snapshot error.
+    bool status_unavailable = 7;
   }
   // One instruction file. Imports follow Claude Code's rules: an "@path" token in
   // Markdown text (not in code spans, code blocks or HTML comments), a
@@ -317,6 +342,9 @@ message ProjectContextResult {
     string error = 6;
   }
   Environment environment = 1;
+  // Present when rev-parse identifies a Git checkout, even when the
+  // snapshot is unavailable. Absent on discovery failure or skip_git.
+  Git git = 4;
   // Project files in depth-first order, each before its imports. The
   // contents of all entries together are at most 256 KiB; entries past the
   // budget are omitted and the last kept one is marked truncated.

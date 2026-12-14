@@ -34,6 +34,8 @@ func TestProjectInstructionVectors(t *testing.T) {
 	for _, v := range vectors {
 		t.Run(v.Name, func(t *testing.T) {
 			root := contextDir(t)
+			// Shared instruction fixtures are outside a Git checkout.
+			t.Setenv("GIT_CEILING_DIRECTORIES", root)
 			path := func(name string) string {
 				if name == "" {
 					return ""

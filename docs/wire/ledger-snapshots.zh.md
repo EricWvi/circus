@@ -238,7 +238,7 @@ manifest 以及变更和问题列表（真实 ledger 为几兆字节；若每个
 
 **远程读取与 memory 索引。** 对于远程文件读取，主会话的快照路径可用作
 `ReadRequest.allowed_root`。daemon 应用现有的真实路径包含检查。写入和
-编辑调用使用其自身请求的限定。当 `project_context` 提供 `memory_dir` 时，
+编辑调用使用其自身请求的限定。只加载记忆时使用 `skip_git` 跳过[设备 Git 快照](leases.zh.md)。当 `project_context` 提供 `memory_dir` 时，
 daemon 只通过描述符读取常规文件 `MEMORY.md`，不跟随符号链接或导入。
 对于以 locator 形式给出的属己快照路径，daemon 校验绑定，并通过其记录的
 真实 work root 打开快照。一个持久索引把 locator 路径的哈希映射到其所有者

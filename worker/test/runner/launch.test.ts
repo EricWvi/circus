@@ -22,7 +22,7 @@ import type { QueryFactory } from "../../src/runner/runner.js";
 import { fenced, rejected, reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
-import { contextReply, withDeviceContext } from "./remote-fixtures.js";
+import { contextReply, seedSnapshot, withDeviceContext } from "./remote-fixtures.js";
 
 const ID1 = "00000000-0000-4000-8000-000000000001";
 const ID2 = "00000000-0000-4000-8000-000000000002";
@@ -416,7 +416,12 @@ describe("launch environment", () => {
           h.link.addInput({ inputId: ID2, text: "two" });
           h.runner.nudge([Reason.INPUT], 0n);
           await waitFor(() => ended(h).length === 2, "replacement turn ended");
-          expect(h.replay.instances[1].options.resume).toBe(id);
+          if (local) expect(h.replay.instances[1].options.resume).toBe(id);
+          else {
+            // The auth failure script never mirrored a transcript.
+            expect(h.replay.instances[1].options.sessionId).toBe(id);
+            expect(JSON.stringify(h.replay.instances[1].pushed[0].message.content)).toContain("# Device environment");
+          }
           expect(h.replay.instances[1].options.systemPrompt).toEqual(prompt);
         }
         return prompt;
@@ -478,6 +483,7 @@ describe("launch environment", () => {
       deps: { remote: { root, tools: async () => ["Agent"],
         link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } } },
     });
+    seedSnapshot(h.link);
     launches(h, paths.map((memoryPath) => ({ ...provider("key"), memoryPath })));
     try {
       for (const [index] of paths.entries()) {
@@ -489,7 +495,9 @@ describe("launch environment", () => {
       }
       expect(h.replay.instances.map(({ options }) => options.resume)).toEqual(paths.map(() => h.link.claudeSessionId));
       expect(h.replay.instances.map(({ options }) => options.settings)).toEqual(paths.map(() =>
-        ({ fastMode: true, autoMemoryEnabled: false })));
+        ({ fastMode: true, autoMemoryEnabled: false, hooks: { SessionStart: [
+          { matcher: "compact|clear", hooks: [{ type: "command", command: expect.stringMatching(/^\/bin\/cat .*device\.json'$/) }] },
+        ] } })));
       const allowed = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow",
         permissionDecisionReason: "The session is allowed to read this snapshot." } };
       expect(h.replay.instances.map(({ hookResults }) => hookResults)).toEqual(paths.map((path) =>
