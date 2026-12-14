@@ -1,6 +1,6 @@
 # Agents and issues
 
-English | [中文](agents.zh.md)
+English | [中文](agent-issue.zh.md)
 
 A main session can run **agents**: named background sessions that work on
 a task and report back to it. Main sessions of one project also work side

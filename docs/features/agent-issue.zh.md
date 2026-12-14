@@ -1,6 +1,6 @@
 # agent 与 issue
 
-[English](agents.md) | 中文
+[English](agent-issue.md) | 中文
 
 主会话可以运行 **agent**：有名字的后台会话，领一个任务去做，做完向主会话汇报。同一项目的多个主会话也会同时工作，通过 circus 互相协调。**issue** 跨会话跟踪项目的任务、进度和待解决的问题。
 

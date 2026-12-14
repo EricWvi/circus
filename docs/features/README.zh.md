@@ -8,6 +8,6 @@
 
 | 页面 | 内容 |
 | --- | --- |
-| [agents.zh.md](agents.zh.md) | agent、主会话之间的协作与 issue：编排者、Ledger 与 issue 开关、工具、身份段提示词 |
+| [agent-issue.zh.md](agent-issue.zh.md) | agent、主会话之间的协作与 issue：编排者、Ledger 与 issue 开关、工具、身份段提示词 |
 | [ledger.zh.md](ledger.zh.md) | Ledger 与项目记忆：存储、changeset、会话快照、通知、上限 |
 | [library.zh.md](library.zh.md) | 会话里的 Library：列出、读取、上传工具，上传审批 |
