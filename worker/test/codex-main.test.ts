@@ -135,7 +135,7 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
     approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "dangerFullAccess" },
   })));
 
-  fake.grant(approval.tool, approval.matchKey, approval.device);
+  fake.grant(approval.tool, approval.matchKey, approval.device, "retry");
   await turn("retry", "Retry the command unchanged", InputKind.APPROVAL);
   expect(existsSync(marker)).toBe(true);
   expect(fake.approvals).toHaveLength(2);

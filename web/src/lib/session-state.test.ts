@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  approvalLapsed,
-  APPROVAL_LIFETIME_MS,
-  CLOCK_SKEW_MS,
+  approvalNoLongerPending,
   showsTurnFailure,
   turnRunning,
   viewState,
@@ -60,21 +58,17 @@ describe("showsTurnFailure", () => {
   })
 })
 
-describe("approvalLapsed", () => {
+describe("approvalNoLongerPending", () => {
   const requested = { requestedAtUnixMs: 1_000_000 }
-  const pending = { pendingApprovalCount: 1, lastActivityAtUnixMs: 1_000_000 }
 
   it("believes the server once it was read after the request", () => {
-    expect(approvalLapsed(requested, { pendingApprovalCount: 0, lastActivityAtUnixMs: 1_000_000 }, 0)).toBe(true)
+    expect(approvalNoLongerPending(requested, { pendingApprovalCount: 0, lastActivityAtUnixMs: 1_000_000 })).toBe(true)
     // Read before the request: not an answer about it.
-    expect(approvalLapsed(requested, { pendingApprovalCount: 0, lastActivityAtUnixMs: 999_999 }, 1_000_000)).toBe(false)
+    expect(approvalNoLongerPending(requested, { pendingApprovalCount: 0, lastActivityAtUnixMs: 999_999 })).toBe(false)
   })
 
-  it("leaves a request alone on the browser's clock until well past its lifetime", () => {
-    const end = requested.requestedAtUnixMs + APPROVAL_LIFETIME_MS
-    expect(approvalLapsed(requested, pending, end)).toBe(false)
-    expect(approvalLapsed(requested, pending, end + CLOCK_SKEW_MS - 1)).toBe(false)
-    expect(approvalLapsed(requested, pending, end + CLOCK_SKEW_MS)).toBe(true)
+  it("never ends a request the server still counts, however old", () => {
+    expect(approvalNoLongerPending(requested, { pendingApprovalCount: 1, lastActivityAtUnixMs: 1_000_000 + 30 * 24 * 3_600_000 })).toBe(false)
   })
 })
 

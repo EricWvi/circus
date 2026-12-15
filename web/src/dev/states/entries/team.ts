@@ -342,8 +342,8 @@ export const teamEntries: Entry[] = [
     category: "team",
     title: { en: "Codex main sessions", zh: "Codex 主会话" },
     description: {
-      en: "Codex main sessions: swift-kestrel (ask mode) with approved and denied requests and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards, on closed rows and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options; keen-osprey (full access, running with only async questions pending, so the sidebar shows it running) with Codex's async questions: one answered while its turn ran, and two pending at once, from a turn that ended and from the turn that still runs.",
-      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准和已拒绝的请求，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上、收起行上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项；keen-osprey（完全访问模式，正在运行，只有异步提问待回答，所以侧边栏显示为运行中）里有 Codex 的异步提问：一个在一轮运行时已回答，两个同时等待回答，分别来自已结束的一轮和仍在运行的一轮。",
+      en: "Codex main sessions: swift-kestrel (ask mode) with approved, denied and pushed-out requests, each still its approval card, and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards, on closed rows and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options; keen-osprey (full access, running with only async questions pending, so the sidebar shows it running) with Codex's async questions: one answered while its turn ran, and two pending at once, from a turn that ended and from the turn that still runs.",
+      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准、已拒绝和被挤出的请求，仍是各自的审批卡，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上、收起行上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项；keen-osprey（完全访问模式，正在运行，只有异步提问待回答，所以侧边栏显示为运行中）里有 Codex 的异步提问：一个在一轮运行时已回答，两个同时等待回答，分别来自已结束的一轮和仍在运行的一轮。",
     },
     presets: ["codexmain"],
     route: "/p/circus/s/codex-ask",
@@ -355,10 +355,9 @@ export const teamEntries: Entry[] = [
       "session.codex.approval.retryNote",
       "session.codex.approval.files",
       "session.codex.approval.permissionsLabel",
-      "session.codex.approval.permissionsTitle",
-      "session.codex.approval.fileChangeTitle",
-      "session.tool.approvedRetried",
-      "session.tool.deniedByYou",
+      "session.approval.outcome.approved",
+      "session.approval.outcome.denied",
+      "session.approval.outcome.superseded",
       "session.codex.review.status.in_progress",
       "session.codex.review.status.approved",
       "session.codex.review.status.denied",
@@ -382,20 +381,19 @@ export const teamEntries: Entry[] = [
       "session.question.asyncIdle",
     ],
     play: async (p) => {
-      await p.clickAll("button", anyGroup(p))
-      await openAll(p, endsWithState(p, "completed", "denied", "approvalResponded"))
-      // The pending approvals, after the turns' groups.
+      // The pending approvals, after the decided ones.
       const pending = await p.findText(p.t("session.codex.approval.retryNote"))
       pending.scrollIntoView({ block: "start" })
     },
     subStates: [
       {
         id: "decided",
-        title: { en: "Approved and denied requests", zh: "已批准和已拒绝的请求" },
+        title: { en: "Approved, denied and pushed-out requests", zh: "已批准、已拒绝和被挤出的请求" },
         play: async (p) => {
-          const group = await p.click("button", anyGroup(p), { index: 0 })
-          await openAll(p, endsWithState(p, "completed", "denied", "approvalResponded"))
-          group.scrollIntoView({ block: "start" })
+          await p.findText(p.t("session.approval.outcome.denied"))
+          await p.findText(p.t("session.approval.outcome.superseded"))
+          const approved = await p.findText(p.t("session.approval.outcome.approved"))
+          approved.closest("[data-approval]")!.scrollIntoView({ block: "start" })
         },
       },
       {

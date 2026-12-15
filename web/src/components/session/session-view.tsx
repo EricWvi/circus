@@ -1,6 +1,6 @@
 import { ArchiveIcon, FileWarningIcon, FolderSyncIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
@@ -62,7 +62,7 @@ import { firstSeqOf } from "@/lib/session-events/transcript"
 import { circusOrToolCall, codexCardOpens } from "@/lib/session-events/codex"
 import { unreadLineRow } from "@/lib/unread-line"
 import { serverNow } from "@/lib/server-clock"
-import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
+import { approvalNoLongerPending, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { newSessionState, projectPath, sessionPath } from "@/lib/tree"
 import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
@@ -296,28 +296,16 @@ export function SessionView({
     outbox.send(sessionId, text, choiceToSend(session, selection)).catch(() => {})
   }
 
-  // Approvals that can't be decided any more: the session is read-only, or the
-  // request lapsed (`approvalLapsed`; the server records no event for that).
-  const pendingApprovals = events.some((e) => e.kind === "tool_call" && e.status === "awaiting_approval")
-  const now = useNow(pendingApprovals ? 15_000 : null)
-  const lapsed = (approval: ApprovalRequest) => approvalLapsed(approval, session, now)
+  // Approvals that can't be decided any more: the session is read-only, or
+  // the server no longer counts the request (`approvalNoLongerPending`).
+  const lapsed = (approval: ApprovalRequest) => approvalNoLongerPending(approval, session)
 
   const busy = turnRunning(transcript, session)
   // The running turn's tool calls one by one, open; those of turns that
   // ended in groups, closed (see tool-groups.ts and tool-cards.ts). A turn
   // whose end never reached the stream ends when the server says so.
   const openTurn = busy ? transcript.openTurnEvents : null
-  // Approvals that outlast their turn stay where they are as their own
-  // cards; for a turn the server ended without its end reaching the
-  // stream, any approval of it.
-  const unrecordedTurn = busy ? null : transcript.openTurnEvents
-  const standalone = useMemo(() => {
-    if (!unrecordedTurn) return transcript.approvalsAfterTurn
-    const ids = new Set(transcript.approvalsAfterTurn)
-    for (const e of transcript.events) if (e.kind === "tool_call" && e.approval && unrecordedTurn.has(e.id)) ids.add(e.id)
-    return ids
-  }, [unrecordedTurn, transcript.approvalsAfterTurn, transcript.events])
-  const rows = useMemo(() => conversationRows(events, openTurn, standalone), [events, openTurn, standalone])
+  const rows = useMemo(() => conversationRows(events, openTurn), [events, openTurn])
   // The session stays read while the page shows it; the unread line marks
   // where the page found it read up to, and stays with its message.
   // An agent is never unread: its page marks nothing.
@@ -448,7 +436,7 @@ export function SessionView({
 
   const approvalBlocked = (approval: ApprovalRequest) => {
     if (readOnly) return t("session.approval.sessionReadOnly")
-    if (lapsed(approval)) return t("session.approval.expired")
+    if (lapsed(approval)) return t("session.approval.noLongerPending")
     return disconnected
   }
   // Questions whose answers or dismissal are on their way: their cards stay
@@ -702,7 +690,6 @@ export function SessionView({
                             onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
                             itemOpen={(item) => itemOpen(cards, item, false)}
                             onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
-                            codex={session.agent === "codex"}
                           />,
                           ...after,
                         ]
@@ -983,18 +970,6 @@ function waitingFor(
   return pending.length > 0 && !tools ? "awaiting_answer" : state
 }
 
-/** The server's time, read again every `intervalMs` while that is set. */
-function useNow(intervalMs: number | null): number {
-  const [now, tick] = useReducer(() => serverNow(), 0, () => serverNow())
-  useEffect(() => {
-    if (intervalMs === null) return
-    tick()
-    const timer = window.setInterval(tick, intervalMs)
-    return () => window.clearInterval(timer)
-  }, [intervalMs])
-  return now
-}
-
 /** A failed answer or dismissal of a question, told apart from other actions. */
 class QuestionResolveError extends Error {
   constructor(readonly error: unknown) {
@@ -1024,7 +999,7 @@ function actionErrorMessage(error: unknown): string {
     if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")
     return actionErrorMessage(error.error)
   }
-  // Read-only, no longer broken, an approval that expired: the view is behind.
+  // Read-only, no longer broken, an approval already decided: the view is behind.
   if (isApiError(error, "failed_precondition")) return i18n.t("session.actionError.stale")
   if (isApiError(error, "not_found")) return i18n.t("session.actionError.gone")
   return errorMessage(error)

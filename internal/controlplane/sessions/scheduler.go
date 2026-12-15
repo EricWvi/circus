@@ -856,7 +856,7 @@ func (s *Service) schedule(ctx context.Context) {
 // upkeep runs the lease upkeep on its own timer until ctx ends: expiry
 // every SweepInterval, extension every ExtendInterval and, every
 // ScheduleInterval, the session_schedule fallback (handed to the
-// scheduler) and the approval expiry. It starts with alarm, armed by Start
+// scheduler). It starts with alarm, armed by Start
 // for SweepInterval after now.
 func (s *Service) upkeep(ctx context.Context, now time.Time, alarm <-chan time.Time) {
 	defer s.loops.Done()
@@ -1713,8 +1713,7 @@ func (s *Service) rescanUser(ctx context.Context, user string) {
 
 // fallback is the session_schedule timer: it asks the scheduler to
 // re-offer the queued sessions of every user with an attached connection,
-// including Offers not taken within ScheduleInterval, and expires
-// approvals and grants.
+// including Offers not taken within ScheduleInterval.
 func (s *Service) fallback(ctx context.Context) {
 	var goneWorkers map[string]struct{}
 	s.mu.Lock()
@@ -1792,14 +1791,7 @@ func (s *Service) fallback(ctx context.Context) {
 		}
 		cancel()
 	}
-	for ctx.Err() == nil {
-		tctx, cancel := storeCtx(ctx)
-		expired, err := s.cfg.Store.ExpireApprovals(tctx, s.nowMs(), store.MaxPageSize)
-		cancel()
-		if err != nil || len(expired) < store.MaxPageSize {
-			return
-		}
-	}
+
 }
 
 // expire releases leases that expired at or before at. It reports whether

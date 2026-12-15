@@ -497,7 +497,7 @@ Further size rules:
 | `PatchSessionState.cwds`, `SessionState.cwds` | 256 each |
 | `PatchSessionState.files`, `SessionState.files` | 4096 each |
 | `AppendTranscript.entries`, `SessionReply.TranscriptPage.entries` | 8189 each (8192 nodes minus the three containing messages); primarily byte-bounded |
-| `ReportTurn.deferred_input_ids`, `ReportTurn.Persisted.input_ids`, `SessionReply.Inputs.inputs` | 32 each |
+| `ReportTurn.approval_input_ids`, `ReportTurn.deferred_input_ids`, `ReportTurn.Persisted.input_ids`, `SessionReply.Inputs.inputs` | 32 each |
 | `ReportTurn.Persisted.call_ids`, `ReportTurn.Persisted.jobs` | 1024 each |
 | `ReportTurn.Persisted.late_call_ids`, `PatchSessionState.awaiting_call_ids` | 16 each |
 | `PatchSessionState.returned_call_ids`, `PatchSessionState.handed_jobs` | 1024 each |

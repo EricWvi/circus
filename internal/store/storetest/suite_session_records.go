@@ -276,14 +276,14 @@ func testSessionApprovals(t *testing.T, b Backend) {
 	for n := 1; n <= store.MaxOpenInputs; n++ {
 		submit(t, s, newInput("s1", n))
 	}
-	resolution := store.ApprovalResolution{ApprovalID: "a1", Approve: true, At: t0 + 10, GrantExpiresAt: t0 + 600_000,
+	resolution := store.ApprovalResolution{ApprovalID: "a1", Approve: true, At: t0 + 10,
 		Input: store.Input{InputID: "retry-a1", Text: "The user approved `make deploy` on laptop. Retry it now."}}
 	_, err = s.ResolveApproval(ctx, resolution)
 	mustIs(t, err, store.ErrLimit)
 	a, err := s.GetApproval(ctx, "a1")
 	must(t, err)
 	mustEqual(t, "still pending", a.State, store.ApprovalPending)
-	ok, err := s.ConsumeGrant(ctx, fence, key, "tu-early")
+	ok, err := s.ConsumeGrant(ctx, fence, key, "tu-early", 1)
 	must(t, err)
 	mustEqual(t, "no grant", ok, false)
 
@@ -300,8 +300,9 @@ func testSessionApprovals(t *testing.T, b Backend) {
 	mustEqual(t, "resolved twice", []any{again.Changed, again.Approval.State}, []any{false, store.ApprovalApproved})
 	recs, err := s.GetSessionRecords(ctx, fence, records(store.RecordGrants))
 	must(t, err)
-	mustEqual(t, "grant", recs.Grants, []store.Grant{{GrantID: "a1", SessionID: "s1", Key: key, CreatedAt: t0 + 10, ExpiresAt: t0 + 600_000}})
+	mustEqual(t, "grant", recs.Grants, []store.Grant{{GrantID: "a1", SessionID: "s1", Key: key, CreatedAt: t0 + 10, InputID: "retry-a1"}})
 
+	bindRetries(t, s, fence, 2, "retry-a1")
 	// Consumed once, even by two handles at the same moment. Only this race
 	// could hang (two handles on one database), so only it has a deadline;
 	// the rest of the test runs hundreds of writes and is not timed.
@@ -315,7 +316,7 @@ func testSessionApprovals(t *testing.T, b Backend) {
 			defer wg.Done()
 			must(t, retryBusy(func() error {
 				var err error
-				wins[i], err = h.ConsumeGrant(raceCtx, fence, key, fmt.Sprint("tu-race", i))
+				wins[i], err = h.ConsumeGrant(raceCtx, fence, key, fmt.Sprint("tu-race", i), 2)
 				return err
 			}))
 		}()
@@ -323,62 +324,47 @@ func testSessionApprovals(t *testing.T, b Backend) {
 	wg.Wait()
 	mustEqual(t, "one consumer", wins[0] != wins[1], true)
 
-	// Deny; expiry of approvals and grants.
+	// Deny, then check a grant awaiting delivery.
 	_, err = s.RequestApproval(ctx, fence, newApproval("a2", "rm x"))
 	must(t, err)
 	res, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a2", At: t0 + 12})
 	must(t, err)
 	mustEqual(t, "denied", []any{res.Approval.State, res.Input}, []any{store.ApprovalDenied, (*store.Input)(nil)})
 	a3 := newApproval("a3", "short")
-	a3.ExpiresAt = t0 + 50
+
 	_, err = s.RequestApproval(ctx, fence, a3)
 	must(t, err)
-	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a3", Approve: true, At: t0 + 13, GrantExpiresAt: t0 + 60,
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a3", Approve: true, At: t0 + 13,
 		Input: store.Input{InputID: "retry-a3", Text: "retry"}})
 	must(t, err)
-	ok, err = s.ConsumeGrant(ctx, at(fence, t0+60), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("short")}, "tu-short")
+	ok, err = s.ConsumeGrant(ctx, at(fence, t0+60), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("short")}, "tu-short", 1)
 	must(t, err)
-	mustEqual(t, "expired grant", ok, false)
+	mustEqual(t, "queued grant", ok, false)
 	a4 := newApproval("a4", "later")
-	a4.ExpiresAt = t0 + 70
+
 	_, err = s.RequestApproval(ctx, fence, a4)
 	must(t, err)
-	exp, err := s.ExpireApprovals(ctx, t0+70, 10)
-	must(t, err)
-	mustEqual(t, "expired", []any{len(exp), exp[0].ApprovalID, exp[0].State}, []any{1, "a4", store.ApprovalExpired})
-
-	// The pending cap: the oldest pending one expires to make room.
+	mustEqual(t, "still pending", getSessionAt(t, s, "s1", t0+86400000).PendingApprovalCount, uint32(1))
+	// The oldest pending tool is superseded.
 	for i := range store.MaxPendingApprovals {
 		_, err := s.RequestApproval(ctx, fence, newApproval(fmt.Sprint("p", i), fmt.Sprint("cmd", i)))
 		must(t, err)
 	}
 	more, err := s.RequestApproval(ctx, fence, newApproval("p-more", "cmd-more"))
 	must(t, err)
-	mustEqual(t, "oldest expired", []any{more.Expired.ApprovalID, more.Expired.State}, []any{"p0", store.ApprovalExpired})
+	mustEqual(t, "oldest superseded", []any{more.Superseded[0].ApprovalID, more.Superseded[0].State}, []any{"p0", store.ApprovalSuperseded})
 	pending, err := s.ListApprovals(ctx, store.ApprovalFilter{UserID: "u1", States: []store.ApprovalState{store.ApprovalPending}, Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes})
 	must(t, err)
 	mustEqual(t, "pending", len(pending), store.MaxPendingApprovals)
 
-	// The grant cap: exactly the cap, then the grant expiring first makes
-	// room for one more.
-	turn := int64(10)
-	approve := func(id string, expires int64) {
-		t.Helper()
-		r := store.ApprovalResolution{ApprovalID: id, Approve: true, At: t0 + 100, GrantExpiresAt: expires,
-			Input: store.Input{InputID: "retry-" + id, Text: "retry"}}
-		_, err := s.ResolveApproval(ctx, r)
-		if err == nil {
-			return
-		}
-		// The open-input cap counts the retries too; persist them as a
-		// turn would, then resolve again.
-		mustIs(t, err, store.ErrLimit)
-		taken, err := s.TakeInputs(ctx, fence)
-		must(t, err)
-		turn++
-		report(t, s, fence, store.TurnReport{LocalSeq: turn, Phase: store.TurnEnded, Persisted: store.TurnPersisted{InputIDs: inputIDs(taken)}})
-		_, err = s.ResolveApproval(ctx, r)
-		must(t, err)
+	// Clear earlier retries before filling all open input slots.
+	bindRetries(t, s, fence, 2, "retry-a3")
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: 2, Persisted: store.TurnPersisted{InputIDs: []string{"retry-a1", "retry-a3"}}})
+	approvedAt := int64(t0 + 100)
+	approve := func(id string) error {
+		approvedAt++
+		_, err := s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: id, Approve: true, At: approvedAt, Input: store.Input{InputID: "retry-" + id, Text: "retry"}})
+		return err
 	}
 	grantIDs := func() []string {
 		t.Helper()
@@ -391,16 +377,25 @@ func testSessionApprovals(t *testing.T, b Backend) {
 		return ids
 	}
 	// pending is in (CreatedAt, ApprovalID) order: p-more first.
-	for i, p := range pending {
-		approve(p.ApprovalID, t0+1000+int64(i))
+	for _, p := range pending {
+		must(t, approve(p.ApprovalID))
 	}
 	ids = grantIDs()
 	mustEqual(t, "grants at the cap", []any{len(ids), ids[0]}, []any{store.MaxSessionGrants, "p-more"})
 	_, err = s.RequestApproval(ctx, fence, newApproval("g-extra", "extra"))
 	must(t, err)
-	approve("g-extra", t0+2000)
+	mustIs(t, approve("g-extra"), store.ErrLimit)
 	ids = grantIDs()
-	mustEqual(t, "grants past the cap: the one expiring first is gone",
+	mustEqual(t, "full retry queue preserves every grant",
+		[]any{len(ids), slices.Contains(ids, "p-more"), slices.Contains(ids, "p1"), slices.Contains(ids, "g-extra")},
+		[]any{store.MaxSessionGrants, true, true, false})
+
+	// Codex can persist an input while its turn is still running.
+	bindRetries(t, s, fence, 3, "retry-p-more")
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: []string{"retry-p-more"}}}))
+	must(t, approve("g-extra"))
+	ids = grantIDs()
+	mustEqual(t, "oldest unused grant displaced at capacity",
 		[]any{len(ids), slices.Contains(ids, "p-more"), slices.Contains(ids, "p1"), slices.Contains(ids, "g-extra")},
 		[]any{store.MaxSessionGrants, false, true, true})
 

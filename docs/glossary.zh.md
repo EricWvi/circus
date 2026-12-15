@@ -8,7 +8,7 @@
 
 **Agent 会话。** 由编排者创建的具名子会话。它以固定的模型提供方和自己的 Git worktree 运行，或在仓库之外共享主会话的目录。其主会话发送其消息，并在其轮次结束时接收 `agent_stopped` 备注。
 
-**批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。当会话的权限模式拒绝某个工具使用时，会创建一个 TOOL 批准；QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准在十分钟后过期（每个会话最多 32 个）。解决一个 TOOL 批准会创建一个*授权*和一个重试该调用的输入。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
+**批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。当会话的权限模式拒绝某个工具使用时，会创建一个 TOOL 批准；QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准没有时限（每个会话最多 32 个）。批准 TOOL 请求会创建一个*授权*和一条重试输入。拒绝时两者都不会创建。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
 
 **Attach。** 打开 worker 提示流的 worker 链路操作：它公布容量（`max_sessions`）、SDK 版本和 agent 状态，每个连接最多一次。Offer、Nudge 和其他提示通过其流到达。Wire："Worker link operations"。
 
@@ -42,7 +42,7 @@
 
 **Fence。** worker 的每个会话操作在与其效果原子地通过检查：(session, epoch, worker, boot, connection) 必须匹配由此连接的 worker 和 boot 持有、绑定到此连接且未过期的租约。不匹配会返回当前 epoch 且不改变任何东西。Wire："Fencing and leases"。
 
-**授权。** 用户批准 TOOL 批准时创建的一次性权限：针对一个工具、设备和匹配键（命令、路径或输入的哈希），有效期为十分钟，每个会话最多 32 个。worker 的 PreToolUse hook 仅在 `ConsumeGrant` 消费了匹配的授权时才允许调用运行。不是 *integrator 授权*。代码：`worker/src/runner/approvals.ts`；wire："Operations"（`ConsumeGrant`）。
+**授权。** 用户批准 TOOL 批准时创建的一次性权限：针对一个工具、设备和匹配键（命令、路径或输入的哈希），仅在收到重试消息的那一轮有效，每个会话最多 32 个。worker 的 PreToolUse hook 仅在 `ConsumeGrant` 消费了匹配的授权时才允许调用运行。不是 *integrator 授权*。代码：`worker/src/runner/approvals.ts`；wire："Operations"（`ConsumeGrant`）。
 
 **输入。** 会话的 agent 应接收到的东西：用户消息、批准重试、问题的答案或*备注*。输入是持久的；worker 用 `TakeInputs` 取走它们。Wire："Inputs and turns"。
 

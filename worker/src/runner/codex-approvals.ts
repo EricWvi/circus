@@ -65,7 +65,8 @@ export class CodexApprovals {
   #asyncQuestions = Promise.resolve(true);
 
   constructor(private readonly core: SessionCore, private readonly log: SessionCoreDeps["log"],
-    private readonly device: string, private readonly libraryDevice: string, private readonly drainEvents: () => Promise<void>) {
+    private readonly device: string, private readonly libraryDevice: string, private readonly drainEvents: () => Promise<void>,
+    private readonly turnNo: () => bigint) {
     this.#native = new ApprovalRpc(core, device);
     this.#library = device === libraryDevice ? this.#native : new ApprovalRpc(core, libraryDevice);
   }
@@ -129,7 +130,8 @@ export class CodexApprovals {
     if (!turn.canAcceptGrant()) return false;
     if (allowed) return true;
     if (this.#available()) {
-      afterReply(() => turn.trackApproval(this.#requestTool(this.#native, action, toolUseId, this.device, request.reason ?? undefined)));
+      afterReply(() => turn.trackApproval(this.#requestTool(this.#native, action, toolUseId, this.device, request.reason ?? undefined,
+        toolUseId === request.itemId ? undefined : request.itemId)));
     }
     return false;
   }
@@ -182,12 +184,13 @@ export class CodexApprovals {
   async authorizeUpload(library: LibraryTools, input: unknown, signal: AbortSignal, callId?: string) {
     if (this.core.isAgent) throw new Error("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
     if (!this.#available()) throw new Error(this.core.ending ? denials.ending : denials.toolFailed);
+    const turnNo = this.turnNo();
     const plan = await library.prepare(input, signal);
     const action = uploadSubject(plan);
     // Codex uses the MCP call ID for the tool item in the session view.
     const toolUseId = callId ?? randomUUID();
     if (callId === undefined) this.#warn("Codex Library upload lacked an MCP call ID; using a generated ID");
-    if (await this.#consume(this.#library, action, toolUseId, signal)) return plan;
+    if (await this.#consume(this.#library, action, toolUseId, signal, turnNo)) return plan;
     const asked = !signal.aborted && await this.#requestTool(this.#library, action, toolUseId, this.libraryDevice,
       "Library uploads require one-time user approval.");
     throw new Error(asked ? "Upload was sent to the user for approval. " + pendingApproval : denials.toolFailed);
@@ -197,11 +200,11 @@ export class CodexApprovals {
     return !this.core.ending && !this.core.signal.aborted && !this.#broken;
   }
 
-  async #consume(rpc: ApprovalRpc, action: ApprovalSubject, toolUseId: string, signal: AbortSignal): Promise<boolean> {
+  async #consume(rpc: ApprovalRpc, action: ApprovalSubject, toolUseId: string, signal: AbortSignal, turnNo = this.turnNo()): Promise<boolean> {
     if (!this.#available() || signal.aborted) return false;
     try {
-      const { allowed } = await rpc.consumeGrant(action, toolUseId);
-      return allowed && !signal.aborted && this.#available();
+      const { allowed } = await rpc.consumeGrant(action, toolUseId, turnNo);
+      return allowed && turnNo === this.turnNo() && !signal.aborted && this.#available();
     } catch (error) {
       if (error instanceof BrokenError) this.#broken = true;
       else if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.core.fatal(error);
@@ -210,8 +213,8 @@ export class CodexApprovals {
     }
   }
 
-  #requestTool(rpc: ApprovalRpc, { tool, matchKey, display }: ApprovalSubject, toolUseId: string, device: string, reason?: string) {
-    return this.#request(rpc, { kind: ApprovalKind.TOOL, tool, matchKey, display, toolUseId, device, reason: approvalReason(reason) });
+  #requestTool(rpc: ApprovalRpc, { tool, matchKey, display }: ApprovalSubject, toolUseId: string, device: string, reason?: string, codexItemId?: string) {
+    return this.#request(rpc, { kind: ApprovalKind.TOOL, tool, matchKey, display, toolUseId, codexItemId, device, reason: approvalReason(reason) });
   }
 
   async #request(rpc: ApprovalRpc, value: MessageInitShape<typeof RequestApprovalSchema>): Promise<boolean> {

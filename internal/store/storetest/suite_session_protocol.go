@@ -24,35 +24,30 @@ func testMatchKey(t *testing.T, b Backend) {
 		a.MatchKey = bad
 		_, err := s.RequestApproval(ctx, fence, a)
 		mustIs(t, err, store.ErrInvalid)
-		_, err = s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: bad}, "tu")
+		_, err = s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: bad}, "tu", 1)
 		mustIs(t, err, store.ErrInvalid)
 	}
 	a := newApproval("a-good", "x")
 	a.MatchKey = good
 	_, err := s.RequestApproval(ctx, fence, a)
 	must(t, err)
-	_, err = s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: good}, strings.Repeat("t", store.MaxIDBytes+1))
+	_, err = s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: good}, strings.Repeat("t", store.MaxIDBytes+1), 1)
 	mustIs(t, err, store.ErrInvalid)
 }
 
-// approveGrant requests and approves approval id for key with expiry, persisting
-// the retry inputs when the queue is full.
-func approveGrant(t testing.TB, s store.Store, fence store.Fence, id, key string, at, expires int64, turn *int64) {
+func bindRetries(t testing.TB, s store.Store, f store.Fence, seq int64, ids ...string) {
+	t.Helper()
+	_, err := s.TakeInputs(context.Background(), f)
+	must(t, err)
+	report(t, s, f, store.TurnReport{Phase: store.TurnStarted, LocalSeq: seq, ApprovalInputIDs: ids})
+}
+
+func approveGrant(t testing.TB, s store.Store, fence store.Fence, id, key string, at int64) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := s.RequestApproval(ctx, fence, newApproval(id, key))
 	must(t, err)
-	r := store.ApprovalResolution{ApprovalID: id, Approve: true, At: at, GrantExpiresAt: expires,
-		Input: store.Input{InputID: "retry-" + id, Text: "retry"}}
-	if _, err = s.ResolveApproval(ctx, r); err == nil {
-		return
-	}
-	mustIs(t, err, store.ErrLimit)
-	taken, err := s.TakeInputs(ctx, fence)
-	must(t, err)
-	*turn++
-	report(t, s, fence, store.TurnReport{LocalSeq: *turn, Phase: store.TurnEnded, Persisted: store.TurnPersisted{InputIDs: inputIDs(taken)}})
-	_, err = s.ResolveApproval(ctx, r)
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: id, Approve: true, At: at, Input: store.Input{InputID: "retry-" + id, Text: "retry"}})
 	must(t, err)
 }
 
@@ -64,14 +59,14 @@ func testConsumeGrantReplay(t *testing.T, b Backend) {
 	f := seed(t, s)
 	createSession(t, s, f, "s1")
 	fence := at(acquire(t, s, "s1", "w1", "b1", t0), t0+1)
-	var turn int64
-	approveGrant(t, s, fence, "a1", "make", t0+2, t0+1000, &turn)
-	approveGrant(t, s, fence, "a2", "make", t0+3, t0+2000, &turn)
+	approveGrant(t, s, fence, "a1", "make", t0+2)
+	approveGrant(t, s, fence, "a2", "make", t0+3)
+	bindRetries(t, s, fence, 1, "retry-a1", "retry-a2")
 	key := store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("make")}
 	other := store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("rm")}
 	consume := func(now int64, k store.GrantKey, tu string) bool {
 		t.Helper()
-		ok, err := s.ConsumeGrant(ctx, at(fence, now), k, tu)
+		ok, err := s.ConsumeGrant(ctx, at(fence, now), k, tu, 1)
 		must(t, err)
 		return ok
 	}
@@ -84,24 +79,26 @@ func testConsumeGrantReplay(t *testing.T, b Backend) {
 	mustEqual(t, "unconsumed grants", len(recs.Grants), 1)
 	mustEqual(t, "second call", consume(t0+12, key, "tu2"), true)
 	mustEqual(t, "nothing left", consume(t0+13, key, "tu3"), false)
-	// Once the consumed grant would have expired, the replay is refused.
-	mustEqual(t, "replay after expiry", consume(t0+1000, key, "tu1"), false)
-	mustEqual(t, "other replay still valid", consume(t0+1000, key, "tu2"), true)
+	mustEqual(t, "still valid", consume(t0+1000, key, "tu1"), true)
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: 1})
+	mustEqual(t, "replay after end", consume(t0+1000, key, "tu1"), false)
+	mustEqual(t, "other replay after end", consume(t0+1000, key, "tu2"), false)
 
 	// Consumed grants kept for replay: at most MaxSessionGrants, the
 	// oldest consumption dropped first.
 	createSession(t, s, f, "s2")
 	f2 := at(acquire(t, s, "s2", "w1", "b1", t0), t0+1)
-	turn = 0
 	for i := range store.MaxSessionGrants + 1 {
 		id := fmt.Sprint("g", i)
-		approveGrant(t, s, f2, id, id, t0+10, t0+100_000, &turn)
-		ok, err := s.ConsumeGrant(ctx, at(f2, t0+20+int64(i)), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk(id)}, "tu-"+id)
+		approveGrant(t, s, f2, id, id, t0+10)
+		bindRetries(t, s, f2, 1, "retry-"+id)
+		must(t, s.PatchSessionRecords(ctx, f2, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: []string{"retry-" + id}}}))
+		ok, err := s.ConsumeGrant(ctx, at(f2, t0+20+int64(i)), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk(id)}, "tu-"+id, 1)
 		must(t, err)
 		mustEqual(t, "consumed "+id, ok, true)
 	}
 	replay := func(id string) bool {
-		ok, err := s.ConsumeGrant(ctx, at(f2, t0+500), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk(id)}, "tu-"+id)
+		ok, err := s.ConsumeGrant(ctx, at(f2, t0+500), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk(id)}, "tu-"+id, 1)
 		must(t, err)
 		return ok
 	}
@@ -702,33 +699,23 @@ func testTranscriptFullInTx(t *testing.T, b Backend) {
 	mustEqual(t, "flush after the stop", []any{ok.Inserted, ok.Full}, []any{1, false})
 }
 
-// testGrantReplayTrim: past the cap, expired replay records go before the
-// oldest live one.
+// A successor interrupts the previous turn and drops its unused grant.
 func testGrantReplayTrim(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
 	createSession(t, s, f, "s1")
 	fence := at(acquire(t, s, "s1", "w1", "b1", t0), t0+1)
-	var turn int64
-	for i := range store.MaxSessionGrants + 1 {
-		id := fmt.Sprint("g", i)
-		expires := int64(t0 + 100_000)
-		if i == 1 {
-			expires = t0 + 1_000 // the second consumption expires early
-		}
-		now := t0 + 10 + int64(i)
-		if i == store.MaxSessionGrants {
-			now = t0 + 2_000 // the last one after g1 expired
-		}
-		approveGrant(t, s, at(fence, now), id, id, now, expires, &turn)
-		ok, err := s.ConsumeGrant(ctx, at(fence, now), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk(id)}, "tu-"+id)
-		must(t, err)
-		mustEqual(t, "consumed "+id, ok, true)
-	}
-	ok, err := s.ConsumeGrant(ctx, at(fence, t0+2_001), store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("g0")}, "tu-g0")
+	approveGrant(t, s, fence, "g0", "g0", t0+10)
+	bindRetries(t, s, fence, 1, "retry-g0")
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: []string{"retry-g0"}}}))
+	report(t, s, fence, store.TurnReport{Phase: store.TurnStarted, LocalSeq: 2})
+	ok, err := s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("g0")}, "tu-g0", 2)
 	must(t, err)
-	mustEqual(t, "the oldest live record kept", ok, true)
+	mustEqual(t, "not available to successor", ok, false)
+	recs, err := s.GetSessionRecords(ctx, fence, records(store.RecordGrants))
+	must(t, err)
+	mustEqual(t, "unused grant dropped", len(recs.Grants), 0)
 }
 
 // testHasLiveLease: a worker boot has a live lease while it holds one that
@@ -853,5 +840,81 @@ func testRegisterSessionJob(t *testing.T, b Backend) {
 		if j.CallID == "c1" && j.OutputPath != "/again" {
 			t.Fatalf("repeat not applied: %+v", j)
 		}
+	}
+}
+
+func testGrantHandoff(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	createSession(t, s, f, "s1")
+	first := acquire(t, s, "s1", "w1", "b1", t0)
+	approveGrant(t, s, first, "active", "command", t0+1)
+	approveGrant(t, s, first, "queued", "command", t0+2)
+	bindRetries(t, s, first, 1, "retry-active", "retry-queued")
+	must(t, s.PatchSessionRecords(ctx, first, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: []string{"retry-active"}}}))
+	addWorker(t, s, "w2", "u1")
+	second := acquire(t, s, "s1", "w2", "b2", t0+86400000)
+	recs, err := s.GetSessionRecords(ctx, second, records(store.RecordGrants))
+	must(t, err)
+	mustEqual(t, "only the undelivered retry crosses epochs", len(recs.Grants), 1)
+	mustEqual(t, "queued retry", recs.Grants[0].InputID, "retry-queued")
+	bindRetries(t, s, second, 1, "retry-queued")
+	key := store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("command")}
+	ok, err := s.ConsumeGrant(ctx, second, key, "old", 1)
+	must(t, err)
+	mustEqual(t, "late call cannot spend new grant", ok, false)
+	ok, err = s.ConsumeGrant(ctx, second, key, "new", 2)
+	must(t, err)
+	mustEqual(t, "grant survived queue", ok, true)
+	approveGrant(t, s, second, "pending", "command", second.Now+1)
+	must(t, MakeReadOnly(ctx, s, "s1", second.Now+2))
+	recs, err = s.GetSessionRecords(ctx, second, records(store.RecordGrants))
+	must(t, err)
+	mustEqual(t, "read-only revokes queued grant", len(recs.Grants), 0)
+}
+
+func testGrantRedelivery(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	createSession(t, s, f, "s1")
+	fence := acquire(t, s, "s1", "w1", "b1", t0)
+	approveGrant(t, s, fence, "retry", "command", t0+1)
+	key := store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("command")}
+	for i, outcome := range []store.TurnOutcome{store.TurnStopped, store.TurnError} {
+		seq := int64(i + 1)
+		bindRetries(t, s, fence, seq, "retry-retry")
+		report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: seq, Outcome: outcome})
+		ok, err := s.ConsumeGrant(ctx, fence, key, "late", seq)
+		must(t, err)
+		mustEqual(t, "unbound between attempts", ok, false)
+	}
+	bindRetries(t, s, fence, 3, "retry-retry")
+	ok, err := s.ConsumeGrant(ctx, fence, key, "use", 3)
+	must(t, err)
+	mustEqual(t, "redelivered retry", ok, true)
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: 3, Outcome: store.TurnError})
+	bindRetries(t, s, fence, 4, "retry-retry")
+	ok, err = s.ConsumeGrant(ctx, fence, key, "other", 4)
+	must(t, err)
+	mustEqual(t, "consumption survives failed persistence", ok, false)
+	for _, project := range []bool{false, true} {
+		id := fmt.Sprint("del-", project)
+		createSession(t, s, f, id)
+		hold := acquire(t, s, id, "w1", "b1", t0)
+		_, err := s.RequestApproval(ctx, hold, newApproval(id, "cmd"))
+		must(t, err)
+		if project {
+			must(t, s.MarkProjectDeleting(ctx, "u1", "session-project", t0+20))
+		} else {
+			must(t, s.MarkSessionDeleting(ctx, id, t0+20))
+		}
+		a, err := s.GetApproval(ctx, id)
+		must(t, err)
+		mustEqual(t, "deletion closes tool", a.State, store.ApprovalExpired)
+		sess, err := s.GetSessionIncludingDeleting(ctx, id, t0+20)
+		must(t, err)
+		mustEqual(t, "deletion records resolution", sess.LastEventSeq, int64(1))
 	}
 }

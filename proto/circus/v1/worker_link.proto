@@ -1015,6 +1015,11 @@ message ReportTurn {
   // Disjoint from persisted.input_ids. Repeated or late ends cannot
   // defer inputs again.
   repeated string deferred_input_ids = 10;
+  // STARTED only. Up to 32 taken retry IDs delivered by this turn.
+  // Repeat STARTED for retries joining an open turn. Taking alone does
+  // not activate a grant. Closure drops replay records and grants for
+  // persisted inputs. Unspent grants follow retries returned to the queue.
+  repeated string approval_input_ids = 11;
   enum Phase {
     PHASE_UNSPECIFIED = 0;
     PHASE_STARTED = 1;
@@ -1138,7 +1143,7 @@ message SessionState {
   // At most 1040: up to 1024 calls not yet persisted plus up to 16 persisted
   // calls with notice_owed.
   repeated Call calls = 4;
-  repeated Grant grants = 5; // At most 32 unused, unexpired grants.
+  repeated Grant grants = 5; // At most 32 unused grants, including queued retries.
   // The session is read-only (its transcript is full); the holder flushes
   // and releases.
   bool read_only = 6;
@@ -1206,7 +1211,7 @@ message SessionState {
     string device = 2;
     // 64 lowercase hexadecimal digits, as RequestApproval.match_key.
     string match_key = 3;
-    int64 expires_at_unix_ms = 4;
+    string input_id = 5; // The approval retry input.
   }
 }
 
@@ -1260,7 +1265,7 @@ message PublishEvents {
 // RequestApproval of kind TOOL merges pending requests by (session, tool,
 // device, match_key). Display, reason and tool_use_id do not change the
 // matching key. There are at most 32 pending requests per session; TOOL
-// requests expire in ten minutes.
+// requests have no timer. A full queue supersedes its oldest TOOL.
 //
 // Codex, kind TOOL (main sessions in permission mode ask; an agent never
 // asks): the worker answers each app-server approval request at once with
@@ -1319,8 +1324,12 @@ message PublishEvents {
 // A request that creates an approval records its APPROVAL_PENDING view event
 // in the same transaction (and a superseding question the APPROVAL_RESOLVED
 // events of the questions it replaces); the worker does not publish
-// APPROVAL_PENDING. A deduplicated request records nothing.
+// APPROVAL_PENDING. A distinct TOOL call merged into a pending request
+// records APPROVAL_PENDING with merged=true and the original approval_id.
 message RequestApproval {
+  // Native Codex item when the permission callback uses a different
+  // tool_use_id (approvalId). At most 128 bytes.
+  string codex_item_id = 10;
   // Model tool_use id, opaque, 1-128 bytes.
   string tool_use_id = 1;
   // Empty for the main thread; at most 128 bytes.
@@ -1347,12 +1356,14 @@ message RequestApproval {
   string input_json = 9;
 }
 
-// ConsumeGrant atomically finds and consumes one unexpired matching grant for
+// ConsumeGrant atomically finds and consumes one matching grant in turn_no for
 // tool_use_id. Repeating it with the same tool_use_id and the same (tool,
-// device, match_key) while the consumed grant would still be unexpired replays
+// device, match_key) in that same open turn replays
 // allowed=true without consuming another; the same tool_use_id with another
 // key gets allowed=false. Only allowed=true permits the hook to allow a tool.
 message ConsumeGrant {
+  // Assigned by STARTED. Includes Library uploads.
+  uint64 turn_no = 5;
   // At most 256 bytes.
   string tool = 1;
   // At most 128 bytes.

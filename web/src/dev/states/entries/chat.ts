@@ -212,8 +212,8 @@ export const chatEntries: Entry[] = [
     category: "chat",
     title: { en: "Approval cards", zh: "审批卡片" },
     description: {
-      en: "A pending Bash approval and what becomes of it, and the Library upload approval; an expired one shows with the clock skew switch.",
-      zh: "待审批的 Bash 请求及其结局，以及上传到资料空间的审批；过期的请求在开启时钟偏差开关时显示。",
+      en: "A pending Bash approval and what becomes of it, and the Library upload approval. Decided, each stays its approval card in place and says how it ended: approved once for a retry, denied, or pushed out by newer requests.",
+      zh: "待审批的 Bash 请求及其结局，以及上传到资料空间的审批。处理之后仍是原地的审批卡，并写明结果：已批准一次并重试、已拒绝，或被更新的请求挤出。",
     },
     route: "/p/circus/s/fix-auth-refresh",
     keys: [
@@ -221,10 +221,9 @@ export const chatEntries: Entry[] = [
       "session.approval.approve",
       "session.approval.deny",
       "session.approval.sessionReadOnly",
-      "session.tool.states.approvalResponded",
-      "session.tool.approvedRetried",
-      "session.tool.states.denied",
-      "session.tool.deniedByYou",
+      "session.approval.outcome.approved",
+      "session.approval.outcome.denied",
+      "session.approval.outcome.superseded",
       "session.readOnly.line",
       "session.approval.upload.title",
       "session.approval.upload.path",
@@ -244,8 +243,7 @@ export const chatEntries: Entry[] = [
         play: async (p) => {
           await p.click("button", p.t("session.approval.approve"))
           await p.findText(p.part("Pushed. The branch is on the remote now."), { timeout: 20_000 })
-          await p.click("button", endsWithState(p, "approvalResponded"))
-          await p.findText(p.t("session.tool.approvedRetried"))
+          await p.findText(p.t("session.approval.outcome.approved"))
         },
       },
       {
@@ -253,8 +251,19 @@ export const chatEntries: Entry[] = [
         title: { en: "Denied", zh: "已拒绝" },
         play: async (p) => {
           await p.click("button", p.t("session.approval.deny"))
-          await p.click("button", endsWithState(p, "denied"))
-          await p.findText(p.t("session.tool.deniedByYou"))
+          await p.findText(p.t("session.approval.outcome.denied"))
+        },
+      },
+      {
+        id: "decided",
+        title: { en: "Approved, denied and pushed out", zh: "已批准、已拒绝和被挤出" },
+        presets: ["approvals"],
+        route: "/p/circus/s/approvals-demo",
+        play: async (p) => {
+          await p.findText(p.t("session.approval.outcome.denied"))
+          await p.findText(p.t("session.approval.outcome.superseded"))
+          const approved = await p.findText(p.t("session.approval.outcome.approved"))
+          approved.closest("[data-approval]")!.scrollIntoView({ block: "start" })
         },
       },
       {

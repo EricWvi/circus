@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -29,8 +28,6 @@ const (
 	// defaultSessionPage and maxSessionPage are ListSessions' page sizes.
 	defaultSessionPage = 100
 	maxSessionPage     = 1000
-	// approvalGrantLifetime is how long the grant of an approval lasts.
-	approvalGrantLifetime = 10 * time.Minute
 )
 
 // approvalMsgPrefix starts the client message id of the input an approval
@@ -970,7 +967,7 @@ func protoApproval(a store.Approval, device string) *circusv1.SessionApproval {
 	return &circusv1.SessionApproval{
 		ApprovalId: a.ApprovalID, SessionId: a.SessionID, ToolUseId: a.ToolUseID, AgentId: a.AgentID, Tool: a.Tool,
 		Device: device, MatchKey: a.MatchKey, Display: a.Display, Reason: a.Reason,
-		CreatedAtUnixMs: a.CreatedAt, ExpiresAtUnixMs: a.ExpiresAt, Kind: kind, InputJson: a.InputJSON,
+		CreatedAtUnixMs: a.CreatedAt, Kind: kind, InputJson: a.InputJSON,
 	}
 }
 
@@ -988,9 +985,7 @@ func (s *Service) ListApprovals(ctx context.Context, req *connect.Request[circus
 		if _, err := ownSession(ctx, tx, u, req.Msg.GetSessionId(), now); err != nil {
 			return err
 		}
-		// A session has at most MaxPendingApprovals pending approvals,
-		// expired ones the sweep has not reached included, so one page
-		// holds them all.
+		// One page holds every pending request.
 		list, err := tx.ListApprovals(ctx, store.ApprovalFilter{
 			SessionID: req.Msg.GetSessionId(), States: []store.ApprovalState{store.ApprovalPending},
 			Limit: store.MaxPendingApprovals, MaxBytes: store.MaxTranscriptPageBytes,
@@ -1000,9 +995,6 @@ func (s *Service) ListApprovals(ctx context.Context, req *connect.Request[circus
 		}
 		names := newDeviceNames(tx)
 		for _, a := range list {
-			if a.Expired(now) {
-				continue
-			}
 			device, err := names.name(ctx, a.DeviceID)
 			if err != nil {
 				return err
@@ -1101,7 +1093,6 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 			if err != nil {
 				return err
 			}
-			r.GrantExpiresAt = now.Add(approvalGrantLifetime).UnixMilli()
 			r.Input = store.Input{InputID: inputID, Text: approvalText(sess.Local, a, device), CreatedAt: at}
 		}
 		res, err = tx.ResolveApproval(ctx, r)
@@ -1147,9 +1138,6 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "approval resolved", slog.String("session_id", res.Approval.SessionID),
 			slog.String("approval_id", id), slog.String("decision", string(res.Approval.State)))
 	}
-	// An expired approval was not resolved by the user, so the idempotent
-	// answer of a resolved one does not apply: the call had no effect. The
-	// expiry it may have recorded is committed.
 	if res.Approval.State == store.ApprovalExpired {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the approval has expired"))
 	}

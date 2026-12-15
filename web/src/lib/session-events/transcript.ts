@@ -76,11 +76,6 @@ export interface Transcript {
    * else belongs to turns that ended. Null while no turn is open.
    */
   readonly openTurnEvents: ReadonlySet<string> | null
-  /**
-   * Tool calls whose approval was still pending when their turn ended:
-   * decided later, they stay where they are, never in a group.
-   */
-  readonly approvalsAfterTurn: ReadonlySet<string>
   /** The number of the latest turn that started, 0 before any. */
   readonly turnNo: number
   /**
@@ -176,10 +171,9 @@ interface Internal {
   skipped: Map<string, number>
   /** Tool calls the permission system denied; their error result is not shown. */
   denied: Set<string>
+  mergedCalls: Set<string>
   /** The ids of the view events added since the open turn started. */
   turnEvents: Set<string>
-  /** See `Transcript.approvalsAfterTurn`. */
-  approvalsAfterTurn: Set<string>
   /** When a streamed block started, by event id (for thinking time). */
   started: Map<string, number>
   /** The API message being streamed, from its message_start. */
@@ -244,7 +238,6 @@ export const emptyTranscript: Transcript = {
   events: [],
   turnOpen: false,
   openTurnEvents: null,
-  approvalsAfterTurn: new Set(),
   turnNo: 0,
   turnFailureShown: false,
   workspace: null,
@@ -269,8 +262,8 @@ export const emptyTranscript: Transcript = {
     blocks: new Map(),
     skipped: new Map(),
     denied: new Set(),
+    mergedCalls: new Set(),
     turnEvents: new Set(),
-    approvalsAfterTurn: new Set(),
     started: new Map(),
     streaming: null,
     failedTurn: null,
@@ -545,8 +538,8 @@ class Builder {
       blocks: new Map(i.blocks),
       skipped: new Map(i.skipped),
       denied: new Set(i.denied),
+      mergedCalls: new Set(i.mergedCalls),
       turnEvents: new Set(i.turnEvents),
-      approvalsAfterTurn: new Set(i.approvalsAfterTurn),
       started: new Map(i.started),
       streaming: i.streaming,
       failedTurn: i.failedTurn,
@@ -581,7 +574,6 @@ class Builder {
       lastSeq: this.lastSeq,
       turnOpen: this.turnOpen,
       openTurnEvents: this.turnOpen ? this.internal.turnEvents : null,
-      approvalsAfterTurn: this.internal.approvalsAfterTurn,
       turnNo: this.turnNo,
       turnFailureShown: this.internal.turnErrors.length > 0 || this.internal.failedTurn !== null,
       workspace: this.workspace,
@@ -705,7 +697,6 @@ class Builder {
 
   /** Ends what nothing will finish: running tool calls end, streamed text stays unsaved. */
   private settle(keepStreamedText: boolean, reason?: SettleReason) {
-    this.approvalsOutlastTurn()
     if (!keepStreamedText) this.dropStreaming()
     const events = this.internal.order.map((id) => this.get(id)!)
     const marked = events.map((e): SessionEvent => {
@@ -723,20 +714,6 @@ class Builder {
     })
     this.internal.streaming = null
     this.internal.codexReasoning = new Map()
-  }
-
-  /**
-   * The turn ends: approvals still pending outlast it (see
-   * `Transcript.approvalsAfterTurn`). `unrecorded`: its end never reached
-   * the stream, so any approval of the turn may have been decided after
-   * the server ended it.
-   */
-  private approvalsOutlastTurn(unrecorded = false) {
-    for (const id of unrecorded ? this.internal.turnEvents : this.internal.order) {
-      const e = this.get(id)
-      if (e?.kind !== "tool_call") continue
-      if (e.status === "awaiting_approval" || (unrecorded && e.approval)) this.internal.approvalsAfterTurn.add(id)
-    }
   }
 
   apply(raw: RawSessionEvent) {
@@ -763,9 +740,6 @@ class Builder {
       case "input_accepted":
         return this.inputAccepted(p, at)
       case "turn_started": {
-        // The turn before ended without its end reaching the stream: its
-        // approvals outlasted it as well.
-        if (this.turnOpen) this.approvalsOutlastTurn(true)
         this.turnOpen = true
         this.internal.turnEvents = new Set()
         this.internal.failedTurn = null
@@ -998,6 +972,7 @@ class Builder {
         return
       case "item": {
         // An item a Codex approval asked about: the approval's card shows it.
+        if (this.internal.mergedCalls.has(toolEventId(view.itemId))) return
         const call = this.get(toolEventId(view.itemId))
         if (call?.kind === "tool_call" && call.approval) {
           this.put({ ...call, ...approvedInput(view.item), codexItem: view.item })
@@ -1722,6 +1697,7 @@ class Builder {
         case "tool_use": {
           if (streamed) this.remove(new Set([blockId]))
           const id = toolEventId(str(block.id))
+          if (this.internal.mergedCalls.has(id)) break
           this.madeOf(uuid, [id])
           const questions = block.name === ASK_USER_QUESTION ? parseQuestions(block.input) : null
           const existing = this.get(id)
@@ -1774,16 +1750,26 @@ class Builder {
   private approvalPending(p: Json, at: string, ts: number) {
     const approvalId = str(p.approval_id)
     if (!approvalId) return
-    const toolUseId = str(p.tool_use_id)
+    const toolUseId = str(p.codex_item_id) || str(p.tool_use_id)
     const id = toolEventId(toolUseId || approvalId)
+    const original = this.internal.approvals.get(approvalId)
+    if (p.merged === true && original) {
+      // A second declined call shares the original decision and its single retry.
+      if (original === id || this.internal.mergedCalls.has(id)) return
+      const card = this.get(original)
+      if (card?.kind === "tool_call" && card.approval) {
+        this.internal.mergedCalls.add(id)
+        this.remove(new Set([id, codexEventId(toolUseId)]))
+        this.put({ ...card, approval: { ...card.approval, merged: true } })
+        return
+      }
+    }
     if (this.seq > 0) this.internal.requests.set(id, { seq: this.seq, atMs: ts })
     if (p.kind === "question") return this.questionPending(p, id, approvalId, at)
     const approval = { approvalId, reason: str(p.reason), display: str(p.display), requestedAtUnixMs: ts }
     const event = this.get(id)
     this.internal.approvals.set(approvalId, id)
     this.internal.denied.add(id)
-    // Asked after its turn ended: it outlasts the turn too.
-    if (!this.turnOpen) this.internal.approvalsAfterTurn.add(id)
     // A Codex approval of an item already in the view (the worker declined
     // it at once): the approval's card takes the item's place and shows it.
     const codex = !event && toolUseId ? this.get(codexEventId(toolUseId)) : undefined
@@ -1887,9 +1873,10 @@ class Builder {
     }
     if (event?.kind !== "tool_call" || !event.approval) return
     const state = p.state
-    if (state !== "approved" && state !== "denied" && state !== "expired") return
-    // An approved call still didn't run: the agent retries it as a call of
-    // its own, which shows on its own card.
-    this.put({ ...event, status: "denied", approval: { ...event.approval, decision: state } })
+    if (state !== "approved" && state !== "denied" && state !== "superseded" && state !== "expired") return
+    // The card stays where it is and says how the request ended. The call
+    // itself never ran: an approved one the agent retries as a call of its
+    // own, which shows on its own card.
+    this.put({ ...event, status: "denied", error: undefined, output: undefined, approval: { ...event.approval, decision: state } })
   }
 }

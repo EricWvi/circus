@@ -18,8 +18,8 @@ func appendReadOnly(ctx context.Context, tx store.Ops, sessionID string, at, max
 }
 
 // ApprovalResolvedPayload is the payload of KIND_APPROVAL_RESOLVED. A tool
-// approval's has no kind: {"approval_id","state"}. A question's names its
-// kind, and an answered one its answers.
+// approval resolved by the user omits kind. Displacement names the tool kind.
+// Question events include their kind and, when answered, the answers.
 type ApprovalResolvedPayload struct {
 	ApprovalID string                `json:"approval_id"`
 	Kind       string                `json:"kind,omitempty"`
@@ -38,18 +38,20 @@ type QuestionAnswerEvent struct {
 }
 
 // ApprovalPendingPayload is the payload of KIND_APPROVAL_PENDING, which the
-// control plane records in the RequestApproval transaction that creates
-// the approval. Device is the device's name (empty for a question);
+// control plane records in the RequestApproval transaction that creates or merges
+// the request. Device is the device's name (empty for a question);
 // InputJSON is set for a question only.
 type ApprovalPendingPayload struct {
-	ApprovalID string  `json:"approval_id"`
-	Kind       string  `json:"kind"`
-	Tool       string  `json:"tool"`
-	Device     string  `json:"device"`
-	ToolUseID  string  `json:"tool_use_id"`
-	Display    string  `json:"display"`
-	Reason     string  `json:"reason"`
-	InputJSON  *string `json:"input_json,omitempty"`
+	ApprovalID  string  `json:"approval_id"`
+	Kind        string  `json:"kind"`
+	Tool        string  `json:"tool"`
+	Device      string  `json:"device"`
+	ToolUseID   string  `json:"tool_use_id"`
+	Display     string  `json:"display"`
+	Reason      string  `json:"reason"`
+	InputJSON   *string `json:"input_json,omitempty"`
+	CodexItemID string  `json:"codex_item_id,omitempty"`
+	Merged      bool    `json:"merged,omitempty"`
 }
 
 // AppendApprovalResolvedEvent records KIND_APPROVAL_RESOLVED with payload,

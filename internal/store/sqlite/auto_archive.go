@@ -32,7 +32,7 @@ const autoArchiveScope = ` WHERE user_id = ?1 AND archived_at = 0 AND deleting =
 	AND last_activity_at < (SELECT ?2 - auto_archive_days * 86400000 FROM users WHERE id = ?1 AND auto_archive_days > 0)
 	AND unarchived_at < (SELECT ?2 - auto_archive_days * 86400000 FROM users WHERE id = ?1 AND auto_archive_days > 0)
 	AND NOT EXISTS (SELECT 1 FROM session_approvals a WHERE a.session_id = sessions.session_id
-		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?2))`
+		AND a.state = 'pending')`
 
 func (o *ops) ListAutoArchiveCandidates(ctx context.Context, userID string, now int64, after *store.SessionCursor) ([]store.SessionCursor, error) {
 	q := `SELECT last_activity_at, session_id FROM sessions` + autoArchiveScope

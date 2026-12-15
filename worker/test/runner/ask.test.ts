@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 import { DISALLOWED_TOOLS, QUESTION_INPUT_BYTES, denials } from "../../src/runner/approvals.js";
 import { rejected } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
-import { fixture, type ReplayQuery, type Step } from "./replay.js";
+import { inputStart, fixture, type ReplayQuery, type Step } from "./replay.js";
 
 // canUseTool: the worker never waits for the user. A question becomes a
 // QUESTION approval; any other call it is asked about becomes a TOOL
@@ -216,11 +216,11 @@ describe("a call the permission mode asks about", () => {
 
   /** The asked call, then the approval's retry turn running then. */
   async function approved(then: Step[]): Promise<Harness> {
-    const h = new Harness([[...asked(askBash), { t: "push", i: 1 }, ...then, retryResult]]);
+    const h = new Harness([[...asked(askBash), ...inputStart(1), ...then, retryResult]]);
     h.link.addInput({ inputId: INPUT1, text: "go" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "the first turn");
-    h.link.grant("Bash", matchKey, "box");
+    h.link.grant("Bash", matchKey, "box", INPUT2);
     h.link.addInput({ inputId: INPUT2, text: "Retry it now.", kind: InputKind.APPROVAL });
     h.runner.nudge([Reason.APPROVAL], 0n);
     await waitFor(() => h.query.canUseResults.length === 1 + then.filter((s) => s.t === "canUse").length, "the retries");
@@ -460,7 +460,7 @@ describe("canUseTool while the session ends", () => {
 describe("grants", () => {
   test("a call the hook allowed whose input changed before canUseTool is not allowed by that grant", async () => {
     const input = { command, description: "Remove" };
-    const h = new Harness([[...asked({ t: "canUse", tool: "Bash", input, toolUseID: "toolu_rec_rm" }), { t: "push", i: 1 },
+    const h = new Harness([[...asked({ t: "canUse", tool: "Bash", input, toolUseID: "toolu_rec_rm" }), ...inputStart(1),
       toolUseMessage("toolu_retry", input),
       { t: "hook", input: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: input, tool_use_id: "toolu_retry" } },
       // Another hook rewrote the command after the circus hook allowed it.
@@ -468,7 +468,7 @@ describe("grants", () => {
     h.link.addInput({ inputId: INPUT1, text: "go" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "the first turn");
-    h.link.grant("Bash", matchKey, "box");
+    h.link.grant("Bash", matchKey, "box", INPUT2);
     h.link.addInput({ inputId: INPUT2, text: "Retry it now.", kind: InputKind.APPROVAL });
     h.runner.nudge([Reason.APPROVAL], 0n);
     await waitFor(() => h.query.canUseResults.length === 2, "the rewritten retry");

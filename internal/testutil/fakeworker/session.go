@@ -608,6 +608,16 @@ func (s *session) runTurn() error {
 	return nil
 }
 
+func (s *session) bindRetry(in *input) error {
+	if in.GetKind() != pb.SessionReply_Inputs_Input_KIND_APPROVAL {
+		return nil
+	}
+	req := wc.Started(s.id, s.epoch, s.localSeq, pb.TurnOrigin_TURN_ORIGIN_INPUT)
+	req.GetReportTurn().ApprovalInputIds = []string{in.GetInputId()}
+	_, err := s.request(req)
+	return err
+}
+
 func (s *session) workTurn(t *turn, in *input, compactErr error) error {
 	if s.gap != 0 {
 		if err := s.record(sdkUser(s.sdkID, uuid.NewString(), historyMissingText, noteHistoryMissing)); err != nil {
@@ -632,6 +642,9 @@ func (s *session) workTurn(t *turn, in *input, compactErr error) error {
 				break
 			}
 			in = s.popInput(0)
+		}
+		if err := s.bindRetry(in); err != nil {
+			return err
 		}
 		if err := s.deliverInput(t, in); err != nil {
 			return err

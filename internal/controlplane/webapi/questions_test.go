@@ -32,18 +32,18 @@ func TestQuestionApprovals(t *testing.T) {
 	id := sess.SessionId
 	fence := h.lease(t, id)
 	h.requestQuestion(t, fence, "q1")
-	h.requestApproval(t, fence, "ap1", 600_000)
-	// Questions do not expire.
-	h.clock.Add(1_800_000) // past the tool approval's ten minutes
+	h.requestApproval(t, fence, "ap1")
+	// Neither kind times out.
+	h.clock.Add(1_800_000)
 	list, err := super.sessions.ListApprovals(ctx, connect.NewRequest(&circusv1.ListApprovalsRequest{SessionId: id}))
-	if err != nil || len(list.Msg.Approvals) != 1 {
+	if err != nil || len(list.Msg.Approvals) != 2 {
 		t.Fatalf("list = %v, %v", list, err)
 	}
-	if a := list.Msg.Approvals[0]; a.ApprovalId != "q1" || a.Kind != circusv1.ApprovalKind_APPROVAL_KIND_QUESTION || a.InputJson != twoQuestions ||
+	if a := list.Msg.Approvals[1]; a.ApprovalId != "q1" || a.Kind != circusv1.ApprovalKind_APPROVAL_KIND_QUESTION || a.InputJson != twoQuestions ||
 		a.ExpiresAtUnixMs != 0 || a.Device != "" || a.MatchKey != "" || a.Tool != "AskUserQuestion" || a.ToolUseId != "tu-q1" || a.Display != "Which color?" {
 		t.Fatalf("approval = %v", a)
 	}
-	if got := super.getSession(t, id); got.PendingApprovalCount != 1 {
+	if got := super.getSession(t, id); got.PendingApprovalCount != 2 {
 		t.Fatalf("pending = %d", got.PendingApprovalCount)
 	}
 
@@ -156,8 +156,8 @@ func TestQuestionApprovals(t *testing.T) {
 
 	// Becoming read-only expires the pending question and refuses any
 	// further attempt to answer or dismiss it.
-	if exp, err := h.st.ExpireApprovals(ctx, h.clock.Load(), 10); err != nil || len(exp) != 1 || exp[0].ApprovalID != "ap1" {
-		t.Fatalf("swept %v, %v", exp, err)
+	if a, err := h.st.GetApproval(ctx, "ap1"); err != nil || a.State != store.ApprovalPending {
+		t.Fatalf("pending tool %v %v", a, err)
 	}
 	h.makeReadOnly(t, id)
 	wantCode(t, resolve("q5", true, color, features), connect.CodeFailedPrecondition)

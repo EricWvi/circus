@@ -93,12 +93,12 @@ transaction of the change, with JSON payloads:
 | RPC | Kind | Payload |
 | --- | --- | --- |
 | SendMessage, new input | `KIND_INPUT_ACCEPTED` | `{"input_id","client_msg_id","priority":"normal"\|"now","text"}`, encoded without HTML escaping; not a boundary, so a filled view drops it and event_seq is 0 |
-| RequestApproval that creates an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see [APPROVAL_PENDING](wire/turns.md#worker-event-payloads)); a deduplicated request records nothing |
-| ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
+| RequestApproval that creates or merges an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see [APPROVAL_PENDING](wire/turns.md#worker-event-payloads)). A merged TOOL call carries `merged: true` with the same approval ID and new tool-use ID. A distinct native item ID is in `codex_item_id` |
+| ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"}`. A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
 | A synchronous QUESTION replaces a pending synchronous QUESTION | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
 | Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
 | ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`. Fork usage is omitted when the report has none. |
-| A full transcript or lost Codex thread makes the session read-only | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}` or `{"state":"read_only","reason":"codex_thread_lost"}`. Each pending question first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"question","state":"expired"}`. |
+| A full transcript or lost Codex thread makes the session read-only | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}` or `{"state":"read_only","reason":"codex_thread_lost"}`. Each pending tool request or question first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"tool"\|"question","state":"expired"}`. Deletion records the same resolutions. |
 
 These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
 `TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE`, `KIND_WORKER` and `KIND_CACHE`
@@ -121,8 +121,11 @@ Submit answers in question order. For each question, supply one label in
 independent. Only synchronous questions replace each other. All count
 toward the session limit of 32 pending approvals. If all 32 are questions,
 requests needing another slot fail with `LIMIT`.
-The grant lasts ten
-minutes. SendMessage refuses empty or blank
+Pending requests have no timeout (`expires_at_unix_ms` is zero). At capacity,
+the oldest pending TOOL receives `KIND_APPROVAL_RESOLVED` with
+`{"approval_id","kind":"tool","state":"superseded"}` before the new request.
+A one-time grant waits for the normal-priority retry and ends with the
+turn that receives it. SendMessage refuses empty or blank
 text, and a message whose INPUT_ACCEPTED event payload would exceed the 256 KiB
 payload cap (the stored form of an over-cap payload keeps no bytes at
 all, `truncated` set): INVALID_ARGUMENT with a `text` field violation. The
@@ -130,16 +133,13 @@ check is on the payload as encoded above, so the largest accepted text is
 256 KiB less the envelope for plain text, and less for text with quotes,
 backslashes or control characters, which JSON escapes. client_msg_id may
 not start with `approval:`, the prefix of approval inputs
-(INVALID_ARGUMENT, `client_msg_id`). Resolving an approval that has expired,
-at the call or before, answers FAILED_PRECONDITION: it had no effect (an
-expiry the call itself detected is recorded). Resolving one already
-approved or denied succeeds without effect, whatever `approve` says.
+(INVALID_ARGUMENT, `client_msg_id`). Resolving a tool request already approved, denied or superseded succeeds without effect, whatever `approve` says.
 
 UpdateSession trims with the ECMAScript rule of project names and refuses
 an empty title, more than 200 characters, more than 1024 bytes and the
 characters forbidden in project names. ListSessions page tokens are
 opaque and carry the keyset of the last session returned. ListApprovals
-lists the pending approvals unexpired at the request time, with device
+lists the pending approvals, with device
 names.
 
 Session.project_id is required in the store and references projects. The
@@ -163,7 +163,7 @@ two separate counts of pending requests.
 
 | Session field | What it counts |
 | --- | --- |
-| `pending_approval_count` | Unexpired tool approvals and synchronous questions (`AskUserQuestion` and `request_user_input`) |
+| `pending_approval_count` | Pending tool approvals and synchronous questions (`AskUserQuestion` and `request_user_input`) |
 | `pending_async_question_count` | Non-blocking Codex questions (`request_user_input_async`) |
 
 Each request counts once, even if it contains several questions. The sum is
@@ -182,10 +182,7 @@ with unchanged activity are returned exactly once, and an already-returned
 session never repeats. A not-yet-returned session that becomes active and
 moves above the cursor is skipped in this traversal and appears on refresh.
 Deletions disappear; new sessions above the cursor also appear on refresh.
-Store expiry reads take an explicit Unix-millisecond now
-(GetSession's argument, SessionFilter.Now); pending approvals count only
-when their state is pending and expires_at > now, even before an expiry
-sweep runs, at most 32.
+Only pending requests count toward the 32 slots.
 
 A new user-kind SubmitInput sets an empty title atomically from the first
 nonempty text line: collapse whitespace, trim, and cut at 60 Unicode code

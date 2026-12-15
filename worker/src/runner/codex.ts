@@ -244,7 +244,8 @@ export class CodexSessionRunner {
     }, deps.appendBudgetMs, undefined, deps.retained);
     this.#rollout = new RolloutFollower(this.#mirror);
     this.#events = new CodexEvents(this.#core.publisher, this.#core.signal);
-    this.#approvals = new CodexApprovals(this.#core, deps.log, config?.local ? "" : device, device, () => this.#events.idle());
+    this.#approvals = new CodexApprovals(this.#core, deps.log, config?.local ? "" : device, device, () => this.#events.idle(),
+      () => this.#turn?.report.turnNo ?? 0n);
     this.#library = this.#core.tools(() => this.#cwd, this.#work.signal,
       (signal) => this.#prepareLibrary(signal, false), () => this.#core.lose("fenced on Library request"),
       (input, signal, callId) => this.#approvals.authorizeUpload(this.#library, input, signal, callId));
@@ -776,6 +777,7 @@ export class CodexSessionRunner {
     this.#turn = turn;
     this.#core.turnStarted();
     turn.startReport = this.#turns.start(turn.report, {
+      approvalInputIds: delivery.inputs.filter((input) => input.kind === InputKind.APPROVAL).map((input) => input.inputId),
       check: () => this.#work.signal.throwIfAborted(),
       onStarted: () => this.#checkInterrupt(turn),
     });

@@ -174,7 +174,7 @@ func TestWatchSeesUserSideEvents(t *testing.T) {
 	}
 	want(circusv1.SessionEvent_KIND_INPUT_ACCEPTED)
 	fence := h.lease(t, id)
-	h.requestApproval(t, fence, "ap1", 600_000)
+	h.requestApproval(t, fence, "ap1")
 	if _, err := super.sessions.ResolveApproval(ctx, connect.NewRequest(&circusv1.ResolveApprovalRequest{ApprovalId: "ap1"})); err != nil {
 		t.Fatal(err)
 	}

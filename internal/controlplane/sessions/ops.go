@@ -876,7 +876,7 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 		return invalidReply("usage_json over 4 KiB or local_seq out of range")
 	}
 	tr := store.TurnReport{LocalSeq: int64(r.GetLocalSeq()), Origin: turnOrigin(r.GetOrigin()), At: f.Now,
-		CodexEnvironmentDisconnected: r.GetCodexEnvironmentDisconnected(), DeferredInputIDs: r.GetDeferredInputIds()}
+		CodexEnvironmentDisconnected: r.GetCodexEnvironmentDisconnected(), DeferredInputIDs: r.GetDeferredInputIds(), ApprovalInputIDs: r.GetApprovalInputIds()}
 	switch r.GetPhase() {
 	case circusv1.ReportTurn_PHASE_STARTED:
 		tr.Phase = store.TurnStarted
@@ -1138,6 +1138,9 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 	if err := store.CheckID("tool use id", r.GetToolUseId()); err != nil {
 		return invalidReply("tool_use_id is required, at most 128 bytes")
 	}
+	if err := store.CheckOptionalID("codex item id", r.GetCodexItemId()); err != nil {
+		return invalidReply(err.Error())
+	}
 	a := store.Approval{SessionID: f.SessionID, ToolUseID: r.GetToolUseId(), AgentID: r.GetAgentId(), Tool: r.GetTool(),
 		MatchKey: r.GetMatchKey(), Display: r.GetDisplay(), Reason: r.GetReason(), CreatedAt: f.Now}
 	switch r.GetKind() {
@@ -1145,7 +1148,7 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 		if r.GetInputJson() != "" {
 			return invalidReply("input_json is for question approvals only")
 		}
-		a.Kind, a.ExpiresAt = store.ApprovalTool, f.Now+ApprovalLifetime.Milliseconds()
+		a.Kind = store.ApprovalTool
 	case circusv1.ApprovalKind_APPROVAL_KIND_QUESTION:
 		switch {
 		case r.GetDevice() != "" || r.GetMatchKey() != "" || r.GetReason() != "":
@@ -1188,12 +1191,12 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 		if res, err = tx.RequestApproval(ctx, f, a); err != nil {
 			return err
 		}
-		if !res.Created {
-			return nil // deduplicated: its events are recorded already
+		if !res.Created && (a.Kind == store.ApprovalQuestion || a.ToolUseID == res.Approval.ToolUseID) {
+			return nil // The original call already has its event.
 		}
 		for _, old := range res.Superseded {
 			n, err := AppendApprovalResolvedEvent(ctx, tx, f.SessionID, ApprovalResolvedPayload{
-				ApprovalID: old.ApprovalID, Kind: string(store.ApprovalQuestion), State: string(store.ApprovalSuperseded),
+				ApprovalID: old.ApprovalID, Kind: string(old.Kind), State: string(store.ApprovalSuperseded),
 			}, f.Now, c.s.cfg.MaxViewBytes)
 			if err != nil {
 				return err
@@ -1201,7 +1204,7 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 			seq = max(seq, n)
 		}
 		pending := ApprovalPendingPayload{ApprovalID: res.Approval.ApprovalID, Kind: string(res.Approval.Kind), Tool: res.Approval.Tool,
-			ToolUseID: res.Approval.ToolUseID, Display: res.Approval.Display, Reason: res.Approval.Reason}
+			ToolUseID: a.ToolUseID, Display: res.Approval.Display, Reason: res.Approval.Reason, Merged: !res.Created, CodexItemID: r.GetCodexItemId()}
 		if a.Kind == store.ApprovalQuestion {
 			pending.InputJSON = &res.Approval.InputJSON
 		} else {
@@ -1245,7 +1248,7 @@ func (c *Conn) consumeGrant(ctx context.Context, f store.Fence, r *circusv1.Cons
 				return err
 			}
 		}
-		allowed, err = tx.ConsumeGrant(ctx, f, store.GrantKey{Tool: r.GetTool(), DeviceID: dev, MatchKey: r.GetMatchKey()}, r.GetToolUseId())
+		allowed, err = tx.ConsumeGrant(ctx, f, store.GrantKey{Tool: r.GetTool(), DeviceID: dev, MatchKey: r.GetMatchKey()}, r.GetToolUseId(), int64(r.GetTurnNo()))
 		return err
 	})
 	if err != nil {

@@ -38,7 +38,17 @@ export class TurnReporter {
     };
   }
 
-  async start(turn: ReportedTurn, { beforeReport, check, onStarted }: {
+  async joinApproval(turn: ReportedTurn, inputId: string): Promise<void> {
+    await this.ops.call({
+      case: "reportTurn",
+      value: create(ReportTurnSchema, {
+        localSeq: turn.localSeq, phase: ReportTurn_Phase.STARTED, origin: origins[turn.origin], approvalInputIds: [inputId],
+      }),
+    });
+  }
+
+  async start(turn: ReportedTurn, { beforeReport, check, onStarted, approvalInputIds }: {
+    approvalInputIds?: string[];
     beforeReport?: () => Promise<void>;
     check?: () => void;
     onStarted?: () => void;
@@ -50,7 +60,7 @@ export class TurnReporter {
       check?.();
       const reply = await this.ops.call({
         case: "reportTurn",
-        value: create(ReportTurnSchema, { localSeq: turn.localSeq, phase: ReportTurn_Phase.STARTED, origin: origins[turn.origin] }),
+        value: create(ReportTurnSchema, { localSeq: turn.localSeq, phase: ReportTurn_Phase.STARTED, origin: origins[turn.origin], approvalInputIds }),
       });
       turn.turnNo = reply.turnNo;
       turn.resolveStarted(reply.turnNo);

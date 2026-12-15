@@ -153,7 +153,7 @@ func TestSessionLogs(t *testing.T) {
 	const display = "MARK-APPROVAL-DISPLAY"
 	now := h.clock.Load()
 	if _, err := h.st.RequestApproval(ctx, fence, store.Approval{ApprovalID: "ap1", ToolUseID: "tu-ap1", Tool: "bash", DeviceID: "d1",
-		MatchKey: strings.Repeat("a", 64), Display: display, Reason: display, CreatedAt: now, ExpiresAt: now + 600_000}); err != nil {
+		MatchKey: strings.Repeat("a", 64), Display: display, Reason: display, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := super.sessions.ResolveApproval(ctx, connect.NewRequest(&circusv1.ResolveApprovalRequest{ApprovalId: "ap1", Approve: true})); err != nil {

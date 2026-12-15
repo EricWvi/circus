@@ -536,7 +536,7 @@ func testIdleLeases(t *testing.T, b Backend) {
 	must(t, err)
 	report(t, s, at(fences["running"], t0+20), store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
 	_, err = s.RequestApproval(ctx, at(fences["approval"], t0+20), store.Approval{ApprovalID: "a1", Tool: "bash", DeviceID: f.device.ID,
-		MatchKey: mk("ls"), CreatedAt: t0 + 20, ExpiresAt: t0 + 100})
+		MatchKey: mk("ls"), CreatedAt: t0 + 20})
 	must(t, err)
 	// A pending question never expires, and does not keep the lease: its
 	// answers are an input, which queues the session again.
@@ -580,9 +580,12 @@ func testIdleLeases(t *testing.T, b Backend) {
 		}
 		must(t, s.PatchSessionRecords(ctx, at(fences[j.session], t0+20), patch))
 	}
-	idle(t0+21, "question", "jobrunning", "problems", "idle")
+	idle(t0+21, "question", "jobrunning", "problems", "approval", "idle")
 
-	// An expired approval no longer counts; the running turn's end and a
+	idle(t0+100, "question", "jobrunning", "problems", "approval", "idle")
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a1", At: t0 + 100})
+	must(t, err)
+	// Pending requests do not hold leases. The running turn's end and a
 	// persisted input make their sessions idle again.
 	idle(t0+100, "question", "jobrunning", "problems", "approval", "idle")
 	report(t, s, at(fences["running"], t0+21), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded})

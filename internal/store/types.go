@@ -995,7 +995,7 @@ type Session struct {
 	UnarchivedAt   int64 // Unix milliseconds of the last unarchive, zero if never.
 	Unread         bool
 	ReadSeq        int64 // durable event position used to locate unread content
-	// PendingApprovalCount counts unexpired tool approvals and synchronous questions.
+	// PendingApprovalCount counts pending tool approvals and synchronous questions.
 	PendingApprovalCount uint32
 	// PendingAsyncQuestionCount counts pending non-blocking requests, once per approval.
 	PendingAsyncQuestionCount uint32
@@ -1125,7 +1125,7 @@ type SessionFilter struct {
 	// WebUserID selects the sessions of the projects this Web user owns
 	// (projects.user_id).
 	WebUserID string
-	// Now is the read time in Unix milliseconds, required for approval expiry.
+	// Now is the read time in Unix milliseconds, required for lease and cache reads.
 	Now    int64
 	States []SessionState
 	Limit  int
@@ -1576,6 +1576,7 @@ type TurnReport struct {
 	CodexEnvironmentDisconnected bool
 	// DeferredInputIDs are unmirrored inputs held by a Codex STOPPED end.
 	DeferredInputIDs []string
+	ApprovalInputIDs []string // Retry inputs delivered by this turn (STARTED only).
 }
 
 // Turn is one recorded turn.
@@ -1901,11 +1902,9 @@ const (
 	ApprovalPending  ApprovalState = "pending"
 	ApprovalApproved ApprovalState = "approved"
 	ApprovalDenied   ApprovalState = "denied"
-	// ApprovalExpired: a tool approval past its expiry (or pushed out by
-	// the pending cap), or a question whose session became read-only or deleting.
+	// ApprovalExpired ends a request on read-only or deletion.
 	ApprovalExpired ApprovalState = "expired"
-	// ApprovalAnswered, ApprovalDismissed and ApprovalSuperseded end
-	// question approvals only.
+	// Superseded covers replaced questions and displaced tool approvals.
 	ApprovalAnswered   ApprovalState = "answered"
 	ApprovalDismissed  ApprovalState = "dismissed"
 	ApprovalSuperseded ApprovalState = "superseded"
@@ -1937,13 +1936,12 @@ const (
 // (ApprovalQuestion).
 //
 // A tool approval has (Tool, DeviceID, MatchKey), the grant key (the
-// command for Bash, the path for Write and Edit), and ExpiresAt. A local
+// command for Bash, the path for Write and Edit). A local
 // Codex tool approval uses an empty device key. Its InputJSON is empty.
 //
 // A question approval has a ToolUseID, while pending InputJSON (at most
-// MaxQuestionInputBytes; dropped once resolved), and no DeviceID, MatchKey
-// or expiry (ExpiresAt 0). A new synchronous question replaces only a
-// pending synchronous question. Async questions remain pending until
+// MaxQuestionInputBytes; dropped once resolved), and no DeviceID or MatchKey.
+// A new synchronous question replaces only a pending synchronous question. Async questions remain pending until
 // answered, dismissed or expired when the session ends.
 type Approval struct {
 	ApprovalID string
@@ -1960,15 +1958,11 @@ type Approval struct {
 	InputJSON  string
 	State      ApprovalState
 	CreatedAt  int64
-	ExpiresAt  int64 // 0: does not expire
 	ResolvedAt int64
 }
 
 // CodexAsyncQuestionTool identifies question approvals that never supersede one another.
 const CodexAsyncQuestionTool = "request_user_input_async"
-
-// Expired reports whether a pending approval has expired at now.
-func (a Approval) Expired(now int64) bool { return a.ExpiresAt != 0 && a.ExpiresAt <= now }
 
 // ApprovalSize is an approval's page size in ListApprovals.
 func ApprovalSize(a Approval) int64 {
@@ -1976,13 +1970,10 @@ func ApprovalSize(a Approval) int64 {
 		len(a.Tool) + len(a.DeviceID) + len(a.MatchKey) + len(a.Display) + len(a.Reason) + len(a.InputJSON) + rowOverhead)
 }
 
-// ApprovalRequested is RequestApproval's result. Expired is the oldest
-// pending tool approval expired to make room, if any. Superseded are the
-// synchronous questions replaced by a new synchronous question.
+// ApprovalRequested is RequestApproval's result. Superseded lists displaced requests.
 type ApprovalRequested struct {
 	Approval   Approval
 	Created    bool
-	Expired    *Approval
 	Superseded []Approval
 }
 
@@ -1991,11 +1982,10 @@ type ApprovalRequested struct {
 // retry message of a tool approval, the answers of a question; its other
 // fields are set by the store.
 type ApprovalResolution struct {
-	ApprovalID     string
-	Approve        bool
-	At             int64
-	GrantExpiresAt int64 // required when approving a tool approval
-	Input          Input
+	ApprovalID string
+	Approve    bool
+	At         int64
+	Input      Input
 }
 
 // ApprovalResolved is ResolveApproval's result. Input is the submitted
@@ -2060,17 +2050,17 @@ func CheckMatchKey(k string) error {
 	return nil
 }
 
-// Grant is a one-time permission written by an approval; consuming it
-// deletes it. GrantID is the approval's id.
+// Grant is a one-time permission written by an approval; consumption leaves
+// a replay record until the turn ends. GrantID is the approval's id.
 type Grant struct {
 	GrantID   string
 	SessionID string
 	Key       GrantKey
 	CreatedAt int64
-	ExpiresAt int64
+	InputID   string
 }
 
 // Size is the row's page size.
 func (g Grant) Size() int64 {
-	return int64(len(g.GrantID) + len(g.SessionID) + len(g.Key.Tool) + len(g.Key.DeviceID) + len(g.Key.MatchKey) + rowOverhead)
+	return int64(len(g.InputID) + len(g.GrantID) + len(g.SessionID) + len(g.Key.Tool) + len(g.Key.DeviceID) + len(g.Key.MatchKey) + rowOverhead)
 }

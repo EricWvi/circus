@@ -92,14 +92,14 @@ func testSessionLists(t *testing.T, b Backend) {
 	events := sessionEvents(t, s, "s1")
 	mustEqual(t, "retained kinds", []string{events[1].Kind, events[2].Kind}, []string{store.EventKindTurnInterrupted, store.EventKindTurnStopped})
 	mustEqual(t, "truncated boundary", []any{events[2].Truncated, events[2].Payload, getSession(t, s, "s1").LastActivityAt}, []any{true, []byte(nil), t0 + 41})
-	// Approval expiry is evaluated at the supplied read time, without a sweep.
+	// Pending counts do not depend on elapsed time.
 	for i := 0; i < store.MaxPendingApprovals; i++ {
-		_, err = s.RequestApproval(ctx, fence, store.Approval{ApprovalID: fmt.Sprintf("a%d", i), Tool: "bash", DeviceID: "d1", MatchKey: mk(fmt.Sprint(i)), CreatedAt: t0, ExpiresAt: t0 + 100 + int64(i)})
+		_, err = s.RequestApproval(ctx, fence, store.Approval{ApprovalID: fmt.Sprintf("a%d", i), Tool: "bash", DeviceID: "d1", MatchKey: mk(fmt.Sprint(i)), CreatedAt: t0})
 		must(t, err)
 	}
 	got, err = s.GetSession(ctx, "s1", t0+100)
 	must(t, err)
-	mustEqual(t, "expired at read", got.PendingApprovalCount, uint32(31))
+	mustEqual(t, "pending at read", got.PendingApprovalCount, uint32(32))
 	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a1", At: t0 + 100})
 	must(t, err)
 	got, err = s.GetSession(ctx, "s1", t0+100)
@@ -107,10 +107,10 @@ func testSessionLists(t *testing.T, b Backend) {
 	rows, err := s.ListSessions(ctx, store.SessionFilter{ProjectID: "web-project", Now: t0 + 100, Limit: 10})
 	must(t, err)
 	mustEqual(t, "list and get", rows, []store.Session{got})
-	mustEqual(t, "resolved excluded", got.PendingApprovalCount, uint32(30))
+	mustEqual(t, "resolved excluded", got.PendingApprovalCount, uint32(31))
 	got, err = s.GetSession(ctx, "s1", t0+200)
 	must(t, err)
-	mustEqual(t, "all expired", got.PendingApprovalCount, uint32(0))
+	mustEqual(t, "still pending", got.PendingApprovalCount, uint32(31))
 	_, err = s.GetSession(ctx, "s1", 0)
 	mustIs(t, err, store.ErrInvalid)
 	_, err = s.ListSessions(ctx, store.SessionFilter{Limit: 10})

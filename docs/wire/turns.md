@@ -284,7 +284,7 @@ the real worker; for a tool interrupted by NOW it infers the same
 **APPROVAL_PENDING**
 
 Recorded by the control plane only, in the RequestApproval transaction that
-creates the approval (a deduplicated request records nothing), so it comes
+creates or merges the request, so it comes
 before every `APPROVAL_RESOLVED` of the same approval and is never lost when
 the worker dies after the request. The worker does not publish it.
 
@@ -293,15 +293,15 @@ publishes what it holds of the call before it requests the approval, so the
 card normally follows the `ASSISTANT` event with its `tool_use`; but the CLI
 asks `canUseTool` independently of the message stream, and when the worker's
 message loop lags (back-pressure, an earlier message's RPC) the card can come
-first. Clients key cards by `tool_use_id` and accept either order.
+first. Clients accept either order and match the item by `codex_item_id`
+when present, otherwise by `tool_use_id`. Codex keeps the distinct
+approvalId as the tool-use ID for grant consumption.
 
-A TOOL request merged into a pending approval of the same (tool, device,
-match_key) records no new `APPROVAL_PENDING`: a later call of the same
-command denied while the first approval is pending (in the same message or a
-later turn) has no card of its own, only its error result ("sent to the user
-for approval"); the earlier card's approval covers it (one grant, one
-retry). A pending approval past its expiry does not merge: the request
-expires it and creates a new one with its own card.
+A new TOOL call matching a pending (tool, device, match_key) records
+`APPROVAL_PENDING` with `merged: true`, the original `approval_id` and
+the new call's IDs. Show it on the original card and hide its decline text.
+The calls share one slot, one decision and one retry. Repeating the
+original call or a question adds no event. Pending requests have no timer.
 
 | Field | Type and meaning |
 | --- | --- |
@@ -327,6 +327,19 @@ approval. The current turn can finish while approval is pending. An
 approved input joins an active turn or starts one while idle. It asks the
 model to retry with a new tool-use ID. The worker only permits that retry
 when ConsumeGrant returns `allowed`.
+
+For Claude, Codex and Library uploads, `SessionState.Grant.input_id` identifies
+the normal-priority retry. Neither a grants read nor TakeInputs activates it.
+ReportTurn STARTED lists the retry IDs in `approval_input_ids` (up to 32).
+Claude repeats STARTED with the same local sequence for a retry that joins
+the open turn. Codex defers retries to a new prompt. ConsumeGrant names
+the assigned `turn_no`. On closure (including STOPPED, failure, implicit
+interruption and lease loss), delete replay records and grants for
+persisted inputs. Unbind unused grants for unpersisted retries. They can
+follow the input to another worker after any queue delay. Reconciliation
+retires them if the transcript already contains the input. Read-only mode
+and deletion revoke even queued grants and resolve all pending requests
+as `expired` in the same transaction.
 
 The worker registers `canUseTool` and disallows `EnterPlanMode` and
 `ExitPlanMode` (and refuses permission mode `plan`). A call the permission
@@ -662,8 +675,8 @@ session). STORE_UNAVAILABLE is
 retryable and means nothing was written; retry with the same idempotency
 keys. A transport request_id is never an idempotency key and changes after
 reconnect. Pending approvals and unused grants each have a cap of 32 per
-session. Tool requests and grants expire after ten minutes. Questions have
-no timer. Approving a tool creates one grant and one approval input atomically. A read-only session refuses resolution.
+session. At capacity the oldest pending TOOL is superseded.
+Approving a tool creates one grant and one approval input atomically. A read-only session refuses resolution.
 
 **Field caps.** The control plane checks these byte lengths on every session
 operation and SubmitCall, and answers a violation with `rejected INVALID`

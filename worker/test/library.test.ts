@@ -451,9 +451,9 @@ for (const mode of uploadModes) test(`Library upload requests approval in ${mode
   closeRunner(t, h);
   const display = JSON.stringify({ path: uploadPath, kind: "file", files: 1, bytes: 5, name: "new.txt" });
   const matchKey = hash(display + "\n" + fingerprint);
-  const expires = BigInt(Date.now() + 600_000);
-  h.link.grant(UPLOAD_TOOL, matchKey, "box", expires);
-  h.link.lease.state!.grants.push(create(SessionState_GrantSchema, { tool: UPLOAD_TOOL, matchKey, device: "box", expiresAtUnixMs: expires }));
+  const unrelated = crypto.randomUUID();
+  h.link.grant(UPLOAD_TOOL, matchKey, "box", unrelated);
+  h.link.lease.state!.grants.push(create(SessionState_GrantSchema, { tool: UPLOAD_TOOL, matchKey, device: "box", inputId: unrelated }));
   h.link.addInput({ inputId, kind: InputKind.APPROVAL, text: "An unrelated approval arrived." });
   await h.start();
   await waitFor(() => turnsEnded(h).length === 1, "turn ending after upload denial");
@@ -488,6 +488,7 @@ for (const outcome of ["uploaded", "changed", "denied", "new fingerprint", "prep
     const first = recordedTurn(uploadHook("toolu_first", (result) => hooks.push(result)));
     const retry: Step[] = [
       { t: "push", i: 1 },
+      { t: "msg", m: { type: "command_lifecycle", state: "started", command_uuid: "$PUSH1" } },
       ...uploadHook("toolu_retry", (result) => hooks.push(result)),
       ...(outcome !== "denied" && outcome !== "new fingerprint" ? [
         { t: "canUse", tool: UPLOAD_TOOL, input: uploadInput, toolUseID: "toolu_retry" } as const,
@@ -515,10 +516,11 @@ for (const outcome of ["uploaded", "changed", "denied", "new fingerprint", "prep
       hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.not.stringContaining("could not prepare"),
     } });
     if (outcome === "new fingerprint") scanFingerprint = "b".repeat(64);
-    if (outcome !== "denied") h.link.grant(UPLOAD_TOOL, approval.matchKey, approval.device);
+    if (outcome !== "denied") h.link.grant(UPLOAD_TOOL, approval.matchKey, approval.device, approvalId);
     h.link.addInput({ inputId: approvalId, kind: InputKind.APPROVAL, text: outcome === "denied" ? "Upload denied." : "Upload approved." });
     h.runner.nudge([Reason.APPROVAL], 0n);
     await waitFor(() => turnsEnded(h).length === 2, "the retry turn to end");
+    expect(h.link.reports.filter((r) => r.approvalInputIds.length)).toMatchObject([{ localSeq: 2n, approvalInputIds: [approvalId] }]);
     expect(turnsEnded(h).map((turn) => turn.outcome)).toEqual([TurnOutcome.COMPLETED, TurnOutcome.COMPLETED]);
     if (outcome === "denied" || outcome === "new fingerprint") {
       expect(hooks.at(-1)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });

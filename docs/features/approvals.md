@@ -49,12 +49,18 @@ once and how a client answers through the API.
 - Each async request stays open on its own. Only a new synchronous question
   replaces the previous synchronous one.
 - Dismissing a question sends nothing to the model.
-- Questions have no timer. All pending questions expire when the session
+- Tool requests and questions have no timer. Both expire when the session
   goes read-only (including when the Codex thread is lost) or is deleted.
-- Tool requests expire after ten minutes. So do unused grants, the one-time
-  permissions that approvals create.
+- Repeated requests for the same action share a card and one retry.
+- Approval queues a normal-priority retry. Its one-time grant waits with the input,
+  even across a worker change. It applies only to the turn that receives that input.
+  Claude can accept it mid-turn. Codex holds it for the next prompt.
+  Once the input is persisted, the grant ends with that turn, including on
+  interruption, failure or lease loss. An unused grant follows a retry
+  returned to the queue. A spent grant never returns. Read-only mode and deletion revoke all grants. Library uploads follow
+  the same rule and still require a matching file fingerprint.
 - Questions and tool requests share 32 pending slots. When all are taken,
-  the oldest pending tool request expires first to make room. If every slot
+  the oldest pending tool request is superseded to make room. If every slot
   holds a question, the control plane refuses any request that needs
   another slot.
 

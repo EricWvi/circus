@@ -320,7 +320,7 @@ func TestSessionLogsKeepSecrets(t *testing.T) {
 	// The user approves (as ResolveApproval does) and the holder takes the
 	// retry message.
 	_, err := f.st.ResolveApproval(t.Context(), store.ApprovalResolution{ApprovalID: r.GetApproval().GetApprovalId(), Approve: true, At: ms(f),
-		GrantExpiresAt: ms(f) + time.Minute.Milliseconds(), Input: store.Input{InputID: "retry-1", Text: markRetry, CreatedAt: ms(f)}})
+		Input: store.Input{InputID: "retry-1", Text: markRetry, CreatedAt: ms(f)}})
 	must(t, err)
 	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_APPROVAL)
 	nudge(t, ev, "s1", circusv1.WorkerEvent_Nudge_REASON_APPROVAL)

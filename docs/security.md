@@ -174,9 +174,9 @@ without waiting for the user and asks the control plane for an
 **approval**. Explicit deny rules and hooks decided on purpose and are not asked
 about. The user approves or denies in the Web UI. Approving creates one
 **grant** and one input that retries the call. The worker lets a call run
-on a grant only when `ConsumeGrant` atomically consumes a matching,
-unexpired grant for that tool use. Pending approvals and grants expire
-after ten minutes, with at most 32 of each per session.
+on a grant only when `ConsumeGrant` atomically consumes a matching grant in the turn
+that receives the retry. Pending requests have no timer. Each session
+allows up to 32 pending requests and 32 unused grants.
 
 A grant is for one use and matches the next call of that tool with the same
 match key, which is not always the whole input. The key is a SHA-256 of:
@@ -184,8 +184,9 @@ the Bash or PowerShell command verbatim; the absolute path for Write, Edit,
 MultiEdit and NotebookEdit (any content at that path); the URL for
 WebFetch and the query for WebSearch; `pattern` and `path` for Glob;
 `pattern`, `path`, `glob` and `type` for Grep; `subagent_type` for Agent
-(any prompt to that subagent type); and the canonical JSON of the whole
-input for MCP tools and every other tool. The full table is in
+(any prompt to that subagent type). Library uploads hash the full JSON
+summary, a newline and the file or folder fingerprint. Other MCP tools
+and remaining tools hash canonical JSON of the whole input. The full table is in
 [worker/DESIGN.md](../worker/DESIGN.md#approvals).
 
 ### Library uploads

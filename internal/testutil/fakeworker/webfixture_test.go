@@ -182,12 +182,6 @@ var webScenarios = []scenario{
 		s.send("/fake large 300000")
 		s.await(count(kindResult, 1))
 	}},
-	{"approve", func(s *liveSession) {
-		s.send("/fake approve echo approved")
-		s.await(count(kindResult, 1))
-		s.resolve(true, nil)
-		s.await(count(kindResult, 2))
-	}},
 	{"deny", func(s *liveSession) {
 		s.send("/fake approve echo denied")
 		s.await(count(kindResult, 1))
@@ -260,13 +254,13 @@ var webScenarios = []scenario{
 		s.await(count(kindResult, 3))
 	}},
 	{"error", func(s *liveSession) { s.send("/fake error"); s.await(count(kindResult, 1)) }},
-	// Last: it moves the control plane's clock past the approval's lifetime.
-	{"approval_expired", func(s *liveSession) {
-		s.send("/fake approve echo late")
+	// Run last because moving the clock also affects leases.
+	{"approve", func(s *liveSession) {
+		s.send("/fake approve echo approved")
 		s.await(count(kindResult, 1))
 		s.env.skew.Add(int64(11 * time.Minute))
-		s.resolve(true, func(err error) bool { return connect.CodeOf(err) == connect.CodeFailedPrecondition })
-		s.await(count(kindResolved, 1))
+		s.resolve(true, nil)
+		s.await(count(kindResult, 2))
 	}},
 }
 

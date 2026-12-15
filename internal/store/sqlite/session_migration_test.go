@@ -457,3 +457,96 @@ func TestSessionMigrationForeignKeysAreScoped(t *testing.T) {
 		})
 	}
 }
+
+func TestTurnGrantMigration(t *testing.T) {
+	ctx := t.Context()
+	_, raw := migrationDB(t, 67)
+	d, err := migrateThrough(ctx, raw, 70)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(err)
+	must(d.CreateUser(ctx, store.User{ID: "user", Name: "user", CreatedAt: 1}))
+	must(d.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "d", UserID: "user", Name: "box", MachineID: "m", CreatedAt: 1}))
+	_, err = d.CreateProject(ctx, store.Project{ID: "p", UserID: "user", Name: "project", CreatedAt: 1, UpdatedAt: 1})
+	must(err)
+	_, err = raw.ExecContext(ctx, `INSERT INTO sessions (session_id,user_id,project_id,device_id,claude_session_id,created_at,updated_at,last_activity_at,state)
+ VALUES ('s','user','p','d','claude',1,1,1,'idle');
+ INSERT INTO session_approvals (approval_id,session_id,user_id,kind,tool,device_id,match_key,state,created_at,expires_at,resolved_at)
+ VALUES ('a','s','user','tool','Bash','d',lower(hex(zeroblob(32))),'expired',1,3,3),
+ ('b','s','user','tool','Bash','d',lower(hex(zeroblob(32))),'expired',1,2,2),
+ ('c','s','user','tool','Bash','d',lower(hex(zeroblob(32))),'pending',1,4,NULL)`)
+	must(err)
+	_, err = d.AppendEvents(ctx, "s", nil, []store.EventInput{{Kind: store.EventKindApprovalPending, At: 1, Payload: []byte(`{"approval_id":"a"}`)}}, store.DefaultMaxViewBytes)
+	must(err)
+	d, err = migrateThrough(ctx, raw, 71)
+	must(err)
+	page, err := d.ReadEvents(ctx, store.EventFilter{SessionID: "s", Limit: 10, MaxBytes: 4096})
+	must(err)
+	if len(page.Events) != 3 {
+		t.Fatalf("events: %v", page.Events)
+	}
+	for i, id := range []string{"b", "a"} {
+		e := page.Events[i+1]
+		if e.Seq != int64(i+2) || e.Kind != store.EventKindApprovalResolved || string(e.Payload) != `{"approval_id":"`+id+`","kind":"tool","state":"superseded"}` {
+			t.Fatalf("terminal event: %+v", e)
+		}
+		a, err := d.GetApproval(ctx, id)
+		must(err)
+		if a.State != store.ApprovalSuperseded {
+			t.Fatal(a.State)
+		}
+	}
+	sess, err := d.GetSession(ctx, "s", 100)
+	must(err)
+	if sess.PendingApprovalCount != 1 || sess.LastEventSeq != 3 || sess.ViewBytes != int64(len(page.Events[0].Payload)+len(page.Events[1].Payload)+len(page.Events[2].Payload)) {
+		t.Fatalf("session counters: %+v", sess)
+	}
+}
+
+func TestTurnGrantMigrationClosesReadOnlyToolApprovals(t *testing.T) {
+	ctx := t.Context()
+	_, raw := migrationDB(t, 67)
+	d, err := migrateThrough(ctx, raw, 70)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CreateUser(ctx, store.User{ID: "user", Name: "user", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "d", UserID: "user", Name: "box", MachineID: "m", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.CreateProject(ctx, store.Project{ID: "p", UserID: "user", Name: "project", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `INSERT INTO sessions (session_id,user_id,project_id,device_id,claude_session_id,created_at,updated_at,last_activity_at,state)
+ VALUES ('ro','user','p','d','c1',1,1,1,'read_only'), ('live','user','p','d','c2',1,1,1,'idle');
+ INSERT INTO session_approvals (approval_id,session_id,user_id,kind,tool,device_id,match_key,state,created_at,expires_at,resolved_at)
+ VALUES ('r','ro','user','tool','Bash','d',lower(hex(zeroblob(32))),'pending',1,4,NULL),
+ ('l','live','user','tool','Bash','d',lower(hex(zeroblob(32))),'pending',1,4,NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = migrateThrough(ctx, raw, 71); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]store.ApprovalState{"r": store.ApprovalSuperseded, "l": store.ApprovalPending} {
+		a, err := d.GetApproval(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.State != want {
+			t.Fatalf("%s: %s, want %s", id, a.State, want)
+		}
+	}
+	page, err := d.ReadEvents(ctx, store.EventFilter{SessionID: "ro", Limit: 10, MaxBytes: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Events) != 1 || page.Events[0].Kind != store.EventKindApprovalResolved {
+		t.Fatalf("events: %+v", page.Events)
+	}
+}

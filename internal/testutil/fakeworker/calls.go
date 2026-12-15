@@ -156,7 +156,7 @@ func (s *session) runTool(t *turn, command, arg string, u toolCall, closing bool
 	}
 	if command == "approved-bash" {
 		reply, err := s.request(wc.Op(s.id, s.epoch, &pb.ConsumeGrant{
-			Tool: approvalTool, Device: s.device, MatchKey: approvalKey(arg), ToolUseId: u.id,
+			TurnNo: t.no, Tool: approvalTool, Device: s.device, MatchKey: approvalKey(arg), ToolUseId: u.id,
 		}))
 		if err != nil {
 			return err

@@ -58,7 +58,7 @@ func TestApprovalsAndGrants(t *testing.T) {
 	if call(t, c, wc.Op("s1", epoch, grant)).GetGrant().GetAllowed() {
 		t.Fatal("grant before approval")
 	}
-	res, err := f.st.ResolveApproval(t.Context(), store.ApprovalResolution{ApprovalID: id, Approve: true, At: ms(f), GrantExpiresAt: ms(f) + 600_000,
+	res, err := f.st.ResolveApproval(t.Context(), store.ApprovalResolution{ApprovalID: id, Approve: true, At: ms(f),
 		Input: store.Input{InputID: "approved", Text: "approved, retry"}})
 	must(t, err)
 	if !res.Changed {
@@ -80,6 +80,13 @@ func TestApprovalsAndGrants(t *testing.T) {
 	if len(st.GetGrants()) != 1 || st.GetGrants()[0].GetDevice() != "desk" || st.GetGrants()[0].GetMatchKey() != matchKey {
 		t.Fatalf("grants %v", st)
 	}
+	start := wc.Started("s1", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT)
+	grant.TurnNo = call(t, c, start).GetTurn().GetTurnNo()
+	if call(t, c, wc.Op("s1", epoch, grant)).GetGrant().GetAllowed() {
+		t.Fatal("taking input activated grant")
+	}
+	start.GetReportTurn().ApprovalInputIds = []string{"approved"}
+	call(t, c, start)
 	grant.ToolUseId = "t3"
 	if !call(t, c, wc.Op("s1", epoch, grant)).GetGrant().GetAllowed() {
 		t.Fatal("grant not consumed")
@@ -503,5 +510,23 @@ func TestQueuedInputSelections(t *testing.T) {
 	epoch = acquire(t, c, "s")
 	if got = take(); len(got) != 8 || got["first"].GetEffort() != high || got["second"].Effort != nil {
 		t.Fatalf("redelivery: %v", got)
+	}
+}
+
+func TestToolApprovalDisplacement(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	call(t, c, wc.TakeInputs("s1", epoch))
+	for i := range store.MaxPendingApprovals + 1 {
+		req := &circusv1.RequestApproval{ToolUseId: fmt.Sprint("tu", i), Tool: "bash", Device: "desk", MatchKey: fmt.Sprintf("%064x", i)}
+		if call(t, c, wc.Op("s1", epoch, req)).GetApproval().GetApprovalId() == "" {
+			t.Fatal("missing approval")
+		}
+	}
+	page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: "s1", Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes})
+	must(t, err)
+	events := page.Events
+	if len(events) < 2 || events[len(events)-2].Kind != store.EventKindApprovalResolved || !strings.Contains(string(events[len(events)-2].Payload), `"kind":"tool","state":"superseded"`) || events[len(events)-1].Kind != store.EventKindApprovalPending {
+		t.Fatal("expected tool supersession before the new request")
 	}
 }

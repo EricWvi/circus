@@ -87,11 +87,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     reason: "Merge refusals the mock never gives: a turn running (the button is disabled first) or a refusal without a known type.",
     keys: ["sessionLedger.mergeError.TURN_RUNNING", "sessionLedger.mergeError.other"],
   },
-  {
-    group: "server",
-    reason: "An approval the control plane recorded as expired: it records that for questions only.",
-    keys: ["session.tool.approvalExpired"],
-  },
   // Races.
   {
     group: "race",
@@ -152,8 +147,8 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "enum",
-    reason: "An ApprovalRequested without a pending approval: an awaiting tool call always carries one and shows the approval card instead.",
-    keys: ["session.tool.states.approvalRequested"],
+    reason: "Tool header states of approvals: a tool call with an approval always shows the approval card instead, waiting or decided.",
+    keys: ["session.tool.states.approvalRequested", "session.tool.states.approvalResponded"],
   },
   // The browser decides.
   {
@@ -281,14 +276,14 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "gap",
-    reason: "Conversation rows the seeded sessions don't hold (named rate-limit windows without a percent, a request of an unknown model, a peer message note, an approval lapsed in view, read-only and model-unavailable deliveries, Continue after a cut-off turn, a refused attachment, a keepalive attempt on the 5-minute tier).",
+    reason: "Conversation rows the seeded sessions don't hold (named rate-limit windows without a percent, a request of an unknown model, a peer message note, an approval the server no longer counts while the view still shows it waiting, read-only and model-unavailable deliveries, Continue after a cut-off turn, a refused attachment, a keepalive attempt on the 5-minute tier).",
     keys: [
       "session.rateLimit.windowInSentence.five_hour",
       "session.rateLimit.windowInSentence.seven_day",
       "session.rateLimit.windowInSentence.seven_day_opus",
       "session.requestUsage.unknownModel",
       "session.note.peerMessage",
-      "session.approval.expired",
+      "session.approval.noLongerPending",
       "session.delivery.readOnly",
       "session.delivery.modelUnavailable",
       "session.continuePrompt",

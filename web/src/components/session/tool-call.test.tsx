@@ -6,7 +6,7 @@ import type { RawSessionEvent, SessionEventKind } from "@/api/types"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { i18n } from "@/i18n/i18n"
 import { applyEvents, emptyTranscript } from "@/lib/session-events/transcript"
-import type { ApprovalRequest, ToolCallEvent } from "@/lib/types"
+import type { ToolCallEvent } from "@/lib/types"
 
 import { ApprovalCard } from "./approval-card"
 import { ToolCall } from "./tool-call"
@@ -15,56 +15,6 @@ import { singleCallLabel } from "./tool-labels"
 afterEach(async () => {
   cleanup()
   await i18n.changeLanguage("en")
-})
-
-const approval = (decision: ApprovalRequest["decision"]): ApprovalRequest => ({
-  approvalId: "a1",
-  reason: "",
-  display: "rm -rf build",
-  requestedAtUnixMs: 0,
-  decision,
-})
-
-const denied = (decision: ApprovalRequest["decision"]): ToolCallEvent => ({
-  kind: "tool_call",
-  id: "tool:toolu_1",
-  at: "2026-11-23T12:00:00Z",
-  tool: "Bash",
-  input: { command: "rm -rf build" },
-  status: "denied",
-  approval: approval(decision),
-})
-
-/** Renders the card, open as it starts. */
-function open(event: ToolCallEvent) {
-  render(<ToolCall event={event} />)
-}
-
-describe("ToolCall after an approval", () => {
-  it("reads as approved, and points at the retry, for an approved denial", () => {
-    open(denied("approved"))
-    expect(screen.getByRole("button", { name: /rm -rf build/ }).textContent).toContain("Approved")
-    expect(screen.queryByText("Denied")).toBeNull()
-    expect(screen.getByText("Approved by you for one retry")).toBeTruthy()
-  })
-
-  it("says the same in Chinese", async () => {
-    await i18n.changeLanguage("zh-CN")
-    open(denied("approved"))
-    expect(screen.getByRole("button", { name: /rm -rf build/ }).textContent).toContain("已批准")
-    expect(screen.getByText("已由你批准重试一次")).toBeTruthy()
-  })
-
-  it("reads as denied when the user denied it", async () => {
-    open(denied("denied"))
-    expect(screen.getByRole("button", { name: /rm -rf build/ }).textContent).toContain("Denied")
-    expect(screen.getByText("Denied by you")).toBeTruthy()
-    cleanup()
-    await i18n.changeLanguage("zh-CN")
-    open(denied("denied"))
-    expect(screen.getByRole("button", { name: /rm -rf build/ }).textContent).toContain("已拒绝")
-    expect(screen.getByText("已由你拒绝")).toBeTruthy()
-  })
 })
 
 const agentText =

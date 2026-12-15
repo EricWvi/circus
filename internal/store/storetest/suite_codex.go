@@ -159,7 +159,7 @@ func testCodexMainSession(t *testing.T, b Backend) {
 
 	// Local grants have a device key of "", and are still one-off.
 	approval := store.Approval{ApprovalID: "allow", ToolUseID: "declined", Tool: "commandExecution",
-		Kind: store.ApprovalTool, MatchKey: mk("pwd"), CreatedAt: t0, ExpiresAt: t0 + ttl}
+		Kind: store.ApprovalTool, MatchKey: mk("pwd"), CreatedAt: t0}
 	asked, err := s.RequestApproval(ctx, fence, approval)
 	must(t, err)
 	mustEqual(t, "local approval", []any{asked.Created, asked.Approval.DeviceID}, []any{true, ""})
@@ -168,14 +168,15 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "local approval deduplicates", []any{asked.Created, asked.Approval.ApprovalID}, []any{false, "allow"})
 	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "allow", At: t0 + 1, Approve: true,
-		GrantExpiresAt: t0 + ttl, Input: store.Input{InputID: "retry", Text: "Retry pwd.", CreatedAt: t0 + 1}})
+		Input: store.Input{InputID: "retry", Text: "Retry pwd.", CreatedAt: t0 + 1}})
 	must(t, err)
 	fence.Now = t0 + 2
 	key := store.GrantKey{Tool: approval.Tool, MatchKey: approval.MatchKey}
-	allowed, err := s.ConsumeGrant(ctx, fence, key, "retry-tool")
+	bindRetries(t, s, fence, 1, "retry")
+	allowed, err := s.ConsumeGrant(ctx, fence, key, "retry-tool", 1)
 	must(t, err)
 	mustEqual(t, "local grant", allowed, true)
-	allowed, err = s.ConsumeGrant(ctx, fence, key, "retry-again")
+	allowed, err = s.ConsumeGrant(ctx, fence, key, "retry-again", 1)
 	must(t, err)
 	mustEqual(t, "grant spent", allowed, false)
 }

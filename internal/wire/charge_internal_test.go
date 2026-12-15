@@ -167,6 +167,7 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.AppendTranscript.entries":                8189,
 		"circus.v1.SessionReply.TranscriptPage.entries":     8189,
 		"circus.v1.ReportTurn.deferred_input_ids":           32,
+		"circus.v1.ReportTurn.approval_input_ids":           32,
 		"circus.v1.ReportTurn.Persisted.input_ids":          32,
 		"circus.v1.SessionReply.Inputs.inputs":              32,
 		"circus.v1.ReportTurn.Persisted.call_ids":           1024,

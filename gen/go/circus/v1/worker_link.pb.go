@@ -4055,6 +4055,11 @@ type ReportTurn struct {
 	// Disjoint from persisted.input_ids. Repeated or late ends cannot
 	// defer inputs again.
 	DeferredInputIds []string `protobuf:"bytes,10,rep,name=deferred_input_ids,json=deferredInputIds,proto3" json:"deferred_input_ids,omitempty"`
+	// STARTED only. Up to 32 taken retry IDs delivered by this turn.
+	// Repeat STARTED for retries joining an open turn. Taking alone does
+	// not activate a grant. Closure drops replay records and grants for
+	// persisted inputs. Unspent grants follow retries returned to the queue.
+	ApprovalInputIds []string `protobuf:"bytes,11,rep,name=approval_input_ids,json=approvalInputIds,proto3" json:"approval_input_ids,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -4155,6 +4160,13 @@ func (x *ReportTurn) GetCodexEnvironmentDisconnected() bool {
 func (x *ReportTurn) GetDeferredInputIds() []string {
 	if x != nil {
 		return x.DeferredInputIds
+	}
+	return nil
+}
+
+func (x *ReportTurn) GetApprovalInputIds() []string {
+	if x != nil {
+		return x.ApprovalInputIds
 	}
 	return nil
 }
@@ -4416,7 +4428,7 @@ type SessionState struct {
 	// At most 1040: up to 1024 calls not yet persisted plus up to 16 persisted
 	// calls with notice_owed.
 	Calls  []*SessionState_Call  `protobuf:"bytes,4,rep,name=calls,proto3" json:"calls,omitempty"`
-	Grants []*SessionState_Grant `protobuf:"bytes,5,rep,name=grants,proto3" json:"grants,omitempty"` // At most 32 unused, unexpired grants.
+	Grants []*SessionState_Grant `protobuf:"bytes,5,rep,name=grants,proto3" json:"grants,omitempty"` // At most 32 unused grants, including queued retries.
 	// The session is read-only (its transcript is full); the holder flushes
 	// and releases.
 	ReadOnly bool `protobuf:"varint,6,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
@@ -4697,7 +4709,7 @@ func (x *PublishEvents) GetBatchSeq() uint64 {
 // RequestApproval of kind TOOL merges pending requests by (session, tool,
 // device, match_key). Display, reason and tool_use_id do not change the
 // matching key. There are at most 32 pending requests per session; TOOL
-// requests expire in ten minutes.
+// requests have no timer. A full queue supersedes its oldest TOOL.
 //
 // Codex, kind TOOL (main sessions in permission mode ask; an agent never
 // asks): the worker answers each app-server approval request at once with
@@ -4757,9 +4769,13 @@ func (x *PublishEvents) GetBatchSeq() uint64 {
 // A request that creates an approval records its APPROVAL_PENDING view event
 // in the same transaction (and a superseding question the APPROVAL_RESOLVED
 // events of the questions it replaces); the worker does not publish
-// APPROVAL_PENDING. A deduplicated request records nothing.
+// APPROVAL_PENDING. A distinct TOOL call merged into a pending request
+// records APPROVAL_PENDING with merged=true and the original approval_id.
 type RequestApproval struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Native Codex item when the permission callback uses a different
+	// tool_use_id (approvalId). At most 128 bytes.
+	CodexItemId string `protobuf:"bytes,10,opt,name=codex_item_id,json=codexItemId,proto3" json:"codex_item_id,omitempty"`
 	// Model tool_use id, opaque, 1-128 bytes.
 	ToolUseId string `protobuf:"bytes,1,opt,name=tool_use_id,json=toolUseId,proto3" json:"tool_use_id,omitempty"`
 	// Empty for the main thread; at most 128 bytes.
@@ -4816,6 +4832,13 @@ func (x *RequestApproval) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RequestApproval.ProtoReflect.Descriptor instead.
 func (*RequestApproval) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *RequestApproval) GetCodexItemId() string {
+	if x != nil {
+		return x.CodexItemId
+	}
+	return ""
 }
 
 func (x *RequestApproval) GetToolUseId() string {
@@ -4881,13 +4904,15 @@ func (x *RequestApproval) GetInputJson() string {
 	return ""
 }
 
-// ConsumeGrant atomically finds and consumes one unexpired matching grant for
+// ConsumeGrant atomically finds and consumes one matching grant in turn_no for
 // tool_use_id. Repeating it with the same tool_use_id and the same (tool,
-// device, match_key) while the consumed grant would still be unexpired replays
+// device, match_key) in that same open turn replays
 // allowed=true without consuming another; the same tool_use_id with another
 // key gets allowed=false. Only allowed=true permits the hook to allow a tool.
 type ConsumeGrant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Assigned by STARTED. Includes Library uploads.
+	TurnNo uint64 `protobuf:"varint,5,opt,name=turn_no,json=turnNo,proto3" json:"turn_no,omitempty"`
 	// At most 256 bytes.
 	Tool string `protobuf:"bytes,1,opt,name=tool,proto3" json:"tool,omitempty"`
 	// At most 128 bytes.
@@ -4928,6 +4953,13 @@ func (x *ConsumeGrant) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ConsumeGrant.ProtoReflect.Descriptor instead.
 func (*ConsumeGrant) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ConsumeGrant) GetTurnNo() uint64 {
+	if x != nil {
+		return x.TurnNo
+	}
+	return 0
 }
 
 func (x *ConsumeGrant) GetTool() string {
@@ -8888,10 +8920,10 @@ type SessionState_Grant struct {
 	// At most 128 bytes.
 	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
 	// 64 lowercase hexadecimal digits, as RequestApproval.match_key.
-	MatchKey        string `protobuf:"bytes,3,opt,name=match_key,json=matchKey,proto3" json:"match_key,omitempty"`
-	ExpiresAtUnixMs int64  `protobuf:"varint,4,opt,name=expires_at_unix_ms,json=expiresAtUnixMs,proto3" json:"expires_at_unix_ms,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	MatchKey      string `protobuf:"bytes,3,opt,name=match_key,json=matchKey,proto3" json:"match_key,omitempty"`
+	InputId       string `protobuf:"bytes,5,opt,name=input_id,json=inputId,proto3" json:"input_id,omitempty"` // The approval retry input.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionState_Grant) Reset() {
@@ -8945,11 +8977,11 @@ func (x *SessionState_Grant) GetMatchKey() string {
 	return ""
 }
 
-func (x *SessionState_Grant) GetExpiresAtUnixMs() int64 {
+func (x *SessionState_Grant) GetInputId() string {
 	if x != nil {
-		return x.ExpiresAtUnixMs
+		return x.InputId
 	}
-	return 0
+	return ""
 }
 
 type PublishEvents_Event struct {
@@ -14758,7 +14790,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04json\x18\x02 \x01(\tR\x04json\"\f\n" +
 	"\n" +
-	"TakeInputs\"\xf0\x05\n" +
+	"TakeInputs\"\x9e\x06\n" +
 	"\n" +
 	"ReportTurn\x12\x1b\n" +
 	"\tlocal_seq\x18\x01 \x01(\x04R\blocalSeq\x121\n" +
@@ -14772,7 +14804,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04fast\x18\b \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12D\n" +
 	"\x1ecodex_environment_disconnected\x18\t \x01(\bR\x1ccodexEnvironmentDisconnected\x12,\n" +
 	"\x12deferred_input_ids\x18\n" +
-	" \x03(\tR\x10deferredInputIds\x1a\xbb\x01\n" +
+	" \x03(\tR\x10deferredInputIds\x12,\n" +
+	"\x12approval_input_ids\x18\v \x03(\tR\x10approvalInputIds\x1a\xbb\x01\n" +
 	"\tPersisted\x12\x1b\n" +
 	"\tinput_ids\x18\x01 \x03(\tR\binputIds\x12\x19\n" +
 	"\bcall_ids\x18\x02 \x03(\tR\acallIds\x12%\n" +
@@ -14823,7 +14856,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rSECTION_CALLS\x10\x04\x12\x12\n" +
 	"\x0eSECTION_GRANTS\x10\x05\x12\x10\n" +
 	"\fSECTION_NONE\x10\x06\x12\x18\n" +
-	"\x14SECTION_BGTASK_STOPS\x10\a\"\xf8\t\n" +
+	"\x14SECTION_BGTASK_STOPS\x10\a\"\xe6\t\n" +
 	"\fSessionState\x124\n" +
 	"\x04cwds\x18\x01 \x03(\v2 .circus.v1.PatchSessionState.CwdR\x04cwds\x12=\n" +
 	"\x05files\x18\x02 \x03(\v2'.circus.v1.PatchSessionState.FileRecordR\x05files\x12/\n" +
@@ -14860,12 +14893,12 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"noticeOwed\x12H\n" +
 	"\rrejected_code\x18\t \x01(\x0e2#.circus.v1.CallUpdate.Rejected.CodeR\frejectedCodeB\f\n" +
 	"\n" +
-	"_exit_code\x1a}\n" +
+	"_exit_code\x1ak\n" +
 	"\x05Grant\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1b\n" +
-	"\tmatch_key\x18\x03 \x01(\tR\bmatchKey\x12+\n" +
-	"\x12expires_at_unix_ms\x18\x04 \x01(\x03R\x0fexpiresAtUnixMs\"\xca\x01\n" +
+	"\tmatch_key\x18\x03 \x01(\tR\bmatchKey\x12\x19\n" +
+	"\binput_id\x18\x05 \x01(\tR\ainputId\"\xca\x01\n" +
 	"\bRecovery\x122\n" +
 	"\x05calls\x18\x01 \x03(\v2\x1c.circus.v1.SessionState.CallR\x05calls\x12N\n" +
 	"\flost_bgtasks\x18\x02 \x03(\v2+.circus.v1.PatchSessionState.BackgroundTaskR\vlostBgtasks\x12:\n" +
@@ -14876,8 +14909,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05Event\x120\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12\x12\n" +
 	"\x04json\x18\x02 \x01(\tR\x04json\x12\x1c\n" +
-	"\tephemeral\x18\x03 \x01(\bR\tephemeral\"\x93\x02\n" +
-	"\x0fRequestApproval\x12\x1e\n" +
+	"\tephemeral\x18\x03 \x01(\bR\tephemeral\"\xb7\x02\n" +
+	"\x0fRequestApproval\x12\"\n" +
+	"\rcodex_item_id\x18\n" +
+	" \x01(\tR\vcodexItemId\x12\x1e\n" +
 	"\vtool_use_id\x18\x01 \x01(\tR\ttoolUseId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04tool\x18\x03 \x01(\tR\x04tool\x12\x16\n" +
@@ -14887,8 +14922,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12+\n" +
 	"\x04kind\x18\b \x01(\x0e2\x17.circus.v1.ApprovalKindR\x04kind\x12\x1d\n" +
 	"\n" +
-	"input_json\x18\t \x01(\tR\tinputJson\"w\n" +
-	"\fConsumeGrant\x12\x12\n" +
+	"input_json\x18\t \x01(\tR\tinputJson\"\x90\x01\n" +
+	"\fConsumeGrant\x12\x17\n" +
+	"\aturn_no\x18\x05 \x01(\x04R\x06turnNo\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1b\n" +
 	"\tmatch_key\x18\x03 \x01(\tR\bmatchKey\x12\x1e\n" +

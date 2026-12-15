@@ -540,6 +540,7 @@ test("a queued approval retry stays after the NOW input that precedes it", async
   await waitFor(() => h.ended.length === 2, "both queued turns ended");
   expect(h.ended.map(({ outcome }) => outcome)).toEqual([TurnOutcome.STOPPED, TurnOutcome.COMPLETED]);
   expect(h.link.persistedInputs).toEqual(new Set(["A", "B", "R"]));
+  expect(h.link.reports.filter((r) => r.approvalInputIds.length)).toMatchObject([{ localSeq: 2n, approvalInputIds: ["R"] }]);
 });
 
 test("approval retries wait for the next turn while ordinary inputs still steer", async (t) => {
@@ -1633,24 +1634,36 @@ test("Codex tool approvals decline before the user RPC completes and consume a r
     await waitFor(() => h.link.approvals.length === i + 1, `approval for ${c.tool}`);
     expect(h.link.approvals[i]).toMatchObject({
       kind: ApprovalKind.TOOL, tool: c.tool, display: c.display, matchKey: c.matchKey, device: "",
-      toolUseId: c.approvalId ?? c.itemId, reason: c.fields.reason ?? "",
+      toolUseId: c.approvalId ?? c.itemId, codexItemId: c.approvalId ? c.itemId : "", reason: c.fields.reason ?? "",
     });
-    h.link.grant(c.tool, c.matchKey);
+    h.link.grant(c.tool, c.matchKey, "", c.itemId);
+    h.input(c.itemId, InputPriority.NORMAL, InputKind.APPROVAL);
+  }
+  await waitFor(() => h.link.taken.some((input) => input.inputId === "permissions"), "retries taken");
+  expect(h.link.reports[0].approvalInputIds).toEqual([]);
+  // Retaking the original command during this turn cannot use a queued retry.
+  const original = h.link.calls.find(({ op }) => op.case === "consumeGrant")!;
+  expect(h.link.handle(original).result).toMatchObject({ case: "grant", value: { allowed: false } });
+  await h.finish();
+  await h.waitForMethod("turn/start", 2);
+  const next = await activeTurnParams(h);
+  for (const [i, c] of cases.entries()) {
     const retry = `retry-${c.itemId}`;
     if (c.tool === "fileChange") {
       await h.client.request("test/emit", { notifications: [{
-        method: "item/started", params: { ...base, item: { type: "fileChange", id: retry, changes } },
+        method: "item/started", params: { ...next, item: { type: "fileChange", id: retry, changes } },
       }] });
     }
-    expect(await fixtureRequest(h, `allow-${i}`, c.method, { ...base, itemId: retry, ...c.fields })).toEqual(c.allowed);
+    expect(await fixtureRequest(h, `allow-${i}`, c.method, { ...next, itemId: retry, ...c.fields })).toEqual(c.allowed);
     expect(h.link.consumed.has(retry)).toBe(true);
-    expect(h.link.approvals).toHaveLength(i + 1);
+    expect(h.link.approvals).toHaveLength(cases.length);
   }
   expect(h.link.ops("consumeGrant").map(({ toolUseId }) => toolUseId))
-    .toEqual(["callback", "retry-exec", "patch", "retry-patch", "permissions", "retry-permissions"]);
-  expect(await fixtureRequest(h, "unknown", cases[1].method, { ...base, itemId: "unknown" })).toEqual({ decision: "decline" });
-  expect(await fixtureRequest(h, "network", cases[0].method, { ...base, itemId: "network" })).toEqual({ decision: "decline" });
-  expect(await fixtureRequest(h, "form", "mcpServer/elicitation/request", { ...base, mode: "form" }))
+    .toEqual(["callback", "patch", "permissions", "retry-exec", "retry-patch", "retry-permissions"]);
+  expect(h.link.ops("consumeGrant").map(({ turnNo }) => turnNo)).toEqual([1n, 1n, 1n, 2n, 2n, 2n]);
+  expect(await fixtureRequest(h, "unknown", cases[1].method, { ...next, itemId: "unknown" })).toEqual({ decision: "decline" });
+  expect(await fixtureRequest(h, "network", cases[0].method, { ...next, itemId: "network" })).toEqual({ decision: "decline" });
+  expect(await fixtureRequest(h, "form", "mcpServer/elicitation/request", { ...next, mode: "form" }))
     .toEqual({ action: "decline", content: null, _meta: null });
   expect(h.link.approvals).toHaveLength(3);
   expect(h.link.ops("consumeGrant")).toHaveLength(6);
@@ -1882,7 +1895,10 @@ test.for([false, true])("routes agent tools and Library uploads over Codex MCP, 
     expect(calls).not.toContain("uploadFromDevice");
     const [approval] = h.link.approvals;
     expect(approval).toMatchObject({ tool: "mcp__circus__library_upload", kind: ApprovalKind.TOOL, device: "box", toolUseId: "original-call" });
-    h.link.grant(approval.tool, approval.matchKey, approval.device);
+    h.link.grant(approval.tool, approval.matchKey, approval.device, "retry-upload");
+    h.input("retry-upload", InputPriority.NORMAL, InputKind.APPROVAL);
+    await h.finish();
+    await h.waitForMethod("turn/start", 2);
     expect(await upload("retry-call")).toMatchObject({ content: [{ text: expect.stringContaining("circus://library/lib_item") }] });
     expect(h.link.ops("consumeGrant").map(({ toolUseId }) => toolUseId)).toEqual(["original-call", "retry-call"]);
     expect(calls.filter((name) => name === "uploadFromDevice")).toHaveLength(1);

@@ -1,6 +1,6 @@
 import { isCodexApproval } from "@/lib/session-events/codex"
 
-import { CodexApprovalCard, CodexApprovalResolved } from "./codex-approval"
+import { CodexApprovalCard } from "./codex-approval"
 import { CodexItemCard, CodexRetryRow, CodexReviewNote } from "./codex-item"
 import { EventItem } from "./event-list"
 import { QuestionCard } from "./question-card"
@@ -28,17 +28,16 @@ export function CodexEventItem(props: EventItemProps) {
     case "tool_call": {
       const approval = event.approval
       if (!approval || !isCodexApproval(event)) break
-      if (event.status === "awaiting_approval" && !approval.decision) {
-        return (
-          <CodexApprovalCard
-            event={event}
-            deviceName={props.deviceName}
-            disabledReason={props.approvalDisabledReason ? props.approvalDisabledReason(approval) : actionsBlocked}
-            onDecide={(d) => props.onDecide(approval.approvalId, d === "approved")}
-          />
-        )
-      }
-      return <CodexApprovalResolved event={event} open={props.open} onOpenChange={props.onOpenChange} onPreview={props.onPreview} />
+      // A decided one has nothing left to decide.
+      const blocked = approval.decision ? null : props.approvalDisabledReason ? props.approvalDisabledReason(approval) : actionsBlocked
+      return (
+        <CodexApprovalCard
+          event={event}
+          deviceName={props.deviceName}
+          disabledReason={blocked}
+          onDecide={(d) => props.onDecide(approval.approvalId, d === "approved")}
+        />
+      )
     }
     case "question": {
       const approvalId = event.approvalId ?? ""

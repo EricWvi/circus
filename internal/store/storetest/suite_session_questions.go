@@ -35,7 +35,6 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 		"input too large":   func(a *store.Approval) { a.InputJSON = strings.Repeat("x", store.MaxQuestionInputBytes+1) },
 		"a device":          func(a *store.Approval) { a.DeviceID = "d1" },
 		"a match key":       func(a *store.Approval) { a.MatchKey = mk("x") },
-		"an expiry":         func(a *store.Approval) { a.ExpiresAt = t0 + 100 },
 		"unknown kind":      func(a *store.Approval) { a.Kind = "plan" },
 		"a tool with input": func(a *store.Approval) { *a = newApproval("bad", "x"); a.InputJSON = questionInput },
 	} {
@@ -51,21 +50,19 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 
 	q1, err := s.RequestApproval(ctx, fence, newQuestion("q1", "tu-q1", t0+3))
 	must(t, err)
-	mustEqual(t, "created", []any{q1.Created, q1.Approval.Kind, q1.Approval.State, q1.Approval.ExpiresAt, q1.Approval.InputJSON, q1.Approval.UserID},
-		[]any{true, store.ApprovalQuestion, store.ApprovalPending, int64(0), questionInput, "u1"})
+	mustEqual(t, "created", []any{q1.Created, q1.Approval.Kind, q1.Approval.State, q1.Approval.InputJSON, q1.Approval.UserID},
+		[]any{true, store.ApprovalQuestion, store.ApprovalPending, questionInput, "u1"})
 	// The same tool use asks once.
 	dup, err := s.RequestApproval(ctx, fence, newQuestion("q1-again", "tu-q1", t0+4))
 	must(t, err)
 	mustEqual(t, "dedup", []any{dup.Created, dup.Approval.ApprovalID, len(dup.Superseded)}, []any{false, "q1", 0})
 
-	// It never expires: counted as pending far in the future, and the
-	// sweep leaves it.
+	// It never expires: counted as pending far in the future.
 	far := t0 + 365*24*3600*1000
 	mustEqual(t, "pending count", getSessionAt(t, s, "s1", far).PendingApprovalCount, uint32(1))
-	exp, err := s.ExpireApprovals(ctx, far, 10)
+	still, err := s.GetApproval(ctx, "q1")
 	must(t, err)
-	mustEqual(t, "not swept", len(exp), 0)
-
+	mustEqual(t, "still pending", still.State, store.ApprovalPending)
 	// A new question supersedes the pending one, which drops its input.
 	q2, err := s.RequestApproval(ctx, fence, newQuestion("q2", "tu-q2", t0+5))
 	must(t, err)
@@ -81,7 +78,7 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 		[]any{false, "q1", store.ApprovalSuperseded, 0})
 	mustEqual(t, "one pending", getSessionAt(t, s, "s1", far).PendingApprovalCount, uint32(1))
 
-	// The pending cap counts the question, and expires the oldest tool
+	// The pending cap counts the question, and supersedes the oldest tool
 	// approval, never the question.
 	for i := range store.MaxPendingApprovals - 1 {
 		_, err := s.RequestApproval(ctx, fence, newApproval(fmt.Sprint("p", i), fmt.Sprint("cmd", i)))
@@ -90,11 +87,11 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 	mustEqual(t, "full", getSessionAt(t, s, "s1", t0+10).PendingApprovalCount, uint32(store.MaxPendingApprovals))
 	more, err := s.RequestApproval(ctx, fence, newApproval("p-more", "cmd-more"))
 	must(t, err)
-	mustEqual(t, "oldest tool approval expired", more.Expired.ApprovalID, "p0")
+	mustEqual(t, "oldest tool approval superseded", more.Superseded[0].ApprovalID, "p0")
 	q3, err := s.RequestApproval(ctx, fence, newQuestion("q3", "tu-q3", t0+7))
 	must(t, err)
 	// A question at the cap supersedes the pending one first: room enough.
-	mustEqual(t, "a question at the cap", []any{q3.Expired, q3.Superseded[0].ApprovalID}, []any{(*store.Approval)(nil), "q2"})
+	mustEqual(t, "a question at the cap", []any{len(q3.Superseded), q3.Superseded[0].ApprovalID}, []any{1, "q2"})
 	pending, err := s.ListApprovals(ctx, store.ApprovalFilter{SessionID: "s1", States: []store.ApprovalState{store.ApprovalPending},
 		Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes})
 	must(t, err)
@@ -131,8 +128,7 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "dismissed", []any{res.Changed, res.Approval.State, res.Input}, []any{true, store.ApprovalDismissed, (*store.Input)(nil)})
 
-	// Becoming read-only expires the pending question; tool approvals stay
-	// until they expire.
+	// Becoming read-only expires both kinds of request.
 	_, err = s.RequestApproval(ctx, fence, newQuestion("q5", "tu-q5", t0+9))
 	must(t, err)
 	err = MakeReadOnly(ctx, s, "s1", t0+20)
@@ -142,7 +138,7 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 	mustEqual(t, "expired", []any{q5.State, q5.ResolvedAt, q5.InputJSON}, []any{store.ApprovalExpired, t0 + 20, ""})
 	res, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "q5", Approve: true, At: t0 + 21, Input: answers})
 	mustIs(t, err, store.ErrReadOnly)
-	mustEqual(t, "tool approvals pending", getSessionAt(t, s, "s1", t0+21).PendingApprovalCount, uint32(store.MaxPendingApprovals-1))
+	mustEqual(t, "no pending tools", getSessionAt(t, s, "s1", t0+21).PendingApprovalCount, uint32(0))
 
 	// The entry cap expires questions too.
 	createSession(t, s, f, "s2")
@@ -187,15 +183,15 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 	must(t, err)
 	for i := range store.MaxPendingApprovals - 1 {
 		a := newApproval(fmt.Sprint("s4-p", i), fmt.Sprint("s4-cmd", i))
-		a.CreatedAt, a.ExpiresAt = t0+3+int64(i), t0+600_000
+		a.CreatedAt = t0 + 3 + int64(i)
 		_, err := s.RequestApproval(ctx, fence4, a)
 		must(t, err)
 	}
 	over := newApproval("s4-over", "s4-over")
-	over.CreatedAt, over.ExpiresAt = t0+100, t0+600_000
+	over.CreatedAt = t0 + 100
 	capped, err := s.RequestApproval(ctx, fence4, over)
 	must(t, err)
-	mustEqual(t, "the oldest tool approval expires", capped.Expired.ApprovalID, "s4-p0")
+	mustEqual(t, "the oldest tool approval superseded", capped.Superseded[0].ApprovalID, "s4-p0")
 	q8, err := s.GetApproval(ctx, "q8")
 	must(t, err)
 	mustEqual(t, "the question stays", q8.State, store.ApprovalPending)

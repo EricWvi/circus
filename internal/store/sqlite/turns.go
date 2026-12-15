@@ -684,6 +684,14 @@ func scanTurn(s scanner) (store.Turn, error) {
 }
 
 func checkTurnReport(r store.TurnReport) error {
+	if ids := r.ApprovalInputIDs; len(ids) > 0 {
+		if r.Phase != store.TurnStarted || len(ids) > store.MaxOpenInputs {
+			return invalid("approval inputs require STARTED and at most %d IDs", store.MaxOpenInputs)
+		}
+		if err := store.CheckIDs("approval input id", ids); err != nil {
+			return err
+		}
+	}
 	if ids := r.DeferredInputIDs; len(ids) > 0 {
 		if r.Phase != store.TurnEnded || r.Outcome != store.TurnStopped || r.TranscriptIncomplete || len(ids) > store.MaxOpenInputs {
 			return invalid("deferred inputs require a stopped turn end with at most %d IDs", store.MaxOpenInputs)
@@ -839,6 +847,17 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 				}
 			}
 			if out.LedgerDue, err = tx.ledgerDue(ctx, f.SessionID, r.At); err != nil {
+				return err
+			}
+		}
+		// A repeated STARTED can announce retries that joined the open turn.
+		if ids := r.ApprovalInputIDs; len(ids) > 0 {
+			_, err := tx.exec(ctx, `UPDATE session_grants SET turn_no = (
+				SELECT turn_no FROM session_turns WHERE session_id = ?1 AND epoch = ?2 AND local_seq = ?3 AND ended_at IS NULL)
+				WHERE session_id = ?1 AND turn_no IS NULL AND input_id IN (
+					SELECT input_id FROM session_inputs WHERE session_id = ?1 AND state = 'taken' AND taken_epoch = ?2
+					AND input_id IN (`+placeholders(len(ids))+`))`, append([]any{f.SessionID, f.Epoch, r.LocalSeq}, idArgs(ids)...)...)
+			if err != nil {
 				return err
 			}
 		}

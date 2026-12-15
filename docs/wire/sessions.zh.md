@@ -131,9 +131,8 @@ worker 上报不同的 agent 版本或模型列表时重复。它列出已安装
   如果使用该已满提供方的所有 worker 都已经占满其全部槽位，该会话等待一个同时释放两个
   槽位的租约。请求的有效期最多 30 秒。连接关闭或断开、租约在另一条连接上恢复、或一个
   新的轮次，都会结束该请求。租约必须绑定到当前 boot 的一条活的已挂接连接，且没有待处理
-  的 Nudge 原因。此处的空闲是指：状态为 IDLE，没有待处理或已被取走的输入，没有待处理的
-  TOOL 审批（待处理的问题不计入），没有其通知尚未持久化的已结束作业，没有记录在租约
-  epoch 上的后台任务，并且没有仍需应用的 ledger 合并或丢弃。控制面在发现会话处于等待
+  的 Nudge 原因。此处的空闲是指：状态为 IDLE，没有待处理或已被取走的输入，没有其通知尚未持久化的已结束作业，没有记录在租约
+  epoch 上的后台任务，并且没有仍需应用的 ledger 合并或丢弃。待批工具请求和待答问题都不阻止回收，重试或回答会让会话重新排队。控制面在发现会话处于等待
   状态时、在已持有会话的轮次或后台任务结束时、以及在每一轮回退扫描中只要有会话在等待
   时，都会发出请求；一个轮次的开始会作废其租约上未完成的请求。与
   `worker_disconnected_at_unix_ms` 及其 `KIND_WORKER` 事件（"围栏与租约"下的
@@ -325,7 +324,7 @@ Codex 主会话可以在创建时设置 fast，并在 SendMessage 中更改权�
 主会话保留其创建时的权限模式，CreateSession 会为其拒绝 fast。
 
 在 ask 模式下，worker 立即拒绝 Codex 的审批请求，并记录一个 TOOL 审批。用户的批准会
-排队一次重试并添加一个一次性 grant。重试的请求使用其新的 item ID，并以相同的工具、设备
+排队一次重试并添加一个一次性 grant。ConsumeGrant 优先使用回调的 approvalId，缺省时使用 itemId。两者不同时，RequestApproval 用 `codex_item_id` 另传原生条目 ID 供卡片关联。重试以相同的工具、设备
 和键消耗该 grant。本机 Codex 使用空设备，远程 Codex 使用会话的设备。工具和 SHA-256 匹配键
 定义在 worker-link proto 的 `RequestApproval` 上。Guardian 审查以 `CODEX_REVIEW` 事件到达
 视图。Circus MCP 工具使用审批模式 `approve`，`library_upload` 会请求其自身的审批。

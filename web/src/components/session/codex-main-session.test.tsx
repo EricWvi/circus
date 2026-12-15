@@ -171,10 +171,13 @@ describe("a Codex session's composer", () => {
 })
 
 describe("a Codex session's approvals", () => {
+  const cardsIn = (state: string) => [...document.querySelectorAll<HTMLElement>(`[data-codex-approval][data-approval="${state}"]`)]
+  const outcomeOf = (card: HTMLElement) => card.querySelector("[data-approval-outcome]")?.textContent
+
   it("asks about each kind with what it covers, and approves one for a retry", async () => {
     const resolves: ResolveReq[] = []
     await renderSession(CODEX_ASK_ID, recording([], resolves))
-    const cards = [...document.querySelectorAll<HTMLElement>("[data-codex-approval]")]
+    const cards = cardsIn("pending")
     expect(cards.map((c) => c.dataset.codexApproval)).toEqual(["commandExecution", "fileChange", "permissions"])
     const [command, change, permissions] = cards as [HTMLElement, HTMLElement, HTMLElement]
     expect(command.textContent).toContain("Run this command on devbox?")
@@ -190,32 +193,40 @@ describe("a Codex session's approvals", () => {
     fireEvent.click(within(command).getByRole("button", { name: "Approve" }))
     await advance(50)
     expect(resolves).toEqual([expect.objectContaining({ approve: true })])
-    expect(document.querySelectorAll("[data-codex-approval]")).toHaveLength(2)
-    // The decided card stays where it was, the item and the decision on it.
-    const decided = screen.getByRole("button", { name: /^git push --force-with-lease origin thumbs-cap/ }).closest<HTMLElement>("[data-codex-item]")!
-    if (decided.dataset.state === "closed") fireEvent.click(within(decided).getAllByRole("button")[0]!)
-    await advance(0)
-    expect(decided.textContent).toContain("Approved by you for one retry")
+    expect(cardsIn("pending")).toHaveLength(2)
+    // The decided card stays where it was, an approval card that says how it ended.
+    expect(command.isConnected).toBe(true)
+    expect(command.dataset.approval).toBe("approved")
+    expect(outcomeOf(command)).toBe("Approved once, the model will retry it")
+    expect(command.textContent).toContain("git push --force-with-lease origin thumbs-cap")
+    expect(command.textContent).not.toContain("If you approve")
+    expect(within(command).queryByRole("button")).toBeNull()
     // The retry the approval let through runs as a call of its own.
     await advance(2_000)
     expect(screen.getByText("Done: it ran once with your approval.")).toBeTruthy()
   })
 
-  it("shows decided ones with the user's decision, on the item's card or a card of their own", async () => {
+  it("shows decided ones as their approval cards, with how each ended, never in a group", async () => {
     await renderSession(CODEX_ASK_ID)
-    await openAllGroups()
-    expect(screen.getAllByText("Approved by you for one retry")).toHaveLength(2)
-    expect(screen.getByText("Denied by you")).toBeTruthy()
-    // The approved command, on its declined item's card: no "declined" line.
-    // The approved request's card, then its retry's.
-    const command = screen.getAllByRole("button", { name: /rm -rf ~\/.cache\/circus\/thumbs/ })[0]!.closest("[data-codex-item]")!
-    expect(command.textContent).toContain("Approved by you for one retry")
+    const decided = [...document.querySelectorAll<HTMLElement>("[data-codex-approval]")].filter((c) => c.dataset.approval !== "pending")
+    expect(decided.map((c) => [c.dataset.codexApproval, c.dataset.approval])).toEqual([
+      ["commandExecution", "approved"],
+      ["permissions", "approved"],
+      ["fileChange", "denied"],
+      ["commandExecution", "superseded"],
+    ])
+    for (const card of decided) expect(card.closest("[data-tool-group]")).toBeNull()
+    const [command, , files, stale] = decided as [HTMLElement, HTMLElement, HTMLElement, HTMLElement]
+    // The approved command: its request, not the declined item or what Codex was told.
+    expect(command.textContent).toContain("rm -rf ~/.cache/circus/thumbs")
+    expect(outcomeOf(command)).toBe("Approved once, the model will retry it")
     expect(command.textContent).not.toContain("Codex declined this.")
+    expect(command.querySelector("[data-codex-item]")).toBeNull()
     // A change whose item never came: its paths.
-    const files = document.querySelector('[data-codex-approval-resolved="fileChange"]')!
-    expect(files.textContent).toContain("File changes")
     expect([...files.querySelectorAll("[data-codex-approval-files] li")].map((l) => l.textContent)).toEqual(["config/thumbs.toml", "config/cache.toml"])
-    expect(document.querySelector('[data-codex-approval-resolved="permissions"]')?.textContent).toContain("Permissions")
+    expect(outcomeOf(files)).toBe("You denied it")
+    expect(outcomeOf(stale)).toBe("Pushed out by newer requests")
+    expect(stale.textContent).toContain("rm -rf ~/.cache/thumbs/old")
   })
 })
 

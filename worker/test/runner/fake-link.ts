@@ -89,8 +89,21 @@ export class FakeLink implements LinkPort {
     approvalId: string; kind: ApprovalKind; tool: string; device: string; matchKey: string; toolUseId: string; agentId: string; display: string;
     reason: string; inputJson: string;
   }> = [];
-  grants: Array<{ tool: string; device: string; matchKey: string; expiresAtUnixMs: bigint }> = [];
+  grants: Array<{ tool: string; device: string; matchKey: string; inputId: string }> = [];
   consumed = new Map<string, string>();
+  #openTurn?: bigint;
+  #bound = new Set<string>();
+
+  #closeTurn() {
+    this.#openTurn = undefined;
+    this.consumed.clear();
+    this.#bound.clear();
+    this.#retirePersisted();
+  }
+
+  #retirePersisted() {
+    this.grants = this.grants.filter(({ inputId }) => this.#bound.has(inputId) || !this.persistedInputs.has(inputId));
+  }
   released: number[] = [];
   repaired = 0;
   /** Every ProviderReport sent, in order. */
@@ -193,8 +206,8 @@ export class FakeLink implements LinkPort {
     return true;
   }
 
-  grant(tool: string, matchKey: string, device = "", expiresAtUnixMs = BigInt(Date.now() + 600_000)): void {
-    this.grants.push({ tool, device, matchKey, expiresAtUnixMs });
+  grant(tool: string, matchKey: string, device: string, inputId: string): void {
+    this.grants.push({ tool, device, matchKey, inputId });
   }
 
   ops<C extends SessionOp["case"]>(kind: C): Array<Extract<SessionOp, { case: C }>["value"]> {
@@ -221,11 +234,14 @@ export class FakeLink implements LinkPort {
     switch (op.case) {
       case "acquireLease": {
         this.epoch++;
+        this.#closeTurn();
+        this.turns.clear();
         this.#ended.clear();
         const lease = create(SessionReply_LeaseSchema, { ...this.lease, epoch: this.epoch });
         return reply({ case: "lease", value: lease });
       }
       case "releaseLease":
+        this.#closeTurn();
         this.released.push(op.value.reason);
         return ok();
       case "appendTranscript": {
@@ -266,7 +282,17 @@ export class FakeLink implements LinkPort {
         const { localSeq, phase } = op.value;
         this.reports.push(op.value);
         if (phase === ReportTurn_Phase.STARTED) {
-          if (!this.turns.has(localSeq)) this.turns.set(localSeq, ++this.turnNo);
+          if (!this.turns.has(localSeq)) {
+            this.#closeTurn();
+            this.turns.set(localSeq, ++this.turnNo);
+            this.#openTurn = this.turnNo;
+          }
+          if (this.#openTurn === this.turns.get(localSeq)) {
+            for (const id of op.value.approvalInputIds) {
+              if (this.taken.some((input) => input.inputId === id && input.kind === SessionReply_Inputs_Input_Kind.APPROVAL) &&
+                !this.persistedInputs.has(id)) this.#bound.add(id);
+            }
+          }
         } else if (!this.turns.has(localSeq)) {
           return rejected(Code.INVALID, "ENDED without STARTED");
         } else if (op.value.deferredInputIds.length && !this.#ended.has(localSeq)) {
@@ -279,10 +305,12 @@ export class FakeLink implements LinkPort {
         }
         if (phase === ReportTurn_Phase.ENDED) this.#ended.add(localSeq);
         for (const id of op.value.persisted?.inputIds ?? []) this.persistedInputs.add(id);
+        if (phase === ReportTurn_Phase.ENDED && this.#openTurn === this.turns.get(localSeq)) this.#closeTurn();
         return reply({ case: "turn", value: { turnNo: this.turns.get(localSeq)! } });
       }
       case "patchState":
         for (const id of op.value.persisted?.inputIds ?? []) this.persistedInputs.add(id);
+        this.#retirePersisted();
         for (const task of op.value.bgtasksStarted) this.bgtasks.add(task.taskId);
         for (const id of op.value.bgtasksEnded) {
           this.bgtasks.delete(id);
@@ -322,10 +350,11 @@ export class FakeLink implements LinkPort {
         return reply({ case: "approval", value: { approvalId, deduplicated: false } });
       }
       case "consumeGrant": {
-        const { tool, device, matchKey, toolUseId } = op.value;
+        const { tool, device, matchKey, toolUseId, turnNo } = op.value;
+        if (turnNo !== this.#openTurn || this.readOnly || this.deleting) return reply({ case: "grant", value: { allowed: false } });
         const key = `${tool}\n${device}\n${matchKey}`;
         if (this.consumed.get(toolUseId) === key) return reply({ case: "grant", value: { allowed: true } });
-        const index = this.grants.findIndex((g) => g.tool === tool && g.device === device && g.matchKey === matchKey);
+        const index = this.grants.findIndex((g) => this.#bound.has(g.inputId) && g.tool === tool && g.device === device && g.matchKey === matchKey);
         if (index < 0 || this.consumed.has(toolUseId)) return reply({ case: "grant", value: { allowed: false } });
         this.grants.splice(index, 1);
         this.consumed.set(toolUseId, key);

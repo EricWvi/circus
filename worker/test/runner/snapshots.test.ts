@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import type { PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
-import { CallUpdateSchema, PatchSessionState_CwdSchema, SessionReply_IdentitySchema, SessionState_GrantSchema, type SubmitCall } from "@circus/proto/circus/v1/worker_link_pb";
+import { CallUpdateSchema, PatchSessionState_CwdSchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_IdentitySchema, SessionState_GrantSchema, type SubmitCall } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test, vi } from "vitest";
@@ -11,7 +11,7 @@ import { snapshotDenial } from "../../src/prompts/index.js";
 import { reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
 import { contextReply, withDeviceContext } from "./remote-fixtures.js";
-import { fixture } from "./replay.js";
+import { inputStart, fixture } from "./replay.js";
 
 const temp = resolve(import.meta.dirname, "../../../.tmp");
 
@@ -47,7 +47,8 @@ test.for([true, false])("the local snapshot hook guards only read-only threads (
   vi.stubEnv("TMPDIR", root);
   vi.stubEnv("HOME", memory);
   const file = join(ledger, "decision.md");
-  const h = new Harness([fixture("text").steps], {
+  const inputId = crypto.randomUUID();
+  const h = new Harness([inputStart(0)], {
     lease: (lease, link) => {
       lease.config!.permissionMode = "bypassPermissions";
       lease.config!.cwd = cwd;
@@ -57,14 +58,14 @@ test.for([true, false])("the local snapshot hook guards only read-only threads (
       if (agent) lease.identity = create(SessionReply_IdentitySchema, { sessionName: "child", parentSessionName: "main" });
       link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath: memory } });
       const grant = approvalSubject("Write", { file_path: file }, cwd)!;
-      link.grant(grant.tool, grant.matchKey, lease.config!.device);
+      link.grant(grant.tool, grant.matchKey, lease.config!.device, inputId);
       lease.state!.grants.push(create(SessionState_GrantSchema, link.grants[0]));
     },
   });
   try {
-    h.link.addInput({ inputId: crypto.randomUUID(), text: "Check the snapshots." });
+    h.link.addInput({ inputId, kind: InputKind.APPROVAL, text: "Check the snapshots." });
     await h.start();
-    await waitFor(() => !!h.query, "query created");
+    await waitFor(() => h.link.turnNo === 1n, "approval turn started");
     expect(h.query.options.hooks!.PreToolUse![0].onFailure).toBe("block");
     const hook = preToolUse(h, cwd);
     const denied = { permissionDecision: "deny", permissionDecisionReason: snapshotDenial(true) };
@@ -103,7 +104,7 @@ test.for([true, false])("the local snapshot hook guards only read-only threads (
       expect(await hook("Bash", { command: "pwd" }, thread)).toBeUndefined();
     }
   } finally {
-    h.runner?.shutdown();
+    h.runner?.release();
     await h.done;
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });

@@ -68,6 +68,14 @@ export class Replay {
   };
 }
 
+export function inputStart(i: number): Step[] {
+  return [
+    { t: "push", i },
+    { t: "msg", m: { type: "command_lifecycle", state: "started", command_uuid: `$PUSH${i}`, uuid: crypto.randomUUID() } },
+    { t: "msg", m: { type: "system", subtype: "init", session_id: "$SESSION", uuid: crypto.randomUUID() } },
+  ];
+}
+
 export class ReplayQuery {
   readonly pushed: SDKUserMessage[] = [];
   readonly hookResults: HookJSONOutput[] = [];

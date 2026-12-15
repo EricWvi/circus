@@ -11,6 +11,7 @@ import type { UploadDisplay } from "@/lib/library-upload"
 import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
 
 // Types only: sessions.ts imports this module, and hands over its payload builders in the context.
+import { makeRoomForApproval } from "./approval-limit"
 import type { MockQuestionInput, MockSession, MockSessionTiming, Recorder, WordPayloads } from "./sessions"
 
 type Step = () => number | void
@@ -499,6 +500,7 @@ function asked(c: WordContext, input: MockQuestionInput, display = input.questio
       r.durable("assistant", c.payloads.assistantMessage(`msg_${nanoid()}`, c.payloads.askToolUse(toolId, input)))
     },
     () => {
+      if (!makeRoomForApproval(c.s, r)) return
       const approvalId = nanoid()
       c.s.approvals.push({ approvalId, toolUseId: toolId, command: display, state: "pending", createdAtUnixMs: c.now(), question: input })
       r.durable("approval_pending", {
@@ -544,6 +546,7 @@ function questionUnshowable(c: WordContext): Step[] {
   return [
     c.start,
     () => {
+      if (!makeRoomForApproval(c.s, c.r)) return
       const approvalId = nanoid()
       const toolId = `toolu_${nanoid()}`
       c.s.approvals.push({ approvalId, toolUseId: toolId, command: "", state: "pending", createdAtUnixMs: c.now(), question: { questions: [] } })
@@ -566,6 +569,7 @@ function modeDenied(c: WordContext): Step[] {
     },
     () => {
       r.durable("permission_denied", { ...c.payloads.permissionDenied(toolId), decision_reason_type: "mode", decision_reason: "" })
+      if (!makeRoomForApproval(c.s, r)) return
       const approvalId = nanoid()
       c.s.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: c.now(), reason: "" })
       r.durable("approval_pending", { approval_id: approvalId, tool: "Bash", kind: "tool", device: c.s.device, tool_use_id: toolId, display: command, reason: "" })
@@ -599,6 +603,7 @@ function folderUpload(c: WordContext): Step[] {
     },
     () => {
       r.durable("permission_denied", { ...c.payloads.permissionDenied(toolId), tool_name: LIBRARY_UPLOAD_TOOL, decision_reason: "", message: denial })
+      if (!makeRoomForApproval(c.s, r)) return
       const approvalId = nanoid()
       c.s.approvals.push({ approvalId, toolUseId: toolId, command: upload.path, state: "pending", createdAtUnixMs: c.now(), tool: LIBRARY_UPLOAD_TOOL, display })
       r.durable("approval_pending", { approval_id: approvalId, tool: LIBRARY_UPLOAD_TOOL, kind: "tool", device: c.s.device, tool_use_id: toolId, display, reason: "" })

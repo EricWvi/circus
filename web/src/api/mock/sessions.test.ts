@@ -235,6 +235,21 @@ describe("mock sessions", () => {
     expect((await client.sessions.getSession({ sessionId: "web-vite" })).state).toBe("idle")
   })
 
+  it("closes pending tool approvals before announcing read-only mode", async () => {
+    const { client } = mock()
+    const sessionId = "web-vite"
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "tool", text: "please approve this" })
+    await watchUntil(client, sessionId, has("result", 2))
+    const [approval] = await client.sessions.listApprovals({ sessionId })
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "full", text: "the history full of logs" })
+    const events = await watchUntil(client, sessionId, has("session_state"))
+    const resolution = events.findIndex((e) => e.kind === "approval_resolved" && JSON.parse(e.payloadJson).approval_id === approval.approvalId)
+    expect(resolution).toBeGreaterThanOrEqual(0)
+    expect(resolution).toBeLessThan(events.findIndex((e) => e.kind === "session_state"))
+    expect(JSON.parse(events[resolution].payloadJson)).toMatchObject({ state: "expired", kind: "tool" })
+    expect(await client.sessions.listApprovals({ sessionId })).toHaveLength(0)
+  })
+
   it("expires a pending question when the session becomes read-only, and refuses its answers afterwards", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "a question" })

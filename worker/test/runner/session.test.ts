@@ -13,7 +13,7 @@ import { describe, expect, test, vi } from "vitest";
 import { UPLOAD_TOOL } from "../../src/library/contract.js";
 import { fenced, rejected, reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
-import { fixture, type Step } from "./replay.js";
+import { inputStart, fixture, type Step } from "./replay.js";
 
 const steps = (name: string) => fixture(name).steps;
 const ended = (h: Harness) => h.link.reports.filter((r) => r.phase === ReportTurn_Phase.ENDED);
@@ -847,20 +847,99 @@ describe("approvals", () => {
     expect(h.link.ops("consumeGrant")).toEqual([]);
 
     // The user approves: the control plane adds a grant and the approval input.
-    h.link.grant("Bash", matchKey, "box");
+    h.link.grant("Bash", matchKey, "box", INPUT2);
     const text = `The user approved this Bash call on device "box" once: ${command}\nRetry it now.`;
     h.link.addInput({ inputId: INPUT2, text, kind: InputKind.APPROVAL });
     h.runner.nudge([Reason.APPROVAL], 0n);
     await waitFor(() => ended(h).length === 2, "retry turn");
     expect(h.query.pushed[1]).toMatchObject({ uuid: INPUT2, message: { content: text } });
     expect(h.query.pushed[1].priority).toBeUndefined();
+    expect(h.link.reports.filter((r) => r.approvalInputIds.length)).toMatchObject([{ localSeq: 2n, approvalInputIds: [INPUT2] }]);
     expect(h.query.hookResults[1]).toMatchObject({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } });
     // One grant, one use: the next identical call is not allowed.
     expect(h.query.hookResults[2]).toEqual({});
-    expect(h.link.ops("consumeGrant").map((c) => ({ ...c }))).toMatchObject([{ tool: "Bash", device: "box", matchKey, toolUseId: "toolu_retry" }]);
+    expect(h.link.ops("consumeGrant").map((c) => ({ ...c }))).toMatchObject([{ tool: "Bash", device: "box", matchKey, toolUseId: "toolu_retry", turnNo: 2n }]);
     const retry = h.link.durable().find((e) => e.kind === Kind.USER && e.payload.uuid === INPUT2)!.payload;
     expect(retry).toMatchObject({ circus_note: "approval_retry", isSynthetic: true, message: { content: text } });
     expect(ended(h)[1].persisted?.inputIds).toEqual([INPUT2]);
+    h.runner.shutdown();
+    await h.done;
+  });
+
+  test.each(["start", "join"])("a Claude retry waits for its %s and cannot replay after ENDED", async (phase) => {
+    const joining = phase === "join";
+    const blocked = Promise.withResolvers<boolean>();
+    const script = joining ? [...inputStart(0), ...inputStart(1).slice(0, 2)] : inputStart(0);
+    // The message loop must issue STARTED before completing delivery.
+    script.push({ t: "call", fn: () => blocked.resolve(false) });
+    const h = new Harness([script]);
+    const resume = Promise.withResolvers<void>();
+    h.link.interceptors.push(async ({ op }) => {
+      if (op.case === "reportTurn" && op.value.approvalInputIds.includes(INPUT2)) {
+        blocked.resolve(true);
+        await resume.promise;
+      }
+    });
+    const approve = () => {
+      h.link.grant("Bash", matchKey, "box", INPUT2);
+      h.link.addInput({ inputId: INPUT2, text: "retry", kind: InputKind.APPROVAL });
+    };
+    if (joining) h.link.addInput({ inputId: INPUT1, text: "first" });
+    else approve();
+    await h.start();
+    try {
+      if (joining) {
+        await waitFor(() => h.link.turnNo === 1n, "first turn started");
+        approve();
+        h.runner.nudge([Reason.APPROVAL], 0n);
+      }
+      expect(await blocked.promise).toBe(true);
+      const hook = h.query.options.hooks!.PreToolUse![0].hooks[0];
+      const result = hook({
+        hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "retry",
+        session_id: h.query.sessionId, transcript_path: "", cwd: h.cwd,
+      }, "retry", { signal: new AbortController().signal });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(h.link.ops("consumeGrant")).toEqual([]);
+      resume.resolve();
+      expect(await result).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+      expect(h.link.reports.map((r) => [r.localSeq, r.approvalInputIds])).toEqual(
+        joining ? [[1n, []], [1n, [INPUT2]]] : [[1n, [INPUT2]]]);
+      const request = h.link.calls.find(({ op }) => op.case === "consumeGrant")!;
+      expect(request.op.value).toMatchObject({ toolUseId: "retry", turnNo: 1n });
+      expect(h.link.handle(request).result).toMatchObject({ case: "grant", value: { allowed: true } });
+      h.query.emit({ type: "result", subtype: "success", session_id: h.query.sessionId, uuid: crypto.randomUUID(),
+        user_message_uuids: joining ? [INPUT1, INPUT2] : [INPUT2] });
+      await waitFor(() => ended(h).length === 1, "retry ended");
+      expect(h.link.handle(request).result).toMatchObject({ case: "grant", value: { allowed: false } });
+    } finally {
+      resume.resolve();
+      h.runner.release();
+      await h.done;
+    }
+  });
+
+  test("two matching retries delivered together each allow one call", async () => {
+    const script = approvalScript();
+    const lifecycle = script.find((s) => s.t === "msg" && s.m.command_uuid === "$PUSH1")!;
+    const second = crypto.randomUUID();
+    script.splice(script.indexOf(lifecycle), 0, { t: "push", i: 2 },
+      { t: "msg", m: { type: "command_lifecycle", state: "started", command_uuid: "$PUSH2" } });
+    const h = withInput(new Harness([script]), INPUT1);
+    await h.start();
+    await waitFor(() => ended(h).length === 1, "first turn");
+    for (const inputId of [INPUT2, second]) {
+      h.link.grant("Bash", matchKey, "box", inputId);
+      h.link.addInput({ inputId, text: "retry", kind: InputKind.APPROVAL });
+    }
+    h.runner.nudge([Reason.APPROVAL], 0n);
+    await waitFor(() => ended(h).length === 2, "retry turn");
+    expect(h.link.reports.find((r) => r.localSeq === 2n)?.approvalInputIds.sort()).toEqual([INPUT2, second].sort());
+    expect(h.link.ops("consumeGrant").map((call) => call.turnNo)).toEqual([2n, 2n]);
+    expect(h.query.hookResults.slice(1)).toMatchObject([
+      { hookSpecificOutput: { permissionDecision: "allow" } },
+      { hookSpecificOutput: { permissionDecision: "allow" } },
+    ]);
     h.runner.shutdown();
     await h.done;
   });
@@ -1191,7 +1270,7 @@ describe("approval edge cases", () => {
   test("the hook allows only on ConsumeGrant allowed, and no grant is assumed before the user approves", async () => {
     const hook = (id: string): Step => ({ t: "hook", input: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: id } });
     // After the denial, an identical call before any approval: no ConsumeGrant at all.
-    const h = withInput(new Harness([[...denied(), hook("toolu_early"), { t: "push", i: 1 }, hook("toolu_refused")]], {
+    const h = withInput(new Harness([[...denied(), hook("toolu_early"), ...inputStart(1), hook("toolu_refused")]], {
       lease: (lease) => { lease.state!.grants = [{ tool: "Bash", device: "other-device", matchKey } as never]; },
     }));
     h.link.interceptors.push((call) => call.op.case === "consumeGrant" ? reply({ case: "grant", value: { allowed: false } }) : undefined);
@@ -1199,14 +1278,14 @@ describe("approval edge cases", () => {
     await waitFor(() => h.query?.hookResults.length === 2, "early hook");
     expect(h.link.ops("consumeGrant")).toEqual([]);
     // The user approves, but the control plane refuses the grant at use.
-    h.link.grant("Bash", matchKey, "box");
+    h.link.grant("Bash", matchKey, "box", INPUT2);
     h.link.addInput({ inputId: INPUT2, text: "retry", kind: InputKind.APPROVAL });
     h.runner.nudge([Reason.APPROVAL], 0n);
     await waitFor(() => h.query.hookResults.length === 3, "refused hook");
     expect(h.link.ops("getState").length).toBeGreaterThan(0);
     expect(h.link.ops("consumeGrant")).toMatchObject([{ toolUseId: "toolu_refused", device: "box" }]);
     expect(h.query.hookResults[2]).toEqual({});
-    h.runner.shutdown();
+    h.runner.release();
     await h.done;
   });
 });

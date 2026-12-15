@@ -168,8 +168,8 @@ SessionState 中，无论请求了哪些区段，包括 `SECTION_NONE`。重复�
 
 ## 只读、删除与存储压力
 
-一次会超过条目上限或触及会话上限的追加会提交只读状态，使待处理问题过期，并返回
-`TRANSCRIPT_FULL`。同一事务会记录问题过期，以及带
+一次会超过条目上限或触及会话上限的追加会提交只读状态，使待处理工具审批和问题过期，并返回
+`TRANSCRIPT_FULL`。同一事务会记录各请求过期，以及带
 `{"state":"read_only","reason":"transcript_full"}` 的 `KIND_SESSION_STATE`。只读会话可以被
 读取、重命名和删除。
 
@@ -250,7 +250,7 @@ start it again unless the user asks."。它陈述的是用户要求了什么，�
 | GetSessionState | state | 空的区段 = 全部；否则至多五个不同的区段（cwds、files、jobs、calls、grants、bgtask stops），或单独使用 `SECTION_NONE` 只获取 `read_only`、`deleting`、`interrupt_turn_no` 和 `keepalive_hold`。这四个字段总是被返回。每次读取都会确认 Nudge KEEPALIVE。`SECTION_JOBS` 确认 Nudge JOB，`SECTION_BGTASK_STOPS`（`bgtask_stop_ids`）确认 Nudge BGTASK_STOP。仅元数据；调用输出请使用 CallQuery。 |
 | PublishEvents | ok | 每批至多 128 个，通常每 100 ms 一次；共享 SessionEvent.Kind，带 json 和 ephemeral。`batch_seq` 按 epoch 计，重试规则同 AppendTranscript。 |
 | RequestApproval | approval | TOOL：按 (session, tool, device, match_key) 合并待处理请求；应答包含 approval_id 和 deduplicated。`match_key` 是 64 位小写十六进制数字组成的 SHA-256。对于 Claude Code，它对 Bash 命令或 Write/Edit 路径进行哈希。对于 Codex 见其[审批规则](sessions.zh.md#codex-会话设置与审批)。显示、原因和 tool_use_id 不会改变它。QUESTION：按 tool_use_id 合并；只有同步提问才会取代之前的同步提问（产生状态为 `superseded` 的 `APPROVAL_RESOLVED` 事件）。异步问题独立保留。 |
-| ConsumeGrant | grant | 原子地为 `tool_use_id` 找到并消耗一个匹配的未过期 grant。在该 grant 仍不会过期的情况下，用同一 tool_use_id 和相同的 (tool, device, match_key) 重复操作会重放 `allowed = true` 而不消耗另一个；同一 tool_use_id 搭配另一个键会得到 `allowed = false`。只有 allowed=true 才允许钩子放行。 |
+| ConsumeGrant | grant | 原子地为 `tool_use_id` 找到并消耗一个绑定到当前 `turn_no` 的匹配授权。在同一轮内，用同一 tool_use_id 和相同的 (tool, device, match_key) 重复操作会重放 `allowed = true` 而不消耗另一个；同一 tool_use_id 搭配另一个键会得到 `allowed = false`。只有 allowed=true 才允许钩子放行。 |
 | TranscriptRepaired | ok | BROKEN → IDLE，或有未完成工作时为 QUEUED；绝不触及缺口标记 `transcript_gap_turn_no`。幂等；在任何其他状态下无变化地返回 ok。 |
 
 ## 提示缓存保活

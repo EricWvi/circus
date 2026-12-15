@@ -116,7 +116,7 @@ describe("keepalive attempts in the transcript", () => {
 
 describe("where keepalive lines go", () => {
   const t = applyEvents(emptyTranscript, fakeWorkerEvents("text"))
-  const rows = conversationRows(t.events, null, t.approvalsAfterTurn)
+  const rows = conversationRows(t.events, null)
   const attempt = (seq: number, after: string | null): KeepaliveAttempt => keepaliveAttemptOf(ok, seq, 0, after)
 
   it("puts each after the row of the event before it, in their order, before every row without one", () => {

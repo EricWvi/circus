@@ -263,8 +263,8 @@ func (o *faultyOps) ListApprovals(ctx context.Context, f store.ApprovalFilter) (
 	return v, err
 }
 
-func (o *faultyOps) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey, toolUseID string) (v bool, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.ConsumeGrant(ctx, f, k, toolUseID); return err })
+func (o *faultyOps) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey, toolUseID string, turnNo int64) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.ConsumeGrant(ctx, f, k, toolUseID, turnNo); return err })
 	return v, err
 }
 
@@ -281,11 +281,6 @@ func (o *faultyOps) RecoverSession(ctx context.Context, sessionID string, accept
 		v, err = x.RecoverSession(ctx, sessionID, accept, at, maxViewBytes)
 		return err
 	})
-	return v, err
-}
-
-func (o *faultyOps) ExpireApprovals(ctx context.Context, now int64, limit int) (v []store.Approval, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.ExpireApprovals(ctx, now, limit); return err })
 	return v, err
 }
 

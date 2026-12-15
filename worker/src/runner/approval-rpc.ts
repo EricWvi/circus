@@ -22,10 +22,10 @@ export class ApprovalRpc {
     return state?.grants.filter((grant) => grant.device === this.device) ?? [];
   }
 
-  consumeGrant({ tool, matchKey }: ApprovalSubject, toolUseId: string) {
+  consumeGrant({ tool, matchKey }: ApprovalSubject, toolUseId: string, turnNo: bigint) {
     return this.core.ops.call({
       case: "consumeGrant",
-      value: create(ConsumeGrantSchema, { tool, device: this.device, matchKey, toolUseId }),
+      value: create(ConsumeGrantSchema, { tool, device: this.device, matchKey, toolUseId, turnNo }),
     }, { budgetMs: this.grantBudgetMs });
   }
 

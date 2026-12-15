@@ -78,9 +78,9 @@
 
 每个会话在创建时选择一个 Claude Code 权限模式（无则为 `auto`）：`auto`、`default`、`acceptEdits`、`dontAsk` 或 `bypassPermissions`。Claude Code 同时应用会话权限模式、机器托管策略和 worker 显式传入的 SDK 选项，包括工具权限、权限回调和钩子。本地和远程会话均使用 `settingSources: []`。来自用户、项目和本地设置的拒绝规则、询问规则和钩子均不生效。在 `auto` 中，Claude Code 自己的分类器决定哪些调用无需询问即可运行（Web UI："A classifier lets safe tool calls run; the rest come to you for approval"）；分类器是 Claude Code 的一部分，不是 circus。`bypassPermissions` 运行拒绝规则和 hook 不阻止的每个调用。计划模式不可用：worker 移除 `EnterPlanMode` 和 `ExitPlanMode` 工具，并且不接受 `plan` 作为模式。Web UI 显示会话启动时的模式。
 
-当权限模式不允许某个工具调用运行时，Claude Code 询问 worker（SDK 的 `canUseTool`），worker 在不等待用户的情况下拒绝该调用，并向控制面请求一个**批准**。显式拒绝规则和 hook 是有意决定的，不会被询问。用户在 Web UI 中批准或拒绝。批准会创建一个**授权**和一个重试该调用的输入。worker 只有在 `ConsumeGrant` 原子地消费了匹配的、未过期的该工具使用授权时才允许调用在授权下运行。待处理的批准和授权在十分钟后过期，每个会话最多各 32 个。
+当权限模式不允许某个工具调用运行时，Claude Code 询问 worker（SDK 的 `canUseTool`），worker 在不等待用户的情况下拒绝该调用，并向控制面请求一个**批准**。显式拒绝规则和 hook 是有意决定的，不会被询问。用户在 Web UI 中批准或拒绝。批准会创建一个**授权**和一个重试该调用的输入。worker 只有在 `ConsumeGrant` 原子地消费了收到重试消息的那一轮中匹配的工具授权时才允许调用在授权下运行。待处理审批没有时限，授权随重试轮次结束而作废，每个会话最多各 32 个。
 
-授权是一次性的，匹配该工具的下一个具有相同匹配键的调用，匹配键并不总是整个输入。键是以下内容的 SHA-256：原样的 Bash 或 PowerShell 命令；Write、Edit、MultiEdit 和 NotebookEdit 的绝对路径（该路径下的任何内容）；WebFetch 的 URL 和 WebSearch 的查询；Glob 的 `pattern` 和 `path`；Grep 的 `pattern`、`path`、`glob` 和 `type`；Agent 的 `subagent_type`（发送到该 subagent 类型的任何提示）；以及 MCP 工具和所有其他工具的整个输入的规范 JSON。完整表格在 [worker/DESIGN.md](../worker/DESIGN.md#approvals) 中。
+授权是一次性的，匹配该工具的下一个具有相同匹配键的调用，匹配键并不总是整个输入。键是以下内容的 SHA-256：原样的 Bash 或 PowerShell 命令；Write、Edit、MultiEdit 和 NotebookEdit 的绝对路径（该路径下的任何内容）；WebFetch 的 URL 和 WebSearch 的查询；Glob 的 `pattern` 和 `path`；Grep 的 `pattern`、`path`、`glob` 和 `type`；Agent 的 `subagent_type`（发送到该 subagent 类型的任何提示）。资料库上传对完整的 JSON 摘要、换行符和文件或文件夹指纹一起计算哈希。其余 MCP 工具和其他工具使用整个输入的规范 JSON。完整表格在 [worker/DESIGN.md](../worker/DESIGN.md#approvals) 中。
 
 ### Library 上传
 

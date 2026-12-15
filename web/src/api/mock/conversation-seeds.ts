@@ -1,6 +1,7 @@
 // Seeded conversations for the states panel's conversation showcases:
-// every note the worker and the control plane write for Claude (`?mock=notes`)
-// and a session whose view is full (`?mock=viewfull`).
+// every note the worker and the control plane write for Claude (`?mock=notes`),
+// a session whose view is full (`?mock=viewfull`) and Claude's decided
+// approvals (`?mock=approvals`).
 
 import { nanoid } from "nanoid"
 
@@ -8,10 +9,13 @@ import type { SeedSession } from "@/mock/data"
 
 import {
   agentStoppedNote,
+  approvalTurn,
+  approvedRetryTurn,
   envelope,
   peerMessageNote,
   Recorder,
   result,
+  seededResolution,
   textBlock,
   userMessage,
   type MockSession,
@@ -22,6 +26,8 @@ import { seedSessions, type MockState } from "./state"
 export const NOTES_DEMO_ID = "notes-demo"
 /** The full-view demo session. */
 export const VIEW_FULL_DEMO_ID = "view-full"
+/** The decided approvals demo session. */
+export const APPROVALS_DEMO_ID = "approvals-demo"
 
 const MINUTE = 60_000
 
@@ -177,6 +183,29 @@ export function addViewFullDemo(state: MockState, now: number) {
   // The view filled: what follows keeps only its boundaries.
   session.viewTruncated = true
   turn(r, [], "Now summarize it", "The build failed in the web step: a type error in session-view.tsx.")
+  session.state = "idle"
+  session.lastTurnOutcome = "completed"
+  session.readSeq = session.events.at(-1)?.seq ?? 0
+}
+
+/**
+ * `approvals-demo` in circus: Claude's tool approvals after the user (or
+ * the pending limit) decided them, each card where its call was. One
+ * approved, whose retry ran as a call of its own in the turn after; one
+ * denied; one newer requests pushed out before anyone decided it.
+ */
+export function addApprovalsDemo(state: MockState, now: number) {
+  const made = added(state, now, seed(APPROVALS_DEMO_ID, "Approvals demo: decided approval cards", 25))
+  if (!made) return
+  const { session, r, clock } = made
+  const push = approvalTurn(r, session, "Push the fix branch", "git push -u origin fix", clock(), "I need your approval to push the branch.")
+  seededResolution(r, push, "approved")
+  approvedRetryTurn(r, session, "git push -u origin fix", "branch 'fix' set up to track 'origin/fix'.", "Pushed. The branch is on the remote now.")
+  const drop = approvalTurn(r, session, "Reset the dev database", "dropdb circus_dev && createdb circus_dev", clock(), "I need your approval to drop and recreate the database.")
+  seededResolution(r, drop, "denied")
+  const prune = approvalTurn(r, session, "Free some disk space", "docker system prune -af --volumes", clock(), "I need your approval to prune Docker's data.")
+  seededResolution(r, prune, "superseded")
+  turn(r, [], "Never mind the disk for now", "Okay, I'll leave Docker's data alone.")
   session.state = "idle"
   session.lastTurnOutcome = "completed"
   session.readSeq = session.events.at(-1)?.seq ?? 0

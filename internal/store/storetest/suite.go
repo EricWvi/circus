@@ -230,6 +230,8 @@ func Run(t *testing.T, b Backend) {
 		{"UnpersistedCallCap", testUnpersistedCallCap},
 		{"TranscriptFullInTx", testTranscriptFullInTx},
 		{"GrantReplayTrim", testGrantReplayTrim},
+		{"GrantHandoff", testGrantHandoff},
+		{"GrantRedelivery", testGrantRedelivery},
 		{"FaultInjection", testFaultInjection},
 		{"FaultyLockHonoursCtx", testFaultyLockHonoursCtx},
 		{"FaultySerializesWrites", testFaultySerializesWrites},

@@ -55,30 +55,18 @@ export function showsTurnFailure(
   return stream.turnNo > 0 && stream.turnNo === session.turnCount && !stream.turnFailureShown
 }
 
-/** How long a pending approval request lasts on the server. */
-export const APPROVAL_LIFETIME_MS = 10 * 60_000
-
 /**
- * How far the clock `now` is read from (the server's, as this browser
- * estimates it) may be off the one that stamped the request before it
- * alone decides that an approval expired.
+ * Whether an approval the view still shows waiting can no longer be
+ * decided: the session, read after the request (its last activity, by the
+ * server's clock, is not older), counts no pending approval. A request
+ * waits until the user decides it or newer ones push it out, and both
+ * record its end; this covers one whose end hasn't reached the view.
  */
-export const CLOCK_SKEW_MS = 5 * 60_000
-
-/**
- * Whether an approval can no longer be decided because it is no longer
- * pending. The server's answer first: the session, read after the request
- * (its last activity, by the server's clock, is not older), counts no
- * pending approval. Otherwise `now` (`serverNow`), only once well past the
- * request's lifetime, so a clock running ahead doesn't end it early.
- */
-export function approvalLapsed(
+export function approvalNoLongerPending(
   approval: { requestedAtUnixMs: number },
   session: { pendingApprovalCount: number; lastActivityAtUnixMs: number },
-  now: number,
 ): boolean {
-  if (session.pendingApprovalCount === 0 && session.lastActivityAtUnixMs >= approval.requestedAtUnixMs) return true
-  return now >= approval.requestedAtUnixMs + APPROVAL_LIFETIME_MS + CLOCK_SKEW_MS
+  return session.pendingApprovalCount === 0 && session.lastActivityAtUnixMs >= approval.requestedAtUnixMs
 }
 
 /**

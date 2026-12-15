@@ -123,7 +123,7 @@ func TestAutomaticUnarchiveRollback(t *testing.T) {
 				return err
 			}
 			if name == "ResolveApproval" {
-				h.requestApproval(t, h.lease(t, id), "ap1", 600_000)
+				h.requestApproval(t, h.lease(t, id), "ap1")
 				request = func() error {
 					_, err := super.sessions.ResolveApproval(ctx, connect.NewRequest(&circusv1.ResolveApprovalRequest{ApprovalId: "ap1"}))
 					return err

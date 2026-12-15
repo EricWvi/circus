@@ -28,7 +28,7 @@ import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
 import { SessionName } from "./agent-note"
 import { PeerMarkdown } from "./peer-note"
 import { agentToolLabel, agentToolTarget, toolCallSummary } from "./tool-labels"
-import { toolCallPartState } from "./tool-state"
+import { toToolPartState } from "./tool-state"
 
 const languageByExtension: Record<string, BundledLanguage> = {
   go: "go",
@@ -463,12 +463,6 @@ const interruptionKeys = {
   cut_off: "session.tool.cutOff",
 } as const satisfies Record<NonNullable<ToolCallEvent["interruption"]>, string>
 
-const decisionKeys = {
-  approved: "session.tool.approvedRetried",
-  denied: "session.tool.deniedByYou",
-  expired: "session.tool.approvalExpired",
-} as const
-
 /**
  * A tool call's card. Open by default, or as `open` says (with
  * `onOpenChange`); a card that isn't `collapsible` is always open.
@@ -491,7 +485,6 @@ export function ToolCall({
   const bgtasks = useBgTasks()
   const target = toolCallSummary(event)
   const agentLabel = agentToolLabel(event, t)
-  const decision = event.approval?.decision
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
   // A Bash call that started a background task shows the task.
   const task = bgtasks && event.tool === "Bash" ? taskOf(bgtasks.tasks, event) : undefined
@@ -508,13 +501,12 @@ export function ToolCall({
         collapsible={collapsible}
         type="dynamic-tool"
         toolName={event.tool}
-        state={toolCallPartState(event)}
+        state={toToolPartState(event.status)}
         title={agentLabel ?? (target ? `${event.tool}  ${target}` : event.tool)}
         className="whitespace-pre"
         badge={task && <BgTaskBadge task={task} />}
       />
       <ToolContent className="space-y-3 border-t p-3">
-        {decision && <p className="text-xs text-muted-foreground">{t(decisionKeys[decision])}</p>}
         {interruption && <p className="text-xs text-muted-foreground">{t(interruptionKeys[interruption])}</p>}
         <Body
           event={

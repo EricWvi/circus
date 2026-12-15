@@ -168,7 +168,7 @@ func mk(s string) string {
 func newApproval(id, key string) store.Approval {
 	return store.Approval{
 		ApprovalID: id, ToolUseID: "tu-" + id, Tool: "bash", DeviceID: "d1", MatchKey: mk(key),
-		Display: "run " + key, Reason: "classifier", CreatedAt: t0 + 5, ExpiresAt: t0 + 5 + 600_000,
+		Display: "run " + key, Reason: "classifier", CreatedAt: t0 + 5,
 	}
 }
 
@@ -270,11 +270,11 @@ func busySession(t testing.TB, s store.Store, f fixture) store.Fence {
 	_, err = s.RequestApproval(ctx, good, newApproval("a1", "rm -rf x"))
 	must(t, err)
 	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a1", Approve: true, At: t0 + 6,
-		GrantExpiresAt: t0 + 600_000, Input: store.Input{InputID: "s1-approval", Text: "approved, retry"}})
+		Input: store.Input{InputID: "s1-approval", Text: "approved, retry"}})
 	must(t, err)
 	_, err = s.AppendEvents(ctx, "s1", nil, []store.EventInput{{Kind: "assistant", Payload: []byte(`{}`), At: t0 + 7}}, store.DefaultMaxViewBytes)
 	must(t, err)
-	report(t, s, good, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
+	bindRetries(t, s, good, 1, "s1-approval")
 	return good
 }
 
@@ -356,7 +356,7 @@ var fencedMethods = []fencedMethod{
 		return err
 	}},
 	{"ConsumeGrant", func(ctx context.Context, ops store.Ops, f store.Fence) error {
-		ok, err := ops.ConsumeGrant(ctx, f, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("rm -rf x")}, "tu-consume")
+		ok, err := ops.ConsumeGrant(ctx, f, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("rm -rf x")}, "tu-consume", 1)
 		if err == nil && !ok {
 			err = errors.New("grant not consumed")
 		}

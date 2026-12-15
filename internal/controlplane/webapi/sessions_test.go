@@ -145,12 +145,12 @@ func (h *harness) startTurn(t *testing.T, f store.Fence, localSeq int64) {
 }
 
 // requestApproval records a pending approval the way the worker link does.
-func (h *harness) requestApproval(t *testing.T, f store.Fence, id string, expiresIn int64) {
+func (h *harness) requestApproval(t *testing.T, f store.Fence, id string) {
 	t.Helper()
 	now := h.clock.Load()
 	_, err := h.st.RequestApproval(t.Context(), f, store.Approval{
 		ApprovalID: id, ToolUseID: "tu-" + id, Tool: "bash", DeviceID: "d1", MatchKey: strings.Repeat("a", 63) + id[len(id)-1:],
-		Display: "rm -rf build", Reason: "outside the project", CreatedAt: now, ExpiresAt: now + expiresIn,
+		Display: "rm -rf build", Reason: "outside the project", CreatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestSessionAuthorization(t *testing.T) {
 	}
 	fence := h.lease(t, id)
 	h.startTurn(t, fence, 1)
-	h.requestApproval(t, fence, "ap1", 600_000)
+	h.requestApproval(t, fence, "ap1")
 	before := super.getSession(t, id)
 	eventsBefore := len(h.events(t, id))
 	h.waker.take()

@@ -37,6 +37,9 @@ export type ToolCallStatus =
  */
 export type ToolInterruption = "stopped_by_user" | "cut_off"
 
+/** How a tool approval ended: approved for one retry, denied, pushed out or expired when the session closed. */
+export type ApprovalDecision = "approved" | "denied" | "superseded" | "expired"
+
 export interface ApprovalRequest {
   /** The control plane's approval id, for ResolveApproval. */
   approvalId: string
@@ -44,10 +47,15 @@ export interface ApprovalRequest {
   reason: string
   /** What the approval covers (the command or path), as shown to the user. */
   display: string
-  /** When the server asked; a request expires ten minutes later. */
+  /** When the server asked. */
   requestedAtUnixMs: number
-  /** Unset while pending. */
-  decision?: "approved" | "denied" | "expired"
+  /**
+   * How the request ended; unset while it waits for the user, which it
+   * does until decided. `superseded`: newer requests pushed it out of the
+   * session's pending ones.
+   */
+  merged?: boolean
+  decision?: ApprovalDecision
 }
 
 interface EventBase {

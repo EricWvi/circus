@@ -4,30 +4,29 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/EricWvi/circus/internal/store"
 )
 
 const approvalCols = `approval_id, session_id, user_id, kind, tool_use_id, agent_id, tool, device_id, match_key, display,
-	reason, input_json, state, created_at, expires_at, resolved_at`
+	reason, input_json, state, created_at, resolved_at`
 
 func scanApproval(s scanner) (store.Approval, error) {
 	var a store.Approval
 	var state, kind string
 	err := s.Scan(&a.ApprovalID, &a.SessionID, &a.UserID, &kind, nullStr{&a.ToolUseID}, nullStr{&a.AgentID}, &a.Tool,
 		nullStr{&a.DeviceID}, nullStr{&a.MatchKey}, nullStr{&a.Display}, nullStr{&a.Reason}, nullStr{&a.InputJSON}, &state,
-		&a.CreatedAt, nullInt{&a.ExpiresAt}, nullInt{&a.ResolvedAt})
+		&a.CreatedAt, nullInt{&a.ResolvedAt})
 	a.State, a.Kind = store.ApprovalState(state), store.ApprovalKind(kind)
 	return a, mapErr(err)
 }
 
-const grantCols = `grant_id, session_id, tool, device_id, match_key, created_at, expires_at`
+const grantCols = `grant_id, session_id, tool, device_id, match_key, created_at, input_id`
 
 func scanGrant(s scanner) (store.Grant, error) {
 	var g store.Grant
-	err := s.Scan(&g.GrantID, &g.SessionID, &g.Key.Tool, &g.Key.DeviceID, &g.Key.MatchKey, &g.CreatedAt, &g.ExpiresAt)
+	err := s.Scan(&g.GrantID, &g.SessionID, &g.Key.Tool, &g.Key.DeviceID, &g.Key.MatchKey, &g.CreatedAt, &g.InputID)
 	return g, mapErr(err)
 }
 
@@ -44,11 +43,11 @@ func (o *ops) trimResolved(ctx context.Context, sessionID string) error {
 	return err
 }
 
-// endQuestions expires every pending question and records its resolution
+// endApprovals expires every pending request and records its resolution
 // before the read-only state event, in the same transaction.
-func (o *ops) endQuestions(ctx context.Context, sessionID string, at int64) error {
+func (o *ops) endApprovals(ctx context.Context, sessionID string, at int64) error {
 	rows, err := o.q.QueryContext(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?, input_json = NULL
-		WHERE session_id = ? AND kind = 'question' AND state = 'pending' RETURNING `+approvalCols, at, sessionID)
+		WHERE session_id = ? AND state = 'pending' RETURNING `+approvalCols, at, sessionID)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -68,6 +67,26 @@ func (o *ops) endQuestions(ctx context.Context, sessionID string, at int64) erro
 		return err
 	}
 	return o.trimResolved(ctx, sessionID)
+}
+
+// Deletion can affect a project or a session family. Only sessions with
+// outstanding requests need view events.
+func (o *ops) endDeletingApprovals(ctx context.Context, scope string, id string, at int64) error {
+	rows, err := o.q.QueryContext(ctx, `SELECT DISTINCT session_id FROM session_approvals
+ WHERE state='pending' AND session_id IN (SELECT session_id FROM sessions WHERE `+scope+`)`, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	ids, err := collect(rows, func(s scanner) (string, error) { var sid string; err := s.Scan(&sid); return sid, err })
+	if err != nil {
+		return err
+	}
+	for _, sid := range ids {
+		if err := o.endApprovals(ctx, sid, at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Local Codex tool approvals use the empty string as the device key. SQL
@@ -104,9 +123,6 @@ func checkApproval(a store.Approval) error {
 		if a.InputJSON != "" {
 			return invalid("a tool approval has no input")
 		}
-		if a.ExpiresAt <= a.CreatedAt {
-			return invalid("a tool approval needs an expiry after its creation")
-		}
 	case store.ApprovalQuestion:
 		if err := store.CheckText("tool", a.Tool, store.MaxToolBytes, false); err != nil {
 			return err
@@ -114,8 +130,8 @@ func checkApproval(a store.Approval) error {
 		if a.ToolUseID == "" {
 			return invalid("a question needs a tool use id")
 		}
-		if a.DeviceID != "" || a.MatchKey != "" || a.ExpiresAt != 0 {
-			return invalid("a question has no device, match key or expiry")
+		if a.DeviceID != "" || a.MatchKey != "" {
+			return invalid("a question has no device or match key")
 		}
 		if a.InputJSON == "" || len(a.InputJSON) > store.MaxQuestionInputBytes {
 			return invalid("a question's input must be 1..%d bytes", store.MaxQuestionInputBytes)
@@ -156,14 +172,6 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 			old, err = scanApproval(tx.q.QueryRow(ctx, `SELECT `+approvalCols+` FROM session_approvals
 				WHERE session_id = ? AND kind = 'question' AND tool_use_id = ?`, f.SessionID, a.ToolUseID))
 		} else {
-			// A pending approval of the key that expired (the sweep has not
-			// run yet) takes no more requests: it is expired here, as the
-			// sweep would, so that the new one is created.
-			if _, err := tx.exec(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?1
-				WHERE session_id = ?2 AND kind = 'tool' AND tool = ?3 AND device_id = ?4 AND match_key = ?5 AND state = 'pending'
-					AND expires_at <= ?1`, f.Now, f.SessionID, a.Tool, a.DeviceID, a.MatchKey); err != nil {
-				return err
-			}
 			old, err = scanApproval(tx.q.QueryRow(ctx, `SELECT `+approvalCols+` FROM session_approvals
 				WHERE session_id = ? AND kind = 'tool' AND tool = ? AND device_id = ? AND match_key = ? AND state = 'pending'`,
 				f.SessionID, a.Tool, a.DeviceID, a.MatchKey))
@@ -191,7 +199,7 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 		}
 		if n >= store.MaxPendingApprovals {
 			// Preserve pending questions even if they occupy the entire queue.
-			oldest, err := scanApproval(tx.q.QueryRow(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?
+			oldest, err := scanApproval(tx.q.QueryRow(ctx, `UPDATE session_approvals SET state = 'superseded', resolved_at = ?
 				WHERE approval_id = (SELECT approval_id FROM session_approvals WHERE session_id = ? AND state = 'pending'
 					AND kind = 'tool' ORDER BY created_at, approval_id LIMIT 1) RETURNING `+approvalCols, a.CreatedAt, f.SessionID))
 			if isNotFound(err) {
@@ -200,13 +208,13 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 			if err != nil {
 				return err
 			}
-			out.Expired = &oldest
+			out.Superseded = append(out.Superseded, oldest)
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_approvals (approval_id, session_id, user_id, kind, tool_use_id, agent_id,
-			tool, device_id, match_key, display, reason, input_json, state, created_at, expires_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`, a.ApprovalID, f.SessionID, s.UserID, string(a.Kind), nstr(a.ToolUseID),
+			tool, device_id, match_key, display, reason, input_json, state, created_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`, a.ApprovalID, f.SessionID, s.UserID, string(a.Kind), nstr(a.ToolUseID),
 			nstr(a.AgentID), a.Tool, approvalDevice(a), nstr(a.MatchKey), nstr(a.Display), nstr(a.Reason), nstr(a.InputJSON),
-			a.CreatedAt, nint(a.ExpiresAt)); err != nil {
+			a.CreatedAt); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `UPDATE sessions SET unread = (parent_session_id IS NULL) WHERE session_id = ?`, f.SessionID); err != nil {
@@ -249,9 +257,6 @@ func (o *ops) ResolveApproval(ctx context.Context, r store.ApprovalResolution) (
 		if a.State == store.ApprovalPending {
 			var in store.Input
 			if r.Approve {
-				if !question && r.GrantExpiresAt <= r.At {
-					return invalid("approving needs a grant expiry after the resolution")
-				}
 				in = r.Input
 				in.SessionID, in.ClientMsgID, in.Kind, in.Priority = a.SessionID, approvalMsgPrefix+a.ApprovalID, store.InputApproval, store.InputNormal
 				if question {
@@ -266,10 +271,6 @@ func (o *ops) ResolveApproval(ctx context.Context, r store.ApprovalResolution) (
 			}
 			var state store.ApprovalState
 			switch {
-			case a.Expired(r.At):
-				// Past its expiry, the requester has given up: the sweep
-				// had not run yet.
-				state = store.ApprovalExpired
 			case question && r.Approve:
 				state = store.ApprovalAnswered
 			case question:
@@ -283,16 +284,16 @@ func (o *ops) ResolveApproval(ctx context.Context, r store.ApprovalResolution) (
 				string(state), r.At, r.ApprovalID); err != nil {
 				return err
 			}
-			out.Changed = state != store.ApprovalExpired
+			out.Changed = true
 			if state == store.ApprovalApproved {
 				if _, err := tx.exec(ctx, `INSERT INTO session_grants (grant_id, session_id, tool, device_id, match_key,
-					created_at, expires_at) VALUES (?,?,?,?,?,?,?)`, a.ApprovalID, a.SessionID, a.Tool, a.DeviceID,
-					a.MatchKey, r.At, r.GrantExpiresAt); err != nil {
+					created_at, input_id) VALUES (?,?,?,?,?,?,?)`, a.ApprovalID, a.SessionID, a.Tool, a.DeviceID,
+					a.MatchKey, r.At, in.InputID); err != nil {
 					return err
 				}
 				if _, err := tx.exec(ctx, `DELETE FROM session_grants WHERE grant_id IN (
 					SELECT grant_id FROM session_grants WHERE session_id = ?1 AND consumed_tool_use_id IS NULL
-					ORDER BY expires_at, grant_id
+					ORDER BY created_at, grant_id
 					LIMIT max(0, (SELECT COUNT(*) FROM session_grants WHERE session_id = ?1 AND consumed_tool_use_id IS NULL) - ?2))`,
 					a.SessionID, store.MaxSessionGrants); err != nil {
 					return err
@@ -392,7 +393,7 @@ type approvalRow struct{ store.Approval }
 
 func (r approvalRow) Size() int64 { return store.ApprovalSize(r.Approval) }
 
-func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey, toolUseID string) (bool, error) {
+func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey, toolUseID string, turnNo int64) (bool, error) {
 	if err := k.Check(); err != nil {
 		return false, err
 	}
@@ -415,9 +416,9 @@ func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey,
 		// same answer while that grant would still be valid.
 		var g store.Grant
 		g, err = scanGrant(tx.q.QueryRow(ctx, `SELECT `+grantCols+` FROM session_grants
-			WHERE session_id = ? AND consumed_tool_use_id = ?`, f.SessionID, toolUseID))
+			WHERE session_id = ? AND consumed_tool_use_id = ? AND turn_no = ?`, f.SessionID, toolUseID, turnNo))
 		if err == nil {
-			ok = g.Key == k && g.ExpiresAt > f.Now
+			ok = g.Key == k
 			return nil
 		}
 		if !isNotFound(err) {
@@ -425,8 +426,8 @@ func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey,
 		}
 		n, err := tx.exec(ctx, `UPDATE session_grants SET consumed_tool_use_id = ?, consumed_at = ? WHERE grant_id = (
 			SELECT grant_id FROM session_grants WHERE session_id = ? AND tool = ? AND device_id = ? AND match_key = ?
-				AND consumed_tool_use_id IS NULL AND expires_at > ? ORDER BY expires_at, grant_id LIMIT 1)`,
-			toolUseID, f.Now, f.SessionID, k.Tool, k.DeviceID, k.MatchKey, f.Now)
+				AND consumed_tool_use_id IS NULL AND turn_no = ? ORDER BY created_at, grant_id LIMIT 1)`,
+			toolUseID, f.Now, f.SessionID, k.Tool, k.DeviceID, k.MatchKey, turnNo)
 		if err != nil {
 			return err
 		}
@@ -434,58 +435,12 @@ func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey,
 		if !ok {
 			return nil
 		}
-		// Consumed grants are kept for replay only: the oldest consumption
-		// goes past the cap, expired ones (which can no longer replay true)
-		// before live ones.
 		_, err = tx.exec(ctx, `DELETE FROM session_grants WHERE grant_id IN (
 			SELECT grant_id FROM session_grants WHERE session_id = ?1 AND consumed_tool_use_id IS NOT NULL
-			ORDER BY expires_at > ?3, consumed_at, grant_id
+			ORDER BY consumed_at, grant_id
 			LIMIT max(0, (SELECT COUNT(*) FROM session_grants WHERE session_id = ?1 AND consumed_tool_use_id IS NOT NULL) - ?2))`,
-			f.SessionID, store.MaxSessionGrants, f.Now)
+			f.SessionID, store.MaxSessionGrants)
 		return err
 	})
 	return ok, err
-}
-
-func (o *ops) ExpireApprovals(ctx context.Context, now int64, limit int) ([]store.Approval, error) {
-	if err := store.CheckLimit(limit); err != nil {
-		return nil, err
-	}
-	if now == 0 {
-		return nil, invalid("ExpireApprovals needs a time")
-	}
-	var out []store.Approval
-	err := o.unit(ctx, func(tx *ops) error {
-		rows, err := tx.q.QueryContext(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?1
-			WHERE approval_id IN (SELECT approval_id FROM session_approvals WHERE state = 'pending' AND expires_at <= ?1
-				ORDER BY expires_at, approval_id LIMIT ?2) RETURNING `+approvalCols, now, limit)
-		if err != nil {
-			return mapErr(err)
-		}
-		if out, err = collect(rows, scanApproval); err != nil {
-			return err
-		}
-		seen := map[string]bool{}
-		for _, a := range out {
-			if !seen[a.SessionID] {
-				seen[a.SessionID] = true
-				if err := tx.trimResolved(ctx, a.SessionID); err != nil {
-					return err
-				}
-			}
-		}
-		_, err = tx.exec(ctx, `DELETE FROM session_grants WHERE expires_at <= ?`, now)
-		return err
-	})
-	// RETURNING order is unspecified.
-	slices.SortFunc(out, func(a, b store.Approval) int {
-		if a.ExpiresAt != b.ExpiresAt {
-			if a.ExpiresAt < b.ExpiresAt {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.ApprovalID, b.ApprovalID)
-	})
-	return out, err
 }

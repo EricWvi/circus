@@ -280,12 +280,12 @@ func TestApprovals(t *testing.T) {
 	_, sess := sessionSetup(t, h, super)
 	id := sess.SessionId
 	fence := h.lease(t, id)
-	h.requestApproval(t, fence, "ap1", 600_000)
-	h.requestApproval(t, fence, "ap2", 600_000)
-	h.requestApproval(t, fence, "ap3", 10)
-	h.clock.Add(10) // ap3 has expired, unswept
+	h.requestApproval(t, fence, "ap1")
+	h.requestApproval(t, fence, "ap2")
+	h.requestApproval(t, fence, "ap3")
+	h.clock.Add(10)
 	list, err := super.sessions.ListApprovals(ctx, connect.NewRequest(&circusv1.ListApprovalsRequest{SessionId: id}))
-	if err != nil || len(list.Msg.Approvals) != 2 {
+	if err != nil || len(list.Msg.Approvals) != 3 {
 		t.Fatalf("list = %v, %v", list, err)
 	}
 	a := list.Msg.Approvals[0]
@@ -325,20 +325,23 @@ func TestApprovals(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.checkArchiveTimes(t, id, 0, deniedAt)
-	// An approval that expired before the resolution: no effect, and the
-	// client is told so; the expiry is still recorded, once.
-	archivedAt = archive()
-	wantCode(t, resolve("ap3", true), connect.CodeFailedPrecondition)
-	wantCode(t, resolve("ap3", false), connect.CodeFailedPrecondition)
-	h.checkArchiveTimes(t, id, archivedAt, deniedAt)
-	wantCalls(t, "deny and expired wakes", h.waker.take())
+	archive()
+	lateAt := h.clock.Add(1)
+	if err := resolve("ap3", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolve("ap3", true); err != nil {
+		t.Fatal(err)
+	}
+	h.checkArchiveTimes(t, id, 0, lateAt)
+	wantCalls(t, "deny wakes", h.waker.take())
 	var states []string
 	for _, e := range h.events(t, id) {
 		if e.Kind == "APPROVAL_RESOLVED" {
 			states = append(states, string(e.Payload))
 		}
 	}
-	wantCalls(t, "resolution events", states, `{"approval_id":"ap1","state":"approved"}`, `{"approval_id":"ap2","state":"denied"}`, `{"approval_id":"ap3","state":"expired"}`)
+	wantCalls(t, "resolution events", states, `{"approval_id":"ap1","state":"approved"}`, `{"approval_id":"ap2","state":"denied"}`, `{"approval_id":"ap3","state":"denied"}`)
 	// The approval input waits for the worker.
 	inputs, err := h.st.TakeInputs(ctx, store.Fence{SessionID: id, Epoch: fence.Epoch, WorkerID: "w1", BootID: "boot", ConnID: "conn", Now: h.clock.Load()})
 	if err != nil || len(inputs) != 1 || inputs[0].Kind != store.InputApproval || !strings.Contains(inputs[0].Text, "rm -rf build") {
@@ -349,7 +352,7 @@ func TestApprovals(t *testing.T) {
 		t.Fatalf("list after = %v, %v", list, err)
 	}
 	// A read-only session refuses resolutions.
-	h.requestApproval(t, fence, "ap4", 600_000)
+	h.requestApproval(t, fence, "ap4")
 	h.makeReadOnly(t, id)
 	wantCode(t, resolve("ap4", true), connect.CodeFailedPrecondition)
 	wantCode(t, resolve("nope", true), connect.CodeNotFound)

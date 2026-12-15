@@ -418,12 +418,13 @@ export function EventItem({
       )
     case "tool_call": {
       const approval = event.approval
-      if (event.status === "awaiting_approval" && approval) {
+      // Waiting for the user or decided, an approval stays its card.
+      if (approval) {
         return (
           <ApprovalCard
             event={event}
             deviceName={deviceName}
-            disabledReason={approvalDisabledReason(approval)}
+            disabledReason={approval.decision ? null : approvalDisabledReason(approval)}
             onDecide={(d) => onDecide(approval.approvalId, d === "approved")}
           />
         )

@@ -151,16 +151,14 @@ const MaxSessionBatch = 1000
 //     MaxSessionJobs (ErrLimit), ended and persisted ones purged by
 //     PurgeSessionJobs; session_bgtasks ≤ MaxSessionBgTasks (ErrLimit).
 //   - session_approvals: pending ≤ MaxPendingApprovals per session, the
-//     oldest pending tool approval expiring to make room. At most one
+//     oldest pending tool approval superseded to make room. At most one
 //     synchronous question may be pending. Each pending question adds
 //     up to MaxQuestionInputBytes until resolved. Resolved approvals
 //     keep the newest KeptResolvedApprovals. With about 2.6 KiB of other
 //     fields per approval, a session's approvals stay under about 1.3 MiB.
 //     session_grants: unconsumed ones ≤
-//     MaxSessionGrants per session, the one expiring first dropped to make
-//     room; consumed ones (kept until they expire, for the replay of
-//     ConsumeGrant) ≤ MaxSessionGrants, the oldest consumption dropped. A
-//     grant row is at most about 0.7 KiB, so 64 rows stay under 45 KiB.
+//     MaxSessionGrants per session, oldest dropped first. Consumed rows
+//     replay only through the end of their turn (same cap).
 //   - calls: a session's calls not in a terminal state ≤ the maxActive of
 //     AdmitSessionCall (DefaultMaxActiveSessionCalls), ErrTooManyCalls;
 //     calls owing a notice ≤ MaxOwedCalls (ErrLimit). A session's calls
@@ -261,8 +259,7 @@ type SessionOps interface {
 	// through the project. now has the same semantics as in GetSession.
 	GetSessionByClientRequestID(ctx context.Context, projectID, clientRequestID string, now int64) (Session, error)
 	// GetSession returns the session, or ErrNotFound. now is required, in
-	// Unix milliseconds; pending approvals count only when ExpiresAt > now,
-	// even before the expiry sweep runs, as with other expiry reads.
+	// Unix milliseconds for lease and cache reads.
 	GetSession(ctx context.Context, sessionID string, now int64) (Session, error)
 	// GetSessions returns the visible sessions among sessionIDs in unspecified
 	// order. Missing and deleting sessions are omitted, and duplicates appear
@@ -296,7 +293,7 @@ type SessionOps interface {
 	// Reading advances ReadSeq to LastEventSeq. Marking a read session
 	// unread sets ReadSeq just before its last TURN_STARTED event, or 0.
 	SetSessionsRead(ctx context.Context, webUserID string, sessionIDs []string, read bool) error
-	// MarkSessionDeleting hides the session and expires its pending questions.
+	// MarkSessionDeleting hides the session and expires all pending requests.
 	MarkSessionDeleting(ctx context.Context, sessionID string, at int64) error
 	// ListDeletingSessions pages the deletion queue by ascending session ID.
 	ListDeletingSessions(ctx context.Context, after string, now int64, limit int) ([]Session, error)
@@ -442,7 +439,7 @@ type SessionOps interface {
 	// Repeated set, on any connection. Once another epoch is acquired the
 	// resend is fenced.
 	ReleaseLease(ctx context.Context, f Fence) (LeaseLoss, error)
-	// ReleaseCodexThreadLost releases the fenced lease, expires pending questions
+	// ReleaseCodexThreadLost releases the fenced lease, expires pending requests
 	// and makes the session read-only, recording both kinds of events.
 	ReleaseCodexThreadLost(ctx context.Context, f Fence) (LeaseLoss, error)
 	// ExtendLeasesAfterRestart extends at most limit (1..MaxPageSize) held
@@ -492,9 +489,7 @@ type SessionOps interface {
 	// LastActivityAt and session id). A session is idle when its state is
 	// SessionIdle and it has no input taken or pending (a deferred note
 	// pending does not count: it waits for the next input, and stays
-	// pending across a release), no tool approval
-	// pending and unexpired at now (a pending question does not count: its
-	// answers are an input, which queues the session again), no job whose notice is owed (ended and
+	// pending across a release), no job whose notice is owed (ended and
 	// not handed) or handed and not yet persisted, no background task
 	// recorded at the lease's epoch, and no merge or discard its ledger
 	// snapshot still has to apply (a ready snapshot with Pending work that
@@ -551,7 +546,7 @@ type SessionOps interface {
 	// skipped. Inserted entries get the next seqs of the subpath. Bounds,
 	// on each entry to insert and the session total. Reaching the session
 	// cap, or exceeding the entry cap, refuses the whole batch and commits
-	// the read-only state and pending question expiry. The result reports
+	// the read-only state and pending approval expiry. The result reports
 	// Full with a FullReason matching ErrTranscriptFull. A batch with
 	// multiple entries is also subject to MaxTranscriptBatchBytes and a
 	// new subpath to MaxTranscriptSubpaths. Deleting sessions acknowledge
@@ -712,7 +707,7 @@ type SessionOps interface {
 	// (RecordsSize) over r.MaxBytes (1..MaxTranscriptPageBytes), but with
 	// at least one row when one exists. Next is the cursor of the next
 	// page, nil when the page holds the rest. Jobs carry the state of the
-	// matching jobs row; grants are the unexpired ones at f.Now.
+	// matching jobs row; grants are the unused ones including queued retries.
 	GetSessionRecords(ctx context.Context, f Fence, r RecordsRequest) (SessionRecords, error)
 	// PurgeSessionJobs deletes at most limit (1..MaxPageSize) session jobs
 	// whose job has ended, whose notification is persisted, and whose
@@ -756,31 +751,27 @@ type SessionOps interface {
 	// Approvals and grants.
 
 	// RequestApproval records a pending approval, fenced. Dedup: a pending
-	// tool approval with the same (tool, device, match key) that has not
-	// expired at f.Now (one that has is set to expired first, as
-	// ExpireApprovals would), or a question
+	// tool approval with the same (tool, device, match key) or a question
 	// with the same tool use id in any state, is returned with Created
 	// false. A synchronous question supersedes only a synchronous question in
 	// the same transaction (returned as Superseded). ErrReadOnly on a
 	// read-only session, ErrBroken on a broken one. With MaxPendingApprovals
 	// pending already (questions included), the oldest pending tool
-	// approval is set to expired in the same transaction and returned as
-	// Expired. If only questions remain and no slot can be freed, return
+	// approval is superseded in the same transaction and returned as
+	// Superseded. If only questions remain and no slot can be freed, return
 	// ErrLimit. Resolved approvals past the newest KeptResolvedApprovals are
 	// deleted.
 	RequestApproval(ctx context.Context, f Fence, a Approval) (ApprovalRequested, error)
 	// ResolveApproval approves or denies a pending approval at r.At.
 	// Approving a tool approval, in one transaction: the approval becomes
-	// approved, a grant with the approval's key and r.GrantExpiresAt is
-	// written (the grant expiring first is dropped past MaxSessionGrants),
+	// approved, a grant keyed to the retry input is
+	// written (the oldest grant is dropped past MaxSessionGrants),
 	// and r.Input is submitted as kind approval under client message id
 	// "approval:<approval id>" with SubmitInput's checks and state change.
 	// Denying: the approval becomes denied. Approving a question (the
 	// caller validated the answers r.Input carries) makes it answered and
 	// submits r.Input as kind answer under the same client message id,
-	// without a grant; denying makes it dismissed. A pending approval whose
-	// ExpiresAt ≤ r.At is set to expired instead and returned with Changed
-	// false. An approval no longer pending is returned unchanged with
+	// without a grant; denying makes it dismissed. An approval no longer pending is returned unchanged with
 	// Changed false, whatever r asks. ErrReadOnly on a read-only session,
 	// ErrLimit when the input queue is full; neither writes anything.
 	// ErrNotFound if absent.
@@ -791,22 +782,10 @@ type SessionOps interface {
 	// (CreatedAt, ApprovalID), stopping before the one that would bring the
 	// page's size (ApprovalSize) over f.MaxBytes, but with at least one.
 	ListApprovals(ctx context.Context, f ApprovalFilter) ([]Approval, error)
-	// ConsumeGrant consumes, for the tool call toolUseID, one unconsumed
-	// grant of the session matching k that has not expired at f.Now, the
-	// one expiring first, and returns true; false when there is none.
-	// Replay: when toolUseID already consumed a grant of the session, the
-	// answer is true if that grant's key is k and it has not expired at
-	// f.Now, false otherwise, and nothing more is consumed. Replay records
-	// are kept for MaxSessionGrants consumptions, expired ones dropped
-	// first; a resend of a call older than that within the grant lifetime
-	// (33 approvals of one session in its 10 minutes) may consume another
-	// matching grant. Fenced.
+	// ConsumeGrant consumes the oldest matching grant bound by STARTED
+	// to turnNo. A replay with the same toolUseID and key succeeds only
+	// in that turn. Unpersisted retries keep unused grants. Fenced.
 	// ErrReadOnly on a read-only session, ErrDeleting on a deleting one, ErrBroken on a broken one. Of
 	// concurrent consumers of one grant exactly one gets it.
-	ConsumeGrant(ctx context.Context, f Fence, k GrantKey, toolUseID string) (bool, error)
-	// ExpireApprovals sets at most limit (1..MaxPageSize) pending
-	// approvals with ExpiresAt ≤ now to expired, earliest first, and
-	// returns them; it also deletes every grant, consumed or not, with
-	// ExpiresAt ≤ now (at most 2 × MaxSessionGrants per session).
-	ExpireApprovals(ctx context.Context, now int64, limit int) ([]Approval, error)
+	ConsumeGrant(ctx context.Context, f Fence, k GrantKey, toolUseID string, turnNo int64) (bool, error)
 }

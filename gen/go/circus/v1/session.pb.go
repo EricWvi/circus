@@ -696,15 +696,16 @@ const (
 	SessionEvent_KIND_RESULT            SessionEvent_Kind = 5
 	SessionEvent_KIND_PERMISSION_DENIED SessionEvent_Kind = 6
 	// Recorded by the control plane only, in the RequestApproval
-	// transaction that creates the approval (a deduplicated request records
-	// nothing): {"approval_id","kind":"tool"|"question","tool","device",
+	// transaction that creates the approval: {"approval_id","kind":"tool"|"question","tool","device",
 	// "tool_use_id","display","reason"}, plus "input_json" for a question
 	// (in the session's agent kind's shape, see SessionApproval.input_json).
-	// It therefore precedes every APPROVAL_RESOLVED of the approval.
+	// codex_item_id names the native item when different from tool_use_id.
+	// A merged tool call has merged=true and the original approval_id.
+	// These events precede APPROVAL_RESOLVED.
 	SessionEvent_KIND_APPROVAL_PENDING SessionEvent_Kind = 7
 	// Recorded by the control plane only, when the user resolves an
-	// approval, when a synchronous question replaces another, and when the
-	// session becoming read-only ends a pending question ("state":"expired").
+	// approval, when a TOOL is displaced ("superseded"), when a synchronous question replaces another, and when the
+	// session becoming read-only or deleting ends a pending request ("state":"expired").
 	SessionEvent_KIND_APPROVAL_RESOLVED SessionEvent_Kind = 8
 	// Control-plane-only durable boundary for a turn ending INTERRUPTED.
 	// payload_json: {"turn_no":"<uint64>","outcome":"interrupted"}.
@@ -1190,7 +1191,7 @@ type Session struct {
 	Title string `protobuf:"bytes,11,opt,name=title,proto3" json:"title,omitempty"`
 	// Maximum timestamp of creation, durable events and accepted user inputs.
 	LastActivityAtUnixMs int64 `protobuf:"varint,12,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
-	// Pending, unexpired tool approvals and synchronous questions only.
+	// Pending tool approvals and synchronous questions only.
 	PendingApprovalCount uint32 `protobuf:"varint,13,opt,name=pending_approval_count,json=pendingApprovalCount,proto3" json:"pending_approval_count,omitempty"`
 	// Pending request_user_input_async approvals. Each request counts once,
 	// regardless of the number of questions. These do not block a running
@@ -2581,7 +2582,8 @@ func (x *UpdateSessionRequest) GetKeepalive() bool {
 // SHA-256 of the matched command or path in 64 lowercase hexadecimal digits,
 // so display is what a user reads (at most 1024 bytes, as reason). Pending
 // requests and unused grants each have a cap of 32 per session; TOOL
-// requests and grants expire after ten minutes.
+// requests never time out. The oldest pending TOOL is superseded to
+// make room. Grants last only through the turn delivering the retry.
 //
 // QUESTION requests merge by tool_use_id and have no timer. Only a new
 // synchronous question (AskUserQuestion or request_user_input) supersedes
@@ -2601,7 +2603,7 @@ type SessionApproval struct {
 	Display         string                 `protobuf:"bytes,8,opt,name=display,proto3" json:"display,omitempty"`
 	Reason          string                 `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	CreatedAtUnixMs int64                  `protobuf:"varint,10,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	// Zero for kinds that do not expire.
+	// Always zero. Pending requests have no deadline.
 	ExpiresAtUnixMs int64        `protobuf:"varint,11,opt,name=expires_at_unix_ms,json=expiresAtUnixMs,proto3" json:"expires_at_unix_ms,omitempty"`
 	Kind            ApprovalKind `protobuf:"varint,12,opt,name=kind,proto3,enum=circus.v1.ApprovalKind" json:"kind,omitempty"`
 	// QUESTION, in the session's agent kind's own shape, at most 32 KiB.

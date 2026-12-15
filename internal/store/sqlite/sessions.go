@@ -59,7 +59,7 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 		AND c.session_id <> '' AND c.state = 'open' AND c.merge_commit <> ''))`
 
 const pendingApprovals = `SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
-	AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)`
+	AND a.state = 'pending'`
 
 const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQuestionTool + `')`
 
@@ -572,10 +572,7 @@ func (o *ops) MarkSessionDeleting(ctx context.Context, sessionID string, at int6
 			AND holder_worker_id IS NOT NULL`, at+store.DeletingLeaseGraceMs, sessionID); err != nil {
 			return err
 		}
-		_, err = tx.exec(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?1, input_json = NULL
-			WHERE kind = 'question' AND state = 'pending' AND session_id IN
-			(SELECT session_id FROM sessions WHERE session_id = ?2 OR parent_session_id = ?2)`, at, sessionID)
-		return err
+		return tx.endDeletingApprovals(ctx, "session_id = ?1 OR parent_session_id = ?1", sessionID, at)
 	})
 }
 
@@ -1371,7 +1368,7 @@ func (o *ops) releaseLease(ctx context.Context, f store.Fence, threadLost bool) 
 			if n == 0 {
 				return invalid("thread-lost release requires a stored Codex thread id")
 			}
-			if err := tx.endQuestions(ctx, f.SessionID, f.Now); err != nil {
+			if err := tx.endApprovals(ctx, f.SessionID, f.Now); err != nil {
 				return err
 			}
 		}
@@ -1674,7 +1671,6 @@ func (o *ops) listIdleLeases(ctx context.Context, column, id string, now int64, 
 		WHERE `+column+` = ?1 AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?2 AND l.keepalive_only = 0 AND s.state = 'idle'
 		AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = l.session_id
 			AND (i.state = 'taken' OR (i.state = 'pending' AND `+startsTurn+`)))
-		AND NOT EXISTS (SELECT 1 FROM session_approvals a WHERE a.session_id = l.session_id AND a.state = 'pending' AND a.kind = 'tool' AND a.expires_at > ?2)
 		AND NOT EXISTS (SELECT 1 FROM session_jobs sj WHERE sj.session_id = l.session_id AND (sj.notice = 'handed'
 			OR (sj.notice = 'no' AND EXISTS (SELECT 1 FROM jobs j WHERE j.device_id = sj.device_id AND j.boot_id = sj.boot_id
 				AND j.job_id = sj.job_id AND j.state <> 'running' AND j.user_id = s.user_id))))

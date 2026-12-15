@@ -43,7 +43,7 @@ func worstState(withCalls bool) *circusv1.SessionState {
 		s.Calls = worstCalls()
 	}
 	for range 32 {
-		s.Grants = append(s.Grants, &circusv1.SessionState_Grant{Tool: capped(toolCap), Device: capped(idCap), MatchKey: capped(sha256HexBytes), ExpiresAtUnixMs: -1})
+		s.Grants = append(s.Grants, &circusv1.SessionState_Grant{Tool: capped(toolCap), Device: capped(idCap), MatchKey: capped(sha256HexBytes), InputId: capped(idCap)})
 	}
 	return s
 }

@@ -126,6 +126,7 @@ const permissionModes = new Set<PermissionMode>(["default", "acceptEdits", "bypa
 
 /** An input pushed to the SDK, until a turn takes it. */
 interface Delivery {
+  approval?: boolean;
   inputId: string;
   notes: Note[];
   events: Array<{ kind: Kind; payload: object }>;
@@ -148,6 +149,7 @@ interface Delivery {
 }
 
 interface Turn extends ReportedTurn {
+  joiningApproval?: Promise<void>;
   lostTasks: string[];
   /** Tasks whose notice, owed by the CLI while idle, this turn delivers: their records end when it is persisted. */
   endedTasks: string[];
@@ -322,10 +324,8 @@ export class SessionRunner {
   #closeAfterAuth = false;
   #toolUses = new ToolUses();
   #handledDenials = new Set<string>();
-  #grants = new Map<string, true>();
-  /** Uploads need both the displayed request we made and a fresh grant on an approval input. */
-  #uploadRequests = new Map<string, { display: string; expires: number; granted: boolean; confirmed: boolean }>();
-  #seenUploadGrants = new Map<string, bigint>();
+  // Hints only. Multiple retry inputs can have the same key.
+  #grants = new Map<string, number>();
   /**
    * Tool uses a grant allowed. An ask rule still sends such a call to
    * canUseTool after the hook allowed it; canUseTool then allows it too.
@@ -761,8 +761,7 @@ export class SessionRunner {
     this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
     for (const grant of state?.grants ?? []) {
       if (grant.device !== this.#device) continue;
-      if (grant.tool === UPLOAD_TOOL) this.#observeUploadGrant(grant.matchKey, grant.expiresAtUnixMs, false);
-      else this.#rememberGrant(grant.tool, grant.matchKey);
+      if (grant.tool !== UPLOAD_TOOL) this.#rememberGrant(grant.tool, grant.matchKey);
     }
     if (config.local && recovery?.calls.length) {
       this.#log.error("recovery lists device calls for a local session; ignoring them", {
@@ -1344,7 +1343,15 @@ export class SessionRunner {
       // which starts again for recorded notes still waiting.
       if (uuid && message.state === "cancelled" && this.#announced.delete(uuid) && !this.#silent.has(uuid) &&
         !this.#turn && this.#nextTurn.some((d) => d.recorded)) this.#boundSilent();
-      if (message.state === "started" && uuid) this.#attribute(uuid);
+      if (message.state === "started" && uuid) {
+        const turn = this.#turn;
+        if (turn && this.#deliveries.get(uuid)?.approval) {
+          turn.joiningApproval = this.#turns.joinApproval(turn, uuid);
+          await turn.joiningApproval;
+          turn.joiningApproval = undefined;
+        }
+        this.#attribute(uuid);
+      }
       return;
     }
     if (this.#quiet) {
@@ -1614,6 +1621,7 @@ export class SessionRunner {
     this.#core.turnStarted();
     let moreInputs = false;
     await this.#turns.start(turn, {
+      approvalInputIds: this.#nextTurn.filter((d) => d.approval).map((d) => d.inputId),
       // Initial input already passed TakeInputs. A later or autonomous turn
       // can arrive with an open query, after the user's transcript filled.
       beforeReport: turn.localSeq > 1n || origin !== "input" ? async () => {
@@ -1689,6 +1697,7 @@ export class SessionRunner {
   async #reportEnded(turn: Turn, outcome: TurnOutcome, result?: Record<string, unknown>): Promise<void> {
     const marks = this.#marks(turn, result !== undefined);
     this.#turn = undefined;
+    this.#granted.clear();
     this.#settling = true;
     try {
       await this.#cache.endTurn();
@@ -2048,7 +2057,7 @@ export class SessionRunner {
     if (this.#core.ending || this.#repair) return;
     await this.#cancelKeepalives();
     if (this.#core.ending) return;
-    if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#refreshGrants();
+    if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#refreshGrants(inputs);
     // The next input replaces a query whose login failed (its background tasks are told lost).
     await this.#replaceAfterAuth(false);
     if (this.#core.ending) return;
@@ -2209,7 +2218,8 @@ export class SessionRunner {
     };
     this.#inputs.pushed(input.inputId);
     if (silent) this.#silent.add(input.inputId);
-    this.#deliveries.set(input.inputId, { inputId: input.inputId, notes, events, pushedAtSeq: this.#turns.localSeq, message });
+    this.#deliveries.set(input.inputId, { inputId: input.inputId, notes, events, pushedAtSeq: this.#turns.localSeq, message,
+      approval: input.kind === InputKind.APPROVAL });
     // A NOW input aborts the turn running at its delivery, not its replacement.
     if (now && this.#turn) {
       this.#turn.userAbort = true;
@@ -2246,11 +2256,8 @@ export class SessionRunner {
   // ---- Approvals ----
 
   #rememberGrant(tool: string, matchKey: string): void {
-    if (tool === UPLOAD_TOOL) return;
     const key = `${tool}\n${matchKey}`;
-    this.#grants.delete(key);
-    this.#grants.set(key, true);
-    if (this.#grants.size > MAX_TRACKED) this.#grants.delete(this.#grants.keys().next().value!);
+    this.#grants.set(key, (this.#grants.get(key) ?? 0) + 1);
   }
 
   #trackDenial(toolUseId: string): void {
@@ -2258,11 +2265,13 @@ export class SessionRunner {
     if (this.#handledDenials.size > MAX_TRACKED) this.#handledDenials.delete(this.#handledDenials.values().next().value!);
   }
 
-  async #refreshGrants(): Promise<void> {
+  async #refreshGrants(inputs: SessionReply_Inputs_Input[]): Promise<void> {
     if (this.#broken) return;
-    for (const grant of await this.#approvalRpc.readGrants()) {
-      if (grant.tool === UPLOAD_TOOL) this.#observeUploadGrant(grant.matchKey, grant.expiresAtUnixMs, true);
-      else this.#rememberGrant(grant.tool, grant.matchKey);
+    const grants = await this.#approvalRpc.readGrants();
+    this.#grants.clear();
+    for (const grant of grants) {
+      if (grant.tool === UPLOAD_TOOL && !this.#inputs.has(grant.inputId) && !inputs.some((input) => input.inputId === grant.inputId)) continue;
+      this.#rememberGrant(grant.tool, grant.matchKey);
     }
   }
 
@@ -2343,15 +2352,17 @@ export class SessionRunner {
     // rewritten the input since).
     const approval = subject.tool === UPLOAD_TOOL ? `${key}\n${subject.display}` : key;
     if (this.#granted.has(toolUseId)) return this.#granted.get(toolUseId) === approval;
-    const pending = this.#uploadRequests.get(subject.matchKey);
-    const eligible = subject.tool === UPLOAD_TOOL
-      ? pending?.granted && pending.confirmed && pending.expires > Date.now() && pending.display === subject.display
-      : this.#grants.has(key);
-    if (this.#broken || !eligible || signal.aborted) return false;
+    const turn = this.#turn;
+    if (!turn || this.#broken || !this.#grants.has(key) || signal.aborted) return false;
     try {
-      const reply = await this.#approvalRpc.consumeGrant(subject, toolUseId);
-      if (!reply.allowed || signal.aborted) return false;
-      if (subject.tool === UPLOAD_TOOL) this.#uploadRequests.delete(subject.matchKey);
+      // SDK callbacks run concurrently with the message stream.
+      await turn.started;
+      while (turn.joiningApproval) await turn.joiningApproval;
+      if (this.#turn !== turn || this.#broken || signal.aborted) return false;
+      const reply = await this.#approvalRpc.consumeGrant(subject, toolUseId, turn.turnNo);
+      if (!reply.allowed || signal.aborted || this.#turn !== turn) return false;
+      const remaining = (this.#grants.get(key) ?? 0) - 1;
+      if (remaining > 0) this.#grants.set(key, remaining);
       else this.#grants.delete(key);
       this.#granted.set(toolUseId, approval);
       if (this.#granted.size > MAX_TRACKED) this.#granted.delete(this.#granted.keys().next().value!);
@@ -2462,24 +2473,13 @@ export class SessionRunner {
     }
   }
 
-  #observeUploadGrant(matchKey: string, expires: bigint, approvalInput: boolean) {
-    const fresh = expires > (this.#seenUploadGrants.get(matchKey) ?? 0n);
-    if (!fresh) return;
-    this.#seenUploadGrants.set(matchKey, expires);
-    if (this.#seenUploadGrants.size > MAX_TRACKED) this.#seenUploadGrants.delete(this.#seenUploadGrants.keys().next().value!);
-    const pending = this.#uploadRequests.get(matchKey);
-    if (approvalInput && pending && pending.expires > Date.now()) {
-      pending.granted = true;
-      pending.expires = Number(expires);
-    }
-  }
-
   async #authorizeUpload(library: LibraryTools, published: PublishedToolUses, input: unknown, toolUseId: string, agentId: string,
     signal: AbortSignal): Promise<{ behavior: "allow" | "deny"; message: string }> {
     const deny = (message: string) => ({ behavior: "deny" as const, message });
     if (this.#core.isAgent) return deny("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
     if (this.#core.ending || library.signal.aborted) return deny(denials.ending);
     signal = library.callSignal(signal);
+    const turn = this.#turn;
     let plan;
     try {
       signal.throwIfAborted();
@@ -2487,6 +2487,7 @@ export class SessionRunner {
     } catch (error) {
       return deny(errorText(error));
     }
+    if (turn !== this.#turn) return deny(denials.ending);
     const subject = uploadSubject(plan);
     const approval = `${subject.tool}\n${subject.matchKey}\n${subject.display}`;
     if (this.#core.ending || library.signal.aborted) return deny(denials.ending);
@@ -2507,15 +2508,7 @@ export class SessionRunner {
     try {
       const waited = agentId ? "published" : await published.wait(toolUseId, signal);
       if (waited === "cancelled" || signal.aborted || library.signal.aborted || this.#core.ending) return deny(denials.toolFailed);
-      const previous = this.#uploadRequests.get(subject.matchKey);
-      const pending = previous && previous.expires > Date.now() ? previous :
-        { display: subject.display, expires: Date.now() + 10 * 60_000, granted: false, confirmed: false };
-      this.#uploadRequests.set(subject.matchKey, pending);
-      if (this.#uploadRequests.size > MAX_TRACKED) this.#uploadRequests.delete(this.#uploadRequests.keys().next().value!);
       const asked = await this.#requestApproval(toolUseId, UPLOAD_TOOL, "Library uploads require one-time user approval.", agentId, subject);
-      if (!asked && pending !== previous && this.#uploadRequests.get(subject.matchKey) === pending) {
-        this.#uploadRequests.delete(subject.matchKey);
-      }
       return deny(asked ? `Upload denied pending user approval. ${denials.toolSent}` : denials.toolFailed);
     } catch (error) {
       this.#core.fatal(error);
@@ -2535,15 +2528,11 @@ export class SessionRunner {
     }
     const why = approvalReason(reason);
     try {
-      const reply = await this.#approvalRpc.requestApproval({
+      await this.#approvalRpc.requestApproval({
         toolUseId, agentId: agentId ?? use?.agentId ?? "", tool: subject.tool, device: this.#device,
         matchKey: subject.matchKey, display: subject.display, reason: why,
         ...(prepared ? { kind: ApprovalKind.TOOL } : {}),
       });
-      if (prepared && !reply.deduplicated) {
-        const request = this.#uploadRequests.get(subject.matchKey);
-        if (request && request.display === subject.display) request.confirmed = true;
-      }
       return true;
     } catch (error) {
       if (error instanceof BrokenError) {

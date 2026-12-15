@@ -41,7 +41,7 @@ describe("budgets, bounds and restarts", () => {
   test("ConsumeGrant in the hook gives up within its budget", async () => {
     const command = "rm -rf /tmp/x";
     const matchKey = createHash("sha256").update(command).digest("hex");
-    const h = new Harness([[{ t: "push", i: 0 }, { t: "hook", input: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "toolu_1" } }]], {
+    const h = new Harness([[{ t: "push", i: 0 }, started(0), init(), { t: "hook", input: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "toolu_1" } }]], {
       deps: { grantBudgetMs: 100 },
       lease: (lease) => { lease.state!.grants = [{ tool: "Bash", device: "box", matchKey } as never]; },
     });
@@ -52,7 +52,7 @@ describe("budgets, bounds and restarts", () => {
     await h.start();
     await waitFor(() => h.query?.hookResults.length === 1, "hook answered", 3_000);
     expect(h.query.hookResults[0]).toEqual({});
-    h.runner.shutdown();
+    h.runner.release();
     await h.done;
   });
 

@@ -198,20 +198,20 @@ Interrupt 产生 `error_during_execution`。NOW 产生 `success`，以部分文�
 
 **APPROVAL_PENDING**
 
-仅由控制面记录，位于创建该审批的 RequestApproval 事务中（去重的请求不记录任何内容），因此
+仅由控制面记录，位于创建或合并审批的 RequestApproval 事务中，因此
 它先于同一审批的每个 `APPROVAL_RESOLVED`，并且在 worker 于请求之后死亡时绝不会丢失。worker
 不发布它。
 
 它相对于调用自身事件的位置是尽力而为的。worker 在请求审批之前发布它所持有的该调用内容，
 因此卡片通常跟随带其 `tool_use` 的 `ASSISTANT` 事件；但 CLI 独立于消息流调用
-`canUseTool`，当 worker 的消息循环滞后时（背压、更早消息的 RPC），卡片可能先到。客户端按
-`tool_use_id` 键控卡片，并接受两种顺序。
+`canUseTool`，当 worker 的消息循环滞后时（背压、更早消息的 RPC），卡片可能先到。客户端接受两种顺序，
+优先使用 `codex_item_id` 关联原生条目，缺省时使用 `tool_use_id`。两者不同时，
+Codex 保留 approvalId 作为消费授权的工具调用 ID。
 
-合并进同一 (tool, device, match_key) 的待处理审批的 TOOL 请求不会记录新的
-`APPROVAL_PENDING`：当第一个审批待处理时，同一命令的后续调用被拒绝（在同一消息或后续轮次
-中）时没有自己的卡片，只有其错误结果（"sent to the user for approval"）；较早卡片的审批
-覆盖它（一个 grant，一次重试）。已超过过期时间的待处理审批不会合并：请求会使其过期，并创建
-一个带自己卡片的新审批。
+相同 (tool, device, match_key) 的新 TOOL 调用会合并到待处理审批，并记录
+`APPROVAL_PENDING`，带有 `merged: true`、原审批的 `approval_id` 和新调用的 ID。
+客户端在原卡片上显示合并提示，隐藏拒绝文本。所有调用共用一个名额、一次决定和一次重试。
+重发原调用或同一问题不增加事件。待处理请求没有时限。
 
 | 字段 | 类型与含义 |
 | --- | --- |
@@ -235,6 +235,14 @@ Interrupt 产生 `error_during_execution`。NOW 产生 `success`，以部分文�
 在一次权限拒绝之后，worker 会浮现该拒绝并请求审批。当前轮次可以在审批待处理期间完成。
 被批准的输入会加入活动轮次，或在空闲时启动一个。它要求模型以新的工具使用 ID 重试。只有当
 ConsumeGrant 返回 `allowed` 时，worker 才允许该重试。
+
+Claude、Codex 和资料库上传都用 `SessionState.Grant.input_id` 标识普通优先级的重试输入。
+读取授权和 TakeInputs 都不会激活授权。ReportTurn STARTED 用 `approval_input_ids` 报告
+本轮投递的重试 ID（最多 32 个）。Claude 在中途收到重试时用相同的 local_seq 再报 STARTED。
+Codex 把重试留到下一轮。ConsumeGrant 携带分配的 `turn_no`。轮次结束时（包括 STOPPED、失败、隐式中断和租约丢失），
+删除重放记录和输入已持久化的授权。对尚未持久化的重试，解除未使用授权与轮次的绑定，
+授权随输入排队，换 worker 也不受时间限制。恢复时若记录里已有该输入，则清除其授权。
+只读或删除会在同一事务中撤销全部授权，并将所有待处理请求标为 `expired`。
 
 worker 注册 `canUseTool`，并禁止 `EnterPlanMode` 和 `ExitPlanMode`（并拒绝权限模式
 `plan`）。权限模式或某条 ask 规则要询问的调用会到达 `canUseTool`，而不是产生
@@ -475,7 +483,7 @@ SessionReply.rejected 代码有 INVALID、NOT_FOUND、STORE_UNAVAILABLE、TRANSC
 READ_ONLY、DELETING、STORAGE_FULL、NOT_OFFERED、提供方拒绝以及 BROKEN（损坏会话上的
 RequestApproval 和 ConsumeGrant）。STORE_UNAVAILABLE 可重试，且意味着没有写入任何内容；
 用相同的幂等键重试。传输层的 request_id 绝不是幂等键，并且会在重连之后改变。待处理审批和
-未使用的授权在每个会话中各自最多 32 条。工具审批和授权十分钟后过期，问题没有时间限制。
+未使用的授权在每个会话中各自最多 32 条。名额用满时挤出最早的待批工具请求（superseded）。
 批准工具调用时，会在同一事务中创建一次性授权和一条审批输入。只读会话不接受审批。
 
 **字段上限。** 控制面在每个会话操作和 SubmitCall 上检查这些字节长度，并以

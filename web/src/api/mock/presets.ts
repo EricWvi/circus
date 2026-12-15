@@ -7,7 +7,7 @@ import { edgeLedgers, stressLedgers } from "@/mock/ledger"
 import { memoryEdges } from "@/mock/memory"
 
 import type { MockBackendOptions } from "./backend"
-import { addNotesDemo, addViewFullDemo } from "./conversation-seeds"
+import { addApprovalsDemo, addNotesDemo, addViewFullDemo } from "./conversation-seeds"
 import {
   addAgentEdgesDemo,
   addProvidersDemo,
@@ -93,6 +93,7 @@ export const MOCK_PRESETS = {
   storagehigh: { options: () => ({ storageFill: "high" }) },
   storagefull: { options: () => ({ storageFill: "full" }) },
   notes: { apply: addNotesDemo },
+  approvals: { apply: addApprovalsDemo },
   // Session streams drop as the states panel's stream switch says (index.ts).
   streamdrop: {},
   streamdown: {},

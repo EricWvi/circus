@@ -163,7 +163,7 @@ func testSessionUnreadEvents(t *testing.T, b Backend) {
 			mustEqual(t, "approval deduplicated", requested.Created, false)
 			checkUnread(t, s, false, 1)
 			resolved, err := s.ResolveApproval(ctx, store.ApprovalResolution{
-				ApprovalID: requested.Approval.ApprovalID, Approve: true, At: t0 + 10, GrantExpiresAt: t0 + 100,
+				ApprovalID: requested.Approval.ApprovalID, Approve: true, At: t0 + 10,
 				Input: store.Input{InputID: "answer", Text: "The user's response"},
 			})
 			must(t, err)

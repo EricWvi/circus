@@ -578,9 +578,9 @@ describe("recorded questions", () => {
     expect(screen.getByText("Needs approval")).toBeTruthy()
   })
 
-  it("says it needs an answer once the tool approval beside the question lapsed", async () => {
-    await renderBoth(Date.now() - 16 * 60_000)
-    expect(screen.getByText("Needs an answer")).toBeTruthy()
+  it("still says it needs approval for a tool approval asked long ago: requests don't expire", async () => {
+    await renderBoth(Date.now() - 3 * 24 * 60 * 60_000)
+    expect(screen.getByText("Needs approval")).toBeTruthy()
   })
 
   it("keeps a tool approval just requested by the server's clock, this browser's running 20 minutes ahead", async () => {
@@ -589,10 +589,10 @@ describe("recorded questions", () => {
     expect(screen.getByText("Needs approval")).toBeTruthy()
   })
 
-  it("lets a tool approval lapse by the server's clock, this browser's running 20 minutes behind", async () => {
+  it("keeps a tool approval waiting with this browser's clock running 20 minutes behind", async () => {
     const skew = 20 * 60_000
     await renderBoth(Date.now() + skew - 16 * 60_000, undefined, skew)
-    expect(screen.getByText("Needs an answer")).toBeTruthy()
+    expect(screen.getByText("Needs approval")).toBeTruthy()
   })
 })
 
@@ -780,13 +780,18 @@ describe("recorded fake worker sessions", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
 
-  it("offers an approval until the server no longer counts it, or long past its lifetime", async () => {
+  it("offers an approval until the server no longer counts it, however old", async () => {
     const pending = fakeWorkerEvents("approve").findIndex((e) => e.kind === "approval_pending")
     const approve = () => screen.getByRole("button", { name: "Approve" })
     const now = Date.now()
-    // Past the lifetime by the browser's clock, but within the skew it allows.
-    await renderRecorded("approve", { upTo: pending + 1, startMs: now - 12 * 60_000 })
+    // Asked days ago, still counted: a request waits until decided, and shows no expiry.
+    await renderRecorded("approve", {
+      upTo: pending + 1,
+      startMs: now - 3 * 24 * 60 * 60_000,
+      session: { pendingApprovalCount: 1, lastActivityAtUnixMs: now },
+    })
     expect(approve()).toHaveProperty("disabled", false)
+    expect(document.querySelector("[data-approval]")!.textContent).not.toMatch(/expire/i)
     cleanup()
     // A read of the session from before the request says nothing about it.
     await renderRecorded("approve", {
@@ -802,10 +807,6 @@ describe("recorded fake worker sessions", () => {
       startMs: now,
       session: { pendingApprovalCount: 0, lastActivityAtUnixMs: now + 60_000 },
     })
-    expect(approve()).toHaveProperty("disabled", true)
-    cleanup()
-    // Long past the lifetime by the browser's clock.
-    await renderRecorded("approve", { upTo: pending + 1, startMs: now - 16 * 60_000 })
     expect(approve()).toHaveProperty("disabled", true)
     expect(screen.getByRole("button", { name: "Deny" })).toHaveProperty("disabled", true)
   })
@@ -2092,19 +2093,22 @@ describe("tool cards", () => {
     expect(screen.getByRole("button", { name: "Run echo" }).getAttribute("aria-expanded")).toBe("false")
   })
 
-  it("leaves a call whose approval outlasted its turn where it is once decided, as its own card", async () => {
-    await renderRecorded("approval_expired")
+  it("leaves a decided approval where it is, as its approval card", async () => {
+    await renderRecorded("deny")
     expect(document.querySelector("[data-tool-group]")).toBeNull()
-    expect(screen.getByRole("button", { name: /^Bash/ }).textContent).toContain("Denied")
+    const decided = document.querySelector("[data-approval]")!
+    expect(decided.getAttribute("data-approval")).toBe("denied")
+    expect(decided.textContent).toContain("You denied it")
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
   })
 
-  it("leaves a call decided after the server ended its turn, whose end never reached the stream, as its own card", async () => {
-    await renderRecorded("approval_expired", {
+  it("leaves an approval decided after the server ended its turn, whose end never reached the stream, as its card", async () => {
+    await renderRecorded("approve", {
       omit: (e) => e.kind === "result",
-      session: { serverState: "idle", state: "idle", turnCount: 1 },
+      session: { serverState: "idle", state: "idle", turnCount: 2 },
     })
-    expect(document.querySelector("[data-tool-group]")).toBeNull()
-    expect(screen.getByRole("button", { name: /^Bash/ }).textContent).toContain("Denied")
+    expect(document.querySelector("[data-approval]")!.getAttribute("data-approval")).toBe("approved")
+    expect(document.querySelector("[data-approval]")!.textContent).toContain("Approved once, the model will retry it")
   })
 
   it("opens a session with the turns that ended grouped and closed, and the running one open", async () => {

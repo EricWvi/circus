@@ -1180,9 +1180,6 @@ export const en = {
         retryNote: "Codex stopped and waits for you. If you approve, it retries and this runs once.",
         files: "Files",
         permissionsLabel: "Permissions",
-        // Card titles once decided, when the item itself isn't in the view.
-        permissionsTitle: "Permissions",
-        fileChangeTitle: "File changes",
       },
     },
     // The session's name beside its title.
@@ -1514,7 +1511,16 @@ export const en = {
       approve: "Approve",
       deny: "Deny",
       sessionReadOnly: "The session's history is full.",
-      expired: "This approval request expired.",
+      // The view still shows it waiting, but the server no longer does.
+      noLongerPending: "This request is no longer waiting for you.",
+      // How a decided approval ended, on its card.
+      outcome: {
+        approved: "Approved once, the model will retry it",
+        denied: "You denied it",
+        superseded: "Pushed out by newer requests",
+        expired: "Session closed",
+      },
+      merged: "Repeated requests share this approval.",
       // An approval whose denial gave no reason of its own.
       modeDenied: "The permission mode denied {{tool}}",
       // The agent asks to upload a file or folder of the device to the Library.
@@ -1575,9 +1581,6 @@ export const en = {
       parameters: "Parameters",
       result: "Result",
       error: "Error",
-      approvedRetried: "Approved by you for one retry",
-      deniedByYou: "Denied by you",
-      approvalExpired: "The approval request expired",
       stoppedByUser: "You stopped this call. It may have run in part.",
       cutOff: "Interrupted before the tool finished. It may have run in part.",
       toldClaude: "Told Claude: the call was stopped",

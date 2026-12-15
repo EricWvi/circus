@@ -16,7 +16,6 @@ import { Badge } from "@/components/ui/badge"
 import { useFrameValue } from "@/hooks/use-frame-value"
 import { circusToolCall, diffStat, fileChangeDiff } from "@/lib/session-events/codex"
 import type {
-  ApprovalRequest,
   CodexFileChange,
   CodexItem,
   CodexItemEvent,
@@ -37,10 +36,8 @@ import { codexItemTitle } from "./tool-labels"
 // session's events to them.
 
 /** The header state of an item: a command that exited non-zero failed, whatever its status says. */
-function headerState(event: CodexItemEvent, decision?: ApprovalRequest["decision"]): ToolState {
+function headerState(event: CodexItemEvent): ToolState {
   const { item, status } = event
-  // A declined request the user then approved reads as approved: Codex retries it as a new call.
-  if (decision === "approved") return "approval-responded"
   if (event.streaming) return "input-available"
   switch (status) {
     case "in_progress":
@@ -64,31 +61,23 @@ const statusNotes = {
   interrupted: "session.codex.interrupted",
 } as const satisfies Partial<Record<CodexItemStatus, string>>
 
-const decisionKeys = {
-  approved: "session.tool.approvedRetried",
-  denied: "session.tool.deniedByYou",
-  expired: "session.tool.approvalExpired",
-} as const
-
 /**
  * A Codex item's card. Commands, file changes and MCP calls are tool
  * cards (open as `open` says); a call of one of circus's own tools the
  * card a Claude Code session shows for it; web searches a line, a plan
  * its Markdown, and an item type this client has no card for a closed
  * card with its JSON. An item an auto-review looked at says how it
- * decided; one the user was asked about (`decision`) what they decided.
+ * decided. An item the user was asked about shows as its approval's card
+ * (`codex-approval.tsx`) instead.
  */
 export function CodexItemCard({
   event,
-  decision,
   open,
   onOpenChange,
   onPreview,
   collapsible = true,
 }: {
   event: CodexItemEvent
-  /** The user's decision on the approval the item was declined for. */
-  decision?: ApprovalRequest["decision"]
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onPreview?: () => void
@@ -99,7 +88,7 @@ export function CodexItemCard({
   const { item } = event
   if (item.type === "webSearch") return <WebSearchRow item={item} />
   if (item.type === "plan") return <PlanBlock text={item.text} />
-  const circus = decision === undefined ? circusToolCall(event) : null
+  const circus = circusToolCall(event)
   if (circus) {
     return (
       <ToolCall event={circus} open={open} onOpenChange={onOpenChange} onPreview={onPreview} collapsible={collapsible} />
@@ -112,8 +101,8 @@ export function CodexItemCard({
     focusFallback: () => toolCallTrigger(event.id),
   })
   const note =
-    decision === undefined && (event.status === "declined" || event.status === "interrupted") ? statusNotes[event.status] : undefined
-  const state = headerState(event, decision)
+    event.status === "declined" || event.status === "interrupted" ? statusNotes[event.status] : undefined
+  const state = headerState(event)
   const title = codexItemTitle(item, t)
   let body
   switch (item.type) {
@@ -157,7 +146,6 @@ export function CodexItemCard({
         }
       />
       <ToolContent className="space-y-3 border-t p-3">
-        {decision && <p className="text-xs text-muted-foreground">{t(decisionKeys[decision])}</p>}
         {note && <p className="text-xs text-muted-foreground">{t(note)}</p>}
         {event.review && <ReviewLine review={event.review} />}
         {event.truncated && (

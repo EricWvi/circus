@@ -13,6 +13,7 @@ import { nanoid } from "nanoid"
 
 import { CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT } from "@/lib/questions"
 
+import { makeRoomForApproval } from "./approval-limit"
 import { item } from "./codex-team"
 import type { CodexQuestionInput, MockApproval, MockSession, Recorder } from "./sessions"
 
@@ -162,6 +163,7 @@ export function review(
 
 /** The approval a Codex worker requests for a request it declined; recorded as the control plane does. */
 function requestApproval(t: CodexMainTurn, approval: Omit<MockApproval, "approvalId" | "state" | "createdAtUnixMs">) {
+  if (!makeRoomForApproval(t.s, t.r)) return
   const approvalId = nanoid()
   t.s.approvals.push({ ...approval, approvalId, state: "pending", createdAtUnixMs: t.now() })
   t.r.durable("approval_pending", {
@@ -187,8 +189,9 @@ export function askQuestions(
   questions: CodexQuestionInput,
   tool = CODEX_USER_INPUT,
   toolUseId = `item_${nanoid(10)}`,
-): MockApproval {
+): MockApproval | undefined {
   if (tool === CODEX_USER_INPUT) t.supersedeQuestions?.()
+  if (!makeRoomForApproval(t.s, t.r)) return
   const approvalId = nanoid()
   const first = questions.questions[0]!.question
   const approval: MockApproval = {

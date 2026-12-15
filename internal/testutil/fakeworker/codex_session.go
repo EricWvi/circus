@@ -150,6 +150,9 @@ func (s *session) runCodexTurn() error {
 	remote := s.codexDeviceID != ""
 
 	for {
+		if err := s.bindRetry(in); err != nil {
+			return err
+		}
 		if err := s.deliverCodexInput(in); err != nil {
 			return err
 		}
@@ -183,7 +186,7 @@ func (s *session) runCodexTurn() error {
 		if len(s.inputs) == 0 {
 			switch {
 			case in.GetKind() == pb.SessionReply_Inputs_Input_KIND_APPROVAL:
-				t.text, err = s.codexRetry(in.GetText())
+				t.text, err = s.codexRetry(in.GetText(), t.no)
 			case command == "approve" && settings.permissionMode == "ask":
 				t.text, err = s.codexApproval(arg)
 			case (command == "ask" || command == "ask-async") && !s.isAgent:
@@ -241,7 +244,7 @@ func (s *session) codexApproval(command string) (string, error) {
 	return "I declined the command and asked the user for approval.", nil
 }
 
-func (s *session) codexRetry(text string) (string, error) {
+func (s *session) codexRetry(text string, turnNo uint64) (string, error) {
 	prefix := "The user approved this command once: "
 	device := s.codexApprovalDevice()
 	if device != "" {
@@ -256,7 +259,7 @@ func (s *session) codexRetry(text string) (string, error) {
 		command = full
 	}
 	r, err := s.request(wc.Op(s.id, s.epoch, &pb.ConsumeGrant{
-		Tool: codexApprovalTool, Device: device, ToolUseId: uuid.NewString(), MatchKey: approvalKey(command),
+		TurnNo: turnNo, Tool: codexApprovalTool, Device: device, ToolUseId: uuid.NewString(), MatchKey: approvalKey(command),
 	}))
 	if err != nil {
 		return "", err

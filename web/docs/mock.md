@@ -280,6 +280,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=ledgerstates` | Sessions whose Ledger snapshot is in each state the session page shows: preparing, applying, collection due, every kind of change, big diffs, lost merge races, each error ([Ledgers](#ledgers)) |
 | `?mock=notes` | `Notes demo: every note Claude gets` in circus, with every note the view shows as a row ([Sessions](#sessions)) |
 | `?mock=viewfull` | `View full demo: the session's history filled` in circus, whose durable view is full ([Sessions](#sessions)) |
+| `?mock=approvals` | `Approvals demo: decided approval cards` in circus, with an approved, a denied and a pushed-out Bash approval ([Sessions](#sessions)) |
 | `?mock=streamdrop`, `?mock=streamdown` | Session streams drop as the states panel's stream switch does ("Drops once", "Stays down") when the switch is off ([Global switches](#global-switches)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mock=workspaces` | Two projects of default folders with a session in each folder, every folder state at once ([Default folders demo](#default-folders-demo)) |
@@ -292,7 +293,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=manyitems` | More Library items than a page, and a folder with more entries than a page ([Library](#library)) |
 | `?mock=itemsfull` | The Library at its item limit ([Library](#library)) |
 | `?mock=oldaccount` | The demo owner without a display name, as an account saved before they existed ([Demo accounts and storage](#demo-accounts-and-storage)) |
-| `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read at load and kept for the tab like the states panel's other switches; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
+| `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read at load and kept for the tab like the states panel's other switches; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times and countdowns can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
 
 The demo owner's machines also show each state of a machine update
 (offered, running and failed; `src/api/mock/machine-updates.ts`).
@@ -538,9 +539,10 @@ scenario for those on load):
 
 Sessions live in `src/api/mock/sessions.ts`, and each page load
 starts with the demo sessions of the demo projects that still exist. One of
-them waits for an approval (`Fix flaky auth token refresh tests`, asked
-three minutes before the page loaded, so it stays open for about 12
-minutes after each load), one was
+them waits for an approval (`Fix flaky auth token refresh tests`; an
+approval waits until decided, as the control plane's do, and a session
+keeps at most 32 pending requests, tool approvals and questions together,
+a new one pushing out its oldest pending tool approval), one was
 interrupted (`Rewrite the dotfiles installer in Go`), one is broken
 (`Migrate thumbnailer to libvips`), one is read-only because its last
 reply went over the session's transcript cap (`Spike: QUIC transport for
@@ -650,6 +652,11 @@ the snapshot collector's Ledger notes (problems, merged, discarded) and
 memory notes (problems, discarded), a note of a kind the Web doesn't know,
 and an agent's and another main session's notes not in their usual shape
 (no `<agent-notification>`; no user, and not a `<peer-notification>`).
+`?mock=approvals` adds `Approvals demo: decided approval cards` to circus,
+with three Bash approvals Claude asked for, each still its approval card
+where the call was, saying how it ended: one approved (its retry runs as a
+call of its own in the next turn), one denied, and one newer requests
+pushed out before anyone decided it.
 
 These words in a message play the cards of Claude Code's own tools
 (`src/api/mock/session-words.ts`):
@@ -1021,7 +1028,8 @@ RESULT. Words in a message:
 `?mock=codexmain` adds four Codex main sessions to circus on devbox
 (`src/api/mock/codex-main-demo.ts`): `swift-kestrel` (`codex-ask`, Ask for
 approval, fast on) with an approved command and permissions, a denied
-file change whose item never came, and one pending approval of each kind
+file change whose item never came, a command newer requests pushed out,
+each still its approval card, and one pending approval of each kind
 (a command, a file change with its diff, permissions);
 `amber-finch` (`codex-review`, Approve for me) with the reviewer's
 verdicts on commands (approved, denied with high and critical risk, timed

@@ -62,7 +62,7 @@ func TestAutoArchiveEligibility(t *testing.T) {
 		{id: "running", state: store.SessionRunning},
 		{id: "queued", state: store.SessionQueued},
 		{id: "approval"},
-		{id: "expired-approval", want: at},
+		{id: "old-approval"},
 		{id: "unread", unread: true},
 		{id: "watched"},
 		{id: "off", owner: "off"},
@@ -84,9 +84,9 @@ func TestAutoArchiveEligibility(t *testing.T) {
 		}
 		insert(tc.id, owner, activity, tc.archived, tc.unarchive, state, tc.deleting, tc.unread)
 	}
-	for id, expires := range map[string]int64{"approval": at + 1, "expired-approval": at} {
-		_, err := raw.ExecContext(ctx, `INSERT INTO session_approvals (approval_id, session_id, user_id, tool, state, created_at, expires_at, kind, device_id, match_key)
-			VALUES (?, ?, 'default', 'Bash', 'pending', ?, ?, 'tool', 'd-default', lower(hex(zeroblob(32))))`, id, id, fixtureTime, expires)
+	for _, id := range []string{"approval", "old-approval"} {
+		_, err := raw.ExecContext(ctx, `INSERT INTO session_approvals (approval_id, session_id, user_id, tool, state, created_at, kind, device_id, match_key)
+			VALUES (?, ?, 'default', 'Bash', 'pending', ?, 'tool', 'd-default', lower(hex(zeroblob(32))))`, id, id, fixtureTime)
 		requireOK(t, err)
 	}
 	bus := sessions.NewBus(sessions.BusOptions{})

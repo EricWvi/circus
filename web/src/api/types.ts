@@ -687,7 +687,7 @@ export interface SessionSummary {
   /** The view filled (64 MiB): only turn boundaries are kept from then on. */
   viewTruncated: boolean
   lastActivityAtUnixMs: number
-  /** Unexpired tool approvals and synchronous questions waiting for the user. */
+  /** Tool approvals and synchronous questions waiting for the user. */
   pendingApprovalCount: number
   /** Pending non-blocking Codex questions, counted once per request. */
   pendingAsyncQuestionCount: number
@@ -1006,7 +1006,7 @@ export type InputPriority = "normal" | "now"
  */
 export type ApprovalKind = "tool" | "question" | "plan"
 
-/** A pending, unexpired approval. */
+/** A pending approval. */
 export interface SessionApproval {
   approvalId: string
   sessionId: string
@@ -1015,7 +1015,7 @@ export interface SessionApproval {
   device: string
   display: string
   reason: string
-  /** Zero for kinds that don't expire (questions). */
+  /** Zero for a request that doesn't expire; the Web shows no expiry. */
   expiresAtUnixMs: number
   kind: ApprovalKind
   /** For a question: the AskUserQuestion input as JSON; empty otherwise. */

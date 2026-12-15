@@ -333,7 +333,7 @@ var recordSections = []recordSection{
 			full, err := pageRows(rows, scanBgTask, &out.BgTasks, b)
 			return full, last(out.BgTasks, func(x store.BgTask) [2]string { return [2]string{x.TaskID, ""} }), err
 		}},
-	{store.RecordGrants, `SELECT ` + grantCols + ` FROM session_grants WHERE session_id = ? AND expires_at > ? AND consumed_tool_use_id IS NULL`,
+	{store.RecordGrants, `SELECT ` + grantCols + ` FROM session_grants WHERE session_id = ? AND consumed_tool_use_id IS NULL`,
 		`(grant_id, '')`, `grant_id`,
 		func(rows *sql.Rows, out *store.SessionRecords, b *pageBudget) (bool, [2]string, error) {
 			full, err := pageRows(rows, scanGrant, &out.Grants, b)
@@ -402,9 +402,6 @@ func (o *ops) GetSessionRecords(ctx context.Context, f store.Fence, r store.Reco
 				continue
 			}
 			q, args := sec.query, []any{f.SessionID}
-			if sec.id == store.RecordGrants {
-				args = append(args, f.Now)
-			}
 			if r.After != nil && sec.id == r.After.Section {
 				q += ` AND ` + sec.keys + ` > (?, ?)`
 				args = append(args, r.After.Key1, r.After.Key2)

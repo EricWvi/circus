@@ -120,10 +120,11 @@ describe("where the unread line goes", () => {
     // A request that came while the page shows the session gets none.
     const later = { seq: 6, atMs: Date.parse(at) + 1_000 }
     expect(lineAt([text("t1"), approval], { t1: 1, a: 3 }, 4, null, [], { a: later })).toBeNull()
-    // Decided, the call counts by where it came from again; pinned to its request, the line stays with it.
+    // Decided, the card counts by where it came from again; pinned to its
+    // request, the line stays with it (a card of its own, never grouped).
     const decided = tool("a", { status: "denied", approval: { ...pending, decision: "denied" } })
     expect(lineAt([text("t1"), decided], { t1: 1, a: 3 }, 4, null, [], { a: asked })).toBeNull()
-    expect(lineAt([text("t1"), decided, text("t2")], { t1: 1, a: 3, t2: 8 }, 4, 6, [], { a: asked })).toEqual({ row: "[a]", seq: 6 })
+    expect(lineAt([text("t1"), decided, text("t2")], { t1: 1, a: 3, t2: 8 }, 4, 6, [], { a: asked })).toEqual({ row: "a", seq: 6 })
   })
 
   it("stays with its message once pinned: new messages, and a turn's calls moving into their group, don't move it", () => {
@@ -197,7 +198,7 @@ describe("the seq a view event first came from", () => {
 describe("the unread line in the seeded sessions", () => {
   const lineOf = (id: string) => {
     const { transcript, readSeq, before } = seeded(id)
-    const rows = conversationRows(transcript.events, null, transcript.approvalsAfterTurn)
+    const rows = conversationRows(transcript.events, null)
     const found = unreadLineRow(
       rows,
       { first: (e) => firstSeqOf(transcript, e), request: (e) => transcript.requests.get(e) },

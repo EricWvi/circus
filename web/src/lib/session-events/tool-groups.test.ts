@@ -120,24 +120,36 @@ describe("conversationRows", () => {
     expect(conversationRows(done.events, done.openTurnEvents).map((r) => r.kind)).toEqual(["event", "tool_group", "event"])
   })
 
-  it("keeps a call whose approval outlasted its turn out of groups, decided or not", () => {
-    for (const scenario of ["approval_expired", "approve"] as const) {
+  it("keeps an approval out of groups, waiting or decided", () => {
+    for (const scenario of ["deny", "approve"] as const) {
       const events = fakeWorkerEvents(scenario)
       const resolved = events.findIndex((e) => e.kind === "approval_resolved")
       const pending = applyEvents(emptyTranscript, events.slice(0, resolved))
       const decided = applyEvents(pending, events.slice(resolved))
       const rowOf = (t: typeof pending) =>
-        conversationRows(t.events, t.openTurnEvents, t.approvalsAfterTurn).map((r) =>
-          r.kind === "event" ? r.event.kind : r.kind,
-        )
+        conversationRows(t.events, t.openTurnEvents).map((r) => (r.kind === "event" ? r.event.kind : r.kind))
       expect(rowOf(pending)[1]).toBe("tool_call")
       // Decided, it stays where it was, as its own card.
       expect(rowOf(decided)[1]).toBe("tool_call")
     }
     // The retried call of an approved one ran in a turn of its own, and is grouped.
     const approved = applyEvents(emptyTranscript, fakeWorkerEvents("approve"))
-    const rows = conversationRows(approved.events, approved.openTurnEvents, approved.approvalsAfterTurn)
+    const rows = conversationRows(approved.events, approved.openTurnEvents)
     expect(rows.filter((r) => r.kind === "tool_group")).toHaveLength(1)
+  })
+
+  it("keeps an approval decided while its turn ran out of the turn's group", () => {
+    const events = fakeWorkerEvents("approve")
+    const resolved = events.findIndex((e) => e.kind === "approval_resolved")
+    const result = events.findIndex((e) => e.kind === "result")
+    // Decided before the turn's end.
+    const early = [...events.slice(0, result), events[resolved]!, ...events.slice(result, resolved), ...events.slice(resolved + 1)]
+    const t = applyEvents(emptyTranscript, early.map((e, i) => ({ ...e, seq: e.seq > 0 ? i + 1 : 0 })))
+    const [approval] = t.events.filter((e) => e.kind === "tool_call")
+    expect(approval).toMatchObject({ approval: { decision: "approved" } })
+    const rows = conversationRows(t.events, t.openTurnEvents)
+    expect(rows.some((r) => r.kind === "event" && r.event.id === approval!.id)).toBe(true)
+    expect(rows.some((r) => r.kind === "tool_group" && r.items.some((i) => i.id === approval!.id))).toBe(false)
   })
 
   it("groups the turn of a session shown again after its turn ended in the background", () => {
@@ -151,9 +163,9 @@ describe("conversationRows", () => {
       withoutStreaming(running),
       events.slice(left).filter((e) => !e.ephemeral),
     )
-    const shown = conversationRows(away.events, away.openTurnEvents, away.approvalsAfterTurn)
+    const shown = conversationRows(away.events, away.openTurnEvents)
     const replayed = applyEvents(emptyTranscript, events)
-    expect(shown).toEqual(conversationRows(replayed.events, replayed.openTurnEvents, replayed.approvalsAfterTurn))
+    expect(shown).toEqual(conversationRows(replayed.events, replayed.openTurnEvents))
     expect(shown.map((r) => r.kind)).toEqual(["event", "tool_group", "event"])
   })
 })

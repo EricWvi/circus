@@ -4,7 +4,7 @@ import type { RawSessionEvent, SessionEventKind } from "@/api/types"
 import { parseQuestions } from "@/lib/questions"
 import type { CodexItemEvent, QuestionEvent, SessionEvent, ToolCallEvent } from "@/lib/types"
 
-import { circusOrToolCall, circusToolCall, isCodexApproval, mcpApprovalTool, readCodexReview } from "./codex"
+import { circusOrToolCall, circusToolCall, isCodexApproval, readCodexReview } from "./codex"
 import { conversationRows } from "./tool-groups"
 import { applyEvents, emptyTranscript, type Transcript } from "./transcript"
 
@@ -82,8 +82,6 @@ describe("a Codex approval", () => {
       ["permissions", "awaiting_approval", undefined],
       ["mcp__github__create_issue", "awaiting_approval", undefined],
     ])
-    // Pending approvals outlast their turn as cards of their own.
-    expect([...t.approvalsAfterTurn]).toEqual(["tool:p1", "tool:e1"])
     t = run([resolved("ap3", "approved"), resolved("ap4", "denied")], t)
     expect(ofKind(t, "tool_call").map((c) => [c.status, c.approval?.decision])).toEqual([
       ["denied", "approved"],
@@ -91,7 +89,23 @@ describe("a Codex approval", () => {
     ])
   })
 
-  it("groups with the turn's calls once decided, and never while it waits", () => {
+  it("records a request newer ones pushed out, and nothing for a state a tool approval doesn't take", () => {
+    let t = run([
+      started(),
+      declinedCommand("i1"),
+      pending({ approval_id: "ap1", tool: "commandExecution", tool_use_id: "i1", display: "rm" }),
+      ended(),
+    ])
+    t = run([resolved("ap1", "answered")], t)
+    expect(ofKind(t, "tool_call")[0]).toMatchObject({ status: "awaiting_approval", approval: { approvalId: "ap1" } })
+    expect(ofKind(t, "tool_call")[0]!.approval?.decision).toBeUndefined()
+    t = run([resolved("ap1", "superseded")], t)
+    expect(ofKind(t, "tool_call")[0]).toMatchObject({ status: "denied", approval: { decision: "superseded" } })
+    // Still the card in the declined item's place: the item's own card is gone.
+    expect(t.events.map((e) => e.id)).toEqual(["tool:i1"])
+  })
+
+  it("is its own card, never in a group, waiting or decided", () => {
     const t = run([
       started(),
       item({ id: "c0", type: "commandExecution", command: "ls", cwd: "/w", status: "completed", aggregatedOutput: "", exitCode: 0, durationMs: 1 }),
@@ -99,11 +113,14 @@ describe("a Codex approval", () => {
       pending({ approval_id: "ap1", tool: "commandExecution", tool_use_id: "i1", display: "rm" }),
       ended(),
     ])
-    const waiting = conversationRows(t.events, null, t.approvalsAfterTurn)
-    expect(waiting.map((r) => (r.kind === "tool_group" ? `group:${r.items.length}` : r.event.id))).toEqual(["group:1", "tool:i1"])
-    const decided = run([resolved("ap1", "denied")], t)
+    const rowIds = (rows: ReturnType<typeof conversationRows>) =>
+      rows.map((r) => (r.kind === "tool_group" ? `group:${r.items.length}` : r.event.id))
+    expect(rowIds(conversationRows(t.events, null))).toEqual(["group:1", "tool:i1"])
     // It stays where the user decided it.
-    expect(conversationRows(decided.events, null, decided.approvalsAfterTurn).at(-1)).toMatchObject({ kind: "event" })
+    for (const state of ["approved", "denied", "superseded"]) {
+      const decided = run([resolved("ap1", state)], t)
+      expect(rowIds(conversationRows(decided.events, null))).toEqual(["group:1", "tool:i1"])
+    }
   })
 
   it("of a Library upload shows the call's own arguments once its item arrives", () => {
@@ -127,11 +144,27 @@ describe("a Codex approval", () => {
     expect(ofKind(t, "codex_item")).toHaveLength(0)
   })
 
-  it("names its MCP tool's server and tool", () => {
-    expect(mcpApprovalTool("mcp__github__create_issue")).toEqual({ server: "github", tool: "create_issue" })
-    expect(mcpApprovalTool("mcp__my_server__do__it")).toEqual({ server: "my_server", tool: "do__it" })
-    expect(mcpApprovalTool("commandExecution")).toBeNull()
-    // A Library upload asks on the Library's own card.
+  it.each([true, false])("joins a native item to a distinct callback ID, item first %s", (first) => {
+    const native = declinedCommand("exec", "echo hello")
+    const request = durable("approval_pending", {
+      approval_id: "ap", kind: "tool", tool: "commandExecution", tool_use_id: "callback", codex_item_id: "exec", display: "echo hello",
+    })
+    const t = run([started(), ...(first ? [native, request] : [request, native]), resolved("ap", "approved")].map((e) => ({ ...e, seq: ++seq })))
+    expect(t.events).toMatchObject([{ id: "tool:exec", approval: { decision: "approved" }, codexItem: { type: "commandExecution", command: "echo hello" } }])
+  })
+
+  it.each([true, false])("merges a second Library decline without exposing its result, item first %s", (first) => {
+    const fields = { approval_id: "up", kind: "tool", tool: "mcp__circus__library_upload", display: "report.md" }
+    const original = run([started(), pending({ ...fields, tool_use_id: "original" })])
+    const duplicate = item({ id: "duplicate", type: "mcpToolCall", server: "circus", tool: "library_upload",
+      arguments: { path: "report.md" }, status: "failed", error: { message: "Upload denied pending approval" } })
+    const merged = durable("approval_pending", { ...fields, tool_use_id: "duplicate", merged: true })
+    const t = run([...(first ? [duplicate, merged] : [merged, duplicate]), resolved("up", "denied")].map((e) => ({ ...e, seq: ++seq })), original)
+    expect(t.events).toMatchObject([{ id: "tool:original", approval: { merged: true, decision: "denied" } }])
+    expect(JSON.stringify(t.events)).not.toContain("Upload denied")
+  })
+
+  it("leaves a Library upload to the Library's own card", () => {
     expect(isCodexApproval({ tool: "mcp__circus__library_upload", approval: { approvalId: "a", reason: "", display: "", requestedAtUnixMs: 0 } })).toBe(false)
   })
 })

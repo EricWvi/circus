@@ -22,7 +22,7 @@ import nativeTools from "../../src/runner/native-device-tools.json" with { type:
 import { attach, hello, serve } from "../peer.js";
 import { FakeLink, reply } from "./fake-link.js";
 import { captureLogger, Harness, waitFor } from "./harness.js";
-import { fixture } from "./replay.js";
+import { inputStart, fixture } from "./replay.js";
 import { contextReply, withDeviceContext } from "./remote-fixtures.js";
 
 const worktreeTmp = resolve(import.meta.dirname, "../../../.tmp");
@@ -112,9 +112,9 @@ test("approves a remote file tool under its native name and resolves relative pa
   const subject = approvalSubject("Write", first, cwd)!;
   const read = { file_path: "inside.txt" };
   const readSubject = approvalSubject("Read", read, cwd)!;
-  const readGrant = { tool: readSubject.tool, matchKey: readSubject.matchKey, device: "box", expiresAtUnixMs: BigInt(Date.now() + 60_000) };
+  const readGrant = { tool: readSubject.tool, matchKey: readSubject.matchKey, device: "box", inputId: crypto.randomUUID() };
   const calls: SubmitCall[] = [];
-  const h = new Harness([fixture("text").steps], {
+  const h = new Harness([[...inputStart(0), ...inputStart(1)]], {
     lease: ({ config, state }) => {
       config!.local = false;
       config!.permissionMode = "default";
@@ -128,7 +128,7 @@ test("approves a remote file tool under its native name and resolves relative pa
     deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall: recordFileCalls(calls) }) } },
   });
   h.link.grants.push(readGrant);
-  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "Remote approvals" });
+  h.link.addInput({ inputId: readGrant.inputId, kind: InputKind.APPROVAL, text: "Remote approvals" });
   await h.start();
   let client: Client | undefined;
   try {
@@ -140,11 +140,12 @@ test("approves a remote file tool under its native name and resolves relative pa
     expect(await canUse(deviceAliases.Write, first, call)).toMatchObject({ behavior: "deny" });
     expect(h.link.approvals).toMatchObject([{ ...subject, device: "box", agentId: "subagent", toolUseId: "toolu_approval" }]);
 
-    const grant = { tool: subject.tool, matchKey: subject.matchKey, device: "box", expiresAtUnixMs: BigInt(Date.now() + 15_000) };
+    const grant = { tool: subject.tool, matchKey: subject.matchKey, device: "box", inputId: crypto.randomUUID() };
     h.link.grants.push(grant);
-    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.APPROVAL, text: "Approved the write." });
+    h.link.addInput({ inputId: grant.inputId, kind: InputKind.APPROVAL, text: "Approved the write." });
     // The approval input refreshes the lease's grant cache.
     h.runner.nudge([Reason.APPROVAL], 0n);
+    await waitFor(() => h.link.reports.some((r) => r.approvalInputIds.includes(grant.inputId)), "joined write retry");
     await waitFor(() => h.link.calls.some(({ op }) => op.case === "getState" &&
       op.value.sections.includes(GetSessionState_Section.GRANTS)), "grant refresh");
     const preToolUse = h.query.options.hooks!.PreToolUse![0].hooks[0];
@@ -169,7 +170,7 @@ test("approves a remote file tool under its native name and resolves relative pa
     ]);
   } finally {
     await client?.close();
-    h.runner.shutdown();
+    h.runner.release();
     await h.done;
     rmSync(root, { recursive: true, force: true });
     rmSync(h.cwd, { recursive: true, force: true });
@@ -327,9 +328,10 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
   config!.local = false;
   config!.model = "claude-haiku-5-5";
   config!.permissionMode = "default";
+  const inputId = crypto.randomUUID();
   for (const command of ["cd lib", "pwd", "echo job"]) {
     const grant = {
-      ...approvalSubject("Bash", { command }, "/project-on-the-device")!, device: "box", expiresAtUnixMs: BigInt(Date.now() + 60_000),
+      ...approvalSubject("Bash", { command }, "/project-on-the-device")!, device: "box", inputId,
     };
     session.grants.push(grant);
     state!.grants.push(create(SessionState_GrantSchema, grant));
@@ -337,8 +339,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
   state!.cwds.push(create(PatchSessionState_CwdSchema, {
     cwd: "/project-on-the-device/restored",
   }));
-  const inputId = crypto.randomUUID();
-  session.addInput({ inputId, kind: InputKind.USER, text: "Remote device integration" });
+  session.addInput({ inputId, kind: InputKind.APPROVAL, text: "Remote device integration" });
   session.launchEnv = () => reply({ case: "launchEnv", value: {
     providerId: "local-model", env: [
       { name: "ANTHROPIC_API_KEY", value: "test" },

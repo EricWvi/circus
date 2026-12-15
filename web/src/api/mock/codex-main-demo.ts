@@ -28,6 +28,9 @@ import { blank, type TeamPlace } from "./team-base"
 
 const MINUTE = 60_000
 
+/** The command of `codex-ask`'s approval that newer requests pushed out. */
+const STALE_COMMAND = "rm -rf ~/.cache/thumbs/old"
+
 /** The demo Codex main sessions' ids (`?mock=codexmain`). */
 export const CODEX_ASK_ID = "codex-ask"
 export const CODEX_REVIEW_ID = "codex-review"
@@ -51,7 +54,7 @@ function seededApproval(
   s: MockSession,
   at: number,
   approval: { tool: string; display: string; reason: string; codexItem?: Record<string, unknown> },
-  state: "pending" | "approved" | "denied",
+  state: "pending" | "approved" | "denied" | "superseded",
   itemFirst = true,
 ) {
   const itemId = `item_${nanoid(10)}`
@@ -90,7 +93,8 @@ const contextOf = (r: Recorder, model: string, used: number) =>
 /**
  * The demo Codex main sessions of circus on devbox (`?mock=codexmain`):
  * `codex-ask` (ask mode, fast on) with an approved command, a denied file
- * change and one pending approval of each kind (a command, a file change
+ * change, a command newer requests pushed out and one pending approval of
+ * each kind (a command, a file change
  * with its diff, permissions); `codex-review` (auto-review
  * mode) with the reviewer's verdicts on the commands it looked at and a
  * network review, which targets no card; `codex-chat` (full access) with
@@ -121,7 +125,14 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
     seededApproval(a, ask, askClock, { tool: "permissions", display: PERMISSIONS_DISPLAY, reason: PERMISSIONS_REASON }, "approved")
     // A change whose item never reached the view (too large to keep): the card shows its paths.
     seededApproval(a, ask, askClock, { tool: "fileChange", display: "config/thumbs.toml\nconfig/cache.toml", reason: "" }, "denied")
-    return "The cache is cleared and the hosts entry is in. You turned down the config change, so both files are as they were."
+    // Pushed out of the pending requests by newer ones before anyone decided it.
+    seededApproval(a, ask, askClock, {
+      tool: "commandExecution",
+      display: STALE_COMMAND,
+      reason: "The command deletes files outside the workspace.",
+      codexItem: command(cwd, STALE_COMMAND, "declined", null, null),
+    }, "superseded")
+    return "The cache is cleared and the hosts entry is in. You turned down the config change, so both files are as they were. The old thumbnails stay: that request was pushed out before you got to it."
   })
   seededTurn(a, ask, "Push it, try again with a smaller TTL and point preview.circus.test at the dev server.", () => {
     item(a, { type: "reasoning", summary: ["**Three things to ask about**\n\nA push, a config change and /etc/hosts."], content: [] })
@@ -252,6 +263,7 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
   seededTurn(q, asyncChat, "Cap the thumbnail cache; ask me what you need while you work.", () => {
     commentary("I'll cap the thumbnail cache; one thing to check with you while I work.")
     const asked = askAsync(ASYNC_QUESTION_ITEMS)
+    if (!asked) throw new Error("The demo needs a question slot")
     item(q, command(cwd, "rg -n 'max_bytes' config/", "completed", "config/thumbs.toml:2:max_bytes = 0\n", 0))
     // Answered while the turn ran: the answer reached it there.
     asked.state = "answered"

@@ -9,9 +9,7 @@ import { cn } from "@/lib/utils"
 
 import { LiveDot } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
-import { isCodexApproval } from "@/lib/session-events/codex"
 
-import { CodexApprovalResolved } from "./codex-approval"
 import { CodexItemCard, ReviewBadge } from "./codex-item"
 import { ThinkingBlock } from "./thinking-block"
 import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
@@ -36,7 +34,6 @@ export function ToolGroup({
   onOpenChange,
   itemOpen,
   onItemOpenChange,
-  codex = false,
 }: {
   id: string
   items: readonly ToolGroupItem[]
@@ -46,14 +43,12 @@ export function ToolGroup({
   /** Whether an item of the group is open. */
   itemOpen: (item: ToolGroupItem) => boolean
   onItemOpenChange: (item: ToolGroupItem, open: boolean) => void
-  /** A Codex session's: its approvals show as Codex's. */
-  codex?: boolean
 }) {
   const { t } = useTranslation()
   const bgtasks = useBgTasks()
   const single = toolCalls === 1
   const call = single ? items.find((item) => item.kind !== "reasoning") : undefined
-  const label = call ? singleCallLabel(call, t, codex) : null
+  const label = call ? singleCallLabel(call, t) : null
   const review = !open && call?.kind === "codex_item" ? call.review : undefined
   const running =
     bgtasks !== null &&
@@ -105,17 +100,6 @@ export function ToolGroup({
               <CodexItemCard key={item.id} event={item} collapsible={false} />
             ) : (
               <CodexItemCard
-                key={item.id}
-                event={item}
-                open={itemOpen(item)}
-                onOpenChange={(next) => onItemOpenChange(item, next)}
-              />
-            )
-          ) : codex && isCodexApproval(item) ? (
-            single ? (
-              <CodexApprovalResolved key={item.id} event={item} collapsible={false} />
-            ) : (
-              <CodexApprovalResolved
                 key={item.id}
                 event={item}
                 open={itemOpen(item)}

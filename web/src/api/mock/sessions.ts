@@ -48,6 +48,7 @@ import {
   type MockCacheFields,
 } from "./keepalive"
 import { ledgerStatusOf, type MockSessionLedger } from "./session-ledger"
+import { makeRoomForApproval } from "./approval-limit"
 import { codexMainSteps } from "./codex-main"
 import { codexResult } from "./codex-team"
 import { sessionWord } from "./session-words"
@@ -1171,6 +1172,49 @@ const MINUTE = 60_000
 /** A session's model when it names none. */
 export const MOCK_DEFAULT_MODEL = "claude-opus-5-5"
 
+/**
+ * A seeded turn whose Bash call the auto mode classifier sends to the
+ * user: the call, its denial, the request, the result that told Claude,
+ * and Claude's reply. Returns the request, still pending.
+ */
+export function approvalTurn(r: Recorder, s: MockSession, text: string, command: string, at: number, reply: string): MockApproval {
+  const inputId = r.input(text)
+  r.turnStarted()
+  r.durable("user", userMessage(inputId, text))
+  const toolId = `toolu_${nanoid()}`
+  r.response({ toolId, command }, inputId)
+  r.durable("permission_denied", permissionDenied(toolId))
+  const approval: MockApproval = { approvalId: nanoid(), toolUseId: toolId, command, state: "pending", createdAtUnixMs: at }
+  s.approvals.push(approval)
+  r.durable("approval_pending", { approval_id: approval.approvalId, tool: "Bash", kind: "tool", device: s.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
+  r.durable("user", denialResult(toolId))
+  r.text(reply)
+  r.durable("result", result(reply, inputId))
+  s.state = "idle"
+  s.lastTurnOutcome = "completed"
+  return approval
+}
+
+/** A seeded approval's end: the user's decision, or newer requests pushing it out. */
+export function seededResolution(r: Recorder, approval: MockApproval, state: "approved" | "denied" | "superseded") {
+  approval.state = state
+  r.durable("approval_resolved", { approval_id: approval.approvalId, state })
+}
+
+/** The turn an approved Bash call's retry runs in, as `startNext` runs it: the call, now allowed, and Claude's reply. */
+export function approvedRetryTurn(r: Recorder, s: MockSession, command: string, output: string, reply: string) {
+  const inputId = nanoid()
+  r.turnStarted()
+  r.durable("user", userMessage(inputId, command, "approval_retry"))
+  const toolId = `toolu_${nanoid()}`
+  r.response({ toolId, command }, inputId)
+  r.durable("user", bashResult(toolId, output, true))
+  r.text(reply)
+  r.durable("result", result(reply, inputId))
+  s.state = "idle"
+  s.lastTurnOutcome = "completed"
+}
+
 /** A seeded session with a short history that ends as `seed.ending` says. */
 /** `local`: the session runs in local mode (see `MockSession.local`). */
 export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, local = false): MockSession {
@@ -1218,24 +1262,9 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
     case "idle":
       break
     case "approval": {
-      // Asked 30 s before its last activity (for the seeded one, the page
-      // load), so the card stays pending for as long after every load:
-      // the Web lets a request lapse 15 minutes after it was asked.
+      // Asked 30 s before its last activity (for the seeded one, the page load).
       clock = at - 30_000
-      const inputId = r.input(seed.followUp ?? "Go on")
-      r.turnStarted()
-      r.durable("user", userMessage(inputId, seed.followUp ?? "Go on"))
-      const toolId = `toolu_${nanoid()}`
-      const command = seed.command ?? "git push"
-      r.response({ toolId, command }, inputId)
-      r.durable("permission_denied", permissionDenied(toolId))
-      const approvalId = nanoid()
-      session.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: clock })
-      r.durable("approval_pending", { approval_id: approvalId, tool: "Bash", kind: "tool", device: seed.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
-      r.durable("user", denialResult(toolId))
-      r.text("I need your approval to push the branch.")
-      r.durable("result", result("I need your approval to push the branch.", inputId))
-      session.state = "idle"
+      approvalTurn(r, session, seed.followUp ?? "Go on", seed.command ?? "git push", clock, "I need your approval to push the branch.")
       break
     }
     case "interrupted": {
@@ -2153,6 +2182,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
               r.durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "superseded" })
             }
           }
+          if (!makeRoomForApproval(s, r)) return
           const approvalId = nanoid()
           const first = MOCK_QUESTIONS.questions[0].question
           s.approvals.push({ approvalId, toolUseId: toolId, command: first, state: "pending", createdAtUnixMs: host.now(), question: MOCK_QUESTIONS })
@@ -2281,6 +2311,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         () => {
           // Asked in every permission mode; the model hears it was not allowed yet.
           r.durable("permission_denied", { ...permissionDenied(toolId), tool_name: LIBRARY_UPLOAD_TOOL, decision_reason: "", message: UPLOAD_DENIAL })
+          if (!makeRoomForApproval(s, r)) return
           const approvalId = nanoid()
           s.approvals.push({ approvalId, toolUseId: toolId, command: upload.path, state: "pending", createdAtUnixMs: host.now(), tool: LIBRARY_UPLOAD_TOOL, display })
           r.durable("approval_pending", { approval_id: approvalId, tool: LIBRARY_UPLOAD_TOOL, kind: "tool", device: s.device, tool_use_id: toolId, display, reason: "" })
@@ -2302,6 +2333,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         () => {
           // The denial, the approval card, then the tool result that tells the model.
           r.durable("permission_denied", permissionDenied(toolId))
+          if (!makeRoomForApproval(s, r)) return
           const approvalId = nanoid()
           s.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: host.now() })
           r.durable("approval_pending", { approval_id: approvalId, tool: "Bash", kind: "tool", device: s.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
@@ -2547,8 +2579,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
 
   /**
    * An append went over the session's transcript cap, as the control plane
-   * answers it: the session is read-only for good, its pending questions
-   * expire (tool approvals lapse with it), and the worker closes its CLI
+   * answers it: the session is read-only for good, its pending requests
+   * expire with a resolution event each, and the worker closes its CLI
    * (the background tasks end with it) and releases the lease; a turn
    * still open then ends interrupted.
    */
@@ -2561,7 +2593,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     for (const a of s.approvals) {
       if (a.state !== "pending") continue
       a.state = "expired"
-      if (a.question) r.durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "expired" })
+      r.durable("approval_resolved", { approval_id: a.approvalId, kind: a.question || a.codexQuestion ? "question" : "tool", state: "expired" })
     }
     s.state = "read_only"
     s.queue = []
@@ -2732,7 +2764,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
                   device: s.agent === "codex" && s.local ? "" : s.device,
                   display: a.display ?? a.command,
                   reason: a.reason ?? (a.tool === LIBRARY_UPLOAD_TOOL ? "" : APPROVAL_REASON),
-                  expiresAtUnixMs: a.createdAtUnixMs + 10 * MINUTE,
+                  // A tool approval waits until decided or pushed out.
+                  expiresAtUnixMs: 0,
                   kind: "tool",
                   inputJson: "",
                 },

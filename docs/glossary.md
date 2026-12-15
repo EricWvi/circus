@@ -20,9 +20,9 @@ its messages and receives `agent_stopped` notes when its turns end.
 **Approval.** A request for the user's decision, recorded by the control
 plane and shown in the Web UI. A TOOL approval is created when the
 session's permission mode denies a tool use; a QUESTION approval carries
-the model's `AskUserQuestion`. Pending approvals expire after ten minutes
-(at most 32 per session). Resolving a TOOL approval creates one *grant*
-and one input that retries the call. Code: `RequestApproval` in
+the model's `AskUserQuestion`. Pending approvals have no timer
+(at most 32 per session). Approving a TOOL request creates one *grant*
+and one retry input. Denying it creates neither. Code: `RequestApproval` in
 `internal/controlplane/sessions`, `worker/src/runner/approvals.ts`; wire:
 "Rejections and field caps", "User-side API".
 
@@ -119,7 +119,7 @@ changes nothing. Wire: "Fencing and leases".
 
 **Grant.** A one-time permission created when the user approves a TOOL
 approval: for one tool, device and match key (a hash of the command, path
-or input), valid for ten minutes, at most 32 per session. The worker's
+or input), valid only in the turn receiving the retry, at most 32 per session. The worker's
 PreToolUse hook lets a call run only when `ConsumeGrant` consumes a
 matching grant. Not the *integrator grant*. Code:
 `worker/src/runner/approvals.ts`; wire: "Operations" (`ConsumeGrant`).

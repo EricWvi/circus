@@ -462,7 +462,7 @@ worker 链路的关闭和撤销会中止连接。
 | `PatchSessionState.cwds`、`SessionState.cwds` | 各 256 |
 | `PatchSessionState.files`、`SessionState.files` | 各 4096 |
 | `AppendTranscript.entries`、`SessionReply.TranscriptPage.entries` | 各 8189（8192 个节点减去三个包含消息）；主要受字节约束 |
-| `ReportTurn.deferred_input_ids`、`ReportTurn.Persisted.input_ids`、`SessionReply.Inputs.inputs` | 各 32 |
+| `ReportTurn.approval_input_ids`、`ReportTurn.deferred_input_ids`、`ReportTurn.Persisted.input_ids`、`SessionReply.Inputs.inputs` | 各 32 |
 | `ReportTurn.Persisted.call_ids`、`ReportTurn.Persisted.jobs` | 各 1024 |
 | `ReportTurn.Persisted.late_call_ids`、`PatchSessionState.awaiting_call_ids` | 各 16 |
 | `PatchSessionState.returned_call_ids`、`PatchSessionState.handed_jobs` | 各 1024 |

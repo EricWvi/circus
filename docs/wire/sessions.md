@@ -188,9 +188,11 @@ until workers report again.
   a resumed lease on another connection or a new turn ends the request.
   The lease must be bound to a live attached connection of the current
   boot with no Nudge reason pending. Idle there means
-  state IDLE, no input pending or taken, no pending TOOL approval (a pending question does not count), no ended
+  state IDLE, no input pending or taken, no ended
   job whose notice is not yet persisted, no background task recorded at
-  the lease's epoch and no ledger merge or discard still to apply. It asks
+  the lease's epoch and no ledger merge or discard still to apply. Pending tool
+  requests and questions allow reclaim. A retry or answer queues the session
+  again. The control plane asks
   when a session is found waiting, when a held session's turn or
   background task ends, and on every fallback pass while one waits; a
   turn's start voids the request outstanding for its lease. Like
@@ -483,8 +485,9 @@ permission mode, and CreateSession refuses fast for them.
 
 In ask mode the worker immediately declines Codex's approval request and
 records a TOOL approval. A user's approval queues a retry and adds a
-one-off grant. The retried request uses its new item ID and consumes the
-grant with the same tool, device and key. Local Codex uses an empty
+one-off grant. ConsumeGrant uses the callback approvalId when present
+and itemId otherwise. A distinct itemId travels as `codex_item_id` on
+RequestApproval for the card. The retry consumes the grant with the same tool, device and key. Local Codex uses an empty
 device, and remote Codex uses the session's device. The tools and SHA-256
 match keys are defined on `RequestApproval` in the worker-link proto.
 Guardian reviews reach the view as `CODEX_REVIEW` events. Circus MCP

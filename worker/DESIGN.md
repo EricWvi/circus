@@ -468,7 +468,7 @@ retry the permission mode would have let through anyway.
 
 The device is the session's `device` (where local tools run), in
 RequestApproval, ConsumeGrant and when reading grants. The tool is the
-SDK's tool name. A grant is for one use within ten minutes and matches the
+SDK's tool name. A grant is for one use in the turn delivering its retry and matches the
 next call of that tool whose match key is the same: for Write and Edit that
 is any content at that path, for Agent any prompt to that subagent type.
 The match key is the SHA-256 of:
@@ -481,7 +481,7 @@ The match key is the SHA-256 of:
 | Glob | canonical JSON of `pattern` and `path` (those present; `path` made absolute against the cwd) |
 | Grep | canonical JSON of `pattern`, `path`, `glob` and `type` (those present; `path` made absolute) |
 | Agent (Task) | `subagent_type`, verbatim |
-| `mcp__circus__library_upload` | Compact JSON of the full approval summary, with the absolute path, kind, file count, byte count and destination name |
+| `mcp__circus__library_upload` | Compact JSON of the full approval summary, with the absolute path, kind, file count, byte count and destination name, followed by a newline and the fingerprint |
 | Other MCP tools (`mcp__*`) and every other tool | canonical JSON of the whole input (object keys sorted at every level), so only an identical input matches |
 
 The reason is the permission mode's own, clipped to 1 KiB, or empty when
@@ -547,9 +547,9 @@ It walks the local path one entry at a time, with limits of 10,000 files,
 10,000 subdirectories and 20,000 entries. It sends the absolute path, kind,
 file count, byte count and destination name in an ordinary tool approval.
 A change to those fields requires a separate approval. The initial call
-returns a denial while the user decides. The worker checks for a fresh one-off grant
-when it receives an approval input and matches it to the display it recorded
-for the pending upload. The MCP handler requires the resulting one-use upload
+returns a denial while the user decides. The retry input identifies the one-off grant across workers.
+The worker rescans the upload and consumes a grant matching the full summary
+and fingerprint in the retry turn. The MCP handler requires the resulting one-use upload
 plan. Folder manifests are declared in batches of at most 1,000 entries,
 with smaller batches for long paths to fit the frame limit. The worker
 checks the folder members again before sending the commit. Transfer deadlines

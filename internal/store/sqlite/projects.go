@@ -471,10 +471,7 @@ func (o *ops) MarkProjectDeleting(ctx context.Context, userID, projectID string,
 			WHERE holder_worker_id IS NOT NULL AND session_id IN (SELECT session_id FROM sessions WHERE project_id = ?)`, projectID); err != nil {
 			return err
 		}
-		_, err = tx.exec(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?, input_json = NULL
-			WHERE kind = 'question' AND state = 'pending'
-			AND session_id IN (SELECT session_id FROM sessions WHERE project_id = ?)`, at, projectID)
-		return err
+		return tx.endDeletingApprovals(ctx, "project_id = ?1", projectID, at)
 	})
 }
 

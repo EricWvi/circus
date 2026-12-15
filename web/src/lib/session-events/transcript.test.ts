@@ -233,6 +233,27 @@ describe("approvals", () => {
       expect.objectContaining({ status: "denied", approval: expect.objectContaining({ decision: "denied" }) }),
     ])
   })
+
+  it("marks a call newer requests pushed out, and keeps nothing the agent was told", () => {
+    const events = raw("deny")
+    const resolved = events.findIndex((e) => e.kind === "approval_resolved")
+    const superseded = { ...events[resolved]!, payloadJson: events[resolved]!.payloadJson.replace('"denied"', '"superseded"') }
+    const t = run([...events.slice(0, resolved), superseded])
+    const [call] = tools(t)
+    expect(call).toMatchObject({ status: "denied", approval: { decision: "superseded" } })
+    expect(call!.error).toBeUndefined()
+    expect(call!.output).toBeUndefined()
+    expect(call!.agentText).toBeUndefined()
+  })
+
+  it("closes the approval when its session becomes read-only", () => {
+    const events = raw("deny")
+    const resolved = events.findIndex((e) => e.kind === "approval_resolved")
+    const expired = { ...events[resolved]!, payloadJson: events[resolved]!.payloadJson.replace('"denied"', '"expired"') }
+    const t = run([...events.slice(0, resolved), expired])
+    expect(tools(t)).toEqual([expect.objectContaining({ status: "denied" })])
+    expect(tools(t)[0]!.approval?.decision).toBe("expired")
+  })
 })
 
 describe("turns that end early", () => {
@@ -501,14 +522,7 @@ describe("scenarios added to the recording", () => {
     expect(t.turnOpen).toBe(false)
   })
 
-  it("marks an approval that expired before the user answered", () => {
-    const t = run(raw("approval_expired"))
-    expect(tools(t)).toEqual([
-      expect.objectContaining({ status: "denied", approval: expect.objectContaining({ decision: "expired" }) }),
-    ])
-  })
-
-  it("keeps the request time of an approval, for its expiry", () => {
+  it("keeps the request time of an approval, to tell whether the server's count is newer", () => {
     const events = raw("approve")
     const pending = events.find((e) => e.kind === "approval_pending")!
     const t = run(until(events, (e) => e.kind === "approval_resolved"))
@@ -1293,40 +1307,20 @@ describe("the open turn's events", () => {
   })
 })
 
-describe("approvals that outlast their turn", () => {
-  it("are the calls still waiting for approval when the turn ended", () => {
-    for (const scenario of ["approve", "deny", "approval_expired"] as const) {
-      const t = run(raw(scenario))
-      const [first] = tools(t)
-      expect([...t.approvalsAfterTurn]).toEqual([first.id])
-    }
-  })
-
-  it("include an approval asked for after its turn ended", () => {
+describe("approvals asked after their turn ended", () => {
+  it("wait in the call's place, and keep it once decided", () => {
     const events = raw("approve")
     const pending = events.findIndex((e) => e.kind === "approval_pending")
     const result = events.findIndex((e) => e.kind === "result")
+    const resolved = events.findIndex((e) => e.kind === "approval_resolved")
     // The request arrives once the turn is over.
-    const late = [...events.slice(0, pending), ...events.slice(pending + 1, result + 1), events[pending]]
-    const t = run(late.map((e, i) => ({ ...e, seq: e.seq > 0 ? i + 1 : 0 })))
-    const [first] = tools(t)
-    expect(first.status).toBe("awaiting_approval")
-    expect(t.approvalsAfterTurn.has(first.id)).toBe(true)
-  })
-
-  it("include a turn's approvals once the next turn starts without the turn's end recorded", () => {
-    // Its RESULT never reached the stream: the server ended the turn.
-    const events = raw("approve").filter((e) => e.kind !== "result")
-    const second = events.findLastIndex((e) => e.kind === "turn_started")
-    const decided = run(events.slice(0, second))
-    const [first] = tools(decided)
-    expect(first.approval?.decision).toBe("approved")
-    expect(decided.approvalsAfterTurn.has(first.id)).toBe(false)
-    expect(run(events.slice(second, second + 1), decided).approvalsAfterTurn.has(first.id)).toBe(true)
-  })
-
-  it("are none for calls that ran", () => {
-    expect(run(raw("tool")).approvalsAfterTurn.size).toBe(0)
+    const late = [...events.slice(0, pending), ...events.slice(pending + 1, result + 1), events[pending]!, events[resolved]!]
+    const renumbered = late.map((e, i) => ({ ...e, seq: e.seq > 0 ? i + 1 : 0 }))
+    const waiting = run(renumbered.slice(0, -1))
+    expect(tools(waiting)[0]).toMatchObject({ status: "awaiting_approval", approval: { display: "echo approved" } })
+    const decided = run(renumbered.slice(-1), waiting)
+    expect(decided.events.map((e) => e.id)).toEqual(waiting.events.map((e) => e.id))
+    expect(tools(decided)[0]).toMatchObject({ status: "denied", approval: { decision: "approved" } })
   })
 })
 

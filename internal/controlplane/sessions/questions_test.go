@@ -79,7 +79,7 @@ func TestQuestionRequests(t *testing.T) {
 	}
 	a, err := f.st.GetApproval(t.Context(), first)
 	must(t, err)
-	if a.Kind != store.ApprovalQuestion || a.InputJSON != askInput || a.ExpiresAt != 0 || a.DeviceID != "" || a.Display != "Which color?" {
+	if a.Kind != store.ApprovalQuestion || a.InputJSON != askInput || a.DeviceID != "" || a.Display != "Which color?" {
 		t.Fatalf("stored %+v", a)
 	}
 
@@ -96,7 +96,7 @@ func TestQuestionRequests(t *testing.T) {
 	// A tool approval's PENDING names the device and has no input.
 	tool := call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{ToolUseId: "tu3", Tool: "Bash", Device: "desk", MatchKey: matchKey,
 		Display: "ls", Reason: "the mode asks"})).GetApproval().GetApprovalId()
-	call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{ToolUseId: "tu4", Tool: "Bash", Device: "desk", MatchKey: matchKey, Display: "ls"}))
+	call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{ToolUseId: "tu4", CodexItemId: "native", Tool: "Bash", Device: "desk", MatchKey: matchKey, Display: "ls"}))
 	page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: "s1", Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes})
 	must(t, err)
 	var got []string
@@ -115,6 +115,7 @@ func TestQuestionRequests(t *testing.T) {
 		`APPROVAL_RESOLVED {"approval_id":"` + first + `","kind":"question","state":"superseded"}`,
 		pending(second, "tu2"),
 		`APPROVAL_PENDING {"approval_id":"` + tool + `","kind":"tool","tool":"Bash","device":"desk","tool_use_id":"tu3","display":"ls","reason":"the mode asks"}`,
+		`APPROVAL_PENDING {"approval_id":"` + tool + `","kind":"tool","tool":"Bash","device":"desk","tool_use_id":"tu4","display":"ls","reason":"the mode asks","codex_item_id":"native","merged":true}`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("events\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

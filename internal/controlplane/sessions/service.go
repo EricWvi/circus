@@ -68,9 +68,6 @@ const (
 	// session (or the same one) may be asked; a turn the session starts
 	// voids the request at once.
 	ReleaseIdleTimeout = 30 * time.Second
-	// ApprovalLifetime is how long a pending approval and an unused grant
-	// live.
-	ApprovalLifetime = 10 * time.Minute
 	// maxAttachString bounds every Attach string field.
 	maxAttachString = 256
 	// MaxSessionsPerConnection is the largest Attach.max_sessions.

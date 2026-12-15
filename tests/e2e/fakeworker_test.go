@@ -237,7 +237,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		list, err := api.ListApprovals(s.ctx, connect.NewRequest(&pb.ListApprovalsRequest{SessionId: s.id}))
 		must(t, err)
-		if len(list.Msg.GetApprovals()) != 1 {
+		if len(list.Msg.GetApprovals()) != 1 || list.Msg.GetApprovals()[0].GetExpiresAtUnixMs() != 0 {
 			t.Fatalf("pending approvals: %v", list.Msg)
 		}
 		id := list.Msg.GetApprovals()[0].GetApprovalId()

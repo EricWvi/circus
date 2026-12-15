@@ -391,7 +391,7 @@ func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, se
 			if err != nil {
 				return nil, err
 			}
-			st.Grants = append(st.Grants, &circusv1.SessionState_Grant{Tool: g.Key.Tool, Device: name, MatchKey: g.Key.MatchKey, ExpiresAtUnixMs: g.ExpiresAt})
+			st.Grants = append(st.Grants, &circusv1.SessionState_Grant{Tool: g.Key.Tool, Device: name, MatchKey: g.Key.MatchKey, InputId: g.InputID})
 		}
 		if page.Next == nil {
 			break

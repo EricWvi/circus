@@ -367,12 +367,6 @@ export function circusToolCall(event: CodexItemEvent): ToolCallEvent | null {
 export const circusOrToolCall = (event: SessionEvent): ToolCallEvent | null =>
   event.kind === "tool_call" ? event : event.kind === "codex_item" ? circusToolCall(event) : null
 
-/** The server and tool of a Codex MCP approval's tool (`mcp__<server>__<tool>`); null for another tool. */
-export function mcpApprovalTool(tool: string): { server: string; tool: string } | null {
-  const m = /^mcp__(.+?)__(.+)$/.exec(tool)
-  return m ? { server: m[1]!, tool: m[2]! } : null
-}
-
 /**
  * Whether a tool call of a Codex session is one of Codex's approvals; a
  * Library upload asks as in a Claude Code session, on the same card.

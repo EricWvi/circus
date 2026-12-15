@@ -249,7 +249,7 @@ var stateRules = []stateRule{
 		return err
 	}},
 	{"ConsumeGrant", func(ctx context.Context, s store.Store, f store.Fence) error {
-		_, err := s.ConsumeGrant(ctx, f, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("rm -rf x")}, "tu-rule")
+		_, err := s.ConsumeGrant(ctx, f, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("rm -rf x")}, "tu-rule", 1)
 		return err
 	}},
 	{"AdmitSessionCall", func(ctx context.Context, s store.Store, f store.Fence) error {
@@ -343,7 +343,7 @@ func ruleSession(t testing.TB, s store.Store, set func(store.Fence)) store.Fence
 	appendEntries(t, s, fence, "", 1, entry("first", "{}"))
 	_, err := s.RequestApproval(ctx, fence, newApproval("a-grant", "rm -rf x"))
 	must(t, err)
-	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a-grant", Approve: true, At: t0 + 6, GrantExpiresAt: t0 + 600_000,
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a-grant", Approve: true, At: t0 + 6,
 		Input: store.Input{InputID: "retry", Text: "retry"}})
 	must(t, err)
 	_, err = s.RequestApproval(ctx, fence, newApproval("a-pend", "make"))
@@ -681,7 +681,7 @@ func testRecordsPaging(t *testing.T, b Backend) {
 	mustIs(t, err, store.ErrInvalid)
 }
 
-// testApprovalRules: expiry at resolution, grant selection and expiry,
+// testApprovalRules: late resolution, grant selection and closure,
 // dedup by the whole key, resolved-approval retention and the list's byte
 // budget.
 func testApprovalRules(t *testing.T, b Backend) {
@@ -692,36 +692,20 @@ func testApprovalRules(t *testing.T, b Backend) {
 	fence := at(acquire(t, s, "s1", "w1", "b1", t0), t0+1)
 	retry := func(id string) store.Input { return store.Input{InputID: "retry-" + id, Text: "retry"} }
 
-	// Past its expiry an approval resolves to expired: no grant, no input.
 	late := newApproval("late", "cmd")
-	late.ExpiresAt = t0 + 50
 	_, err := s.RequestApproval(ctx, fence, late)
 	must(t, err)
-	res, err := s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "late", Approve: true, At: t0 + 50, GrantExpiresAt: t0 + 1000, Input: retry("late")})
+	merged, err := s.RequestApproval(ctx, at(fence, t0+50), newApproval("again", "cmd"))
 	must(t, err)
-	mustEqual(t, "late resolution", []any{res.Changed, res.Approval.State, res.Input}, []any{false, store.ApprovalExpired, (*store.Input)(nil)})
-	ok, err := s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("cmd")}, "tu-late")
+	mustEqual(t, "still merged", []any{merged.Created, merged.Approval.ApprovalID}, []any{false, "late"})
+	res, err := s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "late", Approve: true, At: t0 + 86400000, Input: retry("late")})
 	must(t, err)
-	mustEqual(t, "no grant", ok, false)
-
-	// Dedup merges only into an approval that has not expired: one past its
-	// expiry, not yet swept, is expired with the new request, which is
-	// created (the pending key stays unique).
-	stale := newApproval("stale", "stale-cmd")
-	stale.ExpiresAt = t0 + 50
-	_, err = s.RequestApproval(ctx, fence, stale)
+	mustEqual(t, "late resolution", []any{res.Changed, res.Approval.State, res.Input.InputID}, []any{true, store.ApprovalApproved, "retry-late"})
+	bindRetries(t, s, fence, 1, "retry-late")
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: 1, Outcome: store.TurnStopped, Persisted: store.TurnPersisted{InputIDs: []string{"retry-late"}}})
+	ok, err := s.ConsumeGrant(ctx, fence, store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("cmd")}, "tu-late", 1)
 	must(t, err)
-	live := newApproval("stale-again", "stale-cmd")
-	live.CreatedAt, live.ExpiresAt = t0+50, t0+50+600_000
-	merged, err := s.RequestApproval(ctx, at(fence, t0+50), live)
-	must(t, err)
-	mustEqual(t, "a new approval", []any{merged.Created, merged.Approval.ApprovalID, merged.Approval.State}, []any{true, "stale-again", store.ApprovalPending})
-	old, err := s.GetApproval(ctx, "stale")
-	must(t, err)
-	mustEqual(t, "the stale one expired", []any{old.State, old.ResolvedAt}, []any{store.ApprovalExpired, t0 + 50})
-	again, err := s.RequestApproval(ctx, at(fence, t0+51), newApproval("stale-third", "stale-cmd"))
-	must(t, err)
-	mustEqual(t, "a live one merges", []any{again.Created, again.Approval.ApprovalID}, []any{false, "stale-again"})
+	mustEqual(t, "stopped turn lost its grant", ok, false)
 
 	// Dedup needs the whole key: another device is another approval.
 	a1 := newApproval("a1", "make")
@@ -733,16 +717,14 @@ func testApprovalRules(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "another device", r.Created, true)
 
-	// Two grants of one key: the one expiring first is consumed first;
-	// an expired one is neither listed nor consumable, and the sweep
-	// deletes it.
+	// Two grants of one key can belong to different turns.
 	a2 := newApproval("a2", "make")
 	key := store.GrantKey{Tool: "bash", DeviceID: "d1", MatchKey: mk("make")}
-	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a1", Approve: true, At: t0 + 10, GrantExpiresAt: t0 + 5000, Input: retry("a1")})
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a1", Approve: true, At: t0 + 10, Input: retry("a1")})
 	must(t, err)
 	_, err = s.RequestApproval(ctx, fence, a2)
 	must(t, err)
-	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a2", Approve: true, At: t0 + 11, GrantExpiresAt: t0 + 3000, Input: retry("a2")})
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a2", Approve: true, At: t0 + 11, Input: retry("a2")})
 	must(t, err)
 	grants := func(now int64) []string {
 		recs, err := s.GetSessionRecords(ctx, at(fence, now), records(store.RecordGrants))
@@ -754,18 +736,21 @@ func testApprovalRules(t *testing.T, b Backend) {
 		return ids
 	}
 	mustEqual(t, "both", grants(t0+12), []string{"a1", "a2"})
-	mustEqual(t, "expired not listed", grants(t0+3000), []string{"a1"})
-	ok, err = s.ConsumeGrant(ctx, at(fence, t0+100), key, "tu-soonest")
+	mustEqual(t, "no timer", grants(t0+3000), []string{"a1", "a2"})
+	bindRetries(t, s, fence, 2, "retry-a2")
+	ok, err = s.ConsumeGrant(ctx, at(fence, t0+100), key, "tu-current", 2)
 	must(t, err)
 	mustEqual(t, "consumed", ok, true)
-	mustEqual(t, "soonest consumed first", grants(t0+100), []string{"a1"})
+	mustEqual(t, "only bound grant consumed", grants(t0+100), []string{"a1"})
 	_, err = s.RequestApproval(ctx, fence, newApproval("a3", "make"))
 	must(t, err)
-	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a3", Approve: true, At: t0 + 12, GrantExpiresAt: t0 + 200, Input: retry("a3")})
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "a3", Approve: true, At: t0 + 12, Input: retry("a3")})
 	must(t, err)
-	_, err = s.ExpireApprovals(ctx, t0+5000, 10)
-	must(t, err)
-	mustEqual(t, "swept", grants(t0+13), []string(nil))
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: 2})
+	mustEqual(t, "queued retries survive", grants(t0+13), []string{"a1", "a3"})
+	bindRetries(t, s, fence, 3, "retry-a1", "retry-a3")
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, LocalSeq: 3, Persisted: store.TurnPersisted{InputIDs: []string{"retry-a1", "retry-a3"}}})
+	mustEqual(t, "unused grants dropped", grants(t0+14), []string(nil))
 
 	// Resolved approvals: the newest KeptResolvedApprovals are kept.
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
