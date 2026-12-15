@@ -20,12 +20,12 @@ import { AGENT_TEXT_BYTES } from "./wire/codec.js";
 
 const descriptions = {
   agent_create: "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. " +
-    "The agent can only talk to you, and its turn ends with an agent_stopped note. In a Git repository it gets its own worktree. " +
+    "The agent can only talk to you, and its turn ends with an <agent-notification>. In a Git repository it gets its own worktree. " +
     "Otherwise it shares your directory, so keep agents' work apart. At most eight of your agents can be busy at once.",
   agent_send: "Send a message to one of your agents. An idle agent starts a turn. A running agent gets the message during its current turn. " +
-    "Use interrupt to stop that turn and start a new one when you need to change direction. Only the new turn sends an agent_stopped note in that case.",
-  agent_stop: "Interrupt an agent's running turn without sending a new instruction. The stopped turn sends an agent_stopped note, and you can send to the agent again.",
-  agent_shutdown: "Permanently shut down an agent and drop its pending messages. A running turn ends without an agent_stopped note. Its history remains readable. " +
+    "Use interrupt to stop that turn and start a new one when you need to change direction. Only the new turn sends an <agent-notification> in that case.",
+  agent_stop: "Interrupt an agent's running turn without sending a new instruction. The stopped turn sends an <agent-notification>, and you can send to the agent again.",
+  agent_shutdown: "Permanently shut down an agent and drop its pending messages. A running turn ends without an <agent-notification>. Its history remains readable. " +
     "Its worktree and branch stay on disk. Remove them yourself after shutdown, once you have saved the work you need.",
   session_read: "Read one turn of any agent in this project, yourself, or another main session without a live CLI. " +
     "For a live main session, use session_send. Returns messages, tool calls and results in pages.",

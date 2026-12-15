@@ -1,0 +1,306 @@
+[
+  {
+    "name": "library_list",
+    "description": "List this user's top-level Library items or the entries of one folder directory.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "description": "Folder item ID. Omit to list top-level items.",
+          "type": "string",
+          "maxLength": 128
+        },
+        "path": {
+          "description": "Directory path inside the folder.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "page_token": {
+          "description": "Next page token from an earlier list result.",
+          "type": "string",
+          "maxLength": 4096
+        }
+      }
+    }
+  },
+  {
+    "name": "library_read",
+    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Library item ID."
+        },
+        "path": {
+          "description": "File path inside the folder. Omit to download the whole item.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "offset": {
+          "description": "First line of inline text, counting from 1.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Maximum lines of inline text.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "item_id"
+      ]
+    }
+  },
+  {
+    "name": "library_upload",
+    "description": "With the user's approval, upload a local file or folder as a new Library item.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768,
+          "description": "Local file or folder path, absolute or relative to the session's start directory."
+        },
+        "name": {
+          "description": "Name for the new Library item. Defaults to the local basename.",
+          "type": "string",
+          "maxLength": 255
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "agent_create",
+    "description": "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. The agent can only talk to you, and its turn ends with an <agent-notification>. In a Git repository it gets its own worktree. Otherwise it shares your directory, so keep agents' work apart. At most eight of your agents can be busy at once.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "A project-wide unique name, up to 48 characters. Use lowercase letters, digits and single hyphens between words."
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "description": "First message to the agent. State its task and what to report back."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A model id from usage."
+        },
+        "fast": {
+          "default": false,
+          "description": "Run the agent in fast mode for faster output, billed at a higher rate. Only Opus and Fable support it, and the provider's account must allow it. The actual state appears in agent_list and in <fast> lines of agent notifications.",
+          "type": "boolean"
+        },
+        "effort": {
+          "description": "Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for the CLI default.",
+          "type": "string",
+          "enum": [
+            "",
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ]
+        },
+        "base": {
+          "description": "Git commit-ish to start the agent's worktree from. Omit to start at HEAD of your worktree. Ignored outside a Git repository, where the agent shares your directory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "prompt",
+        "model"
+      ]
+    }
+  },
+  {
+    "name": "agent_send",
+    "description": "Send a message to one of your agents. An idle agent starts a turn. A running agent gets the message during its current turn. Use interrupt to stop that turn and start a new one when you need to change direction. Only the new turn sends an <agent-notification> in that case.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Name of one of your agents."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Message for the agent."
+        },
+        "interrupt": {
+          "description": "Set true to interrupt the running turn and start a new one with this message. Omit for an adjustment in the current turn.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "message"
+      ]
+    }
+  },
+  {
+    "name": "agent_stop",
+    "description": "Interrupt an agent's running turn without sending a new instruction. The stopped turn sends an <agent-notification>, and you can send to the agent again.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Name of one of your agents."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "agent_shutdown",
+    "description": "Permanently shut down an agent and drop its pending messages. A running turn ends without an <agent-notification>. Its history remains readable. Its worktree and branch stay on disk. Remove them yourself after shutdown, once you have saved the work you need.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Name of one of your agents."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "agent_list",
+    "description": "List your agents, newest first, including shut-down agents, as a table: name, kind (Claude Code or Codex), status, provider, model, effort, turn count, last turn outcome and directory.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "usage",
+    "description": "List available models, Codex reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. The scheduler picks providers.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "description": "Agent kinds to include. Omit or use an empty list to include all kinds.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "claude-code",
+              "codex"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "session_read",
+    "description": "Read one turn of any agent in this project, yourself, or another main session without a live CLI. For a live main session, use session_send. Returns messages, tool calls and results in pages.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Name of the session or agent in this project."
+        },
+        "turn": {
+          "description": "1-based turn number. Omit or use 0 for the latest turn.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "page_token": {
+          "description": "Next page token from the same turn. Use its returned turn number to continue reading.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "session_send",
+    "description": "Send a message to another main session in this project. The result reports its disposition at acceptance.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Name of another main session in this project."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Message for that session."
+        }
+      },
+      "required": [
+        "name",
+        "message"
+      ]
+    }
+  },
+  {
+    "name": "team",
+    "description": "List the project's main sessions and their busy agents. Call before assigning work in a shared directory.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "include_archived": {
+          "description": "Include archived main sessions. The caller is always included.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+]

@@ -112,7 +112,10 @@ Every main session receives collaboration instructions and the
 `team`, `session_send` and `session_read` tools. Orchestrators also get the
 agent instructions and `agent_create`, `agent_send`, `agent_stop`,
 `agent_shutdown`, `agent_list` and `usage`. Agent sessions receive neither
-tool group. Issue tools and identity instructions follow the session's
+tool group. An agent reports by ending its turn. Its main session decides
+whether to forward the result to another main session.
+
+Issue tools and identity instructions follow the session's
 captured **Ledger and issues** setting. The instruction to record decisions
 in the Ledger requires a Ledger path.
 

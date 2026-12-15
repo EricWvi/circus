@@ -12,6 +12,7 @@
     "build": "npm -w @circus/proto run build && node scripts/agent-manifest.mjs && tsc -p tsconfig.json",
     "typecheck": "npm -w @circus/proto run build && node scripts/agent-manifest.mjs && tsc --noEmit -p tsconfig.test.json",
     "test": "npm -w @circus/proto run build && node scripts/agent-manifest.mjs && vitest run",
+    "tools:docs": "npm test -- test/tools/definitions.test.ts -t tools.md --update",
     "codex:protocol": "node scripts/codex-protocol.mjs",
     "capture": "node capture/run.ts"
   },

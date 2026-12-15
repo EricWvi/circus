@@ -268,10 +268,10 @@ func agentParent(ctx context.Context, tx store.Ops, userID string, f store.Fence
 		return parent, err
 	case parent.UserID != userID:
 		return parent, &store.FencedError{}
-	case !collaboration && !parent.Orchestrator:
+	case collaboration && parent.ParentSessionID != "":
+		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "Only main sessions can use session_read, session_send and team."}
+	case !collaboration && (!parent.Orchestrator || parent.ParentSessionID != ""):
 		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "This session does not run agents."}
-	case parent.ParentSessionID != "":
-		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "agents cannot manage other agents"}
 	case parent.Deleting || parent.State == store.SessionReadOnly:
 		return parent, agentRejection{pb.AgentReply_Rejected_CODE_DELETING, "main session is deleting or read-only"}
 	}

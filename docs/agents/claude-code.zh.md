@@ -44,7 +44,9 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程模式的固定 `# Device` 规则、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
-每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
+每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。agent 结束一轮时向主会话汇报，由主会话决定是否转告其他主会话。
+
+Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
 
 Claude Code 根据已挂载的工具组设置 `allowedTools` 和相应的子代理 hook 匹配规则。
 

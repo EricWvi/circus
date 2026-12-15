@@ -188,7 +188,10 @@ names within its project. Create, Send, Stop, Shutdown, List and Usage
 require an orchestrator. Requests for these operations from a
 non-orchestrator receive `CODE_NOT_ALLOWED` with
 `This session does not run agents.` Read, Team and SendPeer are available
-to every main session. Agents cannot call any of these operations.
+to every main session. An agent calling Read, Team or SendPeer receives
+`CODE_NOT_ALLOWED` with
+`Only main sessions can use session_read, session_send and team.`
+The check runs before any target lookup or message delivery.
 
 | Agent op | Successful AgentReply | Scope |
 | --- | --- | --- |

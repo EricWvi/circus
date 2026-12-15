@@ -570,3 +570,25 @@ func TestNonOrchestratorKeepsCollaborationThroughWorkerLink(t *testing.T) {
 		t.Fatalf("session_send = %v", r)
 	}
 }
+
+func TestAgentCannotCollaborateThroughWorkerLink(t *testing.T) {
+	l := newPeerLink(t, clock.Real{}, 0)
+	now := time.Now().UnixMilli()
+	peer := peerMain(t, l, "other", "/work", now, false)
+	agent, lease := issueAgent(t, l, now, "/work/agent")
+	for _, req := range []*pb.AgentRequest{
+		{Op: &pb.AgentRequest_Read_{Read: &pb.AgentRequest_Read{Name: peer.Name}}},
+		{Op: &pb.AgentRequest_SendPeer_{SendPeer: &pb.AgentRequest_SendPeer{Name: peer.Name, Text: "Hello"}}},
+		{Op: &pb.AgentRequest_Team_{Team: &pb.AgentRequest_Team{}}},
+	} {
+		req.SessionId, req.Epoch = agent.ID, uint64(lease.Epoch)
+		reply, err := l.c.Agent(wait.Ctx(t), req)
+		must(t, err)
+		peerCode(t, reply, pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "Only main sessions can use session_read, session_send and team.")
+	}
+	pending, err := l.st.PendingSessionInputs(t.Context(), peer.ID)
+	must(t, err)
+	if pending {
+		t.Fatal("rejected agent message reached the peer")
+	}
+}

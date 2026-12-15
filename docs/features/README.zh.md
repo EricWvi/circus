@@ -9,6 +9,7 @@
 | 页面 | 内容 |
 | --- | --- |
 | [agent-issue.zh.md](agent-issue.zh.md) | agent、主会话之间的协作与 issue：编排者、Ledger 与 issue 开关、工具、身份段提示词 |
+| [tools.md](tools.md) | circus MCP 工具、各类会话的可用范围和参数（自动生成，仅英文） |
 | [notifications.zh.md](notifications.zh.md) | 运行时通知的来源、接收者、原文和后台事件提示语 |
 | [approvals.zh.md](approvals.zh.md) | 审批与提问、一次性授权、异步答复和权限模式切换 |
 | [ledger.zh.md](ledger.zh.md) | Ledger：存储、changeset、会话快照、通知、上限 |

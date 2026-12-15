@@ -1,0 +1,224 @@
+[
+  {
+    "name": "library_list",
+    "description": "List this user's top-level Library items or the entries of one folder directory.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "description": "Folder item ID. Omit to list top-level items.",
+          "type": "string",
+          "maxLength": 128
+        },
+        "path": {
+          "description": "Directory path inside the folder.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "page_token": {
+          "description": "Next page token from an earlier list result.",
+          "type": "string",
+          "maxLength": 4096
+        }
+      }
+    }
+  },
+  {
+    "name": "library_read",
+    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Library item ID."
+        },
+        "path": {
+          "description": "File path inside the folder. Omit to download the whole item.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "offset": {
+          "description": "First line of inline text, counting from 1.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Maximum lines of inline text.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "item_id"
+      ]
+    }
+  },
+  {
+    "name": "issue_comment",
+    "description": "Add a comment without notifying anyone. An agent joins the issue on its first comment.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "string",
+              "pattern": "^#[0-9]{1,20}$"
+            }
+          ],
+          "description": "Issue number, such as 12 or \"#12\"."
+        },
+        "body": {
+          "description": "Inline Markdown. Use body_file for a file instead.",
+          "type": "string"
+        },
+        "body_file": {
+          "description": "UTF-8 Markdown file, absolute or relative to your current working directory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue"
+      ]
+    }
+  },
+  {
+    "name": "issue_read",
+    "description": "Read an issue with its owner, relations, participants and timeline previews. With to_file, export only the verbatim body.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "string",
+              "pattern": "^#[0-9]{1,20}$"
+            }
+          ],
+          "description": "Issue number, such as 12 or \"#12\"."
+        },
+        "to_file": {
+          "description": "Write only the issue body to this path, absolute or relative to your current working directory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue"
+      ]
+    }
+  },
+  {
+    "name": "issue_comments",
+    "description": "Read full comments by ID.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "string",
+              "pattern": "^#[0-9]{1,20}$"
+            }
+          ],
+          "description": "Issue number, such as 12 or \"#12\"."
+        },
+        "comment_ids": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z2-7]{8}$"
+          },
+          "description": "One to 50 comment IDs, in the order to return them."
+        },
+        "to_file": {
+          "description": "Write Markdown to this path, absolute or relative to your current working directory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue",
+        "comment_ids"
+      ]
+    }
+  },
+  {
+    "name": "issue_updates",
+    "description": "See what changed in issues you joined since your last comment or registration.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "issue": {
+          "description": "Limit updates to this issue number. Omit for all issues you joined.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "string",
+              "pattern": "^#[0-9]{1,20}$"
+            }
+          ]
+        },
+        "page_token": {
+          "description": "Next page token from an earlier issue_updates result. Omit issue to page.",
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "issue_search",
+    "description": "Search issue titles, bodies and comments for any of one to eight literal keywords. List the keywords each issue matched, with issues matching more keywords first.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "queries": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One to eight UTF-8 keywords, 1 to 256 bytes each. Keywords must be distinct ignoring case. Whitespace is literal."
+        },
+        "include_closed": {
+          "description": "Include closed issues. Defaults to open issues only.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "queries"
+      ]
+    }
+  }
+]

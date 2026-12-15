@@ -21,11 +21,13 @@
 | 协作 | `team`、`session_send`、`session_read` | 所有主会话 |
 | issue | 主会话：`issue_create`、`issue_update`、`issue_close`、`issue_reopen`、`issue_brief`；agent：`issue_updates`；两者都有：`issue_comment`、`issue_read`、`issue_comments`、`issue_search` | **Ledger 与 issue** 打开时建的会话；每种角色只挂自己能用的工具 |
 
+只有主会话能读取会话记录、给其他主会话发消息或列出团队成员。agent 结束一轮时把结果交给自己的主会话，由主会话决定是否转告。各工具的参数和可用范围见[工具参考](tools.md)（自动生成，仅英文）。
+
 `issue_search` 的 `queries` 数组接受 1 到 8 个互不相同的字面关键词。
 标题、正文或评论中命中任意一个词即可。空格也参与匹配，搜索短语时请把整个短语放在同一个字符串中。
 结果按请求顺序列出各 issue 命中的关键词，命中词数多的排在前面。设置 `include_closed` 可同时搜索已关闭的 issue。
 
-控制面执行同样的规则：不是编排者的会话发来 agent 请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关着时的 issue 请求回 `CODE_NOT_ALLOWED`（"Issues are off for this project."）；issue 不能转交给没有 issue 工具的会话（"Choose a main session that has issue tools."）。
+控制面执行同样的规则：不是编排者的会话发来 agent 管理请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关着时的 issue 请求回 `CODE_NOT_ALLOWED`（"Issues are off for this project."）；issue 不能转交给没有 issue 工具的会话（"Choose a main session that has issue tools."）。
 
 Claude Code 里，CLI 子代理（任何带 `agent_id` 的调用）可以用读工具，但 PreToolUse hook 会拒绝它的 issue 写入和 agent 写操作：
 

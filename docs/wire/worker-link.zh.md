@@ -164,7 +164,9 @@ worker 在每个租约的第一次轮次之前发送一次 `PrepareDevice`。
 Create、Send、Stop、Shutdown、List 和 Usage 仅供编排者使用。
 来自非编排者的这些请求返回 `CODE_NOT_ALLOWED`，消息为
 `This session does not run agents.`。所有主会话都可调用 Read、
-Team 和 SendPeer。Agent 无法调用上述任何操作。
+Team 和 SendPeer。agent 调用 Read、Team 或 SendPeer 时，控制面在查找目标或投递消息之前就会返回
+`CODE_NOT_ALLOWED`，提示
+`Only main sessions can use session_read, session_send and team.`
 
 | Agent 操作 | 成功的 AgentReply | 作用域 |
 | --- | --- | --- |

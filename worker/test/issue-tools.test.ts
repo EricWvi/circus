@@ -117,9 +117,9 @@ test("issue_update exposes optional owner fields and maps each ownership operati
   expect(tool?.inputSchema).toMatchObject({
     required: ["issue"],
     properties: {
-      owner: { type: "string", description: scope },
-      take_over: { type: "boolean", description: scope },
-      release: { type: "boolean", description: scope },
+      owner: { type: "string", description: "Hand over to this non-archived main session in the project." },
+      take_over: { type: "boolean", description: "Take over an unowned issue or one whose owner's CLI is no longer alive." },
+      release: { type: "boolean", description: "Release ownership, leaving the issue unowned." },
     },
   });
   expect((await call("update", { issue, title: "Handed over", owner: "new-owner", take_over: false, release: false })).content)

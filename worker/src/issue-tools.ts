@@ -39,8 +39,10 @@ type IssueReference = IssueReply_ReadResult["children"][number];
 const types = { task: 1, bug: 2, idea: 3 } as const satisfies Record<string, Issue["type"]>;
 const priorities = { p0: 1, p1: 2, p2: 3, p3: 4 } as const satisfies Record<string, Issue["priority"]>;
 const ownerChangeKind = 2 satisfies IssueReply_CommentPreview["kind"];
-const issueType = z.enum(["task", "bug", "idea"], { error: "Use task, bug, or idea." });
-const issuePriority = z.enum(["p0", "p1", "p2", "p3"], { error: "Use p0, p1, p2, or p3." });
+const issueType = z.enum(["task", "bug", "idea"], { error: "Use task, bug, or idea." })
+  .describe("Use task for work to do, bug for a defect, or idea for a proposal to consider.");
+const issuePriority = z.enum(["p0", "p1", "p2", "p3"], { error: "Use p0, p1, p2, or p3." })
+  .describe("Priority from p0 (most urgent) to p3 (least urgent).");
 const issueNumberCheck = { error: "Use a positive issue number, such as 12 or \"#12\".", abort: true };
 export const issueNumber = z.union([
   z.int(issueNumberCheck).positive(issueNumberCheck),
@@ -59,13 +61,13 @@ const dependencies = z.array(issueNumber).max(64).refine(
 const title = z.string().refine(
   (value) => value.isWellFormed() && value.length > 0 && Buffer.byteLength(value) <= 512 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(value),
   "Use a single line of valid UTF-8, 1 to 512 bytes.",
-);
+).describe("Single-line issue title, 1 to 512 UTF-8 bytes.");
 const body = z.string().refine((value) => value.isWellFormed() && Buffer.byteLength(value) <= (256 << 10),
   "Use at most 256 KiB of valid UTF-8.").optional().describe("Inline Markdown. Use body_file for a file instead.");
 const file = z.string().refine((value) => value.length > 0 && value.isWellFormed() && !value.includes("\0"),
   "Use a nonempty UTF-8 path without NUL.").optional();
-const bodyFile = file.describe("UTF-8 Markdown file, absolute or relative to the main working directory.");
-const toFile = file.describe("Write Markdown to this path, absolute or relative to the main working directory.");
+const bodyFile = file.describe("UTF-8 Markdown file, absolute or relative to your current working directory.");
+const toFile = file.describe("Write Markdown to this path, absolute or relative to your current working directory.");
 const commentIds = z.array(z.string().regex(/^[a-z2-7]{8}$/, "Use an 8-character lowercase base32 comment ID."))
   .min(1).max(50).refine((ids) => new Set(ids).size === ids.length, "Use distinct comment IDs.")
   .describe("One to 50 comment IDs, in the order to return them.");
@@ -132,7 +134,8 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
   return [
     tool("issue_create", "Create an open issue in this project.", {
       title, body, body_file: bodyFile, type: issueType, priority: issuePriority,
-      parent: issueNumber.optional(), depends_on: dependencies,
+      parent: issueNumber.optional().describe("Parent issue number. Omit to create a top-level issue."),
+      depends_on: dependencies.describe("Up to 64 distinct issue numbers this issue depends on."),
     }, (input, signal) => call(signal, () => ({
       case: "create", value: create(IssueRequest_CreateSchema, {
         title: input.title, ...bodySource(input.body, input.body_file, cwd),
@@ -143,10 +146,11 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
     tool("issue_update", `Edit an issue you own or change its owner. ${ownershipChangeScope} Omitted fields stay as they are.`, {
       ...target, title: title.optional(), body, body_file: bodyFile, type: issueType.optional(), priority: issuePriority.optional(),
       parent: z.union([issueNumber, z.literal(0)]).optional().describe("Parent issue number, or 0 to detach."),
-      add_depends_on: dependencies, remove_depends_on: dependencies,
-      owner: sessionName.optional().describe(`Hand over to this non-archived main session in the project. ${ownershipChangeScope}`),
-      take_over: z.boolean().optional().describe(`Take over an unowned issue or one whose owner's CLI is no longer alive. ${ownershipChangeScope}`),
-      release: z.boolean().optional().describe(`Release ownership, leaving the issue unowned. ${ownershipChangeScope}`),
+      add_depends_on: dependencies.describe("Issue numbers to add as direct dependencies of this issue."),
+      remove_depends_on: dependencies.describe("Issue numbers to remove from this issue's direct dependencies."),
+      owner: sessionName.optional().describe("Hand over to this non-archived main session in the project."),
+      take_over: z.boolean().optional().describe("Take over an unowned issue or one whose owner's CLI is no longer alive."),
+      release: z.boolean().optional().describe("Release ownership, leaving the issue unowned."),
     }, (input, signal) => call(signal, () => {
       const ownershipActions = Number(input.owner !== undefined) + Number(input.take_over === true) + Number(input.release === true);
       if (ownershipActions > 1) throw new Error("Use at most one of owner, take_over=true, or release=true.");
@@ -190,7 +194,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         case: "reopen", value: create(IssueRequest_ReopenSchema, { number: parseIssueNumber(issue) }),
       }), "ok", () => `Reopened #${parseIssueNumber(issue)}.`)),
     tool("issue_read", "Read an issue with its owner, relations, participants and timeline previews. With to_file, export only the verbatim body.",
-      { ...target, to_file: toFile.describe("Write only the issue body to this path, absolute or relative to the main working directory.") },
+      { ...target, to_file: toFile.describe("Write only the issue body to this path, absolute or relative to your current working directory.") },
       ({ issue, to_file }, signal) => {
         const request = () => ({
           case: "read", value: create(IssueRequest_ReadSchema, { number: parseIssueNumber(issue), toPath: filePath(to_file, cwd) }),
@@ -208,7 +212,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
           renderComment(comment.id, comment.authorSessionName, comment.body)).join("\n\n")) : call(signal, request, "written", renderWritten);
       }),
     tool("issue_updates", "See what changed in issues you joined since your last comment or registration.", {
-      issue: issueNumber.optional(),
+      issue: issueNumber.optional().describe("Limit updates to this issue number. Omit for all issues you joined."),
       page_token: z.string().optional().describe("Next page token from an earlier issue_updates result. Omit issue to page."),
     }, ({ issue, page_token }, signal) => call(signal, () => {
       if (issue !== undefined && page_token) throw new Error("Use page_token without an issue number.");
