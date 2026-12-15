@@ -1006,11 +1006,19 @@ RESULT. Words in a message:
   stays a note);
 - `question`: Codex's two questions (one with Other, one without);
   `question text`: one without options, answered with text only;
+- `async question`: Codex's async questions (request_user_input_async,
+  one with suggestions, one without), asked while the turn goes on, as
+  the worker registers them for the agentMessage it keeps out of the
+  transcript; they replace no question and no question replaces them, so
+  several can wait at once, each answered or dismissed on its own; an
+  answer given while the turn runs reaches that turn (its reply says so),
+  one given after it ends starts the next turn;
+  `async question text`: only the one without suggestions;
 - `circus tools`: calls of circus's own tools (usage, agent_create,
   agent_send, agent_list, team, session_send, issue_create and a failed
   library_read), drawn on the cards a Claude Code session has for them.
 
-`?mock=codexmain` adds three Codex main sessions to circus on devbox
+`?mock=codexmain` adds four Codex main sessions to circus on devbox
 (`src/api/mock/codex-main-demo.ts`): `swift-kestrel` (`codex-ask`, Ask for
 approval, fast on) with an approved command and permissions, a denied
 file change whose item never came, and one pending approval of each kind
@@ -1020,8 +1028,14 @@ verdicts on commands (approved, denied with high and critical risk, timed
 out, stopped), a network review and reviews without a card (a file
 change, an MCP tool, permissions, an action of an unknown type, a status
 of a newer Codex) as notes;
-and `bold-marten` (`codex-chat`, Full access) with circus's tool cards, an
-answered question and a pending one with a question without options.
+`bold-marten` (`codex-chat`, Full access) with circus's tool cards, an
+answered question and a pending one with a question without options;
+and `keen-osprey` (`codex-async`, Full access) with Codex's async
+questions: a pair answered while their turn ran, and two pending at once,
+one from a turn that ended and one in the turn that still runs. With only
+async questions pending, the session shows running (in the sidebar too);
+Stop ends the turn, and the session then needs an answer, which starts
+the next turn.
 
 ## Main sessions
 

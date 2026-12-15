@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
+import { pendingApproval } from "../prompts/index.js";
 
 const DISPLAY_BYTES = 1024;
 const REASON_BYTES = 1024;
@@ -242,8 +243,7 @@ export const denials = {
   questionInvalid: (why: string) => `Your questions were not shown to the user: ${why.slice(0, 512)}. ` +
     "Ask again with a corrected AskUserQuestion call.",
   questionFailed: "Your questions could not be shown to the user. Continue without the answers, and tell the user what you wanted to ask.",
-  toolSent: "This call was sent to the user for approval. Do not retry it until the user approves it: " +
-    "if they do, you will be told to retry it.",
+  toolSent: "This call was sent to the user for approval. " + pendingApproval,
   toolFailed: "This call was not allowed, and asking the user for approval failed. Do not retry it; " +
     "continue with work that does not need it, and tell the user it was not run.",
   ending: "The session is ending.",

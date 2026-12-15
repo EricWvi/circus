@@ -9,7 +9,8 @@
 //	/fake bash <command>     Run Bash on the session's device and cwd.
 //	/fake read <path>        Read a file on that device, relative to the session cwd.
 //	/fake approve <command> Deny Bash and request a grant. Approval retries Bash.
-//	/fake ask               Ask two questions (AskUserQuestion, one multiSelect)
+//	/fake ask               Ask two questions (one multiSelect on Claude Code)
+//	/fake ask-async         Ask two non-blocking questions (Codex only)
 //	                        and end the turn; the answers start the next turn,
 //	                        which quotes them.
 //	/fake slow <seconds>    Stretch a streamed reply for testing interruption.

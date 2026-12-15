@@ -368,14 +368,16 @@ export function SessionView({
     (keepalives?.get(at) ?? []).map((attempt) => (
       <KeepaliveAttemptLine key={`keepalive:${attempt.seq}`} attempt={attempt} className={at < 0 ? undefined : "-mt-4"} />
     ))
-  // A pending approval or question is what the user has to act on, whatever runs.
+  // A pending approval or question is what the user has to act on, whatever
+  // runs; Codex's async question isn't while a turn runs, even when the
+  // session, read before the stream moved on, still counts a blocking one.
   const state =
-    busy && session.state !== "awaiting_approval" ? "running" : waitingFor(session.state, events, lapsed)
+    busy && session.state !== "awaiting_approval" ? "running" : waitingFor(session.state, events, lapsed, busy)
   const last = events.at(-1)
   const streamingText = last?.kind === "assistant_text" && last.streaming && last.text !== ""
   const lastIsTool =
     (last?.kind === "tool_call" && (last.status === "running" || last.status === "awaiting_approval")) ||
-    (last?.kind === "question" && (last.status === "asked" || last.status === "pending"))
+    (last?.kind === "question" && !last.async && (last.status === "asked" || last.status === "pending"))
   const showWorking = busy && !streamingText && !lastIsTool
   // The folder isn't ready: no turn runs, messages wait. The latest of
   // GetSession and the stream says how far it is.
@@ -723,6 +725,7 @@ export function SessionView({
                           actionsDisabledReason={disconnected}
                           approvalDisabledReason={approvalBlocked}
                           questionDisabledReason={questionBlocked}
+                          turnRunning={busy}
                           interruptedActions={
                             event.id === interruptId && !agent
                               ? {
@@ -961,19 +964,23 @@ function useWorkspaceAnnouncement(workspace: WorkspaceStatus | undefined, waits:
 
 /**
  * What a session waiting for the user waits for, as its view tells: an
- * answer when only questions wait (the server's count includes both).
+ * answer when only questions wait (the server's count includes both). A
+ * running turn whose only pending questions are Codex's async ones runs:
+ * it asked without stopping.
  */
 function waitingFor(
   state: SessionState,
   events: readonly SessionEvent[],
   lapsed: (approval: ApprovalRequest) => boolean,
+  busy: boolean,
 ): SessionState {
   if (state !== "awaiting_approval") return state
   const tools = events.some(
     (e) => e.kind === "tool_call" && e.status === "awaiting_approval" && !(e.approval && lapsed(e.approval)),
   )
-  const questions = events.some((e) => e.kind === "question" && e.status === "pending")
-  return questions && !tools ? "awaiting_answer" : state
+  const pending = events.filter((e) => e.kind === "question" && e.status === "pending")
+  if (busy && !tools && pending.length > 0 && pending.every((e) => e.kind === "question" && e.async)) return "running"
+  return pending.length > 0 && !tools ? "awaiting_answer" : state
 }
 
 /** The server's time, read again every `intervalMs` while that is set. */

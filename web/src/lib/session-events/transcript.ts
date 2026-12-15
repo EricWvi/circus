@@ -10,7 +10,7 @@ import { queueStateFromPayload, type LiveQueueReason } from "@/lib/queue-reason"
 import { cacheStatusFromPayload, type LiveCache } from "@/lib/prompt-cache"
 import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/worker-link"
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
-import { answerLine, ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions"
+import { answerLine, ASK_USER_QUESTION, CODEX_ASYNC_USER_INPUT, parseAnswers, parseQuestions } from "@/lib/questions"
 import { serverNow } from "@/lib/server-clock"
 import { nativeToolName } from "@/lib/tool-names"
 
@@ -1845,8 +1845,19 @@ class Builder {
       this.put({ ...event, status: "pending", approvalId, agentText: undefined })
       return
     }
-    const questions = parseQuestions(p.input_json) ?? []
-    const question: QuestionEvent = { kind: "question", id, at, questions, status: "pending", approvalId }
+    const parsed = parseQuestions(p.input_json) ?? []
+    const async = str(p.tool) === CODEX_ASYNC_USER_INPUT
+    // An async question's headers are the worker's numbering, not the model's words.
+    const questions = async ? parsed.map((q) => ({ ...q, header: "" })) : parsed
+    const question: QuestionEvent = {
+      kind: "question",
+      id,
+      at,
+      questions,
+      status: "pending",
+      approvalId,
+      ...(async ? { async } : {}),
+    }
     if (event) this.put({ ...question, at: event.at })
     else this.add(question)
   }

@@ -154,7 +154,8 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		SessionId: sess.ID, State: protoState(sess.State), LastTurnOutcome: protoOutcome(sess.LastTurnOutcome),
 		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
-		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
+		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt,
+		PendingApprovalCount: sess.PendingApprovalCount, PendingAsyncQuestionCount: sess.PendingAsyncQuestionCount,
 		ArchivedAtUnixMs: sess.ArchivedAt, Orchestrator: sess.Orchestrator,
 		Keepalive: sess.Keepalive, Cache: sessions.ProtoCache(sess.Cache),
 		Unread: sess.Unread, ReadSeq: uint64(sess.ReadSeq),
@@ -1018,8 +1019,8 @@ func (s *Service) ListApprovals(ctx context.Context, req *connect.Request[circus
 
 // approvalText is the approval input: it tells the model to retry the
 // approved call.
-func approvalText(kind store.AgentKind, a store.Approval, device string) string {
-	if kind == store.AgentCodex && device == "" {
+func approvalText(local bool, a store.Approval, device string) string {
+	if local || device == "" {
 		return prompts.ApprovalRetry(a.Tool, a.Display)
 	}
 	return prompts.ApprovalRetryOnDevice(a.Tool, device, a.Display)
@@ -1101,7 +1102,7 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 				return err
 			}
 			r.GrantExpiresAt = now.Add(approvalGrantLifetime).UnixMilli()
-			r.Input = store.Input{InputID: inputID, Text: approvalText(sess.Agent, a, device), CreatedAt: at}
+			r.Input = store.Input{InputID: inputID, Text: approvalText(sess.Local, a, device), CreatedAt: at}
 		}
 		res, err = tx.ResolveApproval(ctx, r)
 		if err != nil {
@@ -1171,11 +1172,7 @@ func resolveQuestion(kind store.AgentKind, a store.Approval, m *circusv1.Resolve
 	if a.State != store.ApprovalPending {
 		return r, event, nil
 	}
-	parse := questions.Parse
-	if kind == store.AgentCodex {
-		parse = questions.ParseCodex
-	}
-	qs, err := parse(a.InputJSON)
+	qs, err := questions.ParseApproval(kind, a)
 	if err != nil {
 		// The control plane checked the input when the worker asked.
 		return r, event, fmt.Errorf("stored question approval %s: %w", a.ApprovalID, err)
@@ -1183,7 +1180,12 @@ func resolveQuestion(kind store.AgentKind, a store.Approval, m *circusv1.Resolve
 	if err := questions.CheckAnswers(qs, m.GetAnswers()); err != nil {
 		return r, event, invalidField("answers", err.Error())
 	}
-	if kind == store.AgentCodex {
+	if a.Tool == questions.CodexAsyncTool {
+		r.Input.Text, err = questions.AsyncAnswerText(qs, m.GetAnswers())
+		if err != nil {
+			return r, event, invalidField("answers", err.Error())
+		}
+	} else if kind == store.AgentCodex {
 		r.Input.Text = questions.CodexAnswerText(qs, m.GetAnswers())
 	} else {
 		r.Input.Text = questions.AnswerText(m.GetAnswers())

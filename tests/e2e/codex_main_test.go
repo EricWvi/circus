@@ -104,6 +104,25 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 		t.Fatalf("Codex answer turn = %q", got)
 	}
 
+	session.send("/fake ask-async", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	async := watch.until(contains(pb.SessionEvent_KIND_APPROVAL_PENDING, "request_user_input_async"))
+	if got := result(); got != "I asked the user two questions." {
+		t.Fatalf("async question turn = %q", got)
+	}
+	// The two questions share one non-blocking request, even after the turn ends.
+	state = session.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	if state.GetPendingApprovalCount() != 0 || state.GetPendingAsyncQuestionCount() != 1 {
+		t.Fatalf("async question counts = %v", state)
+	}
+	_, err = api.ResolveApproval(session.ctx, connect.NewRequest(&pb.ResolveApprovalRequest{
+		ApprovalId: eventString(t, async, "approval_id"), Approve: true,
+		Answers: []*pb.QuestionAnswer{{Question: "Which color should the button be?", Selected: []string{"Red"}}, {Question: "What title should appear?", Other: "Title"}},
+	}))
+	must(t, err)
+	if got := result(); !strings.Contains(got, "<send_user_message_question_reply>") || !strings.Contains(got, eventString(t, async, "tool_use_id")) || !strings.Contains(got, `"answer":"Title"`) {
+		t.Fatalf("async answer = %q", got)
+	}
+
 	_, err = api.SendMessage(session.ctx, connect.NewRequest(&pb.SendMessageRequest{
 		SessionId: session.id, ClientMsgId: uuid.NewString(), Text: "/fake codex-settings", Effort: proto.String("high"),
 		PermissionMode: proto.String("auto-review"), Fast: proto.Bool(false),

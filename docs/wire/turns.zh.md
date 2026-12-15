@@ -36,7 +36,7 @@ PublishEvents `INVALID` 都视为已消耗：这两种情况共享同一代码�
 ## 输入与轮次
 
 TakeInputs 的重试会按首次投递的顺序返回该 epoch 中已取走且尚未持久化的所有内容。已取走的
-输入仍然占用槽位和文本预算。延后的附注可以伴随同一批次中选中的起始输入。暂存的 peer 附注
+输入仍然占用槽位和文本预算。延后的输入可以随同批次中能开启轮次的输入一起投递。暂存的 peer 附注
 要求同一批次中选中一个用户输入。当会话的轮次被挂起时（其工作区或某个已启用的快照正在等待
 准备，或某个快照欠一次合并的 rebase 或一次丢弃的重置），TakeInputs 不取走也不返回任何内容，
 并且 Nudge 会省略 `REASON_INPUT`、`REASON_JOB` 和 `REASON_APPROVAL`；它们保持待处理，并在
@@ -92,6 +92,16 @@ STOPPED 要求 worker 观察到一次可归因于应用于该轮次的用户 Int
 空闲中断不改变任何东西，空闲的 NOW 输入会启动正常工作。自然完成或错误不会仅仅因为有一个
 待处理的停止请求而成为 STOPPED。不明确的终止会报告为 ERROR。STOPPED 是一种轮次结果。
 transcript 记录决定保存了哪些部分 assistant 文本。
+
+Codex 停止时，worker 在 `ReportTurn.deferred_input_ids` 中列出尚未确认投递的插入消息和答案。
+最多 32 个 ID，不能与 `persisted.input_ids` 重叠。首次以 STOPPED 结束该轮的事务会把这些输入
+退回待处理队列，并设置 `deferred=true`。同一租约已取走但尚未持久化的其他输入也会退回队列，
+保留原来的标记。这样，即使 worker 已经取走 NOW 消息，也能把这些输入带到替代轮次。
+重复或迟到的结束报告不会再次延后投递。
+
+只有出现能开启轮次的新输入，`TakeInputs` 才会一起返回这些延后的输入。worker 根据
+`Inputs.Input.deferred` 将它们合并到同一次投递中。连接恢复或释放租约不会让它们自行开轮。
+等待期间，租约可以按空闲状态释放，会话也可以转入冷存储。
 
 INTERRUPTED 意味着一个未完成的轮次在没有确认的用户停止上报的情况下被关闭，包括租约丢失或
 在 ENDED 到达之前就开始了后续轮次；它不是 worker 死亡或 transcript 丢失的证明。第一个提交
@@ -207,7 +217,7 @@ Interrupt 产生 `error_during_execution`。NOW 产生 `success`，以部分文�
 | --- | --- |
 | `approval_id` | 来自 RequestApproval 的字符串 |
 | `kind` | 被拒绝的工具调用为 `tool`，向用户提出的问题为 `question` |
-| `tool`、`device`、`tool_use_id` | 标识该工具使用的字符串。问题对 Claude Code 命名为 `AskUserQuestion`，对 Codex 命名为 `request_user_input`。问题和本机 Codex 工具审批的 `device` 为空 |
+| `tool`、`device`、`tool_use_id` | 标识该工具使用的字符串。问题对 Claude Code 命名为 `AskUserQuestion`，Codex 同步提问用 `request_user_input`，异步提问用 `request_user_input_async`。问题和本机 Codex 工具审批的 `device` 为空 |
 | `display`、`reason` | 审批提示中显示的字符串；权限模式未给出原因时 `reason` 为空，客户端此时会说明权限模式拒绝了该工具。问题的 `display` 是其第一个问题，其 `reason` 为空 |
 | `input_json` | 采用该 agent 类型原生形态的问题输入，由 `SessionApproval.input_json` 规定 |
 
@@ -465,8 +475,8 @@ SessionReply.rejected 代码有 INVALID、NOT_FOUND、STORE_UNAVAILABLE、TRANSC
 READ_ONLY、DELETING、STORAGE_FULL、NOT_OFFERED、提供方拒绝以及 BROKEN（损坏会话上的
 RequestApproval 和 ConsumeGrant）。STORE_UNAVAILABLE 可重试，且意味着没有写入任何内容；
 用相同的幂等键重试。传输层的 request_id 绝不是幂等键，并且会在重连之后改变。待处理审批和
-未使用的 grant 都各自有每会话 32 个的上限和十分钟的过期时间。解决审批会原子地创建一个
-grant 和一个审批输入。只读会话拒绝解决。
+未使用的授权在每个会话中各自最多 32 条。工具审批和授权十分钟后过期，问题没有时间限制。
+批准工具调用时，会在同一事务中创建一次性授权和一条审批输入。只读会话不接受审批。
 
 **字段上限。** 控制面在每个会话操作和 SubmitCall 上检查这些字节长度，并以
 `rejected INVALID`（SubmitCall：`CODE_INVALID`）应答违规而不写入任何内容。违反它们的

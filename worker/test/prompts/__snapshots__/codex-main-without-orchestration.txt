@@ -31,9 +31,6 @@ Use `mcp__circus__issue_brief` to see your open issues and issues without an act
 Before closing an issue, read it in full, set its title to the outcome, and start its body with `## 总结` or `## Summary`.
 For a long body, use `mcp__circus__issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `mcp__circus__issue_update` with `body_file`.
 
-[circus_004] application
-When you use request_user_input, Circus shows your questions to the user in a card. End your turn and wait for the user's answer in the next message.
-
 [circus_memory_001] application
 # Memory
 

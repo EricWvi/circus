@@ -50,7 +50,7 @@ the two cases share the code, and a gap only follows from a worker bug. `STORE_U
 
 TakeInputs retries return everything taken in this epoch and not yet
 persisted, in the order it was first delivered. Taken inputs still use
-slots and text budget. A deferred note can accompany a starter selected
+slots and text budget. A deferred input can accompany a starter selected
 in the same batch. A held peer note requires a user input selected in
 that batch. While a session's turns are held (its workspace or an enabled snapshot is awaiting preparation, or a
 snapshot owes a merge's rebase or a discard's reset) TakeInputs takes and returns nothing, and Nudges leave out
@@ -132,6 +132,19 @@ An idle interrupt changes nothing, and an idle NOW input starts normal work.
 Natural completion or error is not STOPPED merely because a stop request
 was pending. Ambiguous termination is reported ERROR. STOPPED is a turn outcome.
 Transcript records determine which partial assistant text was saved.
+
+When Codex stops, the worker lists unconfirmed steers and answers in
+`ReportTurn.deferred_input_ids` (up to 32 IDs, disjoint from
+`persisted.input_ids`). The transaction that first closes the turn as
+STOPPED returns these inputs to pending with `deferred=true`. Other
+outstanding inputs from the same lease return to pending with their
+existing flags, so a NOW replacement already taken can accompany them.
+A repeated or late report cannot defer the inputs again.
+
+`TakeInputs` returns these deferred inputs only alongside a new starter.
+The worker groups them into that delivery using `Inputs.Input.deferred`.
+Reconnecting or releasing the lease cannot make them start a turn.
+They allow idle release and cold storage.
 
 INTERRUPTED means an unfinished turn was closed without a confirmed
 user-stop report, including lease loss or a successor starting before
@@ -294,7 +307,7 @@ expires it and creates a new one with its own card.
 | --- | --- |
 | `approval_id` | String from RequestApproval |
 | `kind` | `tool` for a denied tool call or `question` for a question to the user |
-| `tool`, `device`, `tool_use_id` | Strings identifying the tool use. A question names `AskUserQuestion` for Claude Code or `request_user_input` for Codex. Questions and local Codex tool approvals have an empty `device` |
+| `tool`, `device`, `tool_use_id` | Strings identifying the tool use. A question names `AskUserQuestion` for Claude Code or `request_user_input` (synchronous) or `request_user_input_async` (non-blocking) for Codex. Questions and local Codex tool approvals have an empty `device` |
 | `display`, `reason` | Strings shown in the approval prompt; `reason` is empty when the permission mode gave none, and clients then say that the permission mode denied the tool. A question's `display` is its first question and its `reason` is empty |
 | `input_json` | Question input in the agent kind's native shape, as specified by `SessionApproval.input_json` |
 
@@ -649,8 +662,8 @@ session). STORE_UNAVAILABLE is
 retryable and means nothing was written; retry with the same idempotency
 keys. A transport request_id is never an idempotency key and changes after
 reconnect. Pending approvals and unused grants each have a cap of 32 per
-session and a ten-minute expiry. Resolving approval creates one grant and
-one approval input atomically. A read-only session refuses resolution.
+session. Tool requests and grants expire after ten minutes. Questions have
+no timer. Approving a tool creates one grant and one approval input atomically. A read-only session refuses resolution.
 
 **Field caps.** The control plane checks these byte lengths on every session
 operation and SubmitCall, and answers a violation with `rejected INVALID`

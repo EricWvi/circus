@@ -35,7 +35,7 @@ import type {
 import { isCodexPermissionMode, sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 import { LIBRARY_UPLOAD_TOOL, type UploadDisplay } from "@/lib/library-upload"
-import { answerLine, CODEX_USER_INPUT, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
+import { answerLine, CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
 import { NARRATION_SIGNATURES } from "@/lib/session-events/signature-fixtures"
 import { titleFromMessage } from "@/lib/title"
 import type { SeedSession } from "@/mock/data"
@@ -60,7 +60,7 @@ export interface MockApproval {
   command: string
   state: "pending" | "approved" | "denied" | "answered" | "dismissed" | "superseded" | "expired"
   createdAtUnixMs: number
-  /** A tool approval's tool; Bash when missing. */
+  /** A tool approval's tool; Bash when missing. A Codex question's, when it is request_user_input_async. */
   tool?: string
   /** What the approval shows, when it isn't the command (the upload's JSON). */
   display?: string
@@ -480,9 +480,10 @@ export const answerText = (answers: readonly ApprovalAnswer[]) =>
 /**
  * Why answers don't fit Codex's questions (as the server checks them): one
  * per question, single-select, a question without options taking only the
- * user's own text, which needs `isOther` otherwise; null when they fit.
+ * user's own text, which needs `isOther` otherwise; for an async question
+ * (`async`), an option or text, not both; null when they fit.
  */
-function invalidCodexAnswers(input: CodexQuestionInput, answers: readonly ApprovalAnswer[]): string | null {
+function invalidCodexAnswers(input: CodexQuestionInput, answers: readonly ApprovalAnswer[], async = false): string | null {
   if (answers.length !== input.questions.length) return "One answer per question is needed."
   for (const [i, q] of input.questions.entries()) {
     const a = answers[i]
@@ -490,6 +491,7 @@ function invalidCodexAnswers(input: CodexQuestionInput, answers: readonly Approv
     if (a.question !== q.question) return "An answer names another question."
     if (a.selected.length === 0 && a.other === "") return "An answer is empty."
     if (a.selected.length > 1) return "Only one option can be chosen."
+    if (async && a.selected.length > 0 && a.other !== "") return "An answer is an option or your own text, not both."
     if (options.length === 0 && a.selected.length > 0) return "This question takes only your own answer."
     if (a.selected.some((label) => !options.some((o) => o.label === label))) return "An answer chose no option of its question."
     if (a.other !== "" && options.length > 0 && !q.isOther) return "This question takes one of its options."
@@ -1513,7 +1515,13 @@ const recordedLease: LeaseOf = (s) =>
 
 export function summaryOf(s: MockSession, leaseOf: LeaseOf = recordedLease): SessionSummary {
   const lease = s.leased ? leaseOf(s) : undefined
-  const pendingApprovalCount = s.approvals.filter((a) => a.state === "pending").length
+  let pendingApprovalCount = 0
+  let pendingAsyncQuestionCount = 0
+  for (const a of s.approvals) {
+    if (a.state !== "pending") continue
+    if (a.codexQuestion && a.tool === CODEX_ASYNC_USER_INPUT) pendingAsyncQuestionCount++
+    else pendingApprovalCount++
+  }
   return {
     sessionId: s.sessionId,
     orchestrator: !s.parentSessionId && s.orchestrator,
@@ -1522,9 +1530,10 @@ export function summaryOf(s: MockSession, leaseOf: LeaseOf = recordedLease): Ses
     serverState: s.state,
     turnCount: s.turns,
     viewTruncated: s.viewTruncated ?? false,
-    state: viewState({ state: s.state, lastTurnOutcome: s.lastTurnOutcome, pendingApprovalCount }),
+    state: viewState({ state: s.state, lastTurnOutcome: s.lastTurnOutcome, pendingApprovalCount, pendingAsyncQuestionCount }),
     lastActivityAtUnixMs: s.lastActivityAtUnixMs,
     pendingApprovalCount,
+    pendingAsyncQuestionCount,
     createdAtUnixMs: s.createdAtUnixMs,
     ...(s.workspace ? { workspace: workspaceStatus(s.workspace) } : {}),
     queueReason: s.state === "queued" ? (s.queueReason ?? "unspecified") : "unspecified",
@@ -2066,7 +2075,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           },
           supersedeQuestions: () => {
             for (const a of s.approvals) {
-              if ((a.question || a.codexQuestion) && a.state === "pending") {
+              // Async questions stay pending, each on its own.
+              if ((a.question || a.codexQuestion) && a.tool !== CODEX_ASYNC_USER_INPUT && a.state === "pending") {
                 a.state = "superseded"
                 r.durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "superseded" })
               }
@@ -2692,7 +2702,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
                   approvalId: a.approvalId,
                   sessionId,
                   toolUseId: a.toolUseId,
-                  tool: CODEX_USER_INPUT,
+                  tool: a.tool ?? CODEX_USER_INPUT,
                   device: "",
                   display: a.command,
                   reason: "",
@@ -2750,7 +2760,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           return
         }
         const invalid = approval.codexQuestion
-          ? invalidCodexAnswers(approval.codexQuestion, answers)
+          ? invalidCodexAnswers(approval.codexQuestion, answers, approval.tool === CODEX_ASYNC_USER_INPUT)
           : invalidAnswers(approval.question!, answers)
         if (invalid) throw new ApiError("invalid_argument", invalid, "answers")
         setArchived(s, false, host.now())
@@ -2758,6 +2768,9 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         // The answer input is pushed to the model under its id, which the event names.
         const inputId = nanoid()
         recorder(s).durable("approval_resolved", { approval_id: approvalId, kind: "question", state: "answered", answers, input_id: inputId })
+        // An async question's answer reaches the turn that runs (Codex's
+        // turn/steer, a seeded one too); the next turn takes it once none does.
+        if (approval.tool === CODEX_ASYNC_USER_INPUT && (turns.has(s.sessionId) || s.state === "running")) return
         s.queue.push({ inputId, text: answerText(answers), approval: false, answer: true })
         if (s.state === "idle") s.state = "queued"
         startNext(s)

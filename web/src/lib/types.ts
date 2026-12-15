@@ -5,9 +5,10 @@ import type { WorkspaceStatus } from "@/api/types"
 // session events; the components never see the wire format.
 
 /**
- * `awaiting_approval`: approvals or questions wait for the user (all a
- * session list knows); `awaiting_answer`: only questions do, as the
- * session's own view tells.
+ * `awaiting_approval`: approvals or questions that block the session wait
+ * for the user (all a session list knows of those); `awaiting_answer`:
+ * only questions do, as the session's own view tells, or (in a list too)
+ * only Codex's async questions, once no turn runs or waits to run.
  */
 export type SessionState =
   | "running"
@@ -264,6 +265,11 @@ export interface QuestionEvent extends EventBase {
   status: QuestionStatus
   /** The control plane's approval id, for ResolveApproval; set from `pending` on. */
   approvalId?: string
+  /**
+   * Codex's async question (request_user_input_async): the turn goes on
+   * while it waits, and the answer can reach the turn while it runs.
+   */
+  async?: boolean
   /** Set once `answered`, one per question in order. */
   answers?: QuestionAnswer[]
   /** For `not_sent`: what the tool result told Claude, when there was one. */

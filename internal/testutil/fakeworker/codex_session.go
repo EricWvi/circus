@@ -186,8 +186,8 @@ func (s *session) runCodexTurn() error {
 				t.text, err = s.codexRetry(in.GetText())
 			case command == "approve" && settings.permissionMode == "ask":
 				t.text, err = s.codexApproval(arg)
-			case command == "ask" && !s.isAgent:
-				t.text, err = s.codexQuestion()
+			case (command == "ask" || command == "ask-async") && !s.isAgent:
+				t.text, err = s.codexQuestion(command == "ask-async")
 			case command == "agent":
 				t.text, err = s.agentScriptReply(arg)
 			case command == "codex-settings":
@@ -242,10 +242,10 @@ func (s *session) codexApproval(command string) (string, error) {
 }
 
 func (s *session) codexRetry(text string) (string, error) {
-	prefix := "The user approved this commandExecution call once: "
+	prefix := "The user approved this command once: "
 	device := s.codexApprovalDevice()
 	if device != "" {
-		prefix = fmt.Sprintf("The user approved this %s call on device %q once: ", codexApprovalTool, device)
+		prefix = fmt.Sprintf("The user approved this command on device %q once: ", device)
 	}
 	display, ok := strings.CutPrefix(text, prefix)
 	command, suffix := strings.CutSuffix(display, "\nRetry it now.")
@@ -267,13 +267,25 @@ func (s *session) codexRetry(text string) (string, error) {
 	return "Ran the approved command: " + command, nil
 }
 
-func (s *session) codexQuestion() (string, error) {
+func (s *session) codexQuestion(async bool) (string, error) {
 	const display = "Which color should the button be?"
-	const input = `{"questions":[{"id":"color","header":"Color","question":"` + display + `","isOther":true,"isSecret":false,` +
-		`"options":[{"label":"Red","description":"A warm color"},{"label":"Blue","description":"A cool color"}]},` +
-		`{"id":"title","header":"Title","question":"What title should appear?","isOther":false,"isSecret":false,"options":null}]}`
+	tool, itemID := questions.CodexTool, uuid.NewString()
+	if async {
+		tool = questions.CodexAsyncTool
+	}
+	id := func(index int, name string) string {
+		if async {
+			return jsonString([]any{tool, itemID, index})
+		}
+		return name
+	}
+	input := jsonString(object{"questions": []object{
+		{"id": id(0, "color"), "header": "Color", "question": display, "isOther": true, "isSecret": false,
+			"options": []object{{"label": "Red", "description": "A warm color"}, {"label": "Blue", "description": "A cool color"}}},
+		{"id": id(1, "title"), "header": "Title", "question": "What title should appear?", "isOther": async, "isSecret": false, "options": nil},
+	}})
 	r, err := s.request(wc.Op(s.id, s.epoch, &pb.RequestApproval{
-		Kind: pb.ApprovalKind_APPROVAL_KIND_QUESTION, Tool: questions.CodexTool, ToolUseId: uuid.NewString(),
+		Kind: pb.ApprovalKind_APPROVAL_KIND_QUESTION, Tool: tool, ToolUseId: itemID,
 		Display: display, InputJson: input,
 	}))
 	if err != nil {

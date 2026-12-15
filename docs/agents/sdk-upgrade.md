@@ -25,10 +25,12 @@ npm -w worker run capture -- --compare <runA> <runB>
 
 Use the printed run names from before and after the upgrade. Each capture
 runs all scenarios twice against localhost with private homes. Check both
-keepalive prompt prefixes, the Codex `codex-ask-switch` checks (a second
-turn that switches Ask to Full Access keeps the first request as its prefix
-and appends only the changed circus entry, and `codex-main-resume` keeps the
-first request as its prefix) and the normalized double run for PASS. The
+keepalive prompt prefixes and the normalized double run for PASS. Both
+Codex switch scenarios preserve the first request as a prefix.
+`codex-ask-switch` (Ask to Full Access) adds no circus entry.
+`codex-full-switch` (Full Access to Ask) adds only the approval entry.
+`codex-ask-steer` checks that steering and then starting another turn
+does not repeat the entries. `codex-main-resume` checks the prefix. The
 resume line reports whether Codex still appends the circus entries again
 after a resume. Inspect
 [full-body differences](claude-code.md#measuring) separately. Under

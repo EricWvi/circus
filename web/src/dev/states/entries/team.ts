@@ -342,8 +342,8 @@ export const teamEntries: Entry[] = [
     category: "team",
     title: { en: "Codex main sessions", zh: "Codex 主会话" },
     description: {
-      en: "Codex main sessions: swift-kestrel (ask mode) with approved and denied requests and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards, on closed rows and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options.",
-      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准和已拒绝的请求，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上、收起行上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项。",
+      en: "Codex main sessions: swift-kestrel (ask mode) with approved and denied requests and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards, on closed rows and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options; keen-osprey (full access, running with only async questions pending, so the sidebar shows it running) with Codex's async questions: one answered while its turn ran, and two pending at once, from a turn that ended and from the turn that still runs.",
+      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准和已拒绝的请求，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上、收起行上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项；keen-osprey（完全访问模式，正在运行，只有异步提问待回答，所以侧边栏显示为运行中）里有 Codex 的异步提问：一个在一轮运行时已回答，两个同时等待回答，分别来自已结束的一轮和仍在运行的一轮。",
     },
     presets: ["codexmain"],
     route: "/p/circus/s/codex-ask",
@@ -378,6 +378,8 @@ export const teamEntries: Entry[] = [
       "session.codex.review.noAction",
       "session.question.codexTitle_other",
       "session.question.answerPlaceholder",
+      "session.question.asyncRunning",
+      "session.question.asyncIdle",
     ],
     play: async (p) => {
       await p.clickAll("button", anyGroup(p))
@@ -444,6 +446,57 @@ export const teamEntries: Entry[] = [
         play: async (p) => {
           const card = await p.findText(p.t("session.question.codexTitle", { count: 2 }), { index: 1 })
           card.scrollIntoView({ block: "center" })
+        },
+      },
+      {
+        id: "asyncRunning",
+        title: { en: "Two async questions while the turn runs", zh: "一轮运行时的两个异步提问" },
+        route: "/p/circus/s/codex-async",
+        play: async (p) => {
+          // Both cards say the answer reaches the running turn.
+          await p.findText(p.t("session.question.asyncRunning"), { index: 1 })
+          const first = await p.findText("Adding the log; where it goes is up to you.")
+          first.scrollIntoView({ block: "start" })
+        },
+      },
+      {
+        id: "asyncAnswered",
+        title: { en: "Async questions answered while the turn ran", zh: "一轮运行时已回答的异步提问" },
+        route: "/p/circus/s/codex-async",
+        play: async (p) => {
+          await p.findText(p.t("session.question.answered"))
+          // From the message before the answered card, down to the answer and the turn's reply.
+          const asked = await p.findText("I'll cap the thumbnail cache; one thing to check with you while I work.")
+          asked.scrollIntoView({ block: "start" })
+        },
+      },
+      {
+        id: "asyncAfterTurn",
+        title: { en: "An async question after its turn ended", zh: "一轮结束后的异步提问" },
+        route: "/p/circus/s/codex-async",
+        play: async (p) => {
+          // Stopping the turn leaves both questions pending: the session needs
+          // an answer, and either answer starts the next turn.
+          await p.click("button", p.t("session.stop"))
+          await p.findText(p.t("session.question.asyncIdle"), { index: 1, timeout: 20_000 })
+          await p.findText(p.t("status.awaiting_answer"))
+          const first = await p.findText("Adding the log; where it goes is up to you.")
+          first.scrollIntoView({ block: "start" })
+        },
+      },
+      {
+        id: "asyncLive",
+        title: { en: "An async question answered live", zh: "实时回答异步提问" },
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          // Answered while the turn still runs: Codex takes the answer in that turn.
+          await p.submit("Cap the cache: async question text")
+          await p.type("textbox", "What should the new setting be called?", "thumbs.max_bytes", { timeout: 20_000 })
+          // After the seeded question's card, which stays pending: async questions replace nothing.
+          await p.click("button", p.t("session.question.submit"), { index: 1 })
+          // The turn went on and its reply took the answer.
+          await p.findText("The cache is capped at 64 MiB, and I followed your answer.", { timeout: 30_000 })
+          p.all("group", p.t("session.question.yourAnswer")).at(-1)?.scrollIntoView({ block: "center" })
         },
       },
       {

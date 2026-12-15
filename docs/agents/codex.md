@@ -32,7 +32,7 @@ The first request of a turn is one streaming `POST /v1/responses` in the
 1. **developer, `additional_tools`**: namespace `functions` with `exec`,
    `wait`, `request_user_input`, `request_user_input_async` and
    `send_message_to_user_async`; namespace `clock` with `sleep`. About 4.9k
-   tokens, almost all of it `exec`.
+   tokens, almost all of it `exec`. Agents omit both question tools.
 2. **developer**: the base instructions ("You are Codex, an agent based on
    GPT-6…"), about 5.1k tokens.
 3. **developer**: `<permissions instructions>` (follows circus's permission mode),
@@ -47,8 +47,7 @@ The first request of a turn is one streaming `POST /v1/responses` in the
 
 `exec` is a code-mode tool: the model writes JavaScript that runs in a V8
 isolate and calls nested tools through a global `tools` object (`apply_patch`,
-`exec_command`, `write_stdin`, `view_image`, the MCP resource tools, the goal
-tools, `clock__curr_time`). The circus MCP server is a deferred namespace, and
+`exec_command`, `write_stdin`, `view_image`, the MCP resource tools, `clock__curr_time`). The circus MCP server is a deferred namespace, and
 its tools are called as `tools.mcp__circus__agent_create(...)`, so the
 `mcp__circus__…` names in circus's prompts match what the model sees.
 
@@ -65,17 +64,12 @@ this is why a thread keeps its cache across a change of account (D142). The
 circus entries sit after the environment context and before the turn's
 input, so a change in them misses only from there on.
 
-Codex keeps the entries by key. A capture of two turns (main session in Full
-Access and Ask, and an agent, 2026-12-13) showed the second request starting
-with the first one's items byte for byte: unchanged entries are not sent
-again, and the turn only appends the previous reply and the new input. When
-an entry's text changes, Codex appends the new version at the end of the
-history and the old one stays: switching a main session from Ask to Full
-Access appended Codex's own `<permissions instructions>` and the new
-`circus_004`, about 600 bytes, without touching the cached prefix. Other
-circus entries do not change during a session (the memory index is saved
-per session), so a permission change is the only case that appends within
-one app-server process.
+Codex remembers entries by key. In both switch captures the second
+request keeps the first request as a byte-for-byte prefix. Switching
+from Full Access to Ask appends the native permission update and one
+circus instruction (`circus_004` in this capture). Going from Ask to
+Full Access appends the native update alone. The old instruction stays
+in history, so it explicitly names the two modes where it applies.
 
 The store of sent entries lives only in the app-server's memory. A thread
 resumed by a new app-server (after the lease is released when idle for an
@@ -102,10 +96,11 @@ tool group. Issue tools and identity instructions follow the session's
 captured **Ledger and issues** setting. The instruction to record decisions
 in the Ledger requires a Ledger path.
 
-For main sessions the approval entry follows the turn's permission mode
-and keeps its key across changes. Full Access explains only
-`request_user_input`. Ask and Auto-review also explain how to wait for
-approval and retry a declined action. Agents receive neither instruction.
+Only main sessions in Ask or Auto-review receive the approval entry.
+It comes last among the instructions, so omitting it in Full Access
+leaves all other keys untouched. Synchronous questions tell the model
+to stop in the tool result. Async questions let it keep working.
+See [Approvals and questions](../features/approvals.md) for the exact messages.
 
 Codex has no native memory. For writable memory, circus supplies the
 directory, instructions adapted from Claude Code's native `# Memory`
@@ -133,10 +128,14 @@ Launch settings that change what the model sees (`worker/src/codex/processes.ts`
 - `agents.enabled=false`, `features.multi_agent=false` and
   `features.multi_agent_v2=false`: no Codex subagent tools (they would add
   about 1.6k tokens); circus agents replace them.
-- `features.default_mode_request_user_input` on for main sessions only, so
-  `request_user_input` works outside Plan mode. An agent still gets the tool,
-  described as "only available in Plan mode", and the worker answers its calls
-  with "This agent cannot ask the user".
+- Main sessions enable `features.default_mode_request_user_input` for
+  synchronous questions outside Plan mode. Agents set
+  `tools.experimental_request_user_input.enabled=false` to remove both
+  question tools. The model catalog still supplies `send_message_to_user_async`.
+  Its message stays in the agent's own transcript.
+- Both set `features.goals=false`. In a 0.172 app-server probe,
+  `thread/goal/set` on an idle thread produced `turn/started` without a
+  client `turn/start`. The worker needs to initiate each turn to track it.
 - `project_doc_fallback_filenames = ["CLAUDE.md"]`: a project without
   `AGENTS.md` gets its `CLAUDE.md`, still under the `# AGENTS.md instructions`
   heading. `@` imports are not expanded.
@@ -167,10 +166,6 @@ Known gaps against the principle:
   ChatGPT login, plugins and apps (ChatGPT connectors) may add tools or
   instructions; capture once through a recording proxy with a real ChatGPT
   provider.
-- **New tools the worker does not handle.** 0.172 added
-  `request_user_input_async` and `send_message_to_user_async` (main session
-  and agents) and the goal tools; `worker/src/codex/protocol` has no types for
-  the async tools, and what happens when the model calls them is unknown.
 
 ## Context baseline
 

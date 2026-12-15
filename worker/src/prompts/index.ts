@@ -26,13 +26,12 @@ export interface PromptScenario {
   permissionMode?: string;
 }
 
+export const pendingApproval = "Do not retry it until approved. Continue with work that does not need it, " +
+  "then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.";
+
 function approvalPrompt(mode?: string): string {
-  const questions = "When you use request_user_input, Circus shows your questions to the user in a card. End your turn and wait for the user's answer in the next message.";
-  if (mode !== "ask" && mode !== "auto-review") return questions;
-  return [
-    "In Ask for approval or Auto-review mode, a command, file change, permission request, or tool call that Circus declines has been sent to the user for approval. End your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry the same action unchanged.",
-    questions,
-  ].join("\n");
+  if (mode !== "ask" && mode !== "auto-review") return "";
+  return "In Ask for approval or Auto-review mode, Circus sends any call it declines to the user for approval. " + pendingApproval;
 }
 
 export function instructionSections(s: PromptScenario): string[] {

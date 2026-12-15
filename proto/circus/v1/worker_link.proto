@@ -1008,6 +1008,13 @@ message ReportTurn {
   // plane ends a turn as INTERRUPTED after fencing its lease and knows its
   // execution tunnel closed, enqueue the same note in that transaction.
   bool codex_environment_disconnected = 9;
+  // Codex ENDED with STOPPED only. Up to 32 taken input IDs (128 bytes
+  // each) missing from the mirrored rollout. On first closure, return
+  // these to pending as deferred companions of the next starter. A NOW
+  // replacement already taken by the worker also counts as a starter.
+  // Disjoint from persisted.input_ids. Repeated or late ends cannot
+  // defer inputs again.
+  repeated string deferred_input_ids = 10;
   enum Phase {
     PHASE_UNSPECIFIED = 0;
     PHASE_STARTED = 1;
@@ -1062,7 +1069,8 @@ message PatchSessionState {
   // worker has seen (reported ENDED, or about to be). Never marks items whose
   // transcript is incomplete until it has been repaired. For Codex, mark
   // input_ids when the corresponding userMessage item completes in the
-  // local rollout, including inputs delivered by turn/steer.
+  // mirrored rollout, including inputs delivered by turn/steer. A steer
+  // acknowledgement alone does not confirm delivery, even on stop.
   ReportTurn.Persisted persisted = 7;
   // At most 16 per request and per session (else LIMIT). Calls returned to the
   // model with a nonterminal outcome whose completion notice is owed. Mark the
@@ -1298,9 +1306,14 @@ message PublishEvents {
 // The worker answers the request at once, each question with the answer
 // "The user will answer in a later message. End your turn now.", and the
 // ANSWER input arrives as the next user message.
+// For request_user_input_async the worker registers the async agentMessage
+// as a QUESTION without stopping the turn. See SessionApproval.input_json.
 // Repeating the same tool_use_id returns the same approval
-// (deduplicated=true); a new one supersedes the session's other pending
-// QUESTION requests. It does not expire. An input_json that is not a valid
+// (deduplicated=true). Only synchronous questions supersede each other.
+// Async questions never supersede or get superseded. Questions have no
+// timer and count toward the 32 pending approvals. If all slots hold
+// questions, a request needing another slot returns LIMIT.
+// An input_json that is not a valid
 // AskUserQuestion input (1-4 questions, 2-4 options each) is INVALID.
 //
 // A request that creates an approval records its APPROVAL_PENDING view event
@@ -1707,6 +1720,9 @@ message SessionReply {
       // serviceTier for fast, so a later turn/start cannot undo a change.
       optional string permission_mode = 8;
       optional bool fast = 9;
+      // A companion of a turn starter. Includes deferred notes and inputs
+      // held after a Codex stop. Deliver together with the new input.
+      bool deferred = 10;
       enum Kind {
         KIND_UNSPECIFIED = 0;
         KIND_USER = 1;
@@ -1841,10 +1857,11 @@ message SessionReply {
         // SendPeer refuses to write to read-only or deleting sessions.
         KIND_NOTE = 3;
         // The user's answers to an AskUserQuestion or a Codex
-        // request_user_input (a QUESTION approval answered with
+        // request_user_input or request_user_input_async (answered with
         // ResolveApproval). Pushed as an ordinary user
         // message; its view event carries circus_note "question_answer".
-        // It needs no grant refresh.
+        // It needs no grant refresh. Codex answers starting with
+        // <send_user_message_question_reply> can steer the active turn.
         KIND_ANSWER = 4;
       }
     }

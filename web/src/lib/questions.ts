@@ -15,6 +15,13 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "")
 export const CODEX_USER_INPUT = "request_user_input"
 
 /**
+ * The tool of a Codex question that doesn't end the turn: Codex asked in an
+ * async message and works on; the answer reaches the running turn, or
+ * starts the next one once it ended.
+ */
+export const CODEX_ASYNC_USER_INPUT = "request_user_input_async"
+
+/**
  * The questions of an AskUserQuestion input or of Codex's questions (an
  * object, or its JSON), each option label once. A Codex question (one
  * with Codex's `isOther`) is single-select, may have no options (it then

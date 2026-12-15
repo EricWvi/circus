@@ -258,7 +258,7 @@ var opaqueFields = map[string]bool{
 //     and for the fields of a permission_decision; opaqueFields only need
 //     the same type. The fields the fixture keeps as type markers
 //     (fakeworker.UnstableFields) are masked on the real side the same way.
-//   - The fixed texts the Web shows are equal (compareShownTexts).
+//   - The fixed texts the Web shows match their session type (compareShownTexts).
 //   - On each side, the ids the Web reducer joins on point where they
 //     should (checkLinks).
 func compareEvents(real, fake []fixtureEvent) []string {
@@ -589,7 +589,15 @@ func compareShownTexts(r, f any, rTerms, fTerms [][2]string) []string {
 	}
 	var diffs []string
 	if note, _ := rp["circus_note"].(string); note != "" && note != "user_interrupt" {
-		if rv, fv := norm(content(rp), rTerms), norm(content(fp), fTerms); rv != fv {
+		rv, fv := norm(content(rp), rTerms), norm(content(fp), fTerms)
+		if note == "approval_retry" {
+			// The real session runs locally. The fixture records a remote device.
+			const local = `"The user approved this Bash call once: <display>\nRetry it now."`
+			const remote = `"The user approved this Bash call on device \"<device>\" once: <display>\nRetry it now."`
+			if rv != local || fv != remote {
+				diffs = append(diffs, fmt.Sprintf("approval_retry note text: local %s, remote %s", rv, fv))
+			}
+		} else if rv != fv {
 			diffs = append(diffs, fmt.Sprintf("%s note text: real %s, fake %s", note, rv, fv))
 		}
 	}

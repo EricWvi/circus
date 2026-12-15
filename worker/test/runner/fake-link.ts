@@ -80,6 +80,7 @@ export class FakeLink implements LinkPort {
   turnNo = 0n;
   turns = new Map<bigint, bigint>();
   reports: ReportTurn[] = [];
+  readonly #ended = new Set<bigint>();
   events: PublishedEvent[] = [];
   #eventSeq = 0n;
   transcripts = new Map<string, { seq: bigint; epoch: bigint; entries: TranscriptEntry[]; uuids: Set<string> }>();
@@ -220,6 +221,7 @@ export class FakeLink implements LinkPort {
     switch (op.case) {
       case "acquireLease": {
         this.epoch++;
+        this.#ended.clear();
         const lease = create(SessionReply_LeaseSchema, { ...this.lease, epoch: this.epoch });
         return reply({ case: "lease", value: lease });
       }
@@ -254,7 +256,7 @@ export class FakeLink implements LinkPort {
       case "takeInputs": {
         if (this.deleting) return rejected(Code.DELETING);
         if (this.readOnly) return rejected(Code.READ_ONLY);
-        this.taken.push(...this.pending.splice(0));
+        if (this.pending.some((input) => !input.deferred)) this.taken.push(...this.pending.splice(0));
         // As the control plane returns them: notes first, then in arrival order.
         const open = this.taken.filter((i) => !this.persistedInputs.has(i.inputId));
         const isNote = (i: SessionReply_Inputs_Input) => i.kind === SessionReply_Inputs_Input_Kind.NOTE;
@@ -267,7 +269,15 @@ export class FakeLink implements LinkPort {
           if (!this.turns.has(localSeq)) this.turns.set(localSeq, ++this.turnNo);
         } else if (!this.turns.has(localSeq)) {
           return rejected(Code.INVALID, "ENDED without STARTED");
+        } else if (op.value.deferredInputIds.length && !this.#ended.has(localSeq)) {
+          const open = this.taken.filter((input) => !this.persistedInputs.has(input.inputId) &&
+            !op.value.persisted?.inputIds.includes(input.inputId));
+          this.pending.unshift(...open.map((input) => create(SessionReply_Inputs_InputSchema, {
+            ...input, deferred: input.deferred || op.value.deferredInputIds.includes(input.inputId),
+          })));
+          this.taken = this.taken.filter((input) => !open.includes(input));
         }
+        if (phase === ReportTurn_Phase.ENDED) this.#ended.add(localSeq);
         for (const id of op.value.persisted?.inputIds ?? []) this.persistedInputs.add(id);
         return reply({ case: "turn", value: { turnNo: this.turns.get(localSeq)! } });
       }

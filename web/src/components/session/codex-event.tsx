@@ -47,6 +47,7 @@ export function CodexEventItem(props: EventItemProps) {
           event={event}
           agent="codex"
           disabledReason={props.questionDisabledReason ? props.questionDisabledReason(event) : actionsBlocked}
+          turnRunning={props.turnRunning}
           onAnswer={(answers) => props.onResolveQuestion(approvalId, answers)}
           onDismiss={() => props.onResolveQuestion(approvalId, null)}
         />

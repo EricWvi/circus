@@ -104,6 +104,18 @@ function append(entries: { uuid?: string; json: string }[]) {
 }
 
 describe("protobuf limits", () => {
+  it("bounds stopped Codex input IDs by count and UTF-8 bytes", () => {
+    const end = (deferredInputIds: string[]) => create(WorkerUplinkSchema, {
+      payload: { case: "session", value: {
+        sessionId: "s", epoch: 1n, op: { case: "reportTurn", value: { deferredInputIds } },
+      } },
+    });
+    const ids = Array.from({ length: 32 }, () => "é".repeat(64));
+    expect(() => measureUplink(end(ids), METADATA_BYTES)).not.toThrow();
+    expect(() => measureUplink(end([...ids, "extra"]), METADATA_BYTES)).toThrow("repeated field limit: ReportTurn.deferred_input_ids");
+    expect(() => measureUplink(end([ids[0] + "x"]), METADATA_BYTES)).toThrow("string size limit: ReportTurn.deferred_input_ids");
+  });
+
   it("limits usage entries and counts windows and efforts independently for each model", () => {
     const entry = (count: number, effortCount = 8) => ({
       windows: Array.from({ length: count }, (_, i) => ({ name: `window_${i}` })),

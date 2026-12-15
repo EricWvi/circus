@@ -118,6 +118,9 @@ func TestPeersGolden(t *testing.T) {
 
 func TestApprovalsGolden(t *testing.T) {
 	checkGolden(t, "approvals", []sample{
+		{"Command", ApprovalRetry("commandExecution", "git push")},
+		{"File change", ApprovalRetryOnDevice("fileChange", "box", "README.md")},
+		{"Permissions", ApprovalRetry("permissions", "network")},
 		{"ApprovalRetry", ApprovalRetry("shell", "git push")},
 		{"ApprovalRetryOnDevice", ApprovalRetryOnDevice("Bash", "laptop", "rm -rf build")},
 	})
@@ -129,6 +132,10 @@ func TestQuestionsGolden(t *testing.T) {
 		{Question: `Say "why"`, ID: "why", Selected: []string{"Other"}, Other: "because <b>\n"},
 	}
 	checkGolden(t, "questions", []sample{
+		{"AsyncQuestionAnswers", AsyncQuestionAnswers([]QuestionAnswer{
+			{Question: "Which color?", ID: `["request_user_input_async","call",0]`, Selected: []string{"Blue"}},
+			{Question: "Say\nwhy", ID: `["request_user_input_async","call",1]`, Other: "A \"quote\" <b>\nYes"},
+		})},
 		{"QuestionAnswers", QuestionAnswers(answers, false)},
 		{"QuestionAnswers/with IDs", QuestionAnswers(answers, true)},
 	})

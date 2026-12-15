@@ -460,7 +460,7 @@ for (const mode of uploadModes) test(`Library upload requests approval in ${mode
   expect(h.query.options.permissionMode).toBe(mode);
   expect(h.query.options.allowedTools).toEqual(["mcp__circus__library_list", "mcp__circus__library_read"]);
   expect(results).toContainEqual({ hookSpecificOutput: {
-    hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("Upload denied pending user approval."),
+    hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until approved."),
   } });
   expect(turnsEnded(h)[0].outcome).toBe(TurnOutcome.COMPLETED);
   expect(h.link.ops("consumeGrant")).toHaveLength(0);

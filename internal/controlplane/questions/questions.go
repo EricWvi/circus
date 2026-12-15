@@ -21,6 +21,9 @@ const Tool = "AskUserQuestion"
 // CodexTool is the app-server requestUserInput tool.
 const CodexTool = "request_user_input"
 
+// CodexAsyncTool identifies non-blocking questions in both the API and events.
+const CodexAsyncTool = store.CodexAsyncQuestionTool
+
 // Bounds of an AskUserQuestion input (the whole input is bounded by
 // store.MaxQuestionInputBytes) and of the answers.
 const (
@@ -179,6 +182,33 @@ func ParseCodex(inputJSON string) ([]Question, error) {
 	return out, nil
 }
 
+// ParseApproval checks the tool against the session and parses the stored
+// input the same way at registration and resolution.
+func ParseApproval(agent store.AgentKind, a store.Approval) ([]Question, error) {
+	if agent != store.AgentCodex {
+		if a.Tool != Tool {
+			return nil, fmt.Errorf("a question approval's tool is %s", Tool)
+		}
+		return Parse(a.InputJSON)
+	}
+	if a.Tool != CodexTool && a.Tool != CodexAsyncTool {
+		return nil, fmt.Errorf("a Codex question approval's tool is %s or %s", CodexTool, CodexAsyncTool)
+	}
+	qs, err := ParseCodex(a.InputJSON)
+	if err != nil || a.Tool == CodexTool {
+		return qs, err
+	}
+	for i, q := range qs {
+		// The TUI keys individual answers by the source message and position.
+		var id []any
+		if len(q.ID) > 512 || json.Unmarshal([]byte(q.ID), &id) != nil || len(id) != 3 ||
+			id[0] != CodexAsyncTool || id[1] != a.ToolUseID || id[2] != float64(i) {
+			return nil, fmt.Errorf("question %d has an invalid async question ID", i+1)
+		}
+	}
+	return qs, nil
+}
+
 // Summary is a question approval's display: its first question.
 func Summary(qs []Question) string {
 	if len(qs) == 0 {
@@ -241,6 +271,17 @@ func AnswerText(answers []*circusv1.QuestionAnswer) string {
 // CodexAnswerText includes the request's question IDs alongside its verbatim text.
 func CodexAnswerText(qs []Question, answers []*circusv1.QuestionAnswer) string {
 	return prompts.QuestionAnswers(promptAnswers(qs, answers), qs != nil)
+}
+
+// AsyncAnswerText accepts a single choice or a typed response per question.
+func AsyncAnswerText(qs []Question, answers []*circusv1.QuestionAnswer) (string, error) {
+	for i, a := range answers {
+		hasOption := len(a.GetSelected()) > 0
+		if hasOption && a.GetOther() != "" || !hasOption && strings.TrimSpace(a.GetOther()) == "" {
+			return "", fmt.Errorf("answer %d needs either one option or a text answer", i+1)
+		}
+	}
+	return prompts.AsyncQuestionAnswers(promptAnswers(qs, answers)), nil
 }
 
 func promptAnswers(qs []Question, answers []*circusv1.QuestionAnswer) []prompts.QuestionAnswer {

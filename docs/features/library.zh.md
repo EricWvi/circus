@@ -84,13 +84,13 @@ Library copy is available at "/project/.circus/library/lib_example.txt" (12 byte
 上传的第一次调用在卡片等待用户时被拒。Claude Code 的拒绝原因：
 
 ```
-Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until the user approves it: if they do, you will be told to retry it.
+Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
 ```
 
 Codex 的工具错误：
 
 ```
-Upload was sent to the user for approval. End your turn now and retry when asked.
+Upload was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
 ```
 
 用户批准后，控制面发一条普通 user 消息（`internal/prompts/approvals.go`），重试的调用使用这次的一次性授权：
@@ -99,3 +99,5 @@ Upload was sent to the user for approval. End your turn now and retry when asked
 The user approved this mcp__circus__library_upload call on device "laptop" once: {"path":"/project/report.pdf","kind":"file","files":1,"bytes":2048,"name":"report.pdf"}
 Retry it now.
 ```
+
+示例来自远程会话。本机会话会省去 `on device "laptop"`。

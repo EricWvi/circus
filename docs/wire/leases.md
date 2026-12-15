@@ -253,7 +253,7 @@ re-sent after ResumeLeases.
 ## Read-only, deletion and storage pressure
 
 An append that would exceed the entry cap or reach the session cap commits
-the read-only state, expires the pending question, and returns
+the read-only state, expires pending questions, and returns
 `TRANSCRIPT_FULL`. The same transaction records the question expiry and
 `KIND_SESSION_STATE` with `{"state":"read_only","reason":"transcript_full"}`.
 A read-only session can be read, renamed and deleted.
@@ -355,7 +355,7 @@ next.
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by `agent_id`, files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids`: [Persistence marks](turns.md#persistence-marks). |
 | GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
-| RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is a SHA-256 in 64 lowercase hex digits. For Claude Code it hashes the Bash command or Write/Edit path. For Codex see its [approval rules](sessions.md#codex-session-settings-and-approvals). Display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
+| RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is a SHA-256 in 64 lowercase hex digits. For Claude Code it hashes the Bash command or Write/Edit path. For Codex see its [approval rules](sessions.md#codex-session-settings-and-approvals). Display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; only a synchronous question replaces an earlier synchronous one (`APPROVAL_RESOLVED` with state `superseded`). Async questions stay pending independently. |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
 | TranscriptRepaired | ok | BROKEN → IDLE, or QUEUED with pending work; never touches the gap mark `transcript_gap_turn_no`. Idempotent; ok without change in any other state. |
 

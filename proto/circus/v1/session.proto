@@ -246,8 +246,12 @@ message Session {
   string title = 11;
   // Maximum timestamp of creation, durable events and accepted user inputs.
   int64 last_activity_at_unix_ms = 12;
-  // Pending, unexpired approvals (at most 32).
+  // Pending, unexpired tool approvals and synchronous questions only.
   uint32 pending_approval_count = 13;
+  // Pending request_user_input_async approvals. Each request counts once,
+  // regardless of the number of questions. These do not block a running
+  // turn. The two pending counts together are at most 32.
+  uint32 pending_async_question_count = 31;
   // Set only for a session created in a project's default location: the
   // workspace on its device. Until it is READY the session runs no turn
   // (it stays IDLE or QUEUED; inputs are kept) and its cwd is the
@@ -606,7 +610,7 @@ message SessionEvent {
     // It therefore precedes every APPROVAL_RESOLVED of the approval.
     KIND_APPROVAL_PENDING = 7;
     // Recorded by the control plane only, when the user resolves an
-    // approval, when a newer question supersedes a pending one, and when the
+    // approval, when a synchronous question replaces another, and when the
     // session becoming read-only ends a pending question ("state":"expired").
     KIND_APPROVAL_RESOLVED = 8;
     // Control-plane-only durable boundary for a turn ending INTERRUPTED.
@@ -892,12 +896,10 @@ enum ApprovalKind {
   // its tool and match_key); the retry is let through by the grant, and
   // Codex's "accept for session" is not offered.
   APPROVAL_KIND_TOOL = 1;
-  // The model's question to the user: Claude Code's AskUserQuestion call,
-  // or Codex's item/tool/requestUserInput request. The worker denied the
-  // call (Claude Code) or answered that the user will reply later (Codex)
-  // and told the model to end its turn; answering writes an input
-  // carrying the answers, which starts the next turn. No grant, device or
-  // match_key.
+  // AskUserQuestion and request_user_input tell the model to end its
+  // turn. Their answers start a new turn. Codex request_user_input_async
+  // lets the turn continue and its answer can steer a running turn.
+  // No grant, device or match_key.
   APPROVAL_KIND_QUESTION = 2;
   // Reserved for the model's ExitPlanMode call (plan approval); not
   // requested yet.
@@ -911,10 +913,12 @@ enum ApprovalKind {
 // requests and unused grants each have a cap of 32 per session; TOOL
 // requests and grants expire after ten minutes.
 //
-// QUESTION (and PLAN) requests merge by tool_use_id only and do not expire:
-// one stays pending until it is answered, dismissed, superseded by a newer
-// request of the same kind in the session, or the session becomes read-only. They count
-// toward the 32 pending requests and pending_approval_count.
+// QUESTION requests merge by tool_use_id and have no timer. Only a new
+// synchronous question (AskUserQuestion or request_user_input) supersedes
+// a pending synchronous question. Each request_user_input_async stays
+// independent until answered, dismissed or expired when the session ends.
+// All share the 32 pending slots. Session.pending_async_question_count
+// counts async requests and Session.pending_approval_count counts the rest.
 message SessionApproval {
   string approval_id = 1;
   string session_id = 2;
@@ -938,6 +942,10 @@ message SessionApproval {
   // null}]); a question with null or empty options takes only a free-text
   // answer, and isSecret is shown as an ordinary question (the answer is
   // stored in the transcript like any message). Empty for TOOL.
+  // For tool "request_user_input_async", tool_use_id is the agentMessage
+  // ID. The same Codex shape uses title as question, isOther=true, and
+  // id = JSON.stringify(["request_user_input_async", tool_use_id, index])
+  // with a zero-based index. Submit one option or free text per question.
   string input_json = 13;
 }
 message ListApprovalsRequest {
@@ -959,7 +967,8 @@ message ListApprovalsResponse {
 // when multiSelect; Codex questions are single-select, and one without
 // options takes only other), and selected and other may not both be empty. It
 // atomically writes one input of kind ANSWER carrying the answers (no
-// grant).
+// grant). For request_user_input_async each answer must have exactly one
+// selected label or nonblank other text, never both.
 // approve=false dismisses the question and writes no input.
 // A question that is no longer pending: answering it again after it was
 // answered, or dismissing it again after it was dismissed, is idempotent;

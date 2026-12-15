@@ -680,9 +680,10 @@ test("approvals and elicitation are accepted, while the agent cannot ask the use
   }));
   await h.client.request("test/emit", { requests });
   await waitFor(() => h.messages().filter(({ id }) => typeof id === "string" && id.startsWith("server-")).length === 5, "approval replies");
-  expect(h.messages().filter(({ id }) => typeof id === "string" && id.startsWith("server-")).map(({ result }) => result)).toMatchObject([
+  expect(h.messages().find(({ id }) => id === "server-4")).toMatchObject({ error: { code: -32601 } });
+  expect(h.messages().filter(({ id }) => typeof id === "string" && id.startsWith("server-") && id !== "server-4").map(({ result }) => result)).toMatchObject([
     { decision: "accept" }, { decision: "accept" }, { scope: "turn", permissions: { network: { enabled: true } } },
-    { action: "accept" }, { answers: { question: { answers: [expect.stringContaining("cannot ask the user")] } } },
+    { action: "accept" },
   ]);
   expect(h.link.ops("requestApproval")).toEqual([]);
 });
@@ -704,6 +705,78 @@ test("retirement ends the active turn with a diagnostic and the next input resum
   expect(h.client).not.toBe(retired);
   expect(h.messages("thread/resume")[0].params.threadId).toBe(h.threadId);
   await h.finish();
+});
+
+const asyncReply = '<send_user_message_question_reply>[{"answer":"Blue","question":"Color?","questionItemId":"q"}]</send_user_message_question_reply>';
+
+test("a NOW replacement carries an acknowledged async steer missing from the rollout", async (t) => {
+  const h = new Harness(t, "steer-deferred");
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const answer = asyncReply;
+  h.link.addInput({ inputId: "answer", text: answer, kind: InputKind.ANSWER });
+  runner.nudge([Reason.APPROVAL], 0n);
+  expect(await h.waitForMethod("turn/steer")).toMatchObject({ clientUserMessageId: "answer" });
+  await h.client.request("test/ping");
+  expect(h.link.persistedInputs.has("answer")).toBe(false);
+  h.input("urgent", InputPriority.NOW);
+  const next = await h.waitForMethod("turn/start", 2);
+  expect(h.ended[0].persisted?.inputIds).not.toContain("answer");
+  expect(h.ended[0].deferredInputIds).toEqual(["answer"]);
+  expect(next.input).toMatchObject([{ text: answer }, { text: "urgent" }]);
+  await h.finish();
+  await waitFor(() => h.ended.length === 2, "replacement ended");
+  expect(h.link.persistedInputs).toEqual(new Set(["first", "answer", "urgent"]));
+  expect(h.link.events.filter(({ kind, payload }) => kind === Kind.USER && payload.uuid === "answer")).toHaveLength(1);
+});
+
+test("a plain stop keeps unmirrored steers until the next delivery", async (t) => {
+  const h = new Harness(t, "steer-deferred");
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  h.input("follow-up");
+  await h.waitForMethod("turn/steer");
+  const answer = asyncReply;
+  h.link.addInput({ inputId: "answer", text: answer, kind: InputKind.ANSWER });
+  runner.nudge([Reason.INPUT], 0n);
+  await h.waitForMethod("turn/steer", 2);
+  await h.client.request("test/ping");
+  runner.nudge([], 1n);
+  await waitFor(() => h.ended.length === 1, "stopped");
+  expect(h.ended[0].deferredInputIds).toEqual(["follow-up", "answer"]);
+  const takes = h.link.ops("takeInputs").length;
+  runner.linkResumed();
+  await waitFor(() => h.link.ops("takeInputs").length > takes, "input replay after reconnect");
+  await h.client.request("test/ping");
+  expect(h.messages("turn/start")).toHaveLength(1);
+  expect(h.link.persistedInputs).toEqual(new Set(["first"]));
+  h.input("next");
+  const next = await h.waitForMethod("turn/start", 2);
+  expect(next.input).toMatchObject([{ text: "follow-up" }, { text: answer }, { text: "next" }]);
+  await h.finish();
+  await waitFor(() => h.ended.length === 2, "next turn ended");
+  expect(h.link.persistedInputs).toEqual(new Set(["first", "follow-up", "answer", "next"]));
+});
+
+test("stopping before turn/start reaches the rollout preserves an answer across repeated stops", async (t) => {
+  const h = new Harness(t, "drop-prompt");
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.addInput({ inputId: "answer", text: asyncReply, kind: InputKind.ANSWER });
+  const runner = await h.start();
+  expect(await h.waitForMethod("turn/start")).toMatchObject({ clientUserMessageId: "answer" });
+  for (const number of [1, 2]) {
+    runner.nudge([], BigInt(number));
+    await waitFor(() => h.ended.length === number, "stopped before recording the answer");
+    expect(h.link.persistedInputs.has("answer")).toBe(false);
+    h.input("next-" + number);
+    const next = await h.waitForMethod("turn/start", number + 1);
+    expect(next.input).toMatchObject([{ text: asyncReply }, { text: "next-" + number }]);
+  }
+  expect(h.link.events.filter(({ kind, payload }) => kind === Kind.USER && payload.uuid === "answer")).toHaveLength(1);
 });
 
 test("steer acknowledgement without a recorded userMessage leads to one redelivery and one USER event", async (t) => {
@@ -1321,19 +1394,23 @@ test("switching from full access to ask changes only the approval entry at the s
   h.input("first");
   const runner = await h.start();
   const first = await h.waitForMethod("turn/start");
-  const questions = first.additionalContext.circus_003.value;
-  expect(questions).toContain("request_user_input");
-  expect(questions).not.toContain("retry the same action unchanged");
-  await h.finish();
-  await waitFor(() => h.ended.length === 1, "first turn ended");
+  expect(first.additionalContext.circus_003).toBeUndefined();
+  expect(JSON.stringify(first.additionalContext)).not.toContain("request_user_input");
   h.link.addInput({ inputId: "ask", kind: InputKind.USER, text: "ask", permissionMode: "ask" });
   runner.nudge([Reason.INPUT], 0n);
+  expect((await h.waitForMethod("turn/steer")).additionalContext).toEqual(first.additionalContext);
+  h.link.addInput({ inputId: "answer", kind: InputKind.ANSWER, text: asyncReply });
+  runner.nudge([Reason.APPROVAL], 0n);
+  expect((await h.waitForMethod("turn/steer", 2)).additionalContext).toEqual(first.additionalContext);
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first turn ended");
+  h.input("next");
   const next = await h.waitForMethod("turn/start", 2);
   expect(next.additionalContext).toEqual({
     ...first.additionalContext,
-    circus_003: { kind: "application", value: expect.stringContaining("retry the same action unchanged") },
+    circus_003: { kind: "application", value: expect.stringContaining("retry it unchanged") },
   });
-  expect(next.additionalContext.circus_003.value.endsWith(questions)).toBe(true);
+  expect(next.additionalContext.circus_003.value).toMatch(/^In Ask for approval or Auto-review mode/);
 });
 
 test("steer saves settings for the next turn and a later input can clear effort and fast", async (t) => {
@@ -1350,14 +1427,15 @@ test("steer saves settings for the next turn and a later input can clear effort 
   expect(h.messages("thread/start")[0].params.config["features.default_mode_request_user_input"]).toBe(true);
   const prompt = JSON.stringify(first.additionalContext);
   expect(prompt).toContain("# Circus session");
-  expect(prompt).toContain("retry the same action unchanged");
-  expect(prompt).toContain("shows your questions to the user in a card");
+  expect(prompt).toContain("retry it unchanged");
+  expect(prompt).not.toContain("request_user_input");
   expect(prompt).toContain("Each memory is one file holding one fact");
   expect(prompt).toContain("Read and edit the snapshot");
   h.link.addInput({ inputId: "steer", kind: InputKind.USER, text: "steer", model: "next-model",
     effort: "low", permissionMode: "auto-review", fast: true });
   runner.nudge([Reason.INPUT], 0n);
   expect(await h.waitForMethod("turn/steer")).toEqual({
+    additionalContext: first.additionalContext,
     threadId: h.threadId, expectedTurnId: expect.any(String), clientUserMessageId: "steer",
     input: [{ type: "text", text: "steer", text_elements: [] }],
   });
@@ -1383,10 +1461,9 @@ test("steer saves settings for the next turn and a later input can clear effort 
     model: "next-model", effort: null, serviceTier: null, approvalPolicy: "never", approvalsReviewer: "user",
     collaborationMode: { mode: "default", settings: { model: "next-model", reasoning_effort: null, developer_instructions: "" } },
   });
-  expect(cleared.additionalContext).toEqual({
-    ...first.additionalContext,
-    circus_004: { kind: "application", value: first.additionalContext.circus_004.value.split("\n").at(-1) },
-  });
+  const { circus_004: approval, ...unchanged } = first.additionalContext;
+  expect(approval.value).toContain("In Ask for approval or Auto-review mode");
+  expect(cleared.additionalContext).toEqual(unchanged);
   expect(updates()).toEqual(["turn/start", "thread/settings/update", "turn/start", "thread/settings/update", "turn/start"]);
 });
 
@@ -1567,13 +1644,96 @@ test("full-access main sessions decline native approvals and agents retain auto-
       .toEqual({ decision: isAgent ? "accept" : "decline" });
     expect(h.link.ops("requestApproval")).toHaveLength(0);
     expect(h.link.ops("consumeGrant")).toHaveLength(0);
+    expect(h.messages("thread/start")[0].params.config["features.goals"]).toBe(false);
     if (isAgent) {
       expect(h.messages("thread/start")[0].params.config["features.default_mode_request_user_input"]).toBeUndefined();
-      expect(await fixtureRequest(h, "agent-question", "item/tool/requestUserInput", {
-        ...base, itemId: "question", questions: [{ id: "question" }],
-      })).toEqual({ answers: { question: { answers: ["This agent cannot ask the user. Ask your main session in your final reply."] } } });
+      expect(h.messages("thread/start")[0].params.config["tools.experimental_request_user_input.enabled"]).toBe(false);
       expect(h.link.approvals).toEqual([]);
     }
+  }
+});
+
+test("async questions register in arrival order even when the first write retries", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  let retry = true;
+  h.link.interceptors.push(({ op }) => {
+    if (op.case === "requestApproval" && op.value.toolUseId === "a" && retry) {
+      retry = false;
+      return rejected(Reject.STORE_UNAVAILABLE);
+    }
+  });
+  await h.client.request("test/emit", { notifications: ["a", "b"].map((id) => ({
+    method: "item/completed", params: { ...base, item: {
+      type: "agentMessage", id, delivery: "async", text: id, questions: [{ title: id }],
+    } },
+  })) });
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "turn settled");
+  expect(h.link.ops("requestApproval").map(({ toolUseId }) => toolUseId)).toEqual(["a", "a", "b"]);
+  expect(h.link.approvals.map(({ toolUseId }) => toolUseId)).toEqual(["a", "b"]);
+});
+
+test("an oversized async question stays visible as a message without becoming the answer", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const item = { type: "agentMessage", phase: "final_answer", delivery: "async", id: "large", text: "Which one?",
+    questions: [{ title: "Which one?", options: ["A", "B", "C", "D", "E"] }] };
+  await h.finish({ items: [item] });
+  await waitFor(() => h.ended.length === 1, "question turn ended");
+  expect(h.link.approvals).toEqual([]);
+  expect(h.link.events.some(({ kind }) => kind === Kind.ERROR)).toBe(false);
+  expect(JSON.stringify(h.log.lines)).toContain("oversized Codex async question");
+  expect(h.link.durable().filter(({ kind }) => kind === Kind.CODEX_ITEM)).toMatchObject([{ payload: item }]);
+  expect(h.results[0]).toMatchObject({ result: "" });
+});
+
+test.for([true, false])("async answers use text input (still running: %s)", async (running, t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  const message = { type: "agentMessage", phase: "final_answer", delivery: "async", id: "notice", text: "Update" };
+  const item = { ...message, id: "call", questions: [{ title: "Color?", options: ["Blue"] }, { title: "Why?" }] };
+  await h.client.request("test/emit", { notifications: [item, item, message].map((value) => ({
+    method: "item/completed", params: { ...base, item: value },
+  })) });
+  await waitFor(() => h.link.approvals.length === 1, "async question");
+  const id = JSON.stringify(["request_user_input_async", "call", 0]);
+  expect(h.link.approvals).toMatchObject([{ kind: ApprovalKind.QUESTION, tool: "request_user_input_async", toolUseId: "call" }]);
+  expect(JSON.parse(h.link.approvals[0].inputJson).questions).toMatchObject([
+    { id, question: "Color?", options: [{ label: "Blue", description: "" }], isOther: true },
+    { question: "Why?", options: null, isOther: true },
+  ]);
+  const answer = `<send_user_message_question_reply>
+${JSON.stringify([
+    { answer: "Blue", question: "Color?", questionItemId: id },
+    { answer: "Cool", question: "Why?", questionItemId: JSON.stringify(["request_user_input_async", "call", 1]) },
+  ])}
+</send_user_message_question_reply>`;
+  const send = () => h.input(answer, InputPriority.NORMAL, InputKind.ANSWER);
+  const input = [{ type: "text", text: answer, text_elements: [] }];
+  if (running) {
+    send();
+    expect(await h.waitForMethod("turn/steer")).toMatchObject({ input, expectedTurnId: base.turnId });
+  }
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "initial turn ended");
+  expect(h.results[0]).toMatchObject({ result: "" });
+  expect(h.link.durable().filter(({ kind }) => kind === Kind.CODEX_ITEM)).toMatchObject([{ payload: message }]);
+  expect(h.link.approvals).toHaveLength(1);
+  if (!running) {
+    send();
+    expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ input });
   }
 });
 
@@ -1692,7 +1852,7 @@ test.for([false, true])("routes agent tools and Library uploads over Codex MCP, 
     expect(tools).toEqual(expect.arrayContaining(agentTools));
     expect(await client.callTool({ name: "agent_list" })).not.toHaveProperty("isError", true);
     expect(agent).toHaveBeenCalledExactlyOnceWith(h.link.sessionId, runner.epoch, expect.objectContaining({ case: "list" }), expect.any(AbortSignal));
-    expect(await upload("original-call")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("End your turn now") }] });
+    expect(await upload("original-call")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Upload was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it") }] });
     expect(calls).not.toContain("uploadFromDevice");
     const [approval] = h.link.approvals;
     expect(approval).toMatchObject({ tool: "mcp__circus__library_upload", kind: ApprovalKind.TOOL, device: "box", toolUseId: "original-call" });

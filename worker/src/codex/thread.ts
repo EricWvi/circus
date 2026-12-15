@@ -24,7 +24,9 @@ export function threadParams(cwd: string, model: string, effort: string, service
     config: {
       ...(effort ? { model_reasoning_effort: effort } : {}),
       project_doc_fallback_filenames: ["CLAUDE.md"],
-      ...(!isAgent ? { "features.default_mode_request_user_input": true } : {}),
+      // Active goals can start native turns outside the worker's input loop.
+      "features.goals": false,
+      ...(isAgent ? { "tools.experimental_request_user_input.enabled": false } : { "features.default_mode_request_user_input": true }),
       "mcp_servers.circus": {
         url: mount.endpoint, http_headers: { Authorization: mount.authorization }, tool_timeout_sec: 65 * 60,
         default_tools_approval_mode: "approve",

@@ -487,12 +487,10 @@ const (
 	// its tool and match_key); the retry is let through by the grant, and
 	// Codex's "accept for session" is not offered.
 	ApprovalKind_APPROVAL_KIND_TOOL ApprovalKind = 1
-	// The model's question to the user: Claude Code's AskUserQuestion call,
-	// or Codex's item/tool/requestUserInput request. The worker denied the
-	// call (Claude Code) or answered that the user will reply later (Codex)
-	// and told the model to end its turn; answering writes an input
-	// carrying the answers, which starts the next turn. No grant, device or
-	// match_key.
+	// AskUserQuestion and request_user_input tell the model to end its
+	// turn. Their answers start a new turn. Codex request_user_input_async
+	// lets the turn continue and its answer can steer a running turn.
+	// No grant, device or match_key.
 	ApprovalKind_APPROVAL_KIND_QUESTION ApprovalKind = 2
 	// Reserved for the model's ExitPlanMode call (plan approval); not
 	// requested yet.
@@ -705,7 +703,7 @@ const (
 	// It therefore precedes every APPROVAL_RESOLVED of the approval.
 	SessionEvent_KIND_APPROVAL_PENDING SessionEvent_Kind = 7
 	// Recorded by the control plane only, when the user resolves an
-	// approval, when a newer question supersedes a pending one, and when the
+	// approval, when a synchronous question replaces another, and when the
 	// session becoming read-only ends a pending question ("state":"expired").
 	SessionEvent_KIND_APPROVAL_RESOLVED SessionEvent_Kind = 8
 	// Control-plane-only durable boundary for a turn ending INTERRUPTED.
@@ -1192,8 +1190,12 @@ type Session struct {
 	Title string `protobuf:"bytes,11,opt,name=title,proto3" json:"title,omitempty"`
 	// Maximum timestamp of creation, durable events and accepted user inputs.
 	LastActivityAtUnixMs int64 `protobuf:"varint,12,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
-	// Pending, unexpired approvals (at most 32).
+	// Pending, unexpired tool approvals and synchronous questions only.
 	PendingApprovalCount uint32 `protobuf:"varint,13,opt,name=pending_approval_count,json=pendingApprovalCount,proto3" json:"pending_approval_count,omitempty"`
+	// Pending request_user_input_async approvals. Each request counts once,
+	// regardless of the number of questions. These do not block a running
+	// turn. The two pending counts together are at most 32.
+	PendingAsyncQuestionCount uint32 `protobuf:"varint,31,opt,name=pending_async_question_count,json=pendingAsyncQuestionCount,proto3" json:"pending_async_question_count,omitempty"`
 	// Set only for a session created in a project's default location: the
 	// workspace on its device. Until it is READY the session runs no turn
 	// (it stays IDLE or QUEUED; inputs are kept) and its cwd is the
@@ -1424,6 +1426,13 @@ func (x *Session) GetLastActivityAtUnixMs() int64 {
 func (x *Session) GetPendingApprovalCount() uint32 {
 	if x != nil {
 		return x.PendingApprovalCount
+	}
+	return 0
+}
+
+func (x *Session) GetPendingAsyncQuestionCount() uint32 {
+	if x != nil {
+		return x.PendingAsyncQuestionCount
 	}
 	return 0
 }
@@ -2574,10 +2583,12 @@ func (x *UpdateSessionRequest) GetKeepalive() bool {
 // requests and unused grants each have a cap of 32 per session; TOOL
 // requests and grants expire after ten minutes.
 //
-// QUESTION (and PLAN) requests merge by tool_use_id only and do not expire:
-// one stays pending until it is answered, dismissed, superseded by a newer
-// request of the same kind in the session, or the session becomes read-only. They count
-// toward the 32 pending requests and pending_approval_count.
+// QUESTION requests merge by tool_use_id and have no timer. Only a new
+// synchronous question (AskUserQuestion or request_user_input) supersedes
+// a pending synchronous question. Each request_user_input_async stays
+// independent until answered, dismissed or expired when the session ends.
+// All share the 32 pending slots. Session.pending_async_question_count
+// counts async requests and Session.pending_approval_count counts the rest.
 type SessionApproval struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ApprovalId      string                 `protobuf:"bytes,1,opt,name=approval_id,json=approvalId,proto3" json:"approval_id,omitempty"`
@@ -2602,6 +2613,10 @@ type SessionApproval struct {
 	// null}]); a question with null or empty options takes only a free-text
 	// answer, and isSecret is shown as an ordinary question (the answer is
 	// stored in the transcript like any message). Empty for TOOL.
+	// For tool "request_user_input_async", tool_use_id is the agentMessage
+	// ID. The same Codex shape uses title as question, isOther=true, and
+	// id = JSON.stringify(["request_user_input_async", tool_use_id, index])
+	// with a zero-based index. Submit one option or free text per question.
 	InputJson     string `protobuf:"bytes,13,opt,name=input_json,json=inputJson,proto3" json:"input_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2829,7 +2844,8 @@ func (x *ListApprovalsResponse) GetApprovals() []*SessionApproval {
 // when multiSelect; Codex questions are single-select, and one without
 // options takes only other), and selected and other may not both be empty. It
 // atomically writes one input of kind ANSWER carrying the answers (no
-// grant).
+// grant). For request_user_input_async each answer must have exactly one
+// selected label or nonblank other text, never both.
 // approve=false dismisses the question and writes no input.
 // A question that is no longer pending: answering it again after it was
 // answered, or dismissing it again after it was dismissed, is idempotent;
@@ -3699,7 +3715,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x05local\x18\x05 \x01(\bR\x05local\x12*\n" +
 	"\x05agent\x18\x06 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x16\n" +
 	"\x06effort\x18\a \x01(\tR\x06effort\x12\x12\n" +
-	"\x04fast\x18\b \x01(\bR\x04fast\"\x87\v\n" +
+	"\x04fast\x18\b \x01(\bR\x04fast\"\xc8\v\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -3716,7 +3732,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	" \x01(\tR\tprojectId\x12\x14\n" +
 	"\x05title\x18\v \x01(\tR\x05title\x126\n" +
 	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x124\n" +
-	"\x16pending_approval_count\x18\r \x01(\rR\x14pendingApprovalCount\x128\n" +
+	"\x16pending_approval_count\x18\r \x01(\rR\x14pendingApprovalCount\x12?\n" +
+	"\x1cpending_async_question_count\x18\x1f \x01(\rR\x19pendingAsyncQuestionCount\x128\n" +
 	"\tworkspace\x18\x0e \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x129\n" +
 	"\fqueue_reason\x18\x10 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x124\n" +
 	"\x17queue_resets_at_unix_ms\x18\x1d \x01(\x03R\x13queueResetsAtUnixMs\x12B\n" +

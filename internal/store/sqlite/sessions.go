@@ -58,6 +58,11 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 	OR EXISTS (SELECT 1 FROM ledger_changesets c WHERE c.session_id = sessions.session_id
 		AND c.session_id <> '' AND c.state = 'open' AND c.merge_commit <> ''))`
 
+const pendingApprovals = `SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
+	AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)`
+
+const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQuestionTool + `')`
+
 const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
 	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
@@ -65,8 +70,8 @@ const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, 
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
 	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, effort, agent, ` + workspaceBlocked + `,
-	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
-		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
+	(` + pendingApprovals + ` AND NOT ` + asyncQuestion + `),
+	(` + pendingApprovals + ` AND ` + asyncQuestion + `),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
 		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''),
 	COALESCE((SELECT l.holder_worker_id FROM session_leases l WHERE l.session_id = sessions.session_id
@@ -91,7 +96,8 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
-		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
+		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.Effort, &x.Agent, &x.WorkspaceBlocked,
+		&x.PendingApprovalCount, &x.PendingAsyncQuestionCount,
 		&x.LeaseProviderID, &x.LeaseWorkerID, &x.LastLeaseProviderID, &x.LastLeaseWorkerID,
 		&x.InitialModel, &x.InitialEffort, &x.InitialPermissionMode, &x.InitialFast, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
 		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
@@ -350,7 +356,7 @@ func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, session
 		if !archived {
 			update, condition = `archived_at = 0, unarchived_at = ?1,
 				state = CASE WHEN state = 'idle' AND EXISTS (
-					SELECT 1 FROM session_inputs i WHERE i.session_id = sessions.session_id AND i.state = 'pending' AND (i.note = 'agent_stopped' OR (i.note = 'peer_message' AND sessions.peer_turn_count < `+peerTurnLimit+`))
+					SELECT 1 FROM session_inputs i WHERE i.session_id = sessions.session_id AND i.state = 'pending' AND i.deferred = 0 AND (i.note = 'agent_stopped' OR (i.note = 'peer_message' AND sessions.peer_turn_count < `+peerTurnLimit+`))
 				) AND NOT EXISTS (
 					SELECT 1 FROM session_leases l WHERE l.session_id = sessions.session_id AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1
 				) THEN 'queued' ELSE state END`, "archived_at <> 0"
@@ -975,7 +981,7 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 	// notes that missed their original starter go as soon as possible
 	// when the CLI received that starter.
 	if _, err := o.exec(ctx, `UPDATE session_inputs SET deferred = 0
-		WHERE session_id = ?1 AND state = 'taken' AND deferred = 1 AND note <> 'codex_environment_disconnected'
+		WHERE session_id = ?1 AND state = 'taken' AND kind = 'note' AND deferred = 1 AND note NOT IN ('codex_environment_disconnected', 'agent_stopped', 'peer_message')
 		AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)
 		AND EXISTS (SELECT 1 FROM session_inputs p
 			WHERE p.session_id = ?1 AND p.state = 'persisted' AND p.deferred = 0
@@ -1364,6 +1370,9 @@ func (o *ops) releaseLease(ctx context.Context, f store.Fence, threadLost bool) 
 			}
 			if n == 0 {
 				return invalid("thread-lost release requires a stored Codex thread id")
+			}
+			if err := tx.endQuestions(ctx, f.SessionID, f.Now); err != nil {
+				return err
 			}
 		}
 		loss, err = tx.loseLease(ctx, l, f.Now)

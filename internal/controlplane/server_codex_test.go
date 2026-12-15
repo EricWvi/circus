@@ -250,6 +250,125 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		!strings.Contains(got.GetMessage(), "4096") {
 		t.Fatalf("overlong question = %v", refused)
 	}
+	sessionCall(wc.TakeInputs(mainID, mainEpoch))
+	sessionCall(wc.Started(mainID, mainEpoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
+	const asyncJSON = `{"questions":[{"id":"[\"request_user_input_async\",\"call\",0]","header":"Question 1","question":"Color?","isOther":true,"options":[{"label":"Blue","description":""}]}]}`
+	ask := wc.Op(mainID, mainEpoch, &pb.RequestApproval{Kind: pb.ApprovalKind_APPROVAL_KIND_QUESTION, Tool: "request_user_input_async", ToolUseId: "call", InputJson: asyncJSON, Display: "Color?"})
+	approvalID := sessionCall(ask).GetApproval().GetApprovalId()
+	if again := sessionCall(ask).GetApproval(); !again.GetDeduplicated() || again.GetApprovalId() != approvalID {
+		t.Fatalf("duplicate question = %v", again)
+	}
+	pendingApprovals, err := h.api.ListApprovals(ctx, connect.NewRequest(&pb.ListApprovalsRequest{SessionId: mainID}))
+	checkAgentTest(t, err)
+	if a := pendingApprovals.Msg.GetApprovals(); len(a) != 1 || a[0].GetTool() != "request_user_input_async" || a[0].GetInputJson() != asyncJSON || a[0].GetExpiresAtUnixMs() != 0 {
+		t.Fatalf("async approval = %v", a)
+	}
+	checkCounts := func(session *pb.Session, want uint32) {
+		t.Helper()
+		if session.GetSessionId() != mainID || session.GetPendingApprovalCount() != 0 || session.GetPendingAsyncQuestionCount() != want {
+			t.Fatalf("expected 0 blocking and %d async requests for %s, got %v", want, mainID, session)
+		}
+	}
+	snapshot := func() *pb.Session {
+		t.Helper()
+		resp, err := h.api.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: mainID}))
+		checkAgentTest(t, err)
+		return resp.Msg
+	}
+	current := snapshot()
+	checkCounts(current, 1)
+	if current.GetState() != pb.Session_STATE_RUNNING {
+		t.Fatalf("question changed turn state: %v", current)
+	}
+	listMain, err := h.api.ListSessions(ctx, connect.NewRequest(&pb.ListSessionsRequest{ProjectId: h.project}))
+	checkAgentTest(t, err)
+	index := slices.IndexFunc(listMain.Msg.GetSessions(), func(s *pb.Session) bool { return s.GetSessionId() == mainID })
+	if index < 0 {
+		t.Fatal("missing main session")
+	}
+	checkCounts(listMain.Msg.GetSessions()[index], 1)
+	updated, err := h.api.UpdateSession(ctx, connect.NewRequest(&pb.UpdateSessionRequest{SessionId: mainID, Title: new("Question pending")}))
+	checkAgentTest(t, err)
+	checkCounts(updated.Msg, 1)
+	answer := &pb.QuestionAnswer{Question: "Color?", Selected: []string{"Blue"}, Other: "Red"}
+	resolve := func() error {
+		_, err := h.api.ResolveApproval(ctx, connect.NewRequest(&pb.ResolveApprovalRequest{ApprovalId: approvalID, Approve: true, Answers: []*pb.QuestionAnswer{answer}}))
+		return err
+	}
+	if err := resolve(); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("ambiguous answer: %v", err)
+	}
+	answer.Other = ""
+	checkAgentTest(t, resolve())
+	checkAgentTest(t, resolve())
+	checkCounts(snapshot(), 0)
+	inputs := sessionCall(wc.TakeInputs(mainID, mainEpoch)).GetInputs().GetInputs()
+	const want = `<send_user_message_question_reply>
+[{"answer":"Blue","question":"Color?","questionItemId":"[\"request_user_input_async\",\"call\",0]"}]
+</send_user_message_question_reply>`
+	if len(inputs) != 2 || inputs[0].GetText() != "Ask a question" || inputs[1].GetKind() != pb.SessionReply_Inputs_Input_KIND_ANSWER || inputs[1].GetText() != want {
+		t.Fatalf("answer during active turn = %v", inputs)
+	}
+	// A NOW input can already be taken when the worker reports the stop.
+	// The answer and replacement must be delivered in the same take.
+	_, err = h.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{
+		SessionId: mainID, ClientMsgId: "now", Text: "Replacement", Priority: pb.InputPriority_INPUT_PRIORITY_NOW,
+	}))
+	checkAgentTest(t, err)
+	take := func() []*pb.SessionReply_Inputs_Input {
+		return sessionCall(wc.TakeInputs(mainID, mainEpoch)).GetInputs().GetInputs()
+	}
+	if got := take(); len(got) != 3 || got[2].GetText() != "Replacement" {
+		t.Fatalf("taken before stop = %v", got)
+	}
+	stop := wc.Ended(mainID, mainEpoch, 1, pb.TurnOutcome_TURN_OUTCOME_STOPPED, &pb.ReportTurn_Persisted{InputIds: []string{inputs[0].InputId}})
+	stop.GetReportTurn().DeferredInputIds = []string{inputs[1].InputId}
+	sessionCall(stop)
+	replacement := take()
+	if len(replacement) != 2 || !replacement[0].GetDeferred() || replacement[0].GetText() != want ||
+		replacement[1].GetDeferred() || replacement[1].GetPriority() != pb.InputPriority_INPUT_PRIORITY_NOW {
+		t.Fatalf("replacement = %v", replacement)
+	}
+	sessionCall(wc.Started(mainID, mainEpoch, 2, pb.TurnOrigin_TURN_ORIGIN_INPUT))
+	sessionCall(wc.Patch(mainID, mainEpoch, &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{InputIds: []string{replacement[1].InputId}}}))
+	sessionCall(stop)
+	if got := take(); len(got) != 1 || got[0].InputId != inputs[1].InputId {
+		t.Fatalf("duplicate stop changed subsequent delivery: %v", got)
+	}
+	// Losing the thread expires both pending questions once, even on release retry.
+	sessionCall(wc.Patch(mainID, mainEpoch, &pb.PatchSessionState{CodexThreadId: new("missing-thread")}))
+	var ids []string
+	for _, id := range []string{"second", "third"} {
+		a := sessionCall(wc.Op(mainID, mainEpoch, &pb.RequestApproval{
+			Kind: pb.ApprovalKind_APPROVAL_KIND_QUESTION, Tool: "request_user_input_async", ToolUseId: id,
+			InputJson: strings.ReplaceAll(asyncJSON, "call", id), Display: "Color?",
+		}))
+		ids = append(ids, a.GetApproval().GetApprovalId())
+	}
+	checkCounts(snapshot(), 2)
+	for range 2 {
+		sessionCall(wc.Release(mainID, mainEpoch, pb.ReleaseLease_REASON_CODEX_THREAD_LOST))
+	}
+	checkCounts(snapshot(), 0)
+	page, err := h.st.ReadEvents(ctx, store.EventFilter{SessionID: mainID, Limit: 100, MaxBytes: store.MaxTranscriptPageBytes})
+	checkAgentTest(t, err)
+	for _, id := range ids {
+		a, err := h.st.GetApproval(ctx, id)
+		checkAgentTest(t, err)
+		if a.State != store.ApprovalExpired || a.InputJSON != "" {
+			t.Fatalf("expired question = %v", a)
+		}
+		count := 0
+		for _, e := range page.Events {
+			if e.Kind == store.EventKindApprovalResolved && strings.Contains(string(e.Payload), id) &&
+				strings.Contains(string(e.Payload), `"kind":"question"`) && strings.Contains(string(e.Payload), `"state":"expired"`) {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("%d expiry events for %s", count, id)
+		}
+	}
 }
 
 func TestAgentUsagePerKindAndModelQuota(t *testing.T) {

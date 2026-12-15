@@ -8,15 +8,21 @@ export type TurnOutcome = "unspecified" | "completed" | "interrupted" | "error" 
 
 /**
  * The state the UI shows for a session. Broken and read-only win; then what
- * the session does now: a pending approval, a running turn, or waiting to
- * run (queued, whose reason and actions matter more than how the last turn
- * ended). Only an idle session shows how its last turn ended: lost by the
- * worker (interrupted) or with an error (failed).
+ * the session does now: a pending approval or question that blocks it, a
+ * running turn, or waiting to run (queued, whose reason and actions matter
+ * more than how the last turn ended). Codex's async questions block
+ * nothing: a running or queued session shows that, and only once nothing
+ * runs or waits to run do they need an answer. Only an idle session shows
+ * how its last turn ended: lost by the worker (interrupted) or with an
+ * error (failed).
  */
 export function viewState(session: {
   state: ServerSessionState
   lastTurnOutcome: TurnOutcome
+  /** Tool approvals and questions that end the turn. */
   pendingApprovalCount: number
+  /** Codex's async questions (request_user_input_async). */
+  pendingAsyncQuestionCount: number
 }): SessionState {
   switch (session.state) {
     case "broken":
@@ -27,6 +33,7 @@ export function viewState(session: {
   if (session.pendingApprovalCount > 0) return "awaiting_approval"
   if (session.state === "running") return "running"
   if (session.state === "queued") return "queued"
+  if (session.pendingAsyncQuestionCount > 0) return "awaiting_answer"
   if (session.lastTurnOutcome === "interrupted") return "interrupted"
   if (session.lastTurnOutcome === "error") return "failed"
   return "idle"

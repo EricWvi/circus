@@ -500,8 +500,13 @@ The Web answers with one entry per question in order, naming its text
 verbatim. Each answer can select one offered label and include free text.
 A question without options accepts free text alone. The control plane
 writes one ANSWER input with each quoted question text and ID followed
-by its quoted answer. Questions use the ordinary supersession and
-resolution rules.
+by its quoted answer. A new synchronous question replaces the pending
+synchronous one.
+
+An async agent message with questions creates a separate
+`request_user_input_async` approval. Each answer takes one label or free
+text. The native reply can steer the active turn or start the next one.
+See [Approvals and questions](../features/approvals.md).
 
 #### Codex thread state and events
 

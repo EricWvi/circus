@@ -261,7 +261,7 @@ func TestClaudeAskModes(t *testing.T) {
 func testAskMode(t *testing.T, mode string) {
 	var log scriptLog
 	const reason = "Scripted Bash approval required"
-	wantDenial := "sent to the user for approval"
+	wantDenial := "sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for."
 	if mode == "auto" {
 		wantDenial = reason
 	}
@@ -307,7 +307,7 @@ func testAskMode(t *testing.T, mode string) {
 			}
 			return fakemodel.Text("I need approval to run this Bash command.")
 		case 2:
-			if !r.Contains("The user approved") {
+			if !r.Contains("The user approved this Bash call once: ") {
 				return log.fail("approval input missing: %.500s", r.Last().Text())
 			}
 			return bash(r, "toolu_retry", command)

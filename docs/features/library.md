@@ -123,13 +123,13 @@ The first call of an upload is refused while the card waits for the user.
 Claude Code's denial reason:
 
 ```
-Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until the user approves it: if they do, you will be told to retry it.
+Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
 ```
 
 Codex's tool error:
 
 ```
-Upload was sent to the user for approval. End your turn now and retry when asked.
+Upload was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
 ```
 
 When the user approves, the control plane sends an ordinary user message
@@ -140,3 +140,5 @@ grant:
 The user approved this mcp__circus__library_upload call on device "laptop" once: {"path":"/project/report.pdf","kind":"file","files":1,"bytes":2048,"name":"report.pdf"}
 Retry it now.
 ```
+
+This example uses a remote session. Local sessions omit `on device "laptop"`.

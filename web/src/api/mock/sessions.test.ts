@@ -153,6 +153,25 @@ describe("mock sessions", () => {
     expect(reply?.kind === "assistant_text" && reply.text).toContain(`[report-2026-12.md](circus://library/${uploaded!.itemId})`)
   })
 
+  it("counts a pending async request separately from synchronous questions", async () => {
+    const { client, state } = mock()
+    const sessionId = "web-vite"
+    const session = state.sessions.find((s) => s.sessionId === sessionId)!
+    session.state = "running"
+    const question = {
+      approvalId: "async", toolUseId: "item", state: "pending" as const, command: "Color?", createdAtUnixMs: Date.now(),
+      codexQuestion: { questions: [{ id: "q", header: "Color", question: "Color?", options: null, isOther: true, isSecret: false }] },
+    }
+    session.approvals.push({ ...question, tool: "request_user_input_async" })
+    expect(await client.sessions.getSession({ sessionId })).toMatchObject({
+      state: "running", pendingApprovalCount: 0, pendingAsyncQuestionCount: 1,
+    })
+    session.approvals.push({ ...question, approvalId: "sync", toolUseId: "other" })
+    expect(await client.sessions.getSession({ sessionId })).toMatchObject({
+      state: "awaiting_approval", pendingApprovalCount: 1, pendingAsyncQuestionCount: 1,
+    })
+  })
+
   it("asks questions, refuses answers that don't fit them, and takes the answers to the model", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "a question first" })

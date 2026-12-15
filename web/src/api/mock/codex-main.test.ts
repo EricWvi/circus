@@ -5,8 +5,8 @@ import type { CircusClient, RawSessionEvent } from "@/api/types"
 import { applyEvents, emptyTranscript } from "@/lib/session-events/transcript"
 
 import { createMockBackend } from "./backend"
-import { CODEX_QUESTIONS, CODEX_TEXT_QUESTIONS } from "./codex-main"
-import { CODEX_CHAT_ID } from "./codex-main-demo"
+import { ASYNC_QUESTION_ITEMS, CODEX_QUESTIONS, CODEX_TEXT_QUESTIONS } from "./codex-main"
+import { CODEX_ASYNC_ID, CODEX_CHAT_ID } from "./codex-main-demo"
 import { addCodexMainDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 // The mock's Codex main sessions: created from a Codex model, with Codex's
@@ -156,6 +156,64 @@ describe("a Codex main session's messages", () => {
     await client.sessions.resolveApproval({ approvalId: text!.approvalId, approve: true, answers: [{ question, selected: [], other: "fix/cache" }] })
   })
 
+  it("ask async questions while the turn goes on; an answer then reaches that turn", async () => {
+    const { client } = mock()
+    const { sessionId } = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol" })
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "c1", text: "cap it: async question" })
+    const asked = await watchUntil(client, sessionId, (events) => events.some((e) => e.kind === "approval_pending"))
+    expect(asked.some((e) => e.kind === "result")).toBe(false)
+    const [approval] = await client.sessions.listApprovals({ sessionId })
+    expect(approval).toMatchObject({ kind: "question", tool: "request_user_input_async", expiresAtUnixMs: 0 })
+    const input = JSON.parse(approval!.inputJson) as { questions: { id: string; question: string; isOther: boolean }[] }
+    expect(input.questions.map((q) => [JSON.parse(q.id), q.question, q.isOther])).toEqual(
+      ASYNC_QUESTION_ITEMS.map((item, i) => [["request_user_input_async", approval!.toolUseId, i], item.title, true]),
+    )
+    const [first, second] = ASYNC_QUESTION_ITEMS as [(typeof ASYNC_QUESTION_ITEMS)[0], (typeof ASYNC_QUESTION_ITEMS)[0]]
+    const resolve = (answers: { question: string; selected: string[]; other: string }[]) =>
+      client.sessions.resolveApproval({ approvalId: approval!.approvalId, approve: true, answers })
+    // An option or text, not both.
+    await expectRefused(resolve([{ question: first.title, selected: ["No cap in preview"], other: "and log it" }, { question: second.title, selected: [], other: "cap" }]), "invalid_argument", "answers")
+    await resolve([{ question: first.title, selected: ["No cap in preview"], other: "" }, { question: second.title, selected: [], other: "thumbs.max_bytes" }])
+    const events = await watchUntil(client, sessionId, results(1))
+    // The running turn took the answer: no turn of its own.
+    expect(events.filter((e) => e.kind === "turn_started")).toHaveLength(1)
+    expect(JSON.parse(events.find((e) => e.kind === "result")!.payloadJson).result).toContain("I followed your answer")
+    // The message that asked isn't in the transcript, only the card.
+    const t = applyEvents(emptyTranscript, events)
+    expect(t.events.filter((e) => e.kind === "question")).toHaveLength(1)
+    expect(t.events.some((e) => e.kind === "assistant_text" && e.text.includes(first.title))).toBe(false)
+  })
+
+  it("keep async questions pending beside each other; only a synchronous question replaces a synchronous one", async () => {
+    const { client } = mock()
+    const { sessionId } = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol" })
+    const pending = async () => (await client.sessions.listApprovals({ sessionId })).map((a) => a.tool)
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "c1", text: "a question first" })
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "c2", text: "async question" })
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "c3", text: "async question text" })
+    await watchUntil(client, sessionId, results(3))
+    expect(await pending()).toEqual(["request_user_input", "request_user_input_async", "request_user_input_async"])
+    expect(await client.sessions.getSession({ sessionId })).toMatchObject({
+      state: "awaiting_approval",
+      pendingApprovalCount: 1,
+      pendingAsyncQuestionCount: 2,
+    })
+    const [sync] = await client.sessions.listApprovals({ sessionId })
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "c4", text: "another question" })
+    const events = await watchUntil(client, sessionId, results(4))
+    const superseded = events.filter((e) => e.kind === "approval_resolved").map((e) => JSON.parse(e.payloadJson))
+    expect(superseded).toEqual([{ approval_id: sync!.approvalId, kind: "question", state: "superseded" }])
+    expect(await pending()).toEqual(["request_user_input_async", "request_user_input_async", "request_user_input"])
+    // Once the sync question is dismissed, only the async ones wait: the idle session needs an answer.
+    const [, , latest] = await client.sessions.listApprovals({ sessionId })
+    await client.sessions.resolveApproval({ approvalId: latest!.approvalId, approve: false })
+    expect(await client.sessions.getSession({ sessionId })).toMatchObject({
+      state: "awaiting_answer",
+      pendingApprovalCount: 0,
+      pendingAsyncQuestionCount: 2,
+    })
+  })
+
   it("seed the demo's sessions with a pending question and the context", async () => {
     const state = seedState()
     addCodexMainDemo(state)
@@ -163,5 +221,19 @@ describe("a Codex main session's messages", () => {
     const approvals = await client.sessions.listApprovals({ sessionId: CODEX_CHAT_ID })
     expect(approvals.map((a) => a.tool)).toEqual(["request_user_input"])
     expect(await client.sessions.getSession({ sessionId: CODEX_CHAT_ID })).toMatchObject({ agent: "codex", permissionMode: "full-access", keepalive: false })
+    // The async one runs with two async questions pending: it shows running.
+    expect((await client.sessions.listApprovals({ sessionId: CODEX_ASYNC_ID })).map((a) => a.tool)).toEqual([
+      "request_user_input_async",
+      "request_user_input_async",
+    ])
+    expect(await client.sessions.getSession({ sessionId: CODEX_ASYNC_ID })).toMatchObject({
+      agent: "codex",
+      state: "running",
+      pendingApprovalCount: 0,
+      pendingAsyncQuestionCount: 2,
+    })
+    // Once its turn stops, they need an answer.
+    await client.sessions.interrupt({ sessionId: CODEX_ASYNC_ID })
+    expect(await client.sessions.getSession({ sessionId: CODEX_ASYNC_ID })).toMatchObject({ state: "awaiting_answer", pendingAsyncQuestionCount: 2 })
   })
 })

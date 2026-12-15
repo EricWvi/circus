@@ -3,9 +3,12 @@
 
 import { nanoid } from "nanoid"
 
-import { CODEX_USER_INPUT } from "@/lib/questions"
+import { CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT } from "@/lib/questions"
 
 import {
+  askQuestions,
+  ASYNC_QUESTION_ITEMS,
+  asyncQuestions,
   circusToolCalls,
   CODEX_QUESTIONS,
   CODEX_TEXT_QUESTIONS,
@@ -29,6 +32,7 @@ const MINUTE = 60_000
 export const CODEX_ASK_ID = "codex-ask"
 export const CODEX_REVIEW_ID = "codex-review"
 export const CODEX_CHAT_ID = "codex-chat"
+export const CODEX_ASYNC_ID = "codex-async"
 
 /** Records a whole Codex turn of a seeded session: its input, the turn and its RESULT. */
 function seededTurn(r: Recorder, s: MockSession, prompt: string, body: () => string) {
@@ -91,7 +95,9 @@ const contextOf = (r: Recorder, model: string, used: number) =>
  * mode) with the reviewer's verdicts on the commands it looked at and a
  * network review, which targets no card; `codex-chat` (full access) with
  * circus's tool cards, an answered question and pending questions, one
- * without options.
+ * without options; `codex-async` (full access) with Codex's async
+ * questions: one answered while its turn ran, and two pending at once,
+ * one from a turn that ended and one in the turn that still runs.
  */
 export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSession[] {
   const model = "gpt-6.2-sol"
@@ -232,5 +238,53 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
   })
   contextOf(c, model, 24_900)
 
-  return [ask, rev, chat]
+  // Full access: async questions, asked while the turn goes on.
+  const asyncChat = session(CODEX_ASYNC_ID, "keen-osprey", { permissionMode: "full-access", effort: "medium" })
+  let asyncClock = at
+  const q = new Recorder(asyncChat, () => (asyncClock += 4_000), undefined, () => model)
+  const asker = { s: asyncChat, r: q, now: () => asyncClock }
+  /** Asks async questions in an agentMessage the worker kept out of the transcript. */
+  const askAsync = (items: { title: string; options: string[] | null }[]) => {
+    const messageId = `item_${nanoid(10)}`
+    return askQuestions(asker, asyncQuestions(messageId, items), CODEX_ASYNC_USER_INPUT, messageId)
+  }
+  const commentary = (body: string) => item(q, { type: "agentMessage", phase: "commentary", text: body })
+  seededTurn(q, asyncChat, "Cap the thumbnail cache; ask me what you need while you work.", () => {
+    commentary("I'll cap the thumbnail cache; one thing to check with you while I work.")
+    const asked = askAsync(ASYNC_QUESTION_ITEMS)
+    item(q, command(cwd, "rg -n 'max_bytes' config/", "completed", "config/thumbs.toml:2:max_bytes = 0\n", 0))
+    // Answered while the turn ran: the answer reached it there.
+    asked.state = "answered"
+    q.durable("approval_resolved", {
+      approval_id: asked.approvalId,
+      kind: "question",
+      state: "answered",
+      answers: [
+        { question: ASYNC_QUESTION_ITEMS[0]!.title, selected: ["Yes, the same 64 MiB"], other: "" },
+        { question: ASYNC_QUESTION_ITEMS[1]!.title, selected: [], other: "thumbs.max_bytes" },
+      ],
+      input_id: nanoid(),
+    })
+    item(q, fileChange("completed"))
+    item(q, command(cwd, "go test ./internal/thumbs/...", "completed", "ok  \tcircus/internal/thumbs\t0.412s\n", 0))
+    return "The cache is capped at 64 MiB in both environments, under `thumbs.max_bytes`."
+  })
+  seededTurn(q, asyncChat, "Now log every eviction.", () => {
+    commentary("Adding the log; where it goes is up to you.")
+    askAsync([{ title: "Where should the eviction log go?", options: ["stderr", "A file next to the cache"] }])
+    item(q, command(cwd, "go test ./internal/thumbs/...", "completed", "ok  \tcircus/internal/thumbs\t0.398s\n", 0))
+    return "Evictions are logged to stderr for now; tell me if they should go to a file."
+  })
+  // The turn that still runs: its question waits beside the earlier one, and the turn goes on below it.
+  const running = "Then show the evictions on the dashboard."
+  q.input(running)
+  q.turnStarted()
+  commentary("Wiring the log into the dashboard; one question while I do.")
+  askAsync([{ title: "Which dashboard panel should show the evictions?", options: ["Cache", "A new Thumbnails panel"] }])
+  item(q, { type: "reasoning", summary: ["**Finding the panel code**\n\nThe dashboard lives in web/src/dashboard."], content: [] })
+  item(q, command(cwd, "rg -n 'CachePanel' web/src/dashboard", "completed", "web/src/dashboard/cache-panel.tsx:12:export function CachePanel() {\n", 0))
+  asyncChat.state = "running"
+  contextOf(q, model, 18_300)
+
+  return [ask, rev, chat, asyncChat]
 }

@@ -200,6 +200,92 @@ describe("a Codex question", () => {
   })
 })
 
+describe("a Codex async question", () => {
+  // As the worker registers request_user_input_async: the agentMessage's id
+  // names it, and the message itself never reaches the transcript.
+  const asyncInput = (messageId: string) => ({
+    questions: [
+      {
+        id: JSON.stringify(["request_user_input_async", messageId, 0]),
+        header: "Question 1",
+        question: "Same cap in preview?",
+        isOther: true,
+        isSecret: false,
+        options: [
+          { label: "Yes", description: "" },
+          { label: "No", description: "" },
+        ],
+      },
+      {
+        id: JSON.stringify(["request_user_input_async", messageId, 1]),
+        header: "Question 2",
+        question: "Setting name?",
+        isOther: true,
+        isSecret: false,
+        options: null,
+      },
+    ],
+  })
+  const asked = (approvalId: string, messageId: string) =>
+    durable("approval_pending", {
+      approval_id: approvalId,
+      kind: "question",
+      tool: "request_user_input_async",
+      device: "",
+      tool_use_id: messageId,
+      display: "Same cap in preview?",
+      reason: "",
+      input_json: JSON.stringify(asyncInput(messageId)),
+    })
+  const ran = (id: string) =>
+    item({ id, type: "commandExecution", command: "ls", cwd: "/w", status: "completed", aggregatedOutput: "", exitCode: 0, durationMs: 1 })
+
+  it("is a question card in its turn, without the worker's numbering, and the turn goes on below it", () => {
+    const t = run([
+      started(),
+      item({ id: "m1", type: "agentMessage", phase: "commentary", text: "Capping the cache." }),
+      asked("q1", "m2"),
+      ran("c1"),
+    ])
+    expect(t.events.map((e) => e.id)).toEqual(["codex:m1", "tool:m2", "codex:c1"])
+    expect(t.turnOpen).toBe(true)
+    const question = ofKind(t, "question")[0]!
+    expect(question).toMatchObject({ status: "pending", approvalId: "q1", async: true })
+    expect(question.questions).toEqual([
+      { question: "Same cap in preview?", header: "", options: [{ label: "Yes", description: "", preview: "" }, { label: "No", description: "", preview: "" }], multiSelect: false, other: true },
+      { question: "Setting name?", header: "", options: [], multiSelect: false, other: true },
+    ])
+  })
+
+  it("is answered while its turn runs: the answer shows where it was given", () => {
+    let t = run([started(), asked("q2", "m3"), ran("c2")])
+    const answers = [
+      { question: "Same cap in preview?", selected: ["Yes"], other: "" },
+      { question: "Setting name?", selected: [], other: "thumbs.max_bytes" },
+    ]
+    t = run([durable("approval_resolved", { approval_id: "q2", kind: "question", state: "answered", answers, input_id: "in2" })], t)
+    t = run([item({ id: "m4", type: "agentMessage", phase: "final_answer", text: "Done." }), ended()], t)
+    expect(t.events.map((e) => e.id)).toEqual(["tool:m3", "codex:c2", "answer:in2", "codex:m4"])
+    expect(ofKind(t, "question")[0]).toMatchObject({ status: "answered", answers, async: true })
+    expect(ofKind(t, "question_answer")[0]).toMatchObject({ answers, text: "Yes\nthumbs.max_bytes" })
+  })
+
+  it("stays pending after its turn ends, beside newer ones, each resolved on its own", () => {
+    let t = run([started(), asked("q3", "m5"), ended()])
+    expect(ofKind(t, "question")[0]).toMatchObject({ status: "pending", async: true })
+    t = run([started(), asked("q4", "m6")], t)
+    expect(ofKind(t, "question").map((q) => [q.approvalId, q.status])).toEqual([
+      ["q3", "pending"],
+      ["q4", "pending"],
+    ])
+    t = run([durable("approval_resolved", { approval_id: "q4", kind: "question", state: "dismissed" })], t)
+    expect(ofKind(t, "question").map((q) => [q.approvalId, q.status])).toEqual([
+      ["q3", "pending"],
+      ["q4", "dismissed"],
+    ])
+  })
+})
+
 describe("an approval auto-review", () => {
   const action = { type: "command", source: "shell", command: "rm -rf x", cwd: "/w" }
   const review = (status: string, extra: object = {}) => ({ status, riskLevel: null, userAuthorization: null, rationale: null, ...extra })

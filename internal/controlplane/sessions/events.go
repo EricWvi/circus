@@ -8,32 +8,13 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// appendReadOnly records the expired questions and state change in the
-// transaction that refused the append.
+// appendReadOnly records the state change after the store has expired
+// any pending questions and recorded their resolution events.
 func appendReadOnly(ctx context.Context, tx store.Ops, sessionID string, at, maxViewBytes int64) (int64, error) {
-	ended, err := tx.ListApprovals(ctx, store.ApprovalFilter{SessionID: sessionID, States: []store.ApprovalState{store.ApprovalExpired},
-		Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes})
-	if err != nil {
-		return 0, err
-	}
-	var seq int64
-	for _, a := range ended {
-		if a.Kind != store.ApprovalQuestion {
-			continue
-		}
-		n, err := AppendApprovalResolvedEvent(ctx, tx, sessionID, ApprovalResolvedPayload{
-			ApprovalID: a.ApprovalID, Kind: string(store.ApprovalQuestion), State: string(store.ApprovalExpired),
-		}, at, maxViewBytes)
-		if err != nil {
-			return 0, err
-		}
-		seq = max(seq, n)
-	}
-	n, err := appendJSONEvent(ctx, tx, sessionID, store.EventKindSessionState, struct {
+	return appendJSONEvent(ctx, tx, sessionID, store.EventKindSessionState, struct {
 		State  string `json:"state"`
 		Reason string `json:"reason"`
 	}{"read_only", "transcript_full"}, at, maxViewBytes)
-	return max(seq, n), err
 }
 
 // ApprovalResolvedPayload is the payload of KIND_APPROVAL_RESOLVED. A tool

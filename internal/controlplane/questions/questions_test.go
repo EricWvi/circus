@@ -6,6 +6,7 @@ import (
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/questions"
+	"github.com/EricWvi/circus/internal/store"
 )
 
 func TestParse(t *testing.T) {
@@ -92,5 +93,26 @@ func TestCodexQuestions(t *testing.T) {
 	const want = `The user answered your questions: "Which color?" (id "color")="Blue", "What title?" (id "title")="A \"quote\"". Continue with these answers in mind.`
 	if got := questions.CodexAnswerText(qs, answers); got != want {
 		t.Fatalf("answer = %q, want %q", got, want)
+	}
+}
+
+func TestAsyncQuestion(t *testing.T) {
+	title := strings.Repeat("a", 511) + "é"
+	raw := `{"questions":[{"id":"[\"request_user_input_async\",\"call\",0]","header":"Question 1","question":"` + title + `","options":null}]}`
+	a := store.Approval{Tool: questions.CodexAsyncTool, ToolUseID: "call", InputJSON: raw}
+	qs, err := questions.ParseApproval(store.AgentCodex, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := questions.AsyncAnswerText(qs, []*circusv1.QuestionAnswer{{Question: title, Other: "  Yes  "}})
+	if err != nil || !strings.Contains(text, `"answer":"Yes","question":"`+strings.Repeat("a", 511)+`"`) {
+		t.Fatalf("async text %q, %v", text, err)
+	}
+	if _, err := questions.ParseApproval(store.AgentClaudeCode, a); err == nil {
+		t.Fatal("accepted a Codex question from Claude Code")
+	}
+	a.ToolUseID = "wrong"
+	if _, err := questions.ParseApproval(store.AgentCodex, a); err == nil {
+		t.Fatal("accepted a mismatched item ID")
 	}
 }

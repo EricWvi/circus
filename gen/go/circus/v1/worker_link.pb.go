@@ -841,10 +841,11 @@ const (
 	// SendPeer refuses to write to read-only or deleting sessions.
 	SessionReply_Inputs_Input_KIND_NOTE SessionReply_Inputs_Input_Kind = 3
 	// The user's answers to an AskUserQuestion or a Codex
-	// request_user_input (a QUESTION approval answered with
+	// request_user_input or request_user_input_async (answered with
 	// ResolveApproval). Pushed as an ordinary user
 	// message; its view event carries circus_note "question_answer".
-	// It needs no grant refresh.
+	// It needs no grant refresh. Codex answers starting with
+	// <send_user_message_question_reply> can steer the active turn.
 	SessionReply_Inputs_Input_KIND_ANSWER SessionReply_Inputs_Input_Kind = 4
 )
 
@@ -4047,8 +4048,15 @@ type ReportTurn struct {
 	// plane ends a turn as INTERRUPTED after fencing its lease and knows its
 	// execution tunnel closed, enqueue the same note in that transaction.
 	CodexEnvironmentDisconnected bool `protobuf:"varint,9,opt,name=codex_environment_disconnected,json=codexEnvironmentDisconnected,proto3" json:"codex_environment_disconnected,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	// Codex ENDED with STOPPED only. Up to 32 taken input IDs (128 bytes
+	// each) missing from the mirrored rollout. On first closure, return
+	// these to pending as deferred companions of the next starter. A NOW
+	// replacement already taken by the worker also counts as a starter.
+	// Disjoint from persisted.input_ids. Repeated or late ends cannot
+	// defer inputs again.
+	DeferredInputIds []string `protobuf:"bytes,10,rep,name=deferred_input_ids,json=deferredInputIds,proto3" json:"deferred_input_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ReportTurn) Reset() {
@@ -4144,6 +4152,13 @@ func (x *ReportTurn) GetCodexEnvironmentDisconnected() bool {
 	return false
 }
 
+func (x *ReportTurn) GetDeferredInputIds() []string {
+	if x != nil {
+		return x.DeferredInputIds
+	}
+	return nil
+}
+
 // JobKey is globally unique; a daemon's job_id alone is not. Each part is at
 // most 128 bytes.
 type JobKey struct {
@@ -4231,7 +4246,8 @@ type PatchSessionState struct {
 	// worker has seen (reported ENDED, or about to be). Never marks items whose
 	// transcript is incomplete until it has been repaired. For Codex, mark
 	// input_ids when the corresponding userMessage item completes in the
-	// local rollout, including inputs delivered by turn/steer.
+	// mirrored rollout, including inputs delivered by turn/steer. A steer
+	// acknowledgement alone does not confirm delivery, even on stop.
 	Persisted *ReportTurn_Persisted `protobuf:"bytes,7,opt,name=persisted,proto3" json:"persisted,omitempty"`
 	// At most 16 per request and per session (else LIMIT). Calls returned to the
 	// model with a nonterminal outcome whose completion notice is owed. Mark the
@@ -4728,9 +4744,14 @@ func (x *PublishEvents) GetBatchSeq() uint64 {
 // The worker answers the request at once, each question with the answer
 // "The user will answer in a later message. End your turn now.", and the
 // ANSWER input arrives as the next user message.
+// For request_user_input_async the worker registers the async agentMessage
+// as a QUESTION without stopping the turn. See SessionApproval.input_json.
 // Repeating the same tool_use_id returns the same approval
-// (deduplicated=true); a new one supersedes the session's other pending
-// QUESTION requests. It does not expire. An input_json that is not a valid
+// (deduplicated=true). Only synchronous questions supersede each other.
+// Async questions never supersede or get superseded. Questions have no
+// timer and count toward the 32 pending approvals. If all slots hold
+// questions, a request needing another slot returns LIMIT.
+// An input_json that is not a valid
 // AskUserQuestion input (1-4 questions, 2-4 options each) is INVALID.
 //
 // A request that creates an approval records its APPROVAL_PENDING view event
@@ -10077,8 +10098,11 @@ type SessionReply_Inputs_Input struct {
 	// serviceTier for fast, so a later turn/start cannot undo a change.
 	PermissionMode *string `protobuf:"bytes,8,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
 	Fast           *bool   `protobuf:"varint,9,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A companion of a turn starter. Includes deferred notes and inputs
+	// held after a Codex stop. Deliver together with the new input.
+	Deferred      bool `protobuf:"varint,10,opt,name=deferred,proto3" json:"deferred,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionReply_Inputs_Input) Reset() {
@@ -10170,6 +10194,13 @@ func (x *SessionReply_Inputs_Input) GetPermissionMode() string {
 func (x *SessionReply_Inputs_Input) GetFast() bool {
 	if x != nil && x.Fast != nil {
 		return *x.Fast
+	}
+	return false
+}
+
+func (x *SessionReply_Inputs_Input) GetDeferred() bool {
+	if x != nil {
+		return x.Deferred
 	}
 	return false
 }
@@ -14727,7 +14758,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04json\x18\x02 \x01(\tR\x04json\"\f\n" +
 	"\n" +
-	"TakeInputs\"\xc2\x05\n" +
+	"TakeInputs\"\xf0\x05\n" +
 	"\n" +
 	"ReportTurn\x12\x1b\n" +
 	"\tlocal_seq\x18\x01 \x01(\x04R\blocalSeq\x121\n" +
@@ -14739,7 +14770,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\tpersisted\x18\x06 \x01(\v2\x1f.circus.v1.ReportTurn.PersistedR\tpersisted\x123\n" +
 	"\x15transcript_incomplete\x18\a \x01(\bR\x14transcriptIncomplete\x12(\n" +
 	"\x04fast\x18\b \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12D\n" +
-	"\x1ecodex_environment_disconnected\x18\t \x01(\bR\x1ccodexEnvironmentDisconnected\x1a\xbb\x01\n" +
+	"\x1ecodex_environment_disconnected\x18\t \x01(\bR\x1ccodexEnvironmentDisconnected\x12,\n" +
+	"\x12deferred_input_ids\x18\n" +
+	" \x03(\tR\x10deferredInputIds\x1a\xbb\x01\n" +
 	"\tPersisted\x12\x1b\n" +
 	"\tinput_ids\x18\x01 \x03(\tR\binputIds\x12\x19\n" +
 	"\bcall_ids\x18\x02 \x03(\tR\acallIds\x12%\n" +
@@ -14899,7 +14932,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xaf\x1e\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xcb\x1e\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14972,9 +15005,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq\x12\x12\n" +
 	"\x04done\x18\x03 \x01(\bR\x04done\x1a,\n" +
 	"\x0eTranscriptKeys\x12\x1a\n" +
-	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\x99\x04\n" +
+	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\xb5\x04\n" +
 	"\x06Inputs\x12<\n" +
-	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xd0\x03\n" +
+	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xec\x03\n" +
 	"\x05Input\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12=\n" +
 	"\x04kind\x18\x02 \x01(\x0e2).circus.v1.SessionReply.Inputs.Input.KindR\x04kind\x12\x12\n" +
@@ -14984,7 +15017,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05model\x18\x06 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
 	"\x06effort\x18\a \x01(\tH\x01R\x06effort\x88\x01\x01\x12,\n" +
 	"\x0fpermission_mode\x18\b \x01(\tH\x02R\x0epermissionMode\x88\x01\x01\x12\x17\n" +
-	"\x04fast\x18\t \x01(\bH\x03R\x04fast\x88\x01\x01\"^\n" +
+	"\x04fast\x18\t \x01(\bH\x03R\x04fast\x88\x01\x01\x12\x1a\n" +
+	"\bdeferred\x18\n" +
+	" \x01(\bR\bdeferred\"^\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_USER\x10\x01\x12\x11\n" +

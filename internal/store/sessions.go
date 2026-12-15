@@ -134,7 +134,8 @@ const MaxSessionBatch = 1000
 //     ErrTranscriptFull, and the whole batch is refused. The overhead bounds
 //     the row count: a full default session holds at most 4 Mi entries.
 //     Subpaths per session ≤ MaxTranscriptSubpaths (ErrLimit).
-//   - session_inputs: inputs not yet persisted ≤ MaxOpenInputs per session
+//   - session_inputs: open inputs (excluding pending deferred inputs and
+//     deferred notes) ≤ MaxOpenInputs per session
 //     (ErrLimit); text ≤ MaxInputTextBytes. A persisted input keeps its
 //     metadata but not its text; only the newest KeptInputs persisted
 //     inputs are kept.
@@ -150,12 +151,12 @@ const MaxSessionBatch = 1000
 //     MaxSessionJobs (ErrLimit), ended and persisted ones purged by
 //     PurgeSessionJobs; session_bgtasks ≤ MaxSessionBgTasks (ErrLimit).
 //   - session_approvals: pending ≤ MaxPendingApprovals per session, the
-//     oldest pending tool approval expiring to make room, at most one of
-//     them a question; resolved ones: the newest KeptResolvedApprovals.
-//     With 64-hex-digit match keys and 1 KiB display and reason, an
-//     approval is at most about 2.6 KiB, plus up to MaxQuestionInputBytes
-//     of input for the pending question (dropped once it is resolved), so
-//     a session's approvals stay under about 290 KiB. session_grants: unconsumed ones ≤
+//     oldest pending tool approval expiring to make room. At most one
+//     synchronous question may be pending. Each pending question adds
+//     up to MaxQuestionInputBytes until resolved. Resolved approvals
+//     keep the newest KeptResolvedApprovals. With about 2.6 KiB of other
+//     fields per approval, a session's approvals stay under about 1.3 MiB.
+//     session_grants: unconsumed ones ≤
 //     MaxSessionGrants per session, the one expiring first dropped to make
 //     room; consumed ones (kept until they expire, for the replay of
 //     ConsumeGrant) ≤ MaxSessionGrants, the oldest consumption dropped. A
@@ -441,7 +442,8 @@ type SessionOps interface {
 	// Repeated set, on any connection. Once another epoch is acquired the
 	// resend is fenced.
 	ReleaseLease(ctx context.Context, f Fence) (LeaseLoss, error)
-	// ReleaseCodexThreadLost releases the fenced lease and makes the agent read-only.
+	// ReleaseCodexThreadLost releases the fenced lease, expires pending questions
+	// and makes the session read-only, recording both kinds of events.
 	ReleaseCodexThreadLost(ctx context.Context, f Fence) (LeaseLoss, error)
 	// ExtendLeasesAfterRestart extends at most limit (1..MaxPageSize) held
 	// leases to at least expiresAt (now + the lease lifetime) and returns
@@ -592,7 +594,7 @@ type SessionOps interface {
 	// inputs and retries do not move activity, nor set the title. A note
 	// input (InputNote) names its category in Note; other kinds have none.
 	// A new deferred note (Input.Deferred) leaves an idle session idle.
-	// The inputs not yet persisted, deferred notes apart, are bounded by
+	// Open inputs, excluding pending deferred inputs and deferred notes, are bounded by
 	// MaxOpenInputs (notes by MaxNoteOverflow more): ErrLimit. Deferred
 	// notes are not bounded here (see FoldDeferredNotes).
 	// SubmitInput appends no view event itself.
@@ -612,7 +614,7 @@ type SessionOps interface {
 	SetInputEventSeq(ctx context.Context, sessionID, inputID string, seq int64) error
 	// TakeInputs marks eligible pending inputs taken by f.Epoch and returns
 	// unpersisted inputs in delivery order, at most MaxOpenInputs. Each new
-	// batch delivers its notes first. Deferred notes need a starter in the
+	// batch delivers its notes first. Deferred inputs need a starter in the
 	// batch, and held peer notes need a user input in the batch.
 	// A retry keeps already-taken inputs in the same order and appends any
 	// new deliveries. Fenced. ErrReadOnly on a read-only session and
@@ -650,6 +652,8 @@ type SessionOps interface {
 	// Other sessions ignore Fast.
 	// STOPPED means the holder observed a user abort from Interrupt or NOW;
 	// the store does not infer it from an interrupt level or input priority.
+	// On the first Codex STOPPED closure, DeferredInputIDs return to
+	// pending to accompany the next starter (including a taken NOW).
 	// The first closure wins: STOPPED and INTERRUPTED each record exactly
 	// one control-plane-only durable boundary, atomically with the outcome.
 	// A successor without ENDED records INTERRUPTED for its predecessor;
@@ -756,12 +760,13 @@ type SessionOps interface {
 	// expired at f.Now (one that has is set to expired first, as
 	// ExpireApprovals would), or a question
 	// with the same tool use id in any state, is returned with Created
-	// false. A new question supersedes the session's pending question in
+	// false. A synchronous question supersedes only a synchronous question in
 	// the same transaction (returned as Superseded). ErrReadOnly on a
 	// read-only session, ErrBroken on a broken one. With MaxPendingApprovals
 	// pending already (questions included), the oldest pending tool
 	// approval is set to expired in the same transaction and returned as
-	// Expired. Resolved approvals past the newest KeptResolvedApprovals are
+	// Expired. If only questions remain and no slot can be freed, return
+	// ErrLimit. Resolved approvals past the newest KeptResolvedApprovals are
 	// deleted.
 	RequestApproval(ctx context.Context, f Fence, a Approval) (ApprovalRequested, error)
 	// ResolveApproval approves or denies a pending approval at r.At.

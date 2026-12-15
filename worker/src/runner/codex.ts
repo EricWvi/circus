@@ -106,6 +106,8 @@ interface ActiveTurn {
   readonly finished: PromiseWithResolvers<void>;
   readonly usage: CodexTurnUsage;
   readonly settings: TurnSettings;
+  readonly additionalContext: ReturnType<typeof codexAdditionalContext>;
+  readonly initial: Delivery;
   readonly fileChanges: Map<string, ApprovalSubject>;
   readonly pendingApprovals: Set<Promise<boolean>>;
   readonly deliveries: Map<string, Delivery>;
@@ -145,8 +147,9 @@ const EARLY_DELTA_BYTES = 256 << 10;
 const RESULT_TEXT_BYTES = 248 << 10;
 const GROUP_ID_PREFIX = "circus-inputs:";
 
-function isApprovalReply({ kind }: Input): boolean {
-  return kind === InputKind.ANSWER || kind === InputKind.APPROVAL;
+function isDeferredReply({ kind, text }: Input): boolean {
+  // Only control-plane answers carry this native envelope. User text is always a prompt.
+  return kind === InputKind.APPROVAL || (kind === InputKind.ANSWER && !text.startsWith("<send_user_message_question_reply>"));
 }
 
 // Codex assigns one client ID to a userMessage, even when it has several
@@ -362,12 +365,19 @@ export class CodexSessionRunner {
     if (!this.#canDeliver()) return;
     const losses = this.#environmentLosses;
     this.#retake = false;
+    const readingFor = this.#turn;
     let inputs: Input[];
     try {
       inputs = await this.#inputs.read(true);
     } catch (error) {
       if (!(error instanceof ReleaseRequiredError) || error.code !== RejectCode.STORAGE_FULL || !this.#turn) throw error;
       this.#storageFull = true;
+      return;
+    }
+    if (readingFor && readingFor !== this.#turn) {
+      // The stop transaction may have regrouped taken inputs with NOW
+      // while this read was in flight. Use the committed delivery order.
+      if (this.#canDeliver()) this.#inputs.kick();
       return;
     }
     if (this.#turn && !this.#turn.terminal) {
@@ -402,12 +412,12 @@ export class CodexSessionRunner {
         }
       }
       const turn = this.#turn;
-      // Leave approval replies in queue order while the running turn handles
+      // Defer retries and synchronous answers while the running turn handles
       // the rest of the batch. A new turn can take them with its first prompt.
-      const deliverable = turn && !turn.terminal && !turn.interruption ? inputs.filter((input) => !isApprovalReply(input)) : inputs;
+      const deliverable = turn && !turn.terminal && !turn.interruption ? inputs.filter((input) => !isDeferredReply(input)) : inputs;
       if (turn && deliverable.length < inputs.length) turn.deferredApprovalInput = true;
       if (!deliverable.length) return;
-      const isPrompt = (input: Input) => input.kind !== InputKind.NOTE && !isApprovalReply(input);
+      const isPrompt = (input: Input) => input.kind !== InputKind.NOTE && !isDeferredReply(input) && !input.deferred;
       const firstPrompt = deliverable.findIndex(isPrompt);
       let count = firstPrompt === -1 ? deliverable.length : firstPrompt + 1;
       if (!turn) {
@@ -700,8 +710,7 @@ export class CodexSessionRunner {
         nativeId: turn.nativeId, permissionMode: turn.settings.permissionMode, fileChanges: turn.fileChanges,
         canAcceptGrant: () => this.#turn === turn && !turn.terminal && !turn.interruption,
         trackApproval: (pending) => {
-          turn.pendingApprovals.add(pending);
-          void pending.then(() => turn.pendingApprovals.delete(pending));
+          this.#trackApproval(turn, pending);
         },
       };
     }));
@@ -756,6 +765,8 @@ export class CodexSessionRunner {
       return;
     }
     const turn: ActiveTurn = {
+      initial: delivery,
+      additionalContext: codexAdditionalContext({ ...this.#prompt, permissionMode: settings.permissionMode }, this.#memoryContext),
       report: this.#turns.next("input"), thread, fast, settings, startedAt: performance.now(), native: Promise.withResolvers(),
       completed: Promise.withResolvers(), finished: Promise.withResolvers(), usage: new CodexTurnUsage(),
       deliveries: new Map([[delivery.id, delivery]]), completedItems: new Set(), fileChanges: new Map(), pendingApprovals: new Set(),
@@ -807,7 +818,7 @@ export class CodexSessionRunner {
         collaborationMode: { mode: "default", settings: { model: settings.model, reasoning_effort: null, developer_instructions: "" } },
       } : {}),
       ...permissions, sandboxPolicy,
-      additionalContext: codexAdditionalContext({ ...this.#prompt, permissionMode: settings.permissionMode }, this.#memoryContext),
+      additionalContext: turn.additionalContext,
       environments: this.#environments(),
     };
     const start = thread.client.request("turn/start", startParams).then(({ turn: native }) => {
@@ -942,6 +953,8 @@ export class CodexSessionRunner {
       if (!nativeId) return;
       try {
         const { turnId } = await turn.thread.client.request("turn/steer", {
+          // Omitting the map makes Codex forget every key sent at turn/start.
+          additionalContext: turn.additionalContext,
           threadId: turn.thread.id!, expectedTurnId: nativeId, clientUserMessageId: delivery.id, input: this.#content(delivery),
         });
         if (turnId !== nativeId) throw new Error("Codex steered a different turn.");
@@ -1050,6 +1063,11 @@ export class CodexSessionRunner {
     if (turn.fileChanges.size > TRACKED_FILE_CHANGES) turn.fileChanges.delete(turn.fileChanges.keys().next().value!);
   }
 
+  #trackApproval(turn: ActiveTurn, pending: Promise<boolean>): void {
+    turn.pendingApprovals.add(pending);
+    void pending.then(() => turn.pendingApprovals.delete(pending));
+  }
+
   #item(turn: ActiveTurn, item: ThreadItem): void {
     if (turn.completedItems.has(item.id)) return;
     turn.completedItems.add(item.id);
@@ -1061,9 +1079,20 @@ export class CodexSessionRunner {
       this.#accept(delivery);
       return;
     }
+    if (item.type === "agentMessage" && item.delivery === "async" && item.questions?.length && !this.#core.isAgent) {
+      // Registration runs alongside the turn. Settlement drains it before releasing the lease.
+      this.#trackApproval(turn, this.#approvals.askAsync(item.id, item.questions).then((asked) => {
+        // Codex has already acknowledged the call. Preserve the question as text if it cannot fit a card.
+        if (!asked && !this.#core.signal.aborted && !turn.eventBacklog) this.#publish(Kind.CODEX_ITEM, codexItemJson(item));
+        return asked;
+      }));
+      return;
+    }
     if (durableItems.has(item.type) && !turn.eventBacklog) this.#publish(Kind.CODEX_ITEM, codexItemJson(item));
     if (item.type === "contextCompaction" && turn.context) this.#publish(Kind.CONTEXT, turn.context);
-    if (item.type === "agentMessage" && (item.phase === "final_answer" || item.phase == null)) turn.answer = clipUtf8(item.text, RESULT_TEXT_BYTES);
+    if (item.type === "agentMessage" && item.delivery !== "async" && (item.phase === "final_answer" || item.phase == null)) {
+      turn.answer = clipUtf8(item.text, RESULT_TEXT_BYTES);
+    }
   }
 
   #complete(turn: ActiveTurn, native: Turn): void {
@@ -1130,18 +1159,28 @@ export class CodexSessionRunner {
     }
     if (this.#core.signal.aborted || this.#core.releaseRequired) return;
     const stoppedInputs: string[] = [];
+    const deferredInputIds: string[] = [];
     const returned: Note[] = [];
     let retry = false;
     for (const delivery of turn.deliveries.values()) {
       if (delivery.acknowledged) continue;
-      const ids = delivery.inputs.map(({ inputId }) => inputId);
-      if (outcome === TurnOutcome.STOPPED && delivery.pushed) {
-        stoppedInputs.push(...ids);
-        continue;
+      // Stop cancels the original prompt. Keep unmirrored steers and
+      // answers, including those carried over from a previous stop.
+      const cancelPrompt = outcome === TurnOutcome.STOPPED && delivery === turn.initial && delivery.pushed;
+      let keepNotes = false;
+      for (const { inputId, kind, deferred } of delivery.inputs) {
+        if (cancelPrompt && kind !== InputKind.ANSWER && !deferred) {
+          stoppedInputs.push(inputId);
+          continue;
+        }
+        if (outcome === TurnOutcome.STOPPED) deferredInputIds.push(inputId);
+        else this.#inputs.forget(inputId);
+        keepNotes = true;
       }
-      for (const id of ids) this.#inputs.forget(id);
-      returned.push(...delivery.notes);
-      retry = true;
+      if (keepNotes) {
+        returned.push(...delivery.notes);
+        retry = true;
+      }
     }
     this.#notes.unshift(...returned);
     const usage = turn.usage.result();
@@ -1154,9 +1193,13 @@ export class CodexSessionRunner {
     await this.#turns.end(turn.report, outcome, {
       marks: create(ReportTurn_PersistedSchema, { inputIds: stoppedInputs, gapNoticeTurnNo: this.#gapNoticeTurnNo(turn) }),
       transcriptIncomplete: incomplete,
-      onPersisted: () => this.#forgetInputs(stoppedInputs),
+      onPersisted: () => {
+        this.#forgetInputs(stoppedInputs);
+        for (const id of deferredInputIds) this.#inputs.forget(id);
+      },
       details: () => ({
         fast: turn.fast, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
+        deferredInputIds: incomplete ? [] : deferredInputIds,
         codexEnvironmentDisconnected: !incomplete && (turn.environmentDisconnected ?? false),
       }),
     });
@@ -1165,9 +1208,9 @@ export class CodexSessionRunner {
       this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
-    // A clean end can leave an accepted steer undelivered. Take it again
-    // now. Failed turns leave their unrecorded inputs for the next nudge.
-    if (retry && outcome !== TurnOutcome.ERROR && !turn.environmentDisconnected) this.#retake = true;
+    // NOW already schedules a fresh take after interrupt. A plain stop waits
+    // for the next nudge instead of starting a turn behind the user's back.
+    if (retry && outcome === TurnOutcome.COMPLETED) this.#retake = true;
   }
 
   #environmentDisconnected(thread: Thread): void {

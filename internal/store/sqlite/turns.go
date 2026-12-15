@@ -115,9 +115,12 @@ func (o *ops) SubmitInput(ctx context.Context, in store.Input) (store.InputSubmi
 // checkInputCapacity keeps the last ordinary slot available to recover a
 // model-blocked queue. While blocked, notes can still use their overflow.
 func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.Input) error {
+	// Count stopped messages again while in flight. Pending deferred
+	// companions must leave room for the input that releases them.
 	var open, ordinary int
 	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE kind <> 'note') FROM session_inputs
-		WHERE session_id = ? AND state <> 'persisted' AND deferred = 0 AND note NOT IN ('agent_stopped', 'peer_message')`, s.ID).Scan(&open, &ordinary); err != nil {
+		WHERE session_id = ? AND state <> 'persisted' AND (deferred = 0 OR (kind <> 'note' AND state = 'taken'))
+		AND note NOT IN ('agent_stopped', 'peer_message')`, s.ID).Scan(&open, &ordinary); err != nil {
 		return mapErr(err)
 	}
 	if open < store.MaxOpenInputs-1 {
@@ -168,23 +171,26 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 
 // Notification eligibility follows the session's current state.
 func inputStartsTurn(in store.Input, s store.Session) bool {
+	if in.Deferred {
+		return false
+	}
 	switch in.Note {
 	case "agent_stopped":
 		return s.ArchivedAt == 0
 	case "peer_message":
 		return !peerNotesHeld(s)
 	default:
-		return !in.Deferred
+		return true
 	}
 }
 
 var peerTurnLimit = fmt.Sprint(store.MaxPeerTurns)
 
 // startsTurn is the SQL equivalent of inputStartsTurn for scheduling queries.
-var startsTurn = `(CASE i.note
+var startsTurn = `(i.deferred = 0 AND CASE i.note
 	WHEN 'agent_stopped' THEN s.archived_at = 0
 	WHEN 'peer_message' THEN s.archived_at = 0 AND s.peer_turn_count < ` + peerTurnLimit + `
-	ELSE i.deferred = 0 END)`
+	ELSE 1 END)`
 
 func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in store.Input) error {
 	codex := s.Agent == store.AgentCodex
@@ -241,10 +247,12 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		WHERE session_id = ? AND client_msg_id = ?`, in.SessionID, in.ClientMsgID))
 	switch {
 	case err == nil:
-		// A persisted input no longer has its text to compare.
+		// A persisted input no longer has its text to compare. After the
+		// first take, a stop or lease loss can change the delivery hold.
+		changedDeferral := old.Deferred != in.Deferred && (old.TakenAt == 0 || s.Agent != store.AgentCodex)
 		if !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
 			!sameSelection(old.PermissionMode, in.PermissionMode) || !sameSelection(old.Fast, in.Fast) ||
-			old.Kind != in.Kind || old.Note != in.Note || old.Deferred != in.Deferred || old.Priority != in.Priority ||
+			old.Kind != in.Kind || old.Note != in.Note || changedDeferral || old.Priority != in.Priority ||
 			(old.State != store.InputPersisted && old.Text != in.Text) {
 			return out, fmt.Errorf("%w: client message %q was submitted with other content", store.ErrExists, in.ClientMsgID)
 		}
@@ -252,8 +260,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	case !isNotFound(err):
 		return out, err
 	default:
-		// Deferred notes have their own bound (FoldDeferredNotes) and do
-		// not count here, so they never keep the user's input out.
+		// Deferred notes have their own bound (FoldDeferredNotes).
 		if in.Note == "peer_message" {
 			n, err := o.count(ctx, `SELECT COUNT(*) FROM session_inputs
 				WHERE session_id = ? AND note = 'peer_message' AND state <> 'persisted'`, s.ID)
@@ -351,7 +358,7 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 		}
 		var oldest int64
 		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(MIN(created_at), 0) FROM session_inputs
-			WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note NOT IN ('agent_stopped', 'codex_environment_disconnected')
+			WHERE session_id = ? AND state = 'pending' AND kind = 'note' AND deferred = 1 AND note NOT IN ('agent_stopped', 'peer_message', 'codex_environment_disconnected')
 			AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)`, in.SessionID).Scan(&n, &oldest); err != nil {
 			return mapErr(err)
 		}
@@ -359,7 +366,7 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 			n = 0
 			return nil
 		}
-		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note NOT IN ('agent_stopped', 'codex_environment_disconnected')
+		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND kind = 'note' AND deferred = 1 AND note NOT IN ('agent_stopped', 'peer_message', 'codex_environment_disconnected')
 			AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)`, in.SessionID); err != nil {
 			return err
 		}
@@ -486,7 +493,7 @@ type pendingInput struct {
 }
 
 // takePendingInputs reserves space for the turn starters that accompany
-// held notes and persists the resulting delivery order in the same unit.
+// deferred inputs and persists the resulting delivery order in the same unit.
 func (o *ops) takePendingInputs(ctx context.Context, f store.Fence, s store.Session) error {
 	var size inputBatchSize
 	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(length(CAST(text AS BLOB))), 0)
@@ -526,6 +533,13 @@ func (o *ops) takePendingInputs(ctx context.Context, f store.Fence, s store.Sess
 			}
 			return 1
 		}
+		// Stopped steers precede their starter even if the timestamps tie.
+		if a.Deferred != b.Deferred && !aFirst {
+			if a.Deferred {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.InputID, b.InputID))
 	})
 	var previous int64
@@ -552,7 +566,7 @@ func (o *ops) takePendingInputs(ctx context.Context, f store.Fence, s store.Sess
 	return err
 }
 
-// selectPendingInputs reserves slots for deferred notes with their starter,
+// selectPendingInputs reserves slots for deferred inputs with their starter,
 // then for interrupts. The other inputs keep their queue order.
 func selectPendingInputs(pending []pendingInput, s store.Session, size inputBatchSize) []pendingInput {
 	const (
@@ -670,6 +684,19 @@ func scanTurn(s scanner) (store.Turn, error) {
 }
 
 func checkTurnReport(r store.TurnReport) error {
+	if ids := r.DeferredInputIDs; len(ids) > 0 {
+		if r.Phase != store.TurnEnded || r.Outcome != store.TurnStopped || r.TranscriptIncomplete || len(ids) > store.MaxOpenInputs {
+			return invalid("deferred inputs require a stopped turn end with at most %d IDs", store.MaxOpenInputs)
+		}
+		if err := store.CheckIDs("deferred input id", ids); err != nil {
+			return err
+		}
+		for _, id := range r.Persisted.InputIDs {
+			if slices.Contains(ids, id) {
+				return invalid("cannot defer a persisted input")
+			}
+		}
+	}
 	if r.CodexEnvironmentDisconnected && (r.Phase != store.TurnEnded || r.Outcome != store.TurnInterrupted) {
 		return invalid("environment loss requires an interrupted turn end")
 	}
@@ -717,6 +744,9 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		s, err := tx.getSession(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
+		}
+		if len(r.DeferredInputIDs) != 0 && s.Agent != store.AgentCodex {
+			return invalid("only Codex can defer stopped inputs")
 		}
 		if r.CodexEnvironmentDisconnected && (s.Agent != store.AgentCodex || s.Local) {
 			return invalid("environment loss requires remote Codex")
@@ -792,6 +822,16 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			}
 			if err := tx.markPersisted(ctx, f, r.Persisted, r.At); err != nil {
 				return err
+			}
+			if len(r.DeferredInputIDs) > 0 && t.EndedAt == 0 {
+				// Re-select the entire outstanding batch. In particular NOW may
+				// already be taken, and a deferred input needs a pending starter.
+				ids := idArgs(r.DeferredInputIDs)
+				if _, err := tx.exec(ctx, `UPDATE session_inputs SET state = 'pending', taken_epoch = NULL,
+					deferred = deferred OR input_id IN (`+placeholders(len(ids))+`)
+					WHERE session_id = ? AND state = 'taken' AND taken_epoch = ?`, append(ids, f.SessionID, f.Epoch)...); err != nil {
+					return err
+				}
 			}
 			if r.CodexEnvironmentDisconnected && t.EndedAt == 0 {
 				if err := tx.noteCodexEnvironmentLost(ctx, f.SessionID, t.TurnNo, r.At); err != nil {

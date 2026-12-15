@@ -133,11 +133,14 @@ function answer(rec: Rec, res: import("node:http").ServerResponse, tools: Block[
   res.end();
 }
 
-/** A Responses API that answers every request with the text OK. */
-function responsesHandler(rec: Rec, res: import("node:http").ServerResponse) {
+/** Optionally ask a question before replying OK. */
+function responsesHandler(rec: Rec, res: import("node:http").ServerResponse, ask = false) {
   if (rec.method !== "POST" || !rec.path.startsWith("/v1/responses")) return res.writeHead(404).end();
   const id = `resp_${Date.now()}`;
-  const item = { type: "message", role: "assistant", id: `msg_${id}`, phase: "final_answer", content: [{ type: "output_text", text: "OK" }] };
+  const item = ask ? {
+    type: "function_call", name: "request_user_input_async", call_id: "call_color",
+    arguments: JSON.stringify({ questions: [{ title: "Color?", options: ["Blue", "Green"] }] }),
+  } : { type: "message", role: "assistant", id: `msg_${id}`, phase: "final_answer", content: [{ type: "output_text", text: "OK" }] };
   const events = [
     { type: "response.created", response: { id } },
     { type: "response.output_item.done", item },
@@ -225,7 +228,7 @@ const scenarios = ["claude-main", "claude-subagent", "claude-main-hostile", "cla
   "claude-first-clear", "claude-remote-first-clear", "claude-help-clear", "claude-remote-help-clear",
   "claude-help", "claude-fresh", "claude-nested", "claude-remote-nested", "claude-worktree-agent", "claude-remote-worktree-agent", "claude-boundaries",
   "claude-remote-auto", "claude-remote-clear-keepalive", "claude-main-resume", "claude-remote-resume", "claude-remote-boundaries", "claude-remote-fresh", "claude-remote-help", "claude-date-resume", "claude-utc", "claude-utc-resume", "claude-date-midnight", "claude-remote-subagent", "claude-remote-hook-resume",
-  "codex-main", "codex-main-resume", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
+  "codex-main", "codex-main-resume", "codex-ask", "codex-ask-switch", "codex-full-switch", "codex-ask-steer", "codex-async", "codex-agent", "codex-main-claudemd"];
 
 // Time zones 25 hours apart: at any moment their dates differ.
 const behindZone = "Pacific/Pago_Pago";
@@ -283,12 +286,22 @@ for (const name of scenarios) {
     const help = name.endsWith("-help");
     const claudeResume = clear || boundaries || fresh || help || !isCodex && name.endsWith("-resume");
     const midnight = name === "claude-date-midnight";
+    const steer = name === "codex-ask-steer";
+    const asyncQuestion = name === "codex-async";
     const handler = isCodex ? responsesHandler : anthropicHandler(subagent, auto);
     // Hold the first summary request until the SDK takes the queued input.
+    let releaseFirst: (() => void) | undefined;
     let releaseSummary: (() => void) | undefined;
     let messageCount = 0;
     const pendingAgents: (() => void)[] = [];
     const api = await fakeServer((rec, res) => {
+      if (steer && rec.path.startsWith("/v1/responses") && ++messageCount === 1) {
+        releaseFirst = () => responsesHandler(rec, res);
+        return;
+      }
+      if (asyncQuestion && rec.path.startsWith("/v1/responses") && ++messageCount === 1) {
+        return responsesHandler(rec, res, true);
+      }
       if (boundaries && rec.path.split("?")[0] === "/v1/messages" && ++messageCount === 2) {
         releaseSummary = () => handler(rec, res);
       } else if (subagent && rec.path.split("?")[0] === "/v1/messages" &&
@@ -433,7 +446,7 @@ for (const name of scenarios) {
     let done = runner.start();
     onTestFinished(async () => { runner.lose("capture done"); await done; });
 
-    async function turn(text: string, number: number, permissionMode?: string) {
+    async function turn(text: string, number: number, permissionMode?: string, kind = InputKind.USER) {
       // Only STARTED carries origin. Sequence numbers restart on each
       // lease, so pair reports within this input's window.
       const offset = fake.reports.length;
@@ -442,7 +455,7 @@ for (const name of scenarios) {
         const start = reports.find((r) => r.phase === Phase.STARTED && r.origin === TurnOrigin.INPUT);
         return reports.find((r) => r.phase === Phase.ENDED && r.localSeq === start?.localSeq);
       };
-      fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind: InputKind.USER, permissionMode });
+      fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind, permissionMode });
       runner.nudge([Reason.INPUT], 0n);
       await Promise.race([
         waitFor(() => !!inputEnd(), "turn ended", 180_000),
@@ -467,6 +480,15 @@ for (const name of scenarios) {
       writeFileSync(join(p.cwd, "CLAUDE.md"), large("CLEAR-MARKER"));
       await turn("/clear", 5);
       await turn("After clear.", 6);
+    } else if (steer) {
+      const running = turn(first, 1);
+      await waitFor(() => !!releaseFirst, "first model request");
+      fake.addInput({ inputId: "steer", text: "Also acknowledge this steer.", kind: InputKind.USER });
+      runner.nudge([Reason.INPUT], 0n);
+      await waitFor(() => fake.events.some(({ payload }) => payload.uuid === "steer"), "steer acknowledged");
+      releaseFirst!();
+      await running;
+      await turn("After the steer.", 2);
     } else await turn(help ? "/help" : first, 1);
     // Subagents run in the background: wait for each one's first request.
     if (subagent) {
@@ -474,10 +496,15 @@ for (const name of scenarios) {
         r.path.split("?")[0] === "/v1/messages" && subagentPrompt(r.body)?.startsWith(`${subagentMarker} ${type}:`))),
       "subagent requests", 60_000);
     }
-    // A second Codex turn that switches Ask to Full Access: unchanged
-    // additionalContext entries must not be sent again.
-    const switched = name === "codex-ask-switch";
-    if (switched) await turn("Reply OK again.", 2, "full-access");
+    const switched = name.endsWith("-switch");
+    if (switched) await turn("Reply OK again.", 2, name === "codex-ask-switch" ? "full-access" : "ask");
+    if (asyncQuestion) {
+      const [approval] = fake.approvals;
+      if (approval?.tool !== "request_user_input_async") throw new Error("Missing async question");
+      const [{ id, question }] = JSON.parse(approval.inputJson).questions;
+      const answer = JSON.stringify([{ answer: "Blue", question, questionItemId: id }]);
+      await turn(`<send_user_message_question_reply>\n${answer}\n</send_user_message_question_reply>`, 2, undefined, InputKind.ANSWER);
+    }
     // A worker restart: a new app-server resumes the thread for the second
     // turn. Its additionalContext store starts empty.
     const resumed = name === "codex-main-resume";
@@ -572,7 +599,7 @@ for (const name of scenarios) {
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
     for (const finish of pendingAgents) finish();
-    const expected = clear ? 5 : auto ? 4 : help ? 1 : boundaries ? 6 :
+    const expected = asyncQuestion || steer ? 3 : clear ? 5 : auto ? 4 : help ? 1 : boundaries ? 6 :
       subagent ? 2 + subagents.length : keepalive ? 3 : switched || resumed || claudeResume || midnight ? 2 : 1;
     // Subagents, and nonessential requests such as a title when that traffic is on, add requests.
     const extra = subagent || !env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;

@@ -1,3 +1,15 @@
+=== Command ===
+The user approved this command once: git push
+Retry it now.
+
+=== File change ===
+The user approved this file change (apply_patch) on device "box" once: README.md
+Retry it now.
+
+=== Permissions ===
+The user approved this permission request once: network
+Retry it now.
+
 === ApprovalRetry ===
 The user approved this shell call once: git push
 Retry it now.

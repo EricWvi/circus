@@ -207,3 +207,62 @@ func getSessionAt(t testing.TB, ops store.Ops, id string, now int64) store.Sessi
 	must(t, err)
 	return s
 }
+
+func testAsyncQuestions(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	createSession(t, s, seed(t, s), "s1")
+	fence := at(acquire(t, s, "s1", "w1", "b1", t0), t0+1)
+	ask := func(id, tool string) store.ApprovalRequested {
+		t.Helper()
+		a := newQuestion(id, id, t0+1)
+		a.Tool = tool
+		r, err := s.RequestApproval(ctx, fence, a)
+		must(t, err)
+		return r
+	}
+	counts := func(approvals, async uint32) {
+		t.Helper()
+		got := getSessionAt(t, s, "s1", t0+5)
+		mustEqual(t, "pending tool approvals and synchronous questions", got.PendingApprovalCount, approvals)
+		mustEqual(t, "pending async questions", got.PendingAsyncQuestionCount, async)
+	}
+	const async = store.CodexAsyncQuestionTool
+	ask("async1", async)
+	counts(0, 1)
+	ask("sync1", "request_user_input")
+	ask("async2", async)
+	r := ask("sync2", "request_user_input")
+	counts(1, 2)
+	mustEqual(t, "only synchronous question superseded", len(r.Superseded), 1)
+	mustEqual(t, "superseded ID", r.Superseded[0].ApprovalID, "sync1")
+	for _, id := range []string{"async1", "sync2", "async2"} {
+		a, err := s.GetApproval(ctx, id)
+		must(t, err)
+		mustEqual(t, "pending "+id, a.State, store.ApprovalPending)
+	}
+	for i := 3; i < store.MaxPendingApprovals; i++ {
+		ask(fmt.Sprint("async", i), async)
+	}
+	mustEqual(t, "dedup at cap", ask("async1", async).Created, false)
+	mustEqual(t, "synchronous replacement at cap", ask("sync3", "request_user_input").Superseded[0].ApprovalID, "sync2")
+	over := newQuestion("over", "over", t0+2)
+	over.Tool = async
+	for _, a := range []store.Approval{over, newApproval("tool", "cmd")} {
+		_, err := s.RequestApproval(ctx, fence, a)
+		mustIs(t, err, store.ErrLimit)
+	}
+	counts(1, store.MaxPendingApprovals-1)
+	res, err := s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "async1", At: t0 + 4, Approve: true, Input: store.Input{InputID: "answer", Text: "answer"}})
+	must(t, err)
+	mustEqual(t, "first question still answerable", res.Approval.State, store.ApprovalAnswered)
+	counts(1, store.MaxPendingApprovals-2)
+	mustEqual(t, "freed slot", ask("over", async).Created, true)
+	counts(1, store.MaxPendingApprovals-1)
+	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "over", At: t0 + 5})
+	must(t, err)
+	counts(1, store.MaxPendingApprovals-2)
+	_, err = s.RequestApproval(ctx, fence, newApproval("tool", "cmd"))
+	must(t, err)
+	counts(2, store.MaxPendingApprovals-2)
+}

@@ -36,7 +36,7 @@ CLI 用 `cache_control: {"type": "ephemeral"}` 在 `system[1]`、`system[2]` 和
 
 CLI 的主提示里有一句："The system may send updates, reminders, or modifications to rules via mid-conversation system turns."。这种消息是 `messages` 里的一条 `role: "system"` 消息，不是顶层 `system` 字段。API 只接受它跟在 user 消息后面，并且是最后一条消息或后面紧跟 assistant 回复。所以它总是追加在对话当前的末尾，前面的字节一个都不变：缓存照样命中，从下一个请求起这条新消息也成为前缀的一部分。第一个请求的 `messages[1]` 就是这样一条消息。keepalive 采集检查了同一会话在配置不变时的两轮请求，未覆盖新加载的延迟工具和环境更新。
 
-对 circus 来说，这意味着：会话中途想改变给模型的指令（比如切换权限模式后的审批说明），都必须作为新消息追加，就像 Codex 收 `additionalContext` 那样；绝不能去改 `system[2]`，那样从 `system[2]` 起缓存全部失效。
+会话中途修改系统提示词会让缓存从 `system[2]` 起失效。circus 通过工具结果和后续用户消息传递[审批与提问](../features/approvals.zh.md)的内容。切换权限模式时，系统提示词保持不变。
 
 ## circus 追加的内容
 

@@ -290,6 +290,8 @@ export function EventItem({
   approvalDisabledReason?: (approval: ApprovalRequest) => string | null
   /** Why this question can't be answered or dismissed (any more); null when it can. */
   questionDisabledReason?: (question: QuestionEvent) => string | null
+  /** A turn of the session runs (as the view shows it); Codex's async questions tell it. */
+  turnRunning?: boolean
   /** Only for the latest interrupted turn, while the session is interrupted. */
   interruptedActions?: InterruptedTurnActions
   /** Sends a failed message again. */

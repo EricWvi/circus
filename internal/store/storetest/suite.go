@@ -211,6 +211,7 @@ func Run(t *testing.T, b Backend) {
 		{"RecordsPaging", testRecordsPaging},
 		{"ApprovalRules", testApprovalRules},
 		{"QuestionApprovals", testQuestionApprovals},
+		{"AsyncQuestions", testAsyncQuestions},
 		{"SettleSession", testSettleSession},
 		{"InputDedupPriority", testInputDedupPriority},
 		{"LeaseLossRace", testLeaseLossRace},

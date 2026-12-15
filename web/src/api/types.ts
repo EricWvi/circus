@@ -687,8 +687,10 @@ export interface SessionSummary {
   /** The view filled (64 MiB): only turn boundaries are kept from then on. */
   viewTruncated: boolean
   lastActivityAtUnixMs: number
-  /** Pending, unexpired approvals. */
+  /** Unexpired tool approvals and synchronous questions waiting for the user. */
   pendingApprovalCount: number
+  /** Pending non-blocking Codex questions, counted once per request. */
+  pendingAsyncQuestionCount: number
   createdAtUnixMs: number
   /**
    * Only for a session created in a project's default location: its

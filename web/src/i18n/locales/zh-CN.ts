@@ -1473,6 +1473,8 @@ export const zhCN = {
       unanswered: "请先回答所有问题。",
       notReady: "问题还没送到你这里。",
       unshowable: "这些问题无法在这里显示。你可以忽略它们。",
+      asyncRunning: "Codex 会继续工作，你的回答会送进这一轮。",
+      asyncIdle: "你的回答会开始新的一轮。",
       otherFor: "你对“{{question}}”的回答",
       otherTooLong: "你自己的回答太长了（最多 4 KiB）。",
       sending: "发送中",

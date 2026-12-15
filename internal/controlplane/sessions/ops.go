@@ -863,7 +863,10 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 		if in.Priority == store.InputNow {
 			prio = circusv1.InputPriority_INPUT_PRIORITY_NOW
 		}
-		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Model: in.Model, Effort: in.Effort, PermissionMode: in.PermissionMode, Fast: in.Fast})
+		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{
+			InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Deferred: in.Deferred,
+			Model: in.Model, Effort: in.Effort, PermissionMode: in.PermissionMode, Fast: in.Fast,
+		})
 	}
 	return &circusv1.SessionReply{Result: &circusv1.SessionReply_Inputs_{Inputs: out}}
 }
@@ -872,7 +875,8 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 	if len(r.GetUsageJson()) > maxUsageBytes || r.GetLocalSeq() > math.MaxInt64 {
 		return invalidReply("usage_json over 4 KiB or local_seq out of range")
 	}
-	tr := store.TurnReport{LocalSeq: int64(r.GetLocalSeq()), Origin: turnOrigin(r.GetOrigin()), At: f.Now, CodexEnvironmentDisconnected: r.GetCodexEnvironmentDisconnected()}
+	tr := store.TurnReport{LocalSeq: int64(r.GetLocalSeq()), Origin: turnOrigin(r.GetOrigin()), At: f.Now,
+		CodexEnvironmentDisconnected: r.GetCodexEnvironmentDisconnected(), DeferredInputIDs: r.GetDeferredInputIds()}
 	switch r.GetPhase() {
 	case circusv1.ReportTurn_PHASE_STARTED:
 		tr.Phase = store.TurnStarted
@@ -1177,14 +1181,7 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 				}
 			}
 		} else {
-			tool, parse := questions.Tool, questions.Parse
-			if sess.Agent == store.AgentCodex {
-				tool, parse = questions.CodexTool, questions.ParseCodex
-			}
-			if a.Tool != tool {
-				return fmt.Errorf("%w: a question approval's tool is %s", store.ErrInvalid, tool)
-			}
-			if _, err := parse(a.InputJSON); err != nil {
+			if _, err := questions.ParseApproval(sess.Agent, a); err != nil {
 				return fmt.Errorf("%w: input_json: %v", store.ErrInvalid, err)
 			}
 		}

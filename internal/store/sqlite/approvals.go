@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -43,12 +44,27 @@ func (o *ops) trimResolved(ctx context.Context, sessionID string) error {
 	return err
 }
 
-// endQuestions expires the session's pending questions (at most one): its
-// session became read-only or deleting at at.
+// endQuestions expires every pending question and records its resolution
+// before the read-only state event, in the same transaction.
 func (o *ops) endQuestions(ctx context.Context, sessionID string, at int64) error {
-	_, err := o.exec(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?, input_json = NULL
-		WHERE session_id = ? AND kind = 'question' AND state = 'pending'`, at, sessionID)
+	rows, err := o.q.QueryContext(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?, input_json = NULL
+		WHERE session_id = ? AND kind = 'question' AND state = 'pending' RETURNING `+approvalCols, at, sessionID)
 	if err != nil {
+		return mapErr(err)
+	}
+	ended, err := collect(rows, scanApproval)
+	if err != nil || len(ended) == 0 {
+		return err
+	}
+	events := make([]store.EventInput, 0, len(ended))
+	for _, a := range ended {
+		payload, err := json.Marshal(map[string]string{"approval_id": a.ApprovalID, "kind": string(a.Kind), "state": string(a.State)})
+		if err != nil {
+			return err
+		}
+		events = append(events, store.EventInput{Kind: store.EventKindApprovalResolved, At: at, Boundary: true, Payload: payload})
+	}
+	if _, err := o.storeEvents(ctx, sessionID, events, store.ViewBudget(ctx)); err != nil {
 		return err
 	}
 	return o.trimResolved(ctx, sessionID)
@@ -159,9 +175,9 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 		if !isNotFound(err) {
 			return err
 		}
-		if a.Kind == store.ApprovalQuestion {
+		if a.Kind == store.ApprovalQuestion && a.Tool != store.CodexAsyncQuestionTool {
 			rows, err := tx.q.QueryContext(ctx, `UPDATE session_approvals SET state = 'superseded', resolved_at = ?, input_json = NULL
-				WHERE session_id = ? AND kind = 'question' AND state = 'pending' RETURNING `+approvalCols, a.CreatedAt, f.SessionID)
+				WHERE session_id = ? AND kind = 'question' AND state = 'pending' AND tool <> ? RETURNING `+approvalCols, a.CreatedAt, f.SessionID, store.CodexAsyncQuestionTool)
 			if err != nil {
 				return mapErr(err)
 			}
@@ -174,11 +190,13 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 			return err
 		}
 		if n >= store.MaxPendingApprovals {
-			// At most one pending approval is a question, so the cap
-			// always finds a tool approval to expire.
+			// Preserve pending questions even if they occupy the entire queue.
 			oldest, err := scanApproval(tx.q.QueryRow(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?
 				WHERE approval_id = (SELECT approval_id FROM session_approvals WHERE session_id = ? AND state = 'pending'
 					AND kind = 'tool' ORDER BY created_at, approval_id LIMIT 1) RETURNING `+approvalCols, a.CreatedAt, f.SessionID))
+			if isNotFound(err) {
+				return fmt.Errorf("%w: all %d pending approvals are questions", store.ErrLimit, store.MaxPendingApprovals)
+			}
 			if err != nil {
 				return err
 			}

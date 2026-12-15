@@ -767,8 +767,8 @@ const (
 	// the write/edit path.
 	MatchKeyHexDigits = 64
 
-	// MaxOpenInputs bounds a session's inputs not yet persisted, deferred
-	// notes apart.
+	// MaxOpenInputs bounds a session's open inputs, excluding deferred
+	// notes and stopped inputs still waiting for their next starter.
 	MaxOpenInputs    = 32
 	MaxPeerNotes     = 31
 	MaxPeerTurns     = 3
@@ -995,9 +995,11 @@ type Session struct {
 	UnarchivedAt   int64 // Unix milliseconds of the last unarchive, zero if never.
 	Unread         bool
 	ReadSeq        int64 // durable event position used to locate unread content
-	// PendingApprovalCount excludes approvals expired at the read's supplied now.
+	// PendingApprovalCount counts unexpired tool approvals and synchronous questions.
 	PendingApprovalCount uint32
-	PeerTurnCount        int
+	// PendingAsyncQuestionCount counts pending non-blocking requests, once per approval.
+	PendingAsyncQuestionCount uint32
+	PeerTurnCount             int
 	// LeaseProviderID, filled by reads, is the provider of the session's
 	// lease live at the read's supplied now (Lease.Live), "" without one.
 	LeaseProviderID string
@@ -1462,12 +1464,9 @@ type Input struct {
 	// Note is the category of an InputNote (at most MaxInputNoteBytes of
 	// [a-z0-9_]); empty for other kinds.
 	Note string
-	// Deferred (InputNote only) is a note that starts no turn: it stays
-	// pending, does not queue the session and is not work for a worker,
-	// until an input that is not deferred is pending too; TakeInputs then
-	// takes it with that input, so it reaches the model in the same turn,
-	// before it. Deferred notes do not count towards MaxOpenInputs, so
-	// they never keep the user's input out; MaxDeferredNotes bounds them.
+	// Deferred inputs wait for another input to start a turn. Only notes
+	// can be submitted deferred. A Codex stop can defer inputs already
+	// taken but absent from the mirrored rollout.
 	Deferred bool
 }
 
@@ -1575,6 +1574,8 @@ type TurnReport struct {
 	Fast                 *FastState
 	// CodexEnvironmentDisconnected records loss during an interrupted remote turn.
 	CodexEnvironmentDisconnected bool
+	// DeferredInputIDs are unmirrored inputs held by a Codex STOPPED end.
+	DeferredInputIDs []string
 }
 
 // Turn is one recorded turn.
@@ -1941,9 +1942,9 @@ const (
 //
 // A question approval has a ToolUseID, while pending InputJSON (at most
 // MaxQuestionInputBytes; dropped once resolved), and no DeviceID, MatchKey
-// or expiry (ExpiresAt 0): it stays pending until answered, dismissed, superseded by the
-// session's next question, or its session stops (then it expires). A
-// session has at most one pending question.
+// or expiry (ExpiresAt 0). A new synchronous question replaces only a
+// pending synchronous question. Async questions remain pending until
+// answered, dismissed or expired when the session ends.
 type Approval struct {
 	ApprovalID string
 	SessionID  string
@@ -1963,6 +1964,9 @@ type Approval struct {
 	ResolvedAt int64
 }
 
+// CodexAsyncQuestionTool identifies question approvals that never supersede one another.
+const CodexAsyncQuestionTool = "request_user_input_async"
+
 // Expired reports whether a pending approval has expired at now.
 func (a Approval) Expired(now int64) bool { return a.ExpiresAt != 0 && a.ExpiresAt <= now }
 
@@ -1974,7 +1978,7 @@ func ApprovalSize(a Approval) int64 {
 
 // ApprovalRequested is RequestApproval's result. Expired is the oldest
 // pending tool approval expired to make room, if any. Superseded are the
-// session's pending questions a new question replaced.
+// synchronous questions replaced by a new synchronous question.
 type ApprovalRequested struct {
 	Approval   Approval
 	Created    bool

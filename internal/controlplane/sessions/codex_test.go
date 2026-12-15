@@ -735,6 +735,67 @@ func TestCodexEnvironmentDisconnectNote(t *testing.T) {
 	}
 }
 
+func TestCodexStoppedSteersWaitAcrossIdleRelease(t *testing.T) {
+	f := newFixture(t)
+	p := f.codexProvider("remote-provider", "")
+	f.useCodex(f.workers[0].Identity.ID, p.ID)
+	c := f.dial(0, "remote-codex")
+	ev := f.attachWith(c, codexAttach())
+	codexDiscovery(t, ev, p.ID)
+	sendModels(t, c, p, codexModels("ultra"))
+	f.session("parent", -1)
+	const id = "remote-child"
+	f.codexSessionInMode(id, false)
+	offerTo(t, ev, id)
+	epoch := acquire(t, c, id)
+	take := func() []*pb.SessionReply_Inputs_Input {
+		return call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs()
+	}
+	first := take()
+	call(t, c, wc.Started(id, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
+	wantOk(t, call(t, c, wc.Patch(id, epoch, &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{InputIds: []string{first[0].InputId}}})), false)
+	steer := f.input(id, "steered", store.InputNormal)
+	if got := take(); len(got) != 1 || got[0].InputId != steer.InputID {
+		t.Fatalf("steer = %v", got)
+	}
+	stop := wc.Ended(id, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_STOPPED, nil)
+	stop.GetReportTurn().DeferredInputIds = []string{steer.InputID}
+	bad := wc.Ended(id, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_COMPLETED, nil)
+	bad.GetReportTurn().DeferredInputIds = []string{steer.InputID}
+	wantRejected(t, call(t, c, bad), pb.SessionReply_Rejected_CODE_INVALID)
+	bad.GetReportTurn().Outcome = pb.TurnOutcome_TURN_OUTCOME_STOPPED
+	bad.GetReportTurn().Persisted = &pb.ReportTurn_Persisted{InputIds: []string{steer.InputID}}
+	wantRejected(t, call(t, c, bad), pb.SessionReply_Rejected_CODE_INVALID)
+	if call(t, c, stop).GetTurn() == nil {
+		t.Fatal("missing stop report")
+	}
+	// A retry of the original user message must not clear the hold.
+	f.input(id, "steered", store.InputNormal)
+	if got := take(); len(got) != 0 {
+		t.Fatalf("take after stop = %v", got)
+	}
+	idle, err := f.st.ListIdleLeases(t.Context(), p.ID, ms(f), nil, 10)
+	must(t, err)
+	if !slices.ContainsFunc(idle, func(l store.IdleLease) bool { return l.SessionID == id }) {
+		t.Fatalf("stopped lease not idle: %v", idle)
+	}
+	wantOk(t, call(t, c, wc.Release(id, epoch, pb.ReleaseLease_REASON_IDLE)), false)
+	if got := f.get(id).State; got != store.SessionIdle {
+		t.Fatalf("release made the stopped steer runnable: %s", got)
+	}
+	cold, err := f.st.ListColdCandidates(t.Context(), store.StorageActive, ms(f), nil, 10)
+	must(t, err)
+	if !slices.ContainsFunc(cold, func(s store.ColdSession) bool { return s.ID == id }) {
+		t.Fatalf("not eligible for cold storage: %v", cold)
+	}
+	f.input(id, "next", store.InputNormal)
+	offerTo(t, ev, id)
+	epoch = acquire(t, c, id)
+	if got := take(); len(got) != 2 || !got[0].Deferred || got[1].Deferred || got[0].Text != "steered" || got[1].Text != "next" {
+		t.Fatalf("redelivery = %v", got)
+	}
+}
+
 func TestCodexEnvironmentNoteStaysDeferredUntilStarter(t *testing.T) {
 	f := newFixture(t)
 	p := f.codexProvider("remote-provider", "")

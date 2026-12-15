@@ -7,12 +7,14 @@ import type { AppServerClient } from "../codex/client.js";
 import type { McpServerElicitationRequestResponse } from "../codex/protocol/v2/McpServerElicitationRequestResponse.js";
 import type { PermissionsRequestApprovalParams } from "../codex/protocol/v2/PermissionsRequestApprovalParams.js";
 import type { PermissionsRequestApprovalResponse } from "../codex/protocol/v2/PermissionsRequestApprovalResponse.js";
+import type { AsyncUserInputQuestion } from "../codex/protocol/v2/AsyncUserInputQuestion.js";
 import type { FileUpdateChange } from "../codex/protocol/v2/FileUpdateChange.js";
 import type { ToolRequestUserInputParams } from "../codex/protocol/v2/ToolRequestUserInputParams.js";
 import type { ToolRequestUserInputResponse } from "../codex/protocol/v2/ToolRequestUserInputResponse.js";
 import { permissionSettings } from "../codex/thread.js";
 import type { LibraryTools } from "../library/index.js";
 import { uploadSubject } from "../library/upload-approval.js";
+import { pendingApproval } from "../prompts/index.js";
 import { ApprovalRpc } from "./approval-rpc.js";
 import {
   approvalReason, canonicalJson, clipUtf8, denials, QUESTION_INPUT_BYTES, questionDisplay, sha256, type ApprovalSubject,
@@ -24,7 +26,6 @@ import { isLeaseAbort, type SessionCore, type SessionCoreDeps } from "./session-
 const QUESTION_TOOL = "request_user_input";
 const QUESTION_SENT = "The user will answer in a later message. End your turn now.";
 const QUESTION_FAILED = "Your question could not be shown to the user. Ask it in your reply instead.";
-const AGENT_QUESTION = "This agent cannot ask the user. Ask your main session in your final reply.";
 const validQuestions = z.array(z.object({
   id: z.string().min(1), header: z.string(), question: z.string().trim().min(1),
   isOther: z.boolean(), isSecret: z.boolean(),
@@ -61,6 +62,7 @@ export class CodexApprovals {
   readonly #native: ApprovalRpc;
   readonly #library: ApprovalRpc;
   #broken = false;
+  #asyncQuestions = Promise.resolve(true);
 
   constructor(private readonly core: SessionCore, private readonly log: SessionCoreDeps["log"],
     private readonly device: string, private readonly libraryDevice: string, private readonly drainEvents: () => Promise<void>) {
@@ -77,7 +79,7 @@ export class CodexApprovals {
       const turn = active();
       return turn && request.turnId && turn.nativeId === request.turnId ? turn : undefined;
     };
-    return [
+    const handlers = [
       client.handleServerRequest(threadId, "item/commandExecution/requestApproval", async (raw, _id, afterReply) => {
         const request = raw as ToolRequest & { command?: string | null };
         if (this.core.isAgent) return decision(true);
@@ -105,11 +107,14 @@ export class CodexApprovals {
         this.#warn("Codex MCP elicitation was declined");
         return { action: "decline", content: null, _meta: null };
       }),
-      client.handleServerRequest(threadId, "item/tool/requestUserInput", (raw) => {
+    ];
+    if (!this.core.isAgent) {
+      handlers.push(client.handleServerRequest(threadId, "item/tool/requestUserInput", (raw) => {
         const request = raw as ToolRequestUserInputParams;
         return this.#question(request, turnFor(request) !== undefined);
-      }),
-    ];
+      }));
+    }
+    return handlers;
   }
 
   async #tool(turn: ApprovalTurn | undefined, request: ToolRequest, action: ApprovalSubject | undefined,
@@ -129,13 +134,36 @@ export class CodexApprovals {
     return false;
   }
 
+  askAsync(toolUseId: string, items: AsyncUserInputQuestion[]): Promise<boolean> {
+    // Registration retries must finish before the next question reaches the store.
+    this.#asyncQuestions = this.#asyncQuestions.then(() => this.#registerAsync(toolUseId, items));
+    return this.#asyncQuestions;
+  }
+
+  async #registerAsync(toolUseId: string, items: AsyncUserInputQuestion[]): Promise<boolean> {
+    // Use the same single-select + free text shape as request_user_input.
+    const questions = items.map(({ title, options }, index) => ({
+      id: JSON.stringify(["request_user_input_async", toolUseId, index]),
+      header: `Question ${index + 1}`, question: title, isOther: true, isSecret: false,
+      options: options?.map((label) => ({ label, description: "" })) ?? null,
+    }));
+    const inputJson = JSON.stringify({ questions });
+    if (!validQuestions.safeParse(questions).success || Buffer.byteLength(inputJson) > QUESTION_INPUT_BYTES ||
+        questions.some(({ id, question }) => Buffer.byteLength(id) > 512 || Buffer.byteLength(question) > 4096)) {
+      this.#warn("Invalid or oversized Codex async question", { item_id: toolUseId });
+      return false;
+    }
+    return this.#request(this.#native, {
+      kind: ApprovalKind.QUESTION, toolUseId, tool: "request_user_input_async", display: questionDisplay({ questions }), inputJson,
+    });
+  }
+
   async #question({ itemId: toolUseId, questions }: ToolRequestUserInputParams, active: boolean): Promise<ToolRequestUserInputResponse> {
     const ids = (Array.isArray(questions) ? questions : []).flatMap((question) =>
       typeof question?.id === "string" && question.id ? [question.id] : []);
     const answer = (text: string, keys = ids) => ({
       answers: Object.fromEntries(keys.map((id) => [id, { answers: [text] }])),
     });
-    if (this.core.isAgent) return answer(AGENT_QUESTION);
     // Codex returns the answer map as the tool result. A malformed call
     // without question IDs can still carry its failure text under the call ID.
     if (!active || !this.#available() || !validQuestions.safeParse(questions).success) {
@@ -162,7 +190,7 @@ export class CodexApprovals {
     if (await this.#consume(this.#library, action, toolUseId, signal)) return plan;
     const asked = !signal.aborted && await this.#requestTool(this.#library, action, toolUseId, this.libraryDevice,
       "Library uploads require one-time user approval.");
-    throw new Error(asked ? "Upload was sent to the user for approval. End your turn now and retry when asked." : denials.toolFailed);
+    throw new Error(asked ? "Upload was sent to the user for approval. " + pendingApproval : denials.toolFailed);
   }
 
   #available(): boolean {

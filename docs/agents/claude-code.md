@@ -94,11 +94,10 @@ hits, and from the next request on the new message is part of the prefix.
 checks an unchanged conversation across two turns. It does not exercise
 newly loaded deferred tools or environment updates.
 
-For circus this means: anything circus wants to change in the model's
-instructions during a session (for example the approval notes after a
-permission mode change) has to be appended as a new message, the way Codex
-receives `additionalContext`, never by editing `system[2]`, which would miss
-the cache from `system[2]` on.
+Changing the system prompt mid-session would invalidate the cache from
+`system[2]` onward. circus delivers [approvals and questions](../features/approvals.md)
+through tool results and later user messages. Permission changes leave
+the system prompt intact.
 
 ## What circus adds
 

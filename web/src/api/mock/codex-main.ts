@@ -11,7 +11,7 @@
 
 import { nanoid } from "nanoid"
 
-import { CODEX_USER_INPUT } from "@/lib/questions"
+import { CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT } from "@/lib/questions"
 
 import { item } from "./codex-team"
 import type { CodexQuestionInput, MockApproval, MockSession, Recorder } from "./sessions"
@@ -29,7 +29,7 @@ export interface CodexMainTurn {
   reportContext: (durable: boolean, grow: number) => void
   /** The turn's last step: its RESULT with `reply`, and the session idle. */
   finish: (reply: string) => Step
-  /** A new question replaces the pending ones. */
+  /** A new synchronous question replaces the pending synchronous ones; async ones stay. */
   supersedeQuestions: () => void
 }
 
@@ -90,6 +90,32 @@ export const CODEX_TEXT_QUESTIONS: CodexQuestionInput = {
   ],
 }
 
+/**
+ * Codex's async questions (request_user_input_async) as the worker
+ * registers them for the agentMessage `messageId` that carried them:
+ * each title as the question, its suggestions as options (none for a
+ * question that takes only text), Other always allowed, and ids naming
+ * the message and the question's place.
+ */
+export function asyncQuestions(messageId: string, items: { title: string; options: string[] | null }[]): CodexQuestionInput {
+  return {
+    questions: items.map(({ title, options }, index) => ({
+      id: JSON.stringify([CODEX_ASYNC_USER_INPUT, messageId, index]),
+      header: `Question ${index + 1}`,
+      question: title,
+      isOther: true,
+      isSecret: false,
+      options: options?.map((label) => ({ label, description: "" })) ?? null,
+    })),
+  }
+}
+
+/** What a message with "async question" asks; with "async question text", only the second. */
+export const ASYNC_QUESTION_ITEMS = [
+  { title: "Should the preview environment get the same cache cap?", options: ["Yes, the same 64 MiB", "No cap in preview"] },
+  { title: "What should the new setting be called?", options: null },
+]
+
 /** The command item of a Codex turn: `status` and its output as Codex reports them. */
 export const command = (cwd: string, text: string, status: string, output: string | null, exitCode: number | null) => ({
   type: "commandExecution",
@@ -149,23 +175,43 @@ function requestApproval(t: CodexMainTurn, approval: Omit<MockApproval, "approva
   })
 }
 
-/** A question the worker answered at once ("the user answers later"), as a QUESTION approval. */
-function askQuestions(t: CodexMainTurn, questions: CodexQuestionInput) {
-  t.supersedeQuestions()
+/**
+ * A question the worker answered at once ("the user answers later"), as a
+ * QUESTION approval, which replaces the pending synchronous ones; for an
+ * async question (`tool` request_user_input_async), the agentMessage
+ * `toolUseId` the worker kept out of the transcript, which replaces
+ * nothing. Returns the approval.
+ */
+export function askQuestions(
+  t: Pick<CodexMainTurn, "s" | "r" | "now"> & Partial<Pick<CodexMainTurn, "supersedeQuestions">>,
+  questions: CodexQuestionInput,
+  tool = CODEX_USER_INPUT,
+  toolUseId = `item_${nanoid(10)}`,
+): MockApproval {
+  if (tool === CODEX_USER_INPUT) t.supersedeQuestions?.()
   const approvalId = nanoid()
-  const toolUseId = `item_${nanoid(10)}`
   const first = questions.questions[0]!.question
-  t.s.approvals.push({ approvalId, toolUseId, command: first, state: "pending", createdAtUnixMs: t.now(), codexQuestion: questions })
+  const approval: MockApproval = {
+    approvalId,
+    toolUseId,
+    command: first,
+    state: "pending",
+    createdAtUnixMs: t.now(),
+    codexQuestion: questions,
+    ...(tool === CODEX_USER_INPUT ? {} : { tool }),
+  }
+  t.s.approvals.push(approval)
   t.r.durable("approval_pending", {
     approval_id: approvalId,
     kind: "question",
-    tool: CODEX_USER_INPUT,
+    tool,
     device: "",
     tool_use_id: toolUseId,
     display: first,
     reason: "",
     input_json: JSON.stringify(questions),
   })
+  return approval
 }
 
 const text = (r: Recorder, body: string, phase: "commentary" | "final_answer" = "final_answer") =>
@@ -178,8 +224,10 @@ const text = (r: Recorder, body: string, phase: "commentary" | "final_answer" = 
  * or to the reviewer); `approval command`, `approval files` and
  * `approval permissions` an approval of that kind whatever the mode; `review approved`, `review denied`, `review timeout`, `review
  * aborted` and `review network` an auto-review; `question` Codex's
- * questions, `question text` one without options; `circus tools` calls of
- * circus's own tools. Anything else reads the repository and answers.
+ * questions, `question text` one without options; `async question`
+ * Codex's async questions, asked while the turn goes on (`async question
+ * text`: only the one without options); `circus tools` calls of circus's
+ * own tools. Anything else reads the repository and answers.
  */
 export function codexMainSteps(t: CodexMainTurn): Step[] {
   const { s, r, input } = t
@@ -328,13 +376,43 @@ export function codexMainSteps(t: CodexMainTurn): Step[] {
     ]
   }
 
+  if (/\basync question\b/.test(words)) {
+    // The question's agentMessage: the worker registers it and records no item for it.
+    const messageId = `item_${nanoid(10)}`
+    const items = /\basync question text\b/.test(words) ? ASYNC_QUESTION_ITEMS.slice(1) : ASYNC_QUESTION_ITEMS
+    let question: MockApproval | undefined
+    return [
+      start,
+      () => void text(r, "I'll cap the thumbnail cache; one thing to check with you while I work.", "commentary"),
+      () => {
+        question = askQuestions(t, asyncQuestions(messageId, items), CODEX_ASYNC_USER_INPUT, messageId)
+      },
+      () => void item(r, { type: "reasoning", summary: ["**Capping the cache**\n\nThe limit lives in config/thumbs.toml."], content: [] }),
+      () => void item(r, command(cwd, "rg -n 'max_bytes' config/", "completed", "config/thumbs.toml:2:max_bytes = 0\n", 0)),
+      wait(6),
+      () => void item(r, fileChange("completed")),
+      wait(6),
+      () => void item(r, command(cwd, "go test ./internal/thumbs/...", "completed", "ok  \tcircus/internal/thumbs\t0.412s\n", 0)),
+      context,
+      () => {
+        // An answer that came while the turn ran reached it.
+        const reply =
+          question?.state === "answered"
+            ? "The cache is capped at 64 MiB, and I followed your answer."
+            : "The cache is capped at 64 MiB. Your answer to my question can still come; I'll take it from there."
+        text(r, reply)
+        t.finish(reply)()
+      },
+    ]
+  }
+
   if (/\bquestion text\b/.test(words) || /\bquestion\b/.test(words)) {
     const questions = /\bquestion text\b/.test(words) ? CODEX_TEXT_QUESTIONS : CODEX_QUESTIONS
     const reply = "I'll wait for your answer."
     return [
       start,
       () => void text(r, "Before I start, a question.", "commentary"),
-      () => askQuestions(t, questions),
+      () => void askQuestions(t, questions),
       () => void text(r, reply),
       t.finish(reply),
     ]

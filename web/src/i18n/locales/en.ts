@@ -1545,6 +1545,9 @@ export const en = {
       unanswered: "Answer every question first.",
       notReady: "The questions haven't reached you yet.",
       unshowable: "These questions couldn't be shown here. You can dismiss them.",
+      // Codex's async question: it didn't end the turn, and where the answer goes.
+      asyncRunning: "Codex keeps working. Your answer reaches it in this turn.",
+      asyncIdle: "Your answer starts a new turn.",
       otherFor: "Your own answer to: {{question}}",
       otherTooLong: "Your own answer is too long (at most 4 KiB).",
       // While the answers or the dismissal are on their way to the server.

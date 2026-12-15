@@ -14,14 +14,14 @@
 
 一个回合的第一个请求是一次流式的 `POST /v1/responses`，用的是 "lite" 形态（请求头 `x-openai-internal-codex-responses-lite: true`）：`instructions` 为空，`tools` 字段不用。所有内容按顺序放在 `input` 数组里：
 
-1. **developer，`additional_tools`**：命名空间 `functions` 有 `exec`、`wait`、`request_user_input`、`request_user_input_async`、`send_message_to_user_async`；命名空间 `clock` 有 `sleep`。约 4.9k token，几乎都是 `exec`。
+1. **developer，`additional_tools`**：命名空间 `functions` 有 `exec`、`wait`、`request_user_input`、`request_user_input_async`、`send_message_to_user_async`；命名空间 `clock` 有 `sleep`。约 4.9k token，几乎都是 `exec`。agent 没有两个提问工具。
 2. **developer**：基础指令（"You are Codex, an agent based on GPT-6…"），约 5.1k token。
 3. **developer**：`<permissions instructions>`（随 circus 的权限档变化）、`<collaboration_mode>`，以及 `<tools>Deferred tool namespaces: - mcp__circus</tools>`。
 4. **user**：项目指令（`# AGENTS.md instructions for <cwd>`）和 `<environment_context>`（cwd、shell、日期、时区、权限）。
 5. **developer**：circus 的每个上下文条目各占一条消息，用以条目 key 命名的标签包住（`<circus_001>`、…、`<circus_memory_001>`），见"circus 追加的内容"。
 6. **user**：本回合的输入。
 
-`exec` 是代码模式工具：模型写 JavaScript，在 V8 隔离环境里运行，通过全局 `tools` 对象调用嵌套工具（`apply_patch`、`exec_command`、`write_stdin`、`view_image`、MCP 资源工具、goal 工具、`clock__curr_time`）。circus MCP 服务是一个延迟加载的命名空间，工具以 `tools.mcp__circus__agent_create(...)` 的形式调用，所以 circus 提示词里的 `mcp__circus__…` 名字和模型看到的一致。
+`exec` 是代码模式工具：模型写 JavaScript，在 V8 隔离环境里运行，通过全局 `tools` 对象调用嵌套工具（`apply_patch`、`exec_command`、`write_stdin`、`view_image`、MCP 资源工具、`clock__curr_time`）。circus MCP 服务是一个延迟加载的命名空间，工具以 `tools.mcp__circus__agent_create(...)` 的形式调用，所以 circus 提示词里的 `mcp__circus__…` 名字和模型看到的一致。
 
 其他字段：`model`、`reasoning.effort`（circus 不设 effort 时由 Codex 自己选默认值，抓包里是 `low`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
 
@@ -29,7 +29,7 @@
 
 `prompt_cache_key` 等于 thread id，缓存按 thread 分区；所以一个 thread 换账号后仍能命中缓存（D142）。circus 的条目在环境上下文之后、本回合输入之前，改动它们只会让从这里往后的部分失效。
 
-Codex 按 key 保留这些条目。2026-12-13 抓了两个回合的请求（主会话的 Full Access 和 Ask 档，以及 agent），第二个请求开头与第一个请求的各项逐字节相同：内容没变的条目不会重发，这一回合只追加上一回合的回复和新的输入。条目内容变了时，Codex 把新版追加到历史末尾，旧版留在历史里：主会话从 Ask 切到 Full Access 时，追加了 Codex 自己的 `<permissions instructions>` 和新版 `circus_004`，约 600 字节，缓存前缀不受影响。其他 circus 条目在会话中途不会变（记忆索引按会话保存），所以在同一个 app-server 进程里，切换权限档是唯一会追加的情况。
+Codex 按键记住已发送的条目。两个切换场景的抓包都显示，第二次请求的开头逐字节保留了第一次请求。主会话从 Full Access 切到 Ask 时，除了原生权限更新，还会追加一条 circus 审批说明（这次抓包中是 `circus_004`）。从 Ask 切回 Full Access 时，只追加原生权限更新。旧的审批说明仍在历史里，所以开头就写明适用的两个模式。
 
 已发送条目的记录只在 app-server 的内存里。线程由新的 app-server 恢复时（会话空闲一小时释放租约、worker 重启、租约换到另一台 worker、切换提供方），记录是空的，第一回合会在已有历史之后把全部 circus 条目再追加一遍，主会话约 6.8 KB。缓存前缀不受影响。抓包场景 `codex-main-resume` 可以看到这一点。
 
@@ -39,7 +39,7 @@ worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `t
 
 每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
 
-主会话的审批提示随当轮权限模式变化，条目键保持不变。Full Access 只说明如何使用 `request_user_input`。Ask 和 Auto-review 还说明如何等待审批和重试被拒绝的操作。agent 不接收这两项说明。
+只有主会话在 Ask 和 Auto-review 模式下才会收到审批说明。它排在所有指令的最后，Full Access 省去这一条不会影响其他条目的编号。同步提问的工具结果会告诉模型结束这一轮，异步提问则允许模型继续工作。提示词原文见[审批与提问](../features/approvals.zh.md)。
 
 Codex 没有原生记忆。记忆可写时，circus 提供目录、改编自 Claude Code 原生 `# Memory` 段的说明（文件格式和规则相同）、收集器提示和截断后的索引。全文见 [features/memory.zh.md](../features/memory.zh.md#codex-主会话)。
 
@@ -53,7 +53,8 @@ Codex 没有原生记忆。记忆可写时，circus 提供目录、改编自 Cla
 
 - `skills.include_instructions=false` 关闭整个技能目录。
 - `agents.enabled=false`、`features.multi_agent=false`、`features.multi_agent_v2=false`：没有 Codex 的子 agent 工具（否则约多 1.6k token），由 circus agent 代替。
-- `features.default_mode_request_user_input` 只对主会话打开，这样 `request_user_input` 在 Plan 模式之外也能用。agent 仍然拿到这个工具，描述是 "only available in Plan mode"，worker 对它的调用回复 "This agent cannot ask the user"。
+- 主会话开启 `features.default_mode_request_user_input`，在计划模式之外也能同步提问。agent 设置 `tools.experimental_request_user_input.enabled=false`，两个提问工具都会移除。模型目录仍会提供 `send_message_to_user_async`，发出的消息只留在 agent 自己的记录中。
+- 主会话和 agent 都设置 `features.goals=false`。在 0.172 的 app-server 探针中，对空闲线程调用 `thread/goal/set` 后，客户端还没发 `turn/start` 就收到了 `turn/started`。worker 需要自己发起每一轮，才能跟踪轮次。
 - `project_doc_fallback_filenames = ["CLAUDE.md"]`：项目没有 `AGENTS.md` 时读 `CLAUDE.md`，标题仍是 `# AGENTS.md instructions`。`@` 引用不展开。
 - `mcp_servers.circus` 设 `default_tools_approval_mode = "approve"`。
 - `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` 设定 `originator` 请求头。
@@ -74,7 +75,6 @@ Codex 仍会扫描 `$HOME/.agents/skills` 等技能目录。关闭目录后，�
 和原则不符的已知问题：
 
 - **没覆盖 ChatGPT 登录。** 抓包用的是 API key。ChatGPT 登录下，plugins 和 apps（ChatGPT connectors）可能会加工具或指令；要用真实的 ChatGPT 提供方，经记录请求的代理抓一次。
-- **worker 没处理的新工具。** 0.172 新增了 `request_user_input_async`、`send_message_to_user_async`（主会话和 agent 都有）和 goal 工具；`worker/src/codex/protocol` 里没有异步工具的类型，模型调用它们会发生什么还不清楚。
 
 ## 上下文基准
 

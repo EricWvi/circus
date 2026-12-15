@@ -95,10 +95,10 @@ transaction of the change, with JSON payloads:
 | SendMessage, new input | `KIND_INPUT_ACCEPTED` | `{"input_id","client_msg_id","priority":"normal"\|"now","text"}`, encoded without HTML escaping; not a boundary, so a filled view drops it and event_seq is 0 |
 | RequestApproval that creates an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see [APPROVAL_PENDING](wire/turns.md#worker-event-payloads)); a deduplicated request records nothing |
 | ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
-| RequestApproval of a QUESTION that supersedes pending ones | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
+| A synchronous QUESTION replaces a pending synchronous QUESTION | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
 | Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
 | ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`. Fork usage is omitted when the report has none. |
-| AppendTranscript reaches the session storage limit | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}`. The pending question it expires first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"question","state":"expired"}`. |
+| A full transcript or lost Codex thread makes the session read-only | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}` or `{"state":"read_only","reason":"codex_thread_lost"}`. Each pending question first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"question","state":"expired"}`. |
 
 These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
 `TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE`, `KIND_WORKER` and `KIND_CACHE`
@@ -113,9 +113,15 @@ scheduler: SendMessage with a new input INPUT, plus INTERRUPT for
 INPUT_PRIORITY_NOW while a turn runs (NOW does not raise the interrupt
 level); an approval APPROVAL; an Interrupt that raised the level
 INTERRUPT; a read-only transition or deletion RELEASE; RecoverSession
-INPUT; every successful StopBackgroundTask BGTASK_STOP. The approval input reads "The user approved this
-<tool> call on device "<name>" once: <display>" followed by "Retry it
-now." Local Codex approvals omit the device phrase. The grant lasts ten
+INPUT; every successful StopBackgroundTask BGTASK_STOP. The [retry message](features/approvals.md)
+names the action and includes the device only for remote sessions.
+A QUESTION with tool `request_user_input_async` can steer a running turn.
+Submit answers in question order. For each question, supply one label in
+`selected` or nonblank text in `other`, never both. Async requests remain
+independent. Only synchronous questions replace each other. All count
+toward the session limit of 32 pending approvals. If all 32 are questions,
+requests needing another slot fail with `LIMIT`.
+The grant lasts ten
 minutes. SendMessage refuses empty or blank
 text, and a message whose INPUT_ACCEPTED event payload would exceed the 256 KiB
 payload cap (the stored form of an over-cap payload keeps no bytes at
@@ -150,10 +156,22 @@ then session_id descending, with an exclusive keyset cursor. The default
 list includes unarchived sessions. Set `archived=true` to list archived
 sessions and use each page token with the archive filter that issued it.
 ListSessions leaves `config` unset. GetSession returns it. A Web user has
-at most 10,000 sessions. Both reads return project_id, title,
-last_activity_at_unix_ms and pending_approval_count. Those reads and
-UpdateSession return `archived_at_unix_ms`, which is zero while unarchived,
-and the session's `unread` and `read_seq`.
+at most 10,000 sessions. Both reads return `project_id`, `title` and
+`last_activity_at_unix_ms`. These reads and UpdateSession also return
+`archived_at_unix_ms` (zero while unarchived), `unread`, `read_seq` and
+two separate counts of pending requests.
+
+| Session field | What it counts |
+| --- | --- |
+| `pending_approval_count` | Unexpired tool approvals and synchronous questions (`AskUserQuestion` and `request_user_input`) |
+| `pending_async_question_count` | Non-blocking Codex questions (`request_user_input_async`) |
+
+Each request counts once, even if it contains several questions. The sum is
+at most 32. A running session with only async questions still shows as
+running. WatchSession sends individual `APPROVAL_PENDING` and
+`APPROVAL_RESOLVED` events. Read GetSession or ListSessions to refresh
+the counts.
+
 Last activity starts at creation and never moves backwards. Every stored
 durable event other than KIND_WORKSPACE, KIND_LEDGER or KIND_KEEPALIVE
 and every newly accepted user-kind input sets it to max(current, its timestamp). This includes control-plane

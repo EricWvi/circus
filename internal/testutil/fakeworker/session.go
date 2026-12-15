@@ -60,6 +60,7 @@ type session struct {
 	codexRollout                            []string
 	turnRunning, storageFull                bool
 	sdkID, model, effort, device, cwd, root string
+	local                                   bool
 	parent                                  string
 	usedTokens                              int
 	contextKnown                            bool
@@ -282,6 +283,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.permissionMode = lease.GetConfig().GetPermissionMode()
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDevice()
+	s.local = lease.GetConfig().GetLocal()
 	s.codexDeviceID = lease.GetDeviceId()
 	s.ledgerPath = lease.GetLedgerPath()
 	s.memoryPath = lease.GetMemoryPath()

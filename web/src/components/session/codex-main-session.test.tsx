@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { CODEX_ASK_ID, CODEX_CHAT_ID, CODEX_REVIEW_ID } from "@/api/mock/codex-main-demo"
+import { CODEX_ASK_ID, CODEX_ASYNC_ID, CODEX_CHAT_ID, CODEX_REVIEW_ID } from "@/api/mock/codex-main-demo"
 import { addCodexMainDemo, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -252,6 +252,92 @@ describe("a Codex session's questions", () => {
     const answered = document.querySelector<HTMLElement>('[data-question="answered"]')!
     expect(answered.textContent).toContain("Codex has 2 questions")
     expect(answered.textContent).toContain("A new preview environment")
+  })
+})
+
+describe("a Codex session's async questions", () => {
+  /** The session header's state (its title names it). */
+  const headerState = () => document.querySelector<HTMLElement>('span[title="Running"], span[title="Needs an answer"]')?.title
+  /** The pending cards, in transcript order. */
+  const pendingCards = () => [...document.querySelectorAll<HTMLElement>('[data-question="pending"]')]
+  const EARLIER = "Where should the eviction log go?"
+  const LATEST = "Which dashboard panel should show the evictions?"
+
+  it("wait in the running turn without stopping it: the session runs, and the turn's later items show below", async () => {
+    await renderSession(CODEX_ASYNC_ID)
+    // One from the turn that ended, one from the turn that runs; neither replaced the other.
+    const cards = pendingCards()
+    expect(cards.map((c) => c.querySelector("legend")?.textContent)).toEqual([EARLIER, LATEST])
+    for (const card of cards) {
+      expect(card.dataset.questionAsync).toBe("true")
+      // As strong as the turn's other cards, not the card a session waits on.
+      expect(card.className).not.toContain("border-foreground")
+      expect(within(card).getByText("Codex has a question")).toBeTruthy()
+      expect(card.querySelector("[data-question-note]")?.textContent).toBe("Codex keeps working. Your answer reaches it in this turn.")
+      // The worker's "Question 1" isn't the model's words.
+      expect(within(card).queryByText("Question 1")).toBeNull()
+    }
+    expect(document.querySelector('[data-question="superseded"]')).toBeNull()
+    expect(headerState()).toBe("Running")
+    expect(screen.getByText("Working")).toBeTruthy()
+    // Later events of the turn come after it.
+    const after = screen.getByText(/rg -n 'CachePanel'/)
+    expect(cards[1]!.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The message that asked isn't shown besides the card.
+    expect(screen.queryAllByText(LATEST)).toHaveLength(1)
+  })
+
+  it("are answered each on its own while the turn runs", async () => {
+    const resolves: ResolveReq[] = []
+    const { state } = await renderSession(CODEX_ASYNC_ID, recording([], resolves))
+    const [earlier, latest] = pendingCards() as [HTMLElement, HTMLElement]
+    fireEvent.click(within(latest).getByRole("radio", { name: /Cache/ }))
+    await advance(0)
+    fireEvent.click(within(latest).getByRole("button", { name: "Send answers" }))
+    await advance(50)
+    expect(resolves).toEqual([
+      expect.objectContaining({ approve: true, answers: [{ question: LATEST, selected: ["Cache"], other: "" }] }),
+    ])
+    // The other one still waits, and can still be answered.
+    expect(pendingCards()).toEqual([earlier])
+    expect(within(earlier).getByRole("radio", { name: /stderr/ }).hasAttribute("disabled")).toBe(false)
+    const answered = document.querySelectorAll<HTMLElement>('[data-question="answered"]')
+    expect(answered[answered.length - 1]!.textContent).toContain("Cache")
+    // The answer row closes the view, as a message given now.
+    const answers = document.querySelectorAll("[data-question-answer]")
+    expect(answers[answers.length - 1]!.textContent).toBe("Cache")
+    expect(headerState()).toBe("Running")
+
+    fireEvent.click(within(earlier).getByRole("button", { name: "Dismiss" }))
+    await advance(50)
+    expect(resolves.at(-1)).toMatchObject({ approve: false })
+    expect(pendingCards()).toEqual([])
+    expect(state.sessions.find((x) => x.sessionId === CODEX_ASYNC_ID)!.approvals.filter((a) => a.state === "pending")).toEqual([])
+  })
+
+  it("need an answer once the turn ended, and an answer starts the next turn", async () => {
+    await renderSession(CODEX_ASYNC_ID)
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }))
+    await advance(100)
+    const cards = pendingCards()
+    expect(cards).toHaveLength(2)
+    for (const card of cards) {
+      expect(card.querySelector("[data-question-note]")?.textContent).toBe("Your answer starts a new turn.")
+    }
+    expect(headerState()).toBe("Needs an answer")
+    expect(screen.queryByText("Working")).toBeNull()
+  })
+
+  it("shows one answered while its turn ran, between the turn's items", async () => {
+    await renderSession(CODEX_ASYNC_ID)
+    const answered = document.querySelector<HTMLElement>('[data-question="answered"]')!
+    expect(answered.textContent).toContain("Codex has 2 questions")
+    expect(answered.textContent).toContain("Yes, the same 64 MiB")
+    expect(answered.textContent).toContain("thumbs.max_bytes")
+    // The answer given mid-turn sits between the turn's items, before its final answer.
+    const row = document.querySelector("[data-question-answer]")!
+    const reply = screen.getByText(/The cache is capped at 64 MiB in both environments/)
+    expect(row.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 

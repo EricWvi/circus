@@ -45,15 +45,19 @@ const CHECKED = "data-[state=checked]:border-primary data-[state=checked]:bg-pri
 
 /**
  * The model's questions (Claude Code's AskUserQuestion, Codex's
- * request_user_input): while they wait for the user, a form with each
- * question's options and a field of their own (when the question offers
- * one; a question without options has only the field), which they submit
- * or dismiss; once decided, a read-only summary.
+ * request_user_input and request_user_input_async): while they wait for
+ * the user, a form with each question's options and a field of their own
+ * (when the question offers one; a question without options has only the
+ * field), which they submit or dismiss; once decided, a read-only summary.
+ * A question that ended its turn stands out as what the session waits
+ * for; Codex's async question sits in its turn like its other items, and
+ * says where the answer goes: into the turn that runs, or a new one.
  */
 export function QuestionCard({
   event,
   agent = "claude_code",
   disabledReason = null,
+  turnRunning = false,
   onAnswer,
   onDismiss,
 }: {
@@ -62,12 +66,23 @@ export function QuestionCard({
   agent?: AgentKind
   /** Why the question can't be answered or dismissed right now; null when it can. */
   disabledReason?: string | null
+  /** A turn of the session runs: an async question's answer reaches it. */
+  turnRunning?: boolean
   onAnswer: (answers: QuestionAnswer[]) => void
   onDismiss: () => void
 }) {
   const { status } = event
   if (status === "pending" || status === "asked") {
-    return <QuestionForm event={event} agent={agent} disabledReason={disabledReason} onAnswer={onAnswer} onDismiss={onDismiss} />
+    return (
+      <QuestionForm
+        event={event}
+        agent={agent}
+        disabledReason={disabledReason}
+        turnRunning={turnRunning}
+        onAnswer={onAnswer}
+        onDismiss={onDismiss}
+      />
+    )
   }
   return <QuestionSummary event={event} agent={agent} status={status} />
 }
@@ -95,12 +110,14 @@ function QuestionForm({
   event,
   agent,
   disabledReason,
+  turnRunning,
   onAnswer,
   onDismiss,
 }: {
   event: QuestionEvent
   agent: AgentKind
   disabledReason: string | null
+  turnRunning: boolean
   onAnswer: (answers: QuestionAnswer[]) => void
   onDismiss: () => void
 }) {
@@ -119,12 +136,23 @@ function QuestionForm({
   // The questions can arrive after the card (a request before its tool use).
   const change = (i: number, draft: Draft) =>
     setDrafts((all) => questions.map((_, j) => (j === i ? draft : (all[j] ?? emptyDraft))))
+  // Where an async question's answer goes; none for a question that ended its turn.
+  const note = asked
+    ? t("session.question.notReady")
+    : event.async
+      ? t(turnRunning ? "session.question.asyncRunning" : "session.question.asyncIdle")
+      : null
 
   return (
     <section
       aria-label={title(questions.length)}
       data-question={event.status}
-      className="rounded-lg border border-foreground bg-card px-3 py-3 text-sm text-card-foreground"
+      data-question-async={event.async || undefined}
+      className={cn(
+        "rounded-lg border bg-card px-3 py-3 text-sm text-card-foreground",
+        // The turn goes on: no stronger than the turn's other cards.
+        !event.async && "border-foreground",
+      )}
     >
       {/* Enter in a field sends the answers, as long as Submit could. */}
       <form
@@ -146,7 +174,11 @@ function QuestionForm({
           />
         ))}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {asked && <p className="mr-auto text-xs text-muted-foreground">{t("session.question.notReady")}</p>}
+          {note !== null && (
+            <p data-question-note className="mr-auto text-xs text-muted-foreground text-pretty">
+              {note}
+            </p>
+          )}
           <DisabledReason reason={blocked}>
             <Button
               type="button"

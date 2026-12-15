@@ -96,6 +96,9 @@ func (s *session) denyApproval(t *turn, toolID, command string, input object) er
 
 func (s *session) retryApproval(t *turn, text string) error {
 	prefix := fmt.Sprintf("The user approved this %s call on device %q once: ", approvalTool, s.device)
+	if s.local {
+		prefix = "The user approved this " + approvalTool + " call once: "
+	}
 	display, ok := strings.CutPrefix(text, prefix)
 	if !ok {
 		return nil

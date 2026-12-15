@@ -108,6 +108,31 @@ export function render(dir: string) {
       const identical = prefix(fork, true) === prefix(main, true);
       console.log(`Keepalive request body including metadata: ${identical ? "PASS" : "FAIL"}`);
     }
+    if (name === "codex-agent" || name === "codex-main") {
+      const tools = JSON.stringify(requests[0].body.input?.flatMap((item) => item.tools ?? []));
+      for (const tool of ["request_user_input", "request_user_input_async", "send_message_to_user_async"]) {
+        if (tools.includes(`"name":"${tool}"`) !== (name === "codex-main" || tool === "send_message_to_user_async")) {
+          throw new Error(name + " unexpected tool catalog for " + tool);
+        }
+      }
+      console.log(name + " question and message tools: PASS");
+    }
+    if (name === "codex-ask-steer") {
+      labels = ["first", "steer", "next"];
+      const [first, steered, next] = requests.map(({ body }) => body.input ?? []);
+      const added = JSON.stringify(next.slice(first.length));
+      if (!JSON.stringify(first).includes("<circus_004>") || !JSON.stringify(first).includes("<circus_memory_001>") ||
+          !JSON.stringify(steered).includes("Also acknowledge this steer.") || !added.includes("After the steer.") ||
+          added.includes("<circus_")) throw new Error("Unexpected context after a Codex steer");
+      console.log("Codex steer and next turn preserve context keys: PASS");
+    }
+    if (name === "codex-async") {
+      labels = ["first", "tool result", "answer"];
+      const last = requests[2].body.input?.at(-1);
+      if (last?.role !== "user" || !JSON.stringify(last).includes("<send_user_message_question_reply>") ||
+          !JSON.stringify(requests[1].body.input).includes("accepted")) throw new Error("Missing async round trip");
+      console.log("Codex async question round trip: PASS");
+    }
     if (twoTurns && name.startsWith("claude")) claudePrefix(name, requests);
     if (twoTurns && name.startsWith("codex")) {
       console.log(name);
@@ -117,8 +142,11 @@ export function render(dir: string) {
       if (!match) throw new Error(name + " second turn does not extend the first request");
       const added = JSON.stringify(second.slice(first.length));
       if (name.endsWith("-switch")) {
-        const appended = added.includes("<circus_004>") && !added.includes("<circus_001>");
-        console.log(`Codex switch appends only the changed circus entry: ${appended ? "PASS" : "FAIL"}`);
+        const ask = name === "codex-full-switch";
+        const keys = added.match(/<circus_[^>]+>/g) ?? [];
+        if (JSON.stringify(keys) !== JSON.stringify(ask ? ["<circus_004>"] : []) ||
+            added.includes("In Ask for approval or Auto-review mode") !== ask) throw new Error("Unexpected switch entries: " + keys);
+        console.log("Codex switch appends only new entries: PASS");
       } else {
         // Known: a resumed thread starts with an empty additionalContext store.
         console.log(`Codex resume appends the circus entries again: ${added.includes("<circus_001>") ? "yes" : "no"}`);

@@ -154,9 +154,11 @@ export function toSummary(session: ProtoSession): SessionSummary {
       state: serverState,
       lastTurnOutcome: outcomes[session.lastTurnOutcome] ?? "unspecified",
       pendingApprovalCount: session.pendingApprovalCount,
+      pendingAsyncQuestionCount: session.pendingAsyncQuestionCount,
     }),
     lastActivityAtUnixMs: Number(session.lastActivityAtUnixMs),
     pendingApprovalCount: session.pendingApprovalCount,
+    pendingAsyncQuestionCount: session.pendingAsyncQuestionCount,
     createdAtUnixMs: Number(session.createdAtUnixMs),
     ...(session.workspace ? { workspace: toWorkspace(session.workspace) } : {}),
     // A reason this client doesn't know yet reads as none.

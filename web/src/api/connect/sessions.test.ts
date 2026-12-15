@@ -73,6 +73,7 @@ describe("the Connect session client", () => {
       viewTruncated: false,
       lastActivityAtUnixMs: 2_000,
       pendingApprovalCount: 0,
+      pendingAsyncQuestionCount: 0,
       createdAtUnixMs: 1_000,
       device: "box",
       cwd: "/src",
@@ -435,6 +436,20 @@ describe("the Connect session client", () => {
     expect(created).toMatchObject({ agent: "codex", permissionMode: "full-access", fast: true })
     await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "claude-opus-5-5" })
     expect(configs[1]).toMatchObject({ fast: false, permissionMode: "" })
+  })
+
+  it("keeps a session running when only non-blocking questions are pending", async () => {
+    const running = { ...protoSession, state: Session_State.RUNNING, pendingAsyncQuestionCount: 2 }
+    const client = sessions({
+      listSessions: () => ({ sessions: [running, { ...running, sessionId: "s2", pendingApprovalCount: 1 }] }),
+      getSession: () => ({ ...running, config: { agent: AgentKind.CODEX } }),
+    })
+    const expected = { state: "running", pendingApprovalCount: 0, pendingAsyncQuestionCount: 2 }
+    expect(await client.listSessions({})).toMatchObject([
+      expected,
+      { state: "awaiting_approval", pendingApprovalCount: 1, pendingAsyncQuestionCount: 2 },
+    ])
+    expect(await client.getSession({ sessionId: "s1" })).toMatchObject(expected)
   })
 
   it("follows list pages to the end", async () => {
