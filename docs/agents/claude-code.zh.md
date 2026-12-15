@@ -21,7 +21,7 @@ circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CL
   1. 计费头 `x-anthropic-billing-header: cc_version=…; cc_entrypoint=sdk-ts;`，不带 `cache_control`。
   2. SDK 的身份行。
   3. 主提示，后面接 circus 的追加内容（见下文）。
-- **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是原生自动记忆（快照可写时的 `MEMORY.md`）、git 状态和署名规则，最后是用户原样的第一个 prompt。
+- **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是原生自动记忆（快照可写时的 `MEMORY.md`）、启用时的原生 Git 状态和署名规则，接着是项目指令、远程模式的设备块，最后是用户的原始输入。
 - **`messages[1]`**（role `system`，一条会话中系统消息）：环境（cwd、平台、模型）、延迟工具名、子 agent 类型、skills 列表（约 2.3k tokens）、权限模式说明和日期。
 
 body 里受 circus 影响的其他字段：`model`、`output_config.effort`（circus 没设 effort 时为 `medium`），以及 `safeguards`。`safeguards` 里有权限模式、cwd、`HOME` 和 allow、deny 规则（circus 的 `allowedTools` 在这里以来源 `cliArg` 出现）。
@@ -40,19 +40,19 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 ## circus 追加的内容
 
-worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程模式的固定 `# Device` 规则、项目指令、身份和记忆，各段用空行分隔，跳过缺失的段落。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程模式的固定 `# Device` 规则、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
 每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
 
 Claude Code 根据已挂载的工具组设置 `allowedTools` 和相应的子代理 hook 匹配规则。
 
-circus 只读取会话起始目录的 `CLAUDE.md` 和它的 `@` 导入。本机会话由 worker 直接读取，无需连接设备。远程会话使用 daemon 返回的 `project_context`。两端都要求真实路径位于起始目录内，每个文件只读一次，每条导入链最多 5 个文件，内容合计最多 256 KiB。项目指令段以“Codebase instructions are shown below”开头，按路径标注各文件。
+CLI 记录的第一条用户消息带有[项目指令](../features/project-instructions.zh.md)。本机由 worker 直接读取，远程由 daemon 通过 `project_context` 返回。两端都从 Git 顶层逐级读到起始目录，每一级先读 `CLAUDE.md`，再读 `.claude/CLAUDE.md`。恢复会话和保活分叉时，CLI 原样重放记录里的文字。保存的系统提示不含项目文件内容。
 
-在[远程模式](../features/remote-mode.zh.md)下，worker 会在输入前加上设备提醒，直到在主对话记录中看到带提醒的用户消息或钩子附件。CLI 恢复时原样重放设备环境、时区和 Git 快照。自动压缩、`/compact` 或 `/clear` 后，内联设置 `settings.hooks.SessionStart` 中匹配 `compact|clear` 的命令立即提供当前租约的设备块。命令读取 worker 原子替换的私有文件。原生环境和日期消息仍描述 worker。
+在[远程模式](../features/remote-mode.zh.md)下，设备提醒紧跟在项目指令块之后。恢复租约时，worker 先探测 Git 仓库，再在后台获取完整状态，供钩子和子代理使用。主对话仍重放最初记录的快照。原生环境和日期消息仍描述 worker。
 
-CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是另一套更小的上下文：项目指令，远程模式下还在其前面依次加上固定规则和当前租约的设备提醒。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
+两种模式都注册了匹配 `compact|clear` 的 `SessionStart` 钩子，在自动压缩、`/compact` 或 `/clear` 后重新读取项目指令。命令钩子读取由 worker 原子替换的私有文件。SDK 回调把长指令拆成每段最多 10,000 个 UTF-16 码元，让 CLI 保留全文。`/clear` 之后，主 CLI 和保活分叉都只重放清空以来的对话和钩子输出。worker 会在同步回来的对话记录里查找用户消息中的提醒块或钩子附件。未确认送达时，下一条输入会重试。
 
-worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存。即使文件有变化，CLI 重启、同一 worker 上的后续租约和保活分叉都会复用这段文字。若没有保存的前缀，本地启动时会重新读取文件。远程租约恢复时探测仓库，在后台获取完整 Git 状态，有已保存的前缀时会忽略新返回的文件内容。
+CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是更少的上下文。它们拿到的是启动、压缩或清空时最近一次读取的项目指令，远程模式下还在其前面依次加上固定规则和当前租约的设备提醒。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
 
 记忆可写时，worker 设置 `autoMemoryEnabled: true` 和 `autoMemoryDirectory`，由 Claude Code 加载原生自动记忆。circus 只在末尾追加收集器提示。记忆只读或没有目录时，worker 关闭原生自动记忆，不设置目录。
 
@@ -76,13 +76,13 @@ worker 按 Claude 会话 ID 保存渲染后的项目指令，空段也会保存�
 | 工具列表 | CLI 预设 | 预设探测得到的固定列表 | 同主 CLI |
 | 工作目录 | 项目目录 | 按会话固定的私有目录（`acquireRemoteDirectory`） | 同主 CLI |
 | 设备信息 | 原生 | 首条写入记录的输入，压缩或清空时由钩子提供 | 重放对话记录 |
-| 项目指令 | worker 读取 | daemon 读取 | 优先复用已保存的追加内容 |
+| 项目指令 | worker 读取，放入首条消息或由钩子补回 | daemon 读取，放入首条消息或由钩子补回 | 重放对话记录 |
 | `HOME` | 不变 | 不变 | 不变 |
-| `CLAUDE_CONFIG_DIR` | `<data>/claude-config` | 新启动用共享目录，恢复用 SDK 暂存目录 | 同本机 |
+| `CLAUDE_CONFIG_DIR` | 新启动用共享目录，恢复用 SDK 暂存目录 | 同本机 | `<data>/claude-config` |
 
-worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录内容只由 Claude Code 写入。恢复时，worker 将该目录中非符号链接的条目链接到 SDK 的临时转录目录。找到暂存的转录文件时，本机主 CLI 和保活分叉使用固定配置路径。远程主 CLI 恢复时保留 SDK 暂存目录，以便 `/clear` 切换 CLI 会话 UUID 后继续镜像新 JSONL。请求中的 `rule_roots.userSettings` 元数据随之变化，提示前缀不变。模型探测使用固定路径，远程预设探测使用一次性目录。Git 和 SSH 仍可使用用户的主目录。
+worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录内容只由 Claude Code 写入。恢复时，worker 将该目录中非符号链接的条目链接到 SDK 的临时转录目录。找到暂存的转录文件时，保活分叉使用固定配置路径。两种模式的主 CLI 恢复时都保留 SDK 暂存目录，以便 `/clear` 切换 CLI 会话 UUID 后继续镜像新 JSONL。请求中的 `rule_roots.userSettings` 元数据随之变化，提示前缀不变。模型探测使用固定路径，远程预设探测使用一次性目录。Git 和 SSH 仍可使用用户的主目录。
 
-两种模式都不加载用户或项目的设置、钩子、技能、插件、`~/.claude.json`、项目的 `.mcp.json` 和祖先目录的指令。只有程序注册的 MCP 服务器可用。机器的托管设置仍然生效。只有远程模式禁用 Git 指令。保活分叉省略 worker 钩子，继承主 CLI 的严格 MCP 配置。移除 `disableAllHooks` 后，归一化请求没有变化。
+两种模式都不加载用户或项目的设置、钩子、技能、插件、`~/.claude.json`、项目的 `.mcp.json` 和项目根目录以上的指令。只有程序注册的 MCP 服务器可用。机器的托管设置仍然生效。只有远程模式禁用 Git 指令。保活分叉省略 worker 钩子，继承主 CLI 的严格 MCP 配置。移除 `disableAllHooks` 后，归一化请求没有变化。
 
 ### 已知限制
 

@@ -12,7 +12,7 @@
 
 ### 固定规则
 
-worker 把这条规则追加到系统提示中，位于 Library 和项目指令之间；哪一段不存在就跳过哪一段：
+worker 把这条规则追加到系统提示中，放在 Library 之后、身份说明之前。缺失的段落会跳过。
 
 ```text
 # Device
@@ -21,7 +21,7 @@ Every file and shell tool call runs on the user's device, not on the computer ru
 
 ### 设备块
 
-CLI 记录的第一条用户消息在输入之前带一个独立的文本块。Web 显示的是用户的原始输入。下面的例子是一个干净的关联 worktree，所以包含两行 worktree 说明：
+CLI 记录的第一条用户消息依次包含[项目指令](project-instructions.zh.md)、设备块和用户输入。没有项目指令时，设备块直接放在输入前。Web 显示的是用户的原始输入。下面的例子是一个干净的关联 worktree，所以包含两行 worktree 说明：
 
 ```text
 <system-reminder>
@@ -87,14 +87,14 @@ daemon 在会话的起始目录采集这份快照：
 
 ### 压缩与 `/clear`
 
-自动压缩、`/compact` 和 `/clear` 会开启不含设备块的新上下文。为了把它补回来，远程主 CLI 对 `compact` 和 `clear` 运行一个命令式 `SessionStart` 钩子，从私有 JSON 文件读取当前租约的提醒。Claude Code 把它放进边界之后的第一条 system 角色消息，前缀为 `SessionStart hook additional context:`，提醒标签会被转义。
+自动压缩、`/compact` 和 `/clear` 会开启不含设备块的新上下文。主 CLI 通过 `SessionStart` 钩子先补回项目指令，再单独提供设备块。worker 重新读取项目文件，超过 2.5 秒就沿用上一次的快照。命令钩子从私有 JSON 文件读取设备块。Claude Code 把合并后的内容放进边界之后的第一条 system 角色消息，前缀为 `SessionStart hook additional context:`，提醒标签会被转义。
 
 - 在轮次中连续调用工具时，或下一条输入已经排队时，同样生效。
 - 之前的消息保持不变。
 
 worker 会确认设备块确实到了：它在当前上下文中查找镜像下来的、带设备块的用户消息，或 `hook_additional_context` 附件。钩子没有提供设备块时，worker 在下一条输入时重试。正常恢复和保活分叉会重放已记录的附件。
 
-`/clear` 之后，CLI 用新的 UUID 写入。远程恢复时保留 SDK 的暂存目录，让镜像跟上新的 JSONL。控制面沿用原来的会话键。
+`/clear` 之后，CLI 用新的 UUID 写入。远程恢复时保留 SDK 的暂存目录，让镜像跟上新的 JSONL。控制面沿用原来的会话键。恢复时，主 CLI 和保活分叉只加载最近一次清空以来的对话，保留清空时的钩子附件，避免旧的 `last-prompt` 把会话带回清空前的对话。
 
 ### worker 自己的环境
 
@@ -104,8 +104,8 @@ worker 会确认设备块确实到了：它在当前上下文中查找镜像下�
 
 ## CLI 子代理
 
-每个 CLI 子代理都开始一段新对话，其中没有主对话的设备块。`SubagentStart` 钩子依次补上固定规则、当前租约的设备块和项目指令。
+每个 CLI 子代理都开始一段新对话，其中没有主对话的设备块。`SubagentStart` 钩子依次补上固定规则、当前租约的设备块和最近一次加载或刷新的项目指令。
 
-恢复租约时，启动阶段先探测仓库，再在后台采集完整状态。完整状态就绪之前，边界钩子用的是探测结果，不含 `# gitStatus`。子代理最多等三秒完整状态，之后用同样的降级结果。
+恢复租约时，启动阶段先探测仓库，再在后台采集完整状态。完整状态返回后，worker 会以原子方式替换私有文件。在此之前，边界钩子用的是探测结果，不含 `# gitStatus`。子代理最多等三秒完整状态，之后用同样的降级结果。
 
 Claude Code 会转义钩子输出里的提醒标签，并带上它自己的 worker 环境和日期。见 [Claude Code](../agents/claude-code.zh.md#circus-追加的内容)。

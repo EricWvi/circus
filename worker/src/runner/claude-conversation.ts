@@ -1,8 +1,8 @@
 import { lstatSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Settings, SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { deviceHeader } from "../prompts/device.js";
-import type { TranscriptStore } from "./store.js";
+import type { HookCallback, Settings, SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import { deviceHeader, maxInstructionBytes, projectHeader, projectReminder } from "../prompts/device.js";
+import { cleared, type TranscriptStore } from "./store.js";
 
 // The fresh CLI checks its own JSONL even when sessionStore is enabled.
 // Match Claude Code's project key, including its long-path hash.
@@ -22,32 +22,82 @@ export function removeStaleTranscript(config: string, cwd: string, id: string): 
   rmSync(join(dir, id + ".jsonl"), { force: true });
 }
 
-// Keep device text out of the command and publish complete JSON atomically.
-// Each lease owns a separate directory, including during worker handover.
-export function writeBoundaryContext(dir: string, reminder: string): void {
-  const file = join(dir, "device.json");
-  const payload = JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: reminder } });
+// Claude Code checks each additionalContext with String.length before
+// combining the results with newlines. Longer answers become previews.
+const hookLimit = 10_000;
+const minPart = 9_000;
+
+export function hookParts(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  while (text.length - start > hookLimit) {
+    let end = start + hookLimit;
+    const newline = text.lastIndexOf("\n", Math.min(end, text.length - 2));
+    if (newline >= start + minPart) {
+      parts.push(text.slice(start, newline));
+      start = newline + 1;
+    } else {
+      // The CLI inserts a newline even in a single very long line.
+      if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+      parts.push(text.slice(start, end));
+      start = end;
+    }
+  }
+  if (start < text.length) parts.push(text.slice(start));
+  return parts;
+}
+
+// UTF-8 byte length bounds UTF-16 length. Include the reminder tags and
+// allow separate outputs for the device rule and a two-part snapshot.
+const wrapperLength = projectReminder("x").length - 1;
+const count = Math.ceil((maxInstructionBytes + wrapperLength) / minPart) + 3;
+
+export function contextHooks(event: "SessionStart" | "SubagentStart", read: () => Promise<string[]>): HookCallback[] {
+  // The SDK dispatches the registered callbacks in order, concurrently.
+  // Share exactly one snapshot per event, including simultaneous agents.
+  const batches = new Map<string, Promise<string[]>>();
+  return Array.from({ length: count }, (_, index) => async (input) => {
+    const key = input.hook_event_name === "SubagentStart" ? input.agent_id : input.session_id;
+    if (!index) batches.set(key, read());
+    const batch = batches.get(key);
+    if (index === count - 1) batches.delete(key);
+    const text = (await batch)?.[index];
+    return text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : {};
+  });
+}
+
+// The command has a separate output for the device. Locally it supplies
+// short instructions itself. Longer text travels through the SDK callbacks.
+export function writeBoundaryContext(dir: string, project: string, device?: string): void {
+  const file = join(dir, "context.json");
+  const text = device ?? project;
+  const additionalContext = text.length <= hookLimit ? text : "";
+  const payload = JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } });
   writeFileSync(file + ".tmp", payload, { mode: 0o600, flag: "wx" });
   renameSync(file + ".tmp", file);
 }
 
 export function boundaryHook(dir: string): Settings["hooks"] {
-  const file = join(dir, "device.json");
-  const command = "/bin/cat '" + file.replaceAll("'", "'\\''") + "'";
+  rmSync(join(dir, "ready"), { force: true });
+  const command = "cd '" + dir.replaceAll("'", "'\\''") + "' || exit 1; " +
+    "i=0; while [ ! -f ready ] && [ $i -lt 60 ]; do /bin/sleep 0.05; i=$((i+1)); done; /bin/rm -f ready; /bin/cat context.json";
   return { SessionStart: [{ matcher: "compact|clear", hooks: [{ type: "command", command }] }] };
 }
 
+export function publishBoundary(dir: string, project: string, device?: string): string[] {
+  writeBoundaryContext(dir, project, device);
+  writeFileSync(join(dir, "ready"), "", { mode: 0o600 });
+  const parts = device || project.length > hookLimit ? hookParts(project) : [];
+  if (device && device.length > hookLimit) parts.push(...hookParts(device));
+  return parts;
+}
+
 function isReminder(text: unknown): boolean {
-  return typeof text === "string" && text.startsWith(deviceHeader) && text.endsWith("</system-reminder>");
+  return typeof text === "string" && (text.startsWith(deviceHeader) || text.startsWith(projectHeader)) && text.endsWith("</system-reminder>");
 }
 
-function cleared(entry: SessionStoreEntry): boolean {
-  return entry.type === "system" && entry.subtype === "local_command" &&
-    (entry.commandRun as { command?: string } | undefined)?.command === "clear";
-}
-
-/** One remote CLI generation. Only a mirrored user block or hook attachment consumes the reminder. */
-export class RemoteConversation implements SessionStore {
+/** One CLI generation. Only a mirrored user block or hook attachment consumes the reminder. */
+export class ClaudeConversation implements SessionStore {
   #pending = true;
   #inFlight?: string;
   #clearRequested = false;
@@ -56,7 +106,7 @@ export class RemoteConversation implements SessionStore {
   #alias?: string;
   #loaded?: SessionStoreEntry[];
 
-  constructor(private readonly store: TranscriptStore) {}
+  constructor(private readonly store: TranscriptStore, private readonly remote: boolean) {}
 
   /** Inspect the exact history the SDK will stage, without loading it twice. */
   async prepare(): Promise<boolean> {
@@ -94,8 +144,11 @@ export class RemoteConversation implements SessionStore {
         this.#clearHook = false;
       }
       const content = entry.type === "user" && (entry.message as { content?: unknown } | undefined)?.content;
-      if ((hook?.type === "hook_additional_context" && hook.hookEvent === "SessionStart" &&
-           Array.isArray(hook.content) && hook.content.some(isReminder)) ||
+      // Only a main-line response in this context freezes an empty local
+      // snapshot. A boundary resets this evidence, including on replay.
+      if ((!this.remote && entry.type === "assistant") ||
+          (hook?.type === "hook_additional_context" && hook.hookEvent === "SessionStart" &&
+           Array.isArray(hook.content) && (hook.content.some(isReminder) || isReminder(hook.content.join("\n")))) ||
           (Array.isArray(content) && content.some((b) => b?.type === "text" && isReminder(b.text)))) {
         this.#awaitingHook = false;
         this.#pending = false;
@@ -105,10 +158,14 @@ export class RemoteConversation implements SessionStore {
   }
 
   offer(id: string, text: string): boolean {
-    if (/^\/clear(?:\s|$)/.test(text.trim())) this.#clearRequested = true;
+    if (/^\/clear(?:\s|$)/.test(text.trim())) {
+      this.#clearRequested = true;
+      this.#awaitingHook = true;
+      return false;
+    }
     if (!this.#pending || this.#inFlight || this.#awaitingHook) return false;
     // Local commands may consume no model input, even in a batch.
-    if (!text.startsWith("/") || /^\/(clear|compact)(?:\s|$)/.test(text)) this.#inFlight = id;
+    if (!text.startsWith("/") || /^\/compact(?:\s|$)/.test(text)) this.#inFlight = id;
     return true;
   }
 

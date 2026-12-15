@@ -31,7 +31,7 @@ import { mountClaudeTools } from "../library/claude.js";
 import { LibraryTools } from "../library/index.js";
 import { uploadSubject } from "../library/upload-approval.js";
 import type { Logger } from "../log.js";
-import { acquireRemoteDirectory, type CliProcessesPort } from "../process.js";
+import { acquireRemoteDirectory, ensureStateDirectory, stateDirectory, type CliProcessesPort } from "../process.js";
 import {
   DISALLOWED_TOOLS, PublishedToolUses, QUESTION_INPUT_BYTES, QUESTION_TOOL, ToolUses, approvalReason, approvalSubject, clipUtf8, denials,
   questionDisplay, toolUsesOf, type ApprovalSubject,
@@ -54,8 +54,8 @@ import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { memoryReadOnly } from "../prompts/index.js";
 import { collectProjectInstructions } from "../prompts/project-instructions.js";
-import { devicePrompt, deviceReminder, projectInstructions } from "../prompts/device.js";
-import { boundaryHook, RemoteConversation, removeStaleTranscript, writeBoundaryContext } from "./remote-conversation.js";
+import { devicePrompt, deviceReminder, projectInstructions, projectReminder } from "../prompts/device.js";
+import { boundaryHook, ClaudeConversation, contextHooks, hookParts, publishBoundary, removeStaleTranscript, writeBoundaryContext } from "./claude-conversation.js";
 import { SessionInputs, inputView } from "./inputs.js";
 import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
@@ -163,7 +163,7 @@ interface Turn extends ReportedTurn {
 }
 
 interface Generation {
-  conversation?: RemoteConversation;
+  conversation: ClaudeConversation;
   libraryAbort: AbortController;
   library: LibraryTools;
   device?: ReturnType<RemoteDevice["mount"]>;
@@ -265,10 +265,10 @@ export class SessionRunner {
   #cwd: string;
   #localCwd?: string;
   #startCwd: string;
-  #remoteDirectory?: ReturnType<typeof acquireRemoteDirectory>;
+  #privateDirectory?: ReturnType<typeof acquireRemoteDirectory>;
   #deviceReminder?: string;
   #fullReminder?: Promise<string>;
-  #remoteInstructions?: string;
+  #instructions = "";
   #remoteMemory?: { path: string; index: string };
   #deviceTools?: RemoteDevice;
   #remoteTasks?: RemoteTasks;
@@ -370,7 +370,7 @@ export class SessionRunner {
       begin: (initial) => this.#begin(initial),
       close: (how) => this.#close(how),
       cleanup: () => {
-        this.#remoteDirectory?.release();
+        this.#privateDirectory?.release();
       },
       onLost: () => { void this.#cancelKeepalives(true); },
       nudge: (reasons, inputs) => this.#onNudge(reasons, inputs),
@@ -460,7 +460,7 @@ export class SessionRunner {
         return { outcome: KeepaliveOutcome.PREFIX_CHANGED, message: "The memory configuration changed." };
       }
       if (remote && !remembered?.options.toolAliases) throw new Error("No remote CLI launch is available to reproduce the prefix.");
-      const launch = remembered?.options ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE), await this.#localInstructions());
+      const launch = remembered?.options ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
       if (!launch.cwd || !launch.pathToClaudeCodeExecutable || !this.#hasTranscript) {
         throw new Error("session has no launch options or transcript");
       }
@@ -468,8 +468,8 @@ export class SessionRunner {
       const index = !remembered && readOnly && path ? await this.#localMemoryIndex(path) : remembered?.memoryIndex ?? "";
       if (remote) {
         Object.assign(env, remoteEnvironment);
-        if (this.#keepaliveOnly && !this.#remoteDirectory) {
-          this.#remoteDirectory = acquireRemoteDirectory(this.deps.remote!.root, this.sessionId);
+        if (this.#keepaliveOnly && !this.#privateDirectory) {
+          this.#privateDirectory = acquireRemoteDirectory(this.deps.remote!.root, this.sessionId);
         }
       }
       const agentLink: AgentLink | undefined = this.#core.mountsCollaboration
@@ -724,27 +724,26 @@ export class SessionRunner {
     } else {
       const remote = this.deps.remote;
       if (!remote) throw new Error("Device tools are unavailable.");
-      this.#remoteDirectory ??= acquireRemoteDirectory(remote.root, this.sessionId);
+      this.#privateDirectory ??= acquireRemoteDirectory(remote.root, this.sessionId);
       const device = this.#remoteDevice(state);
       const saved = this.#savedMemoryIndex(this.#memoryPath);
-      // Refresh the device environment while retaining the saved project text and read-only index.
+      // Only the read-only index belongs to the saved prefix.
       const context = await this.#loadDeviceContext(device, saved === undefined ? this.#memoryPath : "", this.#core.signal, this.#hasTranscript ? "probe" : "launch");
       if (!context || this.#core.ending) return;
       this.#deviceReminder = deviceReminder(this.#startCwd, context);
-      const dir = this.#remoteDirectory.ownerDir;
       const fallback = this.#deviceReminder;
-      writeBoundaryContext(dir, fallback);
       // The CLI can compact mid-turn without notifying us first. Publish
       // the probe immediately, then fill in Git without delaying resume.
       this.#fullReminder = this.#hasTranscript && context.git?.statusUnavailable
         ? loadDeviceContext(device, "", this.#core.signal, "launch").then((full) => {
           if (!full.git || this.#core.ending) return fallback;
           const reminder = deviceReminder(this.#startCwd, full);
-          writeBoundaryContext(dir, reminder);
+          this.#deviceReminder = reminder;
+          writeBoundaryContext(this.#privateDirectory!.ownerDir, projectReminder(this.#instructions), reminder);
           return reminder;
         }).catch(() => fallback)
         : Promise.resolve(fallback);
-      this.#remoteInstructions = this.#lastLaunch?.projectInstructions ?? projectInstructions(context.files);
+      this.#instructions = projectInstructions(context.files);
       this.#remoteMemory = { path: this.#memoryPath, index: saved ?? this.#memoryIndex(context) };
       this.#deviceTools = device;
       this.#remoteTasks = new RemoteTasks(device, remote.link, this.#claudeSessionId, this.#publisher, this.#log,
@@ -821,6 +820,10 @@ export class SessionRunner {
     return memoryIndexText(context.memoryIndex, (reason) => {
       this.#log.warn("invalid remote memory index", { session_id: this.sessionId, reason });
     });
+  }
+
+  #reminders(device = this.#deviceReminder): string[] {
+    return [projectReminder(this.#instructions), device ?? ""].filter(Boolean);
   }
 
   async #currentReminder(): Promise<string> {
@@ -962,7 +965,12 @@ export class SessionRunner {
     const tools = this.#deviceTools ? await this.deps.remote!.tools(executable) : undefined;
     if (!this.#mayStart()) return undefined;
     const plan = launchPlan(reply, this.deps.env ?? process.env);
-    const instructions = this.#lastLaunch?.projectInstructions ?? this.#remoteInstructions ?? await this.#localInstructions();
+    if (!this.#privateDirectory) {
+      const root = this.deps.remote?.root ?? stateDirectory();
+      ensureStateDirectory(root);
+      this.#privateDirectory = acquireRemoteDirectory(root, this.sessionId);
+      this.#instructions = await this.#localInstructions();
+    }
     let index = this.#savedMemoryIndex(reply.memoryPath);
     if (this.#deviceTools) {
       Object.assign(plan.env, remoteEnvironment);
@@ -1042,45 +1050,66 @@ export class SessionRunner {
         ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
-    const conversation = device ? new RemoteConversation(this.#store) : undefined;
-    if (conversation && this.#hasTranscript) {
+    const conversation = new ClaudeConversation(this.#store, !!device);
+    if (this.#hasTranscript) {
       this.#hasTranscript = await conversation.prepare();
       if (!this.#mayStart()) return undefined;
     }
     // CLI subagents report to this CLI, not to a main session, so they get
     // no circus identity: only the device context and project instructions.
-    const subagentContext = async () => device
-      ? [devicePrompt, await this.#currentReminder(), instructions].filter(Boolean).join("\n\n") : instructions;
-    const launch = this.#launchOptions(executable, instructions, tools);
+    const subagentContext = async () => [
+      ...(device ? [devicePrompt + "\n", ...hookParts(await this.#currentReminder())] : []),
+      ...hookParts(device && this.#instructions ? "\n" + this.#instructions : this.#instructions),
+    ];
+    const launch = this.#launchOptions(executable, tools);
     // Only the live main CLI runs the boundary hook. Saved launch options
     // for keepalive forks must not retain the lease's private file.
     const main = withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device });
-    if (conversation) main.settings = { ...main.settings, hooks: boundaryHook(this.#remoteDirectory!.ownerDir) };
+    const dir = this.#privateDirectory.ownerDir;
+    writeBoundaryContext(dir, projectReminder(this.#instructions), this.#deviceReminder);
+    const refresh = async () => {
+      const timeout = new AbortController();
+      const signal = AbortSignal.any([this.#core.signal, timeout.signal]);
+      try {
+        const instructions = await withTimeout(this.#deviceTools
+          ? loadDeviceContext(this.#deviceTools, "", signal, "probe").then((context) => projectInstructions(context.files))
+          : this.#localInstructions(), 2_500);
+        if (!signal.aborted) this.#instructions = instructions;
+      } catch {
+        // Stop any project_context retries and keep the last complete snapshot.
+        timeout.abort();
+      }
+      if (this.#core.ending) return [];
+      return publishBoundary(dir, projectReminder(this.#instructions), this.#deviceReminder);
+    };
+    main.settings = { ...main.settings, hooks: boundaryHook(dir) };
     const options: Options = {
       ...main,
       mcpServers: { circus: mountClaudeTools(library.definitions), ...(device ? { device: device.server } : {}) },
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
-      sessionStore: conversation ?? this.#store,
+      sessionStore: conversation,
       sessionStoreFlush: "eager",
-      hooks: { ...(device || instructions ? { SubagentStart: [{ hooks: [async () => ({
-        hookSpecificOutput: { hookEventName: "SubagentStart" as const, additionalContext: await subagentContext() },
-      })] }] } : {}), PreToolUse: [
-        { hooks: [hook], onFailure: "block" },
-        ...(this.#core.mountsIssueTools ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-        ...(this.#core.mountsAgentTools ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-        ...(this.#core.mountsCollaboration ? [{ matcher: readOnlyCollaborationMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-        { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
-      ] },
+      hooks: {
+        SessionStart: [{ matcher: "compact|clear", hooks: contextHooks("SessionStart", refresh) }],
+        SubagentStart: [{ hooks: contextHooks("SubagentStart", subagentContext) }],
+        PreToolUse: [
+          { hooks: [hook], onFailure: "block" },
+          ...(this.#core.mountsIssueTools ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+          ...(this.#core.mountsAgentTools ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+          ...(this.#core.mountsCollaboration ? [{ matcher: readOnlyCollaborationMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+          { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
+        ],
+      },
       // With canUseTool, a call the permission mode asks about reaches the
       // worker instead of being denied, and AskUserQuestion is available.
       canUseTool,
-      spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId, plan.env, !!conversation),
+      spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId, plan.env, true),
       env: plan.env,
     };
-    if (conversation && options.sessionId) removeStaleTranscript(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, options.sessionId);
+    if (options.sessionId) removeStaleTranscript(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, options.sessionId);
     const query = this.deps.query({ prompt, options });
-    this.#lastLaunch = { options: launch, projectInstructions: instructions, memoryPath: reply.memoryPath, memoryIndex: index, memoryReadOnly: this.#memoryReadOnly };
+    this.#lastLaunch = { options: launch, memoryPath: reply.memoryPath, memoryIndex: index, memoryReadOnly: this.#memoryReadOnly };
     this.deps.keepalives?.rememberLaunch(this.#claudeSessionId, this.#lastLaunch);
     this.#cache.launch(plan.providerId, plan.env.CLAUDE_CODE_PROMPT_CACHE_TTL, options.resume !== undefined);
     const poller = new TaskOutputPoller(
@@ -1094,8 +1123,6 @@ export class SessionRunner {
       providerId: reply.providerId, providerUpdatedAtUnixMs: reply.providerUpdatedAtUnixMs,
     };
     this.#gen = gen;
-    // Remote sessions become resumable when the CLI actually mirrors history.
-    if (!conversation) this.#hasTranscript = true;
     gen.done = this.#consume(gen);
     this.#reportModels(gen);
     return gen;
@@ -1105,15 +1132,15 @@ export class SessionRunner {
     return this.#deviceTools?.cwd ?? this.#localCwd ?? this.#cwd;
   }
 
-  #launchOptions(executable: string | undefined, instructions: string, tools?: string[]): LaunchOptions {
+  #launchOptions(executable: string | undefined, tools?: string[]): LaunchOptions {
     const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
     const effort = this.#config?.effort ?? "";
     return {
-      cwd: this.#remoteDirectory?.cwd ?? (this.#cwd || undefined),
+      cwd: this.#deviceTools ? this.#privateDirectory!.cwd : this.#cwd || undefined,
       settingSources: [], strictMcpConfig: true,
       systemPrompt: claudeSystemPrompt({
         agent: this.#core.isAgent, orchestrator: this.#core.orchestrator, issues: this.#core.issues,
-        device: this.#deviceReminder ? devicePrompt : undefined, projectInstructions: instructions, identity: this.#identity,
+        device: this.#deviceReminder ? devicePrompt : undefined, identity: this.#identity,
         ledger: { path: this.#ledgerPath, readOnly: this.#snapshotsReadOnly },
       }),
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases } : {}),
@@ -1311,7 +1338,7 @@ export class SessionRunner {
     if (key === "command_lifecycle") {
       const uuid = (message.command_uuid ?? message.uuid) as string | undefined;
       if (uuid) gen.modelEchoes.delete(uuid);
-      if (message.state === "cancelled" && uuid) gen.conversation?.settled(uuid);
+      if (message.state === "cancelled" && uuid) gen.conversation.settled(uuid);
       if (uuid && this.#inputs.has(uuid) && (message.state === "queued" || message.state === "started")) this.#announced.add(uuid);
       // A cancelled input runs no turn: it no longer holds off the bound,
       // which starts again for recorded notes still waiting.
@@ -1340,7 +1367,7 @@ export class SessionRunner {
       await this.#publishView(event.kind, event.json, event.ephemeral);
     }
     if (isResult(key)) {
-      gen.conversation?.settled();
+      gen.conversation.settled();
       gen.contextMessages.clear();
       void this.#refreshContext(gen);
       await this.#endTurn(message);
@@ -2045,7 +2072,7 @@ export class SessionRunner {
           if (this.#core.ending || gen.closing) return;
         }
         const silent = input.kind === InputKind.NOTE && i < inputs.length - 1;
-        const reminder = !silent && gen.conversation?.offer(input.inputId, input.text) ? await this.#currentReminder() : undefined;
+        const reminder = !silent && gen.conversation.offer(input.inputId, input.text) ? this.#reminders(this.#deviceTools ? await this.#currentReminder() : undefined) : undefined;
         if (this.#core.ending || gen.closing) return;
         this.#push(gen, input, silent, silent && now.slice(i + 1).some(Boolean), reminder);
         if (input.kind === InputKind.USER && input.text.startsWith("/")) {
@@ -2161,7 +2188,7 @@ export class SessionRunner {
     this.#publisher.add(Kind.ERROR, errorPayload(message));
   }
 
-  #push(gen: Generation, input: SessionReply_Inputs_Input, silent: boolean, nowAfter: boolean, reminder?: string): void {
+  #push(gen: Generation, input: SessionReply_Inputs_Input, silent: boolean, nowAfter: boolean, reminder?: string[]): void {
     const timestamp = new Date().toISOString();
     const notes = this.#notes.splice(0);
     const events = noteEvents(this.#claudeSessionId, notes, timestamp);
@@ -2169,7 +2196,7 @@ export class SessionRunner {
     events.push(event);
     // Only the SDK transcript gets the snapshot. The view above keeps the original input.
     const prefix = this.#noteContent(notes);
-    if (reminder) prefix.unshift({ type: "text", text: reminder });
+    if (reminder) prefix.unshift(...reminder.map((text) => ({ type: "text" as const, text })));
     const content = prefix.length ? [...prefix, { type: "text" as const, text: input.text }] : input.text;
     const now = input.priority === InputPriority.NOW || nowAfter;
     const message: SDKUserMessage = {

@@ -386,3 +386,43 @@ describe("TranscriptStore bounds", () => {
     expect((await store.load(key()))!.map((e) => e.n)).toEqual(entries.map((e) => e.n));
   });
 });
+
+test("clear keeps its hook root and hides stale last-prompt entries even before the next turn", async () => {
+  const { store, seen } = setup();
+  const old = [entry({ parentUuid: "missing" }), plain({ type: "last-prompt", lastPrompt: "stale" })];
+  const root = entry({ type: "attachment", parentUuid: null, attachment: { type: "hook_success", hookName: "SessionStart:clear" } });
+  const context = entry({ type: "attachment", parentUuid: root.uuid, attachment: { type: "hook_additional_context", content: ["new"] } });
+  const clear = entry({ type: "system", subtype: "local_command", commandRun: { command: "clear" }, parentUuid: context.uuid });
+  await store.append(key(), [...old, root]);
+  await store.append(key(), [context, clear]);
+  expect(await store.load(key())).toEqual([root, context, clear]);
+  expect(seen.gaps).toEqual([]);
+  const turn = [entry({ parentUuid: clear.uuid }), entry({ type: "assistant" })];
+  await store.append(key(), turn);
+  expect(await store.load(key())).toEqual([root, context, clear, ...turn]);
+  await store.append(key("child"), [...old, root, context, clear]);
+  expect(await store.load(key("child"))).toEqual([...old, root, context, clear]);
+});
+
+test.each(["fresh", "clear", "compact"])("an empty local %s context freezes only after a main-line turn", async (source) => {
+  const { store } = setup();
+  const { ClaudeConversation } = await import("../src/runner/claude-conversation.js");
+  const conversation = new ClaudeConversation(store, false);
+  expect(conversation.offer("first", "/clear")).toBe(false);
+  expect(conversation.offer("queued", "next")).toBe(false);
+  conversation.settled();
+  expect(conversation.offer("fallback", "next")).toBe(true);
+  if (source !== "fresh") {
+    await store.append(key(), [entry({ type: "assistant" }), source === "clear"
+      ? entry({ type: "system", parentUuid: null, subtype: "local_command", commandRun: { command: "clear" } })
+      : entry({ type: "system", subtype: "compact_boundary" })]);
+  }
+  await store.append(key(), [entry({ type: "assistant", isSidechain: true })]);
+  const before = new ClaudeConversation(store, false);
+  await before.prepare();
+  expect(before.offer("retry", "hello")).toBe(true);
+  await store.append(key(), [entry(), entry({ type: "assistant" })]);
+  const resumed = new ClaudeConversation(store, false);
+  expect(await resumed.prepare()).toBe(true);
+  expect(resumed.offer("later", "hello")).toBe(false);
+});

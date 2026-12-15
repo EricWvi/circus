@@ -568,7 +568,7 @@ test("a local read-only keepalive reuses the main launch index after MEMORY.md c
     const main = h.replay.instances[0].options;
     expect(main.systemPrompt).toMatchObject({ append: expect.stringContaining("Saved index") });
     expect(main.systemPrompt).toMatchObject({ append: expect.not.stringContaining("Beyond the limit") });
-    expect(main.settings).toEqual({ autoMemoryEnabled: false });
+    expect(main.settings).toEqual({ autoMemoryEnabled: false, hooks: expect.any(Object) });
     expect(main.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
     h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
     await waitFor(() => h.pool.held === 0, "main CLI released");
@@ -621,9 +621,12 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     return client;
   };
   try {
+    // Start a fresh conversation so the first real input carries the project files.
+    h.link.lease.hasTranscript = false;
     h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "real turn" });
     await h.offer(false);
     await waitFor(() => h.link.reports.length >= 2, "the main turn ended");
+    h.link.lease.hasTranscript = true;
     const main = h.replay.instances[0].options;
     const listing = remote ? await (await connect(main)).listTools() : undefined;
     const circusListing = await (await connect(main, "circus")).listTools();
@@ -640,9 +643,9 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     expect(prefix(fork)).toEqual(prefix(main));
     expect(main.settings).toEqual({
       fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath,
-      ...(remote ? { hooks: { SessionStart: [
-        { matcher: "compact|clear", hooks: [{ type: "command", command: expect.stringMatching(/^\/bin\/cat .*device\.json'$/) }] },
-      ] } } : {}),
+      hooks: { SessionStart: [
+        { matcher: "compact|clear", hooks: [{ type: "command", command: expect.stringMatching(/\/bin\/cat context\.json$/) }] },
+      ] },
     });
     expect(fork.settings).toEqual({
       fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath,
@@ -650,9 +653,9 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     });
     expect(fork.strictMcpConfig).toBe(true);
     expect(main.strictMcpConfig).toBe(true);
-    expect(fork.systemPrompt).toMatchObject({
-      append: expect.stringContaining(remote ? "Run checks from the device." : "Original local instructions"),
-    });
+    const original = remote ? "Run checks from the device." : "Original local instructions";
+    expect(JSON.stringify(h.replay.instances[0].pushed[0])).toContain(original);
+    expect(JSON.stringify(fork.systemPrompt)).not.toContain(original);
     expect(Object.keys(fork.mcpServers!)).toEqual(remote ? ["circus", "device"] : ["circus"]);
     const { TMPDIR: _tmp, CLAUDE_CODE_MAX_RETRIES: _retries, API_TIMEOUT_MS: _timeout, ...forkEnv } = fork.env!;
     const { TMPDIR: _mainTmp, CLAUDE_CODE_MAX_RETRIES: _mainRetries, API_TIMEOUT_MS: _mainTimeout, ...mainEnv } = main.env!;
@@ -1085,5 +1088,29 @@ test("a managed conflict in the worker configuration directory blocks the fork a
     })]);
     expect(existsSync(h.children[0].spawnConfig!)).toBe(false);
     expect(readdirSync(h.attempts)).toEqual([]);
+  } finally { await h.pool.shutdown(2_000); }
+});
+
+test("a keepalive immediately after clear stages the new hook without the old last-prompt", async () => {
+  const h = setup([{}]);
+  const current = [
+    { type: "attachment", uuid: "root", parentUuid: null, attachment: { type: "hook_success", hookName: "SessionStart:clear" } },
+    { type: "attachment", uuid: "context", parentUuid: "root", attachment: { type: "hook_additional_context", content: ["new"] } },
+    { type: "system", uuid: "clear", parentUuid: "context", subtype: "local_command", commandRun: { command: "clear" } },
+  ];
+  h.link.interceptors.unshift(({ op }) => {
+    if (op.case !== "loadTranscript") return;
+    const entries = [...transcript, { type: "last-prompt", lastPrompt: "old" }, ...current];
+    return reply({ case: "transcriptPage", value: {
+      done: true, entries: entries.map((e) => create(TranscriptEntrySchema, { json: JSON.stringify(e) })),
+    } });
+  });
+  try {
+    await h.offer();
+    h.dispatch("after-clear");
+    const cli = await h.running();
+    expect(cli.transcriptAtSpawn).toBe(current.map((e) => JSON.stringify(e) + "\n").join(""));
+    writeFileSync(cli.go, "");
+    await waitFor(() => h.pool.held === 0, "release after clear");
   } finally { await h.pool.shutdown(2_000); }
 });

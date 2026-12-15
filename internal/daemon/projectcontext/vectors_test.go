@@ -3,6 +3,7 @@ package projectcontext
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,10 +15,10 @@ import (
 // Also exercised by worker/test/project-instructions.test.ts.
 func TestProjectInstructionVectors(t *testing.T) {
 	var vectors []struct {
-		Name, Cwd, Home   string
-		Padding, Numbered int
-		Files, Symlinks   map[string]string
-		Expected          []struct {
+		Name, Cwd, Home, Git string
+		Padding, Numbered    int
+		Files, Symlinks      map[string]string
+		Expected             []struct {
 			Path, Content    string
 			Parent           string `json:"imported_by"`
 			Truncated, Error bool
@@ -34,7 +35,7 @@ func TestProjectInstructionVectors(t *testing.T) {
 	for _, v := range vectors {
 		t.Run(v.Name, func(t *testing.T) {
 			root := contextDir(t)
-			// Shared instruction fixtures are outside a Git checkout.
+			// Never discover the checkout containing these fixtures.
 			t.Setenv("GIT_CEILING_DIRECTORIES", root)
 			path := func(name string) string {
 				if name == "" {
@@ -45,6 +46,11 @@ func TestProjectInstructionVectors(t *testing.T) {
 			cwd := path(v.Cwd)
 			if err := os.MkdirAll(cwd, 0o700); err != nil {
 				t.Fatal(err)
+			}
+			if v.Git != "" {
+				if out, err := exec.CommandContext(t.Context(), "git", "init", "--template=", path(v.Git)).CombinedOutput(); err != nil {
+					t.Fatalf("git init: %v: %s", err, out)
+				}
 			}
 			home := cwd
 			if v.Home != "" {

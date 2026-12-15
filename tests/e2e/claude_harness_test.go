@@ -47,7 +47,7 @@ func within(parent, dir string) bool {
 // outsideRoot makes this run's directory under <base or /tmp>/circus-e2e-<uid>,
 // outside the user's home and the repository. Run directories are flock'd
 // and swept like the main run root. Circus loads project instructions only.
-// Ancestor files and ~/.claude/CLAUDE.md are excluded.
+// Files above the Git root and ~/.claude/CLAUDE.md are excluded.
 func outsideRoot(base string) (string, func(), error) {
 	home, _ := os.UserHomeDir()
 	if h, err := filepath.EvalSymlinks(home); err == nil {

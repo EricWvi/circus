@@ -20,7 +20,7 @@ import { MANAGED_BY_HOST, MEMORY_INDEX, isCleared, launchPlan, withMemory } from
 import { memoryIndexText } from "../../src/runner/memory.js";
 import type { QueryFactory } from "../../src/runner/runner.js";
 import { fenced, rejected, reply } from "./fake-link.js";
-import { Harness, waitFor } from "./harness.js";
+import { Harness, hookText, waitFor } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
 import { contextReply, seedSnapshot, withDeviceContext } from "./remote-fixtures.js";
 
@@ -331,6 +331,7 @@ describe("launch environment", () => {
       lease.hasTranscript = true;
       lease.config!.fast = true;
     } });
+    h.seedHistory();
     const queriesAt = launches(h, [{ ...provider("resume-key"), memoryPath }]);
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
@@ -338,7 +339,7 @@ describe("launch environment", () => {
     expect(queriesAt).toEqual([0]);
     expect(h.query.options.resume).toBe(h.link.claudeSessionId);
     expect(h.query.options.env?.ANTHROPIC_API_KEY).toBe("resume-key");
-    expect(h.query.options.settings).toEqual({ fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath });
+    expect(h.query.options.settings).toEqual({ fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath, hooks: expect.any(Object) });
     h.runner.shutdown();
     await h.done;
   });
@@ -358,7 +359,7 @@ describe("launch environment", () => {
       h.link.addInput({ inputId: ID1, text: "hello" });
       await h.start();
       await waitFor(() => ended(h).length === 1, "ENDED");
-      expect(h.query.options.settings).toEqual({ autoMemoryEnabled: false });
+      expect(h.query.options.settings).toEqual({ autoMemoryEnabled: false, hooks: expect.any(Object) });
       expect(h.query.options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
       expect(h.query.options.systemPrompt).toMatchObject({
         append: expect.stringMatching(/The memory directory is read-only for you.*\n\nAgent index$/),
@@ -370,7 +371,7 @@ describe("launch environment", () => {
     }
   });
 
-  test.for(["local", "remote"])("a %s agent keeps its project instructions and read-only index across CLI starts and leases until a new conversation", async (mode) => {
+  test.for(["local", "remote"])("a %s agent keeps its read-only index across leases and reads instructions for each lease", async (mode) => {
     const dir = resolve(import.meta.dirname, "../../../.tmp");
     mkdirSync(dir, { recursive: true });
     const root = mkdtempSync(join(dir, "agent-prefix-"));
@@ -405,18 +406,17 @@ describe("launch environment", () => {
         await h.start();
         await waitFor(() => ended(h).length === 1, "first turn ended");
         const prompt = h.query.options.systemPrompt;
+        expect(JSON.stringify(h.query.pushed[0])).toContain(replace ? "Original instructions" : "New instructions");
         if (replace) {
           await waitFor(() => h.query.closed, "first CLI closed");
-          const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
-          const result = await hook({ hook_event_name: "SubagentStart", agent_id: "a", agent_type: "Explore", session_id: "", transcript_path: "", cwd: "" },
-            undefined, { signal: new AbortController().signal });
-          expect(result).toMatchObject({ hookSpecificOutput: { additionalContext: expect.stringContaining("Original instructions") } });
+          expect(await hookText(h.query.options, "SubagentStart")).toContain("Original instructions");
           writeFileSync(project, "New instructions");
           writeFileSync(file, "Changed within the lease");
           h.link.addInput({ inputId: ID2, text: "two" });
           h.runner.nudge([Reason.INPUT], 0n);
           await waitFor(() => ended(h).length === 2, "replacement turn ended");
-          if (local) expect(h.replay.instances[1].options.resume).toBe(id);
+          expect(JSON.stringify(h.replay.instances[1].pushed[0])).toContain("Original instructions");
+          if (local) expect(h.replay.instances[1].options.sessionId).toBe(id);
           else {
             // The auth failure script never mirrored a transcript.
             expect(h.replay.instances[1].options.sessionId).toBe(id);
@@ -436,12 +436,12 @@ describe("launch environment", () => {
       writeFileSync(file, "Original index");
       const first = await run(conversation, true);
       expect(first).toMatchObject({ append: expect.stringContaining("Original index") });
-      expect(first).toMatchObject({ append: expect.stringContaining("Original instructions") });
+      expect(first).toMatchObject({ append: expect.not.stringContaining("Original instructions") });
       writeFileSync(file, "Changed between leases");
       expect(await run(conversation)).toEqual(first);
       const fresh = await run(crypto.randomUUID());
       expect(fresh).toMatchObject({ append: expect.stringContaining("Changed between leases") });
-      expect(fresh).toMatchObject({ append: expect.stringContaining("New instructions") });
+      expect(fresh).toMatchObject({ append: expect.not.stringContaining("New instructions") });
       if (!local) {
         expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
           .toEqual([memoryPath, "", memoryPath]);
@@ -496,7 +496,7 @@ describe("launch environment", () => {
       expect(h.replay.instances.map(({ options }) => options.resume)).toEqual(paths.map(() => h.link.claudeSessionId));
       expect(h.replay.instances.map(({ options }) => options.settings)).toEqual(paths.map(() =>
         ({ fastMode: true, autoMemoryEnabled: false, hooks: { SessionStart: [
-          { matcher: "compact|clear", hooks: [{ type: "command", command: expect.stringMatching(/^\/bin\/cat .*device\.json'$/) }] },
+          { matcher: "compact|clear", hooks: [{ type: "command", command: expect.stringMatching(/\/bin\/cat context\.json$/) }] },
         ] } })));
       const allowed = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow",
         permissionDecisionReason: "The session is allowed to read this snapshot." } };
@@ -534,7 +534,7 @@ describe("launch environment", () => {
     expect(queriesAt).toEqual([0, 1]);
     expect(h.replay.instances[0].options.env?.ANTHROPIC_API_KEY).toBe("first-key");
     expect(h.replay.instances[1].options.env?.ANTHROPIC_API_KEY).toBe("edited-key");
-    expect(h.replay.instances[1].options.resume).toBe(h.link.claudeSessionId);
+    expect(h.replay.instances[1].options.sessionId).toBe(h.link.claudeSessionId);
     h.runner.shutdown();
     await h.done;
   });

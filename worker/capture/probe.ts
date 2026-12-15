@@ -13,7 +13,7 @@ import {
   AcquireLeaseSchema, ReportTurn_Phase as Phase, SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind,
   WorkerEvent_KeepaliveSchema, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as Outcome } from "@circus/proto/circus/v1/device_pb";
+import { ProjectContextResult_MemoryIndex_Outcome as Outcome } from "@circus/proto/circus/v1/device_pb";
 import { AgentInfoSchema, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import { test } from "vitest";
 import { subagentPrompt } from "./output.ts";
@@ -21,6 +21,7 @@ import { CodexProcesses } from "../src/codex/processes.js";
 import { CliProcesses, spawnKeepalive, spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
 import { Semaphore } from "../src/runner/ops.js";
+import { collectProjectInstructions } from "../src/prompts/project-instructions.js";
 import { SessionRunner } from "../src/runner/runner.js";
 import { FakeLink, reply } from "../test/runner/fake-link.js";
 import { captureLogger, waitFor } from "../test/runner/harness.js";
@@ -221,6 +222,8 @@ function identity(agent: boolean, cwd: string) {
 }
 
 const scenarios = ["claude-main", "claude-subagent", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-remote-keepalive", "claude-keepalive",
+  "claude-first-clear", "claude-remote-first-clear", "claude-help-clear", "claude-remote-help-clear",
+  "claude-help", "claude-fresh", "claude-nested", "claude-remote-nested", "claude-worktree-agent", "claude-remote-worktree-agent", "claude-boundaries",
   "claude-remote-auto", "claude-remote-clear-keepalive", "claude-main-resume", "claude-remote-resume", "claude-remote-boundaries", "claude-remote-fresh", "claude-remote-help", "claude-date-resume", "claude-utc", "claude-utc-resume", "claude-date-midnight", "claude-remote-subagent", "claude-remote-hook-resume",
   "codex-main", "codex-main-resume", "codex-ask", "codex-ask-switch", "codex-agent", "codex-main-claudemd"];
 
@@ -274,24 +277,56 @@ for (const name of scenarios) {
     // A new lease: the CLI ends and a new runner resumes the transcript.
     const auto = name === "claude-remote-auto";
     const clear = name === "claude-remote-clear-keepalive";
-    const boundaries = name === "claude-remote-boundaries";
-    const fresh = name === "claude-remote-fresh";
-    const help = name === "claude-remote-help";
+    const firstClear = /-(first|help)-clear$/.test(name);
+    const boundaries = name.endsWith("-boundaries");
+    const fresh = name.endsWith("-fresh");
+    const help = name.endsWith("-help");
     const claudeResume = clear || boundaries || fresh || help || !isCodex && name.endsWith("-resume");
     const midnight = name === "claude-date-midnight";
     const handler = isCodex ? responsesHandler : anthropicHandler(subagent, auto);
     // Hold the first summary request until the SDK takes the queued input.
     let releaseSummary: (() => void) | undefined;
     let messageCount = 0;
+    const pendingAgents: (() => void)[] = [];
     const api = await fakeServer((rec, res) => {
       if (boundaries && rec.path.split("?")[0] === "/v1/messages" && ++messageCount === 2) {
         releaseSummary = () => handler(rec, res);
+      } else if (subagent && rec.path.split("?")[0] === "/v1/messages" &&
+          subagentPrompt(rec.body)?.startsWith(subagentMarker)) {
+        // Capture both first requests before either background completion
+        // can add a new parent turn with a wall-clock duration.
+        pendingAgents.push(() => handler(rec, res));
       } else handler(rec, res);
     });
     onTestFinished(api.close);
     const hostile = name.endsWith("-hostile");
     const keepalive = name.includes("-keepalive");
     const p = project(root, { hostile, agentsMd: name !== "codex-main-claudemd" });
+    const large = (marker: string) => marker + "\n" +
+      Array.from({ length: 1500 }, (_, i) => "long instruction line " + i).join("\n") + "\nINSTRUCTIONS-END";
+    function assertComplete(messages: unknown, marker: string) {
+      const text = JSON.stringify(messages);
+      if (!text.includes(JSON.stringify(large(marker)).slice(1, -1)) ||
+          text.split(marker).length !== 2 || text.split("INSTRUCTIONS-END").length !== 2 ||
+          text.split("long instruction line ").length !== 1501 || text.includes("<persisted-output>") ||
+          text.split("# Device environment\\n").length !== (remote ? 2 : 1) ||
+          remote && !text.includes("Current branch: main")) throw new Error("Incomplete or duplicated hook content in " + name);
+    }
+    if (subagent) writeFileSync(join(p.cwd, "CLAUDE.md"), large("PROJECT-INSTRUCTIONS-MARKER"));
+    const nested = name.endsWith("-nested");
+    const worktree = name.endsWith("-worktree-agent");
+    if (nested) {
+      p.cwd = join(p.cwd, "app");
+      mkdirSync(join(p.cwd, ".claude"), { recursive: true });
+      writeFileSync(join(p.cwd, "CLAUDE.md"), "NESTED-MARKER");
+      writeFileSync(join(p.cwd, ".claude/CLAUDE.md"), "ALTERNATE-MARKER");
+    }
+    if (worktree) {
+      const path = join(p.cwd, ".circus/worktrees/probe-agent");
+      execFileSync("git", ["worktree", "add", "-q", "-b", "agent/probe-agent", path], { cwd: p.cwd });
+      p.cwd = path;
+      writeFileSync(join(path, "CLAUDE.md"), "WORKTREE-MARKER");
+    }
     const env = {
       PATH: process.env.PATH, HOME: join(root, "home"), LANG: "C.UTF-8", SHELL: "/bin/bash", USER: "tester",
       // Simulate a worker started inside another Claude session.
@@ -383,9 +418,8 @@ for (const name of scenarios) {
         root, tools: remoteTools,
         link: {
           ...withDeviceContext(stubDevice),
-          deviceCall: async (call) => contextReply(call, ["CLAUDE.md", "AGENTS.md"].map((file) => ({
-            scope: Scope.PROJECT, path: join(p.cwd, file), content: readFileSync(join(p.cwd, file), "utf8"),
-          })), { outcome: Outcome.READ, content: readFileSync(join(p.memory, "MEMORY.md")) }, "", {
+          deviceCall: async (call) => contextReply(call, await collectProjectInstructions(p.cwd, env.HOME),
+            { outcome: Outcome.READ, content: readFileSync(join(p.memory, "MEMORY.md")) }, "", {
             currentBranch, mainBranch: "main", userName: "Alex",
             status: execFileSync("git", ["--no-optional-locks", "status", "--short"], { cwd: p.cwd, env, encoding: "utf8" }).trimEnd(),
             recentCommits: execFileSync("git", ["--no-optional-locks", "log", "--oneline", "-n", "5"], { cwd: p.cwd, env, encoding: "utf8" }).trim(),
@@ -418,12 +452,19 @@ for (const name of scenarios) {
         throw new Error(`Turn ${number} failed: ${JSON.stringify(inputEnd(), (_, v) => typeof v === "bigint" ? String(v) : v)} ${JSON.stringify(log.lines).slice(-1500)}`);
       }
     }
-    if (boundaries) {
+    if (firstClear) {
+      if (name.endsWith("-help-clear")) await turn("/help", 1);
+      writeFileSync(join(p.cwd, "CLAUDE.md"), "FIRST-CLEAR-MARKER");
+      await turn("/clear", 2);
+      await turn(first, 3);
+    } else if (boundaries) {
       await turn("/help", 1);
       await turn(first, 2);
+      writeFileSync(join(p.cwd, "CLAUDE.md"), large("COMPACT-MARKER"));
       const compact = turn("/compact", 3);
       await waitFor(() => !!releaseSummary, "summary request");
       await Promise.all([compact, turn("After compact.", 4)]);
+      writeFileSync(join(p.cwd, "CLAUDE.md"), large("CLEAR-MARKER"));
       await turn("/clear", 5);
       await turn("After clear.", 6);
     } else await turn(help ? "/help" : first, 1);
@@ -464,7 +505,15 @@ for (const name of scenarios) {
       if (boundaries) await waitFor(mirroredClear, "post-clear transcript");
       runner.lose("new lease");
       await done;
+      if (boundaries) {
+        // Simulate a worker cut before any last-prompt for the new file.
+        const history = fake.transcripts.get("")!;
+        const root = history.entries.findIndex(({ json }) => JSON.parse(json).attachment?.hookName === "SessionStart:clear");
+        if (root < 0) throw new Error("Missing clear hook");
+        history.entries = history.entries.filter(({ json }, i) => i < root || JSON.parse(json).type !== "last-prompt");
+      }
       if (name === "claude-main-resume" || name === "claude-remote-resume") {
+        writeFileSync(join(p.cwd, "CLAUDE.md"), "NEW-LEASE-MARKER");
         writeFileSync(join(p.cwd, "CHANGED.md"), "changed between leases\n");
         const date = "2000-01-02T00:00:00Z";
         for (const args of [["add", "CHANGED.md"], ["commit", "-q", "-m", "second lease"]]) {
@@ -522,6 +571,7 @@ for (const name of scenarios) {
       await turn(clear ? "After keepalive." : "Reply OK again.", clear ? 5 : 2);
     }
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
+    for (const finish of pendingAgents) finish();
     const expected = clear ? 5 : auto ? 4 : help ? 1 : boundaries ? 6 :
       subagent ? 2 + subagents.length : keepalive ? 3 : switched || resumed || claudeResume || midnight ? 2 : 1;
     // Subagents, and nonessential requests such as a title when that traffic is on, add requests.
@@ -544,7 +594,39 @@ for (const name of scenarios) {
         const system = JSON.stringify((body as { system: unknown }).system);
         for (const marker of ["Codebase instructions are shown below", "Contents of " + join(p.cwd, "CLAUDE.md"),
           "@AGENTS.md", "Contents of " + join(p.cwd, "AGENTS.md"), "PROJECT-INSTRUCTIONS-MARKER"]) {
-          if (!system.includes(marker) || raw.split(marker).length !== 2) throw new Error("Missing or repeated project instruction: " + marker);
+          if (system.includes(marker) || raw.split(marker).length !== 2) throw new Error("Missing or repeated project instruction: " + marker);
+        }
+      }
+    }
+    if (firstClear) {
+      const { messages } = requests[0].body as { messages: unknown };
+      const text = JSON.stringify(messages);
+      if (text.includes("PROJECT-INSTRUCTIONS-MARKER") || text.split("FIRST-CLEAR-MARKER").length !== 2 ||
+          !text.includes("SessionStart hook additional context:") ||
+          text.split("# Device environment").length !== (remote ? 2 : 1)) throw new Error("Duplicate or stale initial clear context");
+    } else if (!isCodex) {
+      const bodies = requests.map(({ body }) => body as { system: unknown; messages: { role: string; content: { text?: string }[] }[] });
+      const firstUser = bodies[0].messages[0];
+      const project = firstUser.content.at(remote ? -3 : -2)?.text ?? "";
+      if (firstUser.role !== "user" || !project.startsWith("<system-reminder>\nCodebase instructions") ||
+          !project.endsWith("</system-reminder>") || !project.includes(worktree ? "WORKTREE-MARKER" : "PROJECT-INSTRUCTIONS-MARKER") ||
+          bodies.some(({ system }) => /Codebase instructions|PROJECT-INSTRUCTIONS-MARKER|NEW-LEASE-MARKER|WORKTREE-MARKER/.test(JSON.stringify(system)))) {
+        throw new Error("Unexpected project context placement in " + name + ": " + JSON.stringify(firstUser).slice(-500));
+      }
+      if (nested && !/PROJECT-INSTRUCTIONS-MARKER[\s\S]*NESTED-MARKER[\s\S]*ALTERNATE-MARKER/.test(project) ||
+          worktree && JSON.stringify(firstUser).includes("PROJECT-INSTRUCTIONS-MARKER")) throw new Error("Incorrect project root");
+      if (name === "claude-main-resume" || name === "claude-remote-resume") {
+        if (JSON.stringify(bodies[0].system) !== JSON.stringify(bodies[1].system)) throw new Error("System prompt changed on resume");
+        if (JSON.stringify(firstUser) !== JSON.stringify(bodies[1].messages[0]) ||
+            JSON.stringify(bodies[1].messages).split("PROJECT-INSTRUCTIONS-MARKER").length !== 2 ||
+            JSON.stringify(bodies[1].messages).includes("NEW-LEASE-MARKER")) throw new Error("First user message changed on resume");
+      }
+      if (subagent) {
+        for (const { body } of requests.filter(({ body }) => subagentPrompt(body)?.startsWith(subagentMarker))) {
+          assertComplete((body as { messages: unknown }).messages, "PROJECT-INSTRUCTIONS-MARKER");
+          if (!/SubagentStart hook additional context:[\s\S]*PROJECT-INSTRUCTIONS-MARKER/.test(JSON.stringify(body))) {
+            throw new Error("Missing subagent project instructions");
+          }
         }
       }
     }
@@ -553,9 +635,14 @@ for (const name of scenarios) {
       for (const i of after) {
         const { messages } = requests[i].body as { messages: { role: string; content: unknown }[] };
         const hook = messages.find((m) => m.role === "system" && JSON.stringify(m.content).includes("SessionStart hook additional context:"));
-        if (!hook || !JSON.stringify(hook.content).includes("# Device environment") ||
-            JSON.stringify(messages).split("# Device environment").length !== 2 ||
+        const marker = boundaries ? i === 3 ? "COMPACT-MARKER" : "CLEAR-MARKER" : "PROJECT-INSTRUCTIONS-MARKER";
+        if (boundaries) assertComplete(messages, marker);
+        if (!hook || !JSON.stringify(hook.content).includes(marker) ||
+            JSON.stringify(messages).split(marker).length !== 2 ||
+            remote && !JSON.stringify(hook.content).includes("# Device environment") ||
+            JSON.stringify(messages).split("# Device environment").length !== (remote ? 2 : 1) ||
             clear && !JSON.stringify(hook.content).includes("Current branch: second-lease")) {
+          writeFileSync(join(process.env.CAPTURE_OUT!, name + ".failure"), JSON.stringify({ messages, transcript: fake.entries() }));
           throw new Error("Expected one mirrored boundary hook in request " + i);
         }
       }
@@ -568,16 +655,17 @@ for (const name of scenarios) {
     }
     if (fresh || help) {
       const messages = JSON.stringify((requests.at(-1)!.body as {messages: unknown}).messages);
-      if (!messages.includes("Reply OK again.") || messages.includes(first) || messages.split("# Device environment").length !== 2) {
+      if (!messages.includes("Reply OK again.") || messages.includes(first) || messages.split("# Device environment").length !== (remote ? 2 : 1)) {
         throw new Error("Missing snapshot or stale history after a new lease");
       }
     }
     if (boundaries) {
       if (fake.events.some((e) => String(e.payload.message).includes("Saving the transcript failed"))) throw new Error("Mirror failed");
       const history = requests.map(({body}) => JSON.stringify((body as {messages: unknown}).messages));
+      if (!history.at(-1)!.includes("After clear.")) throw new Error("Lost the post-clear turn on resume");
       for (const [index, text] of [[0, first], [-3, "After compact."], [-2, "After clear."], [-1, "Reply OK again."]] as const) {
         const messages = history.at(index)!;
-        if (!messages.includes(text) || messages.split("# Device environment").length !== 2 ||
+        if (!messages.includes(text) || messages.split("# Device environment").length !== (remote ? 2 : 1) ||
             (index < 0 && messages.includes(first)) || (index >= -2 && index < 0 && messages.includes("After compact."))) {
           throw new Error("Unexpected history for " + text);
         }

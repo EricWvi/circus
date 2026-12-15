@@ -1,12 +1,14 @@
-import { constants, lstatSync } from "node:fs";
+import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ProjectContextResult_ContextFile_Scope as Scope } from "@circus/proto/circus/v1/device_pb";
+import { projectDirectories } from "./project-root.js";
 import type { InstructionFile } from "./device.js";
 import { maxPathBytes, scanMarkdown } from "./project-markdown.js";
 
 // Match internal/daemon/projectcontext/imports.go and wire.MaxProjectContextFiles.
-const maxFiles = 8192 - 7;
+// Reserve both optional Git and memory nodes even on a local launch.
+const maxFiles = 8192 - 7 - 2;
 const extensions = new Set([
   ".md", ".txt", ".text", ".json", ".yaml", ".yml", ".toml",
   ".xml", ".csv", ".html", ".htm", ".css", ".scss", ".sass", ".less",
@@ -51,7 +53,7 @@ async function readPrefix(path: string, remaining: number) {
   }
 }
 
-function completeLines(content: string, remaining: number) {
+export function completeLines(content: string, remaining: number) {
   const bytes = Buffer.from(content);
   let end = Math.min(bytes.length, remaining);
   if (bytes[end - 1] === 13 && bytes[end] === 10) end--;
@@ -61,14 +63,10 @@ function completeLines(content: string, remaining: number) {
 
 export async function collectProjectInstructions(cwd: string, home: string): Promise<InstructionFile[]> {
   if (!cwd || forbidden(cwd)) return [];
-  const top = join(cwd, "CLAUDE.md");
-  try {
-    if (!lstatSync(top, { throwIfNoEntry: false })) return [];
-  } catch {
-    // Let visit report a top-level read error.
-  }
-  const root = await realpath(cwd).catch(() => "");
-  if (forbidden(root)) return [];
+  const start = await realpath(cwd).catch(() => "");
+  if (!start || forbidden(start)) return [];
+  const dirs = await projectDirectories(start);
+  const root = dirs[0];
   const seen = new Set<string>();
   const files: InstructionFile[] = [];
   let remaining = 256 * 1024;
@@ -88,7 +86,8 @@ export async function collectProjectInstructions(cwd: string, home: string): Pro
       seen.add(real);
     } catch (error) {
       if (!importedBy && (error as NodeJS.ErrnoException).code !== "ENOENT") {
-        files.push({ ...entry, error: String(error) });
+        if (files.length >= maxFiles) files[files.length - 1].truncated = stopped = true;
+        else files.push({ ...entry, error: String(error) });
       }
       return;
     }
@@ -114,6 +113,10 @@ export async function collectProjectInstructions(cwd: string, home: string): Pro
     }
   }
 
-  await visit(top, "", 1);
+  for (const dir of dirs) {
+    if (stopped) break;
+    await visit(join(dir, "CLAUDE.md"), "", 1);
+    if (!stopped) await visit(join(dir, ".claude", "CLAUDE.md"), "", 1);
+  }
   return files;
 }

@@ -3,7 +3,7 @@
     "name": "Markdown and confinement",
     "cwd": "project",
     "files": {
-      "project/CLAUDE.md": "\ufeff@a.md#abc **@b.md** [@hello\\ world.txt](@ignored.md) @missing.md @../outside.md @bad.bin\n`@ignored.md` <!-- @ignored.md --> @a.md\n\n    @ignored.md\n> ```md\n> @ignored.md\n> ```\n1. ~~~\n   @ignored.md\n   ~~~\n<!-- block\n@ignored.md -->\nstart `code\n@ignored.md ` end\n",
+      "project/CLAUDE.md": "﻿@a.md#abc **@b.md** [@hello\\ world.txt](@ignored.md) @missing.md @../outside.md @bad.bin\n`@ignored.md` <!-- @ignored.md --> @a.md\n\n    @ignored.md\n> ```md\n> @ignored.md\n> ```\n1. ~~~\n   @ignored.md\n   ~~~\n<!-- block\n@ignored.md -->\nstart `code\n@ignored.md ` end\n",
       "project/a.md": "@CLAUDE.md",
       "project/b.md": "B",
       "project/hello world.txt": "hello",
@@ -39,6 +39,13 @@
         "path": "project/hello world.txt",
         "imported_by": "project/CLAUDE.md",
         "content": "hello",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/.claude/CLAUDE.md",
+        "imported_by": "",
+        "content": "user",
         "truncated": false,
         "error": false
       }
@@ -313,15 +320,142 @@
         "content": "",
         "truncated": false,
         "error": false,
-        "repeat": 8183
+        "repeat": 8181
       },
       {
-        "path": "project/8184",
+        "path": "project/8182",
         "imported_by": "project/CLAUDE.md",
         "content": "",
         "truncated": true,
         "error": false
       }
     ]
+  },
+  {
+    "name": "From Git root to start with shared imports",
+    "cwd": "repo/a/b",
+    "git": "repo",
+    "files": {
+      "repo/CLAUDE.md": "top",
+      "repo/.claude/CLAUDE.md": "alt",
+      "repo/a/CLAUDE.md": "middle",
+      "repo/a/b/CLAUDE.md": "@../../shared.md @../../../outside.md @../../CLAUDE.md",
+      "repo/shared.md": "shared",
+      "repo/a/b/.claude/CLAUDE.md": "last",
+      "repo/a/b/CLAUDE.local.md": "ignored",
+      "outside.md": "outside"
+    },
+    "symlinks": {
+      "repo/a/b/external.md": "../../../outside.md"
+    },
+    "expected": [
+      {
+        "path": "repo/CLAUDE.md",
+        "imported_by": "",
+        "content": "top",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "repo/.claude/CLAUDE.md",
+        "imported_by": "",
+        "content": "alt",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "repo/a/CLAUDE.md",
+        "imported_by": "",
+        "content": "middle",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "repo/a/b/CLAUDE.md",
+        "imported_by": "",
+        "content": "@../../shared.md @../../../outside.md @../../CLAUDE.md",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "repo/shared.md",
+        "imported_by": "repo/a/b/CLAUDE.md",
+        "content": "shared",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "repo/a/b/.claude/CLAUDE.md",
+        "imported_by": "",
+        "content": "last",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "Outside Git only the start directory contributes",
+    "cwd": "repo/a/b",
+    "files": {
+      "repo/CLAUDE.md": "top",
+      "repo/.claude/CLAUDE.md": "alt",
+      "repo/a/CLAUDE.md": "middle",
+      "repo/a/b/CLAUDE.md": "@../../shared.md @../../../outside.md @../../CLAUDE.md",
+      "repo/shared.md": "shared",
+      "repo/a/b/.claude/CLAUDE.md": "last",
+      "repo/a/b/CLAUDE.local.md": "ignored",
+      "outside.md": "outside"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "repo/a/b/CLAUDE.md",
+        "imported_by": "",
+        "content": "@../../shared.md @../../../outside.md @../../CLAUDE.md",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "repo/a/b/.claude/CLAUDE.md",
+        "imported_by": "",
+        "content": "last",
+        "truncated": false,
+        "error": false
+      }
+    ]
+  },
+  {
+    "name": "File count limit in a Git checkout",
+    "cwd": "project",
+    "numbered": 8185,
+    "files": {
+      "project/CLAUDE.md": "{imports}"
+    },
+    "symlinks": {},
+    "expected": [
+      {
+        "path": "project/CLAUDE.md",
+        "imported_by": "",
+        "content": "{imports}",
+        "truncated": false,
+        "error": false
+      },
+      {
+        "path": "project/{i}",
+        "imported_by": "project/CLAUDE.md",
+        "content": "",
+        "truncated": false,
+        "error": false,
+        "repeat": 8181
+      },
+      {
+        "path": "project/8182",
+        "imported_by": "project/CLAUDE.md",
+        "content": "",
+        "truncated": true,
+        "error": false
+      }
+    ],
+    "git": "project"
   }
 ]

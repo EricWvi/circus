@@ -25,7 +25,9 @@ SubmitCall（调用 CLI 的那种）不是会话调用：它和以前一样被�
 
 [Claude Code 远程模式](../features/remote-mode.zh.md)下，daemon 返回 `environment.time_zone`，取 `TZ` 或 `/etc/localtime` 链接目标中 `zoneinfo/` 下的 IANA 名称，未知时为空。`ProjectContextResult.git` 存在表示请求的起始目录位于仓库内，包含关联 worktree 标志、当前分支、主分支、Git 用户、短状态（2000 个 UTF-16 码元加截断提醒）和最近五个提交。`TZ` 可带前导冒号，`zoneinfo/` 下的路径取其后的 IANA 名称。
 
-只读记忆索引的请求设置 `skip_git`。恢复租约时设置 `probe_git`，只运行限时两秒的 `rev-parse`。探测成功后，如果只请求探测或快照不完整，daemon 设置 `git.status_unavailable`。worker 保留仓库和 worktree 标志，省略 `# gitStatus`，恢复时探测成功后在后台请求完整状态，供边界钩子和子代理使用。主 CLI 可以在请求完成前启动。每条命令限时十秒，标准输出缓冲区上限为 64 KiB。完整快照合计限时 25 秒。每条命令使用 `--no-optional-locks` 和独立进程组，daemon 在超时或返回时终止整个进程组。
+读取[项目指令](../features/project-instructions.zh.md)时，daemon 从确认过的 Git 顶层目录逐级读到 `cwd`，每一级先读 `CLAUDE.md`，再读 `.claude/CLAUDE.md`。含导入在内最多读取 8,183 个文件。所有文件和导入的真实路径都必须在工作树内。无法确认顶层目录时，搜索和导入范围都限于 `cwd`。
+
+只需记忆索引的请求设置 `skip_git`，跳过项目文件。恢复租约、压缩或清空后刷新指令时设置 `probe_git`，只运行限时两秒的 `rev-parse`。探测成功后，如果只请求探测或快照不完整，daemon 设置 `git.status_unavailable`。worker 保留仓库和 worktree 标志，省略 `# gitStatus`，恢复时探测成功后在后台请求完整状态，供边界钩子和子代理使用。主 CLI 可以在请求完成前启动。钩子刷新时，worker 最多等待 2.5 秒，超时就沿用上一份快照。每条命令限时十秒，标准输出缓冲区上限为 64 KiB。完整快照合计限时 25 秒。每条命令使用 `--no-optional-locks` 和独立进程组，daemon 在超时或返回时终止整个进程组。
 
 在租约开始时，远程 Claude worker 以 `ProjectContextRequest.memory_dir` 提供租约的
 `memory_path`。在每次 Claude CLI 启动之前，`LaunchEnv.memory_path` 提供当前路径。路径为空或只读时，worker 会

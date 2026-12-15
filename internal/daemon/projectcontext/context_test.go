@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
-	"github.com/EricWvi/circus/internal/wire"
 )
 
 func contextDir(t *testing.T) string {
@@ -25,6 +24,7 @@ func contextDir(t *testing.T) string {
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("GIT_CEILING_DIRECTORIES", base)
 	dir, err := os.MkdirTemp(base, "project-context-*")
 	if err != nil {
 		t.Fatal(err)
@@ -426,9 +426,9 @@ func TestProjectContextRespectsWireFileLimit(t *testing.T) {
 	next := filepath.Join(dir, "empty.md")
 	writeContext(t, next, "")
 	last := &circusv1.ProjectContextResult_ContextFile{}
-	files := make([]*circusv1.ProjectContextResult_ContextFile, wire.MaxProjectContextFiles)
+	files := make([]*circusv1.ProjectContextResult_ContextFile, maxContextFiles)
 	files[len(files)-1] = last
-	c := contextFiles{ctx: t.Context(), cwd: dir, seen: map[string]bool{}, remaining: 1, files: files}
+	c := contextFiles{ctx: t.Context(), root: dir, seen: map[string]bool{}, remaining: 1, files: files}
 	c.file(next, filepath.Join(dir, "CLAUDE.md"), 1)
 	if len(c.files) != len(files) || !last.Truncated {
 		t.Fatal("new entry should be omitted at the wire file limit")

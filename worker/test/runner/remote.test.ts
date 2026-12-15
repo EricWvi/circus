@@ -98,7 +98,7 @@ test.each([true, false])("launches local=%s with the expected permissions, cwd, 
   } finally {
     h.runner.shutdown();
     await h.done;
-    expect(readdirSync(root)).toEqual(local ? [] : [".remote-guard"]);
+    expect(readdirSync(root)).toEqual([".remote-guard"]);
     rmSync(root, { recursive: true, force: true });
     rmSync(h.cwd, { recursive: true, force: true });
   }

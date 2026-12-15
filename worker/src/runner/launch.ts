@@ -105,10 +105,9 @@ export type LaunchOptions = Pick<Options, "cwd" | "settingSources" | "systemProm
   "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable" |
   "tools" | "toolAliases" | "strictMcpConfig"> & { settings?: Settings };
 
-/** Project instructions and a read-only or remote index belong to the prefix even when empty. */
+/** A read-only or remote index belongs to the prefix even when empty. */
 export interface LaunchPrefix {
   options: LaunchOptions;
-  projectInstructions: string;
   memoryPath: string;
   memoryIndex?: string;
   memoryReadOnly: boolean;

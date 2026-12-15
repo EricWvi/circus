@@ -147,7 +147,9 @@ test.each([
   ], resumed, "5m");
   vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
   try {
+    if (resumed) h.seedHistory();
     await h.start();
+    await h.waitForLaunch();
     await vi.advanceTimersByTimeAsync(0);
     expect(h.query.error).toBeUndefined();
     expect(reports()).toEqual([

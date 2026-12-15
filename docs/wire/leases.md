@@ -38,13 +38,21 @@ worktree status, current and main branches, Git user, short status (2000
 UTF-16 units plus a truncation notice) and five recent commits. A leading `:` in `TZ` is optional and paths under
 `zoneinfo/` resolve to their IANA suffix.
 
-Memory-only requests set `skip_git`. A resumed lease sets `probe_git`
+For [project instructions](../features/project-instructions.md), the daemon
+reads `CLAUDE.md` then `.claude/CLAUDE.md` in each directory from the verified
+Git root down to `cwd`. Real paths, including imports, stay inside this
+root. The file count is capped at 8,183 including imports.
+Without a verified root, both search and imports are confined to `cwd`.
+
+Memory-only requests set `skip_git` and omit project files. A resumed lease
+or a refresh after compaction or clear sets `probe_git`
 for a two-second `rev-parse` probe. After successful discovery the daemon
 returns `git.status_unavailable` for a probe or an incomplete snapshot.
 The worker keeps the repository and worktree flags and omits `# gitStatus`.
 After a successful resume probe the worker requests full status in the
 background for boundary hooks and subagents. The main CLI can start
-while this request is in flight.
+while this request is in flight. For a hook refresh the worker stops waiting
+after 2.5 seconds and falls back to the last snapshot.
 Each command has ten seconds and a 64 KiB stdout buffer. The full snapshot
 has 25 seconds total. Commands use `--no-optional-locks` and a private
 process group that the daemon terminates on timeout or return.

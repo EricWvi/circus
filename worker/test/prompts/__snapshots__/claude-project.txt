@@ -1,0 +1,8 @@
+<system-reminder>
+Codebase instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
+
+Contents of /device/project/CLAUDE.md (project instructions, checked into the codebase):
+
+Run project checks.
+
+</system-reminder>

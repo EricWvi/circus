@@ -1,5 +1,6 @@
-import { execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { promisify } from "node:util";
+import { exec } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
@@ -17,7 +18,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RecoveryLink } from "../../src/runner/device.js";
 import { rejected, reply } from "./fake-link.js";
-import { Harness, waitFor } from "./harness.js";
+import { Harness, hookText, waitFor } from "./harness.js";
 import { contextReply, seedSnapshot, withDeviceContext } from "./remote-fixtures.js";
 import type { Step } from "./replay.js";
 
@@ -191,13 +192,14 @@ test("resume probes Git and shares the background snapshot with boundary hooks a
   const action = typeof settings === "object" && settings.hooks?.SessionStart[0].hooks[0];
   if (!action || action.type !== "command") throw new Error("expected a command hook");
   const { command } = action;
-  const hookContext = () => JSON.parse(execSync(command, { encoding: "utf8" })).hookSpecificOutput.additionalContext;
-  expect(hookContext()).toContain("Is a git repository: true");
-  expect(hookContext()).not.toContain("# gitStatus");
+  const hookContext = async () => {
+    const [result] = await Promise.all([promisify(exec)(command), hookText(h.query.options, "SessionStart")]);
+    return JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  };
+  expect(await hookContext()).toContain("Is a git repository: true");
+  expect(await hookContext()).not.toContain("# gitStatus");
   expect(h.query.pushed[0].message.content).toBe("Run the test.");
-  const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
-  const start = () => hook({ hook_event_name: "SubagentStart", agent_id: "child", agent_type: "Explore",
-    session_id: "", transcript_path: "", cwd: "" }, undefined, { signal: new AbortController().signal });
+  const start = () => hookText(h.query.options, "SubagentStart");
   vi.useFakeTimers();
   try {
     const pending = start();
@@ -207,8 +209,13 @@ test("resume probes Git and shares the background snapshot with boundary hooks a
     expect(fallback).not.toContain("Current branch:");
     ready.resolve();
     expect(JSON.stringify(await start())).toContain("Current branch: current");
-    expect(hookContext()).toContain("Current branch: current");
-    expect(submit).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+    // Inspect the fallback before any new hook can refresh it.
+    const root = roots.at(-1)!;
+    const file = readdirSync(root, { recursive: true, encoding: "utf8" }).find((name) => name.endsWith("/context.json"))!;
+    expect(readFileSync(join(root, file), "utf8")).toContain("Current branch: current");
+    expect(await hookContext()).toContain("Current branch: current");
+    expect(submit).toHaveBeenCalledTimes(5);
   } finally {
     ready.resolve();
     vi.useRealTimers();
@@ -237,8 +244,8 @@ test("uses the same ordered device append throughout a lease and across launches
     currentBranch: "second-lease", mainBranch: "main", recentCommits: "abc init",
   }));
   const append = `# Device
-Every file and shell tool call runs on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.
-
+Every file and shell tool call runs on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.`;
+  const project = `<system-reminder>
 Codebase instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
 
 Contents of /Users/demo/project/CLAUDE.md (project instructions, checked into the codebase):
@@ -246,7 +253,7 @@ Contents of /Users/demo/project/CLAUDE.md (project instructions, checked into th
 Run project checks.
 [This file was truncated.]
 
-`;
+</system-reminder>`;
   const link = { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit };
   const h = remote(turn(0, [mirrorInput(0)]), link, (lease) => {
     lease.ledgerPath = "/Users/demo/ledger";
@@ -266,17 +273,14 @@ As you answer the user's questions, you can use the following context:
  - Hostname: device.local
  - Shell: zsh
 </system-reminder>`;
-  expect(h.query.pushed[0].message.content).toEqual([{ type: "text", text: reminder }, { type: "text", text: "Run the test." }]);
+  expect(h.query.pushed[0].message.content).toEqual([{ type: "text", text: project }, { type: "text", text: reminder }, { type: "text", text: "Run the test." }]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.USER).map(({ payload }) => payload)).toMatchObject([{ message: { content: "Run the test." } }]);
   const first = h.query.options.systemPrompt;
   expect(first).toMatchObject({ append: expect.stringContaining(h.link.lease.ledgerPath) });
   expect(first).toMatchObject({ append: expect.stringMatching(/Library[\s\S]*# Device/) });
   expect((first as { append: string }).append.endsWith(append)).toBe(true);
-  const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
-  expect(await hook({ hook_event_name: "SubagentStart", agent_id: "a", agent_type: "Explore", session_id: "", transcript_path: "", cwd: "" },
-    undefined, { signal: new AbortController().signal })).toEqual({
-    hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: append.replace("\n\nCodebase", `\n\n${reminder}\n\nCodebase`) },
-  });
+  expect(await hookText(h.query.options, "SubagentStart")).toEqual(
+    [append, reminder, project.slice("<system-reminder>\n".length, -"</system-reminder>".length)].join("\n\n"));
   h.runner.shutdown();
   await h.done;
   h.link.lease.hasTranscript = true;
@@ -287,10 +291,7 @@ As you answer the user's questions, you can use the following context:
   expect(h.replay.instances[1].options.systemPrompt).toEqual(first);
   expect(h.replay.instances[1].options.cwd).toBe(h.replay.instances[0].options.cwd);
   expect(h.replay.instances[1].pushed[0].message.content).toBe("Run the test.");
-  const resumedHook = h.replay.instances[1].options.hooks!.SubagentStart![0].hooks[0];
-  expect(JSON.stringify(await resumedHook({ hook_event_name: "SubagentStart", agent_id: "b", agent_type: "Explore",
-    session_id: "", transcript_path: "", cwd: "" }, undefined, { signal: new AbortController().signal })))
-    .toContain("Current branch: second-lease");
+  expect(await hookText(h.replay.instances[1].options, "SubagentStart")).toContain("Current branch: second-lease");
   expect(submit.mock.calls.map(([r]) => [r.toolUseId, r.call?.tool])).toEqual([1, 2].map((epoch) => [
     `circus-context-${epoch}`, { case: "projectContext", value: expect.objectContaining({ cwd: "/Users/demo/project" }) },
   ]));
@@ -839,4 +840,29 @@ test("device output sampling retries after offline and stops on a missing output
   await vi.advanceTimersByTimeAsync(200);
   expect(submit).toHaveBeenCalledTimes(3);
   expect(h.link.events.find(({ kind }) => kind === Kind.BGTASK_OUTPUT)?.payload).toMatchObject({ task_id: taskId, output: "ok" });
+});
+
+test("an overloaded boundary refresh stops retrying and uses the previous full snapshot", async () => {
+  const submit = vi.fn(async (call: SubmitCall) => response(call, {
+    case: "rejected", value: { code: CallCode.OVERLOADED },
+  })).mockImplementationOnce(async (call) => contextReply(call, [
+    { path: "/project/CLAUDE.md", scope: Scope.PROJECT, content: "Keep this text" },
+  ], undefined, "", { currentBranch: "cached", mainBranch: "main", recentCommits: "abc init" }));
+  const h = remote(turn(0), { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit });
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn complete");
+  const settings = h.query.options.settings;
+  const action = typeof settings === "object" && settings.hooks?.SessionStart[0].hooks[0];
+  if (!action || action.type !== "command") throw new Error("expected command hook");
+  vi.useFakeTimers();
+  try {
+    const context = hookText(h.query.options, "SessionStart");
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(await context).toContain("Keep this text");
+    expect(submit).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(submit).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+  expect((await promisify(exec)(action.command)).stdout).toContain("Current branch: cached");
 });

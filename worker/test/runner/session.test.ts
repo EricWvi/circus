@@ -241,6 +241,7 @@ describe("release, idle and lease loss", () => {
     const h = withInput(new Harness([steps("text")], { deps: { idleMs: 100 } }));
     try {
       await h.start();
+      await h.waitForLaunch();
       await vi.advanceTimersByTimeAsync(60);
       expect(ended(h)).toHaveLength(1);
       h.link.keepaliveHold = true;
@@ -297,6 +298,7 @@ describe("release, idle and lease loss", () => {
     const state = Promise.withResolvers<void>();
     try {
       await h.start();
+      await h.waitForLaunch();
       await vi.advanceTimersByTimeAsync(60);
       h.link.interceptors.push(async ({ op }) => {
         if (op.case === "getState") await state.promise;
@@ -324,6 +326,7 @@ describe("release, idle and lease loss", () => {
     const state = Promise.withResolvers<void>();
     try {
       await h.start();
+      await h.waitForLaunch();
       await vi.advanceTimersByTimeAsync(60);
       h.link.interceptors.push(async ({ op }) => {
         if (op.case === "getState") await state.promise;
@@ -349,6 +352,7 @@ describe("release, idle and lease loss", () => {
     const state = Promise.withResolvers<void>();
     try {
       await h.start();
+      await h.waitForLaunch();
       await vi.advanceTimersByTimeAsync(60);
       h.link.interceptors.push(async ({ op }) => {
         if (op.case === "getState") await state.promise;
@@ -375,6 +379,7 @@ describe("release, idle and lease loss", () => {
     h.link.keepaliveHold = true;
     try {
       await h.start();
+      await h.waitForLaunch();
       await vi.advanceTimersByTimeAsync(150);
       expect(h.runner.keepaliveHold).toBe(true);
       h.runner.linkLost();
@@ -433,6 +438,7 @@ describe("release, idle and lease loss", () => {
     h.link.keepaliveHold = true;
     try {
       await h.start();
+      await h.waitForLaunch();
       await vi.advanceTimersByTimeAsync(600);
       expect(ended(h)).toHaveLength(1);
       expect(h.link.bgtasks.size).toBe(1);
@@ -729,6 +735,7 @@ describe("recovery", () => {
         })];
       },
     });
+    h.seedHistory();
     await h.start();
     await sleep(100);
     // Recovery alone never runs a turn.

@@ -18,8 +18,8 @@ describing the device in the first user message.
 
 ### The fixed rule
 
-The worker appends this rule to the system prompt, between Library and the
-project instructions, skipping either section when it is absent:
+The worker appends this rule to the system prompt, after Library and before
+identity when present.
 
 ```text
 # Device
@@ -28,8 +28,9 @@ Every file and shell tool call runs on the user's device, not on the computer ru
 
 ### The device block
 
-The first user message recorded by the CLI carries a separate text block
-before the input. The Web shows the original input. This example shows a
+The first user message recorded by the CLI carries the
+[project instructions](project-instructions.md) when present, then the
+device block, then the input. The Web shows the original input. This example shows a
 clean linked worktree, so it includes both worktree notes:
 
 ```text
@@ -112,9 +113,11 @@ session in its private project directory.
 ### Compaction and `/clear`
 
 Automatic compaction, `/compact` and `/clear` start a new context, without
-the block. To put it back, the remote main CLI runs a `SessionStart`
-command hook for `compact` and `clear`, which reads the current lease's
-reminder from a private JSON file. Claude Code includes it in the first
+the block. The main CLI runs `SessionStart` hooks to restore the project
+instructions first and the device block separately. The worker allows
+2.5 seconds to reread project files before using the previous snapshot.
+The command hook reads the device block from a private JSON file.
+Claude Code includes the combined output in the first
 system-role message after the boundary, prefixed with
 `SessionStart hook additional context:` and with escaped reminder tags.
 
@@ -129,7 +132,9 @@ resumes and keepalive forks replay the recorded attachment.
 
 After `/clear` the CLI writes under a new UUID. Remote resumes keep the SDK
 staging directory, so its mirror follows the new JSONL. The control plane
-keeps the same session key.
+keeps the same session key. On resume the main CLI and keepalive forks
+load only the latest conversation from its clear hook onward. This keeps
+an older `last-prompt` from selecting the previous conversation.
 
 ### The worker's own environment
 
@@ -149,11 +154,12 @@ produce an `# Environment update`.
 
 Each CLI subagent starts a new conversation, which does not include the
 main conversation's device block. The `SubagentStart` hook adds the fixed
-rule, the device block from the current lease and the project
-instructions, in that order.
+rule, the device block from the current lease and the most recently
+loaded or refreshed project instructions, in that order.
 
 A resumed lease probes the repository at startup and collects the full
-status in the background. Until that is ready, the boundary hook has the
+status in the background. The worker replaces the private file atomically
+when the full status arrives. Until that is ready, the boundary hook has the
 probe, without `# gitStatus`. A subagent waits up to three seconds for the
 full status before using the same fallback.
 

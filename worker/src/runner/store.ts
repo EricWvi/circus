@@ -325,21 +325,7 @@ export class TranscriptStore extends TranscriptMirror implements SessionStore {
     const subpath = key.subpath ?? "";
     const release = await this.loadSlots.acquire(this.ops.signal);
     try {
-      const entries: SessionStoreEntry[] = [];
-      const ids = new Set<string>();
-      const parents = new Set<string>();
-      for await (const page of transcriptPages(this.ops, subpath)) {
-        for (const entry of page) {
-          const value = JSON.parse(entry.json) as SessionStoreEntry;
-          entries.push(value);
-          if (entry.uuid) ids.add(entry.uuid);
-          if (typeof value.uuid === "string" && value.uuid) ids.add(value.uuid);
-          const parent = (value as { parentUuid?: unknown }).parentUuid;
-          if (typeof parent === "string" && parent) parents.add(parent);
-        }
-      }
-      const unknown = [...parents].filter((parent) => !ids.has(parent));
-      if (unknown.length) this.sdkEvents.gap(subpath, unknown.slice(0, MAX_GAP_PARENTS));
+      const entries = await loadClaudeTranscript(this.ops, subpath, (unknown) => this.sdkEvents.gap(subpath, unknown));
       if (!subpath && entries.length) this.sdkEvents.mainEntries?.(entries, true);
       return entries.length ? entries : null;
     } finally {
@@ -366,4 +352,45 @@ export async function* transcriptPages(ops: SessionOps, subpath: string) {
     if (page.nextSeq <= afterSeq) throw new Error(`transcript ${JSON.stringify(subpath)} did not advance`);
     afterSeq = page.nextSeq;
   }
+}
+
+export function cleared(entry: SessionStoreEntry): boolean {
+  return entry.type === "system" && entry.subtype === "local_command" &&
+    (entry.commandRun as { command?: string } | undefined)?.command === "clear";
+}
+
+// Claude opens a new JSONL on /clear. The mirror keeps both files under
+// one durable key. Never stage the old leaf or its last-prompt in a fork
+// or main resume, even if the new chain has no last-prompt of its own.
+export async function loadClaudeTranscript(ops: SessionOps, subpath: string, gap?: (unknown: string[]) => void) {
+  const entries: SessionStoreEntry[] = [];
+  const uuids: string[] = [];
+  let root = -1;
+  let start = 0;
+  for await (const page of transcriptPages(ops, subpath)) {
+    for (const entry of page) {
+      const value = JSON.parse(entry.json) as SessionStoreEntry;
+      if (!subpath && !value.isSidechain) {
+        if (value.parentUuid === null) root = entries.length;
+        const hook = value.type === "attachment" ? value.attachment as { hookName?: string } | undefined : undefined;
+        if (cleared(value) || (value.parentUuid === null && hook?.hookName === "SessionStart:clear")) {
+          start = root >= start ? root : entries.length;
+        }
+      }
+      entries.push(value);
+      if (gap) uuids.push(entry.uuid);
+    }
+  }
+  const current = start ? entries.slice(start) : entries;
+  if (gap) {
+    const ids = new Set(uuids.slice(start));
+    const parents = new Set<string>();
+    for (const entry of current) {
+      if (typeof entry.uuid === "string") ids.add(entry.uuid);
+      if (typeof entry.parentUuid === "string" && entry.parentUuid) parents.add(entry.parentUuid);
+    }
+    const unknown = [...parents].filter((parent) => !ids.has(parent));
+    if (unknown.length) gap(unknown.slice(0, MAX_GAP_PARENTS));
+  }
+  return current;
 }

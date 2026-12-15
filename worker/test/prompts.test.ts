@@ -3,7 +3,7 @@ import { ProjectContextResultSchema, ProjectContextResult_ContextFile_Scope as S
 import { SessionReply_IdentitySchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test } from "vitest";
 import { codexAdditionalContext, codexInstructions } from "../src/codex/thread.js";
-import { devicePrompt, deviceReminder, projectInstructions } from "../src/prompts/device.js";
+import { devicePrompt, deviceReminder, projectInstructions, projectReminder } from "../src/prompts/device.js";
 import { memoryReadOnly, memorySection, snapshotDenial } from "../src/prompts/index.js";
 import { claudeSystemPrompt, withMemory } from "../src/runner/launch.js";
 import { deviceEnvironment } from "./runner/remote-fixtures.js";
@@ -12,6 +12,7 @@ const context = create(ProjectContextResultSchema, {
   environment: deviceEnvironment, files: [{ scope: Scope.PROJECT, path: "/device/project/CLAUDE.md", content: "Run project checks." }],
 });
 test("device snapshot omits unknown facts and matches native Git formatting", async () => {
+  await expect(projectReminder(projectInstructions(context.files))).toMatchFileSnapshot("./prompts/__snapshots__/claude-project.txt");
   const plain = deviceReminder("/device/project", context);
   expect(plain).toContain("Is a git repository: false");
   expect(plain).not.toMatch(/Time zone|gitStatus|worktree/);
@@ -52,7 +53,7 @@ test.for([
 ])("$name", async ({ name, agent = false, remote = false, snapshotPathsReadOnly = false, noMemory, orchestrator = !agent, issues = true }) => {
   const { instructions, memory } = scenario(agent, remote, snapshotPathsReadOnly, orchestrator, issues);
   if (noMemory) memory.path = "";
-  const systemPrompt = claudeSystemPrompt({ ...instructions, device: remote ? devicePrompt : undefined, projectInstructions: remote ? projectInstructions(context.files) : "" });
+  const systemPrompt = claudeSystemPrompt({ ...instructions, device: remote ? devicePrompt : undefined });
   const options = withMemory({ systemPrompt }, {}, memory);
   const { append } = options.systemPrompt as typeof systemPrompt;
   const snapshot = JSON.stringify(options.settings, null, 2) + "\n\n" + append + "\n";
@@ -83,4 +84,59 @@ test("an issue-enabled main session without a Ledger path gets only the issue in
   const { append } = claudeSystemPrompt({ ...instructions, ledger: undefined });
   expect(append).toContain("Use issues to track tasks, progress, open questions, research and bugs. You are the author and owner");
   expect(append).not.toContain("Record decisions in the Ledger.");
+});
+
+test("hook outputs fit the CLI's UTF-16 limit and preserve lines and surrogate pairs", async () => {
+  const { hookParts } = await import("../src/runner/claude-conversation.js");
+  const exact = "😀".repeat(5000);
+  expect(hookParts(exact)).toEqual([exact]);
+  expect(hookParts(exact + "a")).toEqual([exact, "a"]);
+  expect(hookParts("x" + exact)).toEqual(["x" + exact.slice(2), "😀"]);
+  const lines = "body text\n".repeat(26_000);
+  expect(hookParts(lines).join("\n")).toBe(lines);
+  const trailing = "a".repeat(9999) + "\n\n";
+  expect(hookParts(trailing).join("\n")).toBe(trailing);
+});
+
+test("project headings, separators and the truncation notice share the rendered UTF-8 budget", () => {
+  const limit = 300 * 1024;
+  const file = context.files[0];
+  const files = Array.from({ length: 20 }, (_, i) => ({ ...file, path: "/" + "界".repeat(1000) + i, content: "" }));
+  const last = files.at(-1)!;
+  const room = limit - Buffer.byteLength(projectInstructions(files));
+  expect(room).toBeLessThan(256 * 1024);
+  last.content = "keep\n" + "x".repeat(room - 5);
+  const exact = projectInstructions(files);
+  expect(Buffer.byteLength(exact)).toBe(limit);
+  expect(exact.endsWith(last.content + "\n\n")).toBe(true);
+
+  last.content += "y";
+  const cut = projectInstructions(files);
+  expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(limit);
+  expect(cut.endsWith("keep\n[This file was truncated.]\n\n")).toBe(true);
+  expect(cut).not.toContain("�");
+  last.truncated = true;
+  expect(projectInstructions(files)).toBe(cut);
+});
+
+test("many paths stop at a whole heading and fit a small set of hook callbacks", async () => {
+  const { contextHooks, hookParts } = await import("../src/runner/claude-conversation.js");
+  const files = Array.from({ length: 8183 }, (_, i) => ({
+    ...context.files[0], path: "/project/" + "a".repeat(180) + "/" + i + ".md",
+  }));
+  const text = projectInstructions(files);
+  const notice = "[This file was truncated.]\n\n";
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(300 * 1024);
+  expect(text.endsWith(notice)).toBe(true);
+  const kept = text.split("Contents of ").length - 1;
+  expect(kept).toBeGreaterThan(1000);
+  expect(text).toBe(projectInstructions(files.slice(0, kept)) + notice);
+  const reminder = projectReminder(text);
+  for (const event of ["SessionStart", "SubagentStart"] as const) {
+    const parts = hookParts(event === "SessionStart" ? reminder : text);
+    const hooks = contextHooks(event, async () => parts);
+    expect(hooks.length).toBeLessThanOrEqual(40);
+    expect(hooks.length).toBeGreaterThanOrEqual(parts.length + 3);
+    expect(parts.join("\n")).toBe(event === "SessionStart" ? reminder : text);
+  }
 });

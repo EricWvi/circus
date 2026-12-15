@@ -403,7 +403,8 @@ const (
 	ProjectContextResult_ContextFile_SCOPE_UNSPECIFIED ProjectContextResult_ContextFile_Scope = 0
 	// Legacy user scope. The daemon no longer sends these files.
 	ProjectContextResult_ContextFile_SCOPE_USER ProjectContextResult_ContextFile_Scope = 1
-	// <cwd>/CLAUDE.md and its imports.
+	// CLAUDE.md then .claude/CLAUDE.md at each level from the Git
+	// root down to cwd, including their imports.
 	ProjectContextResult_ContextFile_SCOPE_PROJECT ProjectContextResult_ContextFile_Scope = 2
 )
 
@@ -1285,7 +1286,7 @@ type DeviceCall_RemoveLedger struct {
 
 type DeviceCall_ProjectContext struct {
 	// Remote-mode session context: the device's environment and its
-	// CLAUDE.md files and an optional memory index, read at lease start.
+	// project instructions and optional memory index.
 	ProjectContext *ProjectContextRequest `protobuf:"bytes,21,opt,name=project_context,json=projectContext,proto3,oneof"`
 }
 
@@ -2216,13 +2217,13 @@ func (x *ReadResult) GetTotalLines() uint32 {
 }
 
 // ProjectContextRequest asks for what a remote-mode session's prompt needs
-// from the device. The worker submits it as a session call when a lease
-// starts, before the CLI launches, with tool_use_id "circus-context-<epoch>";
-// it has no model-visible output.
+// from the device. The worker submits it at lease start and after compaction
+// or clear. The session call uses tool_use_id "circus-context-<epoch>" and
+// has no model-visible output.
 type ProjectContextRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The session's start directory on the device (absolute); its CLAUDE.md
-	// is the project's. It must be an existing directory: otherwise the result
+	// The session's start directory on the device (absolute).
+	// It must be an existing directory: otherwise the result
 	// is an is_error text naming it (the worker shows it as the session's
 	// error and releases the lease), and no files are returned.
 	Cwd string `protobuf:"bytes,1,opt,name=cwd,proto3" json:"cwd,omitempty"`
@@ -2236,9 +2237,9 @@ type ProjectContextRequest struct {
 	// real work root, checking ownership and the work-root binding. Other
 	// directories are opened without following symlinks in any component.
 	MemoryDir string `protobuf:"bytes,2,opt,name=memory_dir,json=memoryDir,proto3" json:"memory_dir,omitempty"`
-	// Memory-only loads can skip the Git snapshot.
+	// Memory-only loads skip both Git discovery and project instructions.
 	SkipGit bool `protobuf:"varint,3,opt,name=skip_git,json=skipGit,proto3" json:"skip_git,omitempty"`
-	// On resume only identify the checkout and worktree. skip_git takes precedence.
+	// On resume, compaction or clear, only identify the checkout and worktree. skip_git takes precedence.
 	ProbeGit      bool `protobuf:"varint,4,opt,name=probe_git,json=probeGit,proto3" json:"probe_git,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4520,10 +4521,8 @@ func (x *ProjectContextResult_Git) GetStatusUnavailable() bool {
 // in the project tree. The daemon no longer sends user-scope files. HTML
 // comments are stripped and a leading UTF-8 BOM is dropped.
 // The project file itself and its imports (at any depth) are read only
-// when the resolved real path is inside cwd (native does this for
-// imports without an approval for external includes; circus also
-// confines a symlinked top file, so a cloned repository cannot point it
-// at another file on the device). /proc, /sys and /dev are never read. A missing,
+// when the real path stays inside the Git checkout, or inside cwd
+// when no safe Git root is available. /proc, /sys and /dev are never read. A missing,
 // refused or unreadable import produces no entry; a top file that exists
 // but cannot be read produces an entry with error set.
 type ProjectContextResult_ContextFile struct {

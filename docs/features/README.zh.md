@@ -12,4 +12,5 @@
 | [ledger.zh.md](ledger.zh.md) | Ledger：存储、changeset、会话快照、通知、上限 |
 | [library.zh.md](library.zh.md) | 会话里的 Library：列出、读取、上传工具，上传审批 |
 | [memory.zh.md](memory.zh.md) | 项目记忆：存储、快照、发布、导入，以及两种 CLI 的提示词 |
+| [project-instructions.zh.md](project-instructions.zh.md) | 各类会话读取的文件、导入限制、指令格式和恢复行为 |
 | [remote-mode.zh.md](remote-mode.zh.md) | Claude Code 远程模式的设备环境、Git 快照、时区和 CLI 子代理 |

@@ -150,7 +150,7 @@ export type DeviceCall = Message<"circus.v1.DeviceCall"> & {
   } | {
     /**
      * Remote-mode session context: the device's environment and its
-     * CLAUDE.md files and an optional memory index, read at lease start.
+     * project instructions and optional memory index.
      *
      * @generated from field: circus.v1.ProjectContextRequest project_context = 21;
      */
@@ -720,16 +720,16 @@ export const ReadResultSchema: GenMessage<ReadResult> = /*@__PURE__*/
 
 /**
  * ProjectContextRequest asks for what a remote-mode session's prompt needs
- * from the device. The worker submits it as a session call when a lease
- * starts, before the CLI launches, with tool_use_id "circus-context-<epoch>";
- * it has no model-visible output.
+ * from the device. The worker submits it at lease start and after compaction
+ * or clear. The session call uses tool_use_id "circus-context-<epoch>" and
+ * has no model-visible output.
  *
  * @generated from message circus.v1.ProjectContextRequest
  */
 export type ProjectContextRequest = Message<"circus.v1.ProjectContextRequest"> & {
   /**
-   * The session's start directory on the device (absolute); its CLAUDE.md
-   * is the project's. It must be an existing directory: otherwise the result
+   * The session's start directory on the device (absolute).
+   * It must be an existing directory: otherwise the result
    * is an is_error text naming it (the worker shows it as the session's
    * error and releases the lease), and no files are returned.
    *
@@ -753,14 +753,14 @@ export type ProjectContextRequest = Message<"circus.v1.ProjectContextRequest"> &
   memoryDir: string;
 
   /**
-   * Memory-only loads can skip the Git snapshot.
+   * Memory-only loads skip both Git discovery and project instructions.
    *
    * @generated from field: bool skip_git = 3;
    */
   skipGit: boolean;
 
   /**
-   * On resume only identify the checkout and worktree. skip_git takes precedence.
+   * On resume, compaction or clear, only identify the checkout and worktree. skip_git takes precedence.
    *
    * @generated from field: bool probe_git = 4;
    */
@@ -960,10 +960,8 @@ export const ProjectContextResult_GitSchema: GenMessage<ProjectContextResult_Git
  * in the project tree. The daemon no longer sends user-scope files. HTML
  * comments are stripped and a leading UTF-8 BOM is dropped.
  * The project file itself and its imports (at any depth) are read only
- * when the resolved real path is inside cwd (native does this for
- * imports without an approval for external includes; circus also
- * confines a symlinked top file, so a cloned repository cannot point it
- * at another file on the device). /proc, /sys and /dev are never read. A missing,
+ * when the real path stays inside the Git checkout, or inside cwd
+ * when no safe Git root is available. /proc, /sys and /dev are never read. A missing,
  * refused or unreadable import produces no entry; a top file that exists
  * but cannot be read produces an entry with error set.
  *
@@ -1035,7 +1033,8 @@ export enum ProjectContextResult_ContextFile_Scope {
   USER = 1,
 
   /**
-   * <cwd>/CLAUDE.md and its imports.
+   * CLAUDE.md then .claude/CLAUDE.md at each level from the Git
+   * root down to cwd, including their imports.
    *
    * @generated from enum value: SCOPE_PROJECT = 2;
    */

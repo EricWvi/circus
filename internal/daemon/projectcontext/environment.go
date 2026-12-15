@@ -87,7 +87,7 @@ func (r repository) canonical(path string) string {
 	return real
 }
 
-func gitSnapshot(ctx context.Context, cwd string, probe bool) *pb.ProjectContextResult_Git {
+func gitSnapshot(ctx context.Context, cwd string, probe bool) (*pb.ProjectContextResult_Git, string) {
 	budget := 25 * time.Second // Leave time for the rest of the 30 s project_context call.
 	if probe {
 		budget = 2 * time.Second
@@ -100,43 +100,47 @@ func gitSnapshot(ctx context.Context, cwd string, probe bool) *pb.ProjectContext
 	raw, ok := r.read(ctx, "rev-parse", "--absolute-git-dir", "--git-common-dir", "--is-inside-work-tree", "--show-toplevel")
 	parts := strings.Split(raw, "\n")
 	if !ok || len(parts) != 4 || parts[2] != "true" {
-		return nil
+		return nil, ""
+	}
+	root := ""
+	if top := r.canonical(parts[3]); r.safeRoot(top) {
+		root = top
 	}
 	result := &pb.ProjectContextResult_Git{StatusUnavailable: true}
 	dir, common := r.canonical(parts[0]), r.canonical(parts[1])
 	if dir == "" || common == "" {
-		return result
+		return result, root
 	}
 	result.IsWorktree = dir != common
-	if probe || !r.safeRoot(parts[3]) {
-		return result
+	if probe || root == "" {
+		return result, root
 	}
 	filters, ok := r.filterOverrides(ctx)
 	if !ok {
-		return result
+		return result, root
 	}
 	branch, ok := r.read(ctx, "branch", "--show-current")
 	if !ok {
-		return result
+		return result, root
 	}
 	if branch == "" {
 		branch = "HEAD"
 	}
 	refs, ok := r.read(ctx, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin")
 	if !ok {
-		return result
+		return result, root
 	}
 	user, err := r.run(ctx, "config", "--default", "", "--get", "user.name")
 	if err != nil {
-		return result
+		return result, root
 	}
 	status, err := r.run(ctx, append(filters, "status", "--short", "--ignore-submodules=all")...)
 	if err != nil {
-		return result
+		return result, root
 	}
 	log, err := r.run(ctx, "log", "--oneline", "-n", "5")
 	if err != nil {
-		return result
+		return result, root
 	}
 	commits := strings.Split(strings.TrimSpace(log.Buffer.String()), "\n")
 	commits = commits[:min(len(commits), 5)]
@@ -149,13 +153,12 @@ func gitSnapshot(ctx context.Context, cwd string, probe bool) *pb.ProjectContext
 	result.Status = shortStatus(strings.ToValidUTF8(status.Buffer.String(), "\uFFFD"))
 	result.RecentCommits = strings.Join(commits, "\n")
 	result.StatusUnavailable = false
-	return result
+	return result, root
 }
 
 // A normal subdirectory is fine. core.worktree must not move the root
 // above the nearest .git or outside the checkout.
-func (r repository) safeRoot(top string) bool {
-	root := r.canonical(top)
+func (r repository) safeRoot(root string) bool {
 	for dir := r.canonical(r.cwd); dir != ""; dir = filepath.Dir(dir) {
 		_, err := os.Lstat(filepath.Join(dir, ".git"))
 		if err == nil {

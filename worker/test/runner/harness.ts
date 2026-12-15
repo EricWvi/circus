@@ -1,8 +1,9 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { AcquireLeaseSchema, type SessionReply_Lease } from "@circus/proto/circus/v1/worker_link_pb";
+import { AcquireLeaseSchema, TranscriptEntrySchema, type SessionReply_Lease } from "@circus/proto/circus/v1/worker_link_pb";
 import type { Logger } from "../../src/log.js";
 import type { CliProcessesPort } from "../../src/process.js";
 import { Semaphore } from "../../src/runner/ops.js";
@@ -91,7 +92,33 @@ export class Harness {
     return this;
   }
 
+  seedHistory(): void {
+    const uuid = crypto.randomUUID();
+    const json = JSON.stringify({ type: "user", uuid, message: { role: "user", content: "previous turn" } });
+    this.link.transcripts.set("", { seq: 1n, epoch: 0n, entries: [create(TranscriptEntrySchema, { uuid, json })], uuids: new Set([uuid]) });
+  }
+
+  // Git discovery uses real I/O even when the idle or cache clock is fake.
+  async waitForLaunch(): Promise<void> {
+    while (!this.query && !this.runner.ending) await delay(1);
+  }
+
   get query() {
     return this.replay.instances[0];
   }
+}
+
+// Claude joins successful additionalContext outputs with a single newline.
+export async function hookText(options: import("@anthropic-ai/claude-agent-sdk").Options, event: "SessionStart" | "SubagentStart") {
+  const outputs = await Promise.all(options.hooks![event]![0].hooks.map((hook) => hook({
+    session_id: "", transcript_path: "", cwd: "",
+    ...event === "SessionStart" ? { hook_event_name: event, source: "compact" as const }
+      : { hook_event_name: event, agent_id: "child", agent_type: "Explore" },
+  }, undefined, { signal: new AbortController().signal })));
+  return outputs.flatMap((output) => {
+    const result = "hookSpecificOutput" in output && output.hookSpecificOutput;
+    if (!result || !("additionalContext" in result) || !result.additionalContext) return [];
+    if (result.hookEventName !== event) throw new Error("Wrong hook event");
+    return [result.additionalContext];
+  }).join("\n");
 }

@@ -37,6 +37,7 @@ func TestDefaultReadUsesWelcomeLimitAndProjectContextDispatches(t *testing.T) {
 		}
 	})
 	t.Setenv("HOME", dir)
+	t.Setenv("GIT_CEILING_DIRECTORIES", base)
 	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("project instructions"), 0o600); err != nil {
 		t.Fatal(err)
 	}

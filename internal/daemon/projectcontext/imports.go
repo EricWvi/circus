@@ -15,27 +15,42 @@ import (
 )
 
 const (
-	contextLimit = 256 << 10
-	maxPathBytes = 4096
+	// Reserve both optional replay nodes (Git and memory) in all modes.
+	maxContextFiles = wire.MaxProjectContextFiles - 2
+	contextLimit    = 256 << 10
+	maxPathBytes    = 4096
 	// Four import hops allow five files including the top-level CLAUDE.md.
 	maxImportHops = 4
 )
 
 type contextFiles struct {
-	ctx           context.Context
-	home, cwd     string
-	seen          map[string]bool
-	files         []*circusv1.ProjectContextResult_ContextFile
-	remaining     int
-	stopped       bool
-	reservedNodes int
+	ctx        context.Context
+	home, root string
+	seen       map[string]bool
+	files      []*circusv1.ProjectContextResult_ContextFile
+	remaining  int
+	stopped    bool
 }
 
-func collectContextFiles(ctx context.Context, home, cwd string, reservedNodes int) []*circusv1.ProjectContextResult_ContextFile {
-	realCwd, _ := filepath.EvalSymlinks(cwd)
-	c := contextFiles{ctx: ctx, home: home, cwd: realCwd, seen: make(map[string]bool), remaining: contextLimit, reservedNodes: reservedNodes}
-	if !forbiddenPath(cwd) {
-		c.file(filepath.Join(cwd, "CLAUDE.md"), "", 0)
+func collectContextFiles(ctx context.Context, home, cwd, root string) []*circusv1.ProjectContextResult_ContextFile {
+	start, err := filepath.EvalSymlinks(cwd)
+	if err != nil || forbiddenPath(cwd) || forbiddenPath(start) {
+		return nil
+	}
+	if root == "" || !within(root, start) || forbiddenPath(root) {
+		root = start
+	}
+	c := contextFiles{ctx: ctx, home: home, root: root, seen: make(map[string]bool), remaining: contextLimit}
+	var dirs []string
+	for dir := start; ; dir = filepath.Dir(dir) {
+		dirs = append(dirs, dir)
+		if dir == root {
+			break
+		}
+	}
+	for i := len(dirs) - 1; i >= 0 && !c.stopped; i-- {
+		c.file(filepath.Join(dirs[i], "CLAUDE.md"), "", 0)
+		c.file(filepath.Join(dirs[i], ".claude", "CLAUDE.md"), "", 0)
 	}
 	return c.files
 }
@@ -47,9 +62,13 @@ func (c *contextFiles) file(path, parent string, hops int) {
 	top := parent == ""
 	entry := &circusv1.ProjectContextResult_ContextFile{Path: path, ImportedBy: parent, Scope: circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT}
 	// Each optional Git or memory message costs one replay acknowledgment node.
-	atFileLimit := len(c.files) >= wire.MaxProjectContextFiles-c.reservedNodes
+	atFileLimit := len(c.files) >= maxContextFiles
 	recordError := func(err error) {
 		if top && !errors.Is(err, os.ErrNotExist) && c.ctx.Err() == nil {
+			if atFileLimit {
+				c.truncate()
+				return
+			}
 			entry.Error = err.Error()
 			c.files = append(c.files, entry)
 		}
@@ -66,10 +85,10 @@ func (c *contextFiles) file(path, parent string, hops int) {
 	if !top && (!textImport(path) || !textImport(real)) {
 		return
 	}
-	// Project files, the top CLAUDE.md included, stay inside the real cwd:
+	// Project files, the top CLAUDE.md included, stay inside the real project root:
 	// a committed symlink must not pull in a file from elsewhere on the
 	// device.
-	if !within(c.cwd, real) {
+	if !within(c.root, real) {
 		return
 	}
 	entry.Path = real
@@ -77,7 +96,7 @@ func (c *contextFiles) file(path, parent string, hops int) {
 	if atFileLimit {
 		remaining = 0
 	}
-	raw, overflow, err := readContextPrefix(c.ctx, real, c.cwd, remaining)
+	raw, overflow, err := readContextPrefix(c.ctx, real, c.root, remaining)
 	if err != nil {
 		recordError(err)
 		return

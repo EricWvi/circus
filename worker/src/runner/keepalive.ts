@@ -1,13 +1,13 @@
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Options, Query, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, Query, SessionStore } from "@anthropic-ai/claude-agent-sdk";
 import type { CacheTtl } from "@circus/proto/circus/v1/session_pb";
 import { ListTranscriptKeysSchema, ReportKeepalive_Outcome as Outcome, type WorkerEvent_Keepalive } from "@circus/proto/circus/v1/worker_link_pb";
 import type { LaunchPrefix } from "./launch.js";
 import type { QueryFactory } from "./runner.js";
 import { create } from "@bufbuild/protobuf";
 import { PushQueue } from "./push.js";
-import { transcriptPages } from "./store.js";
+import { loadClaudeTranscript } from "./store.js";
 import type { Semaphore, SessionOps } from "./ops.js";
 import { managedSettingsConflict } from "./managed-settings.js";
 import { prepareResumeLaunch, removeResumeDirectory, resumeDirectory, sweepKeepaliveProcess, type KeepaliveChild, type KeepaliveSpawner, type ResumeDir } from "../process.js";
@@ -298,10 +298,7 @@ function forkStore(ops: SessionOps, id: string, loadSlots?: Semaphore): SessionS
       check(sessionId);
       const release = await loadSlots?.acquire(ops.signal);
       try {
-        const entries: SessionStoreEntry[] = [];
-        for await (const page of transcriptPages(ops, subpath)) {
-          for (const entry of page) entries.push(JSON.parse(entry.json) as SessionStoreEntry);
-        }
+        const entries = await loadClaudeTranscript(ops, subpath);
         ops.signal.throwIfAborted();
         if (!subpath && !entries.length) throw new Error("no main transcript to resume");
         return entries.length ? entries : null;

@@ -87,12 +87,11 @@ func TestClaudeRemotePromptContext(t *testing.T) {
 	cwd := " - Primary working directory: " + s.dir
 	project := "Contents of " + path + " (project instructions, checked into the codebase):\n\n" + instruction
 	startNote := strings.Index(first.System, device)
-	startProject := strings.Index(first.System, project)
-	if startNote < 0 || startProject < startNote || strings.Contains(first.System[startNote:startProject], cwd) {
-		t.Fatalf("expected the fixed device rule followed by project instructions %q", project)
+	if startNote < 0 || strings.Contains(first.System, project) || strings.Contains(first.System, cwd) {
+		t.Fatalf("expected only the fixed device rule in the system prompt, without %q", project)
 	}
 	blocks := first.Messages[0].Content
-	if len(blocks) < 2 || blocks[len(blocks)-1].Text != start {
+	if len(blocks) < 3 || !strings.Contains(blocks[len(blocks)-3].Text, project) || blocks[len(blocks)-1].Text != start {
 		t.Fatal("expected the device snapshot and user input in the same message")
 	}
 	snapshot := blocks[len(blocks)-2].Text
@@ -106,18 +105,20 @@ func TestClaudeRemotePromptContext(t *testing.T) {
 			t.Fatal("device snapshot leaked into a user view event")
 		}
 	}
-	rule, instructions, ok := strings.Cut(first.System[startNote:startProject+len(project)], "\n\n")
+	rule, _, _ := strings.Cut(first.System[startNote:], "\n\n")
+	instructions := blocks[len(blocks)-3].Text
 	// The CLI escapes reminder tags in hook output before sending it to the model.
 	hookSnapshot := strings.ReplaceAll(snapshot, "<", "&lt;")
-	if !ok || !strings.Contains(sub.Last().Text(), "SubagentStart hook additional context: "+rule+"\n\n"+hookSnapshot+"\n\n"+instructions) {
+	if !strings.Contains(sub.Last().Text(), "SubagentStart hook additional context: "+rule+"\n\n"+hookSnapshot+"\n\n"+strings.TrimSuffix(strings.TrimPrefix(instructions, "<system-reminder>\n"), "</system-reminder>")) {
 		t.Fatal("first subagent request lacks the device rule, snapshot and project context from SubagentStart")
 	}
 
+	must(t, os.WriteFile(path, []byte("Changed instructions"), 0o600))
 	agentGit(t, s.dir, "config", "user.name", "Changed User")
 	restartRemoteWorker(t, s, firstWorker, sess)
 	remoteDone(t, w)
 	second := s.waitFake(func(r *fakemodel.Request) bool { return r.Main && r.Contains("Check the new remote lease.") })
-	if strings.Count(second.Text(), snapshot) != 1 || strings.Contains(second.Text(), "Changed User") ||
+	if strings.Count(second.Text(), instructions) != 1 || strings.Contains(second.Text(), "Changed instructions") || strings.Count(second.Text(), snapshot) != 1 || strings.Contains(second.Text(), "Changed User") ||
 		strings.Contains(second.Text(), "# Environment update") {
 		t.Fatal("expected the original device snapshot and stable worker directory after restart")
 	}

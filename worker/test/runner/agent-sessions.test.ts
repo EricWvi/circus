@@ -1,4 +1,6 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { exec } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
@@ -11,7 +13,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test, type TestContext } from "vitest";
 import { identityPrompt } from "../../src/prompts/identity.js";
-import { Harness, waitFor, type HarnessOptions } from "./harness.js";
+import { Harness, hookText, waitFor, type HarnessOptions } from "./harness.js";
 import { fixture } from "./replay.js";
 import { contextReply, withDeviceContext } from "./remote-fixtures.js";
 
@@ -111,13 +113,14 @@ test.for([
       lease.hasTranscript = resume;
     },
   });
+  if (resume) h.seedHistory();
   h.link.addInput({ inputId, text: "hello" });
   await h.start();
   await waitFor(() => ended(h).length === 1, "turn to end");
   const options = h.query.options;
   expect(options[resume ? "resume" : "sessionId"]).toBe(h.link.claudeSessionId);
   expect(options.effort).toBe("high");
-  if (fast) expect(options.settings).toEqual({ fastMode: true, autoMemoryEnabled: false });
+  if (fast) expect(options.settings).toEqual({ fastMode: true, autoMemoryEnabled: false, hooks: expect.any(Object) });
   else expect(options).not.toHaveProperty("settings.fastMode");
 });
 
@@ -150,7 +153,15 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
   await waitFor(() => ended(h).length === 1, "turn to end");
   const options = h.query.options;
   expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining(prompt(identity)) });
-  expect(options.hooks?.SubagentStart).toBeUndefined();
+  // A project can gain instructions at compaction even if it started empty.
+  const start = () => hookText(options, "SubagentStart");
+  expect(await start()).toBe("");
+  writeFileSync(resolve(h.cwd, "CLAUDE.md"), "Added after launch");
+  const hook = typeof options.settings === "object" && options.settings.hooks?.SessionStart[0].hooks[0];
+  if (!hook || hook.type !== "command") throw new Error("Missing boundary hook");
+  const [result] = await Promise.all([promisify(exec)(hook.command), hookText(options, "SessionStart")]);
+  expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toContain("Added after launch");
+  expect(await start()).toContain("Added after launch");
   expect(options.permissionMode).toBe(isAgent ? "bypassPermissions" : "default");
   const client = await connectCircus(t, h);
   const { tools } = await client.listTools();
@@ -388,12 +399,7 @@ test("a remote agent's CLI subagents get the device note but not its identity", 
   h.link.addInput({ inputId, text: "hello" });
   await h.start();
   await waitFor(() => ended(h).length === 1, "remote agent turn to end");
-  const hook = h.query.options.hooks!.SubagentStart![0].hooks[0];
-  const result = await hook(
-    { hook_event_name: "SubagentStart", agent_id: "native-child", agent_type: "Explore", session_id: "", transcript_path: "", cwd: "" },
-    undefined, { signal: new AbortController().signal },
-  );
-  const context = (result as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+  const context = await hookText(h.query.options, "SubagentStart");
   expect(context).toContain("# Device");
   expect(context).not.toContain("# Circus agent");
 });

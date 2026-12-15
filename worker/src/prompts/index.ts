@@ -23,7 +23,6 @@ export interface PromptScenario {
   ledger?: { path: string; readOnly: boolean };
   identity?: SessionReply_Identity;
   device?: string;
-  projectInstructions?: string;
   permissionMode?: string;
 }
 
@@ -41,7 +40,6 @@ export function instructionSections(s: PromptScenario): string[] {
     s.ledger?.path ? ledgerPrompt(s.ledger.path, s.ledger.readOnly) : "",
     s.agent ? agentLibraryPrompt : libraryPrompt,
     s.cli === "claude" ? s.device ?? "" : "",
-    s.cli === "claude" ? s.projectInstructions ?? "" : "",
     s.identity ? identityPrompt(s.identity, s) : "",
     s.cli === "codex" && !s.agent ? approvalPrompt(s.permissionMode) : "",
   ].filter(Boolean);

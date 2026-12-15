@@ -51,8 +51,9 @@ before it. In order:
   2. The SDK identity line.
   3. The main prompt, followed by circus's append (see below).
 - **`messages[0]`** (user): `<system-reminder>` blocks for native auto memory
-  (`MEMORY.md` when the snapshot is writable), git status and attribution rules, then the user's
-  first prompt as is.
+  (`MEMORY.md` when the snapshot is writable), native Git and attribution
+  reminders when enabled, then project instructions, the remote device
+  block when applicable and the original user input.
 - **`messages[1]`** (role `system`, a mid-conversation system turn):
   environment (cwd, platform, model), the deferred tool names, the subagent
   types, the skills list (about 2.3k tokens), permission mode notes and the
@@ -102,7 +103,7 @@ the cache from `system[2]` on.
 ## What circus adds
 
 The worker builds both CLIs' prompts in `worker/src/prompts/`. For Claude
-Code it appends Ledger, Library, the fixed remote `# Device` rule, project instructions,
+Code it appends Ledger, Library, the fixed remote `# Device` rule,
 identity and memory to the `claude_code` preset in that order. It skips absent sections
 and separates the others with blank lines.
 
@@ -117,25 +118,31 @@ in the Ledger requires a Ledger path.
 Claude Code uses the mounted tool groups to build `allowedTools` and
 the corresponding subagent hook matchers.
 
-Circus reads only `CLAUDE.md` in the session's start directory and its
-`@` imports. Local sessions use the worker without contacting a device.
-Remote sessions use the daemon's `project_context` result. Both collectors
-confine real paths to that directory, visit each file once, limit a chain
-to five files and share a 256 KiB content budget. The append starts this
-section with “Codebase instructions are shown below” and labels each file
-by path.
+The first recorded user message carries
+[project instructions](../features/project-instructions.md). The worker
+reads local files. The remote daemon returns them in `project_context`.
+Both read `CLAUDE.md` then `.claude/CLAUDE.md` at each level from the Git
+root down to the start directory. Resumes and keepalive forks replay the
+recorded text. Project files never enter the saved system prompt.
 
-In [remote mode](../features/remote-mode.md), the first recorded user
-message carries a device reminder. The worker retries until it sees the
-block in a mirrored user message or hook attachment. Resumes replay the
-recorded environment, time zone and Git snapshot unchanged. An inline
-`settings.hooks.SessionStart` command for `compact|clear` supplies the
-current lease's block immediately after automatic compaction, `/compact`
-or `/clear`. The command reads a private file that the worker replaces
-atomically. Native environment and date messages still describe the worker.
+In [remote mode](../features/remote-mode.md), the device reminder follows
+the project block. Remote leases probe Git on resume and fetch full status
+in the background for hooks and subagents. The main conversation replays
+the original snapshot. Native environment and date messages still describe
+the worker.
+
+In both modes the `SessionStart` hooks for `compact|clear` refresh
+project instructions after automatic compaction, `/compact` or `/clear`.
+The command reads a private file that the worker replaces atomically.
+SDK callbacks split long instructions into parts of at most 10,000 UTF-16
+code units so the CLI keeps the full text. After `/clear`, both the main
+CLI and keepalive forks replay only the new history and its hook output. The worker
+checks the mirrored transcript for a user block or hook attachment and
+retries on the next input if delivery is still pending.
 
 CLI subagents (Explore, Plan, general-purpose and the like) get a separate,
-smaller context through `SubagentStart`: the project instructions, preceded in
+smaller context through `SubagentStart`. They get the latest project instructions
+from launch, compaction or clear, preceded in
 remote mode by the fixed rule and the current lease’s device reminder. They report to their parent CLI,
 so they get no identity note, and the Ledger, Library and memory sections
 are not part of it either. They can call the main thread's circus tools,
@@ -143,12 +150,6 @@ but a PreToolUse hook refuses issue and agent writes from any subagent
 ("Subagents cannot change issues or manage agents. Report back to your
 parent, which can do it."), and file writes and issue exports to files
 from Explore and Plan.
-
-The worker saves the rendered project instructions, including an empty
-section, with the Claude session ID. CLI restarts, later leases on that
-worker and keepalive forks reuse the saved text even if files change.
-Without a saved prefix, a local launch reads the files again. Remote leases
-probe Git on resume, fetch full status in the background and ignore new files for a saved prefix.
 
 Writable memory uses Claude Code's native auto memory with
 `autoMemoryEnabled: true` and `autoMemoryDirectory`. Circus adds only the
@@ -191,14 +192,14 @@ section and circus tool names. These figures need to be measured again.
 | Tool list | CLI preset | fixed list from the preset probe | same as main |
 | Working directory | project | session-specific private directory (`acquireRemoteDirectory`) | same as main |
 | Device facts | native | first recorded input, then a hook at compaction or clear | replayed transcript |
-| Project instructions | worker | daemon | saved append when available |
+| Project instructions | worker, first message and boundary hook | daemon, first message and boundary hook | replayed transcript |
 | `HOME` | unchanged | unchanged | unchanged |
-| `CLAUDE_CONFIG_DIR` | `<data>/claude-config` | shared at launch, SDK staging on resume | same as local |
+| `CLAUDE_CONFIG_DIR` | shared at launch, SDK staging on resume | same as local | `<data>/claude-config` |
 
 The worker creates the shared directory with mode 0700 and overrides any
 inherited config path. Only Claude Code populates it. Resumes link entries
-into the SDK staging directory, skipping symlinks. Local launches and forks use
-the fixed path when the staged transcript is found. Remote main CLIs
+into the SDK staging directory, skipping symlinks. Keepalive forks use
+the fixed path when the staged transcript is found. Both main CLIs
 stay in staging on resume so that the SDK also mirrors the new JSONL
 after `/clear` changes the CLI session UUID. This changes the
 `rule_roots.userSettings` metadata. The prompt prefix stays the same.
@@ -206,7 +207,7 @@ The model probe uses the fixed path. The remote preset
 probe has a disposable directory. Git and SSH still use the user's home.
 
 Neither mode loads user or project settings, hooks, skills, plugins,
-`~/.claude.json`, project `.mcp.json` or ancestor instructions. Only
+`~/.claude.json`, project `.mcp.json` or instructions above the project root. Only
 programmatically supplied MCP servers are available. Machine-managed
 settings still apply. Only remote mode disables Git instructions. Forks
 omit worker hooks and inherit strict MCP configuration. Removing

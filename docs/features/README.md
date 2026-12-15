@@ -24,4 +24,5 @@ the main thread's circus tools, except issue and agent writes. See
 | [ledger.md](ledger.md) | The Ledger: storage, changesets, session snapshots, notes, limits |
 | [library.md](library.md) | The Library in sessions: list, read and upload tools, upload approval |
 | [memory.md](memory.md) | Project memory: storage, snapshots, publication, import, and the prompts of both CLIs |
+| [project-instructions.md](project-instructions.md) | Project files by session type, import limits, prompt format and replay |
 | [remote-mode.md](remote-mode.md) | Remote Claude Code device environment, Git snapshot, time zone and CLI subagents |

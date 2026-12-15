@@ -38,7 +38,7 @@ func TestDeviceGit(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("TZ", "Asia/Shanghai")
-	if got := gitSnapshot(t.Context(), root, false); got != nil {
+	if got, _ := gitSnapshot(t.Context(), root, false); got != nil {
 		t.Fatalf("outside checkout = %v", got)
 	}
 	git := func(args ...string) {
@@ -51,7 +51,7 @@ func TestDeviceGit(t *testing.T) {
 		}
 	}
 	git("init", "--template=", "-b", "topic")
-	if got := gitSnapshot(t.Context(), root, false); got == nil || !got.StatusUnavailable {
+	if got, _ := gitSnapshot(t.Context(), root, false); got == nil || !got.StatusUnavailable {
 		t.Fatalf("failed git log must preserve repository membership: %v", got)
 	}
 	writeContext(t, filepath.Join(root, "file"), "before")
@@ -77,10 +77,17 @@ func TestDeviceGit(t *testing.T) {
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	got = gitSnapshot(t.Context(), sub, false)
+	got, _ = gitSnapshot(t.Context(), sub, false)
 	if got == nil || !got.IsWorktree || got.CurrentBranch != "HEAD" ||
 		got.MainBranch != "release/stable" || got.UserName != "Alex" || got.Status != " M ../file" {
 		t.Fatalf("worktree = %v", got)
+	}
+	writeContext(t, filepath.Join(root, "CLAUDE.md"), "main")
+	writeContext(t, filepath.Join(linked, "CLAUDE.md"), "linked")
+	writeContext(t, filepath.Join(sub, ".claude", "CLAUDE.md"), "sub")
+	files := runContext(t, root, sub).GetProjectContext().GetFiles()
+	if len(files) != 2 || files[0].Content != "linked" || files[1].Content != "sub" {
+		t.Fatalf("worktree instructions = %v", files)
 	}
 }
 
@@ -95,7 +102,7 @@ func TestGitTimeout(t *testing.T) {
 	t.Setenv("PATH", dir)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if got := gitSnapshot(ctx, dir, false); got != nil || ctx.Err() != context.DeadlineExceeded {
+	if got, _ := gitSnapshot(ctx, dir, false); got != nil || ctx.Err() != context.DeadlineExceeded {
 		t.Fatalf("snapshot = %v, error = %v", got, ctx.Err())
 	}
 }
@@ -143,7 +150,7 @@ func TestGitSnapshotConfiguration(t *testing.T) {
 		if driver == "process" {
 			git("config", "filter.My.Driver.process", "touch ran-process")
 		}
-		got := gitSnapshot(t.Context(), root, false)
+		got, _ := gitSnapshot(t.Context(), root, false)
 		if got == nil || got.StatusUnavailable || got.IsWorktree || !strings.Contains(got.Status, " M file") ||
 			len(got.RecentCommits) != 512 || len(got.UserName) != 512 {
 			t.Fatalf("unexpected filtered snapshot: %v", got)
@@ -159,7 +166,7 @@ func TestGitSnapshotConfiguration(t *testing.T) {
 		{"filter.unsafe=name.clean", "cat"}, {"core.worktree", parent},
 	} {
 		git("config", item.key, item.value)
-		if got := gitSnapshot(t.Context(), root, false); got == nil || !got.StatusUnavailable || got.Status != "" {
+		if got, _ := gitSnapshot(t.Context(), root, false); got == nil || !got.StatusUnavailable || got.Status != "" {
 			t.Fatalf("%s must suppress the snapshot: %v", item.key, got)
 		}
 		git("config", "--unset", item.key)
@@ -184,7 +191,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	if got := gitSnapshot(t.Context(), dir, true); got == nil || got.IsWorktree || !got.StatusUnavailable {
+	if got, _ := gitSnapshot(t.Context(), dir, true); got == nil || got.IsWorktree || !got.StatusUnavailable {
 		t.Fatalf("probe = %v", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "status-started")); !os.IsNotExist(err) {
@@ -192,7 +199,7 @@ esac
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
-	if got := gitSnapshot(ctx, dir, false); got == nil || !got.StatusUnavailable || got.IsWorktree || ctx.Err() != context.DeadlineExceeded {
+	if got, _ := gitSnapshot(ctx, dir, false); got == nil || !got.StatusUnavailable || got.IsWorktree || ctx.Err() != context.DeadlineExceeded {
 		t.Fatalf("snapshot = %v, error = %v", got, ctx.Err())
 	}
 	if _, err := os.Stat(filepath.Join(dir, "status-started")); err != nil {
