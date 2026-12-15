@@ -21,6 +21,7 @@ the main thread's circus tools, except issue and agent writes. See
 | Page | What it covers |
 | --- | --- |
 | [agent-issue.md](agent-issue.md) | Agents, collaboration between main sessions and issues: the orchestrator flag, the Ledger and issues switch, tools, identity prompts |
+| [notifications.md](notifications.md) | Runtime notifications, recipients, exact wording and background event warnings |
 | [approvals.md](approvals.md) | Approvals, questions, one-time grants, async replies and permission changes |
 | [ledger.md](ledger.md) | The Ledger: storage, changesets, session snapshots, notes, limits |
 | [library.md](library.md) | The Library in sessions: list, read and upload tools, upload approval |

@@ -113,7 +113,8 @@ off, and only Claude has prompt-cache keepalive).
     pick the kind from a live model report
     (`internal/controlplane/webapi/agent_link.go`). Orchestrators of
     both kinds can create agents of either kind. Agent views are read-only,
-    and agents notify their main session with `agent_stopped`.
+    and each `agent_stopped` input reaches the parent as a guarded
+    [runtime notification](../features/notifications.md) with an `<agent-notification>` body.
     `session_read` needs a renderer for the kind
     (`internal/controlplane/webapi/agent_read_codex.go`).
 

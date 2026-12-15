@@ -81,6 +81,10 @@ func TestClaudeRemoteBackgroundJob(t *testing.T) {
 	const stopInput = "Stop the running device task."
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		if strings.Contains(r.Last().Text(), "<task-notification>") {
+			if !strings.Contains(r.Last().Text(), "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n") ||
+				!strings.Contains(r.Last().Text(), "</task-notification>\n</system-reminder>") {
+				return log.fail("unexpected notification wrapper: %.900q", r.Last().Text())
+			}
 			return fakemodel.Text("Device job notification received.")
 		}
 		use := remoteBash("toolu_finish_job", finish, true)
@@ -161,6 +165,10 @@ func TestClaudeRemoteRecovery(t *testing.T) {
 		last := r.Last().Text()
 		switch {
 		case strings.Contains(last, "<task-notification>"):
+			if !strings.Contains(last, "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n") ||
+				!strings.Contains(last, "</task-notification>\n</system-reminder>") {
+				return log.fail("unexpected notification wrapper: %.900q", last)
+			}
 			return fakemodel.Text(received)
 		case r.Contains("Start the interruptible device call."):
 			return fakemodel.Tools(remoteBash("toolu_interrupt", interruptCommand, false))

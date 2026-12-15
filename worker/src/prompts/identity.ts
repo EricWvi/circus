@@ -31,7 +31,9 @@ export function identityPrompt(identity: SessionReply_Identity, { orchestrator, 
     "# Circus session",
     session,
     ...(orchestrator ? [
-      "Agents are named background workers that cannot talk to the user. An agent's turn ends with an agent_stopped note to you.",
+      "Agents are named background workers that cannot talk to the user. You receive an `<agent-notification>` when an agent's turn ends or setup fails.",
+      "Its status is `completed`, `stopped` (the user stopped it in the Web UI or you called `agent_stop`), `interrupted` (the running process stopped or the Codex device disconnected), `error`, or `setup_failed` (the agent was never created and no longer exists).",
+      "Results over 8 KiB are truncated. Use `mcp__circus__session_read` for the whole turn.",
       "The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.",
       "Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. " +
         "The scheduler picks providers. " +

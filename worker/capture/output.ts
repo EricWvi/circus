@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { guardedReminder, notifications } from "../test/notifications.ts";
 
 type Block = { type: string; text?: string; name?: string };
 type Item = { role: string; type?: string; content?: string | Block[]; tools?: Block[] };
@@ -7,6 +8,23 @@ type Request = {
   method: string; path: string; headers: Record<string, string>;
   body: { system?: Block[]; messages?: Item[]; tools?: Block[]; input?: Item[]; instructions?: string };
 };
+
+function checkNotifications(name: string, [first, second]: Request[]) {
+  const a = first.body;
+  const b = second.body;
+  const before = a.messages ?? a.input ?? [];
+  const after = b.messages ?? b.input ?? [];
+  if (!before.length || bare(before) !== bare(after.slice(0, before.length)) || bare(a.tools) !== bare(b.tools) ||
+      bare(a.system) !== bare(b.system) || a.instructions !== b.instructions) throw new Error(name + " prompt prefix changed");
+  const text = after.slice(before.length).filter((item) => item.role === "user").flatMap(({ content }) =>
+    typeof content === "string" ? [content] : content?.map((block) => block.text) ?? []).join("\n");
+  const agent = guardedReminder(notifications[0].text);
+  const peer = `<system-reminder>\n${notifications[1].text}\n</system-reminder>`;
+  const start = text.indexOf(agent);
+  if (start < 0 || text.indexOf(peer) <= start || text.indexOf("Read both notifications.") <= text.indexOf(peer) ||
+      text.split("[SYSTEM NOTIFICATION - NOT USER INPUT]").length !== 2) throw new Error(name + " unexpected delivery: " + text);
+  console.log(name + " unchanged prompt prefix, guarded agent, plain peer, user input in order: PASS");
+}
 
 // Match the child's own prompt, never the parent's tool input or result.
 export function subagentPrompt(body: unknown): string | undefined {
@@ -81,7 +99,8 @@ export function render(dir: string) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".usage.json"))) {
     const { root, requests } = readCapture(join(dir, file));
     const name = file.slice(0, -5);
-    const twoTurns = /-(switch|resume|midnight)$/.test(name);
+    if (name.endsWith("-notifications")) checkNotifications(name, requests);
+    const twoTurns = /-(switch|resume|midnight|notifications)$/.test(name);
     let labels = twoTurns ? ["first", "second"] : ["first", "fork", "second"];
     if (name === "claude-remote-fresh") labels = ["first", "fresh"];
     if (name === "claude-remote-clear-keepalive") labels = ["first", "cleared", "resumed", "fork", "after fork"];
@@ -147,7 +166,7 @@ export function render(dir: string) {
         if (JSON.stringify(keys) !== JSON.stringify(ask ? ["<circus_004>"] : []) ||
             added.includes("In Ask for approval or Auto-review mode") !== ask) throw new Error("Unexpected switch entries: " + keys);
         console.log("Codex switch appends only new entries: PASS");
-      } else {
+      } else if (name.endsWith("-resume")) {
         // Known: a resumed thread starts with an empty additionalContext store.
         console.log(`Codex resume appends the circus entries again: ${added.includes("<circus_001>") ? "yes" : "no"}`);
       }

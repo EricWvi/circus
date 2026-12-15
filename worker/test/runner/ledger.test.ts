@@ -93,7 +93,7 @@ describe("ledger snapshot in the system prompt", () => {
       ),
     });
     const pushed = h.query.pushed.find((m) => m.uuid === NOTE);
-    expect(pushed).toMatchObject({ message: { role: "user", content }, shouldQuery: false });
+    expect(pushed).toMatchObject({ message: { role: "user", content: `<system-reminder>\n${content}\n</system-reminder>` }, shouldQuery: false });
     expect(pushed).not.toHaveProperty("isSynthetic");
     const event = h.link.durable().find((e) => e.kind === Kind.USER && e.payload.uuid === NOTE)?.payload;
     expect(event).toMatchObject({ circus_note: "ledger_merged", message: { content } });
@@ -118,7 +118,7 @@ describe("note inputs", () => {
     await waitFor(() => ended(h).length === 1, "ENDED");
 
     expect(h.query.pushed).toHaveLength(1);
-    expect(h.query.pushed[0]).toMatchObject({ uuid: NOTE, message: { role: "user", content: body } });
+    expect(h.query.pushed[0]).toMatchObject({ uuid: NOTE, message: { role: "user", content: `<system-reminder>\n${body}\n</system-reminder>` } });
     expect(h.query.pushed[0]).not.toHaveProperty("isSynthetic");
     expect(h.query.pushed[0].priority).toBeUndefined();
     const durable = h.link.durable();
@@ -132,7 +132,7 @@ describe("note inputs", () => {
     await h.done;
   });
 
-  test("every ledger note kind is an ordinary user message", async () => {
+  test("every ledger note gets a plain reminder without the synthetic flag", async () => {
     for (const category of ["ledger_problems", "ledger_merged", "ledger_discarded"]) {
       const h = new Harness([text()]);
       h.link.addInput({ inputId: NOTE, text: `${ledgerNoteMarker} ${body}`, kind: InputKind.NOTE, note: category });
@@ -141,6 +141,7 @@ describe("note inputs", () => {
       expect(h.query.pushed[0]).not.toHaveProperty("isSynthetic");
       const event = h.link.durable().find((e) => e.kind === Kind.USER && e.payload.uuid === NOTE)!.payload;
       expect(event).not.toHaveProperty("isSynthetic");
+      expect(h.query.pushed[0].message.content).toBe(`<system-reminder>\n${ledgerNoteMarker} ${body}\n</system-reminder>`);
       expect(event.circus_note).toBe(category);
       h.runner.shutdown();
       await h.done;
@@ -171,7 +172,9 @@ describe("note inputs", () => {
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
     expect(pushes(h)).toEqual([[NOTE, false, undefined], [SECOND, false, undefined], [USER, undefined, undefined]]);
-    expect(h.query.pushed.map((m) => m.message.content)).toEqual([ledgerSynced, memorySynced, "next"]);
+    expect(h.query.pushed.map((m) => m.message.content)).toEqual([
+      `<system-reminder>\n${ledgerSynced}\n</system-reminder>`, `<system-reminder>\n${memorySynced}\n</system-reminder>`, "next",
+    ]);
     // One turn, crediting the notes and the message.
     expect(started(h)).toHaveLength(1);
     expect(started(h)[0].origin).toBe(TurnOrigin.INPUT);

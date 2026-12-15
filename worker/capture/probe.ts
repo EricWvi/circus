@@ -16,6 +16,7 @@ import {
 import { ProjectContextResult_MemoryIndex_Outcome as Outcome } from "@circus/proto/circus/v1/device_pb";
 import { AgentInfoSchema, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import { test } from "vitest";
+import { notifications } from "../test/notifications.js";
 import { subagentPrompt } from "./output.ts";
 import { CodexProcesses } from "../src/codex/processes.js";
 import { CliProcesses, spawnKeepalive, spawnGuardedStdio } from "../src/process.js";
@@ -224,7 +225,7 @@ function identity(agent: boolean, cwd: string) {
     : { sessionName: "main", userName: "Eric" });
 }
 
-const scenarios = ["claude-main", "claude-subagent", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-remote-keepalive", "claude-keepalive",
+const scenarios = ["claude-notifications", "codex-notifications", "claude-main", "claude-subagent", "claude-main-hostile", "claude-keepalive-hostile", "claude-agent", "claude-remote", "claude-remote-keepalive", "claude-keepalive",
   "claude-first-clear", "claude-remote-first-clear", "claude-help-clear", "claude-remote-help-clear",
   "claude-help", "claude-fresh", "claude-nested", "claude-remote-nested", "claude-worktree-agent", "claude-remote-worktree-agent", "claude-boundaries",
   "claude-remote-auto", "claude-remote-clear-keepalive", "claude-main-resume", "claude-remote-resume", "claude-remote-boundaries", "claude-remote-fresh", "claude-remote-help", "claude-date-resume", "claude-utc", "claude-utc-resume", "claude-date-midnight", "claude-remote-subagent", "claude-remote-hook-resume",
@@ -496,6 +497,13 @@ for (const name of scenarios) {
         r.path.split("?")[0] === "/v1/messages" && subagentPrompt(r.body)?.startsWith(`${subagentMarker} ${type}:`))),
       "subagent requests", 60_000);
     }
+    const notify = name.endsWith("-notifications");
+    if (notify) {
+      for (const [index, { note, text }] of notifications.entries()) {
+        fake.addInput({ inputId: `00000000-0000-4000-8000-00000000001${index}`, kind: InputKind.NOTE, note, text });
+      }
+      await turn("Read both notifications.", 2);
+    }
     const switched = name.endsWith("-switch");
     if (switched) await turn("Reply OK again.", 2, name === "codex-ask-switch" ? "full-access" : "ask");
     if (asyncQuestion) {
@@ -600,7 +608,7 @@ for (const name of scenarios) {
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
     for (const finish of pendingAgents) finish();
     const expected = asyncQuestion || steer ? 3 : clear ? 5 : auto ? 4 : help ? 1 : boundaries ? 6 :
-      subagent ? 2 + subagents.length : keepalive ? 3 : switched || resumed || claudeResume || midnight ? 2 : 1;
+      subagent ? 2 + subagents.length : keepalive ? 3 : notify || switched || resumed || claudeResume || midnight ? 2 : 1;
     // Subagents, and nonessential requests such as a title when that traffic is on, add requests.
     const extra = subagent || !env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
     if (extra ? requests.length < expected : requests.length !== expected) {

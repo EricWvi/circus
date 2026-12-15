@@ -102,6 +102,10 @@ func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexT
 		result, called := r.ToolResult(callID)
 		switch {
 		case strings.Contains(r.Last().Text(), "<agent-notification>"):
+			if !strings.Contains(r.Last().Text(), "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n") ||
+				!strings.Contains(r.Last().Text(), "</agent-notification>\n</system-reminder>") {
+				return log.fail("unexpected notification wrapper: %.900q", r.Last().Text())
+			}
 			return fakemodel.Text("I received the result.")
 		case called && result.IsError:
 			return log.fail("agent_create failed: %s", result.ResultText())

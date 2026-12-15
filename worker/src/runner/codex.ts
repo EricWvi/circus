@@ -45,9 +45,9 @@ import {
 } from "./codex-rollout.js";
 import { DeviceOfflineError, RemoteDevice, type DeviceLink } from "./device.js";
 import { Kind, errorPayload } from "./events.js";
-import { inputView, SessionInputs } from "./inputs.js";
+import { inputView, modelInput, SessionInputs } from "./inputs.js";
 import { memoryIndexText, readLocalMemoryIndex, truncateMemoryIndex } from "./memory.js";
-import { noteEvents, recoveryNotes, systemReminder, type Note } from "./notes.js";
+import { noteEvents, recoveryNotes, workerReminder, type Note } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError, type Semaphore } from "./ops.js";
 import { loadDeviceContext } from "./project-context.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
@@ -858,8 +858,8 @@ export class CodexSessionRunner {
 
   #content(delivery: Delivery): UserInput[] {
     return [
-      ...delivery.notes.map((note) => note.taskNotification ? note.text : systemReminder(note.text)),
-      ...delivery.inputs.map((input) => input.text),
+      ...delivery.notes.map(workerReminder),
+      ...delivery.inputs.map(modelInput),
     ].map((text) => ({ type: "text", text, text_elements: [] }));
   }
 

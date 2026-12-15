@@ -57,6 +57,8 @@ Other body fields: `model`, `reasoning.effort` (Codex picks its own default,
 HTTP headers (`originator: circus`, `x-codex-turn-metadata` with the sandbox
 mode, model and effort), not in the prompt.
 
+The worker sends [runtime notifications](../features/notifications.md) in user content, each inside `<system-reminder>`. Codex receives the same background warning as Claude in `turn/start` or `turn/steer`. It has no native equivalent.
+
 ## Prompt caching
 
 `prompt_cache_key` is the thread id, so the cache is partitioned per thread;

@@ -146,6 +146,8 @@ already received.
 
 ## Prompts
 
+Approval retries and answers are separate input types (`APPROVAL` and `ANSWER`). The worker sends their text without the `<system-reminder>` used for [runtime notifications](notifications.md). The Web labels `approval_retry` and `question_answer` identify these messages in the conversation.
+
 These are the texts circus supplies. Angle-bracket placeholders in the
 templates stand for values from the request.
 

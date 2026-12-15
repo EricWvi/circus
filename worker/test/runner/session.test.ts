@@ -1,3 +1,4 @@
+import { guardedPrefix } from "../notifications.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -747,7 +748,9 @@ describe("recovery", () => {
     const content = h.query.pushed[0].message.content as Array<{ type: string; text: string }>;
     expect(content).toHaveLength(4);
     expect(content.slice(0, 3).every((block) => block.text.startsWith("<system-reminder>\n"))).toBe(true);
-    expect(content[0].text).toContain("history is missing");
+    expect(content[0].text).toMatch(/^<system-reminder>\nPart of the conversation history is missing/);
+    expect(content[1].text).toMatch(/^<system-reminder>\nThe previous turn was interrupted/);
+    expect(content[2].text).toContain(guardedPrefix + "<task-notification>");
     expect(content[1].text).toContain("previous turn was interrupted");
     expect(content[2].text).toContain("<tool-use-id>toolu_old</tool-use-id>");
     expect(content[2].text).toContain("<status>failed</status>");
@@ -1145,6 +1148,7 @@ describe("mirror_error between turns", () => {
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => ended(h).length === 2, "next turn");
     const content = h.replay.instances[1].pushed[0].message.content as Array<{ text: string }>;
+    expect(content[0].text).toContain(guardedPrefix + "<task-notification>");
     expect(content[0].text).toContain(`<task-id>${taskId}</task-id>`);
     expect(content[0].text).toContain("<status>completed</status>");
     // The record ends before the persisted mark for the turn that told the model.
@@ -1311,6 +1315,7 @@ describe("broken transcripts", () => {
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => ended(h).length === 2, "next turn");
     const content = h.replay.instances[1].pushed[0].message.content as Array<{ text: string }>;
+    expect(content[0].text).toContain(guardedPrefix + "<task-notification>");
     expect(content[0].text).toContain(`<task-id>${taskId}</task-id>`);
     expect(h.link.durable().some((e) => e.payload.circus_note === "lost_bgtask")).toBe(true);
     await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.includes(taskId)), "bgtasks_ended");

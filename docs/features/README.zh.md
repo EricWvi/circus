@@ -9,6 +9,7 @@
 | 页面 | 内容 |
 | --- | --- |
 | [agent-issue.zh.md](agent-issue.zh.md) | agent、主会话之间的协作与 issue：编排者、Ledger 与 issue 开关、工具、身份段提示词 |
+| [notifications.zh.md](notifications.zh.md) | 运行时通知的来源、接收者、原文和后台事件提示语 |
 | [approvals.zh.md](approvals.zh.md) | 审批与提问、一次性授权、异步答复和权限模式切换 |
 | [ledger.zh.md](ledger.zh.md) | Ledger：存储、changeset、会话快照、通知、上限 |
 | [library.zh.md](library.zh.md) | 会话里的 Library：列出、读取、上传工具，上传审批 |

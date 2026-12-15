@@ -64,6 +64,8 @@ Other body fields that circus influences: `model`, `output_config.effort`
 permission mode, cwd, `HOME` and the allow and deny rules (circus's
 `allowedTools` appear there with source `cliArg`).
 
+The worker sends [runtime notifications](../features/notifications.md) in user content, each inside `<system-reminder>`. Claude can prefix synthetic messages with `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]` outside the wrapper.
+
 ## Prompt caching
 
 The CLI marks cache breakpoints with `cache_control: {"type": "ephemeral"}`

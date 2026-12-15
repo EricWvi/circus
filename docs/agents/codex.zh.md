@@ -25,6 +25,8 @@
 
 其他字段：`model`、`reasoning.effort`（circus 不设 effort 时由 Codex 自己选默认值，抓包里是 `low`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
 
+worker 将[运行时通知](../features/notifications.zh.md)放在用户消息里，每条用一个 `<system-reminder>` 包装。Codex 在 `turn/start` 或 `turn/steer` 里收到与 Claude 相同的后台事件提示语。Codex 没有对应的原生格式。
+
 ## 提示缓存
 
 `prompt_cache_key` 等于 thread id，缓存按 thread 分区；所以一个 thread 换账号后仍能命中缓存（D142）。circus 的条目在环境上下文之后、本回合输入之前，改动它们只会让从这里往后的部分失效。

@@ -90,6 +90,8 @@ circus 的审批比原生 CLI 更窄：
 
 ## 提示词
 
+审批重试和问题答复各有自己的输入类型（`APPROVAL` 和 `ANSWER`）。worker 直接发送正文，不加[运行时通知](notifications.zh.md)使用的 `<system-reminder>`。Web 事件用 `approval_retry` 和 `question_answer` 标识这两类消息。
+
 以下是 circus 提供的原文。模板中用尖括号标出的位置会替换为请求中的实际值。
 
 ### 等待审批

@@ -59,7 +59,7 @@ circus 目前运行两种 agent 类型：Claude Code（通过 Claude Agent SDK�
     [Codex 设置与批准](../wire/sessions.zh.md#codex-会话设置与审批)。
 16. **主会话与 agent 角色。** CreateSession 和 `agent_create`
     从实时模型报告中选择类型
-    （`internal/controlplane/webapi/agent_link.go`）。两种类型的编排者都可以创建任一类型的 agent。Agent 视图是只读的，agent 用 `agent_stopped` 通知其主会话。
+    （`internal/controlplane/webapi/agent_link.go`）。两种类型的编排者都可以创建任一类型的 agent。Agent 视图是只读的，主会话收到的 `agent_stopped` 是带提示语的[运行时通知](../features/notifications.zh.md)，正文用 `<agent-notification>` 标记。
     `session_read` 需要该类型的渲染器
     （`internal/controlplane/webapi/agent_read_codex.go`）。
 

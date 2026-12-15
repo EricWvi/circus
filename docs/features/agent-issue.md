@@ -61,9 +61,7 @@ This section quotes the identity section circus adds to every session
 `worker/test/prompts/__snapshots__/`). Claude Code and Codex get the same
 text: Claude Code at the end of the system prompt, Codex as one
 `turn/start.additionalContext` entry (a developer message). CLI subagents
-get no identity section (see [Features](README.md)). Runtime notes, such as
-`agent_stopped` and `<peer-notification>`, and tool descriptions are not
-covered here yet.
+get no identity section (see [Features](README.md)). See [Runtime notifications](notifications.md) for the guarded `<agent-notification>` and the plain `<peer-notification>` reminders.
 
 ### Main session
 
@@ -85,7 +83,9 @@ names are test values, real main sessions get a generated name such as
 ```
 # Circus session
 You are "main". The user's name is "Alex".
-Agents are named background workers that cannot talk to the user. An agent's turn ends with an agent_stopped note to you.
+Agents are named background workers that cannot talk to the user. You receive an `<agent-notification>` when an agent's turn ends or setup fails.
+Its status is `completed`, `stopped` (the user stopped it in the Web UI or you called `agent_stop`), `interrupted` (the running process stopped or the Codex device disconnected), `error`, or `setup_failed` (the agent was never created and no longer exists).
+Results over 8 KiB are truncated. Use `mcp__circus__session_read` for the whole turn.
 The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.
 Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. The scheduler picks providers. Use `mcp__circus__agent_list` for agent kind and status.
 Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.

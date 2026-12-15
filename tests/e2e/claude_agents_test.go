@@ -45,6 +45,10 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 				return nil
 			}
 		case strings.Contains(r.Last().Text(), "<agent-notification>"):
+			if !strings.Contains(r.Last().Text(), "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n") ||
+				!strings.Contains(r.Last().Text(), "</agent-notification>\n</system-reminder>") {
+				return log.fail("unexpected notification wrapper: %.900q", r.Last().Text())
+			}
 			if !strings.Contains(r.Last().Text(), "<name>"+name+"</name>") ||
 				!strings.Contains(r.Last().Text(), "<result>"+reply+"</result>") {
 				return log.fail("unexpected agent notification: %.500s", r.Last().Text())
@@ -166,7 +170,7 @@ func TestClaudeMainSessionSendsPeerMessage(t *testing.T) {
 		last := r.Last()
 		switch {
 		case strings.Contains(last.Text(), "<peer-notification>"):
-			if want := peerNotification(aName, "Admin", message); last.Role != "user" || !strings.Contains(last.Text(), want) {
+			if want := "<system-reminder>\n" + peerNotification(aName, "Admin", message) + "\n</system-reminder>"; last.Role != "user" || !strings.Contains(last.Text(), want) {
 				return log.fail("peer notification role %q, content %q, want user message containing %q", last.Role, last.Text(), want)
 			}
 			return fakemodel.Text(received)

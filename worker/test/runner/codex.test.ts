@@ -1,3 +1,4 @@
+import { guardedReminder, notifications } from "../notifications.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -429,6 +430,27 @@ test.for([false, true])("a lost first append acknowledgement leaves the thread I
   }
 });
 
+test("Codex wraps notes in order and keeps the original view bodies", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  const notes = [...notifications, ...["ledger_problems", "ledger_discarded", "ledger_merged", "ledger_synced",
+    "memory_synced", "codex_environment_disconnected", "other"].map((note) => ({ note, text: note }))];
+  for (const { note, text } of notes) h.link.addInput({ inputId: note, kind: InputKind.NOTE, note, text });
+  h.input("continue");
+  await h.start();
+  const started = await h.waitForMethod("turn/start");
+  expect(started.input).toMatchObject([
+    { text: guardedReminder(notes[0].text) },
+    ...notes.slice(1).map(({ text }) => ({ text: `<system-reminder>\n${text}\n</system-reminder>` })),
+    { text: "continue" },
+  ]);
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "combined turn");
+  expect(h.link.events.filter(({ kind }) => kind === Kind.USER).map(({ payload }) => payload)).toMatchObject([
+    ...notes.map(({ note, text }) => ({ circus_note: note, message: { content: text } })), { uuid: "continue" },
+  ]);
+});
+
 test("notes and NORMAL steers join the current turn and mark the matching inputs persisted", async (t) => {
   const h = new Harness(t, "response-first");
   h.link.lease.recovery!.previousTurnInterrupted = true;
@@ -436,12 +458,16 @@ test("notes and NORMAL steers join the current turn and mark the matching inputs
   h.input("first");
   await h.start();
   const started = await h.waitForMethod("turn/start");
-  expect(started.input[0].text).toContain("<system-reminder>");
+  expect(started.input).toMatchObject([
+    { text: expect.stringMatching(/^<system-reminder>\nPart of the conversation history is missing/) },
+    { text: expect.stringMatching(/^<system-reminder>\nThe previous turn was interrupted/) },
+    { text: "first" },
+  ]);
   h.link.addInput({ inputId: "note", kind: InputKind.NOTE, note: "ledger_merged", text: "ledger update" });
   h.input("steered");
   expect(await h.waitForMethod("turn/steer")).toMatchObject({
     threadId: h.threadId, expectedTurnId: expect.any(String), clientUserMessageId: 'circus-inputs:["note","steered"]',
-    input: [{ text: "ledger update" }, { text: "steered" }],
+    input: [{ text: "<system-reminder>\nledger update\n</system-reminder>" }, { text: "steered" }],
   });
   await waitFor(() => h.link.persistedInputs.size === 3, "prompt and steer patched during the active turn");
   expect(h.ended).toEqual([]);
@@ -464,7 +490,7 @@ test("a NOW input waits for the interrupted turn, and an interrupt nudge stops i
   h.link.addInput({ inputId: "note", kind: InputKind.NOTE, text: "note" });
   h.input("urgent", InputPriority.NOW);
   const second = await h.waitForMethod("turn/start", 2);
-  expect(second.input).toMatchObject([{ text: "note" }, { text: "urgent" }]);
+  expect(second.input).toMatchObject([{ text: "<system-reminder>\nnote\n</system-reminder>" }, { text: "urgent" }]);
   expect(first.threadId).toBe(second.threadId);
   expect(h.messages("turn/steer")).toEqual([]);
   expect(h.link.reports.map(({ phase }) => phase)).toEqual([Phase.STARTED, Phase.ENDED, Phase.STARTED]);

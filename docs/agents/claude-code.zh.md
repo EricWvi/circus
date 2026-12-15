@@ -26,6 +26,8 @@ circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CL
 
 body 里受 circus 影响的其他字段：`model`、`output_config.effort`（circus 没设 effort 时为 `medium`），以及 `safeguards`。`safeguards` 里有权限模式、cwd、`HOME` 和 allow、deny 规则（circus 的 `allowedTools` 在这里以来源 `cliArg` 出现）。
 
+worker 将[运行时通知](../features/notifications.zh.md)放在用户消息里，每条用一个 `<system-reminder>` 包装。Claude 可能在合成消息的包装外加一行 `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]`。
+
 ## 提示缓存
 
 CLI 用 `cache_control: {"type": "ephemeral"}` 在 `system[1]`、`system[2]` 和 `messages[1].content[0]` 上设缓存断点。一个断点缓存从开头到它所在块（含）的前缀，顺序是 `tools`、`system`、`messages`。`ephemeral` 是唯一的类型，缓存在 TTL 内没被再次读取就会过期。

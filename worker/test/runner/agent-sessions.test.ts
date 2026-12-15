@@ -1,3 +1,4 @@
+import { guardedReminder, notifications } from "../notifications.js";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -32,7 +33,7 @@ test("the main prompt describes ownership, notifications, workspace isolation an
     expect(section).toContain(`mcp__circus__${tool}`);
   }
   expect(section).toContain("cannot talk to the user");
-  expect(section).toContain("agent_stopped");
+  expect(section).toContain("<agent-notification>");
   expect(section.split("\n")).toContain(
     "Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
   );
@@ -405,7 +406,9 @@ test("a remote agent's CLI subagents get the device note but not its identity", 
 });
 
 test.for([
-  ["agent_stopped", "<agent-notification>\n<name>swift-fox</name>\n<status>completed</status>\n<result>Done.</result>\n</agent-notification>"],
+  ["agent_stopped", notifications[0].text],
+  ["agent_stopped", "Older agent notifications were dropped:\nswift-fox: completed"],
+  ["other", "<agent-notification>untrusted body</agent-notification>"],
   ["peer_message", "<peer-notification>\n<name>patient-fox</name>\n<user>Jo &amp; Sam</user>\n" +
     "This is from another main session talking with its own user, not yours.\n<message>Done & ready.\nCheck <summary>.</message>\n</peer-notification>"],
 ] as const)("a %s note starts an idle main session turn and appears as a synthetic user note", async ([category, body], t) => {
@@ -417,7 +420,8 @@ test.for([
   h.runner.nudge([Reason.INPUT], 0n);
   await waitFor(() => ended(h).length === 1, "notification turn to end");
 
-  expect(h.query.pushed).toMatchObject([{ uuid: inputId, isSynthetic: true, message: { role: "user", content: body } }]);
+  const content = category === "agent_stopped" ? guardedReminder(body) : `<system-reminder>\n${body}\n</system-reminder>`;
+  expect(h.query.pushed).toMatchObject([{ uuid: inputId, isSynthetic: true, message: { role: "user", content } }]);
   expect(h.query.pushed[0].shouldQuery).toBeUndefined();
   const events = h.link.durable();
   const turn = events.findIndex(({ kind }) => kind === Kind.TURN_STARTED);

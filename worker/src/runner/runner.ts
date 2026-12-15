@@ -44,7 +44,7 @@ import {
 } from "./events.js";
 import { sdkEvent } from "./sdk-events.js";
 import {
-  bgtaskStoppedText, lostTaskText, markDelivered, noteEvents, recoveryNotes, systemReminder, undeliveredTaskText, type Note,
+  bgtaskStoppedText, lostTaskText, markDelivered, noteEvents, recoveryNotes, workerReminder, undeliveredTaskText, type Note,
 } from "./notes.js";
 import {
   BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, isProviderCapacityRejection,
@@ -56,7 +56,7 @@ import { memoryReadOnly } from "../prompts/index.js";
 import { collectProjectInstructions } from "../prompts/project-instructions.js";
 import { devicePrompt, deviceReminder, projectInstructions, projectReminder } from "../prompts/device.js";
 import { boundaryHook, ClaudeConversation, contextHooks, hookParts, publishBoundary, removeStaleTranscript, writeBoundaryContext } from "./claude-conversation.js";
-import { SessionInputs, inputView } from "./inputs.js";
+import { SessionInputs, inputView, modelInput } from "./inputs.js";
 import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
@@ -2197,7 +2197,8 @@ export class SessionRunner {
     // Only the SDK transcript gets the snapshot. The view above keeps the original input.
     const prefix = this.#noteContent(notes);
     if (reminder) prefix.unshift(...reminder.map((text) => ({ type: "text" as const, text })));
-    const content = prefix.length ? [...prefix, { type: "text" as const, text: input.text }] : input.text;
+    const text = modelInput(input);
+    const content = prefix.length ? [...prefix, { type: "text" as const, text }] : text;
     const now = input.priority === InputPriority.NOW || nowAfter;
     const message: SDKUserMessage = {
       type: "user", message: { role: "user", content }, parent_tool_use_id: null,
@@ -2219,7 +2220,7 @@ export class SessionRunner {
 
   #noteContent(notes: Note[]) {
     return notes.flatMap((note) => [
-      { type: "text" as const, text: note.taskNotification ? note.text : systemReminder(note.text) },
+      { type: "text" as const, text: workerReminder(note) },
       ...(note.images ?? []),
     ]);
   }
@@ -2833,7 +2834,7 @@ export class SessionRunner {
   #pushWorkerNote(gen: Generation, note: Note): void {
     const uuid = randomUUID();
     const message: SDKUserMessage = {
-      type: "user", message: { role: "user", content: systemReminder(note.text) }, parent_tool_use_id: null,
+      type: "user", message: { role: "user", content: workerReminder(note) }, parent_tool_use_id: null,
       uuid: uuid as SDKUserMessage["uuid"],
     };
     const payload = userMessagePayload(this.#claudeSessionId, uuid, note.text, note.kind, new Date().toISOString());

@@ -1,3 +1,4 @@
+import { guardedPrefix } from "../notifications.js";
 import { promisify } from "node:util";
 import { exec } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -503,6 +504,8 @@ test.each([true, false])("publishes and delivers a device job, explicit backgrou
     expect(h.query.pushed[1]).toMatchObject({ priority: "later", origin: { kind: "task-notification" } });
     const notice = JSON.stringify(h.query.pushed[1].message.content);
     expect(notice).toContain("<task-notification>");
+    expect(notice).toContain(JSON.stringify(guardedPrefix + "<task-notification>").slice(1, -1));
+    expect(notice.split("[SYSTEM NOTIFICATION - NOT USER INPUT]")).toHaveLength(2);
     expect(notice).toContain("<status>stopped</status>");
     expect(notice).toContain(outputPath);
     if (!explicit) expect(notice).toContain("The user asked to stop background task");
@@ -570,6 +573,8 @@ test("recovers running and finished calls without replaying them, and cancels vi
   await waitFor(() => ended(h).length === 1, "turn with recovery notes");
   expect(h.link.ops("patchState").flatMap(({ awaitingCallIds }) => awaitingCallIds)).toEqual([running.callId]);
   const initial = JSON.stringify(h.query.pushed[0].message.content);
+  expect(initial).toContain("<system-reminder>\\nbash call on box is still running");
+  expect(initial.split("[SYSTEM NOTIFICATION - NOT USER INPUT]")).toHaveLength(5);
   expect(initial).toContain("old-running. A completion notice will follow.");
   expect(initial).toContain("<result>Output from the previous holder.</result>");
   expect(initial).toContain("old-returned");
@@ -592,6 +597,7 @@ test("recovers running and finished calls without replaying them, and cancels vi
       .toMatchObject({ content: [{ text: "Call old-running was stopped." }] });
     expect(cancelDeviceCall).toHaveBeenCalledWith(h.link.sessionId, h.link.epoch, running.callId, expect.any(AbortSignal));
     await waitFor(() => ended(h).length === 2 && !h.link.bgtasks.has(running.callId), "virtual task notification turn");
+    expect(h.query.pushed[1].message.content).toContain(guardedPrefix + "<task-notification>");
     expect(h.query.pushed[1].message.content).toContain("<status>stopped</status>");
     expect(ended(h)[1].persisted?.lateCallIds).toEqual([running.callId]);
     expect(queryDeviceCall.mock.calls.map(([id]) => id)).toContain(returned.callId);
@@ -610,6 +616,7 @@ test("a lost job uses the existing lost-task notice and starts a turn without us
   });
   await h.start();
   await waitFor(() => ended(h).length === 1, "lost job notification turn");
+  expect(h.query.pushed[0].message.content).toContain(guardedPrefix + "<task-notification>");
   expect(h.query.pushed[0].message.content).toMatch(/<task-id>lost-job<\/task-id>[\s\S]*was lost/);
   expect(ended(h)[0].persisted?.jobs).toEqual([job.key]);
 });
