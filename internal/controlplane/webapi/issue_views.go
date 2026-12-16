@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -147,11 +148,11 @@ func (s IssueLink) issueUpdates(ctx context.Context, tx store.Ops, caller store.
 	var after uint64
 	switch {
 	case req.Number != nil && (*req.Number == 0 || req.PageToken != ""):
-		return nil, fmt.Errorf("%w: give a nonzero number without a page token, or omit the number", store.ErrInvalid)
+		return nil, invalidIssue(tooltext.UpdateNumber)
 	case req.PageToken != "":
 		cursor, secondary, ok := decodeIssueCursor(req.PageToken, scope)
 		if !ok || cursor == 0 || cursor > store.MaxProjectIssues || secondary != 0 {
-			return nil, fmt.Errorf("%w: use a page token from an earlier issue_updates page for this session", store.ErrInvalid)
+			return nil, invalidIssue(tooltext.UpdateToken)
 		}
 		after = cursor
 	}

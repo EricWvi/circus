@@ -15,6 +15,7 @@ import (
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/controlplane/workspaces"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
@@ -42,11 +43,11 @@ type AgentConfig struct {
 }
 
 type agentWaiter struct {
-	ctx, lease  context.Context
-	parentID    string
-	done        chan struct{}
-	reply       *pb.AgentReply
-	failureNote func()
+	ctx, lease     context.Context
+	parentID, name string
+	done           chan struct{}
+	reply          *pb.AgentReply
+	failureNote    func()
 }
 
 func (w *agentWaiter) available() bool {
@@ -67,13 +68,13 @@ func (a *AgentService) SessionDeleting(id string) {
 	defer a.mu.Unlock()
 	for child, wait := range a.waiting {
 		if child == id || wait.parentID == id {
-			wait.settle(a.replyError(wait.ctx, store.ErrNotFound))
+			wait.settle(a.replyError(wait.ctx, wait.name, store.ErrNotFound))
 		}
 	}
 }
 
-func agentShutdownReply() *pb.AgentReply {
-	return agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, "agent has been shut down"}.reply()
+func agentShutdownReply(name string) *pb.AgentReply {
+	return agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, fmt.Sprintf(tooltext.Shutdown, name)}.reply()
 }
 
 func NewAgentService(cfg AgentConfig) *AgentService {
@@ -114,7 +115,7 @@ func agentCreated(agent store.Session, output string) *pb.AgentReply {
 	}}}
 }
 
-func (a *AgentService) replyError(ctx context.Context, err error) *pb.AgentReply {
+func (a *AgentService) replyError(ctx context.Context, name string, err error) *pb.AgentReply {
 	var r agentRejection
 	var fenced *store.FencedError
 	switch {
@@ -123,18 +124,24 @@ func (a *AgentService) replyError(ctx context.Context, err error) *pb.AgentReply
 	case errors.As(err, &fenced):
 		return &pb.AgentReply{Result: &pb.AgentReply_Fenced{Fenced: &pb.SessionReply_Fenced{Epoch: uint64(max(0, fenced.Epoch))}}}
 	case errors.Is(err, store.ErrNotFound):
-		return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, "agent not found"}.reply()
+		if name == "" {
+			return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, tooltext.AgentTargetMissing}.reply()
+		}
+		return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf(tooltext.AgentMissing, name)}.reply()
 	case errors.Is(err, store.ErrSessionNameTaken):
-		return agentRejection{pb.AgentReply_Rejected_CODE_NAME_TAKEN, "this name is taken in the project; choose another"}.reply()
+		return agentRejection{pb.AgentReply_Rejected_CODE_NAME_TAKEN, fmt.Sprintf(tooltext.NameTaken, name)}.reply()
 	case errors.Is(err, store.ErrLimit), errors.Is(err, store.ErrModelQueueFull):
-		return agentRejection{pb.AgentReply_Rejected_CODE_LIMIT, err.Error()}.reply()
+		return agentRejection{pb.AgentReply_Rejected_CODE_LIMIT, tooltext.AgentLimit(name, err)}.reply()
 	case errors.Is(err, store.ErrInvalid):
-		return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, err.Error()}.reply()
+		if name != "" {
+			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.InvalidTarget, name)}.reply()
+		}
+		return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, tooltext.InvalidAgent}.reply()
 	default:
 		if ctx.Err() == nil {
 			a.cfg.Logger.WarnContext(ctx, "agent operation failed", "error", err)
 		}
-		return agentRejection{pb.AgentReply_Rejected_CODE_UNAVAILABLE, "agent operation unavailable; retry"}.reply()
+		return agentRejection{pb.AgentReply_Rejected_CODE_UNAVAILABLE, tooltext.AgentUnavailable}.reply()
 	}
 }
 
@@ -147,6 +154,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	var hint []pb.WorkerEvent_Nudge_Reason
 	var id string
 	var seq int64
+	var targetName string
 	var shutdownSession store.Session
 	var shutdownLease store.Lease
 	run := a.cfg.Store.Tx
@@ -165,10 +173,12 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 		case *pb.AgentRequest_Usage_:
 			result, err = a.agentUsage(ctx, tx, parent, op.Usage, fence.Now, rid, limit)
 		case *pb.AgentRequest_Read_:
+			targetName = op.Read.GetName()
 			result, err = a.readSession(ctx, tx, parent, op.Read, fence.Now)
 		case *pb.AgentRequest_Team_:
 			result, err = a.team(ctx, tx, parent, op.Team.GetIncludeArchived(), fence.Now, rid, limit)
 		case *pb.AgentRequest_SendPeer_:
+			targetName = op.SendPeer.GetName()
 			var wake bool
 			result, id, wake, err = a.sendPeer(ctx, tx, parent, op.SendPeer, fence.Now)
 			if wake {
@@ -177,17 +187,18 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 				id = ""
 			}
 		case *pb.AgentRequest_Send_:
+			targetName = op.Send.GetName()
 			agent, getErr := findAgent(ctx, tx, parent, op.Send.GetName(), fence.Now)
 			if getErr != nil {
 				return getErr
 			}
 			if agent.State == store.SessionReadOnly {
-				message := "agent transcript is full"
+				message := fmt.Sprintf(tooltext.Full, agent.Name)
 				switch {
 				case agent.AgentInfo.ShutdownAt != 0:
-					message = "agent has been shut down"
+					message = fmt.Sprintf(tooltext.Shutdown, agent.Name)
 				case agent.AgentInfo.CodexThreadLost:
-					message = "the agent's Codex thread was lost"
+					message = fmt.Sprintf(tooltext.ThreadLost, agent.Name)
 				}
 				return agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, message}
 			}
@@ -205,6 +216,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 				hint = append(hint, pb.WorkerEvent_Nudge_REASON_INTERRUPT)
 			}
 		case *pb.AgentRequest_Stop_:
+			targetName = op.Stop.GetName()
 			agent, getErr := findAgent(ctx, tx, parent, op.Stop.GetName(), fence.Now)
 			if getErr != nil {
 				return getErr
@@ -215,6 +227,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 			}
 			return stopErr
 		case *pb.AgentRequest_Shutdown_:
+			targetName = op.Shutdown.GetName()
 			agent, getErr := findAgent(ctx, tx, parent, op.Shutdown.GetName(), fence.Now)
 			if getErr != nil {
 				return getErr
@@ -233,7 +246,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 		return err
 	})
 	if err != nil {
-		return a.replyError(ctx, err)
+		return a.replyError(ctx, targetName, err)
 	}
 	if shutdownLease.WorkerID != "" {
 		a.cfg.Sessions.CodexLeaseChanged(shutdownSession, shutdownLease.WorkerID, shutdownLease.BootID)
@@ -242,7 +255,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 		a.cfg.Bus.Durable(id, uint64(seq))
 		if req.GetShutdown() != nil {
 			a.mu.Lock()
-			a.waiting[id].settle(agentShutdownReply())
+			a.waiting[id].settle(agentShutdownReply(req.GetShutdown().GetName()))
 			a.mu.Unlock()
 		}
 	}
@@ -269,11 +282,11 @@ func agentParent(ctx context.Context, tx store.Ops, userID string, f store.Fence
 	case parent.UserID != userID:
 		return parent, &store.FencedError{}
 	case collaboration && parent.ParentSessionID != "":
-		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "Only main sessions can use session_read, session_send and team."}
+		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, tooltext.MainOnly}
 	case !collaboration && (!parent.Orchestrator || parent.ParentSessionID != ""):
-		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "This session does not run agents."}
+		return parent, agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, tooltext.NoAgents}
 	case parent.Deleting || parent.State == store.SessionReadOnly:
-		return parent, agentRejection{pb.AgentReply_Rejected_CODE_DELETING, "main session is deleting or read-only"}
+		return parent, agentRejection{pb.AgentReply_Rejected_CODE_DELETING, fmt.Sprintf(tooltext.MainDeleting, parent.Name)}
 	}
 	return parent, nil
 }
@@ -398,7 +411,7 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 	kinds := make(map[pb.AgentKind]bool)
 	for _, kind := range req.GetAgents() {
 		if kinds[kind] || kind != pb.AgentKind_AGENT_KIND_CLAUDE_CODE && kind != pb.AgentKind_AGENT_KIND_CODEX {
-			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "agents must list distinct supported agent kinds"}
+			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, tooltext.Kinds}
 		}
 		kinds[kind] = true
 	}
@@ -468,18 +481,18 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fence store.Fence, create *pb.AgentRequest_Create, onDelivery *func(bool)) *pb.AgentReply {
 	id, err := newID()
 	if err != nil {
-		return a.replyError(ctx, err)
+		return a.replyError(ctx, create.GetName(), err)
 	}
 	claudeID, err := newID()
 	if err != nil {
-		return a.replyError(ctx, err)
+		return a.replyError(ctx, create.GetName(), err)
 	}
 	callID, err := agentCallID()
 	if err != nil {
-		return a.replyError(ctx, err)
+		return a.replyError(ctx, create.GetName(), err)
 	}
 	var child store.Session
-	wait := &agentWaiter{ctx: ctx, lease: lease, parentID: fence.SessionID, done: make(chan struct{})}
+	wait := &agentWaiter{ctx: ctx, lease: lease, parentID: fence.SessionID, name: create.GetName(), done: make(chan struct{})}
 	// The request context controls delivery only. An Unwatch can race even
 	// the initial transaction, so that transaction needs its own deadline.
 	admitCtx, cancelAdmission := context.WithTimeout(context.WithoutCancel(ctx), sessions.StoreTimeout)
@@ -500,11 +513,11 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 				return err
 			}
 			if !project.LedgerAndIssues {
-				return agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, "Issues are off for this project."}
+				return agentRejection{pb.AgentReply_Rejected_CODE_NOT_ALLOWED, tooltext.IssuesOff}
 			}
 			if _, err := tx.GetIssue(ctx, parent.ProjectID, create.GetIssueNumber(), false); err != nil {
 				if errors.Is(err, store.ErrNotFound) {
-					return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("issue #%d not found in this project", create.GetIssueNumber())}
+					return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf(tooltext.IssueMissing, create.GetIssueNumber())}
 				}
 				return err
 			}
@@ -516,10 +529,10 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		kind := modelKind(models, create.GetModel())
 		effort := create.GetEffort()
 		if kind == "" {
-			return agentRejection{pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE, "no live worker offers this model; call the usage tool to see available models"}
+			return agentRejection{pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE, fmt.Sprintf(tooltext.Model, create.GetModel())}
 		}
 		if !modelEffortAvailable(models, kind, create.GetModel(), effort) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "effort is unavailable for this model"}
+			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.Effort, effort, create.GetModel())}
 		}
 		permissionMode := ""
 		if kind == store.AgentClaudeCode {
@@ -528,7 +541,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 
 		online, _ := a.cfg.Supports(parent.DeviceID, wire.FeaturePrepareWorkspace)
 		if !online {
-			return agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, "the main session's device is offline"}
+			return agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf(tooltext.Offline, parent.Name)}
 		}
 		input, err := agentInput(id, create.GetPrompt(), false, now)
 		if err != nil {
@@ -566,7 +579,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			return err
 		}
 		if _, problem := checkPath(dir, device.OS); len(dir) > store.MaxPathBytes || problem != "" || !isAbsolutePath(dir, device.OS) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, "WORKSPACE_ERROR_INVALID_REQUEST: main session has no absolute start directory on its device"}
+			return agentRejection{pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, fmt.Sprintf(tooltext.StartDir, parent.Name)}
 		}
 		project, err := tx.GetProject(ctx, userID, parent.ProjectID)
 		if err != nil {
@@ -581,7 +594,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 	a.mu.Unlock()
 	cancelAdmission()
 	if err != nil {
-		return a.replyError(ctx, err)
+		return a.replyError(ctx, create.GetName(), err)
 	}
 	a.kickPreparation()
 	// Admission has committed. The work is now independent of this request.
@@ -602,7 +615,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			}
 		}
 		if cancelled {
-			return a.replyError(ctx, &store.FencedError{})
+			return a.replyError(ctx, create.GetName(), &store.FencedError{})
 		}
 		return wait.reply
 	}
@@ -610,7 +623,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		return wait.reply
 	}
 	if ctx.Err() != nil {
-		return a.replyError(ctx, ctx.Err())
+		return a.replyError(ctx, create.GetName(), ctx.Err())
 	}
 	readCtx, cancel := context.WithTimeout(ctx, sessions.StoreTimeout)
 	defer cancel()
@@ -629,13 +642,13 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		return err
 	})
 	if err != nil {
-		return a.replyError(ctx, err)
+		return a.replyError(ctx, create.GetName(), err)
 	}
 	if lease.Err() != nil {
-		return a.replyError(ctx, &store.FencedError{})
+		return a.replyError(ctx, create.GetName(), &store.FencedError{})
 	}
 	if current.AgentInfo.ShutdownAt != 0 {
-		return agentShutdownReply()
+		return agentShutdownReply(current.Name)
 	}
 	return agentCreated(current, wait.reply.GetCreated().GetSetupOutput())
 }

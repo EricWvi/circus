@@ -132,6 +132,7 @@ package workerlink
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -147,6 +148,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/codextunnel"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
@@ -932,7 +934,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			var r *circusv1.LibraryReply
 			if slots == libraryRefusals {
 				r = &circusv1.LibraryReply{Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{
-					Code: circusv1.LibraryReply_Rejected_CODE_LIMIT, Message: "Library request limit",
+					Code: circusv1.LibraryReply_Rejected_CODE_LIMIT, Message: tooltext.LibraryBusy,
 				}}}
 			} else {
 				f := store.Fence{SessionID: req.GetSessionId(), Epoch: int64(req.GetEpoch()), WorkerID: principal.ID,
@@ -949,7 +951,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			m := &circusv1.WorkerDownlink{RequestId: rid, Payload: payload}
 			if proto.Size(m) > min(opts.MaxFragmentBytes, wire.DefaultMaxFragmentBytes) {
 				payload.LibraryReply = &circusv1.LibraryReply{
-					Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{Code: circusv1.LibraryReply_Rejected_CODE_TOO_LARGE}},
+					Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{Code: circusv1.LibraryReply_Rejected_CODE_TOO_LARGE, Message: tooltext.LibraryReplyLimit}},
 				}
 			}
 			written, err := link.SendLibraryReply(op.ctx, m)
@@ -990,7 +992,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			case rejection != "":
 				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_INVALID, rejection)
 			case !admitted:
-				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_LIMIT, "at most four agent operations may be in flight")
+				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_LIMIT, tooltext.AgentBusy)
 			default:
 				fence := store.Fence{SessionID: request.GetSessionId(), Epoch: int64(request.GetEpoch()),
 					WorkerID: principal.ID, BootID: hello.GetBootId(), ConnID: sc.ID()}
@@ -1564,7 +1566,7 @@ func rejectAgent(code circusv1.AgentReply_Rejected_Code, message string) *circus
 
 func validateAgentRequest(r *circusv1.AgentRequest) string {
 	if store.CheckID("session id", r.GetSessionId()) != nil || r.GetEpoch() == 0 || r.GetEpoch() > math.MaxInt64 {
-		return "invalid session id or epoch"
+		return tooltext.InvalidLease
 	}
 	var name, input string
 	var needsInput bool
@@ -1573,7 +1575,7 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 		create := op.Create
 		if !store.ValidModel(create.GetModel()) || len(create.GetEffort()) > store.MaxIDBytes ||
 			len(create.GetBase()) > 256 || strings.HasPrefix(create.GetBase(), "-") || strings.ContainsRune(create.GetBase(), 0) {
-			return "invalid model, effort, or base"
+			return fmt.Sprintf(tooltext.InvalidModel, create.GetModel())
 		}
 		name, input, needsInput = create.GetName(), create.GetPrompt(), true
 	case *circusv1.AgentRequest_Send_:
@@ -1589,13 +1591,13 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 	case *circusv1.AgentRequest_List_, *circusv1.AgentRequest_Usage_, *circusv1.AgentRequest_Team_:
 		return ""
 	default:
-		return "missing agent operation"
+		return tooltext.MissingAgentOperation
 	}
 	if err := store.CheckSessionName(name); err != nil {
-		return err.Error()
+		return tooltext.InvalidName(name)
 	}
 	if needsInput && (input == "" || len(input) > store.MaxInputTextBytes || !utf8.ValidString(input)) {
-		return "message must be 1 byte to 256 KiB"
+		return tooltext.MessageSize
 	}
 	return ""
 }

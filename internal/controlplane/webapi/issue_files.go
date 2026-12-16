@@ -11,6 +11,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -82,17 +83,17 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 		// A root is used as given, never cleaned: "link/.." means the parent of
 		// the link's target, so lexical cleaning could widen the confinement.
 		if !cleanIssuePath(root, device.OS) {
-			return fmt.Errorf("%w: file arguments are unavailable in this session because its start directory %q is not an absolute, lexically clean path (it has . or .. components, say); pass the text inline instead", store.ErrInvalid, root)
+			return invalidIssue(fmt.Sprintf(tooltext.FileRoot, root))
 		}
 		if !cleanIssuePath(target, device.OS) {
-			return fmt.Errorf("%w: file path must be an absolute, lexically clean UTF-8 device path of at most 4096 bytes without NUL", store.ErrInvalid)
+			return invalidIssue(tooltext.FilePath)
 		}
 		relative := relativeIssuePath(root, target, device.OS)
 		if relative == "" {
-			return fmt.Errorf("%w: file path must be strictly inside the session's start directory or worktree", store.ErrInvalid)
+			return invalidIssue(tooltext.OutsideRoot)
 		}
 		if content != nil && relative == ".circus/.gitignore" {
-			return fmt.Errorf("%w: .circus/.gitignore is reserved and cannot be written", store.ErrInvalid)
+			return invalidIssue(tooltext.Reserved)
 		}
 		return nil
 	})
@@ -111,9 +112,9 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 	switch {
 	case err == nil:
 	case errors.Is(err, wire.ErrBusy):
-		return nil, issueRejection{pb.IssueReply_Rejected_CODE_UNAVAILABLE, "device busy, retry"}
+		return nil, issueRejection{pb.IssueReply_Rejected_CODE_UNAVAILABLE, tooltext.DeviceBusy}
 	case errors.Is(err, wire.ErrTooLarge):
-		return nil, issueRejection{pb.IssueReply_Rejected_CODE_LIMIT, "file content is too large for the link"}
+		return nil, issueRejection{pb.IssueReply_Rejected_CODE_LIMIT, tooltext.FileLimit}
 	case errors.Is(err, gateway.ErrDeviceOffline), errors.Is(err, gateway.ErrNoRoute),
 		errors.Is(err, gateway.ErrQueryLinkClosed), errors.Is(err, wire.ErrClosed),
 		errors.Is(err, wire.ErrClosing), errors.Is(err, context.DeadlineExceeded):
@@ -122,40 +123,16 @@ func (s IssueLink) issueFile(ctx context.Context, check issueCallerCheck, target
 		if s.Logger != nil && ctx.Err() == nil {
 			s.Logger.WarnContext(ctx, "issue file request failed", "error", err)
 		}
-		return nil, issueRejection{pb.IssueReply_Rejected_CODE_UNAVAILABLE, "device file request unavailable; retry"}
+		return nil, issueRejection{pb.IssueReply_Rejected_CODE_UNAVAILABLE, tooltext.FileUnavailable}
 	}
 	if failure := result.GetFailure(); failure != nil {
-		return nil, fmt.Errorf("%w: file %q failed the %s rule: %s", store.ErrInvalid, target,
-			fileFailureRule(failure.Code), clipAgentText(failure.Message, 1024))
+		return nil, invalidIssue(tooltext.FileFailure(target, failure.Code))
 	}
 	return result, nil
 }
 
 var issueDeviceUnavailable = issueRejection{pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE,
-	"the session's device is offline, disconnected, or did not answer; reconnect the device and retry"}
-
-func fileFailureRule(code pb.RawFileResult_Failure_Code) string {
-	switch code {
-	case pb.RawFileResult_Failure_CODE_INVALID:
-		return "valid request and allowed destination"
-	case pb.RawFileResult_Failure_CODE_NOT_FOUND:
-		return "existing root, target, parent or symlink referent"
-	case pb.RawFileResult_Failure_CODE_NOT_REGULAR:
-		return "regular file and directory type"
-	case pb.RawFileResult_Failure_CODE_OUTSIDE_ROOT:
-		return "path confinement inside the session root"
-	case pb.RawFileResult_Failure_CODE_TOO_LARGE:
-		return "256 KiB file size limit"
-	case pb.RawFileResult_Failure_CODE_NOT_UTF8:
-		return "valid UTF-8 content"
-	case pb.RawFileResult_Failure_CODE_PERMISSION_DENIED:
-		return "filesystem permission"
-	case pb.RawFileResult_Failure_CODE_IO:
-		return "filesystem I/O"
-	default:
-		return "device file operation"
-	}
-}
+	tooltext.DeviceUnavailable}
 
 func (s IssueLink) readIssueFile(ctx context.Context, check issueCallerCheck, target string) (string, error) {
 	result, err := s.issueFile(ctx, check, target, nil)
@@ -164,7 +141,7 @@ func (s IssueLink) readIssueFile(ctx context.Context, check issueCallerCheck, ta
 	}
 	content, ok := result.GetOutcome().(*pb.RawFileResult_Content)
 	if !ok {
-		return "", fmt.Errorf("%w: device did not return file content", store.ErrInvalid)
+		return "", invalidIssue(tooltext.NoContent)
 	}
 	body := string(content.Content)
 	return body, store.CheckIssueBody(body, false)
@@ -172,7 +149,7 @@ func (s IssueLink) readIssueFile(ctx context.Context, check issueCallerCheck, ta
 
 func (s IssueLink) writeIssueFile(ctx context.Context, check issueCallerCheck, target, content string) (*pb.IssueReply_Written, error) {
 	if len(content) > store.MaxIssueBodyBytes {
-		return nil, fmt.Errorf("%w: rendered Markdown exceeds the 256 KiB output limit", store.ErrInvalid)
+		return nil, invalidIssue(tooltext.Markdown)
 	}
 	result, err := s.issueFile(ctx, check, target, &content)
 	if err != nil {
@@ -180,7 +157,7 @@ func (s IssueLink) writeIssueFile(ctx context.Context, check issueCallerCheck, t
 	}
 	w := result.GetWritten()
 	if w == nil || int(w.ByteCount) != len(content) {
-		return nil, fmt.Errorf("%w: device returned an invalid file write byte count", store.ErrInvalid)
+		return nil, invalidIssue(tooltext.ByteCount)
 	}
 	return &pb.IssueReply_Written{Path: target, ByteCount: w.ByteCount}, nil
 }

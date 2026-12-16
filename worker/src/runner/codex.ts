@@ -337,7 +337,7 @@ export class CodexSessionRunner {
   async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean): Promise<string | undefined> {
     if (!this.deps.libraryLink || signal.aborted) return;
     const client = new LibraryClient(this.deps.libraryLink, this.sessionId, this.epoch, signal,
-      () => this.#core.lose("fenced on Library preparation"));
+      () => this.#core.lose("fenced on Library preparation"), this.#core.isAgent);
     this.#prepared ??= client.prepareDevice({ retryOnLimit }).then(() => undefined, () => {
       this.#prepared = undefined;
       return "The device could not prepare the Library workspace.";

@@ -852,7 +852,7 @@ export class SessionRunner {
   async #prepareLibraryDevice(signal: AbortSignal, { retryOnLimit = true } = {}): Promise<string | undefined> {
     const link = this.deps.libraryLink;
     if (!link || signal.aborted) return;
-    const client = new LibraryClient(link, this.sessionId, this.epoch, signal);
+    const client = new LibraryClient(link, this.sessionId, this.epoch, signal, undefined, this.#core.isAgent);
     try {
       await client.prepareDevice({ retryOnLimit });
       this.#libraryPreparation = "ready";

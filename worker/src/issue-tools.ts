@@ -15,6 +15,7 @@ import { ownershipChangeScope } from "./prompts/identity.js";
 import { tool } from "./library/tool.js";
 import { LinkLostError, type IssueLink, type IssueOp } from "./link/index.js";
 import { sessionName } from "./session-name.js";
+import { rejectionText, toolErrors } from "./prompts/tool-errors.js";
 
 export const issueWriteTools = [
   "issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
@@ -115,16 +116,16 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
       const { result } = await link.issue(sessionId, epoch, op, signal);
       if (result.case === "fenced") {
         onFenced?.();
-        return failure("Issue access ended because the session lease was lost.");
+        return failure(toolErrors.leaseLost);
       }
       signal.throwIfAborted();
-      if (result.case === "rejected") return failure(rejection(result.value));
+      if (result.case === "rejected") return failure(rejection(op, result.value, agent));
       if (result.case !== expected) throw new Error("The control plane returned an unexpected issue reply.");
       text = format(result.value as Results[K]);
     } catch (error) {
-      if (signal.aborted) return failure("Stopped waiting for the issue request. It may still finish.");
-      if (error instanceof DOMException && error.name === "TimeoutError") return failure("The worker is not connected to circus. Retry shortly.");
-      if (error instanceof LinkLostError) return failure("The connection closed before the issue request answered. Check the issue before retrying a change.");
+      if (signal.aborted) return failure(toolErrors.stopped + " It may still finish.");
+      if (error instanceof DOMException && error.name === "TimeoutError") return failure(toolErrors.disconnected);
+      if (error instanceof LinkLostError) return failure(toolErrors.linkLost + " Check the issue before retrying a change.");
       return failure(error instanceof Error ? error.message : "The issue request failed.");
     }
     return { content: [{ type: "text", text }] };
@@ -237,28 +238,56 @@ function failure(text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
 
-const rejectionText: Record<Code, string> = {
+const fallback: Record<Code, string> = {
   [Code.UNSPECIFIED]: "The issue request was rejected.",
   [Code.INVALID]: "The issue request or file arguments are invalid.",
   [Code.NOT_FOUND]: "The issue, relation target or comment was not found in this project.",
-  [Code.UNAVAILABLE]: "The issue store is unavailable. Retry shortly.",
+  [Code.UNAVAILABLE]: "The issue store is unavailable.",
   [Code.LIMIT]: "An issue operation or data limit was reached.",
   [Code.NOT_ALLOWED]: "This session cannot perform the requested issue operation.",
-  [Code.DEVICE_UNAVAILABLE]: "The session's device is unavailable. Reconnect it and retry.",
-  [Code.CHILDREN_OPEN]: "Close the open direct children first.",
+  [Code.DEVICE_UNAVAILABLE]: "The session's device is unavailable.",
+  [Code.CHILDREN_OPEN]: "The issue has open children.",
   [Code.SUMMARY_MISSING]: "The issue body needs a summary heading.",
   [Code.CYCLE]: "The change would create an issue relation cycle.",
   [Code.DELETING]: "A session or the project is being deleted.",
-  [Code.OWNER_ALIVE]: "The owner's CLI is alive. Use session_send to ask it to hand over the issue.",
-  [Code.TARGET_ARCHIVED]: "The handover target is archived. Choose a non-archived main session.",
+  [Code.OWNER_ALIVE]: "The owner's CLI is alive.",
+  [Code.TARGET_ARCHIVED]: "The handover target is archived.",
 };
 
-function rejection({ code, message }: IssueReply_Rejected): string {
-  const text = message || rejectionText[code] || rejectionText[Code.UNSPECIFIED];
-  if (code === Code.SUMMARY_MISSING) {
-    return `${text}\nUse issue_update so the first nonblank line is exactly \`## 总结\` or \`## Summary\`.`;
+function issueNextStep(op: IssueOp, code: Code, agent: boolean): string | undefined {
+  switch (code) {
+    case Code.NOT_FOUND:
+      if (op.case === "brief" || op.case === "search" || (op.case === "updates" && !op.value.number)) break;
+      if (op.case === "update" && op.value.owner !== undefined) {
+        return "Check the owner name with team and the issue numbers with issue_search.";
+      }
+      if (op.case === "comments") return "Check the issue number with issue_search and the comment IDs with issue_read.";
+      return "Check the issue number with issue_search.";
+    case Code.INVALID:
+      if (op.case === "updates" && op.value.pageToken) return "Use a page token from an earlier issue_updates page in this session.";
+      if ("bodyPath" in op.value && op.value.bodyPath !== undefined) return "Check the arguments or pass the text inline.";
+      return "Check the tool arguments.";
+    case Code.UNAVAILABLE: return "Retry shortly.";
+    case Code.DEVICE_UNAVAILABLE: return agent ? toolErrors.reportDevice : toolErrors.offline;
+    case Code.CHILDREN_OPEN: return "Close the open direct children first.";
+    case Code.SUMMARY_MISSING: return "Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`.";
+    case Code.CYCLE: return "Remove the conflicting relation and retry.";
+    case Code.OWNER_ALIVE: return "Use session_send to ask it to hand over the issue.";
+    case Code.TARGET_ARCHIVED: return "Choose a non-archived main session from team.";
+    case Code.NOT_ALLOWED:
+      if (op.case === "update" || op.case === "close" || op.case === "reopen") {
+        return "If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.";
+      }
+      if (op.case === "updates" && op.value.number) return "If you have not joined this issue, comment on it first.";
+      break;
   }
-  return text;
+}
+
+function rejection(op: IssueOp, { code, message }: IssueReply_Rejected, agent: boolean): string {
+  // The live project switch can change after the tools were mounted. Its
+  // documented refusal shares NOT_ALLOWED with ownership and participation.
+  if (code === Code.NOT_ALLOWED && message === "Issues are off for this project.") return message;
+  return rejectionText(message.trim() || fallback[code] || fallback[Code.UNSPECIFIED], issueNextStep(op, code, agent));
 }
 
 function quoteKeyword(keyword: string): string {

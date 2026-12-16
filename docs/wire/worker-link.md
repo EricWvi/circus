@@ -210,7 +210,8 @@ if preparation continues. Unwatch or the end of the lease stops waiting
 for the answer, and admitted preparation resumes when the device is online.
 Unwatch releases both operation slots as soon as the control plane reads it.
 A failure that can no longer answer Create reaches the main session as an
-`agent_stopped` note. Requests and replies can span multiple frames up to
+`agent_stopped` note. The model receives an `<agent-notification>` with
+status `setup_failed`. Requests and replies can span multiple frames up to
 the negotiated message limit and use the shared send budget.
 
 | Cap | AgentRequest fields |
@@ -241,9 +242,11 @@ allows at most 31 pending or taken peer notes per target. The note text
 includes the sender's session name and current user display name. It may
 start a turn below the peer turn limit, or join a running turn. An archived
 target or one with a peer turn count of at least three holds pending peer
-notes for the next batch with a user input. Taking a user input resets the
-count. A batch without a user input increments it once when the session is
-not running and at least one peer note is taken for the first time.
+notes until a batch includes user input. An already queued user message
+counts. A note that does not fit in that batch can be delivered in a later
+one. Taking a user input resets the count. A batch without a user input
+increments it once when the session is not running and at least one peer
+note is taken for the first time.
 
 ## Issues on the worker link
 
@@ -255,8 +258,8 @@ same code and message apply to an `AgentRequest.Create` that supplies
 
 Creating an issue, taking it over or receiving it in a handover requires
 a main session with issue tools. An ineligible recipient causes
-`CODE_NOT_ALLOWED` and the reply says to choose a main session that has
-issue tools. The entire change is rejected, including changes to open
+`CODE_NOT_ALLOWED`. The reply names the session that lacks issue tools.
+The entire change is rejected, including changes to open
 descendants that would move with the issue.
 
 `IssueRequest.Search.queries` takes one to eight distinct UTF-8 strings of

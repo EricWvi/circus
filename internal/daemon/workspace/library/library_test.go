@@ -588,6 +588,51 @@ func TestLibraryPathAndExtension(t *testing.T) {
 	errorCode(t, wait.Recv(t, d.messages).GetLibraryTransferResult(), pb.LibraryDeviceError_CODE_INVALID_NAME)
 }
 
+func TestUploadFolderDiagnostics(t *testing.T) {
+	leakcheck.Track(t)
+	cwd := t.TempDir()
+	root := filepath.Join(cwd, "src")
+	must(t, os.Mkdir(root, 0700))
+	check := func(code pb.LibraryDeviceError_Code, want string) {
+		t.Helper()
+		_, err := walkUpload(t.Context(), cwd, "src")
+		if err == nil {
+			t.Fatal("expected scan to fail")
+		}
+		got := deviceError(err)
+		if got.Code != code || got.Message != want {
+			t.Fatalf("scan = %v, want %v %q", got, code, want)
+		}
+	}
+	empty := fmt.Sprintf("A Library folder must contain at least one file. Folder: %q", root)
+	check(pb.LibraryDeviceError_CODE_INVALID, empty)
+	must(t, os.Mkdir(filepath.Join(root, "nested"), 0700))
+	check(pb.LibraryDeviceError_CODE_INVALID, empty)
+	must(t, os.WriteFile(filepath.Join(root, "nested", "bad\nname"), nil, 0600))
+	check(pb.LibraryDeviceError_CODE_INVALID_NAME, `Library names must be 1 to 255 UTF-8 bytes without slashes or control characters. Invalid name "bad\nname" in "nested/bad\nname"`)
+}
+
+func TestUploadLongMemberPath(t *testing.T) {
+	leakcheck.Track(t)
+	root := t.TempDir()
+	relative := strings.Repeat(strings.Repeat("x", 126)+"/", 8) + "report.txt"
+	// Build the tree relative to an open root: the absolute path exceeds
+	// PATH_MAX on macOS, while the upload walk itself opens each level.
+	dir, err := os.OpenRoot(root)
+	must(t, err)
+	defer dir.Close()
+	must(t, dir.MkdirAll(filepath.Join("src", filepath.Dir(relative)), 0700))
+	must(t, dir.WriteFile(filepath.Join("src", relative), nil, 0600))
+	_, err = walkUpload(t.Context(), root, "src")
+	if err == nil {
+		t.Fatal("expected the long path to be rejected")
+	}
+	got := deviceError(err)
+	if got.Code != pb.LibraryDeviceError_CODE_INVALID_NAME || got.Message != fmt.Sprintf("Library paths are limited to 1024 bytes. Path ending: %q", relative[len(relative)-256:]) {
+		t.Fatalf("long path diagnostic = %v", got)
+	}
+}
+
 func TestUploadSizeLimit(t *testing.T) {
 	leakcheck.Track(t)
 	cwd := t.TempDir()

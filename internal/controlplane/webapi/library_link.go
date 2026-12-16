@@ -3,6 +3,7 @@ package webapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
@@ -24,7 +26,7 @@ const libraryChunkBytes = wire.LibraryChunkBytes
 // and the fence of the request. Storage work runs on the operation context.
 func (l *Library) LinkLibrary(ctx, connection context.Context, userID string, f store.Fence, req *pb.LibraryRequest, frameBytes int) *pb.LibraryReply {
 	if !identifier.Valid(f.SessionID, false) || f.BootID == "" || req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 {
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, "invalid session id, boot or epoch")
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.InvalidLease)
 	}
 	f.Now = l.cfg.Now().UnixMilli()
 	fenceCtx := ctx
@@ -37,7 +39,7 @@ func (l *Library) LinkLibrary(ctx, connection context.Context, userID string, f 
 	reply, err := l.serveLibraryLink(ctx, userID, f, req, min(frameBytes, wire.DefaultMaxFragmentBytes))
 	if err != nil {
 		if context.Cause(ctx) == gateway.ErrLibraryCanceled {
-			return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, "Library transfer canceled")
+			return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, tooltext.Canceled)
 		}
 		if ctx.Err() != nil && connection.Err() == nil {
 			f.Now = l.cfg.Now().UnixMilli()
@@ -73,26 +75,44 @@ func (l *Library) libraryLinkError(ctx context.Context, err error) *pb.LibraryRe
 	case errors.As(err, &fenced):
 		return &pb.LibraryReply{Result: &pb.LibraryReply_Fenced{Fenced: &pb.SessionReply_Fenced{Epoch: uint64(max(fenced.Epoch, 0))}}}
 	case errors.Is(err, store.ErrDeleting):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_DELETING, "session is deleting")
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_DELETING, tooltext.LibraryDeleting)
 	case errors.Is(err, store.ErrNotFound):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_NOT_FOUND, "Library entry not found")
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_NOT_FOUND, tooltext.LibraryMissing)
 	case errors.Is(err, store.ErrLibraryUploadLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_USER_LIMIT, err.Error())
-	case errors.Is(err, store.ErrStorageFull), errors.Is(err, store.ErrLibraryItemLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_QUOTA, err.Error())
-	case errors.Is(err, store.ErrLimit), errors.Is(err, errLibraryDownloadLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, err.Error())
-	case errors.Is(err, errLibraryFileSize), errors.Is(err, errLibraryLinkSize):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, err.Error())
-	case errors.Is(err, store.ErrInvalid), errors.As(err, &missing):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, err.Error())
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_USER_LIMIT, fmt.Sprintf(tooltext.Uploads, store.MaxLibraryUploads))
+	case errors.Is(err, store.ErrLibraryItemLimit):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_QUOTA, fmt.Sprintf(tooltext.ItemLimit, store.MaxLibraryItems))
+	case errors.Is(err, store.ErrStorageFull):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_QUOTA, fmt.Sprintf(tooltext.Quota, l.cfg.Quota))
+	case errors.Is(err, errLibraryDownloadLimit):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.Downloads, maxLibraryDownloadsPerUser, maxLibraryDownloads))
+	case errors.Is(err, store.ErrLimit):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, tooltext.LibraryBusy)
+	case errors.Is(err, errLibraryFileSize):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryFileLimit, store.MaxLibraryFileBytes))
+	case errors.Is(err, errLibraryLinkSize):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, tooltext.LibraryReplyLimit)
+	case errors.Is(err, errNameSize):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryNameLimit, store.MaxLibraryNameBytes))
+	case errors.Is(err, errPathSize):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryPathLimit, store.MaxLibraryPathBytes))
+	case errors.Is(err, errDevicePathSize):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, tooltext.DevicePathLimit)
+	case errors.Is(err, errFileCount):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryCountLimit, store.MaxLibraryFiles))
+	case errors.As(err, &missing):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.MissingFile, missing.Path))
+	case errors.Is(err, errLibraryPage):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.LibraryPage)
+	case errors.Is(err, store.ErrInvalid):
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.LibraryInvalid(err))
 	case errors.As(err, &rpc) && rpc.Code() == connect.CodeInvalidArgument:
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, rpc.Message())
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.InvalidLibrary)
 	default:
 		if ctx.Err() == nil {
 			l.cfg.Logger.WarnContext(ctx, "Library link operation unavailable", "error", err)
 		}
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_UNAVAILABLE, "Library unavailable; retry")
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_UNAVAILABLE, tooltext.LibraryUnavailable)
 	}
 }
 
@@ -140,7 +160,7 @@ const libraryReplyEnvelope = 16
 func (l *Library) linkListItems(ctx context.Context, userID, token string, frameBytes int) (*pb.LibraryReply, error) {
 	after, err := decodeLibraryCursor(token, "lib_")
 	if err != nil {
-		return nil, err
+		return nil, errLibraryPage
 	}
 	const page = 100
 	items, err := l.cfg.Store.ListLibraryItems(ctx, userID, after, page+1)
@@ -180,7 +200,7 @@ func (l *Library) linkListFolder(ctx context.Context, userID string, req *pb.Lib
 	}
 	after, err := libraryFolderCursor(req.GetPageToken())
 	if err != nil {
-		return nil, err
+		return nil, errLibraryPage
 	}
 	const page = 200
 	entries, err := l.cfg.Store.ListLibraryEntries(ctx, userID, id, path, after, page+1)
@@ -301,15 +321,22 @@ func (r libraryContextReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-var errLibraryLinkSize = errors.New("Library size limit exceeded")
+var (
+	errLibraryPage     = errors.New("invalid Library page token")
+	errLibraryLinkSize = errors.New("Library size limit exceeded")
+	errNameSize        = errors.New("Library name too long")
+	errPathSize        = errors.New("Library path too long")
+	errDevicePathSize  = errors.New("device path too long")
+	errFileCount       = errors.New("too many Library files")
+)
 
 func checkLinkPath(path string) error {
 	if len(path) > store.MaxLibraryPathBytes {
-		return errLibraryLinkSize
+		return errPathSize
 	}
 	for segment := range strings.SplitSeq(path, "/") {
 		if len(segment) > store.MaxLibraryNameBytes {
-			return errLibraryLinkSize
+			return errNameSize
 		}
 	}
 	return store.CheckLibraryPath(path)

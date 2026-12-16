@@ -85,10 +85,10 @@ func issueCall(t *testing.T, c *wc.Client, session string, epoch uint64, req *pb
 	return reply
 }
 
-func issueCode(t *testing.T, reply *pb.IssueReply, code pb.IssueReply_Rejected_Code, contains string) {
+func issueCode(t *testing.T, reply *pb.IssueReply, code pb.IssueReply_Rejected_Code, want string) {
 	t.Helper()
-	if r := reply.GetRejected(); r.GetCode() != code || !strings.Contains(r.GetMessage(), contains) {
-		t.Fatalf("reply = %v, want %s with %q", reply, code, contains)
+	if r := reply.GetRejected(); r.GetCode() != code || r.GetMessage() != want {
+		t.Fatalf("reply = %v, want %s with %q", reply, code, want)
 	}
 }
 
@@ -129,21 +129,22 @@ func TestIssueOperationsThroughWorkerLink(t *testing.T) {
 	for _, op := range []*pb.IssueRequest{
 		issueCreate("fail", "", 0), issueUpdate(&pb.IssueRequest_Update{Number: 1}), issueClose(1), issueReopen(1), issueBrief(),
 	} {
-		issueCode(t, child(op), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "main session")
+		issueCode(t, child(op), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "Only a main session can perform this issue operation.")
 	}
-	issueCode(t, main(issueUpdates(nil)), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "use issue_brief")
-	issueCode(t, main(issueRead(0)), pb.IssueReply_Rejected_CODE_INVALID, "number")
-	issueCode(t, main(issueRead(^uint64(0))), pb.IssueReply_Rejected_CODE_NOT_FOUND, "issue #")
-	issueCode(t, main(issueSearch("a", "b", "c", "d", "e", "f", "g", "h", "i")), pb.IssueReply_Rejected_CODE_INVALID, "1 to 8")
-	issueCode(t, main(issueSearch("")), pb.IssueReply_Rejected_CODE_INVALID, "query")
-	issueCode(t, main(issueComment(1, "")), pb.IssueReply_Rejected_CODE_INVALID, "body")
-	issueCode(t, main(issueCreate("invalid\u2028title", "", 0)), pb.IssueReply_Rejected_CODE_INVALID, "title")
-	issueCode(t, main(issueCreate("invalid target", "", 99)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "#99")
+	issueCode(t, main(issueUpdates(nil)), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "Only agents can use issue_updates.")
+	issueCode(t, main(issueRead(0)), pb.IssueReply_Rejected_CODE_INVALID, "An issue number is required.")
+	issueCode(t, main(issueRead(^uint64(0))), pb.IssueReply_Rejected_CODE_NOT_FOUND, "The requested issue #18446744073709551615 was not found in this project.")
+	issueCode(t, main(issueSearch("a", "b", "c", "d", "e", "f", "g", "h", "i")), pb.IssueReply_Rejected_CODE_INVALID, "The request requires 1 to 8 search queries.")
+	issueCode(t, main(issueSearch("")), pb.IssueReply_Rejected_CODE_INVALID, "Each search query must be valid UTF-8, 1 to 256 bytes.")
+	issueCode(t, main(issueSearch("Fix", "fix")), pb.IssueReply_Rejected_CODE_INVALID, "Search queries must be distinct when case is ignored.")
+	issueCode(t, main(issueComment(1, "")), pb.IssueReply_Rejected_CODE_INVALID, "The comment body must contain at least one byte.")
+	issueCode(t, main(issueCreate("invalid\u2028title", "", 0)), pb.IssueReply_Rejected_CODE_INVALID, "The issue title must be one line of valid UTF-8, 1 to 512 bytes.")
+	issueCode(t, main(issueCreate("invalid target", "", 99)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "The requested issue #99 was not found in this project.")
 	issueCode(t, main(issueCreate("too many dependencies", "", 0, make([]uint64, 65)...)),
-		pb.IssueReply_Rejected_CODE_LIMIT, "64 dependencies")
+		pb.IssueReply_Rejected_CODE_LIMIT, "The request exceeds the limit of 64 dependencies per list.")
 
 	faulty.FailWrite(1, store.ErrBusy)
-	issueCode(t, main(issueCreate("fail", "", 0)), pb.IssueReply_Rejected_CODE_UNAVAILABLE, "retry")
+	issueCode(t, main(issueCreate("fail", "", 0)), pb.IssueReply_Rejected_CODE_UNAVAILABLE, "The issue store is temporarily unavailable.")
 	if got := main(issueCreate("Root Straße", "body", 0)).GetCreated().GetNumber(); got != 1 {
 		t.Fatalf("first issue = %d", got)
 	}
@@ -151,17 +152,17 @@ func TestIssueOperationsThroughWorkerLink(t *testing.T) {
 		t.Fatalf("child issue = %d", got)
 	}
 	issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, ParentNumber: new(uint64(2))})),
-		pb.IssueReply_Rejected_CODE_CYCLE, "parent graph: #1 -> #2 -> #1")
+		pb.IssueReply_Rejected_CODE_CYCLE, "The change would create a cycle in the parent graph: #1 -> #2 -> #1.")
 	issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, AddDependsOn: []uint64{2}})),
-		pb.IssueReply_Rejected_CODE_CYCLE, "dependency graph: #1 -> #2 -> #1")
-	issueCode(t, main(issueClose(1)), pb.IssueReply_Rejected_CODE_CHILDREN_OPEN, "close these direct children first: #2")
+		pb.IssueReply_Rejected_CODE_CYCLE, "The change would create a cycle in the dependency graph: #1 -> #2 -> #1.")
+	issueCode(t, main(issueClose(1)), pb.IssueReply_Rejected_CODE_CHILDREN_OPEN, "Issue #1 has open direct children: #2.")
 	if got := main(issueClose(2)); got.GetOk() == nil {
 		t.Fatalf("Close = %v", got)
 	}
-	issueCode(t, main(issueClose(1)), pb.IssueReply_Rejected_CODE_SUMMARY_MISSING, "## Summary")
+	issueCode(t, main(issueClose(1)), pb.IssueReply_Rejected_CODE_SUMMARY_MISSING, "Issue #1 lacks the required summary heading.")
 
-	issueCode(t, child(issueUpdates(new(uint64(1)))), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "participate")
-	issueCode(t, child(issueUpdates(new(uint64(0)))), pb.IssueReply_Rejected_CODE_INVALID, "nonzero")
+	issueCode(t, child(issueUpdates(new(uint64(1)))), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "The calling agent does not participate in issue #1.")
+	issueCode(t, child(issueUpdates(new(uint64(0)))), pb.IssueReply_Rejected_CODE_INVALID, "An issue number must be nonzero and cannot be combined with a page token.")
 	id := child(issueComment(1, "agent body")).GetCommented().GetCommentId()
 	longBody := strings.Repeat("a", 1023) + "é tail"
 	other := main(issueComment(1, longBody)).GetCommented().GetCommentId()
@@ -201,15 +202,15 @@ func TestIssueOperationsThroughWorkerLink(t *testing.T) {
 	if len(comments) != 2 || comments[0].GetBody() != longBody || comments[1].GetId() != id {
 		t.Fatalf("Comments = %v", comments)
 	}
-	issueCode(t, main(issueComments(1, "abcdefgh", id)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "abcdefgh")
-	issueCode(t, main(issueComments(1, id, id)), pb.IssueReply_Rejected_CODE_INVALID, "distinct")
-	issueCode(t, main(issueComments(1, make([]string, 51)...)), pb.IssueReply_Rejected_CODE_INVALID, "1 to 50")
+	issueCode(t, main(issueComments(1, "abcdefgh", id)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "The requested comment abcdefgh on issue #1 was not found in this project.")
+	issueCode(t, main(issueComments(1, id, id)), pb.IssueReply_Rejected_CODE_INVALID, "Comment IDs must be distinct and each match [a-z2-7]{8}.")
+	issueCode(t, main(issueComments(1, make([]string, 51)...)), pb.IssueReply_Rejected_CODE_INVALID, "The request requires 1 to 50 distinct comment IDs.")
 	hits := child(issueSearch("SSE", "absent", "STRASSE")).GetSearch().GetHits()
 	if len(hits) != 1 || hits[0].GetSnippet() != "Straße" || !slices.Equal(hits[0].GetMatched(), []string{"SSE", "STRASSE"}) {
 		t.Fatalf("Search = %v", hits)
 	}
 	faulty.FailWrite(2, store.ErrBusy) // fail the commit after the Brief mark write
-	issueCode(t, main(issueBrief()), pb.IssueReply_Rejected_CODE_UNAVAILABLE, "retry")
+	issueCode(t, main(issueBrief()), pb.IssueReply_Rejected_CODE_UNAVAILABLE, "The issue store is temporarily unavailable.")
 	for _, want := range []uint32{2, 0} {
 		brief := main(issueBrief()).GetBrief()
 		if got := brief.GetIssues(); len(got) != 1 || got[0].GetNewCommentCount() != want ||
@@ -220,8 +221,10 @@ func TestIssueOperationsThroughWorkerLink(t *testing.T) {
 	if reply := issueCall(t, l.c, "s1", l.epoch+1, issueRead(1)); reply.GetFenced().GetEpoch() != l.epoch {
 		t.Fatalf("fenced Read = %v", reply)
 	}
+	caller, err := l.st.GetSession(t.Context(), "s1", clk.Now().UnixMilli())
+	must(t, err)
 	must(t, l.st.MarkProjectDeleting(t.Context(), "owner", "p", clk.Now().UnixMilli()))
-	issueCode(t, main(issueRead(1)), pb.IssueReply_Rejected_CODE_DELETING, "being deleted")
+	issueCode(t, main(issueRead(1)), pb.IssueReply_Rejected_CODE_DELETING, "Session "+caller.Name+" is being deleted.")
 }
 
 func issueTestProjectPath(t *testing.T, st *sqlite.DB, now int64, root string) {
@@ -309,6 +312,9 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 			r.AllowedRoot != "/work/project" && r.AllowedRoot != "/work/agent" || !strings.HasPrefix(r.Path, r.AllowedRoot+"/") {
 			t.Errorf("unexpected raw file order for %s/%s: %v", user, device, r)
 		}
+		if r.Path == "/work/project/broken" {
+			return &pb.RawFileResult{}, nil
+		}
 		if expectedErr != nil {
 			return nil, expectedErr
 		}
@@ -395,18 +401,25 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 		t.Fatalf("rendered Comments = %q, want %q", commentFile, want)
 	}
 
+	broken := issueRead(1)
+	broken.GetRead().ToPath = new("/work/project/broken")
+	issueCode(t, main(broken), pb.IssueReply_Rejected_CODE_INVALID, "The device returned an invalid file write byte count.")
+	issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, BodyPath: broken.GetRead().ToPath})), pb.IssueReply_Rejected_CODE_INVALID, "The device did not return file content.")
+	reserved := issueRead(1)
+	reserved.GetRead().ToPath = new("/work/project/.circus/.gitignore")
+	issueCode(t, main(reserved), pb.IssueReply_Rejected_CODE_INVALID, "The file .circus/.gitignore is reserved and cannot be written.")
 	for _, tc := range []struct {
 		code pb.RawFileResult_Failure_Code
 		rule string
 	}{
-		{pb.RawFileResult_Failure_CODE_INVALID, "allowed destination"},
-		{pb.RawFileResult_Failure_CODE_NOT_FOUND, "existing root"},
-		{pb.RawFileResult_Failure_CODE_NOT_REGULAR, "regular file"},
-		{pb.RawFileResult_Failure_CODE_OUTSIDE_ROOT, "confinement"},
-		{pb.RawFileResult_Failure_CODE_TOO_LARGE, "256 KiB"},
-		{pb.RawFileResult_Failure_CODE_NOT_UTF8, "UTF-8"},
-		{pb.RawFileResult_Failure_CODE_PERMISSION_DENIED, "permission"},
-		{pb.RawFileResult_Failure_CODE_IO, "I/O"},
+		{pb.RawFileResult_Failure_CODE_INVALID, "The request for \"/work/project/input.md\" is invalid or the path is not an allowed destination."},
+		{pb.RawFileResult_Failure_CODE_NOT_FOUND, "The device could not find \"/work/project/input.md\", its parent, the session root or a symlink target."},
+		{pb.RawFileResult_Failure_CODE_NOT_REGULAR, "The path \"/work/project/input.md\" does not resolve to the required regular file or directory."},
+		{pb.RawFileResult_Failure_CODE_OUTSIDE_ROOT, "The path \"/work/project/input.md\" resolves outside the session root."},
+		{pb.RawFileResult_Failure_CODE_TOO_LARGE, "The file \"/work/project/input.md\" exceeds the 256 KiB size limit."},
+		{pb.RawFileResult_Failure_CODE_NOT_UTF8, "The file \"/work/project/input.md\" contains invalid UTF-8."},
+		{pb.RawFileResult_Failure_CODE_PERMISSION_DENIED, "The device denied permission to access \"/work/project/input.md\"."},
+		{pb.RawFileResult_Failure_CODE_IO, "The device encountered an I/O error while accessing \"/work/project/input.md\"."},
 	} {
 		mu.Lock()
 		expectedFail = tc.code
@@ -417,16 +430,16 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 		mu.Lock()
 		expectedErr = offline
 		mu.Unlock()
-		issueCode(t, main(update), pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE, "device")
+		issueCode(t, main(update), pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE, "The session's device is offline, disconnected or did not answer.")
 	}
 	for _, tc := range []struct {
 		err  error
 		code pb.IssueReply_Rejected_Code
 		hint string
 	}{
-		{wire.ErrBusy, pb.IssueReply_Rejected_CODE_UNAVAILABLE, "device busy, retry"},
-		{wire.ErrTooLarge, pb.IssueReply_Rejected_CODE_LIMIT, "too large for the link"},
-		{store.ErrBusy, pb.IssueReply_Rejected_CODE_UNAVAILABLE, "retry"},
+		{wire.ErrBusy, pb.IssueReply_Rejected_CODE_UNAVAILABLE, "The device is busy."},
+		{wire.ErrTooLarge, pb.IssueReply_Rejected_CODE_LIMIT, "The file content is too large for the link."},
+		{store.ErrBusy, pb.IssueReply_Rejected_CODE_UNAVAILABLE, "The device file request is temporarily unavailable."},
 	} {
 		mu.Lock()
 		expectedErr = tc.err
@@ -435,10 +448,14 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 		issueCode(t, main(read), tc.code, tc.hint)
 	}
 	for _, bad := range []string{"", "relative", "/work/project/../project/unclean", "/work/project-namesake/file", "/work/project"} {
-		issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, BodyPath: &bad})), pb.IssueReply_Rejected_CODE_INVALID, "path")
+		want := "The file path must be a clean absolute UTF-8 device path of at most 4096 bytes without NUL."
+		if bad == "/work/project-namesake/file" || bad == "/work/project" {
+			want = "The file path must be strictly inside the session's start directory or worktree."
+		}
+		issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, BodyPath: &bad})), pb.IssueReply_Rejected_CODE_INVALID, want)
 	}
 	issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, BodyPath: new("/work/project/body"), Body: new("")})),
-		pb.IssueReply_Rejected_CODE_INVALID, "exactly one")
+		pb.IssueReply_Rejected_CODE_INVALID, "The request requires exactly one of body or body_path.")
 	mu.Lock()
 	expectedErr, expectedFail = nil, 0
 	mu.Unlock()
@@ -455,7 +472,7 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 	}
 	oversize := issueComments(1, bigComment)
 	oversize.GetComments().ToPath = &output
-	issueCode(t, main(oversize), pb.IssueReply_Rejected_CODE_INVALID, "rendered Markdown")
+	issueCode(t, main(oversize), pb.IssueReply_Rejected_CODE_INVALID, "The rendered Markdown exceeds the 256 KiB output limit.")
 	mu.Lock()
 	defer mu.Unlock()
 	if len(writes) != 4 {
@@ -497,7 +514,7 @@ func TestIssueOrderingAndUnwatchKeepAdmissionSlot(t *testing.T) {
 	excess := open(issueRead(1))
 	r, err := excess.IssueReply(ctx)
 	must(t, err)
-	issueCode(t, r, pb.IssueReply_Rejected_CODE_LIMIT, "four issue operations")
+	issueCode(t, r, pb.IssueReply_Rejected_CODE_LIMIT, "The limit of four issue operations in progress has been reached.")
 	close(release)
 	r, err = second.IssueReply(ctx)
 	must(t, err)
@@ -570,9 +587,9 @@ func TestIssueFeedEnvelopeBounds(t *testing.T) {
 	if !slices.Equal(numbers, []uint64{1, 2, 3}) {
 		t.Fatalf("Updates order = %v", numbers)
 	}
-	issueCode(t, readUpdates("corrupt"), pb.IssueReply_Rejected_CODE_INVALID, "page token")
+	issueCode(t, readUpdates("corrupt"), pb.IssueReply_Rejected_CODE_INVALID, "The page token does not match an earlier issue_updates page for this session.")
 	must(t, l.st.UpdateIssue(ctx, main.ProjectID, 1, store.IssuePatch{Body: new(strings.Repeat("x", limit))}, clk.Now().UnixMilli()))
-	issueCode(t, readUpdates(""), pb.IssueReply_Rejected_CODE_LIMIT, "link limit")
+	issueCode(t, readUpdates(""), pb.IssueReply_Rejected_CODE_LIMIT, "The issue reply exceeds the link limit of 32768 bytes.")
 }
 
 type pauseFirstIssueWrite struct {
@@ -680,7 +697,7 @@ func TestIssueFilesRefuseUncleanSessionRoots(t *testing.T) {
 	comment := issueComment(number, "")
 	comment.GetComment().Body, comment.GetComment().BodyPath = nil, new("/work/project/input.md")
 	r := issueCall(t, l.c, "s1", l.epoch, comment)
-	if r.GetRejected().GetCode() != pb.IssueReply_Rejected_CODE_INVALID || !strings.Contains(r.GetRejected().GetMessage(), "file arguments are unavailable") {
+	if r.GetRejected().GetCode() != pb.IssueReply_Rejected_CODE_INVALID || r.GetRejected().GetMessage() != `Issue file arguments are unavailable because the start directory "/work/elsewhere/../project" is not a clean absolute path.` {
 		t.Fatalf("Comment with body_path under an unclean root = %v", r)
 	}
 	if r := issueCall(t, l.c, "s1", l.epoch, issueComment(number, "inline")); r.GetCommented() == nil {

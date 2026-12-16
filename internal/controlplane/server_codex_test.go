@@ -62,7 +62,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	if entry := visible(usage); entry != nil {
 		t.Fatalf("offline Codex provider = %v, want no models", entry)
 	}
-	if got := agentRequest(t, main, create).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE || !strings.Contains(got.GetMessage(), "usage") {
+	if got := agentRequest(t, main, create).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE || got.GetMessage() != fmt.Sprintf("No connected worker offers model %q.", model) {
 		t.Fatalf("create with only an offline worker = %v", got)
 	}
 

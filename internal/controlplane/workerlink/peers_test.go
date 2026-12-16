@@ -85,10 +85,10 @@ func checkPeerSent(t *testing.T, reply *pb.AgentReply, disposition pb.AgentReply
 	}
 }
 
-func peerCode(t *testing.T, r *pb.AgentReply, code pb.AgentReply_Rejected_Code, contains string) {
+func peerCode(t *testing.T, r *pb.AgentReply, code pb.AgentReply_Rejected_Code, want string) {
 	t.Helper()
-	if rejected := r.GetRejected(); rejected.GetCode() != code || !strings.Contains(rejected.GetMessage(), contains) {
-		t.Fatalf("agent reply = %v, want %s with %q", r, code, contains)
+	if rejected := r.GetRejected(); rejected.GetCode() != code || rejected.GetMessage() != want {
+		t.Fatalf("agent reply = %v, want %s with %q", r, code, want)
 	}
 }
 
@@ -182,7 +182,7 @@ func TestTeamNegotiatedEnvelopeBound(t *testing.T) {
 	lease := peerLease(t, l, big.ID, now)
 	r, err = l.c.Team(wait.Ctx(t), big.ID, uint64(lease.Epoch), false)
 	must(t, err)
-	peerCode(t, r, pb.AgentReply_Rejected_CODE_LIMIT, "caller")
+	peerCode(t, r, pb.AgentReply_Rejected_CODE_LIMIT, "The caller entry for "+big.Name+" exceeds the team reply limit of 2048 bytes.")
 }
 
 func TestSendPeerTargetChecksAndSeparateQuota(t *testing.T) {
@@ -195,23 +195,23 @@ func TestSendPeerTargetChecksAndSeparateQuota(t *testing.T) {
 	blocked := peerMain(t, l, "blocked", "", now, true)
 	agent, _ := issueAgent(t, l, now, "/work/agent")
 	notFound, invalid := pb.AgentReply_Rejected_CODE_NOT_FOUND, pb.AgentReply_Rejected_CODE_INVALID
-	peerCode(t, peerSend(t, l, "bad name", "text"), invalid, "name")
-	peerCode(t, peerSend(t, l, target.Name, ""), invalid, "256 KiB")
-	peerCode(t, peerSend(t, l, target.Name, strings.Repeat("x", store.MaxInputTextBytes+1)), invalid, "256 KiB")
+	peerCode(t, peerSend(t, l, "bad name", "text"), invalid, "The session name \"bad name\" is reserved or invalid. Names must be 1 to 48 bytes of lowercase letters and digits separated by single hyphens.")
+	peerCode(t, peerSend(t, l, target.Name, ""), invalid, "The message must contain 1 byte to 256 KiB of UTF-8 text.")
+	peerCode(t, peerSend(t, l, target.Name, strings.Repeat("x", store.MaxInputTextBytes+1)), invalid, "The message must contain 1 byte to 256 KiB of UTF-8 text.")
 	for _, name := range []string{caller.Name, agent.Name, "unknown"} {
-		peerCode(t, peerSend(t, l, name, "text"), notFound, name)
+		peerCode(t, peerSend(t, l, name, "text"), notFound, "There is no other main session named "+name+" in this project.")
 	}
 	lease := peerLease(t, l, target.ID, now)
 	must(t, storetest.MakeReadOnly(ctx, l.st, target.ID, now))
-	peerCode(t, peerSend(t, l, target.Name, "text"), pb.AgentReply_Rejected_CODE_SHUT_DOWN, "transcript is full")
+	peerCode(t, peerSend(t, l, target.Name, "text"), pb.AgentReply_Rejected_CODE_SHUT_DOWN, "Session "+target.Name+" is read-only because its transcript is full.")
 	must(t, l.st.SetSessionsArchived(ctx, caller.UserID, []string{target.ID}, true, now))
-	peerCode(t, peerSend(t, l, target.Name, "text"), pb.AgentReply_Rejected_CODE_ARCHIVED, "no message was sent")
+	peerCode(t, peerSend(t, l, target.Name, "text"), pb.AgentReply_Rejected_CODE_ARCHIVED, "Session "+target.Name+" is archived, so no message was sent.")
 	must(t, l.st.MarkSessionDeleting(ctx, target.ID, now))
-	peerCode(t, peerSend(t, l, target.Name, "text"), pb.AgentReply_Rejected_CODE_DELETING, target.Name)
+	peerCode(t, peerSend(t, l, target.Name, "text"), pb.AgentReply_Rejected_CODE_DELETING, "Session "+target.Name+" is being deleted.")
 	_, err = l.st.ReleaseLease(ctx, peerFence(lease, now))
 	must(t, err)
 	must(t, l.st.DeleteSession(ctx, target.ID, now))
-	peerCode(t, peerSend(t, l, target.Name, "text"), notFound, target.Name)
+	peerCode(t, peerSend(t, l, target.Name, "text"), notFound, "There is no other main session named "+target.Name+" in this project.")
 
 	checkPeerSent(t, peerSend(t, l, blocked.Name, "workspace wait"), pb.AgentReply_PeerSent_DISPOSITION_HELD,
 		pb.AgentReply_PeerSent_HOLD_REASON_TARGET_STATE, pb.Session_STATE_IDLE)
@@ -220,7 +220,7 @@ func TestSendPeerTargetChecksAndSeparateQuota(t *testing.T) {
 			t.Fatalf("SendPeer before quota = %v", r)
 		}
 	}
-	peerCode(t, peerSend(t, l, blocked.Name, "over quota"), pb.AgentReply_Rejected_CODE_LIMIT, "31")
+	peerCode(t, peerSend(t, l, blocked.Name, "over quota"), pb.AgentReply_Rejected_CODE_LIMIT, "Session "+blocked.Name+" has reached its limit of 31 pending peer messages.")
 	must(t, l.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		for i := range store.MaxOpenInputs {
 			_, err := tx.SubmitInput(ctx, peerUserInput(blocked.ID, fmt.Sprintf("user-%d", i), now))
@@ -331,10 +331,15 @@ func TestPeerDeliveryThroughWorkerLink(t *testing.T) {
 	if batch := take(); len(batch) != 0 {
 		t.Fatal("unarchive bypassed the peer turn limit")
 	}
-	_, err = l.st.SubmitInput(ctx, peerUserInput(target.ID, "user-reset", time.Now().UnixMilli()))
+	// Input IDs break ties within a millisecond. Keep this user input between the two sets of notes.
+	resetAt := time.Now().UnixMilli() + 1
+	_, err = l.st.SubmitInput(ctx, peerUserInput(target.ID, "user-reset", resetAt))
 	must(t, err)
+	wait.For(t, func() bool { return time.Now().UnixMilli() > resetAt })
+	checkPeerSent(t, peerSend(t, l, target.Name, "after queued user"), pb.AgentReply_PeerSent_DISPOSITION_HELD,
+		pb.AgentReply_PeerSent_HOLD_REASON_PEER_TURN_LIMIT, pb.Session_STATE_IDLE)
 	batch := take()
-	if len(batch) != 3 || !strings.Contains(batch[0].Text, "<message>held first</message>") ||
+	if len(batch) != 4 || !strings.Contains(batch[3].Text, "<message>after queued user</message>") || !strings.Contains(batch[0].Text, "<message>held first</message>") ||
 		!strings.Contains(batch[1].Text, "<message>held second</message>") || batch[2].InputId != "user-reset" {
 		t.Fatalf("user reset batch = %v", batch)
 	}
@@ -390,7 +395,7 @@ func TestReadMainChecksCLIAliveForEachPage(t *testing.T) {
 	if reply := read("", target.ID, epoch); reply.GetTranscript().GetNextPageToken() == "" {
 		t.Fatalf("self read = %v", reply.GetRejected())
 	}
-	peerCode(t, read("", "s1", l.epoch), pb.AgentReply_Rejected_CODE_SESSION_ALIVE, "session_send")
+	peerCode(t, read("", "s1", l.epoch), pb.AgentReply_Rejected_CODE_SESSION_ALIVE, "Session "+target.Name+" has a live CLI.")
 	_, err := l.st.ReleaseLease(ctx, peerFence(lease, time.Now().UnixMilli()))
 	must(t, err)
 	first := read("", "s1", l.epoch).GetTranscript()
@@ -398,14 +403,14 @@ func TestReadMainChecksCLIAliveForEachPage(t *testing.T) {
 		t.Fatalf("released peer first page = %d bytes", len(first.GetText()))
 	}
 	peerLease(t, l, target.ID, time.Now().UnixMilli())
-	peerCode(t, read(first.NextPageToken, "s1", l.epoch), pb.AgentReply_Rejected_CODE_SESSION_ALIVE, target.Name)
+	peerCode(t, read(first.NextPageToken, "s1", l.epoch), pb.AgentReply_Rejected_CODE_SESSION_ALIVE, "Session "+target.Name+" has a live CLI.")
 	must(t, l.st.SetSessionsArchived(ctx, target.UserID, []string{target.ID}, true, time.Now().UnixMilli()))
 	if second := read(first.NextPageToken, "s1", l.epoch).GetTranscript(); second.GetNextPageToken() != "" ||
 		!strings.HasSuffix(second.GetText(), "[completed]\n") {
 		t.Fatal("archived peer second page did not complete")
 	}
 	must(t, l.st.MarkSessionDeleting(ctx, target.ID, time.Now().UnixMilli()))
-	peerCode(t, read("", "s1", l.epoch), pb.AgentReply_Rejected_CODE_NOT_FOUND, "session "+target.Name+" not found")
+	peerCode(t, read("", "s1", l.epoch), pb.AgentReply_Rejected_CODE_NOT_FOUND, "Session "+target.Name+" was not found.")
 }
 
 func TestConcurrentPeerSendsRespectQuota(t *testing.T) {
@@ -443,7 +448,7 @@ func TestConcurrentPeerSendsRespectQuota(t *testing.T) {
 		if r.reply.GetPeerSent() != nil {
 			accepted++
 		} else {
-			peerCode(t, r.reply, pb.AgentReply_Rejected_CODE_LIMIT, "31")
+			peerCode(t, r.reply, pb.AgentReply_Rejected_CODE_LIMIT, "Session "+target.Name+" has reached its limit of 31 pending peer messages.")
 		}
 	}
 	if accepted != 1 {

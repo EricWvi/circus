@@ -8,6 +8,7 @@ import (
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -31,32 +32,43 @@ type issueRejection struct {
 
 func (e issueRejection) Error() string { return e.message }
 
-func (s IssueLink) reject(ctx context.Context, err error) *pb.IssueReply {
+func invalidIssue(message string) error {
+	return issueRejection{pb.IssueReply_Rejected_CODE_INVALID, message}
+}
+
+func (s IssueLink) reject(ctx context.Context, req *pb.IssueRequest, limit int, err error) *pb.IssueReply {
+	number := max(req.GetRead().GetNumber(), req.GetUpdate().GetNumber(), req.GetComment().GetNumber(),
+		req.GetClose().GetNumber(), req.GetReopen().GetNumber(), req.GetComments().GetNumber(), req.GetUpdates().GetNumber())
 	var fenced *store.FencedError
 	var r issueRejection
 	switch {
 	case errors.As(err, &fenced):
 		return &pb.IssueReply{Result: &pb.IssueReply_Fenced{Fenced: &pb.SessionReply_Fenced{Epoch: uint64(max(0, fenced.Epoch))}}}
+	case errors.Is(err, issueReplyTooLarge):
+		r = issueRejection{pb.IssueReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.IssueReplyLimit, limit)}
 	case errors.As(err, &r):
 	case errors.Is(err, store.ErrInvalid):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_INVALID, err.Error()}
+		r.code = pb.IssueReply_Rejected_CODE_INVALID
 	case errors.Is(err, store.ErrNotFound):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_NOT_FOUND, err.Error()}
+		r.code = pb.IssueReply_Rejected_CODE_NOT_FOUND
 	case errors.Is(err, store.ErrLimit):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_LIMIT, err.Error()}
+		r.code = pb.IssueReply_Rejected_CODE_LIMIT
 	case errors.Is(err, store.ErrIssueNotParticipant):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, err.Error() + "; comment on it to participate"}
+		r.code = pb.IssueReply_Rejected_CODE_NOT_ALLOWED
 	case errors.Is(err, store.ErrIssueCycle):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_CYCLE, err.Error()}
+		r.code = pb.IssueReply_Rejected_CODE_CYCLE
 	case errors.Is(err, store.ErrIssueChildrenOpen):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_CHILDREN_OPEN, err.Error()}
+		r.code = pb.IssueReply_Rejected_CODE_CHILDREN_OPEN
 	case errors.Is(err, store.ErrIssueSummaryMissing):
-		r = issueRejection{pb.IssueReply_Rejected_CODE_SUMMARY_MISSING, err.Error()}
+		r.code = pb.IssueReply_Rejected_CODE_SUMMARY_MISSING
 	default:
 		if ctx.Err() == nil && s.Logger != nil {
 			s.Logger.WarnContext(ctx, "issue operation failed", "error", err)
 		}
-		r = issueRejection{pb.IssueReply_Rejected_CODE_UNAVAILABLE, "issue store unavailable; retry"}
+		r = issueRejection{pb.IssueReply_Rejected_CODE_UNAVAILABLE, tooltext.IssueUnavailable}
+	}
+	if r.message == "" {
+		r.message = tooltext.IssueError(number, err)
 	}
 	return &pb.IssueReply{Result: &pb.IssueReply_Rejected_{Rejected: &pb.IssueReply_Rejected{
 		Code: r.code, Message: clipAgentText(r.message, 12<<10),
@@ -78,26 +90,26 @@ func issueCaller(ctx context.Context, tx store.Ops, f store.Fence, userID string
 		return caller, &store.FencedError{}
 	}
 	if caller.Deleting {
-		return caller, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, "the calling session is being deleted"}
+		return caller, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, fmt.Sprintf(tooltext.Deleting, caller.Name)}
 	}
 	project, err := tx.GetProject(ctx, userID, caller.ProjectID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return caller, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, "the project is being deleted"}
+			return caller, issueRejection{pb.IssueReply_Rejected_CODE_DELETING, tooltext.ProjectDeleting}
 		}
 		return caller, err
 	}
 	if !project.LedgerAndIssues {
-		return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "Issues are off for this project."}
+		return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, tooltext.IssuesOff}
 	}
 	switch req.GetOp().(type) {
 	case *pb.IssueRequest_Create_, *pb.IssueRequest_Update_, *pb.IssueRequest_Close_, *pb.IssueRequest_Reopen_, *pb.IssueRequest_Brief_:
 		if caller.ParentSessionID != "" {
-			return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "only a main session can perform this issue operation"}
+			return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, tooltext.IssueMain}
 		}
 	case *pb.IssueRequest_Updates_:
 		if caller.ParentSessionID == "" {
-			return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "issue_updates is for agents; use issue_brief"}
+			return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, tooltext.AgentUpdates}
 		}
 	}
 	if req.GetCreate() != nil {
@@ -108,7 +120,7 @@ func issueCaller(ctx context.Context, tx store.Ops, f store.Fence, userID string
 
 func bodySource(body, file *string, required bool) (*string, error) {
 	if body != nil && file != nil || (required && body == nil && file == nil) {
-		return nil, fmt.Errorf("%w: give exactly one of body or body_path", store.ErrInvalid)
+		return nil, invalidIssue(tooltext.Body)
 	}
 	return file, nil
 }
@@ -147,7 +159,7 @@ func (s IssueLink) LinkIssue(ctx context.Context, userID string, f store.Fence, 
 		}
 		fetched, err := s.readIssueFile(ctx, checkInput, *input)
 		if err != nil {
-			return s.reject(ctx, err)
+			return s.reject(ctx, req, limit, err)
 		}
 		fileBody = &fetched
 	}
@@ -173,7 +185,7 @@ func (s IssueLink) LinkIssue(ctx context.Context, userID string, f store.Fence, 
 		return err
 	})
 	if err != nil {
-		return s.reject(ctx, err)
+		return s.reject(ctx, req, limit, err)
 	}
 	if output == nil {
 		return reply
@@ -186,14 +198,14 @@ func (s IssueLink) LinkIssue(ctx context.Context, userID string, f store.Fence, 
 		// confirmation must match this path and byte count.
 		read.Written = &pb.IssueReply_Written{Path: *output, ByteCount: uint32(len(content))}
 		if !budget.fits(reply) {
-			return s.reject(ctx, issueReplyTooLarge)
+			return s.reject(ctx, req, limit, issueReplyTooLarge)
 		}
 	} else {
 		content = issueCommentsMarkdown(reply.GetComments())
 	}
 	written, err := s.writeIssueFile(ctx, check, *output, content)
 	if err != nil {
-		return s.reject(ctx, err)
+		return s.reject(ctx, req, limit, err)
 	}
 	if read != nil {
 		read.Written = written
@@ -257,7 +269,7 @@ func (s IssueLink) issueOperation(ctx context.Context, tx store.Ops, caller stor
 		}
 		return &pb.IssueReply{Result: &pb.IssueReply_Search{Search: out}}, err
 	default:
-		return nil, fmt.Errorf("%w: give an issue operation", store.ErrInvalid)
+		return nil, invalidIssue(tooltext.MissingOperation)
 	}
 }
 
@@ -265,7 +277,7 @@ func issueOK(ownerChanged uint32) *pb.IssueReply {
 	return &pb.IssueReply{Result: &pb.IssueReply_Ok_{Ok: &pb.IssueReply_Ok{OwnerChangedCount: ownerChanged}}}
 }
 
-var issueReplyTooLarge = issueRejection{pb.IssueReply_Rejected_CODE_LIMIT, "issue reply exceeds the link limit; request less data or use a file where supported"}
+var issueReplyTooLarge = errors.New("issue reply too large")
 
 type issueReplyBudget struct {
 	requestID uint64

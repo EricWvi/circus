@@ -27,8 +27,8 @@ const ok = { case: "ok", value: {} } as const;
 const listOp = { case: "list", value: create(AgentRequest_ListSchema) } as const;
 const emptyAgents = { case: "agents", value: {} } as const;
 const busy = "Too many requests in progress. Retry shortly.";
-const cancelledCreate = "Stopped waiting; the agent may still be created. Check agent_list before retrying. " +
-  "A preparation failure arrives as an agent_stopped note (setup_failed).";
+const cancelledCreate = "Stopped waiting for the request. The agent may still be created. Check agent_list before retrying. " +
+  "If preparation fails, you get an <agent-notification> with status setup_failed.";
 
 async function connect(t: TestContext, link: AgentLink) {
   const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, { link, orchestrator: true, issues: true });
@@ -73,7 +73,7 @@ test("agent_create sends the chosen model, effort and base, and describes the wo
     .toEqual(content("Agent swift-otter (child-id) created in shared directory /project."));
   expect((await call("agent_create", createArgs)).content).toEqual(content(
     "Agent swift-otter (child-id) is still preparing. It starts its task when ready. " +
-    "If preparation fails, you get an agent_stopped note (setup_failed).",
+    "If preparation fails, you get an <agent-notification> with status setup_failed.",
   ));
   const prompt = "You are a participant of issue #12. Use issue_read and issue_updates to follow it.\n\n" + createArgs.prompt;
   expect(requests).toMatchObject([
@@ -227,17 +227,17 @@ test("team reports the caller, archived and queued peers, busy agents, and omitt
 });
 
 test.for([
-  [{ disposition: Disposition.RUNNING_TURN }, "would join the running turn."],
-  [{ disposition: Disposition.STARTS_TURN }, "would start a turn."],
-  [{ disposition: Disposition.HELD, holdReason: HoldReason.EARLIER_INPUTS }, "was held: earlier inputs are ahead of it."],
+  [{ disposition: Disposition.RUNNING_TURN }, "The message joins swift-otter's current turn."],
+  [{ disposition: Disposition.STARTS_TURN }, "The message starts a new turn for swift-otter."],
+  [{ disposition: Disposition.HELD, holdReason: HoldReason.EARLIER_INPUTS }, "The message is queued for swift-otter behind earlier inputs. Inputs are handled in queue order and may be delivered in the same batch."],
   [{ disposition: Disposition.HELD, holdReason: HoldReason.TARGET_STATE, state: Session_State.QUEUED,
-    queueReason: QueueReason.PROVIDER_FULL }, "was held: the target is blocked while queued (provider full)."],
+    queueReason: QueueReason.PROVIDER_FULL }, "The message is held because swift-otter is blocked. Its current state is queued (provider full). The message will be delivered when the block clears."],
   [{ disposition: Disposition.HELD, holdReason: HoldReason.PEER_TURN_LIMIT },
-    "was held: peer turn limit reached, awaiting the user's next message."],
+    "The message is held because swift-otter reached the peer turn limit. Delivery waits for swift-otter's next batch containing user input. An already queued user message counts. The message can be delivered in that batch or a later one if it does not fit."],
 ] as const)("session_send forwards the message and reports %j", async ([value, status], t) => {
   const { call, requests } = await fake(t, { case: "peerSent", value });
   const message = "Hello, peer.\nPlease check the shared workspace.";
-  expect((await call("session_send", { ...target, message })).content).toEqual(content(`Accepted; at acceptance it ${status}`));
+  expect((await call("session_send", { ...target, message })).content).toEqual(content(status));
   expect(requests).toMatchObject([{ case: "sendPeer", value: { ...target, text: message } }]);
 });
 
@@ -245,7 +245,7 @@ test.for([
   [Code.ARCHIVED, /No message was sent\. swift-otter is archived/],
   [Code.INVALID, /check the session name/i], [Code.NOT_FOUND, /choose another main session/i],
   [Code.UNAVAILABLE, /retry shortly/i], [Code.LIMIT, /capacity/],
-  [Code.NOT_ALLOWED, /only main sessions/i], [Code.SHUT_DOWN, /read-only/],
+  [Code.NOT_ALLOWED, /^This operation is not allowed\.$/], [Code.SHUT_DOWN, /read-only/],
 ] as const)("session_send gives a short hint for rejection %s", async ([code, hint], t) => {
   const { call } = await fake(t, { case: "rejected", value: { code } });
   expect(await call("session_send", { ...target, message: "Hello." })).toMatchObject({
@@ -317,12 +317,12 @@ test("usage filters agent kinds and shows one line per model with efforts and qu
   expect(usage?.description).toContain("The scheduler picks providers.");
   expect(usage?.inputSchema.properties?.agents).toMatchObject({ type: "array", items: { enum: ["claude-code", "codex"] } });
   expect((await call("usage", { agents: ["claude-code", "codex"] })).content).toEqual(content([
-    'Claude Code · claude-fable · Fable · five_hour: 25%, resets 1970-01-01T01:00:00.000Z, allowed · model_fable (model match "fable"): 50%, resets unknown, allowed warning',
+    'Claude Code · claude-fable · Fable · 5-hour: 25%, resets 1970-01-01T01:00:00.000Z (in 30m), allowed · model fable (model match "fable"): 50%, resets unknown, allowed warning',
     "Claude Code · claude-sonnet · no usage windows",
-    "Codex · gpt-6.2 · GPT 6.2 · efforts: medium, high · quota exhausted, resets 1970-01-01T02:00:00.000Z" +
-      " · seven_day: 100%, resets 1970-01-01T02:00:00.000Z, rejected",
-    'Codex · gpt-6.2-mini · efforts: low · five_hour (bucket "codex", 300 min): 7%, resets unknown, unspecified' +
-      ' · five_hour (bucket "code-review", 300 min): 21%, resets unknown, unspecified' +
+    "Codex · gpt-6.2 · GPT 6.2 · efforts: medium, high · quota exhausted, resets 1970-01-01T02:00:00.000Z (in 1h 30m)" +
+      " · 7-day: 100%, resets 1970-01-01T02:00:00.000Z (in 1h 30m), rejected",
+    'Codex · gpt-6.2-mini · efforts: low · 5-hour (bucket "codex", 300 min): 7%, resets unknown, unspecified' +
+      ' · 5-hour (bucket "code-review", 300 min): 21%, resets unknown, unspecified' +
       ' · primary (bucket "search", 60 min): 30%, resets unknown, unspecified',
   ].join("\n")));
   expect((await call("usage")).content).toEqual(content("No models."));
@@ -346,8 +346,8 @@ test("usage shows current usage as unknown at and after a window reset", async (
     ] },
   ] } });
   expect((await call("usage")).content).toEqual(content(
-    "Claude Code · claude-fable · five_hour: reset at 1970-01-01T01:00:00.000Z, current usage unknown" +
-    " · seven_day: reset at 1970-01-01T00:30:00.000Z, current usage unknown",
+    "Claude Code · claude-fable · 5-hour: reset at 1970-01-01T01:00:00.000Z (now), current usage unknown" +
+    " · 7-day: reset at 1970-01-01T00:30:00.000Z (now), current usage unknown",
   ));
 });
 
@@ -373,7 +373,9 @@ test("agent_list shows the reported fast state and reason for agents that opted 
 test.for(Object.values(Code).filter((code) => typeof code === "number" && code !== Code.DELETING))("rejection %s preserves the control plane message", async (code, t) => {
   const message = `Control plane rejection ${Code[code]}\nDetails to show verbatim.`;
   const { call } = await fake(t, { case: "rejected", value: { code, message } });
-  expect(await call("agent_create", createArgs)).toMatchObject({ isError: true, content: content(message) });
+  const standalone = [Code.UNSPECIFIED, Code.LIMIT, Code.NOT_ALLOWED, Code.PREPARATION_FAILED, Code.SHUT_DOWN].includes(code);
+  const expected = standalone ? message : expect.stringMatching(new RegExp("^" + message.replaceAll(".", "\\.") + " .+\\.$"));
+  expect(await call("agent_create", createArgs)).toMatchObject({ isError: true, content: content(expected) });
 });
 
 test.for([
@@ -384,15 +386,15 @@ test.for([
   ["agent_list", "list", {}],
   ["usage", "usage", {}],
 ] as const)("%s returns a rejected reply as a tool error", async ([tool, op, args], t) => {
-  const message = "Try again after the store recovers.";
+  const message = "The store is unavailable.";
   const { call, requests } = await fake(t, { case: "rejected", value: { code: Code.UNAVAILABLE, message } });
-  expect(await call(tool, args)).toMatchObject({ isError: true, content: content(message) });
+  expect(await call(tool, args)).toMatchObject({ isError: true, content: content(message + " Retry shortly.") });
   expect(requests).toMatchObject([{ case: op }]);
 });
 
 test.for([
   [new LinkLostError("worker link closed before the reply"), "The connection closed before a reply arrived."],
-  [new DOMException("The operation was aborted due to timeout", "TimeoutError"), "The worker is not connected to circus; retry shortly."],
+  [new DOMException("The operation was aborted due to timeout", "TimeoutError"), "The worker is not connected to circus. Retry shortly."],
 ] as const)("turns link failure %s into a model-facing retry message", async ([error, message], t) => {
   const { call } = await connect(t, { async agent() { throw error; } });
   expect(await call("team")).toMatchObject({ isError: true, content: content(message) });
@@ -403,7 +405,7 @@ test.for([
 
 test("Fenced is a tool error", async (t) => {
   const { call } = await fake(t, { case: "fenced", value: {} });
-  expect(await call("team")).toMatchObject({ isError: true, content: content("The request was fenced because the session lease was lost.") });
+  expect(await call("team")).toMatchObject({ isError: true, content: content("The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it.") });
 });
 
 async function next(peer: Peer) {
@@ -453,10 +455,10 @@ test("usage sends non-empty filters over the worker link and agent_create forwar
   }
 });
 
-test("agent_create shows the model-unavailable message verbatim", async (t) => {
-  const message = 'Model "claude-opus-5-5" is unavailable.\nCall usage to choose an available model.';
+test("agent_create adds model selection advice to the unavailable message", async (t) => {
+  const message = 'Model "claude-opus-5-5" is unavailable.';
   const { call } = await fake(t, { case: "rejected", value: { code: Code.MODEL_UNAVAILABLE, message } });
-  expect(await call("agent_create", createArgs)).toEqual({ isError: true, content: content(message) });
+  expect(await call("agent_create", createArgs)).toEqual({ isError: true, content: content(message + " Call usage to choose an available model.") });
 });
 
 test.for(["interrupted", "disconnected"] as const)("session_send warns about possible delivery when %s after sending", async (outcome, t) => {

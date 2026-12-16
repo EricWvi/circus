@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -24,7 +25,7 @@ type agentReadCursor struct {
 func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent store.Session, read *pb.AgentRequest_Read, now int64) (*pb.AgentReply, error) {
 	target, err := tx.GetProjectNamedSession(ctx, parent.ProjectID, read.GetName(), now)
 	if errors.Is(err, store.ErrNotFound) || target.Deleting {
-		return nil, agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("session %s not found", read.GetName())}
+		return nil, agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf(tooltext.SessionMissing, read.GetName())}
 	}
 	if err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 		}
 		if alive {
 			return nil, agentRejection{pb.AgentReply_Rejected_CODE_SESSION_ALIVE,
-				fmt.Sprintf("session %s has a live CLI; ask it with session_send", target.Name)}
+				fmt.Sprintf(tooltext.SessionAlive, target.Name)}
 		}
 	}
 	turn, turns := read.GetTurn(), uint64(target.TurnCount)
@@ -44,11 +45,11 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 		turn = turns
 	}
 	if turn == 0 || turn > turns {
-		return nil, agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, "session turn not found"}
+		return nil, agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf(tooltext.TurnMissing, target.Name, turn, turns)}
 	}
 	start, end, outcome, err := tx.AgentTurnRange(ctx, target.ID, int64(turn))
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, "session turn not found"}
+		return nil, agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf(tooltext.TurnMissing, target.Name, turn, turns)}
 	}
 	if err != nil {
 		return nil, err
@@ -56,12 +57,12 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 	cursor := agentReadCursor{Session: target.ID, Turn: turn, Seq: start}
 	if token := read.GetPageToken(); token != "" {
 		if len(token) > 512 {
-			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "invalid page token for this turn"}
+			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.PageToken, target.Name, turn)}
 		}
 		decoded, err := base64.RawURLEncoding.DecodeString(token)
 		if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Session != target.ID ||
 			cursor.Turn != turn || cursor.Seq < start || cursor.Seq > end || cursor.Offset < 0 {
-			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "invalid page token for this turn"}
+			return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.PageToken, target.Name, turn)}
 		}
 	}
 	const (
@@ -105,7 +106,7 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 			}
 			offset := cursor.Offset
 			if offset > len(line) || (offset < len(line) && !utf8.RuneStart(line[offset])) {
-				return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "invalid page offset"}
+				return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.PageOffset, target.Name, turn)}
 			}
 			line = line[offset:]
 			if space := pageSize - text.Len(); len(line) > space {

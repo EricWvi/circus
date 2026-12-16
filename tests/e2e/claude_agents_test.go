@@ -181,7 +181,7 @@ func TestClaudeMainSessionSendsPeerMessage(t *testing.T) {
 			return log.fail("unexpected main session request: %.500s", last.Text())
 		}
 		if result, ok := r.ToolResult(sendID); ok {
-			if result.IsError || result.ResultText() != "Accepted; at acceptance it would start a turn." {
+			if result.IsError || result.ResultText() != "The message starts a new turn for "+bName+"." {
 				return log.fail("session_send result: %+v", result)
 			}
 			return fakemodel.Text(sent)

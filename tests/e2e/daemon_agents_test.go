@@ -341,7 +341,7 @@ printf 'setup succeeded\n'
 		req := a.createRequest(name, "run after successful setup")
 		message := requireAgentRejection(t, a.call(req), pb.AgentReply_Rejected_CODE_PREPARATION_FAILED)
 		const suffix = "setup failed on purpose\n"
-		want := "WORKSPACE_ERROR_SETUP_FAILED\n" + strings.Repeat("0", (8<<10)-len(suffix)) + suffix
+		want := "Workspace preparation failed for agent retry-agent. The setup script failed. The setup output ended with “" + strings.Repeat("0", (8<<10)-len(suffix)) + suffix + "”."
 		if message != want {
 			t.Fatalf("setup failure message ends in %q (length %d), first line %q", recentOutput(message), len(message), strings.SplitN(message, "\n", 2)[0])
 		}

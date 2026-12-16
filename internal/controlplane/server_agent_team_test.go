@@ -308,8 +308,8 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 		t.Fatalf("agent lease identity = %v", child.identity)
 	}
 	list := &pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}}
-	if got := agentRequest(t, child, list).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_NOT_ALLOWED {
-		t.Fatalf("agent List code = %s", got)
+	if got := agentRequest(t, child, list).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_NOT_ALLOWED || got.GetMessage() != "This session does not run agents." {
+		t.Fatalf("agent List code = %v", got)
 	}
 	h.waitNote(t, "completed", "agent first input")
 	read := &pb.AgentRequest{Op: &pb.AgentRequest_Read_{Read: &pb.AgentRequest_Read{Name: name}}}
@@ -372,8 +372,8 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 		}
 	}
 	h.waitSession(t, id, func(s store.Session) bool { return s.State == store.SessionReadOnly && s.AgentInfo.ShutdownAt != 0 })
-	if got := agentRequest(t, main, agentSend(name, "no", false)).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_SHUT_DOWN {
-		t.Fatalf("Send after Shutdown = %s", got)
+	if got := agentRequest(t, main, agentSend(name, "no", false)).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_SHUT_DOWN || got.GetMessage() != "Agent "+name+" has been shut down." {
+		t.Fatalf("Send after Shutdown = %v", got)
 	}
 	_, err = h.api.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: h.parent.SessionId}))
 	checkAgentTest(t, err)
@@ -387,8 +387,26 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 		h := newAgentHarness(t, false)
 		lease := wait.Recv(t, h.leases)
 		for range 2 {
-			if got := agentRequest(t, lease, agentCreate("offline", "prompt")).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE {
-				t.Fatalf("offline Create = %s", got)
+			if got := agentRequest(t, lease, agentCreate("offline", "prompt")).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE || got.GetMessage() != "The device for main session "+h.parent.GetName()+" is offline." {
+				t.Fatalf("offline Create = %v", got)
+			}
+		}
+	})
+	t.Run("git diagnostics", func(t *testing.T) {
+		h := newAgentHarness(t, true)
+		main := wait.Recv(t, h.leases)
+		for _, tc := range []struct {
+			code         pb.WorkspaceError
+			detail, want string
+		}{
+			{pb.WorkspaceError_WORKSPACE_ERROR_WORKTREE_EXISTS, "", "The branch, worktree directory or Git worktree registration already exists."},
+			{pb.WorkspaceError_WORKSPACE_ERROR_IO, "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)", `A Git or file operation failed on the device. The device reported "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)".`},
+		} {
+			r := startAgentRequest(t, main, agentCreate("otter", "work"))
+			h.prepared(t, h.dispatch(t, "otter"), &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_FAILED, Error: tc.code, ErrorDetail: tc.detail})
+			got := wait.Recv(t, r).GetRejected()
+			if got.GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED || got.GetMessage() != "Workspace preparation failed for agent otter. "+tc.want {
+				t.Fatalf("Git failure = %v", got)
 			}
 		}
 	})
@@ -399,7 +417,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 		r := startAgentRequest(t, lease, agentCreate(name, "prompt"))
 		h.prepared(t, h.dispatch(t, name), failedAgentSetup())
 		rejected := wait.Recv(t, r).GetRejected()
-		if rejected.GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED || !strings.Contains(rejected.GetMessage(), "script output") {
+		if rejected.GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED || rejected.GetMessage() != fmt.Sprintf(`Workspace preparation failed for agent %s. The setup script failed. The device reported "cleanup failed (remove branch)". The setup output ended with “script output”.`, name) {
 			t.Fatalf("failed Create = %v", rejected)
 		}
 		if _, err := h.st.GetAgentSession(t.Context(), h.parent.SessionId, name, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
@@ -441,7 +459,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 				h.prepared(t, followup, failed)
 				h.waitNote(t, "setup_failed", "SCRIPT-TAIL")
 				text := h.agentNoteText(t, "setup_failed")
-				if !strings.Contains(text, "WORKSPACE_ERROR_SETUP_FAILED: exit 1") || !strings.Contains(text, "earlier bytes of setup output") ||
+				if !strings.Contains(text, "Workspace preparation failed for agent slow-start. The setup script failed. The device reported \"cleanup failed (remove branch)\".") || !strings.Contains(text, "earlier bytes of setup output") ||
 					strings.Contains(text, "FIRST-LINE-REMOVED") || strings.Contains(text, "agent_read") || len(text) > 12<<10 {
 					t.Fatalf("incorrect setup failure tail (%d bytes): %.140s", len(text), text)
 				}
@@ -455,7 +473,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 
 func failedAgentSetup() *pb.PrepareWorkspaceResult {
 	return &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_FAILED,
-		Error: pb.WorkspaceError_WORKSPACE_ERROR_SETUP_FAILED, ErrorDetail: "exit 1", SetupOutput: "script output"}
+		Error: pb.WorkspaceError_WORKSPACE_ERROR_SETUP_FAILED, ErrorDetail: "cleanup failed (remove branch)", SetupOutput: "script output"}
 }
 
 func TestAgentPlacementAndBusyLimit(t *testing.T) {
@@ -517,11 +535,11 @@ func TestAgentPlacementAndBusyLimit(t *testing.T) {
 	for i := 2; i < store.MaxBusyAgents; i++ {
 		create(fmt.Sprintf("queued-%d", i), spareModel)
 	}
-	if got := agentRequest(t, lease, agentCreate("one-too-many", "prompt")).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_LIMIT {
-		t.Fatalf("Create beyond busy limit = %s", got)
+	if got := agentRequest(t, lease, agentCreate("one-too-many", "prompt")).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The main session has reached its limit of 8 busy agents." {
+		t.Fatalf("Create beyond busy limit = %v", got)
 	}
-	if got := agentRequest(t, lease, agentSend("idle-target", "starts a new turn", false)).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_LIMIT {
-		t.Fatalf("Send to idle agent at limit = %s", got)
+	if got := agentRequest(t, lease, agentSend("idle-target", "starts a new turn", false)).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The main session has reached its limit of 8 busy agents." {
+		t.Fatalf("Send to idle agent at limit = %v", got)
 	}
 	if got := agentRequest(t, lease, agentSend("worker-full", "to a queued agent", false)); got.GetOk() == nil {
 		t.Fatalf("Send to busy agent at limit = %v", got)
@@ -653,8 +671,8 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 		open = append(open, pending{cancel, reply, h.dispatch(t, name)})
 	}
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
-	if got := agentRequest(t, main, usage).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_LIMIT {
-		t.Fatalf("fifth in-flight operation = %s", got)
+	if got := agentRequest(t, main, usage).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The limit of four agent operations in progress has been reached." {
+		t.Fatalf("fifth in-flight operation = %v", got)
 	}
 	unwatch := func(r pending) {
 		t.Helper()
@@ -821,8 +839,8 @@ func TestAgentShutdownDuringPreparation(t *testing.T) {
 		if got.GetOk() == nil {
 			t.Fatalf("Shutdown = %v", got)
 		}
-		if got := wait.Recv(t, r).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_SHUT_DOWN {
-			t.Fatalf("Create during shutdown = %s", got)
+		if got := wait.Recv(t, r).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_SHUT_DOWN || got.GetMessage() != "Agent "+name+" has been shut down." {
+			t.Fatalf("Create during shutdown = %v", got)
 		}
 		result := failedAgentSetup()
 		if success {
@@ -832,8 +850,8 @@ func TestAgentShutdownDuringPreparation(t *testing.T) {
 		h.waitSession(t, id, func(s store.Session) bool {
 			return s.State == store.SessionReadOnly && !s.AgentInfo.Preparing && s.AgentInfo.Path == "" && s.TurnCount == 0
 		})
-		if got := agentRequest(t, main, agentCreate(name, "again")).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_NAME_TAKEN {
-			t.Fatalf("name after shutdown = %s", got)
+		if got := agentRequest(t, main, agentCreate(name, "again")).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_NAME_TAKEN || got.GetMessage() != "The name "+name+" is already taken in this project." {
+			t.Fatalf("name after shutdown = %v", got)
 		}
 	}
 	h.requireNoAgentNote(t, "setup_failed")
@@ -854,8 +872,8 @@ func TestAgentDeleteDuringPreparation(t *testing.T) {
 			}
 			_, err := h.api.DeleteSession(wait.Ctx(t), connect.NewRequest(&pb.DeleteSessionRequest{SessionId: target}))
 			checkAgentTest(t, err)
-			if got := wait.Recv(t, r).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_NOT_FOUND {
-				t.Fatalf("Create during deletion = %s", got)
+			if got := wait.Recv(t, r).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_NOT_FOUND || got.GetMessage() != "Agent "+name+" was not found." {
+				t.Fatalf("Create during deletion = %v", got)
 			}
 			h.prepared(t, call, failedAgentSetup())
 			wait.For(t, func() bool {

@@ -36,7 +36,7 @@ async function mount(t: TestContext, tools: LibraryTools) {
 // A main session's tools, plus an agent's for the agent-only issue_updates.
 async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/work", onFenced?: () => void) {
   const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced });
-  const agentTools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced, agent: true });
+  const agentTools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced }, undefined, undefined, true);
   const client = await mount(t, tools);
   const agentClient = await mount(t, agentTools);
   return {
@@ -343,7 +343,7 @@ test("renders the body file receipt with the inline issue details of the read re
 
 test.for([
   [Code.UNSPECIFIED, /rejected/], [Code.INVALID, /invalid/], [Code.NOT_FOUND, /not found/], [Code.UNAVAILABLE, /retry/i],
-  [Code.LIMIT, /limit/], [Code.NOT_ALLOWED, /cannot perform/], [Code.DEVICE_UNAVAILABLE, /reconnect/i],
+  [Code.LIMIT, /limit/], [Code.NOT_ALLOWED, /cannot perform/], [Code.DEVICE_UNAVAILABLE, /ask the user.*device connection/i],
   [Code.CHILDREN_OPEN, /children first/], [Code.SUMMARY_MISSING, /## 总结.*## Summary/], [Code.CYCLE, /cycle/],
   [Code.DELETING, /being deleted/],
   [Code.OWNER_ALIVE, /session_send.*hand over/], [Code.TARGET_ARCHIVED, /archived.*choose a non-archived/i],
@@ -353,8 +353,12 @@ test.for([
     { case: "rejected", value: { code, message } }, { case: "rejected", value: { code } },
   ]);
   const hint = code === Code.SUMMARY_MISSING
-    ? "\nUse issue_update so the first nonblank line is exactly `## 总结` or `## Summary`." : "";
-  expect(await call("close", { issue })).toMatchObject({ isError: true, content: content(message + hint) });
+    ? message + " Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`."
+    : code === Code.NOT_ALLOWED
+    ? message + " If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive."
+    : [Code.UNSPECIFIED, Code.LIMIT, Code.DELETING].includes(code) ? message
+    : expect.stringMatching(/^Detail from the control plane\. .+\.$/);
+  expect(await call("close", { issue })).toMatchObject({ isError: true, content: content(hint) });
   expect(await call("close", { issue })).toMatchObject({ isError: true, content: content(expect.stringMatching(fallback)) });
 });
 
@@ -362,7 +366,7 @@ test("reports fencing and ends issue access through the runner callback", async 
   const onFenced = vi.fn();
   const { call } = await fake(t, [{ case: "fenced", value: { epoch: 6n } }], undefined, onFenced);
   expect(await call("read", { issue })).toMatchObject({
-    isError: true, content: content("Issue access ended because the session lease was lost."),
+    isError: true, content: content("The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it."),
   });
   expect(onFenced).toHaveBeenCalledOnce();
 });
@@ -394,7 +398,7 @@ test("holds all four issue slots after interrupt until the replies arrive", asyn
   }
   tools.interrupt();
   for (const pending of calls) {
-    expect(await pending).toMatchObject({ isError: true, content: content("Stopped waiting for the issue request. It may still finish.") });
+    expect(await pending).toMatchObject({ isError: true, content: content("Stopped waiting for the request. It may still finish.") });
   }
 
   const fresh = call("close", { issue: 5 });

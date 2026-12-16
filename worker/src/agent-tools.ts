@@ -17,6 +17,7 @@ import { issueNumber, parseIssueNumber } from "./issue-tools.js";
 import { AgentOperationsBusyError, LinkLostError, type AgentLink, type AgentOp } from "./link/index.js";
 import { sessionName } from "./session-name.js";
 import { AGENT_TEXT_BYTES } from "./wire/codec.js";
+import { rejectionText, toolErrors } from "./prompts/tool-errors.js";
 
 const descriptions = {
   agent_create: "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. " +
@@ -63,26 +64,65 @@ const failed = (message: string): CallToolResult => ({ ...text(message), isError
 const checkAgentList = " Check agent_list before retrying.";
 const peerDeliveryUnknown = " The message may already have been delivered. Resend only if needed.";
 
-const peerRejectionText: Partial<Record<Code, string>> = {
-  [Code.INVALID]: "Check the session name and message.",
-  [Code.NOT_FOUND]: "Choose another main session in this project.",
-  [Code.UNAVAILABLE]: "The store is unavailable. Retry shortly.",
-  [Code.LIMIT]: "The message or operation queue is at capacity. Retry later.",
-  [Code.NOT_ALLOWED]: "Only main sessions can send peer messages.",
+const setupFailure = "If preparation fails, you get an <agent-notification> with status setup_failed.";
+
+const fallback: Record<Code, string> = {
+  [Code.UNSPECIFIED]: "The request was rejected.",
+  [Code.INVALID]: "The request is invalid.",
+  [Code.NOT_FOUND]: "The requested target was not found.",
+  [Code.UNAVAILABLE]: "The operation is unavailable.",
+  [Code.LIMIT]: "The operation is at capacity.",
+  [Code.NAME_TAKEN]: "This name is taken in the project.",
+  [Code.MODEL_UNAVAILABLE]: "The model is unavailable.",
+  [Code.DEVICE_UNAVAILABLE]: "The device is unavailable.",
+  [Code.PREPARATION_FAILED]: "Workspace preparation failed.",
   [Code.SHUT_DOWN]: "The target session is read-only.",
+  [Code.DELETING]: "A session is being deleted, or yours is read-only.",
+  [Code.NOT_ALLOWED]: "This operation is not allowed.",
+  [Code.ARCHIVED]: "The target session is archived.",
+  [Code.SESSION_ALIVE]: "The session's CLI is alive.",
 };
 
+function agentNextStep(op: AgentOp, code: Code): string | undefined {
+  switch (code) {
+    case Code.UNAVAILABLE: return "Retry shortly.";
+    case Code.DEVICE_UNAVAILABLE: return toolErrors.offline;
+    case Code.NAME_TAKEN: return "Choose another name.";
+    case Code.MODEL_UNAVAILABLE: return "Call usage to choose an available model.";
+    case Code.ARCHIVED: return "Choose a non-archived main session from team.";
+    case Code.SESSION_ALIVE: return "Use session_send to ask it.";
+    case Code.SHUT_DOWN:
+      return op.case === "sendPeer" ? "Choose another main session from team."
+        : op.case === "send" ? "Choose another agent with agent_list." : undefined;
+    case Code.NOT_FOUND:
+      switch (op.case) {
+        case "sendPeer": return "Choose another main session in this project with team.";
+        case "read": return "Check the session name and turn number.";
+        case "create": return op.value.issueNumber
+          ? "Check the issue number with issue_search and the agent's status with agent_list."
+          : "Check the agent's status with agent_list.";
+        case "send": case "stop": case "shutdown": return "Check the name with agent_list.";
+      }
+      break;
+    case Code.INVALID:
+      if (op.case === "sendPeer") return "Check the session name and message.";
+      if (op.case === "create" && op.value.effort) {
+        return "Check the arguments. Omit effort for the default. Claude accepts low, medium, high, xhigh or max. For Codex, check usage for supported efforts.";
+      }
+      if (op.case === "read" && op.value.pageToken) return "Check the name and use a page token from the same turn.";
+      return "Check the tool arguments.";
+    case Code.LIMIT:
+      // Create can hit the user's session cap. Send can also hit a model or agent limit.
+      if (op.case === "create" || op.case === "send" || op.case === "team") return undefined;
+      return op.case === "sendPeer" ? "Retry after pending requests or messages clear." : "Retry after a pending request finishes.";
+  }
+}
+
 function agentRejection(op: AgentOp, { code, message }: AgentReply_Rejected): string {
-  if (message) return message;
-  if (code === Code.DELETING) return "A session is being deleted, or yours is read-only.";
-  if (op.case === "sendPeer") {
-    if (code === Code.ARCHIVED) return `No message was sent. ${op.value.name} is archived.`;
-    return `No message was sent. ${peerRejectionText[code] ?? "The request was rejected."}`;
-  }
-  if (op.case === "read" && code === Code.SESSION_ALIVE) {
-    return `${op.value.name}'s CLI is alive. Use session_send to ask it.`;
-  }
-  return "The request was rejected.";
+  let reason = fallback[code] ?? fallback[Code.UNSPECIFIED];
+  if (op.case === "sendPeer" && code === Code.ARCHIVED) reason = `No message was sent. ${op.value.name} is archived.`;
+  if (op.case === "read" && code === Code.SESSION_ALIVE) reason = `${op.value.name}'s CLI is alive.`;
+  return rejectionText(message.trim() || reason, agentNextStep(op, code));
 }
 
 function agentErrorText(op: AgentOp, signal: AbortSignal, error: unknown): string {
@@ -91,14 +131,19 @@ function agentErrorText(op: AgentOp, signal: AbortSignal, error: unknown): strin
   const deliveryHint = op.case === "sendPeer" ? peerDeliveryUnknown : "";
   if (signal.aborted) {
     return creating
-      ? `Stopped waiting; the agent may still be created.${checkAgentList} A preparation failure arrives as an agent_stopped note (setup_failed).`
-      : "Stopped waiting for the request." + deliveryHint;
+      ? `${toolErrors.stopped} The agent may still be created.${checkAgentList} ${setupFailure}`
+      : toolErrors.stopped + deliveryHint;
   }
   if (error instanceof AgentOperationsBusyError) return error.message + retryHint;
   if (error instanceof DOMException && error.name === "TimeoutError") {
-    return "The worker is not connected to circus; retry shortly." + retryHint;
+    return toolErrors.disconnected + retryHint;
   }
-  if (error instanceof LinkLostError) return "The connection closed before a reply arrived." + retryHint + deliveryHint;
+  if (error instanceof LinkLostError) {
+    if (op.case === "send" || op.case === "stop" || op.case === "shutdown") {
+      return toolErrors.linkLost + " The request may already have taken effect." + checkAgentList;
+    }
+    return toolErrors.linkLost + retryHint + deliveryHint;
+  }
   return error instanceof Error ? error.message : "The request failed.";
 }
 
@@ -111,7 +156,7 @@ export function agentCaller(link: AgentLink, sessionId: string, epoch: bigint, c
       const { result } = await link.agent(sessionId, epoch, op, signal);
       if (result.case === "fenced") {
         onFenced?.();
-        return failed("The request was fenced because the session lease was lost.");
+        return failed(toolErrors.leaseLost + (op.case === "create" ? " Check agent_list before creating it again." : ""));
       }
       signal.throwIfAborted();
       if (result.case === "rejected") return failed(agentRejection(op, result.value));
@@ -155,7 +200,7 @@ export function agentTools(call: AgentCaller, issues: boolean) {
       }) }, "created", ({ sessionId, agent, setupOutput }) => {
         if (!agent) throw new Error("The control plane did not return the agent's workspace.");
         const label = `Agent ${name} (${sessionId})`;
-        if (agent.preparing) return `${label} is still preparing. It starts its task when ready. If preparation fails, you get an agent_stopped note (setup_failed).`;
+        if (agent.preparing) return `${label} is still preparing. It starts its task when ready. ${setupFailure}`;
         const workspace = agent.sharedDirectory ? `shared directory ${agent.path}` : `worktree ${agent.path} on branch ${agent.branch}`;
         return `${label} created in ${workspace}.${setupOutput ? `\nSetup output tail:\n${setupOutput}` : ""}`;
       });
@@ -198,7 +243,7 @@ export function agentTools(call: AgentCaller, issues: boolean) {
         const fields = [agentKinds[agent] ?? "Unknown agent", modelId];
         if (displayName) fields.push(displayName);
         if (agent === AgentKind.CODEX && efforts.length) fields.push(`efforts: ${efforts.join(", ")}`);
-        if (exhausted) fields.push(`quota exhausted, resets ${quotaReset(resetsAtUnixMs)}`);
+        if (exhausted) fields.push(`quota exhausted, resets ${quotaReset(resetsAtUnixMs, now)}`);
         if (windows.length) fields.push(...windows.map((window) => renderQuotaWindow(window, now)));
         else if (!exhausted) fields.push("no usage windows");
         return fields.join(" · ");
@@ -222,7 +267,7 @@ export function collaborationTools(call: AgentCaller) {
       message: message.refine((value) => value.isWellFormed(), "Use valid UTF-8 text.").describe("Message for that session."),
     }, ({ name, message }, signal) => call(signal, {
       case: "sendPeer", value: create(AgentRequest_SendPeerSchema, { name, text: message }),
-    }, "peerSent", renderPeerSent)),
+    }, "peerSent", (sent) => renderPeerSent(name, sent))),
     tool("team", descriptions.team, {
       include_archived: z.boolean().optional().describe("Include archived main sessions. The caller is always included."),
     }, ({ include_archived }, signal) => call(signal, {
@@ -237,15 +282,21 @@ function renderQuotaWindow(window: Results["usage"]["entries"][number]["windows"
   if (modelScoped) details.push(`model match ${JSON.stringify(modelMatch)}`);
   if (codexLimitId) details.push(`bucket ${JSON.stringify(codexLimitId)}`);
   if (durationMinutes) details.push(`${durationMinutes} min`);
-  const title = details.length ? `${name} (${details.join(", ")})` : name;
-  const reset = quotaReset(resetsAtUnixMs);
+  const windowName = name.replaceAll("_", " ").replace(/^five hour\b/, "5-hour").replace(/^seven day\b/, "7-day");
+  const title = details.length ? `${windowName} (${details.join(", ")})` : windowName;
+  const reset = quotaReset(resetsAtUnixMs, now);
   if (resetsAtUnixMs > 0n && resetsAtUnixMs <= now) return `${title}: reset at ${reset}, current usage unknown`;
   return `${title}: ${Math.round(utilization * 100)}%, resets ${reset}, ${usageStatus[status] ?? "unspecified"}`;
 }
 
-function quotaReset(ms: bigint): string {
+function quotaReset(ms: bigint, now: bigint): string {
   const date = new Date(Number(ms));
-  return ms > 0n && Number.isFinite(date.getTime()) ? date.toISOString() : "unknown";
+  if (ms <= 0n || !Number.isFinite(date.getTime())) return "unknown";
+  const minutes = Math.max(1, Math.floor(Number(ms - now) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const relative = ms <= now ? "now" : hours >= 24 ? `in ${Math.floor(hours / 24)}d ${hours % 24}h`
+    : hours ? `in ${hours}h ${minutes % 60}m` : `in ${minutes}m`;
+  return `${date.toISOString()} (${relative})`;
 }
 
 function label(value?: string): string {
@@ -298,21 +349,21 @@ function renderTeam({ sessions, omittedSessions }: AgentReply_Team): string {
   return blocks.join("\n\n") || "No main sessions.";
 }
 
-function renderPeerSent({ disposition, holdReason, state, queueReason }: AgentReply_PeerSent): string {
-  const accepted = "Accepted; at acceptance it";
+function renderPeerSent(name: string, { disposition, holdReason, state, queueReason }: AgentReply_PeerSent): string {
   switch (disposition) {
-    case Disposition.RUNNING_TURN: return `${accepted} would join the running turn.`;
-    case Disposition.STARTS_TURN: return `${accepted} would start a turn.`;
-    case Disposition.HELD: {
-      const reason = {
-        [HoldReason.EARLIER_INPUTS]: "earlier inputs are ahead of it",
-        [HoldReason.TARGET_STATE]: `the target is blocked while ${sessionState(state, queueReason)}`,
-        [HoldReason.PEER_TURN_LIMIT]: "peer turn limit reached, awaiting the user's next message",
-        [HoldReason.UNSPECIFIED]: "reason unavailable",
-      }[holdReason];
-      return `${accepted} was held: ${reason ?? "reason unavailable"}.`;
-    }
-    default: return "Accepted.";
+    case Disposition.RUNNING_TURN: return `The message joins ${name}'s current turn.`;
+    case Disposition.STARTS_TURN: return `The message starts a new turn for ${name}.`;
+    case Disposition.HELD:
+      switch (holdReason) {
+        case HoldReason.EARLIER_INPUTS:
+          return `The message is queued for ${name} behind earlier inputs. Inputs are handled in queue order and may be delivered in the same batch.`;
+        case HoldReason.TARGET_STATE:
+          return `The message is held because ${name} is blocked. Its current state is ${sessionState(state, queueReason)}. The message will be delivered when the block clears.`;
+        case HoldReason.PEER_TURN_LIMIT:
+          return `The message is held because ${name} reached the peer turn limit. Delivery waits for ${name}'s next batch containing user input. An already queued user message counts. The message can be delivered in that batch or a later one if it does not fit.`;
+        default: return `The message is held for ${name}. The reason is unavailable.`;
+      }
+    default: return `The message was accepted for ${name}.`;
   }
 }
 

@@ -3,12 +3,14 @@ package workerlink
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"sync"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -75,9 +77,9 @@ func (o *issueOperations) reply(rid uint64, op *operation, req *pb.IssueRequest)
 		var reply *pb.IssueReply
 		switch {
 		case !valid:
-			reply = rejectIssue(pb.IssueReply_Rejected_CODE_INVALID, "give a valid session id, lease epoch and issue operation")
+			reply = rejectIssue(pb.IssueReply_Rejected_CODE_INVALID, tooltext.InvalidIssue)
 		case done == nil:
-			reply = rejectIssue(pb.IssueReply_Rejected_CODE_LIMIT, "at most four issue operations may be in flight; retry after one finishes")
+			reply = rejectIssue(pb.IssueReply_Rejected_CODE_LIMIT, tooltext.IssueBusy)
 		default:
 			reply = o.run(rid, id, epoch, req, previous, done)
 			o.release()
@@ -108,7 +110,7 @@ func (o *issueOperations) send(rid uint64, op *operation, reply *pb.IssueReply) 
 	err := o.handler.sendWithBusyRetry(op.ctx, func(ctx context.Context) error {
 		err := o.link.Send(ctx, m)
 		if errors.Is(err, wire.ErrTooLarge) {
-			payload.IssueReply = rejectIssue(pb.IssueReply_Rejected_CODE_LIMIT, "issue reply exceeds the link limit")
+			payload.IssueReply = rejectIssue(pb.IssueReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.IssueReplyLimit, o.limit))
 			return o.link.Send(ctx, m)
 		}
 		return err

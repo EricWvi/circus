@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
@@ -101,7 +102,7 @@ func (op *operation) walkUpload(cwd, path string) (*uploadPlan, error) {
 			return nil, err
 		}
 		if len(p.files) == 0 {
-			return nil, failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "Library folder %q must contain at least one file", path)
+			return nil, failure(pb.LibraryDeviceError_CODE_INVALID, "A Library folder must contain at least one file. Folder: %q", path)
 		}
 	} else if err := p.addFile("", statIdentity(stat)); err != nil {
 		return nil, err
@@ -265,8 +266,16 @@ func (w *uploadWalk) directory(dir *os.File, prefix string) error {
 			if w.entries > maxUploadEntries {
 				return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "too many entries under %q", w.plan.root)
 			}
-			if err := store.CheckLibraryPath(path); err != nil {
-				return failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "invalid Library path %q: %v", path, err)
+			if len(path) > store.MaxLibraryPathBytes {
+				// Leave room for the limit and the final path components in the device diagnostic.
+				tail := path[len(path)-256:]
+				for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+					tail = tail[1:]
+				}
+				return failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "Library paths are limited to %d bytes. Path ending: %q", store.MaxLibraryPathBytes, tail)
+			}
+			if store.CheckLibraryPath(path) != nil {
+				return failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "Library names must be 1 to %d UTF-8 bytes without slashes or control characters. Invalid name %q in %q", store.MaxLibraryNameBytes, entry.Name(), path)
 			}
 			if err := w.member(dir, entry.Name(), path); err != nil {
 				return err
@@ -373,7 +382,7 @@ func changedSinceScan(ctx context.Context, path string, err error) error {
 		return ctx.Err()
 	}
 	switch deviceError(err).GetCode() {
-	case pb.LibraryDeviceError_CODE_NOT_FOUND, pb.LibraryDeviceError_CODE_NOT_REGULAR, pb.LibraryDeviceError_CODE_INVALID_NAME, pb.LibraryDeviceError_CODE_TOO_LARGE:
+	case pb.LibraryDeviceError_CODE_INVALID, pb.LibraryDeviceError_CODE_NOT_FOUND, pb.LibraryDeviceError_CODE_NOT_REGULAR, pb.LibraryDeviceError_CODE_INVALID_NAME, pb.LibraryDeviceError_CODE_TOO_LARGE:
 		return changed(path)
 	default:
 		return err

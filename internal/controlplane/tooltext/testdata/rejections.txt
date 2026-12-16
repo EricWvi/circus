@@ -1,0 +1,162 @@
+Agent otter has been shut down.
+The transcript of agent otter is full.
+The Codex thread for agent otter was lost.
+Agent otter was not found.
+The name otter is already taken in this project.
+The agent operation is temporarily unavailable.
+Only main sessions can use session_read, session_send and team.
+This session does not run agents.
+Main session otter is being deleted or is read-only.
+The list of agent kinds contains duplicates or unsupported kinds.
+Issues are off for this project.
+Issue #12 was not found in this project.
+No connected worker offers model "example".
+Effort "high" is unavailable for model "example".
+Effort "ultra" is unavailable for model "claude-example".
+The device for main session otter is offline.
+Main session otter has no absolute start directory on its device.
+The caller entry for main exceeds the team reply limit of 524288 bytes.
+There is no other main session named otter in this project.
+Session otter is being deleted.
+Session otter is archived, so no message was sent.
+Session otter is read-only because its transcript is full.
+Session otter was not found.
+Session otter has a live CLI.
+Session otter has no matching turn (requested 12, total 12).
+The page token is invalid for session otter, turn 12.
+The page offset is invalid for session otter, turn 12.
+The device does not support workspace preparation.
+Workspace preparation failed for agent otter. The setup script failed.
+The issue store is temporarily unavailable.
+The project is being deleted.
+Only a main session can perform this issue operation.
+Only agents can use issue_updates.
+The issue reply exceeds the link limit of 1048576 bytes.
+The request requires exactly one of body or body_path.
+The issue operation is missing.
+An issue number must be nonzero and cannot be combined with a page token.
+The page token does not match an earlier issue_updates page for this session.
+Session otter does not have issue tools.
+Issue #12 has no owner.
+Session otter owns issue #12.
+Session otter owns issue #12 and its CLI is alive.
+Session otter is archived.
+The request can specify only one of owner, take_over=true or release=true.
+Issue file arguments are unavailable because the start directory "example" is not a clean absolute path.
+The file path must be a clean absolute UTF-8 device path of at most 4096 bytes without NUL.
+The file path must be strictly inside the session's start directory or worktree.
+The file .circus/.gitignore is reserved and cannot be written.
+The device did not return file content.
+The rendered Markdown exceeds the 256 KiB output limit.
+The device returned an invalid file write byte count.
+The device is busy.
+The file content is too large for the link.
+The device file request is temporarily unavailable.
+The session's device is offline, disconnected or did not answer.
+The session or its lease is invalid.
+The Library transfer was canceled.
+The session is being deleted.
+The Library item or path was not found.
+The Library is temporarily unavailable.
+The user already has 4 Library uploads in progress.
+The upload would exceed the storage quota of 1073741824 bytes.
+Too many requests in progress.
+A Library name exceeds the limit of 255 bytes.
+The Library path exceeds the limit of 1024 bytes.
+The device path exceeds the limit of 4096 bytes.
+The upload exceeds the limit of 10000 files.
+The concurrent Library download limit has been reached (8 per user, 64 overall).
+The Library request is invalid.
+The device or working directory for session otter is unavailable.
+The device for session otter is unavailable.
+The device returned an unexpected Library transfer result.
+The session, lease or issue operation is invalid.
+The limit of four issue operations in progress has been reached.
+The Library reply exceeds the link limit.
+The limit of four agent operations in progress has been reached.
+The model "example", effort or base is invalid.
+The agent operation is missing.
+The message must contain 1 byte to 256 KiB of UTF-8 text.
+The agent request is invalid.
+Main session otter was not found.
+The Library has reached its limit of 10000 items.
+The file exceeds the Library limit of 2147483648 bytes.
+The upload is missing file "example".
+The setup output ended with “Build failed”.
+The requested agent or session was not found.
+The request for otter is invalid.
+The session name "bad name" is reserved or invalid. Names must be 1 to 48 bytes of lowercase letters and digits separated by single hyphens.
+A Git or file operation failed on the device. The device reported "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)".
+The Codex thread for session otter was lost.
+The Library page token is invalid.
+The main session has reached its limit of 8 busy agents.
+The agent operation exceeds a limit.
+The last input slot for otter requires an available model.
+The user has reached the session limit of 25.
+The input queue for otter is full with 16 pending inputs.
+Session otter has reached its limit of 31 pending peer messages.
+The requested issue #99 was not found in this project.
+The requested comment abcdefgh on issue #12 was not found in this project.
+The request for issue #12 exceeds the limit of 64 dependencies per list.
+The request exceeds the limit of 64 dependencies per list.
+The calling agent does not participate in issue #12.
+The change would create a cycle in the parent graph: #12 -> #2 -> #12.
+Issue #12 has open direct children: #4, #5.
+Issue #12 lacks the required summary heading.
+The issue request is invalid.
+The requested issue or session was not found.
+The request exceeds an issue limit.
+The change would create an issue relation cycle.
+Issue #12 has open direct children.
+The body must be valid UTF-8 and at most 256 KiB.
+The comment body must contain at least one byte.
+Comment IDs must be distinct and each match [a-z2-7]{8}.
+The same dependency cannot be added and removed together.
+Dependency numbers must be distinct and nonzero.
+The request requires 1 to 50 distinct comment IDs.
+The request requires 1 to 8 search queries.
+An issue number is required.
+Search queries must be distinct when case is ignored.
+Each search query must be valid UTF-8, 1 to 256 bytes.
+The issue title must be one line of valid UTF-8, 1 to 512 bytes.
+The issue type or priority is invalid.
+A Library folder must contain 1 to 10000 files.
+The upload lists a parent directory as a file.
+The files exceed the declared upload size.
+The upload contains a duplicate path.
+A Library file must be between 0 and 2 GiB.
+The Library item ID is invalid.
+A Library name must contain 1 to 255 UTF-8 bytes without slashes or control characters.
+The Library path contains an invalid relative segment.
+The upload contains an undeclared path, an incorrect offset or an invalid chunk size.
+The device could not prepare the workspace.
+The workspace request is invalid.
+The device's home directory is unknown.
+The device's operating system is unsupported.
+Part of the workspace path is not a directory.
+The workspace directory is not empty and is not a usable repository.
+The repository has a different remote.
+Git is unavailable on the device.
+Git could not clone the repository.
+The device ran out of disk space or quota.
+The device denied access to the workspace.
+Workspace preparation timed out.
+The device is busy preparing another workspace.
+Workspace preparation was canceled.
+A Git or file operation failed on the device.
+The device refused the workspace request.
+The branch, worktree directory or Git worktree registration already exists.
+Git could not find the requested base revision.
+The setup script failed.
+The device's access was revoked.
+Workspace preparation was interrupted.
+The device could not prepare the workspace.
+The device could not complete the file operation for "report.md".
+The request for "report.md" is invalid or the path is not an allowed destination.
+The device could not find "report.md", its parent, the session root or a symlink target.
+The path "report.md" does not resolve to the required regular file or directory.
+The path "report.md" resolves outside the session root.
+The file "report.md" exceeds the 256 KiB size limit.
+The file "report.md" contains invalid UTF-8.
+The device denied permission to access "report.md".
+The device encountered an I/O error while accessing "report.md".

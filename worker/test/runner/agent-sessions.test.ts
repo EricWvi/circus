@@ -359,7 +359,7 @@ test("a Fenced agent reply drops the runner's lease and aborts its other agent c
   const usage = client.callTool({ name: "usage", arguments: {} });
   const signal = await usageStarted.promise;
   expect(await client.callTool({ name: "agent_list", arguments: {} })).toMatchObject({
-    isError: true, content: [{ type: "text", text: "The request was fenced because the session lease was lost." }],
+    isError: true, content: [{ type: "text", text: "The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it." }],
   });
   expect(await h.done).toBe("lost");
   expect(signal.aborted).toBe(true);
@@ -378,7 +378,7 @@ test("a fenced issue call through the Claude mount drops the lease", async (t) =
   await waitFor(() => ended(h).length === 1, "turn to end");
   const client = await connectCircus(t, h);
   expect(await client.callTool({ name: "issue_read", arguments: { issue: 12 } })).toMatchObject({
-    isError: true, content: [{ type: "text", text: "Issue access ended because the session lease was lost." }],
+    isError: true, content: [{ type: "text", text: "The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it." }],
   });
   expect(await h.done).toBe("lost");
   expect(h.link.released).toEqual([]);

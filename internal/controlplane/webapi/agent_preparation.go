@@ -12,6 +12,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -112,7 +113,7 @@ func (a *AgentService) prepareAgent(ctx context.Context, child store.Session) er
 func (a *AgentService) prepareAttempt(ctx context.Context, child store.Session, p store.AgentPreparation) (bool, error) {
 	device, err := a.cfg.Store.GetIdentity(ctx, store.KindDevice, child.DeviceID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && device.DeletedAt != 0) {
-		return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, pb.WorkspaceError_WORKSPACE_ERROR_DEVICE_REVOKED.String())
+		return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, tooltext.Workspace(pb.WorkspaceError_WORKSPACE_ERROR_DEVICE_REVOKED))
 	}
 	if err != nil {
 		return false, err
@@ -122,7 +123,7 @@ func (a *AgentService) prepareAttempt(ctx context.Context, child store.Session, 
 		return false, a.parkOfflinePreparation(ctx, p)
 	}
 	if !supported {
-		return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, "WORKSPACE_ERROR_DAEMON_FAULT: device does not support workspace preparation")
+		return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, tooltext.Unsupported)
 	}
 	if !p.SlotHeld {
 		held, err := a.cfg.Store.HoldAgentPreparationSlot(ctx, child.ID)
@@ -182,13 +183,13 @@ func (a *AgentService) prepareAttempt(ctx context.Context, child store.Session, 
 		case *pb.CallUpdate_Lost_:
 			return true, a.retryPreparation(ctx, child, p, true, false)
 		case *pb.CallUpdate_Cancelled_:
-			return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, pb.WorkspaceError_WORKSPACE_ERROR_CANCELLED.String())
+			return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, tooltext.Workspace(pb.WorkspaceError_WORKSPACE_ERROR_CANCELLED))
 		case *pb.CallUpdate_Rejected_:
 			switch u.Rejected.GetCode() {
 			case pb.CallUpdate_Rejected_CODE_OVERLOADED, pb.CallUpdate_Rejected_CODE_STORE_UNAVAILABLE, pb.CallUpdate_Rejected_CODE_DEVICE_SHUTTING_DOWN:
 				return true, a.retryPreparation(ctx, child, p, false, false)
 			default:
-				return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, pb.WorkspaceError_WORKSPACE_ERROR_DAEMON_FAULT.String())
+				return false, a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, tooltext.Workspace(pb.WorkspaceError_WORKSPACE_ERROR_DAEMON_FAULT))
 			}
 		}
 	}
@@ -230,7 +231,7 @@ func (a *AgentService) retryPreparation(ctx context.Context, child store.Session
 	if lost {
 		p.LostAttempts++
 		if p.LostAttempts >= 3 {
-			return a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, pb.WorkspaceError_WORKSPACE_ERROR_INTERRUPTED.String())
+			return a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, tooltext.Workspace(pb.WorkspaceError_WORKSPACE_ERROR_INTERRUPTED))
 		}
 	}
 	id, err := agentCallID()
@@ -279,15 +280,16 @@ func (a *AgentService) prepared(ctx context.Context, child store.Session, p stor
 			}
 		}
 		if code > 0 && pb.WorkspaceError_name[int32(code)] != "" {
-			msg := code.String()
-			if detail := clipAgentText(got.GetErrorDetail(), 3<<10); detail != "" {
-				msg += ": " + detail
+			detail := store.WorkspaceErrorDetail(got.GetErrorDetail(), "")
+			if detail != "" && a.cfg.Logger != nil {
+				a.cfg.Logger.WarnContext(ctx, "agent workspace preparation failed", "session_id", child.ID, "error", code, "detail", detail)
 			}
+			msg := tooltext.WorkspaceFailure(code, detail)
 			return a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED,
 				msg, got.GetSetupOutput())
 		}
 	}
-	return a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, pb.WorkspaceError_WORKSPACE_ERROR_DAEMON_FAULT.String())
+	return a.failPreparation(ctx, child, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, tooltext.Workspace(pb.WorkspaceError_WORKSPACE_ERROR_DAEMON_FAULT))
 }
 
 func setupFailureText(detail, output string, limit int) string {
@@ -331,7 +333,7 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 	}
 	wait := a.waiting[child.ID]
 	if ready.AgentInfo.ShutdownAt != 0 {
-		wait.settle(agentShutdownReply())
+		wait.settle(agentShutdownReply(child.Name))
 		return nil
 	}
 	wait.settle(agentCreated(ready, output))
@@ -344,11 +346,13 @@ func (a *AgentService) failPreparation(ctx context.Context, child store.Session,
 	defer a.mu.Unlock()
 	wait := a.waiting[child.ID]
 	answer := wait.available()
+	message = fmt.Sprintf(tooltext.Preparation, child.Name, message)
 	note, reply := message, message
 	if len(output) != 0 {
 		note = setupFailureText(message, output[0], 8<<10)
-		if answer {
-			reply = setupFailureText(message, output[0], 12<<10)
+		if answer && output[0] != "" {
+			tail := setupFailureText("", output[0], (12<<10)-len(message)-len(tooltext.SetupOutput)-1)
+			reply = message + " " + fmt.Sprintf(tooltext.SetupOutput, strings.TrimPrefix(tail, "\n"))
 		}
 	}
 	var removed, shutdown, inserted bool
@@ -379,9 +383,9 @@ func (a *AgentService) failPreparation(ctx context.Context, child store.Session,
 	}
 	switch {
 	case shutdown:
-		wait.settle(agentShutdownReply())
+		wait.settle(agentShutdownReply(child.Name))
 	case !removed:
-		wait.settle(a.replyError(ctx, store.ErrNotFound))
+		wait.settle(a.replyError(ctx, child.Name, store.ErrNotFound))
 	default:
 		a.cfg.Bus.Deleted(child.ID)
 		if inserted {

@@ -3,6 +3,7 @@ package webapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -33,7 +35,7 @@ type libraryDeviceTransfer struct {
 
 func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fence, request *pb.LibraryRequest) (*pb.LibraryReply, error) {
 	if context.Cause(ctx) == gateway.ErrLibraryCanceled {
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, "Library transfer canceled"), nil
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, tooltext.Canceled), nil
 	}
 	session, err := l.cfg.Store.GetSession(ctx, f.SessionID, f.Now)
 	if err != nil {
@@ -47,11 +49,11 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 		return nil, err
 	}
 	if l.deviceLibrary == nil || session.DeviceID == "" || !filepath.IsAbs(cwd) {
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "session device or working directory unavailable"), nil
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf(tooltext.DeviceDirectory, session.Name)), nil
 	}
 	run, err := l.deviceLibrary(ctx, user, session.DeviceID)
 	if errors.Is(err, gateway.ErrNoRoute) {
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "session device unavailable"), nil
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf(tooltext.LibraryDevice, session.Name)), nil
 	}
 	if err != nil {
 		return nil, err
@@ -94,7 +96,7 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 			return nil, err
 		}
 		if len(req.GetName()) > store.MaxLibraryNameBytes {
-			return nil, errLibraryLinkSize
+			return nil, errNameSize
 		}
 		if err := store.CheckLibraryName(req.GetName()); err != nil {
 			return nil, err
@@ -114,9 +116,9 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 	}
 	switch {
 	case context.Cause(ctx) == gateway.ErrLibraryCanceled:
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, "Library transfer canceled"), nil
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, tooltext.Canceled), nil
 	case errors.Is(err, gateway.ErrNoRoute):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "session device unavailable"), nil
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf(tooltext.LibraryDevice, session.Name)), nil
 	case err != nil:
 		return nil, err
 	case result.GetError().GetCode() == pb.LibraryDeviceError_CODE_REFUSED && work.refusal != nil:
@@ -131,13 +133,13 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 	case order.GetScan() != nil && result.GetScanned() != nil:
 		return &pb.LibraryReply{Result: &pb.LibraryReply_Scanned{Scanned: result.GetScanned()}}, nil
 	default:
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, "unexpected Library transfer result"), nil
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE, tooltext.UnexpectedTransfer), nil
 	}
 }
 
 func checkDevicePath(path string) error {
 	if len(path) > 4096 {
-		return errLibraryLinkSize
+		return errDevicePathSize
 	}
 	if path == "" || !utf8.ValidString(path) || strings.ContainsRune(path, 0) {
 		return store.ErrInvalid

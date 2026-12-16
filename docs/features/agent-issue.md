@@ -49,8 +49,26 @@ The control plane enforces the same rules: agent management requests from a sess
 that is not an orchestrator get `CODE_NOT_ALLOWED` ("This session does not
 run agents."), issue requests while the switch is off get
 `CODE_NOT_ALLOWED` ("Issues are off for this project."), and an issue
-cannot be handed to a session without issue tools ("Choose a main session
-that has issue tools.").
+cannot be handed to a session without issue tools (for example, "Session
+otter does not have issue tools.").
+
+Rejections of agent, collaboration, issue and Library tools come in two
+parts. The control plane says what happened, and the worker adds a next
+step chosen from the tool, its arguments and the rejection code. When the
+possible causes have no common remedy, the model gets the control plane's
+explanation alone.
+
+A few results say what happens later:
+
+- If `agent_create` stops waiting, or reports that the agent is still
+  preparing, a later preparation failure arrives as an
+  `<agent-notification>` with status `setup_failed`.
+- `usage` shows each reset time in UTC followed by the time left until it.
+- `session_send` names the target and says whether the message joins its
+  current turn, starts a turn or is held. A held message may share a batch
+  with the inputs ahead of it. At the peer turn limit it waits for a batch
+  that contains user input (a user message already in the queue counts),
+  and it may go in a later batch if that one is full.
 
 In Claude Code, a CLI subagent (any `agent_id`) may use the read tools but
 a PreToolUse hook refuses its issue and agent writes:

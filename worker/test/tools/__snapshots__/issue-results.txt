@@ -1,0 +1,566 @@
+## issue_create
+
+Created #12.
+
+## issue_update
+
+Updated #12.
+
+## issue_close
+
+Closed #12.
+
+## issue_reopen
+
+Reopened #12.
+
+## issue_update / handover
+
+Updated #12. Ownership changed on 2 issues.
+
+## issue_comment
+
+Added comment comment2 to #12.
+
+## issue_read
+
+# #12 Fix the queue
+bug/p1 · open · author: main · owner: main
+Created 1970-01-01T00:00:00.000Z · updated 1970-01-01T00:00:00.000Z
+Parent: none
+Children (0/0 closed): none
+Dependencies: none
+Participants: none
+
+Details
+
+## Timeline
+
+**otter** (`comment2`)
+
+Fixed.
+
+## issue_read / to_file
+
+# #12 Fix the queue
+bug/p1 · open · author: main · owner: main
+Created 1970-01-01T00:00:00.000Z · updated 1970-01-01T00:00:00.000Z
+Parent: none
+Children (0/0 closed): none
+Dependencies: none
+Participants: none
+
+Body written to "/project/out.md" (7 bytes).
+
+## Timeline
+
+**otter** (`comment2`)
+
+Fixed.
+
+## issue_comments
+
+**otter** (`comment2`)
+
+Fixed.
+
+## issue_comments / to_file
+
+Wrote 7 bytes to "/project/out.md".
+
+## issue_updates / paged
+
+## #12
+
+Title: Fix the queue
+
+State: open
+
+Timeline:
+
+**otter** (`comment2`)
+
+Fixed.
+
+Continue with issue_updates and page_token: `page2`
+
+## issue_brief
+
+- #12 Fix the queue (bug/p1) · children 0/0 closed · 1 new comments · latest by otter (`comment2`): Fixed.
+
+2 issues omitted. Use issue_search or issue_read for the rest.
+
+## Issues without an active owner
+
+- #14 Unassigned
+
+## issue_search
+
+- #12 Fix the queue (open) — matched: "queue" — Fix the queue
+
+## issue_brief / empty
+
+You own no open issues.
+
+## issue_search / empty
+
+No matching issues.
+
+## issue_updates / empty
+
+No issue updates.
+
+## issue_close / UNSPECIFIED fallback / error
+
+The issue request was rejected.
+
+## issue_close / INVALID fallback / error
+
+The issue request or file arguments are invalid. Check the tool arguments.
+
+## issue_close / NOT_FOUND fallback / error
+
+The issue, relation target or comment was not found in this project. Check the issue number with issue_search.
+
+## issue_close / UNAVAILABLE fallback / error
+
+The issue store is unavailable. Retry shortly.
+
+## issue_close / LIMIT fallback / error
+
+An issue operation or data limit was reached.
+
+## issue_close / NOT_ALLOWED fallback / error
+
+This session cannot perform the requested issue operation. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+
+## issue_close / DEVICE_UNAVAILABLE fallback / error
+
+The session's device is unavailable. Ask the user to check the device connection.
+
+## issue_close / CHILDREN_OPEN fallback / error
+
+The issue has open children. Close the open direct children first.
+
+## issue_close / SUMMARY_MISSING fallback / error
+
+The issue body needs a summary heading. Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`.
+
+## issue_close / CYCLE fallback / error
+
+The change would create an issue relation cycle. Remove the conflicting relation and retry.
+
+## issue_close / DELETING fallback / error
+
+A session or the project is being deleted.
+
+## issue_close / OWNER_ALIVE fallback / error
+
+The owner's CLI is alive. Use session_send to ask it to hand over the issue.
+
+## issue_close / TARGET_ARCHIVED fallback / error
+
+The handover target is archived. Choose a non-archived main session from team.
+
+## issue_update / NOT_FOUND / error
+
+Main session otter was not found. Check the owner name with team and the issue numbers with issue_search.
+
+## issue_update / NOT_FOUND / error
+
+The requested issue #99 was not found in this project. Check the owner name with team and the issue numbers with issue_search.
+
+## issue_update / NOT_FOUND / error
+
+The requested issue #99 was not found in this project. Check the issue number with issue_search.
+
+## issue_comments / NOT_FOUND / error
+
+The requested comment abcdefgh on issue #12 was not found in this project. Check the issue number with issue_search and the comment IDs with issue_read.
+
+## issue_read / NOT_FOUND / error
+
+The requested issue #99 was not found in this project. Check the issue number with issue_search.
+
+## issue_update / TARGET_ARCHIVED / error
+
+Session otter is archived. Choose a non-archived main session from team.
+
+## issue_update / NOT_ALLOWED / error
+
+Session otter does not have issue tools. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+
+## issue_update / OWNER_ALIVE / error
+
+Session otter owns issue #12 and its CLI is alive. Use session_send to ask it to hand over the issue.
+
+## issue_update / CYCLE / error
+
+The change would create a cycle in the parent graph: #12 -> #2 -> #12. Remove the conflicting relation and retry.
+
+## issue_close / CHILDREN_OPEN / error
+
+Issue #12 has open direct children: #4, #5. Close the open direct children first.
+
+## issue_close / SUMMARY_MISSING / error
+
+Issue #12 lacks the required summary heading. Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`.
+
+## issue_close / NOT_ALLOWED / error
+
+Issue #12 has no owner. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+
+## issue_close / NOT_ALLOWED / error
+
+Session otter owns issue #12. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+
+## issue_update / NOT_ALLOWED / error
+
+Session otter owns issue #12. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+
+## issue_reopen / NOT_ALLOWED / error
+
+Session otter owns issue #12. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+
+## issue_close / NOT_ALLOWED / error
+
+Issues are off for this project.
+
+## issue_updates / NOT_ALLOWED / error
+
+Only agents can use issue_updates.
+
+## issue_brief / UNAVAILABLE / error
+
+The issue store is temporarily unavailable. Retry shortly.
+
+## issue_brief / DELETING / error
+
+The project is being deleted.
+
+## issue_updates / NOT_ALLOWED / error
+
+Issues are off for this project.
+
+## issue_updates / NOT_ALLOWED / error
+
+The calling agent does not participate in issue #12. If you have not joined this issue, comment on it first.
+
+## issue_updates / INVALID / error
+
+The page token does not match an earlier issue_updates page for this session. Use a page token from an earlier issue_updates page in this session.
+
+## issue_comment / INVALID / error
+
+The device did not return file content. Check the arguments or pass the text inline.
+
+## issue_comment / DEVICE_UNAVAILABLE / error
+
+The session's device is offline, disconnected or did not answer. Ask the user to check the device connection.
+
+## issue_comment / agent / DEVICE_UNAVAILABLE / error
+
+The session's device is offline, disconnected or did not answer. Report the device problem to your main session.
+
+## issue_read / LIMIT / error
+
+The issue reply exceeds the link limit of 1048576 bytes.
+
+## issue_create / body source / error
+
+Give exactly one of body or body_file.
+
+## issue_create / title / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_create: [
+  {
+    "code": "custom",
+    "path": [
+      "title"
+    ],
+    "message": "Use a single line of valid UTF-8, 1 to 512 bytes."
+  }
+]
+
+## issue_create / type / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_create: [
+  {
+    "code": "invalid_value",
+    "values": [
+      "task",
+      "bug",
+      "idea"
+    ],
+    "path": [
+      "type"
+    ],
+    "message": "Use task, bug, or idea."
+  }
+]
+
+## issue_create / priority / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_create: [
+  {
+    "code": "invalid_value",
+    "values": [
+      "p0",
+      "p1",
+      "p2",
+      "p3"
+    ],
+    "path": [
+      "priority"
+    ],
+    "message": "Use p0, p1, p2, or p3."
+  }
+]
+
+## issue_create / duplicate dependencies / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_create: [
+  {
+    "code": "custom",
+    "path": [
+      "depends_on"
+    ],
+    "message": "Use distinct dependency numbers."
+  }
+]
+
+## issue_update / body source / error
+
+Give at most one of body or body_file.
+
+## issue_update / large body / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_update: [
+  {
+    "code": "custom",
+    "path": [
+      "body"
+    ],
+    "message": "Use at most 256 KiB of valid UTF-8."
+  }
+]
+
+## issue_update / ownership / error
+
+Use at most one of owner, take_over=true, or release=true.
+
+## issue_update / overlap / error
+
+Use disjoint add_depends_on and remove_depends_on lists.
+
+## issue_comment / empty / error
+
+Comment body must contain at least one byte.
+
+## issue_comment / path / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_comment: [
+  {
+    "code": "custom",
+    "path": [
+      "body_file"
+    ],
+    "message": "Use a nonempty UTF-8 path without NUL."
+  }
+]
+
+## issue_read / number / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_read: [
+  {
+    "code": "invalid_union",
+    "errors": [
+      [
+        {
+          "origin": "number",
+          "code": "too_small",
+          "minimum": 0,
+          "inclusive": false,
+          "path": [],
+          "message": "Use a positive issue number, such as 12 or \"#12\"."
+        }
+      ],
+      [
+        {
+          "expected": "string",
+          "code": "invalid_type",
+          "path": [],
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    ],
+    "path": [
+      "issue"
+    ],
+    "message": "Use a positive issue number, such as 12 or \"#12\"."
+  }
+]
+
+## issue_read / long path / error
+
+Use an absolute file path of at most 4096 UTF-8 bytes.
+
+## issue_comments / ID / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_comments: [
+  {
+    "origin": "string",
+    "code": "invalid_format",
+    "format": "regex",
+    "pattern": "/^[a-z2-7]{8}$/",
+    "path": [
+      "comment_ids",
+      0
+    ],
+    "message": "Use an 8-character lowercase base32 comment ID."
+  }
+]
+
+## issue_comments / duplicate / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_comments: [
+  {
+    "code": "custom",
+    "path": [
+      "comment_ids"
+    ],
+    "message": "Use distinct comment IDs."
+  }
+]
+
+## issue_updates / paging / error
+
+Use page_token without an issue number.
+
+## issue_search / duplicate / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_search: [
+  {
+    "code": "custom",
+    "path": [
+      "queries"
+    ],
+    "message": "Use distinct keywords."
+  }
+]
+
+## issue_search / empty keyword / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_search: [
+  {
+    "code": "custom",
+    "path": [
+      "queries",
+      0
+    ],
+    "message": "Use 1 to 256 bytes of valid UTF-8."
+  }
+]
+
+## issue_search / no keywords / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_search: [
+  {
+    "origin": "array",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
+    "path": [
+      "queries"
+    ],
+    "message": "Too small: expected array to have >=1 items"
+  }
+]
+
+## issue_search / too many keywords / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_search: [
+  {
+    "origin": "array",
+    "code": "too_big",
+    "maximum": 8,
+    "inclusive": true,
+    "path": [
+      "queries"
+    ],
+    "message": "Too big: expected array to have <=8 items"
+  }
+]
+
+## issue_comments / empty list / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_comments: [
+  {
+    "origin": "array",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
+    "path": [
+      "comment_ids"
+    ],
+    "message": "Too small: expected array to have >=1 items"
+  }
+]
+
+## issue_comments / too many IDs / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_comments: [
+  {
+    "origin": "array",
+    "code": "too_big",
+    "maximum": 50,
+    "inclusive": true,
+    "path": [
+      "comment_ids"
+    ],
+    "message": "Too big: expected array to have <=50 items"
+  }
+]
+
+## issue_create / too many dependencies / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool issue_create: [
+  {
+    "origin": "array",
+    "code": "too_big",
+    "maximum": 64,
+    "inclusive": true,
+    "path": [
+      "depends_on"
+    ],
+    "message": "Too big: expected array to have <=64 items"
+  }
+]
+
+## issue_read / relative directory / error
+
+The session has no absolute working directory. Use an absolute file path.
+
+## issue_read / relative drive / error
+
+Use an absolute file path or a path relative to the main working directory.
+
+## issue_close / lease lost / error
+
+The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it.
+
+## issue_close / not connected / error
+
+The worker is not connected to circus. Retry shortly.
+
+## issue_close / link lost / error
+
+The connection closed before a reply arrived. Check the issue before retrying a change.
+
+## issue_close / busy / error
+
+Too many requests in progress. Retry shortly.
+
+## issue_close / aborted / error
+
+Stopped waiting for the request. It may still finish.

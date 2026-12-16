@@ -7,6 +7,7 @@ import (
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
@@ -34,7 +35,7 @@ func (a *AgentService) team(ctx context.Context, tx store.Ops, caller store.Sess
 		}
 	}
 	if len(team.Sessions) == 0 {
-		return nil, agentRejection{pb.AgentReply_Rejected_CODE_LIMIT, "the caller entry exceeds the team reply limit"}
+		return nil, agentRejection{pb.AgentReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.TeamLimit, caller.Name, min(512<<10, limit))}
 	}
 	return reply, nil
 }
@@ -80,7 +81,7 @@ func (a *AgentService) queueReason(state store.SessionState, id string) pb.Queue
 
 func (a *AgentService) sendPeer(ctx context.Context, tx store.Ops, caller store.Session, req *pb.AgentRequest_SendPeer, now int64) (*pb.AgentReply, string, bool, error) {
 	target, err := tx.GetProjectNamedSession(ctx, caller.ProjectID, req.GetName(), now)
-	missing := agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("no other main session named %s in this project", req.GetName())}
+	missing := agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf(tooltext.PeerMissing, req.GetName())}
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, "", false, missing
 	}
@@ -91,11 +92,13 @@ func (a *AgentService) sendPeer(ctx context.Context, tx store.Ops, caller store.
 	case target.ID == caller.ID || target.ParentSessionID != "":
 		return nil, "", false, missing
 	case target.Deleting:
-		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_DELETING, fmt.Sprintf("session %s is being deleted", target.Name)}
+		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_DELETING, fmt.Sprintf(tooltext.Deleting, target.Name)}
 	case target.ArchivedAt != 0:
-		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_ARCHIVED, fmt.Sprintf("session %s is archived; no message was sent", target.Name)}
+		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_ARCHIVED, fmt.Sprintf(tooltext.Archived, target.Name)}
+	case target.State == store.SessionReadOnly && target.AgentInfo.CodexThreadLost:
+		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, fmt.Sprintf(tooltext.PeerThreadLost, target.Name)}
 	case target.State == store.SessionReadOnly:
-		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, fmt.Sprintf("session %s is read-only because its transcript is full", target.Name)}
+		return nil, "", false, agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, fmt.Sprintf(tooltext.ReadOnly, target.Name)}
 	}
 	user, err := tx.GetUser(ctx, caller.UserID)
 	if err != nil {

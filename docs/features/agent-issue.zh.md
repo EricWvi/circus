@@ -27,7 +27,15 @@
 标题、正文或评论中命中任意一个词即可。空格也参与匹配，搜索短语时请把整个短语放在同一个字符串中。
 结果按请求顺序列出各 issue 命中的关键词，命中词数多的排在前面。设置 `include_closed` 可同时搜索已关闭的 issue。
 
-控制面执行同样的规则：不是编排者的会话发来 agent 管理请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关着时的 issue 请求回 `CODE_NOT_ALLOWED`（"Issues are off for this project."）；issue 不能转交给没有 issue 工具的会话（"Choose a main session that has issue tools."）。
+控制面执行同样的规则：不是编排者的会话发来 agent 管理请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关着时的 issue 请求回 `CODE_NOT_ALLOWED`（"Issues are off for this project."）；issue 不能转交给没有 issue 工具的会话（例如 "Session otter does not have issue tools."）。
+
+agent、协作、issue 和 Library 工具的拒绝分两部分：控制面说明发生了什么，worker 再根据工具、调用参数和拒绝码补一句下一步。可能的原因没有共同的处理办法时，模型只看到控制面的说明。
+
+有几种结果会说明之后会发生什么：
+
+- `agent_create` 停止等待，或者返回 agent 仍在准备时，之后如果准备失败，主会话会收到状态为 `setup_failed` 的 `<agent-notification>`。
+- `usage` 先给出 UTC 的重置时间，后面接距离重置还有多久。
+- `session_send` 会指出目标会话，并说明消息是并入它当前这一轮、开启新的一轮，还是被暂扣。被暂扣的消息可能和排在前面的输入同批送达；达到对端轮次上限时，它要等到包含用户输入的那一批（队列里已有的用户消息也算），那一批放不下时会在之后的批次送达。
 
 Claude Code 里，CLI 子代理（任何带 `agent_id` 的调用）可以用读工具，但 PreToolUse hook 会拒绝它的 issue 写入和 agent 写操作：
 

@@ -59,7 +59,7 @@ func TestIssueOwnershipThroughWorkerLink(t *testing.T) {
 
 	for _, req := range []*pb.IssueRequest{issueUpdate(&pb.IssueRequest_Update{Number: root}), issueClose(root), issueReopen(closed),
 		issueUpdate(&pb.IssueRequest_Update{Number: root, Owner: &other.Name}), issueUpdate(&pb.IssueRequest_Update{Number: root, Release: true})} {
-		issueCode(t, b(req), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "session_send")
+		issueCode(t, b(req), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, fmt.Sprintf("Session %s owns issue #%d.", main.Name, max(req.GetClose().GetNumber(), req.GetReopen().GetNumber(), req.GetUpdate().GetNumber())))
 	}
 	take := func(n uint64) *pb.IssueRequest {
 		return issueUpdate(&pb.IssueRequest_Update{Number: n, TakeOver: true})
@@ -68,23 +68,23 @@ func TestIssueOwnershipThroughWorkerLink(t *testing.T) {
 		return issueUpdate(&pb.IssueRequest_Update{Number: root, Owner: &name})
 	}
 	release := func(n uint64) *pb.IssueRequest { return issueUpdate(&pb.IssueRequest_Update{Number: n, Release: true}) }
-	issueCode(t, b(take(root)), pb.IssueReply_Rejected_CODE_OWNER_ALIVE, main.Name)
+	issueCode(t, b(take(root)), pb.IssueReply_Rejected_CODE_OWNER_ALIVE, fmt.Sprintf("Session %s owns issue #%d and its CLI is alive.", main.Name, root))
 	checkOwnerCount(t, a(take(root)), 0)
 	checkOwnerCount(t, a(give(main.Name)), 0)
 	for _, patch := range []*pb.IssueRequest_Update{
 		{Number: root, Owner: &other.Name, Release: true}, {Number: root, Owner: &other.Name, TakeOver: true}, {Number: root, TakeOver: true, Release: true},
 	} {
-		issueCode(t, a(issueUpdate(patch)), pb.IssueReply_Rejected_CODE_INVALID, "only one")
+		issueCode(t, a(issueUpdate(patch)), pb.IssueReply_Rejected_CODE_INVALID, "The request can specify only one of owner, take_over=true or release=true.")
 	}
 	for _, name := range []string{"", "Bad name"} {
-		issueCode(t, a(give(name)), pb.IssueReply_Rejected_CODE_INVALID, "name")
+		issueCode(t, a(give(name)), pb.IssueReply_Rejected_CODE_INVALID, fmt.Sprintf("The session name %q is reserved or invalid. Names must be 1 to 48 bytes of lowercase letters and digits separated by single hyphens.", name))
 	}
 	for _, name := range []string{"does-not-exist", agent.Name} {
-		issueCode(t, a(give(name)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "")
+		issueCode(t, a(give(name)), pb.IssueReply_Rejected_CODE_NOT_FOUND, "Main session "+name+" was not found.")
 	}
-	issueCode(t, a(give(deleting.Name)), pb.IssueReply_Rejected_CODE_DELETING, deleting.Name)
+	issueCode(t, a(give(deleting.Name)), pb.IssueReply_Rejected_CODE_DELETING, "Session "+deleting.Name+" is being deleted.")
 	must(t, l.st.SetSessionsArchived(ctx, other.UserID, []string{other.ID}, true, now))
-	issueCode(t, a(give(other.Name)), pb.IssueReply_Rejected_CODE_TARGET_ARCHIVED, "non-archived")
+	issueCode(t, a(give(other.Name)), pb.IssueReply_Rejected_CODE_TARGET_ARCHIVED, "Session "+other.Name+" is archived.")
 	must(t, l.st.SetSessionsArchived(ctx, other.UserID, []string{other.ID}, false, now+1))
 
 	childCall := func(req *pb.IssueRequest) *pb.IssueReply {
@@ -95,7 +95,7 @@ func TestIssueOwnershipThroughWorkerLink(t *testing.T) {
 		t.Fatalf("comment id = %q", comment)
 	}
 	issueCode(t, a(issueUpdate(&pb.IssueRequest_Update{Number: root, Owner: &other.Name, ParentNumber: &throughMixed})),
-		pb.IssueReply_Rejected_CODE_CYCLE, "parent graph")
+		pb.IssueReply_Rejected_CODE_CYCLE, fmt.Sprintf("The change would create a cycle in the parent graph: #%d -> #%d -> #%d -> #%d.", root, throughMixed, mixed, root))
 	if read := a(issueRead(root)).GetRead(); read.Issue.OwnerSessionId != main.ID || len(read.Comments) != 1 {
 		t.Fatalf("failed handover left changes: %v", read)
 	}
@@ -112,7 +112,7 @@ func TestIssueOwnershipThroughWorkerLink(t *testing.T) {
 			c.OwnerChange.GetPreviousOwnerSessionId() != main.ID || c.OwnerChange.GetNewOwnerSessionId() != other.ID {
 			t.Fatalf("handover #%d = %v", n, read)
 		}
-		issueCode(t, a(issueComments(n, c.CommentId)), pb.IssueReply_Rejected_CODE_NOT_FOUND, c.CommentId)
+		issueCode(t, a(issueComments(n, c.CommentId)), pb.IssueReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("The requested comment %s on issue #%d was not found in this project.", c.CommentId, n))
 	}
 	for _, n := range []uint64{closed, mixed, closedLeaf} {
 		if read := a(issueRead(n)).GetRead(); len(read.Comments) != 0 {
@@ -134,7 +134,7 @@ func TestIssueOwnershipThroughWorkerLink(t *testing.T) {
 		t.Fatalf("owned forest = %v", brief)
 	}
 	checkOwnerCount(t, b(take(root)), 0)
-	issueCode(t, a(take(root)), pb.IssueReply_Rejected_CODE_OWNER_ALIVE, other.Name)
+	issueCode(t, a(take(root)), pb.IssueReply_Rejected_CODE_OWNER_ALIVE, fmt.Sprintf("Session %s owns issue #%d and its CLI is alive.", other.Name, root))
 	_, err = l.st.ReleaseLease(ctx, peerFence(otherLease, time.Now().UnixMilli()))
 	must(t, err)
 	if brief := a(issueBrief()).GetBrief(); len(brief.GetUnownedIssues()) != 0 {
@@ -151,7 +151,7 @@ func TestIssueOwnershipThroughWorkerLink(t *testing.T) {
 	checkOwnerCount(t, a(release(root)), 0)
 	for _, req := range []*pb.IssueRequest{issueUpdate(&pb.IssueRequest_Update{Number: root}), issueClose(root), issueReopen(root), give(main.Name),
 		issueUpdate(&pb.IssueRequest_Update{Number: root, Release: true, Title: new("forbidden")})} {
-		issueCode(t, a(req), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, "take_over=true")
+		issueCode(t, a(req), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, fmt.Sprintf("Issue #%d has no owner.", root))
 	}
 	brief = a(issueBrief()).GetBrief()
 	forest = nil
@@ -273,7 +273,9 @@ func TestConcurrentIssueTakeoversRespectCurrentOwner(t *testing.T) {
 			checkOwnerCount(t, r.reply, 1)
 			accepted++
 		} else {
-			issueCode(t, r.reply, pb.IssueReply_Rejected_CODE_OWNER_ALIVE, "session_send")
+			details, err := l.st.GetIssue(ctx, absent.ProjectID, n, false)
+			must(t, err)
+			issueCode(t, r.reply, pb.IssueReply_Rejected_CODE_OWNER_ALIVE, fmt.Sprintf("Session %s owns issue #%d and its CLI is alive.", details.Issue.OwnerName, n))
 		}
 	}
 	if accepted != 1 {
@@ -328,7 +330,7 @@ func TestIssueOwnershipRequiresIssueToolsThroughWorkerLink(t *testing.T) {
 		return d
 	}
 	beforeRoot, beforeChild := details(root), details(child)
-	const choose = "Choose a main session that has issue tools."
+	choose := "Session " + a.Name + " does not have issue tools."
 	issueCode(t, callB(issueUpdate(&pb.IssueRequest_Update{
 		Number: root, Owner: &a.Name, Title: new("Rejected edit"),
 	})), pb.IssueReply_Rejected_CODE_NOT_ALLOWED, choose)

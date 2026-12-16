@@ -209,7 +209,7 @@ func TestLibraryLinkInFlightLimit(t *testing.T) {
 	defer cancel()
 	r, err := l.c.Library(quick, request())
 	must(t, err)
-	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT {
+	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || r.GetRejected().GetMessage() != "Too many requests in progress." {
 		t.Fatalf("fifth operation = %v", r)
 	}
 	// Unblock the four handlers before joining them.
@@ -296,7 +296,7 @@ func TestLibrarySlotsHoldUntilSocketWrite(t *testing.T) {
 			if len(reply.GetChunk().GetData()) != 192<<10 {
 				t.Fatalf("request %d did not send a chunk", rid)
 			}
-		} else if reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT {
+		} else if reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || reply.GetRejected().GetMessage() != "Too many requests in progress." {
 			t.Fatalf("request %d bypassed the occupied slots", rid)
 		}
 	}
@@ -360,7 +360,7 @@ func TestLibraryShortRequestRefusedWithoutStallingReceive(t *testing.T) {
 		ListItems: &pb.LibraryRequest_ListItems{PageToken: string(bytes.Repeat([]byte("t"), 192<<10))},
 	}})
 	must(t, err)
-	if reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || calls.Load() != 0 {
+	if reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || reply.GetRejected().GetMessage() != "Too many requests in progress." || calls.Load() != 0 {
 		t.Fatalf("write under receive pressure = %v, storage calls = %d", reply, calls.Load())
 	}
 	published, err := l.c.Session(quick, wc.Publish("s1", l.epoch, 1))
@@ -411,7 +411,7 @@ func TestLibraryTransferSlotsAndLeaseCancellation(t *testing.T) {
 	}
 	r, err := l.c.Library(ctx, download("over-cap"))
 	must(t, err)
-	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT {
+	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || r.GetRejected().GetMessage() != "Too many requests in progress." {
 		t.Fatalf("third transfer = %v", r)
 	}
 	for _, check := range []*pb.LibraryRequest{

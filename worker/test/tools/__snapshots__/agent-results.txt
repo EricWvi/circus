@@ -1,0 +1,485 @@
+## agent_create
+
+Agent otter (child) is still preparing. It starts its task when ready. If preparation fails, you get an <agent-notification> with status setup_failed.
+
+## agent_create
+
+Agent otter (child) created in shared directory /project.
+
+## agent_create
+
+Agent otter (child) created in worktree /work on branch agent/otter.
+Setup output tail:
+Installed.
+
+## agent_send
+
+Message sent to otter.
+
+## agent_stop
+
+Stop requested for otter.
+
+## agent_shutdown
+
+otter shut down.
+
+## agent_list / empty
+
+No agents.
+
+## agent_list
+
+| Agent | Kind | State | Provider | Model | Effort | Turns | Last outcome | Directory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| otter | Codex | running |  | gpt-example |  | 2 |  | /work |
+| owl | Claude Code | preparing |  |  |  | 0 |  |  |
+
+## session_read
+
+Session otter, turn 1 of 2 (next page token: page2)
+
+Hello.
+
+## session_read
+
+Session otter, turn 1 of 2
+
+Hello.
+
+## session_send
+
+The message joins otter's current turn.
+
+## session_send
+
+The message starts a new turn for otter.
+
+## session_send
+
+The message is queued for otter behind earlier inputs. Inputs are handled in queue order and may be delivered in the same batch.
+
+## session_send
+
+The message is held because otter is blocked. Its current state is queued (provider full). The message will be delivered when the block clears.
+
+## session_send
+
+The message is held because otter reached the peer turn limit. Delivery waits for otter's next batch containing user input. An already queued user message counts. The message can be delivered in that batch or a later one if it does not fit.
+
+## team / empty
+
+No main sessions.
+
+## team
+
+### main (you)
+User: "Sam" · State: running · Archived: no · CLI alive: no
+Start directory: "/project" · Last activity: 1 minute ago
+Busy agents:
+- otter · running · #12
+
+1 main session omitted.
+
+## usage / empty
+
+No models.
+
+## usage
+
+Claude Code · claude-example · 5-hour: 25%, resets 2026-12-16T01:05:00.000Z (in 1h 5m), allowed · 7-day: 50%, resets 2026-12-21T03:00:00.000Z (in 5d 3h), allowed · model example (model match "example"): reset at 2026-12-16T00:00:00.000Z (now), current usage unknown
+Codex · gpt-example · efforts: high · quota exhausted, resets 2026-12-16T00:08:00.000Z (in 8m) · primary (bucket "search", 60 min): reset at 2026-12-15T23:59:00.000Z (now), current usage unknown
+Codex · other · no usage windows
+
+## agent_create / UNSPECIFIED fallback / error
+
+The request was rejected.
+
+## agent_create / INVALID fallback / error
+
+The request is invalid. Check the tool arguments.
+
+## agent_create / NOT_FOUND fallback / error
+
+The requested target was not found. Check the agent's status with agent_list.
+
+## agent_create / UNAVAILABLE fallback / error
+
+The operation is unavailable. Retry shortly.
+
+## agent_create / LIMIT fallback / error
+
+The operation is at capacity.
+
+## agent_create / NOT_ALLOWED fallback / error
+
+This operation is not allowed.
+
+## agent_create / NAME_TAKEN fallback / error
+
+This name is taken in the project. Choose another name.
+
+## agent_create / MODEL_UNAVAILABLE fallback / error
+
+The model is unavailable. Call usage to choose an available model.
+
+## agent_create / DEVICE_UNAVAILABLE fallback / error
+
+The device is unavailable. Ask the user to check the device connection.
+
+## agent_create / PREPARATION_FAILED fallback / error
+
+Workspace preparation failed.
+
+## agent_create / SHUT_DOWN fallback / error
+
+The target session is read-only.
+
+## agent_create / DELETING fallback / error
+
+A session is being deleted, or yours is read-only.
+
+## session_send / ARCHIVED fallback / error
+
+No message was sent. otter is archived. Choose a non-archived main session from team.
+
+## session_read / SESSION_ALIVE fallback / error
+
+otter's CLI is alive. Use session_send to ask it.
+
+## agent_create / NOT_FOUND / error
+
+Agent otter was not found. Check the agent's status with agent_list.
+
+## agent_create / NOT_FOUND / error
+
+Issue #12 was not found in this project. Check the issue number with issue_search and the agent's status with agent_list.
+
+## agent_create / NOT_FOUND / error
+
+Agent otter was not found. Check the issue number with issue_search and the agent's status with agent_list.
+
+## agent_create / NAME_TAKEN / error
+
+The name otter is already taken in this project. Choose another name.
+
+## agent_create / MODEL_UNAVAILABLE / error
+
+No connected worker offers model "example". Call usage to choose an available model.
+
+## agent_create / INVALID / error
+
+Effort "ultra" is unavailable for model "claude-example". Check the arguments. Omit effort for the default. Claude accepts low, medium, high, xhigh or max. For Codex, check usage for supported efforts.
+
+## agent_create / INVALID / error
+
+Effort "high" is unavailable for model "example". Check the arguments. Omit effort for the default. Claude accepts low, medium, high, xhigh or max. For Codex, check usage for supported efforts.
+
+## agent_create / INVALID / error
+
+The request for otter is invalid. Check the tool arguments.
+
+## agent_create / LIMIT / error
+
+The user has reached the session limit of 25.
+
+## agent_create / DEVICE_UNAVAILABLE / error
+
+The device for main session otter is offline. Ask the user to check the device connection.
+
+## agent_create / PREPARATION_FAILED / error
+
+Workspace preparation failed for agent otter. The setup script failed.
+
+## agent_create / NOT_ALLOWED / error
+
+Issues are off for this project.
+
+## agent_send / LIMIT / error
+
+The main session has reached its limit of 8 busy agents.
+
+## agent_send / LIMIT / error
+
+The last input slot for otter requires an available model.
+
+## agent_send / LIMIT / error
+
+The input queue for otter is full with 16 pending inputs.
+
+## agent_send / SHUT_DOWN / error
+
+The Codex thread for agent otter was lost. Choose another agent with agent_list.
+
+## agent_stop / NOT_FOUND / error
+
+Agent otter was not found. Check the name with agent_list.
+
+## agent_list / LIMIT / error
+
+The limit of four agent operations in progress has been reached. Retry after a pending request finishes.
+
+## agent_list / UNAVAILABLE / error
+
+The agent operation is temporarily unavailable. Retry shortly.
+
+## team / DELETING / error
+
+Main session otter is being deleted or is read-only.
+
+## session_read / SESSION_ALIVE / error
+
+Session otter has a live CLI. Use session_send to ask it.
+
+## session_read / NOT_FOUND / error
+
+Session otter was not found. Check the session name and turn number.
+
+## session_read / INVALID / error
+
+The page token is invalid for session otter, turn 12. Check the name and use a page token from the same turn.
+
+## session_send / ARCHIVED / error
+
+Session otter is archived, so no message was sent. Choose a non-archived main session from team.
+
+## session_send / DELETING / error
+
+Session otter is being deleted.
+
+## session_send / NOT_FOUND / error
+
+There is no other main session named otter in this project. Choose another main session in this project with team.
+
+## session_send / SHUT_DOWN / error
+
+The Codex thread for session otter was lost. Choose another main session from team.
+
+## session_send / LIMIT / error
+
+Session otter has reached its limit of 31 pending peer messages. Retry after pending requests or messages clear.
+
+## agent_send / link lost / error
+
+The connection closed before a reply arrived. The request may already have taken effect. Check agent_list before retrying.
+
+## agent_stop / link lost / error
+
+The connection closed before a reply arrived. The request may already have taken effect. Check agent_list before retrying.
+
+## agent_shutdown / link lost / error
+
+The connection closed before a reply arrived. The request may already have taken effect. Check agent_list before retrying.
+
+## session_send / INVALID fallback / error
+
+The request is invalid. Check the session name and message.
+
+## session_send / NOT_FOUND fallback / error
+
+The requested target was not found. Choose another main session in this project with team.
+
+## session_send / LIMIT fallback / error
+
+The operation is at capacity. Retry after pending requests or messages clear.
+
+## session_send / NOT_ALLOWED fallback / error
+
+This operation is not allowed.
+
+## session_send / SHUT_DOWN fallback / error
+
+The target session is read-only. Choose another main session from team.
+
+## agent_send / limit / error
+
+The operation is at capacity.
+
+## agent_create / name / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool agent_create: [
+  {
+    "origin": "string",
+    "code": "invalid_format",
+    "format": "regex",
+    "pattern": "/^[a-z0-9]+(?:-[a-z0-9]+)*$/",
+    "path": [
+      "name"
+    ],
+    "message": "Use lowercase letters, digits and single hyphens between words."
+  }
+]
+
+## agent_create / base / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool agent_create: [
+  {
+    "code": "custom",
+    "path": [
+      "base"
+    ],
+    "message": "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL."
+  }
+]
+
+## agent_create / model / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool agent_create: [
+  {
+    "origin": "string",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
+    "path": [
+      "model"
+    ],
+    "message": "Too small: expected string to have >=1 characters"
+  }
+]
+
+## agent_create / effort / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool agent_create: [
+  {
+    "code": "invalid_value",
+    "values": [
+      "",
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+    ],
+    "path": [
+      "effort"
+    ],
+    "message": "Invalid option: expected one of \"\"|\"none\"|\"minimal\"|\"low\"|\"medium\"|\"high\"|\"xhigh\"|\"max\"|\"ultra\""
+  }
+]
+
+## agent_create / issue / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool agent_create: [
+  {
+    "code": "invalid_union",
+    "errors": [
+      [
+        {
+          "expected": "number",
+          "code": "invalid_type",
+          "path": [],
+          "message": "Use a positive issue number, such as 12 or \"#12\"."
+        }
+      ],
+      [
+        {
+          "code": "custom",
+          "path": [],
+          "message": "Use a positive issue number, such as 12 or \"#12\"."
+        }
+      ]
+    ],
+    "path": [
+      "issue"
+    ],
+    "message": "Use a positive issue number, such as 12 or \"#12\"."
+  }
+]
+
+## agent_create / prompt with issue / error
+
+Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.
+
+## agent_send / large message / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool agent_send: [
+  {
+    "code": "custom",
+    "path": [
+      "message"
+    ],
+    "message": "Use at most 256 KiB of UTF-8 text."
+  }
+]
+
+## session_send / invalid UTF-8 / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool session_send: [
+  {
+    "code": "custom",
+    "path": [
+      "message"
+    ],
+    "message": "Use valid UTF-8 text."
+  }
+]
+
+## session_read / turn / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool session_read: [
+  {
+    "origin": "number",
+    "code": "too_small",
+    "minimum": 0,
+    "inclusive": true,
+    "path": [
+      "turn"
+    ],
+    "message": "Too small: expected number to be >=0"
+  }
+]
+
+## usage / duplicate / error
+
+MCP error -32602: Input validation error: Invalid arguments for tool usage: [
+  {
+    "code": "custom",
+    "path": [
+      "agents"
+    ],
+    "message": "List each agent kind once."
+  }
+]
+
+## agent_create / lease lost / error
+
+The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it. Check agent_list before creating it again.
+
+## agent_create / not connected / error
+
+The worker is not connected to circus. Retry shortly. Check agent_list before retrying.
+
+## agent_create / link lost / error
+
+The connection closed before a reply arrived. Check agent_list before retrying.
+
+## agent_create / busy / error
+
+Too many requests in progress. Retry shortly. Check agent_list before retrying.
+
+## agent_create / aborted / error
+
+Stopped waiting for the request. The agent may still be created. Check agent_list before retrying. If preparation fails, you get an <agent-notification> with status setup_failed.
+
+## session_send / lease lost / error
+
+The session lease was lost. Do not retry this request in this turn. When the session resumes, check whether it took effect before repeating it.
+
+## session_send / not connected / error
+
+The worker is not connected to circus. Retry shortly.
+
+## session_send / link lost / error
+
+The connection closed before a reply arrived. The message may already have been delivered. Resend only if needed.
+
+## session_send / busy / error
+
+Too many requests in progress. Retry shortly.
+
+## session_send / aborted / error
+
+Stopped waiting for the request. The message may already have been delivered. Resend only if needed.

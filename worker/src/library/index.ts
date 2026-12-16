@@ -8,6 +8,7 @@ import { LIBRARY_FOLDER, errorText, libraryId, libraryLink, libraryName, library
 import { readLibrary } from "./read.js";
 import { tool, type ToolDefinition } from "./tool.js";
 import { uploadPlan, type UploadPlan } from "./upload-approval.js";
+import { toolErrors } from "../prompts/tool-errors.js";
 
 const text = (text: string): CallToolResult => ({ content: [{ type: "text", text }] });
 const errorResult = (error: unknown): CallToolResult => ({ ...text(errorText(error)), isError: true });
@@ -40,8 +41,6 @@ interface IssueToolsContext {
   link: IssueLink;
   cwd: () => string;
   onFenced?: () => void;
-  /** An agent session: it gets the agent-side issue tools. */
-  agent?: boolean;
 }
 const INLINE_LIST_BYTES = 20 << 10;
 const PERMIT_MS = 60_000;
@@ -55,15 +54,15 @@ export class LibraryTools {
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
     readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
     agents?: { link: AgentLink; orchestrator: boolean; issues: boolean; onFenced?: () => void }, issues?: IssueToolsContext, private readonly onFenced?: () => void,
-    authorizeUpload?: AuthorizeUpload) {
+    authorizeUpload?: AuthorizeUpload, private readonly isAgent = false) {
     const call = async (cancellation: AbortSignal | undefined, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
         if (this.signal.aborted) throw new Error("The session is ending.");
         const client = this.#client(cancellation);
-        client.signal.throwIfAborted();
+        if (client.signal.aborted) throw new Error(toolErrors.stopped);
         const notice = prepare ? await retryPreparation?.(client.signal) : undefined;
         return await withPreparationNotice(notice, async () => {
-          client.signal.throwIfAborted();
+          if (client.signal.aborted) throw new Error(toolErrors.stopped);
           return run(client);
         });
       } catch (error) {
@@ -81,13 +80,13 @@ export class LibraryTools {
         (input, signal, callId) => call(signal, async (client) => {
           if (!authorizeUpload) return this.#upload(client, input);
           const plan = await authorizeUpload(input, client.signal, callId);
-          client.signal.throwIfAborted();
+          if (client.signal.aborted) throw new Error(toolErrors.stopped);
           return this.#uploadApproved(client, input, plan);
         }, false),
         { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
       ...(agents?.orchestrator && send ? agentTools(send, agents.issues) : []),
       ...(send ? collaborationTools(send) : []),
-      ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced, issues.agent) : []),
+      ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced, this.isAgent) : []),
     ];
   }
 
@@ -98,8 +97,8 @@ export class LibraryTools {
   }
 
   #client(signal?: AbortSignal): LibraryClient {
-    if (!this.link) throw new Error("The session has no Library link.");
-    return new LibraryClient(this.link, this.sessionId, this.epoch, this.callSignal(signal), this.onFenced);
+    if (!this.link) throw new Error(toolErrors.disconnected);
+    return new LibraryClient(this.link, this.sessionId, this.epoch, this.callSignal(signal), this.onFenced, this.isAgent);
   }
 
   interrupt() {

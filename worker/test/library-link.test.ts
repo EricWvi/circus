@@ -90,7 +90,7 @@ test("Library link independently admits four short operations and two transfers 
     shortRequests.push(request);
   }
   withdrawn.abort();
-  await expect(skipped).rejects.toThrow("transfer was canceled");
+  await expect(skipped).rejects.toThrow("Stopped waiting for the request");
   const sentinel = link.session(sessionId, epoch, { case: "releaseLease", value: create(ReleaseLeaseSchema) });
   void sentinel.catch(() => {});
   const foreground = await next(peer);
@@ -128,7 +128,7 @@ test("Library abort sends CancelTransfer on the same connection and discards the
   const otherDownload = unwrap(await next(peer));
   expect(otherDownload.op).toMatchObject({ case: "downloadToDevice", value: { itemId: "lib_second" } });
   abort.abort(new Error("Interrupted"));
-  await expect(pending).rejects.toThrow(/lib_cancel.*transfer was canceled/);
+  await expect(pending).rejects.toThrow(/lib_cancel.*Stopped waiting for the request/);
   const cancellation = unwrap(await next(peer));
   expect(cancellation.id).not.toBe(original.id);
   expect(cancellation.op).toMatchObject({ case: "cancelTransfer", value: { requestId: original.id } });
@@ -148,7 +148,7 @@ test("Library abort sends CancelTransfer on the same connection and discards the
   reply(peer, following, downloaded);
   reply(peer, otherDownload, downloaded);
   await Promise.all([queued, second]);
-  await expect(pending).rejects.toThrow("transfer was canceled");
+  await expect(pending).rejects.toThrow("Stopped waiting for the request");
 });
 
 test("Library link loss fails a sent transfer while a queued request can start after reconnect", async (t) => {
@@ -162,9 +162,9 @@ test("Library link loss fails a sent transfer while a queued request can start a
   expect(unwrap(await next(peer)).op.case).toBe("downloadToDevice");
   expect(unwrap(await next(peer)).op.case).toBe("scanDeviceUpload");
   peer.drop();
-  await expect(upload).rejects.toThrow(/input\.txt.*lost its connection.*check the Library/i);
-  await expect(downloading).rejects.toThrow(/lib_downloading.*lost its connection.*try again/i);
-  await expect(scan).rejects.toThrow(/separate.*lost its connection.*try again/i);
+  await expect(upload).rejects.toThrow(/input\.txt.*connection closed before a reply arrived.*check the Library/i);
+  await expect(downloading).rejects.toThrow(/lib_downloading.*connection closed before a reply arrived.*try again/i);
+  await expect(scan).rejects.toThrow(/separate.*connection closed before a reply arrived.*try again/i);
   const reconnected = await connect(link, server);
   const nextDownload = unwrap(await next(reconnected));
   expect(nextDownload.op).toMatchObject({ case: "downloadToDevice", value: { itemId: "lib_waiting" } });

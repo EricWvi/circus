@@ -46,6 +46,7 @@ import { SendAdmission, type SendPermit } from "./admission.js";
 import { HintQueue, validProviderId, validSessionId } from "./hints.js";
 import type { CodexTunnelOpen, CodexTunnelOpenResult } from "@circus/proto/circus/v1/daemon_link_pb";
 import type { TunnelConnection, TunnelDownlink, TunnelUplink } from "../codex/tunnel-link.js";
+import { toolErrors } from "../prompts/tool-errors.js";
 
 export { TerminalLinkError };
 export type { SessionReply, WorkerEvent };
@@ -123,13 +124,13 @@ export class LibraryRequestNotSentError extends LinkLostError {}
 
 export class AgentOperationsBusyError extends Error {
   constructor() {
-    super("Too many requests in progress. Retry shortly.");
+    super(toolErrors.busy);
   }
 }
 
 export class IssueOperationsBusyError extends Error {
   constructor() {
-    super("Issue operations are busy; retry shortly.");
+    super(toolErrors.busy);
   }
 }
 

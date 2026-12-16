@@ -37,7 +37,7 @@ const callText = ({ content }: CallToolResult) => content.filter((block) => bloc
 type Reply = MessageInitShape<typeof LibraryReplySchema>["result"];
 type Handler = (op: LibraryOp) => Reply | Promise<Reply>;
 const ok = { case: "ok", value: {} } as const satisfies Reply;
-const notFound = { case: "rejected", value: { code: Code.NOT_FOUND, message: "CODE_NOT_FOUND" } } as const;
+const notFound = { case: "rejected", value: { code: Code.NOT_FOUND } } as const;
 const downloaded = (path: string, bytes: number, files = 1): Reply =>
   ({ case: "downloaded", value: { devicePath: path, sizeBytes: BigInt(bytes), fileCount: files } });
 const scanned = (scanFingerprint = fingerprint, kind = 1): Reply =>
@@ -277,14 +277,14 @@ test("Library read gives folders and directories a path and inlines a file found
 
 const deviceMessages: Record<DeviceCode, RegExp> = {
   [DeviceCode.UNSPECIFIED]: /could not complete.*try again later/,
-  [DeviceCode.INVALID]: /could not understand.*check the path/i,
+  [DeviceCode.INVALID]: /The device rejected the transfer request\.$/,
   [DeviceCode.BUSY]: /device is busy.*try again later/i,
   [DeviceCode.SHUTTING_DOWN]: /shutting down.*when it is connected/,
   [DeviceCode.CANCELED]: /canceled.*if it is still needed/,
-  [DeviceCode.REFUSED]: /refused the device's transfer.*try again later/,
-  [DeviceCode.NOT_FOUND]: /not found on the device.*choose an existing path/i,
+  [DeviceCode.REFUSED]: /refused the device's transfer\.$/,
+  [DeviceCode.NOT_FOUND]: /Library path or device working directory was not found.*folder path with library_list.*Ask the user to check the working directory/i,
   [DeviceCode.NOT_REGULAR]: /symbolic link or special file.*choose a regular file/i,
-  [DeviceCode.TOO_LARGE]: /size or file count limit.*choose a smaller file/i,
+  [DeviceCode.TOO_LARGE]: /transfer exceeds a size or count limit\.$/i,
   [DeviceCode.INVALID_NAME]: /name is invalid.*rename it/i,
   [DeviceCode.CHANGED]: /changed since the user approved it.*ask for approval/i,
   [DeviceCode.NO_SPACE]: /insufficient disk space.*ask the user to free space/i,
@@ -293,15 +293,15 @@ const deviceMessages: Record<DeviceCode, RegExp> = {
   [DeviceCode.IO]: /could not read or write.*check permissions/i,
 };
 const rejectionMessages: Record<Code, RegExp> = {
-  [Code.UNSPECIFIED]: /refused the request.*check the item and path/i,
-  [Code.INVALID]: /request was invalid.*check the item ID/i,
+  [Code.UNSPECIFIED]: /Library refused the request\.$/i,
+  [Code.INVALID]: /request was invalid.*check the item ID and path with library_list/i,
   [Code.NOT_FOUND]: /was not found.*choose an existing path/,
-  [Code.UNAVAILABLE]: /temporarily unavailable.*try again later/i,
-  [Code.LIMIT]: /Library is busy.*try again later/i,
-  [Code.QUOTA]: /quota would be exceeded.*ask the user to free space/,
-  [Code.TOO_LARGE]: /size limit.*choose a smaller file/i,
-  [Code.DELETING]: /session is being deleted.*use another session/i,
-  [Code.DEVICE_UNAVAILABLE]: /device is unavailable.*when the device is connected/,
+  [Code.UNAVAILABLE]: /temporarily unavailable.*retry shortly/i,
+  [Code.LIMIT]: /Too many requests in progress.*retry shortly/i,
+  [Code.QUOTA]: /quota would be exceeded.*Upload less or ask the user to free storage/,
+  [Code.TOO_LARGE]: /Library's size limit\.$/i,
+  [Code.DELETING]: /session is being deleted\.$/i,
+  [Code.DEVICE_UNAVAILABLE]: /device is unavailable.*Ask the user to check the device/,
   [Code.CANCELED]: /canceled.*if it is still needed/,
   [Code.USER_LIMIT]: /user already has the maximum number of uploads in progress.*try again after another upload finishes/i,
 };
@@ -309,7 +309,7 @@ const rejectionMessages: Record<Code, RegExp> = {
 for (const [code, message] of Object.entries(deviceMessages)) test(`Library names the path and gives recovery advice for device ${DeviceCode[+code]}`, async (t) => {
   const { call } = await setup(t, (op) => op.case === "getItem"
     ? { case: "item", value: item("lib_example", "folder", 6, 1, true) }
-    : { case: "deviceFailed", value: { code: +code, message: "CODE_" + DeviceCode[+code] } });
+    : { case: "deviceFailed", value: { code: +code } });
   const result = await call("library_read", { item_id: "lib_example", path: "nested/file" });
   expect(result.isError).toBe(true);
   expect(callText(result)).toContain("lib_example/nested/file");
@@ -324,7 +324,7 @@ for (const [code, message] of Object.entries(rejectionMessages)) test(`Library n
   }
   const { call } = await setup(t, (op) => op.case === "getItem"
     ? { case: "item", value: item("lib_example", "folder", 6, 1, true) }
-    : { case: "rejected", value: { code: +code, message: "CODE_" + Code[+code] } });
+    : { case: "rejected", value: { code: +code } });
   const pending = call("library_read", { item_id: "lib_example", path: "nested/file" });
   if (+code === Code.LIMIT) await vi.advanceTimersByTimeAsync(31_000);
   const result = await pending;
@@ -338,7 +338,7 @@ test("Library reports a fenced lease without exposing protocol text", async (t) 
   const { call } = await setup(t, () => ({ case: "fenced", value: { epoch: 2n } }));
   const result = await call("library_read", { item_id: "lib_example", path: "nested/file" });
   expect(result.isError).toBe(true);
-  expect(callText(result)).toMatch(/lib_example\/nested\/file.*session lease was lost.*active session/);
+  expect(callText(result)).toMatch(/lib_example\/nested\/file.*session lease was lost.*Do not retry this request in this turn.*check whether it took effect before repeating it/);
 });
 
 test("Library reports the failing entry from a device diagnostic", async (t) => {
@@ -347,7 +347,7 @@ test("Library reports the failing entry from a device diagnostic", async (t) => 
     : { case: "deviceFailed", value: { code: DeviceCode.IO, message: "Permission denied for nested/private.txt" } });
   const result = await call("library_read", { item_id: "lib_example" });
   expect(result.isError).toBe(true);
-  expect(callText(result)).toMatch(/lib_example.*check permissions.*Permission denied for nested\/private\.txt/i);
+  expect(callText(result)).toMatch(/lib_example.*Permission denied for nested\/private\.txt.*check permissions/i);
 });
 
 test("Library rejects invalid item IDs, traversal and overlong UTF-8 paths before requests", async (t) => {
@@ -673,7 +673,7 @@ for (const recovers of [true, false]) test(`Library retries preparation before a
   expect(callText(first)).toContain("circus://library/lib_ready");
   expect(callText(first)).not.toContain("device is unavailable");
   if (recovers) expect(callText(first)).not.toContain("could not prepare");
-  else expect(callText(first)).toMatch(/could not prepare the Library workspace.*Library is busy/);
+  else expect(callText(first)).toMatch(/could not prepare the Library workspace.*Too many requests in progress/);
   const readSteps = ["getItem", "downloadToDevice", "readChunk"];
   expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "prepareDevice", ...readSteps]);
 
@@ -690,7 +690,7 @@ test("Library upload surfaces the user's upload limit without retrying", async (
   const { tools, call } = await setup(t, (op) => {
     if (op.case === "scanDeviceUpload") return scanned();
     if (op.case !== "uploadFromDevice") throw new Error(`Unexpected ${op.case}`);
-    if (++attempts === 1) return { case: "rejected", value: { code: Code.USER_LIMIT, message: "CODE_USER_LIMIT" } };
+    if (++attempts === 1) return { case: "rejected", value: { code: Code.USER_LIMIT } };
     return { case: "item", value: item("lib_retry", "new.txt", 5) };
   });
   tools.permit(uploadInput, await tools.prepare(uploadInput));

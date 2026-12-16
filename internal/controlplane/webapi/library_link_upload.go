@@ -53,8 +53,11 @@ func (l *Library) linkBeginUpload(ctx context.Context, f store.Fence, userID, id
 	if size < 0 || count == 0 || isFile && count != 1 || !isFile && req.GetKind() != pb.LibraryItem_KIND_FOLDER {
 		return nil, store.ErrInvalid
 	}
-	if count > store.MaxLibraryFiles || size > int64(count)*store.MaxLibraryFileBytes {
-		return nil, errLibraryLinkSize
+	if count > store.MaxLibraryFiles {
+		return nil, errFileCount
+	}
+	if size > int64(count)*store.MaxLibraryFileBytes {
+		return nil, errLibraryFileSize
 	}
 	spool, err := os.CreateTemp(l.disk.path, ".circus-library-link-")
 	if err != nil {
