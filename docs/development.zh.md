@@ -91,9 +91,11 @@ worker 需要一个 worker 凭据（`circus join --role worker`）和一个 `cir
 | Worker 包 e2e | `task worker:package`，在仓库外解压，然后 `CIRCUS_E2E_WORKER_PACKAGE=<dir>/circus-worker go test -tags e2e -run '^TestWorkerPackage$' ./tests/e2e/` | 每次 push/PR（CI `worker-package` job） |
 | macOS | 对含 macOS 特定代码的包运行 `go test -race`、worker 的测试，以及带 `CIRCUS_REAL_LAUNCHD=1` 的 `TestRealLaunchdServices` | 每次 push/PR（CI `macos` job） |
 | E2e race | `task e2e-race`；在 CI 中来自 `scripts/e2e-race-groups.mjs` 的五个组，每组以 `E2E_COUNT=1` 运行三次 | 每晚 |
-| 单 CPU race | `go test -race -cpu=1 -count=1 ./internal/...` | 每晚 |
+| 单 CPU race | `go test -race -gcflags='modernc.org/...=-d=checkptr=0' -cpu=1 -count=1 ./internal/...` | 每晚 |
 | Router 种子扫描 | `task seeds`（500 个种子） | 每晚，5 个 100 种子分段 |
 | Fuzz 目标 | `task fuzz`（FUZZTIME，默认 30s） | 本地，按需 |
+
+所有 race 运行都以 `-d=checkptr=0` 构建 `modernc.org/...`。`-race` 会打开编译器的 checkptr 插桩，它在 race detector 下大约占 SQLite 库（由 C 转译成的 Go）一半的 CPU 时间，却不检查我们自己的任何代码；我们自己的包仍然开着 checkptr。`task e2e-race` 通过 `GOFLAGS` 设置这个参数，所以 e2e harness 构建的 `bin/circus` 也会带上它。手动运行 race 测试时也请使用同样的参数。
 
 目前的 fuzz 目标是 `internal/wire/` 中的 `FuzzDecode` 和 `FuzzReassembly`。测量（`CIRCUS_MEASURE=1`，例如 `internal/controlplane/gateway` 中的 `TestMeasureReceivePoolShare`，参见 [`internal/controlplane/calls/DESIGN.md`](../internal/controlplane/calls/DESIGN.md)）和变异测试仅在本地运行，绝不在 CI 中运行。
 

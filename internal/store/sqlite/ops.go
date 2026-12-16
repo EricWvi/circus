@@ -574,11 +574,14 @@ func scanCall(s scanner) (store.Call, error) {
 	return c, mapErr(err)
 }
 
+// insertCallSQL inserts a call.
+var insertCallSQL = fixedSQL(`INSERT INTO calls (` + callCols + `) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`)
+
 func (o *ops) CreateCall(ctx context.Context, c store.Call) error {
 	if err := store.CheckNewCall(c); err != nil {
 		return err
 	}
-	_, err := o.exec(ctx, `INSERT INTO calls (`+callCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+	_, err := o.exec(ctx, insertCallSQL,
 		c.CallID, c.UserID, c.DeviceID, c.SessionID, nstr(c.AgentID), c.Tool, c.RequestHash, c.RequestBytes,
 		string(c.State), nil, c.SubmittedAt, nil, nint(c.AckedAt), nint(c.FinishedAt), nint(c.CancelRequestedAt),
 		nexit(c.ExitCode), b2i(c.IsError), nstr(c.FaultCode), nstr(c.JobID), nstr(c.OutcomeReason),

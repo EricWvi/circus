@@ -57,7 +57,7 @@ tasks:
   race:
     desc: Run Go tests with the race detector
     cmds:
-      - go test -race ./...
+      - go test -race -gcflags='modernc.org/...=-d=checkptr=0' ./...
 
   e2e:
     desc: Run the process end-to-end tests once; E2E_RUN limits them to a -run pattern
@@ -72,7 +72,7 @@ tasks:
       E2E_COUNT: '{{.E2E_COUNT | default "3"}}'
       E2E_RUN: '{{.E2E_RUN | default ""}}'
     cmds:
-      - go test -race -tags e2e ./tests/e2e/ -count={{.E2E_COUNT}}{{if .E2E_RUN}} -run '{{.E2E_RUN}}'{{end}}
+      - GOFLAGS="$(go env GOFLAGS) -gcflags=modernc.org/...=-d=checkptr=0" go test -race -tags e2e ./tests/e2e/ -count={{.E2E_COUNT}}{{if .E2E_RUN}} -run '{{.E2E_RUN}}'{{end}}
 
   check-gen:
     desc: Fail if generation changed tracked files or produced untracked ones

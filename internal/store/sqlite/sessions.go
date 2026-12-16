@@ -113,17 +113,23 @@ func scanSession(s scanner) (store.Session, error) {
 	return x, mapErr(err)
 }
 
+// getSessionSQL reads a session by id.
+var getSessionSQL = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions WHERE session_id = ?`)
+
 func (o *ops) getSession(ctx context.Context, id string, now int64) (store.Session, error) {
-	return scanSession(o.q.QueryRow(ctx, `SELECT `+sessionCols+` FROM sessions WHERE session_id = ?`, now, id))
+	return scanSession(o.q.QueryRow(ctx, getSessionSQL, now, id))
 }
 
+// setStateSQL sets a session's state.
+var setStateSQL = fixedSQL(`UPDATE sessions SET state = ?, updated_at = ? WHERE session_id = ?`)
+
 func (o *ops) setState(ctx context.Context, id string, state store.SessionState, now int64) error {
-	_, err := o.exec(ctx, `UPDATE sessions SET state = ?, updated_at = ? WHERE session_id = ?`, string(state), now, id)
+	_, err := o.exec(ctx, setStateSQL, string(state), now, id)
 	return err
 }
 
-const sessionByClientRequestIDQuery = `SELECT ` + sessionCols + ` FROM sessions
-	WHERE project_id = ? AND client_request_id = ? AND deleting = 0`
+var sessionByClientRequestIDQuery = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions
+	WHERE project_id = ? AND client_request_id = ? AND deleting = 0`)
 
 func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, clientRequestID string, now int64) (store.Session, error) {
 	if err := store.CheckID("project id", projectID); err != nil {
@@ -137,6 +143,13 @@ func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, client
 	}
 	return scanSession(o.q.QueryRow(ctx, sessionByClientRequestIDQuery, now, projectID, clientRequestID))
 }
+
+// insertSessionSQL inserts an idle session.
+var insertSessionSQL = fixedSQL(`INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
+	model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
+	client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
+	name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues)
+	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 
 func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions int) (store.SessionCreated, error) {
 	var out store.SessionCreated
@@ -251,11 +264,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		if s.Agent == store.AgentClaudeCode {
 			initialMode = cmp.Or(initialMode, "auto")
 		}
-		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
-			model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
-			client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
-			name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues)
-			VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := tx.exec(ctx, insertSessionSQL,
 			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
@@ -901,8 +910,11 @@ func scanLease(s scanner) (store.Lease, error) {
 	return l, mapErr(err)
 }
 
+// getLeaseSQL reads a session's lease.
+var getLeaseSQL = fixedSQL(`SELECT ` + leaseCols + ` FROM session_leases WHERE session_id = ?`)
+
 func (o *ops) getLease(ctx context.Context, sessionID string) (store.Lease, error) {
-	return scanLease(o.q.QueryRow(ctx, `SELECT `+leaseCols+` FROM session_leases WHERE session_id = ?`, sessionID))
+	return scanLease(o.q.QueryRow(ctx, getLeaseSQL, sessionID))
 }
 
 // checkHolder validates the ids that name a holder's connection.
@@ -1020,6 +1032,10 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 	return loss, err
 }
 
+// unqueueSessionSQL turns a queued session idle as its lease is acquired.
+var unqueueSessionSQL = fixedSQL(`UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
+	updated_at = ? WHERE session_id = ?`)
+
 func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.LeaseAcquired, error) {
 	if err := store.CheckID("session id", r.SessionID); err != nil {
 		return store.LeaseAcquired{}, err
@@ -1130,8 +1146,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			return err
 		}
 		if !r.KeepaliveOnly {
-			if _, err := tx.exec(ctx, `UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
-                updated_at = ? WHERE session_id = ?`, r.Now, r.SessionID); err != nil {
+			if _, err := tx.exec(ctx, unqueueSessionSQL, r.Now, r.SessionID); err != nil {
 				return err
 			}
 		}
@@ -1146,6 +1161,9 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 	}
 	return out, nil
 }
+
+// providerByIDSQL reads a provider by id, with its live lease count at ?1.
+var providerByIDSQL = fixedSQL(providerQuery + ` AND p.id = ?3`)
 
 // gateProvider checks a new holder of session s against the provider r's
 // worker chose for the session's agent and returns that provider:
@@ -1162,7 +1180,7 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	if id == "" {
 		return "", 0, fmt.Errorf("%w: worker %q, agent %s", store.ErrNoProvider, r.WorkerID, s.Agent)
 	}
-	p, err := scanProvider(o.q.QueryRow(ctx, providerQuery+` AND p.id = ?3`, r.Now, s.UserID, id))
+	p, err := scanProvider(o.q.QueryRow(ctx, providerByIDSQL, r.Now, s.UserID, id))
 	if isNotFound(err) {
 		return "", 0, fmt.Errorf("%w: provider %q is gone", store.ErrNoProvider, id)
 	}

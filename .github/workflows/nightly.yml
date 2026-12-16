@@ -46,7 +46,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: go test -race -cpu=1
-        run: go test -race -cpu=1 -count=1 ./internal/...
+        run: go test -race -gcflags='modernc.org/...=-d=checkptr=0' -cpu=1 -count=1 ./internal/...
 
   # Run each e2e race group three times in separate jobs. Groups are
   # balanced by measured race time to fit go test's 10-minute timeout.

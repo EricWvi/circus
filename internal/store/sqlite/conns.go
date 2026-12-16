@@ -112,6 +112,9 @@ type trackedConn struct {
 	driverConn
 	tracker *connTracker
 	once    sync.Once
+	// stmts are the statements the connection keeps prepared; see
+	// stmt_cache.go.
+	stmts stmtCache
 }
 
 // Close counts the connection as closed only when the driver closed it.
@@ -120,6 +123,7 @@ type trackedConn struct {
 // Close, so the files may stay open: closeDB then reports the connection
 // instead of claiming that nothing touches the files any more.
 func (c *trackedConn) Close() error {
+	c.closeStmts()
 	err := c.driverConn.Close()
 	if err == nil {
 		c.once.Do(c.tracker.release)

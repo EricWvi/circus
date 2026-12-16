@@ -98,15 +98,18 @@ func (o *ops) nameTaken(ctx context.Context, userID, key, exceptID string) error
 	return nil
 }
 
+// projectBytesSQL sums the bytes of a user's projects.
+var projectBytesSQL = fixedSQL(`SELECT
+	(SELECT COALESCE(SUM(length(CAST(name AS BLOB)) + COALESCE(length(CAST(repo_url AS BLOB)), 0)), 0) FROM projects WHERE user_id = ?1) +
+	(SELECT COALESCE(SUM(length(CAST(l.path AS BLOB))), 0) FROM project_locations l JOIN projects p ON p.id = l.project_id WHERE p.user_id = ?1)`)
+
 // checkProjectBytes returns ErrProjectBytes when the user's projects hold
 // more than store.MaxProjectBytesPerUser bytes of names, repository URLs
 // and paths. Writes call it last, inside their unit, so a refusal rolls
 // them back.
 func (o *ops) checkProjectBytes(ctx context.Context, userID string) error {
 	var n int64
-	err := o.q.QueryRow(ctx, `SELECT
-		(SELECT COALESCE(SUM(length(CAST(name AS BLOB)) + COALESCE(length(CAST(repo_url AS BLOB)), 0)), 0) FROM projects WHERE user_id = ?1) +
-		(SELECT COALESCE(SUM(length(CAST(l.path AS BLOB))), 0) FROM project_locations l JOIN projects p ON p.id = l.project_id WHERE p.user_id = ?1)`,
+	err := o.q.QueryRow(ctx, projectBytesSQL,
 		userID).Scan(&n)
 	if err != nil {
 		return mapErr(err)

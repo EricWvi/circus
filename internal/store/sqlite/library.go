@@ -7,15 +7,18 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
+// storageUsageSQL reads a user's storage use at ?1.
+var storageUsageSQL = fixedSQL(`SELECT transcript_bytes, library_bytes,
+	(SELECT COALESCE(SUM(u.declared_size), 0) FROM library_uploads u
+	WHERE u.user_id = users.id AND u.item_id IS NULL AND ` + activeLibraryUpload + `)
+		FROM users WHERE id = ?2`)
+
 func (o *ops) GetStorageUsage(ctx context.Context, userID string, now int64) (store.StorageUsage, error) {
 	var u store.StorageUsage
 	if err := store.CheckID("user id", userID); err != nil {
 		return u, err
 	}
-	err := o.q.QueryRow(ctx, `SELECT transcript_bytes, library_bytes,
-		(SELECT COALESCE(SUM(u.declared_size), 0) FROM library_uploads u
-		 WHERE u.user_id = users.id AND u.item_id IS NULL AND `+activeLibraryUpload+`)
-		FROM users WHERE id = ?2`, now, userID).Scan(&u.SessionBytes, &u.FileBytes, &u.UploadBytes)
+	err := o.q.QueryRow(ctx, storageUsageSQL, now, userID).Scan(&u.SessionBytes, &u.FileBytes, &u.UploadBytes)
 	return u, mapErr(err)
 }
 

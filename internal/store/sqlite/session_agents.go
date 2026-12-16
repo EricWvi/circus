@@ -25,14 +25,20 @@ func (o *ops) checkAgentCapacity(ctx context.Context, parentID string) error {
 	return err
 }
 
+// agentSessionSQL reads an agent session by its parent and name.
+var agentSessionSQL = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions
+	WHERE parent_session_id = ? AND name = ? AND deleting = 0`)
+
 func (o *ops) GetAgentSession(ctx context.Context, parentID, name string, now int64) (store.Session, error) {
-	return scanSession(o.q.QueryRow(ctx, `SELECT `+sessionCols+` FROM sessions
-		WHERE parent_session_id = ? AND name = ? AND deleting = 0`, now, parentID, name))
+	return scanSession(o.q.QueryRow(ctx, agentSessionSQL, now, parentID, name))
 }
 
+// projectNamedSessionSQL reads a session by its project and name.
+var projectNamedSessionSQL = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions
+	WHERE project_id = ?2 AND name = ?3`)
+
 func (o *ops) GetProjectNamedSession(ctx context.Context, project, name string, now int64) (store.Session, error) {
-	return scanSession(o.q.QueryRow(ctx, `SELECT `+sessionCols+` FROM sessions
-		WHERE project_id = ?2 AND name = ?3`, now, project, name))
+	return scanSession(o.q.QueryRow(ctx, projectNamedSessionSQL, now, project, name))
 }
 
 func (o *ops) SendAgentInput(ctx context.Context, agent store.Session, sender string, in store.Input, first bool) (store.InputSubmitted, error) {

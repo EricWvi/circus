@@ -62,13 +62,19 @@ func scanProvider(s scanner) (store.Provider, error) {
 	return p, nil
 }
 
-// queryProviders reads the user's providers matching where (appended to
-// providerQuery) with the live workers whose agent of the provider's kind
-// uses them, in one transaction.
-func (o *ops) queryProviders(ctx context.Context, now int64, userID, where string, args ...any) ([]store.Provider, error) {
+// providersSQL reads a user's providers, providerSQL one of them (?3).
+var (
+	providersSQL = fixedSQL(providerQuery + ` ORDER BY p.name_key, p.id`)
+	providerSQL  = fixedSQL(providerQuery + ` AND p.id = ?3 ORDER BY p.name_key, p.id`)
+)
+
+// queryProviders reads the user's providers that query (providersSQL or
+// providerSQL) selects with the live workers whose agent of the provider's
+// kind uses them, in one transaction.
+func (o *ops) queryProviders(ctx context.Context, now int64, userID, query string, args ...any) ([]store.Provider, error) {
 	var out []store.Provider
 	err := o.atomic(ctx, func(tx *ops) error {
-		rows, err := tx.q.QueryContext(ctx, providerQuery+where+` ORDER BY p.name_key, p.id`, append([]any{now, userID}, args...)...)
+		rows, err := tx.q.QueryContext(ctx, query, append([]any{now, userID}, args...)...)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -116,7 +122,7 @@ func (o *ops) GetProvider(ctx context.Context, userID, providerID string, now in
 	if now == 0 {
 		return store.Provider{}, invalid("GetProvider needs a time")
 	}
-	ps, err := o.queryProviders(ctx, now, userID, ` AND p.id = ?3`, providerID)
+	ps, err := o.queryProviders(ctx, now, userID, providerSQL, providerID)
 	if err != nil {
 		return store.Provider{}, err
 	}
@@ -133,7 +139,7 @@ func (o *ops) ListProviders(ctx context.Context, userID string, now int64) ([]st
 	if now == 0 {
 		return nil, invalid("ListProviders needs a time")
 	}
-	return o.queryProviders(ctx, now, userID, ``)
+	return o.queryProviders(ctx, now, userID, providersSQL)
 }
 
 func (o *ops) CountProviderLeases(ctx context.Context, providerID string, now int64) (int, error) {

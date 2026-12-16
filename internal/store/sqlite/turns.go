@@ -112,15 +112,18 @@ func (o *ops) SubmitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	return out, err
 }
 
+// openInputsSQL counts a session's open inputs, and the ordinary ones.
+var openInputsSQL = fixedSQL(`SELECT COUNT(*), COUNT(*) FILTER (WHERE kind <> 'note') FROM session_inputs
+	WHERE session_id = ? AND state <> 'persisted' AND (deferred = 0 OR (kind <> 'note' AND state = 'taken'))
+	AND note NOT IN ('agent_stopped', 'peer_message')`)
+
 // checkInputCapacity keeps the last ordinary slot available to recover a
 // model-blocked queue. While blocked, notes can still use their overflow.
 func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.Input) error {
 	// Count stopped messages again while in flight. Pending deferred
 	// companions must leave room for the input that releases them.
 	var open, ordinary int
-	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE kind <> 'note') FROM session_inputs
-		WHERE session_id = ? AND state <> 'persisted' AND (deferred = 0 OR (kind <> 'note' AND state = 'taken'))
-		AND note NOT IN ('agent_stopped', 'peer_message')`, s.ID).Scan(&open, &ordinary); err != nil {
+	if err := o.q.QueryRow(ctx, openInputsSQL, s.ID).Scan(&open, &ordinary); err != nil {
 		return mapErr(err)
 	}
 	if open < store.MaxOpenInputs-1 {
@@ -221,6 +224,30 @@ func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in 
 	return nil
 }
 
+// inputByClientMsgSQL reads an input by its session and client message id.
+var inputByClientMsgSQL = fixedSQL(`SELECT ` + inputCols + ` FROM session_inputs
+	WHERE session_id = ? AND client_msg_id = ?`)
+
+// insertInputSQL inserts a pending input.
+var insertInputSQL = fixedSQL(`INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
+	state, created_at, note, deferred, model, effort, permission_mode, fast) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`)
+
+// obsoleteKeepaliveSQL marks a session's keepalive attempt obsolete.
+var obsoleteKeepaliveSQL = fixedSQL(`UPDATE sessions SET keepalive_attempt_obsolete = 1
+	WHERE session_id = ? AND keepalive_attempt_id <> ''`)
+
+// inputActivitySQL records a user input's activity and selections on its session.
+var inputActivitySQL = fixedSQL(`UPDATE sessions SET last_activity_at = max(last_activity_at, ?),
+	model = coalesce(?, model), effort = coalesce(?, effort),
+	permission_mode = coalesce(?, permission_mode),
+	fast = coalesce(?, fast) WHERE session_id = ?`)
+
+// setTitleSQL sets an untitled session's title.
+var setTitleSQL = fixedSQL(`UPDATE sessions SET title = ? WHERE session_id = ? AND title = ''`)
+
+// inputByIDSQL reads an input by id.
+var inputByIDSQL = fixedSQL(`SELECT ` + inputCols + ` FROM session_inputs WHERE input_id = ?`)
+
 // submitInput is SubmitInput inside a unit; in is already checked.
 func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmitted, error) {
 	var out store.InputSubmitted
@@ -243,8 +270,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 			return out, invalid("invalid input permission mode or fast selection")
 		}
 	}
-	old, err := scanInput(o.q.QueryRow(ctx, `SELECT `+inputCols+` FROM session_inputs
-		WHERE session_id = ? AND client_msg_id = ?`, in.SessionID, in.ClientMsgID))
+	old, err := scanInput(o.q.QueryRow(ctx, inputByClientMsgSQL, in.SessionID, in.ClientMsgID))
 	switch {
 	case err == nil:
 		// A persisted input no longer has its text to compare. After the
@@ -287,15 +313,13 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 				return out, err
 			}
 		}
-		if _, err := o.exec(ctx, `INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
-			state, created_at, note, deferred, model, effort, permission_mode, fast) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`, in.InputID, in.SessionID, in.ClientMsgID,
+		if _, err := o.exec(ctx, insertInputSQL, in.InputID, in.SessionID, in.ClientMsgID,
 			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort, in.PermissionMode, in.Fast); err != nil {
 			return out, err
 		}
 		out.Created = true
 		if inputStartsTurn(in, s) {
-			if _, err := o.exec(ctx, `UPDATE sessions SET keepalive_attempt_obsolete = 1
-                WHERE session_id = ? AND keepalive_attempt_id <> ''`, in.SessionID); err != nil {
+			if _, err := o.exec(ctx, obsoleteKeepaliveSQL, in.SessionID); err != nil {
 				return out, err
 			}
 		}
@@ -306,22 +330,19 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 				canonical := store.CanonicalCodexPermissionMode(*mode)
 				mode = &canonical
 			}
-			if _, err := o.exec(ctx, `UPDATE sessions SET last_activity_at = max(last_activity_at, ?),
-				model = coalesce(?, model), effort = coalesce(?, effort),
-				permission_mode = coalesce(?, permission_mode),
-				fast = coalesce(?, fast) WHERE session_id = ?`,
+			if _, err := o.exec(ctx, inputActivitySQL,
 				in.CreatedAt, in.Model, in.Effort, mode, in.Fast, in.SessionID); err != nil {
 				return out, err
 			}
 		}
 		if in.Kind == store.InputUser && s.Title == "" {
 			if title := store.DeriveSessionTitle(in.Text); title != "" {
-				if _, err := o.exec(ctx, `UPDATE sessions SET title = ? WHERE session_id = ? AND title = ''`, title, in.SessionID); err != nil {
+				if _, err := o.exec(ctx, setTitleSQL, title, in.SessionID); err != nil {
 					return out, err
 				}
 			}
 		}
-		if out.Input, err = scanInput(o.q.QueryRow(ctx, `SELECT `+inputCols+` FROM session_inputs WHERE input_id = ?`, in.InputID)); err != nil {
+		if out.Input, err = scanInput(o.q.QueryRow(ctx, inputByIDSQL, in.InputID)); err != nil {
 			return out, err
 		}
 	}

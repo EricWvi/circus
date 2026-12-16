@@ -13,7 +13,7 @@ exec "$here/run.sh" "$out" \
   checkgen="task check-gen" \
   lint="task lint" \
   build="task build" \
-  race="go test -race ./..." \
+  race="go test -race -gcflags='modernc.org/...=-d=checkptr=0' ./..." \
   e2e="task e2e" \
   worker="task worker:test" \
   webcheck="task web:check" \

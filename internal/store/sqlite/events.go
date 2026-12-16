@@ -140,6 +140,10 @@ func (o *ops) AppendEvents(ctx context.Context, sessionID string, pub *store.Eve
 	return out, nil
 }
 
+// insertEventSQL inserts a session event.
+var insertEventSQL = fixedSQL(`INSERT INTO session_events (session_id, seq, at, kind, format, payload,
+	payload_bytes, truncated) VALUES (?,?,?,?,?,?,?,?)`)
+
 // storeEvents stores valid events with the session's next seqs, applying
 // the view and count caps, and returns each event's seq (0 if dropped).
 func (o *ops) storeEvents(ctx context.Context, sessionID string, events []store.EventInput, maxViewBytes int64) ([]int64, error) {
@@ -165,8 +169,7 @@ func (o *ops) storeEvents(ctx context.Context, sessionID string, events []store.
 			payload, cut = nil, true
 		}
 		lastSeq++
-		if _, err := o.exec(ctx, `INSERT INTO session_events (session_id, seq, at, kind, format, payload,
-			payload_bytes, truncated) VALUES (?,?,?,?,?,?,?,?)`, sessionID, lastSeq, e.At, e.Kind, nstr(e.Format),
+		if _, err := o.exec(ctx, insertEventSQL, sessionID, lastSeq, e.At, e.Kind, nstr(e.Format),
 			payload, len(e.Payload), b2i(cut)); err != nil {
 			return nil, err
 		}

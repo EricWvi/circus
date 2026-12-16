@@ -135,9 +135,17 @@ pairing token for the Web dialog.
 | Worker package e2e | `task worker:package`, unpacked outside the repository, then `CIRCUS_E2E_WORKER_PACKAGE=<dir>/circus-worker go test -tags e2e -run '^TestWorkerPackage$' ./tests/e2e/` | every push/PR (CI `worker-package` job) |
 | macOS | `go test -race` of the packages with macOS-specific code, the worker's tests, and `TestRealLaunchdServices` with `CIRCUS_REAL_LAUNCHD=1` | every push/PR (CI `macos` job) |
 | E2e race | `task e2e-race`; in CI five groups from `scripts/e2e-race-groups.mjs`, each run three times with `E2E_COUNT=1` | nightly |
-| Race on one CPU | `go test -race -cpu=1 -count=1 ./internal/...` | nightly |
+| Race on one CPU | `go test -race -gcflags='modernc.org/...=-d=checkptr=0' -cpu=1 -count=1 ./internal/...` | nightly |
 | Router seed sweep | `task seeds` (500 seeds) | nightly, 5 × 100-seed segments |
 | Fuzz targets | `task fuzz` (FUZZTIME, default 30s) | local, on demand |
+
+Every race run builds `modernc.org/...` with `-d=checkptr=0`. `-race`
+turns on the compiler's checkptr instrumentation, which costs the
+SQLite library (C translated to Go) about half its CPU time under the
+race detector and checks nothing of ours; our packages keep checkptr.
+`task e2e-race` sets the flag through `GOFLAGS`, so the `bin/circus` the
+e2e harness builds gets it too. Use the same flag when running race
+tests by hand.
 
 The fuzz targets today are `FuzzDecode` and `FuzzReassembly` in
 `internal/wire/`. Measurements (`CIRCUS_MEASURE=1`, e.g.
