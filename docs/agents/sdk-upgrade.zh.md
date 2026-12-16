@@ -6,7 +6,7 @@ worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（�
 
 ## 每周升级流程
 
-每周开工时，先读[上一份升级记录](sdk-upgrades/claude-agent-sdk-0.3.348.md)，再运行 `task sdk-check`。npm 上有新版本时安排一次升级即可，不必每个补丁都跟。
+每周开工时，先读最新的 [Claude 升级记录](sdk-upgrades/claude-agent-sdk-0.3.348.md)和 [Codex 升级记录](sdk-upgrades/codex-0.178.0.md)，再运行 `task sdk-check`。npm 上有新版本时安排一次升级即可，不必每个补丁都跟。
 
 ### 运行收集器
 
@@ -14,7 +14,7 @@ worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（�
 
 ```sh
 task sdk-upgrade KIND=claude VERSION=0.3.348
-task sdk-upgrade KIND=codex VERSION=0.172.0
+task sdk-upgrade KIND=codex VERSION=0.178.0
 ```
 
 这条命令（下文称收集器）会修改工作树，但只负责收集证据：不提交，不替你选择要采用的功能，也不自动接受测试变化。即使退出码为零，也要看 `.tmp/sdk-upgrade/<kind>-<version>/summary.md` 和各步日志。
@@ -47,7 +47,7 @@ npm -w worker run capture
 npm -w worker run capture -- --compare <runA> <runB>
 ```
 
-用升级前后打印的运行名称进行比较。每次采集都用独立的空主目录和本机模拟服务连续运行全部场景两次。确认两次 keepalive 提示前缀检查和归一化比对均为 PASS。Codex 的两个切换场景都应保留第一次请求的前缀。`codex-ask-switch` 从 Ask 切到 Full Access，不追加 circus 条目。`codex-full-switch` 从 Full Access 切到 Ask，只追加审批说明。`codex-ask-steer` 检查插入消息后再开一轮是否重复追加条目。`codex-main-resume` 检查恢复后的请求前缀。恢复那一行会报告 Codex 恢复线程后是否仍把 circus 条目再追加一遍。另行检查[完整请求体的差异](claude-code.zh.md#测量)。每个场景在 `worker/.tmp/prompt-capture/<run>/` 下生成脱敏请求（JSON）、归一化文本（TXT）和大小表（TSV）。大小按原始 UTF-8 字节数和 Unicode 字符数统计，文本块按纯文本计，工具、整条消息和整个 input 条目按紧凑 JSON 计。父子行的统计范围有重叠。在升级说明里记录变化的部分、大小差异和前缀检查结果。采集独立于测试套件运行。
+用升级前后打印的运行名称进行比较。每次采集都用独立的空主目录和本机模拟服务连续运行全部场景两次。确认两次 keepalive 提示前缀检查和归一化比对均为 PASS。Codex 的两个切换场景都应保留第一次请求的前缀。`codex-ask-switch` 从 Ask 切到 Full Access，不追加 circus 条目。`codex-full-switch` 从 Full Access 切到 Ask，只追加审批说明。`codex-ask-steer` 检查插入消息后再开一轮是否重复追加条目。`codex-main-resume` 检查恢复后的请求前缀；如果首轮发过的某个 circus 条目在恢复后又按同一个键发了一遍，检查就失败。另行检查[完整请求体的差异](claude-code.zh.md#测量)。每个场景在 `worker/.tmp/prompt-capture/<run>/` 下生成脱敏请求（JSON）、归一化文本（TXT）和大小表（TSV）。大小按原始 UTF-8 字节数和 Unicode 字符数统计，文本块按纯文本计，工具、整条消息和整个 input 条目按紧凑 JSON 计。父子行的统计范围有重叠。在升级说明里记录变化的部分、大小差异和前缀检查结果。采集独立于测试套件运行。
 
 ## 1. 表面快照
 
@@ -130,14 +130,20 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 
 运行[每周升级流程](#每周升级流程)中的 Codex 入口。
 
-升级前后都要[采集模型请求](#采集模型请求)，确认所有 Codex 请求中都没有 `<skills_instructions>`。
+升级前后都要[采集模型请求](#采集模型请求)，确认所有 Codex 请求中都没有 `<skills_instructions>` 或 `<subagents>`。Codex 会延迟加载一部分工具：请求里只写出它们的命名空间，不附带工具说明，模型要通过 Code Mode 的 `ALL_TOOLS` 查找。因此主会话和 agent 探针还会列出 `ALL_TOOLS`。除了这份列表，也要检查顶层 `tools` 和 `input[].tools`，并通过 `exec` 测试同步提问。
+
+`x-codex-turn-metadata` 请求头带有测试项目的 Git 快照。这份快照由 Codex 异步生成，即使两次运行其他内容完全相同，它也可能不同。比较时，采集工具会在两侧先核对快照里的提交是否与测试项目一致，再略去快照。原始请求保留快照，所以字节数统计包含它。
+
+对照目标版本 CLI 的旧配置字段列表，逐一检查 worker 启动时传入的每个 `-c` 覆盖项；遇到未知字段，app-server 会拒绝启动。然后在独立的主目录中用 `config/read` 验证实际生效的值，并在该目录的配置文件里写入冲突的值，确认启动参数优先。
 
 worker 在 `worker/package.json` 中固定 `@openai/codex` 并驱动 `codex app-server`（生成的协议类型在 `worker/src/codex/protocol/`）。除了重新生成协议和运行 Codex 测试外，还要检查 worker 在 Codex 本地线程存储中依赖什么，因为其中没有一个公共接口：
 
 - **Rollout 文件。** worker 逐行上传每个会话的 rollout
   （`CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`），并在另一个 worker 或提供方上重建它
-  （`worker/src/runner/codex-rollout.ts`）。在 Codex 源代码中检查文件名方案、`session_meta` 首行，以及 worker 使用的每个 app-server 方法（线程启动和恢复、轮次启动、steer、中断、压缩、设置更新）的仅追加写入是否不变，以及新特性是否会重写、移动或压缩 rollout（`local_thread_store_compression`，在 0.172.0 中默认关闭，将冷 rollout 变为 `.zst` 文件）。检查分页 rollout 是否仍将完成的用户条目录为 `event_msg` / `item_completed`，并带有 `UserMessage` 条目的 `client_id`。worker 使用这一确切记录在追加被确认后将输入标记为已持久化。
-- **历史投影。** 在替换 rollout 之前，worker 删除线程在 `thread_history_1.sqlite` 中的行（表 `thread_items`、`thread_realtime_items`、`thread_turns`、`thread_history_projection_state`），因为 Codex 保留指向旧文件的字节偏移。公共的 `thread/delete` 可以删除生成的子树，并拒绝已附加或引用的线程，因此不适合替换这个投影。worker 在 `_sqlx_migrations` 中检查预期版本（0.172.0 中为 9），并要求清理事务中的每个表。全新的 home 可能还没有投影数据库。在提高预期版本之前，对照新的 Codex 源代码检查 `codex-rollout.ts` 中的数据库文件名、位置、迁移和清理表。还要检查当 `thread/read` 无法解析本地元数据时使用的 `state_5.sqlite` 路径查找。运行真实二进制的 rollout 测试（`worker/test/codex-rollout.test.ts`），包括替换后按 ID 恢复和 `thread/turns/list`。
+  （`worker/src/runner/codex-rollout.ts`）。在 Codex 源代码中检查文件名方案、`session_meta` 首行，以及 worker 使用的每个 app-server 方法（线程启动和恢复、轮次启动、steer、中断、压缩、设置更新）的仅追加写入是否不变，以及新特性是否会重写、移动或压缩 rollout（`local_thread_store_compression`，在 0.178.0 中默认关闭，将冷 rollout 变为 `.zst` 文件）。检查分页 rollout 是否仍将完成的用户条目录为 `event_msg` / `item_completed`，并带有 `UserMessage` 条目的 `client_id`。worker 使用这一确切记录在追加被确认后将输入标记为已持久化。
+- **历史投影。** 在替换 rollout 之前，worker 删除线程在 `thread_history_1.sqlite` 中的行（表 `thread_items`、`thread_realtime_items`、`thread_turns`、`thread_history_projection_state`），因为 Codex 保留指向旧文件的字节偏移。公共的 `thread/delete` 可以删除生成的子树，并拒绝已附加或引用的线程，因此不适合替换这个投影。worker 在 `_sqlx_migrations` 中检查预期版本（0.178.0 中为 11），并要求清理事务中的每个表。全新的 home 可能还没有投影数据库。在提高预期版本之前，对照新的 Codex 源代码检查 `codex-rollout.ts` 中的数据库文件名、位置、迁移和清理表。还要检查当 `thread/read` 无法解析本地元数据时使用的 `state_5.sqlite` 路径查找。运行真实二进制的 rollout 测试（`worker/test/codex-rollout.test.ts`），包括替换后按 ID 恢复和 `thread/turns/list`。
+- **轮次元数据。** Codex 删除线程历史后还会发出 `TurnChange::Deleted`，其处理逻辑会从可选的轮次元数据缓存中清除该线程，缓存文件是 SQLite 主目录下的 `turn_metadata_1.sqlite`。worker 在自己清理历史之后照做：按 `turns.rollout` 删除 `turns` 中的行，再由外键级联删除对应的 `facts`。确认文件、表和级联关系都没有变化。在真实二进制的崩溃恢复测试中，确认被丢弃的轮次在替换前两类记录都存在，替换后都已删除。对投影数据库，分别测试版本低于、等于和高于预期版本的完整 schema，缺表的情况单独测试。
+- **冷存储。** 冷存储用 `internal/controlplane/coldstorage/clear_codex.go` 清除已存 rollout 中的工具输出，清理后的结果仍须能被 Codex 恢复。对照目标版本的 `RolloutItem`、`ResponseItem` 和 `TurnItem` 变体检查这个清理器，包括压缩后的历史和扩展工具结果。安装锁定的二进制后运行 `go test -count=1 -v ./internal/controlplane/coldstorage -run TestClearCodexRolloutResume`。确认测试确实运行而不是被跳过，并且按线程 ID 恢复出了清理后的条目：Codex 可能跳过格式错误的记录，却仍报告恢复成功。
 - **提供方名称。** 恢复的线程使用其 rollout 中保存的 `model_provider` 名称；每个受管理的 `CODEX_HOME` 必须定义相同的名称。
 - **问题与批准。** 主会话问题依赖开发中的 `features.default_mode_request_user_input` 标志。每次升级都重新检查该标志以及 `item/tool/requestUserInput` 请求和回复。重新检查 `thread/settings/update` 及其实验性 capability、启动、恢复和轮次启动时的权限覆盖，以及命令、文件更改、权限和 MCP elicitation 请求与回复的形状。使用假 Responses API 运行真实二进制的主会话测试，以检查问题、拒绝、重试和模式更改流程。
 - **原生 subagent。** Circus 在 app-server 启动时禁用 V1 回退、显式 V2 覆盖和模型选择的后端。检查 `features.multi_agent=false`、`features.multi_agent_v2=false` 和 `agents.enabled=false` 是否仍会移除原生协作工具。审查特性定义、工具注册和 fork RPC，寻找新的模型可访问的生成 subagent 或 fork 线程的方式。为全新的和恢复的本地与远程会话运行 Responses fixture 检查。

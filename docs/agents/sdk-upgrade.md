@@ -13,7 +13,9 @@ checks five layers.
 
 ## Weekly procedure
 
-At the start of each week's work, read the [previous upgrade record](sdk-upgrades/claude-agent-sdk-0.3.348.md)
+At the start of each week's work, read the latest upgrade records for
+[Claude](sdk-upgrades/claude-agent-sdk-0.3.348.md) and
+[Codex](sdk-upgrades/codex-0.178.0.md)
 and run `task sdk-check`. When npm has a newer release, queue one upgrade;
 there is no need to follow every patch release.
 
@@ -25,7 +27,7 @@ the exact release you are upgrading to:
 
 ```sh
 task sdk-upgrade KIND=claude VERSION=0.3.348
-task sdk-upgrade KIND=codex VERSION=0.172.0
+task sdk-upgrade KIND=codex VERSION=0.178.0
 ```
 
 The command, called the collector below, changes the working tree but only
@@ -106,9 +108,9 @@ Codex switch scenarios preserve the first request as a prefix.
 `codex-ask-switch` (Ask to Full Access) adds no circus entry.
 `codex-full-switch` (Full Access to Ask) adds only the approval entry.
 `codex-ask-steer` checks that steering and then starting another turn
-does not repeat the entries. `codex-main-resume` checks the prefix. The
-resume line reports whether Codex still appends the circus entries again
-after a resume. Inspect
+does not repeat the entries. `codex-main-resume` checks the prefix and
+fails if any circus entry from the first turn is sent again, by key,
+after the resume. Inspect
 [full-body differences](claude-code.md#measuring) separately. Under
 `worker/.tmp/prompt-capture/<run>/`, each scenario has redacted requests
 (JSON), a normalized dump (TXT) and sizes (TSV). Sizes count original UTF-8
@@ -340,8 +342,25 @@ MCP tool) instead of leaving it Claude Code only.
 
 Run the Codex entry of the [weekly procedure](#weekly-procedure).
 
-[Capture model requests](#capture-model-requests) before and after upgrading.
-Check that no Codex request contains `<skills_instructions>`.
+[Capture model requests](#capture-model-requests) before and after upgrading,
+and check that no Codex request contains `<skills_instructions>` or
+`<subagents>`. Codex defers some tools: the request names their
+namespaces without describing them, and the model looks them up through
+Code Mode's `ALL_TOOLS`. The main and agent probes therefore also list
+`ALL_TOOLS`. Check that list as well as the top-level `tools` and
+`input[].tools`, and exercise the synchronous question through `exec`.
+
+The `x-codex-turn-metadata` header carries a Git snapshot of the fixture
+project, which Codex fills in asynchronously, so it can differ between
+otherwise identical runs. On both sides of the comparison the capture
+checks the snapshot's commit against the fixture's before omitting it.
+Raw requests keep the snapshot, so byte counts include it.
+
+Check each `-c` override the worker passes at launch against the legacy
+field list of the tagged CLI; the app-server refuses to start on an
+unknown field. Then verify the effective values with `config/read` in a
+private home whose config file sets conflicting values, to confirm that
+the overrides take precedence.
 
 The worker pins `@openai/codex` in `worker/package.json` and drives
 `codex app-server` (generated protocol types in
@@ -357,7 +376,7 @@ thread store, because none of it is a public interface:
   writing for every app-server method the worker uses (thread start and
   resume, turn start, steer, interrupt, compaction, settings updates) are
   unchanged, and whether a new feature rewrites, moves or compresses
-  rollouts (`local_thread_store_compression`, off by default in 0.172.0,
+  rollouts (`local_thread_store_compression`, off by default in 0.178.0,
   turns cold rollouts into `.zst` files). Check that paginated rollouts
   still record completed user items as `event_msg` / `item_completed`
   with the `UserMessage` item's `client_id`. The worker uses this exact
@@ -369,7 +388,7 @@ thread store, because none of it is a public interface:
   into the old file. Public `thread/delete` can delete a spawned subtree
   and rejects attached or referenced threads, so it is unsuitable for
   replacing this one projection. The worker checks `_sqlx_migrations`
-  for the expected version (9 in 0.172.0) and requires every table in the
+  for the expected version (11 in 0.178.0) and requires every table in the
   cleanup transaction. A fresh home may have no projection database yet.
   Check the database filename, location, migrations and cleanup tables
   in `codex-rollout.ts` against the new Codex source before raising the
@@ -377,6 +396,25 @@ thread store, because none of it is a public interface:
   when `thread/read` cannot parse the local metadata. Run the real-binary
   rollout test (`worker/test/codex-rollout.test.ts`) including a resume
   by ID after replacement and `thread/turns/list`.
+- **Turn metadata.** After deleting a thread's history, Codex also sends
+  `TurnChange::Deleted`, whose handler clears the thread from the optional
+  turn metadata cache, `turn_metadata_1.sqlite` in the SQLite home. The worker
+  mirrors this after its own history cleanup: it deletes rows from
+  `turns` by `turns.rollout`, and a foreign-key cascade removes the
+  matching `facts`. Check that the file, table and cascade are unchanged.
+  In the real crash test, verify that both kinds of row existed for the
+  discarded turn before replacement and that neither survives. For the
+  projection database, test complete schemas below, at and above the
+  expected version, and test missing tables separately.
+- **Cold storage.** Cold storage clears tool output from stored rollouts
+  with `internal/controlplane/coldstorage/clear_codex.go`, and Codex must
+  still resume the result. Compare the cleaner with the tagged
+  `RolloutItem`, `ResponseItem` and `TurnItem` variants, including
+  compacted histories and extension results. With the pinned binary
+  installed, run `go test -count=1 -v ./internal/controlplane/coldstorage -run TestClearCodexRolloutResume`.
+  Check that the test actually ran rather than skipped, and that it
+  recovered the cleaned items by thread ID: Codex can skip malformed
+  records and still report a successful resume.
 - **Provider name.** A resumed thread uses the `model_provider` name saved
   in its rollout; every managed `CODEX_HOME` must define the same name.
 - **Questions and approvals.** Main-session questions depend on the

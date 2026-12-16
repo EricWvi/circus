@@ -96,7 +96,7 @@ func (w *worker) echoCodex(ctx context.Context, t *fakeTunnel, device, method st
 			t.in, t.unsubscribe = link.c.TunnelInbox(t.id)
 		}
 		if !t.opened {
-			o := &pb.CodexTunnelOpen{TunnelId: t.id, DeviceId: device, Version: "0.172.0",
+			o := &pb.CodexTunnelOpen{TunnelId: t.id, DeviceId: device, Version: "0.178.0",
 				Artifacts: []*pb.CodexTunnelOpen_Artifact{{
 					Platform: "linux-x64", NpmPackage: "@openai/codex-linux-x64",
 					TarballPath: "/@openai/codex-linux-x64/-/codex-linux-x64.tgz",

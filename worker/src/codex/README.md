@@ -56,7 +56,11 @@ Main sessions enable the under-development Codex feature
 `features.default_mode_request_user_input`. When the model calls the tool,
 the worker opens a Circus question card and tells the model to end its turn.
 The user's answer arrives as a user message.
-Codex 0.172.0's `request_user_input` tool requires options before it sends
+
+In Code Mode, the model discovers the synchronous tool as
+`message_user__request_user_input` through `functions.exec` and `ALL_TOOLS`.
+The app-server still sends `item/tool/requestUserInput` to the worker.
+Codex 0.178.0 requires nonempty options for each question before it sends
 the request to the worker. The Circus question bridge also accepts the
 app-server protocol's nullable options field for free-text questions.
 
@@ -114,8 +118,8 @@ a lease that lost its first append acknowledgement or its thread ID patch.
 Before resuming, the runner unloads any existing runtime and compares the
 local file with the stored transcript. The stored lines are authoritative.
 If the file differs, the runner invalidates that thread's SQLite history
-projection and atomically installs the stored lines. Comparison of an
-identical file uses no staging file. A new home uses the UTC timestamp
+projection, deletes its cached turn metadata and atomically installs the
+stored lines. Comparing an identical file uses no staging file. A new home uses the UTC timestamp
 and ID from the first line to name the rollout. An existing home keeps the
 path Codex selected. Codex rebuilds its history projection as it resumes
 by ID. If a writer stays loaded, the next lease retries preparation.

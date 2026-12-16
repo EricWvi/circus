@@ -45,8 +45,8 @@ describe("the mock's agents", () => {
     const workers = await settled(client().machines.listWorkers())
     expect(workers.map((w) => [w.name, w.agents.map((a) => [a.agent, a.state, a.installedVersion, a.wanted])])).toEqual([
       ["cloud-runner", [["claude_code", "installed", "2.1.3", true], ["codex", "not_installed", "", false]]],
-      ["devbox", [["claude_code", "installed", "2.1.3", true], ["codex", "installed", "0.172.0", true]]],
-      ["eric-mbp", [["claude_code", "installed", "2.1.3", true], ["codex", "installed", "0.172.0", true]]],
+      ["devbox", [["claude_code", "installed", "2.1.3", true], ["codex", "installed", "0.178.0", true]]],
+      ["eric-mbp", [["claude_code", "installed", "2.1.3", true], ["codex", "installed", "0.178.0", true]]],
       // Offline since before it had Codex.
       ["eric-win", [["claude_code", "installed", "2.1.3", true]]],
     ])

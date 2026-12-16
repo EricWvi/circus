@@ -16,7 +16,7 @@ import { spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
 import { CODEX_ROLLOUT } from "../src/runner/codex-rollout.js";
 import { Semaphore } from "../src/runner/ops.js";
-import { customCall, responses } from "./fixtures/codex-responses.js";
+import { catalogCall, customCall, responses } from "./fixtures/codex-responses.js";
 import { tunnelPeer } from "./fixtures/codex-tunnel-peer.js";
 import { FakeLink, reply } from "./runner/fake-link.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
@@ -195,9 +195,10 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
   const b = h.session("agent-b", "right", right);
   const first = h.manager();
   const [one, two] = await Promise.all([h.start(a, first), h.start(b, first)]);
+  const inspect = catalogCall.input + ";";
   const patch = "*** Begin Patch\n*** Add File: remote.txt\n+patched on device\n*** End Patch";
-  one.input("left-initial", command("pwd; printf 'left-shell' > shell.txt") + `text(await tools.apply_patch(${JSON.stringify(patch)}));`);
-  two.input("right-initial", command("pwd; printf 'right-shell' > shell.txt"));
+  one.input("left-initial", inspect + command("pwd; printf 'left-shell' > shell.txt") + `text(await tools.apply_patch(${JSON.stringify(patch)}));`);
+  two.input("right-initial", inspect + command("pwd; printf 'right-shell' > shell.txt"));
   const started = await Promise.all([one.report(1), two.report(1)]);
   for (const report of started) expect(report.outcome).toBe(TurnOutcome.COMPLETED);
   expect(readFileSync(join(left, "remote.txt"), "utf8")).toBe("patched on device\n");
@@ -233,12 +234,16 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
 
   const second = h.manager();
   const [three, four] = await Promise.all([h.start(b, second), h.start(a, second)]);
-  three.input("right-resumed", command("printf 'right-resume' > resumed.txt"));
-  four.input("left-resumed", command("printf 'left-resume' > resumed.txt"));
+  three.input("right-resumed", inspect + command("printf 'right-resume' > resumed.txt"));
+  four.input("left-resumed", inspect + command("printf 'left-resume' > resumed.txt"));
   const resumed = await Promise.all([three.report(2), four.report(2)]);
   for (const report of resumed) expect(report.outcome).toBe(TurnOutcome.COMPLETED);
-  for (const { tools } of h.api.requests) {
-    expect(JSON.stringify(tools ?? [])).not.toMatch(/\b(?:spawn_agent|spawn_agents_on_csv)\b/);
+  for (const request of h.api.requests) {
+    expect(JSON.stringify(request)).not.toMatch(/spawn_agent|<subagents>|<skills_instructions>/);
+  }
+  for (const id of ["left-initial", "right-initial", "left-resumed", "right-resumed"]) {
+    const result = h.api.requests.flatMap(({ input }) => input).find((item) => item.type === "custom_tool_call_output" && item.call_id === id);
+    expect(JSON.stringify(result?.output)).toContain("exec_command");
   }
   for (const session of [a, b]) {
     expect(session.ops("loadTranscript").map(({ subpath }) => subpath)).toEqual([CODEX_ROLLOUT]);

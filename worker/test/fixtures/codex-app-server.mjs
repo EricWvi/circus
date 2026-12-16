@@ -96,7 +96,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   switch (method) {
     case "initialize":
       if (fixture === "already") error(-32600, "Already initialized");
-      else result({ userAgent: `circus/${fixture === "wrong-version" ? "0.0.0" : "0.172.0"} (Fake)` });
+      else result({ userAgent: `circus/${fixture === "wrong-version" ? "0.0.0" : "0.178.0"} (Fake)` });
       break;
     case "initialized":
       initialized = true;

@@ -241,7 +241,7 @@ describe("the efforts of a kind and model", () => {
 })
 
 describe("a new session's models", () => {
-  const codexAgent = (providerId: string) => agent({ agent: "codex", installedVersion: "0.172.0", targetVersion: "0.172.0", providerId })
+  const codexAgent = (providerId: string) => agent({ agent: "codex", installedVersion: "0.178.0", targetVersion: "0.178.0", providerId })
   const workers = [
     worker("a", "anthropic", { localDevices: ["mbp"] }),
     { ...worker("devbox", "proxy"), agents: [agent({ providerId: "proxy" }), codexAgent("chatgpt")] },

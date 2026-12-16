@@ -2,8 +2,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { guardedReminder, notifications } from "../test/notifications.ts";
 
-type Block = { type: string; text?: string; name?: string };
-type Item = { role: string; type?: string; content?: string | Block[]; tools?: Block[] };
+type Block = { type: string; text?: string; name?: string; tools?: Block[] };
+type Item = { role: string; type?: string; call_id?: string; output?: unknown; content?: string | Block[]; tools?: Block[] };
 type Request = {
   method: string; path: string; headers: Record<string, string>;
   body: { system?: Block[]; messages?: Item[]; tools?: Block[]; input?: Item[]; instructions?: string };
@@ -35,7 +35,7 @@ export function subagentPrompt(body: unknown): string | undefined {
   return typeof content === "string" ? content : content?.findLast((b) => b.type === "text")?.text;
 }
 
-export function readCapture(path: string): { root: string; requests: Request[] } {
+export function readCapture(path: string): { root: string; projectHead?: string; requests: Request[] } {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
@@ -128,10 +128,27 @@ export function render(dir: string) {
       const identical = prefix(fork, true) === prefix(main, true);
       console.log(`Keepalive request body including metadata: ${identical ? "PASS" : "FAIL"}`);
     }
+    if (name.startsWith("codex-") && /<skills_instructions>|<subagents>|spawn_agent/.test(JSON.stringify(requests))) {
+      throw new Error(name + " exposed native skills or subagents");
+    }
     if (name === "codex-agent" || name === "codex-main") {
-      const tools = JSON.stringify(requests[0].body.input?.flatMap((item) => item.tools ?? []));
-      for (const tool of ["request_user_input", "request_user_input_async", "send_message_to_user_async"]) {
-        if (tools.includes(`"name":"${tool}"`) !== (name === "codex-main" || tool === "send_message_to_user_async")) {
+      labels = ["first", "catalog"];
+      const result = requests[1].body.input?.find((item) => item.type === "custom_tool_call_output" && item.call_id === "catalog");
+      const catalog = (result?.output as Block[] | undefined)?.find((block) => block.text?.startsWith("catalog:"));
+      const deferred = catalog?.text?.slice("catalog:".length).split(",") ?? [];
+      if (!deferred.includes("exec_command")) throw new Error(name + " missing Code Mode catalog");
+      const { tools, input } = requests[0].body;
+      const direct = [...(tools ?? []), ...(input ?? []).flatMap((item) => item.tools ?? [])]
+        .flatMap((tool) => tool.tools ?? [tool]).map((tool) => tool.name);
+      const main = name === "codex-main";
+      const expected = [
+        ["request_user_input", false, main ? ["message_user__request_user_input"] : []],
+        ["request_user_input_async", main, []],
+        ["send_message_to_user_async", true, []],
+      ] as const;
+      for (const [tool, visible, nested] of expected) {
+        const matches = deferred.filter((key) => key === tool || key.endsWith("__" + tool));
+        if (direct.includes(tool) !== visible || JSON.stringify(matches) !== JSON.stringify(nested)) {
           throw new Error(name + " unexpected tool catalog for " + tool);
         }
       }
@@ -168,8 +185,12 @@ export function render(dir: string) {
             added.includes("In Ask for approval or Auto-review mode") !== ask) throw new Error("Unexpected switch entries: " + keys);
         console.log("Codex switch appends only new entries: PASS");
       } else if (name.endsWith("-resume")) {
-        // Known: a resumed thread starts with an empty additionalContext store.
-        console.log(`Codex resume appends the circus entries again: ${added.includes("<circus_001>") ? "yes" : "no"}`);
+        const keys = JSON.stringify(first).match(/<circus_[\w-]+>/g) ?? [];
+        if (!keys.length) throw new Error(name + " missing initial circus entries");
+        for (const key of keys) {
+          if (added.includes(key)) throw new Error(name + " repeated " + key);
+        }
+        console.log("Codex resume preserves every circus entry without duplication: PASS");
       }
     }
     for (const [i, request] of requests.entries()) {
@@ -206,7 +227,18 @@ export function render(dir: string) {
   }
 }
 
-function sections(dir: string) {
+// Git HEAD and status arrive asynchronously. Compare both versions here because
+// a saved baseline renders its own dumps. Never strip a different checkout.
+function normalizeTurnMetadata(text: string, head: string): string {
+  return text.replace(/^ *"x-codex-turn-metadata": ".*",?$/gm, (line) =>
+    line.replace(/,\\"workspaces\\":\{\\"<ROOT>\/project\\":\{\\"latest_git_commit_hash\\":\\"([0-9a-f]+)\\"(?:,\\"has_changes\\":true)?\}\}/g,
+      (_, hash) => {
+        if (hash !== head) throw new Error("Unexpected Codex fixture Git HEAD " + hash + ", expected " + head);
+        return "";
+      }));
+}
+
+function sections(dir: string, peer: string) {
   const result = new Map<string, { text: string; bytes: number; chars: number }>();
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".txt")).sort()) {
     const name = file.slice(0, -4);
@@ -219,6 +251,11 @@ function sections(dir: string) {
       const key = root.replace(/[^a-zA-Z0-9]/g, "-").replace(/-tmp-project-[a-zA-Z0-9]{6}$/, "-tmp-project-<ID>");
       dump = dump.replaceAll(key, "<PROJECT_KEY>");
     }
+    // Older captures lack projectHead. The same deterministic project is
+    // created on each side, so the new probe can verify the old snapshot too.
+    const other = join(peer, name + ".json");
+    const head = name.startsWith("codex-") && existsSync(raw) ?
+      readCapture(raw).projectHead ?? (existsSync(other) ? readCapture(other).projectHead : undefined) : undefined;
     const rows = readFileSync(join(dir, name + ".tsv"), "utf8").trimEnd().split("\n").slice(1);
     const chunks = dump.split(separator);
     if (rows.length !== chunks.length) throw new Error("Invalid section count in " + file);
@@ -229,7 +266,8 @@ function sections(dir: string) {
       }
       let key = name + " " + label;
       if (result.has(key)) key += " #" + i;
-      result.set(key, { text, bytes: Number(bytes), chars: Number(chars) });
+      const content = head && / (HTTP|fields)$/.test(label) ? normalizeTurnMetadata(text, head) : text;
+      result.set(key, { text: content, bytes: Number(bytes), chars: Number(chars) });
     }
   }
   if (!result.size) throw new Error("No normalized dumps in " + dir);
@@ -237,8 +275,8 @@ function sections(dir: string) {
 }
 
 export function compare(left: string, right: string) {
-  const a = sections(left);
-  const b = sections(right);
+  const a = sections(left, right);
+  const b = sections(right, left);
   let changed = 0;
   const shared = [...a.keys()].filter((key) => b.has(key));
   const reordered = [...b.keys()].filter((key) => a.has(key));

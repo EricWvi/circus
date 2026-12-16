@@ -39,7 +39,7 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
   writeFileSync(trace, "");
   let installed = options.installed ?? true;
   const spawned: Parameters<typeof spawnGuardedStdio>[0][] = [];
-  const detectVersion = vi.fn(async () => "0.172.0");
+  const detectVersion = vi.fn(async () => "0.178.0");
   const processes = new CodexProcesses({
     clientVersion: "test", executable: () => installed ? "/fixture/codex" : undefined,
     deadlineMs: options.deadlineMs, idleMs: options.idleMs, detectVersion,
@@ -158,8 +158,8 @@ it("logs remote app-servers in from the provider credentials and reports their u
 
 it("selects version-matched native artifacts, reusing Linux binaries on musl", () => {
   expect(codex("linux-x64")).toMatchObject({
-    binary: "vendor/x86_64-unknown-linux-musl/bin/codex", version: "0.172.0",
-    artifact: { path: "/@openai/codex/-/codex-0.172.0-linux-x64.tgz", integrity: expect.stringMatching(/^sha512-/) },
+    binary: "vendor/x86_64-unknown-linux-musl/bin/codex", version: "0.178.0",
+    artifact: { path: "/@openai/codex/-/codex-0.178.0-linux-x64.tgz", integrity: expect.stringMatching(/^sha512-/) },
   });
   expect(codex("linux-x64-musl")).toEqual(codex("linux-x64"));
   expect(codex("darwin-arm64").binary).toBe("vendor/aarch64-apple-darwin/bin/codex");
@@ -242,7 +242,7 @@ it("adds a remote environment only after API-key login completes and Codex has r
       createInterface({ input: child.stdin }).on("line", (line) => {
         const { id, method } = JSON.parse(line);
         received.push(method);
-        if (method === "initialize") send({ id, result: { userAgent: "circus/0.172.0 (Fake)" } });
+        if (method === "initialize") send({ id, result: { userAgent: "circus/0.178.0 (Fake)" } });
         if (method === "environment/add") send({ id, result: {} });
         if (method === "account/login/start") {
           // The pinned app-server answers before the reload that republishes its revoked network policy.

@@ -294,7 +294,7 @@ export const MOCK_AGENT_VERSION = "2.1.3"
 export const MOCK_OLD_AGENT_VERSION = "2.1.1"
 
 /** The Codex version the demo workers' builds run. */
-export const MOCK_CODEX_VERSION = "0.172.0"
+export const MOCK_CODEX_VERSION = "0.178.0"
 
 /** The size of the demo Claude Code download, for install progress. */
 export const MOCK_AGENT_BYTES = 74_500_000

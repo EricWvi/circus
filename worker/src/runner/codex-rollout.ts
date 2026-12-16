@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { glob, mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { createZstdDecompress } from "node:zlib";
@@ -275,10 +275,25 @@ export async function restoreRollout(home: string, threadId: string, localPath: 
 
 /** Invalidate only the replaced thread's SQLite byte offsets and derived rows. */
 export async function resetRolloutProjection(sqliteHome: string, id: string, signal: AbortSignal): Promise<void> {
-  const path = join(sqliteHome, "thread_history_1.sqlite");
+  await resetDatabase(join(sqliteHome, "thread_history_1.sqlite"), signal, (db) => {
+    const schema = db.prepare("SELECT max(version) AS version, min(success) AS applied FROM _sqlx_migrations").get();
+    if (schema?.version !== 11 || schema.applied !== 1) {
+      throw new Error(`expected migration 11, found ${schema?.version ?? "none"}`);
+    }
+    for (const table of ["thread_items", "thread_realtime_items", "thread_turns", "thread_history_projection_state"]) {
+      db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(id);
+    }
+  });
+  // Mirror TurnChange::Deleted. The foreign key cascades from turns to facts.
+  await resetDatabase(join(sqliteHome, "turn_metadata_1.sqlite"), signal, (db) => {
+    db.prepare("DELETE FROM turns WHERE rollout = ?").run(id);
+  });
+}
+
+async function resetDatabase(path: string, signal: AbortSignal, clear: (db: import("node:sqlite").DatabaseSync) => void) {
   if (!await exists(path)) return;
   const { DatabaseSync } = await import("node:sqlite");
-  using db = new DatabaseSync(path);
+  using db = new DatabaseSync(path, { enableForeignKeyConstraints: true });
   const deadline = performance.now() + 5_000;
   for (;;) {
     signal.throwIfAborted();
@@ -292,16 +307,10 @@ export async function resetRolloutProjection(sqliteHome: string, id: string, sig
     }
   }
   try {
-    const schema = db.prepare("SELECT max(version) AS version, min(success) AS applied FROM _sqlx_migrations").get();
-    if (schema?.version !== 9 || schema.applied !== 1) {
-      throw new Error(`expected migration 9, found ${schema?.version ?? "none"}`);
-    }
-    for (const table of ["thread_items", "thread_realtime_items", "thread_turns", "thread_history_projection_state"]) {
-      db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(id);
-    }
+    clear(db);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
-    throw new Error(`Cannot rebuild the Codex rollout: unsupported thread_history_1.sqlite schema (${String(error)}).`, { cause: error });
+    throw new Error(`Cannot rebuild the Codex rollout: unsupported ${basename(path)} schema (${String(error)}).`, { cause: error });
   }
 }

@@ -13,6 +13,10 @@ export const customCall = (callId: string, input: string) => ({
   type: "custom_tool_call", call_id: callId, name: "exec", input,
 });
 
+// Code Mode exposes deferred tools to the model through ALL_TOOLS.
+export const catalogCall = customCall("catalog",
+  'text("catalog:" + ALL_TOOLS.map(({name}) => name).sort().join(","))');
+
 export async function responses(responder: (payload: Request) => object | object[] | undefined) {
   const requests: Request[] = [];
   const server = createServer(async (req, res) => {

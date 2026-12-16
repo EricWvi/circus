@@ -19,7 +19,7 @@ var (
 	emptyToolDefinitions  = json.RawMessage(`[]`)
 )
 
-// Codex 0.172.0 reads response items, item_completed events and compaction
+// Codex reads response items, item_completed events and compaction
 // history back from the rollout. Keep each record's tags, IDs and typed
 // fields intact so it can still resume with the shortened history.
 func clearCodexRollout(raw []byte) ([]byte, bool) {

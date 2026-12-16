@@ -4,7 +4,7 @@
 
 这里记录我们对 Codex 的了解中，circus 持续支持它需要用到的部分。只收会影响三件事的事实：worker 怎样启动 `codex app-server`、什么内容进入模型的上下文、提示缓存能不能命中。一般性的 Codex 文档不放在这里。Claude Code 的对应笔记是 [claude-code.zh.md](claude-code.zh.md)，升级步骤见 [sdk-upgrade.zh.md](sdk-upgrade.zh.md)。
 
-除非另有说明，下面的事实都是 2026-12-12 测得的：Codex 0.172.0（worker 锁定的二进制），由 worker 真实的 `CodexSessionRunner` 和 `CodexProcesses` 启动，对着一个记录每个请求的假 Responses API。
+下文的请求结构和缓存行为都是用 worker 锁定的 [Codex 0.178.0](sdk-upgrades/codex-0.178.0.md) 采集的：由 worker 真实的 `CodexSessionRunner` 和 `CodexProcesses` 启动 Codex，对接一个记录每个请求的模拟 Responses API。较早的大小估计来自 2026-12-12 对 0.172.0 的测量。
 
 ## 原则
 
@@ -12,16 +12,16 @@
 
 ## 请求结构
 
-一个回合的第一个请求是一次流式的 `POST /v1/responses`，用的是 "lite" 形态（请求头 `x-openai-internal-codex-responses-lite: true`）：`instructions` 为空，`tools` 字段不用。所有内容按顺序放在 `input` 数组里：
+在 0.178.0 的采集中，线程的第一轮以一次流式 `POST /v1/responses` 请求开始，请求头带 `x-openai-internal-codex-responses-lite: true`。请求体没有顶层的 `instructions` 和 `tools`，模型看到的全部内容都按以下顺序放在 `input` 数组里：
 
-1. **developer，`additional_tools`**：命名空间 `functions` 有 `exec`、`wait`、`request_user_input`、`request_user_input_async`、`send_message_to_user_async`；命名空间 `clock` 有 `sleep`。约 4.9k token，几乎都是 `exec`。agent 没有两个提问工具。
-2. **developer**：基础指令（"You are Codex, an agent based on GPT-6…"），约 5.1k token。
-3. **developer**：`<permissions instructions>`（随 circus 的权限档变化）、`<collaboration_mode>`，以及 `<tools>Deferred tool namespaces: - mcp__circus</tools>`。
-4. **user**：项目指令（`# AGENTS.md instructions for <cwd>`）和 `<environment_context>`（cwd、shell、日期、时区、权限）。
-5. **developer**：circus 的每个上下文条目各占一条消息，用以条目 key 命名的标签包住（`<circus_001>`、…、`<circus_memory_001>`），见"circus 追加的内容"。
-6. **user**：本回合的输入。
+1. **developer 消息：工具。** `additional_tools` 条目包含 `functions.exec`、`functions.wait`、`functions.send_message_to_user_async` 和 `clock.sleep`。主会话还多一个 `functions.request_user_input_async`。
+2. **developer 消息：基础指令**，由 Codex 提供。
+3. **developer 消息：权限和延迟加载的工具。** `<permissions instructions>` 块随当前权限模式变化。`<tools>` 块列出延迟加载的工具命名空间（其中的工具不会预先描述）：`mcp__circus`，主会话还有 `message_user`。
+4. **developer 消息：circus 上下文。** 每个 circus 条目单独一条消息，用以条目键命名的标签包住，例如 `<circus_001>` 或 `<circus_memory_001>`。见 [circus 追加的内容](#circus-追加的内容)。
+5. **user 消息：项目上下文。** 项目指令（标题为 `# AGENTS.md instructions for <cwd>`）和 `<environment_context>`（工作目录、shell、日期、时区和权限）放在同一条消息里。
+6. **user 消息：输入。** 用户消息放在最后。
 
-`exec` 是代码模式工具：模型写 JavaScript，在 V8 隔离环境里运行，通过全局 `tools` 对象调用嵌套工具（`apply_patch`、`exec_command`、`write_stdin`、`view_image`、MCP 资源工具、`clock__curr_time`）。circus MCP 服务是一个延迟加载的命名空间，工具以 `tools.mcp__circus__agent_create(...)` 的形式调用，所以 circus 提示词里的 `mcp__circus__…` 名字和模型看到的一致。
+`functions.exec` 是 Codex 的 Code Mode 工具：模型编写 JavaScript，在 V8 隔离环境中运行。在其中，模型通过 `ALL_TOOLS` 查到可用的嵌套工具（包括延迟加载的工具），再通过 `tools` 调用。主会话用 `tools.message_user__request_user_input(...)` 同步提问。agent 没有任何提问工具，同步和异步的都没有。circus 的 MCP 工具也这样调用，例如 `tools.mcp__circus__agent_create(...)`，所以 circus 提示词里的名字和模型实际调用的一致。
 
 其他字段：`model`、`reasoning.effort`（circus 不设 effort 时由 Codex 自己选默认值，抓包里是 `low`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
 
@@ -29,11 +29,11 @@ worker 将[运行时通知](../features/notifications.zh.md)放在用户消息�
 
 ## 提示缓存
 
-`prompt_cache_key` 等于 thread id，缓存按 thread 分区；所以一个 thread 换账号后仍能命中缓存（D142）。circus 的条目在环境上下文之后、本回合输入之前，改动它们只会让从这里往后的部分失效。
+`prompt_cache_key` 等于线程 ID，所以缓存按线程分区，线程切换账号后仍沿用同一个键。首轮的 circus 条目排在项目指令和环境上下文之前，因此改动某个条目也会影响后面这部分上下文的缓存复用。
 
 Codex 按键记住已发送的条目。两个切换场景的抓包都显示，第二次请求的开头逐字节保留了第一次请求。主会话从 Full Access 切到 Ask 时，除了原生权限更新，还会追加一条 circus 审批说明（这次抓包中是 `circus_004`）。从 Ask 切回 Full Access 时，只追加原生权限更新。旧的审批说明仍在历史里，所以开头就写明适用的两个模式。
 
-已发送条目的记录只在 app-server 的内存里。线程由新的 app-server 恢复时（会话空闲一小时释放租约、worker 重启、租约换到另一台 worker、切换提供方），记录是空的，第一回合会在已有历史之后把全部 circus 条目再追加一遍，主会话约 6.8 KB。缓存前缀不受影响。抓包场景 `codex-main-resume` 可以看到这一点。
+新的 app-server 恢复线程时，0.172.0 会在恢复后的第一轮把全部 circus 条目再追加一遍。在 0.178.0 的 `codex-main-resume` 采集中，原有前缀保持不变；条目没有变化时，只追加上一轮的回答和新的用户消息。
 
 ## circus 追加的内容
 

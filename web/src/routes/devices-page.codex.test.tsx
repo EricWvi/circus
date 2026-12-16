@@ -202,7 +202,7 @@ describe("a Codex provider's row", () => {
 
     // devbox's line: its Codex version and what it offers.
     const toggle = pro.getByRole("button", { name: "Show the models devbox offers with ChatGPT Pro" })
-    expect(toggle.textContent).toContain("0.172.0")
+    expect(toggle.textContent).toContain("0.178.0")
     expect(toggle.textContent).toContain("8 models: GPT-6.2 Sol, GPT-6.2 Astra")
     expect(toggle.getAttribute("aria-expanded")).toBe("false")
     fireEvent.click(toggle)

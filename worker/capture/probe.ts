@@ -16,6 +16,7 @@ import {
 import { ProjectContextResult_MemoryIndex_Outcome as Outcome } from "@circus/proto/circus/v1/device_pb";
 import { AgentInfoSchema, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import { test } from "vitest";
+import { catalogCall } from "../test/fixtures/codex-responses.js";
 import { notifications } from "../test/notifications.js";
 import { subagentPrompt } from "./output.ts";
 import { CodexProcesses } from "../src/codex/processes.js";
@@ -137,11 +138,11 @@ function answer(rec: Rec, res: import("node:http").ServerResponse, tools: Block[
   res.end();
 }
 
-/** Optionally ask a question before replying OK. */
-function responsesHandler(rec: Rec, res: import("node:http").ServerResponse, ask = false) {
+/** Optionally inspect the catalog or ask a question before replying OK. */
+function responsesHandler(rec: Rec, res: import("node:http").ServerResponse, action?: "ask" | "catalog") {
   if (rec.method !== "POST" || !rec.path.startsWith("/v1/responses")) return res.writeHead(404).end();
   const id = `resp_${Date.now()}`;
-  const item = ask ? {
+  const item = action === "catalog" ? catalogCall : action === "ask" ? {
     type: "function_call", name: "request_user_input_async", call_id: "call_color",
     arguments: JSON.stringify({ questions: [{ title: "Color?", options: ["Blue", "Green"] }] }),
   } : { type: "message", role: "assistant", id: `msg_${id}`, phase: "final_answer", content: [{ type: "output_text", text: "OK" }] };
@@ -291,6 +292,7 @@ for (const name of scenarios) {
     const claudeResume = clear || boundaries || fresh || help || !isCodex && name.endsWith("-resume");
     const midnight = name === "claude-date-midnight";
     const steer = name === "codex-ask-steer";
+    const catalog = name === "codex-main" || name === "codex-agent";
     const asyncQuestion = name === "codex-async";
     const handler = isCodex ? responsesHandler : anthropicHandler(subagent, auto);
     // Hold the first summary request until the SDK takes the queued input.
@@ -303,8 +305,8 @@ for (const name of scenarios) {
         releaseFirst = () => responsesHandler(rec, res);
         return;
       }
-      if (asyncQuestion && rec.path.startsWith("/v1/responses") && ++messageCount === 1) {
-        return responsesHandler(rec, res, true);
+      if ((asyncQuestion || catalog) && rec.path.startsWith("/v1/responses") && ++messageCount === 1) {
+        return responsesHandler(rec, res, catalog ? "catalog" : "ask");
       }
       if (boundaries && rec.path.split("?")[0] === "/v1/messages" && ++messageCount === 2) {
         releaseSummary = () => handler(rec, res);
@@ -517,7 +519,7 @@ for (const name of scenarios) {
       await turn(`<send_user_message_question_reply>\n${answer}\n</send_user_message_question_reply>`, 2, undefined, InputKind.ANSWER);
     }
     // A worker restart: a new app-server resumes the thread for the second
-    // turn. Its additionalContext store starts empty.
+    // turn. Check whether Codex restores the additionalContext keys.
     const resumed = name === "codex-main-resume";
     if (resumed) {
       const threadId = fake.ops("patchState").findLast((patch) => patch.codexThreadId)?.codexThreadId;
@@ -611,7 +613,7 @@ for (const name of scenarios) {
     const requests = api.records.filter((r) => r.path.split("?")[0] === (isCodex ? "/v1/responses" : "/v1/messages"));
     for (const finish of pendingAgents) finish();
     const expected = asyncQuestion || steer ? 3 : clear ? 5 : auto ? 4 : help ? 1 : boundaries ? 6 :
-      subagent ? 2 + subagents.length : keepalive ? 3 : notify || switched || resumed || claudeResume || midnight ? 2 : 1;
+      subagent ? 2 + subagents.length : keepalive ? 3 : catalog || notify || switched || resumed || claudeResume || midnight ? 2 : 1;
     // Subagents, and nonessential requests such as a title when that traffic is on, add requests.
     const extra = subagent || !env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
     if (extra ? requests.length < expected : requests.length !== expected) {
@@ -724,7 +726,8 @@ for (const name of scenarios) {
       if (snapshots[0] !== snapshots[1]) throw new Error("Device snapshot changed on resume");
     }
     const transcript = auto || claudeResume || midnight ? fake.entries() : undefined;
-    writeFileSync(join(process.env.CAPTURE_OUT!, name + ".json"), JSON.stringify({ root, requests, transcript, zones }, null, 2));
+    const projectHead = isCodex ? execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.cwd, encoding: "utf8" }).trim() : undefined;
+    writeFileSync(join(process.env.CAPTURE_OUT!, name + ".json"), JSON.stringify({ root, projectHead, requests, transcript, zones }, null, 2));
   // One hour of offsets, startup margin and two input turn budgets.
   }, waits ? 60 * 60_000 + 3 * 180_000 + 10_000 : undefined);
 }

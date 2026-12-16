@@ -24,6 +24,7 @@ import type { ErrorNotification } from "../codex/protocol/v2/ErrorNotification.j
 import type { FileUpdateChange } from "../codex/protocol/v2/FileUpdateChange.js";
 import type { ItemCompletedNotification } from "../codex/protocol/v2/ItemCompletedNotification.js";
 import type { ThreadItem } from "../codex/protocol/v2/ThreadItem.js";
+import type { ThreadListItem } from "../codex/protocol/v2/ThreadListItem.js";
 import type { ThreadStartParams } from "../codex/protocol/v2/ThreadStartParams.js";
 import type { ThreadTurnsListResponse } from "../codex/protocol/v2/ThreadTurnsListResponse.js";
 import type { ThreadTokenUsageUpdatedNotification } from "../codex/protocol/v2/ThreadTokenUsageUpdatedNotification.js";
@@ -158,7 +159,7 @@ function deliveryId(inputs: Input[]): string {
   return inputs.length === 1 ? inputs[0].inputId : GROUP_ID_PREFIX + JSON.stringify(inputs.map(({ inputId }) => inputId));
 }
 
-function recordedInputIds(item: ThreadItem): string[] {
+function recordedInputIds(item: ThreadListItem): string[] {
   if (item.type !== "userMessage") return [];
   const id = item.clientId ?? item.id;
   if (!id.startsWith(GROUP_ID_PREFIX)) return [id];

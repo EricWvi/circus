@@ -9,10 +9,11 @@ holds belong here; general Codex documentation does not. The Claude Code
 counterpart is [claude-code.md](claude-code.md); upgrade steps are in
 [sdk-upgrade.md](sdk-upgrade.md).
 
-Unless stated otherwise, the facts below were measured on 2026-12-12 with
-Codex 0.172.0 (the binary the worker pins), launched by the worker's real
-`CodexSessionRunner` and `CodexProcesses` against a fake Responses API that
-recorded each request.
+The request shape and caching behaviour below were captured with
+[Codex 0.178.0](sdk-upgrades/codex-0.178.0.md), the version the worker
+pins. The capture launched the worker's real `CodexSessionRunner` and
+`CodexProcesses` against a fake Responses API that recorded each request.
+Earlier size estimates were measured on 2026-12-12 with 0.172.0.
 
 ## Principle
 
@@ -25,31 +26,38 @@ through the daemon.
 
 ## Request shape
 
-The first request of a turn is one streaming `POST /v1/responses` in the
-"lite" form (header `x-openai-internal-codex-responses-lite: true`): `instructions` is empty and the
-`tools` field is unused. Everything is an ordered `input` array:
+In the 0.178.0 capture, the first turn of a thread starts with a streaming
+`POST /v1/responses` request carrying the header
+`x-openai-internal-codex-responses-lite: true`. The body has no top-level
+`instructions` or `tools`. Everything the model sees is in the `input`
+array, in this order:
 
-1. **developer, `additional_tools`**: namespace `functions` with `exec`,
-   `wait`, `request_user_input`, `request_user_input_async` and
-   `send_message_to_user_async`; namespace `clock` with `sleep`. About 4.9k
-   tokens, almost all of it `exec`. Agents omit both question tools.
-2. **developer**: the base instructions ("You are Codex, an agent based on
-   GPT-6…"), about 5.1k tokens.
-3. **developer**: `<permissions instructions>` (follows circus's permission mode),
-   `<collaboration_mode>`, and `<tools>Deferred tool namespaces: -
-   mcp__circus</tools>`.
-4. **user**: the project instructions (`# AGENTS.md instructions for <cwd>`)
-   and `<environment_context>` (cwd, shell, date, time zone, permissions).
-5. **developer**, one message per circus context entry, each wrapped in a tag
-   named after its key (`<circus_001>`, …, `<circus_memory_001>`). See "What
-   circus adds".
-6. **user**: the turn's input.
+1. **Developer message: tools.** The `additional_tools` item contains
+   `functions.exec`, `functions.wait`, `functions.send_message_to_user_async`
+   and `clock.sleep`. Main sessions also get
+   `functions.request_user_input_async`.
+2. **Developer message: base instructions**, supplied by Codex.
+3. **Developer message: permissions and deferred tools.** The
+   `<permissions instructions>` block follows the current permission mode.
+   The `<tools>` block names the deferred tool namespaces, whose tools are
+   not described up front: `mcp__circus` and, in main sessions,
+   `message_user`.
+4. **Developer messages: circus context.** Each circus entry is a separate
+   message wrapped in a tag named after its key, such as `<circus_001>` or
+   `<circus_memory_001>`. See [What circus adds](#what-circus-adds).
+5. **User message: project context.** The project instructions, under the
+   heading `# AGENTS.md instructions for <cwd>`, share one message with
+   `<environment_context>` (cwd, shell, date, time zone and permissions).
+6. **User message: input.** The user's message comes last.
 
-`exec` is a code-mode tool: the model writes JavaScript that runs in a V8
-isolate and calls nested tools through a global `tools` object (`apply_patch`,
-`exec_command`, `write_stdin`, `view_image`, the MCP resource tools, `clock__curr_time`). The circus MCP server is a deferred namespace, and
-its tools are called as `tools.mcp__circus__agent_create(...)`, so the
-`mcp__circus__…` names in circus's prompts match what the model sees.
+`functions.exec` is Codex's Code Mode tool: the model writes JavaScript
+that runs in a V8 isolate. Inside it, the model looks up the available
+nested tools, deferred ones included, through `ALL_TOOLS` and calls them
+through `tools`. A main session asks a synchronous question with
+`tools.message_user__request_user_input(...)`. Agents have no question
+tool, synchronous or asynchronous. circus's MCP tools are called the same
+way, for example `tools.mcp__circus__agent_create(...)`, so the names in
+circus's prompts match what the model calls.
 
 Other body fields: `model`, `reasoning.effort` (Codex picks its own default,
 `low` in the capture, when circus sets no effort), `store: false`,
@@ -61,10 +69,11 @@ The worker sends [runtime notifications](../features/notifications.md) in user c
 
 ## Prompt caching
 
-`prompt_cache_key` is the thread id, so the cache is partitioned per thread;
-this is why a thread keeps its cache across a change of account (D142). The
-circus entries sit after the environment context and before the turn's
-input, so a change in them misses only from there on.
+`prompt_cache_key` is the thread ID, so the cache is partitioned per
+thread and a thread keeps its key when it switches accounts. On the first
+turn the circus entries come before the project instructions and
+environment context, so changing an entry can also affect cache reuse of
+that later context.
 
 Codex remembers entries by key. In both switch captures the second
 request keeps the first request as a byte-for-byte prefix. Switching
@@ -73,13 +82,10 @@ circus instruction (`circus_004` in this capture). Going from Ask to
 Full Access appends the native update alone. The old instruction stays
 in history, so it explicitly names the two modes where it applies.
 
-The store of sent entries lives only in the app-server's memory. A thread
-resumed by a new app-server (after the lease is released when idle for an
-hour, a worker restart, a lease on another worker or a provider change)
-starts with an empty store, so its first turn appends every circus entry
-again, about 6.8 KB for a main session, after the existing history. The
-cached prefix stays intact. The capture scenario `codex-main-resume` shows
-this.
+When a new app-server resumes a thread, 0.172.0 appended every circus
+entry again on the first resumed turn. In 0.178.0 the `codex-main-resume`
+capture kept the existing prefix and, with the entries unchanged, added
+only the previous answer and the new user message.
 
 ## What circus adds
 

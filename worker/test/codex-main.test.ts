@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { ApprovalKind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
@@ -13,7 +14,7 @@ import { CodexProcesses } from "../src/codex/processes.js";
 import { spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
 import { Semaphore } from "../src/runner/ops.js";
-import { responses } from "./fixtures/codex-responses.js";
+import { catalogCall, customCall, responses } from "./fixtures/codex-responses.js";
 import { FakeLink, reply } from "./runner/fake-link.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
 
@@ -32,18 +33,24 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
     options: [{ label: "Blue", description: "A cool color." }, { label: "Red", description: "A warm color." }],
   };
   const steps = new Map<string, { callId: string; name: string; arguments: object }>([
-    ["Choose a color", { callId: "call_color", name: "request_user_input", arguments: { questions: [question] } }],
     ["Run the command", { callId: "call_command", name: "exec_command", arguments: { cmd: "touch approved.txt", workdir: root } }],
     ["Retry the command unchanged", { callId: "call_retry", name: "exec_command", arguments: { cmd: "touch approved.txt", workdir: root } }],
   ]);
   const api = await responses(({ input }) => {
     const prompt = input.findLast(({ role }) => role === "user")?.content?.map(({ text }) => text).join("") ?? "";
+    if (prompt === "Choose a color") {
+      if (!input.some(({ call_id }) => call_id === "catalog")) return catalogCall;
+      if (!input.some(({ call_id }) => call_id === "call_color")) {
+        return customCall("call_color", `text(await tools.message_user__request_user_input(${JSON.stringify({ questions: [question] })}))`);
+      }
+    }
     const step = steps.get(prompt);
     if (step && !input.some(({ call_id }) => call_id === step.callId)) {
       return { type: "function_call", call_id: step.callId, name: step.name, arguments: JSON.stringify(step.arguments) };
     }
     return { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: `Done: ${prompt}` }] };
   });
+  let questionItemId: string | undefined;
   const native: Array<{ method?: string; id?: number; params?: Record<string, unknown>; result?: unknown }> = [];
   const processes = new CodexProcesses({
     executable: () => binary, clientVersion: "test", env: { ...process.env, HOME: root, CIRCUS_HOME: join(root, "worker") },
@@ -64,6 +71,10 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
         "-c", 'web_search="disabled"',
         "-c", "analytics.enabled=false",
       ] });
+      createInterface({ input: child.child.stdout }).on("line", (line) => {
+        const request = JSON.parse(line);
+        if (request.method === "item/tool/requestUserInput") questionItemId = request.params.itemId;
+      });
       const write = child.child.stdin.write.bind(child.child.stdin);
       child.child.stdin.write = ((text: string, callback: () => void) => {
         native.push(JSON.parse(text));
@@ -106,20 +117,26 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
   }
 
   await turn("question", "Choose a color");
-  expect(fake.approvals).toMatchObject([{ kind: ApprovalKind.QUESTION, tool: "request_user_input", toolUseId: "call_color" }]);
+  // Code Mode assigns the nested call its own item ID.
+  expect(questionItemId).toMatch(/^exec-/);
+  expect(fake.approvals).toMatchObject([{ kind: ApprovalKind.QUESTION, tool: "request_user_input", toolUseId: questionItemId }]);
   expect(JSON.parse(fake.approvals[0].inputJson).questions).toMatchObject([question]);
   const modelInput = JSON.stringify(api.requests.flatMap(({ input }) => input));
   expect(modelInput).toContain("Fixture project instructions.");
   expect(modelInput).toContain("@fixture-reference.md");
   expect(modelInput).not.toContain("This text is imported only by Claude Code.");
-  const toolSpecs = api.requests.flatMap(({ tools, input }) => tools ?? input.flatMap((item) => item.tools ?? []));
+  const toolSpecs = api.requests.flatMap(({ tools, input }) => [...(tools ?? []), ...input.flatMap((item) => item.tools ?? [])]);
   const toolNames = (toolSpecs as Array<{ name: string; tools?: Array<{ name: string }> }>).flatMap(
     ({ name, tools }) => tools?.map((tool) => tool.name) ?? [name],
   );
-  expect(toolNames).toContain("request_user_input");
+  expect(toolNames).toContain("exec");
+  const catalog = api.requests[1].input.find((item) => item.type === "custom_tool_call_output" && item.call_id === "catalog");
+  expect(JSON.stringify(catalog?.output)).toMatch(/\bmessage_user__request_user_input\b/);
   expect(native).toContainEqual(expect.objectContaining({ result: { answers: {
     color: { answers: ["The user will answer in a later message. End your turn now."] },
   } } }));
+  const result = api.requests[2].input.find((item) => item.type === "custom_tool_call_output" && item.call_id === "call_color");
+  expect(JSON.stringify(result?.output)).toContain("The user will answer in a later message. End your turn now.");
   await turn("answer", "My answer is Blue", InputKind.ANSWER);
   expect(api.requests.at(-1)?.input.at(-1)).toMatchObject({ role: "user", content: [{ text: "My answer is Blue" }] });
 

@@ -92,7 +92,7 @@ test.for([
   if (kind === "equal") expect((await stat(target)).ino).toBe(originalInode);
 });
 
-test.for([8, 10, 9])("a projection with migration %s and missing tables cannot replace the rollout", async (version, t) => {
+test.for([10, 12, 11])("a projection with migration %s and missing tables cannot replace the rollout", async (version, t) => {
   const root = await home(t);
   using db = new DatabaseSync(join(root, "thread_history_1.sqlite"));
   db.exec("CREATE TABLE _sqlx_migrations(version INTEGER, success INTEGER); CREATE TABLE thread_items(thread_id TEXT)");
@@ -108,4 +108,38 @@ test.for([8, 10, 9])("a projection with migration %s and missing tables cannot r
     .rejects.toThrow("unsupported thread_history_1.sqlite schema");
   expect(await readFile(path, "utf8")).toBe(metadata + "\n");
   expect(db.prepare("SELECT thread_id FROM thread_items").get()?.thread_id).toBe(id);
+});
+
+test.for([10, 11, 12])("complete projection with migration %s must match the pinned schema", async (version, t) => {
+  const root = await home(t);
+  using db = new DatabaseSync(join(root, "thread_history_1.sqlite"));
+  db.exec("CREATE TABLE _sqlx_migrations(version INTEGER, success INTEGER)");
+  db.prepare("INSERT INTO _sqlx_migrations VALUES (?, 1)").run(version);
+  const tables = ["thread_items", "thread_realtime_items", "thread_turns", "thread_history_projection_state"];
+  for (const table of tables) {
+    db.exec(`CREATE TABLE ${table}(thread_id TEXT)`);
+    db.prepare(`INSERT INTO ${table} VALUES (?), ('other')`).run(id);
+  }
+  const reset = resetRolloutProjection(root, id, new AbortController().signal);
+  if (version === 11) await reset;
+  else await expect(reset).rejects.toThrow(`expected migration 11, found ${version}`);
+  for (const table of tables) {
+    const rows = db.prepare(`SELECT thread_id FROM ${table} ORDER BY thread_id`).all();
+    expect(rows.map((row) => row.thread_id)).toEqual(version === 11 ? ["other"] : [id, "other"]);
+  }
+});
+
+test("turn metadata cleanup is scoped to one rollout even without a history database", async (t) => {
+  const root = await home(t);
+  using db = new DatabaseSync(join(root, "turn_metadata_1.sqlite"));
+  db.exec(`
+    CREATE TABLE turns(id INTEGER PRIMARY KEY, rollout TEXT);
+    CREATE TABLE facts(turn INTEGER REFERENCES turns(id) ON DELETE CASCADE);
+  `);
+  db.prepare("INSERT INTO turns VALUES (1, ?), (2, 'other')").run(id);
+  db.exec("INSERT INTO facts VALUES (1), (2)");
+  await resetRolloutProjection(root, id, new AbortController().signal);
+  expect(db.prepare("SELECT * FROM turns").all()).toEqual([{ id: 2, rollout: "other" }]);
+  expect(db.prepare("SELECT * FROM facts").all()).toEqual([{ turn: 2 }]);
+  expect(await readdir(root)).toEqual(["turn_metadata_1.sqlite"]);
 });

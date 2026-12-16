@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { InputPriority, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
@@ -15,7 +16,7 @@ import { spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
 import { CODEX_ROLLOUT } from "../src/runner/codex-rollout.js";
 import { Semaphore } from "../src/runner/ops.js";
-import { responses } from "./fixtures/codex-responses.js";
+import { catalogCall, responses } from "./fixtures/codex-responses.js";
 import { FakeLink, reply } from "./runner/fake-link.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
 
@@ -33,10 +34,15 @@ test.skipIf(!binary || !existsSync(binary))("rollouts move across Codex provider
   const encrypted = "encrypted-reasoning-from-provider-a";
   const api = await responses(({ input }) => {
     const prompt = input.findLast(({ role }) => role === "user")?.content?.map(({ text }) => text).join("");
+    const callId = "catalog-" + prompt;
+    if (!input.some(({ call_id }) => call_id === callId)) return { ...catalogCall, call_id: callId };
     const answer = {
       type: "message", role: "assistant", id: `reply-${prompt}`, phase: "final_answer",
       content: [{ type: "output_text", text: `answer to ${prompt}` }],
     };
+    if (prompt === "crash tail") return [
+      { ...answer, id: "discarded-comment", phase: "commentary", content: [{ type: "output_text", text: "Working" }] }, answer,
+    ];
     return prompt === "first" ? [{
       type: "reasoning", id: "rs_first", summary: [{ type: "summary_text", text: "earlier reasoning" }], encrypted_content: encrypted,
     }, answer] : answer;
@@ -117,7 +123,9 @@ test.skipIf(!binary || !existsSync(binary))("rollouts move across Codex provider
     const request = api.requests.findLast(({ input }) => input.some(({ role, content }) =>
       role === "user" && content?.some(({ text }) => text === prompt)));
     expect(request?.prompt_cache_key).toBe(id);
-    expect(JSON.stringify(request?.tools ?? [])).not.toMatch(/\b(?:spawn_agent|spawn_agents_on_csv)\b/);
+    const catalog = request?.input.find((item) => item.type === "custom_tool_call_output" && item.call_id === "catalog-" + prompt);
+    expect(JSON.stringify(catalog?.output)).toContain("exec_command");
+    expect(JSON.stringify(request)).not.toMatch(/spawn_agent|<subagents>|<skills_instructions>/);
     return { id: id!, request: request! };
   };
   const stored = () => fake.transcripts.get(CODEX_ROLLOUT)!.entries.map(({ json }) => json + "\n").join("");
@@ -127,6 +135,12 @@ test.skipIf(!binary || !existsSync(binary))("rollouts move across Codex provider
   const pathA = await pathIn("provider-a", id);
   const firstRollout = await readFile(pathA, "utf8");
   expect(stored()).toBe(firstRollout);
+  expect(JSON.parse(firstRollout.split("\n")[0])).toMatchObject({ type: "session_meta", payload: { id, model_provider: "fixture" } });
+  expect(fake.entries(CODEX_ROLLOUT)).toContainEqual(expect.objectContaining({
+    type: "event_msg", payload: expect.objectContaining({
+      type: "item_completed", item: expect.objectContaining({ type: "UserMessage", client_id: "first" }),
+    }),
+  }));
   expect(homes).toHaveLength(1);
   expect(homes[0].startsWith(await realpath(workerHome) + "/")).toBe(true);
 
@@ -149,6 +163,7 @@ test.skipIf(!binary || !existsSync(binary))("rollouts move across Codex provider
   expect(await readFile(pathA, "utf8")).toBe(stored());
 
   // Leave a longer local rollout, SQLite offsets, and loaded runtime behind.
+  let discarded: string;
   const crashed = await processes.acquire(launch("provider-a"));
   try {
     await crashed.client.request("thread/resume", { threadId: id, excludeTurns: true });
@@ -157,9 +172,10 @@ test.skipIf(!binary || !existsSync(binary))("rollouts move across Codex provider
       if (method === "turn/completed") completed.resolve();
     });
     try {
-      await crashed.client.request("turn/start", {
+      const { turn } = await crashed.client.request("turn/start", {
         threadId: id, clientUserMessageId: "crash-input", input: [{ type: "text", text: "crash tail", text_elements: [] }],
       });
+      discarded = turn.id;
       await completed.promise;
     } finally {
       off();
@@ -169,7 +185,17 @@ test.skipIf(!binary || !existsSync(binary))("rollouts move across Codex provider
   }
   expect(await readFile(pathA, "utf8")).toContain("crash tail");
   expect(stored()).not.toContain("crash tail");
+  using cache = new DatabaseSync(join(homes[0], "turn_metadata_1.sqlite"), { readOnly: true });
+  const stale = cache.prepare("SELECT id FROM turns WHERE rollout = ? AND turn_id = ? AND position >= 0");
+  await waitFor(() => !!stale.get(id, discarded), "discarded turn published to metadata cache");
+  const facts = cache.prepare("SELECT item_id FROM facts WHERE turn = ?");
+  const discardedFacts = facts.all(stale.get(id, discarded)!.id);
+  expect(discardedFacts).toContainEqual({ item_id: "discarded-comment" });
   const { request: fourth } = await turn("provider-a", "crash-input", "redelivered after crash");
+  expect(cache.prepare("SELECT id FROM turns WHERE rollout = ? AND turn_id = ?").get(id, discarded)).toBeUndefined();
+  for (const fact of discardedFacts) {
+    expect(cache.prepare("SELECT 1 FROM facts WHERE item_id = ?").get(fact.item_id)).toBeUndefined();
+  }
   expect(fourth.input).toEqual(expect.arrayContaining([message("user", "third"), message("assistant", "answer to third")]));
   expect(fourth.input).not.toEqual(expect.arrayContaining([message("user", "crash tail")]));
   expect(await readFile(pathA, "utf8")).toBe(stored());

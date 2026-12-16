@@ -58,3 +58,63 @@ test('incomplete prompt comparisons fail with one diagnostic', t => {
   writeFileSync(join(capture, 'main.tsv'), 'section\tbytes\tcharacters\nfirst HTTP\tinvalid\t3\n');
   check(/Invalid section or size data/);
 });
+
+function captureDir(t) {
+  const root = resolve(import.meta.dirname, '../.tmp');
+  mkdirSync(root, { recursive: true });
+  const dir = mkdtempSync(join(root, 'capture-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('only the matching Codex turn metadata snapshot is optional on either side', async t => {
+  const { compare, render } = await import('../worker/capture/output.ts');
+  const before = captureDir(t);
+  const after = captureDir(t);
+  const head = 'a'.repeat(40);
+  function write(dir, hash, key = 'x-codex-turn-metadata') {
+    const metadata = JSON.stringify({ model: 'model', ...(hash && {
+      workspaces: { '/fixture/project': { latest_git_commit_hash: hash, has_changes: true } },
+    }) });
+    const request = { method: 'POST', path: '/', headers: { [key]: metadata }, body: { client_metadata: { [key]: metadata } } };
+    writeFileSync(join(dir, 'codex-ask.json'), JSON.stringify({
+      root: '/fixture', projectHead: dir === after ? head : undefined, requests: [request],
+    }));
+    render(dir);
+  }
+  write(before, head);
+  write(after);
+  assert.equal(compare(before, after), 0);
+  write(before);
+  write(after, head);
+  assert.equal(compare(before, after), 0);
+  write(before, 'b'.repeat(40));
+  assert.throws(() => compare(before, after), /Unexpected Codex fixture Git HEAD/);
+  write(before, head, 'other');
+  write(after, undefined, 'other');
+  assert.equal(compare(before, after), 2);
+});
+
+test('Codex capture rejects leaked agent question tools and any repeated resume entry', async t => {
+  const { render } = await import('../worker/capture/output.ts');
+  const dir = captureDir(t);
+  function check(name, bodies) {
+    writeFileSync(join(dir, name + '.json'), JSON.stringify({
+      root: '/fixture', requests: bodies.map(body => ({ method: 'POST', path: '/', headers: {}, body })),
+    }));
+    render(dir);
+  }
+  const direct = { tools: [{ name: 'send_message_to_user_async' }], input: [] };
+  const catalog = { input: [{ type: 'custom_tool_call_output', call_id: 'catalog', output: [{ text: 'catalog:exec_command' }] }] };
+  check('codex-agent', [direct, catalog]);
+  direct.tools.push({ name: 'request_user_input' });
+  assert.throws(() => check('codex-agent', [direct, catalog]), /unexpected tool catalog/);
+  direct.tools.pop();
+  catalog.input[0].output[0].text += ',message_user__request_user_input_async';
+  assert.throws(() => check('codex-agent', [direct, catalog]), /unexpected tool catalog/);
+  rmSync(join(dir, 'codex-agent.json'));
+  const input = ['<circus_001>', '<circus_002>', '<circus_memory_001>'].map(content => ({ role: 'developer', content }));
+  for (const entry of input) {
+    assert.throws(() => check('codex-main-resume', [{ input }, { input: [...input, entry] }]), /repeated <circus_/);
+  }
+});
