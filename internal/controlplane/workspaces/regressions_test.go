@@ -482,25 +482,30 @@ func TestWorkspaceBackoffDueDuringAdmission(t *testing.T) {
 	}
 }
 
-// armingClock runs a hook once, just before the next timer is armed.
+// The first call can arrive before Run arms its initial scan timer.
+// Only fire the hook when arming the timer for the retry deadline.
 type armingClock struct {
 	*clock.Fake
-	hook atomic.Pointer[func()]
+	retryAt time.Time
+	hook    atomic.Pointer[func()]
 }
 
-func (c *armingClock) fire() {
+func (c *armingClock) fire(at time.Time) {
+	if !at.Equal(c.retryAt) {
+		return
+	}
 	if hook := c.hook.Swap(nil); hook != nil {
 		(*hook)()
 	}
 }
 
 func (c *armingClock) After(d time.Duration) <-chan time.Time {
-	c.fire()
+	c.fire(c.Now().Add(d))
 	return c.Fake.After(d)
 }
 
 func (c *armingClock) Until(at time.Time) <-chan time.Time {
-	c.fire()
+	c.fire(at)
 	return c.Fake.Until(at)
 }
 
@@ -509,16 +514,17 @@ func (c *armingClock) Until(at time.Time) <-chan time.Time {
 func TestWorkspaceBackoffDueWhileArming(t *testing.T) {
 	f := newManagerFixture(t)
 	f.setup("linux")
-	clk := &armingClock{Fake: f.clk}
+	const backoff = 5 * time.Second
+	clk := &armingClock{Fake: f.clk, retryAt: f.clk.Now().Add(backoff)}
 	f.start(func(c *Config) { c.Clock = clk })
 	first := f.next()
-	advance := func() { f.clk.Advance(5 * time.Second) }
+	advance := func() { f.clk.Advance(backoff) }
 	clk.hook.Store(&advance)
 	first.reply <- fakeUpdate{update: failedResult(pb.WorkspaceError_WORKSPACE_ERROR_BUSY)}
 	if f.next().request.GetCallId() == first.request.GetCallId() {
 		t.Fatal("backoff reused the call id")
 	}
 	if clk.hook.Load() != nil {
-		t.Fatal("no timer was armed after the backoff")
+		t.Fatal("the backoff timer was not armed")
 	}
 }
