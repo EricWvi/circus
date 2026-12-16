@@ -1,4 +1,4 @@
-// Package fstools implements native-compatible text Read, Write and Edit tools.
+// Package fstools implements native-compatible Read, Write and Edit tools.
 //
 // Tools keep no session state. The worker remembers the whole-file SHA-256 from
 // each successful ReadResult, keyed by resolved path within a session, and
@@ -10,8 +10,9 @@
 // edits return the resulting hash so the worker can advance its view. The
 // worker owns that policy and path identity; the daemon only compares the
 // supplied hash with the current bytes. Hashes are always calculated over raw
-// file bytes. Model-visible output contains one text body, without the CLI
-// token suffix.
+// file bytes. Model-visible output omits the CLI token suffix.
+// Reads may include images alongside text for notebooks and PDFs. PDF
+// reads need Poppler on the device for page counts, text and JPEG rendering.
 //
 // Read decodes UTF-8, BOM-marked UTF-16LE and some unmarked LE text. Invalid UTF-8 is displayed with
 // replacement runes and an encoding notice; malformed UTF-16LE is displayed

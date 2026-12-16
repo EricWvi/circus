@@ -1,0 +1,59 @@
+{
+  "pdftoppm": "-v\n-jpeg -r 100 -cropbox -f 1 -l 1 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n",
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-pdf-size-100-0",
+  "description": "PDF size-100-0",
+  "setup": {
+    "files": {
+      "a.pdf": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 3 /Kids [4 0 R 6 0 R 8 0 R] /MediaBox [0 0 72 72] /Resources << /Font << /F 3 0 R >> >> >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 1) Tj ET\nendstream\nendobj\n6 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n7 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 2) Tj ET\nendstream\nendobj\n8 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 9 0 R >>\nendobj\n9 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 3) Tj ET\nendstream\nendobj\nxref\n0 10\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000187 00000 n \n0000000257 00000 n \n0000000320 00000 n \n0000000404 00000 n \n0000000467 00000 n \n0000000551 00000 n \n0000000614 00000 n \ntrailer\n<< /Root 1 0 R /Size 10 >>\nstartxref\n698\n%%EOF\n"
+    },
+    "dirs": [],
+    "sparse": {
+      "a.pdf": 104857600
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.pdf",
+        "pages": "1"
+      },
+      "result": {
+        "is_error": false,
+        "content": [
+          {
+            "type": "text",
+            "text": "PDF pages extracted: 1 page(s) from {{CWD}}/a.pdf (100MB)"
+          },
+          {
+            "type": "image",
+            "source": {
+              "type": "base64",
+              "data": "/9j/4AAQSkZJRgABAQEAZABkAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABkAGQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3+iiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKx9Y8RW2jXllZyWt5c3N4JGiitYt5ITbuJ5GPvCgDYorL0zxBYarBcyRtJA1pJ5dzFdRmJ4WwGG4N2IIIPQg9avm6txbfaDPEIMZ83eNuPXPSgCWiomuYFieVp4xGn3nLjC/U/iKkR1kQOjBlYZBByCKAForJ0vxJp2s6lf2Nk8jyWIQys0ZVGDlwCpP3hmNhkccVrUAFFFFABRRRQAUUUUAFch4m0zUb/xn4cksbi5tFihvBJdQwrII8iLAO4FRnBxn04rr6KAOB1/QjpOnRtsm1SW/wBTjl1C9uLQ3LRhYyFcQxAAgFEUDBA3bjnFc9p9jcwSxjUNJv5tLtvEEl1JAdNfDQyW2I5BEqkECQklVBKk5IBr1+qWp6TZaxbpBfQmRY5BLGVdkeNxnDKykMpwSMgjqaAPJbbT5plkmtLSaDSrfxJcySwfYDceUDAojYwDnAJ6Yym4cDbx6H4JsfsGhyqrXBilupZo1ntPs2wMeixE5VSckA4PzdBWzp2mWek2YtbGARQhmcjJYsxOSzE5LEnqSSat0AcRo2qxy/ETWZfsOrRw3lraQwSy6Xcxxs8ZnLgsyAKBvXkkA54zXb0UUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAf/2Q==",
+              "media_type": "image/jpeg"
+            }
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.pdf": {
+      "format": "sha256-bytes",
+      "length_bytes": 104857600,
+      "sha256": "dc15c136520bf0f64cf3e5c72fe156dde852208f82971a7dab3aa88e30256c14",
+      "head_base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAzIC9LaWRzIFs0IDAgUiA2IDAgUiA4IDAgUl0gL01lZGlhQm94IFswIDAgNzIgNzJdIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YgMyAwIFIgPj4gPj4gPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1Q=",
+      "tail_base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    }
+  }
+}

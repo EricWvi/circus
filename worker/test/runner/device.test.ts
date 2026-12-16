@@ -391,14 +391,16 @@ test("interrupting a pending stop request leaves its outcome unknown", async () 
   } finally { await f.client.close(); }
 });
 
-test("an oversized Read acknowledges the call without advancing the file digest", async () => {
+test.each(["concurrent.txt", "report.PDF"])("an oversized Read of %s acknowledges the call without advancing the file digest", async (file_path) => {
   const f = await fixture();
   try {
-    const args = { file_path: "concurrent.txt" };
+    const args = { file_path };
     f.respond(output("1\tA", { case: "read", value: { sha256: firstHash } }));
     await f.invoke("read", args);
     f.respond(output("x".repeat(500001), { case: "read", value: { sha256: nextHash } }));
-    expect(await f.invoke("read", args)).toMatchObject({ isError: true });
+    const rejected = await f.invoke("read", args);
+    expect(rejected).toMatchObject({ isError: true });
+    if (file_path.endsWith(".PDF")) expect(JSON.stringify(rejected)).toContain("read fewer pages");
     const id = f.deviceCall.mock.lastCall![0].call!.callId;
     expect(f.patch.mock.lastCall![0]).toMatchObject({ files: [], returnedCallIds: [id] });
     expect(f.returned).toHaveBeenCalledWith(id);

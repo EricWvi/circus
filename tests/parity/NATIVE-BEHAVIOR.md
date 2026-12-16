@@ -75,8 +75,9 @@ Write succeeds on this model. No Read result reached the model or cache.
 
 Cases: [`Read/`](fixtures/native/Read/). Inputs and full advertised description
 are reproduced in the exact tools section below. Required `file_path` is a
-string; optional `offset` and `limit` are integers. The schema also exposes
-`pages` and `allow_large`, which are outside this case list.
+string; optional `offset` and `limit` are integers. The optional string
+`pages` selects PDF pages. The schema also exposes `allow_large`, which
+remains outside this case list.
 
 ### Notebooks and PDF delivery
 
@@ -106,7 +107,57 @@ Whole-file native PDF Read returns a text block and an application/pdf
 document. With the same fake API and SDK MCP device server, an embedded
 resource or image carrying PDF bytes produced only a saved-file message.
 A resource link produced link text. A document failed MCP validation.
-The daemon still refuses PDFs. The native page renderer needs pdftoppm.
+Remote Read therefore supplies the extracted text and rendered images.
+The real CLI worker test checks both in the next Messages request, including
+the JPEG data. The CLI may append an image source path.
+
+The `read-pdf-*` fixtures measure Claude Code 2.1.348 with SDK 0.3.348.
+The extension selects the reader case-insensitively. PDF bytes in a .txt
+file are text, and valid pages on text are ignored. Whole documents need
+a leading `%PDF-`. Native can forward even a corrupt or encrypted document
+with that prefix. Explicit rendering reports corruption or password protection.
+An empty PDF has its own path-bearing error.
+
+Despite the schema description, a document over 10 pages defaults to pages
+1–10 with a continuation hint when Poppler is available. Through 10 pages
+the default is a document block. The inclusive file limits are 20 MiB for
+a document and 100 MiB for rendering, including an automatic preview.
+A 101-page probe still allowed page 101. Page selection accepts one-based
+numbers of up to nine digits, ascending ranges and strictly increasing,
+disjoint comma lists despite the invalid-input hint. Whitespace and leading
+zeros work. A trailing open range exceeds the 20-page total. Reversed and
+left-open ranges fail validation. A range extending past the end is clipped
+unless it starts past the end, which gives a page-count diagnostic.
+
+The PATH recorder saw `pdftoppm -v` and then, per range,
+`pdftoppm -jpeg -r 100 -cropbox -f FIRST -l LAST /proc/self/fd/3 PREFIX/page`.
+There was no scale option. The daemon uses the same rendering arguments,
+a private temporary directory and an inherited descriptor for the snapshot
+(`/dev/fd/3` on macOS). It reads the count with `pdfinfo` and extracts
+UTF-8 with `pdftotext` for the same ranges. If only the latter is missing,
+the wrapper and images remain. Without Poppler the native explicit-page
+error in `read-pdf-missing` applies to all remote PDF reads. Native can
+still send a document without a renderer.
+
+The daemon allows two concurrent PDF reads across sessions. Each read has
+30 seconds, including the wait for a slot, and then reports a timeout that
+asks for fewer pages. Each Poppler process runs under `ulimit -f 40960`
+(20 MiB in 512-byte blocks) and, on Linux, `ulimit -v 524288` (512 MiB of
+address space). Before rendering it checks each selected CropBox at
+100 dpi against a 50,000,000-pixel budget.
+Native renders ARCH E drawings (36 × 48 inches, 3600 × 4800 pixels).
+Measured pdftoppm RSS was about 89 MB for ARCH E and 232 MB for a 60 × 90
+inch page (54 million pixels). The device accepts ARCH E and rejects the
+whole read if any selected page exceeds the budget, including a 200-inch
+square page (400 million pixels).
+
+Warnings on stderr can exceed the 64 KiB retained prefix.
+An out-of-memory diagnostic fails the read even if Poppler returns success
+with a placeholder image. SIGXFSZ indicates an oversized JPEG.
+
+Two known limits remain. Text from `pdftotext` can include content outside
+the visible CropBox. SIGKILL can leave `circus-pdf-*` directories and page
+images behind, although the snapshot is normally unlinked at creation.
 
 ### Text and ranges
 
@@ -2506,8 +2557,9 @@ symlink presence explicitly.
   `probe-f-notfound-escape`. The last four are differential probes. For
   the last one, native displays `文` and the daemon displays `\u6587`.
 
-- Native Read returned 500001 and 1048578 characters inline. With the real
-  SDK and fake Messages API, MCP delivered 50000 ASCII characters inline
+- Native Read returned 500001 and 1048578 characters inline. For text-only
+  results with the real SDK and fake Messages API, MCP delivered 50000
+  ASCII characters inline
   by default and persisted 50001. Setting MAX_MCP_OUTPUT_TOKENS to 7000000
   alone did not raise that boundary. At 1000 it delivered 4001 characters
   and saved 4002. Tool metadata `anthropic/maxResultSizeChars` raised the
@@ -2524,6 +2576,18 @@ symlink presence explicitly.
   ```text
   The device result exceeds 500,000 characters. Read a smaller range with offset and limit, or use Bash to select only the relevant output.
   ```
+
+- Mixed text and images also pass through the CLI's MCP token limit.
+  `anthropic/maxResultSizeChars` alone did not prevent truncation. At the
+  default 25000 tokens, only 15 of 20 JPEGs reached the next Messages request
+  with images first. With 500000 ASCII characters first, text was cut too.
+  Twenty 850×1100 JPEGs (208769 bytes each) plus the text arrived intact
+  at 160000. With 87 2000×2000 JPEGs (568317 bytes each) and the same text,
+  200000 delivered 45 images, 250000 delivered 75, and 264200 and 300000
+  delivered all 87. Remote Claude Code runs with
+  `MAX_MCP_OUTPUT_TOKENS=300000` to leave room for block overhead. The
+  worker still enforces 500000 UTF-16 units. The real CLI regression tests
+  check the complete text and each image in order for PDFs and notebooks.
 
 - Notebook processing uses the 256 MiB whole-file limit and caps structural
   separators at one million, cells at 50000 and processed outputs at 50000.
@@ -2548,7 +2612,13 @@ symlink presence explicitly.
   Code handles image decoding, resizing and re-encoding after delivery. The
   daemon checks the native 128 MiB limit before inspecting the signature. It
   caps valid images at the lower of 20 MiB and the link's message limit minus
-  64 KiB for the envelope. It refuses PDF as binary.
+  64 KiB for the envelope.
+- PDF delivery uses the native wrapper, extracted text and one JPEG per
+  page because MCP cannot deliver the document block. This requires Poppler
+  on the device even for small files. Documents that cannot render get the
+  page reader's error. The 500,000 UTF-16 unit limit includes the wrapper.
+  Overflows ask for fewer pages and leave the previous digest intact.
+  See [Notebooks and PDF delivery](#notebooks-and-pdf-delivery).
 - The interactive snapshot collector keeps the user's interactive `~/.bashrc`
   branches (see Profile sourcing). Login files run with an empty `PS1`, as in
   native's noninteractive collector, so every section gated on a non-empty

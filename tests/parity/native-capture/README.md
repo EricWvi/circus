@@ -491,3 +491,20 @@ carrying a result is a compaction request, its step has `delivery: "compaction"`
 and includes the other blocks in that same user message. This records where
 the raw data actually went; it does not claim the post-summary primary model
 received the full file. Existing non-compacting fixtures remain unchanged.
+
+## PDF reads
+
+Install poppler-utils on Linux. Run the following command twice and check
+that the second pass reports every case as identical.
+
+```bash
+node capture.mjs --case 'read-pdf-*' --case validation-pdf-type
+```
+
+`pdf-cases.mjs` builds small ASCII PDFs with numbered pages and fixed
+cross-reference offsets. A tiny encrypted sample fixes the encryption salt.
+Sparse extensions exercise both file limits. Large document sources use
+the byte summary above over the decoded PDF. A PATH shim records each
+pdftoppm invocation before executing /usr/bin/pdftoppm. The missing-tool
+case sets PATH to an empty directory, so no Poppler tool is found. JPEG
+bytes can vary with Poppler and system fonts.

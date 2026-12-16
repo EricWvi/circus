@@ -44,6 +44,8 @@ circus daemon uninstall                 # stop and remove the service
 
 安装会记录当前 shell 中 daemon 的环境，包括 `PATH`、代理和 TLS 证书设置、XDG 目录、`CIRCUS_HOME`、`CIRCUS_NPM_REGISTRY`、`HOME`、`SHELL`、`USER` 和 locale 设置。它将 `CIRCUS_HOME` 和任何显式凭据路径解析为绝对路径。更改 daemon 的设置后，重新运行 `circus daemon install`。服务文件仅用户可读；代理变量按其设置值存储，包括其 URL 中的凭据。Bash 命令会从登录 Bash 启动文件重建其环境，使用 daemon 的 home、shell 和 `LANG`。
 
+要让远程 Claude Code 读取 PDF，需要在设备上安装 Poppler：Debian 或 Ubuntu 运行 `apt-get install poppler-utils`，macOS 运行 `brew install poppler`。daemon 每次读取时都会在记录下来的 `PATH` 中查找 `pdfinfo`、`pdftoppm` 和 `pdftotext`，所以安装后无需重启。如果它们所在的目录不在这个 `PATH` 里，请在包含该目录的 shell 中重新运行 `circus daemon install`。参见[远程模式](features/remote-mode.zh.md#pdf)。
+
 daemon 为远程 Codex 会话运行原生 Codex 执行器。它下载 worker 所固定的平台包，并在将可执行文件安装到 daemon 状态目录下的 `codex/` 之前检查其 SHA-512 完整性。七天未使用的版本会被移除。执行器以 daemon 用户身份运行，从该用户的 home 启动，并通过 stdio 通信。
 
 | Daemon 环境变量 | 默认值 | 用途 |

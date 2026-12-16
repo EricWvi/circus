@@ -35,6 +35,7 @@ type fixtureInput struct {
 	New        string  `json:"new_string"`
 	ReplaceAll bool    `json:"replace_all"`
 	Offset     *uint32 `json:"offset"`
+	Pages      string  `json:"pages"`
 	Limit      uint32  `json:"limit"`
 }
 
@@ -450,7 +451,7 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 	call := &circusv1.DeviceCall{CallId: fmt.Sprintf("fixture-%d", w.next), SessionId: "fixture-session"}
 	switch tool {
 	case "Read":
-		call.Tool = &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{Path: input.Path, Cwd: w.cwd, Offset: input.Offset, Limit: input.Limit}}
+		call.Tool = &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{Path: input.Path, Cwd: w.cwd, Offset: input.Offset, Limit: input.Limit, Pages: input.Pages}}
 	case "Write":
 		call.Tool = &circusv1.DeviceCall_Write{Write: &circusv1.WriteRequest{Path: input.Path, Cwd: w.cwd, Content: input.Content, ExpectedSha256: expected}}
 	case "Edit":
@@ -474,7 +475,7 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 	}
 	result := status.Result
 	n := len(result.GetOutput().GetContent())
-	if result.GetCallId() != call.CallId || n == 0 || (n != 1 && (tool != "Read" || !strings.HasSuffix(path, ".ipynb") || result.GetRead() == nil || result.Output.IsError)) {
+	if result.GetCallId() != call.CallId || n == 0 || (n != 1 && (tool != "Read" || !(strings.HasSuffix(path, ".ipynb") || strings.EqualFold(filepath.Ext(path), ".pdf")) || result.GetRead() == nil || result.Output.IsError)) {
 		t.Fatalf("invalid result envelope: %v", result)
 	}
 	image := result.Output.Content[0].GetImage() != nil
@@ -608,6 +609,11 @@ func TestNativeParity(t *testing.T) {
 			count++
 			name := tool + "/" + strings.TrimSuffix(filepath.Base(path), ".json")
 			t.Run(name, func(t *testing.T) {
+				if name == "Read/read-pdf-missing" {
+					t.Setenv("PATH", t.TempDir())
+				} else if strings.HasPrefix(name, "Read/read-pdf-") {
+					requirePoppler(t)
+				}
 				if testing.Short() && strings.HasPrefix(filepath.Base(path), "read-huge-line-") {
 					t.Skip("skipping generated huge-file Read parity fixture in short mode")
 				}
@@ -722,6 +728,10 @@ func TestNativeParity(t *testing.T) {
 						continue
 					}
 					r := w.call(t, step.Tool, step.Input)
+					if strings.HasPrefix(name, "Read/read-pdf-") && bytes.HasPrefix(step.Result.Content, []byte("[")) {
+						comparePDF(t, name, i, step.Input, step.Result.Content, r)
+						continue
+					}
 					if r.Output.IsError != step.Result.IsError {
 						t.Errorf("step %d is_error: expected %v, got %v", i+1, step.Result.IsError, r.Output.IsError)
 					}

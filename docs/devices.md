@@ -98,6 +98,14 @@ credentials in their URLs included. Bash commands
 rebuild their environment from login Bash startup files, using the daemon's
 home, shell and `LANG`.
 
+To let remote Claude Code read PDFs, install Poppler on the device:
+`apt-get install poppler-utils` on Debian or Ubuntu,
+`brew install poppler` on macOS. The daemon looks for `pdfinfo`,
+`pdftoppm` and `pdftotext` on its recorded `PATH` at each read, so no
+restart is needed. If they are in a directory that `PATH` lacks, rerun
+`circus daemon install` from a shell that has it. See
+[remote mode](features/remote-mode.md#pdfs).
+
 The daemon runs the native Codex executor for remote Codex sessions. It
 downloads the worker's pinned platform package and checks its SHA-512
 integrity before installing the executable under `codex/` in the daemon state

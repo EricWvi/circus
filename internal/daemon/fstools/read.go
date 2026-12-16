@@ -57,12 +57,16 @@ func readFailure(path, cwd string, err error) *circusv1.DeviceResult {
 	return output(err.Error(), true)
 }
 
-// Run reads file text or an image and returns metadata for the whole file.
+// Run reads text, images, notebooks or PDFs and returns metadata for the whole file.
 func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.DeviceResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	r := call.GetRead()
+	pages, invalid := parsePDFPages(r.GetPages())
+	if invalid != nil {
+		return invalid, nil
+	}
 	path, cwd, err := resolve(r.GetPath(), r.GetCwd())
 	if err != nil {
 		return nil, err
@@ -78,6 +82,9 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 	}
 	if info.IsDir() {
 		return readFailure(path, cwd, directoryError(path)), nil
+	}
+	if strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		return reader.readPDF(ctx, target, path, cwd, pages)
 	}
 	if imageExtension(path) {
 		return reader.readImage(ctx, target, path, cwd, info)

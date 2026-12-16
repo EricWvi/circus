@@ -228,6 +228,15 @@ export async function capture(definition, { persist = true, schemas: batch, diag
       ANTHROPIC_BASE_URL: fake.url, ANTHROPIC_API_KEY: 'sk-circus-fake-no-network',
       CLAUDE_CONFIG_DIR: config, DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     };
+    if (definition.recordPDF) {
+      const bin = join(base, "bin");
+      await mkdir(bin);
+      if (definition.recordPDF === "missing") env.PATH = bin;
+      else {
+        await writeFile(join(bin, "pdftoppm"), '#!/bin/sh\necho "$@" >> "$HOME/args"\nexec /usr/bin/pdftoppm "$@"\n', { mode: 0o755 });
+        env.PATH = bin + ":" + env.PATH;
+      }
+    }
     timer = setTimeout(() => abortController.abort(), definition.deadline_ms ?? 60000);
     const instruction = `${marker}: Execute the supplied tool script and finish.`;
     const resume = Promise.withResolvers();
@@ -358,6 +367,7 @@ export async function capture(definition, { persist = true, schemas: batch, diag
     }
     const customTimeout = definition.background_timeout_ms || definition.max_timeout_ms;
     const fixture = normalize({
+      ...(definition.recordPDF ? { pdftoppm: await readFile(join(home, "args"), "utf8").catch(() => "") } : {}),
       ...(definition.interrupt_read ? { interrupt_read: true } : {}),
       ...(customTimeout ? { background_timeout_ms: definition.background_timeout_ms, default_timeout_ms: definition.default_timeout_ms, max_timeout_ms: definition.max_timeout_ms, bash_schema: tools.find(t => t.name === 'Bash') } : {}),
       meta: { claude_code_version: version, sdk_version: sdkPackage.version, captured_at: '{{TIME}}' },
@@ -365,6 +375,14 @@ export async function capture(definition, { persist = true, schemas: batch, diag
       ...(definition.shell ? { shell: definition.shell } : {}), steps,
       files_after: filesAfter, ...(fsAfter ? { fs_after: fsAfter } : {}), ...(notes.length ? { notes } : {}),
     });
+    if (definition.recordPDF && definition.setup.sparse) {
+      for (const step of fixture.steps) {
+        if (!Array.isArray(step.result.content)) continue;
+        for (const block of step.result.content) {
+          if (block.type === "document") block.source.data = summarize(Buffer.from(block.source.data, "base64"));
+        }
+      }
+    }
     if (definition.summarize_large) for (const step of fixture.steps) {
       if (typeof step.result?.content === 'string' && Buffer.byteLength(step.result.content) >= 1024 * 1024) {
         step.result.content = summarize(Buffer.from(step.result.content));

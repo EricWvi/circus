@@ -1,3 +1,4 @@
+import { pdfCases } from "./pdf-cases.mjs";
 import { deviceCases } from "./device-cases.mjs";
 import promoted from './promoted.json' with { type: 'json' };
 import { upgradeCases } from './upgrade-cases.mjs';
@@ -19,6 +20,7 @@ const c = (id, description, files, steps, dirs = []) => ({ id, description, setu
 // Definitions are plain data. Runtime references are resolved from native results.
 export const cases = [
   ...deviceCases,
+  ...pdfCases,
   c('read-basic', 'Read five lines with a trailing newline.', { 'a.txt': text }, [read()]),
   c('read-no-trailing-newline', 'Read five lines without a trailing newline.', { 'a.txt': text.trimEnd() }, [read()]),
   c('read-crlf', 'Read CRLF line endings.', { 'a.txt': text.replaceAll('\n', '\r\n') }, [read()]),

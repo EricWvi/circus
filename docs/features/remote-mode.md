@@ -68,6 +68,48 @@ whole-file limit and caps processing at 50,000 cells, 50,000 processed
 outputs and one million structural separators (the notebook's JSON
 delimiters).
 
+### PDFs
+
+Native Claude Code hands a PDF of up to 10 pages to the model as a
+document block: the file itself, which the model reads directly. Device
+tool results reach the CLI through MCP, and this CLI cannot pass a PDF
+document through MCP. Remote Read therefore sends the document in a form
+MCP can carry: the text extracted from the selected pages, followed by one
+JPEG image of each page. Scanned pages without a text layer still appear
+as images, and so do figures and layout.
+
+To read PDFs, install Poppler on the device:
+`apt-get install poppler-utils` on Debian or Ubuntu,
+`brew install poppler` on macOS. Native Claude Code needs Poppler only to
+render pages, but remote mode needs it for every PDF, however small. If
+only `pdftotext` is missing, Read still sends the page images with a short
+description of the file, just without the text.
+
+Use `pages` to choose what to read from a `.pdf` file: one page, as in
+`pages: "3"`, or a range, as in `pages: "11-20"`, up to 20 pages per call.
+Without it, Read returns up to the first 10 pages. For a longer document it
+says how many pages there are and suggests the next range.
+
+The limits:
+
+- **File size.** The file limit is 20 MiB for a whole document (the default
+  for 10 pages or fewer) and 100 MiB for page rendering (a `pages`
+  selection, or the first pages of a longer document).
+- **Page size.** Each selected page can have up to 50 million pixels at
+  100 dpi. ARCH E drawings (36 × 48 inches) fit at 3600 × 4800 pixels. If
+  any selected page is larger, the read fails. For an oversized page, make
+  a smaller copy.
+- **Result size.** The text and images also count against the
+  [size limits](#size-limits-and-other-deviations) of every device tool
+  result. For an oversized result, request fewer pages.
+- **Time.** The device processes up to two PDFs at once, across all
+  sessions. Each read gets 30 seconds, including any wait for its turn; a
+  read that runs out of time asks for fewer pages.
+
+[`NATIVE-BEHAVIOR.md`](../../tests/parity/NATIVE-BEHAVIOR.md#notebooks-and-pdf-delivery)
+records the exact page syntax, the error texts and how the device runs
+Poppler.
+
 ### Bash and the rm guard
 
 Bash shortens long output from a failed command in the middle, as native
@@ -98,15 +140,19 @@ reach it. A larger result is therefore refused with a request for a smaller
 range. The refused Read does not replace the record of the version the
 model last read, so a Write based on stale content still fails.
 
+Results with images, such as PDF pages and notebook outputs, also count
+against the CLI's separate token limit for MCP results. Its default is too
+small for long text plus many images, so the worker sets
+`MAX_MCP_OUTPUT_TOKENS=300000` for remote Claude Code: the full text and
+every image then arrive together. The existing limits of 500,000 UTF-16
+units, 87 images and 20 MiB per image still apply.
+
 Edit does not swap `\uXXXX` escapes for the characters they encode, or the
 other way round. Both the search text and the replacement are taken
 literally, so copy the spelling Read shows. Searching for `<`, for example,
 leaves `\u003c` untouched. Actual trailing spaces still follow the file
 type's whitespace rules, but a replacement ending in the six characters
 `\u0020` keeps them.
-
-Read does not support PDF yet: this CLI's conversion of MCP results cannot
-pass a PDF document to the model.
 
 NotebookEdit, Monitor, EnterWorktree and ExitWorktree are not available in
 remote mode yet.

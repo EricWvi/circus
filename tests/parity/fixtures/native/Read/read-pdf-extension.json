@@ -1,0 +1,97 @@
+{
+  "pdftoppm": "-v\n-jpeg -r 100 -cropbox -f 1 -l 1 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n",
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-pdf-extension",
+  "description": "PDF extension",
+  "setup": {
+    "files": {
+      "a.txt": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [4 0 R] /MediaBox [0 0 72 72] /Resources << /Font << /F 3 0 R >> >> >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 1) Tj ET\nendstream\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000175 00000 n \n0000000245 00000 n \n0000000308 00000 n \ntrailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n392\n%%EOF\n",
+      "b.txt": "hello",
+      "bad.pdf": "prefix%PDF-1.4",
+      "empty.pdf": ""
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "pages": "1"
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\t%PDF-1.4\n2\t1 0 obj\n3\t<< /Type /Catalog /Pages 2 0 R >>\n4\tendobj\n5\t2 0 obj\n6\t<< /Type /Pages /Count 1 /Kids [4 0 R] /MediaBox [0 0 72 72] /Resources << /Font << /F 3 0 R >> >> >>\n7\tendobj\n8\t3 0 obj\n9\t<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\n10\tendobj\n11\t4 0 obj\n12\t<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>\n13\tendobj\n14\t5 0 obj\n15\t<< /Length 35 >>\n16\tstream\n17\tBT /F 10 Tf 8 32 Td (Page 1) Tj ET\n18\tendstream\n19\tendobj\n20\txref\n21\t0 6\n22\t0000000000 65535 f \n23\t0000000009 00000 n \n24\t0000000058 00000 n \n25\t0000000175 00000 n \n26\t0000000245 00000 n \n27\t0000000308 00000 n \n28\ttrailer\n29\t<< /Root 1 0 R /Size 6 >>\n30\tstartxref\n31\t392\n32\t%%EOF\n33\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/b.txt",
+        "pages": "2"
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\thello\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/b.txt",
+        "pages": "bad"
+      },
+      "result": {
+        "is_error": true,
+        "content": "<tool_use_error>Invalid pages parameter: \"bad\". Give one page (\"3\") or one range (\"1-5\"), not a list. To read several pages or ranges, read each one separately. Pages are 1-indexed.</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/bad.pdf"
+      },
+      "result": {
+        "is_error": true,
+        "content": "File is not a valid PDF (missing %PDF- header): {{CWD}}/bad.pdf\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/bad.pdf",
+        "pages": "1"
+      },
+      "result": {
+        "is_error": true,
+        "content": "PDF file is corrupted or invalid.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/empty.pdf"
+      },
+      "result": {
+        "is_error": true,
+        "content": "PDF file is empty: {{CWD}}/empty.pdf\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [4 0 R] /MediaBox [0 0 72 72] /Resources << /Font << /F 3 0 R >> >> >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 1) Tj ET\nendstream\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000175 00000 n \n0000000245 00000 n \n0000000308 00000 n \ntrailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n392\n%%EOF\n",
+    "b.txt": "hello",
+    "bad.pdf": "prefix%PDF-1.4",
+    "empty.pdf": ""
+  }
+}

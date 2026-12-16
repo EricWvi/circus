@@ -1,0 +1,107 @@
+{
+  "pdftoppm": "-v\n-jpeg -r 100 -cropbox -f 1 -l 1 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 1 -l 1 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n",
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-pdf-corrupt",
+  "description": "PDF corrupt",
+  "setup": {
+    "files": {
+      "a.pdf": "%PDF-1.4\nbad",
+      "locked.pdf": {
+        "base64": "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPGY4ZTllMWVhNzE+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9SZXNvdXJjZXMgPDwKPj4KL01lZGlhQm94IFsgMC4wIDAuMCA3MiA3MiBdCi9QYXJlbnQgMiAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL1YgMgovUiAzCi9MZW5ndGggMTI4Ci9QIDQyOTQ5NjcyOTIKL0ZpbHRlciAvU3RhbmRhcmQKL08gPGJhZGFkMWU4NjQ0MjY5OTQyNzExNmQzZTVkNTI3MWJjODBhMjc4MTRmYzVlODBmODE1ZWZlZWY4MzkzNTRjNWY+Ci9VIDxkYjJiMTRhMDI1ZDMyMzNiNzE1OWI2OWI4NGVkNmMyODI4YmY0ZTVlNGU3NThhNDE2NDAwNGU1NmZmZmEwMTA4Pgo+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAwNTkgMDAwMDAgbiAKMDAwMDAwMDExOCAwMDAwMCBuIAowMDAwMDAwMTY3IDAwMDAwIG4gCjAwMDAwMDAyNTkgMDAwMDAgbiAKdHJhaWxlcgo8PAovU2l6ZSA2Ci9Sb290IDMgMCBSCi9JbmZvIDEgMCBSCi9JRCBbIDw2MDM5YzRmYTU5MGMxZTMwNTZiZTY0NWU0YTE2YjQ3Nj4gPDYwMzljNGZhNTkwYzFlMzA1NmJlNjQ1ZTRhMTZiNDc2PiBdCi9FbmNyeXB0IDUgMCBSCj4+CnN0YXJ0eHJlZgo0NzQKJSVFT0YK"
+      }
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.pdf"
+      },
+      "result": {
+        "is_error": false,
+        "content": [
+          {
+            "type": "text",
+            "text": "PDF file read: {{CWD}}/a.pdf (12 bytes)"
+          },
+          {
+            "type": "document",
+            "source": {
+              "type": "base64",
+              "media_type": "application/pdf",
+              "data": "JVBERi0xLjQKYmFk"
+            }
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.pdf",
+        "pages": "1"
+      },
+      "result": {
+        "is_error": true,
+        "content": "PDF file is corrupted or invalid.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/locked.pdf"
+      },
+      "result": {
+        "is_error": false,
+        "content": [
+          {
+            "type": "text",
+            "text": "PDF file read: {{CWD}}/locked.pdf (762 bytes)"
+          },
+          {
+            "type": "document",
+            "source": {
+              "type": "base64",
+              "media_type": "application/pdf",
+              "data": "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPGY4ZTllMWVhNzE+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9SZXNvdXJjZXMgPDwKPj4KL01lZGlhQm94IFsgMC4wIDAuMCA3MiA3MiBdCi9QYXJlbnQgMiAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL1YgMgovUiAzCi9MZW5ndGggMTI4Ci9QIDQyOTQ5NjcyOTIKL0ZpbHRlciAvU3RhbmRhcmQKL08gPGJhZGFkMWU4NjQ0MjY5OTQyNzExNmQzZTVkNTI3MWJjODBhMjc4MTRmYzVlODBmODE1ZWZlZWY4MzkzNTRjNWY+Ci9VIDxkYjJiMTRhMDI1ZDMyMzNiNzE1OWI2OWI4NGVkNmMyODI4YmY0ZTVlNGU3NThhNDE2NDAwNGU1NmZmZmEwMTA4Pgo+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAwNTkgMDAwMDAgbiAKMDAwMDAwMDExOCAwMDAwMCBuIAowMDAwMDAwMTY3IDAwMDAwIG4gCjAwMDAwMDAyNTkgMDAwMDAgbiAKdHJhaWxlcgo8PAovU2l6ZSA2Ci9Sb290IDMgMCBSCi9JbmZvIDEgMCBSCi9JRCBbIDw2MDM5YzRmYTU5MGMxZTMwNTZiZTY0NWU0YTE2YjQ3Nj4gPDYwMzljNGZhNTkwYzFlMzA1NmJlNjQ1ZTRhMTZiNDc2PiBdCi9FbmNyeXB0IDUgMCBSCj4+CnN0YXJ0eHJlZgo0NzQKJSVFT0YK"
+            }
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/locked.pdf",
+        "pages": "1"
+      },
+      "result": {
+        "is_error": true,
+        "content": "PDF is password-protected. Please provide an unprotected version.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.pdf": "%PDF-1.4\nbad",
+    "locked.pdf": {
+      "base64": "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPGY4ZTllMWVhNzE+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9SZXNvdXJjZXMgPDwKPj4KL01lZGlhQm94IFsgMC4wIDAuMCA3MiA3MiBdCi9QYXJlbnQgMiAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL1YgMgovUiAzCi9MZW5ndGggMTI4Ci9QIDQyOTQ5NjcyOTIKL0ZpbHRlciAvU3RhbmRhcmQKL08gPGJhZGFkMWU4NjQ0MjY5OTQyNzExNmQzZTVkNTI3MWJjODBhMjc4MTRmYzVlODBmODE1ZWZlZWY4MzkzNTRjNWY+Ci9VIDxkYjJiMTRhMDI1ZDMyMzNiNzE1OWI2OWI4NGVkNmMyODI4YmY0ZTVlNGU3NThhNDE2NDAwNGU1NmZmZmEwMTA4Pgo+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAwNTkgMDAwMDAgbiAKMDAwMDAwMDExOCAwMDAwMCBuIAowMDAwMDAwMTY3IDAwMDAwIG4gCjAwMDAwMDAyNTkgMDAwMDAgbiAKdHJhaWxlcgo8PAovU2l6ZSA2Ci9Sb290IDMgMCBSCi9JbmZvIDEgMCBSCi9JRCBbIDw2MDM5YzRmYTU5MGMxZTMwNTZiZTY0NWU0YTE2YjQ3Nj4gPDYwMzljNGZhNTkwYzFlMzA1NmJlNjQ1ZTRhMTZiNDc2PiBdCi9FbmNyeXB0IDUgMCBSCj4+CnN0YXJ0eHJlZgo0NzQKJSVFT0YK"
+    }
+  }
+}

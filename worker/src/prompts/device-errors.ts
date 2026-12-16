@@ -19,6 +19,7 @@ export const deviceErrors = {
   offline: (agent: boolean) => "The device is offline. The tool did not run. " + advice(agent),
   lost: "The device call result is unavailable. " + uncertain,
   rejected: "The device request was rejected. The tool did not run. Check the request before retrying.",
+  oversizedPDF: "The device result exceeds 500,000 characters. Use the pages parameter to read fewer pages.",
   oversized: "The device result exceeds 500,000 characters. Read a smaller range with offset and limit, or use Bash to select only the relevant output.",
   stopUnknown: "The stop request was interrupted. Its result is unknown. Check whether the task is still running before trying to stop it again.",
   taskId: "<tool_use_error>Missing required parameter: task_id</tool_use_error>",

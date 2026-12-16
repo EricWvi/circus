@@ -153,11 +153,11 @@ function uint32(value: unknown, key: string): number | undefined {
   return Math.min(0xffffffff, Math.max(minimum, Math.trunc(value)));
 }
 
-function inlineResult(output: CallToolResult): CallToolResult {
+function inlineResult(output: CallToolResult, pdf = false): CallToolResult {
   let length = 0;
   for (const block of output.content) {
     if (block.type === "text") length += block.text.length;
-    if (length > inlineCharacters) return failure(deviceErrors.oversized);
+    if (length > inlineCharacters) return failure(pdf ? deviceErrors.oversizedPDF : deviceErrors.oversized);
   }
   return output;
 }
@@ -360,7 +360,7 @@ export class RemoteDevice {
     }
     // Record only the digest of a Read the model can actually see. A
     // rejected re-read must leave the earlier optimistic write guard intact.
-    if (call.tool.case === "read") output = inlineResult(output);
+    if (call.tool.case === "read") output = inlineResult(output, /\.pdf$/i.test(call.tool.value.path));
     const settled = this.#stateTail.then(async () => {
       if (call.tool.case === "bash" && result?.detail.case === "bash" && result.detail.value.jobId) {
         await startJob?.(result.detail.value, toolUseId, call.callId, call.tool.value.description || call.tool.value.command);
@@ -390,7 +390,7 @@ export class RemoteDevice {
       });
       case "read": return create(DeviceCallSchema, {
         ...base, tool: { case: "read", value: create(ReadRequestSchema, {
-          path: file, cwd, allowedRoot, offset: uint32(input.offset, "offset"), limit: uint32(input.limit, "limit"),
+          path: file, cwd, allowedRoot, pages: input.pages as string | undefined, offset: uint32(input.offset, "offset"), limit: uint32(input.limit, "limit"),
         }) },
       });
       case "write": return create(DeviceCallSchema, {

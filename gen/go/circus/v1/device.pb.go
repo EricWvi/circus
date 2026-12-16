@@ -1785,8 +1785,7 @@ type ContentBlock_Text struct {
 }
 
 type ContentBlock_Image struct {
-	// An image a read returned (see ReadRequest); the only block of its
-	// output.
+	// An image returned alone or alongside text and other images.
 	Image *ImageBlock `protobuf:"bytes,2,opt,name=image,proto3,oneof"`
 }
 
@@ -1800,7 +1799,7 @@ type ImageBlock struct {
 	// MIME media type detected from the content (not the extension): one of
 	// image/png, image/jpeg, image/gif and image/webp.
 	MediaType string `protobuf:"bytes,1,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
-	// The file's original bytes, unchanged: the daemon never resizes or
+	// Original image bytes or a rendered PDF page. The daemon never resizes or
 	// re-encodes. The worker hands them to Claude Code as an MCP image block,
 	// and Claude Code applies its native limits itself (longest side 2000 px,
 	// re-encoding above 512000 bytes, the dimension note).
@@ -2043,6 +2042,10 @@ func (x *BashResult) GetJobId() string {
 
 // ReadRequest asks the daemon to read a file.
 //
+// A path ending in .pdf (any case) goes to the PDF reader: the result is the
+// text of the selected pages followed by one JPEG ImageBlock per page,
+// rendered with the device's Poppler tools (see pages).
+//
 // Images follow native Read (fixtures under tests/parity/fixtures/native/Read):
 // a file whose extension is png, jpg, jpeg, gif or webp and whose content is
 // one of PNG, JPEG, GIF or WebP is returned as one ImageBlock with its original
@@ -2063,9 +2066,9 @@ type ReadRequest struct {
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// Starting line; absent starts at 1, while explicit zero starts at the first line numbered 0.
 	Offset *uint32 `protobuf:"varint,2,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
-	// Maximum lines to return; zero means no line-count limit. A read with limit
-	// zero of a file larger than 256 KiB fails, with or without offset (as
-	// native); set a positive limit to read portions of it.
+	// Maximum lines to return. Zero means no line-count limit. Text files over
+	// 256 KiB require a positive limit, with or without offset. PDFs follow
+	// their own file size and page rules (see pages).
 	Limit uint32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
 	// Session working directory on the device; relative paths resolve against it
 	// and it appears in some native error texts. Empty falls back to the daemon
@@ -2082,7 +2085,11 @@ type ReadRequest struct {
 	// outside the working directory, so a retry with that path goes through
 	// the approval the worker asks for paths outside it. Empty: no check.
 	// The snapshot allowance applies only to reads.
-	AllowedRoot   string `protobuf:"bytes,5,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
+	AllowedRoot string `protobuf:"bytes,5,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
+	// Raw page selection from the model (for example "3" or "1-5"). Empty
+	// requests the default view. As native, it is validated for any path; on a
+	// file that is not a PDF a valid value is ignored.
+	Pages         string `protobuf:"bytes,6,opt,name=pages,proto3" json:"pages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2152,6 +2159,13 @@ func (x *ReadRequest) GetAllowedRoot() string {
 	return ""
 }
 
+func (x *ReadRequest) GetPages() string {
+	if x != nil {
+		return x.Pages
+	}
+	return ""
+}
+
 // ReadResult records metadata for the whole file that was read.
 type ReadResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2159,7 +2173,7 @@ type ReadResult struct {
 	Sha256 string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	// File modification time in milliseconds since the Unix epoch.
 	MtimeUnixMs int64 `protobuf:"varint,2,opt,name=mtime_unix_ms,json=mtimeUnixMs,proto3" json:"mtime_unix_ms,omitempty"`
-	// Total number of lines in the file; zero for an image.
+	// Total number of lines in the file; zero for an image or a PDF.
 	TotalLines    uint32 `protobuf:"varint,3,opt,name=total_lines,json=totalLines,proto3" json:"total_lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5227,13 +5241,14 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x10output_truncated\x18\x05 \x01(\bR\x0foutputTruncated\x12\x1f\n" +
 	"\voutput_path\x18\x06 \x01(\tR\n" +
 	"outputPath\x12\x15\n" +
-	"\x06job_id\x18\a \x01(\tR\x05jobId\"\x94\x01\n" +
+	"\x06job_id\x18\a \x01(\tR\x05jobId\"\xaa\x01\n" +
 	"\vReadRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
 	"\x06offset\x18\x02 \x01(\rH\x00R\x06offset\x88\x01\x01\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\rR\x05limit\x12\x10\n" +
 	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12!\n" +
-	"\fallowed_root\x18\x05 \x01(\tR\vallowedRootB\t\n" +
+	"\fallowed_root\x18\x05 \x01(\tR\vallowedRoot\x12\x14\n" +
+	"\x05pages\x18\x06 \x01(\tR\x05pagesB\t\n" +
 	"\a_offset\"i\n" +
 	"\n" +
 	"ReadResult\x12\x16\n" +

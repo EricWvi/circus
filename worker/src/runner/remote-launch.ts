@@ -11,6 +11,10 @@ const replaced = new Set(["Bash", "Read", "Write", "Edit", "NotebookEdit", "Moni
 export const remoteEnvironment = {
   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
   CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+  // maxResultSizeChars only protects text-only results. With 500,000 characters
+  // and 87 large images, CLI 2.1.348 kept 75 at 250,000 tokens and all 87 at
+  // 264,200 and 300,000. Leave room for image source notes and block overhead.
+  MAX_MCP_OUTPUT_TOKENS: "300000",
 };
 
 export function remotePresetTools(query: QueryFactory, processes: CliProcessesPort, root: string,

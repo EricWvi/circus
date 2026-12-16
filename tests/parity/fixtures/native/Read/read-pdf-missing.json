@@ -1,0 +1,33 @@
+{
+  "pdftoppm": "",
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-pdf-missing",
+  "description": "PDF missing",
+  "setup": {
+    "files": {
+      "a.pdf": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 3 /Kids [4 0 R 6 0 R 8 0 R] /MediaBox [0 0 72 72] /Resources << /Font << /F 3 0 R >> >> >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 1) Tj ET\nendstream\nendobj\n6 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n7 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 2) Tj ET\nendstream\nendobj\n8 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 9 0 R >>\nendobj\n9 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 3) Tj ET\nendstream\nendobj\nxref\n0 10\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000187 00000 n \n0000000257 00000 n \n0000000320 00000 n \n0000000404 00000 n \n0000000467 00000 n \n0000000551 00000 n \n0000000614 00000 n \ntrailer\n<< /Root 1 0 R /Size 10 >>\nstartxref\n698\n%%EOF\n"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.pdf",
+        "pages": "1"
+      },
+      "result": {
+        "is_error": true,
+        "content": "pdftoppm is not installed. Install poppler-utils (e.g. `brew install poppler` or `apt-get install poppler-utils`) to enable PDF page rendering.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.pdf": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 3 /Kids [4 0 R 6 0 R 8 0 R] /MediaBox [0 0 72 72] /Resources << /Font << /F 3 0 R >> >> >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 1) Tj ET\nendstream\nendobj\n6 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n7 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 2) Tj ET\nendstream\nendobj\n8 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 9 0 R >>\nendobj\n9 0 obj\n<< /Length 35 >>\nstream\nBT /F 10 Tf 8 32 Td (Page 3) Tj ET\nendstream\nendobj\nxref\n0 10\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000187 00000 n \n0000000257 00000 n \n0000000320 00000 n \n0000000404 00000 n \n0000000467 00000 n \n0000000551 00000 n \n0000000614 00000 n \ntrailer\n<< /Root 1 0 R /Size 10 >>\nstartxref\n698\n%%EOF\n"
+  }
+}

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -18,7 +19,7 @@ import { SessionPool } from "../../src/pool.js";
 import { CliProcesses } from "../../src/process.js";
 import { approvalSubject } from "../../src/runner/approvals.js";
 import { RemoteDevice, deviceAliases } from "../../src/runner/device.js";
-import { remotePresetTools } from "../../src/runner/remote-launch.js";
+import { remoteEnvironment, remotePresetTools } from "../../src/runner/remote-launch.js";
 import nativeTools from "../../src/runner/native-device-tools.json" with { type: "json" };
 import { attach, hello, serve } from "../peer.js";
 import { FakeLink, reply } from "./fake-link.js";
@@ -90,7 +91,7 @@ test.each([true, false])("launches local=%s with the expected permissions, cwd, 
         settingSources: [], tools: ["TaskStop", "Agent"], toolAliases: deviceAliases, strictMcpConfig: true,
         env: {
           CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-          CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+          CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0", MAX_MCP_OUTPUT_TOKENS: "300000",
         },
       });
       expect(Object.keys(options.mcpServers!)).toEqual(["circus", "device"]);
@@ -486,13 +487,19 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
 const notebookRead = JSON.parse(readFileSync(new URL(
   "../../../tests/parity/fixtures/native/Read/read-notebook-big-limit.json", import.meta.url), "utf8")).steps[0];
 const notebookText = notebookRead.result.content.slice(0, -1).map((b: { text: string }) => b.text) as string[];
-const invalidCalls = ["numeric-fraction", "write-missing", "edit-type", "bash-unknown", "taskstop-missing"].map((name) => {
+const pdfRead = JSON.parse(readFileSync(new URL(
+  "../../../tests/parity/fixtures/native/Read/read-pdf-pages.json", import.meta.url), "utf8")).steps[1];
+const pdfImage = pdfRead.result.content[1];
+const invalidCalls = ["pdf-type", "numeric-fraction", "write-missing", "edit-type", "bash-unknown", "taskstop-missing"].map((name) => {
   const { tool, input, result } = JSON.parse(readFileSync(new URL(
     `../../../tests/parity/fixtures/native/Validation/validation-${name}.json`, import.meta.url), "utf8")).steps[0];
   return { name, tool: tool as string, args: input, blocks: [] as string[], expected: result.content as string };
 });
 
 test.skipIf(!existsSync(executable)).each([
+  { name: "PDF pages", imageCount: 20, tool: "Read", args: { file_path: "letter.pdf", pages: "1-20" }, blocks: ["x".repeat(500000)] },
+  { name: "notebook images", imageCount: 87, tool: "Read", args: { file_path: "images.ipynb" }, blocks: ["y".repeat(500000)] },
+  { name: "PDF", tool: "Read", args: pdfRead.input, blocks: [pdfRead.result.content[0].text + "\n\nPage 2"] },
   { name: "notebook", tool: "Read", args: notebookRead.input, blocks: notebookText },
   { name: "text", tool: "Read", args: { file_path: "a", limit: 1 }, blocks: ["1\t" + "x".repeat(499998)] },
   { name: "shell", tool: "Bash", args: { command: "echo output" }, blocks: ["b".repeat(30000)] },
@@ -501,7 +508,16 @@ test.skipIf(!existsSync(executable)).each([
   ...invalidCalls,
 ])("real CLI delivers $name device output in the next Messages request", async (scenario) => {
   const { tool, args, blocks, name } = scenario;
+  const imageCount = "imageCount" in scenario ? scenario.imageCount ?? 0 : 0;
   const root = scratch();
+  const jpeg = imageCount ? execFileSync("go", ["run", resolve(import.meta.dirname, "../testdata/letter.go")],
+    { env: { ...process.env, GOTMPDIR: root } }) : Buffer.from(pdfImage.source.data, "base64");
+  if (imageCount) expect(jpeg.length).toBeGreaterThan(200_000);
+  const images = Array.from({ length: name === "PDF" ? 1 : imageCount }, (_, index) => {
+    // Tag each generated JPEG with a one-byte COM segment to detect reordering.
+    const data = imageCount ? Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xfe, 0, 3, index]), jpeg.subarray(2)]) : jpeg;
+    return { block: { case: "image" as const, value: { mediaType: "image/jpeg", data } } };
+  });
   const requests: ModelRequest[] = [];
   const id = "toolu_inline";
   const api = fakeModel(requests, [], [[{ name: deviceAliases[tool], id, input: args }]]);
@@ -509,7 +525,10 @@ test.skipIf(!existsSync(executable)).each([
   await once(api, "listening");
   const deviceCall = vi.fn(async ({ call }: SubmitCall) => create(CallUpdateSchema, {
     callId: call!.callId, update: { case: "result", value: {
-      output: { content: blocks.map((value) => ({ block: { case: "text" as const, value } })) },
+      output: { content: [
+        ...blocks.map((value) => ({ block: { case: "text" as const, value } })),
+        ...images,
+      ] },
     } },
   }));
   const device = new RemoteDevice({ deviceCall }, "session", 1n, "box", "/project", undefined, async () => {}, () => {});
@@ -528,6 +547,7 @@ test.skipIf(!existsSync(executable)).each([
   const sdk = query({ prompt: "Remote device integration", options: {
     cwd: root, pathToClaudeCodeExecutable: executable, model: "claude-sonnet-4-6",
     env: {
+      ...remoteEnvironment,
       HOME: root, TMPDIR: root, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: join(root, ".claude"),
       ANTHROPIC_API_KEY: "test", ANTHROPIC_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
@@ -549,8 +569,20 @@ test.skipIf(!existsSync(executable)).each([
       expect(text).toContain("tool-results/");
       return;
     }
+    if (imageCount) {
+      const received = result.content.filter((b: { type: string }) => b.type === "image");
+      expect(received).toHaveLength(imageCount);
+      expect(result.content[0].text === blocks[0]).toBe(true);
+      expect(text).not.toContain("[OUTPUT TRUNCATED");
+      for (const [i, image] of received.entries()) {
+        expect(image.source.media_type).toBe("image/jpeg");
+        expect(image.source.data === images[i].block.value.data.toString("base64"), `image ${i + 1}`).toBe(true);
+      }
+    }
     expect(text).not.toContain("<persisted-output>");
-    expect(text).not.toContain("tool-results/");
+    // The CLI adds an image source path even when it sends the JPEG inline.
+    const body = images.length ? text.replace(/\[Image: source: [^\]]+\]/g, "") : text;
+    expect(body).not.toContain("tool-results/");
     if ("expected" in scenario) {
       expect(deviceCall).not.toHaveBeenCalled();
       expect(text).toBe(scenario.expected);
@@ -561,6 +593,11 @@ test.skipIf(!existsSync(executable)).each([
     } else {
       expect(deviceCall).toHaveBeenCalledOnce();
       for (const block of blocks) expect(text.includes(block)).toBe(true);
+      if (name === "PDF") {
+        expect(deviceCall.mock.calls[0][0].call?.tool).toMatchObject({ case: "read", value: { pages: "2" } });
+        expect(result.content[0]).toMatchObject({ type: "text", text: blocks[0] });
+        expect(result.content[1]).toEqual(pdfImage);
+      }
     }
   } finally {
     sdk.close();

@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npm ci
       - run: node --test scripts/
       - run: node --test scripts/e2e-race-groups.test.mjs
