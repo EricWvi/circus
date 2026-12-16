@@ -14,7 +14,11 @@ import { fixture, type ReplayQuery, type Step } from "./replay.js";
 
 const INPUT1 = "00000000-0000-4000-8000-000000000001";
 const INPUT2 = "00000000-0000-4000-8000-000000000002";
-const TASK = "bc0devklw";
+const recordedStart = fixture("cli-turn").steps.find(s => s.t === "msg" && s.m.subtype === "task_started");
+if (recordedStart?.t !== "msg" || typeof recordedStart.m.task_id !== "string") throw new Error("Missing recorded background task");
+const TASK = recordedStart.m.task_id;
+const RUN_ID = recordedStart.m.run_id;
+if (typeof RUN_ID !== "string" || !RUN_ID) throw new Error("Missing recorded run ID");
 const TOOL_USE = "toolu_rec_bg";
 const out = (output: string, truncated = false): TaskOutput => ({ output, total_bytes: Buffer.byteLength(output), truncated });
 const flushPromises = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
@@ -951,7 +955,7 @@ describe("tasks killed with the session's CLI", () => {
       type: "system", subtype: "task_notification", uuid: expect.any(String), session_id: h.link.claudeSessionId, task_id: TASK,
       tool_use_id: TOOL_USE, status: "stopped", reason: "session_released", summary: 'Background command "Background" was stopped',
       // Known from the Bash tool_result, and the CLI's run_id from task_started.
-      output_file: `/work/tmp/claude-UID/-work-project/${h.link.claudeSessionId}/tasks/${TASK}.output`, run_id: "0mwqn7gag-2c9046ee",
+      output_file: `/work/claude-UID/-work-project/${h.link.claudeSessionId}/tasks/${TASK}.output`, run_id: RUN_ID,
       circus_output: out("BG\n"),
     }]);
     expect(publishedAt(h, ends[0].batchSeq)).toBeLessThan(releaseAt(h));

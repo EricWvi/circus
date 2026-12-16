@@ -20,7 +20,7 @@ function mock(state: MockState = seedState()) {
 async function watchUntil(
   client: CircusClient,
   sessionId: string,
-  done: (events: RawSessionEvent[]) => boolean,
+  done: (events: RawSessionEvent[]) => boolean | Promise<boolean>,
   afterSeq = 0,
 ): Promise<RawSessionEvent[]> {
   const abort = new AbortController()
@@ -29,7 +29,7 @@ async function watchUntil(
   try {
     for await (const event of client.sessions.watchSession({ sessionId, afterSeq, signal: abort.signal })) {
       events.push(event)
-      if (done(events)) break
+      if (await done(events)) break
     }
   } finally {
     clearTimeout(timer)
@@ -275,6 +275,28 @@ describe("mock sessions", () => {
     await client.sessions.resolveApproval({ approvalId: approval.approvalId, approve: false })
   })
 
+  it("matches the recorded AskUserQuestion refusal and counts", async () => {
+    const { client } = mock()
+    const sent = await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "question" })
+    const events = await watchUntil(client, "web-vite", has("result"), sent.eventSeq - 1)
+    const recorded = fakeWorkerEvents("ask").find((e) => e.kind === "result")!
+    const expected = JSON.parse(recorded.payloadJson)
+    const actual = JSON.parse(events.at(-1)!.payloadJson)
+    const pending = JSON.parse(events.find((e) => e.kind === "approval_pending")!.payloadJson)
+    expect(keysOf(events.at(-1)!)).toEqual(keysOf(recorded))
+    expect(actual.tool_calls).toEqual(expected.tool_calls)
+    expect(actual.permission_denials).toEqual([{
+      ...expected.permission_denials[0], tool_use_id: pending.tool_use_id, tool_input: MOCK_QUESTIONS,
+    }])
+  })
+
+  it("matches the recorded result keys for a turn without refusals", async () => {
+    const { client } = mock()
+    const sent = await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "hello" })
+    const events = await watchUntil(client, "web-vite", has("result"), sent.eventSeq - 1)
+    expect(keysOf(events.at(-1)!)).toEqual(fakeResultKeys("text"))
+  })
+
   it("publishes the real worker's event order and shapes", async () => {
     const { client } = mock()
     const sent = await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "please approve this" })
@@ -306,22 +328,38 @@ describe("mock sessions", () => {
     expect(payload(events[tool + 6])).toMatchObject({
       message: { content: [{ type: "tool_result", is_error: true, content: expect.any(String) }] },
       tool_use_result: expect.stringMatching(/^Error: /),
-      tool_result_meta: [{ non_execution_kind: "automode-blocked", permission_decision: { decision: "reject" } }],
+      tool_result_meta: [{
+        non_execution_kind: "automode-blocked",
+        permission_decision: { decision: "reject" },
+        refused_by: "auto_mode",
+        remedy: { kind: "allow_rule", tool: "Bash" },
+      }],
       timestamp: expect.any(String),
     })
     const text = events.findLast((e) => e.kind === "assistant" && !e.ephemeral)!
     expect(payload(text).message.content).toEqual([{ type: "text", text: "I need your approval to push this branch." }])
     expect(label(events[events.indexOf(text) + 1])).toBe("assistant:content_block_stop")
     expect(payload(events.at(-1)!)).toMatchObject({ subtype: "success", terminal_reason: "completed", stop_reason: "end_turn" })
-    expect(keysOf(events.at(-1)!)).toEqual(fakeResultKeys("text"))
+    expect(keysOf(events.at(-1)!)).toEqual(fakeResultKeys("deny"))
+    const denied = fakeWorkerEvents("deny").findLast((e) => e.kind === "result")!
+    expect(payload(events.at(-1)!).tool_calls).toEqual(payload(denied).tool_calls)
   })
 
   it("stops a turn, keeping what streamed as unsaved", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "hello" })
-    await watchUntil(client, "web-vite", (events) => events.some((e) => e.payloadJson.includes("text_delta")))
-    await client.sessions.interrupt({ sessionId: "web-vite" })
-    const events = await watchUntil(client, "web-vite", has("turn_stopped"))
+    // Stream events are ephemeral, so keep watching through the interrupt.
+    let requested = false
+    const events = await watchUntil(client, "web-vite", async (received) => {
+      if (!requested && received.at(-1)?.payloadJson.includes("text_delta")) {
+        requested = true
+        await client.sessions.interrupt({ sessionId: "web-vite" })
+      }
+      return received.at(-1)?.kind === "turn_stopped"
+    })
+    const stop = events.findLastIndex((e) => e.kind === "assistant" && e.ephemeral && JSON.parse(e.payloadJson).event.type === "message_stop")
+    expect(stop).toBeGreaterThanOrEqual(0)
+    expect(events.findIndex((e) => e.kind === "user" && JSON.parse(e.payloadJson).circus_note === "user_interrupt")).toBeGreaterThan(stop)
     const t = view(events)
     expect(t.events.at(-1)?.kind).toBe("turn_stopped")
     expect(keysOf(events.findLast((e) => e.kind === "result")!)).toEqual(fakeResultKeys("interrupt"))

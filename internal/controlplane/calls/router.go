@@ -59,6 +59,7 @@ type router struct {
 	health        atomic.Uint64
 	pending       map[string]*pendingCall // <= Pending.MaxCalls
 	pendingBytes  int64
+	jobLabels     map[string]string // one bounded label per active session Bash call
 	users         map[string]userUsage
 	subs          map[*Subscription]struct{} // with callbacks/queries <= MaxSubscriptions
 	bufferedBytes int64
@@ -299,7 +300,8 @@ func newRouter(c Config) (Router, error) {
 		config: c, started: c.Clock.Now().UnixMilli(), ctx: ctx, cancel: cancel,
 		syncLimit: int(min(int64(c.MaxSyncRequests), c.MaxSyncReplyBytes/int64(c.MaxMessageBytes))),
 		done:      make(chan struct{}), joined: make(chan struct{}), operations: make(chan struct{}, c.MaxOperations),
-		pending: make(map[string]*pendingCall), subs: make(map[*Subscription]struct{}),
+		jobLabels: make(map[string]string),
+		pending:   make(map[string]*pendingCall), subs: make(map[*Subscription]struct{}),
 		devices: make(map[string]*deviceState), queries: make(map[string][]*queryWaiter), unrecorded: make(map[string]int64),
 	}
 	r.health.Store(1)
@@ -521,6 +523,7 @@ func (r *router) Close(ctx context.Context) error {
 	for _, d := range r.devices {
 		d.signal()
 	}
+	clear(r.jobLabels)
 	clear(r.devices)
 	clear(r.unrecorded)
 	r.mu.Unlock()
@@ -579,8 +582,15 @@ func (r *router) retain(user, id string, call *circusv1.DeviceCall, cost int64) 
 	r.setUsage(user, usage)
 }
 
-// release drops retained request content.
+// release drops both the request and its job label on settlement.
 func (r *router) release(id string) {
+	delete(r.jobLabels, id)
+	r.releaseRequest(id)
+}
+
+// A running acknowledgment or expired resend horizon releases the request
+// but a foreground Bash call may still become a background job.
+func (r *router) releaseRequest(id string) {
 	if p, ok := r.pending[id]; ok {
 		r.pendingBytes -= p.cost
 		usage := r.users[p.user]

@@ -20,7 +20,7 @@ it("coalesces provider hints and sends worker-level requests and one-way reports
     peer.welcome();
     const attached = await attach(peer);
     const resume = await peer.receive();
-    const claude = { providerId: "claude", kind: CLAUDE_CODE_PROVIDER, providerUpdatedAtUnixMs: 11n, reportedAgentVersion: "2.1.330" };
+    const claude = { providerId: "claude", kind: CLAUDE_CODE_PROVIDER, providerUpdatedAtUnixMs: 11n, reportedAgentVersion: "2.1.348" };
     const codex = { providerId: "newer", kind: CODEX_PROVIDER, providerUpdatedAtUnixMs: 33n };
     for (const providers of [[{ ...codex, providerId: "older" }], [claude, codex]]) peer.send({
       case: "workerEvent",

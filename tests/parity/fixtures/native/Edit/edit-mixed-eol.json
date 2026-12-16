@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.319",
-    "sdk_version": "0.3.319",
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
     "captured_at": "{{TIME}}"
   },
   "case": "edit-mixed-eol",
@@ -39,6 +39,6 @@
     }
   ],
   "files_after": {
-    "a.txt": "a\r\nB\r\nC\r\n"
+    "a.txt": "a\r\nB\nC\n"
   }
 }

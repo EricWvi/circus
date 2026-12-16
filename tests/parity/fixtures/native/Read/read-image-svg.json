@@ -1,11 +1,11 @@
 {
   "meta": {
-    "claude_code_version": "2.1.330",
-    "sdk_version": "0.3.330",
-    "source": "Claude Code 2.1.330 follow-up probe on a small variant of the original fixture",
-    "token_suffix": false
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
   },
   "case": "read-image-svg",
+  "description": "Read image svg.",
   "setup": {
     "files": {
       "vector-one-line.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><rect width=\"400\" height=\"200\" fill=\"orange\"/><text x=\"200\" y=\"120\" font-size=\"60\" text-anchor=\"middle\" fill=\"black\">MANGO</text></svg>"
@@ -20,7 +20,7 @@
       },
       "result": {
         "is_error": false,
-        "content": "1\t<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><rect width=\"400\" height=\"200\" fill=\"orange\"/><text x=\"200\" y=\"120\" font-size=\"60\" text-anchor=\"middle\" fill=\"black\">MANGO</text></svg>"
+        "content": "1\t<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><rect width=\"400\" height=\"200\" fill=\"orange\"/><text x=\"200\" y=\"120\" font-size=\"60\" text-anchor=\"middle\" fill=\"black\">MANGO</text></svg>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

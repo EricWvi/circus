@@ -546,6 +546,7 @@
       "session_id": "018f0000-0000-7000-8000-000000000001",
       "tool_result_meta": [
         {
+          "call_ended": "stopped_during_run",
           "id": "toolu_fake",
           "non_execution_kind": "user-rejected"
         }
@@ -633,7 +634,8 @@
         "service_tier": "standard",
         "speed": "standard"
       },
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
@@ -707,7 +709,8 @@
         "service_tier": "standard",
         "speed": "standard"
       },
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
@@ -874,7 +877,8 @@
         "service_tier": "standard",
         "speed": "standard"
       },
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
@@ -949,7 +953,8 @@
         "service_tier": "standard",
         "speed": "standard"
       },
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
@@ -1070,7 +1075,8 @@
       "user_message_uuids": [
         "018f0000-0000-7000-8000-000000000002"
       ],
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
@@ -1079,13 +1085,14 @@
     "payload": {
       "decision_reason": "Scripted Bash approval required",
       "decision_reason_type": "classifier",
-      "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+      "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
       "session_id": "018f0000-0000-7000-8000-000000000001",
       "subtype": "permission_denied",
       "tool_name": "Bash",
       "tool_use_id": "toolu_fake",
       "type": "system",
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
@@ -1095,7 +1102,7 @@
       "message": {
         "content": [
           {
-            "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+            "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
             "is_error": true,
             "tool_use_id": "toolu_fake",
             "type": "tool_result"
@@ -1113,10 +1120,15 @@
             "decision": "reject",
             "reason_type": "classifier",
             "source": "config"
+          },
+          "refused_by": "auto_mode",
+          "remedy": {
+            "kind": "allow_rule",
+            "tool": "Bash"
           }
         }
       ],
-      "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+      "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
       "type": "user",
       "uuid": "018f0000-0000-7000-8000-000000000003"
     }
@@ -1134,13 +1146,15 @@
       "task_type": "local_bash",
       "tool_use_id": "toolu_fake",
       "type": "system",
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {
     "kind": "KIND_BGTASK_ENDED",
     "ephemeral": false,
     "payload": {
+      "duration_ms": 1005,
       "output_file": "/tmp/task-1.output",
       "run_id": "0mx1vh5wk-b143e83d",
       "session_id": "018f0000-0000-7000-8000-000000000001",
@@ -1150,7 +1164,8 @@
       "task_id": "task-1",
       "tool_use_id": "toolu_fake",
       "type": "system",
-      "uuid": "018f0000-0000-7000-8000-000000000003"
+      "uuid": "018f0000-0000-7000-8000-000000000003",
+      "written_at": "2026-01-02T03:04:05.006Z"
     }
   },
   {

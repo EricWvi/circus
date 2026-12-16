@@ -80,32 +80,32 @@ func TestReadSizeTextMatchesNativeProbes(t *testing.T) {
 		{size: 3200001, want: "3.1MB"},
 		{size: 4000000, want: "3.8MB"},
 		{size: 8000000, want: "7.6MB"},
-		{size: 16777216, want: "512KB"},
-		{size: 33554432, want: "512KB"},
-		{size: 104857600, want: "512KB"},
-		{size: 12388608, want: "512KB"},
+		{size: 16777216, want: "16MB"},
+		{size: 33554432, want: "32MB"},
+		{size: 104857600, want: "100MB"},
+		{size: 12388608, want: "11.8MB"},
 		{size: 10194304, want: "9.7MB"},
-		{size: 11291456, want: "512KB"},
-		{size: 10742880, want: "512KB"},
+		{size: 11291456, want: "10.8MB"},
+		{size: 10742880, want: "10.2MB"},
 		{size: 10468592, want: "10MB"},
-		{size: 10605736, want: "512KB"},
-		{size: 10537164, want: "512KB"},
-		{size: 10502878, want: "512KB"},
+		{size: 10605736, want: "10.1MB"},
+		{size: 10537164, want: "10MB"},
+		{size: 10502878, want: "10MB"},
 		{size: 10485735, want: "10MB"},
-		{size: 10494306, want: "512KB"},
-		{size: 10490020, want: "512KB"},
-		{size: 10487877, want: "512KB"},
-		{size: 10486806, want: "512KB"},
-		{size: 10486270, want: "512KB"},
-		{size: 10486002, want: "512KB"},
-		{size: 10485868, want: "512KB"},
-		{size: 10485801, want: "512KB"},
-		{size: 10485768, want: "512KB"},
+		{size: 10494306, want: "10MB"},
+		{size: 10490020, want: "10MB"},
+		{size: 10487877, want: "10MB"},
+		{size: 10486806, want: "10MB"},
+		{size: 10486270, want: "10MB"},
+		{size: 10486002, want: "10MB"},
+		{size: 10485868, want: "10MB"},
+		{size: 10485801, want: "10MB"},
+		{size: 10485768, want: "10MB"},
 		{size: 10485751, want: "10MB"},
 		{size: 10485759, want: "10MB"},
-		{size: 10485763, want: "512KB"},
-		{size: 10485761, want: "512KB"},
-		{size: 10485760, want: "512KB"},
+		{size: 10485763, want: "10MB"},
+		{size: 10485761, want: "10MB"},
+		{size: 10485760, want: "10MB"},
 	}
 	for _, test := range tests {
 		t.Run(strconv.FormatInt(test.size, 10), func(t *testing.T) {
@@ -113,5 +113,32 @@ func TestReadSizeTextMatchesNativeProbes(t *testing.T) {
 				t.Fatalf("readSize(%d) = %q, want %q", test.size, got, test.want)
 			}
 		})
+	}
+}
+
+func TestOddUTF16ShrinkIsToolFailure(t *testing.T) {
+	raw := []byte{0xff, 0xfe, 'a', 0, 1}
+	path := filepath.Join(t.TempDir(), "odd.txt")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Truncate(path, 4); err != nil {
+		t.Fatal(err)
+	}
+	got, err := streamReadRange(t.Context(), f, info, &circusv1.ReadRequest{}, raw)
+	if err != nil || !got.GetOutput().GetIsError() || got.GetRead() != nil {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if text := got.Output.Content[0].GetText(); text != "The file became shorter while it was being read. Read it again to get its current contents." {
+		t.Fatalf("shrink error = %q", text)
 	}
 }

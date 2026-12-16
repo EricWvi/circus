@@ -357,6 +357,26 @@ describe.skipIf(!linux)("CLI processes", () => {
     return dir;
   };
 
+  test("resume cleanup owns the outer SDK directory and launch uses its matching nested config", () => {
+    const dir = resumeDir();
+    try {
+      const prefix = dir.split("claude-resume-").at(-1)!.slice(0, 8);
+      const config = join(dir, ".claude", "claude-resume-" + prefix);
+      mkdirSync(config, { recursive: true });
+      const env = { CLAUDE_CONFIG_DIR: config };
+      expect(resumeDirectory(env)).toMatchObject({ dir, config });
+      expect(resumeDirectory(env, config)).toBeUndefined();
+      const other = config + "a";
+      mkdirSync(other);
+      expect(resumeDirectory({ CLAUDE_CONFIG_DIR: other })).toBeUndefined();
+      rmSync(config, { recursive: true });
+      symlinkSync(other, config);
+      expect(resumeDirectory(env)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("the main resume directory links worker entries without copying their contents", async () => {
     const base = mkdtempSync(join(tmpdir(), "circus-resume-config-"));
     const source = join(base, "config");

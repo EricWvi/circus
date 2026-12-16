@@ -20,7 +20,7 @@ const frontMatter = "`name`, `description`, `metadata.type`";
 
 /**
  * Codex's writable memory instructions, adapted from Claude Code's native
- * `# Memory` section (CLI 2.1.330) so both CLIs write the shared memory
+ * `# Memory` section (CLI 2.1.348) so both CLIs write the shared memory
  * the same way. Only CLI-specific wording differs.
  */
 function writableMemory(location: string): string {

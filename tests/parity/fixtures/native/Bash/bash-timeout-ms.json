@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "bash-timeout-ms",
+  "description": "bash timeout ms",
+  "setup": {
+    "files": {},
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "sleep 1",
+        "description": "Check background command behavior",
+        "timeout": 50
+      },
+      "result": {
+        "is_error": true,
+        "content": "Exit code 143\nCommand timed out after 50ms\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

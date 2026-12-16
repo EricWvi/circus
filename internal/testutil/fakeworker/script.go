@@ -264,9 +264,8 @@ func (s *session) stream(t *turn, text string, delay time.Duration, mode streamM
 	return s.finishStream(t, r, index, thinkingTokens, text, false)
 }
 
-// finishStream records the text block and ends the response's stream. An
-// aborted response's stream ends after the turn's interrupt annotation
-// (finishTurn publishes t.tail), as Claude Code's does.
+// finishStream closes even an interrupted stream before finishTurn
+// records the user interruption notice.
 func (s *session) finishStream(t *turn, r *apiRequest, index, thinkingTokens int, text string, aborted bool) error {
 	outputTokens := tokens(text) + thinkingTokens
 	if text != "" {
@@ -289,12 +288,11 @@ func (s *session) finishStream(t *turn, r *apiRequest, index, thinkingTokens int
 	if aborted {
 		end.payload["abandoned_blocks"] = object{"api_message_id": r.id, "from_block_index": index + 1}
 	}
-	tail = append(tail, end.event())
+	s.events = append(s.events, tail...)
+	s.events = append(s.events, end.event())
 	if aborted {
-		t.tail = tail
 		return nil
 	}
-	s.events = append(s.events, tail...)
 	return s.flush()
 }
 

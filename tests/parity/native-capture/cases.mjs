@@ -1,3 +1,5 @@
+import promoted from './promoted.json' with { type: 'json' };
+import { upgradeCases } from './upgrade-cases.mjs';
 import { shellCases } from './shell-cases.mjs';
 import { thresholdCases } from './threshold-cases.mjs';
 import { metadataCases } from './metadata-cases.mjs';
@@ -84,4 +86,5 @@ export const cases = [
   ...sleepEncodingCases,
   ...ampHugeCases,
   ...sizeTextCases,
+  ...promoted, ...upgradeCases,
 ];

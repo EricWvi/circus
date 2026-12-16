@@ -189,6 +189,7 @@ export class Keepalives {
           forkSession: true,
           sessionStore: store,
           sessionStoreFlush: "eager",
+          settingsDelivery: "initialize",
           // The SDK rejects persistSession: false with a SessionStore. Keep
           // its resume adapter and disable local persistence at the CLI.
           extraArgs: { "no-session-persistence": null },

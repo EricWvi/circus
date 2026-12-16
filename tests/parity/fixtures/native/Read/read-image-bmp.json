@@ -1,11 +1,11 @@
 {
   "meta": {
-    "claude_code_version": "2.1.330",
-    "sdk_version": "0.3.330",
-    "source": "sdk-probe/remote/fixtures/native-read/img.bmp.json",
-    "token_suffix": false
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
   },
   "case": "read-image-bmp",
+  "description": "Read image bmp.",
   "setup": {
     "files": {
       "img.bmp": {
@@ -22,7 +22,7 @@
       },
       "result": {
         "is_error": true,
-        "content": "<tool_use_error>This tool cannot read binary files. The file appears to be a binary .bmp file. Use a skill for this file type if one is available, or a shell command or script that can read the format.</tool_use_error>"
+        "content": "<tool_use_error>This tool cannot read binary files. The file appears to be a binary .bmp file. Use a skill for this file type if one is available, or a shell command or script that can read the format.</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

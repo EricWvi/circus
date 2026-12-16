@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +84,8 @@ type callRecord struct {
 type Dispatcher struct {
 	mu             sync.Mutex
 	opts           Options
+	bashDefault    time.Duration
+	bashMax        time.Duration
 	tools          map[string]Tool
 	calls          map[string]*callRecord
 	retained       list.List // oldest completion first
@@ -95,6 +99,13 @@ type Dispatcher struct {
 	callbackWake   chan struct{}
 	callbackClosed bool
 	callbackDone   chan struct{}
+}
+
+func bashTimeout(key string, fallback time.Duration) time.Duration {
+	if ms, err := strconv.ParseUint(os.Getenv(key), 10, 32); err == nil && ms > 0 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	return fallback
 }
 
 // NewDispatcher builds a tool registry and starts retention sweeping.
@@ -127,7 +138,11 @@ func NewDispatcher(opts Options) (*Dispatcher, error) {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
+	bashDefault := bashTimeout("BASH_DEFAULT_TIMEOUT_MS", opts.DefaultTimeout)
+	bashMax := bashTimeout("BASH_MAX_TIMEOUT_MS", opts.MaxTimeout)
 	d := &Dispatcher{
+		bashDefault:  bashDefault,
+		bashMax:      max(bashDefault, bashMax),
 		opts:         opts,
 		tools:        make(map[string]Tool),
 		calls:        make(map[string]*callRecord),
@@ -317,12 +332,14 @@ func (d *Dispatcher) SubmitDispatch(call *circusv1.DeviceCall, dispatchAge time.
 	}
 	call = proto.Clone(call).(*circusv1.DeviceCall)
 	timeout := time.Duration(call.TimeoutMs) * time.Millisecond
+	defaultBudget, maximum := d.opts.DefaultTimeout, d.opts.MaxTimeout
+	if call.GetBash() != nil {
+		defaultBudget, maximum = d.bashDefault, d.bashMax
+	}
 	if timeout == 0 {
-		timeout = d.opts.DefaultTimeout
+		timeout = defaultBudget
 	}
-	if timeout > d.opts.MaxTimeout {
-		timeout = d.opts.MaxTimeout
-	}
+	timeout = min(timeout, maximum)
 	ctx := &deadlineContext{deadline: now.Add(timeout), done: make(chan struct{}), timeout: timeout, clock: d.opts.Clock}
 	preparation := time.Duration(0)
 	if tool, ok := d.tools[string(field.Name())].(PreparingTool); ok {
@@ -366,13 +383,14 @@ type deadlineContext struct {
 }
 
 // startTimeout is delivered through a context value so wrappers retain it.
-func (c *deadlineContext) startTimeout() {
+func (c *deadlineContext) startTimeout() time.Duration {
 	c.startOnce.Do(func() {
 		c.mu.Lock()
 		c.deadline = c.clock.Now().Add(c.timeout)
 		c.mu.Unlock()
 		close(c.start)
 	})
+	return c.timeout
 }
 
 func (c *deadlineContext) Deadline() (time.Time, bool) {

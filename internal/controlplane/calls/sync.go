@@ -120,12 +120,12 @@ func (r *router) synchronize(op *operation, conn gateway.Connection, d *deviceSt
 						return err
 					}
 				}
-				r.release(c.CallID)
+				r.releaseRequest(c.CallID)
 				return r.sendQuery(op.ctx, conn, c.CallID)
 			})
 		}
 		if elapsed >= r.config.ResendHorizon.Milliseconds() {
-			r.release(c.CallID)
+			r.releaseRequest(c.CallID)
 		}
 		return r.syncSend(op, conn, d, c.CallID, func() error { return r.sendQuery(op.ctx, conn, c.CallID) })
 	})

@@ -1,5 +1,4 @@
-import { query } from '@anthropic-ai/claude-agent-sdk';
-import { mkdir, mkdtemp, writeFile, readFile, readdir, rm, stat, lstat, readlink, symlink, link, chmod } from 'node:fs/promises';
+import { truncate, mkdir, mkdtemp, writeFile, readFile, readdir, rm, stat, lstat, readlink, symlink, link, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -11,7 +10,13 @@ import { startFakeApi } from './fake-api.mjs';
 import { NativeObserver } from './native-observer.mjs';
 import { generateFile, summarize, summarizeFile } from './large-artifacts.mjs';
 
+const { query } = await import('@anthropic-ai/claude-agent-sdk').catch(error => {
+  console.error('Cannot load the native SDK. Run npm ci --cache .tmp/npm-cache in tests/parity/native-capture. ' + error.message);
+  process.exit(1);
+});
 const root = import.meta.dirname;
+export const outputDir = process.env.CIRCUS_NATIVE_OUTPUT ?? join(root, '.tmp');
+const sdkPackage = JSON.parse(await readFile(new URL('./package.json', import.meta.resolve('@anthropic-ai/claude-agent-sdk')), 'utf8'));
 const fixtures = resolve(root, '../fixtures/native');
 const model = 'claude-sonnet-4-6';
 const toolNames = ['Bash', 'Read', 'Write', 'Edit', 'TaskStop'];
@@ -23,7 +28,7 @@ const replaceData = (value, fn) => typeof value === 'string' ? fn(value) : Array
   ? value.map(v => replaceData(v, fn)) : value && typeof value === 'object'
     ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceData(v, fn)])) : value;
 
-export async function capture(definition, { persist = true, diagnosticsDir = join(root, '.tmp') } = {}) {
+export async function capture(definition, { persist = true, schemas: batch, diagnosticsDir = outputDir } = {}) {
   await mkdir(diagnosticsDir, { recursive: true });
   const base = await mkdtemp(join(tmpdir(), 'circus-native-'));
   const cwd = join(base, 'project');
@@ -82,6 +87,9 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
     if (session) text = text.replaceAll(session, '{{SESSION_ID}}');
     text = text.replaceAll(root, '{{CAPTURE_DIR}}');
     text = text.replaceAll(cwd.replaceAll('/', '-'), '{{PROJECT_KEY}}');
+    text = text.replaceAll(cwd.replace(/[^a-zA-Z0-9]/g, '-'), '{{PROJECT_KEY}}');
+    text = text.replace(/(\{\{CONFIG_DIR\}\}\/rm-guard\/)[0-9a-f]{32}/g, '$1{{ID}}');
+    text = text.replace(/(CLAUDE_CODE_MESSAGING_SOCKET=)[^\n]+\/cc-socks(?:-\d+)?\/\d+\.sock/g, '$1{{SOCKET_DIR}}/{{PID}}.sock');
     text = text.replaceAll(tmpdir(), '{{SYSTEM_TMPDIR}}');
     text = text.replace(/127\.0\.0\.1:\d+/g, '127.0.0.1:{{PORT}}');
     text = text.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '{{SESSION_ID}}');
@@ -108,6 +116,7 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
       await mkdir(resolve(full, '..'), { recursive: true });
       await writeFile(full, typeof content === 'string' ? content : Buffer.from(content.base64, 'base64'));
     }
+    for (const [path, size] of Object.entries(definition.setup.sparse ?? {})) await truncate(join(cwd, path), size);
     if (definition.setup.generate) {
       const data = definition.setup.generate;
       const path = join(cwd, data.path);
@@ -209,13 +218,35 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
     // Options.env replaces the complete child environment. No host credentials,
     // provider overrides, shell startup files, proxies or Claude settings survive.
     const env = {
+      ...(definition.background_timeout_ms ? { BASH_DEFAULT_BACKGROUND_TIMEOUT_MS: String(definition.background_timeout_ms) } : {}),
+      ...(definition.max_timeout_ms ? { BASH_DEFAULT_TIMEOUT_MS: String(definition.default_timeout_ms), BASH_MAX_TIMEOUT_MS: String(definition.max_timeout_ms) } : {}),
       PATH: '/usr/local/bin:/usr/bin:/bin', HOME: home, USER: 'capture', LOGNAME: 'capture',
       SHELL: definition.shell ?? '/bin/bash', LANG: 'C.UTF-8', TERM: 'dumb', TMPDIR: temp,
       ANTHROPIC_BASE_URL: fake.url, ANTHROPIC_API_KEY: 'sk-circus-fake-no-network',
       CLAUDE_CONFIG_DIR: config, DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     };
     timer = setTimeout(() => abortController.abort(), definition.deadline_ms ?? 60000);
-    sdk = query({ prompt: `${marker}: Execute the supplied tool script and finish.`, options: {
+    const instruction = `${marker}: Execute the supplied tool script and finish.`;
+    const resume = Promise.withResolvers();
+    const done = Promise.withResolvers();
+    async function* interruptedPrompt() {
+      const user = content => ({ type: 'user', session_id: '', parent_tool_use_id: null, message: { role: 'user', content } });
+      yield user(instruction);
+      await resume.promise;
+      yield user('Continue with the next tool.');
+      await done.promise;
+    }
+    let interrupted = false;
+    sdk = query({ prompt: definition.interrupt_read ? interruptedPrompt() : instruction, options: {
+      ...(definition.interrupt_read ? { hooks: { PostToolUse: [{ matcher: 'Read', hooks: [
+        async (_input, _id, { signal }) => {
+          interrupted = true;
+          const canceled = new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+          void sdk.interrupt().catch(() => abortController.abort());
+          await canceled;
+          return {};
+        },
+      ] }] } } : {}),
       cwd, env, model, tools: toolNames, settingSources: [], mcpServers: {}, strictMcpConfig: true,
       permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, abortController,
       ...(observer || definition.steps.some(step => step.guard_ms) ? { spawnClaudeCodeProcess: options => {
@@ -237,7 +268,17 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
           if (message.apiKeySource !== 'ANTHROPIC_API_KEY') throw new Error('Unexpected authentication source');
           if (toolNames.some(t => !message.tools.includes(t))) throw new Error('A required native tool was not enabled');
         }
-        if (message.type === 'result') final = message;
+        if (message.type === 'result') {
+          if (definition.interrupt_read && !final) {
+            if (!interrupted) throw Error('Read was not interrupted');
+            resume.resolve();
+          } else if (definition.interrupt_read) {
+            done.resolve();
+            final = message;
+            break;
+          }
+          final = message;
+        }
       }
     } catch (error) { if (!guardExpired) throw error; }
     fake.check();
@@ -260,7 +301,8 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
       throw new Error(`Incomplete capture (${final?.subtype ?? 'no final result'}, final=${JSON.stringify(final?.result)}, pending=${pending?.tool}, steps=${steps.length})`);
     }
     await writeFile(join(diagnosticsDir, `${definition.id}-timings.json`), json(timings));
-    if (!version || !tools) throw new Error('Missing CLI version or tool schemas');
+    if (!tools || !version) throw new Error('Missing CLI version or tool schemas');
+    if (version !== sdkPackage.claudeCodeVersion) throw new Error(`Expected CLI ${sdkPackage.claudeCodeVersion}, got ${version}`);
     if (observer) { await sdk.return(); await observer.afterExit(); }
     const filesAfter = {};
     async function walk(dir) {
@@ -268,7 +310,7 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
         const path = join(dir, entry.name);
         if (entry.isDirectory()) await walk(path);
         else if (entry.isFile()) {
-          if (definition.setup.generate?.path === relative(cwd, path)) {
+          if (definition.setup.generate?.path === relative(cwd, path) || definition.setup.sparse?.[relative(cwd, path)]) {
             filesAfter[relative(cwd, path)] = await summarizeFile(path);
             continue;
           }
@@ -311,8 +353,11 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
         };
       }
     }
+    const customTimeout = definition.background_timeout_ms || definition.max_timeout_ms;
     const fixture = normalize({
-      meta: { claude_code_version: version, sdk_version: '0.3.319', captured_at: '{{TIME}}' },
+      ...(definition.interrupt_read ? { interrupt_read: true } : {}),
+      ...(customTimeout ? { background_timeout_ms: definition.background_timeout_ms, default_timeout_ms: definition.default_timeout_ms, max_timeout_ms: definition.max_timeout_ms, bash_schema: tools.find(t => t.name === 'Bash') } : {}),
+      meta: { claude_code_version: version, sdk_version: sdkPackage.version, captured_at: '{{TIME}}' },
       case: definition.id, description: definition.description, setup: definition.setup,
       ...(definition.shell ? { shell: definition.shell } : {}), steps,
       files_after: filesAfter, ...(fsAfter ? { fs_after: fsAfter } : {}), ...(notes.length ? { notes } : {}),
@@ -331,12 +376,16 @@ export async function capture(definition, { persist = true, diagnosticsDir = joi
     let previous;
     try { previous = await readFile(path, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     await writeFile(path, output);
-    const schemas = json(normalize(tools));
-    const toolsPath = join(fixtures, 'tools.json');
-    let oldTools;
-    try { oldTools = await readFile(toolsPath, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (oldTools && oldTools !== schemas) throw new Error('Tool schemas differ across captures');
-    await writeFile(toolsPath, schemas);
+    if (!customTimeout) {
+      const schemas = json(normalize(tools));
+      const toolsPath = join(fixtures, 'tools.json');
+      if (batch && !batch.value) {
+        batch.value = schemas;
+        await writeFile(toolsPath, schemas);
+      } else if ((batch?.value ?? await readFile(toolsPath, 'utf8')) !== schemas) {
+        throw new Error('Tool schemas differ across captures');
+      }
+    }
     return { case: definition.id, sha256: digest(output), comparison: previous === undefined ? 'new' : previous === output ? 'identical' : 'changed', steps: steps.length, notes };
   } catch (error) {
     try { fake?.check(); } catch (fakeError) { error = fakeError; }
@@ -373,10 +422,19 @@ async function main() {
     (!patterns.length || patterns.some(p => glob(p).test(c.id))));
   if (!selected.length) throw new Error('No matching cases');
   await mkdir(fixtures, { recursive: true });
+  if (new Set(selected.map(c => c.id)).size !== selected.length) throw Error('Duplicate case ID');
   const results = [];
+  if (args.length) {
+    try { await stat(join(fixtures, 'tools.json')); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      throw Error('Filtered capture needs tools.json. Run node capture.mjs without filters first.');
+    }
+  }
+  const schemas = args.length ? undefined : {};
   for (const definition of selected) {
     try {
-      const result = await capture(definition);
+      const result = await capture(definition, { schemas });
       results.push(result);
       console.log(`PASS ${definition.id}: ${result.steps} step(s), ${result.comparison}`);
     } catch (error) {
@@ -384,9 +442,12 @@ async function main() {
       console.error(`FAIL ${definition.id}: ${error.message}`);
     }
   }
-  await writeFile(join(root, '.tmp', 'last-run.json'), json(results));
+  await writeFile(join(outputDir, 'last-run.json'), json(results));
   console.log(`Captured ${results.filter(r => !r.error).length}/${selected.length} cases.`);
   if (results.some(r => r.error)) process.exitCode = 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

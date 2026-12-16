@@ -1070,9 +1070,9 @@ describe("ending the CLI", () => {
   });
 
   test("an idle release with an input the CLI may still hold closes it at once", async () => {
-    // The turn's result names no input: the pushed one stays a delivery.
+    // The turn's init and result name no input: the pushed one stays a delivery.
     const script: Step[] = [{ t: "push", i: 0 }, ...steps("text").filter((s) => !(s.t === "push" || (s.t === "msg" && s.m.type === "command_lifecycle")))
-      .map((s) => s.t === "msg" && s.m.type === "result" ? { ...s, m: { ...s.m, user_message_uuid: undefined, user_message_uuids: [] } } : s),
+      .map((s) => s.t === "msg" && (s.m.type === "result" || s.m.subtype === "init") ? { ...s, m: { ...s.m, user_message_uuid: undefined, user_message_uuids: [] } } : s),
     ...lingering()];
     const h = withInput(new Harness([script], { deps: { abortGraceMs: 5_000, idleMs: 50 } }));
     await h.start();

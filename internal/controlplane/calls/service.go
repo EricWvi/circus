@@ -315,6 +315,14 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 	row := store.Call{CallID: id, UserID: user, DeviceID: device.ID, SessionID: call.SessionId, AgentID: call.AgentId, Tool: tool, RequestHash: hash[:], RequestBytes: int64(len(data)), State: store.CallAccepted, SubmittedAt: now, ToolUseID: a.ToolUseID}
 	if waiting {
 		r.retain(user, id, call, cost)
+		if bash := call.GetBash(); bash != nil && a.ToolUseID != "" && !store.IsOutputSample(tool, a.ToolUseID) {
+			label := bash.Description
+			if label == "" {
+				label = bash.Command
+			}
+			// Clone the prefix so releasing the request also frees the command.
+			r.jobLabels[strings.Clone(id)] = strings.Clone(truncate(label, store.MaxDescriptionBytes))
+		}
 	}
 	initialDispatch := false
 	err = r.config.Store.Tx(op.ctx, func(ctx context.Context, tx store.Ops) error {

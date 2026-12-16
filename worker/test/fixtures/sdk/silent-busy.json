@@ -1,7 +1,7 @@
 {
  "scenario": "silent-busy",
- "sdk": "0.3.330",
- "cli": "2.1.330",
+ "sdk": "0.3.348",
+ "cli": "2.1.348",
  "steps": [
   {
    "t": "push",
@@ -13,8 +13,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH0",
     "state": "queued",
-    "uuid": "de9389ab-055f-42ad-8aa5-91dcc5393ce0",
-    "session_id": "$SESSION"
+    "uuid": "d9ded79d-5da7-497c-b400-9701c1e79433",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:07.806Z"
    }
   },
   {
@@ -23,9 +24,21 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH0",
     "state": "started",
-    "uuid": "60ef6df4-5c55-47a7-8486-d3e0a5c84b8b",
-    "session_id": "$SESSION"
+    "uuid": "7a3eba9a-6b77-40c8-81c9-09f2ac685cd2",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:07.807Z"
    }
+  },
+  {
+   "t": "append",
+   "entries": [
+    {
+     "type": "api-request-route",
+     "provider": "customEndpoint",
+     "credential": "key",
+     "sessionId": "$SESSION"
+    }
+   ]
   },
   {
    "t": "msg",
@@ -33,11 +46,11 @@
     "type": "system",
     "subtype": "init",
     "session_id": "$SESSION",
-    "uuid": "1479c06a-5cd0-4b7e-998e-5b2574450b58",
+    "uuid": "0fa29abb-6fe2-406f-a675-d7793e43cf99",
     "cwd": "/work/project",
-    "model": "claude-opus-5-5",
+    "model": "claude-sonnet-4-6",
     "permissionMode": "bypassPermissions",
-    "claude_code_version": "2.1.330",
+    "claude_code_version": "2.1.348",
     "apiKeySource": "ANTHROPIC_API_KEY",
     "output_style": "default",
     "user_message_uuids": [
@@ -52,10 +65,11 @@
     "subtype": "status",
     "status": "requesting",
     "session_id": "$SESSION",
-    "uuid": "029ed9a0-62c9-44c6-a487-008c2b5a7d0d",
+    "uuid": "e9de829b-dfef-4332-9198-4c2747a44ccf",
     "user_message_uuids": [
      "$PUSH0"
-    ]
+    ],
+    "written_at": "2026-12-16T06:32:07.820Z"
    }
   },
   {
@@ -63,29 +77,29 @@
    "m": {
     "type": "stream_event",
     "event": {
+     "type": "message_start",
      "message": {
-      "content": [],
-      "id": "msg_fake_2",
-      "model": "claude-opus-5-5",
+      "id": "msg_fake_1",
+      "type": "message",
       "role": "assistant",
+      "model": "claude-sonnet-4-6",
+      "content": [],
       "stop_reason": null,
       "stop_sequence": null,
-      "type": "message",
       "usage": {
-       "cache_creation_input_tokens": 0,
-       "cache_read_input_tokens": 0,
        "input_tokens": 25,
-       "output_tokens": 1
+       "output_tokens": 1,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
       }
-     },
-     "type": "message_start"
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "3d4e456b-3189-45a6-8b74-73ab76fb9e1c",
-    "ttft_ms": 9,
+    "uuid": "77d83ab6-ffbe-4654-a912-77389c3ac631",
+    "ttft_ms": 5,
     "thinking_display": "updates",
-    "api_message_id": "msg_fake_2",
+    "api_message_id": "msg_fake_1",
     "user_message_uuid": "$PUSH0",
     "user_message_uuids": [
      "$PUSH0"
@@ -98,19 +112,19 @@
    "m": {
     "type": "stream_event",
     "event": {
+     "type": "content_block_start",
+     "index": 0,
      "content_block": {
-      "id": "toolu_fake_2_0",
-      "input": {},
+      "type": "tool_use",
+      "id": "toolu_rec_sleep",
       "name": "Bash",
-      "type": "tool_use"
-     },
-     "index": 0,
-     "type": "content_block_start"
+      "input": {}
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "338ed549-2547-4e7c-aa9c-944ddeb802f3",
-    "api_message_id": "msg_fake_2"
+    "uuid": "1dc92889-0159-46f5-b8c0-d907cbff9fe5",
+    "api_message_id": "msg_fake_1"
    }
   },
   {
@@ -118,17 +132,17 @@
    "m": {
     "type": "stream_event",
     "event": {
-     "delta": {
-      "partial_json": "{\"command\":\"sleep 3\",",
-      "type": "input_json_delta"
-     },
+     "type": "content_block_delta",
      "index": 0,
-     "type": "content_block_delta"
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"command\":\"sleep 3\","
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "6e7c8fbc-0fc9-41bc-affe-6d5fcca40773",
-    "api_message_id": "msg_fake_2"
+    "uuid": "73b9c6cb-805e-44bb-b652-1df6e856d512",
+    "api_message_id": "msg_fake_1"
    }
   },
   {
@@ -136,17 +150,17 @@
    "m": {
     "type": "stream_event",
     "event": {
-     "delta": {
-      "partial_json": "\"description\":\"wait\"}",
-      "type": "input_json_delta"
-     },
+     "type": "content_block_delta",
      "index": 0,
-     "type": "content_block_delta"
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "\"description\":\"wait\"}"
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "6604eb81-bcff-4a99-a2f4-6f63cbeedd1a",
-    "api_message_id": "msg_fake_2"
+    "uuid": "845555f0-0e7f-4369-a882-ca68fed29f03",
+    "api_message_id": "msg_fake_1"
    }
   },
   {
@@ -154,114 +168,39 @@
    "m": {
     "type": "assistant",
     "message": {
+     "id": "msg_fake_1",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-sonnet-4-6",
      "content": [
       {
-       "id": "toolu_fake_2_0",
+       "type": "tool_use",
+       "id": "toolu_rec_sleep",
+       "name": "Bash",
        "input": {
         "command": "sleep 3",
         "description": "wait"
-       },
-       "name": "Bash",
-       "type": "tool_use"
+       }
       }
      ],
-     "id": "msg_fake_2",
-     "model": "claude-opus-5-5",
-     "role": "assistant",
      "stop_reason": null,
      "stop_sequence": null,
-     "type": "message",
      "usage": {
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 0,
       "input_tokens": 25,
-      "output_tokens": 1
+      "output_tokens": 1,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
      },
      "context_management": null
     },
     "parent_tool_use_id": null,
     "session_id": "$SESSION",
-    "uuid": "e7cadec0-80fd-4a50-a528-9cde3dd25413",
-    "timestamp": "2026-11-25T08:37:41.651Z",
+    "uuid": "4b42edf1-0a1c-4e3c-96b3-b7d319e365f9",
+    "timestamp": "2026-12-16T06:32:07.833Z",
     "user_message_uuid": "$PUSH0",
     "user_message_uuids": [
      "$PUSH0"
     ]
-   }
-  },
-  {
-   "t": "push",
-   "i": 1
-  },
-  {
-   "t": "push",
-   "i": 2
-  },
-  {
-   "t": "msg",
-   "m": {
-    "type": "stream_event",
-    "event": {
-     "index": 0,
-     "type": "content_block_stop"
-    },
-    "session_id": "$SESSION",
-    "parent_tool_use_id": null,
-    "uuid": "5bdee5bf-bd8a-40cb-9888-60477d0a296b",
-    "api_message_id": "msg_fake_2"
-   }
-  },
-  {
-   "t": "msg",
-   "m": {
-    "type": "stream_event",
-    "event": {
-     "delta": {
-      "stop_reason": "tool_use",
-      "stop_sequence": null
-     },
-     "type": "message_delta",
-     "usage": {
-      "output_tokens": 10
-     }
-    },
-    "session_id": "$SESSION",
-    "parent_tool_use_id": null,
-    "uuid": "319762cc-ae21-4386-af33-11cd8110403a",
-    "api_message_id": "msg_fake_2"
-   }
-  },
-  {
-   "t": "msg",
-   "m": {
-    "type": "stream_event",
-    "event": {
-     "type": "message_stop"
-    },
-    "session_id": "$SESSION",
-    "parent_tool_use_id": null,
-    "uuid": "897da25d-c6fc-43f9-9d6b-9c9b90738463",
-    "api_message_id": "msg_fake_2"
-   }
-  },
-  {
-   "t": "msg",
-   "m": {
-    "type": "command_lifecycle",
-    "command_uuid": "$PUSH1",
-    "state": "queued",
-    "uuid": "ebd2c147-0b02-432a-b2cf-d53058bfa955",
-    "session_id": "$SESSION"
-   }
-  },
-  {
-   "t": "msg",
-   "m": {
-    "type": "command_lifecycle",
-    "command_uuid": "$PUSH2",
-    "state": "queued",
-    "uuid": "a30ee3b8-0c44-4a31-96f1-31dcd194dcca",
-    "session_id": "$SESSION"
    }
   },
   {
@@ -270,30 +209,33 @@
     {
      "type": "queue-operation",
      "operation": "enqueue",
-     "timestamp": "2026-11-25T08:37:41.602Z",
+     "timestamp": "2026-12-16T06:32:07.806Z",
      "sessionId": "$SESSION",
-     "content": "RUN_TOOL please"
+     "content": "REC hello"
     },
     {
      "type": "queue-operation",
      "operation": "dequeue",
-     "timestamp": "2026-11-25T08:37:41.603Z",
+     "timestamp": "2026-12-16T06:32:07.806Z",
      "sessionId": "$SESSION"
     },
     {
      "parentUuid": null,
      "isSidechain": false,
-     "promptId": "b8a59341-20f5-4b9c-9c7d-7aa0f165e4b4",
+     "promptId": "970868c8-364b-44bd-9328-c028714a67e4",
      "type": "user",
      "message": {
       "role": "user",
-      "content": "RUN_TOOL please"
+      "content": "REC hello"
      },
      "uuid": "$PUSH0",
-     "timestamp": "2026-11-25T08:37:41.615Z",
+     "timestamp": "2026-12-16T06:32:07.810Z",
      "permissionMode": "bypassPermissions",
      "promptSource": "sdk",
+     "sentAtMs": 1797402727806,
+     "rowSource": "local",
      "turnOrigin": "sdk",
+     "turnPromptId": "970868c8-364b-44bd-9328-c028714a67e4",
      "turnPosition": {
       "promptIndex": 0,
       "turnIndex": 1
@@ -303,27 +245,58 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "b40be4df-b66f-4646-99f7-df653df0021d",
+     "parentUuid": "$PUSH0",
+     "isSidechain": false,
+     "attachment": {
+      "type": "environment",
+      "snapshot": {
+       "workingDirectory": "/work/project",
+       "isWorktree": true,
+       "isGitRepo": true,
+       "additionalWorkingDirectories": [],
+       "platform": "linux",
+       "shell": "bash",
+       "osVersion": "Linux 7.0.0-48-generic"
+      }
+     },
+     "type": "attachment",
+     "uuid": "4677fd7d-a6b8-470e-8dd5-b24b5483a1a5",
+     "timestamp": "2026-12-16T06:32:07.810Z",
+     "rendered": [
+      {
+       "content": "<system-reminder>\n# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /work/project\n - This is a git worktree — an …[1483 chars]"
+      }
+     ],
+     "renderedRole": "system",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "4677fd7d-a6b8-470e-8dd5-b24b5483a1a5",
      "isSidechain": false,
      "attachment": {
       "type": "model",
       "identity": {
-       "modelId": "claude-opus-5-5",
-       "marketingName": "Opus 5.5",
-       "knowledgeCutoff": "June 2026"
+       "modelId": "claude-sonnet-4-6",
+       "marketingName": "Sonnet 4.6",
+       "knowledgeCutoff": "August 2025"
       },
-      "text": "You are powered by the model named Opus 5.5. The exact model ID is claude-opus-5-5. Assistant knowledge cutoff is June 2026."
+      "text": "You are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025."
      },
      "type": "attachment",
-     "uuid": "1cc06cce-47fb-4cd9-8c69-e70f6644ab15",
-     "timestamp": "2026-11-25T08:37:41.614Z",
+     "uuid": "9a20278b-bccd-4217-8764-a23b5ecc4afa",
+     "timestamp": "2026-12-16T06:32:07.810Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nYou are powered by the model named Opus 5.5. The exact model ID is claude-opus-5-5. Assistant knowledge cutoff is June 2026.\n</system-reminder>"
+       "content": "<system-reminder>\nYou are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025.\n</system-reminder>"
       }
      ],
      "renderedRole": "system",
@@ -331,27 +304,61 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "8af3724b-b192-49fb-9583-c882e756c9e2",
+     "parentUuid": "9a20278b-bccd-4217-8764-a23b5ecc4afa",
      "isSidechain": false,
      "attachment": {
-      "type": "auto_mode",
-      "autoModeConsentFlow": false,
-      "finishExposedWork": false,
-      "bashFirst": true,
-      "bashFirstSteer": "relaxed",
-      "steerOnly": true,
-      "bypass": true
+      "type": "deferred_tools_delta",
+      "addedNames": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskCreate",
+       "TaskGet",
+       "TaskList",
+       "TaskStop",
+       "TaskUpdate",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "addedLines": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskCreate",
+       "TaskGet",
+       "TaskList",
+       "TaskStop",
+       "TaskUpdate",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "removedNames": [],
+      "wireHiddenNames": [],
+      "readdedNames": [],
+      "pendingMcpServers": [],
+      "needsAuthMcpServers": [],
+      "failedMcpServers": []
      },
      "type": "attachment",
-     "uuid": "f622d080-cca2-45ab-b0d5-2199bbcc4e13",
-     "timestamp": "2026-11-25T08:37:41.614Z",
+     "uuid": "fde49784-9524-4074-b87c-61a00ea926a2",
+     "timestamp": "2026-12-16T06:32:07.810Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nWhile bypass permissions mode is active:\n\nYou can do much of your work through the Bash tool when it is the simpler route: read files with cat, head, or sed -n, search with grep and find, and make small, mechanical file changes with sed, heredocs, or short scripts instead of the dedicated Read, Edit, or Write tools. The choice is yours: prefer Edit or Write when a shell edit would be fragile, such as exact or multi-line replacements, or sed/awk flags that differ between GNU and BSD/macOS.\n</system-reminder>"
+       "content": "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch\n</system-reminder>"
       }
      ],
      "renderedRole": "system",
@@ -359,7 +366,132 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "fde49784-9524-4074-b87c-61a00ea926a2",
+     "isSidechain": false,
+     "attachment": {
+      "type": "agent_listing_delta",
+      "addedTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "addedLines": [
+       "- claude: Catch-all for any task that doesn't fit a more specific agent. FleetView's default when no agent name is typed. (Tools: *)",
+       "- Explore: Fast read-only search agent for locating code. Use it to find files by pattern (eg. \"src/components/**/*.tsx\"), grep for symbols or keywords (eg. \"API endpoints\"), or answer \"where is X defined / which files reference Y.\" Do NOT use it for code review, design-doc auditing, cross-file consistency checks, or open-ended analysis — it reads excerpts rather than whole files and will miss content past its read window. When calling, specify search breadth: \"quick\" for a single targeted lookup, \"medium\" for moderate exploration, or \"very thorough\" to search across multiple locations and naming conventions. (Tools: All tools except Agent, Artifact, ArtifactComments, ArtifactData, ArtifactCheck, ExitPlanMode, Edit, Write, NotebookEdit)",
+       "- general-purpose: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. (Tools: *)",
+       "- Plan: Software architect agent for designing implementation plans. Use this when you need to plan the implementation strategy for a task. Returns step-by-step plans, identifies critical files, and considers architectural trade-offs. (Tools: All tools except Agent, Artifact, ArtifactComments, ArtifactData, ArtifactCheck, ExitPlanMode, Edit, Write, NotebookEdit)",
+       "- statusline-setup: Use this agent to configure the user's Claude Code status line setting. (Tools: Read, Edit)"
+      ],
+      "builtInTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "builtInPluginTypes": [],
+      "removedTypes": [],
+      "isInitial": true,
+      "showConcurrencyNote": true
+     },
+     "type": "attachment",
+     "uuid": "c6f7db84-8b35-4888-80a3-48980920d009",
+     "timestamp": "2026-12-16T06:32:07.810Z",
+     "rendered": [
+      {
+       "content": "<system-reminder>\nAvailable agent types for the Agent tool:\n- claude: Catch-all for any task that doesn't fit a more specific agent. FleetView's default when no…[1880 chars]"
+      }
+     ],
+     "renderedRole": "system",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "c6f7db84-8b35-4888-80a3-48980920d009",
+     "isSidechain": false,
+     "attachment": {
+      "type": "skill_listing",
+      "content": "- dataviz: Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium — an HTML or React art…[6219 chars]",
+      "skillCount": 13,
+      "isInitial": true,
+      "names": [
+       "dataviz",
+       "update-config",
+       "keybindings-help",
+       "code-review",
+       "simplify",
+       "fewer-permission-prompts",
+       "loop",
+       "claude-api",
+       "workflow-authoring",
+       "run",
+       "plugin-authoring",
+       "init",
+       "security-review"
+      ],
+      "digests": [
+       "140faf7359fd9e4c",
+       "909bf5fe1d1fb81f",
+       "8bcbb8b001b829d1",
+       "389c4668456a6a1b",
+       "e6e9b542dec5def2",
+       "6b9c0ebd3ca594f8",
+       "0d4f2716799e058f",
+       "da1b0717552f80bd",
+       "49e061d3cd347fd2",
+       "c3733391c3cbaef1",
+       "b8762aae9d28fe4a",
+       "ff38bf755f0da166",
+       "08f19dfd18875bba"
+      ]
+     },
+     "type": "attachment",
+     "uuid": "1a41de46-551e-4ee2-b108-b9c66cd2d269",
+     "timestamp": "2026-12-16T06:32:07.810Z",
+     "rendered": [
+      {
+       "content": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever you are about to create ANY chart, graph, …[6321 chars]"
+      }
+     ],
+     "renderedRole": "system",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "1a41de46-551e-4ee2-b108-b9c66cd2d269",
+     "isSidechain": false,
+     "attachment": {
+      "type": "total_tokens_reminder",
+      "text": "<total_tokens>15000000 tokens left</total_tokens>"
+     },
+     "type": "attachment",
+     "uuid": "66fe89bf-8f80-465d-8cf7-b0c4ee4f5b63",
+     "timestamp": "2026-12-16T06:32:07.810Z",
+     "rendered": [
+      {
+       "content": "<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>"
+      }
+     ],
+     "renderedRole": "system",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
      "gitBranch": "main"
     },
     {
@@ -368,18 +500,35 @@
      "sessionId": "$SESSION"
     },
     {
-     "parentUuid": "3cab3524-865f-4cab-baac-0bc1febfdf02",
+     "parentUuid": "66fe89bf-8f80-465d-8cf7-b0c4ee4f5b63",
+     "isSidechain": false,
+     "attachment": {
+      "type": "session_context",
+      "context": {}
+     },
+     "type": "attachment",
+     "uuid": "835a59cb-66ef-4cc4-a4df-5d5650d03236",
+     "timestamp": "2026-12-16T06:32:07.821Z",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "835a59cb-66ef-4cc4-a4df-5d5650d03236",
      "isSidechain": false,
      "attachment": {
       "type": "date",
-      "date": "2026-11-25"
+      "date": "2026-12-16"
      },
      "type": "attachment",
-     "uuid": "ab52d111-766d-41ed-a426-cb1c7bdb7197",
-     "timestamp": "2026-11-25T08:37:41.626Z",
+     "uuid": "21651c3d-16d8-4399-b304-eeb836eb2aa5",
+     "timestamp": "2026-12-16T06:32:07.821Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nToday's date is 2026-11-25.\n</system-reminder>"
+       "content": "<system-reminder>\nToday's date is 2026-12-16.\n</system-reminder>"
       }
      ],
      "renderedRole": "system",
@@ -387,27 +536,27 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "ab52d111-766d-41ed-a426-cb1c7bdb7197",
+     "parentUuid": "21651c3d-16d8-4399-b304-eeb836eb2aa5",
      "isSidechain": false,
      "attachment": {
       "type": "remote_session_change",
       "url": null,
-      "commit": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
-      "pr": "\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+      "commit": "Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>",
+      "pr": "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
       "sendUserFileHint": false,
       "managedCommit": false,
       "managedPr": false
      },
      "type": "attachment",
-     "uuid": "16ac9055-fc2a-461b-b89b-492ddbf2fa2f",
-     "timestamp": "2026-11-25T08:37:41.627Z",
+     "uuid": "9429f679-635f-4cad-8212-833427c4a6a8",
+     "timestamp": "2026-12-16T06:32:07.822Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>"
+       "content": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>"
       }
      ],
      "renderedRole": "user",
@@ -416,7 +565,29 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "9429f679-635f-4cad-8212-833427c4a6a8",
+     "isSidechain": false,
+     "attachment": {
+      "type": "prompt_snapshot",
+      "systemPrompt": [
+       ""
+      ],
+      "reminderFold": false,
+      "echoWireToolInputs": false,
+      "contextRendering": "announced"
+     },
+     "type": "attachment",
+     "uuid": "cb738c75-36fe-46c4-b2cf-2eac59699b15",
+     "timestamp": "2026-12-16T06:32:07.822Z",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
      "gitBranch": "main"
     }
    ]
@@ -432,26 +603,26 @@
      "sessionId": "$SESSION"
     },
     {
-     "parentUuid": "7f380190-48eb-496a-ae62-8d4e33bbfe81",
+     "parentUuid": "cb738c75-36fe-46c4-b2cf-2eac59699b15",
      "isSidechain": false,
      "message": {
+      "id": "msg_fake_1",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-sonnet-4-6",
       "content": [
        {
-        "id": "toolu_fake_2_0",
+        "type": "tool_use",
+        "id": "toolu_rec_sleep",
+        "name": "Bash",
         "input": {
          "command": "sleep 3",
          "description": "wait"
-        },
-        "name": "Bash",
-        "type": "tool_use"
+        }
        }
       ],
-      "id": "msg_fake_2",
-      "model": "claude-opus-5-5",
-      "role": "assistant",
       "stop_reason": "tool_use",
       "stop_sequence": null,
-      "type": "message",
       "usage": {
        "input_tokens": 25,
        "cache_creation_input_tokens": 0,
@@ -478,35 +649,21 @@
      },
      "toolInputStreamMs": 1,
      "apiBlockIndex": 0,
-     "requestRef": "3cbfc553-0a5c-4abf-b6d4-158b777e292a",
-     "requestedModel": "claude-opus-5-5",
+     "requestRef": "9f32ed83-c090-45a3-a251-b4186b36c8f6",
+     "requestedModel": "claude-sonnet-4-6",
      "promptCacheRequested": "5m",
      "type": "assistant",
-     "uuid": "e7cadec0-80fd-4a50-a528-9cde3dd25413",
-     "timestamp": "2026-11-25T08:37:41.651Z",
-     "effort": "medium",
-     "perTurnEffort": "medium",
+     "uuid": "4b42edf1-0a1c-4e3c-96b3-b7d319e365f9",
+     "timestamp": "2026-12-16T06:32:07.833Z",
+     "effort": "high",
+     "perTurnEffort": null,
      "madeBy": "model",
      "userType": "external",
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
-    },
-    {
-     "type": "queue-operation",
-     "operation": "enqueue",
-     "timestamp": "2026-11-25T08:37:41.669Z",
-     "sessionId": "$SESSION",
-     "content": "[circus ledger] Your ledger changes were merged: D?a is now D0."
-    },
-    {
-     "type": "queue-operation",
-     "operation": "enqueue",
-     "timestamp": "2026-11-25T08:37:41.669Z",
-     "sessionId": "$SESSION",
-     "content": "Also: what number?"
     }
    ]
   },
@@ -515,14 +672,116 @@
    "entries": [
     {
      "type": "last-prompt",
-     "lastPrompt": "RUN_TOOL please",
-     "leafUuid": "e7cadec0-80fd-4a50-a528-9cde3dd25413",
+     "lastPrompt": "REC hello",
+     "leafUuid": "4b42edf1-0a1c-4e3c-96b3-b7d319e365f9",
      "sessionId": "$SESSION"
     },
     {
      "type": "atis-latch",
      "atis": "",
      "sessionId": "$SESSION"
+    },
+    {
+     "type": "api-request-route",
+     "provider": "customEndpoint",
+     "credential": "key",
+     "sessionId": "$SESSION"
+    }
+   ]
+  },
+  {
+   "t": "push",
+   "i": 1
+  },
+  {
+   "t": "push",
+   "i": 2
+  },
+  {
+   "t": "msg",
+   "m": {
+    "type": "stream_event",
+    "event": {
+     "type": "content_block_stop",
+     "index": 0
+    },
+    "session_id": "$SESSION",
+    "parent_tool_use_id": null,
+    "uuid": "d8a4f079-b535-4caf-aa42-3ab7e7a13dc8",
+    "api_message_id": "msg_fake_1"
+   }
+  },
+  {
+   "t": "msg",
+   "m": {
+    "type": "stream_event",
+    "event": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use",
+      "stop_sequence": null
+     },
+     "usage": {
+      "output_tokens": 10
+     }
+    },
+    "session_id": "$SESSION",
+    "parent_tool_use_id": null,
+    "uuid": "05e8db60-ac3d-4dbf-9299-99f2d11acffe",
+    "api_message_id": "msg_fake_1"
+   }
+  },
+  {
+   "t": "msg",
+   "m": {
+    "type": "stream_event",
+    "event": {
+     "type": "message_stop"
+    },
+    "session_id": "$SESSION",
+    "parent_tool_use_id": null,
+    "uuid": "14cfcf0c-8c58-4377-b494-9461b30e2d30",
+    "api_message_id": "msg_fake_1"
+   }
+  },
+  {
+   "t": "msg",
+   "m": {
+    "type": "command_lifecycle",
+    "command_uuid": "$PUSH1",
+    "state": "queued",
+    "uuid": "6e9a6f67-ab4e-4b70-846a-2d7ef5292331",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:08.134Z"
+   }
+  },
+  {
+   "t": "msg",
+   "m": {
+    "type": "command_lifecycle",
+    "command_uuid": "$PUSH2",
+    "state": "queued",
+    "uuid": "bdb730b3-289b-4fe4-b578-908255331e00",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:08.135Z"
+   }
+  },
+  {
+   "t": "append",
+   "entries": [
+    {
+     "type": "queue-operation",
+     "operation": "enqueue",
+     "timestamp": "2026-12-16T06:32:08.134Z",
+     "sessionId": "$SESSION",
+     "content": "REC busy note"
+    },
+    {
+     "type": "queue-operation",
+     "operation": "enqueue",
+     "timestamp": "2026-12-16T06:32:08.135Z",
+     "sessionId": "$SESSION",
+     "content": "Also: what number?"
     }
    ]
   },
@@ -531,14 +790,15 @@
    "m": {
     "type": "system",
     "subtype": "task_started",
-    "task_id": "bfehpmas0",
-    "run_id": "0mwvvf0c2-a1b986ff",
-    "tool_use_id": "toolu_fake_2_0",
+    "task_id": "bzjw7jbja",
+    "run_id": "0mxpr6f6x-98572234",
+    "tool_use_id": "toolu_rec_sleep",
     "description": "wait",
     "is_backgrounded": false,
     "task_type": "local_bash",
-    "uuid": "239ba946-1ef9-4214-b85b-f415a444d238",
-    "session_id": "$SESSION"
+    "uuid": "ebc7bc08-c5f7-4135-9811-66c93b46d1f3",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.857Z"
    }
   },
   {
@@ -546,14 +806,16 @@
    "m": {
     "type": "system",
     "subtype": "task_notification",
-    "task_id": "bfehpmas0",
-    "run_id": "0mwvvf0c2-a1b986ff",
-    "tool_use_id": "toolu_fake_2_0",
+    "task_id": "bzjw7jbja",
+    "run_id": "0mxpr6f6x-98572234",
+    "tool_use_id": "toolu_rec_sleep",
     "status": "completed",
     "output_file": "",
     "summary": "wait",
-    "uuid": "450cc4a6-4475-4ff9-a459-44e1e83bb10c",
-    "session_id": "$SESSION"
+    "duration_ms": 3005,
+    "uuid": "4bf31a9f-9884-444d-b6a2-19b62e525c3f",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.861Z"
    }
   },
   {
@@ -564,7 +826,7 @@
      "role": "user",
      "content": [
       {
-       "tool_use_id": "toolu_fake_2_0",
+       "tool_use_id": "toolu_rec_sleep",
        "type": "tool_result",
        "content": "(Bash completed with no output)",
        "is_error": false
@@ -573,8 +835,8 @@
     },
     "parent_tool_use_id": null,
     "session_id": "$SESSION",
-    "uuid": "b63a96f7-aae4-4ab2-ad4f-8ced3dc64745",
-    "timestamp": "2026-11-25T08:37:44.697Z",
+    "uuid": "1c9a03cc-7e0f-46cb-8f90-6741d1da6268",
+    "timestamp": "2026-12-16T06:32:10.862Z",
     "tool_use_result": {
      "stdout": "",
      "stderr": "",
@@ -584,7 +846,7 @@
     },
     "tool_result_meta": [
      {
-      "id": "toolu_fake_2_0",
+      "id": "toolu_rec_sleep",
       "permission_decision": {
        "decision": "accept",
        "source": "config",
@@ -600,8 +862,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH1",
     "state": "started",
-    "uuid": "cba2732e-8894-4a2d-88da-07a66f46a348",
-    "session_id": "$SESSION"
+    "uuid": "0204950b-f9a8-4054-bb43-ae50283fe9b6",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.864Z"
    }
   },
   {
@@ -610,8 +873,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH2",
     "state": "started",
-    "uuid": "4f51b2ba-bbc1-4f09-8ed2-a27c59968ebd",
-    "session_id": "$SESSION"
+    "uuid": "992b1e23-1d15-4894-94f4-b484ee89e9de",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.865Z"
    }
   },
   {
@@ -621,12 +885,13 @@
     "subtype": "status",
     "status": "requesting",
     "session_id": "$SESSION",
-    "uuid": "64f07c97-d10b-49fe-8b43-4e840b0517bd",
+    "uuid": "9568aeb4-3322-4900-8b95-7336343274a1",
     "user_message_uuids": [
      "$PUSH0",
      "$PUSH1",
      "$PUSH2"
-    ]
+    ],
+    "written_at": "2026-12-16T06:32:10.865Z"
    }
   },
   {
@@ -634,29 +899,29 @@
    "m": {
     "type": "stream_event",
     "event": {
+     "type": "message_start",
      "message": {
-      "content": [],
-      "id": "msg_fake_3",
-      "model": "claude-opus-5-5",
+      "id": "msg_fake_2",
+      "type": "message",
       "role": "assistant",
+      "model": "claude-sonnet-4-6",
+      "content": [],
       "stop_reason": null,
       "stop_sequence": null,
-      "type": "message",
       "usage": {
-       "cache_creation_input_tokens": 0,
-       "cache_read_input_tokens": 0,
        "input_tokens": 25,
-       "output_tokens": 1
+       "output_tokens": 1,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
       }
-     },
-     "type": "message_start"
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "e37a0dc7-1e71-4924-b150-5efca76a9e7b",
-    "ttft_ms": 3,
+    "uuid": "3e1dcc49-181e-4bf0-b73b-92f2a25117e6",
+    "ttft_ms": 2,
     "thinking_display": "updates",
-    "api_message_id": "msg_fake_3"
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -664,17 +929,17 @@
    "m": {
     "type": "stream_event",
     "event": {
+     "type": "content_block_start",
+     "index": 0,
      "content_block": {
-      "text": "",
-      "type": "text"
-     },
-     "index": 0,
-     "type": "content_block_start"
+      "type": "text",
+      "text": ""
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "a63cc12d-b879-4f93-a56e-b03d56a01707",
-    "api_message_id": "msg_fake_3"
+    "uuid": "a543ed31-197b-421f-9bca-e4bdf45036d0",
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -682,17 +947,17 @@
    "m": {
     "type": "stream_event",
     "event": {
-     "delta": {
-      "text": "done afte",
-      "type": "text_delta"
-     },
+     "type": "content_block_delta",
      "index": 0,
-     "type": "content_block_delta"
+     "delta": {
+      "type": "text_delta",
+      "text": "done after to"
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "70491677-7914-4174-80ef-f9747bfc3f4a",
-    "api_message_id": "msg_fake_3"
+    "uuid": "419d48a0-3527-4975-83f8-493c925e0c89",
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -700,35 +965,17 @@
    "m": {
     "type": "stream_event",
     "event": {
-     "delta": {
-      "text": "r tool (r",
-      "type": "text_delta"
-     },
+     "type": "content_block_delta",
      "index": 0,
-     "type": "content_block_delta"
+     "delta": {
+      "type": "text_delta",
+      "text": "ol (request 3)"
+     }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "0393db80-aedf-4738-8949-260075630fc7",
-    "api_message_id": "msg_fake_3"
-   }
-  },
-  {
-   "t": "msg",
-   "m": {
-    "type": "stream_event",
-    "event": {
-     "delta": {
-      "text": "equest 3)",
-      "type": "text_delta"
-     },
-     "index": 0,
-     "type": "content_block_delta"
-    },
-    "session_id": "$SESSION",
-    "parent_tool_use_id": null,
-    "uuid": "77470921-a443-46a4-b051-f37e635bca42",
-    "api_message_id": "msg_fake_3"
+    "uuid": "8cc66056-b3b3-4d9b-8f9c-4c1f428e8cf2",
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -736,30 +983,30 @@
    "m": {
     "type": "assistant",
     "message": {
+     "id": "msg_fake_2",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-sonnet-4-6",
      "content": [
       {
-       "text": "done after tool (request 3)",
-       "type": "text"
+       "type": "text",
+       "text": "done after tool (request 3)"
       }
      ],
-     "id": "msg_fake_3",
-     "model": "claude-opus-5-5",
-     "role": "assistant",
      "stop_reason": null,
      "stop_sequence": null,
-     "type": "message",
      "usage": {
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 0,
       "input_tokens": 25,
-      "output_tokens": 1
+      "output_tokens": 1,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
      },
      "context_management": null
     },
     "parent_tool_use_id": null,
     "session_id": "$SESSION",
-    "uuid": "79ad4486-4f1f-4c50-8a0f-01ebd7b6d85d",
-    "timestamp": "2026-11-25T08:37:44.711Z"
+    "uuid": "33ffcbf0-3e32-4c70-9266-00f3f0ff0963",
+    "timestamp": "2026-12-16T06:32:10.869Z"
    }
   },
   {
@@ -767,13 +1014,13 @@
    "m": {
     "type": "stream_event",
     "event": {
-     "index": 0,
-     "type": "content_block_stop"
+     "type": "content_block_stop",
+     "index": 0
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "9a85c52e-0ebd-42c6-832f-6f62024a432f",
-    "api_message_id": "msg_fake_3"
+    "uuid": "7c4d189b-47bf-41b3-bba8-d5a098ed2849",
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -781,19 +1028,19 @@
    "m": {
     "type": "stream_event",
     "event": {
+     "type": "message_delta",
      "delta": {
       "stop_reason": "end_turn",
       "stop_sequence": null
      },
-     "type": "message_delta",
      "usage": {
       "output_tokens": 10
      }
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "3ee382d8-4cb7-4a7b-aeb2-f71a3d8c9d06",
-    "api_message_id": "msg_fake_3"
+    "uuid": "b5195cde-4a19-42c1-b1e5-70b1b1bf2c67",
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -805,8 +1052,8 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "001292c0-2dbb-45aa-8d96-09533e6b5630",
-    "api_message_id": "msg_fake_3"
+    "uuid": "dbb29906-8976-474b-b969-669339ec8e82",
+    "api_message_id": "msg_fake_2"
    }
   },
   {
@@ -815,8 +1062,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH1",
     "state": "completed",
-    "uuid": "7f174df8-d256-4a01-bb23-c5d82a323020",
-    "session_id": "$SESSION"
+    "uuid": "6cafef18-ea77-4537-b48a-8a76e68c63a1",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.870Z"
    }
   },
   {
@@ -825,31 +1073,32 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH2",
     "state": "completed",
-    "uuid": "4afb9533-784d-4932-9141-a8889f01aee6",
-    "session_id": "$SESSION"
+    "uuid": "11dd1d14-7bef-43e8-9b67-95db84321d1e",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.870Z"
    }
   },
   {
    "t": "append",
    "entries": [
     {
-     "parentUuid": "e7cadec0-80fd-4a50-a528-9cde3dd25413",
+     "parentUuid": "4b42edf1-0a1c-4e3c-96b3-b7d319e365f9",
      "isSidechain": false,
-     "promptId": "b8a59341-20f5-4b9c-9c7d-7aa0f165e4b4",
+     "promptId": "970868c8-364b-44bd-9328-c028714a67e4",
      "type": "user",
      "message": {
       "role": "user",
       "content": [
        {
-        "tool_use_id": "toolu_fake_2_0",
+        "tool_use_id": "toolu_rec_sleep",
         "type": "tool_result",
         "content": "(Bash completed with no output)",
         "is_error": false
        }
       ]
      },
-     "uuid": "b63a96f7-aae4-4ab2-ad4f-8ced3dc64745",
-     "timestamp": "2026-11-25T08:37:44.697Z",
+     "uuid": "1c9a03cc-7e0f-46cb-8f90-6741d1da6268",
+     "timestamp": "2026-12-16T06:32:10.862Z",
      "toolUseResult": {
       "stdout": "",
       "stderr": "",
@@ -858,7 +1107,8 @@
       "noOutputExpected": false
      },
      "sandboxed": false,
-     "sourceToolAssistantUUID": "e7cadec0-80fd-4a50-a528-9cde3dd25413",
+     "sourceToolAssistantUUID": "4b42edf1-0a1c-4e3c-96b3-b7d319e365f9",
+     "toolResultScreened": false,
      "permissionDecision": {
       "decision": "accept",
       "source": "config",
@@ -868,26 +1118,521 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "e69a23c0-fd95-4940-aecf-ec40b92304bf",
+     "parentUuid": "1c9a03cc-7e0f-46cb-8f90-6741d1da6268",
+     "isSidechain": false,
+     "attachment": {
+      "type": "prompt_snapshot",
+      "systemPrompt": [
+       ""
+      ],
+      "tools": [
+       {
+        "name": "Agent",
+        "description": "Launch a new agent to handle complex, multi-step tasks. Each agent type has specific capabilities and tools available to it.\n\nAvailable agent types are listed i…[8227 chars]",
+        "schema": {
+         "name": "Agent",
+         "description": "Launch a new agent to handle complex, multi-step tasks. Each agent type has specific capabilities and tools available to it.\n\nAvailable agent types are listed i…[8227 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "description": {
+            "description": "A short (3-5 word) description of the task",
+            "type": "string"
+           },
+           "prompt": {
+            "description": "The task for the agent to perform",
+            "type": "string"
+           },
+           "subagent_type": {
+            "description": "The type of specialized agent to use for this task",
+            "type": "string"
+           },
+           "model": {
+            "description": "Optional model override for this agent. Takes precedence over the agent definition's model frontmatter and the configured default subagent model. If omitted, uses the agent definition's model, else the default (inherits from the parent unless a default subagent model is configured). Ignored for subagent_type: \"fork\" — forks always inherit the parent model. Name a costlier model than your own only when the user, or instructions such as CLAUDE.md or a skill, ask for that model.",
+            "type": "string",
+            "enum": [
+             "sonnet",
+             "opus",
+             "haiku",
+             "fable"
+            ]
+           },
+           "effort": {
+            "description": "Reasoning effort for this agent. Set this ONLY when the user, or instructions such as CLAUDE.md or a skill, explicitly ask that this agent or delegated work run at a specific effort level, never on your own judgment; otherwise omit it and the agent runs at its usual effort. Ignored for subagent_type: \"fork\": a fork runs at your own effort.",
+            "type": "string",
+            "enum": [
+             "low",
+             "medium",
+             "high",
+             "xhigh",
+             "max"
+            ]
+           },
+           "run_in_background": {
+            "description": "Agents run in the background by default; you will be notified when one completes. Set to false only when your very next action depends on this agent's result and nothing else could usefully happen while it runs — otherwise leave it in the background so the user can hand you other work.",
+            "type": "boolean"
+           },
+           "isolation": {
+            "description": "Isolation mode. \"worktree\" creates a temporary git worktree so the agent works on an isolated copy of the repo. \"remote\" launches the agent in a remote cloud environment (always runs in background; availability is gated).",
+            "type": "string",
+            "enum": [
+             "worktree",
+             "remote"
+            ]
+           }
+          },
+          "required": [
+           "description",
+           "prompt"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "Bash",
+        "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the worki…[10736 chars]",
+        "schema": {
+         "name": "Bash",
+         "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the worki…[10736 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "command": {
+            "description": "The command to execute",
+            "type": "string"
+           },
+           "timeout": {
+            "description": "Optional timeout in milliseconds (max 600000 for a foreground command)",
+            "type": "number"
+           },
+           "description": {
+            "description": "Clear, concise description of what this command does in active voice. Never use words like \"complex\" or \"risk\" in the description - just describe what it does.\n\nSay what the command does in plain words: do not echo the command's text, its flags, or file paths - the user reads this description, often without seeing the command.\n\nFor simple commands (git, npm, standard CLI tools), keep it brief (5-10 words):\n- ls → \"List files in current directory\"\n- git status → \"Show working tree status\"\n- npm install → \"Install package dependencies\"\n\nFor commands that are harder to parse at a glance (piped commands, obscure flags, etc.), add enough context to clarify what it does:\n- find . -name \"*.tmp\" -exec rm {} \\; → \"Find and delete all .tmp files recursively\"\n- git reset --hard origin/main → \"Discard all local changes and match remote main\"\n- curl -s url | jq '.data[]' → \"Fetch JSON from URL and extract data array elements\"",
+            "type": "string"
+           },
+           "run_in_background": {
+            "description": "Set to true to run this command in the background. With it, `timeout` limits how long the command may run in the background before it is stopped (default 1800000 ms, max 7200000 ms). If a command needs longer, split it or first tell the user, who can raise the max with BASH_MAX_TIMEOUT_MS.",
+            "type": "boolean"
+           },
+           "dangerouslyDisableSandbox": {
+            "description": "Set this to true to dangerously override sandbox mode and run commands without sandboxing.",
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "Edit",
+        "description": "Performs exact string replacements in files.\n\nUsage:\n- You must use your `Read` tool at least once in the conversation before editing. This tool will error if y…[1094 chars]",
+        "schema": {
+         "name": "Edit",
+         "description": "Performs exact string replacements in files.\n\nUsage:\n- You must use your `Read` tool at least once in the conversation before editing. This tool will error if y…[1094 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "file_path": {
+            "description": "The absolute path to the file to modify",
+            "type": "string"
+           },
+           "old_string": {
+            "description": "The text to replace",
+            "type": "string"
+           },
+           "new_string": {
+            "description": "The text to replace it with (must be different from old_string)",
+            "type": "string"
+           },
+           "replace_all": {
+            "description": "Replace all occurrences of old_string (default false)",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "file_path",
+           "old_string",
+           "new_string"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "ListAgents",
+        "description": "Lists agents you can SendMessage to — in-process subagents you spawned, the teammates on your team, other local Claude sessions on this machine, your Claude ses…[1433 chars]",
+        "schema": {
+         "name": "ListAgents",
+         "description": "Lists agents you can SendMessage to — in-process subagents you spawned, the teammates on your team, other local Claude sessions on this machine, your Claude ses…[1433 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "channel": {
+            "description": "Not available in this build; leave unset.",
+            "type": "string",
+            "maxLength": 256
+           },
+           "q": {
+            "description": "Not available in this build; leave unset.",
+            "type": "string",
+            "maxLength": 256
+           },
+           "cursor": {
+            "description": "The cursor the last line of a long listing gave, for its next page. Omit to list from the start.",
+            "type": "string",
+            "maxLength": 256
+           }
+          },
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "Read",
+        "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the U…[1714 chars]",
+        "schema": {
+         "name": "Read",
+         "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the U…[1714 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "file_path": {
+            "description": "The absolute path to the file to read",
+            "type": "string"
+           },
+           "offset": {
+            "description": "The line number to start reading from. Only provide if the file is too large to read at once",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+           },
+           "limit": {
+            "description": "The number of lines to read. Only provide if the file is too large to read at once.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+           },
+           "pages": {
+            "description": "Page range for PDF files (e.g., \"1-5\", \"3\", \"10-20\"). Only applicable to PDF files. Maximum 20 pages per request.",
+            "type": "string"
+           },
+           "allow_large": {
+            "description": "Set to true to read a text file, or a line range of one, that is over the usual size limits, up to what still fits in your context. Only use this when you genuinely need all of it or the user asked for the whole file; otherwise read it in parts with offset and limit, or search it.",
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "file_path"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "ReportFindings",
+        "description": "Report code-review findings as a typed list so the host UI can render them. Use this only when the active code-review instructions tell you to report findings with this tool; otherwise follow whatever output format those instructions specify. When reporting a review's results, call it once with the verified findings ranked most-severe first (empty array if nothing survived verification) and do not also print the findings as text. When re-reporting after applying fixes (only if the apply instructions ask for it), set `outcome` on each finding to what actually happened.",
+        "schema": {
+         "name": "ReportFindings",
+         "description": "Report code-review findings as a typed list so the host UI can render them. Use this only when the active code-review instructions tell you to report findings with this tool; otherwise follow whatever output format those instructions specify. When reporting a review's results, call it once with the verified findings ranked most-severe first (empty array if nothing survived verification) and do not also print the findings as text. When re-reporting after applying fixes (only if the apply instructions ask for it), set `outcome` on each finding to what actually happened.",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "level": {
+            "description": "Effort level the review ran at",
+            "type": "string",
+            "enum": [
+             "low",
+             "medium",
+             "high",
+             "xhigh",
+             "max"
+            ]
+           },
+           "findings": {
+            "description": "Verified findings, most-severe first; empty if none survived",
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "file": {
+               "description": "Repo-relative path of the file the finding is in",
+               "type": "string"
+              },
+              "line": {
+               "description": "1-indexed line the finding anchors to",
+               "type": "integer",
+               "minimum": -9007199254740991,
+               "maximum": 9007199254740991
+              },
+              "summary": {
+               "description": "Statement of the defect",
+               "type": "string"
+              },
+              "short_summary": {
+               "description": "Compressed label for compact UI (≤60 chars): the claim alone, no rationale or consequence clause",
+               "type": "string",
+               "maxLength": 60
+              },
+              "failure_scenario": {
+               "description": "Concrete inputs/state → wrong output/crash",
+               "type": "string"
+              },
+              "category": {
+               "description": "Short kebab-case slug of the finding type, e.g. \"correctness\", \"simplification\", \"efficiency\", \"test-coverage\"",
+               "type": "string",
+               "maxLength": 40
+              },
+              "severity": {
+               "description": "Set when the review instructions ask for it. important: a bug the change adds or makes worse; pre_existing: a bug that was there before the change; nit: a minor issue",
+               "type": "string",
+               "enum": [
+                "important",
+                "pre_existing",
+                "nit"
+               ]
+              },
+              "verdict": {
+               "description": "Set when a verify pass ran; absent on inline-only reviews",
+               "type": "string",
+               "enum": [
+                "CONFIRMED",
+                "PLAUSIBLE"
+               ]
+              },
+              "outcome": {
+               "description": "Set ONLY when re-reporting after applying fixes: what happened to this finding",
+               "type": "string",
+               "enum": [
+                "fixed",
+                "skipped",
+                "no_change_needed"
+               ]
+              }
+             },
+             "required": [
+              "file",
+              "summary",
+              "failure_scenario"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "required": [
+           "findings"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "ScheduleWakeup",
+        "description": "Schedule when to resume work in /loop dynamic mode — the user invoked /loop without an interval, asking you to self-pace iterations of a specific task.\n\nDo NOT …[3396 chars]",
+        "schema": {
+         "name": "ScheduleWakeup",
+         "description": "Schedule when to resume work in /loop dynamic mode — the user invoked /loop without an interval, asking you to self-pace iterations of a specific task.\n\nDo NOT …[3396 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "delaySeconds": {
+            "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+            "type": "number"
+           },
+           "reason": {
+            "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+            "type": "string"
+           },
+           "prompt": {
+            "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+            "type": "string"
+           },
+           "stop": {
+            "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+            "type": "boolean"
+           },
+           "noop": {
+            "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+            "type": "boolean"
+           }
+          },
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "Skill",
+        "description": "Invoke a skill.\n\nA skill is a packaged set of instructions the user or project has set up for a particular kind of task (deploy steps, a review checklist, a rep…[1417 chars]",
+        "schema": {
+         "name": "Skill",
+         "description": "Invoke a skill.\n\nA skill is a packaged set of instructions the user or project has set up for a particular kind of task (deploy steps, a review checklist, a rep…[1417 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "skill": {
+            "description": "The name of a skill from the available-skills list. Do not guess names.",
+            "type": "string"
+           },
+           "args": {
+            "description": "Optional arguments for the skill",
+            "type": "string"
+           }
+          },
+          "required": [
+           "skill"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "ToolSearch",
+        "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+        "schema": {
+         "name": "ToolSearch",
+         "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "query": {
+            "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+            "type": "string"
+           },
+           "max_results": {
+            "description": "Maximum number of results to return (default: 5)",
+            "default": 5,
+            "type": "number"
+           }
+          },
+          "required": [
+           "query"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "Workflow",
+        "description": "Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a task ID…[3538 chars]",
+        "schema": {
+         "name": "Workflow",
+         "description": "Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a task ID…[3538 chars]",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "script": {
+            "description": "Self-contained workflow script. Must begin with `export const meta = { name, description, phases }` (pure literal, no computed values) followed by the script body using agent()/parallel()/pipeline()/phase().",
+            "type": "string",
+            "maxLength": 524288
+           },
+           "name": {
+            "description": "Name of a predefined workflow (built-in or from .claude/workflows/). Resolves to a self-contained script.",
+            "type": "string"
+           },
+           "description": {
+            "description": "Ignored — set the workflow description in the script's `meta` block.",
+            "type": "string"
+           },
+           "title": {
+            "description": "Ignored — set the workflow title in the script's `meta` block.",
+            "type": "string"
+           },
+           "args": {
+            "description": "Optional input value exposed to the script as the global `args`, verbatim. Pass arrays/objects as actual JSON values, NOT as a JSON-encoded string — a stringified list breaks `args.filter`/`args.map` in the script. Use for parameterized named workflows (e.g. a research question)."
+           },
+           "scriptPath": {
+            "description": "Path to a workflow script file on disk. Every Workflow invocation persists its script under the session directory and returns the path in the tool result. To iterate, edit that file with Write/Edit and re-invoke Workflow with the same `scriptPath` instead of re-sending the full script. Takes precedence over `script` and `name`.",
+            "type": "string"
+           },
+           "resumeFromRunId": {
+            "description": "Run ID of a prior Workflow invocation to resume from. The cache is positional: agent() calls replay from cache up to the first call that failed, no longer matches the earlier run (edited, added, removed or reordered) or never started in it; that call and every call after it run again, even when their own (prompt, opts) are unchanged. A call a usage limit refused, or one still running when the run stopped, usually runs again without ending reuse: finished calls after it still come from cache. Same-session only. Stop the prior run first (TaskStop) before resuming.",
+            "type": "string",
+            "pattern": "^wf_[a-z0-9-]{6,}$"
+           }
+          },
+          "additionalProperties": false
+         }
+        }
+       },
+       {
+        "name": "Write",
+        "description": "Writes a file to the local filesystem.\n\nUsage:\n- This tool will overwrite the existing file if there is one at the provided path.\n- If this is an existing file, you MUST use the Read tool first to read the file's contents. This tool will fail if you did not read the file first.\n- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.\n- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.\n- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.",
+        "schema": {
+         "name": "Write",
+         "description": "Writes a file to the local filesystem.\n\nUsage:\n- This tool will overwrite the existing file if there is one at the provided path.\n- If this is an existing file, you MUST use the Read tool first to read the file's contents. This tool will fail if you did not read the file first.\n- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.\n- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.\n- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.",
+         "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+           "file_path": {
+            "description": "The absolute path to the file to write (must be absolute, not relative)",
+            "type": "string"
+           },
+           "content": {
+            "description": "The content to write to the file",
+            "type": "string"
+           }
+          },
+          "required": [
+           "file_path",
+           "content"
+          ],
+          "additionalProperties": false
+         }
+        }
+       }
+      ],
+      "cliPrefix": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "reminderFold": false,
+      "echoWireToolInputs": false,
+      "contextRendering": "announced"
+     },
+     "type": "attachment",
+     "uuid": "7dd2dac8-8621-46f2-8b62-b9a378a52267",
+     "timestamp": "2026-12-16T06:32:10.863Z",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "parentUuid": "7dd2dac8-8621-46f2-8b62-b9a378a52267",
      "isSidechain": false,
      "attachment": {
       "type": "queued_command",
-      "prompt": "[circus ledger] Your ledger changes were merged: D?a is now D0.",
+      "prompt": "REC busy note",
       "source_uuid": "$PUSH1",
-      "delivery_id": "257419ea-d713-4fc8-a573-dbd0d4ab80b5",
+      "delivery_id": "165bf301-0f53-46f0-a368-0cb521834e6e",
       "commandMode": "prompt",
-      "timestamp": "2026-11-25T08:37:41.669Z"
+      "rowSource": "local",
+      "timestamp": "2026-12-16T06:32:08.134Z"
      },
      "type": "attachment",
-     "uuid": "5db7ebb5-7bf8-49d5-8282-cdecf9ca94b0",
-     "timestamp": "2026-11-25T08:37:41.669Z",
+     "uuid": "ba0170d3-c356-4024-adf7-3c68393a99cf",
+     "timestamp": "2026-12-16T06:32:08.134Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nThe user sent a new message while you were working:\n[circus ledger] Your ledger changes were merged: D?a is now D0.\n\nThis is how Claude Code surfaces messages the user sends mid-turn \u2014 within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n</system-reminder>"
+       "content": "<system-reminder>\nThe user sent a new message while you were working:\nREC busy note\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n</system-reminder>"
       }
      ],
      "renderedRole": "system",
@@ -895,46 +1640,28 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
     },
     {
-     "type": "queue-operation",
-     "operation": "remove",
-     "timestamp": "2026-11-25T08:37:44.703Z",
-     "sessionId": "$SESSION",
-     "content": "[circus ledger] Your ledger changes were merged: D?a is now D0.",
-     "reason": "absorbed_mid_turn",
-     "commandUuid": "$PUSH1",
-     "deliveryId": "257419ea-d713-4fc8-a573-dbd0d4ab80b5"
-    },
-    {
-     "type": "queue-operation",
-     "operation": "remove",
-     "timestamp": "2026-11-25T08:37:44.703Z",
-     "sessionId": "$SESSION",
-     "content": "Also: what number?",
-     "reason": "absorbed_mid_turn",
-     "commandUuid": "$PUSH2",
-     "deliveryId": "8b5c6fdc-22d1-43b4-ab63-3b3c243e0ccc"
-    },
-    {
-     "parentUuid": "5db7ebb5-7bf8-49d5-8282-cdecf9ca94b0",
+     "parentUuid": "ba0170d3-c356-4024-adf7-3c68393a99cf",
      "isSidechain": false,
      "attachment": {
       "type": "queued_command",
       "prompt": "Also: what number?",
       "source_uuid": "$PUSH2",
-      "delivery_id": "8b5c6fdc-22d1-43b4-ab63-3b3c243e0ccc",
+      "delivery_id": "176047ee-6298-45b2-b2ad-ee3a92bcb27a",
       "commandMode": "prompt",
-      "timestamp": "2026-11-25T08:37:41.669Z"
+      "rowSource": "local",
+      "timestamp": "2026-12-16T06:32:08.134Z",
+      "hostsOwnTurn": true
      },
      "type": "attachment",
-     "uuid": "fa387798-bb78-46f9-a31d-e813186b8aae",
-     "timestamp": "2026-11-25T08:37:41.669Z",
+     "uuid": "10efb88c-323e-47d7-8946-f8ef23855231",
+     "timestamp": "2026-12-16T06:32:08.134Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nThe user sent a new message while you were working:\nAlso: what number?\n\nThis is how Claude Code surfaces messages the user sends mid-turn \u2014 within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n</system-reminder>"
+       "content": "<system-reminder>\nThe user sent a new message while you were working:\nAlso: what number?\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n</system-reminder>"
       }
      ],
      "renderedRole": "system",
@@ -942,7 +1669,50 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
+     "gitBranch": "main"
+    },
+    {
+     "type": "queue-operation",
+     "operation": "remove",
+     "timestamp": "2026-12-16T06:32:10.864Z",
+     "sessionId": "$SESSION",
+     "content": "REC busy note",
+     "reason": "absorbed_mid_turn",
+     "commandUuid": "$PUSH1",
+     "deliveryId": "165bf301-0f53-46f0-a368-0cb521834e6e"
+    },
+    {
+     "type": "queue-operation",
+     "operation": "remove",
+     "timestamp": "2026-12-16T06:32:10.864Z",
+     "sessionId": "$SESSION",
+     "content": "Also: what number?",
+     "reason": "absorbed_mid_turn",
+     "commandUuid": "$PUSH2",
+     "deliveryId": "176047ee-6298-45b2-b2ad-ee3a92bcb27a"
+    },
+    {
+     "parentUuid": "10efb88c-323e-47d7-8946-f8ef23855231",
+     "isSidechain": false,
+     "attachment": {
+      "type": "total_tokens_reminder",
+      "text": "<total_tokens>14999965 tokens left</total_tokens>"
+     },
+     "type": "attachment",
+     "uuid": "29d9315d-9a19-429f-99e8-3abb461a500c",
+     "timestamp": "2026-12-16T06:32:10.864Z",
+     "rendered": [
+      {
+       "content": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      }
+     ],
+     "renderedRole": "system",
+     "userType": "external",
+     "entrypoint": "sdk-ts",
+     "cwd": "/work/project",
+     "sessionId": "$SESSION",
+     "version": "2.1.348",
      "gitBranch": "main"
     }
    ]
@@ -951,21 +1721,21 @@
    "t": "append",
    "entries": [
     {
-     "parentUuid": "fa387798-bb78-46f9-a31d-e813186b8aae",
+     "parentUuid": "29d9315d-9a19-429f-99e8-3abb461a500c",
      "isSidechain": false,
      "message": {
+      "id": "msg_fake_2",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-sonnet-4-6",
       "content": [
        {
-        "text": "done after tool (request 3)",
-        "type": "text"
+        "type": "text",
+        "text": "done after tool (request 3)"
        }
       ],
-      "id": "msg_fake_3",
-      "model": "claude-opus-5-5",
-      "role": "assistant",
       "stop_reason": "end_turn",
       "stop_sequence": null,
-      "type": "message",
       "usage": {
        "input_tokens": 25,
        "cache_creation_input_tokens": 0,
@@ -991,20 +1761,20 @@
       "stop_details": null
      },
      "apiBlockIndex": 0,
-     "requestRef": "de3fc824-0897-42b8-8050-684f9b584e5d",
-     "requestedModel": "claude-opus-5-5",
+     "requestRef": "ed9eeef9-808d-47d5-b353-28c190cb7189",
+     "requestedModel": "claude-sonnet-4-6",
      "promptCacheRequested": "5m",
      "type": "assistant",
-     "uuid": "79ad4486-4f1f-4c50-8a0f-01ebd7b6d85d",
-     "timestamp": "2026-11-25T08:37:44.711Z",
-     "effort": "medium",
-     "perTurnEffort": "medium",
+     "uuid": "33ffcbf0-3e32-4c70-9266-00f3f0ff0963",
+     "timestamp": "2026-12-16T06:32:10.869Z",
+     "effort": "high",
+     "perTurnEffort": null,
      "madeBy": "model",
      "userType": "external",
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.330",
+     "version": "2.1.348",
      "gitBranch": "main"
     }
    ]
@@ -1014,13 +1784,19 @@
    "entries": [
     {
      "type": "last-prompt",
-     "lastPrompt": "RUN_TOOL please",
-     "leafUuid": "79ad4486-4f1f-4c50-8a0f-01ebd7b6d85d",
+     "lastPrompt": "REC hello",
+     "leafUuid": "33ffcbf0-3e32-4c70-9266-00f3f0ff0963",
      "sessionId": "$SESSION"
     },
     {
      "type": "atis-latch",
      "atis": "",
+     "sessionId": "$SESSION"
+    },
+    {
+     "type": "api-request-route",
+     "provider": "customEndpoint",
+     "credential": "key",
      "sessionId": "$SESSION"
     }
    ]
@@ -1028,10 +1804,10 @@
   {
    "t": "msg",
    "m": {
-    "duration_api_ms": 33,
+    "duration_api_ms": 14,
     "stop_reason": "end_turn",
     "session_id": "$SESSION",
-    "total_cost_usd": 0.0006000000000000001,
+    "total_cost_usd": 0.00045000000000000004,
     "usage": {
      "input_tokens": 50,
      "cache_creation_input_tokens": 0,
@@ -1055,19 +1831,19 @@
      "fallback_credit": null
     },
     "modelUsage": {
-     "claude-opus-5-5": {
+     "claude-sonnet-4-6": {
       "inputTokens": 50,
       "outputTokens": 20,
       "cacheReadInputTokens": 0,
       "cacheCreationInputTokens": 0,
       "webSearchRequests": 0,
-      "costUSD": 0.0006000000000000001,
-      "contextWindow": 1000000,
-      "maxOutputTokens": 128000,
+      "costUSD": 0.00045000000000000004,
+      "contextWindow": 200000,
+      "maxOutputTokens": 32000,
       "thinkingTokens": 0,
       "cacheCreationEphemeral5mInputTokens": 0,
       "cacheCreationEphemeral1hInputTokens": 0,
-      "canonicalModel": "claude-opus-5-5",
+      "canonicalModel": "claude-sonnet-4-6",
       "provider": "firstParty",
       "costBasis": "list"
      }
@@ -1106,46 +1882,47 @@
     "subtype": "success",
     "api_error_status": null,
     "result": "done after tool (request 3)",
-    "ttft_ms": 46,
+    "ttft_ms": 26,
     "type": "result",
-    "duration_ms": 3109,
-    "uuid": "27645918-cf3a-4f48-a6d2-b0edbb1c4b72",
+    "duration_ms": 3063,
+    "uuid": "eb2d150c-255c-41aa-9aa6-14fbcc1ee86d",
     "begun_message_ids": [
-     "msg_fake_2",
-     "msg_fake_3"
+     "msg_fake_1",
+     "msg_fake_2"
     ],
-    "ttft_stream_ms": 45,
-    "time_to_request_ms": 37,
-    "first_content_frame_ms": 46,
+    "ttft_stream_ms": 25,
+    "time_to_request_ms": 21,
+    "first_content_frame_ms": 26,
     "user_message_uuid": "$PUSH0",
     "user_message_uuids": [
      "$PUSH0",
      "$PUSH1",
      "$PUSH2"
     ],
-    "request_sent_wall_ms": 1795595861642,
+    "request_sent_wall_ms": 1797402727828,
     "first_request_input_tokens": 25,
     "first_request_cache_read_input_tokens": 0,
     "queued_turn_count": 0,
     "result_index": 0,
     "model_usage_since_last_result": {
-     "claude-opus-5-5": {
+     "claude-sonnet-4-6": {
       "inputTokens": 50,
       "outputTokens": 20,
       "cacheReadInputTokens": 0,
       "cacheCreationInputTokens": 0,
       "webSearchRequests": 0,
-      "costUSD": 0.0006000000000000001,
-      "contextWindow": 1000000,
-      "maxOutputTokens": 128000,
+      "costUSD": 0.00045000000000000004,
+      "contextWindow": 200000,
+      "maxOutputTokens": 32000,
       "thinkingTokens": 0,
       "cacheCreationEphemeral5mInputTokens": 0,
       "cacheCreationEphemeral1hInputTokens": 0,
-      "canonicalModel": "claude-opus-5-5",
+      "canonicalModel": "claude-sonnet-4-6",
       "provider": "firstParty",
       "costBasis": "list"
      }
-    }
+    },
+    "written_at": "2026-12-16T06:32:10.872Z"
    }
   },
   {
@@ -1154,8 +1931,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH0",
     "state": "completed",
-    "uuid": "7155dc35-9d1f-4bb0-b626-5b21d2c8906c",
-    "session_id": "$SESSION"
+    "uuid": "dd5a95ee-48a5-4e5d-a29b-3f1012905509",
+    "session_id": "$SESSION",
+    "written_at": "2026-12-16T06:32:10.872Z"
    }
   },
   {
@@ -1164,16 +1942,16 @@
     {
      "type": "cost-state",
      "sessionId": "$SESSION",
-     "totalCostUSD": 0.0006000000000000001,
-     "totalAPIDuration": 33,
-     "totalAPIDurationWithoutRetries": 30,
-     "totalToolDuration": 3033,
+     "totalCostUSD": 0.00045000000000000004,
+     "totalAPIDuration": 14,
+     "totalAPIDurationWithoutRetries": 13,
+     "totalToolDuration": 3025,
      "totalLinesAdded": 0,
      "totalLinesRemoved": 0,
-     "totalDuration": 8311,
-     "startTime": 1795595861413,
+     "totalDuration": 3140,
+     "startTime": 1797402727734,
      "modelUsage": {
-      "claude-opus-5-5": {
+      "claude-sonnet-4-6": {
        "inputTokens": 50,
        "outputTokens": 20,
        "thinkingTokens": 0,
@@ -1182,7 +1960,7 @@
        "cacheCreationEphemeral5mInputTokens": 0,
        "cacheCreationEphemeral1hInputTokens": 0,
        "webSearchRequests": 0,
-       "costUSD": 0.0006000000000000001
+       "costUSD": 0.00045000000000000004
       }
      },
      "hasUnknownModelCost": false

@@ -606,6 +606,21 @@ test("recovers running and finished calls without replaying them, and cancels vi
   } finally { await client.close(); }
 });
 
+test("a takeover uses the saved command label for the final notification", async () => {
+  const job = create(SessionState_JobSchema, {
+    key: { deviceId: "device", bootId: "boot", jobId: "completed-job" }, callId: "call",
+    toolUseId: "toolu_done", device: "box", state: State.EXITED, exitCode: 0, description: "echo done",
+  });
+  const h = remote(turn(0), withDeviceContext({ deviceCall: async () => { throw new Error("no output path"); } }), (lease) => {
+    lease.state!.jobs.push(job);
+  });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "completed job notification turn");
+  const summary = 'Background command "echo done" completed (exit code 0)';
+  expect(h.link.events.find(({ kind }) => kind === Kind.BGTASK_ENDED)?.payload).toMatchObject({ summary });
+  expect(h.query.pushed[0].message.content).toContain(summary);
+});
+
 test("a lost job uses the existing lost-task notice and starts a turn without user input", async () => {
   const job = create(SessionState_JobSchema, {
     key: { deviceId: "device", bootId: "old-boot", jobId: "lost-job" }, callId: "call",
@@ -834,7 +849,10 @@ test("device output sampling retries after offline and stops on a missing output
     return result(call, { text: "CIRCUS_OUTPUT_MISSING" });
   }).mockImplementationOnce(async (call) => response(call, { case: "offline", value: {} }))
     .mockImplementationOnce(async (call) => result(call, { text: "2\nb2s=" }));
-  const h = remote([], withDeviceContext({ deviceCall: submit }), (lease) => { lease.state!.jobs = [job]; });
+  const h = remote([], withDeviceContext({ deviceCall: submit }), (lease) => {
+    lease.state!.jobs = [job];
+    lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { cwd: "/deleted" }));
+  });
   await h.start();
   await vi.advanceTimersByTimeAsync(30);
   expect(submit).toHaveBeenCalledTimes(1);
@@ -844,6 +862,9 @@ test("device output sampling retries after offline and stops on a missing output
   h.runner.linkResumed();
   await vi.advanceTimersByTimeAsync(100);
   expect(submit).toHaveBeenCalledTimes(3);
+  for (const [request] of submit.mock.calls) {
+    expect(request.call!.tool).toMatchObject({ case: "bash", value: { cwd: "/Users/demo/project" } });
+  }
   await vi.advanceTimersByTimeAsync(200);
   expect(submit).toHaveBeenCalledTimes(3);
   expect(h.link.events.find(({ kind }) => kind === Kind.BGTASK_OUTPUT)?.payload).toMatchObject({ task_id: taskId, output: "ok" });

@@ -1,7 +1,7 @@
 # Recorded SDK sequences
 
 Each file is what one real `query()` of `@anthropic-ai/claude-agent-sdk`
-0.3.330 (bundled Claude Code 2.1.330) produced against a local fake Messages
+0.3.348 (bundled Claude Code 2.1.348) produced against a local fake Messages
 API, in arrival order: SDK messages (`msg`), SessionStore appends
 (`append`), PreToolUse hook calls (`hook`), the driver's pushes (`push`) and
 interrupts (`interrupt`). No real model was called.
@@ -29,4 +29,10 @@ because `test/runner/replay.ts` performs them itself.
 | `silent.json` | Idle: two notes pushed with `shouldQuery: false`, then a message. Each note gets a `system/init` and an empty `result` without a model call; the message runs the turn (its one model request holds the notes first). |
 | `silent-busy.json` | Mid-turn (Bash call): a note with `shouldQuery: false` and a message are absorbed into the running turn (`queued_command` attachments). |
 
-Re-record them when the SDK version changes.
+From the repository root, run `node worker/scripts/record-sdk.mjs` after
+installing the worker dependencies. Supply scenario names to run a subset.
+The fake classifier flags an absolute path in a disposable directory. The
+recording maps that path to the stable example used by the approval tests.
+SessionStore now includes api-request-route entries. The recorder preserves
+user_message_uuids on init, including silent inputs. Task and run IDs come
+from the recorded task_started message. No provider credentials are needed.

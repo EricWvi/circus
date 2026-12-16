@@ -286,7 +286,14 @@ export const LIBRARY_LINKS_REPLY = [
   "The [session](circus://sessions/libvips) that wrote the script isn't a Library file.",
 ].join("\n")
 const UPLOAD_DENIAL = "Uploading to the Library needs the user's approval."
-const DENIAL = `Permission for this action was denied by the Claude Code auto mode classifier. Reason: ${APPROVAL_REASON}.`
+const DENIAL = `Permission for this action was denied by the Claude Code auto mode classifier. Reason: ${APPROVAL_REASON}` +
+  ". If you have other tasks that don't depend on this action, continue working on those. " +
+  "IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. " +
+  "You can still ask the user to approve it, and still stop work that they asked you to stop. " +
+  "When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. " +
+  "If you believe this capability is essential to complete the user's request, first try a safer method. " +
+  "Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. " +
+  "Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings."
 const INTERRUPTED_TOOL =
   "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). " +
   "STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. " +
@@ -554,13 +561,16 @@ const SAMPLE_PNG =
 const denialResult = (id: string) =>
   toolResult(nanoid(), id, DENIAL, true, `Error: ${DENIAL}`, {
     non_execution_kind: "automode-blocked",
+    refused_by: "auto_mode",
+    remedy: { kind: "allow_rule", tool: "Bash" },
     permission_decision: { decision: "reject", reason_type: "classifier", source: "config" },
   })
 const interruptedResult = (id: string) =>
-  toolResult(nanoid(), id, INTERRUPTED_TOOL, true, "User rejected tool use", { non_execution_kind: "user-rejected" })
+  toolResult(nanoid(), id, INTERRUPTED_TOOL, true, "User rejected tool use", { non_execution_kind: "user-rejected", call_ended: "stopped_during_run" })
 const permissionDenied = (id: string) => ({
   type: "system",
   subtype: "permission_denied",
+  written_at: new Date().toISOString(),
   uuid: nanoid(),
   session_id: "mock",
   tool_name: "Bash",
@@ -622,6 +632,7 @@ export const result = (
   aborted?: "aborted_streaming" | "aborted_tools",
 ) => ({
   type: "result",
+  written_at: new Date().toISOString(),
   uuid: nanoid(),
   session_id: "mock",
   ...resultCommon,
@@ -632,6 +643,14 @@ export const result = (
   ...(failure ? { errors: [failure] } : { ...firstRequest, result: text, terminal_reason: "completed" }),
   ...(aborted ? { terminal_reason: aborted } : {}),
 })
+const refusalDetails = (id: string, tool: string, input: object) => ({
+  permission_denials: [{ tool_name: tool, tool_use_id: id, tool_input: input }],
+  tool_calls: {
+    refused: { may_change: tool === "AskUserQuestion" ? 0 : 1, read_only: tool === "AskUserQuestion" ? 1 : 0, sent: 0 },
+    not_refused: { may_change: 0, read_only: 0, sent: 0 },
+  },
+})
+const bashRefusal = (id: string, command: string, tool = "Bash") => refusalDetails(id, tool, { command })
 /**
  * Claude Code's synthetic reply when the API rejects the request (here a
  * rejected key): an assistant message of its own, and a result that is an
@@ -650,7 +669,7 @@ const failedResult = (text: string, userMessageId: string | undefined) => ({
   terminal_reason: "api_error",
 })
 /** A system message of the SDK, as the worker forwards it (KIND_SDK_NOTICE). */
-const sdkSystem = (subtype: string, fields: object) => ({ type: "system", subtype, ...fields, uuid: nanoid(), session_id: "mock" })
+const sdkSystem = (subtype: string, fields: object) => ({ type: "system", subtype, written_at: new Date().toISOString(), ...fields, uuid: nanoid(), session_id: "mock" })
 /** A rate_limit_event of the SDK; times in Unix seconds, as the CLI gives them. */
 const rateLimitEvent = (info: object) => ({ type: "rate_limit_event", rate_limit_info: info, uuid: nanoid(), session_id: "mock" })
 /** A user message the CLI wrote itself. */
@@ -1189,7 +1208,7 @@ export function approvalTurn(r: Recorder, s: MockSession, text: string, command:
   r.durable("approval_pending", { approval_id: approval.approvalId, tool: "Bash", kind: "tool", device: s.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
   r.durable("user", denialResult(toolId))
   r.text(reply)
-  r.durable("result", result(reply, inputId))
+  r.durable("result", { ...result(reply, inputId), ...bashRefusal(toolId, command) })
   s.state = "idle"
   s.lastTurnOutcome = "completed"
   return approval
@@ -1452,7 +1471,7 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
       r.durable("approval_pending", { approval_id: approvalId, tool: DEVICE_BASH, kind: "tool", device: seed.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
       r.durable("user", denialResult(toolId))
       r.text("I need your approval to push the branch.")
-      r.durable("result", result("I need your approval to push the branch.", pushInput))
+      r.durable("result", { ...result("I need your approval to push the branch.", pushInput), ...bashRefusal(toolId, command, DEVICE_BASH) })
       session.state = "idle"
       session.lastTurnOutcome = "completed"
       break
@@ -2052,8 +2071,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     const r = recorder(s)
     let turn: Turn | undefined
     const current = () => turn
-    const finish = (text: string) => () => {
-      r.durable("result", result(text, input.inputId))
+    const finish = (text: string, refusal?: ReturnType<typeof bashRefusal>) => () => {
+      r.durable("result", { ...result(text, input.inputId), ...refusal })
       s.state = "idle"
       s.lastTurnOutcome = "completed"
       reportContext(s, true, TURN_TOKENS)
@@ -2189,7 +2208,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           r.durable("approval_pending", { approval_id: approvalId, kind: "question", tool: "AskUserQuestion", device: "", tool_use_id: toolId, display: first, reason: "", input_json: JSON.stringify(MOCK_QUESTIONS) })
           r.durable("user", questionsSentResult(toolId))
         },
-        finish(""),
+        finish("", refusalDetails(toolId, "AskUserQuestion", MOCK_QUESTIONS)),
       ]
     } else if (input.upload) {
       const upload = input.upload
@@ -2340,7 +2359,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           r.durable("user", denialResult(toolId))
         },
         ...streamSteps(s, current, "I need your approval to push this branch."),
-        finish("I need your approval to push this branch."),
+        finish("I need your approval to push this branch.", bashRefusal(toolId, command)),
       ]
     } else if (contextAsked) {
       const percent = Math.min(100, Number(contextAsked[1]))
@@ -2556,16 +2575,15 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       const streaming = turn.streaming
       if (streaming && streaming.text !== "") r.text(streaming.text, streaming.messageId, true, streaming.startedBy)
       if (turn.tool) r.durable("user", interruptedResult(turn.tool))
-      const note = turn.tool ? "[Request interrupted by user for tool use]" : "[Request interrupted by user]"
-      r.durable("user", userMessage(nanoid(), [textBlock(note)], "user_interrupt"))
       if (streaming) {
-        // The aborted response's stream ends after the note.
         r.ephemeral("assistant", streamEvent(streaming.messageId, { type: "content_block_stop", index: 0 }))
         r.ephemeral("assistant", messageDelta(streaming.messageId, null))
         r.ephemeral("assistant", streamEvent(streaming.messageId, { type: "message_stop" }, {
           abandoned_blocks: { api_message_id: streaming.messageId, from_block_index: 1 },
         }))
       }
+      const note = turn.tool ? "[Request interrupted by user for tool use]" : "[Request interrupted by user]"
+      r.durable("user", userMessage(nanoid(), [textBlock(note)], "user_interrupt"))
       const reason = turn.tool ? "aborted_tools" : "aborted_streaming"
       r.durable("result", result("", turn.inputId, abortFailure(reason), reason))
       r.durable("turn_stopped", { turn_no: String(s.turns), outcome: "stopped" })

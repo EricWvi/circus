@@ -712,3 +712,39 @@ func TestShutdownStillDeduplicatesKnownCalls(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestBashEnvironmentTimeouts(t *testing.T) {
+	t.Setenv("BASH_MAX_TIMEOUT_MS", "1000")
+	for _, tc := range []struct {
+		name, defaultMS string
+		requested       uint32
+		want            time.Duration
+	}{
+		{"default floor", "", 4000, 4 * time.Second},
+		{"configured floor", "2000", 4000, 2 * time.Second},
+		{"configured default", "500", 0, 500 * time.Millisecond},
+		{"configured maximum", "500", 4000, time.Second},
+		{"invalid", "bad", 0, 2 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("BASH_DEFAULT_TIMEOUT_MS", tc.defaultMS)
+			c := clock.New()
+			deadlines := make(chan time.Duration, 1)
+			record := func(ctx context.Context, _ *circusv1.DeviceCall) (*circusv1.DeviceResult, error) {
+				end, _ := ctx.Deadline()
+				deadlines <- end.Sub(c.Now())
+				return output("done"), nil
+			}
+			d := newDispatcher(t, daemon.Options{Clock: c, Tools: []daemon.Tool{fakeTool{"bash", record}, fakeTool{"read", record}}})
+			bash := &circusv1.DeviceCall{CallId: "bash", SessionId: "session", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{}}, TimeoutMs: tc.requested}
+			for call, want := range map[*circusv1.DeviceCall]time.Duration{bash: tc.want, readCall("read"): 2 * time.Minute} {
+				if _, err := d.Submit(call); err != nil {
+					t.Fatal(err)
+				}
+				if got := receive(t, deadlines); got != want {
+					t.Fatalf("%s timeout %s, want %s", call.CallId, got, want)
+				}
+			}
+		})
+	}
+}

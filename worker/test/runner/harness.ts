@@ -12,7 +12,7 @@ import { FakeLink } from "./fake-link.js";
 import { Replay, type ReplayOptions, type Step } from "./replay.js";
 
 /** The installed Claude Code the runner is given; never run (tests replace the query). */
-export const CLAUDE_EXECUTABLE = "/opt/circus/agents/claude-code/2.1.330/claude";
+export const CLAUDE_EXECUTABLE = "/opt/circus/agents/claude-code/2.1.348/claude";
 
 export interface LogLine {
   level: string;

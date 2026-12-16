@@ -11,12 +11,88 @@ message subtypes, control requests the `Query` object implements without
 declaring them, new options, `system/init` capabilities), so the upgrade
 checks five layers.
 
+## Weekly procedure
+
+At the start of each week's work, read the [previous upgrade record](sdk-upgrades/claude-agent-sdk-0.3.348.md)
+and run `task sdk-check`. When npm has a newer release, queue one upgrade;
+there is no need to follow every patch release.
+
+### Run the collector
+
+Start from a clean worktree on Linux with Node 24, npm, Go, Task, Bash and
+bubblewrap, and run one of these entries, replacing the example version with
+the exact release you are upgrading to:
+
+```sh
+task sdk-upgrade KIND=claude VERSION=0.3.348
+task sdk-upgrade KIND=codex VERSION=0.172.0
+```
+
+The command, called the collector below, changes the working tree but only
+gathers evidence: it does not commit, choose features or accept test
+changes. Read `.tmp/sdk-upgrade/<kind>-<version>/summary.md` and its logs
+even when it exits with zero.
+
+Both entries install the old lockfile and capture the prompts, update the
+chosen pin and lockfile, regenerate the manifests and compare the API
+surfaces. They then run type checking, the prompt comparison, and the worker
+and fixture tests. The worker tests inherit the normal temporary directory.
+
+- **Claude** also updates the native capture harness's pin, records the SDK
+  streams, captures every native case twice and compares the bytes
+  (tools.json included), and runs all measurement families and the default
+  differential corpus. Each native run must succeed with the full case set,
+  step counts, matching digests and tools.json; an incomplete run is
+  reported as `cannot verify`.
+- **Codex** regenerates the worker protocol types it uses; then follow
+  [the Codex checks](#upgrading-codex).
+
+The collector stops before installing anything if the tree is dirty or
+already pins the target. Once it is running, a failed install stops the
+steps that depend on it, while a failed check is recorded and the other
+checks continue.
+
+To repeat a run, add `REUSE_BASELINE=<trusted-pre-upgrade-git-revision>`.
+The collector then checks out that revision in a temporary local clone under
+`.tmp/`, installs its lockfile and captures the old prompts and surface from
+there; it rejects a baseline that is already at the target. The target steps
+still modify the current tree, and each repeated report goes to a fresh
+`run-<timestamp>/` inside the version directory.
+
+Network and credentials: `sdk-check` reads the npm dist-tags and always
+exits successfully, saying so explicitly when the registry is unavailable.
+Installing and registry queries need network access and any npm credentials
+your registry requires; uncached build dependencies and the upstream release
+notes need network access too. The local fake API captures, SDK recordings,
+generation and replay need no model credentials.
+
+### Review and record
+
+- Read the [Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)
+  for built-in tools and the [SDK changelog](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md)
+  for APIs and events, over the entire interval between the two versions.
+  The recorded requests, native results and sdk-surface diff are
+  authoritative: release notes can omit changes to wording, tool
+  descriptions, compaction prompts and the environment.
+- Work through the layers below. Keep observed changes apart from
+  inferences, describe new capabilities for the feature owner to decide on,
+  fix parity differences and rerun the gate.
+- Write an English [upgrade record](sdk-upgrades/README.md) for the next
+  upgrade.
+
 ## Capture model requests
 
-Before changing either pin, run `npm ci` at the repository root. Install the
-pinned Claude Code from the worker's row on `/devices`. The tool looks in the
-worker's agent directory for both binaries and can also use the pinned
-Codex package installed by npm. Repeat the setup and capture after upgrading.
+The collector runs these captures itself. To run one standalone, run
+`npm ci` at the repository root first. The probe uses the versioned CLI in
+the worker's agents directory, or else the matching binary installed by npm.
+If neither exists, the collector marks the capture and the comparison that
+depends on it as skipped: install the CLI version it names for this platform
+from the worker's row on `/devices` in the circus Web UI, and check the path
+in the log.
+
+The upgrade command removes `CIRCUS_CAPTURE_CLAUDE_TOKEN` from its child
+environment. Only a standalone capture with this OAuth variable explicitly
+set sends two requests to the real API and consumes usage.
 
 ```sh
 npm -w worker run capture
@@ -187,6 +263,21 @@ its README) are made against a fake Messages API and are to be re-recorded
 when the SDK version changes. Also read the upstream changelog entries of
 the SDK and of Claude Code between the two versions.
 
+The [real-worker comparison](../../tests/e2e/README.md) checks event fields,
+refusal text and interrupt ordering against the real worker; set
+`CIRCUS_E2E_RECORD_REAL=.tmp/real-events.json` to record the events it
+publishes. When
+the two disagree, the real worker is right: update the Go fake worker to
+match, then regenerate its SDK golden file and the Web event fixture with
+the command below. Save Web-only scenarios, such as `approval_expired`,
+before regenerating, and restore them afterwards with the same payload
+changes. Finally run `task e2e` and `task web:check` against the updated
+recordings.
+
+```sh
+go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebEventFixture)$' -update-sdk-golden -update
+```
+
 ## 5. Native tool parity
 
 In remote mode the device tools (Bash, Read, Write, Edit, TaskStop) run
@@ -198,9 +289,9 @@ parity tests compare the daemon with these stored fixtures and never rerun
 native Claude Code. A change in native behavior therefore leaves them green
 until the fixtures are captured again.
 
-The capture harness pins its own SDK in
-`tests/parity/native-capture/package.json`. Upgrade the SDK regularly, and
-recapture the fixtures on every upgrade:
+The capture harness and the worker must pin the same exact SDK version; the
+scripts test checks both `package.json` manifests. Upgrade the SDK regularly, and recapture
+the fixtures on every upgrade:
 
 - Bump the harness's SDK to the worker's new version, run `node capture.mjs`
   for all cases and the `measure-*` scripts, and read the `changed` cases.
@@ -246,6 +337,8 @@ MCP tool) instead of leaving it Claude Code only.
    the commit or the change's description.
 
 # Upgrading Codex
+
+Run the Codex entry of the [weekly procedure](#weekly-procedure).
 
 [Capture model requests](#capture-model-requests) before and after upgrading.
 Check that no Codex request contains `<skills_instructions>`.

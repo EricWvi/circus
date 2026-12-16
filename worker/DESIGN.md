@@ -174,11 +174,18 @@ prompt append byte for byte. A changed path or flag skips the fork with
 `PREFIX_CHANGED`. Without a saved prefix a local fork rebuilds the append,
 rereading any read-only index. A remote fork is skipped and reports `FAILED`.
 
-SDK behaviour the worker relies on, measured with this version against a
+The worker sends inline settings with the initialize request. The CLI must
+acknowledge them before it receives input. The SDK stages a resumed session's
+configuration below `claude-resume-<uuid>/.claude/claude-resume-<prefix>`.
+Launch and transcript lookup use the nested directory. Cleanup checks the
+outer directory's identity before removing it.
+
+SDK behaviour the worker relies on, measured against a
 fake Messages API (`test/fixtures/sdk/` holds the recordings its tests
 replay):
 
-- SessionStore appends are serialized across keys; a rejected append is
+- SessionStore now appends api-request-route records before init and with turn metadata.
+  Appends are serialized across keys; a rejected append is
   retried after 200 ms and 800 ms, then dropped with one `system/mirror_error`
   before the turn's `result`; `result` waits for pending appends.
 - An input's `uuid` is the transcript entry's uuid. Pushed inputs are not
@@ -301,9 +308,9 @@ the session ends with ERROR.
   and `CLAUDE_CODE_RESUME_SOURCE_ALIVE`. Hook context includes
   `CLAUDE_CODE_TOOL_USE_ID` and all inherited `CLAUDE_PLUGIN_OPTION_*`
   variables (matched case-insensitively). The list follows the child
-  environment builders and startup checks in the Claude Code 2.1.330 bundle
+  environment builders and startup checks in the Claude Code 2.1.348 bundle
   and the SDK launch environment.
-  With `CLAUDE_CODE_ENTRYPOINT` absent, SDK 0.3.330 sets it to `sdk-ts`
+  With `CLAUDE_CODE_ENTRYPOINT` absent, SDK 0.3.348 sets it to `sdk-ts`
   for the Claude Code subprocess. An inherited IDE entrypoint can make the
   CLI reject the worker's API-key authentication. Machine settings such as
   `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, `API_TIMEOUT_MS`,
@@ -364,7 +371,7 @@ of the provider's variables the model's tools can still see is in
 [docs/security.md](../docs/security.md#model-credentials-inside-the-cli).
 
 Historical experiments with user and project sources enabled used
-Claude Code 2.1.330 against the fake Messages API
+Claude Code 2.1.348 against the fake Messages API
 (`internal/testutil/fakemodel`), the CLI in a private network namespace,
 `settingSources: ['user', 'project', 'local']`, fake keys only:
 

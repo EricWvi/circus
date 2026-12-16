@@ -39,7 +39,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue;
   }
   if (message.type === "control_request") {
-    emit({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
+    emit({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: message.request.subtype === "initialize" ? { settings_applied: !!message.request.settings } : {} } });
     continue;
   }
   if (message.type !== "user") continue;

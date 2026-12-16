@@ -132,8 +132,6 @@ type turn struct {
 	userMessageID string
 	messageIDs    []string
 	firstInput    int
-	// tail ends the stream of a response the user aborted.
-	tail []*pb.PublishEvents_Event
 }
 
 func (s *session) signal() {
@@ -774,7 +772,6 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 				}
 			}
 		}
-		s.events = append(s.events, t.tail...)
 	default:
 		outcome = pb.TurnOutcome_TURN_OUTCOME_ERROR
 		failure = workErr.Error()
@@ -802,7 +799,7 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	if err := s.saveUsage(total); err != nil {
 		return err
 	}
-	s.events = append(s.events, result.event())
+	s.events = append(s.events, result.writtenAt(s.w.opts.Clock.Now()).event())
 	s.publishContext(false)
 	if t.usage == nil {
 		s.reportUsage()

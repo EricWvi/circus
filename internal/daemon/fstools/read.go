@@ -26,8 +26,6 @@ const nativeReadRangeLimitBytes = 3200000
 
 const nativeReadRangeSizeError = "The requested line range contains over 3.1MB of text, more than a read can return. Use a smaller limit — or, if a single line is this large, no limit will fit it: search for specific content instead. Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room)."
 
-const nativeReadSizeTextBoundBytes = 10 << 20
-
 const maxFormattedRangeBytes = 2 * nativeReadRangeLimitBytes
 
 const streamContextCheckLines = 4096
@@ -107,15 +105,12 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 	} else {
 		ranged := r.Offset != nil || r.GetLimit() > 0
 		if ranged {
-			var prefix [2]byte
+			var prefix [nulWindowBytes]byte
 			n, readErr := f.ReadAt(prefix[:], 0)
 			if readErr != nil && !errors.Is(readErr, io.EOF) {
 				return readFailure(path, cwd, readErr), nil
 			}
-			if !textutil.HasUTF16LEBOM(prefix[:n]) {
-				return streamReadRange(ctx, f, info, r, false)
-			}
-			return streamReadRange(ctx, f, info, r, true)
+			return streamReadRange(ctx, f, info, r, prefix[:n])
 		}
 		var reader io.Reader = f
 		if guarded {
@@ -139,7 +134,7 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 	return readComplete(data, info, r), nil
 }
 
-const invalidUTF8Notice = "\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: change it with a shell command that keeps its encoding, or ask the user whether to convert it to UTF-8.]"
+const invalidUTF8Notice = "\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]"
 
 // readNotice returns the note appended to a Read of non-UTF-8 text. NUL bytes
 // in the first 8000 raw bytes take precedence over malformed UTF-8. A noted
@@ -161,10 +156,44 @@ func readBody(lines, notice string) string {
 	return textutil.TrimJSRight(lines + notice)
 }
 
+const oddUTF16Notice = "\n\n[This file starts with the UTF-16LE byte-order mark (FF FE) but has an odd number of bytes. Its last byte is not shown above. Edit will refuse it until its length is fixed; Write can replace it.]"
+
+// Infer unmarked little-endian text from a NUL high byte and text-like pairs.
+// This only changes presentation. The raw NUL warning and write guard remain.
+func unmarkedLE(data []byte) bool {
+	if len(data) < 2 || len(data)%2 != 0 {
+		return false
+	}
+	if data[1] != 0 {
+		return false
+	}
+	sample := data[:min(len(data), nulWindowBytes)]
+	for i := 0; i < len(sample); i += 2 {
+		// A surrogate pair can appear between ASCII runs.
+		if data[i+1] >= 0xd8 && data[i+1] <= 0xdb && i+3 < len(sample) && data[i+3] >= 0xdc && data[i+3] <= 0xdf {
+			i += 2
+			continue
+		}
+		// Inferred from Latin, Greek, Cyrillic and binary probes. A high
+		// byte in the control range often indicates UTF-16 text.
+		high := data[i+1]
+		if data[i] == 0 && high == 0 || high >= 9 && !(high == 10 && data[i] >= 0xc0) {
+			return false
+		}
+	}
+	return true
+}
+
 func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circusv1.DeviceResult {
 	decoded := textutil.Decode(data)
 	// The NUL window counts raw bytes, a UTF-8 byte-order mark included.
 	notice := readNotice(decoded.Encoding != textutil.EncodingUTF16LE && hasNULPrefix(data), decoded.InvalidUTF8)
+	if decoded.Encoding == textutil.EncodingUTF16LE && len(data)%2 != 0 {
+		notice = oddUTF16Notice
+		decoded = textutil.Decode(data[:len(data)-1])
+	} else if unmarkedLE(data) {
+		decoded = textutil.Decode(append([]byte{0xff, 0xfe}, data...))
+	}
 	// Lines end at LF or CRLF; one further CR before that ending is not shown,
 	// nor are up to two CRs ending the last line: a\r\r\r\nb\r\r\r displays as
 	// "a\r" and "b\r".
@@ -181,14 +210,8 @@ func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circu
 	if empty {
 		total = 0
 	}
-	start := uint64(1)
-	if r.Offset != nil {
-		start = uint64(r.GetOffset())
-	}
-	first := uint64(0)
-	if start > 0 {
-		first = start - 1
-	}
+	start := max(uint64(1), uint64(r.GetOffset()))
+	first := start - 1
 	var body string
 	switch {
 	case start > uint64(max(total, 1)):
@@ -285,15 +308,9 @@ func (v *streamingUTF8) finish() {
 // streamReadRange hashes and counts the entire file while retaining only the
 // requested lines. ReadSlice fragments prevent an unrequested long line from
 // being accumulated. Selected payload is capped independently of file size.
-func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circusv1.ReadRequest, utf16le bool) (*circusv1.DeviceResult, error) {
-	start := uint64(1)
-	if r.Offset != nil {
-		start = uint64(r.GetOffset())
-	}
-	first := uint64(0)
-	if start > 0 {
-		first = start - 1
-	}
+func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circusv1.ReadRequest, prefix []byte) (*circusv1.DeviceResult, error) {
+	start := max(uint64(1), uint64(r.GetOffset()))
+	first := start - 1
 	limit := uint64(r.GetLimit())
 	selected := func(index uint64) bool {
 		return index >= first && (limit == 0 || index < first+limit)
@@ -303,12 +320,24 @@ func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circu
 	validity := &streamingUTF8{}
 	nul := &nulWatcher{}
 	var source io.Reader
+	marked := textutil.HasUTF16LEBOM(prefix)
+	unmarked := !marked && info.Size()%2 == 0 && unmarkedLE(prefix)
+	odd := marked && info.Size()%2 != 0
+	utf16le := marked || unmarked
 	if utf16le {
-		source = textutil.NewUTF16LEDecoder(io.TeeReader(f, hasher))
+		raw := io.TeeReader(f, hasher)
+		if unmarked {
+			nul.found = true
+			raw = io.MultiReader(strings.NewReader("\xff\xfe"), raw)
+		} else if odd {
+			// Leave the last byte for hashing, outside the decoder.
+			raw = io.LimitReader(raw, info.Size()-1)
+		}
+		source = textutil.NewUTF16LEDecoder(raw)
 	} else {
 		source = io.TeeReader(f, io.MultiWriter(hasher, validity, nul))
 	}
-	noted := func() bool { return nul.found || validity.invalid }
+	noted := func() bool { return odd || nul.found || validity.invalid }
 	reader := bufio.NewReaderSize(source, streamReadBufferSize)
 	if !utf16le {
 		// Skip a UTF-8 byte-order mark; it is still hashed and counted by the
@@ -472,7 +501,17 @@ func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circu
 	default:
 		text = body.String()
 	}
-	result := output(readBody(text, readNotice(nul.found, validity.invalid)), false)
+	notice := readNotice(nul.found, validity.invalid)
+	if odd {
+		if _, err := io.CopyN(hasher, f, 1); err != nil {
+			if errors.Is(err, io.EOF) {
+				return output("The file became shorter while it was being read. Read it again to get its current contents.", true), nil
+			}
+			return readFailure(f.Name(), "", err), nil
+		}
+		notice = oddUTF16Notice
+	}
+	result := output(readBody(text, notice), false)
 	result.Detail = &circusv1.DeviceResult_Read{Read: &circusv1.ReadResult{
 		Sha256: hex.EncodeToString(hasher.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(), TotalLines: uint32(total),
 	}}
@@ -481,20 +520,15 @@ func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circu
 
 func readSizeError(size int64) string {
 	advice := "To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file."
-	// Inferred: the 1 MiB probe uses the allow-large advice while the 2 MiB
-	// probe uses the context warning; the switch between them was not bisected.
-	if size > 1024*1024 && size < nativeReadSizeTextBoundBytes {
+	// Equal-length fake API requests give both file layouts this budget.
+	// The device call carries no live estimate of remaining context.
+	if size > 1399008 {
 		advice = "Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room)."
 	}
 	return fmt.Sprintf("File content (%s) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. %s", readSize(size), advice)
 }
 
 func readSize(size int64) string {
-	// read-size-text-boundary-real.json reports the real size at 10485759 bytes;
-	// read-size-text-boundary-bounded.json reports 512KB at 10485760 bytes.
-	if size >= nativeReadSizeTextBoundBytes {
-		size = 512 * 1024
-	}
 	// Bash's large-output marker uses the same format; a 262400-byte file
 	// reports 256.3KB, rounding the exact half up.
 	return textutil.FormatSize(size)

@@ -87,7 +87,11 @@ test("Bash starts in the main thread's restored cwd, and only the main thread pe
   } finally { await f.client.close(); }
 });
 
-test("an older Bash result whose cwd did not change cannot undo a concurrent cd", async () => {
+test.each([
+  ["unchanged", "toolu_main", "/project/resumed", false],
+  ["main recovery", "toolu_main", "/project", true],
+  ["subagent recovery", "toolu_subagent", "/project", true],
+] as const)("a late Bash result (%s) cannot undo a concurrent cd", async (_, toolUseId, cwd, refused) => {
   const f = await fixture();
   const started = Promise.withResolvers<void>();
   const late = Promise.withResolvers<ReturnType<typeof create<typeof CallUpdateSchema>>>();
@@ -96,11 +100,11 @@ test("an older Bash result whose cwd did not change cannot undo a concurrent cd"
       started.resolve();
       return late.promise.then((update) => ({ ...update, callId: call!.callId }));
     });
-    const old = f.invoke("bash", { command: "pwd" });
+    const old = f.invoke("bash", { command: "pwd" }, { "claudecode/toolUseId": toolUseId });
     await started.promise;
     f.respond(output("changed", { case: "bash", value: { cwd: "/project/resumed/new" } }));
     await f.invoke("bash", { command: "cd new" });
-    late.resolve(create(CallUpdateSchema, { update: output("old", { case: "bash", value: { cwd: "/project/resumed" } }) }));
+    late.resolve(create(CallUpdateSchema, { update: output("old", { case: "bash", value: { cwd } }, refused) }));
     expect((await old).content).toEqual([{ type: "text", text: "old" }]);
     expect(f.patch.mock.lastCall?.[0].cwds).toEqual([]);
     f.respond(output("line"));
@@ -240,5 +244,32 @@ test.each([
       expect(f.patch).not.toHaveBeenCalled();
       expect(f.returned).not.toHaveBeenCalled();
     }
+  } finally { await f.client.close(); }
+});
+
+test("a subagent's successful cd to the start directory leaves the main cwd alone", async () => {
+  const f = await fixture();
+  try {
+    f.respond(output("changed", { case: "bash", value: { cwd: "/project" } }));
+    const result = await f.invoke("bash", { command: "cd /project" }, { "claudecode/toolUseId": "toolu_subagent" });
+    expect(result).toMatchObject({ isError: false, content: [{ type: "text", text: "changed" }] });
+    expect(f.patch.mock.lastCall?.[0].cwds).toEqual([]);
+    f.respond(output("line"));
+    await f.invoke("read", { file_path: "main.txt" });
+    expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read", value: { cwd: "/project/resumed" } });
+  } finally { await f.client.close(); }
+});
+
+test("a subagent recovers a deleted shared cwd for its next command", async () => {
+  const f = await fixture();
+  try {
+    const meta = { "claudecode/toolUseId": "toolu_subagent" };
+    f.respond(output('Working directory "/project/resumed" no longer exists, so this command was not run. Shell cwd recovered to "/project": re-issue the command if it still makes sense there.',
+      { case: "bash", value: { cwd: "/project" } }, true));
+    expect(await f.invoke("bash", { command: "pwd" }, meta)).toMatchObject({ isError: true });
+    expect(f.patch.mock.lastCall?.[0].cwds).toMatchObject([{ agentId: "", cwd: "/project" }]);
+    f.respond(output("/project", { case: "bash", value: { cwd: "/project" } }));
+    expect(await f.invoke("bash", { command: "pwd" }, meta)).toMatchObject({ isError: false });
+    expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "bash", value: { cwd: "/project" } });
   } finally { await f.client.close(); }
 });

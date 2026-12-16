@@ -12,7 +12,7 @@ import { clipUtf8 } from "./approvals.js";
 import { TASK_OUTPUT_BYTES, TaskOutputPoller, tailUtf8, type TaskOutput } from "./bgtasks.js";
 import { checkCallFence, DeviceOfflineError, deviceOutput, outputText, taskStopNotFound, type RecoveryLink, type RemoteDevice } from "./device.js";
 import { bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, Kind, type EventPublisher } from "./events.js";
-import { bgtaskStoppedText, lostTaskSummary, lostTaskText, taskNotification, type Note, type NoteImage } from "./notes.js";
+import { clipTaskText, bgtaskStoppedText, lostTaskSummary, lostTaskText, taskNotification, type Note, type NoteImage } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError } from "./ops.js";
 
 export interface RemoteNote extends Note {
@@ -39,6 +39,7 @@ interface Task {
 }
 
 interface Job extends Task {
+  commandLabel: string;
   callId: string;
   outputPath: string;
   snapshot?: SessionState_Job;
@@ -138,11 +139,19 @@ export class RemoteTasks {
 
   #job(id: string, toolUseId: string, callId: string, description: string, outputPath: string): Job | undefined {
     const existing = this.#jobs.get(id);
-    if (existing) return existing.callId === callId ? existing : undefined;
+    if (existing) {
+      if (existing.callId !== callId) return;
+      // A job snapshot can arrive before the submitting call's result.
+      if (!existing.commandLabel && description) {
+        existing.commandLabel = description;
+        existing.description = clipUtf8(description, 1024);
+      }
+      return existing;
+    }
     if (this.#seenJobs.has(id) || this.#closed.signal.aborted) return;
     this.#seenJobs.add(id);
     if (this.#seenJobs.size > 1024) this.#seenJobs.delete(this.#seenJobs.values().next().value!);
-    const job: Job = { ...this.#task(id, toolUseId, description), callId, outputPath, ready: Promise.resolve() };
+    const job: Job = { commandLabel: description, ...this.#task(id, toolUseId, description), callId, outputPath, ready: Promise.resolve() };
     this.#jobs.set(id, job);
     job.ready = this.#start(job);
     if (outputPath) this.#poller.add(id, toolUseId);
@@ -167,11 +176,11 @@ export class RemoteTasks {
       if (!snapshot?.key || !terminalJob(snapshot.state)) continue;
       await job.ready;
       const { state, exitCode } = snapshot;
-      const command = `Background command "${job.description}"`;
+      const command = `Background command "${job.commandLabel}"`;
       const status = state === State.KILLED ? "stopped" : state === State.EXITED && exitCode === 0 ? "completed" : "failed";
-      const summary = state === State.LOST ? lostTaskSummary(job.id)
-        : state === State.KILLED ? `${command} was stopped`
-          : status === "completed" ? `${command} completed (exit code 0)` : `${command} failed with exit code ${exitCode}`;
+      const summary = state === State.LOST ? lostTaskSummary(job.id) : clipTaskText(
+          state === State.KILLED ? `${command} was stopped`
+          : status === "completed" ? `${command} completed (exit code 0)` : `${command} failed with exit code ${exitCode}`);
       const output = state === State.LOST ? undefined : await this.#poller.final(job.id, OUTPUT_READ_MS);
       this.#poller.remove(job.id);
       await this.device.patch({ handedJobs: [snapshot.key] });
@@ -378,7 +387,7 @@ export class RemoteTasks {
     let update: CallUpdate;
     try {
       update = await this.device.internal({ case: "bash", value: create(BashRequestSchema, {
-        command, cwd: this.device.cwd, workingDirs: [this.device.startCwd], description: "Read background task output",
+        command, cwd: this.device.startCwd, workingDirs: [this.device.startCwd], description: "Read background task output",
       }) }, signal, `circus-output-${randomUUID()}`);
     } catch (error) {
       if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.onFatal(error);

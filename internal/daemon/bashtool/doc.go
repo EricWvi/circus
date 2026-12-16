@@ -51,8 +51,8 @@
 // captured environment. Explicit Options isolate startup/storage and can shorten
 // the collector timeout for tests and embedded callers.
 //
-// Cwd is required and absolute. A deleted cwd falls back to working_dirs[0]; a
-// missing start folder is an error. Only successful commands write physical cwd.
+// Cwd is required and absolute. A deleted cwd rejects this call and restores
+// working_dirs[0] for the next call. A missing start folder is an error. Only successful commands write physical cwd.
 // Directory changes persist only within working_dirs, otherwise cwd resets to
 // the start folder. Background directory changes do not update session cwd.
 //

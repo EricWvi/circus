@@ -15,9 +15,9 @@ const approvalReason = "Scripted Bash approval required"
 
 const denialText = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: " +
 	approvalReason + ". If you have other tasks that don't depend on this action, continue working on those. " +
-	"IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. " +
-	"But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. " +
-	"You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. " +
+	"IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. " +
+	"You can still ask the user to approve it, and still stop work that they asked you to stop. " +
+	"When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. " +
 	"If you believe this capability is essential to complete the user's request, first try a safer method. " +
 	"Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. " +
 	"Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings."
@@ -59,6 +59,7 @@ const approvalTool = "Bash"
 func sdkDenialResult(sessionID, id, toolID string) sdkMessage {
 	return sdkToolResult(sessionID, id, toolID, denialText, true, "Error: "+denialText, object{
 		"id": toolID, "non_execution_kind": "automode-blocked",
+		"refused_by": "auto_mode", "remedy": object{"kind": "allow_rule", "tool": approvalTool},
 		"permission_decision": object{"decision": "reject", "reason_type": "classifier", "source": "config"},
 	})
 }
@@ -68,7 +69,7 @@ func sdkDenialResult(sessionID, id, toolID string) sdkMessage {
 // control plane records, before Claude Code's tool_result that carries the
 // denial to the model), then that tool_result.
 func (s *session) denyApproval(t *turn, toolID, command string, input object) error {
-	s.events = append(s.events, sdkPermissionDenied(s.sdkID, uuid.NewString(), toolID).event())
+	s.events = append(s.events, sdkPermissionDenied(s.sdkID, uuid.NewString(), toolID).writtenAt(s.w.opts.Clock.Now()).event())
 	t.denials = append(t.denials, object{"tool_name": approvalTool, "tool_use_id": toolID, "tool_input": input})
 	if err := s.flush(); err != nil {
 		return err

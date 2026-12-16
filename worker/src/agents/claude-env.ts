@@ -1,4 +1,4 @@
-// Claude Code 2.1.330 tags shell, hook, and agent children with its session
+// Claude Code 2.1.348 tags shell, hook, and agent children with its session
 // lineage. Its startup code also consumes launch settings from the SDK and
 // other hosts. Clear those inherited markers so each worker-managed CLI
 // starts with its own identity and host capabilities.

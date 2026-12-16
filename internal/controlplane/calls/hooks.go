@@ -236,7 +236,7 @@ func (r *router) status(ctx context.Context, c store.Call, s *circusv1.CallStatu
 			return err
 		}
 		r.markHealthy()
-		r.release(c.CallID)
+		r.releaseRequest(c.CallID)
 		if c.State != store.CallRunning {
 			r.publishAndAnswer(dispatched(c.CallID))
 		} else {
@@ -298,9 +298,7 @@ func (r *router) complete(ctx context.Context, c store.Call, v *circusv1.DeviceR
 		patch.JobID = b.JobId
 		if b.JobId != "" && c.SessionID != "" && c.ToolUseID != "" && !store.IsOutputSample(c.Tool, c.ToolUseID) {
 			job := store.SessionJob{CallID: c.CallID, JobID: b.JobId, ToolUseID: c.ToolUseID, OutputPath: b.OutputPath, CreatedAt: now}
-			if p := r.pending[c.CallID]; p != nil {
-				job.Description = truncate(p.call.GetBash().GetDescription(), store.MaxDescriptionBytes)
-			}
+			job.Description = r.jobLabels[c.CallID]
 			also = func(ctx context.Context, tx store.Ops) error {
 				ok, err := registerJob(ctx, tx, job)
 				registered = ok
@@ -316,7 +314,7 @@ func (r *router) complete(ctx context.Context, c store.Call, v *circusv1.DeviceR
 	if err != nil {
 		// The content is authoritative even while metadata storage is broken.
 		// The durable watchdog keeps a query repair path.
-		r.release(c.CallID)
+		r.releaseRequest(c.CallID)
 		u := resultUpdate(v)
 		r.publishAndAnswer(u)
 	}

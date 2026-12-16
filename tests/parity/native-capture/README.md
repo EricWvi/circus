@@ -25,17 +25,24 @@ node measure-amp-huge.mjs --bisect
 node capture.mjs --case 'bash-amp-child-*' --case 'read-huge-line-*'
 ```
 
-The SDK is pinned to `0.3.319`; the captured bundled CLI is `2.1.319`.
+The SDK is pinned to `0.3.348`; the captured bundled CLI is `2.1.348`.
+Both versions come from the installed SDK package. The live CLI init version
+must agree. The worker and this package must pin the same exact version.
 The committed lockfile includes the SDK's platform dependencies. Each selected
 case gets a new session, project, HOME, config directory and effective TMPDIR
-inside an `os.tmpdir()` temporary tree. `finally` closes the SDK and fake server,
+inside an `os.tmpdir()` temporary tree. The reference Linux run uses the
+normal system temporary directory (`/tmp`). Pointing the host TMPDIR inside
+a checkout changes the CLI's project discovery, context budget and shell
+environment. Use CIRCUS_NATIVE_OUTPUT for a custom diagnostics path. `finally` closes the SDK and fake server,
 then removes that entire tree, including snapshots, task output and transcripts.
 Each capture explicitly calls `process.umask(0o022)` before setup and SDK spawn;
 the CLI inherits that mask through the SDK's unchanged subprocess launcher.
 The previous process umask is restored after teardown, including failure paths.
 Captures are sequential because Node's umask is process-wide. No shell wrapper
 or extra environment variable is added, preserving existing model-facing output.
-Temporary diagnostics and npm's cache stay in this directory's ignored `.tmp/`.
+Temporary diagnostics and npm's cache default to this directory's ignored `.tmp/`.
+The upgrade collector sets `CIRCUS_NATIVE_OUTPUT` to a private directory per
+capture or measurement batch. This setting is read only by the harness.
 An ordinary SIGINT or forced process termination can interrupt JavaScript cleanup;
 the completed runs used for these fixtures left no case trees behind.
 
@@ -126,17 +133,25 @@ timings and all 42 outcomes are retained in ignored `.tmp/amp-huge-probes.json`
 and documented in the behavior spec. `amp-huge-cases.mjs` exports only eleven
 representative fixtures into the ordinary capture list.
 
-The native wire format in this version uses **string** `tool_result.content` for
-all these cases. Fixtures retain that type verbatim instead of inventing an
-array of text blocks. If a future case produces a block array, that array is
-retained. An absent wire `is_error` is represented as `false`. `attachments`
-contains only sibling blocks, not reminders already embedded in the result
-string. In this capture all reminders, including the background completion
-notification, are embedded, and every `attachments` array is empty.
+Native text results are strings. Image Reads retain the block array,
+including the token reminder. The interrupted Read is canceled by a real SDK
+interrupt at the PostToolUse boundary before delivery. Its next user input asks the same
+session to continue with Write. Sibling blocks are recorded in attachments.
+An absent is_error is recorded as false.
+
+`promoted.json` contains the input definitions for 172 differential examples
+and eight image fixtures. It has no expected results. Sparse file lengths
+in setup.sparse are applied after writing the header. The file walker hashes
+sparse content using the generated-file descriptor. `upgrade-cases.mjs`
+contains the new device probes. Long command cases omit description so that
+the CLI uses the command in the notification. The two configured timeout
+cases supply only explicit foreground or background timeout variables and save the variant Bash
+schema inside the fixture.
 
 `fixtures/native/tools.json` is the complete first primary request's `tools`
-array, including descriptions and JSON schemas. Subsequent cases must advertise
-the identical array after normalization. `NATIVE-BEHAVIOR.md` reproduces it and
+array, including descriptions and JSON schemas. A full run seeds the array from the
+first standard case. A filtered run requires an existing tools.json. Subsequent standard cases and filtered runs must match
+it exactly after normalization. `NATIVE-BEHAVIOR.md` links to it and
 documents the observed behavior, including contradictions with descriptions.
 
 ## Normalization
@@ -161,16 +176,17 @@ lines. These harness fixes require no changes to the original 51 fixtures.
 | `{{CONFIG_DIR}}` | Fresh `CLAUDE_CONFIG_DIR`. |
 | `{{CASE_ROOT}}` | Temporary parent of project, home, config and tmp; normally hidden by more specific replacements. |
 | `{{CAPTURE_DIR}}` | This harness's absolute installation path, visible in native executable paths. |
-| `{{PROJECT_KEY}}` | Native slash-to-hyphen encoding of the absolute project path. |
+| `{{PROJECT_KEY}}` | Native non-alphanumeric-to-hyphen encoding of the absolute project path. |
 | `{{SESSION_ID}}` | CLI session UUID. |
 | `{{TASK_ID}}` | Actual background task ID; the deliberately bogus ID is unchanged. |
 | `{{OUTPUT_PATH}}` | Exact discovered background or persisted-output file path. |
 | `{{SNAPSHOT_PATH}}` | Snapshot path discovered in the shell wrapper. |
+| `{{SOCKET_DIR}}` | Parent of the CLI messaging socket, including the UID-specific fallback. |
 | `{{PID}}` | PID/PPID fields, CLI PID, or the PID component of its messaging socket. |
 | `{{TIME}}` | Timestamp, including the fixture's `meta.captured_at`. |
 | `{{DURATION}}` | Variable elapsed wall time, if reported; not present in these cases. |
 | `{{PORT}}` | Ephemeral local fake API port. |
-| `{{ID}}` | Random cwd scratch basename, tool-result basename or snapshot suffix if still exposed. |
+| `{{ID}}` | Random rm-guard directory, cwd scratch basename, tool-result basename or snapshot suffix if still exposed. |
 | `<redacted>` | Credential-looking assignment value, including the fake key and CLI-created messaging token. |
 
 Longest concrete paths are replaced before their constituent identifiers.
@@ -196,7 +212,7 @@ uses `before: { write: { path, content } }`. Multi-step cases use one session.
 Deleting the persisted working directory uses
 `before: { remove: { path: "{{CWD}}/gone" } }`; the harness removes that path
 recursively immediately before sending the associated tool input.
-All Bash inputs include `description`. The shell-info snapshot step alone is
+Bash inputs normally include `description`. The shell-info snapshot step alone is
 conditional (`when: 'snapshot'`) because it must only read a path actually
 returned by native Bash; skipping it is recorded in fixture `notes`.
 
@@ -401,10 +417,13 @@ not change `size`, prefix or final-newline semantics. For example, `size: 104857
 `line_bytes: 100`, `newline: false` creates exactly 10485759 total bytes with
 104857 complete 100-byte lines and a 59-byte final line. Without `line_bytes`,
 generation is unchanged. `node measure-size-text.mjs` runs all requested default
-Read size-text probes, exact integer bisection and both boundary line-structure
+Read size-text probes, historical bisection points and both former boundary line-structure
 checks in separate sessions, without persisting probe fixtures; diagnostics go
 to `.tmp/size-text-probes.json`. `node capture.mjs --case 'read-size-text-*'`
-captures only the two representative boundary fixtures.
+captures the two historical size fixtures and four cases bracketing the
+context warning. The measurement script also bisects that warning for
+both layouts with equal-length markers. The CLI uses remaining context,
+so a different session or project can move the switch point.
 
 For `summarize_large: true`, result strings of at least 1 MiB are represented by
 the following descriptor in `result.content`; generated `files_after` values

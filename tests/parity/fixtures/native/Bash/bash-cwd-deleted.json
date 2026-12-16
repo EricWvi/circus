@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.319",
-    "sdk_version": "0.3.319",
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
     "captured_at": "{{TIME}}"
   },
   "case": "bash-cwd-deleted",
@@ -35,8 +35,8 @@
         }
       },
       "result": {
-        "is_error": false,
-        "content": "{{CWD}}\n\n<system-reminder>\n# Environment update\n - Primary working directory: {{CWD}} (was {{CWD}}/gone)\n</system-reminder>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "is_error": true,
+        "content": "Working directory \"{{CWD}}/gone\" no longer exists, so this command was not run. Shell cwd recovered to \"{{CWD}}\": re-issue the command if it still makes sense there.\n\n<system-reminder>\n# Environment update\n - Primary working directory: {{CWD}} (was {{CWD}}/gone)\n</system-reminder>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     },

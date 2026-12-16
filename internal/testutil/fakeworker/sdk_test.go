@@ -91,6 +91,15 @@ func TestSDKMessages(t *testing.T) {
 	}
 	got := make([]goldenEvent, 0, len(messages))
 	for _, m := range messages {
+		// These samples represent local CLI events. Device jobs and
+		// notifications synthesized on release have separate envelopes.
+		if m.kind == pb.SessionEvent_KIND_BGTASK_ENDED {
+			m.payload["duration_ms"] = 1005
+		}
+		if m.kind == pb.SessionEvent_KIND_RESULT || m.kind == pb.SessionEvent_KIND_PERMISSION_DENIED ||
+			m.kind == pb.SessionEvent_KIND_BGTASK_STARTED || m.kind == pb.SessionEvent_KIND_BGTASK_ENDED {
+			m = m.writtenAt(time.Date(2026, time.January, 2, 3, 4, 5, 6000000, time.UTC))
+		}
 		event := m.event()
 		got = append(got, goldenEvent{
 			KindName: event.GetKind().String(), Ephemeral: event.GetEphemeral(), Payload: json.RawMessage(event.GetJson()),

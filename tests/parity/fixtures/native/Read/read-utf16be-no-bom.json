@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-utf16be-no-bom",
+  "description": "read utf16be no bom",
+  "setup": {
+    "files": {
+      "a.txt": {
+        "base64": "AGEAbABwAGgAYQAgAGIAZQB0AGEAIABnAGEAbQBtAGEACgBzAGUAYwBvAG4AZAAgAGwAaQBuAGUACg=="
+      }
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.txt"
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\t\u0000a\u0000l\u0000p\u0000h\u0000a\u0000 \u0000b\u0000e\u0000t\u0000a\u0000 \u0000g\u0000a\u0000m\u0000m\u0000a\u0000\n2\t\u0000s\u0000e\u0000c\u0000o\u0000n\u0000d\u0000 \u0000l\u0000i\u0000n\u0000e\u0000\n3\t\n\n[This file has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": {
+      "base64": "AGEAbABwAGgAYQAgAGIAZQB0AGEAIABnAGEAbQBtAGEACgBzAGUAYwBvAG4AZAAgAGwAaQBuAGUACg=="
+    }
+  }
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,17 +23,24 @@ import (
 
 // Bash executes native-compatible bash calls without retaining session cwd.
 type Bash struct {
-	jobs      *jobs.Manager
-	snapshots *snapshotStore
-	outputs   *outputStore
-	groups    groupTracker
-	effects   *effects
+	defaultBackground time.Duration
+	jobs              *jobs.Manager
+	snapshots         *snapshotStore
+	outputs           *outputStore
+	groups            groupTracker
+	effects           *effects
 }
 
 // NewBash constructs private, lazy stores without touching startup files.
 func NewBash(manager *jobs.Manager, options Options) *Bash {
 	fx := &effects{}
-	b := &Bash{jobs: manager, effects: fx,
+	lifetime := options.BackgroundTimeout
+	if lifetime == 0 {
+		if ms, err := strconv.ParseUint(os.Getenv("BASH_DEFAULT_BACKGROUND_TIMEOUT_MS"), 10, 32); err == nil {
+			lifetime = time.Duration(ms) * time.Millisecond
+		}
+	}
+	b := &Bash{defaultBackground: backgroundLifetime(max(lifetime, 30*time.Minute)), jobs: manager, effects: fx,
 		snapshots: &snapshotStore{options: snapshotConfig(options), effects: fx},
 		outputs:   &outputStore{options: outputConfig(options), effects: fx}}
 
@@ -115,6 +123,7 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	}
 	// Work on a copy: a deleted session cwd falls back to the initial directory.
 	req = proto.Clone(req).(*circusv1.BashRequest)
+	original := req.Cwd
 	if _, err := os.Stat(req.Cwd); os.IsNotExist(err) {
 		req.Cwd = startFolder(req)
 	}
@@ -125,6 +134,9 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	}
 	if !filepath.IsAbs(req.Cwd) {
 		return nil, errors.New("start folder must be absolute")
+	}
+	if original != req.Cwd {
+		return result(fmt.Sprintf(`Working directory "%s" no longer exists, so this command was not run. Shell cwd recovered to "%s": re-issue the command if it still makes sense there.`, original, req.Cwd), true, &circusv1.BashResult{Cwd: req.Cwd}), nil
 	}
 	if blocked := sleepGuard(req.Command, req.RunInBackground); blocked != "" {
 		return result(blocked, true, &circusv1.BashResult{Cwd: req.Cwd}), nil
@@ -153,11 +165,13 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	}
 	defer lease.release()
 	// The dispatcher arms its command budget only after environment collection.
-	toolcontext.StartTimeout(ctx)
-	started = time.Now()
-	if deadline, ok := ctx.Deadline(); ok {
-		duration = deadline.Sub(started)
+	budget := toolcontext.StartTimeout(ctx)
+	if budget > 0 {
+		duration = budget
+	} else if deadline, ok := ctx.Deadline(); ok {
+		duration = time.Until(deadline)
 	}
+	capped := budget > 0 && time.Duration(call.TimeoutMs)*time.Millisecond > budget
 	var cwdFile *os.File
 	err = b.effects.attempt("cwd-open", func() error { var err error; cwdFile, err = os.CreateTemp(filepath.Dir(snapshot), "cwd-"); return err })
 	if err != nil {
@@ -219,12 +233,12 @@ waitForeground:
 					if statErr != nil {
 						return nil, statErr
 					}
-					info, startErr := b.adopt(call, req, c, backgroundLifetime(0))
+					info, startErr := b.adopt(call, req, c, b.defaultBackground)
 					if startErr != nil {
 						return nil, startErr
 					}
 					detail.JobId, detail.OutputPath = info.ID, info.OutputPath
-					message := promotionMessage(duration, info.ID, info.OutputPath, stat.Size() == 0)
+					message := promotionMessage(duration, b.defaultBackground, info.ID, info.OutputPath, stat.Size() == 0, capped)
 					if strings.HasPrefix(strings.TrimSpace(req.Command), "cd ") {
 						message = appendLine(message, "Session cwd remains "+req.Cwd+"; directory changes made by the backgrounded command do not apply to subsequent commands.")
 					}
@@ -373,13 +387,22 @@ func appendLine(body, line string) string {
 }
 
 func timeoutText(d time.Duration) string {
-	// Inferred: durations beyond the measured 1s case use Ns below one minute,
-	// and Mm Ss at or above one minute, rounded to the nearest whole second.
-	seconds := int(d.Round(time.Second) / time.Second)
-	if seconds < 60 {
-		return fmt.Sprintf("%ds", seconds)
+	d = d.Round(time.Millisecond)
+	if d < time.Second {
+		return fmt.Sprintf("%dms", d.Milliseconds())
 	}
-	return fmt.Sprintf("%dm %ds", seconds/60, seconds%60)
+	// Native drops fractional seconds once a whole second has elapsed.
+	var parts []string
+	for _, unit := range []struct {
+		size   time.Duration
+		suffix string
+	}{{time.Hour, "h"}, {time.Minute, "m"}, {time.Second, "s"}} {
+		if n := d / unit.size; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d%s", n, unit.suffix))
+			d %= unit.size
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func startFolder(req *circusv1.BashRequest) string {
@@ -441,7 +464,10 @@ func (b *Bash) background(call *circusv1.DeviceCall, req *circusv1.BashRequest, 
 			if err != nil {
 				return nil, "", err
 			}
-			lifetime := backgroundLifetime(time.Duration(call.TimeoutMs) * time.Millisecond)
+			lifetime := b.defaultBackground
+			if call.TimeoutMs != 0 {
+				lifetime = backgroundLifetime(time.Duration(call.TimeoutMs) * time.Millisecond)
+			}
 			job, err := c.background(lifetime)
 			b.effects.pause("job-launched")
 			return job, out.Name(), err
@@ -459,8 +485,12 @@ func (b *Bash) background(call *circusv1.DeviceCall, req *circusv1.BashRequest, 
 	return result(body, false, &circusv1.BashResult{Cwd: req.Cwd, JobId: info.ID, OutputPath: info.OutputPath}), nil
 }
 
-func promotionMessage(duration time.Duration, id, path string, empty bool) string {
-	body := fmt.Sprintf("Command did not complete within its %s timeout and was moved to the background (ID: %s). Output is being written to: %s. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop.", timeoutText(duration), id, path)
+func promotionMessage(duration, lifetime time.Duration, id, path string, empty, capped bool) string {
+	reason := fmt.Sprintf("Command did not complete within its %s timeout and was moved to the background (ID: %s).", timeoutText(duration), id)
+	if capped {
+		reason = fmt.Sprintf("Command was moved to the background (ID: %s) after running for %s, the maximum for a foreground command.", id, timeoutText(duration))
+	}
+	body := reason + fmt.Sprintf(" Output is being written to: %s. You will be notified when it completes. If it is still running after %s in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs.", path, timeoutText(lifetime))
 	if empty {
 		body += " No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes."
 	}

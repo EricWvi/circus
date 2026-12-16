@@ -1,10 +1,10 @@
 # Native tool behavior: circus M1
 
-Ground truth: Claude Agent SDK **0.3.319**, bundled Claude Code **2.1.319**,
+Ground truth: Claude Agent SDK **0.3.348**, bundled Claude Code **2.1.348**,
 Node 24.20.0, Linux x64, `/bin/bash`, bypass permissions, fresh isolated HOME and
 config, no settings sources or MCP servers. The fake model emits exactly one
 tool per turn; evidence is the next Messages API request, not SDK display text.
-The 297 cases comprise 80 Read, 33 Write, 61 Edit, 121 Bash and 2 TaskStop-category
+The 355 cases comprise 101 Read, 35 Write, 84 Edit, 133 Bash and 2 TaskStop-category
 cases; the Bash stop case also exercises TaskStop. The 172 cases added from the
 differential runner are described in [Differential-runner rules](#differential-runner-rules). All cases are in
 [`fixtures/native`](fixtures/native/), with exact setups, inputs, side effects,
@@ -19,11 +19,10 @@ or explicitly unmeasured.
 
 ## Wire representation and shared suffix
 
-Every received `tool_result.content` is a **string**, not an array. Fixtures
+Text tools return a string. Successful raster images return an image block and a text reminder. Fixtures
 normally retain this native type; the new huge-result descriptors below are
 capture metadata replacing strings of at least 1 MiB. `result.is_error` is boolean
-(`false` also represents an omitted wire flag). Original non-compacting fixtures
-have empty `attachments` arrays. The huge successful Reads can first deliver
+(`false` also represents an omitted wire flag). The interrupted Read has sibling text blocks and a fresh 15000000-token budget. The huge successful Reads can first deliver
 their result to a compaction request, with its native control text in
 `attachments`. Ordinary reminders remain embedded in the result string,
 including environment changes and background events.
@@ -31,7 +30,7 @@ including environment changes and background events.
 The guarded FIFO fixture has `result: null`: native did not return a result
 before termination. Its explicit `observation` is not a tool-result block.
 
-Every received result, successful or erroneous, ends in this exact suffix, introduced
+Ordinary text results end in this exact suffix, introduced
 by **two LF characters**:
 
 ```text
@@ -47,6 +46,32 @@ Fixtures include it in full. Do not add uniform XML wrappers around all errors:
 Read filesystem errors and Bash exit failures differ from validation errors.
 
 ## Read
+
+The advertised Read schema and the worker device schema both include
+`allow_large`. With the same isolated SDK and no extra flag, an ASCII line
+of 265000 bytes succeeded with `allow_large: true` (265090 result bytes).
+The device ReadRequest has no corresponding field. The worker currently
+forwards offset and limit only, so remote retries cannot request this
+override. The error advice remains verbatim.
+
+`read-utf16le-no-bom` displays the ASCII sample decoded as UTF-16LE.
+The six `read-unmarked-*` probes cover `aΩΩ`, `aПривет` and
+`hello Αντίο\n` in both byte orders, with and without `limit: 1`.
+The little-endian samples display the original text. The big-endian
+samples retain embedded NULs and UTF-8 replacement characters where
+bytes are invalid. The daemon hashes the original bytes, including any
+odd final byte. A short read of that byte after concurrent truncation
+returns a tool error and no digest. The daemon uses the following
+diagnostic, inferred for concurrent truncation: “The file became shorter
+while it was being read. Read it again to get its current contents.” Edit and Write reject all six samples. Both have the NUL warning.
+`read-truncated-utf8` displays one replacement character. Detection of
+unmarked little-endian data is inferred, with no claim for arbitrary binary
+files. An odd-length UTF-16LE file with BOM hides the last byte and warns
+that Edit refuses it. Write can replace it and preserves the encoding.
+The interrupted Read case cancels at PostToolUse before result delivery in the same session. The
+CLI explicitly reports that the call stopped while running. The follow-up
+Write succeeds on this model. No Read result reached the model or cache.
+
 
 Cases: [`Read/`](fixtures/native/Read/). Inputs and full advertised description
 are reproduced in the exact tools section below. Required `file_path` is a
@@ -173,6 +198,14 @@ bytes, not the formatted message size. The initial 100000-line CJK probe is
 File content (1.5MB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room).
 ```
 
+The `read-size-text-probe-*` and `read-size-text-lines-*` cases use
+equal-length request markers. For a single ASCII line and for 100-byte
+lines including LF, the last size offering the retry was 1,399,008 bytes.
+The first context warning was at 1,399,009. With a six-character longer
+marker the latter switched at 1,398,985. This is a context budget, not
+a second invariant file limit. The daemon lacks the model's remaining
+context and uses the equal-marker measurement as an approximation.
+
 Bash's measured inclusive cutoff is **30000 bytes**, for both ASCII and CJK.
 The boundary failures are not tool errors: full output is persisted and the
 following envelope is returned, with the fixture's literal preview replacing
@@ -205,12 +238,11 @@ file, with its trailing LF:
 
 | Fixture / input | Exact body before the common suffix |
 | --- | --- |
-| `read-offset-zero`, `offset: 0` | `0\talpha\n1\tbeta\n2\tgamma\n3\tdelta\n4\tepsilon\n5` |
+| `read-offset-zero`, `offset: 0` | `1\talpha\n2\tbeta\n3\tgamma\n4\tdelta\n5\tepsilon\n6` |
 | `read-limit-zero`, `limit: 0` | `1\talpha\n2\tbeta\n3\tgamma\n4\tdelta\n5\tepsilon\n6` |
 | `read-offset-one-limit-one`, `offset: 1, limit: 1` | `1\talpha` |
 
-All three succeed. Zero offset starts at the first physical line but numbers it
-zero. Zero limit behaves like an omitted limit for this file, despite the
+All three succeed. Zero offset starts at the first physical line and numbers it one. Zero limit behaves like an omitted limit for this file, despite the
 advertised schema's `exclusiveMinimum: 0`; the fixture records actual execution,
 not client-side JSON Schema validation.
 
@@ -691,7 +723,7 @@ non-login `/bin/bash -c`; its parent is the SDK's bundled native Claude binary.
 The PID-table columns and their padding are normalized together. The wrapper is:
 
 ```text
-/bin/bash -c source {{SNAPSHOT_PATH}} 2>/dev/null || true && shopt -u extglob 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval 'echo "$0|$SHELL|$-"; ps -o pid,ppid,args -p $$; ps -o pid,ppid,args -p $PPID; shopt -p; alias' < /dev/null && pwd -P >| {{TMPDIR}}/claude-{{ID}}-cwd
+/bin/bash -c source {{SNAPSHOT_PATH}} 2>/dev/null || true && \builtin shopt -u extglob failglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && { 'eval' 'case ":${LD_LIBRARY_PATH:-/}:" in *[:\;[:cntrl:]][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_lib_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in '"'"''"'"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry="${__cc_lib_rest%%[:;[:cntrl:]]*}"; __cc_lib_rest="${__cc_lib_rest#"$__cc_lib_entry"?}"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case "$__cc_lib_entry" in /*|'"'"'$ORIGIN'"'"'|'"'"'$ORIGIN/'"'"'*|'"'"'${ORIGIN}'"'"'|'"'"'${ORIGIN}/'"'"'*) __cc_lib_kept="${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry";; *) __cc_lib_drop=1;; esac; done; case "$__cc_lib_drop" in '"'"''"'"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; } && eval 'echo "$0|$SHELL|$-"; ps -o pid,ppid,args -p $$; ps -o pid,ppid,args -p $PPID; shopt -p; alias' < /dev/null && pwd -P >| {{TMPDIR}}/claude-{{ID}}-cwd
 ```
 
 This is a process-argument display, not a shell-escaped command for replay.
@@ -705,8 +737,7 @@ The second Bash step cats the exact discovered file. Its full contents are in
 the fixture, not synthesized. It starts `# Snapshot file`, unaliases everything,
 enables alias expansion, installs an `rg` fallback, shadows `find` with embedded
 `bfs` and `grep` with embedded `ugrep`, defines a `pkill` guard protecting the CLI
-process, then exports the clean PATH. Embedded tools dispatch through
-`CLAUDE_CODE_EXECPATH` with an alternate argv[0]. No aliases were printed.
+process, then exports the clean PATH. Embedded tools use the installed binary path with an alternate argv[0] and a home-directory fallback. The default capture shows `shopt -u checkhash`. No aliases were printed.
 `extglob` is explicitly disabled by the command wrapper. The fixture retains
 the complete `shopt -p` output; it is a host Bash feature inventory, not a
 cross-platform constant. The follow-up profile fixture measures the snapshot
@@ -794,26 +825,42 @@ zsh semantics remain unmeasured here.
 `bash-env` preserves the sorted native `env | sort` output, with only run values
 normalized and credential values redacted. The harness supplies PATH, HOME,
 USER, LOGNAME, SHELL, LANG, TERM, TMPDIR, the fake API URL/key, config path and
-the two traffic-disable flags. The SDK/CLI/shell additionally expose:
+the two traffic-disable flags. The resulting environment is:
 
 ```text
-AI_AGENT=claude-code_2-1-319_agent
+AI_AGENT=claude-code_2-1-348_agent
+ANTHROPIC_API_KEY=<redacted>
+ANTHROPIC_BASE_URL=http://127.0.0.1:{{PORT}}
+BUN_ENABLE_CRASH_REPORTING=0
 CLAUDECODE=1
-CLAUDE_AGENT_SDK_VERSION=0.3.319
+CLAUDE_AGENT_SDK_VERSION=0.3.348
+CLAUDE_CODE_CHILD_NOTES_DIR={{TMPDIR}}/claude-1000/{{PROJECT_KEY}}/{{SESSION_ID}}/started
 CLAUDE_CODE_CHILD_SESSION=1
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 CLAUDE_CODE_ENTRYPOINT=sdk-ts
 CLAUDE_CODE_EXECPATH={{CAPTURE_DIR}}/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
-CLAUDE_CODE_MESSAGING_SOCKET={{TMPDIR}}/cc-socks/{{PID}}.sock
+CLAUDE_CODE_MESSAGING_SOCKET={{SOCKET_DIR}}/{{PID}}.sock
 CLAUDE_CODE_MESSAGING_TOKEN=<redacted>
 CLAUDE_CODE_SESSION_ATTENDED=0
 CLAUDE_CODE_SESSION_ID={{SESSION_ID}}
+CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS=0
+CLAUDE_CONFIG_DIR={{CONFIG_DIR}}
 CLAUDE_EFFORT=high
 CLAUDE_PID={{PID}}
 COREPACK_ENABLE_AUTO_PIN=0
+DISABLE_TELEMETRY=1
 GIT_EDITOR=true
+HOME={{HOME}}
+LANG=C.UTF-8
+LOGNAME=capture
 NoDefaultCurrentDirectoryInExePath=1
+PATH=/usr/local/bin:/usr/bin:/bin
 PWD={{CWD}}
+SHELL=/bin/bash
 SHLVL=1
+TERM=dumb
+TMPDIR={{TMPDIR}}
+USER=capture
 _=/usr/bin/env
 ```
 
@@ -822,6 +869,43 @@ versus CLI versus shell is **inferred**. The isolated supplied values survive.
 No inherited host secrets, provider credentials or proxy values are available.
 The fake API key and CLI-created messaging token are always redacted before
 writing any fixture or diagnostic.
+
+### Shell integration in 2.1.348
+
+The default Linux capture with host scratch space in `/tmp` showed no
+guard in the wrapper or PATH. Repeating the three environment probes with
+host `TMPDIR` under the worktree changed `bash-env`, `bash-shell-info`
+and `bash-profile-sourcing`. In this configuration the wrapper enabled
+`checkhash`. Even a command without a removal operation
+found `{{CONFIG_DIR}}/rm-guard/{{ID}}/rm` first on PATH. The file was a
+mode-0700 shell script. The wrapper tests it before using it. Reading the
+installed script showed a startup probe with a lone force flag, a check of
+the actual operands after shell expansion and delegation to the next rm
+for allowed requests. A disposable file was removed normally. In the same
+isolated setup, interactive recursive removal of the private HOME with closed
+stdin (also through env) produced exit 1 and the following diagnostic.
+
+```text
+Only this rm was refused, and none of its paths were removed: it named the home folder, a folder that holds it, or a system folder directly inside /. Don't remove that another way. If you meant another path, such as when a variable was empty, check what the path comes out as, and name the one you meant in full in an rm of its own. Otherwise tell the user what you were trying to do.
+```
+
+The local variant protects HOME, ancestors, top-level system folders and
+near-total removal of home entries. The script also has a checked variant
+with launch-specific protected paths, reference directories, an outcome file
+and process-group termination. This is separate from the pre-execution
+parse refusal in the open groups. Only the local variant was observed running.
+The exact installation predicate is unverified.
+
+`CLAUDE_CODE_CHILD_NOTES_DIR` pointed at an existing, initially empty
+session-specific `started` directory. The messaging path was a live Unix
+socket, paired with a redacted token. The longer worktree temporary path triggered
+`/tmp/cc-socks-<uid>/<pid>.sock` in these runs. Child coordination is the
+inferred purpose. Neither interface has a daemon peer. Do not export an
+unconnected socket or invent a token.
+
+The daemon will implement the local variant separately. Until then the
+local guard remains a parity gap. The checked variant is an intended
+deviation because it relies on CLI-managed per-launch state.
 
 ### Background tasks
 
@@ -865,6 +949,40 @@ has a Tab. Preserve the fixture's exact string. Background notification placemen
 is the measured result of this timing; general scheduling order is unmeasured.
 
 ## TaskStop
+
+The `bash-long-{stop,complete}-*` fixtures use commands of 1000, 1001
+and 1200 UTF-16 units. The last includes an astral character. Each rendered
+field longer than 1000 units keeps up to 500 leading and 300 trailing units around
+`\n\n... [N characters truncated] ...\n\n`. The stop message includes the
+task ID in the count. A 1000-unit command remains whole in `command`, but
+the message omits 239 units and the completion summary omits 245. At 1001
+units the command omits 201. With no description, the command supplies the
+notification label. In `bash-long-stop-cuts` and `bash-long-complete-cuts`,
+both cuts would split surrogate pairs. The command and completion summary
+each retain 499 leading and 299 trailing units and report 253 omitted
+out of 1051. The independently clipped stop message reports 290. The
+control plane copies the description or, if absent, the command at
+admission, clipping at a UTF-8 boundary within 1024 bytes. The in-memory
+label survives the RUNNING acknowledgment that releases the request.
+The start result stores it with the session job for worker takeover.
+The router drops the label on settlement. A control-plane restart before
+registration can still lose this in-memory value.
+
+`bash-timeout-ms` returns `Exit code 143\nCommand timed out after 50ms`.
+The automatic move to background no longer suggests stopping with TaskStop.
+Probes at 125 and 999 ms kept milliseconds, while 1100, 1500 and 1975 ms
+all showed `1s`. Setting BASH_DEFAULT_BACKGROUND_TIMEOUT_MS to 3600000
+gives `after 1h`. Values 3500, 90100 and 600000 still yielded `30m`,
+3700000 yielded `1h 1m 40s`, and 9000000 yielded `2h`.
+BASH_MAX_TIMEOUT_MS=1000 alone still advertised a 120000 ms maximum
+because of the foreground default. Setting BASH_DEFAULT_TIMEOUT_MS=500
+as well lowered the advertised maximum to 1000 ms. A 4000 ms request
+returned `Command was moved to the background (ID: {{TASK_ID}}) after running for 1s, the maximum for a foreground command.`
+The remaining lifetime was announced as 30m. Both configured fixtures
+retain their Bash schemas. The daemon reads both foreground settings when
+constructing the dispatcher. The effective maximum is at least the default.
+Only Bash calls use this pair of settings.
+
 
 The successful stop is step two of `Bash/bash-background-stop.json`, using the
 actual ID from background `sleep 60`. It returns `is_error: false` and a compact
@@ -929,7 +1047,7 @@ automatically backgrounds the unfinished command. Exact body:
 
 ```text
 before
-Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.
 ```
 
 This differs from the earlier exact `sleep 5` case, which returns exit 143 and
@@ -955,7 +1073,7 @@ replacement grouping for every possible malformed multibyte sequence.
 Read succeeds and emits this exact body (JSON notation):
 
 ```json
-"1\ta\ufffdb\ufffd\ufffdc\n2\t\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: change it with a shell command that keeps its encoding, or ask the user whether to convert it to UTF-8.]"
+"1\ta\ufffdb\ufffd\ufffdc\n2\t\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]"
 ```
 
 The empty second line has a Tab in this result. File bytes are unchanged and
@@ -977,10 +1095,10 @@ text, not an additional tested write-to-legacy-encoding case.
 ```
 
 Before the second `pwd`, the harness performs the fixture's
-`before: { remove: { path: "{{CWD}}/gone" } }`. Native succeeds and returns:
+`before: { remove: { path: "{{CWD}}/gone" } }`. Native rejects this call with `is_error: true` and returns
 
 ```text
-{{CWD}}
+Working directory "{{CWD}}/gone" no longer exists, so this command was not run. Shell cwd recovered to "{{CWD}}": re-issue the command if it still makes sense there.
 
 <system-reminder>
 # Environment update
@@ -991,6 +1109,13 @@ Before the second `pwd`, the harness performs the fixture's
 The third `pwd` succeeds with just `{{CWD}}`. Native falls back to the initial
 project directory and updates model-facing cwd state, without an ENOENT error.
 The removed directory is absent from the final project tree.
+
+For a recovery refusal, the main thread and subagents adopt the start
+directory only if the request cwd is still the main cwd. A late result
+cannot undo a subsequent directory change. A successful main-thread
+`cd` updates the shared cwd. A subagent's successful `cd`, including one
+to the start directory, remains private. Output sampling uses
+the start directory and the absolute output path independently of session cwd.
 
 ### Astral preview units
 
@@ -1096,10 +1221,7 @@ Both preceding Reads return exactly `"1\tdon’t\n2"` before the common suffix.
 
 `edit-mixed-eol` starts with bytes `a\r\nb\nc\r\n`. Read displays exactly
 `"1\ta\n2\tb\n3\tc\n4"`. Edit replaces `b\nc` with `B\nC`; final bytes are
-**`a\r\nB\r\nC\r\n`**, hex `61 0d 0a 42 0d 0a 43 0d 0a`.
-The original lone LF is converted to CRLF, not preserved as a mixed-EOL region.
-The general rule, a majority count in the first 4096 bytes, is in
-[Differential-runner rules](#differential-runner-rules).
+**`a\r\nB\nC\n`**, hex `61 0d 0a 42 0a 43 0a`. The unedited first line retains CRLF. See [line endings](#differential-runner-rules).
 
 All three Edit steps return the same exact successful body:
 
@@ -1385,7 +1507,7 @@ x
 
 ```text
 x
-Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.
 ```
 
 #### M09 — is_error: false
@@ -1397,7 +1519,7 @@ Command did not complete within its 1s timeout and was moved to the background (
 #### M10 — is_error: false
 
 ```text
-Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
+Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
 Session cwd remains {{CWD}}; directory changes made by the backgrounded command do not apply to subsequent commands.
 ```
 
@@ -1410,7 +1532,7 @@ Session cwd remains {{CWD}}; directory changes made by the backgrounded command 
 #### M12 — is_error: false
 
 ```text
-Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
+Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
 ```
 
 #### M13 — is_error: false
@@ -1459,7 +1581,7 @@ Command running in background with ID: {{TASK_ID}}. Output is being written to: 
 
 ```text
 before
-Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.
 ```
 
 #### M21 — is_error: false
@@ -1497,7 +1619,7 @@ Command did not complete within its 1s timeout and was moved to the background (
 ```text
 1
 2
-Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.
 ```
 
 #### M27 — is_error: false
@@ -1510,25 +1632,25 @@ Command did not complete within its 1s timeout and was moved to the background (
 
 ```text
 before
-Command did not complete within its 2s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Command did not complete within its 2s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.
 ```
 
 #### M29 — is_error: true
 
 ```text
-<tool_use_error>File is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. These tools write UTF-8 (or UTF-16LE behind its byte-order mark) and never convert a file's encoding on their own, so nothing was written. If the file is text, make the change with a shell command that reads and writes it in its own encoding (iconv, or PowerShell Get-Content/Set-Content -Encoding), or ask the user whether to convert it to UTF-8 first. To replace the whole file with new UTF-8 text anyway, delete it first, then Write it.</tool_use_error>
+<tool_use_error>File is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. These tools write UTF-8 (or UTF-16LE behind its byte-order mark) and never convert a file's encoding on their own, so nothing was written. If the file is text, make the change with a shell command that reads and writes it in its own encoding (iconv, or PowerShell Get-Content/Set-Content -Encoding; for damaged UTF-8, a command that works on bytes, such as LC_ALL=C sed) and keeps its other bytes, or ask the user whether to convert it to UTF-8 or repair it first. To replace the whole file with new UTF-8 text anyway, delete it first, then Write it.</tool_use_error>
 ```
 
 #### M30 — is_error: false
 
 ```json
-"1\ta�b��c\n2\t\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: change it with a shell command that keeps its encoding, or ask the user whether to convert it to UTF-8.]"
+"1\ta�b��c\n2\t\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]"
 ```
 
 #### M31 — is_error: true
 
 ```text
-File is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. These tools write UTF-8 (or UTF-16LE behind its byte-order mark) and never convert a file's encoding on their own, so nothing was written. If the file is text, make the change with a shell command that reads and writes it in its own encoding (iconv, or PowerShell Get-Content/Set-Content -Encoding), or ask the user whether to convert it to UTF-8 first. To replace the whole file with new UTF-8 text anyway, delete it first, then Write it.
+File is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. These tools write UTF-8 (or UTF-16LE behind its byte-order mark) and never convert a file's encoding on their own, so nothing was written. If the file is text, make the change with a shell command that reads and writes it in its own encoding (iconv, or PowerShell Get-Content/Set-Content -Encoding; for damaged UTF-8, a command that works on bytes, such as LC_ALL=C sed) and keeps its other bytes, or ask the user whether to convert it to UTF-8 or repair it first. To replace the whole file with new UTF-8 text anyway, delete it first, then Write it.
 ```
 
 #### M32 — is_error: false
@@ -1762,10 +1884,10 @@ no fixture embeds a 300 MiB string.
 | --- | ---: | --- | --- |
 | 300 MiB, one line | 314572801 | `limit: 1` | Error: selected line range over 3.1MB. |
 | Same | 314572801 | `offset: 1, limit: 1` | Identical range error. |
-| Same | 314572801 | No offset/limit | Default size error reports **512KB**, not 300MB. |
+| Same | 314572801 | No offset/limit | Default size error reports **300MB**. |
 | 300 MiB second line | 314572812 | `limit: 1` | Success, complete first line only. |
 | Same | 314572812 | `offset: 1, limit: 1` | Identical success. |
-| Same | 314572812 | No offset/limit | Same default 512KB size error. |
+| Same | 314572812 | No offset/limit | Same default 300MB size error. |
 | 1 MiB, one line | 1048577 | `limit: 1` | Success, all 1048576 `x` bytes. |
 | 10 MiB, one line | 10485761 | `limit: 1` | Same range error as 300 MiB. |
 | 100 MiB, one line | 104857601 | `limit: 1` | Same range error as 300 MiB. |
@@ -1792,27 +1914,11 @@ No Read line-truncation marker appears; oversized selected lines are rejected.
 
 ### Default size error text
 
-Follow-up 8 measures total file bytes, not the generated payload plus a hidden
-LF: all single-line files contain exactly N ASCII `x` bytes without a final
-newline. Each row below is one fresh isolated session and one Read with only
-`file_path`; every result has `is_error: true`. Rows 1–13 are the requested
-fixed sizes, rows 14–36 are exact integer bisection, and rows 37–38 repeat the
-boundary with 100-byte lines (99 `x` bytes plus LF, with a partial last line).
-
-The exact switch is **10485759 / 10485760 total bytes**: below 10 MiB,
-these oversized ASCII files report their actual size in rounded binary units;
-at **10 MiB inclusive**, and through the largest requested 100 MiB probe,
-they report **512KB** instead. In particular, 3200001 bytes still reports
-`3.1MB`, and 8000000 reports `7.6MB`. The previously measured 3200000-byte
-selected-range bound is a different rule and does not cause this switch.
-Both boundary results are unchanged by the tested line structure.
-
-The results are consistent with a 10 MiB stat-size gate selecting a bounded
-512 KiB read (**inferred**); filesystem calls were not traced. This evidence
-does not establish the reported size for other encodings or every smaller file.
-For the measured ASCII files below the gate, formatting agrees with division
-by 1024 for KB and 1048576 for MB, rounding to one decimal and removing a zero
-fraction (**inferred formatting rule**, e.g. 524289 also rounds to 512KB).
+The same 38 probes now report actual file size rounded in binary units.
+The old display transition at 10485759 / 10485760 bytes disappeared. Both
+sizes show `10MB`, for single lines and 100-byte lines. The script retains
+the historical bisection points for repeatability. File bytes, selected line
+budget and displayed size are separate measurements.
 
 The following complete error templates are verbatim except that `<size>` is
 replaced by the parenthesized value in the table (e.g. `10MB`). The table records which suffix was
@@ -1843,46 +1949,41 @@ File content (<size>) exceeds maximum allowed size (256KB). Use offset and limit
 | 8 | 3200001 | single line | `File content (3.1MB)` | B |
 | 9 | 4000000 | single line | `File content (3.8MB)` | B |
 | 10 | 8000000 | single line | `File content (7.6MB)` | B |
-| 11 | 16777216 | single line | `File content (512KB)` | A |
-| 12 | 33554432 | single line | `File content (512KB)` | A |
-| 13 | 104857600 | single line | `File content (512KB)` | A |
-| 14 | 12388608 | single line | `File content (512KB)` | A |
+| 11 | 16777216 | single line | `File content (16MB)` | B |
+| 12 | 33554432 | single line | `File content (32MB)` | B |
+| 13 | 104857600 | single line | `File content (100MB)` | B |
+| 14 | 12388608 | single line | `File content (11.8MB)` | B |
 | 15 | 10194304 | single line | `File content (9.7MB)` | B |
-| 16 | 11291456 | single line | `File content (512KB)` | A |
-| 17 | 10742880 | single line | `File content (512KB)` | A |
+| 16 | 11291456 | single line | `File content (10.8MB)` | B |
+| 17 | 10742880 | single line | `File content (10.2MB)` | B |
 | 18 | 10468592 | single line | `File content (10MB)` | B |
-| 19 | 10605736 | single line | `File content (512KB)` | A |
-| 20 | 10537164 | single line | `File content (512KB)` | A |
-| 21 | 10502878 | single line | `File content (512KB)` | A |
+| 19 | 10605736 | single line | `File content (10.1MB)` | B |
+| 20 | 10537164 | single line | `File content (10MB)` | B |
+| 21 | 10502878 | single line | `File content (10MB)` | B |
 | 22 | 10485735 | single line | `File content (10MB)` | B |
-| 23 | 10494306 | single line | `File content (512KB)` | A |
-| 24 | 10490020 | single line | `File content (512KB)` | A |
-| 25 | 10487877 | single line | `File content (512KB)` | A |
-| 26 | 10486806 | single line | `File content (512KB)` | A |
-| 27 | 10486270 | single line | `File content (512KB)` | A |
-| 28 | 10486002 | single line | `File content (512KB)` | A |
-| 29 | 10485868 | single line | `File content (512KB)` | A |
-| 30 | 10485801 | single line | `File content (512KB)` | A |
-| 31 | 10485768 | single line | `File content (512KB)` | A |
+| 23 | 10494306 | single line | `File content (10MB)` | B |
+| 24 | 10490020 | single line | `File content (10MB)` | B |
+| 25 | 10487877 | single line | `File content (10MB)` | B |
+| 26 | 10486806 | single line | `File content (10MB)` | B |
+| 27 | 10486270 | single line | `File content (10MB)` | B |
+| 28 | 10486002 | single line | `File content (10MB)` | B |
+| 29 | 10485868 | single line | `File content (10MB)` | B |
+| 30 | 10485801 | single line | `File content (10MB)` | B |
+| 31 | 10485768 | single line | `File content (10MB)` | B |
 | 32 | 10485751 | single line | `File content (10MB)` | B |
 | 33 | 10485759 | single line | `File content (10MB)` | B |
-| 34 | 10485763 | single line | `File content (512KB)` | A |
-| 35 | 10485761 | single line | `File content (512KB)` | A |
-| 36 | 10485760 | single line | `File content (512KB)` | A |
+| 34 | 10485763 | single line | `File content (10MB)` | B |
+| 35 | 10485761 | single line | `File content (10MB)` | B |
+| 36 | 10485760 | single line | `File content (10MB)` | B |
 | 37 | 10485759 | 100-byte lines | `File content (10MB)` | B |
-| 38 | 10485760 | 100-byte lines | `File content (512KB)` | A |
+| 38 | 10485760 | 100-byte lines | `File content (10MB)` | B |
 
-Only `Read/read-size-text-boundary-real.json` (10485759 bytes) and
-`Read/read-size-text-boundary-bounded.json` (10485760 bytes) are retained.
-No extra line-structure fixtures are necessary because their complete results
-match the respective single-line boundaries. Setups use `generate`; final
-file contents use stream-computed SHA-256/length/head/tail descriptors.
-
-Reproduce all probes with `node measure-size-text.mjs`. Two successive
-`node capture.mjs --case 'read-size-text-*'` runs captured 2/2 cases each;
-both second-run fixtures were byte-identical, including file hashes and lengths.
-No existing fixture changed. The harness removed every generated case tree
-and large file after its session.
+The two historical size cases remain. Four additional fixtures bracket
+the switch from A to B at 1,399,008 / 1,399,009 bytes in both layouts.
+The replay generator honors `line_bytes` so final hashes cover the LF
+positions as well as the total size. Reproduce the measurements with
+`node measure-size-text.mjs` and all six stored cases with
+`node capture.mjs --case 'read-size-text-*'`.
 
 ### Verbatim Read bodies and summary delivery
 
@@ -1896,12 +1997,8 @@ The requested line range contains over 3.1MB of text, more than a read can retur
 Default no-limit rejection (`is_error: true`), on both generated 300 MiB files:
 
 ```text
-File content (512KB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file.
+File content (300MB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room).
 ```
-
-`512KB` is the reported content size, not the actual stat size of these files.
-Bounded read/lookahead is consistent with this and the RSS observations
-(**inferred**); the exact byte count of native filesystem syscalls was not traced.
 
 The short first-line success (`is_error: false`) is exactly `"1\t0123456789"`,
 plus the common reminder, for **100 UTF-8 result bytes**. Generated-file hashes
@@ -1975,10 +2072,10 @@ the golden's environment-specific PID table; their existence/count is explicit.
 | 10 | `bash-amp-child-term-trap` | — | `x` | false | 50.74 | 203048 | verbatim body above |
 | 11 | `read-huge-line-300m-limit` | 314572800 | `{"limit":1}` | true | 35.24 | 215728 | range-budget error |
 | 12 | `read-huge-line-300m-offset-limit` | 314572800 | `{"offset":1,"limit":1}` | true | 35.12 | 215788 | range-budget error |
-| 13 | `read-huge-line-300m-default` | 314572800 | `{}` | true | 29.25 | 201920 | 512KB / 256KB default error |
+| 13 | `read-huge-line-300m-default` | 314572800 | `{}` | true | 29.25 | 201920 | 300MB / 256KB default error |
 | 14 | `read-huge-line-two-300m-limit` | 314572800 | `{"limit":1}` | false | 197.73 | 415680 | 100 bytes; complete short first line |
 | 15 | `read-huge-line-two-300m-offset-limit` | 314572800 | `{"offset":1,"limit":1}` | false | 194.37 | 415148 | 100 bytes; complete short first line |
-| 16 | `read-huge-line-two-300m-default` | 314572800 | `{}` | true | 29.85 | 201768 | 512KB / 256KB default error |
+| 16 | `read-huge-line-two-300m-default` | 314572800 | `{}` | true | 29.85 | 201768 | 300MB / 256KB default error |
 | 17 | `read-huge-line-1m-limit` | 1048576 | `{"limit":1}` | false | 61.10 | 254352 | 1048666 / `a7c184f94f096375f472eb34627cd003bef9491825c6323662f88a45e00c878e` |
 | 18 | `read-huge-line-10m-limit` | 10485760 | `{"limit":1}` | true | 35.32 | 215832 | range-budget error |
 | 19 | `read-huge-line-100m-limit` | 104857600 | `{"limit":1}` | true | 35.42 | 215260 | range-budget error |
@@ -2107,6 +2204,7 @@ listed fixtures in `fixtures/native` keep it fixed.
 
 ### Read
 
+
 - **Binary refusal by extension.** Read refuses a file as binary from its
   extension alone, whatever the content (an empty `a.bin` is refused), naming
   the lower-case extension (`a.ZIP` reports `.zip`); a dotfile such as `.bin`
@@ -2131,7 +2229,7 @@ listed fixtures in `fixtures/native` keep it fixed.
   BOM-marked UTF-16LE is not affected. Fixtures `read-nul-*`.
 
   ```text
-  [This file has NUL bytes in its first 8 KB: binary data, UTF-16/UTF-32 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: change it with a shell command that keeps its encoding, or ask the user whether to convert it to UTF-8.]
+  [This file has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]
   ```
 
 - **CR before a line ending.** Lines end at LF or CRLF; one further CR at the
@@ -2180,17 +2278,17 @@ listed fixtures in `fixtures/native` keep it fixed.
   NUL in new content is allowed. Fixtures `write-nul-*`, `edit-nul-*`.
 
   ```text
-  File has NUL bytes in its first 8 KB: binary data, UTF-16/UTF-32 without a byte-order mark, or text with embedded NULs. These tools write UTF-8 (or UTF-16LE behind its byte-order mark) and never convert a file's encoding on their own, so nothing was written. If the file is text, make the change with a shell command that reads and writes it in its own encoding (iconv, or PowerShell Get-Content/Set-Content -Encoding), or ask the user whether to convert it to UTF-8 first. To replace the whole file with new UTF-8 text anyway, delete it first, then Write it.
+  File has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. These tools write UTF-8 (or UTF-16LE behind its byte-order mark) and never convert a file's encoding on their own, so nothing was written. If the file is text, make the change with a shell command that reads and writes it in its own encoding (iconv, or PowerShell Get-Content/Set-Content -Encoding) and keeps its other bytes, or ask the user whether to convert it to UTF-8 or repair it first. To replace the whole file with new UTF-8 text anyway, delete it first, then Write it.
   ```
 
 - **Trailing whitespace.** Write content and Edit `new_string` lose trailing
   JavaScript whitespace on every line (CRLF, LF and lone CR end lines and are
   kept), except for `.md` and `.mdx` paths in any letter case; `.markdown` is
   stripped. Edit text that creates a missing file is kept verbatim, while text
-  filling an existing empty file is stripped; `old_string` is never stripped
+  filling an existing empty file is also kept verbatim; `old_string` is never stripped
   (`probe-ww-*`, `probe-ed-*`, `probe-ed3-*`). Fixtures `write-line-whitespace`,
   `write-whitespace-*`, `edit-strip-*`, `edit-create-keeps-whitespace`,
-  `edit-existing-empty-strips`.
+  `edit-existing-empty-keeps-whitespace`.
 - **Deleting text.** When the replacement is empty (also after stripping), the
   old string does not end in LF, and the file contains it followed by LF, that
   LF is deleted too, even mid-line (`ab\nc\n` minus `b` gives `ac\n`). The match
@@ -2207,15 +2305,77 @@ listed fixtures in `fixtures/native` keep it fixed.
   matching, but `old_string` and `new_string` are used as given: an
   `old_string` containing CRLF is not found, and CRLF in `new_string` survives in
   a file written with LF (`probe-ecr-*`). Fixtures `edit-crlf-*`.
-- **Line endings.** Edit writes CRLF when CRLF endings outnumber lone LF endings
-  in the first 4096 UTF-16 code units of the decoded text and LF otherwise,
-  ties included: an LF at code unit 4095 is counted, one at 4096 is not. A CJK
-  character counts one unit, an emoji two, and a BOM-marked UTF-16LE file
-  counts its decoded text without the BOM (`probe-eol-*`, `probe-eol2-*`,
-  `rv-eol-*`, `rv2-eol-*`).
-  The file is normalized by replacing CRLF with LF first, so `a\r\r\nb\n` keeps
-  `a\r` as content in an LF result, while a CRLF result turns every LF or CRLF
-  into CRLF, so CR CR LF becomes CRLF. Fixtures `edit-eol-*`.
+- **Line endings.** Native preserves the terminators of aligned equal lines in the following probes.
+  `edit-mixed-multiline` changes `a\r\nb\nc\r\nd` to `a\r\nB\nC\nD\nd`.
+  `edit-mixed-all` changes `a\r\nb\na\nb\r\n` to `X\nY\nX\nY\n`.
+  The `edit-context-*` fixtures preserve unchanged leading, middle and
+  trailing lines inside the match, including when a line is deleted or
+  `replace_all` finds different original endings. For example, replacing
+  `a\nb\nc` with `A\nb\nC` in `a\r\nb\nc\r\nd` gives
+  `A\r\nb\nC\r\nd`. Unchanged lines split changed runs.
+  The `edit-align-*` cases also cover single-line anchors, adjacent
+  duplicates (including empty lines), insertions and swaps.
+
+  | Original bytes | Old text | New text | Captured bytes |
+  |---|---|---|---|
+  | `a\nb\r\nc\r\n` | `a\nb\nc` | `a\nX\nb\nc` | `a\nX\nb\r\nc\r\n` |
+  | `a\r\nb\nc\r\nd` | `a\nb\nc` | `a\nX\nb\nc` | `a\r\nX\r\nb\nc\r\nd` |
+  | `a\r\nb\nc\n` | `a` | `x\na` | `x\na\r\nb\nc\n` |
+  | `a\r\nb\nc\n` | `a` | `a\nb` | `a\r\nb\nb\nc\n` |
+  | `a\r\na\nb\r\n` | `a\na\nb` | `a\nb` | `a\r\nb\r\n` |
+  | `x\r\nx\ny\r\nz\n` | `x\nx\ny` | `x\ny` | `x\r\ny\r\nz\n` |
+  | `a\r\nb\nc\r\nd` | `a\nb` | `b\na` | `b\na\nc\r\nd` |
+  | `a\nb\r\nc\r\nd` | `a\nb` | `b\na` | `b\r\na\r\nc\r\nd` |
+
+  **Daemon rule inferred from these probes.** Adjacent affected lines form
+  one block. Compare LF-normalized source lines to the replacement block,
+  including terminators. A final unterminated line counts, a trailing LF
+  adds no phantom line. A pure trailing insertion can extend alignment
+  through following complete lines that repeat the inserted lines one for
+  one. The extension stops at the next match, at the first following line
+  that differs (or an inserted line without LF), once the inserted text's
+  own lines are used up, or at the budget, so it covers at most as many
+  lines as were inserted. The longest common subsequence consumes equal
+  lines immediately without sliding. Ties delete from the old side first.
+  Thus duplicate runs keep the earlier copy and a two-line swap aligns
+  the second original line. Copy each aligned line with its original ending.
+
+  Changed runs expand LF to CRLF only when CRLF strictly outnumbers bare
+  LF in the first 4096 UTF-16 units and all removed terminators are CRLF.
+  For a pure insertion or missing final terminator also check the preceding
+  original line, or the following line at the beginning if available.
+  Otherwise retain the supplied endings. If CR CR LF leaves another CRLF
+  after normalization, native uses the separate whole-file path: a CRLF
+  majority can convert even untouched LF lines. See `edit-eol-*`.
+
+  **Daemon bound.** Each side is limited to 4096 lines per block and
+  the product of the counts to 1,048,576 line pairs, inclusive. A count
+  above either limit skips the alignment tables. The same changed-run
+  rule applies to the entire block. Equal lines within it may change
+  endings, while bytes outside it stay intact. The bound is deterministic
+  and independent of elapsed time. Native's large-block limit is unknown.
+  The bound is per block, so many near-limit blocks in one `replace_all`
+  allocate more in total, although each block stays within it: 128 blocks of 1024 `a\r\n` lines separated by
+  `x\r\n`, with `a` replaced by `b`, allocated about 281 MB in total
+  (transient) in 275 ms, against 2.9 MB in 7 ms at 1025 lines per block,
+  which is over the bound.
+
+  **Known deviations.** The daemon's alignment differs from native in two
+  cases. Only line endings differ; the content is always correct.
+
+  | Case | Original bytes | Old text | New text | Native | Daemon |
+  |---|---|---|---|---|---|
+  | Tie between repeated lines | `a\r\na\nb\r\n` | `a\na\nb` | `X\na\nb` | `X\r\na\r\nb\r\n` | `X\r\na\nb\r\n` |
+  | Insertion before a run of equal lines | `a\r\nb\nb\r\nc\n` | `a` | `a\nb` | `a\r\nb\nb\r\nb\nc\n` | `a\r\nb\nb\nb\r\nc\n` |
+
+  - With several equally long alignments of repeated lines, the tie rule
+    above can keep a different copy's line ending than native: here the
+    daemon keeps the second `a` with its LF, native the first with its
+    CRLF. In the reviewer's rerun, 443 of 460 native comparisons matched
+    byte for byte; the other 17 differ only in line endings.
+  - When an inserted line is followed by a run of equal lines, native moves
+    the insertion after the whole run, while the daemon extends it only as
+    far as the inserted text's own lines (one line here).
 - **Validation order.** An empty `old_string` on a non-empty file reports
   `Cannot create new file - file already exists.` before any encoding or NUL
   check (`edit-empty-old-encoding-order`).
@@ -2267,6 +2427,10 @@ These differences were found and are not matched yet; each has a minimal probe.
 
 ### Intended deviations
 
+- The checked rm-guard variant depends on CLI-provided protected paths,
+  outcome reporting and group termination. Only the local variant is
+  planned for the daemon, in a separate change.
+
 - Read forwards the original bytes of PNG, JPEG, GIF and WebP images. Claude
   Code handles image decoding, resizing and re-encoding after delivery. The
   daemon checks the native 128 MiB limit before inspecting the signature. It
@@ -2285,6 +2449,14 @@ These differences were found and are not matched yet; each has a minimal probe.
   status-1 rule above.
 
 ## Reproducibility
+
+On 2026-12-16 two full 0.3.348 captures produced 355/355 successes and 490
+steps each. All 356 JSON files including the tools array matched byte for
+byte. The 180 promoted inputs and 49 new cases are part of the default run.
+The compaction attachment in both large successful Reads now requests
+only a summary and asks that checks and changes be preserved. The older
+verification logs and timing tables below describe their original runs.
+
 
 ### Ampersand and huge-line verification
 
@@ -2521,160 +2693,6 @@ platform package path still make these Linux-specific fixtures.
 
 ## Exact advertised tools
 
-The following JSON is copied from the primary request's entire `tools` array,
-also saved verbatim as [`fixtures/native/tools.json`](fixtures/native/tools.json).
-It includes each description and exact input JSON schema; these are source data,
-not instructions for the capture engineer. No schema defaults are injected into
-the scripted inputs. Behavioral contradictions above are intentional evidence.
-
-```json
-[
-  {
-    "name": "Bash",
-    "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Shell state does not persist. The shell environment is initialized from the user's profile (bash or zsh).\n\nIMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user:\n\n - Read files: Use Read (NOT cat/head/tail)\n - Edit files: Use Edit (NOT sed/awk)\n - Write files: Use Write (NOT echo >/cat <<EOF)\n - Communication: Output text directly (NOT echo/printf)\nWhile the Bash tool can do similar things, it’s better to use the built-in tools as they provide a better user experience and make it easier to review tool calls and give permission.\n\n# Instructions\n - If your command will create new directories or files, first use this tool to run `ls` to verify the parent directory exists and is the correct location.\n - Always quote file paths that contain spaces with double quotes in your command (e.g., cd \"path with spaces/file.txt\")\n - Try to maintain your current working directory throughout the session by using absolute paths and avoiding usage of `cd`. You may use `cd` if the User explicitly requests it. In particular, never prepend `cd <current-directory>` to a `git` command — `git` already operates on the current working tree, and the compound triggers a permission prompt.\n - You may specify an optional timeout in milliseconds (up to 600000ms / 10 minutes for a foreground command). By default, your command will timeout after 120000ms (2 minutes).\n - You can use the `run_in_background` parameter to run the command in the background. Only use this if you don't need the result immediately and are OK being notified when the command completes later. You do not need to check the output right away - you'll be notified when it finishes. You do not need to use '&' at the end of the command when using this parameter. With `run_in_background` the timeout is instead how long the command may run in the background (default 1800000ms / 30 minutes, max 7200000ms / 2 hours); at that limit it is stopped and you are notified.\n - For git commands:\n  - Prefer to create a new commit rather than amending an existing commit.\n  - Before running destructive operations (e.g., git reset --hard, git push --force, git checkout --), consider whether there is a safer alternative that achieves the same goal. Only use destructive operations when they are truly the best approach.\n  - Never skip hooks (--no-verify) or bypass signing (--no-gpg-sign, -c commit.gpgsign=false) unless the user has explicitly asked for it. If a hook fails, investigate and fix the underlying issue.\n - Avoid unnecessary `sleep` commands:\n  - Do not sleep between commands that can run immediately — just run them.\n  - Use the Monitor tool to stream events from a background process (each stdout line is a notification). For one-shot \"wait until done,\" use Bash with run_in_background instead.\n  - If your command is long running and you would like to be notified when it finishes — use `run_in_background`. No sleep needed.\n  - Do not retry failing commands in a sleep loop — diagnose the root cause.\n  - If waiting for a background task you started with `run_in_background`, you will be notified when it completes — do not poll.\n  - Long leading `sleep` commands are blocked. To poll until a condition is met, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`) — you get a notification when the loop exits. Do not chain shorter sleeps to work around the block.\n - When running `find`, search from `.` (or a specific path), not `/` — scanning the full filesystem can exhaust system resources on large trees.\n - When using `find -regex` with alternation, put the longest alternative first. Example: use `'.*\\.\\(tsx\\|ts\\)'` not `'.*\\.\\(ts\\|tsx\\)'` — the second form silently skips `.tsx` files.\n\n\n# Committing changes with git\n\nOnly create commits when requested by the user. If unclear, ask first. When the user asks you to create a new git commit, follow these steps carefully:\n\nYou can call multiple tools in a single response. When multiple independent pieces of information are requested and all commands are likely to succeed, run multiple tool calls in parallel for optimal performance. The numbered steps below indicate which commands should be batched in parallel.\n\nGit Safety Protocol:\n- NEVER update the git config\n- NEVER run destructive git commands (push --force, reset --hard, checkout ., restore ., clean -f, branch -D) unless the user explicitly requests these actions. Taking unauthorized destructive actions is unhelpful and can result in lost work, so it's best to ONLY run these commands when given direct instructions \n- NEVER skip hooks (--no-verify, --no-gpg-sign, etc) unless the user explicitly requests it\n- NEVER run force push to main/master, warn the user if they request it\n- CRITICAL: Always create NEW commits rather than amending, unless the user explicitly requests a git amend. When a pre-commit hook fails, the commit did NOT happen — so --amend would modify the PREVIOUS commit, which may result in destroying work or losing previous changes. Instead, after hook failure, fix the issue, re-stage, and create a NEW commit\n- When staging files, prefer adding specific files by name rather than using \"git add -A\" or \"git add .\", which can accidentally include sensitive files (.env, credentials) or large binaries\n- NEVER commit changes unless the user explicitly asks you to. It is VERY IMPORTANT to only commit when explicitly asked, otherwise the user will feel that you are being too proactive\n\n1. Run the following bash commands in parallel, each using the Bash tool:\n  - Run a git status command to see all untracked files. IMPORTANT: Never use the -uall flag as it can cause memory issues on large repos.\n  - Run a git diff command to see both staged and unstaged changes that will be committed.\n  - Run a git log command to see recent commit messages, so that you can follow this repository's commit message style.\n2. Analyze all staged changes (both previously staged and newly added) and draft a commit message:\n  - Summarize the nature of the changes (eg. new feature, enhancement to an existing feature, bug fix, refactoring, test, docs, etc.). Ensure the message accurately reflects the changes and their purpose (i.e. \"add\" means a wholly new feature, \"update\" means an enhancement to an existing feature, \"fix\" means a bug fix, etc.).\n  - Do not commit files that likely contain secrets (.env, credentials.json, etc). Warn the user if they specifically request to commit those files\n  - Draft a concise (1-2 sentences) commit message that focuses on the \"why\" rather than the \"what\"\n  - Ensure it accurately reflects the changes and their purpose\n3. Run the following commands in parallel:\n   - Add relevant untracked files to the staging area.\n   - Create the commit with a message, ending with the attribution lines given in the conversation's system-reminder, when one is present.\n   - Run git status after the commit completes to verify success.\n   Note: git status depends on the commit completing, so run it sequentially after the commit.\n4. If the commit fails due to pre-commit hook: fix the issue and create a NEW commit\n\nImportant notes:\n- NEVER run additional commands to read or explore code, besides git bash commands\n- NEVER use the TaskCreate or Agent tools\n- DO NOT push to the remote repository unless the user explicitly asks you to do so\n- IMPORTANT: Never use git commands with the -i flag (like git rebase -i or git add -i) since they require interactive input which is not supported.\n- IMPORTANT: Do not use --no-edit with git rebase commands, as the --no-edit flag is not a valid option for git rebase.\n- If there are no changes to commit (i.e., no untracked files and no modifications), do not create an empty commit\n- In order to ensure good formatting, ALWAYS pass the commit message via a HEREDOC, a la this example:\n<example>\ngit commit -m \"$(cat <<'EOF'\n   Commit message here.\n   EOF\n   )\"\n</example>\n\n# Creating pull requests\nUse the gh command via the Bash tool for ALL GitHub-related tasks including working with issues, pull requests, checks, and releases. If given a Github URL use the gh command to get the information needed.\n\nGitHub notifies the owner of any `@name` written in a PR, issue, or comment. Write a bare `@name` only for a real login you mean to notify. Put roles, placeholders, and code (`@human`, `@reviewer`, `@types/node`) in backticks or drop the `@`, even when copied from project files.\n\nIMPORTANT: When the user asks you to create a pull request, follow these steps carefully:\n\n1. Run the following bash commands in parallel using the Bash tool, in order to understand the current state of the branch since it diverged from the main branch:\n   - Run a git status command to see all untracked files (never use -uall flag)\n   - Run a git diff command to see both staged and unstaged changes that will be committed\n   - Check if the current branch tracks a remote branch and is up to date with the remote, so you know if you need to push to the remote\n   - Run a git log command and `git diff [base-branch]...HEAD` to understand the full commit history for the current branch (from the time it diverged from the base branch)\n2. Analyze all changes that will be included in the pull request, making sure to look at all relevant commits (NOT just the latest commit, but ALL commits that will be included in the pull request!!!), and draft a pull request title and summary:\n   - Keep the PR title short (under 70 characters)\n   - Use the description/body for details, not the title\n3. Run the following commands in parallel:\n   - Create new branch if needed\n   - Push to remote with -u flag if needed\n   - Create PR using gh pr create with the format below. Use a HEREDOC to pass the body to ensure correct formatting. End the body with the attribution lines given in the conversation's system-reminder, when one is present.\n<example>\ngh pr create --title \"the pr title\" --body \"$(cat <<'EOF'\n## Summary\n<1-3 bullet points>\n\n## Test plan\n[Bulleted markdown checklist of TODOs for testing the pull request...]\nEOF\n)\"\n</example>\n\nImportant:\n- DO NOT use the TaskCreate or Agent tools\n- Return the PR URL when you're done, so the user can see it\n\n# Other common operations\n- View comments on a Github PR: gh api repos/foo/bar/pulls/123/comments",
-    "input_schema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "command": {
-          "description": "The command to execute",
-          "type": "string"
-        },
-        "timeout": {
-          "description": "Optional timeout in milliseconds (max 600000 for a foreground command)",
-          "type": "number"
-        },
-        "description": {
-          "description": "Clear, concise description of what this command does in active voice. Never use words like \"complex\" or \"risk\" in the description - just describe what it does.\n\nSay what the command does in plain words: do not echo the command's text, its flags, or file paths - the user reads this description, often without seeing the command.\n\nFor simple commands (git, npm, standard CLI tools), keep it brief (5-10 words):\n- ls → \"List files in current directory\"\n- git status → \"Show working tree status\"\n- npm install → \"Install package dependencies\"\n\nFor commands that are harder to parse at a glance (piped commands, obscure flags, etc.), add enough context to clarify what it does:\n- find . -name \"*.tmp\" -exec rm {} \\; → \"Find and delete all .tmp files recursively\"\n- git reset --hard origin/main → \"Discard all local changes and match remote main\"\n- curl -s url | jq '.data[]' → \"Fetch JSON from URL and extract data array elements\"",
-          "type": "string"
-        },
-        "run_in_background": {
-          "description": "Set to true to run this command in the background. With it, `timeout` limits how long the command may run in the background before it is stopped (default 1800000 ms, max 7200000 ms).",
-          "type": "boolean"
-        },
-        "dangerouslyDisableSandbox": {
-          "description": "Set this to true to dangerously override sandbox mode and run commands without sandboxing.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "command"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "Edit",
-    "description": "Performs exact string replacements in files.\n\nUsage:\n- You must use your `Read` tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.\n- When editing text from Read tool output, ensure you preserve the exact indentation (tabs/spaces) as it appears AFTER the line number prefix. The line number prefix format is: line number + tab. Everything after that is the actual file content to match. Never include any part of the line number prefix in the old_string or new_string.\n- ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.\n- Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.\n- The edit will FAIL if `old_string` is not unique in the file. Either provide a larger string with more surrounding context to make it unique or use `replace_all` to change every instance of `old_string`.\n- Use `replace_all` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.",
-    "input_schema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "file_path": {
-          "description": "The absolute path to the file to modify",
-          "type": "string"
-        },
-        "old_string": {
-          "description": "The text to replace",
-          "type": "string"
-        },
-        "new_string": {
-          "description": "The text to replace it with (must be different from old_string)",
-          "type": "string"
-        },
-        "replace_all": {
-          "description": "Replace all occurrences of old_string (default false)",
-          "default": false,
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "file_path",
-        "old_string",
-        "new_string"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "Read",
-    "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the User provides a path to a file assume that path is valid. It is okay to read a file that does not exist; an error will be returned.\n\nUsage:\n- The file_path parameter must be an absolute path, not a relative path\n- By default, it reads up to 2000 lines starting from the beginning of the file\n- When you already know which part of the file you need, only read that part. This can be important for larger files.\n- Results are returned using cat -n format, with line numbers starting at 1\n- This tool allows Claude Code to read images (eg PNG, JPG, etc). When reading an image file the contents are presented visually as Claude Code is a multimodal LLM.\n- This tool can read PDF files (.pdf). For large PDFs (more than 10 pages), you MUST provide the pages parameter to read specific page ranges (e.g., pages: \"1-5\"). Reading a large PDF without the pages parameter will fail. Maximum 20 pages per request.\n- This tool can read Jupyter notebooks (.ipynb files) and returns all cells with their outputs, combining code, text, and visualizations.\n- This tool can only read files, not directories. To list files in a directory, use the registered shell tool.\n- You will regularly be asked to read screenshots. If the user provides a path to a screenshot, ALWAYS use this tool to view the file at the path. This tool will work with all temporary file paths.\n- If you read a file that exists but has empty contents you will receive a system reminder warning in place of file contents.\n- Do NOT re-read a file you just edited to verify — Edit/Write would have errored if the change failed, and the harness tracks file state for you.",
-    "input_schema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "file_path": {
-          "description": "The absolute path to the file to read",
-          "type": "string"
-        },
-        "offset": {
-          "description": "The line number to start reading from. Only provide if the file is too large to read at once",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "limit": {
-          "description": "The number of lines to read. Only provide if the file is too large to read at once.",
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
-        },
-        "pages": {
-          "description": "Page range for PDF files (e.g., \"1-5\", \"3\", \"10-20\"). Only applicable to PDF files. Maximum 20 pages per request.",
-          "type": "string"
-        },
-        "allow_large": {
-          "description": "Set to true to read a text file, or a line range of one, that is over the usual size limits, up to what still fits in your context. Only use this when you genuinely need all of it or the user asked for the whole file; otherwise read it in parts with offset and limit, or search it.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "file_path"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "TaskStop",
-    "description": "\n- Stops a running background task by its ID\n- Takes a task_id parameter identifying the task to stop\n- To stop an agent-team teammate, pass its agent ID or bare teammate name as task_id\n- To stop a background agent spawned with a name, pass that name as task_id\n- Returns a success or failure status\n- Use this tool when you need to terminate a long-running task\n",
-    "input_schema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "description": "The ID of the background task to stop. Agent-team teammates and named background agents are also accepted by agent ID or name.",
-          "type": "string"
-        },
-        "shell_id": {
-          "description": "Deprecated: use task_id instead",
-          "type": "string"
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "Write",
-    "description": "Writes a file to the local filesystem.\n\nUsage:\n- This tool will overwrite the existing file if there is one at the provided path.\n- If this is an existing file, you MUST use the Read tool first to read the file's contents. This tool will fail if you did not read the file first.\n- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.\n- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.\n- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.",
-    "input_schema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "file_path": {
-          "description": "The absolute path to the file to write (must be absolute, not relative)",
-          "type": "string"
-        },
-        "content": {
-          "description": "The content to write to the file",
-          "type": "string"
-        }
-      },
-      "required": [
-        "file_path",
-        "content"
-      ],
-      "additionalProperties": false
-    }
-  }
-]
-```
+The complete normalized default schema and descriptions are in
+[`tools.json`](fixtures/native/tools.json). The custom timeout fixtures
+include the exact Bash schema for their respective settings.

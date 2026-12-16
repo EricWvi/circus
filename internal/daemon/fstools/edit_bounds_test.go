@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -265,5 +266,64 @@ func TestEditUnmatchedLongOldStringIsPromptAndReleasesPath(t *testing.T) {
 	}
 	if string(data) != "written" {
 		t.Fatalf("following Write did not replace the file: %q", data)
+	}
+}
+
+// Exercise the actual Edit read/replace/write path. The first case used
+// to overflow a rune-based line dictionary. The second made a line array
+// two orders of magnitude larger than the expanded file.
+func TestEditLineDiffLargeFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		lines, expansion int
+	}{
+		{"unique lines", 560000, 0},
+		{"newline expansion", 64, 16384},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw, want strings.Builder
+			replacement := "!\n"
+			if tc.expansion > 0 {
+				replacement = strings.Repeat("\n", tc.expansion)
+			}
+			for i := range tc.lines {
+				line := strconv.Itoa(100000 + i)
+				if tc.expansion > 0 {
+					// Ten bytes per input line, including its terminator.
+					line += strings.Repeat("x", 2+i%2)
+				}
+				raw.WriteString(line)
+				if i%2 == 0 {
+					raw.WriteByte('\r')
+				}
+				raw.WriteByte('\n')
+				want.WriteString(line)
+				want.WriteString(replacement)
+			}
+			path := filepath.Join(tempDir(t), "large.txt")
+			putFile(t, path, []byte(raw.String()))
+			call := editCall(path, "\n", replacement, true)
+			runtime.GC()
+			var start, end runtime.MemStats
+			runtime.ReadMemStats(&start)
+			now := time.Now()
+			result, err := fstools.NewEdit().Run(t.Context(), call)
+			elapsed := time.Since(now)
+			runtime.ReadMemStats(&end)
+			allocated := end.TotalAlloc - start.TotalAlloc
+			t.Logf("input=%d output=%d allocated=%d elapsed=%s", raw.Len(), want.Len(), allocated, elapsed)
+			if err != nil || result.GetOutput().GetIsError() {
+				t.Fatalf("edit failed: %v %v", result, err)
+			}
+			// Allow the input, decoded text, replacement and encoded output to
+			// coexist. Even the smaller case must not allocate per expanded line.
+			if allocated > uint64(12*(raw.Len()+want.Len())) || elapsed > 5*time.Second {
+				t.Fatalf("excessive Edit cost: %d bytes in %s", allocated, elapsed)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != want.String() {
+				t.Fatalf("wrong file after edit (size %d): %v", len(data), err)
+			}
+		})
 	}
 }

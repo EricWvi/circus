@@ -21,6 +21,12 @@ type sdkMessage struct {
 	payload object
 }
 
+// writtenAt stamps the SDK output envelope, independently of the transcript timestamp.
+func (m sdkMessage) writtenAt(now time.Time) sdkMessage {
+	m.payload["written_at"] = now.UTC().Format("2006-01-02T15:04:05.000Z")
+	return m
+}
+
 func (m sdkMessage) event() *pb.PublishEvents_Event {
 	return &pb.PublishEvents_Event{
 		Kind: m.kind, Json: jsonString(m.payload), Ephemeral: m.payload["type"] == "stream_event",
@@ -350,6 +356,18 @@ func resultUsage(result sdkMessage, t *turn, total *usageTotals, duration int64)
 	result.payload["model_usage_since_last_result"] = since
 	if len(t.denials) != 0 {
 		result.payload["permission_denials"] = t.denials
+		// The scripted refusals are read-only questions or mutating Bash
+		// calls. Successful retries are separate turns with no such summary.
+		questions := 0
+		for _, denial := range t.denials {
+			if denial["tool_name"] == questionTool {
+				questions++
+			}
+		}
+		result.payload["tool_calls"] = object{
+			"refused":     object{"read_only": questions, "may_change": len(t.denials) - questions, "sent": 0},
+			"not_refused": object{"read_only": 0, "may_change": 0, "sent": 0},
+		}
 	}
 	return object{"input_tokens": input, "output_tokens": output, "total_cost_usd": cost, "duration_ms": duration}
 }
@@ -410,7 +428,7 @@ const interruptedToolText = "The user doesn't want to proceed with this tool use
 
 func sdkInterruptedTool(sessionID, id, toolID string) sdkMessage {
 	return sdkToolResult(sessionID, id, toolID, interruptedToolText, true, "User rejected tool use",
-		object{"id": toolID, "non_execution_kind": "user-rejected"})
+		object{"id": toolID, "non_execution_kind": "user-rejected", "call_ended": "stopped_during_run"})
 }
 
 // toolUseResult is a tool's tool_use_result for its text output.

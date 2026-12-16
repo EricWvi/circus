@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -334,5 +335,27 @@ func TestLostCallJobRegisteredFromEvents(t *testing.T) {
 	}
 	if w := j.wakes(); len(w) != 2 {
 		t.Fatalf("wakes %v", w)
+	}
+}
+
+func TestSessionJobDefaultDescription(t *testing.T) {
+	j := newJobFixture(t)
+	call := background("call", "s")
+	bash := call.GetBash()
+	bash.Description = ""
+	bash.Command = "echo " + strings.Repeat("Ω", store.MaxDescriptionBytes)
+	s, err := j.router.SubmitSession(j.ctx, "u", "desk", call, calls.Admission{Epoch: uint64(j.fence.Epoch), ToolUseID: "tu-call", WorkerID: "w", BootID: "b", ConnID: "conn"})
+	must(t, err)
+	defer s.Close()
+	j.dispatched("call")
+	j.running(j.link, "call")
+	if j.router.Stats().PendingCalls != 0 {
+		t.Fatal("RUNNING must release the request")
+	}
+	j.startedJob("call", "00000000000a")
+	nextResult(t, j.ctx, s)
+	jobs := sessionJobs(t, j.ctx, j.db, j.fence)
+	if len(jobs) != 1 || jobs[0].Description != "echo "+strings.Repeat("Ω", (store.MaxDescriptionBytes-5)/2) {
+		t.Fatalf("jobs %+v", jobs)
 	}
 }

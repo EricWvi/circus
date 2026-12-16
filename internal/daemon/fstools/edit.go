@@ -61,6 +61,9 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	if decoded.Encoding != textutil.EncodingUTF16LE && hasNULPrefix(data) {
 		return toolError(nulError), nil
 	}
+	if decoded.Encoding == textutil.EncodingUTF16LE && len(data)%2 != 0 {
+		return toolError("File starts with the UTF-16LE byte-order mark (FF FE) but has an odd number of bytes. Saving it would drop its last byte, so nothing was written. Fix its length with a shell command, or ask the user, then Read it again."), nil
+	}
 	// Inferred: Edit refuses malformed UTF-16LE because re-encoding would
 	// rewrite invalid code units; native captured valid UTF-16 and invalid UTF-8.
 	if decoded.InvalidUTF8 || decoded.InvalidUTF16 {
@@ -68,15 +71,13 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	}
 	modified := changed(r.ExpectedSha256, data)
 	newString := r.GetNewString()
-	if !created {
-		// Replacement text for an existing file loses trailing line whitespace
-		// like Write content; text creating a missing file is kept verbatim.
+	if len(decoded.Text) > 0 {
+		// Filling a missing or empty file preserves whitespace.
 		newString = stripForWrite(r.GetPath(), newString)
 	}
 	// The file is normalized to LF for matching, but old_string and new_string
 	// are used as given: an old_string with CRLF does not match, and CRLF in
-	// new_string survives in an LF file. The complete result is written with
-	// the ending chosen by lineEnding.
+	// new_string survives in an LF file. Unchanged lines keep their endings.
 	old, replacement := r.GetOldString(), newString
 	shownOld := textutil.NodeUTF8([]byte(r.GetOldString()))
 	text := strings.ReplaceAll(decoded.Text, "\r\n", "\n")
@@ -97,7 +98,7 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 		resultSize = int64(len(replacement))
 	} else {
 		var count int
-		content, count, resultSize, err = replaceText(ctx, text, old, replacement, r.GetReplaceAll())
+		content, count, resultSize, err = replaceText(ctx, decoded.Text, text, old, replacement, r.GetReplaceAll(), eol)
 		if err != nil {
 			return nil, err
 		}
@@ -113,13 +114,8 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	}
 	// Inferred: reject an expanded result before allocating it, using the same
 	// whole-file limit as the input. With replace_all=false only one match counts.
-	if resultSize > wholeFileSizeLimitBytes || editDiskSize(content, eol, decoded.Encoding) > wholeFileSizeLimitBytes {
+	if resultSize > wholeFileSizeLimitBytes || editDiskSize(content, decoded.Encoding) > wholeFileSizeLimitBytes {
 		return toolError(wholeFileSizeError), nil
-	}
-	if eol == "\r\n" {
-		// Every LF or CRLF becomes CRLF, so a CR left before an LF by the
-		// normalization (from CR CR LF) is not doubled.
-		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", eol)
 	}
 	raw := decoded.Encode(content)
 	if err := target.files.writeFile(ctx, target.name, raw, info); err != nil {
@@ -177,29 +173,18 @@ func lineEnding(text string) string {
 	return "\n"
 }
 
-func editDiskSize(content, eol string, encoding textutil.Encoding) int64 {
-	var size int64
-	switch encoding {
-	case textutil.EncodingUTF16LE:
-		size = 2 // byte-order mark
-	case textutil.EncodingUTF8BOM:
-		size = 3
+func editDiskSize(content string, encoding textutil.Encoding) int64 {
+	if encoding == textutil.EncodingUTF8BOM {
+		return int64(len(content)) + 3
 	}
+	if encoding != textutil.EncodingUTF16LE {
+		return int64(len(content))
+	}
+	size := int64(2)
 	for _, r := range content {
-		if encoding == textutil.EncodingUTF16LE {
-			if r > 0xffff {
-				size += 4
-			} else {
-				size += 2
-			}
-			if eol == "\r\n" && r == '\n' {
-				size += 2
-			}
-			continue
-		}
-		size += int64(utf8.RuneLen(r))
-		if eol == "\r\n" && r == '\n' {
-			size++
+		size += 2
+		if r > 0xffff {
+			size += 2
 		}
 	}
 	return size
@@ -226,7 +211,7 @@ func deletionPattern(content, old, replacement string) string {
 	return old
 }
 
-func replaceLiteral(content, pattern, replacement string, replaceAll bool) (string, int64) {
+func replaceLiteral(raw, content, pattern, replacement string, replaceAll bool, eol string) (string, int64) {
 	count := 1
 	if replaceAll {
 		count = strings.Count(content, pattern)
@@ -235,18 +220,124 @@ func replaceLiteral(content, pattern, replacement string, replaceAll bool) (stri
 	if resultSize > wholeFileSizeLimitBytes {
 		return "", resultSize
 	}
-	if replaceAll {
-		return strings.ReplaceAll(content, pattern, replacement), resultSize
+	// A leading LF can pair with a CR just outside a match.
+	extra := strings.Count(replacement, "\n") - strings.Count(replacement, "\r\n")
+	if strings.HasPrefix(replacement, "\n") {
+		extra--
 	}
-	return strings.Replace(content, pattern, replacement, 1), resultSize
+	if raw == content {
+		return strings.Replace(content, pattern, replacement, count), resultSize
+	}
+	// An extra CR before CRLF survives normalization as a CRLF pair.
+	// Native then falls back to its single-ending writer for the whole file.
+	if strings.Contains(content, "\r\n") {
+		if eol == "\r\n" {
+			if minimum := resultSize + int64(count)*int64(extra); minimum > wholeFileSizeLimitBytes {
+				return "", minimum
+			}
+		}
+		updated := strings.Replace(content, pattern, replacement, count)
+		if eol == "\r\n" {
+			updated = strings.ReplaceAll(strings.ReplaceAll(updated, "\r\n", "\n"), "\n", eol)
+		}
+		return updated, resultSize
+	}
+	// Advance raw and LF-normalized cursors together. Splice whole affected
+	// lines so unchanged lines outside the edit keep their original bytes.
+	var out strings.Builder
+	var previous string
+	for count > 0 {
+		start := strings.Index(content, pattern)
+		first := strings.LastIndexByte(content[:start], '\n') + 1
+		end := start + len(pattern)
+		matches := 1
+		// Adjacent changed lines form one replacement block. Count every
+		// non-overlapping match in it, including matches spanning lines.
+		for {
+			if content[end-1] != '\n' {
+				if n := strings.IndexByte(content[end:], '\n'); n >= 0 {
+					end += n + 1
+				} else {
+					end = len(content)
+				}
+			}
+			cursor := start + len(pattern)
+			next := strings.Index(content[cursor:], pattern)
+			if matches == count || next < 0 {
+				break
+			}
+			start = cursor + next
+			if start >= end && strings.Contains(content[end:start], "\n") {
+				break
+			}
+			end = max(end, start+len(pattern))
+			matches++
+		}
+		head, rest := takeLines(raw, content[:first])
+		block, tail := takeLines(rest, content[first:end])
+		out.WriteString(head)
+		if head != "" {
+			previous = head
+		}
+		crlf := eol == "\r\n" && changedCRLF(block, previous, tail)
+		if crlf {
+			// Reject a block that cannot fit even before allocating its LF
+			// form and before materializing the extra carriage returns.
+			minimum := int64(out.Len()) + editedSize(end-first, len(pattern), len(replacement)+extra, matches, true)
+			if minimum > wholeFileSizeLimitBytes {
+				return "", minimum
+			}
+		}
+		updated := strings.Replace(content[first:end], pattern, replacement, matches)
+		// An insertion can repeat the next untouched lines. Include them
+		// in the alignment so the earlier copies inherit their raw endings.
+		if added, ok := strings.CutPrefix(updated, content[first:end]); ok && added != "" {
+			limit := len(content)
+			if matches < count {
+				limit = start
+			}
+			if extra := repeatedPrefix(content[first:end], updated, added, content[end:limit]); extra > 0 {
+				updated += content[end : end+extra]
+				end += extra
+				block, tail = takeLines(rest, content[first:end])
+			}
+		}
+		writeEditLines(&out, previous, block, content[first:end], updated, eol, crlf)
+		previous = block
+		count -= matches
+		raw, content = tail, content[end:]
+	}
+	out.WriteString(raw)
+	return out.String(), resultSize
 }
 
-func replaceText(ctx context.Context, content, old, replacement string, replaceAll bool) (string, int, int64, error) {
+func writeChanged(out *strings.Builder, text string, crlf bool) {
+	if crlf {
+		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+	}
+	out.WriteString(text)
+}
+
+func takeLines(raw, normalized string) (string, string) {
+	if normalized == "" {
+		return "", raw
+	}
+	if normalized[len(normalized)-1] != '\n' {
+		return raw, ""
+	}
+	end := 0
+	for range strings.Count(normalized, "\n") {
+		end += strings.IndexByte(raw[end:], '\n') + 1
+	}
+	return raw[:end], raw[end:]
+}
+
+func replaceText(ctx context.Context, raw, content, old, replacement string, replaceAll bool, eol string) (string, int, int64, error) {
 	if count := strings.Count(content, old); count > 0 {
 		if count > 1 && !replaceAll {
 			return "", count, editedSize(len(content), len(old), len(replacement), count, false), nil
 		}
-		result, resultSize := replaceLiteral(content, deletionPattern(content, old, replacement), replacement, replaceAll)
+		result, resultSize := replaceLiteral(raw, content, deletionPattern(content, old, replacement), replacement, replaceAll, eol)
 		return result, count, resultSize, nil
 	}
 	if !strings.ContainsAny(old, "\"'“”‘’") {
@@ -281,7 +372,7 @@ func replaceText(ctx context.Context, content, old, replacement string, replaceA
 		return "", count, int64(len(content)), nil
 	}
 	pattern, text := deletionPattern(content, actual, replacement), quoteReplacement(actual, replacement)
-	result, resultSize := replaceLiteral(content, pattern, text, replaceAll)
+	result, resultSize := replaceLiteral(raw, content, pattern, text, replaceAll, eol)
 	return result, count, resultSize, nil
 }
 

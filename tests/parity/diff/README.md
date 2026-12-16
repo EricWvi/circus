@@ -3,28 +3,22 @@
 Run many case definitions through the pinned native Claude Code tools twice,
 then replay stable results through the daemon parity tests. Differences are
 reported; this runner does not update daemon behavior or golden fixtures.
-Node 24, Claude Agent SDK 0.3.319 (bundled CLI 2.1.319), Go, Linux,
+Node 24, Claude Agent SDK 0.3.348 (bundled CLI 2.1.348), Go, Linux,
 `/usr/bin/bwrap`, `/bin/bash`, and the commands used by the scenarios are required.
 The capture implementation is imported from `../native-capture/capture.mjs`.
 
 ## Setup and commands
 
-From the worktree root, install capture dependencies under the ignored `.tmp`:
+From the worktree root, use the same installation as native capture.
 
 ```bash
-mkdir -p .tmp/diff-deps tests/parity/native-capture/node_modules
-cp tests/parity/diff/package.json tests/parity/diff/package-lock.json .tmp/diff-deps/
-npm ci --prefix .tmp/diff-deps --no-audit --no-fund --cache .tmp/npm-cache
-ln -s ../../../../.tmp/diff-deps/node_modules/@anthropic-ai tests/parity/native-capture/node_modules/@anthropic-ai
+npm ci
+npm ci --prefix tests/parity/native-capture --no-audit --no-fund --cache .tmp/npm-cache
 node --test tests/parity/diff/runner.test.mjs
 node tests/parity/diff/run.mjs --self-check
 task parity-diff SEED=1 COUNT=200 DECK_COUNT=70
 task parity-diff-sessions LIMIT=60
 ```
-
-If native-capture already has its pinned dependencies installed, its existing
-installation also works; do not replace it. The worktree's root `node_modules`
-link is independent of these capture dependencies.
 
 Sources can be combined. Explicit case files contain either a definition or an
 array of definitions, in precisely the native capture schema:

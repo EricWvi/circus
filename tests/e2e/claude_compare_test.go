@@ -228,7 +228,7 @@ var enumFields = map[string]bool{
 	"type": true, "subtype": true, "kind": true, "state": true, "origin": true, "outcome": true,
 	"terminal_reason": true, "stop_reason": true, "is_error": true, "isSynthetic": true, "circus_note": true,
 	"non_execution_kind": true, "decision_reason_type": true, "role": true, "aborted": true, "index": true,
-	"thinking_display": true, "priority": true,
+	"thinking_display": true, "priority": true, "refused_by": true, "call_ended": true,
 	// Tool names.
 	"name": true, "tool": true, "tool_name": true,
 }
@@ -476,7 +476,7 @@ func compareValue(path, parent, key string, r, f any) []string {
 		}
 		return diffs
 	}
-	if (enumFields[key] || parent == "permission_decision") && r != f {
+	if (enumFields[key] || parent == "permission_decision" || strings.HasPrefix(path, "tool_calls.")) && r != f {
 		return []string{fmt.Sprintf("%s: real %s, fake %s", pathOrRoot(path), compact(r), compact(f))}
 	}
 	return nil

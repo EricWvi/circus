@@ -117,8 +117,8 @@ with `go run ./tools/proxycases > worker/test/testdata/proxy-cases.json`.
 
 ## Claude Agent SDK
 
-The worker pins `@anthropic-ai/claude-agent-sdk` **0.3.330**, released with
-Claude Code **2.1.330** (the version the worker installs), and its peers
+The worker pins `@anthropic-ai/claude-agent-sdk` **0.3.348**, released with
+Claude Code **2.1.348** (the version the worker installs), and its peers
 `@anthropic-ai/sdk` 1.12.0, `@modelcontextprotocol/sdk` 1.32.2 and `zod`
 4.6.7. Attach reports the SDK version; the agent status carries Claude
 Code's.

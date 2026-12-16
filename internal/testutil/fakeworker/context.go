@@ -44,7 +44,10 @@ func (s *session) notice(subtype string, fields object, ephemeral bool) {
 	} else {
 		fields["subtype"] = subtype
 	}
-	s.events = append(s.events, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_SDK_NOTICE, Ephemeral: ephemeral, Json: jsonString(fields)})
+	message := sdkMessage{pb.SessionEvent_KIND_SDK_NOTICE, fields}
+	event := message.writtenAt(s.w.opts.Clock.Now()).event()
+	event.Ephemeral = ephemeral
+	s.events = append(s.events, event)
 }
 
 func (s *session) startCompact() error {

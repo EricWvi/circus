@@ -12,7 +12,7 @@ const ended = (h: Harness) => h.link.reports.filter((r) => r.phase === ReportTur
 const text = () => fixture("text").steps;
 const pick = (pred: (m: Record<string, unknown>) => boolean) =>
   structuredClone((text().find((s) => s.t === "msg" && pred(s.m)) as { m: Record<string, unknown> }).m);
-const init = (): Step => ({ t: "msg", m: { ...pick((m) => m.type === "system" && m.subtype === "init"), uuid: crypto.randomUUID() } });
+const init = (): Step => ({ t: "msg", m: { ...pick((m) => m.type === "system" && m.subtype === "init"), user_message_uuids: [], uuid: crypto.randomUUID() } });
 const assistant = (extra: Record<string, unknown> = {}): Step => ({ t: "msg", m: { ...pick((m) => m.type === "assistant"), uuid: crypto.randomUUID(), ...extra } });
 const result = (extra: Record<string, unknown> = {}): Step => ({ t: "msg", m: { ...pick((m) => m.type === "result"), uuid: crypto.randomUUID(), ...extra } });
 const started = (i: number): Step => ({ t: "msg", m: { type: "command_lifecycle", state: "started", command_uuid: `$PUSH${i}`, uuid: crypto.randomUUID() } });

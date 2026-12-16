@@ -13,7 +13,7 @@
 // file bytes. Model-visible output contains one text body, without the CLI
 // token suffix.
 //
-// Read decodes UTF-8 and BOM-marked UTF-16LE. Invalid UTF-8 is displayed with
+// Read decodes UTF-8, BOM-marked UTF-16LE and some unmarked LE text. Invalid UTF-8 is displayed with
 // replacement runes and an encoding notice; malformed UTF-16LE is displayed
 // with replacement runes. Files with a measured binary extension are refused
 // whatever their content; other files with NUL bytes in their first 8000 raw
@@ -21,9 +21,9 @@
 // before a line ending, or at the end of the file, is not displayed, and the
 // body loses trailing whitespace. A leading UTF-8 byte-order mark is an
 // encoding marker like the UTF-16LE one: it is not displayed, Edit cannot match
-// it, and Write and Edit keep it. Edit and Write refuse both malformed
-// encodings and preserve valid BOM-marked UTF-16LE when writing. Outside .md
-// and .mdx files, Write content and Edit replacement text for an existing file
+// it, and Write and Edit keep it. Edit refuses odd-length UTF-16LE. Write can replace
+// it, preserving the UTF-16LE marker. Outside .md
+// and .mdx files, Write content and Edit replacement text for a non-empty file
 // lose trailing whitespace on every line. Read deliberately rejects FIFOs and
 // sockets before opening them instead of reproducing native's indefinite block
 // on an unwritten FIFO; character devices are read through a bounded,
@@ -40,9 +40,39 @@
 // or single quotes in the file match straight quotes in old_string, and
 // straight quotes in new_string take the corresponding curly style when the
 // matched text used them. Files are normalized to LF for matching, while
-// old_string and new_string are used as given, then written with CRLF only when
-// CRLF endings outnumber lone LF endings in the first 4096 bytes. An empty
-// replacement also deletes the LF that follows the matched text. An empty
+// old_string and new_string are used as given. Adjacent affected lines form
+// one block. For mixed endings Edit aligns whole lines (including a final
+// LF if present) by longest common subsequence. Equal lines are consumed
+// immediately and copied from the original. Ties skip the old line first.
+// A trailing insertion extends the alignment over following whole lines
+// that repeat the inserted lines one for one. It stops at the next match,
+// at the first line that differs, once the inserted text's own lines are
+// used up, or at the budget.
+//
+// A changed run expands LF to CRLF only if CRLF outnumbers bare LF in
+// the first 4096 UTF-16 units and every removed terminator was CRLF.
+// An insertion or an unterminated last line also requires the preceding
+// line's CRLF (the following line at the start, if available). Otherwise
+// the replacement keeps its supplied endings. CR CR LF surviving as CRLF
+// after normalization triggers the single-ending whole-file path instead.
+//
+// Per block, each side may have at most 4096 lines and their product may
+// be at most 1,048,576. Above either bound the whole block is one changed
+// run, so equal lines inside it may change endings. No alignment table
+// is allocated on that path. Text outside the block stays intact. The
+// bounds are per block: many near-limit blocks in one replace_all allocate
+// more in total (128 blocks of 1024 lines allocated about 281 MB, transient).
+//
+// Known deviations from native, in line endings only (content is always
+// correct; see tests/parity/NATIVE-BEHAVIOR.md). With several equally long
+// alignments of repeated lines, the tie rule can keep a different copy's
+// ending: in "a\r\na\nb\r\n", replacing "a\na\nb" with "X\na\nb" gives
+// "X\r\na\nb\r\n", native "X\r\na\r\nb\r\n". An insertion followed by a run
+// of equal lines extends only as far as the inserted lines, while native
+// moves it after the whole run: in "a\r\nb\nb\r\nc\n", replacing "a" with
+// "a\nb" gives "a\r\nb\nb\nb\r\nc\n", native "a\r\nb\nb\r\nb\nc\n".
+//
+// An empty replacement also deletes the LF that follows the matched text. An empty
 // old_string writes new_string as the whole content of a missing or empty file;
 // a non-empty file is an error, reported before any encoding check.
 package fstools

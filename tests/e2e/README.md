@@ -196,11 +196,12 @@ what the Web reducer is tested against; `compareEvents` in
   snapshot when the SDK read fails or times out.
 - Each event with the same key paths and JSON types as the fake's.
   Enumeration-like values (types, subtypes, stop and terminal reasons,
-  notes, tool names, permission decisions, ...) must be equal; ids,
-  texts the scripts write, counts, timings, tool inputs and the metric
+  notes, tool names, permission decisions, refusal sources and call endings)
+  and every count under `tool_calls` must match exactly. IDs,
+  texts the scripts write, other counts, timings, tool inputs and the metric
   objects (`usage`, `modelUsage`, `safeguard_results`, ...) only need the
   same type. The fixture keeps the values that vary from run to run
-  (`timestamp`, `usage`, durations, ...) as type markers
+  (`timestamp`, `written_at`, `usage`, durations, ...) as type markers
   (`fakeworker.MaskUnstable`); the real events are masked the same way.
 - The fixed texts the Web shows are equal: the notes the worker writes for
   the model (except the interrupt note, which the Web hides) and the

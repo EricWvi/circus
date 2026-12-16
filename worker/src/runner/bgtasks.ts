@@ -16,7 +16,7 @@ export const TASK_OUTPUT_BYTES = 8 << 10;
 /**
  * Query.getTaskOutput(taskId): the CLI's get_task_output control request,
  * the last at most 8 KiB a background shell task wrote, readable while it
- * runs and once more after it ended. The SDK (0.3.330) implements it on its
+ * runs and once more after it ended. The SDK (0.3.348) implements it on its
  * Query object (sdk.mjs) but does not declare it on the Query interface in
  * sdk.d.ts (its request and response types are declared there but not
  * exported), so it is called through this typed wrapper. A Query without

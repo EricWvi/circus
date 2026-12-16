@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.319",
-    "sdk_version": "0.3.319",
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
     "captured_at": "{{TIME}}"
   },
   "case": "read-offset-zero",
@@ -21,7 +21,7 @@
       },
       "result": {
         "is_error": false,
-        "content": "0\talpha\n1\tbeta\n2\tgamma\n3\tdelta\n4\tepsilon\n5\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "content": "1\talpha\n2\tbeta\n3\tgamma\n4\tdelta\n5\tepsilon\n6\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

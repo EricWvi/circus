@@ -48,7 +48,7 @@ export function isEffortLevel(effort: string): effort is EffortLevel {
 /**
  * Inherited variables that select a config directory, credential, endpoint or model,
  * besides every ANTHROPIC_* and CLAUDE_CODE_3P_* variable. From Claude Code
- * 2.1.330: OAuth tokens and their file descriptors, the cloud-provider
+ * 2.1.348: OAuth tokens and their file descriptors, the cloud-provider
  * switches and their auth skips, the gateway and host-auth hand-offs, the
  * mTLS client certificate, the runner model socket, and the subagent, auto
  * mode classifier and model catalog choices.

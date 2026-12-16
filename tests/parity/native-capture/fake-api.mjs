@@ -13,6 +13,7 @@ export async function startFakeApi({ marker, model, onTurn, onMessages = () => {
       ? [{ type: 'tool_use', id: turn.id, name: turn.tool, input: turn.input }]
       : [{ type: 'text', text: turn.text }];
     const message = { id: `msg_fake_${id}`, type: 'message', role: 'assistant', model: body.model || model,
+      ...(turn.safeguards ? { safeguard_results: turn.safeguards } : {}),
       content, stop_reason: turn.tool ? 'tool_use' : 'end_turn', stop_sequence: null, usage };
     if (!body.stream) return res.end(JSON.stringify(message));
     res.setHeader('content-type', 'text/event-stream');
@@ -27,9 +28,11 @@ export async function startFakeApi({ marker, model, onTurn, onMessages = () => {
         event({ type: 'content_block_delta', index, delta: block.type === 'text'
           ? { type: 'text_delta', text: chunk } : { type: 'input_json_delta', partial_json: chunk } });
       }
+      if (turn.stall) return;
       event({ type: 'content_block_stop', index });
     });
-    event({ type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: 10 } });
+    if (turn.stall) return;
+    event({ type: 'message_delta', delta: { safeguard_results: turn.safeguards, stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: 10 } });
     event({ type: 'message_stop' });
     res.end();
   }

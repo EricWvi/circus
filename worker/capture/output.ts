@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { guardedReminder, notifications } from "../test/notifications.ts";
 
@@ -54,6 +54,7 @@ function normalize(text: string, root: string) {
   return text.replaceAll(root, "<ROOT>")
     .replace(/<ROOT>\/(remote|keepalive)-\d+-[a-zA-Z0-9-]+/g, "<ROOT>/$1-<ID>")
     .replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi, "<UUID>")
+    .replace(/(claude-resume-<UUID>\/\.claude\/claude-resume-)[0-9a-f]{8}\b/g, "$1<ID>")
     .replace(/(device_id\\":\\")[0-9a-f]+/g, "$1<DEVICE>")
     .replace(/(turn_started_at_unix_ms\\":)\d+/g, "$1<TIME>")
     .replace(/\b(msg_)?resp_\d+/g, "$1resp_<ID>")
@@ -209,12 +210,23 @@ function sections(dir: string) {
   const result = new Map<string, { text: string; bytes: number; chars: number }>();
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".txt")).sort()) {
     const name = file.slice(0, -4);
-    const dump = readFileSync(join(dir, file), "utf8");
+    let dump = readFileSync(join(dir, file), "utf8");
+    // A saved baseline runs in another checkout. Canonicalize the CLI's
+    // encoded project root in both old and new dumps, preserving suffixes.
+    const raw = join(dir, name + ".json");
+    if (dump.includes("-tmp-project-<ID>") && existsSync(raw)) {
+      const { root } = readCapture(raw);
+      const key = root.replace(/[^a-zA-Z0-9]/g, "-").replace(/-tmp-project-[a-zA-Z0-9]{6}$/, "-tmp-project-<ID>");
+      dump = dump.replaceAll(key, "<PROJECT_KEY>");
+    }
     const rows = readFileSync(join(dir, name + ".tsv"), "utf8").trimEnd().split("\n").slice(1);
     const chunks = dump.split(separator);
     if (rows.length !== chunks.length) throw new Error("Invalid section count in " + file);
     for (const [i, text] of chunks.entries()) {
-      const [label, bytes, chars] = rows[i].split("\t");
+      const [label, bytes, chars, extra] = rows[i].split("\t");
+      if (!label || !text.startsWith(`[${label}]\n`) || !/^\d+$/.test(bytes) || !/^\d+$/.test(chars) || extra !== undefined) {
+        throw new Error(`Invalid section or size data in ${file} at row ${i + 2}`);
+      }
       let key = name + " " + label;
       if (result.has(key)) key += " #" + i;
       result.set(key, { text, bytes: Number(bytes), chars: Number(chars) });

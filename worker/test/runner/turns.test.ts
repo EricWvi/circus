@@ -227,7 +227,7 @@ describe("attribution of inputs to turns", () => {
       { t: "push", i: 0 },
       { t: "msg", m: lifecycle("queued") },
       // A background task's notification turn starts first.
-      { t: "msg", m: init() },
+      { t: "msg", m: { ...init(), user_message_uuids: [] } },
       { t: "msg", m: assistant() },
       { t: "msg", m: result({ user_message_uuid: undefined, user_message_uuids: [], origin: { kind: "task-notification" } }) },
       // Then the input's own turn, which crashes before its result.

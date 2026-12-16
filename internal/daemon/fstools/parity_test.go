@@ -39,8 +39,9 @@ type fixtureInput struct {
 }
 
 type fixture struct {
-	Case string `json:"case"`
-	Meta struct {
+	InterruptRead bool   `json:"interrupt_read"`
+	Case          string `json:"case"`
+	Meta          struct {
 		TokenSuffix *bool `json:"token_suffix"`
 	} `json:"meta"`
 	Setup struct {
@@ -51,13 +52,7 @@ type fixture struct {
 		Hardlinks map[string]string          `json:"hardlinks"`
 		Modes     map[string]string          `json:"modes"`
 		Fifos     []string                   `json:"fifos"`
-		Generate  *struct {
-			Path    string `json:"path"`
-			Byte    string `json:"byte"`
-			Size    int64  `json:"size"`
-			Newline bool   `json:"newline"`
-			Prefix  string `json:"prefix"`
-		} `json:"generate"`
+		Generate  *generatedFile             `json:"generate"`
 	} `json:"setup"`
 	Steps []struct {
 		Tool   string       `json:"tool"`
@@ -152,13 +147,16 @@ func putFile(t *testing.T, path string, data []byte) {
 	}
 }
 
-func generateFile(t *testing.T, cwd string, setup struct {
-	Path    string `json:"path"`
-	Byte    string `json:"byte"`
-	Size    int64  `json:"size"`
-	Newline bool   `json:"newline"`
-	Prefix  string `json:"prefix"`
-}) {
+type generatedFile struct {
+	Path      string `json:"path"`
+	Byte      string `json:"byte"`
+	Size      int64  `json:"size"`
+	LineBytes int64  `json:"line_bytes"`
+	Newline   bool   `json:"newline"`
+	Prefix    string `json:"prefix"`
+}
+
+func generateFile(t *testing.T, cwd string, setup generatedFile) {
 	t.Helper()
 	if setup.Path == "" || len(setup.Byte) != 1 || setup.Size < 0 {
 		t.Fatalf("invalid generate descriptor: %+v", setup)
@@ -175,8 +173,20 @@ func generateFile(t *testing.T, cwd string, setup struct {
 		f.Close()
 		t.Fatal(err)
 	}
-	chunkSize := min(setup.Size, int64(1<<20))
+	chunkSize := int64(1 << 20)
+	if n := setup.LineBytes; n != 0 {
+		if n < 2 || n > chunkSize {
+			t.Fatalf("invalid line size %d", n)
+		}
+		chunkSize -= chunkSize % n
+	}
+	chunkSize = min(setup.Size, chunkSize)
 	chunk := bytes.Repeat([]byte{setup.Byte[0]}, int(chunkSize))
+	if n := setup.LineBytes; n > 0 {
+		for i := n - 1; i < chunkSize; i += n {
+			chunk[i] = '\n'
+		}
+	}
 	remaining := setup.Size
 	for remaining > 0 {
 		n := min(remaining, int64(len(chunk)))
@@ -508,6 +518,7 @@ func compareText(t *testing.T, label, want, got string) {
 func compareNativeImage(t *testing.T, step int, raw json.RawMessage, block *circusv1.ContentBlock) {
 	t.Helper()
 	var want []struct {
+		Text   string `json:"text"`
 		Type   string `json:"type"`
 		Source struct {
 			Type      string `json:"type"`
@@ -515,7 +526,7 @@ func compareNativeImage(t *testing.T, step int, raw json.RawMessage, block *circ
 			Data      []byte `json:"data"`
 		} `json:"source"`
 	}
-	if err := json.Unmarshal(raw, &want); err != nil || len(want) != 1 || want[0].Type != "image" || want[0].Source.Type != "base64" {
+	if err := json.Unmarshal(raw, &want); err != nil || len(want) != 2 || want[1].Type != "text" || want[1].Text != "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>" || want[0].Type != "image" || want[0].Source.Type != "base64" {
 		t.Fatalf("step %d has invalid native image content: %v", step, err)
 	}
 	image := block.GetImage()
@@ -624,6 +635,17 @@ func TestNativeParity(t *testing.T) {
 					steps++
 					if step.Before != nil {
 						putFile(t, step.Before.Write.Path, fixtureBytes(t, step.Before.Write.Content))
+					}
+					if f.InterruptRead && i == 0 {
+						// The CLI interrupted delivery at PostToolUse. No Read reached model context.
+						if step.Tool != "Read" || step.Result == nil || !step.Result.IsError || !bytes.Contains(step.Result.Content, []byte("this call was stopped while running")) {
+							t.Fatal("expected an interrupted Read")
+						}
+						// Execute the disk read but discard its context update like the interrupted CLI.
+						if read := newWorker(t, cwd).call(t, step.Tool, step.Input); read.Output.IsError || read.GetRead() == nil {
+							t.Fatal("expected a successful disk read before interruption")
+						}
+						continue
 					}
 					if step.Result == nil {
 						// Deliberate deviation: native blocks forever on this FIFO;

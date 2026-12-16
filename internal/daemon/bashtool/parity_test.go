@@ -24,8 +24,11 @@ import (
 )
 
 type fixture struct {
-	Case  string `json:"case"`
-	Setup struct {
+	DefaultTimeoutMS    int    `json:"default_timeout_ms"`
+	MaxTimeoutMS        int    `json:"max_timeout_ms"`
+	BackgroundTimeoutMS int    `json:"background_timeout_ms"`
+	Case                string `json:"case"`
+	Setup               struct {
 		Files     map[string]json.RawMessage `json:"files"`
 		HomeFiles map[string]json.RawMessage `json:"home_files"`
 		Dirs      []string                   `json:"dirs"`
@@ -139,6 +142,11 @@ func newWorker(t *testing.T) *worker {
 
 func newWorkerWithOptions(t *testing.T, configure func(*bashtool.Options)) *worker {
 	t.Helper()
+	return newFixtureWorker(t, fixture{}, configure)
+}
+
+func newFixtureWorker(t *testing.T, f fixture, configure func(*bashtool.Options)) *worker {
+	t.Helper()
 	root := tempDir(t)
 	w := &worker{root: root, cwd: filepath.Join(root, "project"), events: make(chan *circusv1.JobEvent, 32)}
 	w.start = w.cwd
@@ -154,10 +162,15 @@ func newWorkerWithOptions(t *testing.T, configure func(*bashtool.Options)) *work
 	}
 	leakcheck.OutputRoot(t, filepath.Join(w.options.TempDir, fmt.Sprintf("circus-%d", os.Getuid())))
 	leakcheck.StateDir(t, w.options.StateDir)
-	w.jobs = jobs.NewManager(jobs.Options{OnEvent: func(e *circusv1.JobEvent) { w.events <- e }})
+	jobOptions := jobs.Options{OnEvent: func(e *circusv1.JobEvent) { w.events <- e }}
+	// TaskStop clips its message including the nine-character native task ID.
+	if strings.HasPrefix(f.Case, "bash-long-stop-") {
+		jobOptions.NewID = func() string { return "b12345678" }
+	}
+	w.jobs = jobs.NewManager(jobOptions)
 	manager := w.jobs
 	w.bash = bashtool.NewBash(manager, w.options)
-	w.d = newAuditedDispatcher(t, w.bash, bashtool.NewTaskStop(manager), fstools.NewRead(), fstools.NewWrite(), fstools.NewEdit())
+	w.d = newAuditedDispatcher(t, f, w.bash, bashtool.NewTaskStop(manager), fstools.NewRead(), fstools.NewWrite(), fstools.NewEdit())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -172,8 +185,14 @@ func newWorkerWithOptions(t *testing.T, configure func(*bashtool.Options)) *work
 }
 
 // newAuditedDispatcher counts executions per call_id and call durations.
-func newAuditedDispatcher(t *testing.T, tools ...daemon.Tool) *daemon.Dispatcher {
+func newAuditedDispatcher(t *testing.T, f fixture, tools ...daemon.Tool) *daemon.Dispatcher {
 	t.Helper()
+	if f.DefaultTimeoutMS > 0 {
+		t.Setenv("BASH_DEFAULT_TIMEOUT_MS", fmt.Sprint(f.DefaultTimeoutMS))
+	}
+	if f.MaxTimeoutMS > 0 {
+		t.Setenv("BASH_MAX_TIMEOUT_MS", fmt.Sprint(f.MaxTimeoutMS))
+	}
 	d, err := daemon.NewDispatcher(daemon.Options{Tools: leakcheck.AuditTools(t, nil, tools)})
 	if err != nil {
 		t.Fatal(err)
@@ -423,7 +442,7 @@ func TestNativeParity(t *testing.T) {
 			}
 			count++
 			t.Run(tool+"/"+strings.TrimSuffix(filepath.Base(path), ".json"), func(t *testing.T) {
-				if filepath.Base(path) != "bash-background-child-foreground.json" {
+				if filepath.Base(path) != "bash-background-child-foreground.json" && filepath.Base(path) != "bash-above-foreground-max.json" {
 					t.Parallel()
 				}
 				raw, err := os.ReadFile(path)
@@ -434,7 +453,8 @@ func TestNativeParity(t *testing.T) {
 				if err = json.Unmarshal(raw, &f); err != nil {
 					t.Fatal(err)
 				}
-				w := newWorkerWithOptions(t, func(o *bashtool.Options) {
+				w := newFixtureWorker(t, f, func(o *bashtool.Options) {
+					o.BackgroundTimeout = time.Duration(f.BackgroundTimeoutMS) * time.Millisecond
 					for name, data := range f.Setup.HomeFiles {
 						putFile(t, filepath.Join(o.Home, name), data)
 					}

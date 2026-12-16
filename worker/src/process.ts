@@ -135,6 +135,8 @@ function uptimeTicks(): string {
 const RESUME_NAME = /^claude-resume-[A-Za-z0-9-]+$/;
 
 export interface ResumeDir {
+  /** Nested SDK config used for launch. Cleanup owns the outer directory. */
+  config?: string;
   dir: string;
   /** Device and inode at spawn: removal requires the same directory. */
   dev: string;
@@ -152,16 +154,24 @@ export interface ResumeDir {
  * removal compares, remain.
  */
 export function resumeDirectory(env: SpawnOptions["env"], own = process.env.CLAUDE_CONFIG_DIR, startedMs = performance.timeOrigin): ResumeDir | undefined {
-  const dir = env.CLAUDE_CONFIG_DIR;
-  if (!dir || !isAbsolute(dir) || !RESUME_NAME.test(basename(dir))) return undefined;
-  if (own && resolve(own) === resolve(dir)) return undefined;
+  const config = env.CLAUDE_CONFIG_DIR;
+  if (!config || !isAbsolute(config) || !RESUME_NAME.test(basename(config))) return undefined;
+  const nested = basename(dirname(config)) === ".claude";
+  const dir = nested ? dirname(dirname(config)) : config;
+  if (!RESUME_NAME.test(basename(dir))) return undefined;
+  if (own && (resolve(own) === resolve(dir) || resolve(own).startsWith(resolve(dir) + "/"))) return undefined;
   if (resolve(dirname(dir)) !== resolve(tmpdir())) return undefined;
   try {
+    if (nested) {
+      const id = basename(dir).slice("claude-resume-".length);
+      if (!/^[a-f0-9]{8}-[a-f0-9-]{27}$/.test(id) || basename(config) !== "claude-resume-" + id.slice(0, 8) ||
+          !lstatSync(dirname(config)).isDirectory() || !lstatSync(config).isDirectory()) return undefined;
+    }
     const info = lstatSync(dir, { bigint: true });
     if (!info.isDirectory()) return undefined;
     const born = Number(info.birthtimeMs);
     if (born > 0 && born < startedMs) return undefined;
-    return { dir, dev: String(info.dev), ino: String(info.ino) };
+    return { dir, ...(nested ? { config } : {}), dev: String(info.dev), ino: String(info.ino) };
   } catch {
     return undefined;
   }
@@ -203,10 +213,11 @@ export function prepareResumeLaunch(
   options: SpawnOptions, resume: ResumeDir, env: NodeJS.ProcessEnv, log: Pick<Logger, "warn">, keepStaging = false,
 ): SpawnOptions {
   const source = env.CLAUDE_CONFIG_DIR;
+  const staging = resume.config ?? resume.dir;
   // A remote /clear rotates the UUID. Its new JSONL must stay in the
   // directory watched by the SDK, even after the original resume ends.
   if (keepStaging) {
-    if (source) linkConfigEntries(source, resume.dir, log);
+    if (source) linkConfigEntries(source, staging, log);
     return options;
   }
   const args = [...options.args];
@@ -215,7 +226,7 @@ export function prepareResumeLaunch(
   let transcript: string | undefined;
   if (id && /^[a-f0-9-]+$/i.test(id)) {
     // Find the SDK's transcript before exposing any worker projects.
-    const projects = join(resume.dir, "projects");
+    const projects = join(staging, "projects");
     try {
       for (const project of readdirSync(projects, { withFileTypes: true })) {
         if (!project.isDirectory()) continue;
@@ -231,7 +242,7 @@ export function prepareResumeLaunch(
     if (!transcript) log.warn("could not find the SDK resume transcript");
   }
   if (!source) return options;
-  linkConfigEntries(source, resume.dir, log);
+  linkConfigEntries(source, staging, log);
   if (!transcript) return options;
   // An explicit JSONL path keeps writes and mirror frames in staging
   // while the CLI uses the same config directory as a fresh launch.

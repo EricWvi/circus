@@ -225,7 +225,7 @@ func TestScanNativeMemoryFailures(t *testing.T) {
 }
 
 func TestNativeMemoryKeyFromClaudeCode(t *testing.T) {
-	// These paths and keys were observed in requests from Claude Code 2.1.330.
+	// These paths and keys were observed in requests from Claude Code 2.1.348.
 	const root = "/home/eric/projects/circus/.worktrees/mem-b-t2/.tmp/native-memory-probe/where/"
 	const key = "-home-eric-projects-circus--worktrees-mem-b-t2--tmp-native-memory-probe-where-"
 	for _, tc := range []struct{ path, want string }{

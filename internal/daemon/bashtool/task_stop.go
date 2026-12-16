@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
@@ -52,10 +53,29 @@ func (t *TaskStop) Run(_ context.Context, call *circusv1.DeviceCall) (*circusv1.
 		TaskID   string `json:"task_id"`
 		TaskType string `json:"task_type"`
 		Command  string `json:"command"`
-	}{fmt.Sprintf("Successfully stopped task: %s (%s)", id, command), id, "local_bash", command})
+	}{clipCommand(fmt.Sprintf("Successfully stopped task: %s (%s)", id, command)), id, "local_bash", clipCommand(command)})
 	if err != nil {
 		return nil, err
 	}
 	r.Output.Content[0].Block = &circusv1.ContentBlock_Text{Text: textutil.NodeUTF8([]byte(strings.TrimSuffix(body.String(), "\n")))}
 	return r, nil
+}
+
+// TaskStop applies the limit independently to the message and command.
+func clipCommand(s string) string {
+	if len(s) <= 1000 {
+		return s
+	}
+	units := utf16.Encode([]rune(s))
+	if len(units) <= 1000 {
+		return s
+	}
+	head, tail := 500, len(units)-300
+	if units[head-1] >= 0xd800 && units[head-1] <= 0xdbff {
+		head--
+	}
+	if units[tail] >= 0xdc00 && units[tail] <= 0xdfff {
+		tail++
+	}
+	return fmt.Sprintf("%s\n\n... [%d characters truncated] ...\n\n%s", string(utf16.Decode(units[:head])), tail-head, string(utf16.Decode(units[tail:])))
 }

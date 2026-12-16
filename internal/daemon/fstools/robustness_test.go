@@ -28,7 +28,7 @@ func TestReadInvalidUTF8ProducesSerializableText(t *testing.T) {
 	if _, err := proto.Marshal(result); err != nil {
 		t.Fatalf("result does not marshal as protobuf: %v", err)
 	}
-	compareText(t, "invalid UTF-8 replacement", "1\ta\uFFFD\n2\tb\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: change it with a shell command that keeps its encoding, or ask the user whether to convert it to UTF-8.]", result.Output.Content[0].GetText())
+	compareText(t, "invalid UTF-8 replacement", "1\ta\uFFFD\n2\tb\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]", result.Output.Content[0].GetText())
 	wantHash := fmt.Sprintf("%x", sha256.Sum256(raw))
 	if result.GetRead().Sha256 != wantHash {
 		t.Fatalf("Read hash was not computed from raw bytes: got %s, want %s", result.GetRead().Sha256, wantHash)
@@ -137,7 +137,7 @@ func TestConcurrentEditsResolveSymlinkedParents(t *testing.T) {
 	}
 }
 
-func TestMalformedUTF16LEReadOnlyAndRefuseWrites(t *testing.T) {
+func TestMalformedUTF16LE(t *testing.T) {
 	tests := []struct {
 		name string
 		raw  []byte
@@ -153,12 +153,25 @@ func TestMalformedUTF16LEReadOnlyAndRefuseWrites(t *testing.T) {
 				putFile(t, path, test.raw)
 				w := newWorker(t, cwd)
 				read := w.call(t, "Read", fixtureInput{Path: "a.txt"})
-				if read.Output.IsError || !strings.Contains(read.Output.Content[0].GetText(), "\uFFFD") {
+				display, refusal := "\uFFFD", "File is not valid UTF-8:"
+				odd := len(test.raw)%2 != 0
+				if odd {
+					display = "Its last byte is not shown above."
+					refusal = "odd number of bytes"
+				}
+				if read.Output.IsError || !strings.Contains(read.Output.Content[0].GetText(), display) {
 					t.Fatalf("Read should preserve replacement-character display: %v", read)
 				}
 				input := fixtureInput{Path: "a.txt", Old: "hi", New: "HI", Content: "replacement\n"}
 				result := w.call(t, tool, input)
-				if !result.Output.IsError || !strings.Contains(result.Output.Content[0].GetText(), "File is not valid UTF-8:") {
+				if odd && tool == "Write" {
+					got, err := os.ReadFile(path)
+					if err != nil || result.Output.IsError || string(got) != string(textutil.Decode(test.raw).Encode(input.Content)) {
+						t.Fatalf("odd-length replacement: %v %v", result, err)
+					}
+					return
+				}
+				if !result.Output.IsError || !strings.Contains(result.Output.Content[0].GetText(), refusal) {
 					t.Fatalf("%s should refuse malformed UTF-16LE: %v", tool, result)
 				}
 				data, err := os.ReadFile(path)
@@ -222,5 +235,26 @@ func TestConcurrentEditsDoNotLoseUpdates(t *testing.T) {
 		if !strings.Contains(text, fmt.Sprintf("edited-%02d\n", i)) {
 			t.Errorf("edit %d was lost; final content:\n%s", i, text)
 		}
+	}
+}
+
+func TestRangedReadUTF16PresentationAndHash(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		raw    []byte
+		prefix string
+	}{
+		{"no BOM", []byte{'a', 0, 'b', 0, '\n', 0, 'c', 0}, "1\tab\n\n[This file has NUL bytes"},
+		{"Greek", []byte{'a', 0, 0xa9, 3, 0xa9, 3}, "1\taΩΩ\n\n[This file has NUL bytes"},
+		{"odd byte", []byte{0xff, 0xfe, 'a', 0, 'b', 0, 0x7f}, "1\tab\n\n[This file starts with the UTF-16LE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := tempDir(t)
+			putFile(t, filepath.Join(cwd, "a.txt"), tc.raw)
+			got := newWorker(t, cwd).call(t, "Read", fixtureInput{Path: "a.txt", Limit: 1})
+			if got.Output.IsError || !strings.HasPrefix(got.Output.Content[0].GetText(), tc.prefix) || got.GetRead().Sha256 != fmt.Sprintf("%x", sha256.Sum256(tc.raw)) {
+				t.Fatalf("unexpected ranged Read: %v", got)
+			}
+		})
 	}
 }

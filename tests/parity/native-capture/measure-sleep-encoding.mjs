@@ -1,9 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capture } from './capture.mjs';
+import { capture, outputDir } from './capture.mjs';
 import { shellCase, encodingCases, bash } from './sleep-encoding-cases.mjs';
 
-const dir = join(import.meta.dirname, '.tmp');
+const dir = outputDir;
 await mkdir(dir, { recursive: true });
 const supplement = process.argv.includes('--supplement');
 const units = process.argv.includes('--units');

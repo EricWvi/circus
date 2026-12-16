@@ -5,7 +5,7 @@ import { LinkLostError, WorkerLink } from "../src/link/index.js";
 import { hello, serve, workerOptions } from "./peer.js";
 
 const status = (state: AgentStatus_State, installedVersion = "") => create(AgentStatusSchema, {
-  agent: AgentKind.CLAUDE_CODE, state, installedVersion, targetVersion: "2.1.330",
+  agent: AgentKind.CLAUDE_CODE, state, installedVersion, targetVersion: "2.1.348",
 });
 
 describe("agents on the worker link", () => {
@@ -42,7 +42,7 @@ describe("agents on the worker link", () => {
     link.start();
     const first = await connect();
     expect(first.attach.payload).toMatchObject({ case: "attach", value: {
-      agents: [{ agent: AgentKind.CLAUDE_CODE, state: AgentStatus_State.NOT_INSTALLED, targetVersion: "2.1.330" }],
+      agents: [{ agent: AgentKind.CLAUDE_CODE, state: AgentStatus_State.NOT_INSTALLED, targetVersion: "2.1.348" }],
     } });
     first.peer.resume(first.resume, []);
     await ready.promise;
@@ -60,11 +60,11 @@ describe("agents on the worker link", () => {
     await expect(rejected).rejects.toThrow("ReportAgents rejected");
 
     // A new connection's Attach carries the state as it is then.
-    current = status(AgentStatus_State.INSTALLED, "2.1.330");
+    current = status(AgentStatus_State.INSTALLED, "2.1.348");
     first.peer.drop();
     const second = await connect();
     expect(second.attach.payload).toMatchObject({ case: "attach", value: {
-      agents: [{ state: AgentStatus_State.INSTALLED, installedVersion: "2.1.330" }],
+      agents: [{ state: AgentStatus_State.INSTALLED, installedVersion: "2.1.348" }],
     } });
     second.peer.resume(second.resume, []);
   });
@@ -73,7 +73,7 @@ describe("agents on the worker link", () => {
     const hints = link.hints()[Symbol.asyncIterator]();
     link.start();
     const { peer, resume } = await connect();
-    for (const version of ["1.0.0", "2.1.330"]) {
+    for (const version of ["1.0.0", "2.1.348"]) {
       peer.send({ case: "workerEvent", value: { event: { case: "agentsWanted", value: {
         agents: [{ agent: AgentKind.CLAUDE_CODE, version }],
       } } } }, 1n);
@@ -84,7 +84,7 @@ describe("agents on the worker link", () => {
     peer.ws.ping();
     await pong;
     peer.resume(resume, []);
-    expect((await hints.next()).value).toMatchObject({ event: { case: "agentsWanted", value: { agents: [{ version: "2.1.330" }] } } });
+    expect((await hints.next()).value).toMatchObject({ event: { case: "agentsWanted", value: { agents: [{ version: "2.1.348" }] } } });
     expect((await hints.next()).value).toMatchObject({ event: { case: "offer", value: { sessionId: "s" } } });
     await hints.return?.();
   });

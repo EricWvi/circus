@@ -17,6 +17,7 @@ import type { DeviceCallInterrupt } from "../link/index.js";
 import { FencedError, ReleaseRequiredError, Semaphore } from "./ops.js";
 import { ProtocolError } from "../wire/codec.js";
 import { expandToolHome, inDirectory } from "./snapshots.js";
+import { clipTaskText } from "./notes.js";
 import nativeTools from "./native-device-tools.json" with { type: "json" };
 
 const names = { Bash: "bash", Read: "read", Write: "write", Edit: "edit", TaskStop: "task_stop" } as const;
@@ -102,8 +103,8 @@ const failure = (body: string): CallToolResult => ({ content: [text(body)], isEr
 
 export function taskStopResult(taskId: string, taskType: string, command: string): CallToolResult {
   return { content: [text(JSON.stringify({
-    message: `Successfully stopped task: ${taskId} (${command})`,
-    task_id: taskId, task_type: taskType, command,
+    message: clipTaskText(`Successfully stopped task: ${taskId} (${command})`),
+    task_id: taskId, task_type: taskType, command: clipTaskText(command),
   }))] };
 }
 
@@ -341,7 +342,7 @@ export class RemoteDevice {
     }
     const settled = this.#stateTail.then(async () => {
       if (call.tool.case === "bash" && result?.detail.case === "bash" && result.detail.value.jobId) {
-        await startJob?.(result.detail.value, toolUseId, call.callId, call.tool.value.description ?? "");
+        await startJob?.(result.detail.value, toolUseId, call.callId, call.tool.value.description || call.tool.value.command);
       }
       await this.#save(call, result, output);
     });
@@ -395,12 +396,17 @@ export class RemoteDevice {
     const patch = create(PatchSessionStateSchema, { returnedCallIds: [call.callId] });
     const { tool, agentId } = call;
     const detail = result?.detail;
-    if (!agentId && tool.case === "bash" && detail?.case === "bash" && detail.value.cwd) {
+    if (tool.case === "bash" && detail?.case === "bash" && detail.value.cwd) {
       const cwd = detail.value.cwd;
       const old = this.#cwd;
       // A parallel command started in the old directory can finish after a
       // cd. Its unchanged cwd must not undo that other command's cd.
-      if (cwd !== tool.value.cwd && cwd !== old) {
+      // Only a refusal can return a changed cwd on error. A subagent's
+      // successful cd stays private, but a missing shared directory is
+      // recovered for everyone unless another call already moved us.
+      const recovered = output.isError && cwd === this.startCwd && old === tool.value.cwd;
+      const changed = !output.isError && !agentId && cwd !== tool.value.cwd;
+      if ((changed || recovered) && cwd !== old) {
         patch.cwds.push(create(PatchSessionState_CwdSchema, { cwd }));
         output.content.push(text(`# Environment update\n - Primary working directory: ${cwd} (was ${old})`));
       }

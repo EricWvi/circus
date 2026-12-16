@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capture } from './capture.mjs';
+import { capture, outputDir } from './capture.mjs';
 import { thresholdCase, classify } from './threshold-cases.mjs';
 
 // Every probe uses the same native capture code and its own fresh session.
@@ -11,8 +11,8 @@ const selected = args.length ? args : families;
 const initial = { 'read-ascii-lines': [3000, 100000], 'read-long-line': [5000, 1000000],
   'read-cjk-lines': [1000, 100000], 'bash-ascii': [1000, 100000], 'bash-cjk': [1000, 100000] };
 const report = {};
-const path = join(import.meta.dirname, '.tmp/threshold-results.json');
-await mkdir(join(import.meta.dirname, '.tmp'), { recursive: true });
+const path = join(outputDir, 'threshold-results.json');
+await mkdir(outputDir, { recursive: true });
 if (args.length) {
   try { Object.assign(report, JSON.parse(await readFile(path, 'utf8'))); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }

@@ -1,11 +1,11 @@
 {
   "meta": {
-    "claude_code_version": "2.1.330",
-    "sdk_version": "0.3.330",
-    "source": "sdk-probe/remote/fixtures/native-read/huge.png.json",
-    "token_suffix": false
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
   },
   "case": "read-image-too-large",
+  "description": "Read image too large.",
   "setup": {
     "files": {
       "huge.png": {
@@ -25,7 +25,7 @@
       },
       "result": {
         "is_error": true,
-        "content": "File is too large to read as an image (the limit is 128MB): {{CWD}}/huge.png. If it is an image, resize it or export a smaller copy, then read that."
+        "content": "File is too large to read as an image (the limit is 128MB): {{CWD}}/huge.png. If it is an image, resize it or export a smaller copy, then read that.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

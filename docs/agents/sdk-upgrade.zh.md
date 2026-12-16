@@ -4,9 +4,43 @@
 
 worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（参见 `worker/README.md` 中的 "Claude Agent SDK"）；每个 SDK release 捆绑一个 Claude Code 版本，也就是 worker 安装和运行的唯一版本。升级应告诉我们 SDK 新增支持什么，而不仅仅是我们代码是否仍能编译。其中许多仅陈述在 `sdk.d.ts` 的文档注释中（新的消息子类型、`Query` 对象实现但未声明的控制请求、新选项、`system/init` capabilities），因此升级检查五个层面。
 
+## 每周升级流程
+
+每周开工时，先读[上一份升级记录](sdk-upgrades/claude-agent-sdk-0.3.348.md)，再运行 `task sdk-check`。npm 上有新版本时安排一次升级即可，不必每个补丁都跟。
+
+### 运行收集器
+
+在 Linux 上准备一个干净的工作树，装好 Node 24、npm、Go、Task、Bash 和 bubblewrap，然后运行下面其中一个入口，把示例版本换成这次要升级到的精确版本：
+
+```sh
+task sdk-upgrade KIND=claude VERSION=0.3.348
+task sdk-upgrade KIND=codex VERSION=0.172.0
+```
+
+这条命令（下文称收集器）会修改工作树，但只负责收集证据：不提交，不替你选择要采用的功能，也不自动接受测试变化。即使退出码为零，也要看 `.tmp/sdk-upgrade/<kind>-<version>/summary.md` 和各步日志。
+
+两个入口都会先按旧锁文件安装并抓取提示词，再更新选定的依赖版本和锁文件，重新生成 manifest，比较前后的 API 接口；之后运行类型检查、提示词比较，以及 worker 和夹具测试。worker 测试使用系统正常的临时目录。
+
+- **Claude 入口**还会把原生采集器的 SDK 版本同步到新版本，重录 SDK 事件流，把全部原生用例各抓两次并逐字节比较（包括 tools.json），运行全部测量脚本和默认差分语料。两轮原生抓取都必须成功，并且用例集合完整、步骤数和文件摘要一致、包含 tools.json；否则报告 `cannot verify`。
+- **Codex 入口**重新生成 worker 用到的协议类型，之后按 [Codex 专项检查](#升级-codex)逐项核对。
+
+工作树有未提交的改动，或者已经固定到目标版本时，收集器会在安装前停下。运行过程中，安装失败会中止依赖这次安装的步骤；检查失败则只记录下来，其余检查照常进行。
+
+需要重跑时，加上 `REUSE_BASELINE=<可信的升级前 Git 版本>`。收集器会在 `.tmp/` 下临时克隆这个版本，按它的锁文件安装，并从中抓取旧的提示词和接口快照；如果这个基线已经是目标版本，同样会拒绝。目标版本的步骤仍然修改当前工作树，每次重跑的报告放在版本目录下新建的 `run-<timestamp>/` 子目录里。
+
+联网与凭据：`sdk-check` 读取 npm dist-tags，总是正常退出，查询不到时会明确显示不可用。安装和版本查询需要联网，私有镜像还可能需要 npm 凭据；下载缓存中没有的构建依赖、查阅上游发布记录也需要联网。本机模拟 API 的抓包、SDK 录制、生成和回放都不需要模型凭据。
+
+### 审阅与记录
+
+- 内置工具的变化看 [Claude Code 变更日志](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)，接口和事件看 [SDK 变更日志](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md)，两个版本之间的每一条都要看。结论以本仓库实测的请求、原生结果和 sdk-surface 差异为准：上游记录可能不提措辞、工具描述、压缩提示和环境方面的变化。
+- 按下文各层逐一处理：区分实测和推断，把新功能列出来交给负责人决定，修复对标差异，再跑一遍门禁。
+- 最后写一份英文[升级记录](sdk-upgrades/README.zh.md)，留给下一次升级。
+
 ## 采集模型请求
 
-升级 Claude Agent SDK 或 Codex 前，在仓库根目录运行 `npm ci`，并在 `/devices` 页面对应的 worker 行安装固定版本的 Claude Code。工具从 worker 的 agent 目录查找两个可执行文件，也可以使用 npm 安装的固定版本 Codex。升级后重复准备和采集步骤。
+收集器会自己完成这些抓包。如果要单独抓包，先在仓库根目录运行 `npm ci`。抓包优先使用 worker 的 agent 目录里对应版本的 CLI，找不到再用 npm 安装的同版本二进制。两处都没有时，收集器会把这次抓包和依赖它的比较标记为跳过：到 circus Web UI 的 `/devices` 页面，在对应 worker 那一行安装提示中指明的 CLI 版本和平台，再核对日志里的文件路径。
+
+升级命令会从子进程环境中删掉 `CIRCUS_CAPTURE_CLAUDE_TOKEN`。只有单独抓包并显式设置这个 OAuth 变量时，才会向真实 API 发送两条请求、消耗用量。
 
 ```sh
 npm -w worker run capture
@@ -61,11 +95,17 @@ npm -w worker run capture -- --compare <runA> <runB>
 
 在此之前：`worker/test/fixtures/sdk/` 中的重放记录（参见其 README）是针对假 Messages API 制作的，当 SDK 版本变化时应重新记录。还要阅读 SDK 和 Claude Code 在两个版本之间的上游 changelog 条目。
 
+[真实 worker 对照测试](../../tests/e2e/README.md)用真实 worker 核对事件字段、拒绝文案和中断顺序；设置 `CIRCUS_E2E_RECORD_REAL=.tmp/real-events.json` 可以把真实 worker 发出的事件录下来。两者不一致时以真实 worker 为准：先照着更新 Go 模拟 worker，再用下面的命令重新生成它的 SDK 样本和 Web 事件夹具。重新生成前先保存 Web 侧单独维护的场景（如 `approval_expired`），生成后再恢复，并对它们做同样的字段改动。最后用更新后的录制运行 `task e2e` 和 `task web:check`。
+
+```sh
+go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebEventFixture)$' -update-sdk-golden -update
+```
+
 ## 5. 原生工具对标
 
 远程模式下，设备工具（Bash、Read、Write、Edit、TaskStop）经 daemon 执行，返回的内容要和原生 Claude Code 一致。对照的标准是 `tests/parity/fixtures/native/` 里的 fixture：它们由 `tests/parity/native-capture/`（见其 README）驱动真实的内置工具抓下来，汇总在 `tests/parity/NATIVE-BEHAVIOR.md`。parity 测试拿 daemon 和这些存下来的 fixture 比对，不会重新运行原生 Claude Code，所以原生行为变了，测试照样是绿的，直到重新抓一次 fixture。
 
-抓取工具在 `tests/parity/native-capture/package.json` 里单独钉了 SDK 版本。SDK 要定期升级，每次升级都重新抓 fixture：
+抓取工具和 worker 必须固定同一个精确的 SDK 版本，脚本测试会同时检查两边的 `package.json`。SDK 要定期升级，每次升级都重新抓 fixture：
 
 - 把抓取工具的 SDK 升到 worker 的新版本，对全部用例运行 `node capture.mjs`，再跑各个 `measure-*` 脚本，逐个看结果为 `changed` 的用例。
 - 新 fixture 和原来不一致的地方，改 daemon（以及 worker）去跟上原生，不要为了让测试保持绿色而留着旧 fixture。有意的偏离只保留 `NATIVE-BEHAVIOR.md` 里已经列出的那些。
@@ -87,6 +127,8 @@ npm -w worker run capture -- --compare <runA> <runB>
 9. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
 
 # 升级 Codex
+
+运行[每周升级流程](#每周升级流程)中的 Codex 入口。
 
 升级前后都要[采集模型请求](#采集模型请求)，确认所有 Codex 请求中都没有 `<skills_instructions>`。
 

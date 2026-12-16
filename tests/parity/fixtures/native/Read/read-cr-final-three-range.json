@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.319",
-    "sdk_version": "0.3.319",
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
     "captured_at": "{{TIME}}"
   },
   "case": "read-cr-final-three-range",
@@ -23,7 +23,7 @@
       },
       "result": {
         "is_error": false,
-        "content": "1\ta�\r\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: change it with a shell command that keeps its encoding, or ask the user whether to convert it to UTF-8.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "content": "1\ta�\r\n\n[This file is not valid UTF-8: it uses a legacy encoding such as Windows-1252, Shift-JIS or GBK, it is UTF-8 with damaged or cut-off characters, or it is binary. Its undecodable bytes show above as U+FFFD. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

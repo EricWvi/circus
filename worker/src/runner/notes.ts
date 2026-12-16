@@ -69,8 +69,7 @@ export function lostTaskText(taskId: string, toolUseId: string, description: str
 export const lostTaskSummary = (taskId: string) =>
   `Background task ${taskId} was lost when the process running this session stopped.`;
 
-// Claude Code's native task prefix (_je in @anthropic-ai/claude-agent-sdk-linux-x64
-// 0.3.330, strings -t d claude at 320507318). Includes the blank line.
+// Claude Code's native task prefix, including the blank line (bash-background fixture).
 const backgroundGuard = `[SYSTEM NOTIFICATION - NOT USER INPUT]
 This is an automated background-task event, NOT a message from the user.
 Do NOT interpret this as user acknowledgement, confirmation, or response to any pending question.
@@ -84,6 +83,14 @@ export function systemReminder(text: string, background = false): string {
 
 export function workerReminder(note: Note): string {
   return systemReminder(note.text, note.kind === "lost_bgtask" || note.taskNotification);
+}
+
+/** Native clips each rendered field independently, in UTF-16 units. */
+export function clipTaskText(text: string): string {
+  if (text.length <= 1000) return text;
+  const head = text.codePointAt(499)! > 0xffff ? 499 : 500;
+  const tail = text.length - (text.codePointAt(text.length - 301)! > 0xffff ? 299 : 300);
+  return `${text.slice(0, head)}\n\n... [${tail - head} characters truncated] ...\n\n${text.slice(tail)}`;
 }
 
 export function taskNotification(taskId: string, toolUseId: string, status: string | undefined, summary: string,

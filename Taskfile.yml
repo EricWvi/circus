@@ -301,3 +301,19 @@ tasks:
     desc: Play every scenario of the mock's states panel and check the i18n keys they render (`task web:states -- --shots` for screenshots)
     cmds:
       - node web/scripts/states.mjs {{.CLI_ARGS}}
+
+  sdk-check:
+    desc: Compare pinned agent versions with the npm registry
+    cmds:
+      - node scripts/sdk-upgrade/check.mjs
+
+  sdk-upgrade:
+    desc: Collect SDK upgrade evidence for KIND=claude or codex and VERSION=x.y.z
+    requires:
+      vars: [KIND, VERSION]
+    env:
+      SDK_KIND: '{{.KIND}}'
+      SDK_VERSION: '{{.VERSION}}'
+      SDK_BASELINE: '{{.REUSE_BASELINE | default ""}}'
+    cmds:
+      - node scripts/sdk-upgrade/run.mjs

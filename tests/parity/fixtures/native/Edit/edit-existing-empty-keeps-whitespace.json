@@ -1,11 +1,11 @@
 {
   "meta": {
-    "claude_code_version": "2.1.319",
-    "sdk_version": "0.3.319",
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
     "captured_at": "{{TIME}}"
   },
-  "case": "edit-existing-empty-strips",
-  "description": "Text filling an existing empty file is stripped.",
+  "case": "edit-existing-empty-keeps-whitespace",
+  "description": "Text filling an existing empty file keeps its whitespace.",
   "setup": {
     "files": {
       "a.txt": ""
@@ -28,6 +28,6 @@
     }
   ],
   "files_after": {
-    "a.txt": "x\ny"
+    "a.txt": "x  \ny "
   }
 }

@@ -966,6 +966,17 @@ func TestClaudeBackgroundTask(t *testing.T) {
 	if got := strings.Join(kinds(second), " "); got != "BGTASK_ENDED TURN_STARTED ASSISTANT RESULT" {
 		t.Fatalf("turn after the task: %s", got)
 	}
+	for _, e := range []*pb.SessionEvent{first[4], second[0]} {
+		_, err := time.Parse(time.RFC3339Nano, eventString(t, e, "written_at"))
+		must(t, err)
+	}
+	var ended struct {
+		Duration *int64 `json:"duration_ms"`
+	}
+	must(t, json.Unmarshal([]byte(second[0].GetPayloadJson()), &ended))
+	if ended.Duration == nil || *ended.Duration < 0 {
+		t.Fatalf("invalid task duration: %v", second[0])
+	}
 	taskID := eventString(t, first[4], "task_id")
 	if eventString(t, second[0], "task_id") != taskID || eventString(t, second[0], "status") != "completed" || eventString(t, second[0], "tool_use_id") != "toolu_bg" {
 		t.Fatalf("task end %v, start %v", second[0], first[4])

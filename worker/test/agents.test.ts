@@ -361,15 +361,15 @@ describe("agent installation", () => {
 
 describe("agent definitions and paths", () => {
   test("Claude Code is pinned to the SDK's CLI with a built-in tarball per platform", () => {
-    expect(CLAUDE_CODE_VERSION).toBe("2.1.330");
+    expect(CLAUDE_CODE_VERSION).toBe("2.1.348");
     expect(Object.keys(CLAUDE_CODE_ARTIFACTS).sort()).toEqual(
       ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-arm64-musl", "linux-x64", "linux-x64-musl"]);
     for (const [platform, artifact] of Object.entries(CLAUDE_CODE_ARTIFACTS)) {
       expect(artifact.package).toBe(`@anthropic-ai/claude-agent-sdk-${platform}`);
-      expect(artifact.path).toBe(`/@anthropic-ai/claude-agent-sdk-${platform}/-/claude-agent-sdk-${platform}-0.3.330.tgz`);
+      expect(artifact.path).toBe(`/@anthropic-ai/claude-agent-sdk-${platform}/-/claude-agent-sdk-${platform}-0.3.348.tgz`);
       expect(artifact.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
     }
-    expect(claudeCode("linux-x64")).toMatchObject({ name: "claude-code", binary: "claude", version: "2.1.330",
+    expect(claudeCode("linux-x64")).toMatchObject({ name: "claude-code", binary: "claude", version: "2.1.348",
       artifact: { path: CLAUDE_CODE_ARTIFACTS["linux-x64"].path, integrity: CLAUDE_CODE_ARTIFACTS["linux-x64"].integrity } });
     expect(claudeCode("win32-x64").artifact).toBeUndefined();
   });

@@ -58,7 +58,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -280,13 +281,14 @@
     "payload": {
      "decision_reason": "Scripted Bash approval required",
      "decision_reason_type": "classifier",
-     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "permission_denied",
      "tool_name": "Bash",
      "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000015"
+     "uuid": "00000000-0000-4000-8000-000000000015",
+     "written_at": "<string>"
     }
    },
    {
@@ -313,7 +315,7 @@
      "message": {
       "content": [
        {
-        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
         "is_error": true,
         "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
         "type": "tool_result"
@@ -332,10 +334,15 @@
         "decision": "reject",
         "reason_type": "classifier",
         "source": "config"
+       },
+       "refused_by": "auto_mode",
+       "remedy": {
+        "kind": "allow_rule",
+        "tool": "Bash"
        }
       }
      ],
-     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
      "type": "user",
      "uuid": "00000000-0000-4000-8000-000000000017"
     }
@@ -353,7 +360,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -693,6 +701,18 @@
      "subtype": "success",
      "terminal_reason": "completed",
      "time_to_request_ms": 0,
+     "tool_calls": {
+      "not_refused": {
+       "may_change": 0,
+       "read_only": 0,
+       "sent": 0
+      },
+      "refused": {
+       "may_change": 1,
+       "read_only": 0,
+       "sent": 0
+      }
+     },
      "total_cost_usd": 0,
      "ttft_ms": 0,
      "ttft_stream_ms": 0,
@@ -723,7 +743,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000030"
+     "uuid": "00000000-0000-4000-8000-000000000030",
+     "written_at": "<string>"
     }
    },
    {
@@ -810,7 +831,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -1032,13 +1054,14 @@
     "payload": {
      "decision_reason": "Scripted Bash approval required",
      "decision_reason_type": "classifier",
-     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "permission_denied",
      "tool_name": "Bash",
      "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000015"
+     "uuid": "00000000-0000-4000-8000-000000000015",
+     "written_at": "<string>"
     }
    },
    {
@@ -1065,7 +1088,7 @@
      "message": {
       "content": [
        {
-        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
         "is_error": true,
         "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
         "type": "tool_result"
@@ -1084,10 +1107,15 @@
         "decision": "reject",
         "reason_type": "classifier",
         "source": "config"
+       },
+       "refused_by": "auto_mode",
+       "remedy": {
+        "kind": "allow_rule",
+        "tool": "Bash"
        }
       }
      ],
-     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
      "type": "user",
      "uuid": "00000000-0000-4000-8000-000000000017"
     }
@@ -1105,7 +1133,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -1445,6 +1474,18 @@
      "subtype": "success",
      "terminal_reason": "completed",
      "time_to_request_ms": 0,
+     "tool_calls": {
+      "not_refused": {
+       "may_change": 0,
+       "read_only": 0,
+       "sent": 0
+      },
+      "refused": {
+       "may_change": 1,
+       "read_only": 0,
+       "sent": 0
+      }
+     },
      "total_cost_usd": 0,
      "ttft_ms": 0,
      "ttft_stream_ms": 0,
@@ -1475,7 +1516,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000030"
+     "uuid": "00000000-0000-4000-8000-000000000030",
+     "written_at": "<string>"
     }
    },
    {
@@ -1543,7 +1585,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000031"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000032"
+     "uuid": "00000000-0000-4000-8000-000000000032",
+     "written_at": "<string>"
     }
    },
    {
@@ -1824,7 +1867,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000031"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000044"
+     "uuid": "00000000-0000-4000-8000-000000000044",
+     "written_at": "<string>"
     }
    },
    {
@@ -2198,7 +2242,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000031"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000056"
+     "uuid": "00000000-0000-4000-8000-000000000056",
+     "written_at": "<string>"
     }
    },
    {
@@ -2275,7 +2320,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -2587,7 +2633,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000017",
+     "written_at": "<string>"
     }
    },
    {
@@ -2961,6 +3008,18 @@
      "subtype": "success",
      "terminal_reason": "completed",
      "time_to_request_ms": 0,
+     "tool_calls": {
+      "not_refused": {
+       "may_change": 0,
+       "read_only": 0,
+       "sent": 0
+      },
+      "refused": {
+       "may_change": 0,
+       "read_only": 1,
+       "sent": 0
+      }
+     },
      "total_cost_usd": 0,
      "ttft_ms": 0,
      "ttft_stream_ms": 0,
@@ -2991,7 +3050,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000029"
+     "uuid": "00000000-0000-4000-8000-000000000029",
+     "written_at": "<string>"
     }
    },
    {
@@ -3077,7 +3137,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000030"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000031"
+     "uuid": "00000000-0000-4000-8000-000000000031",
+     "written_at": "<string>"
     }
    },
    {
@@ -3459,7 +3520,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000030"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000043"
+     "uuid": "00000000-0000-4000-8000-000000000043",
+     "written_at": "<string>"
     }
    },
    {
@@ -3536,7 +3598,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -3848,7 +3911,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000017",
+     "written_at": "<string>"
     }
    },
    {
@@ -4222,6 +4286,18 @@
      "subtype": "success",
      "terminal_reason": "completed",
      "time_to_request_ms": 0,
+     "tool_calls": {
+      "not_refused": {
+       "may_change": 0,
+       "read_only": 0,
+       "sent": 0
+      },
+      "refused": {
+       "may_change": 0,
+       "read_only": 1,
+       "sent": 0
+      }
+     },
      "total_cost_usd": 0,
      "ttft_ms": 0,
      "ttft_stream_ms": 0,
@@ -4252,7 +4328,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000029"
+     "uuid": "00000000-0000-4000-8000-000000000029",
+     "written_at": "<string>"
     }
    },
    {
@@ -4340,7 +4417,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -4599,7 +4677,8 @@
      "status": "compacting",
      "subtype": "status",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -4613,7 +4692,8 @@
      "status": null,
      "subtype": "status",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000017",
+     "written_at": "<string>"
     }
    },
    {
@@ -4633,7 +4713,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "compact_boundary",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -4685,7 +4766,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000020"
+     "uuid": "00000000-0000-4000-8000-000000000020",
+     "written_at": "<string>"
     }
    },
    {
@@ -5059,7 +5141,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000032"
+     "uuid": "00000000-0000-4000-8000-000000000032",
+     "written_at": "<string>"
     }
    },
    {
@@ -5136,7 +5219,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -5505,7 +5589,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -5663,7 +5748,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000017"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000019"
+     "uuid": "00000000-0000-4000-8000-000000000019",
+     "written_at": "<string>"
     }
    },
    {
@@ -5757,7 +5843,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000020"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000023"
+     "uuid": "00000000-0000-4000-8000-000000000023",
+     "written_at": "<string>"
     }
    },
    {
@@ -6126,7 +6213,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000020"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000035"
+     "uuid": "00000000-0000-4000-8000-000000000035",
+     "written_at": "<string>"
     }
    },
    {
@@ -6173,7 +6261,8 @@
      "status": "compacting",
      "subtype": "status",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -6187,7 +6276,8 @@
      "status": null,
      "subtype": "status",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000005"
+     "uuid": "00000000-0000-4000-8000-000000000005",
+     "written_at": "<string>"
     }
    },
    {
@@ -6234,7 +6324,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "compact_boundary",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000006"
+     "uuid": "00000000-0000-4000-8000-000000000006",
+     "written_at": "<string>"
     }
    },
    {
@@ -6371,7 +6462,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000009"
+     "uuid": "00000000-0000-4000-8000-000000000009",
+     "written_at": "<string>"
     }
    },
    {
@@ -6519,7 +6611,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -6667,7 +6760,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -6744,7 +6838,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -6916,7 +7011,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -7098,7 +7194,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000009"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000012"
+     "uuid": "00000000-0000-4000-8000-000000000012",
+     "written_at": "<string>"
     }
    },
    {
@@ -7467,7 +7564,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000009"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000024"
+     "uuid": "00000000-0000-4000-8000-000000000024",
+     "written_at": "<string>"
     }
    },
    {
@@ -7544,7 +7642,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -7766,13 +7865,14 @@
     "payload": {
      "decision_reason": "Scripted Bash approval required",
      "decision_reason_type": "classifier",
-     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "permission_denied",
      "tool_name": "Bash",
      "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000015"
+     "uuid": "00000000-0000-4000-8000-000000000015",
+     "written_at": "<string>"
     }
    },
    {
@@ -7799,7 +7899,7 @@
      "message": {
       "content": [
        {
-        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
         "is_error": true,
         "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
         "type": "tool_result"
@@ -7818,10 +7918,15 @@
         "decision": "reject",
         "reason_type": "classifier",
         "source": "config"
+       },
+       "refused_by": "auto_mode",
+       "remedy": {
+        "kind": "allow_rule",
+        "tool": "Bash"
        }
       }
      ],
-     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
      "type": "user",
      "uuid": "00000000-0000-4000-8000-000000000017"
     }
@@ -7839,7 +7944,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -8179,6 +8285,18 @@
      "subtype": "success",
      "terminal_reason": "completed",
      "time_to_request_ms": 0,
+     "tool_calls": {
+      "not_refused": {
+       "may_change": 0,
+       "read_only": 0,
+       "sent": 0
+      },
+      "refused": {
+       "may_change": 1,
+       "read_only": 0,
+       "sent": 0
+      }
+     },
      "total_cost_usd": 0,
      "ttft_ms": 0,
      "ttft_stream_ms": 0,
@@ -8209,7 +8327,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000030"
+     "uuid": "00000000-0000-4000-8000-000000000030",
+     "written_at": "<string>"
     }
    },
    {
@@ -8369,7 +8488,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -8446,7 +8566,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -8569,30 +8690,6 @@
     }
    },
    {
-    "seq": 5,
-    "kind": "KIND_USER",
-    "ephemeral": false,
-    "truncated": false,
-    "payload": {
-     "circus_note": "user_interrupt",
-     "isSynthetic": true,
-     "message": {
-      "content": [
-       {
-        "text": "[Request interrupted by user]",
-        "type": "text"
-       }
-      ],
-      "role": "user"
-     },
-     "parent_tool_use_id": null,
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "timestamp": "<string>",
-     "type": "user",
-     "uuid": "00000000-0000-4000-8000-000000000010"
-    }
-   },
-   {
     "seq": 0,
     "kind": "KIND_ASSISTANT",
     "ephemeral": true,
@@ -8606,7 +8703,7 @@
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
      "type": "stream_event",
-     "uuid": "00000000-0000-4000-8000-000000000011"
+     "uuid": "00000000-0000-4000-8000-000000000010"
     }
    },
    {
@@ -8644,7 +8741,7 @@
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
      "type": "stream_event",
-     "uuid": "00000000-0000-4000-8000-000000000012"
+     "uuid": "00000000-0000-4000-8000-000000000011"
     }
    },
    {
@@ -8664,6 +8761,30 @@
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
      "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000012"
+    }
+   },
+   {
+    "seq": 5,
+    "kind": "KIND_USER",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "circus_note": "user_interrupt",
+     "isSynthetic": true,
+     "message": {
+      "content": [
+       {
+        "text": "[Request interrupted by user]",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "timestamp": "<string>",
+     "type": "user",
      "uuid": "00000000-0000-4000-8000-000000000013"
     }
    },
@@ -8781,7 +8902,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000014"
+     "uuid": "00000000-0000-4000-8000-000000000014",
+     "written_at": "<string>"
     }
    },
    {
@@ -8868,7 +8990,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -9104,6 +9227,7 @@
      "timestamp": "<string>",
      "tool_result_meta": [
       {
+       "call_ended": "stopped_during_run",
        "id": "toolu_00000000-0000-4000-8000-000000000007",
        "non_execution_kind": "user-rejected"
       }
@@ -9251,7 +9375,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000017",
+     "written_at": "<string>"
     }
    },
    {
@@ -9338,7 +9463,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -9707,7 +9833,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -9775,7 +9902,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000017"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000019"
+     "uuid": "00000000-0000-4000-8000-000000000019",
+     "written_at": "<string>"
     }
    },
    {
@@ -10173,7 +10301,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000017"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000031"
+     "uuid": "00000000-0000-4000-8000-000000000031",
+     "written_at": "<string>"
     }
    },
    {
@@ -10250,7 +10379,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -10579,7 +10709,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000015"
+     "uuid": "00000000-0000-4000-8000-000000000015",
+     "written_at": "<string>"
     }
    },
    {
@@ -10645,7 +10776,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000009"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -11027,7 +11159,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000009"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000028"
+     "uuid": "00000000-0000-4000-8000-000000000028",
+     "written_at": "<string>"
     }
    },
    {
@@ -11104,7 +11237,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -11534,7 +11668,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000023"
+     "uuid": "00000000-0000-4000-8000-000000000023",
+     "written_at": "<string>"
     }
    },
    {
@@ -11895,7 +12030,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000035"
+     "uuid": "00000000-0000-4000-8000-000000000035",
+     "written_at": "<string>"
     }
    },
    {
@@ -11980,7 +12116,8 @@
      },
      "session_id": "00000000-0000-4000-8000-000000000003",
      "type": "rate_limit_event",
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -12102,7 +12239,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000007"
+     "uuid": "00000000-0000-4000-8000-000000000007",
+     "written_at": "<string>"
     }
    },
    {
@@ -12189,7 +12327,8 @@
      },
      "session_id": "00000000-0000-4000-8000-000000000003",
      "type": "rate_limit_event",
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -12205,7 +12344,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000005"
+     "uuid": "00000000-0000-4000-8000-000000000005",
+     "written_at": "<string>"
     }
    },
    {
@@ -12574,7 +12714,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000017",
+     "written_at": "<string>"
     }
    },
    {
@@ -12651,7 +12792,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -12911,7 +13053,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "informational",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -12951,7 +13094,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -13312,7 +13456,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000030"
+     "uuid": "00000000-0000-4000-8000-000000000030",
+     "written_at": "<string>"
     }
    },
    {
@@ -13389,7 +13534,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -13649,7 +13795,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "informational",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -13689,7 +13836,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -13951,7 +14099,8 @@
      "subtype": "model_refusal_fallback",
      "trigger": "refusal",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000031"
+     "uuid": "00000000-0000-4000-8000-000000000031",
+     "written_at": "<string>"
     }
    },
    {
@@ -13967,7 +14116,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000032"
+     "uuid": "00000000-0000-4000-8000-000000000032",
+     "written_at": "<string>"
     }
    },
    {
@@ -14361,7 +14511,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000044"
+     "uuid": "00000000-0000-4000-8000-000000000044",
+     "written_at": "<string>"
     }
    },
    {
@@ -14429,7 +14580,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000045"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000047"
+     "uuid": "00000000-0000-4000-8000-000000000047",
+     "written_at": "<string>"
     }
    },
    {
@@ -14827,7 +14979,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000045"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000059"
+     "uuid": "00000000-0000-4000-8000-000000000059",
+     "written_at": "<string>"
     }
    },
    {
@@ -14904,7 +15057,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -15164,7 +15318,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "informational",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -15204,7 +15359,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018"
+     "uuid": "00000000-0000-4000-8000-000000000018",
+     "written_at": "<string>"
     }
    },
    {
@@ -15459,7 +15615,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "model_refusal_no_fallback",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000031"
+     "uuid": "00000000-0000-4000-8000-000000000031",
+     "written_at": "<string>"
     }
    },
    {
@@ -15618,7 +15775,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000034"
+     "uuid": "00000000-0000-4000-8000-000000000034",
+     "written_at": "<string>"
     }
    },
    {
@@ -15696,7 +15854,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "api_retry",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -15713,7 +15872,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "api_retry",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000005"
+     "uuid": "00000000-0000-4000-8000-000000000005",
+     "written_at": "<string>"
     }
    },
    {
@@ -15730,7 +15890,8 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "subtype": "api_retry",
      "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000006"
+     "uuid": "00000000-0000-4000-8000-000000000006",
+     "written_at": "<string>"
     }
    },
    {
@@ -15746,7 +15907,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000007"
+     "uuid": "00000000-0000-4000-8000-000000000007",
+     "written_at": "<string>"
     }
    },
    {
@@ -16115,7 +16277,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000019"
+     "uuid": "00000000-0000-4000-8000-000000000019",
+     "written_at": "<string>"
     }
    },
    {
@@ -16192,7 +16355,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -16561,7 +16725,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -16638,7 +16803,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -17127,7 +17293,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000021"
+     "uuid": "00000000-0000-4000-8000-000000000021",
+     "written_at": "<string>"
     }
    },
    {
@@ -17204,7 +17371,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -17472,7 +17640,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000016"
+     "uuid": "00000000-0000-4000-8000-000000000016",
+     "written_at": "<string>"
     }
    },
    {
@@ -17833,7 +18002,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000028"
+     "uuid": "00000000-0000-4000-8000-000000000028",
+     "written_at": "<string>"
     }
    },
    {
@@ -17910,7 +18080,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000004"
+     "uuid": "00000000-0000-4000-8000-000000000004",
+     "written_at": "<string>"
     }
    },
    {
@@ -18144,7 +18315,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000015"
+     "uuid": "00000000-0000-4000-8000-000000000015",
+     "written_at": "<string>"
     }
    },
    {
@@ -18505,7 +18677,8 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000027"
+     "uuid": "00000000-0000-4000-8000-000000000027",
+     "written_at": "<string>"
     }
    },
    {

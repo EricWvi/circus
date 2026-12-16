@@ -349,3 +349,20 @@ func await(t *testing.T, ready func() bool) {
 	t.Helper()
 	wait.For(t, ready)
 }
+
+func TestNativeTimeoutLabels(t *testing.T) {
+	for ms, want := range map[int]string{50: "50ms", 999: "999ms", 1000: "1s", 1500: "1s", 1975: "1s", 1800001: "30m", 3700000: "1h 1m 40s"} {
+		if got := timeoutText(time.Duration(ms) * time.Millisecond); got != want {
+			t.Errorf("%d ms: got %s, want %s", ms, got, want)
+		}
+	}
+}
+
+func TestNativeBackgroundDefault(t *testing.T) {
+	for ms, want := range map[string]time.Duration{"3500": 30 * time.Minute, "3600000": time.Hour, "9000000": 2 * time.Hour} {
+		t.Setenv("BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", ms)
+		if got := NewBash(nil, Options{}).defaultBackground; got != want {
+			t.Errorf("%s ms: got %v, want %v", ms, got, want)
+		}
+	}
+}

@@ -1089,6 +1089,7 @@ export class SessionRunner {
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
       sessionStore: conversation,
       sessionStoreFlush: "eager",
+      settingsDelivery: "initialize",
       hooks: {
         SessionStart: [{ matcher: "compact|clear", hooks: contextHooks("SessionStart", refresh) }],
         SubagentStart: [{ hooks: contextHooks("SubagentStart", subagentContext) }],
@@ -2778,7 +2779,7 @@ export class SessionRunner {
    * (task_notification "stopped") and then starts a turn by itself to tell
    * the model; the note pushed just before stopTask joins that turn, so the
    * model learns there that the user asked to stop the task (measured with
-   * Claude Code 2.1.330: a message pushed just before or after stopTask is
+   * Claude Code in the original probe: a message pushed just before or after stopTask is
    * read in the same turn). During a turn, both reach the running turn or
    * the next. A failed stopTask is logged; the note stands, and a later
    * request may retry the stop.

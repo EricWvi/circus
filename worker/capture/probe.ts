@@ -26,8 +26,9 @@ import { collectProjectInstructions } from "../src/prompts/project-instructions.
 import { SessionRunner } from "../src/runner/runner.js";
 import { FakeLink, reply } from "../test/runner/fake-link.js";
 import { captureLogger, waitFor } from "../test/runner/harness.js";
-import { agentsDirectory } from "../src/agents/install.js";
+import { agentsDirectory, platformKey } from "../src/agents/install.js";
 import { claudeCode, codex, type AgentDefinition } from "../src/agents/manager.js";
+import { CLAUDE_CODE_ARTIFACTS } from "../src/agents/claude-code.generated.js";
 import { CODEX_ARTIFACTS } from "../src/agents/codex.generated.js";
 import { Keepalives } from "../src/runner/keepalive.js";
 import { remotePresetTools } from "../src/runner/remote-launch.js";
@@ -36,8 +37,10 @@ import { contextReply, withDeviceContext } from "../test/runner/remote-fixtures.
 function executable(agent: AgentDefinition) {
   const path = join(agentsDirectory(), agent.name, agent.version, agent.binary);
   if (existsSync(path)) return path;
-  if (agent.kind === AgentKind.CODEX) {
-    const artifact = CODEX_ARTIFACTS[`${process.platform}-${process.arch}`];
+  const platform = platformKey();
+  if (platform) {
+    const artifact = agent.kind === AgentKind.CLAUDE_CODE
+      ? CLAUDE_CODE_ARTIFACTS[platform] : CODEX_ARTIFACTS[platform.replace(/-musl$/, "")];
     if (artifact) {
       const binary = resolve("../node_modules", artifact.package, agent.binary);
       if (existsSync(binary)) return binary;

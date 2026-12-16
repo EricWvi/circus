@@ -208,7 +208,9 @@ test.for(["direct", "guarded", "mismatched registry", "SDK-signaled", "runtime s
   if (mode === "different process start" && process.platform !== "linux") context.skip();
   const guard = guarded ? await findExecGuard() : undefined;
   if (guarded && !guard) context.skip();
-  const runtime = mkdtempSync(join(testRoot, "xdg-"));
+  // Keep the fixture under the CLI's 103-byte socket path limit even
+  // when validating an upgrade in a nested checkout.
+  const runtime = mkdtempSync(join(testRoot, "x"));
   roots.push(runtime);
   const peerFiles = mode === "mismatched registry" ? "mismatch" : mode === "invalid socket parent" ? "untrusted" : "match";
   const h = setup([{ peerFiles }], {},
@@ -237,10 +239,12 @@ test.for(["direct", "guarded", "mismatched registry", "SDK-signaled", "runtime s
     if (mode === "oversized registry") writeFileSync(registryPath, JSON.stringify({ ...entry, padding: "x".repeat(64 << 10) }));
     if (mode === "recorded socket") {
       // A valid registry path takes precedence over the launch environment.
-      const recorded = mkdtempSync(join(testRoot, "recorded-"));
+      const recorded = mkdtempSync(join(testRoot, "r"));
       roots.push(recorded);
       const path = join(recorded, "cc-socks", `${pid}.sock`);
-      renameSync(dirname(socket), dirname(path));
+      expect(socket).toBe(join(runtime, "cc-socks", `${pid}.sock`));
+      mkdirSync(dirname(path));
+      renameSync(socket, path);
       socket = path;
       writeFileSync(registryPath, JSON.stringify({ ...entry, messagingSocketPath: path }));
     }
@@ -895,7 +899,7 @@ test("the SDK resume directory links worker configuration before the keepalive f
   const names = assets.map((asset) => asset.split("/")[0]);
   const h = setup([{}], {}, (dir, options, resume) => {
     for (const name of names) {
-      const path = join(resume.dir, name);
+      const path = join(resume.config!, name);
       if (existsSync(path)) linked[name] = readlinkSync(path);
     }
     return spawnKeepalive(dir, options, resume);
