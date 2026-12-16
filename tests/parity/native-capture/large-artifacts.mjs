@@ -21,6 +21,15 @@ export async function generateFile(path, data) {
   if (data.line_bytes !== undefined && (!Number.isSafeInteger(data.line_bytes) || data.line_bytes < 2 || data.line_bytes > 1024 * 1024)) throw Error('Invalid generated line length');
   const file = await open(path, 'w');
   try {
+    if (data.fragments) {
+      // Interleave literal JSON fragments with a repeated large field.
+      const fill = Buffer.alloc(data.size, data.byte);
+      for (const [i, fragment] of data.fragments.entries()) {
+        if (i) await file.write(fill);
+        await file.write(fragment);
+      }
+      return;
+    }
     if (data.prefix) await file.write(data.prefix);
     const chunkSize = data.line_bytes ? Math.floor(1024 * 1024 / data.line_bytes) * data.line_bytes : 1024 * 1024;
     const chunk = Buffer.alloc(Math.min(data.size, chunkSize), data.byte);

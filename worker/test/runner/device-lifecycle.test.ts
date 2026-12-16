@@ -147,7 +147,7 @@ test.each(["interrupt", "NOW"] as const)("%s cancels foreground device work and 
         } } }, requestId);
         expect(await tool).toMatchObject({ isError: false, content: [{ type: "text", text: "Finished in the background" }] });
       } else {
-        expect(await tool).toMatchObject({ isError: true, content: [{ type: "text", text: "Call cancelled." }] });
+        expect(await tool).toMatchObject({ isError: true, content: [{ type: "text", text: "The worker stopped waiting for the device. The tool may have run. Check the file or process state before retrying a change." }] });
       }
     }
   } finally {
@@ -224,7 +224,11 @@ test.each([Code.SESSION_FENCED, Code.SESSION_READ_ONLY, Code.SESSION_DELETING])(
     deviceCall: async ({ call }) => create(CallUpdateSchema, { callId: call!.callId, update: { case: "rejected", value: { code } } }),
   });
   try {
-    expect(await invoke()).toMatchObject({ isError: true, content: [{ text: `Call rejected: CODE_${Code[code]}` }] });
+    expect(await invoke()).toMatchObject({ isError: true, content: [{ text: {
+      [Code.SESSION_FENCED]: "The session lease was lost. The tool did not run. Wait for the session to resume.",
+      [Code.SESSION_READ_ONLY]: "The session is read-only. The tool did not run. Retry in a writable session.",
+      [Code.SESSION_DELETING]: "The session is being deleted. The tool did not run. Use another session.",
+    }[code as Code.SESSION_FENCED | Code.SESSION_READ_ONLY | Code.SESSION_DELETING] }] });
     expect(await h.done).toBe(code === Code.SESSION_FENCED ? "lost" : "released");
     expect(h.link.released).toEqual(code === Code.SESSION_FENCED ? [] : [ReleaseLease_Reason.RELEASED]);
     expect(h.link.ops("patchState")).toEqual([]);

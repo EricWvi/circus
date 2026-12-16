@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-numeric-single-too",
+  "description": "validation numeric single too",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": "9007199254740992"
+      },
+      "result": {
+        "is_error": true,
+        "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"too_big\",\n    \"maximum\": 9007199254740991,\n    \"note\": \"Integers must be within the safe integer range.\",\n    \"origin\": \"int\",\n    \"inclusive\": true,\n    \"path\": [\n      \"offset\"\n    ],\n    \"message\": \"Too big: expected int to be <=9007199254740991\"\n  }\n]</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

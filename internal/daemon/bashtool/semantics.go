@@ -191,6 +191,14 @@ func skipDoubleQuoted(s string, start int) int {
 // bodies and the ) that ends a case pattern. Within arithmetic (( )) a << is
 // a shift.
 func skipParens(s string, open int) int {
+	end, _ := checkedParens(s, open)
+	return end
+}
+
+// A substitution with competing here-documents or a split arithmetic
+// terminator cannot be checked reliably by the native removal guard.
+func checkedParens(s string, open int) (int, bool) {
+	safe := true
 	arithmetic := open+1 < len(s) && s[open+1] == '('
 	const (
 		caseWord    = iota // after "case", before "in"
@@ -198,10 +206,6 @@ func skipParens(s string, open int) int {
 		caseCommand        // in a pattern's commands
 	)
 	var cases []int
-	type heredoc struct {
-		word string
-		dash bool
-	}
 	var pending []heredoc
 	wordStart := func(i int) bool {
 		return i == 0 || strings.ContainsRune(" \t\n;|&()", rune(s[i-1]))
@@ -238,23 +242,18 @@ func skipParens(s string, open int) int {
 			case ')':
 				depth--
 				if depth == 0 {
-					return i + 1
+					return i + 1, s[i-1] == ')'
 				}
 			}
 		case strings.HasPrefix(s[i:], "<<<"):
 			i += 2
 		case c == '<' && i+1 < len(s) && s[i+1] == '<':
-			j := i + 2
-			dash := j < len(s) && s[j] == '-'
-			if dash {
-				j++
-			}
-			for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
-				j++
-			}
-			word, end := heredocWord(s, j)
-			if word != "" {
-				pending = append(pending, heredoc{word, dash})
+			doc, end := readHeredoc(s, i)
+			if doc.word != "" {
+				if len(pending) > 0 {
+					safe = false
+				}
+				pending = append(pending, doc)
 			}
 			i = end - 1
 		case c == '\n' && len(pending) > 0:
@@ -285,11 +284,29 @@ func skipParens(s string, open int) int {
 		case c == ')':
 			depth--
 			if depth == 0 {
-				return i + 1
+				return i + 1, safe
 			}
 		}
 	}
-	return len(s)
+	return len(s), false
+}
+
+type heredoc struct {
+	word string
+	dash bool
+}
+
+func readHeredoc(s string, i int) (heredoc, int) {
+	j := i + 2
+	dash := j < len(s) && s[j] == '-'
+	if dash {
+		j++
+	}
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+		j++
+	}
+	word, end := heredocWord(s, j)
+	return heredoc{word, dash}, end
 }
 
 // heredocWord reads the delimiter word at start, removing its quotes, and

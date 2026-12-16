@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-numeric-existing-huge",
+  "description": "validation numeric existing huge",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a": "ok"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a",
+        "offset": 9007199254740991
+      },
+      "result": {
+        "is_error": false,
+        "content": "<system-reminder>Warning: the file exists but is shorter than the provided offset (9007199254740991). The file has 1 lines.</system-reminder>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a": "ok"
+  }
+}

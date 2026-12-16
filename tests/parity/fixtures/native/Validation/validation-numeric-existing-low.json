@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-numeric-existing-low",
+  "description": "validation numeric existing low",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a": "ok"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a",
+        "offset": -1
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\tok\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a": "ok"
+  }
+}

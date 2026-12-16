@@ -69,3 +69,34 @@ func TestEditCreationAndEmptyReadMetadata(t *testing.T) {
 		t.Fatalf("empty read metadata: %v", r)
 	}
 }
+
+func TestEditLiteralEscapeBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, old, replacement, want string
+	}{
+		{"literal quote escape", `{"a":"x\u0022y"}`, `x\u0022y`, `z\u0022y`, `{"a":"z\u0022y"}`},
+		{"literal HTML", `{"html":"\u003cb\u003e"}`, `"\u003cb\u003e"`, `"\u003ci\u003e"`, `{"html":"\u003ci\u003e"}`},
+		{"escaped replacement", `{"s":"\u003c"}`, `\u003c`, `\u0022`, `{"s":"\u0022"}`},
+		{"escaped location", `{"a":"\u003c","b":"<"}`, `\u003c`, "X", `{"a":"X","b":"<"}`},
+		{"escaped space", "abc", "abc", `x\u0020`, `x\u0020`},
+		{"literal space", "abc", "abc", "x ", "x"},
+		{"non-ASCII replacement", "abc", "abc", `\u2713`, `\u2713`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := tempDir(t)
+			path := filepath.Join(cwd, "file.json")
+			putFile(t, path, []byte(tc.before))
+			w := newWorker(t, cwd)
+			w.call(t, "Read", fixtureInput{Path: path})
+			r := w.call(t, "Edit", fixtureInput{Path: path, Old: tc.old, New: tc.replacement})
+			if r.Output.IsError || r.GetEdit().GetSha256() != digest(tc.want) {
+				t.Fatalf("unexpected Edit result: %v", r)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			compareText(t, "written bytes", tc.want, string(data))
+		})
+	}
+}

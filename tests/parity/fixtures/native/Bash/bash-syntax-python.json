@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "bash-syntax-python",
+  "description": "bash syntax python",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "python3 - <<'PY'\nprint((3+4) / 2)\nPY"
+      },
+      "result": {
+        "is_error": false,
+        "content": "3.5\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

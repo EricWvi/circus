@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-numeric-single-spaces",
+  "description": "validation numeric single spaces",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": " 2 "
+      },
+      "result": {
+        "is_error": true,
+        "content": "File does not exist. Note: your current working directory is {{CWD}}.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

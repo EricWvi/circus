@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-write-multiple",
+  "description": "validation write multiple",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": null,
+        "one": 1,
+        "two": 2
+      },
+      "result": {
+        "is_error": true,
+        "content": "<tool_use_error>InputValidationError: Write failed due to the following issues:\nThe required parameter `content` is missing\nAn unexpected parameter `one` was provided\nAn unexpected parameter `two` was provided\nThe parameter `file_path` type is expected as `string` but provided as `null`</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

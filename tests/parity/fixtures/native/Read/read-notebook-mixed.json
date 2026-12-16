@@ -1,0 +1,52 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-notebook-mixed",
+  "description": "read notebook mixed",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a.ipynb": "{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"language_info\":{\"name\":\"python\"}},\"cells\":[{\"cell_type\":\"markdown\",\"source\":[\"# Title\\n\"],\"id\":\"intro\"},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"a\\n\",\"b\\n\"]},{\"output_type\":\"execute_result\",\"data\":{\"text/plain\":[\"result\\n\",\"value\"]}},{\"output_type\":\"error\",\"ename\":\"Error\",\"evalue\":\"bad\",\"traceback\":[\"line 1\",\"\\u001b[31mline 2\\u001b[0m\"]},{\"output_type\":\"display_data\",\"data\":{\"image/png\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=\",\"text/plain\":\"chart\"}}],\"id\":\"test\"},{\"cell_type\":\"raw\",\"source\":\"end\"}]}"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.ipynb"
+      },
+      "result": {
+        "is_error": false,
+        "content": [
+          {
+            "text": "<cell id=\"intro\"><cell_type>markdown</cell_type># Title\n</cell id=\"intro\">\n<cell id=\"test\">x = 1\nx</cell id=\"test\">\n\na\nb\n\n\nresult\nvalue\n\nError: bad\nline 1\n\u001b[31mline 2\u001b[0m\n\nchart",
+            "type": "text"
+          },
+          {
+            "type": "image",
+            "source": {
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+              "media_type": "image/png",
+              "type": "base64"
+            }
+          },
+          {
+            "text": "<cell id=\"cell-2\"><cell_type>raw</cell_type>end</cell id=\"cell-2\">\n",
+            "type": "text"
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.ipynb": "{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"language_info\":{\"name\":\"python\"}},\"cells\":[{\"cell_type\":\"markdown\",\"source\":[\"# Title\\n\"],\"id\":\"intro\"},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"a\\n\",\"b\\n\"]},{\"output_type\":\"execute_result\",\"data\":{\"text/plain\":[\"result\\n\",\"value\"]}},{\"output_type\":\"error\",\"ename\":\"Error\",\"evalue\":\"bad\",\"traceback\":[\"line 1\",\"\\u001b[31mline 2\\u001b[0m\"]},{\"output_type\":\"display_data\",\"data\":{\"image/png\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=\",\"text/plain\":\"chart\"}}],\"id\":\"test\"},{\"cell_type\":\"raw\",\"source\":\"end\"}]}"
+  }
+}

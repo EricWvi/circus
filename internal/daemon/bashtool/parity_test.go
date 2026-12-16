@@ -599,7 +599,7 @@ func TestNativeParity(t *testing.T) {
 						}
 					}
 				}
-				if external {
+				if external || strings.HasPrefix(f.Case, "bash-guard-") || strings.HasPrefix(f.Case, "bash-syntax-") {
 					verifyExternalFiles(t, w, f.FilesAfter)
 				}
 			})

@@ -232,11 +232,23 @@ worker 恢复会话时，远程设备上的工具调用可能还没返回。work
 </task-notification>
 ```
 
-设备输出还能读取、且尚未送达时，结果里就是这份输出。否则是下面几段文字之一。只有知道退出码时才带退出码。
+设备输出还能读取、且尚未送达时，结果里就是这份输出。否则是下面几段文字之一。
 
 ```
 The device returned a tool error.
-Outcome: {outcome} (exit code {code}).
-Result unavailable.
-Result unavailable. Outcome: {outcome} (exit code {code}).
+Outcome: result.
+The command moved to the background as job {id}. The job notification carries the final status.
+The command exited with code {code}.
+The device call result is unavailable. The tool may have run. Check the file or process state before retrying a change.
 ```
+
+前四段用于已经返回结果、但恢复时取不到结果内容的调用。已知的结论会保留下来：
+
+- 错误结果说明设备返回了工具错误。
+- 转入后台的 Bash 调用给出任务 ID。有任务 ID 就表示命令已转入后台，即使初始退出码为零也是如此；最终状态由任务通知给出。
+- 知道退出码时报告退出码。
+- 其他情况只写 `Outcome: result.`。命令转入后台时报告的退出码也是零，所以退出码为零的 Bash 调用在任务记录和 Bash 详情都拿不到时，就用这段文字。
+
+如果查询时原结果已经找不到，worker 还会按调用 ID 查找已保存的后台任务，转入后台的调用仍能拿到任务那一行。
+
+最后一段用于结果已丢失的调用。其他故障沿用实时调用的[设备工具提示](remote-mode.zh.md#设备工具结果)。

@@ -1,0 +1,56 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-notebook-stream-html",
+  "description": "read notebook stream html",
+  "setup": {
+    "dirs": [],
+    "files": {},
+    "generate": {
+      "path": "a.ipynb",
+      "size": 5242880,
+      "byte": "x",
+      "fragments": [
+        "{\"cells\":[{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"display_data\",\"data\":{\"text/html\":\"",
+        "\",\"text/plain\":\"<Figure>\"}}]},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"display_data\",\"data\":{\"text/html\":\"",
+        "\",\"text/plain\":\"<Figure>\"}}]},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"display_data\",\"data\":{\"text/html\":\"",
+        "\",\"text/plain\":\"<Figure>\"}}]},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"display_data\",\"data\":{\"text/html\":\"",
+        "\",\"text/plain\":\"<Figure>\"}}]}]}"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.ipynb"
+      },
+      "result": {
+        "is_error": false,
+        "content": [
+          {
+            "text": "<cell id=\"cell-0\">x = 1\nx</cell id=\"cell-0\">\n\n<Figure>\n<cell id=\"cell-1\">x = 1\nx</cell id=\"cell-1\">\n\n<Figure>\n<cell id=\"cell-2\">x = 1\nx</cell id=\"cell-2\">\n\n<Figure>\n<cell id=\"cell-3\">x = 1\nx</cell id=\"cell-3\">\n\n<Figure>\n",
+            "type": "text"
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.ipynb": {
+      "format": "sha256-bytes",
+      "length_bytes": 20972215,
+      "sha256": "fecf1babcb5590be3d4be061af65d413e2d4c7cfe2b79182c14c421b8f4abd64",
+      "head_base64": "eyJjZWxscyI6W3siY2VsbF90eXBlIjoiY29kZSIsInNvdXJjZSI6WyJ4ID0gMVxuIiwieCJdLCJleGVjdXRpb25fY291bnQiOjEsIm1ldGFkYXRhIjp7fSwib3V0cHV0cyI6W3sib3V0cHV0X3R5cGUiOiJkaXNwbGF5X2RhdGEiLCJkYXRhIjp7InRleHQvaHRtbCI6Inh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+      "tail_base64": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eCIsInRleHQvcGxhaW4iOiI8RmlndXJlPiJ9fV19XX0="
+    }
+  }
+}

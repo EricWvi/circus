@@ -1238,7 +1238,7 @@ func TestCaptureShutdownKeepsSnapshotThroughChildTrap(t *testing.T) {
 	h.resources()
 }
 
-func TestCaptureForegroundHandoffReleasesSnapshotBeforeChildExit(t *testing.T) {
+func TestCaptureForegroundHandoffRetainsGuardUntilChildExit(t *testing.T) {
 	t.Parallel()
 	h := newCaptureHarness(t, 0, 0)
 	a := h.start("A", "foreground", true, 0, "", 0)
@@ -1265,14 +1265,17 @@ func TestCaptureForegroundHandoffReleasesSnapshotBeforeChildExit(t *testing.T) {
 	}
 	gate(t, filepath.Join(b.dir, "exit"))
 	h.returned(b)
-	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
-		t.Fatal("obsolete snapshot remains leased by a foreground child", err)
+	if _, err := os.Stat(filepath.Join(oldDir, "rm")); err != nil {
+		t.Fatal("live child lost its guard", err)
 	}
 	if !groupAlive(a.c.pgid()) {
 		t.Fatal("child did not remain alive across snapshot refresh")
 	}
 	gate(t, filepath.Join(a.dir, "child-exit"))
 	h.released(a, captureEmpty, false)
+	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
+		t.Fatal("obsolete snapshot remains leased after child exit", err)
+	}
 	h.released(b, captureExited, false)
 	h.resources()
 }

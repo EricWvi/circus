@@ -275,6 +275,8 @@ func (c *capture) release(owner captureOwner, disposition outputDisposition) err
 		}
 	}
 	c.bash.outputs.releaseOutput(c.out.Name())
+	// Descendants still resolve rm through this snapshot until group release.
+	c.lease.release()
 	c.releaseShell()
 	close(c.released)
 	return err
@@ -299,7 +301,6 @@ func (c *capture) abandonForeground() {
 func (c *capture) releaseShell() {
 	c.shellRelease.Do(func() {
 		_ = os.Remove(c.cwdPath)
-		c.lease.release()
 	})
 }
 func (c *capture) track(disposition outputDisposition) error {

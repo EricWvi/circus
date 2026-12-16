@@ -7,6 +7,7 @@ import {
   CallOutcome, CallUpdateSchema, CallUpdate_Rejected_Code as Code, PatchSessionState_BackgroundTaskSchema, SessionReply_Rejected_Code,
   type CallUpdate, type SessionState_Call, type SessionState_Job,
 } from "@circus/proto/circus/v1/worker_link_pb";
+import { deviceErrors } from "../prompts/device-errors.js";
 import type { Logger } from "../log.js";
 import { clipUtf8 } from "./approvals.js";
 import { TASK_OUTPUT_BYTES, TaskOutputPoller, tailUtf8, type TaskOutput } from "./bgtasks.js";
@@ -53,8 +54,11 @@ interface RecoveredCall extends Task {
 export class RemoteTasks {
   #jobs = new Map<string, Job>();
   #seenJobs = new Set<string>();
+  // Rebuild from persisted session jobs, including already handed notices.
+  // A call result may expire before the worker recovers it.
+  #jobByCall = new Map<string, string>();
   #calls = new Map<string, RecoveredCall>();
-  #finishedCalls = new Map<string, ReturnType<typeof stopReply>>();
+  #finishedCalls = new Map<string, { main: ReturnType<typeof stopReply>; agent: ReturnType<typeof stopReply> }>();
   #poller: TaskOutputPoller;
   #closed = new AbortController();
 
@@ -133,7 +137,14 @@ export class RemoteTasks {
     }
   }
 
+  #rememberJob(callId: string, id: string): void {
+    if (!callId || !id) return;
+    this.#jobByCall.set(callId, id);
+    if (this.#jobByCall.size > 1024) this.#jobByCall.delete(this.#jobByCall.keys().next().value!);
+  }
+
   async startJob(bash: BashResult, toolUseId: string, callId: string, description: string): Promise<void> {
+    this.#rememberJob(callId, bash.jobId);
     await this.#job(bash.jobId, toolUseId, callId, description, bash.outputPath)?.ready;
   }
 
@@ -161,7 +172,9 @@ export class RemoteTasks {
   async observeJobs(jobs: readonly SessionState_Job[]): Promise<void> {
     for (const snapshot of jobs) {
       const id = snapshot.key?.jobId;
-      if (!id || snapshot.device !== this.device.device || snapshot.handed) continue;
+      if (!id || snapshot.device !== this.device.device) continue;
+      this.#rememberJob(snapshot.callId, id);
+      if (snapshot.handed) continue;
       const job = this.#job(id, snapshot.toolUseId, snapshot.callId, snapshot.description, snapshot.outputPath);
       if (!job) continue;
       job.snapshot = snapshot;
@@ -259,7 +272,7 @@ export class RemoteTasks {
 
   #finishCall(task: RecoveredCall, update: CallUpdate): RemoteNote {
     this.#calls.delete(task.id);
-    this.#finishedCalls.set(task.id, stopReply(task.id, update));
+    this.#finishedCalls.set(task.id, { main: stopReply(task.id, update, false), agent: stopReply(task.id, update, true) });
     if (this.#finishedCalls.size > 1024) this.#finishedCalls.delete(this.#finishedCalls.keys().next().value!);
     this.publisher.add(Kind.BGTASK_ENDED, {
       ...this.#event(task, "task_notification"), status: callStatus(update), output_file: "",
@@ -279,16 +292,24 @@ export class RemoteTasks {
 
   #callNotice(call: SessionState_Call, update: CallUpdate | undefined, late: boolean, unavailable = false): RemoteNote {
     const retained = update?.update.case === "result" ? update.update.value.output : undefined;
-    const known = `Outcome: ${CallOutcome[call.outcome].toLowerCase()}${call.exitCode === undefined ? "" : ` (exit code ${call.exitCode})`}.`;
+    const detail = update?.update.case === "result" ? update.update.value.detail : undefined;
+    const jobId = (detail?.case === "bash" && detail.value.jobId) || this.#jobByCall.get(call.callId);
+    // Zero is also the default exit code on a background handoff.
+    const ambiguous = call.tool.toLowerCase() === "bash" && detail?.case !== "bash" && call.exitCode === 0;
+    const known = jobId ? `The command moved to the background as job ${jobId}. The job notification carries the final status.`
+      : call.exitCode === undefined || ambiguous ? "Outcome: result." : `The command exited with code ${call.exitCode}.`;
     const missing = unavailable || !update || pendingCall(update) || update.update.case === "lost" ||
       (update.update.case === "result" && !retained) ||
       (update.update.case === "rejected" && update.update.value.code === Code.NOT_FOUND);
     const status = missing ? undefined : callStatus(update);
-    const output = update && !missing && (late || !call.returned) ? deviceOutput(update) : undefined;
+    const output = update && !missing && (late || !call.returned) ? deviceOutput(update, this.device.agent) : undefined;
     const outcome = output ? outputText(output) : retained
       ? (retained.isError ? "The device returned a tool error." : known)
-      : missing && late ? "Result unavailable."
-        : missing && !call.returned ? `Result unavailable. ${known}` : known;
+      : jobId || (call.returned && call.outcome === CallOutcome.RESULT) ? known
+      : update && !pendingCall(update) ? outputText(deviceOutput(update, this.device.agent))
+        : call.outcome === CallOutcome.OFFLINE ? deviceErrors.offline(this.device.agent)
+          : call.outcome === CallOutcome.REJECTED ? deviceErrors.rejected
+            : deviceErrors.lost;
     const images: NoteImage[] = [];
     for (const block of output?.content ?? []) {
       if (block.type !== "image") continue;
@@ -306,13 +327,13 @@ export class RemoteTasks {
   }
 
   /** A model stop of a job is submitted under the model's tool use ID by RemoteDevice. */
-  async stopFromModel(id: string, signal: AbortSignal) {
+  async stopFromModel(id: string, signal: AbortSignal, agentId = "") {
     const call = this.#calls.get(id);
     if (call) {
-      return stopReply(id, await this.link.cancelDeviceCall(this.device.sessionId, this.device.epoch, id, signal));
+      return stopReply(id, await this.link.cancelDeviceCall(this.device.sessionId, this.device.epoch, id, signal), this.device.agent || !!agentId);
     }
     const finished = this.#finishedCalls.get(id);
-    if (finished) return finished;
+    if (finished) return this.device.agent || agentId ? finished.agent : finished.main;
     const job = this.#jobs.get(id);
     if ((job?.snapshot && terminalJob(job.snapshot.state)) || (!job && this.#seenJobs.has(id))) return taskStopNotFound(id);
   }
@@ -393,7 +414,7 @@ export class RemoteTasks {
       if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.onFatal(error);
       throw error;
     }
-    const output = deviceOutput(update);
+    const output = deviceOutput(update, this.device.agent);
     const [count, encoded = ""] = outputText(output).trim().split("\n");
     if (!output.isError && count === OUTPUT_MISSING) throw new OutputMissing("The background output file is missing.");
     const total = Number(count);
@@ -414,11 +435,11 @@ function callStatus(update: CallUpdate): string {
   return deviceOutput(update).isError ? "failed" : "completed";
 }
 
-function stopReply(id: string, update: CallUpdate) {
+function stopReply(id: string, update: CallUpdate, agent: boolean) {
   checkCallFence(update);
   const offlineResult = update.update.case === "unknown" && update.update.value.reason === "DEVICE_OFFLINE";
-  const summary = clipUtf8(outputText(deviceOutput(update)), 1024) || "The device returned a result.";
-  const text = offlineResult ? `Call ${id} finished. Result unavailable while the device is offline.`
+  const summary = clipUtf8(outputText(deviceOutput(update, agent)), 1024) || "The device returned a result.";
+  const text = offlineResult ? summary
     : pendingCall(update) ? `Cancellation requested for call ${id}.`
     : interruptedCall(update) ? `Call ${id} was stopped.`
     : update.update.case === "rejected" ? `Could not cancel call ${id}. ${summary}`

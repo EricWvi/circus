@@ -545,13 +545,16 @@ test("recovers running and finished calls without replaying them, and cancels vi
   const running = { ...base, callId: "old-running", toolUseId: "toolu_running", outcome: CallOutcome.DISPATCHED };
   const finished = { ...base, callId: "old-finished", toolUseId: "toolu_finished", outcome: CallOutcome.RESULT };
   const returned = { ...base, callId: "old-returned", toolUseId: "toolu_returned", outcome: CallOutcome.RESULT, returned: true };
+  const background = { ...base, callId: "old-job", toolUseId: "toolu_bg", outcome: CallOutcome.RESULT, returned: true, exitCode: 0 };
   const missing = { ...base, callId: "old-missing", toolUseId: "toolu_missing", outcome: CallOutcome.RESULT, returned: true };
   const owed = { ...base, callId: "old-owed", toolUseId: "toolu_owed", outcome: CallOutcome.RESULT, returned: true, noticeOwed: true };
   const cancelled = { ...base, callId: "old-cancelled", toolUseId: "toolu_cancelled", outcome: CallOutcome.CANCELLED };
   let cancel = false;
   const queryDeviceCall = vi.fn(async (callId: string) => create(CallUpdateSchema, {
     callId,
-    update: callId === missing.callId ? { case: "lost", value: { reason: "RESULT_UNAVAILABLE" } }
+    update: callId === background.callId ? { case: "result", value: {
+      callId, output: {}, detail: { case: "bash", value: { jobId: "running-job" } },
+    } } : callId === missing.callId ? { case: "lost", value: { reason: "RESULT_UNAVAILABLE" } }
       : callId === returned.callId ? { case: "result", value: {
         callId, output: { isError: true, content: [{ block: { case: "text", value: "Already delivered private output" } }] },
       } } : callId === finished.callId || callId === owed.callId ? { case: "result", value: {
@@ -566,7 +569,7 @@ test("recovers running and finished calls without replaying them, and cancels vi
   const h = remote([...turn(0), ...turn(1)], {
     ...withDeviceContext({ deviceCall: submit }), queryDeviceCall, cancelDeviceCall,
   }, (lease) => {
-    lease.recovery!.calls = [running, finished, returned, missing, owed, cancelled].map((call) => create(SessionState_CallSchema, call));
+    lease.recovery!.calls = [running, finished, returned, missing, owed, background, cancelled].map((call) => create(SessionState_CallSchema, call));
   });
   input(h);
   await h.start();
@@ -574,7 +577,9 @@ test("recovers running and finished calls without replaying them, and cancels vi
   expect(h.link.ops("patchState").flatMap(({ awaitingCallIds }) => awaitingCallIds)).toEqual([running.callId]);
   const initial = JSON.stringify(h.query.pushed[0].message.content);
   expect(initial).toContain("<system-reminder>\\nbash call on box is still running");
-  expect(initial.split("[SYSTEM NOTIFICATION - NOT USER INPUT]")).toHaveLength(5);
+  expect(initial.split("[SYSTEM NOTIFICATION - NOT USER INPUT]")).toHaveLength(6);
+  expect(initial).toContain("The command moved to the background as job running-job. The job notification carries the final status.");
+  expect(initial).not.toContain("exited with code 0");
   expect(initial).toContain("old-running. A completion notice will follow.");
   expect(initial).toContain("<result>Output from the previous holder.</result>");
   expect(initial).toContain("old-returned");
@@ -589,7 +594,7 @@ test("recovers running and finished calls without replaying them, and cancels vi
   expect(h.link.events.find(({ kind }) => kind === Kind.BGTASK_STARTED)?.payload).toMatchObject({
     task_id: running.callId, tool_use_id: running.toolUseId, task_type: "local_bash",
   });
-  expect(ended(h)[0].persisted?.callIds).toEqual([running.callId, finished.callId, returned.callId, missing.callId, owed.callId]);
+  expect(ended(h)[0].persisted?.callIds).toEqual([running.callId, finished.callId, returned.callId, missing.callId, owed.callId, background.callId]);
   expect(ended(h)[0].persisted?.lateCallIds).toEqual([owed.callId]);
   const client = await connect(h.query.options);
   try {
@@ -604,6 +609,33 @@ test("recovers running and finished calls without replaying them, and cancels vi
     expect(queryDeviceCall.mock.calls.map(([id]) => id)).not.toContain(cancelled.callId);
     expect(submit).not.toHaveBeenCalled();
   } finally { await client.close(); }
+});
+
+test.each([true, false])("expired Bash results recover job identity by call ID (snapshot %s)", async (recorded) => {
+  const h = remote(turn(0), {
+    ...withDeviceContext({ deviceCall: async () => { throw new Error("unexpected dispatch"); } }),
+    queryDeviceCall: async (callId) => create(CallUpdateSchema, {
+      callId, update: { case: "lost", value: { reason: "RESULT_UNAVAILABLE" } },
+    }),
+  }, (lease) => {
+    lease.state!.jobs.push(create(SessionState_JobSchema, {
+      key: { deviceId: "device", bootId: "boot", jobId: "saved-job" },
+      device: "box", toolUseId: "toolu_job", callId: recorded ? "original" : "different",
+      state: State.EXITED, handed: true,
+    }));
+    lease.recovery!.calls.push(create(SessionState_CallSchema, {
+      callId: "original", toolUseId: "toolu_job", device: "box", tool: "bash",
+      outcome: CallOutcome.RESULT, exitCode: 0, returned: true,
+    }));
+  });
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "recovered Bash result");
+  const content = JSON.stringify(h.query.pushed[0].message.content);
+  expect(content).not.toContain("exited with code 0");
+  expect(content).toContain(recorded
+    ? "The command moved to the background as job saved-job. The job notification carries the final status."
+    : "<result>Outcome: result.</result>");
 });
 
 test("a takeover uses the saved command label for the final notification", async () => {
@@ -805,8 +837,13 @@ test.each(["dispatched", "result", "unknown"] as const)("TaskStop reports %s fro
   try {
     expect(await client.callTool({ name: "task_stop", arguments: { task_id: id }, _meta: { "claudecode/toolUseId": "toolu_stop" } }))
       .toMatchObject({ content: [{ text: answer === "dispatched" ? "Cancellation requested for call virtual-call."
-        : answer === "unknown" ? "Call virtual-call finished. Result unavailable while the device is offline."
+        : answer === "unknown" ? "The device is offline. The tool may have run. Check the file or process state before retrying a change. Ask the user to check the device connection."
           : "Call virtual-call finished. Natural result" }] });
+    if (answer === "unknown") {
+      expect(await client.callTool({ name: "task_stop", arguments: { task_id: id },
+        _meta: { "claudecode/toolUseId": "toolu_child", "claudecode/agentId": "child" } }))
+        .toMatchObject({ content: [{ text: "The device is offline. The tool may have run. Check the file or process state before retrying a change. Report the device problem to your main session." }] });
+    }
     expect(h.query.stopped).toEqual([]);
   } finally { await client.close(); }
 });

@@ -16,10 +16,14 @@ outputStore's retention policy. Snapshot leases identify snapshots directly,
 not through cwd scratch paths, and end after shell/cwd work and synchronous
 closed-tracker cleanup. A child TERM trap retains the snapshot until that
 cleanup finishes; this is tested by ShutdownKeepsSnapshotThroughChildTrap.
-Foreground handoff instead releases its shell lease before returning, allowing
-a refresh to remove the obsolete snapshot while the child remains alive. Each
+Foreground handoff deletes cwd scratch immediately. The tracker keeps the
+snapshot and its rm wrapper until the process group exits. Each
 store has its own configuration and mutex. `effects` is a separate injected
 dependency, not a pointer into Bash's fields.
+
+The system-link fixtures check both absolute and relative names under
+`/`. The project-link fixtures check that ordinary removal unlinks the
+symlink and a trailing slash selects its protected target.
 
 ## Public transition table
 
@@ -67,7 +71,7 @@ Additional driven transitions and scheduling windows have focused tests:
 | launch callback held × jobs.Shutdown, before or after tracker handover | RejectedRegistration | ErrShutdown, no registered job, no unannounced file, empty group and zero records |
 | B × wrong-driver release | WrongDriverRelease | error, live descriptor unchanged; normal Run/manager completion |
 | B natural exit × tracker registration gate | TrackerHandoverOrder | owner T and its index entry are installed atomically before the registration gate opens, even if children exit at the gate |
-| F natural exit with children × snapshot refresh | ForegroundHandoffReleasesSnapshotBeforeChildExit | Run removes cwd scratch and drops its lease; refresh removes the old snapshot while the child is still alive |
+| F natural exit with children × snapshot refresh | ForegroundHandoffRetainsGuardUntilChildExit | Run removes cwd scratch, refresh preserves the guard, and child exit releases the old snapshot |
 | live or closed T × Close/Remove failure | TrackerReleaseErrorsIgnored | real cleanup completes; injected errors do not change Run or Shutdown; failed Remove leaves a file for test cleanup |
 | closed T × cap selected during child cleanup | ClosedTrackerExplainsLateCap | exactly one cap explanation follows synchronous cleanup |
 | T empty × entry removal | TrackerEntriesReleased | g.stops really becomes empty |
@@ -218,7 +222,7 @@ a test aimed at its effect; hook visitation alone is not its signal.
 | X1 | old tracker unconditionally deletes replacement entry | KILLED | `TestCaptureTrackerEntryIdentity` |
 | X2 | stopTracked takes entry from reused pgid index | KILLED | `TestCaptureTrackerEntryIdentity` |
 | X3 | release snapshot before closed-tracker child cleanup | KILLED | `TestCaptureShutdownKeepsSnapshotThroughChildTrap` |
-| N3 | foreground tracker handoff retains its shell lease | KILLED | `TestCaptureForegroundHandoffReleasesSnapshotBeforeChildExit` |
+| N3 | foreground tracker handoff retains its shell lease | Superseded by the guard lifetime requirement | `TestCaptureForegroundHandoffRetainsGuardUntilChildExit` |
 | N6 | tracker Close errors become visible | KILLED | `TestCaptureTrackerReleaseErrorsIgnored/closed/close` |
 | N7 | tracker Remove errors become visible | KILLED | `TestCaptureTrackerReleaseErrorsIgnored/closed/remove` |
 | N8 | file-lock rollback skips Close | KILLED | `TestCaptureFaults/file-lock` |

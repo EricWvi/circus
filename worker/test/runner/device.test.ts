@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { CallUpdate_Rejected_Code as Code, CallUpdateSchema, SessionStateSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -16,7 +17,7 @@ function output(message: string, detail?: Result["detail"], isError = false): Up
   return { case: "result", value: { output: { content: [{ block: { case: "text", value: message } }], isError }, detail } };
 }
 
-async function fixture() {
+async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[4]) {
   let reply: Update;
   const deviceCall = vi.fn<ConstructorParameters<typeof RemoteDevice>[0]["deviceCall"]>(async ({ call }) =>
     create(CallUpdateSchema, { callId: call!.callId, update: reply }));
@@ -26,9 +27,9 @@ async function fixture() {
     cwds: [{ agentId: "agent-1", cwd: "/project/agent" }, { cwd: "/project/resumed" }],
     files: [{ device: "box", path: "/project/resumed/old.txt", sha256: firstHash }],
   });
-  const device = new RemoteDevice({ deviceCall }, "session-1", 5n, "box", "/project", state, patch, returned);
+  const device = new RemoteDevice({ deviceCall }, "session-1", 5n, "box", "/project", state, patch, returned, agent);
   const onError = vi.fn();
-  const mount = device.mount(userSignal, (id) => id === "toolu_subagent" ? "agent-1" : undefined, onError);
+  const mount = device.mount(userSignal, (id) => id === "toolu_subagent" ? "agent-1" : undefined, onError, undefined, tasks);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
   await mount.server.instance.connect(serverTransport);
@@ -43,6 +44,7 @@ test("lists the native descriptions and schemas byte for byte", async () => {
   try {
     const { tools } = await f.client.listTools();
     expect(tools.every((tool) => tool._meta?.["anthropic/alwaysLoad"] === true)).toBe(true);
+    expect(tools.every((tool) => tool._meta?.["anthropic/maxResultSizeChars"] === 500_000)).toBe(true);
     expect(tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))).toEqual(
       nativeTools.map(({ name, description, input_schema }) => ({
         name: name === "TaskStop" ? "task_stop" : name.toLowerCase(), description, inputSchema: input_schema,
@@ -178,10 +180,10 @@ test("TaskStop forwards task IDs and maps routing outcomes to MCP errors", async
   const f = await fixture();
   try {
     const outcomes: [Update, string][] = [
-      [{ case: "offline", value: {} }, "Device is offline."],
-      [{ case: "lost", value: { reason: "RESULT_UNAVAILABLE" } }, "Call result unavailable: RESULT_UNAVAILABLE"],
-      [{ case: "rejected", value: { code: Code.INVALID, message: "bad job ID" } }, "Call rejected: CODE_INVALID: bad job ID"],
-      [{ case: "cancelled", value: {} }, "Call cancelled."],
+      [{ case: "offline", value: {} }, "The device is offline. The tool did not run. Ask the user to check the device connection."],
+      [{ case: "lost", value: { reason: "RESULT_UNAVAILABLE" } }, "The device call result is unavailable. The tool may have run. Check the file or process state before retrying a change."],
+      [{ case: "rejected", value: { code: Code.INVALID, message: "bad job ID" } }, "The request was invalid. The tool did not run. Check the arguments and try again."],
+      [{ case: "cancelled", value: {} }, "The call was cancelled before dispatch. The tool did not run. Retry if still needed."],
     ];
     for (const [update, expected] of outcomes) {
       f.respond(update);
@@ -271,5 +273,137 @@ test("a subagent recovers a deleted shared cwd for its next command", async () =
     f.respond(output("/project", { case: "bash", value: { cwd: "/project" } }));
     expect(await f.invoke("bash", { command: "pwd" }, meta)).toMatchObject({ isError: false });
     expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "bash", value: { cwd: "/project" } });
+  } finally { await f.client.close(); }
+});
+
+const captures = new URL("../../../tests/parity/fixtures/native/Validation/", import.meta.url);
+test.each(readdirSync(captures))("matches native validation in %s", async (file) => {
+  const f = await fixture();
+  try {
+    const { steps: [step] } = JSON.parse(readFileSync(new URL(file, captures), "utf8"));
+    if (step.result.content.startsWith("File does not exist.")) {
+      f.respond(output("File does not exist. Note: your current working directory is {{CWD}}.", undefined, true));
+      expect(await f.invoke("read", step.input)).toEqual({
+        isError: true, content: [{ type: "text", text: step.result.content.split("\n\n<system-reminder>")[0] }],
+      });
+      const offset = Math.min(0xffffffff, Math.max(0, Number(step.input.offset ?? 0)));
+      expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read",
+        value: { limit: 0, ...(step.input.offset === undefined ? {} : { offset }) } });
+      return;
+    }
+    const expected = step.result.content.split("\n\n<system-reminder>")[0];
+    if (file.startsWith("validation-numeric-existing-")) {
+      f.respond(output(Number(step.input.offset) < 0 ? "1\tok" :
+        "<system-reminder>Warning: the file exists but is shorter than the provided offset (4294967295). The file has 1 lines.</system-reminder>"));
+      expect(await f.invoke("read", step.input)).toEqual({ isError: false, content: [{ type: "text", text: expected }] });
+      expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read",
+        value: { offset: Number(step.input.offset) < 0 ? 0 : 0xffffffff } });
+      return;
+    }
+    if (file.startsWith("validation-numeric-timeout-")) {
+      const timedOut = Number(step.input.timeout) < 2;
+      f.respond(output(timedOut ? "Exit code 143\nCommand timed out after 1ms" : "(Bash completed with no output)",
+        { case: "bash", value: { timedOut } }, timedOut));
+      expect(await f.invoke("bash", step.input)).toEqual({ isError: timedOut, content: [{ type: "text", text: expected }] });
+      expect(f.deviceCall.mock.lastCall?.[0].call?.timeoutMs).toBe(timedOut ? 1 : Math.min(Number(step.input.timeout), 0xffffffff));
+      return;
+    }
+    const alias = step.tool === "TaskStop" ? "task_stop" : step.tool.toLowerCase();
+    expect(await f.invoke(alias, step.input)).toEqual({
+      isError: true, content: [{ type: "text", text: step.result.content.split("\n\n<system-reminder>")[0] }],
+    });
+    expect(f.deviceCall).not.toHaveBeenCalled();
+  } finally { await f.client.close(); }
+});
+
+test.each([true, false])("device failures through MCP (agent %s)", async (agent) => {
+  const f = await fixture(agent);
+  const invoke = () => f.invoke("bash", { command: "true" });
+  try {
+    const outcomes: Update[] = [
+      { case: "offline", value: {} }, { case: "cancelled", value: {} },
+      { case: "lost", value: { reason: "DAEMON_RESTARTED" } },
+      { case: "lost", value: { reason: "RESULT_UNAVAILABLE" } },
+      { case: "unknown", value: { reason: "DEVICE_OFFLINE" } },
+      { case: "result", value: {} }, { case: "accepted", value: {} },
+    ];
+    for (const code of Object.values(Code)) {
+      if (typeof code === "number") outcomes.push({ case: "rejected", value: { code, message: "INTERNAL" } });
+    }
+    for (const update of outcomes) {
+      f.respond(update);
+      expect(await invoke()).toMatchSnapshot();
+    }
+    for (const error of [new RangeError(), new Error()]) {
+      f.deviceCall.mockRejectedValueOnce(error);
+      expect(await invoke()).toMatchSnapshot();
+    }
+    f.respond(output("done"));
+    f.patch.mockRejectedValueOnce(new Error());
+    expect(await invoke()).toMatchSnapshot();
+  } finally { await f.client.close(); }
+});
+
+test("notebook Read keeps text and images in cell order", async () => {
+  const f = await fixture();
+  try {
+    f.respond({ case: "result", value: {
+      output: { content: [
+        { block: { case: "text", value: "code" } },
+        { block: { case: "image", value: { mediaType: "image/png", data: Uint8Array.of(1, 2, 3) } } },
+        { block: { case: "text", value: "markdown" } },
+      ] },
+      detail: { case: "read", value: { sha256: firstHash } },
+    } });
+    expect(await f.invoke("read", { file_path: "a.ipynb" })).toEqual({
+      isError: false, content: [
+        { type: "text", text: "code" },
+        { type: "image", data: "AQID", mimeType: "image/png" },
+        { type: "text", text: "markdown" },
+      ],
+    });
+  } finally { await f.client.close(); }
+});
+
+test("a control plane restart loses an undispatched call", async () => {
+  const f = await fixture();
+  try {
+    f.respond({ case: "lost", value: { reason: "CONTROL_PLANE_RESTARTED" } });
+    expect(await f.invoke("bash", { command: "true" })).toEqual({ isError: true, content: [{
+      type: "text", text: "The control plane restarted before dispatch. The tool did not run. Retry shortly.",
+    }] });
+  } finally { await f.client.close(); }
+});
+
+test("interrupting a pending stop request leaves its outcome unknown", async () => {
+  const sent = Promise.withResolvers<void>();
+  const f = await fixture(false, { start: vi.fn(), stop: async (_, signal) => {
+    sent.resolve();
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  } });
+  try {
+    const request = f.invoke("task_stop", { task_id: "old" });
+    await sent.promise;
+    f.mount.interrupt();
+    expect(await request).toMatchObject({ isError: true, content: [{
+      text: "The stop request was interrupted. Its result is unknown. Check whether the task is still running before trying to stop it again.",
+    }] });
+  } finally { await f.client.close(); }
+});
+
+test("an oversized Read acknowledges the call without advancing the file digest", async () => {
+  const f = await fixture();
+  try {
+    const args = { file_path: "concurrent.txt" };
+    f.respond(output("1\tA", { case: "read", value: { sha256: firstHash } }));
+    await f.invoke("read", args);
+    f.respond(output("x".repeat(500001), { case: "read", value: { sha256: nextHash } }));
+    expect(await f.invoke("read", args)).toMatchObject({ isError: true });
+    const id = f.deviceCall.mock.lastCall![0].call!.callId;
+    expect(f.patch.mock.lastCall![0]).toMatchObject({ files: [], returnedCallIds: [id] });
+    expect(f.returned).toHaveBeenCalledWith(id);
+    f.respond(output("File has been modified since read.", undefined, true));
+    expect(await f.invoke("write", { ...args, content: "edited A" })).toMatchObject({ isError: true });
+    expect(f.deviceCall.mock.lastCall![0].call!.tool).toMatchObject({ case: "write", value: { expectedSha256: firstHash } });
   } finally { await f.client.close(); }
 });

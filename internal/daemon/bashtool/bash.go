@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
@@ -101,7 +102,7 @@ func component(s string) string {
 const CommandShell = "/bin/bash"
 
 func command(request *circusv1.BashRequest, snapshot, cwdFile string, env []string) *exec.Cmd {
-	wrapper := "source " + quote(snapshot) + " 2>/dev/null || true && shopt -u extglob 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval " + quote(request.Command) + " < /dev/null && pwd -P >| " + quote(cwdFile)
+	wrapper := "source " + quote(snapshot) + " 2>/dev/null || true && shopt -u extglob 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && export PATH=" + quote(filepath.Dir(snapshot)) + ":\"$PATH\" && shopt -s checkhash && eval " + quote(request.Command) + " < /dev/null && pwd -P >| " + quote(cwdFile)
 	cmd := exec.Command(CommandShell, "-c", wrapper)
 	cmd.Dir, cmd.Env = request.Cwd, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -137,6 +138,9 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	}
 	if original != req.Cwd {
 		return result(fmt.Sprintf(`Working directory "%s" no longer exists, so this command was not run. Shell cwd recovered to "%s": re-issue the command if it still makes sense there.`, original, req.Cwd), true, &circusv1.BashResult{Cwd: req.Cwd}), nil
+	}
+	if blocked := commandRefusal(req.Command); blocked != "" {
+		return result(blocked, true, &circusv1.BashResult{Cwd: req.Cwd}), nil
 	}
 	if blocked := sleepGuard(req.Command, req.RunInBackground); blocked != "" {
 		return result(blocked, true, &circusv1.BashResult{Cwd: req.Cwd}), nil
@@ -259,7 +263,11 @@ waitForeground:
 		outcome.code = signalStatus(outcome.signal)
 	}
 	detail := &circusv1.BashResult{ExitCode: int32(outcome.code), Cwd: req.Cwd, TimedOut: timedOut, Interrupted: interrupted}
-	body, err := b.outputs.formatOutput(out, detail)
+	failed := outcome.code != 0
+	if !timedOut && !interrupted && !outcome.terminationRequested {
+		failed = exitFailed(req.Command, outcome.code)
+	}
+	body, err := b.outputs.formatResult(out, detail, failed && !outcome.terminationRequested)
 	if err != nil {
 		return nil, err
 	}
@@ -281,16 +289,15 @@ waitForeground:
 			}
 		}
 	}
-	failed := outcome.code != 0
-	if !timedOut && !interrupted && !outcome.terminationRequested {
-		failed = exitFailed(req.Command, outcome.code)
-	}
 	if failed && !interrupted {
 		body = appendLine(fmt.Sprintf("Exit code %d", outcome.code), body)
 	}
 	// Surrounding whitespace is trimmed after the status lines are added, so
 	// output keeps its leading blank lines after "Exit code N" but not alone.
 	body = appendLine(textutil.TrimJS(body), trailer)
+	if failed && !outcome.terminationRequested {
+		body = truncateFailure(body)
+	}
 	if body == "" {
 		body = "(Bash completed with no output)"
 	}
@@ -310,6 +317,20 @@ waitForeground:
 	return result(body, failed, detail), nil
 }
 
+// Native keeps the first and last 5000 UTF-16 units only if doing so
+// removes more than 1024 units. The status line counts toward this budget.
+func truncateFailure(body string) string {
+	const half = 5000
+	if len(body) <= 2*half+1024 {
+		return body
+	}
+	units := utf16.Encode([]rune(body))
+	if len(units) <= 2*half+1024 {
+		return body
+	}
+	return fmt.Sprintf("%s\n\n... [%d characters truncated] ...\n\n%s", string(utf16.Decode(units[:half])), len(units)-2*half, string(utf16.Decode(units[len(units)-half:])))
+}
+
 // inlineOutputLimit is the largest raw output, in bytes, returned inline.
 const inlineOutputLimit = 30000
 
@@ -322,6 +343,10 @@ const previewUnits = 2000
 // trailing whitespace removed. Inferred: that source prefix is counted in raw
 // bytes; the captured probes are ASCII.
 func (s *outputStore) formatOutput(out *os.File, detail *circusv1.BashResult) (string, error) {
+	return s.formatResult(out, detail, false)
+}
+
+func (s *outputStore) formatResult(out *os.File, detail *circusv1.BashResult, failed bool) (string, error) {
 	// Read a bounded prefix even if descendants are still writing the file.
 	raw := make([]byte, inlineOutputLimit+1)
 	var n int
@@ -339,6 +364,9 @@ func (s *outputStore) formatOutput(out *os.File, detail *circusv1.BashResult) (s
 		return textutil.NodeUTF8(raw), nil
 	}
 	source := textutil.NodeUTF8(raw[:min(len(raw), inlineOutputLimit)])
+	if failed {
+		return source, nil
+	}
 	preview, more := outputPreview(textutil.TrimJSRight(textutil.StripLeadingBlankLines(source)))
 	if more {
 		preview += "\n..."

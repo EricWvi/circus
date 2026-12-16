@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-edit-missing",
+  "description": "validation edit missing",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {},
+      "result": {
+        "is_error": true,
+        "content": "<tool_use_error>InputValidationError: Edit failed due to the following issues:\nThe required parameter `file_path` is missing\nThe required parameter `old_string` is missing\nThe required parameter `new_string` is missing</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-notebook-text",
+  "description": "read notebook text",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a.ipynb": "{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"language_info\":{\"name\":\"python\"}},\"cells\":[{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"a\\n\",\"b\\n\"]},{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"a\\n\",\"b\\n\"]}]},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[]}]}"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.ipynb"
+      },
+      "result": {
+        "is_error": false,
+        "content": [
+          {
+            "text": "<cell id=\"cell-0\">x = 1\nx</cell id=\"cell-0\">\n\na\nb\n\n\na\nb\n\n<cell id=\"cell-1\">x = 1\nx</cell id=\"cell-1\">\n",
+            "type": "text"
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.ipynb": "{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"language_info\":{\"name\":\"python\"}},\"cells\":[{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"a\\n\",\"b\\n\"]},{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"a\\n\",\"b\\n\"]}]},{\"cell_type\":\"code\",\"source\":[\"x = 1\\n\",\"x\"],\"execution_count\":1,\"metadata\":{},\"outputs\":[]}]}"
+  }
+}

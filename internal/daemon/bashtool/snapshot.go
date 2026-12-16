@@ -174,7 +174,7 @@ func (e *snapshotStore) load(ctx context.Context) (string, []string, *snapshotLe
 			return "", nil, nil, stampErr
 		}
 		if e.snapshot != "" {
-			if _, err := os.Stat(e.snapshot); err == nil && stamps == e.startup {
+			if stamps == e.startup && usableSnapshot(e.snapshot) {
 				path, env := e.snapshot, append([]string(nil), e.env...)
 				if e.leases == nil {
 					e.leases = make(map[string]int)
@@ -204,7 +204,7 @@ func (e *snapshotStore) load(ctx context.Context) (string, []string, *snapshotLe
 		path, env, err := e.collect(ctx, refreshing)
 		e.mu.Lock()
 		if err != nil && e.snapshot != "" && ctx.Err() == nil {
-			if _, statErr := os.Stat(e.snapshot); statErr == nil {
+			if usableSnapshot(e.snapshot) {
 				slog.Warn("bash snapshot refresh failed; retaining previous snapshot", "error", err)
 				// Remember this failed stamp set; retry only after another startup change.
 				path, env, err = e.snapshot, e.env, nil
@@ -300,7 +300,7 @@ func (e *snapshotStore) collect(ctx context.Context, refreshing bool) (string, [
 	if lang, ok := os.LookupEnv("LANG"); ok {
 		clean = append(clean, "LANG="+lang)
 	}
-	dir, err := os.MkdirTemp(e.instanceDir, "snapshot-")
+	dir, err := privateTempDir(e.instanceDir, "snapshot-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -411,6 +411,9 @@ printf '%s\n' 'shopt -s expand_aliases'
 	if err := os.Chmod(exports, 0600); err != nil {
 		return "", nil, err
 	}
+	if err := installGuard(dir, home); err != nil {
+		return "", nil, err
+	}
 	ok = true
 	return snapshot, append([]string(nil), env...), nil
 }
@@ -514,7 +517,7 @@ func (e *snapshotStore) openInstance(state string) error {
 		}
 		_ = unlockAndClose(lock)
 	}
-	dir, err := os.MkdirTemp(state, "instance-")
+	dir, err := privateTempDir(state, "instance-")
 	if err != nil {
 		return err
 	}
@@ -533,4 +536,18 @@ func (e *snapshotStore) openInstance(state string) error {
 	// exits, when the OS releases the lock. No PID heuristics.
 	e.instanceDir, e.instanceLock = dir, lock
 	return nil
+}
+
+// A daemon started under a restrictive umask still needs to traverse
+// both the instance directory and the directory containing the rm shim.
+func privateTempDir(parent, pattern string) (string, error) {
+	dir, err := os.MkdirTemp(parent, pattern)
+	if err != nil {
+		return "", err
+	}
+	if err := privateDir(dir); err != nil {
+		_ = os.Remove(dir)
+		return "", err
+	}
+	return dir, nil
 }

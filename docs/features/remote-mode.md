@@ -11,6 +11,106 @@ about the device, and how that survives resumes, compaction and subagents.
 These rules apply to Claude Code main and agent sessions. Local Claude Code
 and remote Codex keep their existing behavior.
 
+## Device tool results
+
+In a remote session, Bash, Read, Write, Edit and TaskStop run on the
+device: the daemon executes them and the worker hands the result to the
+CLI. The results are meant to read like native Claude Code's.
+[`NATIVE-BEHAVIOR.md`](../../tests/parity/NATIVE-BEHAVIOR.md) records the
+captured native behavior and every intended deviation. This section covers
+what the model sees when a device call fails, and where the device tools
+differ from the native ones.
+
+### When a device call fails
+
+A failed call returns plain sentences rather than an internal error code.
+They say what happened, whether the tool ran, and what to do next:
+
+- **The tool did not run.** The device was offline, the request was
+  rejected, or the call was cancelled before dispatch. The same holds when
+  the control plane restarted after accepting a call but before dispatching
+  it, so that call can be retried.
+- **The tool may have run.** The worker stopped waiting, the result was
+  lost, or the daemon restarted before delivering it. Check the file or
+  process state before repeating a change.
+- **A stop request was interrupted.** TaskStop may have reached the device.
+  Check the task before trying to stop it again.
+
+When the device itself needs attention, a main session is told to ask the
+user to check the device. An agent session or a CLI subagent is told to
+report the problem to its main session instead.
+
+### Invalid arguments
+
+Arguments are checked before anything is sent to the device, and invalid
+ones get the native validation errors. Read accepts numeric strings for
+`offset` and `limit` and clamps negative ranges to zero. It rejects
+positive fractions and integers beyond the safe integer range.
+
+A session whose [ledger snapshots](ledger.md#session-snapshots) are
+read-only refuses writes to them. A malformed Write or Edit still gets the
+validation error first, as it would natively. A valid one then goes through
+the read-only check.
+
+### Notebooks
+
+Read returns a notebook's cells and their outputs in order, images
+included. A large notebook is read in parts: `offset` is a one-based cell
+number and `limit` a positive cell count.
+
+Each cell's output has its own limit of 10,000 UTF-16 units. Read prefers
+plain text to HTML. An output that is still too large is replaced with a jq
+command for extracting it, and this check happens before paging. A single
+result keeps up to 87 images.
+
+The daemon streams the notebook cell by cell. It applies the 256 MiB
+whole-file limit and caps processing at 50,000 cells, 50,000 processed
+outputs and one million structural separators (the notebook's JSON
+delimiters).
+
+### Bash and the rm guard
+
+Bash shortens long output from a failed command in the middle, as native
+does, without saving it to a result file. When it checks shell syntax, it
+skips the bodies of literal heredocs.
+
+Every device Bash puts the daemon's own rm wrapper first on `PATH`. This is
+the local variant of Claude Code's rm guard. The wrapper sees operands
+after the shell has expanded them, and refuses to remove the home
+directory, its ancestors, system directories, or a set of operands that
+would sweep away the home directory's contents. A command with ambiguous
+shell syntax can get the native approval refusal before it runs. Remote
+mode has no interactive approval to override this check.
+
+For symlinks, a project symlink without a trailing slash removes the link
+itself. With a trailing slash, rm checks the target. Links to system
+directories whose parent resolves to `/`, such as `/bin` and `/lib` on
+merged-usr Linux, stay protected even without a trailing slash. Processes
+started by a Bash call keep the wrapper after the shell profile is
+refreshed.
+
+### Size limits and other deviations
+
+The CLI accepts up to 500,000 UTF-16 units of text per device tool result.
+Above that, the CLI would save the result to a file and show the model its
+path, but that file would sit on the worker, where device tools cannot
+reach it. A larger result is therefore refused with a request for a smaller
+range. The refused Read does not replace the record of the version the
+model last read, so a Write based on stale content still fails.
+
+Edit does not swap `\uXXXX` escapes for the characters they encode, or the
+other way round. Both the search text and the replacement are taken
+literally, so copy the spelling Read shows. Searching for `<`, for example,
+leaves `\u003c` untouched. Actual trailing spaces still follow the file
+type's whitespace rules, but a replacement ending in the six characters
+`\u0020` keeps them.
+
+Read does not support PDF yet: this CLI's conversion of MCP results cannot
+pass a PDF document to the model.
+
+NotebookEdit, Monitor, EnterWorktree and ExitWorktree are not available in
+remote mode yet.
+
 ## Prompts
 
 The model gets two texts: a fixed rule in the system prompt, and a block

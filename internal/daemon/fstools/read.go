@@ -89,7 +89,8 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 	}
 
 	// A positive limit bypasses the raw-byte guard; offset alone does not.
-	guarded := r.GetLimit() == 0
+	notebook := strings.HasSuffix(strings.ToLower(path), ".ipynb") && info.Mode().IsRegular()
+	guarded := !notebook && r.GetLimit() == 0
 	if guarded && info.Size() > nativeReadSizeLimitBytes {
 		return output(readSizeError(info.Size()), true), nil
 	}
@@ -98,6 +99,9 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 		return readFailure(path, cwd, err), nil
 	}
 	defer f.Close()
+	if notebook {
+		return readNotebook(ctx, f, info, r)
+	}
 
 	var data []byte
 	if info.Mode()&os.ModeCharDevice != 0 {

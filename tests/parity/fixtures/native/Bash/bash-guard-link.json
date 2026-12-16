@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "bash-guard-link",
+  "description": "bash guard link",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "ln -s \"$HOME\" link && rm -- link && echo ok"
+      },
+      "result": {
+        "is_error": false,
+        "content": "ok\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

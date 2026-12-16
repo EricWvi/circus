@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "validation-numeric-dot",
+  "description": "validation numeric dot",
+  "setup": {
+    "dirs": [],
+    "files": {}
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": ".5",
+        "limit": 9007199254740992
+      },
+      "result": {
+        "is_error": true,
+        "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe parameter `offset` type is expected as `number` but provided as `string`\nThe parameter `limit` is invalid: Too big: expected int to be <=9007199254740991</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

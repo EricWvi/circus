@@ -471,3 +471,58 @@ func TestDispatcherShutdownStopsInternalGroups(t *testing.T) {
 		t.Fatal("dispatcher shutdown left an internal group", err)
 	}
 }
+
+func TestFailedOutputIsNotPersisted(t *testing.T) {
+	w := newWorker(t)
+	r := w.bashCall(t, "head -c 50000 /dev/zero | tr '\\0' a; exit 7", false, 0)
+	if !r.Output.IsError || r.GetBash().ExitCode != 7 || r.GetBash().OutputPath != "" || r.GetBash().OutputTruncated {
+		t.Fatalf("unexpected failure metadata: %v", r.GetBash())
+	}
+	err := filepath.WalkDir(w.options.TempDir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && filepath.Base(filepath.Dir(path)) == "tool-results" {
+			t.Errorf("retained failed output %s", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuardSnapshotLifetime(t *testing.T) {
+	w := newWorker(t)
+	for range 2 {
+		r := w.bashCall(t, `rm -f && type -P rm`, false, 0)
+		guard := filepath.Join(filepath.Dir(w.snapshot), "rm")
+		if r.Output.IsError || r.Output.Content[0].GetText() != guard {
+			t.Fatal(r)
+		}
+		if err := os.Remove(guard); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestGuardModeUnderRestrictiveUmask(t *testing.T) {
+	// Run the mask change in a child so it cannot affect concurrent tests.
+	if os.Getenv("CIRCUS_TEST_GUARD_MASK") == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestGuardModeUnderRestrictiveUmask$")
+		cmd.Env = append(os.Environ(), "CIRCUS_TEST_GUARD_MASK=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+	w := newWorker(t)
+	old := syscall.Umask(0177)
+	defer syscall.Umask(old)
+	r := w.bashCall(t, "type -P rm", false, 0)
+	path := filepath.Join(filepath.Dir(w.snapshot), "rm")
+	if r.Output.Content[0].GetText() != path {
+		t.Fatal(r)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("guard mode: %v %v", info, err)
+	}
+}

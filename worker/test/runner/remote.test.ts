@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -10,13 +10,14 @@ import { SessionEvent_Kind, TurnOrigin } from "@circus/proto/circus/v1/session_p
 import { CallUpdateSchema, GetSessionState_Section, SessionReply_Inputs_Input_Kind as InputKind, PatchSessionState_CwdSchema, SessionState_GrantSchema, ReportTurn_Phase,
   SessionState_JobSchema, WorkerEvent_Nudge_Reason as Reason, type SubmitCall } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test, vi } from "vitest";
 import { platformKey } from "../../src/agents/install.js";
 import { SessionPool } from "../../src/pool.js";
 import { CliProcesses } from "../../src/process.js";
 import { approvalSubject } from "../../src/runner/approvals.js";
-import { deviceAliases } from "../../src/runner/device.js";
+import { RemoteDevice, deviceAliases } from "../../src/runner/device.js";
 import { remotePresetTools } from "../../src/runner/remote-launch.js";
 import nativeTools from "../../src/runner/native-device-tools.json" with { type: "json" };
 import { attach, hello, serve } from "../peer.js";
@@ -245,7 +246,7 @@ interface ModelRequest {
   messages?: Array<{ role: string; content: unknown }>;
 }
 
-function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[]) {
+function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], script?: { name: string; id: string; input: object }[][]) {
   let seq = 0;
   let toolsIssued = 0;
   let agentToolsIssued = 0;
@@ -264,7 +265,7 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[]) {
     const agent = !main && firstUser.includes("Explore the read-only device");
     if (main) requests.push(body);
     if (agent) agentRequests.push(body);
-    const mainSteps = [
+    const mainSteps = script ?? [
       [{ id: "toolu_device_bash", name: "Bash", input: { command: "cd lib", description: "Enter lib" } }],
       [{ id: "toolu_device_read", name: "mcp__device__read", input: { file_path: "hello.txt", limit: 5 } }],
       [{ id: "toolu_device_agent", name: "Agent", input: {
@@ -282,7 +283,7 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[]) {
     const event = (type: string, fields = {}) => res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
     event("message_start", { message: {
       id: "msg-remote-" + seq, type: "message", role: "assistant", model: body.model,
-      content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 2, output_tokens: 1 },
+      content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: script ? 25 : 2, output_tokens: 1 },
     } });
     for (const [index, invocation] of invocations.entries()) {
       event("content_block_start", { index, content_block: { type: "tool_use", id: invocation.id, name: invocation.name, input: {} } });
@@ -294,7 +295,7 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[]) {
       event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Ready." } });
       event("content_block_stop", { index: 0 });
     }
-    event("message_delta", { delta: { stop_reason: invocations.length ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
+    event("message_delta", { delta: { stop_reason: invocations.length ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: script ? 10 : 2 } });
     event("message_stop");
     res.end();
   });
@@ -481,3 +482,90 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     rmSync(root, { recursive: true, force: true });
   }
 }, 15_000);
+
+const notebookRead = JSON.parse(readFileSync(new URL(
+  "../../../tests/parity/fixtures/native/Read/read-notebook-big-limit.json", import.meta.url), "utf8")).steps[0];
+const notebookText = notebookRead.result.content.slice(0, -1).map((b: { text: string }) => b.text) as string[];
+const invalidCalls = ["numeric-fraction", "write-missing", "edit-type", "bash-unknown", "taskstop-missing"].map((name) => {
+  const { tool, input, result } = JSON.parse(readFileSync(new URL(
+    `../../../tests/parity/fixtures/native/Validation/validation-${name}.json`, import.meta.url), "utf8")).steps[0];
+  return { name, tool: tool as string, args: input, blocks: [] as string[], expected: result.content as string };
+});
+
+test.skipIf(!existsSync(executable)).each([
+  { name: "notebook", tool: "Read", args: notebookRead.input, blocks: notebookText },
+  { name: "text", tool: "Read", args: { file_path: "a", limit: 1 }, blocks: ["1\t" + "x".repeat(499998)] },
+  { name: "shell", tool: "Bash", args: { command: "echo output" }, blocks: ["b".repeat(30000)] },
+  { name: "overflow", tool: "Read", args: { file_path: "a", limit: 1 }, blocks: ["x".repeat(500001)] },
+  { name: "CLI ceiling", tool: "Read", args: { file_path: "a", limit: 1 }, blocks: ["x".repeat(500001)] },
+  ...invalidCalls,
+])("real CLI delivers $name device output in the next Messages request", async (scenario) => {
+  const { tool, args, blocks, name } = scenario;
+  const root = scratch();
+  const requests: ModelRequest[] = [];
+  const id = "toolu_inline";
+  const api = fakeModel(requests, [], [[{ name: deviceAliases[tool], id, input: args }]]);
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  const deviceCall = vi.fn(async ({ call }: SubmitCall) => create(CallUpdateSchema, {
+    callId: call!.callId, update: { case: "result", value: {
+      output: { content: blocks.map((value) => ({ block: { case: "text" as const, value } })) },
+    } },
+  }));
+  const device = new RemoteDevice({ deviceCall }, "session", 1n, "box", "/project", undefined, async () => {}, () => {});
+  const mount = device.mount(new AbortController().signal, () => undefined, (err) => { throw err; });
+  if (name === "CLI ceiling") {
+    // Ask for one more character directly. The worker normally intercepts
+    // this size, so its own error alone cannot detect a higher CLI ceiling.
+    const server = mount.server.instance.server;
+    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: nativeTools.map((tool) => ({
+      name: deviceAliases[tool.name].slice("mcp__device__".length), description: tool.description,
+      inputSchema: { ...tool.input_schema, type: "object" as const },
+      _meta: { "anthropic/alwaysLoad": true, "anthropic/maxResultSizeChars": 500001 },
+    })) }));
+    server.setRequestHandler(CallToolRequestSchema, () => ({ content: [{ type: "text", text: blocks[0] }] }));
+  }
+  const sdk = query({ prompt: "Remote device integration", options: {
+    cwd: root, pathToClaudeCodeExecutable: executable, model: "claude-sonnet-4-6",
+    env: {
+      HOME: root, TMPDIR: root, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: join(root, ".claude"),
+      ANTHROPIC_API_KEY: "test", ANTHROPIC_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    },
+    settingSources: [], tools: [], toolAliases: deviceAliases, mcpServers: { device: mount.server },
+    strictMcpConfig: true, permissionMode: "bypassPermissions", allowDangerouslySkipPermissions: true,
+  } });
+  try {
+    for await (const message of sdk) {
+      if (message.type === "result") expect(message.subtype).toBe("success");
+    }
+    const results = requests[1]?.messages?.flatMap(({ content }) => Array.isArray(content) ? content : []) ?? [];
+    const result = results.find((block) => block.type === "tool_result" && block.tool_use_id === id);
+    expect(result).toBeDefined();
+    const text = typeof result.content === "string" ? result.content
+      : result.content.map((block: { text: string }) => block.text).join("");
+    if (name === "CLI ceiling") {
+      expect(text.startsWith("<persisted-output>")).toBe(true);
+      expect(text).toContain("tool-results/");
+      return;
+    }
+    expect(text).not.toContain("<persisted-output>");
+    expect(text).not.toContain("tool-results/");
+    if ("expected" in scenario) {
+      expect(deviceCall).not.toHaveBeenCalled();
+      expect(text).toBe(scenario.expected);
+    } else if (name === "overflow") {
+      expect(result.is_error).toBe(true);
+      expect(text).toContain("Read a smaller range with offset and limit");
+      expect(text).not.toContain("x".repeat(100));
+    } else {
+      expect(deviceCall).toHaveBeenCalledOnce();
+      for (const block of blocks) expect(text.includes(block)).toBe(true);
+    }
+  } finally {
+    sdk.close();
+    mount.abandon();
+    api.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

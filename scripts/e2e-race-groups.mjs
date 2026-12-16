@@ -51,6 +51,7 @@ export const groups = {
     "TestClaudeInterruptAndDelete",
     "TestClaudeMainSessionSendsPeerMessage",
     "TestClaudeRemoteBackgroundJob",
+    "TestClaudeRemoteOversizedReadPreservesWriteGuard",
     "TestClaudeRemotePromptContext",
     "TestClaudeWorkerKilled",
     "TestClientCancelWatchedCall",

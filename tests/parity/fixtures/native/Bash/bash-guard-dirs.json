@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "bash-guard-dirs",
+  "description": "bash guard dirs",
+  "setup": {
+    "dirs": [],
+    "files": {},
+    "home_files": {
+      "one/a": "a",
+      "two/b": "b",
+      "extra": "c"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "set -- \"$HOME\"/*/; env rm -ri \"$@\" </dev/null"
+      },
+      "result": {
+        "is_error": true,
+        "content": "Exit code 1\nOnly this rm was refused, and none of its paths were removed: it named everything or nearly everything in the home folder, or every folder directly inside it. A file or folder that you or the user made and that you meant to remove can still go: name it by its full path in an rm of its own. Don't clear out the folder that holds these paths another way: tell the user what you were trying to do.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {}
+}

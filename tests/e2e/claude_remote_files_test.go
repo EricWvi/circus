@@ -198,3 +198,55 @@ func TestClaudeRemoteDefaultApprovals(t *testing.T) {
 		t.Fatalf("Bash should await approval, stat returned %v", err)
 	}
 }
+
+// The worker must not authorize overwriting a version the model never saw.
+func TestClaudeRemoteOversizedReadPreservesWriteGuard(t *testing.T) {
+	const file = "concurrent.txt"
+	const changed = "Read the external change and try to write."
+	var log scriptLog
+	main := func(r *fakemodel.Request) *fakemodel.Response {
+		if !r.Contains(changed) {
+			first, ok := r.ToolResult("toolu_initial")
+			if !ok {
+				return fakemodel.Tools(remoteRead("toolu_initial", file))
+			}
+			if first.IsError || !strings.Contains(first.ResultText(), "1\tA") {
+				return log.fail("initial read: %.200s", first.ResultText())
+			}
+			return fakemodel.Text("Read the original content.")
+		}
+		second, ok := r.ToolResult("toolu_reread")
+		if !ok {
+			return fakemodel.Tools(remoteRead("toolu_reread", file))
+		}
+		if !second.IsError || !strings.Contains(second.ResultText(), "Read a smaller range") || strings.Contains(second.ResultText(), "tool-results/") {
+			return log.fail("oversized re-read: %.200s", second.ResultText())
+		}
+		wrote, ok := r.ToolResult("toolu_overwrite")
+		if !ok {
+			return fakemodel.Tools(fakemodel.Use("toolu_overwrite", "mcp__device__write", map[string]any{"file_path": file, "content": "edited A"}))
+		}
+		if !wrote.IsError || !strings.Contains(wrote.ResultText(), "File has been modified since read") {
+			return log.fail("stale write: %.200s", wrote.ResultText())
+		}
+		return fakemodel.Text("The external change is intact.")
+	}
+	s := newClaudeStack(t, fakemodel.Options{Main: main})
+	t.Cleanup(func() { log.check(t) })
+	s.enrollRemoteWorker()
+	path := filepath.Join(s.dir, file)
+	must(t, os.WriteFile(path, []byte("A"), 0600))
+	s.startWorker()
+	sess := s.openRemote("acceptEdits")
+	w := remoteWatch(t, sess)
+	sess.send("Read the original content.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	remoteDone(t, w)
+	// The source fits the byte budget. Line numbers push it over the MCP limit.
+	external := strings.Repeat("B\n", 90000)
+	must(t, os.WriteFile(path, []byte(external), 0600))
+	sess.send(changed, pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	remoteDone(t, w)
+	if readFile(t, path) != external {
+		t.Fatal("stale Write overwrote the external change")
+	}
+}

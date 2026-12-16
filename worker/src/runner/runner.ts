@@ -788,7 +788,7 @@ export class SessionRunner {
           ? new SessionOps(this.deps.link, this.sessionId, this.epoch, signal, this.deps.ready, this.deps.slots) : this.ops;
         await ops.call({ case: "patchState", value: create(PatchSessionStateSchema, patch) });
       },
-      (callId) => this.#returnedCalls.add(callId));
+      (callId) => this.#returnedCalls.add(callId), this.#core.isAgent);
   }
 
   get #memoryReadOnly(): boolean {
@@ -1020,9 +1020,9 @@ export class SessionRunner {
       (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#core.fatal(error),
       (agentId) => this.#foregroundDeviceAgent(agentId), {
         start: (bash, toolUseId, callId, description) => this.#remoteTasks!.startJob(bash, toolUseId, callId, description),
-        stop: async (taskId, signal) => {
+        stop: async (taskId, signal, agentId) => {
           const remote = this.#remoteTasks!;
-          if (remote.owns(taskId)) return remote.stopFromModel(taskId, signal);
+          if (remote.owns(taskId)) return remote.stopFromModel(taskId, signal, agentId);
           const task = this.#tasks.get(taskId);
           try {
             await query.stopTask(taskId);
@@ -2298,6 +2298,11 @@ export class SessionRunner {
     // runs any more.
     if (this.#core.ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
+    }
+    if (device && this.#snapshotsReadOnly && snapshotWriteTools.has(input.tool_name) &&
+        device.rejectInvalid(input.tool_use_id, input.tool_name, input.tool_input)) {
+      // Only the pinned MCP validation error can be returned for this ID.
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
     }
     if (snapshotWriteTools.has(input.tool_name)) {
       let reason: string | undefined;

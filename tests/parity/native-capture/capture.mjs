@@ -30,7 +30,10 @@ const replaceData = (value, fn) => typeof value === 'string' ? fn(value) : Array
 
 export async function capture(definition, { persist = true, schemas: batch, diagnosticsDir = outputDir } = {}) {
   await mkdir(diagnosticsDir, { recursive: true });
-  const base = await mkdtemp(join(tmpdir(), 'circus-native-'));
+  // Native enables its local rm wrapper with scratch space under the checkout.
+  const scratch = definition.id.startsWith('bash-guard-') ? join(root, '.tmp') : tmpdir();
+  await mkdir(scratch, { recursive: true });
+  const base = await mkdtemp(join(scratch, 'circus-native-'));
   const cwd = join(base, 'project');
   const home = join(base, 'home');
   const config = join(base, 'config');

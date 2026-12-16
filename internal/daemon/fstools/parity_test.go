@@ -148,12 +148,13 @@ func putFile(t *testing.T, path string, data []byte) {
 }
 
 type generatedFile struct {
-	Path      string `json:"path"`
-	Byte      string `json:"byte"`
-	Size      int64  `json:"size"`
-	LineBytes int64  `json:"line_bytes"`
-	Newline   bool   `json:"newline"`
-	Prefix    string `json:"prefix"`
+	Fragments []string `json:"fragments"`
+	Path      string   `json:"path"`
+	Byte      string   `json:"byte"`
+	Size      int64    `json:"size"`
+	LineBytes int64    `json:"line_bytes"`
+	Newline   bool     `json:"newline"`
+	Prefix    string   `json:"prefix"`
 }
 
 func generateFile(t *testing.T, cwd string, setup generatedFile) {
@@ -168,6 +169,21 @@ func generateFile(t *testing.T, cwd string, setup generatedFile) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(setup.Fragments) > 0 {
+		defer f.Close()
+		fill := bytes.Repeat([]byte(setup.Byte), int(setup.Size))
+		for i, fragment := range setup.Fragments {
+			if i > 0 {
+				if _, err := f.Write(fill); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := io.WriteString(f, fragment); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
 	}
 	if _, err := io.WriteString(f, setup.Prefix); err != nil {
 		f.Close()
@@ -457,7 +473,8 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 		t.Fatalf("call did not complete: %v", status)
 	}
 	result := status.Result
-	if result.GetCallId() != call.CallId || len(result.GetOutput().GetContent()) != 1 {
+	n := len(result.GetOutput().GetContent())
+	if result.GetCallId() != call.CallId || n == 0 || (n != 1 && (tool != "Read" || !strings.HasSuffix(path, ".ipynb") || result.GetRead() == nil || result.Output.IsError)) {
 		t.Fatalf("invalid result envelope: %v", result)
 	}
 	image := result.Output.Content[0].GetImage() != nil
@@ -515,7 +532,7 @@ func compareText(t *testing.T, label, want, got string) {
 	t.Errorf("%s differs at byte %d\nexpected: %q\n     got: %q", label, i, want, got)
 }
 
-func compareNativeImage(t *testing.T, step int, raw json.RawMessage, block *circusv1.ContentBlock) {
+func compareNativeBlocks(t *testing.T, step int, raw json.RawMessage, blocks []*circusv1.ContentBlock) {
 	t.Helper()
 	var want []struct {
 		Text   string `json:"text"`
@@ -526,17 +543,50 @@ func compareNativeImage(t *testing.T, step int, raw json.RawMessage, block *circ
 			Data      []byte `json:"data"`
 		} `json:"source"`
 	}
-	if err := json.Unmarshal(raw, &want); err != nil || len(want) != 2 || want[1].Type != "text" || want[1].Text != "<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>" || want[0].Type != "image" || want[0].Source.Type != "base64" {
-		t.Fatalf("step %d has invalid native image content: %v", step, err)
+	if err := json.Unmarshal(raw, &want); err != nil || len(want) != len(blocks)+1 || want[len(blocks)].Type != "text" || want[len(blocks)].Text != capturedTokenSuffix[2:] {
+		t.Fatalf("step %d invalid native blocks: %v (%d expected, got %d)", step, err, len(want)-1, len(blocks))
 	}
-	image := block.GetImage()
-	if image == nil {
-		t.Fatalf("step %d expected an image block, got %v", step, block)
+	for i, block := range blocks {
+		if want[i].Type == "text" {
+			if _, ok := block.Block.(*circusv1.ContentBlock_Text); !ok {
+				t.Fatalf("step %d expected text", step)
+			}
+			compareText(t, fmt.Sprintf("step %d block %d", step, i), want[i].Text, block.GetText())
+			continue
+		}
+		if want[i].Type != "image" || want[i].Source.Type != "base64" {
+			t.Fatalf("step %d invalid image", step)
+		}
+		image := block.GetImage()
+		if image == nil {
+			t.Fatalf("step %d expected an image block, got %v", step, block)
+		}
+		compareText(t, fmt.Sprintf("step %d image media type", step), want[i].Source.MediaType, image.MediaType)
+		if !bytes.Equal(want[i].Source.Data, image.Data) {
+			t.Errorf("step %d image bytes: expected %d bytes, got %d different bytes", step, len(want[i].Source.Data), len(image.Data))
+		}
 	}
-	compareText(t, fmt.Sprintf("step %d image media type", step), want[0].Source.MediaType, image.MediaType)
-	if !bytes.Equal(want[0].Source.Data, image.Data) {
-		t.Errorf("step %d image bytes: expected %d bytes, got %d different bytes", step, len(want[0].Source.Data), len(image.Data))
+}
+
+// These named misses differ only in native escape processing. Verify
+// the captured diagnostic too, so a future CLI change requires attention.
+func literalEditMiss(t *testing.T, name, old, captured string) string {
+	t.Helper()
+	nativeOld := old
+	switch name {
+	case "edit-unicode-missing", "probe-f-notfound-cjk", "probe-f-notfound-emoji", "probe-f-notfound-latin1":
+	case "probe-f-notfound-escape":
+		nativeOld = "文"
+	default:
+		return captured
 	}
+	const prefix = "<tool_use_error>String to replace not found in file.\nString: "
+	const note = `
+(note: Edit also tried swapping \uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)`
+	const suffix = "</tool_use_error>"
+	compareText(t, "native Edit miss", prefix+nativeOld+note+suffix, captured)
+	t.Logf("DEVIATION %s: Edit preserves the literal search text and omits the escape retry note", name)
+	return prefix + old + suffix
 }
 
 func TestNativeParity(t *testing.T) {
@@ -677,7 +727,7 @@ func TestNativeParity(t *testing.T) {
 					}
 					block := r.Output.Content[0]
 					if bytes.HasPrefix(bytes.TrimSpace(step.Result.Content), []byte("[")) {
-						compareNativeImage(t, i+1, step.Result.Content, block)
+						compareNativeBlocks(t, i+1, step.Result.Content, r.Output.Content)
 						continue
 					}
 					if _, ok := block.Block.(*circusv1.ContentBlock_Text); !ok {
@@ -696,6 +746,9 @@ func TestNativeParity(t *testing.T) {
 								t.Fatalf("step %d has no exact CLI token suffix", i+1)
 							}
 							captured = tokenSuffix.ReplaceAllString(captured, "")
+						}
+						if step.Tool == "Edit" {
+							captured = literalEditMiss(t, f.Case, step.Input.Old, captured)
 						}
 						compareText(t, fmt.Sprintf("step %d body", i+1), captured, got)
 					}

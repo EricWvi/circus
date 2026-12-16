@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-literal-location",
+  "description": "edit literal location",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "file.json": "{\"a\":\"\\u003c\",\"b\":\"<\"}"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/file.json"
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\t{\"a\":\"\\u003c\",\"b\":\"<\"}\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/file.json",
+        "old_string": "<",
+        "new_string": "X"
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/file.json has been updated successfully. (file state is current in your context — no need to Read it back)\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "file.json": "{\"a\":\"\\u003c\",\"b\":\"X\"}"
+  }
+}

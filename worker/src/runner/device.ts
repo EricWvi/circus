@@ -10,6 +10,7 @@ import {
   CallUpdate_Rejected_Code as Code, SessionReply_Rejected_Code as SessionCode, SubmitCallSchema, PatchSessionStateSchema, PatchSessionState_CwdSchema, PatchSessionState_FileRecordSchema, ReportTurn_PersistedSchema,
   type CallUpdate, type SessionState, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
+import { callFailureText, deviceArguments, deviceErrors, validationError } from "../prompts/device-errors.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { agentWriteTools, collaborationWriteTools } from "../agent-tools.js";
 import { issueExportTools, issueWriteTools } from "../issue-tools.js";
@@ -26,11 +27,13 @@ export const deviceAliases = Object.fromEntries(Object.entries(names).map(([nati
 const nativeNames = new Map(Object.entries(deviceAliases).map(([native, alias]) => [alias, native]));
 export const nativeDeviceTool = (tool: string): string => nativeNames.get(tool) ?? tool;
 
+// Claude Code clamps this per-tool setting at 500,000 UTF-16 units.
+const inlineCharacters = 500_000;
 const definitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema, description }) => {
   const alias = names[name as keyof typeof names];
   return [alias, {
     // createSdkMcpServer normally adds this to definitions registered by tool().
-    _meta: { "anthropic/alwaysLoad": true },
+    _meta: { "anthropic/alwaysLoad": true, "anthropic/maxResultSizeChars": inlineCharacters },
     name: alias, description, inputSchema: input_schema as unknown as Tool["inputSchema"],
     ...(alias === "read" ? { annotations: { readOnlyHint: true } } : {}),
   }];
@@ -121,29 +124,16 @@ export function checkCallFence({ update }: CallUpdate): void {
   }
 }
 
-export function deviceOutput(update: CallUpdate): CallToolResult {
-  return update.update.case === "result" ? contentOf(update.update.value) : callFailure(update);
+export function deviceOutput(update: CallUpdate, agent = false): CallToolResult {
+  return update.update.case === "result" ? contentOf(update.update.value) : failure(callFailureText(update, agent));
 }
 
 export function outputText(output: CallToolResult): string {
   return output.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 }
 
-function callFailure({ update }: CallUpdate): CallToolResult {
-  switch (update.case) {
-    case "offline": return failure("Device is offline.");
-    case "lost": return failure(`Call result unavailable: ${update.value.reason}`);
-    case "cancelled": return failure("Call cancelled.");
-    case "rejected": {
-      const { code, message } = update.value;
-      return failure(`Call rejected: CODE_${Code[code] ?? code}${message ? `: ${message}` : ""}`);
-    }
-    default: return failure("The worker received an unexpected device call state.");
-  }
-}
-
 function contentOf(result: DeviceResult): CallToolResult {
-  if (!result.output) return failure("The device returned no tool output.");
+  if (!result.output) return failure(deviceErrors.empty);
   const content: CallToolResult["content"] = [];
   for (const { block } of result.output.content) {
     if (block.case === "text") content.push(text(block.value));
@@ -155,23 +145,21 @@ function contentOf(result: DeviceResult): CallToolResult {
   return { content, isError: result.output.isError };
 }
 
+// The device wire uses unsigned millisecond and line counts. Saturate
+// oversized counts instead of wrapping them to a different range.
 function uint32(value: unknown, key: string): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 0xffffffff) {
-    throw new Error(`${key} must be between 0 and 4294967295.`);
-  }
-  return Math.trunc(value);
+  if (typeof value !== "number") return undefined;
+  const minimum = key === "timeout" && value !== 0 ? 1 : 0;
+  return Math.min(0xffffffff, Math.max(minimum, Math.trunc(value)));
 }
 
-function validateInput(definition: Tool, input: Record<string, unknown>): void {
-  for (const key of definition.inputSchema.required ?? []) {
-    if (!Object.hasOwn(input, key)) throw new Error(`Missing required argument: ${key}.`);
+function inlineResult(output: CallToolResult): CallToolResult {
+  let length = 0;
+  for (const block of output.content) {
+    if (block.type === "text") length += block.text.length;
+    if (length > inlineCharacters) return failure(deviceErrors.oversized);
   }
-  for (const [key, value] of Object.entries(input)) {
-    const property = definition.inputSchema.properties?.[key] as { type?: string } | undefined;
-    const matches = property?.type === "integer" ? Number.isSafeInteger(value) : typeof value === property?.type;
-    if (!property || !matches) throw new Error(`Invalid argument: ${key}.`);
-  }
+  return output;
 }
 
 // The control plane's store.DefaultMaxActiveSessionCalls.
@@ -189,7 +177,7 @@ export class RemoteDevice {
   constructor(readonly link: DeviceLink, readonly sessionId: string, readonly epoch: bigint,
     readonly device: string, readonly startCwd: string, state: SessionState | undefined,
     readonly patch: (patch: MessageInitShape<typeof PatchSessionStateSchema>, signal?: AbortSignal) => Promise<void>,
-    readonly returned: (callId: string) => void) {
+    readonly returned: (callId: string) => void, readonly agent = false) {
     this.#cwd = state?.cwds.find((row) => !row.agentId)?.cwd ?? startCwd;
     for (const row of state?.files ?? []) {
       if (row.device === device) this.#files.set(row.path, row.sha256);
@@ -231,13 +219,14 @@ export class RemoteDevice {
     foreground: (agentId: string) => boolean = (agentId) => !agentId,
     tasks?: {
       start: (bash: BashResult, toolUseId: string, callId: string, description: string) => Promise<void>;
-      stop: (id: string, signal: AbortSignal) => Promise<CallToolResult | undefined>;
+      stop: (id: string, signal: AbortSignal, agentId: string) => Promise<CallToolResult | undefined>;
     }) {
     const abandoned = new AbortController();
     const lifetime = AbortSignal.any([signal, abandoned.signal]);
     const calls = new Set<{ agentId: string; user: AbortController }>();
     // Carry the permission decision into MCP dispatch even if the cwd changes.
     const lexicalAllows = new Map<string, { root: string; cwd?: string }>();
+    const invalid = new Map<string, string>();
     const server = deviceServer();
     const inner = server.instance.server;
     inner.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
@@ -256,13 +245,22 @@ export class RemoteDevice {
       calls.add(active);
       const callSignal = AbortSignal.any([lifetime, extra.signal, active.user.signal]);
       try {
-        const input = params.arguments ?? {};
-        validateInput(definition, input);
+        const prior = invalid.get(toolUseId);
+        invalid.delete(toolUseId);
+        if (prior) return failure(prior);
+        const input = deviceArguments(nativeDeviceTool("mcp__device__" + definition.name), params.arguments ?? {});
+        const issue = validationError(nativeDeviceTool("mcp__device__" + definition.name), definition.inputSchema, input);
+        if (issue) return failure(issue);
         if (definition.name === "task_stop" && tasks) {
           const id = (input.task_id ?? input.shell_id) as string | undefined;
-          if (!id) throw new Error("A task ID is required.");
-          const stopped = await tasks.stop(id, callSignal);
-          if (stopped) return stopped;
+          if (!id) throw new Error(deviceErrors.taskId);
+          try {
+            const stopped = await tasks.stop(id, callSignal, agentId);
+            if (stopped) return inlineResult(stopped);
+          } catch (error) {
+            if (callSignal.aborted) return failure(deviceErrors.stopUnknown);
+            throw error;
+          }
         }
         const release = await this.#slots.acquire(callSignal);
         try {
@@ -274,7 +272,7 @@ export class RemoteDevice {
           release();
         }
       } catch (error) {
-        if (callSignal.aborted) return failure("Call cancelled.");
+        if (callSignal.aborted) return failure(deviceErrors.cancelled);
         return failure(error instanceof Error ? error.message : "Invalid device tool input.");
       } finally {
         calls.delete(active);
@@ -282,6 +280,17 @@ export class RemoteDevice {
     });
     return {
       server,
+      // Pin the error to this invocation so an invalid write cannot
+      // become an authorized write if the CLI changes the input later.
+      rejectInvalid: (id: string, tool: string, raw: unknown): boolean => {
+        const name = nativeDeviceTool(tool);
+        const definition = definitions.get(names[name as keyof typeof names]);
+        if (!definition || !raw || typeof raw !== "object") return false;
+        const issue = validationError(name, definition.inputSchema, deviceArguments(name, raw as Record<string, unknown>));
+        if (!issue) return false;
+        invalid.set(id, issue);
+        return true;
+      },
       allowSnapshotRead: (toolUseId: string, tool: string, input: unknown, roots: readonly string[]): boolean => {
         const path = (input as { file_path?: unknown } | undefined)?.file_path;
         const cwd = this.#cwd;
@@ -318,7 +327,16 @@ export class RemoteDevice {
         device: this.device, sessionEpoch: this.epoch, toolUseId, call,
       }), signal, interrupt);
       result = update.update.case === "result" ? update.update.value : undefined;
-      output = result ? contentOf(result) : callFailure(update);
+      output = result ? contentOf(result) : failure(callFailureText(update, this.agent || !!agentId));
+      const first = output.content[0];
+      if (first?.type === "text" && call.tool.case === "read" && Number(input.offset) > 0xffffffff) {
+        first.text = first.text.replace(/^<system-reminder>Warning: the file exists but is shorter than the provided offset \(4294967295\)/,
+          `<system-reminder>Warning: the file exists but is shorter than the provided offset (${input.offset})`);
+      }
+      if (first?.type === "text" && result?.detail.case === "bash" && result.detail.value.timedOut &&
+          typeof input.timeout === "number" && input.timeout < 1000 && input.timeout !== call.timeoutMs) {
+        first.text = first.text.replace(/^(Exit code 143\nCommand timed out after )\d+ms/, (_, prefix) => `${prefix}${input.timeout}ms`);
+      }
       if (update.update.case === "rejected") {
         const { code } = update.update.value;
         if (code === Code.SESSION_FENCED) onError(new FencedError());
@@ -332,14 +350,17 @@ export class RemoteDevice {
       }
     } catch (error) {
       if (signal.aborted) {
-        output = failure("Call cancelled.");
+        output = failure(deviceErrors.interrupted);
         if (!interrupt.user.aborted || interrupt.lifetime.aborted) return output;
       } else if (error instanceof RangeError || error instanceof ProtocolError) {
-        return failure("The device call exceeds a worker link limit or contains invalid data.");
+        return failure(deviceErrors.link);
       } else {
-        return failure("The worker could not reach the device.");
+        return failure(deviceErrors.unreachable(this.agent || !!agentId));
       }
     }
+    // Record only the digest of a Read the model can actually see. A
+    // rejected re-read must leave the earlier optimistic write guard intact.
+    if (call.tool.case === "read") output = inlineResult(output);
     const settled = this.#stateTail.then(async () => {
       if (call.tool.case === "bash" && result?.detail.case === "bash" && result.detail.value.jobId) {
         await startJob?.(result.detail.value, toolUseId, call.callId, call.tool.value.description || call.tool.value.command);
@@ -351,9 +372,9 @@ export class RemoteDevice {
       await settled;
     } catch (error) {
       onError(error);
-      return failure("The worker could not save the device tool state.");
+      return failure(deviceErrors.state);
     }
-    return output;
+    return call.tool.case === "read" ? output : inlineResult(output);
   }
 
   #build(name: string, input: Record<string, unknown>, agentId: string, allowedRoot: string, cwd: string): DeviceCall {
@@ -385,7 +406,7 @@ export class RemoteDevice {
       });
       case "task_stop": {
         const jobId = (input.task_id ?? input.shell_id) as string | undefined;
-        if (!jobId) throw new Error("A task ID is required.");
+        if (!jobId) throw new Error(deviceErrors.taskId);
         return create(DeviceCallSchema, { ...base, tool: { case: "taskStop", value: create(TaskStopRequestSchema, { jobId }) } });
       }
       default: throw new Error("Unknown device tool.");

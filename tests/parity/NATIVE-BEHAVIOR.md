@@ -4,7 +4,7 @@ Ground truth: Claude Agent SDK **0.3.348**, bundled Claude Code **2.1.348**,
 Node 24.20.0, Linux x64, `/bin/bash`, bypass permissions, fresh isolated HOME and
 config, no settings sources or MCP servers. The fake model emits exactly one
 tool per turn; evidence is the next Messages API request, not SDK display text.
-The 355 cases comprise 101 Read, 35 Write, 84 Edit, 133 Bash and 2 TaskStop-category
+The 495 cases comprise 137 Read, 35 Write, 91 Edit, 178 Bash, 52 Validation and 2 TaskStop-category
 cases; the Bash stop case also exercises TaskStop. The 172 cases added from the
 differential runner are described in [Differential-runner rules](#differential-runner-rules). All cases are in
 [`fixtures/native`](fixtures/native/), with exact setups, inputs, side effects,
@@ -77,6 +77,36 @@ Cases: [`Read/`](fixtures/native/Read/). Inputs and full advertised description
 are reproduced in the exact tools section below. Required `file_path` is a
 string; optional `offset` and `limit` are integers. The schema also exposes
 `pages` and `allow_large`, which are outside this case list.
+
+### Notebooks and PDF delivery
+
+Read strips a UTF-8 BOM and joins notebook source fragments. Code cells
+omit the type tag. Other cells include it. The fallback ID is zero-based
+`cell-N`. Text includes stream and display output, error names, values and
+tracebacks. Image blocks retain their position. Unsupported output types
+produce one notice per cell. An empty notebook has the ordinary no-output
+message. The inferred 256 KiB budget uses normalized cells. Small notebooks
+ignore offset and limit. Large ones require a positive limit and use a
+one-based offset. A separate text block identifies the returned cells.
+The cell output budget is 10000 UTF-16 units, including base64 image
+data. The same short text/plain representation wins over 300000 characters
+of HTML. The 10001st unit replaces the entire output with the jq hint,
+before paging. For the 92-character PNG, 108 copies fit and 109 do not.
+The request retained the last 87 images and showed removal notices for
+earlier ones. See `read-notebook-budget-*`. The daemon applies that count
+to a single Read. The CLI may drop more media in the context of a turn.
+
+The normalized size includes the output type. With a 256-character stream
+per code cell, 649 cells fit and 650 trigger paging. At 660 cells native
+reports 260.3KB and returns one cell for `limit: 1`. Four cells containing
+5 MiB of HTML each and a plain-text alternative return all four short
+`<Figure>` outputs. See `read-notebook-stream-*`.
+
+Whole-file native PDF Read returns a text block and an application/pdf
+document. With the same fake API and SDK MCP device server, an embedded
+resource or image carrying PDF bytes produced only a saved-file message.
+A resource link produced link text. A document failed MCP validation.
+The daemon still refuses PDFs. The native page renderer needs pdftoppm.
 
 ### Text and ranges
 
@@ -893,7 +923,7 @@ The local variant protects HOME, ancestors, top-level system folders and
 near-total removal of home entries. The script also has a checked variant
 with launch-specific protected paths, reference directories, an outcome file
 and process-group termination. This is separate from the pre-execution
-parse refusal in the open groups. Only the local variant was observed running.
+parse refusal described below. Only the local variant was observed running.
 The exact installation predicate is unverified.
 
 `CLAUDE_CODE_CHILD_NOTES_DIR` pointed at an existing, initially empty
@@ -902,10 +932,6 @@ socket, paired with a redacted token. The longer worktree temporary path trigger
 `/tmp/cc-socks-<uid>/<pid>.sock` in these runs. Child coordination is the
 inferred purpose. Neither interface has a daemon peer. Do not export an
 unconnected socket or invent a token.
-
-The daemon will implement the local variant separately. Until then the
-local guard remains a parity gap. The checked variant is an intended
-deviation because it relies on CLI-managed per-launch state.
 
 ### Background tasks
 
@@ -2171,8 +2197,7 @@ listed fixtures in `fixtures/native` keep it fixed.
   daemon keeps status 1 an error whenever a top-level line has more than one
   heredoc operator, which can show an error native hides but never hides one.
   The check covers top-level lines only, not operators inside `$( )`; native
-  refuses those commands before running them (see the unterminated-substitution
-  open group). Inside
+  refuses those commands before running them (see [Device results](#device-results)). Inside
   `$( )`, comments, `case` patterns (with or without a leading `(`) and
   heredoc bodies do not close the substitution, and in arithmetic `(( ))` a
   `<<` is a shift (`r5-*`, `r7-*` in the review runs). This,
@@ -2258,7 +2283,7 @@ listed fixtures in `fixtures/native` keep it fixed.
   Edit's line-ending window counts the BOM as one code unit (`r6-*`, `r8-bom-*`,
   `bp-*` in the review runs). Fixtures `read-utf8-bom*`, `write-utf8-bom*`,
   `edit-utf8-bom*`, `edit-eol-utf8-bom-*`. `r8-bom-edit-old-with-bom` is not a
-  fixture: native also appends the `\uXXXX` note of the open group below.
+  fixture: native also appends the `\uXXXX` note in [Intended deviations](#intended-deviations).
   A BOM-only UTF-16LE file behaves the same way: Read reports it as empty in
   full and ranged reads (an offset past it reports one line), an empty
   `old_string` writes the BOM and the text, and Write reports an update
@@ -2393,43 +2418,131 @@ listed fixtures in `fixtures/native` keep it fixed.
   worker state; the runner's replay follows these rules. Committed fixtures
   keep the original replay, which records every successful Read.
 
-### Open groups
+### Device results
 
-These differences were found and are not matched yet; each has a minimal probe.
+- The worker replays the Validation fixtures through MCP. Missing parameters
+  come first, then unknown arguments, then type errors. TaskStop with no ID
+  returns `<tool_use_error>Missing required parameter: task_id</tool_use_error>`.
+  The CLI supplies the token reminder. Offline, rejected submissions and
+  cancellation before dispatch mean the tool did not run. Interrupted waits,
+  lost results and daemon restarts can follow execution. A control plane
+  restart loss comes from an accepted, undispatched call and permits a retry.
+  Recovery retains an already delivered result even if the later query fails.
+  A Bash job ID identifies a handoff. The job notification gives the final
+  status. The worker indexes persisted session jobs by call ID, including
+  jobs whose notifications were already handed off. When a later query has
+  lost the result, a matching job restores the background notice. With no
+  job or Bash detail to disambiguate zero it reports `Outcome: result.`.
+  An interrupted stop can have reached the device. Offline guidance
+  for a CLI subagent goes to its main session.
+- Malformed remote snapshot writes stop at MCP validation before any device
+  call. Decimal strings with optional sign and surrounding spaces convert to
+  numbers. Read clamps negative values to zero. A positive fraction fails
+  integer validation. Values above 9007199254740991 produce the structured
+  safe-integer error. The wire saturates large line counts at uint32 max,
+  retaining the requested offset in the short-file warning. Nonzero timeouts
+  use whole milliseconds with a minimum of one. The timeout message retains
+  the original subsecond value. See `validation-numeric-*`.
+- Bash failures use the first 30000 bytes. Including the status line, 11024
+  UTF-16 units survive unchanged. At 11025 the middle becomes two LFs,
+  `... [1025 characters truncated] ...` and two LFs between two 5000-unit
+  segments. No persisted output is returned. See `bash-exit-*` and
+  `probe-ws2-exit-large`.
+- Bash rejects control characters such as CR, BEL, ESC and DEL with the
+  captured InputValidationError. Tab and LF remain valid. See
+  `bash-control-*` and `rv-sem-crlf-command`.
+- The daemon rejects ambiguous shell syntax before execution with
+  `is_error: true`. Remote mode has no interactive approval for this check.
+  The model receives the native text below. The parser covers the measured
+  shapes, including `r5-unterminated-subst`, `r8-hd-in-subst-two-ops`,
+  `r8-hd-two-ops-subst-then-ls`, `r8-subshell-nested-nospace` and
+  `r8-subst-arith-like-subshell`. Top-level heredoc bodies are skipped.
+  Arithmetic commands require command position. An escaped dollar cannot
+  introduce a command substitution. See `bash-syntax-*`.
 
-- **Failed command with large output** (`probe-ws2-exit-large`): with a
-  non-zero status, native does not persist output over 30000 bytes; it returns
-  `Exit code N` and the output with its middle replaced by
-  `... [N characters truncated] ...`, about 10000 characters in total.
-- **Context after an Edit or Read whose stored text differs from the file**
-  (`probe-ctx4-extra-cr-edit-edit`, `probe-f-ctx-read-cr`): native keeps the
-  text it showed or wrote and omits the context-current parenthetical when that
-  text no longer equals the re-read LF-normalized file, for example after CR
-  CR LF collapses or a hidden final CR. Worker state with `expected_sha256`
-  cannot express this.
-- **`\uXXXX` escape swapping in Edit** (`probe-f-notfound-cjk`): for an
-  `old_string` with non-ASCII characters or `\uXXXX` escapes, native also tries
-  the swapped form and, when neither matches, appends
-  `\n(note: Edit also tried swapping \uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)`
-  to the not-found error.
+```text
+Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. This requires explicit approval. A command that deletes nothing can be sent again in plain syntax that bash and zsh both read, and that is not a workaround. A command that deletes anything, by rm or any other means, needs the user: do not send that part again.
+```
 
-- **Control characters in a command** (`rv-sem-crlf-command`): native rejects
-  a Bash command containing CR with an `InputValidationError` about control
-  characters; the daemon runs it.
-- **Commands refused by native's rm-safety check**: native refuses, with
-  "could not be checked for dangerous rm operations … requires explicit
-  approval", commands it cannot parse; the daemon runs them. Probes:
-  `r5-unterminated-subst` (`test $(echo 1 = 2`; the daemon reports Bash's syntax
-  error, exit 2), `r8-hd-in-subst-two-ops` (`x=$(cat <<A <<B …); grep …`),
-  `r8-hd-two-ops-subst-then-ls`, `r8-subshell-nested-nospace`
-  (`((cd missing && grep x) )`) and `r8-subst-arith-like-subshell`
-  (`test $((echo 1) ) = 2`).
+Every device Bash prepends a daemon-owned private snapshot directory to
+PATH after loading the shell profile. Its executable rm wrapper sees expanded
+operands even with `env rm`, compares directory identities, checks coverage
+of visible and hidden home entries and delegates ordinary calls to the next
+rm. A lone `-f` probe succeeds silently. The two local refusals exit 1 and
+leave every operand alone. See `bash-guard-*`. Explicit executable paths
+and shells that replace PATH can bypass this accident protection.
+
+The wrapper and its private directories have mode 0700 even under a
+restrictive umask. The group tracker retains the snapshot until descendants
+exit. A project symlink operand without a trailing slash removes the link
+itself. A trailing slash resolves the target. The system-directory check
+also applies to symlinks whose parent resolves to `/`. On merged-usr Linux,
+`/bin`, `/lib`, `/lib64` and `/sbin` remain protected even without a slash.
+The HOME and ancestor checks skip ordinary symlinks. See
+`bash-guard-system-*` and `bash-guard-symlink-usr`. Lookup matches the shim path by text
+first and by file identity if necessary, searches after the shim, then before
+it, then tries /bin/rm. Exhaustion prints `rm: command not found` and exits
+127. The guard fixtures compare project files after execution and check
+symlink presence explicitly.
 
 ### Intended deviations
 
-- The checked rm-guard variant depends on CLI-provided protected paths,
-  outcome reporting and group termination. Only the local variant is
-  planned for the daemon, in a separate change.
+- **Edit and `\uXXXX`.** Native may decode escapes or retry a search with
+  another spelling. The device treats Unicode escapes literally in both
+  arguments. Substituting a decoded quote can invalidate JSON, and choosing
+  an equivalent spelling can edit the wrong occurrence. In
+  `{"a":"\u003c","b":"<"}`, a search for `<` edits only `b`. Searching for
+  the literal six-character escape edits only `a`. The existing line ending,
+  quote style and trailing whitespace rules still apply. Native turns
+  `x\u0020` into `x` for an existing JSON file. The daemon preserves the
+  escape and strips an actual trailing space. See `edit-literal-angle`,
+  `edit-literal-backslashes`, `edit-literal-html`, `edit-literal-quote`,
+  `edit-literal-location`, `edit-literal-space` and `TestEditLiteralEscapeBytes`.
+- **Not-found diagnostic.** The daemon reports the supplied search text and
+  omits the note about trying another spelling. `TestNativeParity` checks
+  the exact native message and the exact daemon message, then compares file
+  bytes. The explicit list is `edit-unicode-missing`, `probe-f-notfound-cjk`,
+  `probe-f-notfound-emoji`, `probe-f-notfound-latin1` and
+  `probe-f-notfound-escape`. The last four are differential probes. For
+  the last one, native displays `文` and the daemon displays `\u6587`.
+
+- Native Read returned 500001 and 1048578 characters inline. With the real
+  SDK and fake Messages API, MCP delivered 50000 ASCII characters inline
+  by default and persisted 50001. Setting MAX_MCP_OUTPUT_TOKENS to 7000000
+  alone did not raise that boundary. At 1000 it delivered 4001 characters
+  and saved 4002. Tool metadata `anthropic/maxResultSizeChars` raised the
+  inline boundary to 500000. Even at 7000000 with both controls, 500001
+  produced a worker-local persisted-output path. Splitting text blocks or
+  rewriting the result in PostToolUse did not help. All five tools now set
+  500000 and replace larger text results with this error before delivery.
+  The worker marks the call returned and keeps the digest from the last
+  successful Read. A subsequent Write still checks that earlier version.
+  The real CLI tests in `worker/test/runner/remote.test.ts` check both
+  sides of the boundary and independently request a 500001-character
+  ceiling without the worker filter to detect a change in the CLI cap.
+
+  ```text
+  The device result exceeds 500,000 characters. Read a smaller range with offset and limit, or use Bash to select only the relevant output.
+  ```
+
+- Notebook processing uses the 256 MiB whole-file limit and caps structural
+  separators at one million, cells at 50000 and processed outputs at 50000.
+  The parser hashes the original file as it streams cells and outputs,
+  checks cancellation and structure across buffer boundaries,
+  computes the repeated language cost once and sums normalized cell sizes
+  for paging. The delimiter limit counts skipped values too. A 24 MiB
+  notebook with 1.2 million stream lines can be refused even though native
+  returns the cell with a jq hint. The decoder buffers a whole individual
+  output, source or metadata field before applying the output budget. A
+  single huge field can therefore use several times its file size in memory.
+
+- The checked rm-guard variant needs CLI-provided protected paths, outcome
+  reporting and process-group termination. The daemon implements only the
+  local variant.
+- `probe-ctx4-extra-cr-edit-edit` and `probe-f-ctx-read-cr` show that native
+  omits the context-current parenthetical when displayed text differs from
+  the file after CR CR LF normalization or a hidden final CR. The daemon
+  retains it because the worker stores the file digest without the displayed text.
 
 - Read forwards the original bytes of PNG, JPEG, GIF and WebP images. Claude
   Code handles image decoding, resizing and re-encoding after delivery. The
@@ -2449,6 +2562,10 @@ These differences were found and are not matched yet; each has a minimal probe.
   status-1 rule above.
 
 ## Reproducibility
+
+The device result extensions add 140 cases and 153 steps for a total of
+495 cases and 643 steps. The six literal Edit cases and the Unicode miss
+each matched byte for byte across two captures.
 
 On 2026-12-16 two full 0.3.348 captures produced 355/355 successes and 490
 steps each. All 356 JSON files including the tools array matched byte for

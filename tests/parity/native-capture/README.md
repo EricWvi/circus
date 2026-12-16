@@ -4,6 +4,39 @@ This harness scripts the bundled Claude Code model through a local fake Anthropi
 Messages API. The real built-in tools run; their next model-facing requests are
 the evidence. It does not simulate tool implementations or call a real model.
 
+## Device cases
+
+`device-cases.mjs` adds 140 cases. Run the selection below twice and check
+that every second result says `identical`. The Validation directory is
+replayed by the worker through an in-memory MCP client. The daemon replays
+the Bash, Edit and Read fixtures, including ordered notebook text and
+image blocks. Removal cases use private test files and closed input with
+interactive rm for protected paths. Do not substitute real home paths.
+
+```bash
+node capture.mjs --case 'validation-*' --case 'read-notebook-*' --case edit-unicode-missing --case 'edit-literal-*' --case 'bash-syntax-*' --case 'bash-guard-*' --case 'bash-exit-*' --case 'bash-control-*' --case 'bash-r5-*' --case 'bash-r8-*'
+```
+
+The `read-notebook-stream-html` fixture uses `setup.generate.fragments`.
+The generator inserts `size` copies of `byte` between successive JSON
+fragments, producing four 5 MiB HTML fields without storing the payload
+in Git. Replay regenerates the input and checks its final digest. The
+`bash-guard-system-*` probes use closed stdin and interactive removal on
+Linux with merged-usr. They expect a refusal for system links directly
+under the filesystem root.
+
+The `edit-literal-*` fixtures check the exact result and final file bytes for
+literal searches and trailing spaces. The `edit-unicode-missing` replay
+checks the native retry note and the daemon's shorter diagnostic separately.
+See [intended deviations](../NATIVE-BEHAVIOR.md#intended-deviations).
+
+The additional boundary cases cover literal heredocs, symlink operands
+with and without slashes, PATH fallback, output budgets and numeric
+validation. Successful numeric conversions are checked at device dispatch.
+The worker's `test/runner/remote.test.ts` also launches the real CLI against
+a fake Messages API to check large device results and validation errors
+on all five tools. A separate direct MCP probe detects a higher CLI ceiling. Match the synthetic usage counts when comparing reminders.
+
 ## Run
 
 Use Node 24 on Linux with `/bin/bash` and the standard commands used in
@@ -30,7 +63,8 @@ Both versions come from the installed SDK package. The live CLI init version
 must agree. The worker and this package must pin the same exact version.
 The committed lockfile includes the SDK's platform dependencies. Each selected
 case gets a new session, project, HOME, config directory and effective TMPDIR
-inside an `os.tmpdir()` temporary tree. The reference Linux run uses the
+inside an `os.tmpdir()` temporary tree, except for `bash-guard-*` which
+uses this harness’s private `.tmp/` to activate the native local wrapper. The reference Linux run uses the
 normal system temporary directory (`/tmp`). Pointing the host TMPDIR inside
 a checkout changes the CLI's project discovery, context budget and shell
 environment. Use CIRCUS_NATIVE_OUTPUT for a custom diagnostics path. `finally` closes the SDK and fake server,

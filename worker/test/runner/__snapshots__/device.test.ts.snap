@@ -1,0 +1,505 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`device failures through MCP (agent false) 1`] = `
+{
+  "content": [
+    {
+      "text": "The device is offline. The tool did not run. Ask the user to check the device connection.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 2`] = `
+{
+  "content": [
+    {
+      "text": "The call was cancelled before dispatch. The tool did not run. Retry if still needed.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 3`] = `
+{
+  "content": [
+    {
+      "text": "The device service restarted before the result was delivered. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 4`] = `
+{
+  "content": [
+    {
+      "text": "The device call result is unavailable. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 5`] = `
+{
+  "content": [
+    {
+      "text": "The device is offline. The tool may have run. Check the file or process state before retrying a change. Ask the user to check the device connection.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 6`] = `
+{
+  "content": [
+    {
+      "text": "The device returned no tool output. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 7`] = `
+{
+  "content": [
+    {
+      "text": "The outcome of the device call is unknown. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 8`] = `
+{
+  "content": [
+    {
+      "text": "The device request was rejected. The tool did not run. Check the request before retrying.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 9`] = `
+{
+  "content": [
+    {
+      "text": "The request was invalid. The tool did not run. Check the arguments and try again.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 10`] = `
+{
+  "content": [
+    {
+      "text": "Too many requests are in progress. The tool did not run. Retry shortly.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 11`] = `
+{
+  "content": [
+    {
+      "text": "This request conflicts with an earlier call. The new request did not run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 12`] = `
+{
+  "content": [
+    {
+      "text": "The device could not be found. The tool did not run. Ask the user to check the device connection.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 13`] = `
+{
+  "content": [
+    {
+      "text": "The request could not be recorded. The tool did not run. Retry shortly.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 14`] = `
+{
+  "content": [
+    {
+      "text": "The device service is shutting down. The tool did not run. Retry shortly.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 15`] = `
+{
+  "content": [
+    {
+      "text": "The outcome of the device call is unknown. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 16`] = `
+{
+  "content": [
+    {
+      "text": "The session lease was lost. The tool did not run. Wait for the session to resume.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 17`] = `
+{
+  "content": [
+    {
+      "text": "The session is read-only. The tool did not run. Retry in a writable session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 18`] = `
+{
+  "content": [
+    {
+      "text": "The session is being deleted. The tool did not run. Use another session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 19`] = `
+{
+  "content": [
+    {
+      "text": "The request exceeded a connection limit or contained invalid data. The tool may have run. Check the arguments, request size and file or process state before retrying.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 20`] = `
+{
+  "content": [
+    {
+      "text": "The worker lost contact with the device. The tool may have run. Check the file or process state before retrying a change. Ask the user to check the device connection.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent false) 21`] = `
+{
+  "content": [
+    {
+      "text": "The worker could not save the tool state. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 1`] = `
+{
+  "content": [
+    {
+      "text": "The device is offline. The tool did not run. Report the device problem to your main session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 2`] = `
+{
+  "content": [
+    {
+      "text": "The call was cancelled before dispatch. The tool did not run. Retry if still needed.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 3`] = `
+{
+  "content": [
+    {
+      "text": "The device service restarted before the result was delivered. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 4`] = `
+{
+  "content": [
+    {
+      "text": "The device call result is unavailable. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 5`] = `
+{
+  "content": [
+    {
+      "text": "The device is offline. The tool may have run. Check the file or process state before retrying a change. Report the device problem to your main session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 6`] = `
+{
+  "content": [
+    {
+      "text": "The device returned no tool output. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 7`] = `
+{
+  "content": [
+    {
+      "text": "The outcome of the device call is unknown. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 8`] = `
+{
+  "content": [
+    {
+      "text": "The device request was rejected. The tool did not run. Check the request before retrying.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 9`] = `
+{
+  "content": [
+    {
+      "text": "The request was invalid. The tool did not run. Check the arguments and try again.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 10`] = `
+{
+  "content": [
+    {
+      "text": "Too many requests are in progress. The tool did not run. Retry shortly.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 11`] = `
+{
+  "content": [
+    {
+      "text": "This request conflicts with an earlier call. The new request did not run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 12`] = `
+{
+  "content": [
+    {
+      "text": "The device could not be found. The tool did not run. Report the device problem to your main session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 13`] = `
+{
+  "content": [
+    {
+      "text": "The request could not be recorded. The tool did not run. Retry shortly.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 14`] = `
+{
+  "content": [
+    {
+      "text": "The device service is shutting down. The tool did not run. Retry shortly.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 15`] = `
+{
+  "content": [
+    {
+      "text": "The outcome of the device call is unknown. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 16`] = `
+{
+  "content": [
+    {
+      "text": "The session lease was lost. The tool did not run. Wait for the session to resume.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 17`] = `
+{
+  "content": [
+    {
+      "text": "The session is read-only. The tool did not run. Retry in a writable session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 18`] = `
+{
+  "content": [
+    {
+      "text": "The session is being deleted. The tool did not run. Use another session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 19`] = `
+{
+  "content": [
+    {
+      "text": "The request exceeded a connection limit or contained invalid data. The tool may have run. Check the arguments, request size and file or process state before retrying.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 20`] = `
+{
+  "content": [
+    {
+      "text": "The worker lost contact with the device. The tool may have run. Check the file or process state before retrying a change. Report the device problem to your main session.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;
+
+exports[`device failures through MCP (agent true) 21`] = `
+{
+  "content": [
+    {
+      "text": "The worker could not save the tool state. The tool may have run. Check the file or process state before retrying a change.",
+      "type": "text",
+    },
+  ],
+  "isError": true,
+}
+`;

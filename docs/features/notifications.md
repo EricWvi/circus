@@ -232,11 +232,23 @@ A result that arrives later, or one found during recovery, comes in the guarded 
 </task-notification>
 ```
 
-The result holds the device's output when it is available and not yet delivered. Otherwise it holds one of the texts below. The exit code appears only when it is known.
+The result holds the device's output when it is available and not yet delivered. Otherwise it holds one of the texts below.
 
 ```
 The device returned a tool error.
-Outcome: {outcome} (exit code {code}).
-Result unavailable.
-Result unavailable. Outcome: {outcome} (exit code {code}).
+Outcome: result.
+The command moved to the background as job {id}. The job notification carries the final status.
+The command exited with code {code}.
+The device call result is unavailable. The tool may have run. Check the file or process state before retrying a change.
 ```
+
+The first four texts cover a call that returned a result whose content recovery can no longer retrieve. What was already known about that result is kept:
+
+- An error result says the device returned a tool error.
+- A Bash call that moved to the background names its job. A job ID means a background handoff even if the initial exit code was zero, and the job notification gives the final status.
+- A known exit code is reported.
+- Otherwise the notice says only `Outcome: result.`. Zero is also the exit code a background handoff reports, so a Bash call that exited with zero gets this text when neither its job nor its Bash details are available.
+
+If a query no longer finds the original result, the worker also looks up the call ID among the saved jobs, so a call that moved to the background still gets its job line.
+
+The last text covers a call whose result is lost. Other failures use the same [device tool guidance](remote-mode.md#device-tool-results) as live calls.

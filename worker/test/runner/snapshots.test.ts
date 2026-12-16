@@ -144,16 +144,16 @@ test.for([true, false])("the remote snapshot hook is lexical with device home kn
     const hook = preToolUse(h, "/worker/empty");
     const denied = { permissionDecision: "deny", permissionDecisionReason: snapshotDenial(true) };
     rmSync(ledger, { recursive: true });
-    expect(await hook("mcp__device__write", { file_path: "../main/.circus/main/ledger/decision.md" })).toMatchObject(denied);
-    expect(await hook("mcp__device__edit", { file_path: join(memory, "../memory") })).toMatchObject(denied);
+    expect(await hook("mcp__device__write", { content: "x", file_path: "../main/.circus/main/ledger/decision.md" })).toMatchObject(denied);
+    expect(await hook("mcp__device__edit", { old_string: "x", new_string: "y", file_path: join(memory, "../memory") })).toMatchObject(denied);
     expect(await hook("mcp__device__notebook_edit", { notebook_path: join(memory, "test.ipynb") })).toMatchObject(denied);
-    expect(await hook("mcp__device__write", { file_path: "../main/.circus/main/ledger/../ledger-extra/outside.md" }))
+    expect(await hook("mcp__device__write", { content: "x", file_path: "../main/.circus/main/ledger/../ledger-extra/outside.md" }))
       .toMatchObject({ permissionDecision: "allow" });
-    expect(await hook("mcp__device__edit", { file_path: "memory-link/MEMORY.md" })).toMatchObject({ permissionDecision: "allow" });
-    expect(await hook("mcp__device__edit", { file_path: "index-link" })).toMatchObject({ permissionDecision: "allow" });
-    expect(await hook("mcp__device__write", { file_path: "dangling/new.md" })).toMatchObject({ permissionDecision: "allow" });
+    expect(await hook("mcp__device__edit", { old_string: "x", new_string: "y", file_path: "memory-link/MEMORY.md" })).toMatchObject({ permissionDecision: "allow" });
+    expect(await hook("mcp__device__edit", { old_string: "x", new_string: "y", file_path: "index-link" })).toMatchObject({ permissionDecision: "allow" });
+    expect(await hook("mcp__device__write", { content: "x", file_path: "dangling/new.md" })).toMatchObject({ permissionDecision: "allow" });
     for (const file_path of ["~", "~/MEMORY.md"]) {
-      expect(await hook("mcp__device__write", { file_path })).toMatchObject(knownHome ? denied : { permissionDecision: "allow" });
+      expect(await hook("mcp__device__write", { content: "x", file_path })).toMatchObject(knownHome ? denied : { permissionDecision: "allow" });
     }
     expect(await hook("mcp__device__bash", { command: "pwd" })).toBeUndefined();
     expect(submit.mock.calls.map(([{ call }]) => call?.tool.case)).toEqual(["projectContext"]);
@@ -163,6 +163,13 @@ test.for([true, false])("the remote snapshot hook is lexical with device home kn
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.instance.connect(serverTransport);
     await client.connect(clientTransport);
+    for (const [name, args] of [["write", { content: "x" }], ["edit", { file_path: 1, old_string: "a", new_string: "b" }]] as const) {
+      const id = "invalid_" + name;
+      expect(await hook("mcp__device__" + name, args, { tool_use_id: id })).toMatchObject({ permissionDecision: "allow" });
+      const result = await client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": id } });
+      expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("InputValidationError:") }] });
+    }
+    expect(submit).toHaveBeenCalledTimes(1);
     for (const [root, name] of [[ledger, "INDEX.md"], [memory, "MEMORY.md"]]) {
       const read = { file_path: knownHome && root === memory ? "~/" + name : join(root, name) };
       expect(await hook("mcp__device__read", read, { tool_use_id: "read" })).toMatchObject({ permissionDecision: "allow" });

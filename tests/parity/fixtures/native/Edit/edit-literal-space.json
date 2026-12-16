@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-literal-space",
+  "description": "edit literal space",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "file.json": "abc"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/file.json"
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\tabc\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/file.json",
+        "old_string": "abc",
+        "new_string": "x "
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/file.json has been updated successfully. (file state is current in your context — no need to Read it back)\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "file.json": "x"
+  }
+}

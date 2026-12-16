@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.348",
+    "sdk_version": "0.3.348",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "read-notebook-broken",
+  "description": "read notebook broken",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a.ipynb": "{"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/a.ipynb"
+      },
+      "result": {
+        "is_error": true,
+        "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.ipynb": "{"
+  }
+}
