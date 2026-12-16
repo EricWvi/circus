@@ -2,7 +2,7 @@
 
 [English](sdk-upgrade.md) | 中文
 
-worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（参见 `worker/README.md` 中的 "Claude Agent SDK"）；每个 SDK release 捆绑一个 Claude Code 版本，也就是 worker 安装和运行的唯一版本。升级应告诉我们 SDK 新增支持什么，而不仅仅是我们代码是否仍能编译。其中许多仅陈述在 `sdk.d.ts` 的文档注释中（新的消息子类型、`Query` 对象实现但未声明的控制请求、新选项、`system/init` capabilities），因此升级检查四个层面。
+worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（参见 `worker/README.md` 中的 "Claude Agent SDK"）；每个 SDK release 捆绑一个 Claude Code 版本，也就是 worker 安装和运行的唯一版本。升级应告诉我们 SDK 新增支持什么，而不仅仅是我们代码是否仍能编译。其中许多仅陈述在 `sdk.d.ts` 的文档注释中（新的消息子类型、`Query` 对象实现但未声明的控制请求、新选项、`system/init` capabilities），因此升级检查五个层面。
 
 ## 采集模型请求
 
@@ -61,6 +61,19 @@ npm -w worker run capture -- --compare <runA> <runB>
 
 在此之前：`worker/test/fixtures/sdk/` 中的重放记录（参见其 README）是针对假 Messages API 制作的，当 SDK 版本变化时应重新记录。还要阅读 SDK 和 Claude Code 在两个版本之间的上游 changelog 条目。
 
+## 5. 原生工具对标
+
+远程模式下，设备工具（Bash、Read、Write、Edit、TaskStop）经 daemon 执行，返回的内容要和原生 Claude Code 一致。对照的标准是 `tests/parity/fixtures/native/` 里的 fixture：它们由 `tests/parity/native-capture/`（见其 README）驱动真实的内置工具抓下来，汇总在 `tests/parity/NATIVE-BEHAVIOR.md`。parity 测试拿 daemon 和这些存下来的 fixture 比对，不会重新运行原生 Claude Code，所以原生行为变了，测试照样是绿的，直到重新抓一次 fixture。
+
+抓取工具在 `tests/parity/native-capture/package.json` 里单独钉了 SDK 版本。SDK 要定期升级，每次升级都重新抓 fixture：
+
+- 把抓取工具的 SDK 升到 worker 的新版本，对全部用例运行 `node capture.mjs`，再跑各个 `measure-*` 脚本，逐个看结果为 `changed` 的用例。
+- 新 fixture 和原来不一致的地方，改 daemon（以及 worker）去跟上原生，不要为了让测试保持绿色而留着旧 fixture。有意的偏离只保留 `NATIVE-BEHAVIOR.md` 里已经列出的那些。
+- 更新 `NATIVE-BEHAVIOR.md` 和抓取工具 README 里的版本号与测得的数值。
+- 跟进 changelog 里 Claude Code 的新功能：新的内置工具、工具的新参数、结果或上限的变化，为它们补抓取用例。
+
+对照的标准只有 Claude Code，Codex 没有原生抓取。某个功能强依赖 Claude Code 时，想办法让 circus 运行的所有 CLI 都能用上（例如经 worker 或 circus MCP 工具实现），而不是只留给 Claude Code。
+
 ## 清单
 
 1. 在 `worker/package.json` 中 bump `@anthropic-ai/claude-agent-sdk`（及其 peer `@anthropic-ai/sdk`、`@modelcontextprotocol/sdk`、`zod`，如果它要求），然后在仓库根运行 `npm install`，使 `package-lock.json` 具有新的 SDK 和平台包。
@@ -68,9 +81,10 @@ npm -w worker run capture -- --compare <runA> <runB>
 3. `npm -w @circus/worker run typecheck`；triage `SDK_MESSAGES` 中的每个错误（第 2 层）并修复其他类型错误。
 4. 阅读表面 diff（第 1 层）和 changelog；记录什么是新的以及 worker 应使用什么。
 5. 更新版本引用：`worker/README.md`、`worker/DESIGN.md` 中测量的行为、`worker/test/fixtures/sdk/` 中的记录（重新记录），以及指明版本的测试（用 `git grep` 查找旧 SDK 和 Claude Code 版本）。
-6. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
-7. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
-8. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
+6. 用新 SDK 重新抓原生工具 fixture（第 5 层），不一致的地方改 daemon，并更新 `NATIVE-BEHAVIOR.md`。
+7. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
+8. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
+9. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
 
 # 升级 Codex
 

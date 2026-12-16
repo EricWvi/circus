@@ -9,7 +9,7 @@ should tell us what the SDK newly supports, not only whether our code still
 compiles. Much of it is only stated in doc comments of `sdk.d.ts` (new
 message subtypes, control requests the `Query` object implements without
 declaring them, new options, `system/init` capabilities), so the upgrade
-checks four layers.
+checks five layers.
 
 ## Capture model requests
 
@@ -187,6 +187,37 @@ its README) are made against a fake Messages API and are to be re-recorded
 when the SDK version changes. Also read the upstream changelog entries of
 the SDK and of Claude Code between the two versions.
 
+## 5. Native tool parity
+
+In remote mode the device tools (Bash, Read, Write, Edit, TaskStop) run
+through the daemon and must return what native Claude Code returns. The
+reference is the set of fixtures in `tests/parity/fixtures/native/`,
+captured from the real built-in tools by `tests/parity/native-capture/`
+(see its README) and summarized in `tests/parity/NATIVE-BEHAVIOR.md`. The
+parity tests compare the daemon with these stored fixtures and never rerun
+native Claude Code. A change in native behavior therefore leaves them green
+until the fixtures are captured again.
+
+The capture harness pins its own SDK in
+`tests/parity/native-capture/package.json`. Upgrade the SDK regularly, and
+recapture the fixtures on every upgrade:
+
+- Bump the harness's SDK to the worker's new version, run `node capture.mjs`
+  for all cases and the `measure-*` scripts, and read the `changed` cases.
+- Where the new fixtures differ, change the daemon (and the worker) to match
+  native behavior. Do not keep an old fixture to keep a test green. A
+  deliberate deviation stays only if `NATIVE-BEHAVIOR.md` already lists it.
+- Update the versions and measured values in `NATIVE-BEHAVIOR.md` and in the
+  harness README.
+- Follow new Claude Code features in the changelog: new built-in tools,
+  new tool parameters, and changed results or limits. Add capture cases for
+  them.
+
+The reference is Claude Code only; there is no native capture for Codex.
+When a feature depends strongly on Claude Code, find a way to make it work
+for every CLI that circus runs (for example through the worker or a circus
+MCP tool) instead of leaving it Claude Code only.
+
 ## Checklist
 
 1. Bump `@anthropic-ai/claude-agent-sdk` in `worker/package.json` (and its
@@ -204,12 +235,14 @@ the SDK and of Claude Code between the two versions.
    behavior in `worker/DESIGN.md`, the recordings in
    `worker/test/fixtures/sdk/` (re-recorded), and tests that name the
    versions (`git grep` the old SDK and Claude Code versions).
-6. `npm -w @circus/worker test`, then the CI gate: `task lint test
+6. Recapture the native tool fixtures with the new SDK (layer 5), change the
+   daemon where they differ, and update `NATIVE-BEHAVIOR.md`.
+7. `npm -w @circus/worker test`, then the CI gate: `task lint test
    check-gen` and `task e2e`.
-7. Probe (layer 4) once it exists; meanwhile check the worker log for
+8. Probe (layer 4) once it exists; meanwhile check the worker log for
    `unknown SDK message ignored` and `unknown SDK result subtype` while
    using a session.
-8. Note the findings (new features, changed semantics, follow-up work) in
+9. Note the findings (new features, changed semantics, follow-up work) in
    the commit or the change's description.
 
 # Upgrading Codex
