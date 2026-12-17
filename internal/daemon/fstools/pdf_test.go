@@ -85,8 +85,16 @@ func TestPDFBounds(t *testing.T) {
 		t.Run(n, func(t *testing.T) {
 			_, call := fakePDF(t, `printf '\377\330\377X' > "${10}-1.jpg"`, "/usr/bin/head -c "+n+" /dev/zero")
 			got, err := NewRead().Run(t.Context(), call)
-			if err != nil || !got.Output.IsError || got.GetRead() != nil || got.Output.Content[0].GetText() != pdfLarge {
-				t.Fatalf("oversized text: %v, %v", got.GetRead(), err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := got.Output.Content[0].GetText()
+			if n == "500001" {
+				if got.Output.IsError || got.GetRead() == nil || len(text) < 500001 {
+					t.Fatal("expected full text for worker to check")
+				}
+			} else if !got.Output.IsError || got.GetRead() != nil || text != pdfTextLarge {
+				t.Fatal("expected pdftotext resource limit")
 			}
 		})
 	}

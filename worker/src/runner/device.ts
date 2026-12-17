@@ -10,7 +10,7 @@ import {
   CallUpdate_Rejected_Code as Code, SessionReply_Rejected_Code as SessionCode, SubmitCallSchema, PatchSessionStateSchema, PatchSessionState_CwdSchema, PatchSessionState_FileRecordSchema, ReportTurn_PersistedSchema,
   type CallUpdate, type SessionState, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { callFailureText, deviceArguments, deviceErrors, validationError } from "../prompts/device-errors.js";
+import { callFailureText, deviceArguments, deviceErrors, inlineCharacters, inlineError, validationError } from "../prompts/device-errors.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { agentWriteTools, collaborationWriteTools } from "../agent-tools.js";
 import { issueExportTools, issueWriteTools } from "../issue-tools.js";
@@ -18,7 +18,7 @@ import type { DeviceCallInterrupt } from "../link/index.js";
 import { FencedError, ReleaseRequiredError, Semaphore } from "./ops.js";
 import { ProtocolError } from "../wire/codec.js";
 import { expandToolHome, inDirectory } from "./snapshots.js";
-import { ToolResults, inlineCharacters, toolResultRefusal } from "./tool-results.js";
+import { ToolResults, toolResultRefusal } from "./tool-results.js";
 import { clipTaskText } from "./notes.js";
 import nativeTools from "./native-device-tools.json" with { type: "json" };
 
@@ -28,7 +28,7 @@ export const deviceAliases = Object.fromEntries(Object.entries(names).map(([nati
 const nativeNames = new Map(Object.entries(deviceAliases).map(([native, alias]) => [alias, native]));
 export const nativeDeviceTool = (tool: string): string => nativeNames.get(tool) ?? tool;
 
-const definitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema, description }) => {
+const baseDefinitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema, description }) => {
   const alias = names[name as keyof typeof names];
   return [alias, {
     // createSdkMcpServer normally adds this to definitions registered by tool().
@@ -86,7 +86,29 @@ export interface RecoveryLink extends DeviceLink {
 
 export class DeviceOfflineError extends Error {}
 
-function deviceServer() {
+function deviceDefinitions(timeouts: ReturnType<typeof bashTimeouts>) {
+  const { defaultTimeoutMs, maxTimeoutMs, defaultBackgroundTimeoutMs } = timeouts;
+  if (!defaultTimeoutMs && !maxTimeoutMs && !defaultBackgroundTimeoutMs) return baseDefinitions;
+
+  const foreground = defaultTimeoutMs ?? 120_000;
+  const maximum = Math.max(foreground, maxTimeoutMs ?? 600_000);
+  const background = Math.min(7_200_000, Math.max(1_800_000, defaultBackgroundTimeoutMs ?? 0));
+
+  // Keep the compact device description and update both advertised parameters.
+  // Never edit the shared schema while other sessions may be using it.
+  const tools = new Map(baseDefinitions);
+  const bash = structuredClone(tools.get("bash")!);
+  bash.description = bash.description!
+    .replace("default 120000, max 600000", `default ${foreground}, max ${maximum}`)
+    .replace("default 1800000,", `default ${background},`);
+  const props = bash.inputSchema.properties as Record<string, { description: string }>;
+  props.timeout.description = props.timeout.description.replace("max 600000", `max ${maximum}`);
+  props.run_in_background.description = props.run_in_background.description.replace("default 1800000 ms", `default ${background} ms`);
+  tools.set("bash", bash);
+  return tools;
+}
+
+function deviceServer(definitions: Map<string, Tool>) {
   const server = createSdkMcpServer({ name: "device", alwaysLoad: true });
   // The SDK's tool() would regenerate the schema from Zod.
   server.instance.server.registerCapabilities({ tools: {} });
@@ -94,8 +116,8 @@ function deviceServer() {
   return server;
 }
 
-export function keepaliveDeviceServer() {
-  const server = deviceServer();
+export function keepaliveDeviceServer(env: NodeJS.ProcessEnv) {
+  const server = deviceServer(deviceDefinitions(bashTimeouts(env)));
   server.instance.server.setRequestHandler(CallToolRequestSchema, () => failure("Keepalive does not run tools."));
   return server;
 }
@@ -152,13 +174,23 @@ function uint32(value: unknown, key: string): number | undefined {
   return Math.min(0xffffffff, Math.max(minimum, Math.trunc(value)));
 }
 
-function inlineResult(output: CallToolResult, pdf = false): CallToolResult {
-  let length = 0;
-  for (const block of output.content) {
-    if (block.type === "text") length += block.text.length;
-    if (length > inlineCharacters) return failure(pdf ? deviceErrors.oversizedPDF : deviceErrors.oversized);
-  }
-  return output;
+function bashTimeout(value: string | undefined): number | undefined {
+  const ms = Number.parseInt(value ?? "", 10);
+  return ms > 0 ? uint32(ms, "timeout") : undefined;
+}
+
+function bashTimeouts(env: NodeJS.ProcessEnv) {
+  return {
+    defaultTimeoutMs: bashTimeout(env.BASH_DEFAULT_TIMEOUT_MS),
+    maxTimeoutMs: bashTimeout(env.BASH_MAX_TIMEOUT_MS),
+    defaultBackgroundTimeoutMs: bashTimeout(env.BASH_DEFAULT_BACKGROUND_TIMEOUT_MS),
+  };
+}
+
+export function inlineResult(output: CallToolResult, tool: string, detail?: DeviceResult["detail"], pages?: string): CallToolResult {
+  const length = output.content.reduce((sum, block) => sum + (block.type === "text" ? block.text.length : 0), 0);
+  const error = inlineError(length, tool.toLowerCase(), detail?.case === "read" ? detail.value.kind : undefined, pages);
+  return error ? failure(error) : output;
 }
 
 // The control plane's store.DefaultMaxActiveSessionCalls.
@@ -219,7 +251,8 @@ export class RemoteDevice {
     tasks?: {
       start: (bash: BashResult, toolUseId: string, callId: string, description: string) => Promise<void>;
       stop: (id: string, signal: AbortSignal, agentId: string) => Promise<CallToolResult | undefined>;
-    }, results?: ToolResults) {
+    }, results?: ToolResults, env: NodeJS.ProcessEnv = process.env) {
+    const timeouts = bashTimeouts(env);
     const abandoned = new AbortController();
     const lifetime = AbortSignal.any([signal, abandoned.signal]);
     const calls = new Set<{ agentId: string; user: AbortController }>();
@@ -227,7 +260,8 @@ export class RemoteDevice {
     const lexicalAllows = new Map<string, { root: string; cwd?: string }>();
     const invalid = new Map<string, string>();
     const local = new Set<string>();
-    const server = deviceServer();
+    const definitions = deviceDefinitions(timeouts);
+    const server = deviceServer(definitions);
     const inner = server.instance.server;
     inner.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
       const definition = definitions.get(params.name);
@@ -258,11 +292,10 @@ export class RemoteDevice {
         if (localOnly && !saved) return failure("The saved tool result path changed before the call ran.");
         if (saved && tool !== "Read") return failure(toolResultRefusal);
         if (definition.name === "task_stop" && tasks) {
-          const id = (input.task_id ?? input.shell_id) as string | undefined;
-          if (!id) throw new Error(deviceErrors.taskId);
+          const id = (input.task_id ?? input.shell_id) as string;
           try {
             const stopped = await tasks.stop(id, callSignal, agentId);
-            if (stopped) return inlineResult(stopped);
+            if (stopped) return inlineResult(stopped, definition.name);
           } catch (error) {
             if (callSignal.aborted) return failure(deviceErrors.stopUnknown);
             throw error;
@@ -272,8 +305,8 @@ export class RemoteDevice {
         try {
           callSignal.throwIfAborted();
           if (saved && results) return await results.read(input, cwd, callSignal);
-          return await this.#invoke(definition, input, toolUseId, agentId, allowed?.root ?? "",
-            cwd, callSignal,
+          const call = this.#build(definition.name, input, agentId, allowed?.root ?? "", cwd, timeouts);
+          return await this.#invoke(call, input, toolUseId, agentId, callSignal,
             { lifetime, user: active.user.signal }, onError, tasks?.start);
         } finally {
           release();
@@ -332,10 +365,9 @@ export class RemoteDevice {
     };
   }
 
-  async #invoke(definition: Tool, input: Record<string, unknown>, toolUseId: string, agentId: string, allowedRoot: string, cwd: string,
+  async #invoke(call: DeviceCall, input: Record<string, unknown>, toolUseId: string, agentId: string,
     signal: AbortSignal, interrupt: DeviceCallInterrupt, onError: (error: unknown) => void,
     startJob?: (bash: BashResult, toolUseId: string, callId: string, description: string) => Promise<void>): Promise<CallToolResult> {
-    const call = this.#build(definition.name, input, agentId, allowedRoot, cwd);
     let result: DeviceResult | undefined;
     let output: CallToolResult;
     try {
@@ -374,14 +406,11 @@ export class RemoteDevice {
         return failure(deviceErrors.unreachable(this.agent || !!agentId));
       }
     }
-    // Record only the digest of a Read the model can actually see. A
-    // rejected re-read must leave the earlier optimistic write guard intact.
-    if (call.tool.case === "read") output = inlineResult(output, /\.pdf$/i.test(call.tool.value.path));
     const settled = this.#stateTail.then(async () => {
       if (call.tool.case === "bash" && result?.detail.case === "bash" && result.detail.value.jobId) {
         await startJob?.(result.detail.value, toolUseId, call.callId, call.tool.value.description || call.tool.value.command);
       }
-      await this.#save(call, result, output);
+      output = await this.#save(call, result, output);
     });
     this.#stateTail = settled.catch(() => {});
     try {
@@ -390,23 +419,25 @@ export class RemoteDevice {
       onError(error);
       return failure(deviceErrors.state);
     }
-    return call.tool.case === "read" ? output : inlineResult(output);
+    return output;
   }
 
-  #build(name: string, input: Record<string, unknown>, agentId: string, allowedRoot: string, cwd: string): DeviceCall {
+  #build(name: string, input: Record<string, unknown>, agentId: string, allowedRoot: string, cwd: string,
+    timeouts: ReturnType<typeof bashTimeouts>): DeviceCall {
     const file = typeof input.file_path === "string" ? expandToolHome(input.file_path, this.home) : "";
     const expectedSha256 = file ? this.#files.get(posix.resolve(cwd, file)) : undefined;
     const base = { sessionId: this.sessionId, agentId, callId: randomUUID() };
     switch (name) {
       case "bash": return create(DeviceCallSchema, {
         ...base, timeoutMs: uint32(input.timeout, "timeout"), tool: { case: "bash", value: create(BashRequestSchema, {
-          command: input.command as string, cwd, workingDirs: this.startCwd ? [this.startCwd] : [],
+          ...timeouts, command: input.command as string, cwd, workingDirs: this.startCwd ? [this.startCwd] : [],
           runInBackground: input.run_in_background as boolean | undefined, description: input.description as string | undefined,
         }) },
       });
       case "read": return create(DeviceCallSchema, {
         ...base, tool: { case: "read", value: create(ReadRequestSchema, {
-          path: file, cwd, allowedRoot, pages: input.pages as string | undefined, offset: uint32(input.offset, "offset"), limit: uint32(input.limit, "limit"),
+          path: file, cwd, allowedRoot, allowLarge: input.allow_large as boolean | undefined,
+          pages: input.pages as string | undefined, offset: uint32(input.offset, "offset"), limit: uint32(input.limit, "limit"),
         }) },
       });
       case "write": return create(DeviceCallSchema, {
@@ -421,15 +452,14 @@ export class RemoteDevice {
         }) },
       });
       case "task_stop": {
-        const jobId = (input.task_id ?? input.shell_id) as string | undefined;
-        if (!jobId) throw new Error(deviceErrors.taskId);
+        const jobId = (input.task_id ?? input.shell_id) as string;
         return create(DeviceCallSchema, { ...base, tool: { case: "taskStop", value: create(TaskStopRequestSchema, { jobId }) } });
       }
       default: throw new Error("Unknown device tool.");
     }
   }
 
-  async #save(call: DeviceCall, result: DeviceResult | undefined, output: CallToolResult): Promise<void> {
+  async #save(call: DeviceCall, result: DeviceResult | undefined, output: CallToolResult): Promise<CallToolResult> {
     const patch = create(PatchSessionStateSchema, { returnedCallIds: [call.callId] });
     const { tool, agentId } = call;
     const detail = result?.detail;
@@ -448,11 +478,14 @@ export class RemoteDevice {
         output.content.push(text(`# Environment update\n - Primary working directory: ${cwd} (was ${old})`));
       }
     }
+    // Include cwd notices, but never advance the digest for a rejected Read.
+    const visible = inlineResult(output, tool.case ?? "", detail, tool.case === "read" ? tool.value.pages : undefined);
     if ((tool.case === "read" || tool.case === "write" || tool.case === "edit") &&
       (detail?.case === "read" || detail?.case === "write" || detail?.case === "edit")) {
       const { sha256 } = detail.value;
       const path = posix.resolve(tool.value.cwd, tool.value.path);
-      if (!output.isError && /^[a-fA-F0-9]{64}$/.test(sha256) && Buffer.byteLength(path) <= MAX_PATH_BYTES) {
+      const failed = tool.case === "read" ? visible.isError : output.isError;
+      if (!failed && /^[a-fA-F0-9]{64}$/.test(sha256) && Buffer.byteLength(path) <= MAX_PATH_BYTES) {
         patch.files.push(create(PatchSessionState_FileRecordSchema, {
           device: this.device, path, sha256, mtimeUnixMs: detail.case === "read" ? detail.value.mtimeUnixMs : 0n,
         }));
@@ -466,5 +499,6 @@ export class RemoteDevice {
       if (this.#files.size > MAX_FILE_RECORDS) this.#files.delete(this.#files.keys().next().value!);
     }
     this.returned(call.callId);
+    return visible;
   }
 }

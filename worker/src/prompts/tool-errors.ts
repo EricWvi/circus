@@ -12,5 +12,6 @@ export const toolErrors = {
 };
 
 export function rejectionText(reason: string, nextStep?: string): string {
+  reason = reason.trim() || "The request was rejected.";
   return nextStep ? `${reason} ${nextStep}` : reason;
 }

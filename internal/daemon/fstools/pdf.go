@@ -17,7 +17,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/daemon/gitexec"
@@ -28,10 +27,10 @@ const (
 	pdfMissing     = "pdftoppm is not installed. Install poppler-utils (e.g. `brew install poppler` or `apt-get install poppler-utils`) to enable PDF page rendering."
 	pdfTooBig      = "PDF file exceeds maximum allowed size for text extraction (100MB)."
 	pdfInvalid     = "PDF file is corrupted or invalid."
-	pdfLarge       = "The device result exceeds 500,000 characters. Use the pages parameter to read fewer pages."
+	pdfTextLarge   = "Extracted PDF text is too large. Use the pages parameter to read fewer pages."
 	pdfImagesLarge = "PDF page images are too large. Use the pages parameter to read fewer pages."
 	pdfPageLimit   = 20 // Also below the 87-image request cap.
-	pdfTextLimit   = 500_000
+	pdfTextBytes   = 1_500_000
 	// At 100 dpi, pdftoppm used about 89 MB RSS for ARCH E (17.28 MP)
 	// and 232 MB for 60 x 90 inches (54 MP). Allow ARCH E while staying
 	// below the larger sample, even on devices without an address-space cap.
@@ -212,6 +211,10 @@ func (r *Read) readPDF(parent context.Context, target fileTarget, path, cwd stri
 	if count == 0 {
 		return output(pdfInvalid, true), nil
 	}
+	kind := pb.ReadResult_KIND_PDF
+	if len(pages) > 0 {
+		kind = pb.ReadResult_KIND_PDF_PAGES
+	}
 	whole := len(pages) == 0 && count <= 10
 	if whole && size > 20<<20 {
 		return output("PDF file exceeds maximum allowed size of 20MB.", true), nil
@@ -245,13 +248,6 @@ func (r *Read) readPDF(parent context.Context, target fileTarget, path, cwd stri
 	if body != "" {
 		header += "\n\n" + body
 	}
-	units := 0
-	for _, ch := range header {
-		units += utf16.RuneLen(ch)
-	}
-	if units > pdfTextLimit {
-		return output(pdfLarge, true), nil
-	}
 	if int64(len(header)) > remaining {
 		return output(pdfImagesLarge, true), nil
 	}
@@ -260,7 +256,9 @@ func (r *Read) readPDF(parent context.Context, target fileTarget, path, cwd stri
 	}
 	result := output(header, false)
 	result.Output.Content = append(result.Output.Content, images...)
-	result.Detail = &pb.DeviceResult_Read{Read: &pb.ReadResult{Sha256: fmt.Sprintf("%x", digest.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli()}}
+	result.Detail = &pb.DeviceResult_Read{Read: &pb.ReadResult{
+		Kind: kind, Sha256: fmt.Sprintf("%x", digest.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(),
+	}}
 	return result, nil
 }
 
@@ -326,7 +324,7 @@ func (doc pdfDocument) render(pages []pageRange, count int, budget int64) ([]*pb
 	for _, p := range pages {
 		first, last := strconv.Itoa(p.first), strconv.Itoa(p.last)
 		if textErr == nil {
-			body, err := doc.run("pdftotext", 3*pdfTextLimit-text.Len(), "-f", first, "-l", last, "-enc", "UTF-8", doc.input, "-")
+			body, err := doc.run("pdftotext", pdfTextBytes-text.Len(), "-f", first, "-l", last, "-enc", "UTF-8", doc.input, "-")
 			if err != nil {
 				return nil, "", 0, err
 			}
@@ -424,7 +422,7 @@ func (doc pdfDocument) run(name string, limit int, args ...string) (string, erro
 	case doc.ctx.Err() != nil:
 		return "", doc.ctx.Err()
 	case stdout.exceeded && name == "pdftotext":
-		return "", errors.New(pdfLarge)
+		return "", errors.New(pdfTextLarge)
 	case errors.As(err, &exit) && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGXFSZ:
 		return "", errors.New(pdfImagesLarge)
 	case stderr.oom:

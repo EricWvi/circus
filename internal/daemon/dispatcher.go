@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,8 +82,6 @@ type callRecord struct {
 type Dispatcher struct {
 	mu             sync.Mutex
 	opts           Options
-	bashDefault    time.Duration
-	bashMax        time.Duration
 	tools          map[string]Tool
 	calls          map[string]*callRecord
 	retained       list.List // oldest completion first
@@ -99,13 +95,6 @@ type Dispatcher struct {
 	callbackWake   chan struct{}
 	callbackClosed bool
 	callbackDone   chan struct{}
-}
-
-func bashTimeout(key string, fallback time.Duration) time.Duration {
-	if ms, err := strconv.ParseUint(os.Getenv(key), 10, 32); err == nil && ms > 0 {
-		return time.Duration(ms) * time.Millisecond
-	}
-	return fallback
 }
 
 // NewDispatcher builds a tool registry and starts retention sweeping.
@@ -138,11 +127,7 @@ func NewDispatcher(opts Options) (*Dispatcher, error) {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	bashDefault := bashTimeout("BASH_DEFAULT_TIMEOUT_MS", opts.DefaultTimeout)
-	bashMax := bashTimeout("BASH_MAX_TIMEOUT_MS", opts.MaxTimeout)
 	d := &Dispatcher{
-		bashDefault:  bashDefault,
-		bashMax:      max(bashDefault, bashMax),
 		opts:         opts,
 		tools:        make(map[string]Tool),
 		calls:        make(map[string]*callRecord),
@@ -333,8 +318,14 @@ func (d *Dispatcher) SubmitDispatch(call *circusv1.DeviceCall, dispatchAge time.
 	call = proto.Clone(call).(*circusv1.DeviceCall)
 	timeout := time.Duration(call.TimeoutMs) * time.Millisecond
 	defaultBudget, maximum := d.opts.DefaultTimeout, d.opts.MaxTimeout
-	if call.GetBash() != nil {
-		defaultBudget, maximum = d.bashDefault, d.bashMax
+	if bash := call.GetBash(); bash != nil {
+		if bash.DefaultTimeoutMs > 0 {
+			defaultBudget = time.Duration(bash.DefaultTimeoutMs) * time.Millisecond
+		}
+		if bash.MaxTimeoutMs > 0 {
+			maximum = time.Duration(bash.MaxTimeoutMs) * time.Millisecond
+		}
+		maximum = max(defaultBudget, maximum)
 	}
 	if timeout == 0 {
 		timeout = defaultBudget

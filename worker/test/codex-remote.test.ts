@@ -8,10 +8,11 @@ import {
   SessionReply_Inputs_Input_Kind as InputKind,
   WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { expect, test, type TestContext } from "vitest";
+import { expect, test, vi, type TestContext } from "vitest";
 import { CODEX_ARTIFACTS } from "../src/agents/codex.generated.js";
 import { CodexProcesses } from "../src/codex/processes.js";
-import { CodexTunnels } from "../src/codex/tunnel.js";
+import { CodexTunnelClose_Reason as Close } from "@circus/proto/circus/v1/daemon_link_pb";
+import { CodexTunnel, CodexTunnels } from "../src/codex/tunnel.js";
 import { spawnGuardedStdio } from "../src/process.js";
 import { CodexSessionRunner } from "../src/runner/codex.js";
 import { CODEX_ROLLOUT } from "../src/runner/codex-rollout.js";
@@ -25,7 +26,7 @@ const artifact = CODEX_ARTIFACTS[`${process.platform}-${process.arch}`];
 const binary = artifact && resolve(import.meta.dirname, "../../node_modules", artifact.package, artifact.binary);
 const scratch = resolve(import.meta.dirname, "../../.tmp");
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, suspensionTimer?: Parameters<typeof tunnelPeer>[1]) {
   mkdirSync(scratch, { recursive: true });
   const root = mkdtempSync(join(scratch, "remote-codex-"));
   mkdirSync(join(root, "worker"));
@@ -43,8 +44,8 @@ async function fixture(t: TestContext) {
     if (holdResponse.has(name)) return;
     return { type: "message", role: "assistant", id: `final-${name}`, content: [{ type: "output_text", text: name }] };
   });
-  const peer = await tunnelPeer(binary);
-  const tunnels = new CodexTunnels(peer.link);
+  const peer = await tunnelPeer(binary, suspensionTimer);
+  const tunnels = new CodexTunnels(peer.link, suspensionTimer);
   const log = captureLogger();
   const managers: CodexProcesses[] = [];
   const active = new Set<{ runner: CodexSessionRunner; done: ReturnType<CodexSessionRunner["start"]> }>();
@@ -338,8 +339,13 @@ test.skipIf(!binary || !existsSync(binary))("a long device outage interrupts onc
   expect(JSON.stringify(h.api.requests)).toContain("The execution device disconnected.");
 });
 
-test.skipIf(!binary || !existsSync(binary))("a device outage between turns leaves the next input pending until the device returns", { timeout: 150_000 }, async (t) => {
-  const h = await fixture(t);
+test.skipIf(!binary || !existsSync(binary))("a device outage between turns leaves the next input pending until the device returns", async (t) => {
+  const deadlines: Array<() => void> = [];
+  const h = await fixture(t, (expire, ms) => {
+    const timer = setTimeout(expire, ms);
+    deadlines.push(() => { clearTimeout(timer); expire(); });
+    return timer;
+  });
   const cwd = h.device("device");
   const session = h.session("agent", "device", cwd);
   const processes = h.manager();
@@ -362,10 +368,22 @@ test.skipIf(!binary || !existsSync(binary))("a device outage between turns leave
   expect(existsSync(join(cwd, "after"))).toBe(false);
   await agent.stop();
 
+  const original = h.peer.opens[0].tunnelId;
+  const end = vi.spyOn(CodexTunnel.prototype, "end");
+  t.onTestFinished(() => { end.mockRestore(); });
+  expect(deadlines).toHaveLength(2);
+  for (const expire of deadlines) expire();
+  const index = end.mock.contexts.findIndex((tunnel) => tunnel instanceof CodexTunnel && tunnel.id === original);
+  expect(index).toBeGreaterThanOrEqual(0);
+  expect(end.mock.calls[index][0]).toBe(Close.RESUME_TIMEOUT);
+  expect(end.mock.contexts[index]).toMatchObject({ closed: { aborted: true } });
   await expired;
+  const reopen = h.peer.opens.length;
   h.peer.online();
   const resumed = await h.start(session, processes);
   expect(await resumed.report(2)).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+  expect(h.peer.opens[reopen].tunnelId).not.toBe(original);
+  expect(h.peer.opens[reopen].receivedSeq).toBeUndefined();
   expect(existsSync(join(cwd, "after"))).toBe(true);
   expect(session.persistedInputs.has("after-offline")).toBe(true);
 });

@@ -79,7 +79,7 @@ func (o *issueOperations) reply(rid uint64, op *operation, req *pb.IssueRequest)
 		case !valid:
 			reply = rejectIssue(pb.IssueReply_Rejected_CODE_INVALID, tooltext.InvalidIssue)
 		case done == nil:
-			reply = rejectIssue(pb.IssueReply_Rejected_CODE_LIMIT, tooltext.IssueBusy)
+			reply = rejectIssue(pb.IssueReply_Rejected_CODE_LIMIT, tooltext.Busy)
 		default:
 			reply = o.run(rid, id, epoch, req, previous, done)
 			o.release()

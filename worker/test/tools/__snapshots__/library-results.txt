@@ -89,51 +89,51 @@ The text has 2 lines. Offset 4 is beyond the end of the file.
 
 Library copy is available at "/project/.circus/library/lib_example" (4 bytes). It is a read-only copy of [report.txt](circus://library/lib_example) (Library item lib_example). Do not modify it. You can use Bash or other tools to work with the copy. Write derived files that do not belong in the project under ".circus/local/".
 
-Inline preview unavailable. Library request for "lib_example": The Library item or path was not found. Use library_list to check the item ID and choose an existing path.
+Inline preview unavailable. Library request for "lib_example": The request was rejected. Use library_list to check the item ID and choose an existing path.
 
 ## library_upload / UNSPECIFIED fallback / error
 
-Library request for "report.txt": The Library refused the request.
+Library request for "report.txt": The request was rejected.
 
 ## library_upload / INVALID fallback / error
 
-Library request for "report.txt": The request was invalid.
+Library request for "report.txt": The request was rejected.
 
 ## library_upload / NOT_FOUND fallback / error
 
-Library request for "report.txt": The Library item or path was not found.
+Library request for "report.txt": The request was rejected.
 
 ## library_upload / UNAVAILABLE fallback / error
 
-Library request for "report.txt": The Library is temporarily unavailable. Retry shortly.
+Library request for "report.txt": The request was rejected. Retry shortly.
 
 ## library_upload / LIMIT fallback / error
 
-Library request for "report.txt": Too many requests in progress. Retry shortly.
+Library request for "report.txt": The request was rejected. Retry shortly.
 
 ## library_upload / QUOTA fallback / error
 
-Library request for "report.txt": The Library storage quota would be exceeded. Upload less or ask the user to free storage.
+Library request for "report.txt": The request was rejected. Upload less or ask the user to free storage.
 
 ## library_upload / TOO_LARGE fallback / error
 
-Library request for "report.txt": This exceeds the Library's size limit.
+Library request for "report.txt": The request was rejected.
 
 ## library_upload / DELETING fallback / error
 
-Library request for "report.txt": The session is being deleted.
+Library request for "report.txt": The request was rejected.
 
 ## library_upload / DEVICE_UNAVAILABLE fallback / error
 
-Library request for "report.txt": The session's device is unavailable or stopped responding. Ask the user to check the device and the session's working directory.
+Library request for "report.txt": The request was rejected. Ask the user to check the device and the session's working directory.
 
 ## library_upload / CANCELED fallback / error
 
-Library request for "report.txt": The transfer was canceled. Try again if it is still needed.
+Library request for "report.txt": The request was rejected. Try again if it is still needed.
 
 ## library_upload / USER_LIMIT fallback / error
 
-Library request for "report.txt": The user already has the maximum number of uploads in progress. Try again after another upload finishes.
+Library request for "report.txt": The request was rejected. Try again after another upload finishes.
 
 ## library_list / INVALID / error
 

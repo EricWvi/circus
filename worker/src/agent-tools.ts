@@ -66,23 +66,6 @@ const peerDeliveryUnknown = " The message may already have been delivered. Resen
 
 const setupFailure = "If preparation fails, you get an <agent-notification> with status setup_failed.";
 
-const fallback: Record<Code, string> = {
-  [Code.UNSPECIFIED]: "The request was rejected.",
-  [Code.INVALID]: "The request is invalid.",
-  [Code.NOT_FOUND]: "The requested target was not found.",
-  [Code.UNAVAILABLE]: "The operation is unavailable.",
-  [Code.LIMIT]: "The operation is at capacity.",
-  [Code.NAME_TAKEN]: "This name is taken in the project.",
-  [Code.MODEL_UNAVAILABLE]: "The model is unavailable.",
-  [Code.DEVICE_UNAVAILABLE]: "The device is unavailable.",
-  [Code.PREPARATION_FAILED]: "Workspace preparation failed.",
-  [Code.SHUT_DOWN]: "The target session is read-only.",
-  [Code.DELETING]: "A session is being deleted, or yours is read-only.",
-  [Code.NOT_ALLOWED]: "This operation is not allowed.",
-  [Code.ARCHIVED]: "The target session is archived.",
-  [Code.SESSION_ALIVE]: "The session's CLI is alive.",
-};
-
 function agentNextStep(op: AgentOp, code: Code): string | undefined {
   switch (code) {
     case Code.UNAVAILABLE: return "Retry shortly.";
@@ -119,10 +102,7 @@ function agentNextStep(op: AgentOp, code: Code): string | undefined {
 }
 
 function agentRejection(op: AgentOp, { code, message }: AgentReply_Rejected): string {
-  let reason = fallback[code] ?? fallback[Code.UNSPECIFIED];
-  if (op.case === "sendPeer" && code === Code.ARCHIVED) reason = `No message was sent. ${op.value.name} is archived.`;
-  if (op.case === "read" && code === Code.SESSION_ALIVE) reason = `${op.value.name}'s CLI is alive.`;
-  return rejectionText(message.trim() || reason, agentNextStep(op, code));
+  return rejectionText(message, agentNextStep(op, code));
 }
 
 function agentErrorText(op: AgentOp, signal: AbortSignal, error: unknown): string {

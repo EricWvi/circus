@@ -47,9 +47,10 @@ to search closed issues too.
 
 The control plane enforces the same rules: agent management requests from a session
 that is not an orchestrator get `CODE_NOT_ALLOWED` ("This session does not
-run agents."), issue requests while the switch is off get
-`CODE_NOT_ALLOWED` ("Issues are off for this project."), and an issue
-cannot be handed to a session without issue tools (for example, "Session
+run agents."). While the switch is off, issue requests get
+`CODE_ISSUES_OFF` ("Issues are off for this project."). An
+`AgentRequest.Create` with `issue_number` gets `CODE_NOT_ALLOWED` with
+the same message. An issue cannot be handed to a session without issue tools (for example, "Session
 otter does not have issue tools.").
 
 Rejections of agent, collaboration, issue and Library tools come in two

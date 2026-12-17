@@ -76,12 +76,6 @@ function capture(label, dir = root) {
   const id = log.match(/^Capture (\S+)$/m)?.[1];
   if (id) {
     const target = join(prompts, id);
-    // Older baselines predate CIRCUS_CAPTURE_OUT.
-    const legacy = join(dir, 'worker/.tmp/prompt-capture', id);
-    if (!existsSync(target) && existsSync(legacy)) {
-      cpSync(legacy, target, { recursive: true });
-      if (existsSync(legacy + '-repeat')) cpSync(legacy + '-repeat', target + '-repeat', { recursive: true });
-    }
     if (ok && existsSync(target) && readdirSync(target).some(f => f.endsWith('.txt'))) return id;
   }
   note(label, 'SKIP no complete normalized prompt capture. Check the capture log.');

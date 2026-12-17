@@ -166,8 +166,11 @@ test.for([true, false])("the remote snapshot hook is lexical with device home kn
     for (const [name, args] of [["write", { content: "x" }], ["edit", { file_path: 1, old_string: "a", new_string: "b" }]] as const) {
       const id = "invalid_" + name;
       expect(await hook("mcp__device__" + name, args, { tool_use_id: id })).toMatchObject({ permissionDecision: "allow" });
-      const result = await client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": id } });
-      expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("InputValidationError:") }] });
+      const corrected = { ...args, file_path: "valid.txt" };
+      const result = await client.callTool({ name, arguments: corrected, _meta: { "claudecode/toolUseId": id } });
+      const issue = name === "write" ? "The required parameter `file_path` is missing"
+        : "The parameter `file_path` type is expected as `string` but provided as `number`";
+      expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(issue) }] });
     }
     expect(submit).toHaveBeenCalledTimes(1);
     for (const [root, name] of [[ledger, "INDEX.md"], [memory, "MEMORY.md"]]) {

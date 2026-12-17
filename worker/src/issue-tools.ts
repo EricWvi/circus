@@ -238,22 +238,6 @@ function failure(text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
 
-const fallback: Record<Code, string> = {
-  [Code.UNSPECIFIED]: "The issue request was rejected.",
-  [Code.INVALID]: "The issue request or file arguments are invalid.",
-  [Code.NOT_FOUND]: "The issue, relation target or comment was not found in this project.",
-  [Code.UNAVAILABLE]: "The issue store is unavailable.",
-  [Code.LIMIT]: "An issue operation or data limit was reached.",
-  [Code.NOT_ALLOWED]: "This session cannot perform the requested issue operation.",
-  [Code.DEVICE_UNAVAILABLE]: "The session's device is unavailable.",
-  [Code.CHILDREN_OPEN]: "The issue has open children.",
-  [Code.SUMMARY_MISSING]: "The issue body needs a summary heading.",
-  [Code.CYCLE]: "The change would create an issue relation cycle.",
-  [Code.DELETING]: "A session or the project is being deleted.",
-  [Code.OWNER_ALIVE]: "The owner's CLI is alive.",
-  [Code.TARGET_ARCHIVED]: "The handover target is archived.",
-};
-
 function issueNextStep(op: IssueOp, code: Code, agent: boolean): string | undefined {
   switch (code) {
     case Code.NOT_FOUND:
@@ -274,6 +258,7 @@ function issueNextStep(op: IssueOp, code: Code, agent: boolean): string | undefi
     case Code.CYCLE: return "Remove the conflicting relation and retry.";
     case Code.OWNER_ALIVE: return "Use session_send to ask it to hand over the issue.";
     case Code.TARGET_ARCHIVED: return "Choose a non-archived main session from team.";
+    case Code.ISSUES_OFF: return undefined;
     case Code.NOT_ALLOWED:
       if (op.case === "update" || op.case === "close" || op.case === "reopen") {
         return "If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.";
@@ -284,10 +269,7 @@ function issueNextStep(op: IssueOp, code: Code, agent: boolean): string | undefi
 }
 
 function rejection(op: IssueOp, { code, message }: IssueReply_Rejected, agent: boolean): string {
-  // The live project switch can change after the tools were mounted. Its
-  // documented refusal shares NOT_ALLOWED with ownership and participation.
-  if (code === Code.NOT_ALLOWED && message === "Issues are off for this project.") return message;
-  return rejectionText(message.trim() || fallback[code] || fallback[Code.UNSPECIFIED], issueNextStep(op, code, agent));
+  return rejectionText(message, issueNextStep(op, code, agent));
 }
 
 function quoteKeyword(keyword: string): string {

@@ -154,6 +154,23 @@ test("saved text uses native Read's full-file byte limit and override", async (t
   await expect(read({ offset: 2 })).rejects.toEqual(new Error(error));
   expect(await read({ limit: 1 })).toMatchObject({ content: [{ text: "1\t" + text }] });
   expect(await read({ allow_large: true })).toMatchObject({ content: [{ text: "1\t" + text + "\n2" }] });
+
+  const calls: SubmitCall[] = [];
+  const device = new RemoteDevice({ deviceCall: recordFileCalls(calls) }, "session", 1n, "box", root, undefined, async () => {}, () => {});
+  const mount = device.mount(new AbortController().signal, () => undefined, (err) => { throw err; }, undefined, undefined, results);
+  const client = await connectDevice({ mcpServers: { device: mount.server } });
+  t.onTestFinished(async () => { mount.abandon(); await client.close(); });
+  const invoke = () => client.callTool({ name: "read", arguments: { file_path, allow_large: true }, _meta: { "claudecode/toolUseId": "saved" } });
+  const line = "x".repeat(499998);
+  writeFileSync(file_path, line);
+  const accepted = await invoke();
+  expect(accepted.isError).toBeFalsy();
+  expect(accepted.content).toEqual([{ type: "text", text: "1\t" + line }]);
+  writeFileSync(file_path, line + "x");
+  expect(await invoke()).toMatchObject({ isError: true, content: [{
+    text: "The saved text exceeds 500,000 characters. Read a smaller range with offset and limit. Bash cannot reach this path.",
+  }] });
+  expect(calls).toEqual([]);
 });
 
 test.each([false, true])("remote agent=%s handles saved files without approvals or device calls", async (agent) => {
@@ -543,6 +560,9 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     providerId: "local-model", env: [
       { name: "ANTHROPIC_API_KEY", value: "test" },
       { name: "ANTHROPIC_BASE_URL", value: `http://127.0.0.1:${(model.address() as AddressInfo).port}` },
+      { name: "BASH_DEFAULT_TIMEOUT_MS", value: "30000" },
+      { name: "BASH_MAX_TIMEOUT_MS", value: "90000" },
+      { name: "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", value: "3600000" },
     ],
   } });
   const pool = new SessionPool({
@@ -629,6 +649,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     });
     expect(calls.map(({ device, toolUseId, sessionEpoch, call }) => ({ device, toolUseId, sessionEpoch, tool: call?.tool }))).toMatchObject([
       { device: "box", toolUseId: "toolu_device_bash", sessionEpoch: session.epoch, tool: { case: "bash", value: {
+        defaultTimeoutMs: 30000, maxTimeoutMs: 90000, defaultBackgroundTimeoutMs: 3600000,
         cwd: "/project-on-the-device/restored", workingDirs: ["/project-on-the-device"], command: "cd lib",
       } } },
       { device: "box", toolUseId: "toolu_device_read", sessionEpoch: session.epoch, tool: { case: "read", value: {
@@ -656,8 +677,15 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
       const tool = messages[0].tools?.find(({ name }) => name === deviceAliases[native.name]);
       // Claude Code normalizes ellipses in an MCP description before it sends
       // the model request. The MCP listing itself must match the native text.
-      expect(tool?.description, native.name).toBe(native.description.replaceAll("…", "..."));
-      expect(tool?.input_schema, native.name).toEqual(native.input_schema);
+      const expected = structuredClone(native);
+      if (native.name === "Bash") {
+        expected.description = expected.description.replace("120000, max 600000", "30000, max 90000").replace("1800000", "3600000");
+        const props = expected.input_schema.properties;
+        props.timeout!.description = "Optional timeout in milliseconds (max 90000 for a foreground command)";
+        props.run_in_background!.description = props.run_in_background!.description.replace("1800000", "3600000");
+      }
+      expect(tool?.description, native.name).toBe(expected.description.replaceAll("…", "..."));
+      expect(tool?.input_schema, native.name).toEqual(expected.input_schema);
     }
     expect(JSON.stringify(messages[1].messages)).toContain("Shell output from the device");
     expect(JSON.stringify(messages[1].messages)).toContain("# Environment update");
@@ -706,7 +734,7 @@ const pdfImage = pdfRead.result.content[1];
 const invalidCalls = ["pdf-type", "numeric-fraction", "write-missing", "edit-type", "bash-unknown", "taskstop-missing"].map((name) => {
   const { tool, input, result } = JSON.parse(readFileSync(new URL(
     `../../../tests/parity/fixtures/native/Validation/validation-${name}.json`, import.meta.url), "utf8")).steps[0];
-  return { name, tool: tool as string, args: input, blocks: [] as string[], expected: result.content as string };
+  return { name, tool: tool as string, args: input, expected: result.content as string };
 });
 
 // Each model has its own native reference. The source note also pins the
@@ -793,12 +821,18 @@ test.skipIf(!existsSync(executable))("resumed remote runner reads staged images 
   } finally {
     h.runner.shutdown();
     await h.done;
-    processes.cleanup(h.link.sessionId);
-    api.close();
-    rmSync(root, { recursive: true, force: true });
-    rmSync(h.cwd, { recursive: true, force: true });
+    try {
+      processes.cleanup(h.link.sessionId);
+      expect(existsSync(path)).toBe(false);
+      const staging = path.match(/^.*?\/claude-resume-[^/]+/)?.[0];
+      expect(staging).toBeDefined();
+      expect(existsSync(staging!)).toBe(false);
+    } finally {
+      api.close();
+      rmSync(root, { recursive: true, force: true });
+      rmSync(h.cwd, { recursive: true, force: true });
+    }
   }
-  expect(existsSync(path)).toBe(false);
 });
 
 test.skipIf(!existsSync(executable))("real CLI recovers an evicted image from its source note without running device commands", async () => {
@@ -893,7 +927,7 @@ test.skipIf(!existsSync(executable)).each([
   { name: "shell", tool: "Bash", args: { command: "echo output" }, blocks: ["b".repeat(30000)] },
   { name: "overflow", tool: "Read", args: { file_path: "a", limit: 1 }, blocks: ["x".repeat(500001)] },
   { name: "CLI ceiling", tool: "Read", args: { file_path: "a", limit: 1 }, blocks: ["x".repeat(500001)] },
-  ...invalidCalls,
+  { name: "validation", tool: "", args: {}, blocks: [] as string[] },
 ])("real CLI delivers $name device output in the next Messages request", async (scenario) => {
   const { tool, args, blocks, name } = scenario;
   const raster = "raster" in scenario ? scenario.raster : undefined;
@@ -909,7 +943,10 @@ test.skipIf(!existsSync(executable)).each([
   });
   const requests: ModelRequest[] = [];
   const id = "toolu_inline";
-  const api = fakeModel(requests, [], [[{ name: deviceAliases[tool], id, input: args }]]);
+  const calls = name === "validation"
+    ? invalidCalls.map((c) => ({ name: deviceAliases[c.tool], id: "toolu_" + c.name, input: c.args }))
+    : [{ name: deviceAliases[tool], id, input: args }];
+  const api = fakeModel(requests, [], calls.map((call) => [call]));
   api.listen(0, "127.0.0.1");
   await once(api, "listening");
   const deviceCall = vi.fn(async ({ call }: SubmitCall) => create(CallUpdateSchema, {
@@ -949,8 +986,19 @@ test.skipIf(!existsSync(executable)).each([
     for await (const message of sdk) {
       if (message.type === "result") expect(message.subtype).toBe("success");
     }
-    const results = requests[1]?.messages?.flatMap(({ content }) => Array.isArray(content) ? content : []) ?? [];
-    const result = results.find((block) => block.type === "tool_result" && block.tool_use_id === id);
+    if (name === "validation") {
+      expect(deviceCall).not.toHaveBeenCalled();
+      for (const [i, c] of invalidCalls.entries()) {
+        const block = requests[i + 1]?.messages?.flatMap(({ content }) => Array.isArray(content) ? content : [])
+          .find((b) => b.type === "tool_result" && b.tool_use_id === "toolu_" + c.name);
+        expect(block, c.name).toMatchObject({ is_error: true });
+        const body = typeof block.content === "string" ? block.content : block.content.map((b: { text: string }) => b.text).join("");
+        expect(body).toBe(c.expected);
+      }
+      return;
+    }
+    const result = requests[1]?.messages?.flatMap(({ content }) => Array.isArray(content) ? content : [])
+      .find((block) => block.type === "tool_result" && block.tool_use_id === id);
     expect(result).toBeDefined();
     if (raster) {
       expect(deviceCall).toHaveBeenCalledOnce();
@@ -988,10 +1036,7 @@ test.skipIf(!existsSync(executable)).each([
     // The CLI adds an image source path even when it sends the JPEG inline.
     const body = images.length ? text.replace(/\[Image: source: [^\]]+\]/g, "") : text;
     expect(body).not.toContain("tool-results/");
-    if ("expected" in scenario) {
-      expect(deviceCall).not.toHaveBeenCalled();
-      expect(text).toBe(scenario.expected);
-    } else if (name === "overflow") {
+    if (name === "overflow") {
       expect(result.is_error).toBe(true);
       expect(text).toContain("Read a smaller range with offset and limit");
       expect(text).not.toContain("x".repeat(100));

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
+import { ReadResult_Kind as ReadKind, JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { SessionEvent_Kind as Kind, TurnOrigin } from "@circus/proto/circus/v1/session_pb";
 import {
   CallOutcome, CallUpdate_Rejected_Code as CallCode, CallUpdateSchema, PatchSessionState_BackgroundTaskSchema, PatchSessionState_CwdSchema,
@@ -540,6 +540,31 @@ test.each([true, false])("publishes and delivers a device job, explicit backgrou
   }
 });
 
+test("takeover replaces oversized Read text and images with range advice", async () => {
+  const queryDeviceCall = async (callId: string) => create(CallUpdateSchema, {
+    callId, update: { case: "result", value: {
+      callId, detail: { case: "read", value: { kind: ReadKind.PDF_PAGES } },
+      output: { content: [
+        { block: { case: "text", value: "x".repeat(500000) } },
+        { block: { case: "image", value: { mediaType: "image/jpeg", data: new Uint8Array([1, 2, 3]) } } },
+        { block: { case: "text", value: "y" } },
+      ] },
+    } },
+  });
+  const h = remote(turn(0), { ...withDeviceContext({ deviceCall: async () => { throw new Error("unexpected replay"); } }), queryDeviceCall },
+    (lease) => lease.recovery!.calls.push(create(SessionState_CallSchema, {
+      callId: "pdf", toolUseId: "toolu_pdf", outcome: CallOutcome.RESULT, tool: "read", device: "box",
+    })));
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "recovered oversized Read");
+  const content = JSON.stringify(h.query.pushed[0].message.content);
+  expect(content).toContain("<result>The device result exceeds 500,000 characters. Use the pages parameter to read fewer pages.</result>");
+  expect(content).not.toContain("x".repeat(100));
+  expect(content).not.toContain("image/jpeg");
+  expect(h.link.reports.find(({ phase }) => phase === Phase.ENDED)?.persisted?.callIds).toContain("pdf");
+});
+
 test("recovers running and finished calls without replaying them, and cancels virtual tasks", async () => {
   const base = { tool: "bash", device: "box" };
   const running = { ...base, callId: "old-running", toolUseId: "toolu_running", outcome: CallOutcome.DISPATCHED };
@@ -638,17 +663,20 @@ test.each([true, false])("expired Bash results recover job identity by call ID (
     : "<result>Outcome: result.</result>");
 });
 
-test("a takeover uses the saved command label for the final notification", async () => {
+test.each([1000, 1001, 1200, "cuts"])("a takeover clips the saved command in the native completion notice (%s)", async (length) => {
+  const path = new URL(`../../../tests/parity/fixtures/native/Bash/bash-long-complete-${length}.json`, import.meta.url);
+  const [start, end] = JSON.parse(readFileSync(path, "utf8")).steps;
+  const summary = end.result.content.match(/<summary>(.*?)<\/summary>/s)[1];
+  if (length !== "cuts") expect(start.input.command.length).toBe(length);
   const job = create(SessionState_JobSchema, {
     key: { deviceId: "device", bootId: "boot", jobId: "completed-job" }, callId: "call",
-    toolUseId: "toolu_done", device: "box", state: State.EXITED, exitCode: 0, description: "echo done",
+    toolUseId: "toolu_done", device: "box", state: State.EXITED, exitCode: 0, description: start.input.command,
   });
   const h = remote(turn(0), withDeviceContext({ deviceCall: async () => { throw new Error("no output path"); } }), (lease) => {
     lease.state!.jobs.push(job);
   });
   await h.start();
   await waitFor(() => ended(h).length === 1, "completed job notification turn");
-  const summary = 'Background command "echo done" completed (exit code 0)';
   expect(h.link.events.find(({ kind }) => kind === Kind.BGTASK_ENDED)?.payload).toMatchObject({ summary });
   expect(h.query.pushed[0].message.content).toContain(summary);
 });

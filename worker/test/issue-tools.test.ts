@@ -341,13 +341,7 @@ test("renders the body file receipt with the inline issue details of the read re
   expect(block.text).toContain("**otter** (`comment2`)\n\nReady.");
 });
 
-test.for([
-  [Code.UNSPECIFIED, /rejected/], [Code.INVALID, /invalid/], [Code.NOT_FOUND, /not found/], [Code.UNAVAILABLE, /retry/i],
-  [Code.LIMIT, /limit/], [Code.NOT_ALLOWED, /cannot perform/], [Code.DEVICE_UNAVAILABLE, /ask the user.*device connection/i],
-  [Code.CHILDREN_OPEN, /children first/], [Code.SUMMARY_MISSING, /## 总结.*## Summary/], [Code.CYCLE, /cycle/],
-  [Code.DELETING, /being deleted/],
-  [Code.OWNER_ALIVE, /session_send.*hand over/], [Code.TARGET_ARCHIVED, /archived.*choose a non-archived/i],
-] as const)("shows the control-plane message and supplies a fallback for %j", async ([code, fallback], t) => {
+test.for(Object.values(Code).filter((value) => typeof value === "number"))("shows the control-plane message and supplies a fallback for %j", async (code, t) => {
   const message = "Detail from the control plane.";
   const { call } = await fake(t, [
     { case: "rejected", value: { code, message } }, { case: "rejected", value: { code } },
@@ -356,10 +350,12 @@ test.for([
     ? message + " Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`."
     : code === Code.NOT_ALLOWED
     ? message + " If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive."
-    : [Code.UNSPECIFIED, Code.LIMIT, Code.DELETING].includes(code) ? message
+    : [Code.UNSPECIFIED, Code.LIMIT, Code.DELETING, Code.ISSUES_OFF].includes(code) ? message
     : expect.stringMatching(/^Detail from the control plane\. .+\.$/);
   expect(await call("close", { issue })).toMatchObject({ isError: true, content: content(hint) });
-  expect(await call("close", { issue })).toMatchObject({ isError: true, content: content(expect.stringMatching(fallback)) });
+  const fallback = typeof hint === "string" ? hint.replace(message, "The request was rejected.")
+    : expect.stringMatching(/^The request was rejected\. .+\.$/);
+  expect(await call("close", { issue })).toMatchObject({ isError: true, content: content(fallback) });
 });
 
 test("reports fencing and ends issue access through the runner callback", async (t) => {

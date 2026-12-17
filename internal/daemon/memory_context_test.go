@@ -20,6 +20,7 @@ func TestProjectContextReadsOwnedMemoryThroughWorkRootAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CIRCUS_HOME", filepath.Join(root, "circus-home"))
+	t.Setenv("GIT_CEILING_DIRECTORIES", root)
 	work := filepath.Join(root, "real", "work")
 	cwd := filepath.Join(root, "agent")
 	for _, dir := range []string{work, cwd} {

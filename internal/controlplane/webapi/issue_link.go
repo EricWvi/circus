@@ -100,7 +100,7 @@ func issueCaller(ctx context.Context, tx store.Ops, f store.Fence, userID string
 		return caller, err
 	}
 	if !project.LedgerAndIssues {
-		return caller, issueRejection{pb.IssueReply_Rejected_CODE_NOT_ALLOWED, tooltext.IssuesOff}
+		return caller, issueRejection{pb.IssueReply_Rejected_CODE_ISSUES_OFF, tooltext.IssuesOff}
 	}
 	switch req.GetOp().(type) {
 	case *pb.IssueRequest_Create_, *pb.IssueRequest_Update_, *pb.IssueRequest_Close_, *pb.IssueRequest_Reopen_, *pb.IssueRequest_Brief_:

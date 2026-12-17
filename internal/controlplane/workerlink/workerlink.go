@@ -934,7 +934,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			var r *circusv1.LibraryReply
 			if slots == libraryRefusals {
 				r = &circusv1.LibraryReply{Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{
-					Code: circusv1.LibraryReply_Rejected_CODE_LIMIT, Message: tooltext.LibraryBusy,
+					Code: circusv1.LibraryReply_Rejected_CODE_LIMIT, Message: tooltext.Busy,
 				}}}
 			} else {
 				f := store.Fence{SessionID: req.GetSessionId(), Epoch: int64(req.GetEpoch()), WorkerID: principal.ID,
@@ -992,7 +992,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			case rejection != "":
 				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_INVALID, rejection)
 			case !admitted:
-				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_LIMIT, tooltext.AgentBusy)
+				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_LIMIT, tooltext.Busy)
 			default:
 				fence := store.Fence{SessionID: request.GetSessionId(), Epoch: int64(request.GetEpoch()),
 					WorkerID: principal.ID, BootID: hello.GetBootId(), ConnID: sc.ID()}

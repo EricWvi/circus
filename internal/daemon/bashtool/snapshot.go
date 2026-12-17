@@ -20,11 +20,9 @@ import (
 // Options isolates shell startup and daemon files, primarily for embedded users
 // and tests. Empty fields use the current user's environment and state directory.
 type Options struct {
-	// BackgroundTimeout overrides BASH_DEFAULT_BACKGROUND_TIMEOUT_MS.
-	BackgroundTimeout time.Duration
-	Home              string
-	StateDir          string
-	Shell             string
+	Home     string
+	StateDir string
+	Shell    string
 	// TempDir overrides output storage for tests, retaining circus-<uid> below it.
 	TempDir string
 	// OutputLimitBytes overrides the inferred 1 GiB output limit when positive.

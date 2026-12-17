@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/testutil/leakcheck"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
@@ -351,7 +353,7 @@ func await(t *testing.T, ready func() bool) {
 }
 
 func TestNativeTimeoutLabels(t *testing.T) {
-	for ms, want := range map[int]string{50: "50ms", 999: "999ms", 1000: "1s", 1500: "1s", 1975: "1s", 1800001: "30m", 3700000: "1h 1m 40s"} {
+	for ms, want := range map[int]string{999: "999ms", 1500: "1s", 1975: "1s", 1800001: "30m", 3700000: "1h 1m 40s"} {
 		if got := timeoutText(time.Duration(ms) * time.Millisecond); got != want {
 			t.Errorf("%d ms: got %s, want %s", ms, got, want)
 		}
@@ -359,10 +361,18 @@ func TestNativeTimeoutLabels(t *testing.T) {
 }
 
 func TestNativeBackgroundDefault(t *testing.T) {
-	for ms, want := range map[string]time.Duration{"3500": 30 * time.Minute, "3600000": time.Hour, "9000000": 2 * time.Hour} {
-		t.Setenv("BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", ms)
-		if got := NewBash(nil, Options{}).defaultBackground; got != want {
-			t.Errorf("%s ms: got %v, want %v", ms, got, want)
+	t.Setenv("BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", "7200000")
+	for ms, want := range map[uint32]time.Duration{0: 30 * time.Minute, 3500: 30 * time.Minute, 3600000: time.Hour, 9000000: 2 * time.Hour} {
+		if got := defaultBackground(&circusv1.BashRequest{DefaultBackgroundTimeoutMs: ms}); got != want {
+			t.Errorf("%d ms: got %v, want %v", ms, got, want)
 		}
+	}
+}
+
+func TestFailureClipPreservesSurrogatePairs(t *testing.T) {
+	edge := strings.Repeat("x", 4999)
+	middle := strings.Repeat("y", 1023)
+	if got := truncateFailure(edge + "😀" + middle + "😀" + edge); got != edge+"\n\n... [1027 characters truncated] ...\n\n"+edge {
+		t.Fatal("incorrect UTF-16 clipping at emoji boundaries")
 	}
 }

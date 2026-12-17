@@ -97,55 +97,55 @@ The request was rejected.
 
 ## agent_create / INVALID fallback / error
 
-The request is invalid. Check the tool arguments.
+The request was rejected. Check the tool arguments.
 
 ## agent_create / NOT_FOUND fallback / error
 
-The requested target was not found. Check the agent's status with agent_list.
+The request was rejected. Check the agent's status with agent_list.
 
 ## agent_create / UNAVAILABLE fallback / error
 
-The operation is unavailable. Retry shortly.
+The request was rejected. Retry shortly.
 
 ## agent_create / LIMIT fallback / error
 
-The operation is at capacity.
+The request was rejected.
 
 ## agent_create / NOT_ALLOWED fallback / error
 
-This operation is not allowed.
+The request was rejected.
 
 ## agent_create / NAME_TAKEN fallback / error
 
-This name is taken in the project. Choose another name.
+The request was rejected. Choose another name.
 
 ## agent_create / MODEL_UNAVAILABLE fallback / error
 
-The model is unavailable. Call usage to choose an available model.
+The request was rejected. Call usage to choose an available model.
 
 ## agent_create / DEVICE_UNAVAILABLE fallback / error
 
-The device is unavailable. Ask the user to check the device connection.
+The request was rejected. Ask the user to check the device connection.
 
 ## agent_create / PREPARATION_FAILED fallback / error
 
-Workspace preparation failed.
+The request was rejected.
 
 ## agent_create / SHUT_DOWN fallback / error
 
-The target session is read-only.
+The request was rejected.
 
 ## agent_create / DELETING fallback / error
 
-A session is being deleted, or yours is read-only.
+The request was rejected.
 
 ## session_send / ARCHIVED fallback / error
 
-No message was sent. otter is archived. Choose a non-archived main session from team.
+The request was rejected. Choose a non-archived main session from team.
 
 ## session_read / SESSION_ALIVE fallback / error
 
-otter's CLI is alive. Use session_send to ask it.
+The request was rejected. Use session_send to ask it.
 
 ## agent_create / NOT_FOUND / error
 
@@ -217,7 +217,7 @@ Agent otter was not found. Check the name with agent_list.
 
 ## agent_list / LIMIT / error
 
-The limit of four agent operations in progress has been reached. Retry after a pending request finishes.
+Too many requests in progress. Retry after a pending request finishes.
 
 ## agent_list / UNAVAILABLE / error
 
@@ -273,27 +273,27 @@ The connection closed before a reply arrived. The request may already have taken
 
 ## session_send / INVALID fallback / error
 
-The request is invalid. Check the session name and message.
+The request was rejected. Check the session name and message.
 
 ## session_send / NOT_FOUND fallback / error
 
-The requested target was not found. Choose another main session in this project with team.
+The request was rejected. Choose another main session in this project with team.
 
 ## session_send / LIMIT fallback / error
 
-The operation is at capacity. Retry after pending requests or messages clear.
+The request was rejected. Retry after pending requests or messages clear.
 
 ## session_send / NOT_ALLOWED fallback / error
 
-This operation is not allowed.
+The request was rejected.
 
 ## session_send / SHUT_DOWN fallback / error
 
-The target session is read-only. Choose another main session from team.
+The request was rejected. Choose another main session from team.
 
 ## agent_send / limit / error
 
-The operation is at capacity.
+The request was rejected.
 
 ## agent_create / name / error
 

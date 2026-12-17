@@ -484,7 +484,7 @@ export class SessionRunner {
             circus: mountClaudeTools(new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined,
               agentLink ? { link: agentLink, orchestrator: this.#core.orchestrator, issues: this.#core.issues } : undefined,
               this.#core.mountsIssueTools ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).definitions),
-            ...(remote ? { device: keepaliveDeviceServer() } : {}),
+            ...(remote ? { device: keepaliveDeviceServer(env) } : {}),
           },
           // Keep the callback and tool surface of the main CLI. A fork has
           // no approvals or other effects on the real session.
@@ -1035,7 +1035,7 @@ export class SessionRunner {
             return taskStopNotFound(taskId);
           }
         },
-      }, results);
+      }, results, plan.env);
     const readOnlyHook: HookCallback = (input, toolUseId, options) => {
       if (isReadOnlyMutation(input)) this.#trackDenial(input.tool_use_id);
       return denyReadOnlyMutation(input, toolUseId, options);

@@ -21,11 +21,11 @@ message DeviceCall {
   // otherwise charset
   // [A-Za-z0-9_-], at most 128 bytes.
   string agent_id = 3;
-  // Locally enforced timeout in milliseconds; zero uses the daemon default of
-  // two minutes, and requests above the ten-minute maximum are clamped to it.
-  // Explicit background Bash uses this as its lifetime (default 30 minutes,
-  // maximum two hours). Foreground Bash can move to background at its deadline;
-  // its remaining background lifetime then defaults to 30 minutes (max two hours).
+  // Locally enforced timeout in milliseconds. Zero selects the default
+  // (two minutes), and larger requests are capped at the maximum (ten
+  // minutes). Foreground Bash can override both via BashRequest.
+  // Explicit background Bash uses this as its lifetime. A foreground
+  // command promoted at its deadline gets the default background lifetime.
   uint32 timeout_ms = 4;
   // Tool invocation to execute.
   oneof tool {
@@ -156,14 +156,22 @@ message BashRequest {
   // A deleted directory falls back to working_dirs[0]. A missing start folder
   // is an error.
   string cwd = 2;
-  // Whether to run the command as a background job; its lifetime then uses
-  // timeout_ms, defaulting to 30 minutes and capped at two hours.
+  // Run as a background job. A positive DeviceCall.timeout_ms sets the
+  // lifetime directly. Otherwise use the background default. Both are
+  // capped at two hours.
   bool run_in_background = 3;
   // Informational description with no execution semantics.
   string description = 4;
   // Directories inside which a cd persists; the first is the start folder the shell
   // returns to otherwise. Empty means cwd itself is the only working directory.
   repeated string working_dirs = 5;
+  // Positive overrides from the CLI environment in milliseconds. Zero
+  // leaves the corresponding default in effect.
+  uint32 default_timeout_ms = 6;
+  // The foreground maximum is at least the effective foreground default.
+  uint32 max_timeout_ms = 7;
+  // Defaults to 30 minutes and is clamped to 30 minutes through two hours.
+  uint32 default_background_timeout_ms = 8;
 }
 
 // BashResult records the shell command outcome and output location.
@@ -207,10 +215,10 @@ message BashResult {
 message ReadRequest {
   // Path of the file to read.
   string path = 1;
-  // Starting line; absent starts at 1, while explicit zero starts at the first line numbered 0.
+  // Starting line; absent starts at 1, while explicit zero also starts at 1.
   optional uint32 offset = 2;
   // Maximum lines to return. Zero means no line-count limit. Text files over
-  // 256 KiB require a positive limit, with or without offset. PDFs follow
+  // 256 KiB require allow_large or a positive limit, with or without offset. PDFs follow
   // their own file size and page rules (see pages).
   uint32 limit = 3;
   // Session working directory on the device; relative paths resolve against it
@@ -233,16 +241,28 @@ message ReadRequest {
   // requests the default view. As native, it is validated for any path; on a
   // file that is not a PDF a valid value is ignored.
   string pages = 6;
+  // Skip the text size guard while retaining range limits.
+  bool allow_large = 7;
 }
 
 // ReadResult records metadata for the whole file that was read.
 message ReadResult {
+  reserved 3;
+  reserved "total_lines";
+
+  // Distinguish cell and page ranges for retry advice, including recovery
+  // when the worker no longer has the original arguments.
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PDF = 1;
+    KIND_PDF_PAGES = 2;
+    KIND_NOTEBOOK = 3;
+  }
   // Hexadecimal SHA-256 of the whole file content.
   string sha256 = 1;
   // File modification time in milliseconds since the Unix epoch.
   int64 mtime_unix_ms = 2;
-  // Total number of lines in the file; zero for an image or a PDF.
-  uint32 total_lines = 3;
+  Kind kind = 4;
 }
 
 // ProjectContextRequest asks for what a remote-mode session's prompt needs

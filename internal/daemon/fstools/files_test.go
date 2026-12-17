@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -26,7 +27,7 @@ func TestRelativePathsAndResultMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Output.IsError || r.GetRead() == nil || r.GetRead().Sha256 != digest(content) || r.GetRead().TotalLines != 3 || r.GetRead().MtimeUnixMs != info.ModTime().UnixMilli() {
+	if r.Output.IsError || r.GetRead() == nil || r.GetRead().Sha256 != digest(content) || r.GetRead().MtimeUnixMs != info.ModTime().UnixMilli() {
 		t.Fatalf("whole-file metadata after ranged read: %v", r)
 	}
 	// Absolute and relative paths share the worker's read-state entry.
@@ -65,7 +66,7 @@ func TestEditCreationAndEmptyReadMetadata(t *testing.T) {
 		t.Fatalf("edit update metadata: %v", r)
 	}
 	r = w.call(t, "Read", fixtureInput{Path: "new/file"})
-	if r.Output.IsError || r.GetRead() == nil || r.GetRead().TotalLines != 0 || r.GetRead().Sha256 != digest("") {
+	if r.Output.IsError || r.GetRead() == nil || r.GetRead().Sha256 != digest("") {
 		t.Fatalf("empty read metadata: %v", r)
 	}
 }
@@ -98,5 +99,30 @@ func TestEditLiteralEscapeBytes(t *testing.T) {
 			}
 			compareText(t, "written bytes", tc.want, string(data))
 		})
+	}
+}
+
+func TestAllowLarge(t *testing.T) {
+	cwd := tempDir(t)
+	w := newWorker(t, cwd)
+	read := fixtureInput{Path: "large.txt"}
+	content := strings.Repeat("x", 262145)
+	write := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(cwd, read.Path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(content)
+	if r := w.call(t, "Read", read); !r.Output.IsError || !strings.Contains(r.Output.Content[0].GetText(), "allow_large") {
+		t.Fatal("missing size guard")
+	}
+	read.AllowLarge = true
+	if r := w.call(t, "Read", read); r.Output.IsError || r.Output.Content[0].GetText() != "1\t"+content || r.GetRead().GetSha256() != digest(content) {
+		t.Fatal("large read failed")
+	}
+	write(strings.Repeat("x", 3200001))
+	if r := w.call(t, "Read", read); !r.Output.IsError || !strings.Contains(r.Output.Content[0].GetText(), "requested line range") {
+		t.Fatal("missing range guard")
 	}
 }

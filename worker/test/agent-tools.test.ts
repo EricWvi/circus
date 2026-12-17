@@ -4,7 +4,7 @@ import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { WelcomeSchema } from "@circus/proto/circus/v1/link_pb";
 import { FastState_State, QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as HoldReason, AgentReply_Rejected_Code as Code,
+  AgentReply_PeerSent_Disposition as Disposition, AgentReply_Rejected_Code as Code,
   AgentReplySchema, AgentRequest_CreateSchema, AgentRequest_ListSchema, ReleaseLeaseSchema, WorkerUplinkSchema,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -226,30 +226,17 @@ test("team reports the caller, archived and queued peers, busy agents, and omitt
   ]);
 });
 
-test.for([
-  [{ disposition: Disposition.RUNNING_TURN }, "The message joins swift-otter's current turn."],
-  [{ disposition: Disposition.STARTS_TURN }, "The message starts a new turn for swift-otter."],
-  [{ disposition: Disposition.HELD, holdReason: HoldReason.EARLIER_INPUTS }, "The message is queued for swift-otter behind earlier inputs. Inputs are handled in queue order and may be delivered in the same batch."],
-  [{ disposition: Disposition.HELD, holdReason: HoldReason.TARGET_STATE, state: Session_State.QUEUED,
-    queueReason: QueueReason.PROVIDER_FULL }, "The message is held because swift-otter is blocked. Its current state is queued (provider full). The message will be delivered when the block clears."],
-  [{ disposition: Disposition.HELD, holdReason: HoldReason.PEER_TURN_LIMIT },
-    "The message is held because swift-otter reached the peer turn limit. Delivery waits for swift-otter's next batch containing user input. An already queued user message counts. The message can be delivered in that batch or a later one if it does not fit."],
-] as const)("session_send forwards the message and reports %j", async ([value, status], t) => {
-  const { call, requests } = await fake(t, { case: "peerSent", value });
+test("session_send forwards a multiline message", async (t) => {
+  const { call, requests } = await fake(t, { case: "peerSent", value: { disposition: Disposition.RUNNING_TURN } });
   const message = "Hello, peer.\nPlease check the shared workspace.";
-  expect((await call("session_send", { ...target, message })).content).toEqual(content(status));
+  await call("session_send", { ...target, message });
   expect(requests).toMatchObject([{ case: "sendPeer", value: { ...target, text: message } }]);
 });
 
-test.for([
-  [Code.ARCHIVED, /No message was sent\. swift-otter is archived/],
-  [Code.INVALID, /check the session name/i], [Code.NOT_FOUND, /choose another main session/i],
-  [Code.UNAVAILABLE, /retry shortly/i], [Code.LIMIT, /capacity/],
-  [Code.NOT_ALLOWED, /^This operation is not allowed\.$/], [Code.SHUT_DOWN, /read-only/],
-] as const)("session_send gives a short hint for rejection %s", async ([code, hint], t) => {
-  const { call } = await fake(t, { case: "rejected", value: { code } });
+test("session_send suggests a retry when unavailable", async (t) => {
+  const { call } = await fake(t, { case: "rejected", value: { code: Code.UNAVAILABLE } });
   expect(await call("session_send", { ...target, message: "Hello." })).toMatchObject({
-    isError: true, content: content(expect.stringMatching(hint)),
+    isError: true, content: content("The request was rejected. Retry shortly."),
   });
 });
 
@@ -258,10 +245,10 @@ test.for([
   ["session_read", target],
   ["team", {}],
   ["agent_create", createArgs],
-] as const)("%s explains both causes of a DELETING rejection without a message", async ([tool, args], t) => {
+] as const)("%s uses the generic reason for a DELETING rejection without a message", async ([tool, args], t) => {
   const { call } = await fake(t, { case: "rejected", value: { code: Code.DELETING } });
   expect(await call(tool, args)).toMatchObject({
-    isError: true, content: content("A session is being deleted, or yours is read-only."),
+    isError: true, content: content("The request was rejected."),
   });
 });
 
@@ -270,13 +257,6 @@ test("a DELETING rejection keeps the control plane's message", async (t) => {
   const { call } = await fake(t, { case: "rejected", value: { code: Code.DELETING, message } });
   expect(await call("session_send", { ...target, message: "Hello." })).toMatchObject({
     isError: true, content: content(message),
-  });
-});
-
-test("session_read redirects a live peer read to session_send", async (t) => {
-  const { call } = await fake(t, { case: "rejected", value: { code: Code.SESSION_ALIVE } });
-  expect(await call("session_read", target)).toMatchObject({
-    isError: true, content: content("swift-otter's CLI is alive. Use session_send to ask it."),
   });
 });
 
@@ -453,12 +433,6 @@ test("usage sends non-empty filters over the worker link and agent_create forwar
     peer.send({ case: "agentReply", value: { result: created({ path: "/project", sharedDirectory: true }) } }, request.requestId);
     expect((await creation).isError).toBeUndefined();
   }
-});
-
-test("agent_create adds model selection advice to the unavailable message", async (t) => {
-  const message = 'Model "claude-opus-5-5" is unavailable.';
-  const { call } = await fake(t, { case: "rejected", value: { code: Code.MODEL_UNAVAILABLE, message } });
-  expect(await call("agent_create", createArgs)).toEqual({ isError: true, content: content(message + " Call usage to choose an available model.") });
 });
 
 test.for(["interrupted", "disconnected"] as const)("session_send warns about possible delivery when %s after sending", async (outcome, t) => {

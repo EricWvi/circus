@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { ReadResult_Kind as ReadKind } from "@circus/proto/circus/v1/device_pb";
 import { CallUpdate_Rejected_Code as Code, CallUpdateSchema, SessionStateSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -17,7 +18,7 @@ function output(message: string, detail?: Result["detail"], isError = false): Up
   return { case: "result", value: { output: { content: [{ block: { case: "text", value: message } }], isError }, detail } };
 }
 
-async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[4]) {
+async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[4], env?: NodeJS.ProcessEnv) {
   let reply: Update;
   const deviceCall = vi.fn<ConstructorParameters<typeof RemoteDevice>[0]["deviceCall"]>(async ({ call }) =>
     create(CallUpdateSchema, { callId: call!.callId, update: reply }));
@@ -29,7 +30,7 @@ async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[
   });
   const device = new RemoteDevice({ deviceCall }, "session-1", 5n, "box", "/project", state, patch, returned, agent);
   const onError = vi.fn();
-  const mount = device.mount(userSignal, (id) => id === "toolu_subagent" ? "agent-1" : undefined, onError, undefined, tasks);
+  const mount = device.mount(userSignal, (id) => id === "toolu_subagent" ? "agent-1" : undefined, onError, undefined, tasks, undefined, env);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
   await mount.server.instance.connect(serverTransport);
@@ -39,10 +40,15 @@ async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[
   return { client, mount, invoke, deviceCall, patch, returned, onError, respond: (update: Update) => { reply = update; } };
 }
 
+const defaultBashSchema = JSON.parse(readFileSync(new URL(
+  "../../../tests/parity/fixtures/native/tools.json", import.meta.url), "utf8"))
+  .find((tool: { name: string }) => tool.name === "Bash").input_schema;
+
 test("lists the native descriptions and schemas byte for byte", async () => {
-  const f = await fixture();
+  const f = await fixture(false, undefined, {});
   try {
     const { tools } = await f.client.listTools();
+    expect(tools.find((tool) => tool.name === "bash")?.inputSchema).toEqual(defaultBashSchema);
     expect(tools.every((tool) => tool._meta?.["anthropic/alwaysLoad"] === true)).toBe(true);
     expect(tools.every((tool) => tool._meta?.["anthropic/maxResultSizeChars"] === 500_000)).toBe(true);
     expect(tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))).toEqual(
@@ -391,16 +397,17 @@ test("interrupting a pending stop request leaves its outcome unknown", async () 
   } finally { await f.client.close(); }
 });
 
-test.each(["concurrent.txt", "report.PDF"])("an oversized Read of %s acknowledges the call without advancing the file digest", async (file_path) => {
+test("an oversized Read acknowledges the call without advancing the file digest", async () => {
+  const file_path = "report.PDF";
   const f = await fixture();
   try {
     const args = { file_path };
     f.respond(output("1\tA", { case: "read", value: { sha256: firstHash } }));
     await f.invoke("read", args);
     f.respond(output("x".repeat(500001), { case: "read", value: { sha256: nextHash } }));
-    const rejected = await f.invoke("read", args);
+    const rejected = await f.invoke("read", { ...args, pages: "1-3" });
     expect(rejected).toMatchObject({ isError: true });
-    if (file_path.endsWith(".PDF")) expect(JSON.stringify(rejected)).toContain("read fewer pages");
+    expect(JSON.stringify(rejected)).toContain("read fewer pages");
     const id = f.deviceCall.mock.lastCall![0].call!.callId;
     expect(f.patch.mock.lastCall![0]).toMatchObject({ files: [], returnedCallIds: [id] });
     expect(f.returned).toHaveBeenCalledWith(id);
@@ -409,3 +416,79 @@ test.each(["concurrent.txt", "report.PDF"])("an oversized Read of %s acknowledge
     expect(f.deviceCall.mock.lastCall![0].call!.tool).toMatchObject({ case: "write", value: { expectedSha256: firstHash } });
   } finally { await f.client.close(); }
 });
+
+test.each([["0", 0], ["-1", 0], ["invalid", 0], ["0x10", 0], [" 500ms", 500], ["1.5", 1]] as const)(
+  "Bash parses CLI timeout setting %s for each budget", async (raw, ms) => {
+    const f = await fixture(false, undefined, {
+      BASH_DEFAULT_TIMEOUT_MS: raw, BASH_MAX_TIMEOUT_MS: raw, BASH_DEFAULT_BACKGROUND_TIMEOUT_MS: raw,
+    });
+    try {
+      if (ms === 0) {
+        const { tools } = await f.client.listTools();
+        expect(tools.find((tool) => tool.name === "bash")?.inputSchema).toEqual(defaultBashSchema);
+      }
+      f.respond(output("ok"));
+      await f.invoke("bash", { command: "true" });
+      expect(f.deviceCall.mock.lastCall![0].call?.tool).toMatchObject({ case: "bash", value: {
+        defaultTimeoutMs: ms, maxTimeoutMs: ms, defaultBackgroundTimeoutMs: ms,
+      } });
+    } finally { await f.client.close(); }
+  },
+);
+
+test("Read forwards allow_large and selects overflow advice by pages, independent of the extension", async () => {
+  const f = await fixture();
+  try {
+    f.respond(output("x".repeat(500001)));
+    const read = (file_path: string, pages?: string) => f.invoke("read", { file_path, ...(pages ? { pages } : {}), allow_large: true });
+    expect(await read("a.pdf")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("offset and limit") }] });
+    expect(f.deviceCall.mock.lastCall![0].call?.tool).toMatchObject({ case: "read", value: { allowLarge: true } });
+    expect(await read("a", "1-2")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("read fewer pages") }] });
+    f.respond(output("x".repeat(500001), { case: "read", value: { kind: ReadKind.PDF } }));
+    expect(await read("a")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("a range of PDF pages") }] });
+    f.respond(output("x".repeat(500001), { case: "read", value: { kind: ReadKind.NOTEBOOK } }));
+    expect(await read("a")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("fewer notebook cells") }] });
+  } finally { await f.client.close(); }
+});
+
+test.each(["bash-above-foreground-max", "bash-default-background-timeout"])(
+  "Bash advertises the native timeout schema for %s without changing other sessions", async (name) => {
+    const native = JSON.parse(readFileSync(new URL(
+      `../../../tests/parity/fixtures/native/Bash/${name}.json`, import.meta.url), "utf8"));
+    const configured = await fixture(false, undefined, {
+      BASH_DEFAULT_TIMEOUT_MS: native.default_timeout_ms?.toString(),
+      BASH_MAX_TIMEOUT_MS: native.max_timeout_ms?.toString(),
+      BASH_DEFAULT_BACKGROUND_TIMEOUT_MS: native.background_timeout_ms?.toString(),
+    });
+    const other = await fixture(false, undefined, {});
+    try {
+      const bash = (await configured.client.listTools()).tools.find((tool) => tool.name === "bash")!;
+      expect(bash.inputSchema).toEqual(native.bash_schema.input_schema);
+      expect(bash.description).toContain(name === "bash-above-foreground-max"
+        ? "default 500, max 1000 for a foreground command" : "default 3600000, max 7200000");
+      const original = (await other.client.listTools()).tools.find((tool) => tool.name === "bash")!;
+      expect(original.description).toBe(nativeTools[0].description);
+      expect(original.inputSchema).toEqual(nativeTools[0].input_schema);
+    } finally {
+      await configured.client.close();
+      await other.client.close();
+    }
+  },
+);
+
+test.each([["0", "1", "0", 120000, 1800000], ["90000", "500", "9000000", 90000, 7200000]] as const)(
+  "Bash applies the foreground floor and background bounds to %s/%s/%s", async (fallback, max, bg, effectiveMax, effectiveBg) => {
+    const f = await fixture(false, undefined, {
+      BASH_DEFAULT_TIMEOUT_MS: fallback, BASH_MAX_TIMEOUT_MS: max, BASH_DEFAULT_BACKGROUND_TIMEOUT_MS: bg,
+    });
+    try {
+      const bash = (await f.client.listTools()).tools.find((tool) => tool.name === "bash")!;
+      expect(bash.description).toContain(`default ${effectiveMax}, max ${effectiveMax} for a foreground command`);
+      expect(bash.description).toContain(`default ${effectiveBg}, max 7200000`);
+      expect(bash.inputSchema.properties).toMatchObject({
+        timeout: { description: expect.stringContaining(`max ${effectiveMax} for a foreground command`) },
+        run_in_background: { description: expect.stringContaining(`default ${effectiveBg} ms`) },
+      });
+    } finally { await f.client.close(); }
+  },
+);

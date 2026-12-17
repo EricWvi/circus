@@ -2555,7 +2555,8 @@ message AgentReply {
 // Every operation uses the caller's project and the SessionRequest lease fence
 // (session, epoch, worker, boot, connection). A mismatch is Fenced. A deleting
 // session or project is Rejected DELETING. If the project's Ledger and
-// issues switch is off, reject NOT_ALLOWED ("Issues are off for this project.").
+// issues switch is off, reject CODE_ISSUES_OFF ("Issues are off for this project.").
+// AgentRequest.Create with issue_number uses CODE_NOT_ALLOWED instead.
 // Check the fence, project switch and deletion state
 // with the read snapshot or mutation and before device I/O. A write after
 // reading a body file must check again. Mutation checks and writes are atomic.
@@ -2819,7 +2820,7 @@ message IssueReply {
       CODE_UNAVAILABLE = 3;
       // An issue, comment, dependency, child, operation or reply limit was hit.
       CODE_LIMIT = 4;
-      // The project switched off Ledger and issues, the prospective owner
+      // The prospective owner
       // has no issue tools, the caller has the wrong role, the caller does
       // not participate in the issue, or the caller lacks owner permission.
       // If the prospective owner has no tools, tell the caller to choose a
@@ -2848,6 +2849,8 @@ message IssueReply {
       // The handover target is archived. Name it and say to choose a
       // non-archived main session.
       CODE_TARGET_ARCHIVED = 12;
+      // The project switched off Ledger and issues.
+      CODE_ISSUES_OFF = 13;
     }
   }
 

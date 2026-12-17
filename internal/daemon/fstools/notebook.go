@@ -411,7 +411,7 @@ func readNotebook(ctx context.Context, f *os.File, info os.FileInfo, req *pb.Rea
 	return &pb.DeviceResult{
 		Output: &pb.ToolOutput{Content: blocks},
 		Detail: &pb.DeviceResult_Read{Read: &pb.ReadResult{
-			Sha256: hex.EncodeToString(digest.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(), TotalLines: uint32(total),
+			Kind: pb.ReadResult_KIND_NOTEBOOK, Sha256: hex.EncodeToString(digest.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(),
 		}},
 	}, nil
 }

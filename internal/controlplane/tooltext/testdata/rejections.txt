@@ -71,9 +71,7 @@ The device or working directory for session otter is unavailable.
 The device for session otter is unavailable.
 The device returned an unexpected Library transfer result.
 The session, lease or issue operation is invalid.
-The limit of four issue operations in progress has been reached.
 The Library reply exceeds the link limit.
-The limit of four agent operations in progress has been reached.
 The model "example", effort or base is invalid.
 The agent operation is missing.
 The message must contain 1 byte to 256 KiB of UTF-8 text.

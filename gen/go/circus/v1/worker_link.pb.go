@@ -1194,7 +1194,7 @@ const (
 	IssueReply_Rejected_CODE_UNAVAILABLE IssueReply_Rejected_Code = 3
 	// An issue, comment, dependency, child, operation or reply limit was hit.
 	IssueReply_Rejected_CODE_LIMIT IssueReply_Rejected_Code = 4
-	// The project switched off Ledger and issues, the prospective owner
+	// The prospective owner
 	// has no issue tools, the caller has the wrong role, the caller does
 	// not participate in the issue, or the caller lacks owner permission.
 	// If the prospective owner has no tools, tell the caller to choose a
@@ -1223,6 +1223,8 @@ const (
 	// The handover target is archived. Name it and say to choose a
 	// non-archived main session.
 	IssueReply_Rejected_CODE_TARGET_ARCHIVED IssueReply_Rejected_Code = 12
+	// The project switched off Ledger and issues.
+	IssueReply_Rejected_CODE_ISSUES_OFF IssueReply_Rejected_Code = 13
 )
 
 // Enum value maps for IssueReply_Rejected_Code.
@@ -1241,6 +1243,7 @@ var (
 		10: "CODE_DELETING",
 		11: "CODE_OWNER_ALIVE",
 		12: "CODE_TARGET_ARCHIVED",
+		13: "CODE_ISSUES_OFF",
 	}
 	IssueReply_Rejected_Code_value = map[string]int32{
 		"CODE_UNSPECIFIED":        0,
@@ -1256,6 +1259,7 @@ var (
 		"CODE_DELETING":           10,
 		"CODE_OWNER_ALIVE":        11,
 		"CODE_TARGET_ARCHIVED":    12,
+		"CODE_ISSUES_OFF":         13,
 	}
 )
 
@@ -6639,7 +6643,8 @@ func (*AgentReply_Usage_) isAgentReply_Result() {}
 // Every operation uses the caller's project and the SessionRequest lease fence
 // (session, epoch, worker, boot, connection). A mismatch is Fenced. A deleting
 // session or project is Rejected DELETING. If the project's Ledger and
-// issues switch is off, reject NOT_ALLOWED ("Issues are off for this project.").
+// issues switch is off, reject CODE_ISSUES_OFF ("Issues are off for this project.").
+// AgentRequest.Create with issue_number uses CODE_NOT_ALLOWED instead.
 // Check the fence, project switch and deletion state
 // with the read snapshot or mutation and before device I/O. A write after
 // reading a body file must check again. Mutation checks and writes are atomic.
@@ -15446,7 +15451,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x06Search\x12%\n" +
 	"\x0einclude_closed\x18\x02 \x01(\bR\rincludeClosed\x12\x18\n" +
 	"\aqueries\x18\x03 \x03(\tR\aqueriesJ\x04\b\x01\x10\x02R\x05queryB\x04\n" +
-	"\x02op\"\xb8\x1c\n" +
+	"\x02op\"\xcd\x1c\n" +
 	"\n" +
 	"IssueReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.IssueReply.OkH\x00R\x02ok\x128\n" +
@@ -15467,10 +15472,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x1a*\n" +
 	"\tCommented\x12\x1d\n" +
 	"\n" +
-	"comment_id\x18\x01 \x01(\tR\tcommentId\x1a\x80\x03\n" +
+	"comment_id\x18\x01 \x01(\tR\tcommentId\x1a\x95\x03\n" +
 	"\bRejected\x127\n" +
 	"\x04code\x18\x01 \x01(\x0e2#.circus.v1.IssueReply.Rejected.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xa0\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xb5\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x12\n" +
@@ -15487,7 +15492,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rCODE_DELETING\x10\n" +
 	"\x12\x14\n" +
 	"\x10CODE_OWNER_ALIVE\x10\v\x12\x18\n" +
-	"\x14CODE_TARGET_ARCHIVED\x10\f\x1a\xd5\x01\n" +
+	"\x14CODE_TARGET_ARCHIVED\x10\f\x12\x13\n" +
+	"\x0fCODE_ISSUES_OFF\x10\r\x1a\xd5\x01\n" +
 	"\vParticipant\x12=\n" +
 	"\vparticipant\x18\x01 \x01(\v2\x1b.circus.v1.IssueParticipantR\vparticipant\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.circus.v1.Session.StateR\x05state\x129\n" +

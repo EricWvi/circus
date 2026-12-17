@@ -129,7 +129,7 @@ class Device {
   }
 }
 
-export async function tunnelPeer(binary: string) {
+export async function tunnelPeer(binary: string, suspensionTimer: (expire: () => void, ms: number) => NodeJS.Timeout = setTimeout) {
   const server = await serve();
   const link = server.link();
   const sessions = new Map<string, FakeLink>();
@@ -223,7 +223,7 @@ export async function tunnelPeer(binary: string) {
       for (const stream of devices.values()) {
         if (stream.peer !== peer) continue;
         stream.unbind();
-        stream.deadline ??= setTimeout(() => {
+        stream.deadline ??= suspensionTimer(() => {
           devices.delete(stream.id);
           void stream.close().then(() => expired.resolve());
         }, 120_000);
@@ -256,7 +256,7 @@ export async function tunnelPeer(binary: string) {
         const peer = stream.peer;
         stream.unbind();
         peer?.send({ case: "codexTunnelSuspended", value: { tunnelId: stream.id } });
-        stream.deadline ??= setTimeout(() => {
+        stream.deadline ??= suspensionTimer(() => {
           devices.delete(stream.id);
           void stream.close().then(() => expired.resolve());
         }, 120_000);

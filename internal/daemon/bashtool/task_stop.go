@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf16"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
@@ -62,20 +61,4 @@ func (t *TaskStop) Run(_ context.Context, call *circusv1.DeviceCall) (*circusv1.
 }
 
 // TaskStop applies the limit independently to the message and command.
-func clipCommand(s string) string {
-	if len(s) <= 1000 {
-		return s
-	}
-	units := utf16.Encode([]rune(s))
-	if len(units) <= 1000 {
-		return s
-	}
-	head, tail := 500, len(units)-300
-	if units[head-1] >= 0xd800 && units[head-1] <= 0xdbff {
-		head--
-	}
-	if units[tail] >= 0xdc00 && units[tail] <= 0xdfff {
-		tail++
-	}
-	return fmt.Sprintf("%s\n\n... [%d characters truncated] ...\n\n%s", string(utf16.Decode(units[:head])), tail-head, string(utf16.Decode(units[tail:])))
-}
+func clipCommand(s string) string { return textutil.ClipMiddle(s, 1000, 500, 300) }

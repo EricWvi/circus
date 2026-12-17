@@ -11,7 +11,7 @@ import { deviceErrors } from "../prompts/device-errors.js";
 import type { Logger } from "../log.js";
 import { clipUtf8 } from "./approvals.js";
 import { TASK_OUTPUT_BYTES, TaskOutputPoller, tailUtf8, type TaskOutput } from "./bgtasks.js";
-import { checkCallFence, DeviceOfflineError, deviceOutput, outputText, taskStopNotFound, type RecoveryLink, type RemoteDevice } from "./device.js";
+import { checkCallFence, DeviceOfflineError, deviceOutput, inlineResult, outputText, taskStopNotFound, type RecoveryLink, type RemoteDevice } from "./device.js";
 import { bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, Kind, type EventPublisher } from "./events.js";
 import { clipTaskText, bgtaskStoppedText, lostTaskSummary, lostTaskText, taskNotification, type Note, type NoteImage } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError } from "./ops.js";
@@ -302,7 +302,8 @@ export class RemoteTasks {
       (update.update.case === "result" && !retained) ||
       (update.update.case === "rejected" && update.update.value.code === Code.NOT_FOUND);
     const status = missing ? undefined : callStatus(update);
-    const output = update && !missing && (late || !call.returned) ? deviceOutput(update, this.device.agent) : undefined;
+    const output = !missing && (late || !call.returned)
+      ? inlineResult(deviceOutput(update, this.device.agent), call.tool, detail) : undefined;
     const outcome = output ? outputText(output) : retained
       ? (retained.isError ? "The device returned a tool error." : known)
       : jobId || (call.returned && call.outcome === CallOutcome.RESULT) ? known
@@ -432,7 +433,9 @@ export class RemoteTasks {
 
 function callStatus(update: CallUpdate): string {
   if (interruptedCall(update)) return "stopped";
-  return deviceOutput(update).isError ? "failed" : "completed";
+  // Check the original execution status without encoding images for delivery.
+  const output = update.update.case === "result" ? update.update.value.output : undefined;
+  return output && !output.isError ? "completed" : "failed";
 }
 
 function stopReply(id: string, update: CallUpdate, agent: boolean) {

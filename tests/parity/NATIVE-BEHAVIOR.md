@@ -52,9 +52,7 @@ Read filesystem errors and Bash exit failures differ from validation errors.
 The advertised Read schema and the worker device schema both include
 `allow_large`. With the same isolated SDK and no extra flag, an ASCII line
 of 265000 bytes succeeded with `allow_large: true` (265090 result bytes).
-The device ReadRequest has no corresponding field. The worker currently
-forwards offset and limit only, so retries sent to the device cannot request
-this override. For saved UTF-8 text read on the worker, the default 262144-byte
+For device text and saved UTF-8 text read on the worker, the default 262144-byte
 guard applies unless a positive limit or `allow_large: true` is supplied.
 Offset alone does not bypass the guard. The worker uses the same size error
 and advice threshold as the daemon. The 500,000 UTF-16 unit MCP ceiling
@@ -1062,10 +1060,13 @@ because of the foreground default. Setting BASH_DEFAULT_TIMEOUT_MS=500
 as well lowered the advertised maximum to 1000 ms. A 4000 ms request
 returned `Command was moved to the background (ID: {{TASK_ID}}) after running for 1s, the maximum for a foreground command.`
 The remaining lifetime was announced as 30m. Both configured fixtures
-retain their Bash schemas. The daemon reads both foreground settings when
-constructing the dispatcher. The effective maximum is at least the default.
-Only Bash calls use this pair of settings.
-
+retain their Bash schemas. The worker sends all three timeout settings
+from the CLI environment with each Bash request. Positive decimal integer
+prefixes override the defaults. The device Bash description and the
+`timeout` and `run_in_background` parameter descriptions advertise the
+session's effective values using native's rules. The foreground maximum
+is at least the foreground default. The background default is clamped
+to 30 minutes through two hours.
 
 The successful stop is step two of `Bash/bash-background-stop.json`, using the
 actual ID from background `sleep 60`. It returns `is_error: false` and a compact
@@ -2641,16 +2642,26 @@ paths.
   inline boundary to 500000. Even at 7000000 with both controls, 500001
   produced a worker-local persisted-output path. Splitting text blocks or
   rewriting the result in PostToolUse did not help. All five tools now set
-  500000 and replace larger text results with this error before delivery.
+  500000. The worker checks the combined text length before delivery,
+  including when a new lease holder recovers the result. Above the limit,
+  only the refusal is delivered. Images from that result are omitted.
   The worker marks the call returned and keeps the digest from the last
   successful Read. A subsequent Write still checks that earlier version.
   The real CLI tests in `worker/test/runner/remote.test.ts` check both
   sides of the boundary and independently request a 500001-character
   ceiling without the worker filter to detect a change in the CLI cap.
 
-  ```text
-  The device result exceeds 500,000 characters. Read a smaller range with offset and limit, or use Bash to select only the relevant output.
-  ```
+  The daemon reports PDF and notebook results in `ReadResult.kind`. The
+  worker uses that metadata and the requested range to choose the advice.
+
+  | Result | Text shown to the model |
+  | --- | --- |
+  | Plain Read | The device result exceeds 500,000 characters. Read a smaller range with offset and limit, or use Bash to select only the relevant output. |
+  | Read with `pages` | The device result exceeds 500,000 characters. Use the pages parameter to read fewer pages. |
+  | PDF without `pages` | The device result exceeds 500,000 characters. Use the pages parameter to read a range of PDF pages. |
+  | Notebook | The device result exceeds 500,000 characters. Use offset and limit to read fewer notebook cells. |
+  | Saved copy on the worker | The saved text exceeds 500,000 characters. Read a smaller range with offset and limit. Bash cannot reach this path. |
+  | Other tools | The device result exceeds 500,000 characters. Select less output with Bash. |
 
 - Mixed text and images also pass through the CLI's MCP token limit.
   `anthropic/maxResultSizeChars` alone did not prevent truncation. At the
@@ -2725,7 +2736,8 @@ paths.
   page because MCP cannot deliver the document block. This requires Poppler
   on the device even for small files. Documents that cannot render get the
   page reader's error. The 500,000 UTF-16 unit limit includes the wrapper.
-  Overflows ask for fewer pages and leave the previous digest intact.
+  Overflows leave the previous digest intact. A PDF refusal asks for
+  fewer pages if `pages` was supplied, or a page range if it was omitted.
   See [Notebooks and PDF delivery](#notebooks-and-pdf-delivery).
 - The interactive snapshot collector keeps the user's interactive `~/.bashrc`
   branches (see Profile sourcing). Login files run with an empty `PS1`, as in

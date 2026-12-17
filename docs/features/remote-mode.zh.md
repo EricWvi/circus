@@ -36,7 +36,7 @@ Claude Code 会把原图保存在 worker 上，PDF 页面和 notebook 输出中�
 
 Bash 提示 `Full output saved to:` 时，daemon 已把文件保存在设备上。可以用 Read、`grep` 或 `tail` 读取该路径。
 
-对于保存在 worker 上的文本副本，Read 默认最多读取 256 KiB。副本更大时，用 `offset` 和 `limit` 分段读取。读取这些副本时，可以用 `allow_large: true` 跳过默认的文件大小检查，MCP 结果大小上限仍然适用。
+对于设备上的文本和保存在 worker 上的文本副本，Read 默认最多读取 256 KiB。文件更大时，用 `offset` 和 `limit` 分段读取。可以用 `allow_large: true` 跳过默认的文件大小检查，读取范围和 MCP 结果大小上限仍然适用。
 
 worker 只读取当前 CLI 会话的 `tool-results` 文件，拒绝通过符号链接或 `..` 越出目录的路径。会话恢复后，Read 既能识别 worker 的常规目录，也能识别当前 CLI 进程的临时目录。进程结束并清理临时目录后，临时副本就会消失。副本已失效时，请重新读取设备上的原文件。如果之前的进程已保存过图片，恢复后的 CLI 可能不再为新图片附上来源提示。
 
@@ -68,6 +68,8 @@ daemon 逐个单元格地流式读取 notebook，沿用 256 MiB 的整文件上�
 页码的完整写法、错误文本，以及设备怎样调用 Poppler，见 [`NATIVE-BEHAVIOR.md`](../../tests/parity/NATIVE-BEHAVIOR.md#notebooks-and-pdf-delivery)。
 
 ### Bash 与 rm 防护
+
+和原生 Claude Code 一样，`BASH_DEFAULT_TIMEOUT_MS`、`BASH_MAX_TIMEOUT_MS` 和 `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` 要在提供商的环境中设置才会生效，在设备上设置无效。
 
 命令失败时，Bash 会像原生一样从中间截短过长的输出，但不保存结果文件。检查 shell 语法时，它会跳过字面量 heredoc 的正文。
 

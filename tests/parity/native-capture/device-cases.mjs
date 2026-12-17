@@ -1,8 +1,14 @@
 const scenario = (id, setup, ...steps) => ({ id, description: id.split('-').join(' '), setup: { dirs: [], files: {}, ...setup }, steps });
 const bash = (command, extra = {}) => ({ tool: 'Bash', input: { command, ...extra } });
 const read = (name, extra = {}) => ({ tool: 'Read', input: { file_path: '{{CWD}}/' + name, ...extra } });
-const notebook = (name, cells, options = {}, prefix = '') => scenario('read-notebook-' + name,
-  { files: { 'a.ipynb': prefix + JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: { language_info: { name: 'python' } }, cells }) } }, read('a.ipynb', options));
+function notebook(name, cells, options = {}, prefix = '') {
+  const text = prefix + JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: { language_info: { name: 'python' } }, cells });
+  const fill = text.match(/x{256,}/)?.[0];
+  const setup = fill
+    ? { generate: { path: 'a.ipynb', size: fill.length, byte: 'x', fragments: text.split(fill) } }
+    : { files: { 'a.ipynb': text } };
+  return scenario('read-notebook-' + name, setup, read('a.ipynb', options));
+}
 const code = { cell_type: 'code', source: ['x = 1\n', 'x'], execution_count: 1, metadata: {}, outputs: [] };
 const stream = { output_type: 'stream', name: 'stdout', text: ['a\n', 'b\n'] };
 const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';

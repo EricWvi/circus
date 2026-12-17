@@ -125,6 +125,7 @@ func writeFile(t *testing.T, path string, data []byte) {
 }
 
 type worker struct {
+	fixture                                       fixture
 	d                                             *daemon.Dispatcher
 	jobs                                          *jobs.Manager
 	events                                        chan *circusv1.JobEvent
@@ -148,7 +149,7 @@ func newWorkerWithOptions(t *testing.T, configure func(*bashtool.Options)) *work
 func newFixtureWorker(t *testing.T, f fixture, configure func(*bashtool.Options)) *worker {
 	t.Helper()
 	root := tempDir(t)
-	w := &worker{root: root, cwd: filepath.Join(root, "project"), events: make(chan *circusv1.JobEvent, 32)}
+	w := &worker{fixture: f, root: root, cwd: filepath.Join(root, "project"), events: make(chan *circusv1.JobEvent, 32)}
 	w.start = w.cwd
 	w.reads = make(map[string]string)
 	w.options = bashtool.Options{Home: filepath.Join(root, "home"), StateDir: filepath.Join(root, "state"), TempDir: filepath.Join(root, "tmp"), Shell: "/bin/bash"}
@@ -170,7 +171,7 @@ func newFixtureWorker(t *testing.T, f fixture, configure func(*bashtool.Options)
 	w.jobs = jobs.NewManager(jobOptions)
 	manager := w.jobs
 	w.bash = bashtool.NewBash(manager, w.options)
-	w.d = newAuditedDispatcher(t, f, w.bash, bashtool.NewTaskStop(manager), fstools.NewRead(), fstools.NewWrite(), fstools.NewEdit())
+	w.d = newAuditedDispatcher(t, w.bash, bashtool.NewTaskStop(manager), fstools.NewRead(), fstools.NewWrite(), fstools.NewEdit())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -185,14 +186,8 @@ func newFixtureWorker(t *testing.T, f fixture, configure func(*bashtool.Options)
 }
 
 // newAuditedDispatcher counts executions per call_id and call durations.
-func newAuditedDispatcher(t *testing.T, f fixture, tools ...daemon.Tool) *daemon.Dispatcher {
+func newAuditedDispatcher(t *testing.T, tools ...daemon.Tool) *daemon.Dispatcher {
 	t.Helper()
-	if f.DefaultTimeoutMS > 0 {
-		t.Setenv("BASH_DEFAULT_TIMEOUT_MS", fmt.Sprint(f.DefaultTimeoutMS))
-	}
-	if f.MaxTimeoutMS > 0 {
-		t.Setenv("BASH_MAX_TIMEOUT_MS", fmt.Sprint(f.MaxTimeoutMS))
-	}
 	d, err := daemon.NewDispatcher(daemon.Options{Tools: leakcheck.AuditTools(t, nil, tools)})
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +269,7 @@ func (w *worker) call(t *testing.T, call *circusv1.DeviceCall) *circusv1.DeviceR
 			switch {
 			case r.GetRead() != nil:
 				read := call.GetRead()
-				if !external || (read.Offset == nil || read.GetOffset() <= 1) && (read.Limit == 0 || read.Limit > max(r.GetRead().TotalLines, 1)) {
+				if !external || paritypath.FullRead(t, key, read.GetOffset(), read.Limit) {
 					w.reads[key] = r.GetRead().Sha256
 				} else {
 					delete(w.reads, key)
@@ -290,7 +285,11 @@ func (w *worker) call(t *testing.T, call *circusv1.DeviceCall) *circusv1.DeviceR
 }
 func (w *worker) bashCall(t *testing.T, command string, background bool, timeout uint32) *circusv1.DeviceResult {
 	t.Helper()
-	return w.call(t, &circusv1.DeviceCall{TimeoutMs: timeout, Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Command: command, Cwd: w.cwd, WorkingDirs: []string{w.start}, RunInBackground: background}}})
+	return w.call(t, &circusv1.DeviceCall{TimeoutMs: timeout, Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{
+		Command: command, Cwd: w.cwd, WorkingDirs: []string{w.start}, RunInBackground: background,
+		DefaultTimeoutMs: uint32(w.fixture.DefaultTimeoutMS), MaxTimeoutMs: uint32(w.fixture.MaxTimeoutMS),
+		DefaultBackgroundTimeoutMs: uint32(w.fixture.BackgroundTimeoutMS),
+	}}})
 }
 func (w *worker) waitJob(t *testing.T, id string) *circusv1.JobEvent {
 	t.Helper()
@@ -442,7 +441,7 @@ func TestNativeParity(t *testing.T) {
 			}
 			count++
 			t.Run(tool+"/"+strings.TrimSuffix(filepath.Base(path), ".json"), func(t *testing.T) {
-				if filepath.Base(path) != "bash-background-child-foreground.json" && filepath.Base(path) != "bash-above-foreground-max.json" {
+				if filepath.Base(path) != "bash-background-child-foreground.json" {
 					t.Parallel()
 				}
 				raw, err := os.ReadFile(path)
@@ -454,7 +453,6 @@ func TestNativeParity(t *testing.T) {
 					t.Fatal(err)
 				}
 				w := newFixtureWorker(t, f, func(o *bashtool.Options) {
-					o.BackgroundTimeout = time.Duration(f.BackgroundTimeoutMS) * time.Millisecond
 					for name, data := range f.Setup.HomeFiles {
 						putFile(t, filepath.Join(o.Home, name), data)
 					}
@@ -492,7 +490,9 @@ func TestNativeParity(t *testing.T) {
 					var r *circusv1.DeviceResult
 					switch step.Tool {
 					case "Bash":
-						if (f.Case == "bash-background" && step.Input.Command == "sleep 4") || (f.Case == "taskstop-finished" && step.Input.Command == "sleep 2") || (f.Case == "bash-timeout-bg-lifecycle" && step.Input.Command == "sleep 6") {
+						if ((strings.HasPrefix(f.Case, "bash-long-complete-") || f.Case == "taskstop-finished") && step.Input.Command == "sleep 2") ||
+							(f.Case == "bash-background" && step.Input.Command == "sleep 4") ||
+							(f.Case == "bash-timeout-bg-lifecycle" && step.Input.Command == "sleep 6") {
 							w.waitJob(t, w.jobID)
 							r = w.bashCall(t, "true", false, step.Input.Timeout)
 						} else {

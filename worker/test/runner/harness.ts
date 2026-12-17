@@ -1,7 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { AcquireLeaseSchema, TranscriptEntrySchema, type SessionReply_Lease } from "@circus/proto/circus/v1/worker_link_pb";
 import type { Logger } from "../../src/log.js";
@@ -59,9 +58,15 @@ export interface HarnessOptions {
   deps?: Partial<RunnerDeps>;
 }
 
+// Keep Git discovery inside temporary projects, even when TMPDIR is in a checkout.
+// Tests that exercise discovery can still initialize their own repository below it.
+const projects = resolve(import.meta.dirname, "../../../.tmp");
+mkdirSync(projects, { recursive: true });
+process.env.GIT_CEILING_DIRECTORIES = [projects, process.env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(delimiter);
+
 /** A runner on a FakeLink lease, with a replayed query. */
 export class Harness {
-  readonly cwd = mkdtempSync(join(tmpdir(), "circus-runner-"));
+  readonly cwd = mkdtempSync(join(projects, "circus-runner-"));
   readonly data = join(this.cwd, ".worker");
   readonly link: FakeLink;
   readonly replay: Replay;

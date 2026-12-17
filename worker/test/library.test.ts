@@ -37,7 +37,7 @@ const callText = ({ content }: CallToolResult) => content.filter((block) => bloc
 type Reply = MessageInitShape<typeof LibraryReplySchema>["result"];
 type Handler = (op: LibraryOp) => Reply | Promise<Reply>;
 const ok = { case: "ok", value: {} } as const satisfies Reply;
-const notFound = { case: "rejected", value: { code: Code.NOT_FOUND } } as const;
+const notFound = { case: "rejected", value: { code: Code.NOT_FOUND, message: "The Library item or path was not found." } } as const;
 const downloaded = (path: string, bytes: number, files = 1): Reply =>
   ({ case: "downloaded", value: { devicePath: path, sizeBytes: BigInt(bytes), fileCount: files } });
 const scanned = (scanFingerprint = fingerprint, kind = 1): Reply =>
@@ -293,17 +293,17 @@ const deviceMessages: Record<DeviceCode, RegExp> = {
   [DeviceCode.IO]: /could not read or write.*check permissions/i,
 };
 const rejectionMessages: Record<Code, RegExp> = {
-  [Code.UNSPECIFIED]: /Library refused the request\.$/i,
-  [Code.INVALID]: /request was invalid.*check the item ID and path with library_list/i,
-  [Code.NOT_FOUND]: /was not found.*choose an existing path/,
-  [Code.UNAVAILABLE]: /temporarily unavailable.*retry shortly/i,
-  [Code.LIMIT]: /Too many requests in progress.*retry shortly/i,
-  [Code.QUOTA]: /quota would be exceeded.*Upload less or ask the user to free storage/,
-  [Code.TOO_LARGE]: /Library's size limit\.$/i,
-  [Code.DELETING]: /session is being deleted\.$/i,
-  [Code.DEVICE_UNAVAILABLE]: /device is unavailable.*Ask the user to check the device/,
-  [Code.CANCELED]: /canceled.*if it is still needed/,
-  [Code.USER_LIMIT]: /user already has the maximum number of uploads in progress.*try again after another upload finishes/i,
+  [Code.UNSPECIFIED]: /rejected\.$/,
+  [Code.INVALID]: /rejected.*check the item ID and path with library_list/i,
+  [Code.NOT_FOUND]: /rejected.*choose an existing path/,
+  [Code.UNAVAILABLE]: /rejected.*retry shortly/i,
+  [Code.LIMIT]: /rejected.*retry shortly/i,
+  [Code.QUOTA]: /rejected.*Upload less or ask the user to free storage/,
+  [Code.TOO_LARGE]: /rejected\.$/,
+  [Code.DELETING]: /rejected\.$/,
+  [Code.DEVICE_UNAVAILABLE]: /rejected.*Ask the user to check the device/,
+  [Code.CANCELED]: /rejected.*if it is still needed/,
+  [Code.USER_LIMIT]: /rejected.*try again after another upload finishes/i,
 };
 
 for (const [code, message] of Object.entries(deviceMessages)) test(`Library names the path and gives recovery advice for device ${DeviceCode[+code]}`, async (t) => {
@@ -476,7 +476,7 @@ for (const outcome of ["uploaded", "changed", "denied", "new fingerprint", "prep
     let scanFingerprint = fingerprint;
     const { link, requests } = fakeLibrary((op) => {
       if (op.case === "prepareDevice") return outcome === "preparation failed"
-        ? { case: "rejected", value: { code: Code.DEVICE_UNAVAILABLE } } : ok;
+        ? { case: "rejected", value: { code: Code.DEVICE_UNAVAILABLE, message: "The device is unavailable." } } : ok;
       if (op.case === "scanDeviceUpload") return scanned(scanFingerprint, 2);
       if (op.case !== "uploadFromDevice") throw new Error(`Unexpected ${op.case}`);
       if (outcome === "changed") return { case: "deviceFailed", value: { code: DeviceCode.CHANGED } };
@@ -648,7 +648,7 @@ for (const recovers of [true, false]) test(`Library retries preparation before a
   const { link, requests } = fakeLibrary((op) => {
     if (op.case !== "prepareDevice") return read(op);
     prepares++;
-    if (prepares === 1) return { case: "rejected", value: { code: Code.DEVICE_UNAVAILABLE } };
+    if (prepares === 1) return { case: "rejected", value: { code: Code.DEVICE_UNAVAILABLE, message: "The device is unavailable." } };
     return prepares === 2 ? retry.promise : ok;
   }, "sess-1");
   const h = new Harness([fixture("text").steps], { deps: { libraryLink: link } });
@@ -667,7 +667,7 @@ for (const recovers of [true, false]) test(`Library retries preparation before a
   const firstCall = readItem();
   await waitFor(() => prepares === 2, "preparation retry");
   expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "prepareDevice"]);
-  retry.resolve(recovers ? ok : { case: "rejected", value: { code: Code.LIMIT } });
+  retry.resolve(recovers ? ok : { case: "rejected", value: { code: Code.LIMIT, message: "Too many requests in progress." } });
   const first = await firstCall;
   expect(first.isError).toBeUndefined();
   expect(callText(first)).toContain("circus://library/lib_ready");
@@ -690,14 +690,14 @@ test("Library upload surfaces the user's upload limit without retrying", async (
   const { tools, call } = await setup(t, (op) => {
     if (op.case === "scanDeviceUpload") return scanned();
     if (op.case !== "uploadFromDevice") throw new Error(`Unexpected ${op.case}`);
-    if (++attempts === 1) return { case: "rejected", value: { code: Code.USER_LIMIT } };
+    if (++attempts === 1) return { case: "rejected", value: { code: Code.USER_LIMIT, message: "The user already has the maximum number of uploads in progress." } };
     return { case: "item", value: item("lib_retry", "new.txt", 5) };
   });
   tools.permit(uploadInput, await tools.prepare(uploadInput));
   const result = await call("library_upload", uploadInput);
   expect(result.isError).toBe(true);
   expect(callText(result)).toContain(uploadInput.path);
-  expect(callText(result)).toMatch(rejectionMessages[Code.USER_LIMIT]);
+  expect(callText(result)).toMatch(/maximum number of uploads in progress.*try again after another upload finishes/i);
   expect(callText(result)).not.toContain("USER_LIMIT");
   expect(attempts).toBe(1);
 });

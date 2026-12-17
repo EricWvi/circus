@@ -20,20 +20,6 @@ const LIMIT_BACKOFF_BUDGET_MS = 30_000;
 type Result = Exclude<LibraryReply["result"], { case: undefined }>;
 type Results = { [R in Result as R["case"]]: R["value"] };
 
-const fallback: Record<Code, string> = {
-  [Code.UNSPECIFIED]: "The Library refused the request.",
-  [Code.INVALID]: "The request was invalid.",
-  [Code.NOT_FOUND]: "The Library item or path was not found.",
-  [Code.UNAVAILABLE]: "The Library is temporarily unavailable.",
-  [Code.QUOTA]: "The Library storage quota would be exceeded.",
-  [Code.TOO_LARGE]: "This exceeds the Library's size limit.",
-  [Code.DELETING]: "The session is being deleted.",
-  [Code.DEVICE_UNAVAILABLE]: "The session's device is unavailable or stopped responding.",
-  [Code.CANCELED]: "The transfer was canceled.",
-  [Code.USER_LIMIT]: "The user already has the maximum number of uploads in progress.",
-  [Code.LIMIT]: toolErrors.busyReason,
-};
-
 function libraryNextStep(op: LibraryOp, code: Code, agent: boolean): string | undefined {
   switch (code) {
     case Code.INVALID:
@@ -146,7 +132,7 @@ export class LibraryClient {
         }
         if (result.case === "rejected") {
           const { code, message } = result.value;
-          const reason = rejectionText(message.trim() || fallback[code] || fallback[Code.UNSPECIFIED], libraryNextStep(op, code, this.isAgent));
+          const reason = rejectionText(message, libraryNextStep(op, code, this.isAgent));
           if (code !== Code.LIMIT && (onDevice || code !== Code.UNAVAILABLE || unavailable++ >= UNAVAILABLE_RETRIES)) {
             throw fail(reason);
           }

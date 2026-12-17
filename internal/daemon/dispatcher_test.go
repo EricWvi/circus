@@ -713,21 +713,22 @@ func TestShutdownStillDeduplicatesKnownCalls(t *testing.T) {
 	close(release)
 }
 
-func TestBashEnvironmentTimeouts(t *testing.T) {
-	t.Setenv("BASH_MAX_TIMEOUT_MS", "1000")
+func TestBashRequestTimeouts(t *testing.T) {
+	t.Setenv("BASH_MAX_TIMEOUT_MS", "50")
+	t.Setenv("BASH_DEFAULT_TIMEOUT_MS", "50")
 	for _, tc := range []struct {
-		name, defaultMS string
-		requested       uint32
-		want            time.Duration
+		name      string
+		defaultMS uint32
+		requested uint32
+		want      time.Duration
 	}{
-		{"default floor", "", 4000, 4 * time.Second},
-		{"configured floor", "2000", 4000, 2 * time.Second},
-		{"configured default", "500", 0, 500 * time.Millisecond},
-		{"configured maximum", "500", 4000, time.Second},
-		{"invalid", "bad", 0, 2 * time.Minute},
+		{"default floor", 0, 4000, 4 * time.Second},
+		{"configured floor", 2000, 4000, 2 * time.Second},
+		{"configured default", 500, 0, 500 * time.Millisecond},
+		{"configured maximum", 500, 4000, time.Second},
+		{"unset", 0, 0, 2 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("BASH_DEFAULT_TIMEOUT_MS", tc.defaultMS)
 			c := clock.New()
 			deadlines := make(chan time.Duration, 1)
 			record := func(ctx context.Context, _ *circusv1.DeviceCall) (*circusv1.DeviceResult, error) {
@@ -736,7 +737,7 @@ func TestBashEnvironmentTimeouts(t *testing.T) {
 				return output("done"), nil
 			}
 			d := newDispatcher(t, daemon.Options{Clock: c, Tools: []daemon.Tool{fakeTool{"bash", record}, fakeTool{"read", record}}})
-			bash := &circusv1.DeviceCall{CallId: "bash", SessionId: "session", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{}}, TimeoutMs: tc.requested}
+			bash := &circusv1.DeviceCall{CallId: "bash", SessionId: "session", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{MaxTimeoutMs: 1000, DefaultTimeoutMs: tc.defaultMS}}, TimeoutMs: tc.requested}
 			for call, want := range map[*circusv1.DeviceCall]time.Duration{bash: tc.want, readCall("read"): 2 * time.Minute} {
 				if _, err := d.Submit(call); err != nil {
 					t.Fatal(err)

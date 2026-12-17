@@ -112,7 +112,7 @@ exports[`device failures through MCP (agent false) 10`] = `
 {
   "content": [
     {
-      "text": "Too many requests are in progress. The tool did not run. Retry shortly.",
+      "text": "Too many requests in progress. The tool did not run. Retry shortly.",
       "type": "text",
     },
   ],
@@ -364,7 +364,7 @@ exports[`device failures through MCP (agent true) 10`] = `
 {
   "content": [
     {
-      "text": "Too many requests are in progress. The tool did not run. Retry shortly.",
+      "text": "Too many requests in progress. The tool did not run. Retry shortly.",
       "type": "text",
     },
   ],

@@ -87,7 +87,7 @@ func (l *Library) libraryLinkError(ctx context.Context, err error) *pb.LibraryRe
 	case errors.Is(err, errLibraryDownloadLimit):
 		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.Downloads, maxLibraryDownloadsPerUser, maxLibraryDownloads))
 	case errors.Is(err, store.ErrLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, tooltext.LibraryBusy)
+		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, tooltext.Busy)
 	case errors.Is(err, errLibraryFileSize):
 		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryFileLimit, store.MaxLibraryFileBytes))
 	case errors.Is(err, errLibraryLinkSize):

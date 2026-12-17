@@ -514,7 +514,7 @@ func TestIssueOrderingAndUnwatchKeepAdmissionSlot(t *testing.T) {
 	excess := open(issueRead(1))
 	r, err := excess.IssueReply(ctx)
 	must(t, err)
-	issueCode(t, r, pb.IssueReply_Rejected_CODE_LIMIT, "The limit of four issue operations in progress has been reached.")
+	issueCode(t, r, pb.IssueReply_Rejected_CODE_LIMIT, "Too many requests in progress.")
 	close(release)
 	r, err = second.IssueReply(ctx)
 	must(t, err)
@@ -789,7 +789,7 @@ func TestIssueSwitchThroughWorkerLink(t *testing.T) {
 		if !enabled {
 			for _, req := range []*pb.IssueRequest{issueRead(1), issueCreate("Rejected issue", "Body", 0)} {
 				r := call(req).GetRejected()
-				if r.GetCode() != pb.IssueReply_Rejected_CODE_NOT_ALLOWED || r.GetMessage() != "Issues are off for this project." {
+				if r.GetCode() != pb.IssueReply_Rejected_CODE_ISSUES_OFF || r.GetMessage() != "Issues are off for this project." {
 					t.Fatalf("rejection = %v", r)
 				}
 			}

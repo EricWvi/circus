@@ -30,6 +30,7 @@ import (
 )
 
 type fixtureInput struct {
+	AllowLarge bool    `json:"allow_large"`
 	Path       string  `json:"file_path"`
 	Content    string  `json:"content"`
 	Old        string  `json:"old_string"`
@@ -452,7 +453,7 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 	call := &circusv1.DeviceCall{CallId: fmt.Sprintf("fixture-%d", w.next), SessionId: "fixture-session"}
 	switch tool {
 	case "Read":
-		call.Tool = &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{Path: input.Path, Cwd: w.cwd, Offset: input.Offset, Limit: input.Limit, Pages: input.Pages}}
+		call.Tool = &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{Path: input.Path, Cwd: w.cwd, Offset: input.Offset, Limit: input.Limit, Pages: input.Pages, AllowLarge: input.AllowLarge}}
 	case "Write":
 		call.Tool = &circusv1.DeviceCall_Write{Write: &circusv1.WriteRequest{Path: input.Path, Cwd: w.cwd, Content: input.Content, ExpectedSha256: expected}}
 	case "Edit":
@@ -487,7 +488,20 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 		key := filepath.Clean(path)
 		switch {
 		case result.GetRead() != nil:
-			if image || !w.trackMutations || fullRead(input.Offset, input.Limit, result.GetRead().TotalLines) {
+			want := circusv1.ReadResult_KIND_UNSPECIFIED
+			switch strings.ToLower(filepath.Ext(path)) {
+			case ".ipynb":
+				want = circusv1.ReadResult_KIND_NOTEBOOK
+			case ".pdf":
+				want = circusv1.ReadResult_KIND_PDF
+				if strings.TrimSpace(input.Pages) != "" {
+					want = circusv1.ReadResult_KIND_PDF_PAGES
+				}
+			}
+			if got := result.GetRead().Kind; got != want {
+				t.Fatalf("Read kind = %v, want %v", got, want)
+			}
+			if image || !w.trackMutations || paritypath.FullRead(t, path, call.GetRead().GetOffset(), input.Limit) {
 				w.reads[key] = result.GetRead().Sha256
 			} else {
 				delete(w.reads, key)
@@ -499,16 +513,6 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 		}
 	}
 	return result
-}
-
-// fullRead reports whether a Read puts the whole file in context, so that a
-// later Edit reports the file state as current. A limit must exceed the line
-// count (an empty file counts one line); an Edit of a never-read file, or of
-// one last read partially, does not put the file in context either. Only
-// external replays, which follow native context state across steps, apply
-// this; committed tests keep every successful Read as the expected hash.
-func fullRead(offset *uint32, limit, totalLines uint32) bool {
-	return (offset == nil || *offset <= 1) && (limit == 0 || limit > max(totalLines, 1))
 }
 
 var tokenSuffix = regexp.MustCompile(`\n\n<system-reminder>\n<total_tokens>[0-9]+ tokens left</total_tokens>\n</system-reminder>$`)

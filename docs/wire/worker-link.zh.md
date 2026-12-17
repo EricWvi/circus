@@ -217,9 +217,9 @@ SendPeer 按该顺序拒绝正在删除、已归档或只读的目标，并允�
 ## worker 链路上的 issue
 
 `IssueRequest` 使用调用会话的租约 fence 和项目。项目的 Ledger 与 issue
-开关关闭期间，issue 请求返回 `CODE_NOT_ALLOWED`，消息为
+开关关闭期间，issue 请求返回 `CODE_ISSUES_OFF`，消息为
 `Issues are off for this project.`。此时带 `issue_number` 的
-`AgentRequest.Create` 也返回同样的错误码和消息。
+`AgentRequest.Create` 返回 `CODE_NOT_ALLOWED`，消息相同。
 
 创建、接管或接收移交的 issue 都要求主会话拥有 issue 工具。接收方
 不符合条件时返回 `CODE_NOT_ALLOWED`，回复指出哪个会话没有 issue 工具。

@@ -56,7 +56,7 @@ func TestReadImageBytesAndMetadata(t *testing.T) {
 			if result.Output.IsError || image.GetMediaType() != test.mime || !bytes.Equal(image.GetData(), []byte(test.data)) {
 				t.Fatalf("unexpected image output: %v", result.Output)
 			}
-			if record == nil || record.Sha256 != fmt.Sprintf("%x", sha256.Sum256([]byte(test.data))) || record.MtimeUnixMs != mtime.UnixMilli() || record.TotalLines != 0 {
+			if record == nil || record.Sha256 != fmt.Sprintf("%x", sha256.Sum256([]byte(test.data))) || record.MtimeUnixMs != mtime.UnixMilli() {
 				t.Fatalf("unexpected read record: %v", record)
 			}
 		})

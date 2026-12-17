@@ -1,6 +1,22 @@
+import { ReadResult_Kind as ReadKind } from "@circus/proto/circus/v1/device_pb";
 import { CallUpdate_Rejected_Code as Code, type CallUpdate } from "@circus/proto/circus/v1/worker_link_pb";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { toolErrors } from "./tool-errors.js";
+
+// Claude Code counts UTF-16 units after formatting, including line numbers.
+export const inlineCharacters = 500_000;
+
+export function inlineError(length: number, tool: string, kind?: ReadKind, pages?: string): string | undefined {
+  if (length <= inlineCharacters) return;
+  const limit = inlineCharacters.toLocaleString("en-US");
+  if (tool === "saved") return `The saved text exceeds ${limit} characters. Read a smaller range with offset and limit. Bash cannot reach this path.`;
+  const reason = `The device result exceeds ${limit} characters. `;
+  if (tool !== "read") return reason + "Select less output with Bash.";
+  if (kind === ReadKind.NOTEBOOK) return reason + "Use offset and limit to read fewer notebook cells.";
+  if (pages || kind === ReadKind.PDF_PAGES) return reason + "Use the pages parameter to read fewer pages.";
+  if (kind === ReadKind.PDF) return reason + "Use the pages parameter to read a range of PDF pages.";
+  return reason + "Read a smaller range with offset and limit, or use Bash to select only the relevant output.";
+}
 
 const check = "Check the file or process state before retrying a change.";
 const uncertain = "The tool may have run. " + check;
@@ -19,8 +35,6 @@ export const deviceErrors = {
   offline: (agent: boolean) => "The device is offline. The tool did not run. " + advice(agent),
   lost: "The device call result is unavailable. " + uncertain,
   rejected: "The device request was rejected. The tool did not run. Check the request before retrying.",
-  oversizedPDF: "The device result exceeds 500,000 characters. Use the pages parameter to read fewer pages.",
-  oversized: "The device result exceeds 500,000 characters. Read a smaller range with offset and limit, or use Bash to select only the relevant output.",
   stopUnknown: "The stop request was interrupted. Its result is unknown. Check whether the task is still running before trying to stop it again.",
   taskId: "<tool_use_error>Missing required parameter: task_id</tool_use_error>",
 };
@@ -39,7 +53,7 @@ export function callFailureText({ update }: CallUpdate, agent: boolean): string 
     case "rejected":
       switch (update.value.code) {
         case Code.INVALID: return deviceErrors.invalid;
-        case Code.OVERLOADED: return "Too many requests are in progress. " + retry;
+        case Code.OVERLOADED: return toolErrors.busyReason + " " + retry;
         case Code.STORE_UNAVAILABLE: return "The request could not be recorded. " + retry;
         case Code.DEVICE_SHUTTING_DOWN: return "The device service is shutting down. " + retry;
         case Code.UNKNOWN_DEVICE: return "The device could not be found. The tool did not run. " + advice(agent);

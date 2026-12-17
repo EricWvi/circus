@@ -671,7 +671,7 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 		open = append(open, pending{cancel, reply, h.dispatch(t, name)})
 	}
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
-	if got := agentRequest(t, main, usage).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The limit of four agent operations in progress has been reached." {
+	if got := agentRequest(t, main, usage).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "Too many requests in progress." {
 		t.Fatalf("fifth in-flight operation = %v", got)
 	}
 	unwatch := func(r pending) {

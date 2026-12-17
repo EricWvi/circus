@@ -95,9 +95,9 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 		return binaryReadError(ext), nil
 	}
 
-	// A positive limit bypasses the raw-byte guard; offset alone does not.
+	// A positive limit or allow_large bypasses the raw-byte guard; offset alone does not.
 	notebook := strings.HasSuffix(strings.ToLower(path), ".ipynb") && info.Mode().IsRegular()
-	guarded := !notebook && r.GetLimit() == 0
+	guarded := !notebook && !r.AllowLarge && r.GetLimit() == 0
 	if guarded && info.Size() > nativeReadSizeLimitBytes {
 		return output(readSizeError(info.Size()), true), nil
 	}
@@ -113,8 +113,13 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 	var data []byte
 	if info.Mode()&os.ModeCharDevice != 0 {
 		data, err = readDevice(ctx, f)
+		// A character device may never reach EOF. Do not treat the bounded
+		// probe as a complete file when allow_large skips the text guard.
+		if err == nil && r.AllowLarge && len(data) > nativeReadSizeLimitBytes {
+			return output("The device stream is too large to read. Use Bash to select a bounded portion.", true), nil
+		}
 	} else {
-		ranged := r.Offset != nil || r.GetLimit() > 0
+		ranged := r.AllowLarge || r.Offset != nil || r.GetLimit() > 0
 		if ranged {
 			var prefix [nulWindowBytes]byte
 			n, readErr := f.ReadAt(prefix[:], 0)
@@ -123,11 +128,7 @@ func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circus
 			}
 			return streamReadRange(ctx, f, info, r, prefix[:n])
 		}
-		var reader io.Reader = f
-		if guarded {
-			reader = io.LimitReader(f, nativeReadSizeLimitBytes+1)
-		}
-		data, err = io.ReadAll(reader)
+		data, err = io.ReadAll(io.LimitReader(f, nativeReadSizeLimitBytes+1))
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -214,7 +215,7 @@ func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circu
 		lines[i] = strings.TrimSuffix(line, "\r")
 	}
 	lines[len(lines)-1] = strings.TrimSuffix(lines[len(lines)-1], "\r")
-	// Inferred: an empty file has zero total lines in structured metadata.
+
 	total := len(lines)
 	// A file holding only a UTF-8 or UTF-16LE byte-order mark is empty too.
 	empty := len(data) == 0 || decoded.Encoding != textutil.EncodingUTF8 && decoded.Text == ""
@@ -252,7 +253,7 @@ func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circu
 	}
 	result := output(readBody(body, notice), false)
 	result.Detail = &circusv1.DeviceResult_Read{Read: &circusv1.ReadResult{
-		Sha256: hash(data), MtimeUnixMs: info.ModTime().UnixMilli(), TotalLines: uint32(total),
+		Sha256: hash(data), MtimeUnixMs: info.ModTime().UnixMilli(),
 	}}
 	return result
 }
@@ -524,7 +525,7 @@ func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circu
 	}
 	result := output(readBody(text, notice), false)
 	result.Detail = &circusv1.DeviceResult_Read{Read: &circusv1.ReadResult{
-		Sha256: hex.EncodeToString(hasher.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(), TotalLines: uint32(total),
+		Sha256: hex.EncodeToString(hasher.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(),
 	}}
 	return result, nil
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 )
 
 // IsJSSpace reports whether r is whitespace for JavaScript's String.prototype.trim
@@ -81,4 +82,24 @@ func FormatSize(size int64) string {
 		return fmt.Sprintf("%d%s", tenths/10, suffix)
 	}
 	return fmt.Sprintf("%d.%d%s", tenths/10, tenths%10, suffix)
+}
+
+// ClipMiddle clips strings longer than limit UTF-16 units without splitting
+// surrogate pairs. The positive head and tail lengths must sum to at most limit.
+func ClipMiddle(s string, limit, head, tail int) string {
+	if len(s) <= limit {
+		return s
+	}
+	units := utf16.Encode([]rune(s))
+	if len(units) <= limit {
+		return s
+	}
+	tail = len(units) - tail
+	if units[head-1] >= 0xd800 && units[head-1] <= 0xdbff {
+		head--
+	}
+	if units[tail] >= 0xdc00 && units[tail] <= 0xdfff {
+		tail++
+	}
+	return fmt.Sprintf("%s\n\n... [%d characters truncated] ...\n\n%s", string(utf16.Decode(units[:head])), tail-head, string(utf16.Decode(units[tail:])))
 }

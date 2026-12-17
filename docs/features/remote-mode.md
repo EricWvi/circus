@@ -70,10 +70,10 @@ the source note stays. Use Read on that path to see the image again.
 When Bash reports `Full output saved to:`, the daemon saved the file on
 the device. You can use Read, `grep` or `tail` on that path.
 
-For text copies saved on the worker, Read accepts up to 256 KiB by
-default. Use `offset` and `limit` to select lines from larger copies.
-For these copies, `allow_large: true` overrides the default file size
-check. The MCP result limit still applies.
+For text on the device and copies saved on the worker, Read accepts up to
+256 KiB by default. Use `offset` and `limit` to select lines from larger files.
+`allow_large: true` skips the default size check. Range and MCP result
+limits still apply.
 
 The worker reads only the current CLI session's `tool-results` files.
 It rejects paths that escape through symlinks or `..`. After a resume,
@@ -149,6 +149,10 @@ records the exact page syntax, the error texts and how the device runs
 Poppler.
 
 ### Bash and the rm guard
+
+As with native Claude Code, set `BASH_DEFAULT_TIMEOUT_MS`,
+`BASH_MAX_TIMEOUT_MS` and `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` in the
+provider's environment, since values set on the device have no effect.
 
 Bash shortens long output from a failed command in the middle, as native
 does, without saving it to a result file. When it checks shell syntax, it

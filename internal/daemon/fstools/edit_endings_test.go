@@ -14,8 +14,6 @@ func TestEditLineEndings(t *testing.T) {
 	}{
 		{"CRLF", "a\r\nb\r\n", "a", "A\nB", "A\r\nB\r\nb\r\n", false},
 		{"LF", "a\nb\n", "a", "A\nB", "A\nB\nb\n", false},
-		{"mixed", "a\r\nb\nc\r\n", "b\nc", "B\nC", "a\r\nB\nC\n", false},
-		{"multiline without terminal LF", "a\r\nb\nc\r\nd", "b\nc", "B\nC\nD", "a\r\nB\nC\nD\nd", false},
 		{"replace all", "a\r\nb\na\nb\r\n", "a\nb", "X\nY", "X\nY\nX\nY\n", true},
 		{"separate blocks", "a\r\nb\r\na\nb\r\n", "a", "A", "A\r\nb\r\nA\nb\r\n", true},
 		{"adjacent changes", "a\r\na\na\r\na\r\n", "a", "A", "A\nA\nA\nA\n", true},

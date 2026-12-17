@@ -329,6 +329,10 @@ export async function capture(definition, { persist = true, schemas: batch, diag
             continue;
           }
           const bytes = await readFile(path);
+          if (definition.id.startsWith("read-notebook-") && bytes.length >= 10_000) {
+            filesAfter[relative(cwd, path)] = summarize(bytes);
+            continue;
+          }
           const text = bytes.toString('utf8');
           filesAfter[relative(cwd, path)] = !bytes.includes(0) && Buffer.from(text).equals(bytes)
             ? text : { base64: bytes.toString('base64') };

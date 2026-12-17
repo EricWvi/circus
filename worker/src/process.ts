@@ -134,6 +134,16 @@ function uptimeTicks(): string {
 
 const RESUME_NAME = /^claude-resume-[A-Za-z0-9-]+$/;
 
+/** Recognize the SDK config prefix relative to tmpdir, even after cleanup. */
+export function resumeConfigPrefix(path: string): string | undefined {
+  const [dir, parent, config] = path.split("/", 3);
+  if (!RESUME_NAME.test(dir)) return undefined;
+  if (parent !== ".claude") return dir;
+  const id = dir.slice("claude-resume-".length);
+  if (!/^[a-f0-9]{8}-[a-f0-9-]{27}$/.test(id) || config !== "claude-resume-" + id.slice(0, 8)) return undefined;
+  return join(dir, parent, config);
+}
+
 export interface ResumeDir {
   /** Nested SDK config used for launch. Cleanup owns the outer directory. */
   config?: string;
@@ -155,18 +165,14 @@ export interface ResumeDir {
  */
 export function resumeDirectory(env: SpawnOptions["env"], own = process.env.CLAUDE_CONFIG_DIR, startedMs = performance.timeOrigin): ResumeDir | undefined {
   const config = env.CLAUDE_CONFIG_DIR;
-  if (!config || !isAbsolute(config) || !RESUME_NAME.test(basename(config))) return undefined;
-  const nested = basename(dirname(config)) === ".claude";
-  const dir = nested ? dirname(dirname(config)) : config;
-  if (!RESUME_NAME.test(basename(dir))) return undefined;
+  if (!config || !isAbsolute(config)) return undefined;
+  const prefix = relative(tmpdir(), config);
+  if (resumeConfigPrefix(prefix) !== prefix) return undefined;
+  const dir = join(tmpdir(), prefix.split("/")[0]);
+  const nested = dir !== config;
   if (own && (resolve(own) === resolve(dir) || resolve(own).startsWith(resolve(dir) + "/"))) return undefined;
-  if (resolve(dirname(dir)) !== resolve(tmpdir())) return undefined;
   try {
-    if (nested) {
-      const id = basename(dir).slice("claude-resume-".length);
-      if (!/^[a-f0-9]{8}-[a-f0-9-]{27}$/.test(id) || basename(config) !== "claude-resume-" + id.slice(0, 8) ||
-          !lstatSync(dirname(config)).isDirectory() || !lstatSync(config).isDirectory()) return undefined;
-    }
+    if (nested && (!lstatSync(dirname(config)).isDirectory() || !lstatSync(config).isDirectory())) return undefined;
     const info = lstatSync(dir, { bigint: true });
     if (!info.isDirectory()) return undefined;
     const born = Number(info.birthtimeMs);

@@ -252,9 +252,9 @@ note is taken for the first time.
 
 `IssueRequest` uses the calling session's lease fence and project.
 While the project's Ledger and issues switch is off, issue requests
-receive `CODE_NOT_ALLOWED` with `Issues are off for this project.` The
-same code and message apply to an `AgentRequest.Create` that supplies
-`issue_number` while the switch is off.
+receive `CODE_ISSUES_OFF` with `Issues are off for this project.` An
+`AgentRequest.Create` that supplies `issue_number` receives
+`CODE_NOT_ALLOWED` with the same message.
 
 Creating an issue, taking it over or receiving it in a handover requires
 a main session with issue tools. An ineligible recipient causes

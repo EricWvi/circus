@@ -9,11 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
@@ -24,28 +22,19 @@ import (
 
 // Bash executes native-compatible bash calls without retaining session cwd.
 type Bash struct {
-	defaultBackground time.Duration
-	jobs              *jobs.Manager
-	snapshots         *snapshotStore
-	outputs           *outputStore
-	groups            groupTracker
-	effects           *effects
+	jobs      *jobs.Manager
+	snapshots *snapshotStore
+	outputs   *outputStore
+	groups    groupTracker
+	effects   *effects
 }
 
 // NewBash constructs private, lazy stores without touching startup files.
 func NewBash(manager *jobs.Manager, options Options) *Bash {
 	fx := &effects{}
-	lifetime := options.BackgroundTimeout
-	if lifetime == 0 {
-		if ms, err := strconv.ParseUint(os.Getenv("BASH_DEFAULT_BACKGROUND_TIMEOUT_MS"), 10, 32); err == nil {
-			lifetime = time.Duration(ms) * time.Millisecond
-		}
-	}
-	b := &Bash{defaultBackground: backgroundLifetime(max(lifetime, 30*time.Minute)), jobs: manager, effects: fx,
+	return &Bash{jobs: manager, effects: fx,
 		snapshots: &snapshotStore{options: snapshotConfig(options), effects: fx},
 		outputs:   &outputStore{options: outputConfig(options), effects: fx}}
-
-	return b
 }
 
 // Warm explicitly starts background environment collection at daemon startup.
@@ -225,7 +214,7 @@ waitForeground:
 					// before taking the bounded promotion preview.
 					time.Sleep(100 * time.Millisecond)
 					detail := &circusv1.BashResult{Cwd: req.Cwd}
-					body, formatErr := b.outputs.formatOutput(out, detail)
+					body, formatErr := b.outputs.formatResult(out, detail, false)
 					if formatErr != nil {
 						return nil, formatErr
 					}
@@ -237,12 +226,13 @@ waitForeground:
 					if statErr != nil {
 						return nil, statErr
 					}
-					info, startErr := b.adopt(call, req, c, b.defaultBackground)
+					lifetime := defaultBackground(req)
+					info, startErr := b.adopt(call, req, c, lifetime)
 					if startErr != nil {
 						return nil, startErr
 					}
 					detail.JobId, detail.OutputPath = info.ID, info.OutputPath
-					message := promotionMessage(duration, b.defaultBackground, info.ID, info.OutputPath, stat.Size() == 0, capped)
+					message := promotionMessage(duration, lifetime, info.ID, info.OutputPath, stat.Size() == 0, capped)
 					if strings.HasPrefix(strings.TrimSpace(req.Command), "cd ") {
 						message = appendLine(message, "Session cwd remains "+req.Cwd+"; directory changes made by the backgrounded command do not apply to subsequent commands.")
 					}
@@ -320,15 +310,7 @@ waitForeground:
 // Native keeps the first and last 5000 UTF-16 units only if doing so
 // removes more than 1024 units. The status line counts toward this budget.
 func truncateFailure(body string) string {
-	const half = 5000
-	if len(body) <= 2*half+1024 {
-		return body
-	}
-	units := utf16.Encode([]rune(body))
-	if len(units) <= 2*half+1024 {
-		return body
-	}
-	return fmt.Sprintf("%s\n\n... [%d characters truncated] ...\n\n%s", string(utf16.Decode(units[:half])), len(units)-2*half, string(utf16.Decode(units[len(units)-half:])))
+	return textutil.ClipMiddle(body, 11024, 5000, 5000)
 }
 
 // inlineOutputLimit is the largest raw output, in bytes, returned inline.
@@ -336,15 +318,6 @@ const inlineOutputLimit = 30000
 
 // previewUnits is the preview length in UTF-16 code units.
 const previewUnits = 2000
-
-// formatOutput returns inline output without trimming, or the persisted-output
-// envelope when the raw output exceeds inlineOutputLimit bytes. The preview
-// comes from the first inlineOutputLimit bytes with leading blank lines and
-// trailing whitespace removed. Inferred: that source prefix is counted in raw
-// bytes; the captured probes are ASCII.
-func (s *outputStore) formatOutput(out *os.File, detail *circusv1.BashResult) (string, error) {
-	return s.formatResult(out, detail, false)
-}
 
 func (s *outputStore) formatResult(out *os.File, detail *circusv1.BashResult, failed bool) (string, error) {
 	// Read a bounded prefix even if descendants are still writing the file.
@@ -492,7 +465,7 @@ func (b *Bash) background(call *circusv1.DeviceCall, req *circusv1.BashRequest, 
 			if err != nil {
 				return nil, "", err
 			}
-			lifetime := b.defaultBackground
+			lifetime := defaultBackground(req)
 			if call.TimeoutMs != 0 {
 				lifetime = backgroundLifetime(time.Duration(call.TimeoutMs) * time.Millisecond)
 			}
@@ -523,6 +496,10 @@ func promotionMessage(duration, lifetime time.Duration, id, path string, empty, 
 		body += " No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes."
 	}
 	return body + " To check interim output, use Read on that file path."
+}
+
+func defaultBackground(req *circusv1.BashRequest) time.Duration {
+	return backgroundLifetime(max(time.Duration(req.DefaultBackgroundTimeoutMs)*time.Millisecond, 30*time.Minute))
 }
 
 func backgroundLifetime(requested time.Duration) time.Duration {

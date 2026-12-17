@@ -112,55 +112,59 @@ No issue updates.
 
 ## issue_close / UNSPECIFIED fallback / error
 
-The issue request was rejected.
+The request was rejected.
 
 ## issue_close / INVALID fallback / error
 
-The issue request or file arguments are invalid. Check the tool arguments.
+The request was rejected. Check the tool arguments.
 
 ## issue_close / NOT_FOUND fallback / error
 
-The issue, relation target or comment was not found in this project. Check the issue number with issue_search.
+The request was rejected. Check the issue number with issue_search.
 
 ## issue_close / UNAVAILABLE fallback / error
 
-The issue store is unavailable. Retry shortly.
+The request was rejected. Retry shortly.
 
 ## issue_close / LIMIT fallback / error
 
-An issue operation or data limit was reached.
+The request was rejected.
 
 ## issue_close / NOT_ALLOWED fallback / error
 
-This session cannot perform the requested issue operation. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
+The request was rejected. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
 
 ## issue_close / DEVICE_UNAVAILABLE fallback / error
 
-The session's device is unavailable. Ask the user to check the device connection.
+The request was rejected. Ask the user to check the device connection.
 
 ## issue_close / CHILDREN_OPEN fallback / error
 
-The issue has open children. Close the open direct children first.
+The request was rejected. Close the open direct children first.
 
 ## issue_close / SUMMARY_MISSING fallback / error
 
-The issue body needs a summary heading. Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`.
+The request was rejected. Use issue_update so the first nonblank line is exactly `## 总结` or `## Summary`.
 
 ## issue_close / CYCLE fallback / error
 
-The change would create an issue relation cycle. Remove the conflicting relation and retry.
+The request was rejected. Remove the conflicting relation and retry.
 
 ## issue_close / DELETING fallback / error
 
-A session or the project is being deleted.
+The request was rejected.
 
 ## issue_close / OWNER_ALIVE fallback / error
 
-The owner's CLI is alive. Use session_send to ask it to hand over the issue.
+The request was rejected. Use session_send to ask it to hand over the issue.
 
 ## issue_close / TARGET_ARCHIVED fallback / error
 
-The handover target is archived. Choose a non-archived main session from team.
+The request was rejected. Choose a non-archived main session from team.
+
+## issue_close / ISSUES_OFF fallback / error
+
+The request was rejected.
 
 ## issue_update / NOT_FOUND / error
 
@@ -222,7 +226,7 @@ Session otter owns issue #12. If another session owns the issue, ask it with ses
 
 Session otter owns issue #12. If another session owns the issue, ask it with session_send, or use issue_update with take_over=true when its CLI is no longer alive.
 
-## issue_close / NOT_ALLOWED / error
+## issue_close / ISSUES_OFF / error
 
 Issues are off for this project.
 
@@ -238,7 +242,7 @@ The issue store is temporarily unavailable. Retry shortly.
 
 The project is being deleted.
 
-## issue_updates / NOT_ALLOWED / error
+## issue_updates / ISSUES_OFF / error
 
 Issues are off for this project.
 

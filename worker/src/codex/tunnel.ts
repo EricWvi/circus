@@ -15,6 +15,7 @@ import { encodeId, parseRpc, withRpcId, type RpcFrame } from "./tunnel-rpc.js";
 const WINDOW_BYTES = 8 << 20;
 const WINDOW_FRAMES = 64;
 const SUSPEND_MS = 120_000;
+type SuspensionTimer = (expire: () => void, ms: number) => NodeJS.Timeout;
 const IDLE_MS = 600_000;
 const RETRY_MS = 1_000;
 const ACK_MS = 10;
@@ -105,7 +106,8 @@ export class CodexTunnel {
     private readonly ended: (stream: CodexTunnel, reason: Close, localExpiry: boolean) => void,
     private readonly replacingUntil: number,
     private readonly admit: (stream: CodexTunnel) => (() => void) | undefined,
-    private readonly cancelAdmission: (stream: CodexTunnel) => void) {
+    private readonly cancelAdmission: (stream: CodexTunnel) => void,
+    private readonly suspensionTimer: SuspensionTimer) {
     void this.ready.catch(() => {});
     void this.#endpoint.url.catch(() => this.end(Close.WORKER_RESET));
   }
@@ -323,7 +325,7 @@ export class CodexTunnel {
   #suspend(): void {
     this.#pauseReadiness();
     this.#detach();
-    this.#suspension ??= setTimeout(() => this.end(Close.RESUME_TIMEOUT, false, undefined, true), SUSPEND_MS).unref();
+    this.#suspension ??= this.suspensionTimer(() => this.end(Close.RESUME_TIMEOUT, false, undefined, true), SUSPEND_MS).unref();
     this.#retryOpen();
   }
 
@@ -684,7 +686,7 @@ export class CodexTunnels {
   #off: Array<() => void>;
   #closed = false;
 
-  constructor(private readonly link: TunnelLink) {
+  constructor(private readonly link: TunnelLink, private readonly suspensionTimer: SuspensionTimer = setTimeout) {
     this.#off = [
       link.onReady(() => {
         for (const stream of this.#streams.values()) stream.connect();
@@ -749,7 +751,7 @@ export class CodexTunnels {
             }
             if (!entry.users) this.#devices.delete(deviceId);
             this.#streams.delete(closed.id);
-          }, this.#replacing.get(deviceId) ?? 0, this.#admit, this.#cancelAdmission);
+          }, this.#replacing.get(deviceId) ?? 0, this.#admit, this.#cancelAdmission, this.suspensionTimer);
           entry.stream = stream;
           this.#streams.set(stream.id, stream);
         }

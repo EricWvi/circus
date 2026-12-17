@@ -4,6 +4,8 @@ import { open, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { resumeConfigPrefix } from "../process.js";
+import { inlineError } from "../prompts/device-errors.js";
 import { imageType } from "../image.js";
 import { claudeProjectDirectory } from "./claude-conversation.js";
 
@@ -12,9 +14,6 @@ export const toolResultRefusal = "This file is on the computer running this conv
   "For a PDF page, render it on the device with pdftoppm.";
 
 const gone = "The saved copy is gone. Read the original file on the device again.";
-
-// Claude Code clamps this per-tool setting at 500,000 UTF-16 units.
-export const inlineCharacters = 500_000;
 
 const inside = (dir: string, path: string) => path === dir || path.startsWith(dir + "/");
 
@@ -66,7 +65,7 @@ export class ToolResults {
     // A transcript may still name a deleted SDK staging directory. Recognize
     // that spelling only to report a lost copy, never to open it.
     const previous = relative(tmpdir(), resolve(cwd, path));
-    const prefix = previous.match(/^claude-resume-[a-zA-Z0-9-]+(?:\/\.claude\/claude-resume-[a-f0-9]{8})?\//)?.[0];
+    const prefix = resumeConfigPrefix(previous);
     return tool === "Read" && !!prefix && inside(this.#directory(join(prefix, "projects", this.#key)), previous);
   }
 
@@ -133,8 +132,10 @@ function numberedText(text: string, input: Record<string, unknown>): string {
     if (number >= offset) {
       const line = text.slice(start, end < 0 ? undefined : end).replace(/\r$/, "");
       const value = line ? `${number}\t${line}` : String(number);
+      // Stop before allocating millions of numbered lines for a newline-heavy copy.
       length += value.length + (output.length ? 1 : 0);
-      if (length > inlineCharacters) throw new Error("Saved text exceeds 500,000 characters. Read a smaller range with offset and limit.");
+      const error = inlineError(length, "saved");
+      if (error) throw new Error(error);
       output.push(value);
       if (output.length >= limit) break;
     }
