@@ -135,7 +135,9 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 
 `x-codex-turn-metadata` 请求头带有测试项目的 Git 快照。这份快照由 Codex 异步生成，即使两次运行其他内容完全相同，它也可能不同。比较时，采集工具会在两侧先核对快照里的提交是否与测试项目一致，再略去快照。原始请求保留快照，所以字节数统计包含它。
 
-对照目标版本 CLI 的旧配置字段列表，逐一检查 worker 启动时传入的每个 `-c` 覆盖项；遇到未知字段，app-server 会拒绝启动。然后在独立的主目录中用 `config/read` 验证实际生效的值，并在该目录的配置文件里写入冲突的值，确认启动参数优先。
+对照目标版本 CLI 的旧字段白名单检查 worker 的 `-c` 参数。未知字段会导致 app-server 启动失败。用固定版本的二进制文件运行[启动测试](../../worker/test/codex-config.test.ts)。测试会在本地和远程的 `config.toml` 中写入冲突值，再用 `config/read` 确认六项生效值都来自命令行。
+
+如果 Codex 移除 `-c` 或某个字段不再列入白名单，worker 就要在每次启动前原子重写每个受管 `CODEX_HOME` 下的 `config.toml`，本地目录也一样。写法参照 `processes.ts` 中的远程 `environments.toml`。文件的优先级低于 `-c`，还需明确如何处理 Codex 在运行时通过 `config/write` 或保存默认值改写文件的情况。
 
 worker 在 `worker/package.json` 中固定 `@openai/codex` 并驱动 `codex app-server`（生成的协议类型在 `worker/src/codex/protocol/`）。除了重新生成协议和运行 Codex 测试外，还要检查 worker 在 Codex 本地线程存储中依赖什么，因为其中没有一个公共接口：
 

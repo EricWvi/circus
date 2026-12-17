@@ -360,11 +360,17 @@ otherwise identical runs. On both sides of the comparison the capture
 checks the snapshot's commit against the fixture's before omitting it.
 Raw requests keep the snapshot, so byte counts include it.
 
-Check each `-c` override the worker passes at launch against the legacy
-field list of the tagged CLI; the app-server refuses to start on an
-unknown field. Then verify the effective values with `config/read` in a
-private home whose config file sets conflicting values, to confirm that
-the overrides take precedence.
+Check the worker's `-c` keys against the tagged CLI's legacy allowlist.
+Unknown keys prevent startup. Run [the launch test](../../worker/test/codex-config.test.ts)
+with the pinned binary. It uses `config/read` to verify that all six values
+come from the command line despite conflicting settings in each home's
+`config.toml`, both locally and remotely.
+
+If Codex removes `-c` or drops a key from the allowlist, have the worker
+atomically rewrite `config.toml` in every managed `CODEX_HOME` before each
+launch, including local launches. Follow the remote `environments.toml`
+pattern in `processes.ts`. The file has lower precedence than `-c`, so
+decide how to handle runtime writes from `config/write` or saved defaults.
 
 The worker pins `@openai/codex` in `worker/package.json` and drives
 `codex app-server` (generated protocol types in
