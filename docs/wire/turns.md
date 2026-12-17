@@ -225,7 +225,8 @@ thinking and `tool_use` blocks all stream: a `tool_use` block starts with
 The durable message of a streamed thinking block may carry Claude Code's
 own timing of it, `thinking_duration_ms`, beside `message` (never inside
 `message.content`, so it is not replayed to the model). It is an internal,
-undocumented field of the SDK (Claude Code 2.1.330 sends it): a positive
+undocumented field of the SDK (measured on Claude Code 2.1.330; the
+2.1.348 binary still contains it): a positive
 integer, the whole milliseconds from the block's `content_block_start` to
 its `content_block_stop` or the interrupt that cut it, sent only on a
 message whose one content block is that thinking block. Older CLIs never
@@ -268,12 +269,14 @@ with `aborted: true` before RESULT. Interrupt produces
 `error_during_execution`. NOW produces `success` with the partial text as
 its result. Both have `terminal_reason: "aborted_streaming"`. Interrupt
 also writes `[Request interrupted by user]` to the transcript, published as
-the `user_interrupt` note before the aborted response's stream ends
-(`content_block_stop`, `message_delta`, `message_stop`).
+the `user_interrupt` note after the aborted response's stream has ended
+(`content_block_stop`, `message_delta`, and `message_stop` with
+`abandoned_blocks`).
 
 Interrupt during a tool call produces the tool's `tool_result` (Claude
 Code's rejection text with a correction that the call was stopped while
-running, `tool_result_meta` with `non_execution_kind: "user-rejected"`),
+running, `tool_result_meta` with `non_execution_kind: "user-rejected"` and
+`call_ended: "stopped_during_run"`),
 then the `[Request interrupted by user for tool use]` note, and a RESULT
 with `terminal_reason: "aborted_tools"` and `stop_reason: "tool_use"`. The
 Go fake worker publishes these shapes as the e2e tests captured them from
@@ -321,6 +324,7 @@ original call or a question adds no event. Pending requests have no timer.
 | `agent_id` | Optional string for a subagent |
 | `decision_reason_type`, `decision_reason` | Optional decision source and explanation strings |
 | `message` | Rejection text carried in the error `tool_result` |
+| `written_at` | RFC 3339 time at which the CLI wrote the message |
 
 After a permission denial the worker surfaces the rejection and requests
 approval. The current turn can finish while approval is pending. An

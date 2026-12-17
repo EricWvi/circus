@@ -60,7 +60,7 @@ No human input has been received since the last genuine user message in this con
 </system-reminder>
 ```
 
-这段提示语出自 Claude Code 本身，即 `@anthropic-ai/claude-agent-sdk-linux-x64` 0.3.330 里的 `_je`。想核对的话，运行 `strings -t d node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude`，查看字节偏移 `320507318` 处。那里的两处 `\u2014` 显示出来都是破折号。Codex 没有对应的原生格式，circus 给它发同一段文字。
+这段提示语出自 Claude Code 本身，取自 `@anthropic-ai/claude-agent-sdk-linux-x64` 0.3.348。这个二进制以 UTF-16 存放它，所以想核对的话，运行 `strings -e l -t d node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude`，查看字节偏移 `110695310` 处以 "This is an automated background-task event" 开头的那一行。`strings` 会把每行分开打印，最后一行还会在两处破折号处断开。每个版本的偏移都不一样。Codex 没有对应的原生格式，circus 给它发同一段文字。
 
 通知送到两种 CLI 的方式：
 

@@ -60,7 +60,7 @@ No human input has been received since the last genuine user message in this con
 </system-reminder>
 ```
 
-The guard text is Claude Code's own: `_je` in `@anthropic-ai/claude-agent-sdk-linux-x64` 0.3.330. To see it, run `strings -t d node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude` and look at byte offset `320507318`. The two `\u2014` escapes there render as em dashes. Codex has no native equivalent, so circus sends it the same text.
+The guard text is Claude Code's own, from `@anthropic-ai/claude-agent-sdk-linux-x64` 0.3.348. That binary stores it as UTF-16, so to see it, run `strings -e l -t d node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude` and look at byte offset `110695310`, the line that starts with "This is an automated background-task event". `strings` prints each line separately and breaks the last one at the two em dashes. The offset changes with every release. Codex has no native equivalent, so circus sends it the same text.
 
 How notifications reach each CLI:
 

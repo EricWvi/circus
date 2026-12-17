@@ -33,7 +33,7 @@ agent 没有自己的快照，拿到的是主会话已就绪的路径，只读�
 
 agent 创建时继承主会话的设备。每次启动 Claude CLI 都用当前可用的最新快照路径。Claude Code 不读用户的 `settings.json`，所以其中的 `env` 条目无法覆盖 worker 的记忆设置。[Wire 协议](../wire/ledger-snapshots.zh.md#会话-ledger-快照)
 
-`MEMORY.md` 太长时，只有开头部分会到达模型。Claude Code 2.1.330 加载它时：
+`MEMORY.md` 太长时，只有开头部分会到达模型。Claude Code 加载它时（在 2.1.330 上测得）：
 
 1. 去掉首尾空白，最多保留前 200 行；
 2. 如果这段文本超过 25000 个 UTF-16 码元，就在下标 25000 及之前的最后一个换行处截断，不含这个换行；
@@ -94,13 +94,13 @@ Memory 页面会标出同样的截断位置。
 | Codex 主会话 | circus 的可写段，一条 `turn/start.additionalContext`（`circus_memory_001`）；Codex 没有原生记忆 | 在该段末尾 | 有 | 无 |
 | Codex agent | circus 的只读段，一条 `additionalContext` | 在该段末尾 | 无 | 无：只靠提示词说明目录只读 |
 
-租约把快照路径标为只读的主会话，拿到的是 agent 的只读段。索引为空时不注入只读段。索引每个租约读一次，按 Claude Code 2.1.330 的规则截断（见[会话快照](#会话快照)）。
+租约把快照路径标为只读的主会话，拿到的是 agent 的只读段。索引为空时不注入只读段。索引每个租约读一次，按在 Claude Code 2.1.330 上测得的规则截断（见[会话快照](#会话快照)）。
 
 两种 CLI 描述的是同一种文件格式：front matter 为 `name`、`description` 和 `metadata.type`，类型是 `user`、`feedback`、`project`、`reference` 之一。Web 界面读 `metadata.type`，没有时读顶层的 `type`。
 
 ### Claude Code 主会话
 
-Claude Code 自己的段落（CLI 2.1.330，引自抓包；这段文字不由 circus 控制）：
+Claude Code 自己的段落，引自 CLI 2.1.330 的抓包（2.1.348 的二进制里仍有这些句子；这段文字不由 circus 控制）：
 
 ````
 # Memory
@@ -195,7 +195,7 @@ The memory directory is read-only for you. Do not create, edit, or delete files 
 
 ### Claude Code 的 CLI 子代理
 
-circus 的记忆文字都不会到达 Claude Code 的 CLI 子代理（见 [功能](README.zh.md)）。主会话的记忆可写时，general-purpose 子代理的第一条消息里仍有上面那段原生的 `MEMORY.md` 索引提醒（含记忆目录路径），但没有原生的 `# Memory` 段；Explore 两者都没有。子代理写入快照，算作主会话的改动。这是用[抓包工具](../agents/claude-code.zh.md#测量)的 `claude-subagent` 场景在 2.1.330 上抓到的。
+circus 的记忆文字都不会到达 Claude Code 的 CLI 子代理（见 [功能](README.zh.md)）。主会话的记忆可写时，general-purpose 子代理的第一条消息里仍有上面那段原生的 `MEMORY.md` 索引提醒（含记忆目录路径），但没有原生的 `# Memory` 段；Explore 两者都没有。子代理写入快照，算作主会话的改动。这是用[抓包工具](../agents/claude-code.zh.md#测量)的 `claude-subagent` 场景在 2.1.330 上抓到的，早于升级到 2.1.348。
 
 ### 写入拦截
 

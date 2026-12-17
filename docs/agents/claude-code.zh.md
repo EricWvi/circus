@@ -4,7 +4,7 @@
 
 这里记录我们对 Claude Code 的了解中，circus 持续支持它需要用到的部分。只收会影响三件事的事实：worker 怎样启动 CLI、什么内容进入模型的上下文、提示缓存能不能命中。一般性的 Claude Code 文档不放在这里。Codex 的对应笔记是 [codex.zh.md](codex.zh.md)。
 
-除非另有说明，下面的事实都是 2026-12-12 测得的：Claude Code 2.1.330（Agent SDK 0.3.330），由 worker 真实的 `SessionRunner` 启动，对着一个记录每个请求的假 Messages API。
+除非另有说明，下面的事实都是 2026-12-12 测得的：Claude Code 2.1.330（Agent SDK 0.3.330），由 worker 真实的 `SessionRunner` 启动，对着一个记录每个请求的假 Messages API。worker 现在固定使用 Claude Code 2.1.348（Agent SDK 0.3.348）。升级时重跑了请求抓取，提示前缀仍然一致，circus 注入的文字也没有变化，但这里的事实没有逐条重测（见 [0.3.348 升级记录](sdk-upgrades/claude-agent-sdk-0.3.348.md#model-requests)，英文）。
 
 ## 原则：控制加载环节，而不是内容
 
@@ -94,7 +94,7 @@ worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录�
 
 ## 上下文基准
 
-以下数据采集于隔离输入之前。第一个请求占用的上下文（input 加 cache creation 加 cache read，真实 API，OAuth，2.1.330）：
+以下数据采集于隔离输入之前。第一个请求占用的上下文（input 加 cache creation 加 cache read，真实 API，OAuth，2.1.330；未在 2.1.348 上重测）：
 
 | 场景 | Tokens |
 |---|---|
@@ -118,6 +118,6 @@ worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。age
 
 `claude-remote-resume` 在租约之间修改 Git 历史，检查原设备块紧挨首条输入、恢复时逐字节重放且没有目录更新。`claude-remote-boundaries` 在 `/compact` 期间排入下一条输入，还覆盖 `/help`、`/clear` 和恢复。`claude-remote-auto` 在工具调用中报告 990,000 个输入令牌，触发轮次内自动压缩。`claude-remote-clear-keepalive` 在第二次租约清空会话，第三次租约检查新历史、设备块及保活前缀。`claude-remote-help` 在只执行本地命令后恢复。`claude-remote-fresh` 丢弃镜像记录并保留本地 JSONL，再全新启动。本机恢复、日期、UTC 和远程 SessionStart 钩子场景覆盖原生附件。设置 `CAPTURE_MIDNIGHT=1` 可采集同一进程内的跨日变化，等待时间按选定时区到午夜的剩余时间计算。
 
-在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机与远程 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。本机与远程子代理场景让主线程启动一个 general-purpose 和一个 Explore 子代理，记录各自的第一个请求。子代理首条用户消息必须包含自己的提示，请求中不能有工具结果。它用 `bypassPermissions` 运行，因为 auto 模式的分类器会拒绝模拟的 Agent 调用。每个保活场景最后两条请求依次为 fork 请求和主进程的下一条请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.330 上，提示前缀检查通过，完整请求体的会话元数据和 `safeguards` 有差异。
+在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机与远程 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。本机与远程子代理场景让主线程启动一个 general-purpose 和一个 Explore 子代理，记录各自的第一个请求。子代理首条用户消息必须包含自己的提示，请求中不能有工具结果。它用 `bypassPermissions` 运行，因为 auto 模式的分类器会拒绝模拟的 Agent 调用。每个保活场景最后两条请求依次为 fork 请求和主进程的下一条请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.348 上，提示前缀检查通过，完整请求体在请求元数据上有差异（在 2.1.330 上有差异的是会话元数据和 `safeguards`）。
 
 要获取真实计数，将 OAuth 令牌设为环境变量 `CIRCUS_CAPTURE_CLAUDE_TOKEN`，并保留用户的代理变量（包括 `HTTPS_PROXY`）。缺少代理时，当前网络会返回 HTTP 403 `network_edge_blocked`。工具会向真实 API 各发送一次本机主会话和 agent 的首轮请求，将输入、缓存创建、缓存读取和三者之和写入 `*.usage.json`。取消设置令牌变量即可恢复离线采集。

@@ -162,8 +162,9 @@ Fixed fixture replay passed. With the final default seed, the differential
 runner matched 70/70 deck cases. Of 200 combo cases, 196 matched, three
 differed and one native pair was unstable; there were no capture failures.
 
-- Two differences are repeatable across runs, and both are known
-  [open groups](../../../tests/parity/NATIVE-BEHAVIOR.md#open-groups). In
+- Two differences are repeatable across runs; the native behavior behind
+  both is recorded in the
+  [differential-runner rules](../../../tests/parity/NATIVE-BEHAVIOR.md#differential-runner-rules). In
   `combo-1-58` the daemon adds the context-current suffix after an Edit when
   the stored text differs from disk; the file bytes agree. In `combo-1-104`
   the daemon persists large output on failure, while native truncates it

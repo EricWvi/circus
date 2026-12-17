@@ -14,7 +14,8 @@ sections (Ledger, Library, memory, identity) are omitted. When the main
 session's memory is writable, a general-purpose subagent's first message
 still carries Claude Code's natively loaded `MEMORY.md` index, with the
 memory directory's path, but not the native `# Memory` instructions;
-Explore gets neither (captured on 2.1.330). They can call
+Explore gets neither (captured on 2.1.330, before the upgrade to
+2.1.348). They can call
 the main thread's circus tools, except issue and agent writes. See
 [agents/claude-code.md, "What circus adds"](../agents/claude-code.md#what-circus-adds).
 

@@ -159,7 +159,7 @@ SDK `stream_event`。一个已完成的块在块的最后一个 `content_block_d
 
 流式思考块的持久消息可以在 `message` 旁边携带 Claude Code 自身的计时
 `thinking_duration_ms`（绝不在 `message.content` 内部，因此不会向模型重放）。它是 SDK 内部
-未文档化的字段（Claude Code 2.1.330 会发送它）：一个正整数，即从块的 `content_block_start`
+未文档化的字段（在 Claude Code 2.1.330 上测得，2.1.348 的二进制里仍有它）：一个正整数，即从块的 `content_block_start`
 到其 `content_block_stop` 或被切断它的中断之间的完整毫秒数，只在唯一内容块就是该思考块的
 消息上发送。较旧的 CLI 从不发送它，CLI 对其重放的历史也不发送它。worker 原样转发它，fake
 worker 对 `/fake think` 以相同方式测量后发送它。Web 从这个字段显示思考块的耗时（重放时也
@@ -186,11 +186,12 @@ worker 对 `/fake think` 以相同方式测量后发送它。Web 从这个字段
 对于文本流中止，经测量的 SDK 会在 RESULT 之前发出带 `aborted: true` 的部分 assistant 块。
 Interrupt 产生 `error_during_execution`。NOW 产生 `success`，以部分文本作为其结果。二者都有
 `terminal_reason: "aborted_streaming"`。Interrupt 还会向 transcript 写入
-`[Request interrupted by user]`，在中止响应的流结束之前（`content_block_stop`、
-`message_delta`、`message_stop`）作为 `user_interrupt` 附注发布。
+`[Request interrupted by user]`，在中止响应的流结束之后（`content_block_stop`、
+`message_delta`，以及带 `abandoned_blocks` 的 `message_stop`）作为 `user_interrupt` 附注发布。
 
 在工具调用期间中断会产生该工具的 `tool_result`（Claude Code 的拒绝文本，并附一句更正说明
-该调用在运行时被停止，`tool_result_meta` 带 `non_execution_kind: "user-rejected"`），然后是
+该调用在运行时被停止，`tool_result_meta` 带 `non_execution_kind: "user-rejected"` 和
+`call_ended: "stopped_during_run"`），然后是
 `[Request interrupted by user for tool use]` 附注，以及一个 RESULT，带
 `terminal_reason: "aborted_tools"` 和 `stop_reason: "tool_use"`。Go fake worker 按 e2e 测试
 从真实 worker 捕获的形态发布这些形状；对于被 NOW 中断的工具，它推断出相同的 `tool_result`
@@ -231,6 +232,7 @@ Codex 保留 approvalId 作为消费授权的工具调用 ID。
 | `agent_id` | 子 agent 的可选字符串 |
 | `decision_reason_type`、`decision_reason` | 可选的决策来源和解释字符串 |
 | `message` | 错误 `tool_result` 中携带的拒绝文本 |
+| `written_at` | CLI 写出该消息的时间，RFC 3339 格式 |
 
 在一次权限拒绝之后，worker 会浮现该拒绝并请求审批。当前轮次可以在审批待处理期间完成。
 被批准的输入会加入活动轮次，或在空闲时启动一个。它要求模型以新的工具使用 ID 重试。只有当

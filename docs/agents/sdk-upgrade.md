@@ -334,12 +334,18 @@ MCP tool) instead of leaving it Claude Code only.
    versions (`git grep` the old SDK and Claude Code versions).
 6. Recapture the native tool fixtures with the new SDK (layer 5), change the
    daemon where they differ, and update `NATIVE-BEHAVIOR.md`.
-7. `npm -w @circus/worker test`, then the CI gate: `task lint test
+7. Update the version references in the hand-written docs (`docs/`,
+   `web/DESIGN.md` and the like, both languages). Find them with
+   `git grep -n -F -e <old Claude Code version> -e <old SDK version> -- '*.md'`,
+   leaving out the upgrade records under `docs/agents/sdk-upgrades/`. Where
+   the new recordings, fixtures or capture confirm a statement, change it to
+   the new version; otherwise say which version it was measured on.
+8. `npm -w @circus/worker test`, then the CI gate: `task lint test
    check-gen` and `task e2e`.
-8. Probe (layer 4) once it exists; meanwhile check the worker log for
+9. Probe (layer 4) once it exists; meanwhile check the worker log for
    `unknown SDK message ignored` and `unknown SDK result subtype` while
    using a session.
-9. Note the findings (new features, changed semantics, follow-up work) in
+10. Note the findings (new features, changed semantics, follow-up work) in
    the commit or the change's description.
 
 # Upgrading Codex

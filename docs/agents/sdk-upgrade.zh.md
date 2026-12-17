@@ -123,9 +123,10 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 4. 阅读表面 diff（第 1 层）和 changelog；记录什么是新的以及 worker 应使用什么。
 5. 更新版本引用：`worker/README.md`、`worker/DESIGN.md` 中测量的行为、`worker/test/fixtures/sdk/` 中的记录（重新记录），以及指明版本的测试（用 `git grep` 查找旧 SDK 和 Claude Code 版本）。
 6. 用新 SDK 重新抓原生工具 fixture（第 5 层），不一致的地方改 daemon，并更新 `NATIVE-BEHAVIOR.md`。
-7. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
-8. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
-9. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
+7. 更新手写文档（`docs/`、`web/DESIGN.md` 等，中英文两个版本）里的版本引用。用 `git grep -n -F -e <旧 Claude Code 版本> -e <旧 SDK 版本> -- '*.md'` 查找，`docs/agents/sdk-upgrades/` 下的升级记录除外。新的录制、fixture 或抓包能证实的说法，改成新版本；不能证实的，注明是在哪个版本上测得的。
+8. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
+9. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
+10. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
 
 # 升级 Codex
 

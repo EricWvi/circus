@@ -9,7 +9,7 @@
 - **编排者**（按会话，建会话时定格，新建会话框里默认勾选）：只有编排者主会话能运行 agent。agent 永远不是编排者。
 - **Ledger 与 issue**（按项目，`Project.ledger_and_issues`）：会话在创建时定格。打开时会话拿到 Ledger 快照（见 [ledger.zh.md](ledger.zh.md)）和 issue 工具；关闭时两者都没有。开关关着时，控制面拒绝 issue 操作，开关打开时建的会话也一样；Web 隐藏 issue 页和 Ledger 页。数据保留。
 
-其余部分见：协议在 [wire/worker-link.zh.md](../wire/worker-link.zh.md)，worker 一侧在 [worker/DESIGN.md](../../worker/DESIGN.md)（英文）。
+其余部分见：协议在 [wire/worker-link.zh.md，"worker 链路上的 agent"](../wire/worker-link.zh.md#worker-链路上的-agent)，worker 一侧在 [worker/DESIGN.md](../../worker/DESIGN.md)（英文）。
 
 ## 工具
 

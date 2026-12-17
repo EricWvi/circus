@@ -80,8 +80,9 @@ It rejects paths that escape through symlinks or `..`. After a resume,
 Read recognizes both the worker's usual directory and the current CLI
 process's temporary directory. Temporary copies disappear at cleanup.
 If a copy is gone, read the original file on the device again. When an
-earlier process already saved images, the resumed CLI may omit source
-notes for new images.
+earlier process already saved images, the resumed CLI may neither save new
+images nor attach source notes for them; the worker does not make up
+copies or paths.
 
 Write and Edit cannot change those files. Bash rejects the entire command
 if it contains either directory path, including with backslash-escaped spaces.
@@ -96,10 +97,11 @@ Read returns a notebook's cells and their outputs in order, images
 included. A large notebook is read in parts: `offset` is a one-based cell
 number and `limit` a positive cell count.
 
-Each cell's output has its own limit of 10,000 UTF-16 units. Read prefers
-plain text to HTML. An output that is still too large is replaced with a jq
-command for extracting it, and this check happens before paging. A single
-result keeps up to 87 images.
+All outputs of a cell share a limit of 10,000 UTF-16 units. Read prefers
+plain text to HTML. When a cell's outputs together exceed the limit, they
+are all replaced with a jq command that extracts `.cells[N].outputs`, and
+this check happens before paging. A single result keeps the last 87
+images and replaces earlier ones with a note that they were removed.
 
 The daemon streams the notebook cell by cell. It applies the 256 MiB
 whole-file limit and caps processing at 50,000 cells, 50,000 processed
@@ -176,10 +178,10 @@ refreshed.
 ### Size limits and other deviations
 
 The CLI accepts up to 500,000 UTF-16 units of text per device tool result.
-Above that, the CLI would save the result to a file and show the model its
-path, but that file would sit on the worker, where device tools cannot
-reach it. A larger result is therefore refused with a request for a smaller
-range. The refused Read does not replace the record of the version the
+Above that, the CLI would save the result in the worker's `tool-results`
+directory and show the model only the file's path. Read can open that file,
+but Bash, Write and Edit cannot (see above), so the worker refuses a larger
+result instead, asking for a smaller range. The refused Read does not replace the record of the version the
 model last read, so a Write based on stale content still fails.
 
 Results with images, such as PDF pages and notebook outputs, also count

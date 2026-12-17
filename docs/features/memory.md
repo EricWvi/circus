@@ -55,7 +55,7 @@ settings.
 [Wire protocol](../wire/ledger-snapshots.md#session-ledger-snapshots)
 
 Only the start of a long `MEMORY.md` reaches the model. When loading it,
-Claude Code 2.1.330:
+Claude Code (as measured on 2.1.330):
 
 1. trims the content and keeps at most the first 200 lines;
 2. if that text exceeds 25000 UTF-16 code units, cuts it at the last
@@ -162,8 +162,9 @@ and `snapshots.golden`). Paths in the examples are test placeholders.
 
 A main session whose lease marks its snapshot paths read-only gets the
 agent's read-only section. The read-only section is left out when the
-index is empty. The index is read once per lease, truncated as Claude Code
-2.1.330 does (see [Session snapshots](#session-snapshots)).
+index is empty. The index is read once per lease and truncated by the
+rules measured on Claude Code 2.1.330 (see
+[Session snapshots](#session-snapshots)).
 
 Both CLIs describe the same file format: `name`, `description` and
 `metadata.type` front matter, one of the types `user`, `feedback`,
@@ -172,8 +173,9 @@ top-level `type` when there is none.
 
 ### Claude Code main session
 
-Claude Code's own section (CLI 2.1.330, quoted from a capture; circus does
-not control this text):
+Claude Code's own section, quoted from a CLI 2.1.330 capture (its
+sentences are still in the 2.1.348 binary; circus does not control this
+text):
 
 ````
 # Memory
@@ -276,7 +278,7 @@ general-purpose subagent's first message still carries the native
 `MEMORY.md` index reminder above, with the memory directory's path, but
 not the native `# Memory` section. Explore gets neither. A subagent's
 write to the snapshot counts as the main session's. This was captured on
-2.1.330 with the `claude-subagent` scenario of
+2.1.330, before the upgrade to 2.1.348, with the `claude-subagent` scenario of
 [the capture tool](../agents/claude-code.md#measuring).
 
 ### Write guard

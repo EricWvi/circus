@@ -160,7 +160,7 @@ their Markdown renders like a Library preview
 never loaded, only `http:`, `https:` and `mailto:` links, except that a
 relative link whose target is a memory file's name (as the index writes
 `[Title](feedback_x.md)`) opens that file in the page, as of the commit
-being viewed. Claude Code 2.1.330 trims `MEMORY.md` and keeps at most the
+being viewed. Claude Code (as measured on 2.1.330) trims `MEMORY.md` and keeps at most the
 first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts at
 the last newline at or before index 25000, excluding that newline. If the
 first line alone exceeds 25000 code units, it keeps the first 25000 code
