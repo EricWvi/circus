@@ -784,10 +784,24 @@ func TestAgentReadBoundsAndToolText(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
 	const name = "bounded-read"
-	r := startAgentRequest(t, main, agentCreate(name, "/fake slow 30"))
+	const prompt = "/fake slow 30"
+	r := startAgentRequest(t, main, agentCreate(name, prompt))
 	h.prepared(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, r).GetCreated().GetSessionId()
-	h.waitSession(t, id, func(s store.Session) bool { return s.State == store.SessionRunning })
+	// The worker reports the turn start before it appends the prompt.
+	// Keep that prompt ahead of the synthetic events in the transcript.
+	h.waitSession(t, id, func(s store.Session) bool {
+		if s.State != store.SessionRunning {
+			return false
+		}
+		p, err := h.st.ReadEvents(t.Context(), store.EventFilter{
+			SessionID: id, Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes,
+		})
+		checkAgentTest(t, err)
+		return slices.ContainsFunc(p.Events, func(event store.SessionEvent) bool {
+			return event.Kind == "USER" && strings.Contains(string(event.Payload), prompt)
+		})
+	})
 	appendEvents := func(n int, kind string, payload []byte) {
 		t.Helper()
 		for n > 0 {
