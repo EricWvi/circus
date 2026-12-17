@@ -53,8 +53,12 @@ The advertised Read schema and the worker device schema both include
 `allow_large`. With the same isolated SDK and no extra flag, an ASCII line
 of 265000 bytes succeeded with `allow_large: true` (265090 result bytes).
 The device ReadRequest has no corresponding field. The worker currently
-forwards offset and limit only, so remote retries cannot request this
-override. The error advice remains verbatim.
+forwards offset and limit only, so retries sent to the device cannot request
+this override. For saved UTF-8 text read on the worker, the default 262144-byte
+guard applies unless a positive limit or `allow_large: true` is supplied.
+Offset alone does not bypass the guard. The worker uses the same size error
+and advice threshold as the daemon. The 500,000 UTF-16 unit MCP ceiling
+still applies to formatted results.
 
 `read-utf16le-no-bom` displays the ASCII sample decoded as UTF-16LE.
 The six `read-unmarked-*` probes cover `aΩΩ`, `aПривет` and
@@ -2538,6 +2542,75 @@ it, then tries /bin/rm. Exhaustion prints `rm: command not found` and exits
 127. The guard fixtures compare project files after execution and check
 symlink presence explicitly.
 
+### Saved MCP images and request limits
+
+Probed Claude Code 2.1.348 through the SDK with an in-process MCP server,
+`MAX_MCP_OUTPUT_TOKENS=300000` and a fake streaming Messages API. Counts
+below are image blocks in outgoing requests, using repeated 1×1 PNGs.
+The fake reported 25 input tokens per ordinary response to isolate the
+media limit across tool calls.
+
+- With `claude-sonnet-4-6`, four successive results of 25 images kept
+  all 100. Adding one dropped the oldest 21, leaving 80. At 125 and 150
+  total, 83 and 87 remained. With `claude-sonnet-4-6[1m]`, six results
+  of 100 kept all 600. Adding one dropped the oldest 21, leaving 580.
+- A single 101-image result on the standard window triggered automatic
+  compaction. The summary request carried 80 images and all 101 source
+  notes. The first 21 images had never reached the model.
+- Forcing automatic compaction with 190,000 reported input tokens kept
+  all three images in the summary request. In both automatic cases the
+  next request contained neither images nor source paths when the fake
+  summary omitted them. Resuming a session with four MCP images and one
+  native Read image kept all five. Manual `/compact` on resume also sent
+  all five to the summarizer.
+
+None of these requests contained `[Image not shown, read it from <path>]`.
+At the media limit the replacement itself gave no path. The separate
+`[Image: source: …]` block immediately following it still named the file.
+For previously delivered images the exact replacement was
+
+```text
+[media removed: request limit. You have already seen this, and what you concluded from it still stands. It made room for newer images and documents. Re-reading pushes out others and re-sends everything, so don't re-read them all.]
+```
+
+For images dropped on first delivery it was
+
+```text
+[media removed: request limit. You have not seen this: it did not fit in the request. If you need it, get it again once, by itself. If it is dropped again, go on without it and say so. Re-reading pushes out others and re-sends everything, so don't re-read them all.]
+```
+
+With the landscape PNG fixture, the MCP source file under
+`<config>/projects/<project-key>/<session-id>/tool-results/` matched the
+4000×3000 original byte for byte. A scripted native Read of that path on
+`claude-sonnet-4-6` returned the same 2000×1500 PNG bytes as the inline
+MCP image. The following text block was a sibling of the tool result,
+without a new source path.
+
+```text
+[Image: original 4000x3000, displayed at 2000x1500. Multiply coordinates by 2.00 to map to original image.]
+```
+
+### Saved results after resume
+
+With `sessionStore` resume and `prepareResumeLaunch(..., true)`, the SDK
+stages the transcript in a private `claude-resume-*` directory. The CLI
+uses the staged config as `CLAUDE_CONFIG_DIR`. When there is no earlier
+session directory to link, the source note names a file under the staged
+`projects/<project-key>/<session-id>/tool-results/`. The real runner test
+in `worker/test/runner/remote.test.ts` reads that image back and checks
+that a Bash command naming it never reaches the device.
+
+For that process, remote Read recognizes the stable and staged paths for
+the current session. Bash, Write and Edit refuse both. Cleanup removes
+the temporary copies. An old staging path in the transcript can trigger
+the missing-copy message but never authorizes a filesystem read.
+
+Known limit in Claude Code 2.1.348: when an earlier process saved images,
+the staged `projects/<project-key>/<session-id>` can be a symlink to the
+stable session directory. In that case the resumed CLI did not save new
+images or attach source notes. The worker does not synthesize copies or
+paths.
+
 ### Intended deviations
 
 - **Edit and `\uXXXX`.** Native may decode escapes or retry a search with
@@ -2632,11 +2705,22 @@ symlink presence explicitly.
     shrank to 1932×1932. At width 2000 the last unchanged height was 1848.
     Increasing it to 1849 produced 1999×1848. A single pixel count cannot
     explain both boundaries.
-  - Native Read adds no dimension note. MCP inserts a text block
+  - Native Read puts the resize note outside the tool result. MCP inserts a text block
     `[Image: source: …]` after the image. Its path points to the worker's
-    saved copy and is inaccessible to device tools. When resized, the same
-    block includes original and displayed dimensions and a coordinate
-    multiplier. Re-encoding alone did not add scaling details.
+    saved copy. When resized, the same block includes original and
+    displayed dimensions and a coordinate multiplier. Re-encoding alone
+    did not add scaling details.
+  - Remote Read handles this session's saved copies on the worker. The
+    [request limit probe](#saved-mcp-images-and-request-limits) also runs
+    through the real CLI in `worker/test/runner/remote.test.ts`. After
+    101 images, the fake model reads the path beside the oldest removal
+    notice. Returning the original bytes through MCP produces the same
+    resized PNG as the first delivery and native Read. MCP puts the
+    dimensions in a fresh source note inside the tool result. Native
+    Read puts them in a separate text block without a path.
+  - The worker refuses Write and Edit there and rejects a whole Bash
+    command containing the directory path, including backslash-escaped
+    spaces. Neither refusals nor saved-file reads reach the device.
 - PDF delivery uses the native wrapper, extracted text and one JPEG per
   page because MCP cannot deliver the document block. This requires Poppler
   on the device even for small files. Documents that cannot render get the

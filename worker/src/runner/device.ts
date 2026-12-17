@@ -18,6 +18,7 @@ import type { DeviceCallInterrupt } from "../link/index.js";
 import { FencedError, ReleaseRequiredError, Semaphore } from "./ops.js";
 import { ProtocolError } from "../wire/codec.js";
 import { expandToolHome, inDirectory } from "./snapshots.js";
+import { ToolResults, inlineCharacters, toolResultRefusal } from "./tool-results.js";
 import { clipTaskText } from "./notes.js";
 import nativeTools from "./native-device-tools.json" with { type: "json" };
 
@@ -27,8 +28,6 @@ export const deviceAliases = Object.fromEntries(Object.entries(names).map(([nati
 const nativeNames = new Map(Object.entries(deviceAliases).map(([native, alias]) => [alias, native]));
 export const nativeDeviceTool = (tool: string): string => nativeNames.get(tool) ?? tool;
 
-// Claude Code clamps this per-tool setting at 500,000 UTF-16 units.
-const inlineCharacters = 500_000;
 const definitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema, description }) => {
   const alias = names[name as keyof typeof names];
   return [alias, {
@@ -220,13 +219,14 @@ export class RemoteDevice {
     tasks?: {
       start: (bash: BashResult, toolUseId: string, callId: string, description: string) => Promise<void>;
       stop: (id: string, signal: AbortSignal, agentId: string) => Promise<CallToolResult | undefined>;
-    }) {
+    }, results?: ToolResults) {
     const abandoned = new AbortController();
     const lifetime = AbortSignal.any([signal, abandoned.signal]);
     const calls = new Set<{ agentId: string; user: AbortController }>();
     // Carry the permission decision into MCP dispatch even if the cwd changes.
     const lexicalAllows = new Map<string, { root: string; cwd?: string }>();
     const invalid = new Map<string, string>();
+    const local = new Set<string>();
     const server = deviceServer();
     const inner = server.instance.server;
     inner.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
@@ -239,6 +239,7 @@ export class RemoteDevice {
       const metaAgentId = (extra._meta ?? params._meta)?.["claudecode/agentId"];
       const agentId = typeof metaAgentId === "string" ? metaAgentId : agentFor(toolUseId) ?? "";
       if (agentId && !/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return failure("Invalid device tool agent ID.");
+      const localOnly = local.delete(toolUseId);
       const allowed = lexicalAllows.get(toolUseId);
       lexicalAllows.delete(toolUseId);
       const active = { agentId, user: new AbortController() };
@@ -248,9 +249,14 @@ export class RemoteDevice {
         const prior = invalid.get(toolUseId);
         invalid.delete(toolUseId);
         if (prior) return failure(prior);
-        const input = deviceArguments(nativeDeviceTool("mcp__device__" + definition.name), params.arguments ?? {});
-        const issue = validationError(nativeDeviceTool("mcp__device__" + definition.name), definition.inputSchema, input);
+        const tool = nativeDeviceTool("mcp__device__" + definition.name);
+        const input = deviceArguments(tool, params.arguments ?? {});
+        const issue = validationError(tool, definition.inputSchema, input);
         if (issue) return failure(issue);
+        const cwd = allowed?.cwd ?? this.#cwd;
+        const saved = results?.matches(tool, input, cwd);
+        if (localOnly && !saved) return failure("The saved tool result path changed before the call ran.");
+        if (saved && tool !== "Read") return failure(toolResultRefusal);
         if (definition.name === "task_stop" && tasks) {
           const id = (input.task_id ?? input.shell_id) as string | undefined;
           if (!id) throw new Error(deviceErrors.taskId);
@@ -265,8 +271,9 @@ export class RemoteDevice {
         const release = await this.#slots.acquire(callSignal);
         try {
           callSignal.throwIfAborted();
+          if (saved && results) return await results.read(input, cwd, callSignal);
           return await this.#invoke(definition, input, toolUseId, agentId, allowed?.root ?? "",
-            allowed?.cwd ?? this.#cwd, callSignal,
+            cwd, callSignal,
             { lifetime, user: active.user.signal }, onError, tasks?.start);
         } finally {
           release();
@@ -280,6 +287,15 @@ export class RemoteDevice {
     });
     return {
       server,
+      // An allowance here must never authorize a device call, even if
+      // the CLI changes the arguments between the hook and MCP dispatch.
+      allowToolResult: (id: string, tool: string, input: unknown): boolean => {
+        const name = nativeDeviceTool(tool);
+        if (name === tool || !input || typeof input !== "object" ||
+            !results?.matches(name, input as Record<string, unknown>, this.#cwd)) return false;
+        local.add(id);
+        return true;
+      },
       // Pin the error to this invocation so an invalid write cannot
       // become an authorized write if the CLI changes the input later.
       rejectInvalid: (id: string, tool: string, raw: unknown): boolean => {

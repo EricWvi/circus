@@ -4,10 +4,8 @@ import type { HookCallback, Settings, SessionKey, SessionStore, SessionStoreEntr
 import { deviceHeader, maxInstructionBytes, projectHeader, projectReminder } from "../prompts/device.js";
 import { cleared, type TranscriptStore } from "./store.js";
 
-// The fresh CLI checks its own JSONL even when sessionStore is enabled.
 // Match Claude Code's project key, including its long-path hash.
-export function removeStaleTranscript(config: string, cwd: string, id: string): void {
-  if (!/^[a-f0-9-]+$/i.test(id)) return;
+export function claudeProjectDirectory(config: string, cwd: string): string {
   const path = realpathSync(cwd);
   let key = path.replace(/[^a-zA-Z0-9]/g, "-");
   if (key.length > 200) {
@@ -15,8 +13,14 @@ export function removeStaleTranscript(config: string, cwd: string, id: string): 
     for (let i = 0; i < path.length; i++) hash = ((hash << 5) - hash + path.charCodeAt(i)) | 0;
     key = key.slice(0, 200) + "-" + Math.abs(hash).toString(36);
   }
+  return join(config, "projects", key);
+}
+
+// The fresh CLI checks its own JSONL even when sessionStore is enabled.
+export function removeStaleTranscript(config: string, cwd: string, id: string): void {
+  if (!/^[a-f0-9-]+$/i.test(id)) return;
   const projects = join(config, "projects");
-  const dir = join(projects, key);
+  const dir = claudeProjectDirectory(config, cwd);
   if (!lstatSync(projects, { throwIfNoEntry: false })?.isDirectory() ||
       !lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
   rmSync(join(dir, id + ".jsonl"), { force: true });
@@ -107,6 +111,10 @@ export class ClaudeConversation implements SessionStore {
   #loaded?: SessionStoreEntry[];
 
   constructor(private readonly store: TranscriptStore, private readonly remote: boolean) {}
+
+  get currentSessionId(): string {
+    return this.#alias ?? this.store.claudeSessionId;
+  }
 
   /** Inspect the exact history the SDK will stage, without loading it twice. */
   async prepare(): Promise<boolean> {

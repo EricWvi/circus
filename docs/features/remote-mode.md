@@ -13,7 +13,7 @@ and remote Codex keep their existing behavior.
 
 ## Device tool results
 
-In a remote session, Bash, Read, Write, Edit and TaskStop run on the
+In a remote session, Bash, Read, Write, Edit and TaskStop normally run on the
 device: the daemon executes them and the worker hands the result to the
 CLI. The results are meant to read like native Claude Code's.
 [`NATIVE-BEHAVIOR.md`](../../tests/parity/NATIVE-BEHAVIOR.md) records the
@@ -57,9 +57,38 @@ the read-only check.
 Remote Read sends the original image to the worker. Claude Code resizes
 and re-encodes it as it does for native Read. The longest side is at most
 2000 px. Some models use a tighter limit for nearly square images, such as
-1932×1932 for squares on Sonnet 5.5. The `[Image: source: …]` note points
-to a worker file that device tools cannot open. For resized images it also
-explains how to map coordinates back to the original.
+1932×1932 for squares on Sonnet 5.5.
+
+Claude Code saves the original on the worker, including images from PDF
+pages and notebook outputs. The `[Image: source: …]` note gives the path
+and, for resized images, explains how to map coordinates back to the
+original. If the CLI replaces an image with `[media removed: request limit. …]`,
+the source note stays. Use Read on that path to see the image again.
+
+### Saved tool results
+
+When Bash reports `Full output saved to:`, the daemon saved the file on
+the device. You can use Read, `grep` or `tail` on that path.
+
+For text copies saved on the worker, Read accepts up to 256 KiB by
+default. Use `offset` and `limit` to select lines from larger copies.
+For these copies, `allow_large: true` overrides the default file size
+check. The MCP result limit still applies.
+
+The worker reads only the current CLI session's `tool-results` files.
+It rejects paths that escape through symlinks or `..`. After a resume,
+Read recognizes both the worker's usual directory and the current CLI
+process's temporary directory. Temporary copies disappear at cleanup.
+If a copy is gone, read the original file on the device again. When an
+earlier process already saved images, the resumed CLI may omit source
+notes for new images.
+
+Write and Edit cannot change those files. Bash rejects the entire command
+if it contains either directory path, including with backslash-escaped spaces.
+This is a string check. Variables, globs and paths relative to a previous
+`cd` can go undetected and run on the device. To process an image with
+commands, use the original device file. For a PDF page, render it on the
+device with `pdftoppm`.
 
 ### Notebooks
 
@@ -178,7 +207,7 @@ identity when present.
 
 ```text
 # Device
-Every file and shell tool call runs on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.
+File and shell tools normally run on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. To see an image again, use Read on the path in "[Image: source: …]". Commands cannot reach that path. To process the image, use the original file on the device.
 ```
 
 ### The device block

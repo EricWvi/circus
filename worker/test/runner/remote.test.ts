@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -8,7 +8,7 @@ import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
 import { JobEvent_State } from "@circus/proto/circus/v1/device_pb";
 import { SessionEvent_Kind, TurnOrigin } from "@circus/proto/circus/v1/session_pb";
-import { CallUpdateSchema, GetSessionState_Section, SessionReply_Inputs_Input_Kind as InputKind, PatchSessionState_CwdSchema, SessionState_GrantSchema, ReportTurn_Phase,
+import { SessionReply_IdentitySchema, CallUpdateSchema, GetSessionState_Section, SessionReply_Inputs_Input_Kind as InputKind, PatchSessionState_CwdSchema, SessionState_GrantSchema, ReportTurn_Phase,
   SessionState_JobSchema, WorkerEvent_Nudge_Reason as Reason, type SubmitCall } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -18,6 +18,8 @@ import { platformKey } from "../../src/agents/install.js";
 import { SessionPool } from "../../src/pool.js";
 import { CliProcesses } from "../../src/process.js";
 import { approvalSubject } from "../../src/runner/approvals.js";
+import { claudeProjectDirectory } from "../../src/runner/claude-conversation.js";
+import { ToolResults, toolResultRefusal } from "../../src/runner/tool-results.js";
 import { RemoteDevice, deviceAliases } from "../../src/runner/device.js";
 import { remoteEnvironment, remotePresetTools } from "../../src/runner/remote-launch.js";
 import nativeTools from "../../src/runner/native-device-tools.json" with { type: "json" };
@@ -53,6 +55,164 @@ function recordFileCalls(calls: SubmitCall[]) {
     } } } });
   };
 }
+
+test("saved results stay inside the active CLI session even with symlinks and traversal", async (t) => {
+  const root = scratch();
+  t.onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const config = join(root, "config with spaces");
+  const project = claudeProjectDirectory(config, root);
+  const dir = join(project, "abc", "tool-results");
+  const other = join(project, "def", "tool-results");
+  mkdirSync(join(dir, "nested"), { recursive: true });
+  mkdirSync(join(other, "nested"), { recursive: true });
+  let id = "abc";
+  const results = new ToolResults(config, root, () => id);
+  const path = join(dir, "saved.txt");
+  const sibling = join(other, "saved.txt");
+  const command = (command: string) => results.matches("Bash", { command }, root);
+  expect(command('echo before; cat "' + path + '" | wc')).toBe(true);
+  expect(command("echo $(cat " + path.replaceAll(" ", "\\ ") + ")")).toBe(true);
+  expect(command("cat " + sibling)).toBe(false);
+  expect(command("cat $DIR/saved.txt")).toBe(false);
+  for (const tool of ["Read", "Write", "Edit"]) {
+    const matches = (file_path: string) => results.matches(tool, { file_path }, root);
+    expect(matches(path)).toBe(true);
+    expect(matches(dir + "/../outside")).toBe(true);
+    expect(matches(dir + "-other/saved.txt")).toBe(false);
+    expect(matches(sibling)).toBe(false);
+    expect(matches("projects/abc/tool-results/saved.txt")).toBe(false);
+    expect(matches(join(project, "abc") + "/./tool-results/saved.txt")).toBe(true);
+  }
+  writeFileSync(path, "one\ntwo\n");
+  writeFileSync(sibling, "private");
+  symlinkSync(path, join(dir, "inside"));
+  symlinkSync(sibling, join(dir, "outside"));
+  symlinkSync(join(other, "nested"), join(dir, "redirect"));
+  const read = (file_path: string) => results.read({ file_path }, root, new AbortController().signal);
+  for (const name of ["inside", "nested/../saved.txt"]) {
+    expect(await read(dir + "/" + name)).toEqual({ content: [{ type: "text", text: "1\tone\n2\ttwo\n3" }] });
+  }
+  for (const name of ["outside", "../../def/tool-results/saved.txt", "redirect/../saved.txt"]) {
+    await expect(read(dir + "/" + name)).rejects.toThrow("this session's tool-results");
+  }
+  rmSync(dir, { recursive: true });
+  symlinkSync(other, dir);
+  await expect(read(path)).rejects.toThrow("this session's tool-results");
+  id = "def";
+  expect(command("cat " + path)).toBe(false);
+  expect(command("cat " + sibling)).toBe(true);
+});
+
+test("only the active staging config and stable config can supply saved results", async (t) => {
+  const root = scratch();
+  vi.stubEnv("TMPDIR", root);
+  t.onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const stable = join(root, "stable");
+  const id = crypto.randomUUID();
+  const staging = join(root, "claude-resume-" + id, ".claude", "claude-resume-" + id.slice(0, 8));
+  const saved = (config: string, session = "abc") => join(claudeProjectDirectory(config, root), session, "tool-results");
+  for (const config of [stable, staging]) {
+    mkdirSync(saved(config), { recursive: true });
+    writeFileSync(join(saved(config), "output.txt"), "saved");
+  }
+  const results = new ToolResults(stable, root, () => "abc");
+  const staged = join(saved(staging), "output.txt");
+  const read = (file_path: string) => results.read({ file_path }, root, new AbortController().signal);
+  // Even a stale directory that still exists must not grant access.
+  expect(results.matches("Read", { file_path: staged }, root)).toBe(true);
+  await expect(read(staged)).rejects.toThrow("The saved copy is gone. Read the original file on the device again.");
+  expect(results.matches("Read", { file_path: join(saved(staging, "def"), "output.txt") }, root)).toBe(false);
+  results.addConfig(staging);
+  for (const file_path of [staged, join(saved(stable), "output.txt")]) {
+    expect(await read(file_path)).toMatchObject({ content: [{ text: "1\tsaved" }] });
+    expect(results.matches("Bash", { command: "tail " + file_path }, root)).toBe(true);
+    for (const tool of ["Write", "Edit"]) expect(results.matches(tool, { file_path }, root)).toBe(true);
+  }
+  rmSync(staging, { recursive: true });
+  await expect(read(staged)).rejects.toThrow("The saved copy is gone.");
+});
+
+test("saved text uses native Read's full-file byte limit and override", async (t) => {
+  const root = scratch();
+  t.onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(claudeProjectDirectory(root, root), "abc", "tool-results");
+  mkdirSync(dir, { recursive: true });
+  const file_path = join(dir, "output.txt");
+  const results = new ToolResults(root, root, () => "abc");
+  const read = (args = {}) => results.read({ file_path, ...args }, root, new AbortController().signal);
+  const text = "é".repeat(131072);
+  writeFileSync(file_path, text);
+  expect(await read()).toMatchObject({ content: [{ text: "1\t" + text }] });
+  writeFileSync(file_path, text + "\n");
+  const native = JSON.parse(readFileSync(new URL(
+    "../../../tests/parity/fixtures/native/Read/read-threshold-long-line-over.json", import.meta.url), "utf8"));
+  const error = native.steps[0].result.content.split("\n\n")[0];
+  await expect(read()).rejects.toEqual(new Error(error));
+  await expect(read({ offset: 2 })).rejects.toEqual(new Error(error));
+  expect(await read({ limit: 1 })).toMatchObject({ content: [{ text: "1\t" + text }] });
+  expect(await read({ allow_large: true })).toMatchObject({ content: [{ text: "1\t" + text + "\n2" }] });
+});
+
+test.each([false, true])("remote agent=%s handles saved files without approvals or device calls", async (agent) => {
+  const root = scratch();
+  const calls: SubmitCall[] = [];
+  const h = new Harness([fixture("text").steps], {
+    lease: (lease) => {
+      lease.config!.local = false;
+      lease.config!.permissionMode = "default";
+      if (agent) lease.identity = create(SessionReply_IdentitySchema, { sessionName: "child", parentSessionName: "main" });
+    },
+    deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall: recordFileCalls(calls) }) } },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "Saved files" });
+  await h.start();
+  let client: Client | undefined;
+  try {
+    await waitFor(() => h.query !== undefined, "remote tool handlers");
+    const options = h.query.options;
+    client = await connectDevice(options);
+    const project = claudeProjectDirectory(options.env!.CLAUDE_CONFIG_DIR!, options.cwd!);
+    const dir = join(project, h.link.claudeSessionId, "tool-results");
+    mkdirSync(dir, { recursive: true });
+    const file_path = join(dir, "saved.txt");
+    writeFileSync(file_path, "one\ntwo\n");
+    const signal = new AbortController().signal;
+    for (const [name, input] of [
+      ["Read", { file_path, offset: 2, limit: 1 }],
+      ["Write", { file_path, content: "changed" }],
+      ["Edit", { file_path, old_string: "one", new_string: "changed" }],
+      ["Bash", { command: "echo before && cat " + file_path }],
+    ] as const) {
+      const id = crypto.randomUUID();
+      const tool = deviceAliases[name];
+      const hook = options.hooks!.PreToolUse![0].hooks[0];
+      expect(await hook({
+        hook_event_name: "PreToolUse", session_id: h.link.claudeSessionId, transcript_path: "", cwd: options.cwd!,
+        tool_use_id: id, tool_name: tool, tool_input: input,
+      }, id, { signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+      expect(await options.canUseTool!(tool, input, { signal, requestId: id, toolUseID: id })).toMatchObject({ behavior: "allow" });
+      const reply = await client.callTool({ name: name.toLowerCase(), arguments: input, _meta: { "claudecode/toolUseId": id } });
+      expect(reply).toMatchObject(name === "Read" ? { content: [{ text: "2\ttwo" }] }
+        : { isError: true, content: [{ text: toolResultRefusal }] });
+    }
+    const id = crypto.randomUUID();
+    await options.canUseTool!(deviceAliases.Read, { file_path }, { signal, requestId: id, toolUseID: id });
+    expect(await client.callTool({ name: "read", arguments: { file_path: "/another/file" }, _meta: { "claudecode/toolUseId": id } }))
+      .toMatchObject({ isError: true, content: [{ text: expect.stringContaining("path changed") }] });
+    expect(readFileSync(file_path, "utf8")).toBe("one\ntwo\n");
+    expect(calls).toEqual([]);
+    expect(h.link.approvals).toEqual([]);
+  } finally {
+    await client?.close();
+    h.runner.shutdown();
+    await h.done;
+    rmSync(root, { recursive: true, force: true });
+    rmSync(h.cwd, { recursive: true, force: true });
+  }
+});
 
 test.each([true, false])("launches local=%s with the expected permissions, cwd, and tool options", async (local) => {
   const root = scratch();
@@ -247,7 +407,9 @@ interface ModelRequest {
   messages?: Array<{ role: string; content: unknown }>;
 }
 
-function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], script?: { name: string; id: string; input: object }[][],
+type ModelStep = { name: string; id: string; input: object }[];
+
+function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], script?: (ModelStep | ((body: ModelRequest) => ModelStep))[],
   mark?: (phase: string) => void) {
   let seq = 0;
   let toolsIssued = 0;
@@ -263,7 +425,7 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], scri
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
     const firstUser = JSON.stringify(body.messages?.find(({ role }) => role === "user")?.content ?? "");
     const main = body.tools?.some(({ name }) => name === deviceAliases.Bash) &&
-      firstUser.includes("Remote device integration");
+      body.messages?.some(({ role, content }) => role === "user" && JSON.stringify(content).includes("Remote device integration"));
     const agent = !main && firstUser.includes("Explore the read-only device");
     if (main) mark?.(`main request ${requests.length + 1}`);
     if (agent) mark?.(`agent request ${agentRequests.length + 1}`);
@@ -281,8 +443,9 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], scri
       { id: "toolu_agent_write", name: "Write", input: { file_path: "do-not-write", content: "deny" } },
       { id: "toolu_agent_bash", name: "mcp__device__bash", input: { command: "pwd", description: "Report the directory" } },
     ]];
-    const invocations = (main ? mainSteps[toolsIssued++] : agent ? agentSteps[agentToolsIssued++] : undefined) ?? [];
+    const step = (main ? mainSteps[toolsIssued++] : agent ? agentSteps[agentToolsIssued++] : undefined) ?? [];
 
+    const invocations = typeof step === "function" ? step(body) : step;
     res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req-remote-" + ++seq });
     const event = (type: string, fields = {}) => res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
     event("message_start", { message: {
@@ -567,6 +730,140 @@ function imageRead(id: string, original?: string, displayed?: string, scale?: st
       native: fixture.steps[0].result.content, noteEnd: `.${ext}${suffix}]` },
   };
 }
+
+const result = (body: ModelRequest, id: string) => body.messages?.flatMap(({ content }) => Array.isArray(content) ? content : [])
+  .find((block) => block.type === "tool_result" && block.tool_use_id === id);
+
+test.skipIf(!existsSync(executable))("resumed remote runner reads staged images and refuses commands locally", async (t) => {
+  const root = scratch();
+  vi.stubEnv("TMPDIR", root);
+  t.onTestFinished(() => { vi.unstubAllEnvs(); });
+  const processes = new CliProcesses(root, undefined, captureLogger());
+  const requests: ModelRequest[] = [];
+  const first = imageRead("landscape-png", "4000x3000", "2000x1500", "2.00");
+  let path = "";
+  const api = fakeModel(requests, [], [
+    [{ name: deviceAliases.Read, id: "toolu_original", input: first.args }],
+    (body) => {
+      path = result(body, "toolu_original")?.content[1]?.text?.match(/^\[Image: source: ([^,]+)/)?.[1] ?? "";
+      return [{ name: deviceAliases.Read, id: "toolu_saved", input: { file_path: path } }];
+    },
+    () => [{ name: deviceAliases.Bash, id: "toolu_command", input: { command: 'cat "' + path + '"' } }],
+  ]);
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  const deviceCall = vi.fn(async ({ call }: SubmitCall) => create(CallUpdateSchema, {
+    callId: call!.callId, update: { case: "result", value: {
+      output: { content: [{ block: { case: "image", value: first.raster } }] },
+    } },
+  }));
+  const h = new Harness([], {
+    lease: (lease) => {
+      lease.hasTranscript = true;
+      lease.config!.local = false;
+      lease.config!.cwd = "/project";
+      lease.config!.model = first.raster.model;
+      lease.config!.permissionMode = "default";
+    },
+    deps: {
+      query, processes, agentExecutable: () => executable,
+      env: { HOME: root, CIRCUS_HOME: root, TMPDIR: root, PATH: process.env.PATH, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+      remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall }) },
+    },
+  });
+  h.seedHistory();
+  h.link.launchEnv = () => reply({ case: "launchEnv", value: {
+    providerId: "local-model", env: [
+      { name: "ANTHROPIC_API_KEY", value: "test" },
+      { name: "ANTHROPIC_BASE_URL", value: `http://127.0.0.1:${(api.address() as AddressInfo).port}` },
+    ],
+  } });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "Remote device integration" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.reports.some((report) => report.phase === ReportTurn_Phase.ENDED), "resumed turn");
+    expect(path).toContain("/claude-resume-");
+    expect(path).toContain("/" + h.link.claudeSessionId + "/tool-results/");
+    expect(readFileSync(path).equals(first.raster.data)).toBe(true);
+    expect(deviceCall.mock.calls.map(([call]) => call.toolUseId)).toEqual(["toolu_original"]);
+    expect(h.link.approvals).toEqual([]);
+    expect(result(requests[2], "toolu_saved").content[0]).toEqual(first.raster.native[0]);
+    expect(result(requests[3], "toolu_command").is_error).toBe(true);
+    expect(JSON.stringify(result(requests[3], "toolu_command"))).toContain(toolResultRefusal);
+  } finally {
+    h.runner.shutdown();
+    await h.done;
+    processes.cleanup(h.link.sessionId);
+    api.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(h.cwd, { recursive: true, force: true });
+  }
+  expect(existsSync(path)).toBe(false);
+});
+
+test.skipIf(!existsSync(executable))("real CLI recovers an evicted image from its source note without running device commands", async () => {
+  const root = scratch();
+  const config = join(root, "config with spaces");
+  mkdirSync(config);
+  const sessionId = crypto.randomUUID();
+  const requests: ModelRequest[] = [];
+  const first = imageRead("landscape-png", "4000x3000", "2000x1500", "2.00");
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+  let path = "";
+  const api = fakeModel(requests, [], [
+    [{ name: deviceAliases.Read, id: "toolu_original", input: first.args }],
+    ...Array.from({ length: 4 }, (_, i) => [{ name: deviceAliases.Read, id: "toolu_batch_" + i, input: { file_path: i + ".ipynb" } }]),
+    (body) => {
+      path = result(body, "toolu_original")?.content[1]?.text?.match(/^\[Image: source: ([^,]+)/)?.[1] ?? "";
+      return [{ name: deviceAliases.Read, id: "toolu_saved", input: { file_path: path } }];
+    },
+    () => [{ name: deviceAliases.Bash, id: "toolu_command", input: { command: 'echo before && cat "' + path + '"' } }],
+  ]);
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  const deviceCall = vi.fn(async ({ call, toolUseId }: SubmitCall) => {
+    const images = toolUseId === "toolu_original" ? [first.raster.data] : Array<Buffer>(25).fill(pixel);
+    return create(CallUpdateSchema, { callId: call!.callId, update: { case: "result", value: {
+      output: { content: images.map((data) => ({ block: { case: "image" as const, value: { mediaType: "image/png", data } } })) },
+    } } });
+  });
+  const device = new RemoteDevice({ deviceCall }, "session", 1n, "box", "/project", undefined, async () => {}, () => {});
+  const mount = device.mount(new AbortController().signal, () => undefined, (err) => { throw err; },
+    undefined, undefined, new ToolResults(config, root, () => sessionId));
+  try {
+    const sdk = query({ prompt: "Remote device integration", options: {
+      cwd: root, sessionId, pathToClaudeCodeExecutable: executable, model: first.raster.model,
+      env: {
+        ...remoteEnvironment, HOME: root, TMPDIR: root, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: config,
+        ANTHROPIC_API_KEY: "test", ANTHROPIC_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      },
+      settingSources: [], tools: [], toolAliases: deviceAliases, mcpServers: { device: mount.server },
+      strictMcpConfig: true, permissionMode: "bypassPermissions", allowDangerouslySkipPermissions: true,
+    } });
+    for await (const message of sdk) {
+      if (message.type === "result") expect(message.subtype).toBe("success");
+    }
+    expect(deviceCall.mock.calls.map(([call]) => call.toolUseId)).toEqual([
+      "toolu_original", "toolu_batch_0", "toolu_batch_1", "toolu_batch_2", "toolu_batch_3",
+    ]);
+    const original = result(requests[1], "toolu_original").content;
+    const removed = result(requests[5], "toolu_original").content;
+    expect(removed[0].text).toMatch(/^\[media removed: request limit\. You have already seen this/);
+    expect(removed[1]).toEqual(original[1]);
+    expect(path).toContain("/" + sessionId + "/tool-results/");
+    expect(readFileSync(path).equals(first.raster.data)).toBe(true);
+    const saved = result(requests[6], "toolu_saved").content;
+    expect(saved[0]).toEqual(original[0]);
+    expect(saved[0]).toEqual(first.raster.native[0]);
+    expect(saved[1].text.trimEnd().endsWith(first.raster.noteEnd), saved[1].text).toBe(true);
+    expect(result(requests[7], "toolu_command").is_error).toBe(true);
+    expect(JSON.stringify(result(requests[7], "toolu_command"))).toContain(toolResultRefusal);
+  } finally {
+    api.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test.skipIf(!existsSync(executable)).each([
   imageRead("landscape-png", "4000x3000", "2000x1500", "2.00"),

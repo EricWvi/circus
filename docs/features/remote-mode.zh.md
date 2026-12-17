@@ -8,7 +8,7 @@
 
 ## 设备工具结果
 
-在远程会话里，Bash、Read、Write、Edit 和 TaskStop 都在设备上运行：daemon 负责执行，worker 再把结果交给 CLI。这些结果力求和原生 Claude Code 读起来一样。[`NATIVE-BEHAVIOR.md`](../../tests/parity/NATIVE-BEHAVIOR.md) 记录了抓取到的原生行为和每一处有意偏离。本节说明设备调用失败时模型看到什么，以及设备工具和原生工具有哪些不同。
+在远程会话里，Bash、Read、Write、Edit 和 TaskStop 通常在设备上运行：daemon 负责执行，worker 再把结果交给 CLI。这些结果力求和原生 Claude Code 读起来一样。[`NATIVE-BEHAVIOR.md`](../../tests/parity/NATIVE-BEHAVIOR.md) 记录了抓取到的原生行为和每一处有意偏离。本节说明设备调用失败时模型看到什么，以及设备工具和原生工具有哪些不同。
 
 ### 设备调用失败时
 
@@ -28,7 +28,19 @@
 
 ### 图片
 
-远程 Read 把原图发给 worker，Claude Code 按原生 Read 的规则缩放并重新编码。图片长边最多为 2000 像素，部分模型对接近正方形的图片有更严格的限制，例如 Sonnet 5.5 下正方形图片最大为 1932×1932 像素。`[Image: source: …]` 提示中的路径指向 worker 上的文件，设备工具无法打开。图片经过缩放时，提示还会说明如何将坐标换算回原图。
+远程 Read 把原图发给 worker，Claude Code 按原生 Read 的规则缩放并重新编码。图片长边最多为 2000 像素，部分模型对接近正方形的图片有更严格的限制，例如 Sonnet 5.5 下正方形图片最大为 1932×1932 像素。
+
+Claude Code 会把原图保存在 worker 上，PDF 页面和 notebook 输出中的图片也一样。`[Image: source: …]` 提示会给出路径，图片经过缩放时还会说明如何将坐标换算回原图。即使 CLI 将图片替换为 `[media removed: request limit. …]`，旁边的来源提示仍会保留。用 Read 读取这个路径就能再次查看图片。
+
+### 保存的工具结果
+
+Bash 提示 `Full output saved to:` 时，daemon 已把文件保存在设备上。可以用 Read、`grep` 或 `tail` 读取该路径。
+
+对于保存在 worker 上的文本副本，Read 默认最多读取 256 KiB。副本更大时，用 `offset` 和 `limit` 分段读取。读取这些副本时，可以用 `allow_large: true` 跳过默认的文件大小检查，MCP 结果大小上限仍然适用。
+
+worker 只读取当前 CLI 会话的 `tool-results` 文件，拒绝通过符号链接或 `..` 越出目录的路径。会话恢复后，Read 既能识别 worker 的常规目录，也能识别当前 CLI 进程的临时目录。进程结束并清理临时目录后，临时副本就会消失。副本已失效时，请重新读取设备上的原文件。如果之前的进程已保存过图片，恢复后的 CLI 可能不再为新图片附上来源提示。
+
+Write 和 Edit 无法修改这些文件。只要 Bash 命令中包含上述任一目录的路径，整条命令都不会执行，空格用反斜杠转义的写法也一样。这里仅检查字符串，用变量、通配符或先前 `cd` 后的相对路径拼出的命令可能不会被识别，仍会在设备上执行。要用命令处理图片，请使用设备上的原文件。处理 PDF 页面时，请在设备上用 `pdftoppm` 重新渲染。
 
 ### Notebook
 
@@ -83,7 +95,7 @@ worker 把这条规则追加到系统提示中，放在 Library 之后、身份�
 
 ```text
 # Device
-Every file and shell tool call runs on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. Paths in "[Image: source: …]" notes are on the computer running this conversation, not on the device: no tool can read them.
+File and shell tools normally run on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. To see an image again, use Read on the path in "[Image: source: …]". Commands cannot reach that path. To process the image, use the original file on the device.
 ```
 
 ### 设备块

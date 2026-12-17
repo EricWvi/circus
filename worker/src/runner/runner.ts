@@ -31,7 +31,7 @@ import { mountClaudeTools } from "../library/claude.js";
 import { LibraryTools } from "../library/index.js";
 import { uploadSubject } from "../library/upload-approval.js";
 import type { Logger } from "../log.js";
-import { acquireRemoteDirectory, ensureStateDirectory, stateDirectory, type CliProcessesPort } from "../process.js";
+import { acquireRemoteDirectory, ensureStateDirectory, resumeDirectory, stateDirectory, type CliProcessesPort } from "../process.js";
 import {
   DISALLOWED_TOOLS, PublishedToolUses, QUESTION_INPUT_BYTES, QUESTION_TOOL, ToolUses, approvalReason, approvalSubject, clipUtf8, denials,
   questionDisplay, toolUsesOf, type ApprovalSubject,
@@ -50,6 +50,7 @@ import {
   BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, isProviderCapacityRejection,
 } from "./ops.js";
 import { claudeSystemPrompt, isEffortLevel, launchPlan, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
+import { ToolResults } from "./tool-results.js";
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { memoryReadOnly } from "../prompts/index.js";
@@ -1016,6 +1017,9 @@ export class SessionRunner {
       AbortSignal.any([libraryAbort.signal, this.#core.signal]), (signal) => this.#retryLibraryPreparation(signal));
     const readSnapshots = [this.#ledgerPath, reply.memoryPath].filter(Boolean);
     const writeSnapshots = [...new Set([...readSnapshots, this.#memoryPath].filter(Boolean))];
+    const launch = this.#launchOptions(executable, tools);
+    const conversation = new ClaudeConversation(this.#store, !!this.#deviceTools);
+    const results = this.#deviceTools && new ToolResults(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, () => conversation.currentSessionId);
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#core.signal]),
       (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#core.fatal(error),
       (agentId) => this.#foregroundDeviceAgent(agentId), {
@@ -1031,7 +1035,7 @@ export class SessionRunner {
             return taskStopNotFound(taskId);
           }
         },
-      });
+      }, results);
     const readOnlyHook: HookCallback = (input, toolUseId, options) => {
       if (isReadOnlyMutation(input)) this.#trackDenial(input.tool_use_id);
       return denyReadOnlyMutation(input, toolUseId, options);
@@ -1049,7 +1053,6 @@ export class SessionRunner {
         ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
-    const conversation = new ClaudeConversation(this.#store, !!device);
     if (this.#hasTranscript) {
       this.#hasTranscript = await conversation.prepare();
       if (!this.#mayStart()) return undefined;
@@ -1060,7 +1063,6 @@ export class SessionRunner {
       ...(device ? [devicePrompt + "\n", ...hookParts(await this.#currentReminder())] : []),
       ...hookParts(device && this.#instructions ? "\n" + this.#instructions : this.#instructions),
     ];
-    const launch = this.#launchOptions(executable, tools);
     // Only the live main CLI runs the boundary hook. Saved launch options
     // for keepalive forks must not retain the lease's private file.
     const main = withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device });
@@ -1082,6 +1084,7 @@ export class SessionRunner {
       return publishBoundary(dir, projectReminder(this.#instructions), this.#deviceReminder);
     };
     main.settings = { ...main.settings, hooks: boundaryHook(dir) };
+    const spawn = this.deps.processes.spawner(this.sessionId, plan.env, true);
     const options: Options = {
       ...main,
       mcpServers: { circus: mountClaudeTools(library.definitions), ...(device ? { device: device.server } : {}) },
@@ -1104,7 +1107,11 @@ export class SessionRunner {
       // With canUseTool, a call the permission mode asks about reaches the
       // worker instead of being denied, and AskUserQuestion is available.
       canUseTool,
-      spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId, plan.env, true),
+      spawnClaudeCodeProcess: (options) => {
+        const staging = results && resumeDirectory(options.env, plan.env.CLAUDE_CONFIG_DIR);
+        if (staging) results.addConfig(staging.config ?? staging.dir);
+        return spawn(options);
+      },
       env: plan.env,
     };
     if (options.sessionId) removeStaleTranscript(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, options.sessionId);
@@ -2299,6 +2306,9 @@ export class SessionRunner {
     if (this.#core.ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
     }
+    if (!signal.aborted && device?.allowToolResult(input.tool_use_id, input.tool_name, input.tool_input)) {
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
+    }
     if (device && this.#snapshotsReadOnly && snapshotWriteTools.has(input.tool_name) &&
         device.rejectInvalid(input.tool_use_id, input.tool_name, input.tool_input)) {
       // Only the pinned MCP validation error can be returned for this ID.
@@ -2414,6 +2424,9 @@ export class SessionRunner {
     decisionReason: string | undefined, signal: AbortSignal, device: Generation["device"]): Promise<PermissionResult> {
     if (this.#core.ending) return { behavior: "deny", message: denials.ending };
     if (this.#core.isAgent && tool === QUESTION_TOOL) return { behavior: "deny", message: "Agents cannot ask the user questions." };
+    if (!signal.aborted && device?.allowToolResult(toolUseId, tool, input)) {
+      return { behavior: "allow", updatedInput: input };
+    }
     const subject = tool === QUESTION_TOOL ? undefined : this.#approvalSubject(tool, input);
     if (subject && await this.#consumeGrant(subject, toolUseId, signal)) {
       device?.allowGrant(toolUseId);

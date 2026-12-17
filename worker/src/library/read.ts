@@ -1,3 +1,4 @@
+import { imageType } from "../image.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { LibraryClient } from "./client.js";
 import { LIBRARY_FILE, LIBRARY_FOLDER, errorText, libraryId, libraryLink, libraryName, libraryPath } from "./contract.js";
@@ -6,13 +7,6 @@ const MAX_TEXT_BYTES = 256 << 10;
 const INLINE_TEXT_BYTES = 24 << 10;
 const MAX_IMAGE_BYTES = 5 << 20;
 const BINARY_NOTE = "\n\nThis file type is available from the local copy.";
-
-function imageType(buf: Buffer): string | undefined {
-  if (buf.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) return "image/png";
-  if (buf.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) return "image/jpeg";
-  if (/^GIF8[79]a$/.test(buf.toString("ascii", 0, 6))) return "image/gif";
-  if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return "image/webp";
-}
 
 async function* fileChunks(client: LibraryClient, id: string, path: string, size: number, end: number, first: Buffer) {
   yield first;

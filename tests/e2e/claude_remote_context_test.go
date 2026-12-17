@@ -83,7 +83,7 @@ func TestClaudeRemotePromptContext(t *testing.T) {
 
 	first := s.waitFake(func(r *fakemodel.Request) bool { return r.Main && r.Assistants() == 0 && r.Contains(start) })
 	sub := s.waitFake(func(r *fakemodel.Request) bool { return isSubagent(r) })
-	device := "# Device\nEvery file and shell tool call runs on the user's device"
+	device := "# Device\nFile and shell tools normally run on the user's device"
 	cwd := " - Primary working directory: " + s.dir
 	project := "Contents of " + path + " (project instructions, checked into the codebase):\n\n" + instruction
 	startNote := strings.Index(first.System, device)
@@ -106,6 +106,10 @@ func TestClaudeRemotePromptContext(t *testing.T) {
 		}
 	}
 	rule, _, _ := strings.Cut(first.System[startNote:], "\n\n")
+	const imageRule = `To see an image again, use Read on the path in "[Image: source: …]". Commands cannot reach that path. To process the image, use the original file on the device.`
+	if !strings.Contains(rule, imageRule) || strings.Contains(rule, "Full output saved to:") {
+		t.Fatalf("expected the worker path restriction to apply only to saved images, got %q", rule)
+	}
 	instructions := blocks[len(blocks)-3].Text
 	// The CLI escapes reminder tags in hook output before sending it to the model.
 	hookSnapshot := strings.ReplaceAll(snapshot, "<", "&lt;")
