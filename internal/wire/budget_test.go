@@ -379,14 +379,13 @@ func TestHeartbeatsLeakNoBudget(t *testing.T) {
 		})
 		clk.Advance(5 * time.Second)
 	}
-	// The clock no longer moves, so no new heartbeat is sent. Wait until each
-	// side has processed every heartbeat the other wrote (a frame counts as
-	// read before its reserve is released) and the reserve has settled; a real
-	// leak keeps it nonzero and times out here.
+	// The final Advance can return before either timer runs. Counts can
+	// agree at beats-1 while the last heartbeat is still due. Wait for both
+	// sides to finish all beats and release their receive reserves.
 	eventually(t, func() bool {
 		for _, p := range [][2]*wire.Link{{left, right}, {right, left}} {
 			s, peer := p[0].Stats(), p[1].Stats()
-			if s.HeartbeatsRead < beats-1 || s.HeartbeatsRead != peer.HeartbeatsWritten || s.FramesRead != s.HeartbeatsRead || s.LinkReserveBytes != 0 {
+			if s.HeartbeatsRead != beats || s.HeartbeatsRead != peer.HeartbeatsWritten || s.FramesRead != s.HeartbeatsRead || s.LinkReserveBytes != 0 {
 				return false
 			}
 		}

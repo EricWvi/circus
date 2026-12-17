@@ -979,11 +979,10 @@ export const en = {
     label: "Permission mode",
     choose: "Permission mode for the new session",
     chooseSession: "Permission mode of the session",
-    // A Codex session's mode changes with the next message.
-    nextTurnNote: "A change is sent with your next message and applies from the next turn.",
-    startModeLabel: "Permission mode the session started with: {{mode}}",
-    startModeNote:
-      "Claude can switch modes during the session; this shows the mode it started with.",
+    // When a running session's change applies: Claude Code's at once, Codex's from its next turn.
+    immediateNote:
+      "A change applies at once, from Claude's next permission check, also during a running turn; approvals already waiting stay as they are.",
+    nextTurnNote: "A change applies from the next turn.",
     modes: {
       auto: {
         name: "Auto",
@@ -1028,14 +1027,17 @@ export const en = {
     },
   },
 
-  // Codex's fast mode, in a new session's options and a Codex session's composer.
+  // Fast mode, in a new session's options and a main session's composer.
   fastMode: {
     name: "Fast",
     label: "Fast mode",
     on: "Fast mode is on",
     off: "Fast mode is off",
     description: "Codex asks for the priority service tier, for faster replies.",
-    nextTurnNote: "A change is sent with your next message and applies from the next turn.",
+    claudeDescription: "Claude Code answers faster, at a higher price.",
+    nextTurnNote: "A change applies from the next turn.",
+    cacheNote:
+      "Fast and standard speed keep separate prompt caches: the first fast turn writes the conversation so far to the cache again, at the fast price.",
   },
 
   session: {
@@ -1222,6 +1224,15 @@ export const en = {
     ledgerMergedNoNumbers: "Ledger changes merged.",
     ledgerDiscarded: "Ledger changes discarded: {{reason}}",
     ledgerDiscardedNoReason: "Ledger changes discarded.",
+    // The permission mode or fast mode runs other than chosen (the CLI refused or changed it): the conversation's line, and the action error line of the tab that changed it.
+    settingChanged: {
+      permissionMode: "Permission mode is {{effective}}, not {{chosen}} as chosen",
+      permissionModeReason: "Permission mode is {{effective}}, not {{chosen}} as chosen: {{reason}}",
+      fastOff: "Fast mode is off, not on as chosen",
+      fastOffReason: "Fast mode is off, not on as chosen: {{reason}}",
+      fastOn: "Fast mode is on, not off as chosen",
+      fastOnReason: "Fast mode is on, not off as chosen: {{reason}}",
+    },
     readOnly: {
       notice: "This session's history is full and it cannot continue.",
       newSession: "New session",

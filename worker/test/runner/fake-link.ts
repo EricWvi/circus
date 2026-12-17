@@ -322,7 +322,7 @@ export class FakeLink implements LinkPort {
           case: "state",
           value: {
             state: create(SessionStateSchema, {
-              readOnly: this.readOnly, deleting: this.deleting, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)),
+              settings: this.lease.config, readOnly: this.readOnly, deleting: this.deleting, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)),
               bgtaskStopIds: [...this.bgtaskStops], keepaliveHold: this.keepaliveHold,
             }),
           },
@@ -363,6 +363,7 @@ export class FakeLink implements LinkPort {
       case "transcriptRepaired":
         this.repaired++;
         return ok();
+      case "reportSettings":
       case "reportCache":
       case "reportKeepalive":
         return ok();

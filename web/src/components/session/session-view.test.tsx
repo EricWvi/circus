@@ -898,46 +898,6 @@ describe("a failed turn", () => {
   })
 })
 
-describe("the session's permission mode", () => {
-  it("shows in the composer, only shown, with what it means", async () => {
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        getSession: async (req) => ({ ...(await mock.getSession(req)), permissionMode: "acceptEdits" }),
-      })),
-    })
-    const mode = document.querySelector<HTMLElement>("[data-session-permission-mode]")!
-    expect(mode.dataset.sessionPermissionMode).toBe("acceptEdits")
-    expect(mode.querySelector("span[aria-hidden]")?.textContent).toBe("Accept edits")
-    // Beside the send button, not in the header, and nothing to press.
-    expect(mode.closest("form")).toBeTruthy()
-    expect(document.querySelector("header [data-session-permission-mode]")).toBeNull()
-    expect(mode.closest("button")).toBeNull()
-    // It is the mode the session started in: Claude may leave it.
-    expect(mode.getAttribute("title")).toBe(
-      "Permission mode the session started with: Accept edits\n" +
-        "File edits in the working folder and common file-system commands, including deletions and redirections " +
-        "(such as mkdir, touch, mv, cp, rm and >), run without asking; " +
-        "other commands come to you for approval.\n" +
-        "Claude can switch modes during the session; this shows the mode it started with.",
-    )
-    expect(mode.querySelector(".sr-only")?.textContent).toMatch(/^Permission mode the session started with: Accept edits File edits/)
-  })
-
-  it("shows auto for a session created without one, and a mode it doesn't know by its name", async () => {
-    await renderSession("/p/circus/s/web-vite")
-    expect(document.querySelector("[data-session-permission-mode] span[aria-hidden]")?.textContent).toBe("Auto")
-    cleanup()
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        getSession: async (req) => ({ ...(await mock.getSession(req)), permissionMode: "newMode" }),
-      })),
-    })
-    expect(document.querySelector("[data-session-permission-mode]")?.getAttribute("title")).toMatch(
-      /^Permission mode the session started with: newMode\nClaude can switch modes/,
-    )
-  })
-})
-
 describe("notes to Claude", () => {
   const label = "Told Claude: the previous turn was interrupted"
   const sent = /^The previous turn was interrupted before it finished: /

@@ -101,7 +101,7 @@ func TestCreateCodexMainSession(t *testing.T) {
 	}
 }
 
-func TestSendCodexMainSettings(t *testing.T) {
+func TestUpdateCodexMainSettings(t *testing.T) {
 	h, browser := newHarness(t)
 	project := codexSessionProject(t, h, browser)
 	create := &pb.CreateSessionRequest{ClientRequestId: "first", ProjectId: project,
@@ -111,32 +111,40 @@ func TestSendCodexMainSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := first.GetSessionId()
-	send := func(key string, model, effort, mode *string, fast *bool) error {
+	update := func(mode *string, fast *bool) error {
+		_, err := browser.sessions.UpdateSession(t.Context(), connect.NewRequest(&pb.UpdateSessionRequest{SessionId: id, PermissionMode: mode, Fast: fast}))
+		return err
+	}
+	send := func(key string, model, effort *string) error {
 		_, err := browser.sessions.SendMessage(t.Context(), connect.NewRequest(&pb.SendMessageRequest{
-			SessionId: id, ClientMsgId: key, Text: key, Model: model, Effort: effort, PermissionMode: mode, Fast: fast,
+			SessionId: id, ClientMsgId: key, Text: key, Model: model, Effort: effort,
 		}))
 		return err
 	}
-	wantField(t, send("bad", proto.String(testModel), nil, nil, nil), connect.CodeInvalidArgument, "model")
-	wantField(t, send("bad", nil, proto.String("low"), nil, nil), connect.CodeInvalidArgument, "effort")
-	wantField(t, send("bad", nil, nil, proto.String("auto"), nil), connect.CodeInvalidArgument, "permission_mode")
+	wantField(t, send("bad", proto.String(testModel), nil), connect.CodeInvalidArgument, "model")
+	wantField(t, send("bad", nil, proto.String("low")), connect.CodeInvalidArgument, "effort")
+	wantField(t, update(proto.String("auto"), nil), connect.CodeInvalidArgument, "permission_mode")
 
-	if err := send("first", nil, nil, proto.String("ask"), proto.Bool(true)); err != nil {
+	if err := send("first", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := send("second", proto.String("codex-two"), proto.String("low"), proto.String("full-access"), proto.Bool(false)); err != nil {
+	if err := update(proto.String("full-access"), proto.Bool(false)); err != nil {
 		t.Fatal(err)
 	}
-	if err := send("third", nil, nil, nil, nil); err != nil {
+	if err := send("second", proto.String("codex-two"), proto.String("low")); err != nil {
 		t.Fatal(err)
 	}
-	if err := send("first", nil, nil, proto.String("ask"), proto.Bool(true)); err != nil {
+	if err := send("third", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	wantField(t, send("first", nil, nil, proto.String("ask"), proto.Bool(false)), connect.CodeAlreadyExists, "client_msg_id")
+	if err := send("first", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantField(t, send("first", proto.String("codex-two"), nil), connect.CodeAlreadyExists, "client_msg_id")
 
 	got, err := browser.createSession(t, create)
 	if err != nil || got.GetSessionId() != id || got.GetConfig().GetFast() || got.GetConfig().GetPermissionMode() != "" ||
+		got.Config.EffectiveFast == nil || *got.Config.EffectiveFast || got.Config.EffectivePermissionMode == nil || *got.Config.EffectivePermissionMode != "" ||
 		got.GetConfig().GetModel() != "codex-two" || got.GetConfig().GetEffort() != "low" {
 		t.Fatalf("replay after update = %v, %v", got, err)
 	}
@@ -148,35 +156,37 @@ func TestSendCodexMainSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantField(t, send("not-offered", proto.String("not-offered"), nil, nil, nil), connect.CodeFailedPrecondition, "model")
-	wantField(t, send("not-offered", nil, proto.String("high"), nil, nil), connect.CodeInvalidArgument, "effort")
+	wantField(t, send("not-offered", proto.String("not-offered"), nil), connect.CodeFailedPrecondition, "model")
+	wantField(t, send("not-offered", nil, proto.String("high")), connect.CodeInvalidArgument, "effort")
 	f := store.Fence{SessionID: id, WorkerID: "codex-worker", BootID: "boot", ConnID: "conn", Epoch: acquired.Lease.Epoch, Now: now}
 	inputs, err := h.st.TakeInputs(t.Context(), f)
 	if err != nil || len(inputs) != 3 {
 		t.Fatalf("take inputs = %+v, %v", inputs, err)
 	}
 	for _, in := range inputs[:2] {
-		if in.PermissionMode == nil || *in.PermissionMode != "full-access" || in.Fast == nil || *in.Fast ||
-			in.Model == nil || *in.Model != "codex-two" || in.Effort == nil || *in.Effort != "low" {
+		if in.Model == nil || *in.Model != "codex-two" || in.Effort == nil || *in.Effort != "low" {
 			t.Fatalf("effective selections on %q = %+v", in.ClientMsgID, in)
 		}
 	}
-	if in := inputs[2]; in.Model != nil || in.Effort != nil || in.PermissionMode != nil || in.Fast != nil {
+	if in := inputs[2]; in.Model != nil || in.Effort != nil {
 		t.Fatalf("omitted settings on %q = %+v", in.ClientMsgID, in)
 	}
 
-	if err := send("fourth", nil, nil, proto.String("auto-review"), proto.Bool(true)); err != nil {
+	if err := update(proto.String("auto-review"), proto.Bool(true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := send("fourth", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	replayed, err := h.st.TakeInputs(t.Context(), f)
 	if err != nil || len(replayed) != 4 {
 		t.Fatalf("retake inputs = %+v, %v", replayed, err)
 	}
-	if in := replayed[0]; in.PermissionMode == nil || *in.PermissionMode != "full-access" || in.Fast == nil || *in.Fast {
-		t.Fatalf("retake changed an already delivered selection: %+v", in)
+	if in := replayed[0]; in.Model == nil || *in.Model != "codex-two" {
+		t.Fatalf("retake changed delivered selection: %+v", in)
 	}
-	if in := replayed[3]; in.PermissionMode == nil || *in.PermissionMode != "auto-review" || in.Fast == nil || !*in.Fast {
-		t.Fatalf("new input did not carry the selection: %+v", in)
+	if cfg := browser.getSession(t, id).Config; cfg.PermissionMode != "auto-review" || !cfg.Fast || cfg.EffectiveFast != nil || cfg.EffectivePermissionMode != nil {
+		t.Fatalf("pending settings = %v", cfg)
 	}
 
 	child := store.Session{ID: "codex-child", ProjectID: project, UserID: h.owner.ID, DeviceID: "d1",
@@ -186,15 +196,22 @@ func TestSendCodexMainSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	id = child.ID
-	wantField(t, send("bad", nil, nil, proto.String("ask"), nil), connect.CodeInvalidArgument, "permission_mode")
-	wantField(t, send("bad", nil, nil, nil, proto.Bool(false)), connect.CodeInvalidArgument, "fast")
-	wantCode(t, send("bad", nil, nil, nil, nil), connect.CodeFailedPrecondition)
+	wantField(t, update(proto.String("ask"), nil), connect.CodeInvalidArgument, "permission_mode")
+	wantField(t, update(nil, proto.Bool(false)), connect.CodeInvalidArgument, "fast")
+	wantCode(t, send("bad", nil, nil), connect.CodeFailedPrecondition)
 
 	claude := browser.mustSession(t, project)
 	id = claude.GetSessionId()
-	wantField(t, send("bad", proto.String("codex-one"), nil, nil, nil), connect.CodeInvalidArgument, "model")
-	wantField(t, send("bad", nil, nil, proto.String(""), nil), connect.CodeInvalidArgument, "permission_mode")
-	wantField(t, send("bad", nil, nil, nil, proto.Bool(false)), connect.CodeInvalidArgument, "fast")
+	wantField(t, send("bad", proto.String("codex-one"), nil), connect.CodeInvalidArgument, "model")
+	for _, bad := range []string{"plan", "ask", "unknown"} {
+		wantField(t, update(proto.String(bad), nil), connect.CodeInvalidArgument, "permission_mode")
+	}
+	if err := update(proto.String("acceptEdits"), proto.Bool(true)); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := browser.getSession(t, id).Config; cfg.GetEffectivePermissionMode() != "acceptEdits" || !cfg.GetEffectiveFast() {
+		t.Fatalf("Claude settings = %v", cfg)
+	}
 }
 
 func TestCodexSelectionWithOfflineWorker(t *testing.T) {

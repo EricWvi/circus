@@ -192,6 +192,9 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     model: session.config.model,
     effort: sessionEffort(session.config.effort),
     fast: session.config.fast,
+    effectiveFast: session.config.effectiveFast,
+    effectivePermissionMode: session.config.effectivePermissionMode === undefined
+      ? undefined : sessionPermissionMode(session.config.effectivePermissionMode, agent),
     local: session.config.local,
     keepalive: session.keepalive,
     cache: session.cache ? toCache(session.cache) : null,
@@ -299,8 +302,6 @@ export function createConnectSessions(transport: Transport): SessionService {
           priority: req.priority === "now" ? ProtoInputPriority.NOW : ProtoInputPriority.NORMAL,
           model: req.model,
           effort: req.effort,
-          permissionMode: req.permissionMode,
-          fast: req.fast,
         })
         return { inputId: res.inputId, eventSeq: Number(res.eventSeq) }
       }),
@@ -335,6 +336,8 @@ export function createConnectSessions(transport: Transport): SessionService {
             sessionId: req.sessionId,
             title: req.title,
             keepalive: req.keepalive,
+            permissionMode: req.permissionMode,
+            fast: req.fast,
           }),
           "UpdateSession",
         ),

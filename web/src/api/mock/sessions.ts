@@ -32,7 +32,7 @@ import type {
   SessionService,
   SessionSummary,
 } from "@/api/types"
-import { isCodexPermissionMode, sessionPermissionMode } from "@/lib/permission-mode"
+import { isPermissionModeOf, sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 import { LIBRARY_UPLOAD_TOOL, type UploadDisplay } from "@/lib/library-upload"
 import { answerLine, CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
@@ -149,7 +149,7 @@ export interface MockSession extends MockCacheFields {
   model?: string
   /** The session's effort; missing for the CLI's default. */
   effort?: Effort
-  /** Fast mode requested (`SessionDetails.fast`); an agent's, or a Codex main session's. */
+  /** Fast mode requested (`SessionDetails.fast`); fixed at creation for agents. */
   fast?: true
   /** The agent that runs it; missing for Claude Code. */
   agent?: "codex"
@@ -157,8 +157,26 @@ export interface MockSession extends MockCacheFields {
   leaseProviderId?: string
   /** The worker holding the lease, from when it was taken; missing without a lease. */
   leaseWorkerId?: string
-  /** The permission mode the session was created with; empty or missing for the default. */
+  /** The permission mode chosen (at creation, or since with UpdateSession); empty or missing for the default. */
   permissionMode?: string
+  /**
+   * A leased main session's settings changed with UpdateSession that its
+   * "CLI" hasn't taken yet: their values in effect are unknown meanwhile.
+   */
+  settingsUnconfirmed?: { permissionMode?: true; fast?: true }
+  /**
+   * The "CLI" refuses to turn fast mode on, with this reason (its own
+   * words): when it is asked to (at once while the session holds a lease,
+   * else when the next turn starts one), the session's fast mode is turned
+   * off again and the refusal recorded.
+   */
+  fastRefusal?: string
+  /**
+   * Claude Code leaves auto mode when a message switches the session's
+   * model: the mode in effect becomes `default`, recorded as the CLI's own
+   * change (`setting_changed`).
+   */
+  leavesAutoOnModelSwitch?: true
   /** Why the session waits; missing or `unspecified` when it doesn't. */
   queueReason?: QueueReason
   /** With `quota_exhausted`: when the earliest window resets; missing or 0 otherwise. */
@@ -1627,6 +1645,11 @@ export const detailsOf = (s: MockSession, leaseOf?: LeaseOf): SessionDetails => 
   model: s.model ?? MOCK_DEFAULT_MODEL,
   effort: s.effort ?? "",
   fast: s.fast === true,
+  effectiveFast: s.parentSessionId || s.settingsUnconfirmed?.fast ? undefined : s.fast === true,
+  effectivePermissionMode:
+    s.parentSessionId || s.settingsUnconfirmed?.permissionMode
+      ? undefined
+      : sessionPermissionMode(s.permissionMode ?? "", s.agent ?? "claude_code"),
   local: s.local === true,
   keepalive: s.keepalive ?? false,
   // A copy: the mock changes its own in place.
@@ -2068,6 +2091,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (s.state === "running" || s.state === "queued") s.state = "idle"
       return
     }
+    // The CLI that runs the turn takes the session's settings; it may refuse fast mode.
+    refuseFast(s)
     const r = recorder(s)
     let turn: Turn | undefined
     const current = () => turn
@@ -2678,7 +2703,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       await host.delay()
       return detailsOf(host.own(sessionId), host.leaseOf)
     },
-    sendMessage: async ({ sessionId, clientMsgId, text, model, effort, permissionMode, fast }) => {
+    sendMessage: async ({ sessionId, clientMsgId, text, model, effort }) => {
       await host.delay()
       const s = host.own(sessionId)
       if (text.trim() === "") throw new ApiError("invalid_argument", "The message is empty.", "text")
@@ -2695,20 +2720,9 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
       if (s.parentSessionId) throw new ApiError("failed_precondition", "Only its main session sends messages to an agent.")
       if (s.queue.length >= 32) throw new ApiError("resource_exhausted", "Too many messages wait for delivery.")
-      // Only a Codex main session changes its permission mode and fast mode with a message.
-      if (permissionMode !== undefined) {
-        if (s.agent !== "codex") throw new ApiError("invalid_argument", "Only a Codex main session changes its permission mode.", "permission_mode")
-        if (permissionMode !== "" && !isCodexPermissionMode(permissionMode)) {
-          throw new ApiError("invalid_argument", "Codex's permission modes are full-access, ask and auto-review.", "permission_mode")
-        }
-      }
-      if (fast !== undefined && s.agent !== "codex") {
-        throw new ApiError("invalid_argument", "Only a Codex main session changes its fast mode.", "fast")
-      }
+      const modelBefore = s.model ?? MOCK_DEFAULT_MODEL
       if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
-      if (permissionMode !== undefined) s.permissionMode = permissionMode
-      if (fast === true) s.fast = true
-      else if (fast === false) delete s.fast
+      if (s.leavesAutoOnModelSwitch && (s.model ?? MOCK_DEFAULT_MODEL) !== modelBefore) leaveAuto(s)
       // Taken: an archived session comes back to the list with it.
       setArchived(s, false, host.now())
       const before = lastSeqOf(s)
@@ -2852,10 +2866,10 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       recorder(s).durable("transcript_gap_accepted", null)
       startNext(s)
     },
-    updateSession: async ({ sessionId, title, keepalive: on }) => {
+    updateSession: async ({ sessionId, title, keepalive: on, permissionMode, fast }) => {
       await host.delay()
       const s = host.own(sessionId)
-      if (title === undefined && on === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
+      if (title === undefined && on === undefined && permissionMode === undefined && fast === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
       const checked = title === undefined ? null : checkSessionTitle(title)
       if (checked && !checked.ok) throw new ApiError("invalid_argument", checked.problem, "title")
       if (on !== undefined && s.archivedAtUnixMs !== undefined) {
@@ -2867,10 +2881,79 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (on === true && s.agent === "codex") {
         throw new ApiError("failed_precondition", "Keepalive is for Claude Code's prompt cache only.", "keepalive")
       }
+      if (permissionMode !== undefined && (s.parentSessionId || (permissionMode && !isPermissionModeOf(s.agent ?? "claude_code", permissionMode)))) {
+        throw new ApiError("invalid_argument", "Invalid permission mode.", "permission_mode")
+      }
+      if (fast !== undefined && s.parentSessionId) throw new ApiError("invalid_argument", "Agent speed is fixed.", "fast")
+      changeSettings(s, { permissionMode, fast })
       if (checked?.ok) s.title = checked.value
       if (on !== undefined) keepalive.setSwitch(s, on)
       return detailsOf(s, host.leaseOf)
     },
+  }
+
+  /**
+   * The "CLI" refuses the fast mode the session asks for (`fastRefusal`):
+   * fast mode is turned off again, and the refusal recorded
+   * (`setting_changed`) and announced (`settings`).
+   */
+  function refuseFast(s: MockSession) {
+    if (!s.fast || !s.fastRefusal || s.parentSessionId) return
+    delete s.fast
+    const r = recorder(s)
+    r.durable("setting_changed", { setting: "fast", chosen: true, effective: false, reason: s.fastRefusal })
+    r.ephemeral("settings", {})
+  }
+
+  /** The CLI left auto mode by itself (`leavesAutoOnModelSwitch`): it runs, and the session chooses, `default` now. */
+  function leaveAuto(s: MockSession) {
+    if (sessionPermissionMode(s.permissionMode ?? "", "claude_code") !== "auto") return
+    s.permissionMode = "default"
+    const r = recorder(s)
+    r.durable("setting_changed", { setting: "permission_mode", chosen: "auto", effective: "default" })
+    r.ephemeral("settings", {})
+  }
+
+  /**
+   * A main session's permission mode and fast mode change as the control
+   * plane changes them (announced live, `settings`). Without a lease the
+   * values in effect are the choices at once, and a CLI starting with the
+   * next turn takes them (`startNext`). With one, they are unknown until
+   * the "CLI" takes the change a step later, which is announced again.
+   */
+  function changeSettings(s: MockSession, change: { permissionMode?: string; fast?: boolean }) {
+    const agent = s.agent ?? "claude_code"
+    const mode = change.permissionMode === undefined ? undefined : sessionPermissionMode(change.permissionMode, agent)
+    const modeChanged = mode !== undefined && mode !== sessionPermissionMode(s.permissionMode ?? "", agent)
+    const fastChanged = change.fast !== undefined && change.fast !== (s.fast === true)
+    if (!modeChanged && !fastChanged) return
+    if (modeChanged) s.permissionMode = mode
+    if (fastChanged) {
+      if (change.fast) s.fast = true
+      else delete s.fast
+    }
+    if (!s.leased) {
+      recorder(s).ephemeral("settings", {})
+      return
+    }
+    s.settingsUnconfirmed = {
+      ...s.settingsUnconfirmed,
+      ...(modeChanged ? { permissionMode: true } : {}),
+      ...(fastChanged ? { fast: true } : {}),
+    }
+    recorder(s).ephemeral("settings", {})
+    const fast = change.fast
+    setTimeout(() => {
+      if (!host.sessions().includes(s)) return
+      const unconfirmed = { ...s.settingsUnconfirmed }
+      // A later change of the same setting is taken with its own step.
+      if (modeChanged && s.permissionMode === mode) delete unconfirmed.permissionMode
+      if (fastChanged && (s.fast === true) === fast) delete unconfirmed.fast
+      if (unconfirmed.permissionMode || unconfirmed.fast) s.settingsUnconfirmed = unconfirmed
+      else delete s.settingsUnconfirmed
+      if (fastChanged && fast) refuseFast(s)
+      recorder(s).ephemeral("settings", {})
+    }, host.timing.stepMs)
   }
 
   const runtime: MockSessionRuntime = {

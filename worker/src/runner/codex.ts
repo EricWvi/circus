@@ -25,6 +25,7 @@ import type { FileUpdateChange } from "../codex/protocol/v2/FileUpdateChange.js"
 import type { ItemCompletedNotification } from "../codex/protocol/v2/ItemCompletedNotification.js";
 import type { ThreadItem } from "../codex/protocol/v2/ThreadItem.js";
 import type { ThreadListItem } from "../codex/protocol/v2/ThreadListItem.js";
+import type { ThreadStartResponse } from "../codex/protocol/v2/ThreadStartResponse.js";
 import type { ThreadStartParams } from "../codex/protocol/v2/ThreadStartParams.js";
 import type { ThreadTurnsListResponse } from "../codex/protocol/v2/ThreadTurnsListResponse.js";
 import type { ThreadTokenUsageUpdatedNotification } from "../codex/protocol/v2/ThreadTokenUsageUpdatedNotification.js";
@@ -71,7 +72,9 @@ interface Thread extends CodexAppServer {
   off: Array<() => void>;
   closed: PromiseWithResolvers<void>;
   recentInputs: Set<string>;
-  permissionMode: string;
+  currentSettings?: LiveSettings;
+  pendingSettings: LiveSettings[];
+  ready?: boolean;
 }
 
 interface TurnSettings {
@@ -79,6 +82,19 @@ interface TurnSettings {
   effort: ReasoningEffort | null;
   permissionMode: string;
   fast: boolean;
+}
+
+type LiveSettings = Pick<TurnSettings, "permissionMode" | "fast">;
+type NativeSettings = Pick<ThreadStartResponse, "approvalPolicy" | "approvalsReviewer" | "serviceTier">;
+
+function sameSettings(a: LiveSettings, b: LiveSettings): boolean {
+  return a.permissionMode === b.permissionMode && a.fast === b.fast;
+}
+
+function liveSettings(native: NativeSettings): LiveSettings {
+  const permissionMode = native.approvalPolicy === "never" ? "full-access"
+    : native.approvalsReviewer === "auto_review" ? "auto-review" : "ask";
+  return { permissionMode, fast: native.serviceTier === "priority" };
 }
 
 interface ContextUsage {
@@ -186,6 +202,7 @@ export class CodexSessionRunner {
   #environmentLosses = 0;
   #waitingForInputNudge = false;
   #settings: TurnSettings;
+  #settingsPending = false;
   readonly #prompt: Omit<PromptScenario, "cli">;
   #memoryContext: ReturnType<typeof codexInstructions> = {};
   readonly #library: LibraryTools;
@@ -228,6 +245,11 @@ export class CodexSessionRunner {
         this.#stopWork();
         this.#rollout.pause();
         this.#remote?.release();
+      },
+      settings: async (config) => {
+        this.#settings = { ...this.#settings, permissionMode: config.permissionMode || "full-access", fast: config.fast };
+        this.#settingsPending = true;
+        if (this.#thread?.ready) await this.#updateSettings(this.#thread);
       },
       nudge: (_reasons, inputs) => this.#onNudge(inputs),
       busy: () => this.#busy(),
@@ -450,10 +472,9 @@ export class CodexSessionRunner {
     for (const input of inputs) {
       if (input.kind !== InputKind.USER) continue;
       this.#settings = {
+        ...this.#settings,
         model: input.model ?? this.#settings.model,
         effort: input.effort === undefined ? this.#settings.effort : (input.effort || null) as ReasoningEffort | null,
-        permissionMode: input.permissionMode === undefined ? this.#settings.permissionMode : input.permissionMode || "full-access",
-        fast: input.fast ?? this.#settings.fast,
       };
     }
   }
@@ -534,7 +555,7 @@ export class CodexSessionRunner {
     this.#usageClient = app.client;
     const { model, effort, permissionMode, fast } = this.#settings;
     const thread: Thread = {
-      ...app, tunnel, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set(), permissionMode,
+      ...app, tunnel, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set(), pendingSettings: [],
     };
     this.#thread = thread;
     thread.off.push(app.client.onRetired((error) => this.#retired(thread, error)));
@@ -574,6 +595,7 @@ export class CodexSessionRunner {
         }, thread.closed.promise, signal);
         thread.loaded = true;
         if (resumed.thread.id !== this.#threadId) throw new Error("Codex resumed a different thread.");
+        thread.currentSettings = liveSettings(resumed);
         this.#follow(app, resumed.thread, prepared.bytes);
         if (environments) {
           this.#checkCwd(resumed.cwd);
@@ -584,7 +606,9 @@ export class CodexSessionRunner {
         await this.#readRecentInputs(thread, signal);
       } else {
         const startParams: ThreadStartParams = { ...params, historyMode: "paginated", environments };
-        const { thread: started, cwd } = await app.client.request("thread/start", startParams);
+        const response = await app.client.request("thread/start", startParams);
+        thread.currentSettings = liveSettings(response);
+        const { thread: started, cwd } = response;
         thread.id = started.id;
         thread.loaded = true;
         if (environments) this.#checkCwd(cwd);
@@ -596,6 +620,11 @@ export class CodexSessionRunner {
       }
       tunnel?.closed.throwIfAborted();
       signal.throwIfAborted();
+      if (!this.#core.isAgent && this.#thread === thread) {
+        this.#reportSettings({ permissionMode, fast }, thread.currentSettings);
+      }
+      thread.ready = true;
+      if (this.#settingsPending && this.#thread === thread) await this.#updateSettings(thread);
       return this.#thread === thread ? thread : undefined;
     } catch (error) {
       if (this.#thread !== thread && thread.loaded && !app.client.retired) void this.#unload(thread);
@@ -758,10 +787,48 @@ export class CodexSessionRunner {
     return closed;
   }
 
+  #reportSettings(applied: LiveSettings, effective: LiveSettings, reason = ""): void {
+    this.#core.reportSetting(applied.permissionMode, effective.permissionMode, reason);
+    this.#core.reportSetting(applied.fast, effective.fast, reason);
+    if (this.#settings.permissionMode === applied.permissionMode && applied.permissionMode !== effective.permissionMode) {
+      this.#settings = { ...this.#settings, permissionMode: effective.permissionMode };
+    }
+    if (this.#settings.fast === applied.fast && applied.fast !== effective.fast) {
+      this.#settings = { ...this.#settings, fast: effective.fast };
+    }
+  }
+
+  async #updateSettings(thread: Thread): Promise<void> {
+    const settings = this.#settings;
+    this.#settingsPending = false;
+    const current = thread.currentSettings!;
+    // A successful RPC can precede its notification. Preserve a reversal
+    // while that update is in flight, even if it returns to the last observation.
+    const pending = thread.pendingSettings.at(-1);
+    if (sameSettings(current, settings) && (!pending || sameSettings(pending, settings))) {
+      this.#reportSettings(settings, current);
+      return;
+    }
+    if (pending && sameSettings(pending, settings)) return;
+    thread.pendingSettings.push(settings);
+    try {
+      await thread.client.request("thread/settings/update", {
+        threadId: thread.id!, ...permissionSettings(settings.permissionMode), sandboxPolicy,
+        environments: this.#environments(), serviceTier: this.#serviceTier(settings.fast),
+      });
+    } catch (error) {
+      const index = thread.pendingSettings.indexOf(settings);
+      if (index >= 0) thread.pendingSettings.splice(index, 1);
+      if (thread.client.retired) throw error;
+      if (thread === this.#thread) this.#reportSettings(settings, thread.currentSettings!, clipUtf8(String(error), 512));
+    }
+  }
+
   async #startTurn(thread: Thread, delivery: Delivery): Promise<void> {
+    await this.#core.settingsReady();
     const settings = this.#settings;
     const serviceTier = this.#serviceTier(settings.fast);
-    const fast = settings.fast ? await this.#fast(thread, settings.model) : undefined;
+    const fast = this.#core.isAgent && settings.fast ? await this.#fast(thread, settings.model) : undefined;
     if (this.ending || this.#core.checkingRelease || this.#deferUnavailable(thread.tunnel?.unavailable) || this.#thread !== thread) {
       this.#notes.unshift(...delivery.notes);
       return;
@@ -798,18 +865,6 @@ export class CodexSessionRunner {
       return;
     }
     const permissions = permissionSettings(settings.permissionMode);
-    if (thread.permissionMode !== settings.permissionMode) {
-      try {
-        await thread.client.request("thread/settings/update", {
-          threadId: thread.id!, ...permissions, sandboxPolicy, environments: this.#environments(),
-        });
-        thread.permissionMode = settings.permissionMode;
-      } catch (error) {
-        this.#finish(turn, TurnOutcome.ERROR, String(error));
-        return;
-      }
-      if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
-    }
     turn.sent = true;
     this.#accept(delivery);
     const startParams: TurnStartParams = {
@@ -980,6 +1035,19 @@ export class CodexSessionRunner {
 
   #notification(thread: Thread, notice: AppServerNotification): void {
     const { method, params } = notice;
+    if (method === "thread/settings/updated") {
+      const { threadSettings } = params as { threadSettings: NativeSettings };
+      const current = liveSettings(threadSettings);
+      thread.currentSettings = current;
+      // The server can coalesce changes and omits notifications for no-ops.
+      const index = thread.pendingSettings.findIndex((wanted) => sameSettings(wanted, current));
+      if (index >= 0 && thread === this.#thread) {
+        const applied = thread.pendingSettings[index];
+        thread.pendingSettings.splice(0, index + 1);
+        this.#reportSettings(applied, current);
+      }
+      return;
+    }
     if (method === "thread/closed") {
       thread.closed.resolve();
       return;

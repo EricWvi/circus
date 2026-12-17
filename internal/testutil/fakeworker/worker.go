@@ -596,6 +596,8 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 			s.pending.releaseRequired = true
 		case pb.WorkerEvent_Nudge_REASON_BGTASK_STOP:
 			s.pending.bgtaskStop = true
+		case pb.WorkerEvent_Nudge_REASON_SETTINGS:
+			s.pending.settings = true
 		case pb.WorkerEvent_Nudge_REASON_KEEPALIVE:
 			s.pending.keepaliveChanged = true
 		}

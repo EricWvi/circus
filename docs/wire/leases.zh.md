@@ -130,9 +130,9 @@ WorkerEvent 提示是电平触发的。UpdateMachine、Keepalive 和 KeepaliveCa
 电平触发的提示可以被合并或重复，不携带权威状态，也绝不取代围栏。控制面保留每个会话的
 待处理原因，直到持有者对其采取行动（TakeInputs 清除 INPUT 和 APPROVAL；包含作业的
 GetSessionState 清除 JOB；每次 GetSessionState 清除 KEEPALIVE；ReportTurn ENDED 清除
-INTERRUPT；已投递的 Lease 应答清除 JOB、INTERRUPT、RELEASE 和 KEEPALIVE，其状态随应答
+INTERRUPT；已投递的 Lease 应答清除 JOB、INTERRUPT、RELEASE、SETTINGS 和 KEEPALIVE，其状态随应答
 携带。否则 RELEASE 保持待处理，直到租约结束）。在控制面重启之后，租约的第一次恢复会添加
-INPUT、JOB 和 KEEPALIVE，并在正在运行的轮次处于或低于所存储的中断级别时添加 INTERRUPT。
+INPUT、JOB 和 KEEPALIVE，有未确认的设置时还会加上 SETTINGS，并在正在运行的轮次处于或低于所存储的中断级别时添加 INTERRUPT。
 每个 Nudge 携带会话已存储的中断级别和至多六个原因。控制面会把更长的列表拆分到多个 Nudge
 中。它会重发：
 - 在 `Attach` 之后，对该 worker 在该挂接连接上仍然待处理的每个 Offer：由同一 worker 和
@@ -156,6 +156,7 @@ Offer 为其连接保留 30 秒；之后回退扫描（每 30 秒）会再次提
 | Nudge INTERRUPT | 仅当其 `turn_no` ≤ `Nudge.interrupt_turn_no` 时才中断当前轮次。如果 STARTED 尚未被应答，等待其 `turn_no`，然后比较。 |
 | Nudge RELEASE | 中断正在运行的轮次，关闭查询，冲刷所需内容，并用 `REASON_RELEASED` 发送 ReleaseLease。 |
 | Nudge BGTASK_STOP | 带 `SECTION_BGTASK_STOPS` 的 GetSessionState（见下文"停止后台任务"）。 |
+| Nudge SETTINGS | 读取 `SECTION_SETTINGS` 确认提示，并应用主会话的最新选择。 |
 | Nudge KEEPALIVE | 为 `keepalive_hold` 调用 GetSessionState。`SECTION_NONE` 即可。 |
 | 针对所持 epoch 的 LeaseRevoked | 上述围栏流程。 |
 | 针对所持 epoch 的 ReleaseIdle | 如果会话空闲（没有轮次在运行或启动，没有轮次结束正在被上报，没有输入正在被取走或推入而尚未被应答，没有后台任务正在运行或已结束而尚未告知模型——无论在 CLI 中还是仅在 worker 的附注中，没有 transcript 修复，没有未确认的 transcript 追加），即使设置了 `keepalive_hold` 也释放。结束 CLI 的输入并让它自行退出（在宽限期后关闭；其间不启动任何轮次，且每个工具使用都被拒绝），确认其退出，存储它退出时写入的内容（在同一宽限期内），冲刷，用 `REASON_IDLE` 发送 ReleaseLease。仅短暂忙碌的会话（轮次结束正在被上报、一次追加在途）会在那结束之后被释放，除非先开始了新的轮次或已过去 30 秒。否则保留它：不作应答。在请求之前排队、针对未完成工作的 Nudge 在消费时会丢弃它。仅有 KEEPALIVE 的 Nudge 可以与请求一同处理。 |
@@ -247,7 +248,8 @@ start it again unless the user asks."。它陈述的是用户要求了什么，�
 | TakeInputs | inputs | 原子地取走待处理输入，并按投递顺序返回该 epoch 中取走的所有未持久化输入。每个应答至多 32 个输入和 2 MiB 文本。每个输入至多 256 KiB 文本，peer 附注为 257 KiB。 |
 | ReportTurn | turn | STARTED 和 ENDED 返回同一个分配的 turn_no。规则：[输入与轮次](turns.zh.md#输入与轮次)。 |
 | PatchSessionState | ok | 幂等的 upsert/标记。cwd 以 `agent_id` 为键，文件以 (device, path) 为键，CLI 任务以 task_id 为键。空的 sha256 会遗忘某个文件。在 MCP 返回时立即把返回的调用标记为已返回，把作业在投递给 SDK 时标记为已交付；`persisted` 和 `awaiting_call_ids`：[持久化标记](turns.zh.md#持久化标记)。 |
-| GetSessionState | state | 空的区段 = 全部；否则至多五个不同的区段（cwds、files、jobs、calls、grants、bgtask stops），或单独使用 `SECTION_NONE` 只获取 `read_only`、`deleting`、`interrupt_turn_no` 和 `keepalive_hold`。这四个字段总是被返回。每次读取都会确认 Nudge KEEPALIVE。`SECTION_JOBS` 确认 Nudge JOB，`SECTION_BGTASK_STOPS`（`bgtask_stop_ids`）确认 Nudge BGTASK_STOP。仅元数据；调用输出请使用 CallQuery。 |
+| GetSessionState | state | 空的区段 = 全部；否则至多七个不同的区段（cwds、files、jobs、calls、grants、bgtask stops、settings），或单独使用 `SECTION_NONE` 只获取 `read_only`、`deleting`、`interrupt_turn_no` 和 `keepalive_hold`。这四个字段总是被返回。每次读取都会确认 Nudge KEEPALIVE。`SECTION_JOBS` 确认 Nudge JOB，`SECTION_BGTASK_STOPS`（`bgtask_stop_ids`）确认 Nudge BGTASK_STOP，`SECTION_SETTINGS` 确认 Nudge SETTINGS。仅元数据；调用输出请使用 CallQuery。 |
+| ReportSettings | ok | 每次上报一个设置的选择值和生效值。过期上报同样返回 ok。 |
 | PublishEvents | ok | 每批至多 128 个，通常每 100 ms 一次；共享 SessionEvent.Kind，带 json 和 ephemeral。`batch_seq` 按 epoch 计，重试规则同 AppendTranscript。 |
 | RequestApproval | approval | TOOL：按 (session, tool, device, match_key) 合并待处理请求；应答包含 approval_id 和 deduplicated。`match_key` 是 64 位小写十六进制数字组成的 SHA-256。对于 Claude Code，它对 Bash 命令或 Write/Edit 路径进行哈希。对于 Codex 见其[审批规则](sessions.zh.md#codex-会话设置与审批)。显示、原因和 tool_use_id 不会改变它。QUESTION：按 tool_use_id 合并；只有同步提问才会取代之前的同步提问（产生状态为 `superseded` 的 `APPROVAL_RESOLVED` 事件）。异步问题独立保留。 |
 | ConsumeGrant | grant | 原子地为 `tool_use_id` 找到并消耗一个绑定到当前 `turn_no` 的匹配授权。在同一轮内，用同一 tool_use_id 和相同的 (tool, device, match_key) 重复操作会重放 `allowed = true` 而不消耗另一个；同一 tool_use_id 搭配另一个键会得到 `allowed = false`。只有 allowed=true 才允许钩子放行。 |

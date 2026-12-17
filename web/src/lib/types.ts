@@ -599,6 +599,23 @@ export interface CodexRetryEvent extends EventBase {
   message: string
 }
 
+/**
+ * The control plane's notice that a main session's permission mode or fast
+ * mode runs other than the user chose (KIND_SETTING_CHANGED): the CLI
+ * refused a switch, or changed it on its own. The effective value became
+ * the session's choice.
+ */
+export type SettingChangedEvent = EventBase & {
+  kind: "setting_changed"
+  /** The recorded event's seq. */
+  seq: number
+  /** The CLI's own words for why; not translated. Empty when it gave none. */
+  reason: string
+} & (
+    | { setting: "permission_mode"; chosen: string; effective: string }
+    | { setting: "fast"; chosen: boolean; effective: boolean }
+  )
+
 export type SessionEvent =
   | UserMessageEvent
   | AssistantTextEvent
@@ -624,3 +641,4 @@ export type SessionEvent =
   | CodexItemEvent
   | CodexRetryEvent
   | CodexReviewEvent
+  | SettingChangedEvent

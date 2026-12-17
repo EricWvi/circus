@@ -1,7 +1,8 @@
 // Seeded conversations for the states panel's conversation showcases:
 // every note the worker and the control plane write for Claude (`?mock=notes`),
-// a session whose view is full (`?mock=viewfull`) and Claude's decided
-// approvals (`?mock=approvals`).
+// a session whose view is full (`?mock=viewfull`), Claude's decided
+// approvals (`?mock=approvals`) and the CLI's answers to settings changes
+// (`?mock=settings`).
 
 import { nanoid } from "nanoid"
 
@@ -28,6 +29,8 @@ export const NOTES_DEMO_ID = "notes-demo"
 export const VIEW_FULL_DEMO_ID = "view-full"
 /** The decided approvals demo session. */
 export const APPROVALS_DEMO_ID = "approvals-demo"
+/** The settings changes demo session. */
+export const SETTINGS_DEMO_ID = "settings-demo"
 
 const MINUTE = 60_000
 
@@ -157,6 +160,38 @@ export function addNotesDemo(state: MockState, now: number) {
     "Anything new?",
     "The importer's tests passed on your device; the Ledger has two problems to fix, and one of my Ledger changes and one memory change were discarded.",
   )
+  session.state = "idle"
+  session.lastTurnOutcome = "completed"
+  session.readSeq = session.events.at(-1)?.seq ?? 0
+}
+
+/**
+ * `settings-demo` in circus: a Claude Code main session where the CLI ran
+ * other settings than the user chose, each notice the control plane
+ * records then (KIND_SETTING_CHANGED): the permission mode Claude Code
+ * left after a model switch, a mode it refused with its error, and fast
+ * mode turned off or on against the choice, with and without the CLI's
+ * reason. Claude Code refuses fast mode here (`fastRefusal`), as for an
+ * account whose extra usage is off: turning it on records one more (at
+ * once while the session holds a lease, else when its next turn starts
+ * one); and it leaves auto mode when a message switches the model.
+ */
+export function addSettingsDemo(state: MockState, now: number) {
+  const made = added(state, now, seed(SETTINGS_DEMO_ID, "Settings demo: the CLI's answers to settings changes", 15))
+  if (!made) return
+  const { session, r } = made
+  const changed = (setting: "permission_mode" | "fast", chosen: string | boolean, effective: string | boolean, reason?: string) =>
+    r.durable("setting_changed", { setting, chosen, effective, ...(reason ? { reason } : {}) })
+  turn(r, [], "Switch to Sonnet for the docs pass", "Done: the docs read the same as the code now.")
+  changed("permission_mode", "auto", "default")
+  changed("permission_mode", "dontAsk", "acceptEdits", "Error: setPermissionMode timed out")
+  changed("fast", true, false, "extra_usage_disabled")
+  changed("fast", true, false)
+  changed("fast", false, true, "fast mode stayed on after a model fallback")
+  changed("fast", false, true)
+  session.permissionMode = "acceptEdits"
+  session.fastRefusal = "extra_usage_disabled"
+  session.leavesAutoOnModelSwitch = true
   session.state = "idle"
   session.lastTurnOutcome = "completed"
   session.readSeq = session.events.at(-1)?.seq ?? 0

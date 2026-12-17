@@ -133,10 +133,26 @@ Approvals in circus are narrower than in the native CLIs:
 - **Auto-review** routes native requests through Codex’s reviewer.
 - **Full Access** uses the approval policy `never`.
 
-### When a mode change applies
+### When permission and speed changes apply
 
-A mode change takes effect at the next `turn/start`, not in the running
-turn. circus gives Codex its instructions through `additionalContext`, a
+A main session saves both switches immediately, even when idle. Claude Code
+uses the new permission mode at the next tool check, including checks in
+the running turn. Pending approvals stay open. Codex uses the new mode
+from the next turn. Both CLIs apply fast mode from the next turn.
+Agents keep the permission mode and speed they started with.
+
+If the CLI refuses a switch or changes mode itself, the session adopts
+the actual value and records a notice. For example, switching models
+can take Claude Code out of Auto.
+
+Fast and standard speeds use separate caches. The first time you enable
+fast mode, writing the existing conversation to its cache costs the fast
+rate. Entering or leaving Claude Code Auto changes beta headers and
+safeguards. Whether that affects the provider's cache is unknown.
+
+### Codex instructions
+
+circus gives Codex its instructions through `additionalContext`, a
 set of keyed developer messages. Codex remembers which entries it has
 already received.
 

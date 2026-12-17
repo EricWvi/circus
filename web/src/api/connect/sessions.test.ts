@@ -297,6 +297,30 @@ describe("the Connect session client", () => {
     expect(kinds).toEqual(["codex_review"])
   })
 
+  it("names the settings events, and reads the values in effect, an explicit false too", async () => {
+    const client = sessions({
+      async *watchSession() {
+        yield { seq: 0n, tsUnixMs: 4n, kind: SessionEvent_Kind.SETTINGS, payloadJson: "{}", ephemeral: true }
+        yield { seq: 5n, tsUnixMs: 5n, kind: SessionEvent_Kind.SETTING_CHANGED, payloadJson: '{"setting":"fast","chosen":true,"effective":false}' }
+      },
+      getSession: () => ({
+        ...protoSession,
+        config: { agent: AgentKind.CODEX, device: "box", permissionMode: "ask", effectivePermissionMode: "", fast: true, effectiveFast: false },
+      }),
+    })
+    const kinds: string[] = []
+    for await (const e of client.watchSession({ sessionId: "s1", afterSeq: 0, signal: new AbortController().signal })) {
+      kinds.push(e.kind)
+    }
+    expect(kinds).toEqual(["settings", "setting_changed"])
+    expect(await client.getSession({ sessionId: "s1" })).toMatchObject({
+      permissionMode: "ask",
+      effectivePermissionMode: "full-access",
+      fast: true,
+      effectiveFast: false,
+    })
+  })
+
   it("maps when the worker holding the session disconnected, 0 while it is connected", async () => {
     const client = sessions({
       listSessions: () => ({
@@ -591,13 +615,13 @@ describe("the Connect session client", () => {
   it("sends a Codex main session's permission mode and fast mode only when set", async () => {
     const seen: unknown[] = []
     const client = sessions({
-      sendMessage: (req) => {
+      updateSession: (req) => {
         seen.push({ permissionMode: req.permissionMode, fast: req.fast })
-        return { inputId: "in-1", eventSeq: 7n }
+        return { ...protoSession, config: { agent: AgentKind.CODEX, device: "box", fast: req.fast, effectiveFast: req.fast } }
       },
     })
-    await client.sendMessage({ sessionId: "s1", clientMsgId: "c1", text: "hi", model: "gpt-6.2-sol", permissionMode: "auto-review", fast: false })
-    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "hi" })
+    await client.updateSession({ sessionId: "s1", permissionMode: "auto-review", fast: false })
+    await client.updateSession({ sessionId: "s1", title: "new" })
     expect(seen).toEqual([
       { permissionMode: "auto-review", fast: false },
       { permissionMode: undefined, fast: undefined },

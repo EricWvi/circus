@@ -183,6 +183,7 @@ const success = {
   consumeGrant: "grant",
   transcriptRepaired: "ok",
   getLaunchEnv: "launchEnv",
+  reportSettings: "ok",
   reportCache: "ok",
   reportKeepalive: "ok",
 } as const satisfies Record<SessionOp["case"], SessionReply["result"]["case"]>;
@@ -959,9 +960,9 @@ export class WorkerLink {
     }
     if (op.case === "getState") {
       const sections = op.value.sections;
-      if (sections.length > 5 || sections.length !== new Set(sections).size ||
+      if (sections.length > 7 || sections.length !== new Set(sections).size ||
         sections.some((section) => !Number.isInteger(section) || section < GetSessionState_Section.CWDS ||
-          section > GetSessionState_Section.NONE || (section === GetSessionState_Section.NONE && sections.length !== 1))) {
+          section > GetSessionState_Section.SETTINGS || (section === GetSessionState_Section.NONE && sections.length !== 1))) {
         throw new RangeError("invalid GetSessionState sections");
       }
     }

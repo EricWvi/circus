@@ -9,7 +9,7 @@ import { create } from "@bufbuild/protobuf";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  ReportKeepalive_Outcome, ReportTurn_Phase, WorkerEvent_KeepaliveSchema, type SubmitCall,
+  SessionReply_Inputs_Input_Kind as InputKind, WorkerEvent_Nudge_Reason as Reason, ReportKeepalive_Outcome, ReportTurn_Phase, WorkerEvent_KeepaliveSchema, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test, vi } from "vitest";
 import { platformKey } from "../../src/agents/install.js";
@@ -68,7 +68,7 @@ function userConfig(config: string, project: string): string {
   return projectMemory;
 }
 
-function fakeMessages(requests: MessageBody[]) {
+function fakeMessages(requests: MessageBody[], write?: { hold: Promise<void>; path: string }) {
   let seq = 0;
   let assignedAgent = false;
   return createServer(async (req, res) => {
@@ -86,6 +86,20 @@ function fakeMessages(requests: MessageBody[]) {
     const subagent = last.includes(agentPrompt);
     if (useAgent) assignedAgent = true;
     if (body.tools?.length && !subagent && !last.includes("toolu_parity_agent")) requests.push(body);
+    if (write && last.includes("Reject priority") && "speed" in body && body.speed === "fast") {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ type: "error", error: {
+        type: "invalid_request_error", message: "Fast mode is not available for this model",
+      } }));
+      return;
+    }
+    const firstWrite = write && requests.length === 1;
+    if (firstWrite) await write.hold;
+    if (write && !("stream" in body && body.stream)) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ id: "msg_check", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 } }));
+      return;
+    }
     const usage = { input_tokens: 2, output_tokens: 1, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 31 };
     res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req-parity-" + ++seq });
     const event = (type: string, fields = {}) => res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
@@ -93,7 +107,12 @@ function fakeMessages(requests: MessageBody[]) {
       id: "msg-parity-" + seq, type: "message", role: "assistant", model: body.model,
       content: [], stop_reason: null, stop_sequence: null, usage,
     } });
-    if (useAgent) {
+    if (firstWrite) {
+      event("content_block_start", { index: 0, content_block: { type: "tool_use", id: "toolu_live", name: "Write", input: {} } });
+      event("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
+        file_path: write.path, content: "applied",
+      }) } });
+    } else if (useAgent) {
       event("content_block_start", { index: 0, content_block: { type: "tool_use", id: "toolu_parity_agent", name: "Agent", input: {} } });
       event("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
         description: "Run parity agent", subagent_type: "general-purpose", prompt: agentPrompt,
@@ -103,7 +122,7 @@ function fakeMessages(requests: MessageBody[]) {
       event("content_block_delta", { index: 0, delta: { type: "text_delta", text: subagent ? agentReply : "Ready." } });
     }
     event("content_block_stop", { index: 0 });
-    event("message_delta", { delta: { stop_reason: useAgent ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
+    event("message_delta", { delta: { stop_reason: useAgent || firstWrite ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
     event("message_stop");
     res.end();
   });
@@ -370,6 +389,110 @@ test.for([
     server.closeAllConnections();
     server.close();
     vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("live Claude settings follow initialization, running checks, idle switches and model fallback", { timeout: 10_000 }, async () => {
+  const root = mkdtempSync(resolve(import.meta.dirname, "../../../.tmp/live-settings-"));
+  const executable = resolve(import.meta.dirname, `../../../node_modules/@anthropic-ai/claude-agent-sdk-${platformKey()}/claude`);
+  const requests: MessageBody[] = [];
+  const hold = Promise.withResolvers<void>();
+  const marker = join(root, "marker");
+  const server = fakeMessages(requests, { hold: hold.promise, path: marker });
+  let h: Harness | undefined;
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No fixture port");
+    const url = "http://127.0.0.1:" + address.port;
+    h = new Harness([], {
+      lease: (lease, link) => {
+        Object.assign(lease.config!, { permissionMode: "default", model: "opus" });
+        link.launchEnv = () => reply({ case: "launchEnv", value: {
+          env: [{ name: "ANTHROPIC_BASE_URL", value: url }, { name: "ANTHROPIC_API_KEY", value: "local-fixture-only" }],
+        } });
+      },
+      deps: {
+        query, agentExecutable: () => executable, processes: new CliProcesses(root, undefined, captureLogger()),
+        env: {
+          HOME: root, CIRCUS_HOME: root, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: join(root, "config"),
+          HTTP_PROXY: url, HTTPS_PROXY: url, ALL_PROXY: url, NO_PROXY: "127.0.0.1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        },
+      },
+    });
+    const { link } = h;
+    const reports = () => link.ops("reportSettings");
+    const seen = (applied: string | boolean, effective: string | boolean) =>
+      reports().find(({ setting: { value } }) => value?.applied === applied && value.effective === effective);
+    const update = (permissionMode: string, fast: boolean) => {
+      Object.assign(link.lease.config!, { permissionMode, fast });
+      h!.runner.nudge([Reason.SETTINGS], 0n);
+    };
+    const ended = () => link.reports.filter((r) => r.phase === ReportTurn_Phase.ENDED).length;
+    link.addInput({ inputId: randomUUID(), text: "Hello" });
+    await h.start();
+    await waitFor(() => requests.length === 1, "first Messages request");
+    expect(seen("default", "default")).toBeDefined();
+    update("bypassPermissions", true);
+    await waitFor(() => !!seen("bypassPermissions", "bypassPermissions"), "running change");
+    hold.resolve();
+    await waitFor(() => ended() === 1, "first turn");
+    expect(existsSync(marker)).toBe(true);
+    expect(link.approvals).toHaveLength(0);
+    expect(reports().some((r) => r.setting.value?.applied === true)).toBe(false);
+    update("auto", true);
+    await waitFor(() => !!seen("auto", "auto"), "idle change");
+    link.addInput({ inputId: randomUUID(), text: "Next" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => ended() === 2, "fast turn");
+    expect(seen(true, true)).toBeDefined();
+    expect(link.reports.every((report) => report.fast === undefined)).toBe(true);
+    expect(requests.at(-1)).toMatchObject({ speed: "fast" });
+    link.addInput({ inputId: randomUUID(), kind: InputKind.USER, text: "Switch", model: "claude-haiku-4-5" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => ended() === 3, "model change");
+    expect(seen("auto", "default")).toBeDefined();
+    const before = reports().length;
+    update("auto", false);
+    await waitFor(() => reports().length > before, "refusal");
+    expect(reports().at(-1)).toMatchObject({
+      setting: { value: { applied: "auto", effective: "default" } }, reason: expect.stringMatching(/auto/i),
+    });
+
+    expect(seen(true, false)).toBeDefined();
+    link.addInput({ inputId: randomUUID(), kind: InputKind.USER, text: "Back", model: "opus" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => ended() === 4, "return to a fast-capable model");
+    expect(requests.at(-1)).not.toHaveProperty("speed");
+    expect(seen(false, true)).toBeUndefined();
+
+    const start = requests.length;
+    const initial = reports().length;
+    update("default", true);
+    link.addInput({ inputId: randomUUID(), text: "Reject priority" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => ended() === 5, "provider fallback");
+    expect(requests[start]).toMatchObject({ speed: "fast" });
+    expect(requests.at(-1)).not.toHaveProperty("speed");
+    expect(reports().slice(initial).filter(r => r.setting.case === "fast").map(r => r.setting.value)).toMatchObject([
+      { applied: true, effective: true }, { applied: true, effective: false },
+    ]);
+    const after = requests.length;
+    link.addInput({ inputId: randomUUID(), text: "After fallback" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => ended() === 6, "turn after fallback");
+    expect(requests.length).toBeGreaterThan(after);
+    for (const request of requests.slice(after)) expect(request).not.toHaveProperty("speed");
+    expect(seen(false, true)).toBeUndefined();
+  } finally {
+    hold.resolve();
+    h?.runner?.shutdown();
+    await h?.done;
+    if (h) rmSync(h.cwd, { recursive: true, force: true });
+    server.closeAllConnections();
+    server.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

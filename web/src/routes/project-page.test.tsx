@@ -708,9 +708,11 @@ describe("the model of a new session", () => {
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
-    // A Claude model: Claude Code's modes, no fast switch.
+    // A Claude model: Claude Code's modes, and the fast switch, with Claude Code's description.
     expect(document.querySelector("[data-permission-mode]")?.getAttribute("data-permission-agent")).toBe("claude_code")
-    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Fast mode" }).getAttribute("title")).toBe(
+      "Fast mode is off\nClaude Code answers faster, at a higher price.",
+    )
     await pick('[data-effort="max"]')
     await pick('[data-model="gpt-6.2-sol"]')
     // The model's catalog efforts; Max isn't one of Sol's, so the effort is the default again.
@@ -744,9 +746,11 @@ describe("the model of a new session", () => {
     expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ agent: "codex", fast: true, permissionMode: "full-access" })
   })
 
-  it("sends no fast mode for a Claude model, even after Codex's was turned on", async () => {
+  it("keeps fast mode across kinds, and starts a Claude Code session with it", async () => {
     const creates: CreateReq[] = []
-    await renderProject("circus", onMbp(), recording(creates))
+    const state = onMbp()
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    await renderProject("circus", state, recording(creates))
     await pick('[data-model="gpt-6.2-sol"]')
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
@@ -755,10 +759,10 @@ describe("the model of a new session", () => {
     await pick('[data-model="claude-opus-5-5"]')
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
-    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Fast mode" }).getAttribute("aria-pressed")).toBe("true")
     await start()
-    expect(creates[0]).toMatchObject({ model: "claude-opus-5-5", permissionMode: "auto" })
-    expect(creates[0]).not.toHaveProperty("fast")
+    expect(creates[0]).toMatchObject({ model: "claude-opus-5-5", permissionMode: "auto", fast: true })
+    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ fast: true })
   })
 
   it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {

@@ -281,6 +281,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=notes` | `Notes demo: every note Claude gets` in circus, with every note the view shows as a row ([Sessions](#sessions)) |
 | `?mock=viewfull` | `View full demo: the session's history filled` in circus, whose durable view is full ([Sessions](#sessions)) |
 | `?mock=approvals` | `Approvals demo: decided approval cards` in circus, with an approved, a denied and a pushed-out Bash approval ([Sessions](#sessions)) |
+| `?mock=settings` | `Settings demo: the CLI's answers to settings changes` in circus, with every notice of a setting the CLI ran other than chosen, and a "CLI" that refuses fast mode ([Sessions](#sessions)) |
 | `?mock=streamdrop`, `?mock=streamdown` | Session streams drop as the states panel's stream switch does ("Drops once", "Stays down") when the switch is off ([Global switches](#global-switches)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mock=workspaces` | Two projects of default folders with a session in each folder, every folder state at once ([Default folders demo](#default-folders-demo)) |
@@ -583,14 +584,20 @@ the session's CLI switches in place, its replies and context reports
 naming the new model from the next reply on. While the session holds a
 lease, a model its provider doesn't offer is refused with
 `failed_precondition`, as on the server. A new session
-keeps the permission mode it was created with (`auto` when none); the mock
-accepts any mode, as the control plane does. It is an orchestrator when the
+starts in the permission mode it was created with (`auto` when none), with
+fast mode when asked for; the mock accepts any of Claude Code's modes, as
+the control plane does. It is an orchestrator when the
 request says so (the project page's checkbox, checked by default) and not
 otherwise, as on the server; a retry with the same key must ask the same,
-like the rest of the request. The mock's agents don't depend on it. The session's composer shows
-it, without a way to change it, as the start mode: Claude can leave it
-during the session (after a plan is approved, say), and no event tells the
-view. Stopping the turn and continuing a broken session work as on the
+like the rest of the request. The mock's agents don't depend on it. A main
+session's composer changes its permission mode and fast mode at once
+(`UpdateSession`, for a Claude Code or a Codex main session alike; refused
+for an agent) and announces the change live (`settings`), as the control
+plane does. Without a lease the value in effect is the choice at once, and
+the CLI the next turn starts takes it; with one the value in effect stays
+unknown (`effective_permission_mode`, `effective_fast` unset) until the
+"CLI" takes it a turn step later, which the mock announces again. Only in
+one tab: another tab learns of it when it reads the session again. Stopping the turn and continuing a broken session work as on the
 server, and so does deleting a session, in any state: it is gone at once
 (a running turn and its background tasks stop with it, an open stream
 ends as not found), and deleting it again fails with `not_found`.
@@ -657,6 +664,20 @@ with three Bash approvals Claude asked for, each still its approval card
 where the call was, saying how it ended: one approved (its retry runs as a
 call of its own in the next turn), one denied, and one newer requests
 pushed out before anyone decided it.
+`?mock=settings` adds `Settings demo: the CLI's answers to settings
+changes` to circus, a Claude Code main session with the notices the
+control plane records when the CLI runs other settings than chosen
+(`setting_changed`): the permission mode left after a model switch, a mode
+refused with the CLI's error, and fast mode off or on against the choice,
+with and without the CLI's reason. Its "CLI" refuses fast mode
+(`extra_usage_disabled`, as for an account whose extra usage is off):
+turning it on records one more notice, when the next turn starts a CLI
+(the session holds no lease until then) or at once while it holds one,
+which the tab that turned it on also shows on the session's action error
+line, and the session's fast mode is off again. A message that switches its
+model takes Claude Code out of auto mode (to `default`), recorded as the
+CLI's own change, which no tab shows on its error line once the turn after
+its own change has ended.
 
 These words in a message play the cards of Claude Code's own tools
 (`src/api/mock/session-words.ts`):
@@ -988,11 +1009,12 @@ A new session's model picker lists Claude Code's models, then Codex's
 decides the session's kind, which the mock derives from the model as the
 server does (a model nobody offers runs Claude Code, and waits). A Codex
 model shows Codex's three permission modes (Full access, the default;
-Ask for approval; Approve for me) and the fast switch; the mock refuses
-another kind's mode, fast mode for Claude Code and an effort of the other
-kind. A Codex main session's composer lists only Codex models with each
-model's catalog efforts, and changes its mode and fast mode with the next
-message (refused for a Claude Code session or an agent); its context card
+Ask for approval; Approve for me) and the fast switch, as a Claude
+model shows Claude Code's; the mock refuses another kind's mode and an
+effort of the other kind. A Codex main session's composer lists only
+Codex models with each model's catalog efforts, and changes its mode and
+fast mode at once, as a Claude Code main session's does (see
+[Sessions](#sessions)); its context card
 has no compaction point and no keepalive, and turning keepalive on is
 refused. Its turns are recorded as a Codex worker records them
 (`src/api/mock/codex-main.ts`): no SDK messages, Codex's items, its

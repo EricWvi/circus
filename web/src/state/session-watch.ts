@@ -88,13 +88,15 @@ export const boundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEvent
   "error",
   "workspace",
   "ledger",
+  "setting_changed",
 ])
 
 /**
  * Kinds whose live (ephemeral) events also count as boundaries: a ledger
- * snapshot's collection is announced live only.
+ * snapshot's collection is announced live only, and so is a change of the
+ * permission mode or fast mode, chosen or effective (`settings`).
  */
-export const liveBoundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>(["ledger"])
+export const liveBoundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>(["ledger", "settings"])
 
 /** A stream that served at least this long ended normally rather than failing to stay open. */
 export const HEALTHY_STREAM_MS = 10_000

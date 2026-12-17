@@ -1423,7 +1423,9 @@ test("switching from full access to ask changes only the approval entry at the s
   const first = await h.waitForMethod("turn/start");
   expect(first.additionalContext.circus_003).toBeUndefined();
   expect(JSON.stringify(first.additionalContext)).not.toContain("request_user_input");
-  h.link.addInput({ inputId: "ask", kind: InputKind.USER, text: "ask", permissionMode: "ask" });
+  lease.config!.permissionMode = "ask";
+  runner.nudge([Reason.SETTINGS], 0n);
+  h.link.addInput({ inputId: "ask", kind: InputKind.USER, text: "ask" });
   runner.nudge([Reason.INPUT], 0n);
   expect((await h.waitForMethod("turn/steer")).additionalContext).toEqual(first.additionalContext);
   h.link.addInput({ inputId: "answer", kind: InputKind.ANSWER, text: asyncReply });
@@ -1440,7 +1442,7 @@ test("switching from full access to ask changes only the approval entry at the s
   expect(next.additionalContext.circus_003.value).toMatch(/^In Ask for approval or Auto-review mode/);
 });
 
-test("steer saves settings for the next turn and a later input can clear effort and fast", async (t) => {
+test("live settings leave steers alone and a later update can clear fast", async (t) => {
   const h = new Harness(t);
   const lease = h.link.lease;
   lease.identity!.parentSessionName = "";
@@ -1459,14 +1461,16 @@ test("steer saves settings for the next turn and a later input can clear effort 
   expect(prompt).toContain("Each memory is one file holding one fact");
   expect(prompt).toContain("Read and edit the snapshot");
   h.link.addInput({ inputId: "steer", kind: InputKind.USER, text: "steer", model: "next-model",
-    effort: "low", permissionMode: "auto-review", fast: true });
+    effort: "low" });
+  Object.assign(lease.config!, { permissionMode: "auto-review", fast: true });
+  runner.nudge([Reason.SETTINGS], 0n);
   runner.nudge([Reason.INPUT], 0n);
   expect(await h.waitForMethod("turn/steer")).toEqual({
     additionalContext: first.additionalContext,
     threadId: h.threadId, expectedTurnId: expect.any(String), clientUserMessageId: "steer",
     input: [{ type: "text", text: "steer", text_elements: [] }],
   });
-  expect(h.messages("thread/settings/update")).toHaveLength(0);
+  expect(await h.waitForMethod("thread/settings/update")).toMatchObject({ serviceTier: "priority" });
   await h.finish();
   await waitFor(() => h.ended.length === 1, "first turn ended");
   h.input("next");
@@ -1476,12 +1480,18 @@ test("steer saves settings for the next turn and a later input can clear effort 
   const updates = () => h.messages().filter(({ method }) => method === "thread/settings/update" || method === "turn/start").map(({ method }) => method);
   expect(updates()).toEqual(["turn/start", "thread/settings/update", "turn/start"]);
   expect(h.messages("thread/settings/update")[0].params).toEqual({
-    threadId: h.threadId, approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy: { type: "dangerFullAccess" },
+    threadId: h.threadId, serviceTier: "priority", approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy: { type: "dangerFullAccess" },
   });
   await h.finish();
   await waitFor(() => h.ended.length === 2, "second turn ended");
-  expect(h.ended[1].fast).toMatchObject({ state: FastState_State.OFF, reason: "model_unsupported" });
-  h.link.addInput({ inputId: "clear", kind: InputKind.USER, text: "clear", effort: "", permissionMode: "", fast: false });
+  expect(h.ended[1].fast).toBeUndefined();
+  expect(h.link.ops("reportSettings").map((r) => r.setting.value)).toMatchObject([
+    { applied: "ask", effective: "ask" }, { applied: false, effective: false },
+    { applied: "auto-review", effective: "auto-review" }, { applied: true, effective: true },
+  ]);
+  Object.assign(lease.config!, { permissionMode: "", fast: false });
+  runner.nudge([Reason.SETTINGS], 0n);
+  h.link.addInput({ inputId: "clear", kind: InputKind.USER, text: "clear", effort: "" });
   runner.nudge([Reason.INPUT], 0n);
   const cleared = await h.waitForMethod("turn/start", 3);
   expect(cleared).toMatchObject({
@@ -1940,4 +1950,99 @@ test.for([
       ...(agent ? ["issue_updates"] : ["issue_create", "issue_update", "issue_close", "issue_reopen", "issue_brief"])] : []),
   ];
   expect(tools.map(({ name }) => name).sort()).toEqual(expected.sort());
+});
+
+test.for(["", "resumed"])("Codex confirms initial and coalesced settings without a redundant update (thread %j)", async (id, t) => {
+  const h = new Harness(t, undefined, id);
+  const lease = h.link.lease;
+  lease.identity!.parentSessionName = "";
+  Object.assign(lease.config!, { permissionMode: "ask", fast: true });
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const reports = () => h.link.ops("reportSettings").map((r) => r.setting.value);
+  const confirmed = [{ applied: "ask", effective: "ask" }, { applied: true, effective: true }];
+  await waitFor(() => reports().length === 2, "initial thread settings");
+  expect(reports()).toMatchObject(confirmed);
+  // A resend, then two changes that coalesce back to the current values.
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => reports().length === 4, "resend confirmation");
+  expect(reports().slice(2)).toMatchObject(confirmed);
+  Object.assign(lease.config!, { permissionMode: "auto-review", fast: false });
+  runner.nudge([Reason.SETTINGS], 0n);
+  Object.assign(lease.config!, { permissionMode: "ask", fast: true });
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => reports().length === 6, "coalesced confirmation");
+  expect(reports().slice(4)).toMatchObject(confirmed);
+  expect(h.messages("thread/settings/update")).toHaveLength(0);
+  Object.assign(lease.config!, { permissionMode: "full-access", fast: false });
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => reports().length === 8, "following change");
+  expect(reports().slice(6)).toMatchObject([
+    { applied: "full-access", effective: "full-access" }, { applied: false, effective: false },
+  ]);
+  expect(h.messages("thread/settings/update")).toHaveLength(1);
+});
+
+test("Codex reports the returned tier and uses it on the first turn", async (t) => {
+  const h = new Harness(t, "standard-only");
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.lease.config!.fast = true;
+  h.input("first");
+  await h.start();
+  expect(await h.waitForMethod("turn/start")).toMatchObject({ serviceTier: null });
+  expect(h.link.ops("reportSettings").map((r) => r.setting.value)).toMatchObject([
+    { applied: "full-access", effective: "full-access" }, { applied: true, effective: false },
+  ]);
+});
+
+test("Codex matches an update that supersedes an unannounced change by content", async (t) => {
+  const h = new Harness(t, "coalesce-settings");
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const change = (permissionMode: string, fast: boolean) => {
+    Object.assign(h.link.lease.config!, { permissionMode, fast });
+    runner.nudge([Reason.SETTINGS], 0n);
+  };
+  change("auto-review", true);
+  await h.waitForMethod("thread/settings/update");
+  change("ask", false);
+  const reports = () => h.link.ops("reportSettings").map((r) => r.setting.value);
+  await waitFor(() => reports().length === 4, "superseding notification");
+  expect(reports().slice(2)).toMatchObject([
+    { applied: "ask", effective: "ask" }, { applied: false, effective: false },
+  ]);
+  change("full-access", true);
+  await waitFor(() => reports().length === 6, "next notification");
+  expect(reports().slice(4)).toMatchObject([
+    { applied: "full-access", effective: "full-access" }, { applied: true, effective: true },
+  ]);
+});
+
+test("a refused Codex settings change preserves the thread, old settings and later switches", async (t) => {
+  const h = new Harness(t, "refuse-settings");
+  h.link.lease.identity!.parentSessionName = "";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  Object.assign(h.link.lease.config!, { permissionMode: "auto-review", fast: true });
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => h.link.ops("reportSettings").length === 4, "refusal");
+  expect(h.link.ops("reportSettings").slice(2)).toMatchObject([
+    { setting: { value: { applied: "auto-review", effective: "full-access" } }, reason: expect.stringContaining("-32600") },
+    { setting: { value: { applied: true, effective: false } }, reason: expect.stringContaining("-32600") },
+  ]);
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first completed");
+  h.input("next");
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ approvalPolicy: "never", serviceTier: null });
+  expect(h.messages("thread/start")).toHaveLength(1);
+  Object.assign(h.link.lease.config!, { permissionMode: "ask", fast: true });
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => h.link.ops("reportSettings").length === 6, "accepted retry");
+  expect(h.link.ops("reportSettings").slice(4).map((r) => r.setting.value)).toMatchObject([
+    { applied: "ask", effective: "ask" }, { applied: true, effective: true },
+  ]);
 });

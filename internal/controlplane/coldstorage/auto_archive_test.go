@@ -115,7 +115,7 @@ func TestAutoArchiveEligibility(t *testing.T) {
 	after, err := st.GetSession(ctx, "eligible", at)
 	requireOK(t, err)
 	before.ArchivedAt = at
-	if after != before {
+	if !reflect.DeepEqual(after, before) {
 		t.Fatalf("auto-archive changed fields beyond archived_at: got %+v, want %+v", after, before)
 	}
 }

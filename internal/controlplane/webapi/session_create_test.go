@@ -42,15 +42,17 @@ func TestCreateSessionClientRequestID(t *testing.T) {
 	}
 }
 
-func TestCreateSessionRejectsFast(t *testing.T) {
+func TestCreateSessionAcceptsFast(t *testing.T) {
 	h, super := newHarness(t)
 	h.addSessionCatalog(t)
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
-	_, err := super.createSession(t, &circusv1.CreateSessionRequest{
+	s, err := super.createSession(t, &circusv1.CreateSessionRequest{
 		ProjectId: p.ProjectId, ClientRequestId: "fast", Config: &circusv1.SessionConfig{Fast: true},
 	})
-	wantField(t, err, connect.CodeInvalidArgument, "config.fast")
+	if err != nil || !s.GetConfig().GetFast() || !s.GetConfig().GetEffectiveFast() {
+		t.Fatalf("fast session = %v, %v", s, err)
+	}
 }
 
 func TestCreateSessionRepeat(t *testing.T) {

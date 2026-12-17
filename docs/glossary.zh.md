@@ -78,7 +78,7 @@
 
 **配对。** 完成监听模式凭据：用户在 Web UI 中输入机器的 URL 和打印的配对 token，控制面拨号机器。代码：`internal/controlplane/machinedial`、`internal/machinelistener`。
 
-**权限模式。** Claude Code 的工具使用策略，在创建时每会话选择：`auto`（默认；分类器让安全调用运行）、`default`、`acceptEdits`、`dontAsk` 或 `bypassPermissions`。它拒绝的调用会变成批准。参见 [security.zh.md](security.zh.md#工具执行)。
+**权限模式。** 会话的工具审批策略。Claude Code 支持 `auto`（默认）、`default`、`acceptEdits`、`dontAsk` 和 `bypassPermissions`。Codex 支持 `full-access`（默认）、`ask` 和 `auto-review`。主会话切换模式后，Claude Code 从下一次权限检查起生效，Codex 从下一轮起生效。待审批的请求保持不变。Agent 会话始终使用创建时的模式。参见 [security.zh.md](security.zh.md#工具执行)。
 
 **Principal。** 一个经过认证的机器身份，即设备或 worker（`store.PrincipalKind`），由链路认证器返回。`circus doctor` 打印其 ID。代码：`internal/auth`。
 

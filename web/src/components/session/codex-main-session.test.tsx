@@ -14,7 +14,7 @@ import { resetToolCards } from "@/state/tool-cards"
 import { advance, renderWithBackend } from "@/test/render"
 
 // A Codex main session's page: its composer (Codex's modes and fast mode,
-// sent with the next message), its info card (no keepalive), and its view
+// sent at once, applying from the next turn), its info card (no keepalive), and its view
 // (approvals, questions, auto-reviews and circus's tool cards), against the
 // mock's `codexmain` demo.
 
@@ -92,18 +92,19 @@ afterEach(async () => {
 })
 
 describe("a Codex session's composer", () => {
-  it("shows Codex's mode and fast mode, and sends a change with the next message", async () => {
+  it("shows Codex's mode and fast mode, and sends changes immediately", async () => {
     const sends: SendReq[] = []
-    await renderSession(CODEX_ASK_ID, recording(sends))
+    const { state } = await renderSession(CODEX_ASK_ID, recording(sends))
     expect(composer().placeholder).toBe("Message Codex (Shift+Enter for a new line)")
     const mode = screen.getByRole("combobox", { name: "Permission mode of the session" })
     expect(mode.textContent).toBe("Ask for approval")
     expect(mode.getAttribute("title")).toContain("applies from the next turn")
     const fast = screen.getByRole("button", { name: "Fast mode" })
     expect(fast.getAttribute("aria-pressed")).toBe("true")
-    expect(fast.getAttribute("title")).toContain("applies from the next turn")
-    // No Claude Code start mode here.
-    expect(document.querySelector("[data-session-permission-mode]")).toBeNull()
+    expect(fast.getAttribute("title")).toBe(
+      // No cache note: separate caches are documented for Claude Code's fast mode only.
+      "Fast mode is on\nCodex asks for the priority service tier, for faster replies.\nA change applies from the next turn.",
+    )
 
     await send("Look around")
     // Unchanged, they aren't sent: another tab's change stays.
@@ -115,13 +116,16 @@ describe("a Codex session's composer", () => {
     fireEvent.click(mode)
     await advance(0)
     expect(screen.getAllByRole("option").map((o) => o.getAttribute("data-permission-mode"))).toEqual(["full-access", "ask", "auto-review"])
-    expect(screen.getByText("A change is sent with your next message and applies from the next turn.")).toBeTruthy()
+    expect(screen.getByText("A change applies from the next turn.")).toBeTruthy()
     fireEvent.click(screen.getByRole("option", { name: /Approve for me/ }))
-    await advance(0)
+    await advance(100)
+    expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)).toMatchObject({ permissionMode: "auto-review" })
+    expect(fast.getAttribute("aria-pressed")).toBe("false")
     expect(mode.textContent).toBe("Approve for me")
     await advance(5_000)
     await send("Clean up: danger")
-    expect(sends.at(-1)).toMatchObject({ permissionMode: "auto-review", fast: false })
+    expect(sends.at(-1)).not.toHaveProperty("permissionMode")
+    expect(sends.at(-1)).not.toHaveProperty("fast")
   })
 
   it("offers only Codex's models, with the model's own efforts", async () => {
@@ -145,16 +149,6 @@ describe("a Codex session's composer", () => {
       "medium",
     ])
     expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 mini")
-  })
-
-  it("keeps a Claude Code session's start mode shown only, and sends no mode or fast mode", async () => {
-    const sends: SendReq[] = []
-    await renderSession("web-vite", recording(sends), seedState())
-    expect(document.querySelector("[data-session-permission-mode]")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
-    await send("Check the lockfile")
-    expect(sends.at(-1)).not.toHaveProperty("permissionMode")
-    expect(sends.at(-1)).not.toHaveProperty("fast")
   })
 
   it("shows the context without a compaction point, and nothing of the keepalive", async () => {

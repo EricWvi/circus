@@ -1,7 +1,7 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { WriteRequestSchema } from "@circus/proto/circus/v1/device_pb";
 import {
-  CallUpdate_Rejected_Code as Code, CallUpdateSchema, GetSessionStateSchema, GetSessionState_Section as Section, SubmitCallSchema,
+  CallUpdate_Rejected_Code as Code, CallUpdateSchema, ReportSettingsSchema, GetSessionStateSchema, GetSessionState_Section as Section, SubmitCallSchema,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { attach, hello, serve } from "./peer.js";
@@ -64,6 +64,28 @@ test.each(terminal)("follows a Submit stream through accepted and dispatched to 
   peer.send({ case: "callUpdate", value: { callId: "call-1", update: { case: "dispatched", value: {} } } }, submit.requestId);
   peer.send({ case: "callUpdate", value: { callId: "call-1", update } }, submit.requestId);
   expect(await call).toMatchObject({ callId: "call-1", update });
+});
+
+test.for([
+  [Section.SETTINGS],
+  [Section.CWDS, Section.FILES, Section.JOBS, Section.CALLS, Section.GRANTS, Section.BGTASK_STOPS, Section.SETTINGS],
+])("a lease holder can fetch sections %j and confirm an explicit false", async (sections) => {
+  const { link, peer } = await linkAndPeer();
+  link.setHeld("session-1", 4n);
+  const read = link.session("session-1", 4n, { case: "getState", value: create(GetSessionStateSchema, { sections }) });
+  const request = await peer.receive();
+  expect(request.payload).toMatchObject({ case: "session", value: { op: { case: "getState", value: { sections } } } });
+  peer.send({ case: "sessionReply", value: { result: { case: "state", value: { state: { settings: { fast: false } } } } } }, request.requestId);
+  expect(await read).toMatchObject({ result: { case: "state", value: { state: { settings: { fast: false } } } } });
+  const report = link.session("session-1", 4n, { case: "reportSettings", value: create(ReportSettingsSchema, {
+    setting: { case: "fast", value: { applied: false, effective: false } },
+  }) });
+  const frame = await peer.receive();
+  expect(frame.payload).toMatchObject({ case: "session", value: { op: { case: "reportSettings", value: {
+    setting: { case: "fast", value: { applied: false, effective: false } },
+  } } } });
+  peer.send({ case: "sessionReply", value: { result: { case: "ok", value: {} } } }, frame.requestId);
+  await report;
 });
 
 const stateOp = { case: "getState", value: create(GetSessionStateSchema) } as const;

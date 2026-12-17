@@ -237,7 +237,7 @@ describe("a broken session", () => {
   it("offers to continue or delete it, deleting through the same dialog", async () => {
     const { router, state } = await renderSession("/p/palace/s/libvips", { state: withoutLedger("libvips") })
     expect(screen.getByText("The worker may still repair it. You can also continue without the missing part, or delete the session.")).toBeTruthy()
-    expect(screen.queryByText(/stop/i)).toBeNull()
+    expect(screen.queryByRole("button", { name: /stop/i })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Delete session" }))
     await advance(10)
     const dialog = screen.getByRole("dialog")

@@ -7,17 +7,11 @@ import type { AgentKind, Effort, ModelProvider, OfferedModel, Worker } from "@/a
 import { AGENT_KINDS, agentOf, DEFAULT_AGENT, localWorker, runsAgent } from "@/lib/agents"
 
 /**
- * A model and effort, as a session's composer selects them; a Codex main
- * session's composer also its permission mode and fast mode. Each is sent
- * with a message and applies from the session's next turn.
+ * A message carries the selected model and effort.
  */
 export interface ModelChoice {
   model: string
   effort: Effort
-  /** Codex main sessions only. */
-  permissionMode?: string
-  /** Codex main sessions only. */
-  fast?: boolean
 }
 
 /** The efforts a (Claude Code) session can choose, the CLI's default first. */

@@ -10,7 +10,9 @@ CreateSession 要求调用者的一个项目以及用户存储的模型报告中
 
 `CreateSession.orchestrator` 为主会话启用 agent 管理工具和提示。该值在创建时固定，并通过 `Session.orchestrator` 返回。所有主会话都可使用 `team`、`session_send` 和 `session_read`。Agent 会话始终返回 `orchestrator=false`。
 
-未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 与会话设备同机时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。主会话 fast 模式适用于 Codex。
+未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 与会话设备同机时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。两种主会话都可以在创建时开启 fast。
+
+修改 `permission_mode` 或 `fast` 时立即调用 `UpdateSession`。Agent 会话对任一字段返回 INVALID_ARGUMENT。SendMessage 仅携带模型和 effort 选择。SessionConfig 返回用户选择和可选的 `effective_permission_mode`、`effective_fast`。生效值缺失时显示选择值。收到临时事件 `KIND_SETTINGS`（`{}`）时刷新。CLI 改写选择时，持久事件 `KIND_SETTING_CHANGED` 记录 `setting`、`chosen`、`effective` 和可选的 `reason`。
 
 本机模式和任何显式 pin 在创建时固定。带 config 的响应报告 `config.local`。`Session.pinned_worker_id` 对已 pin 的 Claude Code 会话包含显式 worker ID，对任一 kind 的未 pin 会话为空。
 

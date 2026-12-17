@@ -112,7 +112,7 @@ func TestSessionLogs(t *testing.T) {
 	logs := newCapture(slog.LevelDebug)
 	h, super := newHarness(t, func(c *webapi.Config) { c.Logger = slog.New(logs) })
 	ctx := t.Context()
-	const model, mode = "https://user:MARK-MODEL-SECRET@example.invalid", "MARK-PERMISSION-MODE"
+	const model, mode = "https://user:MARK-MODEL-SECRET@example.invalid", "bypassPermissions"
 	p, sess := sessionSetup(t, h, super, model)
 	id := sess.SessionId
 	logs.want(t, 1, "session created", "session_id", id, "user_id", h.owner.ID, "project_id", p.ProjectId, "device_id", "d1",

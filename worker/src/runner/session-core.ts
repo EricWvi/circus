@@ -1,8 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import {
-  GetSessionStateSchema, GetSessionState_Section, ReleaseLeaseSchema, ReleaseLease_Reason,
+  ReportSettingsSchema, GetSessionStateSchema, GetSessionState_Section, ReleaseLeaseSchema, ReleaseLease_Reason,
   SessionReply_Rejected_Code as RejectCode, WorkerEvent_Nudge_Reason as Reason, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
+import type { SessionConfig } from "@circus/proto/circus/v1/session_pb";
 import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryTools, type AuthorizeUpload } from "../library/index.js";
 import type { Logger } from "../log.js";
@@ -36,6 +37,7 @@ interface SessionLifecycle {
   close(how: LeaseEnd): Promise<RunnerEnd>;
   cleanup?(): void;
   onLost?(): void;
+  settings(config: SessionConfig): Promise<void>;
   nudge(reasons: readonly Reason[], inputs: boolean): void;
   busy(): boolean;
   /** Why the lease must be kept on a ReleaseIdle request, or an empty string. */
@@ -88,6 +90,9 @@ export class SessionCore {
   readonly #cutShort = Promise.withResolvers<void>();
   readonly cutShort = this.#cutShort.promise;
   #initial?: LeaseStart;
+  #settingsWanted = false;
+  #readingSettings?: Promise<void>;
+  #reports = Promise.resolve();
   #ending?: Promise<void>;
   #releasing = false;
   #deleting = false;
@@ -172,8 +177,46 @@ export class SessionCore {
       else if (!this.#checkingRelease) void this.#releaseOnNudge();
       return;
     }
+    if (!this.isAgent && reasons.includes(Reason.SETTINGS)) {
+      this.#settingsWanted = true;
+      this.#readingSettings ??= this.#refreshSettings();
+    }
     const inputs = reasons.includes(Reason.INPUT) || reasons.includes(Reason.APPROVAL);
     this.lifecycle.nudge(reasons, inputs);
+  }
+
+  async #refreshSettings(): Promise<void> {
+    try {
+      while (this.#settingsWanted && !this.ending) {
+        this.#settingsWanted = false;
+        const { state } = await this.ops.call({
+          case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.SETTINGS] }),
+        });
+        if (this.ending || this.#releaseReadOnly(state)) return;
+        if (state?.settings && !this.#settingsWanted) await this.lifecycle.settings(state.settings);
+      }
+    } catch (error) {
+      this.fatal(error);
+    } finally {
+      this.#readingSettings = undefined;
+    }
+  }
+
+  async settingsReady(): Promise<void> {
+    while (this.#readingSettings) await this.#readingSettings;
+  }
+
+  // Preserve observation order even across reconnects and rapid switches.
+  reportSetting(applied: string, effective: string, reason?: string): void;
+  reportSetting(applied: boolean, effective: boolean, reason?: string): void;
+  reportSetting(applied: string | boolean, effective: string | boolean, reason = ""): void {
+    if (this.isAgent || this.ending) return;
+    const value = create(ReportSettingsSchema, { reason, setting: typeof applied === "string"
+      ? { case: "permissionMode", value: { applied, effective: String(effective) } }
+      : { case: "fast", value: { applied, effective: Boolean(effective) } } });
+    this.#reports = this.#reports.then(async () => {
+      if (!this.ending) await this.ops.call({ case: "reportSettings", value });
+    }).catch((error: unknown) => this.fatal(error));
   }
 
   /** A turn starts a new idle period and drops a deferred ReleaseIdle. */

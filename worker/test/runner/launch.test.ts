@@ -464,6 +464,10 @@ describe("launch environment", () => {
     const paths = [first, "", first, changed];
     const h = new Harness(paths.map((_, index) => {
       const steps = index < paths.length - 1 ? authFailed() : text().slice();
+      // Keep the fixture on fast across authentication replacements.
+      for (const step of steps) {
+        if (step.t === "msg" && (step.m.subtype === "init" || step.m.type === "result")) step.m.fast_mode_state = "on";
+      }
       const reads: Step[] = [ledger, first, changed].map((root, number) => ({
         t: "hook", input: { hook_event_name: "PreToolUse", tool_use_id: `read-${number}`,
           tool_name: "mcp__device__read", tool_input: { file_path: join(root, "index.md") } },

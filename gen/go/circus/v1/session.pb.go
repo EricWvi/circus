@@ -847,6 +847,13 @@ const (
 	// the tool card the review targets, matched by the params' target item
 	// id; a review whose target card is not shown is shown as a note.
 	SessionEvent_KIND_CODEX_REVIEW SessionEvent_Kind = 31
+	// Control plane only, durable. {"setting":"permission_mode"|"fast",
+	// "chosen":string|bool,"effective":string|bool,"reason"?:string}.
+	// The effective value replaces the choice.
+	SessionEvent_KIND_SETTING_CHANGED SessionEvent_Kind = 32
+	// Control plane only, ephemeral. Refresh GetSession for current choices
+	// and effective values. Payload is {}.
+	SessionEvent_KIND_SETTINGS SessionEvent_Kind = 33
 )
 
 // Enum value maps for SessionEvent_Kind.
@@ -884,6 +891,8 @@ var (
 		29: "KIND_CODEX_DELTA",
 		30: "KIND_CODEX_ERROR",
 		31: "KIND_CODEX_REVIEW",
+		32: "KIND_SETTING_CHANGED",
+		33: "KIND_SETTINGS",
 	}
 	SessionEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":             0,
@@ -918,6 +927,8 @@ var (
 		"KIND_CODEX_DELTA":             29,
 		"KIND_CODEX_ERROR":             30,
 		"KIND_CODEX_REVIEW":            31,
+		"KIND_SETTING_CHANGED":         32,
+		"KIND_SETTINGS":                33,
 	}
 )
 
@@ -976,10 +987,10 @@ type SessionConfig struct {
 	// The agent kind's own permission mode, at most 128 bytes; each kind has
 	// its own set (no shared circus modes), checked against the session's
 	// agent kind (INVALID_ARGUMENT with field "config.permission_mode" at
-	// CreateSession, "permission_mode" at SendMessage).
+	// CreateSession, "permission_mode" at UpdateSession).
 	// Claude Code: an SDK permission mode; empty selects auto. "plan" is
 	// refused: plan mode needs a plan approval, which does not exist yet.
-	// Fixed at creation.
+	// Main sessions apply changes at the next permission check.
 	// Codex: "full-access" (empty selects it), "ask" or "auto-review". The
 	// sandbox is always danger-full-access, so the mode only decides who
 	// answers Codex's approval requests: full-access sends approvalPolicy
@@ -991,7 +1002,7 @@ type SessionConfig struct {
 	// and auto-review only ask for commands Codex's own rules flag as
 	// dangerous or rule-gated and for MCP tool calls; ordinary commands, file
 	// changes and network access are not asked. A main session changes it
-	// with SendMessage (from the next turn on). A Codex agent's is always
+	// with UpdateSession (from the next turn on). A Codex agent's is always
 	// empty (full access).
 	PermissionMode string `protobuf:"bytes,4,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"`
 	// Local mode: the worker runs the agent's built-in tools on the machine
@@ -1050,18 +1061,15 @@ type SessionConfig struct {
 	// at AgentRequest.Create. Main sessions use the last effort named by
 	// SendMessage; an agent's effort is fixed at creation.
 	Effort string `protobuf:"bytes,7,opt,name=effort,proto3" json:"effort,omitempty"`
-	// Fast mode. An agent's comes from AgentRequest.Create.fast and is fixed
-	// at creation. A Codex main session sets it at CreateSession and changes
-	// it with SendMessage.fast (from the next turn on); CreateSession refuses
-	// true for Claude Code (INVALID_ARGUMENT with field "config.fast").
-	// Claude Code starts or resumes with the flag-tier setting fastMode: true
-	// (Options.settings); otherwise the key is omitted. Codex requests
-	// serviceTier "priority" on each turn/start when true and the default
-	// tier when false. Fast support does not gate creation. See
-	// AgentInfo.fast.
-	Fast          bool `protobuf:"varint,8,opt,name=fast,proto3" json:"fast,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Requested fast mode. Changes take effect from the next turn for both
+	// kinds. Agent permission mode and fast are fixed at creation.
+	Fast bool `protobuf:"varint,8,opt,name=fast,proto3" json:"fast,omitempty"`
+	// Output only, main sessions. Absent while awaiting confirmation. Without
+	// a lease both equal the choices above. Empty modes use the same defaults.
+	EffectivePermissionMode *string `protobuf:"bytes,9,opt,name=effective_permission_mode,json=effectivePermissionMode,proto3,oneof" json:"effective_permission_mode,omitempty"`
+	EffectiveFast           *bool   `protobuf:"varint,10,opt,name=effective_fast,json=effectiveFast,proto3,oneof" json:"effective_fast,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *SessionConfig) Reset() {
@@ -1146,6 +1154,20 @@ func (x *SessionConfig) GetEffort() string {
 func (x *SessionConfig) GetFast() bool {
 	if x != nil {
 		return x.Fast
+	}
+	return false
+}
+
+func (x *SessionConfig) GetEffectivePermissionMode() string {
+	if x != nil && x.EffectivePermissionMode != nil {
+		return *x.EffectivePermissionMode
+	}
+	return ""
+}
+
+func (x *SessionConfig) GetEffectiveFast() bool {
+	if x != nil && x.EffectiveFast != nil {
+		return *x.EffectiveFast
 	}
 	return false
 }
@@ -1947,7 +1969,7 @@ type CreateSessionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// config.device and config.cwd must be empty: the control
 	// plane fills them from the project location. model is required;
-	// effort and permission_mode may be set.
+	// effort, fast and permission_mode may be set.
 	Config         *SessionConfig `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
 	PinnedWorkerId *string        `protobuf:"bytes,2,opt,name=pinned_worker_id,json=pinnedWorkerId,proto3,oneof" json:"pinned_worker_id,omitempty"`
 	// Required: a project of the caller.
@@ -2118,20 +2140,10 @@ type SendMessageRequest struct {
 	// change: while it holds a lease, a model the lease's provider does not
 	// offer on the lease's worker (Provider.worker_models) is refused with
 	// FAILED_PRECONDITION (field "model").
-	Model  *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort *string `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
-	// Codex main sessions only (INVALID_ARGUMENT with field
-	// "permission_mode" or "fast" for Claude Code and for agents): the
-	// composer's permission mode and fast switch, with SessionConfig's
-	// rules; unset keeps the current value. Stored and carried on the input
-	// like model and effort; the worker applies them from the next turn it
-	// starts (thread/settings/update before turn/start, and turn/start
-	// carries them), so a message steering a running turn changes nothing
-	// in that turn, and pending Codex approval requests are not affected.
-	PermissionMode *string `protobuf:"bytes,7,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
-	Fast           *bool   `protobuf:"varint,8,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Model         *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort        *string `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SendMessageRequest) Reset() {
@@ -2204,20 +2216,6 @@ func (x *SendMessageRequest) GetEffort() string {
 		return *x.Effort
 	}
 	return ""
-}
-
-func (x *SendMessageRequest) GetPermissionMode() string {
-	if x != nil && x.PermissionMode != nil {
-		return *x.PermissionMode
-	}
-	return ""
-}
-
-func (x *SendMessageRequest) GetFast() bool {
-	if x != nil && x.Fast != nil {
-		return *x.Fast
-	}
-	return false
 }
 
 type SendMessageResponse struct {
@@ -2521,7 +2519,13 @@ type UpdateSessionRequest struct {
 	// a stable prefix) starts an attempt at once; on an expired cache it
 	// waits for the next real turn. FAILED_PRECONDITION for an archived
 	// session, for an agent and for a Codex session (turning it on).
-	Keepalive     *bool `protobuf:"varint,6,opt,name=keepalive,proto3,oneof" json:"keepalive,omitempty"` // The model and effort change with SendMessage.
+	Keepalive *bool `protobuf:"varint,6,opt,name=keepalive,proto3,oneof" json:"keepalive,omitempty"`
+	// Main sessions only (INVALID_ARGUMENT for agents or invalid modes).
+	// Apply immediately in Claude Code and from the next turn in Codex.
+	// Pending approvals are unaffected. See SessionConfig for allowed modes.
+	PermissionMode *string `protobuf:"bytes,7,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
+	// From the next turn in both CLIs. Model and effort change with SendMessage.
+	Fast          *bool `protobuf:"varint,8,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2573,6 +2577,20 @@ func (x *UpdateSessionRequest) GetTitle() string {
 func (x *UpdateSessionRequest) GetKeepalive() bool {
 	if x != nil && x.Keepalive != nil {
 		return *x.Keepalive
+	}
+	return false
+}
+
+func (x *UpdateSessionRequest) GetPermissionMode() string {
+	if x != nil && x.PermissionMode != nil {
+		return *x.PermissionMode
+	}
+	return ""
+}
+
+func (x *UpdateSessionRequest) GetFast() bool {
+	if x != nil && x.Fast != nil {
+		return *x.Fast
 	}
 	return false
 }
@@ -3708,7 +3726,7 @@ var File_circus_v1_session_proto protoreflect.FileDescriptor
 
 const file_circus_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/session.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/ledger.proto\x1a\x19circus/v1/workspace.proto\"\xe6\x01\n" +
+	"\x17circus/v1/session.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/ledger.proto\x1a\x19circus/v1/workspace.proto\"\x84\x03\n" +
 	"\rSessionConfig\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x14\n" +
@@ -3717,7 +3735,12 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x05local\x18\x05 \x01(\bR\x05local\x12*\n" +
 	"\x05agent\x18\x06 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x16\n" +
 	"\x06effort\x18\a \x01(\tR\x06effort\x12\x12\n" +
-	"\x04fast\x18\b \x01(\bR\x04fast\"\xc8\v\n" +
+	"\x04fast\x18\b \x01(\bR\x04fast\x12?\n" +
+	"\x19effective_permission_mode\x18\t \x01(\tH\x00R\x17effectivePermissionMode\x88\x01\x01\x12*\n" +
+	"\x0eeffective_fast\x18\n" +
+	" \x01(\bH\x01R\reffectiveFast\x88\x01\x01B\x1c\n" +
+	"\x1a_effective_permission_modeB\x11\n" +
+	"\x0f_effective_fast\"\xc8\v\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -3787,7 +3810,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"stopReason\x128\n" +
 	"\x19next_keepalive_at_unix_ms\x18\x05 \x01(\x03R\x15nextKeepaliveAtUnixMs\x125\n" +
 	"\x17keepalive_until_unix_ms\x18\x06 \x01(\x03R\x14keepaliveUntilUnixMs\x12#\n" +
-	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\xad\a\n" +
+	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\xda\a\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -3795,7 +3818,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x04 \x01(\tR\vpayloadJson\x12\x1c\n" +
 	"\tephemeral\x18\x05 \x01(\bR\tephemeral\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xdb\x05\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\x88\x06\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11KIND_TURN_STARTED\x10\x01\x12\x12\n" +
@@ -3832,7 +3855,9 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fKIND_CODEX_ITEM\x10\x1c\x12\x14\n" +
 	"\x10KIND_CODEX_DELTA\x10\x1d\x12\x14\n" +
 	"\x10KIND_CODEX_ERROR\x10\x1e\x12\x15\n" +
-	"\x11KIND_CODEX_REVIEW\x10\x1f\"\xcd\x02\n" +
+	"\x11KIND_CODEX_REVIEW\x10\x1f\x12\x18\n" +
+	"\x14KIND_SETTING_CHANGED\x10 \x12\x11\n" +
+	"\rKIND_SETTINGS\x10!\"\xcd\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +
@@ -3844,7 +3869,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x11_pinned_worker_idB\x11\n" +
 	"\x0f_location_indexJ\x04\b\x06\x10\aR\vprovider_id\"E\n" +
 	"\x15CreateSessionResponse\x12,\n" +
-	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xd2\x02\n" +
+	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\x91\x02\n" +
 	"\x12SendMessageRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\"\n" +
@@ -3852,13 +3877,9 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x124\n" +
 	"\bpriority\x18\x04 \x01(\x0e2\x18.circus.v1.InputPriorityR\bpriority\x12\x19\n" +
 	"\x05model\x18\x05 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18\x06 \x01(\tH\x01R\x06effort\x88\x01\x01\x12,\n" +
-	"\x0fpermission_mode\x18\a \x01(\tH\x02R\x0epermissionMode\x88\x01\x01\x12\x17\n" +
-	"\x04fast\x18\b \x01(\bH\x03R\x04fast\x88\x01\x01B\b\n" +
+	"\x06effort\x18\x06 \x01(\tH\x01R\x06effort\x88\x01\x01B\b\n" +
 	"\x06_modelB\t\n" +
-	"\a_effortB\x12\n" +
-	"\x10_permission_modeB\a\n" +
-	"\x05_fast\"M\n" +
+	"\a_effortJ\x04\b\a\x10\bJ\x04\b\b\x10\tR\x0fpermission_modeR\x04fast\"M\n" +
 	"\x13SendMessageResponse\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12\x1b\n" +
 	"\tevent_seq\x18\x02 \x01(\x04R\beventSeq\"Q\n" +
@@ -3879,15 +3900,19 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"2\n" +
 	"\x11GetSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\xb9\x01\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x9d\x02\n" +
 	"\x14UpdateSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12!\n" +
-	"\tkeepalive\x18\x06 \x01(\bH\x01R\tkeepalive\x88\x01\x01B\b\n" +
+	"\tkeepalive\x18\x06 \x01(\bH\x01R\tkeepalive\x88\x01\x01\x12,\n" +
+	"\x0fpermission_mode\x18\a \x01(\tH\x02R\x0epermissionMode\x88\x01\x01\x12\x17\n" +
+	"\x04fast\x18\b \x01(\bH\x03R\x04fast\x88\x01\x01B\b\n" +
 	"\x06_titleB\f\n" +
 	"\n" +
-	"_keepaliveJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vprovider_idR\x05modelR\x06effort\"\xad\x03\n" +
+	"_keepaliveB\x12\n" +
+	"\x10_permission_modeB\a\n" +
+	"\x05_fastJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vprovider_idR\x05modelR\x06effort\"\xad\x03\n" +
 	"\x0fSessionApproval\x12\x1f\n" +
 	"\vapproval_id\x18\x01 \x01(\tR\n" +
 	"approvalId\x12\x1d\n" +
@@ -4158,6 +4183,7 @@ func file_circus_v1_session_proto_init() {
 	file_circus_v1_agent_proto_init()
 	file_circus_v1_ledger_proto_init()
 	file_circus_v1_workspace_proto_init()
+	file_circus_v1_session_proto_msgTypes[0].OneofWrappers = []any{}
 	file_circus_v1_session_proto_msgTypes[6].OneofWrappers = []any{}
 	file_circus_v1_session_proto_msgTypes[8].OneofWrappers = []any{}
 	file_circus_v1_session_proto_msgTypes[14].OneofWrappers = []any{}

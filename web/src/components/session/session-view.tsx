@@ -6,6 +6,7 @@ import { Link, useNavigate } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
 
 import { errorMessage, isApiError } from "@/api/errors"
+import { queryKeys } from "@/api/query-client"
 import { i18n } from "@/i18n/i18n"
 import {
   invalidateAgentSessions,
@@ -17,6 +18,7 @@ import {
   useModelProviders,
   useRecoverSession,
   useRenameSession,
+  useSessionSettings,
   useResolveApproval,
   useRetryWorkspace,
   useSession,
@@ -28,7 +30,7 @@ import {
   useStopBackgroundTask,
 } from "@/api/hooks"
 import type { Project, SessionDetails, WorkspaceStatus } from "@/api/types"
-import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState } from "@/lib/types"
+import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState, SettingChangedEvent } from "@/lib/types"
 import {
   Conversation,
   ConversationContent,
@@ -48,6 +50,15 @@ import { useSeconds } from "@/hooks/use-seconds"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, modelName, runsOtherModel, saveSelection } from "@/lib/models"
+import {
+  flipsAfter,
+  settingChangedText,
+  shownFast,
+  shownPermissionMode,
+  withFlip,
+  type SettingFlip,
+  type SessionSettingsChange,
+} from "@/lib/session-settings"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
 import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
@@ -74,7 +85,7 @@ import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/wor
 import { cn } from "@/lib/utils"
 import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
 import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
-import { choiceToSend, useModelSelectionOf } from "@/state/model-selections"
+import { useModelSelectionOf } from "@/state/model-selections"
 import { useSessionWatch } from "@/state/use-session-watch"
 
 import { liveTaskPreview } from "./bgtask-preview"
@@ -100,7 +111,7 @@ import { TitleInput } from "./title-editor"
 import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
-import { FastToggle, PermissionModePicker, SessionPermissionMode } from "./permission-mode"
+import { FastToggle, PermissionModePicker } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
@@ -258,6 +269,57 @@ export function SessionView({
     setActionError(null)
     mutation.mutateAsync(req).catch(setActionError)
   }
+
+  // A main session's permission mode and fast mode change at once
+  // (UpdateSession). While a change is on its way its control shows it;
+  // then the session's own (`shownPermissionMode`, `shownFast`). A change
+  // made here waits for the CLI's answer: a refusal (`setting_changed`)
+  // shows on the action error line too, not only in the conversation.
+  const settings = useSessionSettings(sessionId)
+  // The session as cached now: a change's answer is cached before the
+  // control lets go of the change, but the query tells this view a moment
+  // later, which would show the old value in between.
+  const current = queryClient.getQueryData<SessionDetails>(queryKeys.session(sessionId)) ?? session
+  const [sending, setSending] = useState<{ permissionMode?: string; fast?: boolean }>({})
+  const [flips, setFlips] = useState<readonly SettingFlip[]>([])
+  // Each setting's latest change from here: an earlier one's answer no longer matters.
+  const latestChange = useRef<Partial<Record<SettingFlip["setting"], object>>>({})
+  const changeSetting = (change: SessionSettingsChange) => {
+    setActionError(null)
+    const setting = "fast" in change ? "fast" : "permission_mode"
+    const chosen = "fast" in change ? change.fast : change.permissionMode
+    const afterSeq = transcript.lastSeq
+    const atMs = serverNow()
+    const token = {}
+    latestChange.current[setting] = token
+    setSending((s) => ({ ...s, ...change }))
+    setFlips((fs) => fs.filter((f) => f.setting !== setting))
+    // A later change of the same control replaces this one.
+    const sent = () =>
+      setSending((s) => {
+        const key = setting === "fast" ? "fast" : "permissionMode"
+        if (s[key] !== chosen) return s
+        const rest = { ...s }
+        delete rest[key]
+        return rest
+      })
+    settings.mutateAsync(change).then(
+      () => {
+        sent()
+        if (latestChange.current[setting] !== token) return
+        setFlips((fs) => withFlip(fs, { setting, chosen, afterSeq, atMs, takenAtMs: serverNow() }))
+      },
+      (error: unknown) => {
+        sent()
+        setActionError(error)
+      },
+    )
+  }
+  const flipsLeft = flipsAfter(flips, transcript, session.agent)
+  if (flipsLeft.flips !== flips) {
+    if (flipsLeft.refusal) setActionError(new SettingChangedNotice(flipsLeft.refusal, session.agent))
+    setFlips(flipsLeft.flips)
+  }
   const menuTrigger = useRef<HTMLDivElement>(null)
   const titleEditor = useTitleEditor({
     title: session.title,
@@ -293,7 +355,7 @@ export function SessionView({
     // New sessions start with what was last sent.
     if (selection.model !== "") saveSelection({ agent: session.agent, model: selection.model, effort: selection.effort })
     // The message shows in the conversation, failed or not; nothing to do here.
-    outbox.send(sessionId, text, choiceToSend(session, selection)).catch(() => {})
+    outbox.send(sessionId, text, selection).catch(() => {})
   }
 
   // Approvals that can't be decided any more: the session is read-only, or
@@ -731,7 +793,7 @@ export function SessionView({
                           }
                           onRetrySend={(clientMsgId) => {
                             // A model the session's provider refused goes as the one chosen since.
-                            outbox.retry(clientMsgId, choiceToSend(session, selection)).catch(() => {})
+                            outbox.retry(clientMsgId, selection).catch(() => {})
                           }}
                           onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
                           onResolveQuestion={resolveQuestion}
@@ -863,26 +925,23 @@ export function SessionView({
                   )
                 }
                 actions={
-                  session.agent === "codex" ? (
-                    // Codex's mode and fast mode change with the next message, from the next turn on.
-                    <>
-                      <PermissionModePicker
-                        agent="codex"
-                        value={selection.permissionMode ?? session.permissionMode}
-                        disabled={disconnected !== null}
-                        changeNote
-                        onChange={(permissionMode) => select({ permissionMode })}
-                      />
-                      <FastToggle
-                        value={selection.fast ?? session.fast}
-                        disabledReason={disconnected}
-                        changeNote
-                        onChange={(fast) => select({ fast })}
-                      />
-                    </>
-                  ) : (
-                    <SessionPermissionMode mode={session.permissionMode} />
-                  )
+                  <>
+                    <PermissionModePicker
+                      agent={session.agent}
+                      value={sending.permissionMode ?? shownPermissionMode(current)}
+                      disabled={disconnected !== null}
+                      // Claude Code takes a new mode at its next permission check, Codex from its next turn.
+                      timing={session.agent === "codex" ? "next_turn" : "immediate"}
+                      onChange={(permissionMode) => changeSetting({ permissionMode })}
+                    />
+                    <FastToggle
+                      agent={session.agent}
+                      value={sending.fast ?? shownFast(current)}
+                      disabledReason={disconnected}
+                      inSession
+                      onChange={(fast) => changeSetting({ fast })}
+                    />
+                  </>
                 }
               />
             )}
@@ -977,6 +1036,16 @@ class QuestionResolveError extends Error {
   }
 }
 
+/** The CLI didn't take a setting changed in this tab: the conversation's notice, on the action error line too. */
+class SettingChangedNotice extends Error {
+  constructor(
+    readonly event: SettingChangedEvent,
+    readonly agent: SessionDetails["agent"],
+  ) {
+    super("setting changed")
+  }
+}
+
 /** Beside an archived session's title. */
 function ArchivedMark() {
   const { t } = useTranslation()
@@ -994,6 +1063,7 @@ function ArchivedMark() {
 
 /** Why a session action failed, by the server's answer. */
 function actionErrorMessage(error: unknown): string {
+  if (error instanceof SettingChangedNotice) return settingChangedText(error.event, error.agent)
   if (error instanceof QuestionResolveError) {
     // Dismissed elsewhere, superseded, or expired as the session became read-only: the stream will say which.
     if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")

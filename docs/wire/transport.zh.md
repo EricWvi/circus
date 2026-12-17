@@ -457,7 +457,7 @@ worker 链路的关闭和撤销会中止连接。
 | `BashRequest.working_dirs` 元素 | 256 |
 | `CallUpdate.DeviceOffline.online_devices` 元素 | 256 |
 | `WorkerEvent.Nudge.reasons` | 6，非 packed 枚举 |
-| `GetSessionState.sections` | 5，非 packed 枚举 |
+| `GetSessionState.sections` | 7，非 packed 枚举 |
 | `Attach.agents`、`ReportAgents.agents`、`WorkerEvent.AgentsWanted.agents` | 各 16 |
 | `PatchSessionState.cwds`、`SessionState.cwds` | 各 256 |
 | `PatchSessionState.files`、`SessionState.files` | 各 4096 |

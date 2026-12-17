@@ -317,11 +317,9 @@ Codex 主会话的权限模式接受 `full-access`（也是空默认值）、`as
 审查者为 `user`。ask 使用 `on-request`，审查者为 `user`。auto-review 使用 `on-request`，
 审查者为 `auto_review`（Guardian）。Codex agent 使用全访问。
 
-Codex 主会话可以在创建时设置 fast，并在 SendMessage 中更改权限模式和 fast。显式的 false
-会禁用 fast，显式空的模式会恢复全访问。这些字段遵循模型和 effort 的投递规则，包括对
-待处理、尚未取走的用户输入的更新。worker 在下一个 `turn/start` 之前应用最新的选择，并在
-该调用中携带它们。一次 steer 会影响后续轮次。fast 请求服务层级 `priority`。Claude Code
-主会话保留其创建时的权限模式，CreateSession 会为其拒绝 fast。
+主会话通过 UpdateSession 更改权限模式和 fast。租约持有者收到 SETTINGS 提示后读取 SECTION_SETTINGS。Claude Code 立即调用 `setPermissionMode`，上报初始化、切换结果和状态消息中的权限模式。它通过 `applyFlagSettings` 设置 `fastMode`，并在下一轮根据 init 或 result 上报。Codex 立即发送 `thread/settings/update`，读取 `thread/settings/updated`，在下一轮开始时使用会话设置的快照。fast 请求 `priority` 层级。轮内追加消息沿用本轮设置。
+
+ReportSettings 为每个观测值附上对应的选择值。控制面忽略过期上报。两者不一致时，控制面将选择改为实际值并记录持久通知。没有租约时选择立即生效。Agent 保留创建时的设置，使用 ReportTurn.fast。
 
 在 ask 模式下，worker 立即拒绝 Codex 的审批请求，并记录一个 TOOL 审批。用户的批准会
 排队一次重试并添加一个一次性 grant。ConsumeGrant 优先使用回调的 approvalId，缺省时使用 itemId。两者不同时，RequestApproval 用 `codex_item_id` 另传原生条目 ID 供卡片关联。重试以相同的工具、设备

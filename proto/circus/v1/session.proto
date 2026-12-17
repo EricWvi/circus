@@ -63,10 +63,10 @@ message SessionConfig {
   // The agent kind's own permission mode, at most 128 bytes; each kind has
   // its own set (no shared circus modes), checked against the session's
   // agent kind (INVALID_ARGUMENT with field "config.permission_mode" at
-  // CreateSession, "permission_mode" at SendMessage).
+  // CreateSession, "permission_mode" at UpdateSession).
   // Claude Code: an SDK permission mode; empty selects auto. "plan" is
   // refused: plan mode needs a plan approval, which does not exist yet.
-  // Fixed at creation.
+  // Main sessions apply changes at the next permission check.
   // Codex: "full-access" (empty selects it), "ask" or "auto-review". The
   // sandbox is always danger-full-access, so the mode only decides who
   // answers Codex's approval requests: full-access sends approvalPolicy
@@ -78,7 +78,7 @@ message SessionConfig {
   // and auto-review only ask for commands Codex's own rules flag as
   // dangerous or rule-gated and for MCP tool calls; ordinary commands, file
   // changes and network access are not asked. A main session changes it
-  // with SendMessage (from the next turn on). A Codex agent's is always
+  // with UpdateSession (from the next turn on). A Codex agent's is always
   // empty (full access).
   string permission_mode = 4;
   // Local mode: the worker runs the agent's built-in tools on the machine
@@ -137,16 +137,13 @@ message SessionConfig {
   // at AgentRequest.Create. Main sessions use the last effort named by
   // SendMessage; an agent's effort is fixed at creation.
   string effort = 7;
-  // Fast mode. An agent's comes from AgentRequest.Create.fast and is fixed
-  // at creation. A Codex main session sets it at CreateSession and changes
-  // it with SendMessage.fast (from the next turn on); CreateSession refuses
-  // true for Claude Code (INVALID_ARGUMENT with field "config.fast").
-  // Claude Code starts or resumes with the flag-tier setting fastMode: true
-  // (Options.settings); otherwise the key is omitted. Codex requests
-  // serviceTier "priority" on each turn/start when true and the default
-  // tier when false. Fast support does not gate creation. See
-  // AgentInfo.fast.
+  // Requested fast mode. Changes take effect from the next turn for both
+  // kinds. Agent permission mode and fast are fixed at creation.
   bool fast = 8;
+  // Output only, main sessions. Absent while awaiting confirmation. Without
+  // a lease both equal the choices above. Empty modes use the same defaults.
+  optional string effective_permission_mode = 9;
+  optional bool effective_fast = 10;
 }
 
 // InputPriority controls input delivery even while a turn is running.
@@ -754,6 +751,13 @@ message SessionEvent {
     // the tool card the review targets, matched by the params' target item
     // id; a review whose target card is not shown is shown as a note.
     KIND_CODEX_REVIEW = 31;
+    // Control plane only, durable. {"setting":"permission_mode"|"fast",
+    // "chosen":string|bool,"effective":string|bool,"reason"?:string}.
+    // The effective value replaces the choice.
+    KIND_SETTING_CHANGED = 32;
+    // Control plane only, ephemeral. Refresh GetSession for current choices
+    // and effective values. Payload is {}.
+    KIND_SETTINGS = 33;
   }
   Kind kind = 3;
   // JSON defined by kind. Durable view payloads over 256 KiB are truncated.
@@ -765,7 +769,7 @@ message SessionEvent {
 message CreateSessionRequest {
   // config.device and config.cwd must be empty: the control
   // plane fills them from the project location. model is required;
-  // effort and permission_mode may be set.
+  // effort, fast and permission_mode may be set.
   SessionConfig config = 1;
   optional string pinned_worker_id = 2;
   // Required: a project of the caller.
@@ -824,16 +828,8 @@ message SendMessageRequest {
   // FAILED_PRECONDITION (field "model").
   optional string model = 5;
   optional string effort = 6;
-  // Codex main sessions only (INVALID_ARGUMENT with field
-  // "permission_mode" or "fast" for Claude Code and for agents): the
-  // composer's permission mode and fast switch, with SessionConfig's
-  // rules; unset keeps the current value. Stored and carried on the input
-  // like model and effort; the worker applies them from the next turn it
-  // starts (thread/settings/update before turn/start, and turn/start
-  // carries them), so a message steering a running turn changes nothing
-  // in that turn, and pending Codex approval requests are not affected.
-  optional string permission_mode = 7;
-  optional bool fast = 8;
+  reserved 7, 8;
+  reserved "permission_mode", "fast";
 }
 message SendMessageResponse {
   string input_id = 1;
@@ -884,7 +880,12 @@ message UpdateSessionRequest {
   // waits for the next real turn. FAILED_PRECONDITION for an archived
   // session, for an agent and for a Codex session (turning it on).
   optional bool keepalive = 6;
-  // The model and effort change with SendMessage.
+  // Main sessions only (INVALID_ARGUMENT for agents or invalid modes).
+  // Apply immediately in Claude Code and from the next turn in Codex.
+  // Pending approvals are unaffected. See SessionConfig for allowed modes.
+  optional string permission_mode = 7;
+  // From the next turn in both CLIs. Model and effort change with SendMessage.
+  optional bool fast = 8;
 }
 
 // What a pending approval asks the user for.

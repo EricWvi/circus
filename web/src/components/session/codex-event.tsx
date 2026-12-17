@@ -2,7 +2,7 @@ import { isCodexApproval } from "@/lib/session-events/codex"
 
 import { CodexApprovalCard } from "./codex-approval"
 import { CodexItemCard, CodexRetryRow, CodexReviewNote } from "./codex-item"
-import { EventItem } from "./event-list"
+import { EventItem, SettingChangedRow } from "./event-list"
 import { QuestionCard } from "./question-card"
 
 // The Codex renderer: the session view of a Codex session shows its events
@@ -25,6 +25,8 @@ export function CodexEventItem(props: EventItemProps) {
       return <CodexRetryRow event={event} />
     case "codex_review":
       return <CodexReviewNote event={event} />
+    case "setting_changed":
+      return <SettingChangedRow event={event} agent="codex" />
     case "tool_call": {
       const approval = event.approval
       if (!approval || !isCodexApproval(event)) break

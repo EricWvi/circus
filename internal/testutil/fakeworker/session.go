@@ -21,7 +21,7 @@ import (
 type input = pb.SessionReply_Inputs_Input
 
 type hints struct {
-	inputs, jobs, releaseRequired, deleting, keepaliveChanged bool
+	inputs, jobs, releaseRequired, deleting, keepaliveChanged, settings bool
 	// bgtaskStop: Nudge BGTASK_STOP; served between turns (stopBgTasks).
 	bgtaskStop bool
 	// release: a ReleaseIdle for the held epoch arrived.
@@ -465,6 +465,23 @@ func (s *session) serviceHints(t *turn) error {
 	if h.releaseRequired {
 		return errReleaseRequired
 	}
+	if h.settings {
+		r, err := s.request(wc.State(s.id, s.epoch, pb.GetSessionState_SECTION_SETTINGS))
+		if err != nil {
+			return err
+		}
+		if cfg := r.GetState().GetState().GetSettings(); cfg != nil {
+			s.permissionMode, s.fast = cfg.PermissionMode, cfg.Fast
+			for _, report := range []*pb.ReportSettings{
+				{Setting: &pb.ReportSettings_PermissionMode{PermissionMode: &pb.ReportSettings_Mode{Applied: s.permissionMode, Effective: s.permissionMode}}},
+				{Setting: &pb.ReportSettings_Fast_{Fast: &pb.ReportSettings_Fast{Applied: s.fast, Effective: s.fast}}},
+			} {
+				if _, err := s.request(wc.Op(s.id, s.epoch, report)); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	s.stopsWanted = s.stopsWanted || h.bgtaskStop
 	// Read by serve's idle pass only (see there).
 	s.releaseAsked = h.release
@@ -707,12 +724,7 @@ func (s *session) selectInput(in *input) {
 		if in.Effort != nil {
 			s.effort = *in.Effort
 		}
-		if in.PermissionMode != nil {
-			s.permissionMode = *in.PermissionMode
-		}
-		if in.Fast != nil {
-			s.fast = *in.Fast
-		}
+
 	}
 }
 
@@ -823,7 +835,7 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	report := req.GetReportTurn()
 	report.TranscriptIncomplete = incomplete
 	report.UsageJson = jsonString(usage)
-	if s.fast {
+	if s.isAgent && s.fast {
 		report.Fast = &pb.FastState{State: pb.FastState_STATE_ON}
 		if s.fastMode == pb.FastState_STATE_OFF {
 			report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "extra_usage_disabled"}

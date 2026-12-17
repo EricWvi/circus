@@ -65,7 +65,7 @@ const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQu
 
 const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
-	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
+	effective_permission_mode, effective_fast, start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
@@ -90,7 +90,7 @@ func scanSession(s scanner) (store.Session, error) {
 	aInfo := &x.AgentInfo
 	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.Branch,
 		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
-		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
+		&x.EffectivePermissionMode, &x.EffectiveFast, &x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
@@ -104,6 +104,12 @@ func scanSession(s scanner) (store.Session, error) {
 		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
 		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
 		&c.StartedAt, &c.Model, &c.Attempts, &c.RetryAt, &a.Deadline, &a.CancelPending)
+	if x.ParentSessionID != "" {
+		x.EffectivePermissionMode, x.EffectiveFast = nil, nil
+	} else if x.LeaseWorkerID == "" {
+		mode, fast := x.PermissionMode, x.Fast
+		x.EffectivePermissionMode, x.EffectiveFast = &mode, &fast
+	}
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
@@ -148,8 +154,8 @@ func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, client
 var insertSessionSQL = fixedSQL(`INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
 	model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 	client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
-	name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues)
-	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues, effective_permission_mode, effective_fast)
+	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 
 func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions int) (store.SessionCreated, error) {
 	var out store.SessionCreated
@@ -168,7 +174,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		}
 	}
 	if s.ParentSessionID == "" {
-		if s.ClientRequestID == "" || s.Name != "" || s.Fast && s.Agent != store.AgentCodex || s.AgentInfo != (store.AgentInfo{}) {
+		if s.ClientRequestID == "" || s.Name != "" || s.AgentInfo != (store.AgentInfo{}) {
 			return out, store.ErrInvalid
 		}
 	} else {
@@ -268,7 +274,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast, s.Orchestrator, s.Issues); err != nil {
+			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast, s.Orchestrator, s.Issues, s.PermissionMode, s.Fast); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
@@ -333,6 +339,19 @@ func (o *ops) UserTranscriptBytes(ctx context.Context, userID string) (int64, er
 	var n int64
 	err := o.q.QueryRow(ctx, `SELECT transcript_bytes FROM users WHERE id = ?`, userID).Scan(&n)
 	return n, mapErr(err)
+}
+
+func (o *ops) SaveSettings(ctx context.Context, s store.Session) error {
+	if s.ParentSessionID != "" {
+		return store.ErrInvalid
+	}
+	n, err := o.exec(ctx, `UPDATE sessions SET permission_mode = ?, fast = ?,
+  effective_permission_mode = ?, effective_fast = ? WHERE session_id = ? AND parent_session_id IS NULL`,
+		nstr(s.PermissionMode), s.Fast, s.EffectivePermissionMode, s.EffectiveFast, s.ID)
+	if err == nil && n == 0 {
+		return store.ErrInvalid
+	}
+	return err
 }
 
 func (o *ops) SetSessionTitle(ctx context.Context, sessionID, title string) error {
@@ -968,6 +987,10 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 		holder_conn_id = NULL, acquired_at = NULL, expires_at = NULL, released_provider_id = provider_id,
 		provider_id = NULL, provider_credential_version = 0, keepalive_only = 0, released_worker_id = ?, released_boot_id = ?
 		WHERE session_id = ?`, l.WorkerID, l.BootID, l.SessionID); err != nil {
+		return loss, err
+	}
+	if _, err := o.exec(ctx, `UPDATE sessions SET effective_permission_mode = coalesce(permission_mode, ''),
+  effective_fast = fast WHERE session_id = ? AND parent_session_id IS NULL`, l.SessionID); err != nil {
 		return loss, err
 	}
 	n, err := o.interruptOpenTurns(ctx, l.SessionID, now, &loss.AgentNoteInserted, true)

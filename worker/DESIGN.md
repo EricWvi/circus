@@ -133,8 +133,12 @@ and its in-project imports. The worker saves this section with the launch
 prefix across CLI restarts, leases and forks for the same Claude session ID.
 `SubagentStart` supplies the project text and any remote context.
 
-The remaining query options include the session's
-permission mode (`auto` when empty); partial messages; `sessionId`, or
+Claude Code starts with the session's permission mode (`auto` when empty).
+The worker always sets `allowDangerouslySkipPermissions: true` to permit
+a later switch to bypass. The flag alone grants no permissions. When fast
+is selected, the launch settings include `fastMode: true`.
+
+The remaining query options include partial messages; `sessionId`, or
 `resume` once the session has a transcript; the control-plane SessionStore
 with eager flushing; the in-process `circus` MCP server (`mcpServers`, see
 "Library") with its read tools in `allowedTools`
@@ -163,6 +167,29 @@ setter slot occupied until the SDK responds. A skipped explicit selection
 becomes unknown so a later input can reapply it. A replacement CLI after an authentication failure starts
 with the latest selections received for that session.
 `persistSession` is left at its default (see below).
+
+A SETTINGS nudge prompts the main session holder to read
+`GetSessionState` with `SECTION_SETTINGS`. The worker serializes reads,
+repeating the read if another hint arrives. Each `ReportSettings` names
+the choice applied and the observed value of one setting. A refusal
+includes a reason. The control plane ignores stale reports and records
+a notice when a different effective value replaces the choice. Agents
+keep their initial settings.
+
+Claude Code reports the initialization reply's `current_permission_mode`,
+the response to `setPermissionMode` and subsequent `system/status` changes.
+The new mode applies to later permission checks in the running turn.
+Pending approvals stay open. The worker sends `applyFlagSettings` for
+fast and associates init and result observations with the choice for
+that turn. After a fallback it writes the effective flag back to the CLI
+in input order. Both controls use the model switch timeout.
+
+Codex reports thread settings at start and resume. For a change it sends
+`thread/settings/update` immediately and matches the settings in
+`thread/settings/updated` to the requested values. A repeated choice
+matching the thread is confirmed directly because Codex omits unchanged
+notifications. The next turn takes a fresh settings snapshot. Steers
+retain the running turn's snapshot.
 
 Only writable memory enables Claude Code's native auto memory and adds
 the collector note. For agents and read-only snapshots the worker uses

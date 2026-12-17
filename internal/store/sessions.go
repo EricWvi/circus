@@ -282,6 +282,8 @@ type SessionOps interface {
 	// MaxSessionTitleBytes. Character validation is the service's job.
 	// ErrNotFound if absent. It does not move LastActivityAt.
 	SetSessionTitle(ctx context.Context, sessionID, title string) error
+	// SaveSettings writes choices and confirmations together inside a transaction.
+	SaveSettings(ctx context.Context, s Session) error
 	// SetSessionsArchived changes the archive status of 1..MaxSessionBatch
 	// distinct sessions in one transaction. Every session must be visible and
 	// belong to a project of webUserID, else ErrNotFound and no changes.

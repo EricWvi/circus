@@ -167,6 +167,10 @@ interface Turn extends ReportedTurn {
 }
 
 interface Generation {
+  mode: string;
+  switchingMode?: boolean;
+  fast: boolean;
+  turnFast?: boolean;
   conversation: ClaudeConversation;
   libraryAbort: AbortController;
   library: LibraryTools;
@@ -352,7 +356,7 @@ export class SessionRunner {
     this.sessionId = sessionId;
     this.#keepaliveOnly = deps.keepaliveOnly ?? false;
     this.#keepaliveHold = lease.state?.keepaliveHold ?? false;
-    this.#config = lease.config;
+    this.#config = lease.config && { ...lease.config };
     this.#beginning = lease.config?.local === false;
     this.#device = lease.config?.device ?? "";
     this.#startCwd = lease.config?.cwd ?? "";
@@ -375,6 +379,7 @@ export class SessionRunner {
         this.#privateDirectory?.release();
       },
       onLost: () => { void this.#cancelKeepalives(true); },
+      settings: (config) => this.#applySettings(config),
       nudge: (reasons, inputs) => this.#onNudge(reasons, inputs),
       busy: () => this.#busy(),
       keptBy: () => this.#keeps(),
@@ -576,6 +581,44 @@ export class SessionRunner {
       }
       await this.#core.begin();
     })().catch((error: unknown) => this.#core.fatal(error));
+  }
+
+  #observeMode(gen: Generation, mode: unknown, applied = gen.mode, reason = ""): void {
+    if (typeof mode !== "string" || !permissionModes.has(mode as PermissionMode) || this.#gen !== gen) return;
+    gen.mode = mode;
+    if (!this.#core.isAgent && this.#config && (this.#config.permissionMode || "auto") === applied) this.#config.permissionMode = mode;
+    this.#core.reportSetting(applied, mode, reason);
+  }
+
+  async #applySettings(config: SessionConfig): Promise<void> {
+    if (!this.#config) return;
+    const mode = config.permissionMode || "auto";
+    this.#config.permissionMode = mode;
+    this.#config.fast = config.fast;
+    const gen = this.#gen;
+    if (!gen) return;
+    await this.#inInputOrder(gen, async () => {
+      if (gen.mode !== mode) {
+        gen.switchingMode = true;
+        try {
+          const answer = await withTimeout(gen.query.setPermissionMode(mode as PermissionMode), this.#abortGraceMs);
+          this.#observeMode(gen, answer?.mode ?? gen.mode, mode);
+        } catch (error) {
+          this.#observeMode(gen, gen.mode, mode, clipUtf8(String(error), 512));
+        } finally {
+          gen.switchingMode = false;
+        }
+      } else if (config.effectivePermissionMode === undefined) this.#observeMode(gen, mode);
+      if (gen.fast !== config.fast) {
+        try {
+          await withTimeout(gen.query.applyFlagSettings({ fastMode: config.fast }), this.#abortGraceMs);
+          gen.fast = config.fast;
+        } catch (error) {
+          this.#config!.fast = gen.fast;
+          this.#core.reportSetting(config.fast, gen.fast, clipUtf8(String(error), 512));
+        }
+      }
+    });
   }
 
   /** A Nudge for this session. */
@@ -1066,6 +1109,9 @@ export class SessionRunner {
     ];
     // Only the live main CLI runs the boundary hook. Saved launch options
     // for keepalive forks must not retain the lease's private file.
+    // A settings nudge can arrive while the transcript is being prepared.
+    launch.permissionMode = (this.#config?.permissionMode || "auto") as PermissionMode;
+    launch.settings = this.#config?.fast ? { fastMode: true } : undefined;
     const main = withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device });
     const dir = this.#privateDirectory.ownerDir;
     writeBoundaryContext(dir, projectReminder(this.#instructions), this.#deviceReminder);
@@ -1125,6 +1171,7 @@ export class SessionRunner {
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
+      mode: launch.permissionMode, fast: this.#config?.fast ?? false,
       conversation,
       query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       usageModel: model, contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
@@ -1133,6 +1180,10 @@ export class SessionRunner {
     this.#gen = gen;
     gen.done = this.#consume(gen);
     this.#reportModels(gen);
+    await this.#inInputOrder(gen, async () => {
+      const answer = await query.initializationResult?.();
+      if (answer && "current_permission_mode" in answer) this.#observeMode(gen, answer.current_permission_mode);
+    });
     return gen;
   }
 
@@ -1159,7 +1210,7 @@ export class SessionRunner {
         ...(this.#core.mountsIssueTools ? issueToolNamesFor(this.#core.isAgent) : []),
       ],
       permissionMode: mode,
-      ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
+      allowDangerouslySkipPermissions: true,
       model: this.#config?.model ?? "",
       ...(isEffortLevel(effort) ? { effort } : {}),
       disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL, UPLOAD_TOOL] : DISALLOWED_TOOLS,
@@ -1318,6 +1369,37 @@ export class SessionRunner {
 
   async #onMessage(gen: Generation, message: SDKMessage & Record<string, unknown>): Promise<void> {
     this.#cache.message(message, gen.requestedModel);
+    if (message.type === "system" && message.subtype === "status" && !gen.switchingMode &&
+        message.permissionMode && message.permissionMode !== gen.mode) {
+      this.#observeMode(gen, message.permissionMode);
+    }
+    if (!this.#core.isAgent && ((message.type === "system" && message.subtype === "init") || message.type === "result")) {
+      gen.turnFast ??= gen.fast;
+      // Fork the settings of the last real turn, even after an idle switch.
+      if (message.type === "system" && this.#lastLaunch && !this.#quiet) {
+        this.#lastLaunch.options.permissionMode = gen.mode as PermissionMode;
+        this.#lastLaunch.options.settings = gen.turnFast ? { fastMode: true } : undefined;
+      }
+      const fast = fastState(message);
+      if (fast && !this.#quiet) {
+        const enabled = fast.state !== FastState_State.OFF;
+        this.#core.reportSetting(gen.turnFast, enabled, fast.reason);
+        if (this.#config && enabled !== gen.fast && gen.turnFast === gen.fast && this.#config.fast === gen.fast) {
+          // A model or provider fallback can leave the opt-in flag set.
+          // Clear it before another model can silently resume fast billing.
+          gen.fast = this.#config.fast = enabled;
+          await this.#inInputOrder(gen, async () => {
+            if (this.#config?.fast !== enabled || gen.fast !== enabled) return;
+            try {
+              await withTimeout(gen.query.applyFlagSettings({ fastMode: enabled }), this.#abortGraceMs);
+            } catch {
+              this.#log.warn("Could not synchronize the CLI fast mode after a fallback.", { session_id: this.sessionId });
+            }
+          });
+        }
+      }
+      if (message.type === "result") gen.turnFast = undefined;
+    }
     if (gen.modelEchoes.size && message.type === "user" && message.parent_tool_use_id === null
       && message.isReplay === true && typeof message.message.content === "string") {
       const display = /^<local-command-stdout>Set model to (`+)(.*?)\1<\/local-command-stdout>$/.exec(message.message.content)?.[2]?.trim();
@@ -1734,7 +1816,7 @@ export class SessionRunner {
       beforeReport: () => this.#beforeTurnEnd(turn, marks),
       details: () => ({
         usageJson: result ? usageJson(result) : "",
-        fast: this.#config?.fast && result ? fastState(result) : undefined,
+        fast: this.#core.isAgent && this.#config?.fast && result ? fastState(result) : undefined,
       }),
       onPersisted: (persisted) => this.#persisted(persisted),
     });
@@ -2090,6 +2172,7 @@ export class SessionRunner {
     // The next input replaces a query whose login failed (its background tasks are told lost).
     await this.#replaceAfterAuth(false);
     if (this.#core.ending) return;
+    await this.#core.settingsReady();
     const gen = await this.#ensureQuery(inputs);
     if (!gen || this.#core.ending) return;
     if (notification) {
@@ -2254,6 +2337,7 @@ export class SessionRunner {
       this.#turn.userAbort = true;
       if (!this.#stopping && !this.#core.ending && !this.#repair) gen.device?.interrupt();
     }
+    if (!silent && !this.#turn) gen.turnFast ??= gen.fast;
     gen.prompt.push(message);
   }
 
@@ -2368,7 +2452,7 @@ export class SessionRunner {
     const granted = subject && await this.#consumeGrant(subject, input.tool_use_id, signal);
     if (granted) device?.allowGrant(input.tool_use_id);
     const autoAllowed = !granted && !signal.aborted &&
-      device?.allowLexically(input.tool_use_id, input.tool_name, input.tool_input, this.#config?.permissionMode || "auto");
+      device?.allowLexically(input.tool_use_id, input.tool_name, input.tool_input, this.#gen?.mode || this.#config?.permissionMode || "auto");
     if (!granted && !autoAllowed) return {};
     return {
       hookSpecificOutput: {
@@ -2453,7 +2537,7 @@ export class SessionRunner {
       device?.allowGrant(toolUseId);
       return { behavior: "allow", updatedInput: input };
     }
-    if (!signal.aborted && device?.allowLexically(toolUseId, tool, input, this.#config?.permissionMode || "auto")) {
+    if (!signal.aborted && device?.allowLexically(toolUseId, tool, input, this.#gen?.mode || this.#config?.permissionMode || "auto")) {
       return { behavior: "allow", updatedInput: input };
     }
     if (this.#core.isAgent) return { behavior: "deny", message: "Agents cannot request user approval." };

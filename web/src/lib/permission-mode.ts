@@ -2,14 +2,14 @@
 // each kind has its own set, one to one with its native modes. An empty
 // mode on the wire is the kind's default.
 //
-// Claude Code: the mode a new session starts in, fixed at creation. Plan
+// Claude Code: the mode used for subsequent permission checks. Plan
 // mode is not offered: a session has no way to leave it yet (no
 // `ExitPlanMode`), so it could never change anything.
 //
 // Codex: who answers Codex's approval requests. The sandbox is always
 // unrestricted, so files and the network are open in every mode; `ask`
 // sends what Codex asks about to the user, `auto-review` to Codex's own
-// reviewer. A Codex main session changes it with a message, from its next
+// reviewer. A Codex main session changes it with UpdateSession, from its next
 // turn on.
 
 import type { AgentKind } from "@/api/types"

@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react"
 import { useShowNotice } from "@/components/notice-context"
 import { i18n } from "@/i18n/i18n"
 import { agentBusy, agentOf } from "@/lib/agents"
+import type { SessionSettingsChange } from "@/lib/session-settings"
 import { sessionWatches } from "@/state/session-watch-cache"
 
 import { useClient } from "./context"
@@ -674,6 +675,31 @@ export function useRenameSession() {
       )
     },
     onSettled: (_data, _error, { sessionId }) => invalidateSession(queryClient, sessionId),
+  })
+}
+
+/**
+ * Changes a main session's permission mode or fast mode at once
+ * (UpdateSession), one change after another. Success only means the
+ * choice was taken: the answer, the session as the change left it (its
+ * value in effect unknown until the CLI reports it), goes to the session's
+ * cache as a keepalive change's does (see `useSetSessionKeepalive`); the
+ * CLI's answer comes on the stream (`settings`, `setting_changed`).
+ */
+export function useSessionSettings(sessionId: string) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    scope: { id: `session-settings:${sessionId}` },
+    mutationFn: async (change: SessionSettingsChange) => {
+      const readSentAtMs = Date.now()
+      const session = await client.sessions.updateSession({ sessionId, ...change })
+      return { ...session, readSentAtMs }
+    },
+    onSuccess: (session) => {
+      if (sessionReadSentAt(session.sessionId) > session.readSentAtMs) return
+      queryClient.setQueryData<SessionDetails>(queryKeys.session(session.sessionId), session)
+    },
   })
 }
 

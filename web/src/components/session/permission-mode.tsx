@@ -44,29 +44,32 @@ function useModeText(agent: AgentKind) {
 
 /**
  * The permission mode of a new session, beside its model: the modes of
- * the chosen model's agent kind, each with what it means. A Codex main
- * session's composer has it too (`changeNote`): its mode changes with the
- * next message, from the next turn on, which the list and the trigger's
- * hover say.
+ * the chosen model's agent kind, each with what it means. A main session's
+ * composer has it too (`timing`), where a change is sent at once and the
+ * list and the trigger's hover say when it applies.
  */
 export function PermissionModePicker({
   agent,
   value,
   disabled,
-  changeNote = false,
+  timing,
   onChange,
 }: {
   agent: AgentKind
   value: string
   disabled: boolean
-  /** The mode of a running session: a change applies from its next turn. */
-  changeNote?: boolean
+  /**
+   * The mode of a running session, and when a change applies: Claude
+   * Code's at its next permission check, Codex's from its next turn.
+   */
+  timing?: "immediate" | "next_turn"
   onChange: (mode: string) => void
 }) {
   const { t } = useTranslation()
   const text = useModeText(agent)
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
-  const note = changeNote ? t("permissionMode.nextTurnNote") : null
+  const note =
+    timing === "immediate" ? t("permissionMode.immediateNote") : timing === "next_turn" ? t("permissionMode.nextTurnNote") : null
   return (
     <Select
       value={value}
@@ -79,7 +82,7 @@ export function PermissionModePicker({
       <SelectTrigger
         ref={triggerRef}
         size="sm"
-        aria-label={changeNote ? t("permissionMode.chooseSession") : t("permissionMode.choose")}
+        aria-label={timing ? t("permissionMode.chooseSession") : t("permissionMode.choose")}
         title={[t("permissionMode.label"), note].filter(Boolean).join("\n")}
         data-permission-mode={value}
         data-permission-agent={agent}
@@ -115,56 +118,34 @@ export function PermissionModePicker({
 }
 
 /**
- * A Claude Code session's permission mode in its composer, where a new
- * session's picker sits, but only shown: it can't change during a session. It is the
- * mode the session was created with, which the worker starts Claude Code
- * in; Claude can leave it during a session (ExitPlanMode, say), and no
- * event tells the view, so it is labelled as the start mode. What the mode
- * means, and that, show on hover and to assistive technology.
- */
-export function SessionPermissionMode({ mode, className }: { mode: string; className?: string }) {
-  const { t } = useTranslation()
-  const text = useModeText("claude_code")
-  const label = t("permissionMode.startModeLabel", { mode: text.name(mode) })
-  const details = [label, ...(isPermissionMode(mode) ? [text.description(mode)] : []), t("permissionMode.startModeNote")]
-  return (
-    <span
-      className={cn("flex h-8 min-w-0 cursor-default items-center gap-2 px-2 text-xs text-muted-foreground", className)}
-      title={details.join("\n")}
-      data-session-permission-mode={mode}
-    >
-      <ModeIcon agent="claude_code" mode={mode} />
-      <span aria-hidden className="truncate">
-        {text.name(mode)}
-      </span>
-      <span className="sr-only">{details.join(" ")}</span>
-    </span>
-  )
-}
-
-/**
- * Codex's fast mode, beside the permission mode: a toggle that asks for
- * the priority service tier. A new Codex session starts with it; a Codex
- * main session's composer changes it with the next message, from the next
- * turn on (`changeNote`).
+ * Fast mode, beside the permission mode: a toggle that asks for faster
+ * replies (Codex: the priority service tier; Claude Code: its fast mode).
+ * A new session starts with it; a main session's composer sends a change
+ * at once (`inSession`), which applies from the next turn and, for Claude
+ * Code, as its hover says, costs a cache write.
  */
 export function FastToggle({
+  agent,
   value,
   disabledReason = null,
-  changeNote = false,
+  inSession = false,
   onChange,
 }: {
+  agent: AgentKind
   value: boolean
   /** Why it can't be changed now; null when it can. */
   disabledReason?: string | null
-  changeNote?: boolean
+  /** A running session's: a change applies from its next turn. */
+  inSession?: boolean
   onChange: (fast: boolean) => void
 }) {
   const { t } = useTranslation()
   const details = [
     t(value ? "fastMode.on" : "fastMode.off"),
-    t("fastMode.description"),
-    ...(changeNote ? [t("fastMode.nextTurnNote")] : []),
+    t(agent === "codex" ? "fastMode.description" : "fastMode.claudeDescription"),
+    ...(inSession ? [t("fastMode.nextTurnNote")] : []),
+    // Separate caches for fast and standard speed are documented for Claude Code's fast mode only.
+    ...(inSession && agent !== "codex" ? [t("fastMode.cacheNote")] : []),
   ].join("\n")
   return (
     <DisabledReason reason={disabledReason}>

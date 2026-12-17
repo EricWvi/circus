@@ -203,7 +203,7 @@ func sessionConfig(ctx context.Context, names *deviceNames, sess store.Session) 
 		return nil, err
 	}
 	return &circusv1.SessionConfig{Device: device, Cwd: cwd, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
-		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Fast: sess.Fast}, nil
+		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Fast: sess.Fast, EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveFast: sess.EffectiveFast}, nil
 }
 
 // protoEvent converts a stored view event. Kinds are the proto names
@@ -351,8 +351,6 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			return invalidField("config.agent", "the agent does not match the model")
 		case !modelEffortAvailable(models, agent, cfg.GetModel(), cfg.GetEffort()):
 			return invalidField("config.effort", "effort is unavailable for this model")
-		case cfg.GetFast() && agent != store.AgentCodex:
-			return invalidField("config.fast", "fast mode for main sessions requires Codex")
 		case agent == store.AgentCodex && m.GetPinnedWorkerId() != "":
 			return invalidField("pinned_worker_id", "Codex sessions cannot pin a worker")
 		}
@@ -560,18 +558,6 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		if err != nil {
 			return err
 		}
-		codexMain := sess.Agent == store.AgentCodex && sess.ParentSessionID == ""
-		if m.PermissionMode != nil {
-			if !codexMain {
-				return invalidField("permission_mode", "only Codex main sessions can change permission mode")
-			}
-			if problem := checkPermissionMode(sess.Agent, m.GetPermissionMode()); problem != "" {
-				return invalidField("permission_mode", problem)
-			}
-		}
-		if m.Fast != nil && !codexMain {
-			return invalidField("fast", "only Codex main sessions can change fast mode")
-		}
 		if sess.ParentSessionID != "" {
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("only the main session can send messages to its agent"))
 		}
@@ -585,6 +571,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 				return invalidField("effort", "invalid effort for this agent")
 			}
 		}
+		codexMain := sess.Agent == store.AgentCodex && sess.ParentSessionID == ""
 		checkKind := m.Model != nil && (!codexMain || model != sess.Model)
 		checkEffort := codexMain && sess.LeaseProviderID == "" && effort != "" && (model != sess.Model || effort != sess.Effort)
 		var unsupportedEffort bool
@@ -602,7 +589,6 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
 			Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
-			PermissionMode: m.PermissionMode, Fast: m.Fast,
 		})
 		if unsupportedEffort && res.Created {
 			return invalidField("effort", "effort is unavailable for this model")
@@ -875,8 +861,8 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(m.GetSessionId()); err != nil {
 		return nil, err
 	}
-	if m.Title == nil && m.Keepalive == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title or keepalive"))
+	if m.Title == nil && m.Keepalive == nil && m.PermissionMode == nil && m.Fast == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set at least one session field"))
 	}
 	var title string
 	if m.Title != nil {
@@ -917,6 +903,40 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 			}
 			after.Title = title
 		}
+		if m.PermissionMode != nil {
+			if after.ParentSessionID != "" {
+				return invalidField("permission_mode", "agents cannot change permission mode")
+			}
+			mode := m.GetPermissionMode()
+			if problem := checkPermissionMode(after.Agent, mode); problem != "" {
+				return invalidField("permission_mode", problem)
+			}
+			if after.Agent == store.AgentCodex {
+				mode = store.CanonicalCodexPermissionMode(mode)
+			}
+			if mode != before.PermissionMode {
+				after.PermissionMode, after.EffectivePermissionMode = mode, nil
+				if after.LeaseWorkerID == "" {
+					after.EffectivePermissionMode = &mode
+				}
+			}
+		}
+		if m.Fast != nil {
+			if after.ParentSessionID != "" {
+				return invalidField("fast", "agents cannot change fast mode")
+			}
+			if m.GetFast() != before.Fast {
+				after.Fast, after.EffectiveFast = m.GetFast(), nil
+				if after.LeaseWorkerID == "" {
+					after.EffectiveFast = m.Fast
+				}
+			}
+		}
+		if before.PermissionMode != after.PermissionMode || before.Fast != after.Fast {
+			if err := tx.SaveSettings(ctx, after); err != nil {
+				return err
+			}
+		}
 		out, err = s.fullSession(ctx, tx, after)
 		return err
 	})
@@ -924,6 +944,12 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 		return nil, s.sessionError(ctx, "update session", err)
 	}
 	sessions.PublishCache(s.bus, s.waker, before, after, now)
+	if before.PermissionMode != after.PermissionMode || before.Fast != after.Fast {
+		sessions.PublishSettings(s.bus, after.ID, now)
+		if after.LeaseWorkerID != "" {
+			s.waker.Wake(after.ID, circusv1.WorkerEvent_Nudge_REASON_SETTINGS)
+		}
+	}
 	if m.Keepalive != nil && s.wakeKeepalive != nil {
 		s.wakeKeepalive()
 	}
@@ -941,6 +967,8 @@ func checkPermissionMode(kind store.AgentKind, mode string) string {
 	case mode == "plan":
 		// ExitPlanMode needs plan approval before the session can leave plan mode.
 		return "plan mode is not supported"
+	case !store.ValidClaudePermissionMode(mode):
+		return "unknown Claude Code permission mode"
 	}
 	return ""
 }

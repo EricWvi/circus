@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,6 +89,8 @@ func (c *Conn) Handle(ctx context.Context, rid uint64, req *circusv1.SessionRequ
 		return c.consumeGrant(ctx, f, op.ConsumeGrant), nil
 	case *circusv1.SessionRequest_TranscriptRepaired:
 		return c.repaired(ctx, f), nil
+	case *circusv1.SessionRequest_ReportSettings:
+		return c.reportSettings(ctx, f, op.ReportSettings), nil
 	case *circusv1.SessionRequest_ReportCache:
 		return c.reportCache(ctx, f, op.ReportCache), nil
 	case *circusv1.SessionRequest_ReportKeepalive:
@@ -390,7 +393,7 @@ func (c *Conn) Unwatched(rid uint64) {
 // delivered runs once the Lease reply of epoch is with the link: the reasons
 // the reply carried as of generation g (JOB in state.jobs, INTERRUPT in the
 // interrupt level, RELEASE in read_only or deleting, KEEPALIVE in
-// keepalive_hold) are cleared, INPUT and APPROVAL stay
+// keepalive_hold, SETTINGS in config) are cleared, INPUT and APPROVAL stay
 // until TakeInputs, whatever is still pending is nudged (after the reply),
 // and the lease is extended from now on.
 func (s *Service) delivered(id string, tok, g uint64) {
@@ -406,7 +409,7 @@ func (s *Service) delivered(id string, tok, g uint64) {
 		s.unlock()
 		return
 	}
-	for _, v := range []reasonSet{reasonJob, reasonInterrupt, reasonRelease, reasonKeepalive} {
+	for _, v := range []reasonSet{reasonJob, reasonInterrupt, reasonRelease, reasonKeepalive, reasonSettings} {
 		if e.reasons&v != 0 && e.gen[bit(v)] <= g {
 			e.reasons &^= v
 		}
@@ -551,7 +554,8 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 			return err
 		}
 		lease.Config = &circusv1.SessionConfig{Device: device, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
-			Local: sess.Local, Agent: AgentKindProto(sess.Agent), Fast: sess.Fast}
+			Local: sess.Local, Agent: AgentKindProto(sess.Agent), Fast: sess.Fast,
+			EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveFast: sess.EffectiveFast}
 		if lease.Config.Cwd, err = StartDirectory(ctx, tx, sess); err != nil {
 			return err
 		}
@@ -865,7 +869,7 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 		}
 		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{
 			InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Deferred: in.Deferred,
-			Model: in.Model, Effort: in.Effort, PermissionMode: in.PermissionMode, Fast: in.Fast,
+			Model: in.Model, Effort: in.Effort,
 		})
 	}
 	return &circusv1.SessionReply{Result: &circusv1.SessionReply_Inputs_{Inputs: out}}
@@ -1014,9 +1018,10 @@ func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessio
 }
 
 func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessionState) *circusv1.SessionReply {
+	settings := len(r.GetSections()) == 0 || slices.Contains(r.GetSections(), circusv1.GetSessionState_SECTION_SETTINGS)
 	recs, withCalls, valid := sections(r.GetSections())
 	if !valid {
-		return invalidReply("sections: at most five distinct, or SECTION_NONE alone")
+		return invalidReply("sections: at most seven distinct, or SECTION_NONE alone")
 	}
 	g := c.s.generation()
 	var st *circusv1.SessionState
@@ -1041,6 +1046,9 @@ func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessi
 		if st, err = buildState(ctx, tx, d, f, sess, recs); err != nil {
 			return err
 		}
+		if settings && sess.ParentSessionID == "" {
+			st.Settings = &circusv1.SessionConfig{PermissionMode: sess.PermissionMode, Fast: sess.Fast, EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveFast: sess.EffectiveFast}
+		}
 		if withCalls {
 			st.Calls, err = recoveryCalls(ctx, tx, d, f, rec)
 		}
@@ -1050,6 +1058,9 @@ func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessi
 		return c.failed(ctx, f, "state", err)
 	}
 	c.s.updateInterrupt(f.SessionID, f.Epoch, level)
+	if settings {
+		c.s.clearReasons(f.SessionID, f.Epoch, reasonSettings, g)
+	}
 	c.s.clearReasons(f.SessionID, f.Epoch, reasonKeepalive, g)
 	if recs&store.RecordJobs != 0 {
 		c.s.clearReasons(f.SessionID, f.Epoch, reasonJob, g)
@@ -1415,6 +1426,9 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 				// lost, so ask the holder to look, and to interrupt an
 				// open turn at or below the interrupt level.
 				s.addReasons(e, reasonInput|reasonJob|reasonKeepalive)
+				if sess.ParentSessionID == "" && (sess.EffectivePermissionMode == nil || sess.EffectiveFast == nil) {
+					s.addReasons(e, reasonSettings)
+				}
 				if sess.State == store.SessionRunning && sess.InterruptTurnNo > 0 && sess.InterruptTurnNo >= sess.TurnCount {
 					s.addReasons(e, reasonInterrupt)
 				}

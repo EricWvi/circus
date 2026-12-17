@@ -104,9 +104,9 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
     link: fake, log, ready: async () => {}, slots: new Semaphore(48), codexProcesses: processes,
   });
   done = runner.start();
-  async function turn(inputId: string, text: string, kind = InputKind.USER, permissionMode?: string) {
+  async function turn(inputId: string, text: string, kind = InputKind.USER) {
     const previous = fake.reports.length;
-    fake.addInput({ inputId, text, kind, permissionMode });
+    fake.addInput({ inputId, text, kind });
     runner!.nudge([Reason.INPUT], 0n);
     await Promise.race([
       waitFor(() => fake.reports.slice(previous).some(({ phase }) => phase === Phase.ENDED), `ENDED for ${text}`),
@@ -140,7 +140,20 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
   await turn("answer", "My answer is Blue", InputKind.ANSWER);
   expect(api.requests.at(-1)?.input.at(-1)).toMatchObject({ role: "user", content: [{ text: "My answer is Blue" }] });
 
-  await turn("command", "Run the command", InputKind.USER, "ask");
+  const before = fake.ops("reportSettings").length;
+  expect(fake.ops("reportSettings").map((r) => r.setting.value)).toMatchObject([
+    { applied: "full-access", effective: "full-access" }, { applied: false, effective: false },
+  ]);
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => fake.ops("reportSettings").length === before + 2, "unchanged settings after a resend");
+  expect(native.filter(({ method }) => method === "thread/settings/update")).toHaveLength(0);
+  Object.assign(fake.lease.config!, { permissionMode: "ask", fast: true });
+  runner.nudge([Reason.SETTINGS], 0n);
+  await waitFor(() => fake.ops("reportSettings").length === before + 4, "thread settings notification");
+  expect(fake.ops("reportSettings").slice(before + 2).map((r) => r.setting.value)).toMatchObject([
+    { applied: "ask", effective: "ask" }, { applied: true, effective: true },
+  ]);
+  await turn("command", "Run the command");
   expect(existsSync(marker)).toBe(false);
   await waitFor(() => fake.approvals.length === 2, "rule-gated command approval");
   const approval = fake.approvals[1];
@@ -149,7 +162,7 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
   const lifecycle = native.filter(({ method }) => method === "thread/settings/update" || method === "turn/start");
   expect(lifecycle.map(({ method }) => method)).toEqual(["turn/start", "turn/start", "thread/settings/update", "turn/start"]);
   expect(lifecycle.slice(2).map(({ params }) => params)).toMatchObject(Array.from({ length: 2 }, () => ({
-    approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "dangerFullAccess" },
+    serviceTier: "priority", approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "dangerFullAccess" },
   })));
 
   fake.grant(approval.tool, approval.matchKey, approval.device, "retry");

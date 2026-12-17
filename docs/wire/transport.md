@@ -492,7 +492,7 @@ Further size rules:
 | `BashRequest.working_dirs` elements | 256 |
 | `CallUpdate.DeviceOffline.online_devices` elements | 256 |
 | `WorkerEvent.Nudge.reasons` | 6, unpacked enums |
-| `GetSessionState.sections` | 5, unpacked enums |
+| `GetSessionState.sections` | 7, unpacked enums |
 | `Attach.agents`, `ReportAgents.agents`, `WorkerEvent.AgentsWanted.agents` | 16 each |
 | `PatchSessionState.cwds`, `SessionState.cwds` | 256 each |
 | `PatchSessionState.files`, `SessionState.files` | 4096 each |

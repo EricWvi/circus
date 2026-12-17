@@ -9,13 +9,16 @@ import {
   FolderXIcon,
   GitMergeIcon,
   LockIcon,
+  ShieldIcon,
   SquareIcon,
   TriangleAlertIcon,
+  ZapIcon,
+  ZapOffIcon,
 } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { WorkspaceStatus } from "@/api/types"
+import type { AgentKind, WorkspaceStatus } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
 import { DisabledReason } from "@/components/disabled-reason"
 import { DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
@@ -31,8 +34,10 @@ import type {
   SendFailure,
   SessionEvent,
   SessionReadOnlyEvent,
+  SettingChangedEvent,
   UserMessageEvent,
 } from "@/lib/types"
+import { settingChangedText } from "@/lib/session-settings"
 import { parseAgentNotification } from "@/lib/agent-sessions"
 import { cn } from "@/lib/utils"
 import { workspaceEventText } from "@/lib/workspace"
@@ -162,6 +167,24 @@ export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
       {icon}
       <span className="min-w-0 [overflow-wrap:anywhere]">{workspaceEventText(workspace)}</span>
+    </p>
+  )
+}
+
+/**
+ * The session's permission mode or fast mode runs other than the user
+ * chose: the CLI refused a change or made one itself. One quiet line,
+ * with the CLI's reason when it gave one.
+ */
+export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent; agent: AgentKind }) {
+  // Rendered again when the language changes.
+  useTranslation()
+  let Icon = ShieldIcon
+  if (event.setting === "fast") Icon = event.effective ? ZapIcon : ZapOffIcon
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
+      <Icon className="mt-px size-3 shrink-0" aria-hidden />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{settingChangedText(event, agent)}</span>
     </p>
   )
 }
@@ -409,6 +432,8 @@ export function EventItem({
       return <WorkspaceRow workspace={event.status} />
     case "ledger":
       return <LedgerRow event={event} projectId={projectId} />
+    case "setting_changed":
+      return <SettingChangedRow event={event} agent="claude_code" />
     case "truncated":
       return (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

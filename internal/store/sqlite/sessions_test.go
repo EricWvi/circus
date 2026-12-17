@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestGetSessions(t *testing.T) {
 	for _, sess := range got {
 		ids = append(ids, sess.ID)
 		want, err := d.GetSession(ctx, sess.ID, now)
-		if err != nil || sess != want {
+		if err != nil || !reflect.DeepEqual(sess, want) {
 			t.Fatalf("GetSessions returned %+v, GetSession returned %+v, %v", sess, want, err)
 		}
 	}

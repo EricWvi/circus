@@ -136,7 +136,9 @@ func testAgentFast(t *testing.T, b Backend) {
 	createSession(t, s, f, "main")
 	main := newSession("fast-main", f)
 	main.Fast = true
-	mustIs(t, errOf(s.CreateSession(ctx, main, store.DefaultMaxSessionsPerUser)), store.ErrInvalid)
+	created, err := s.CreateSession(ctx, main, store.DefaultMaxSessionsPerUser)
+	must(t, err)
+	mustEqual(t, "initial main speed", created.Session.EffectiveFast, ptr(true))
 	create := func(name string, fast bool) store.Fence {
 		t.Helper()
 		child := newSession(name, f)

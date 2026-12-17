@@ -29,8 +29,15 @@ Unpinned sessions use the shared [local mode](wire/sessions.md#local-mode) place
 rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
 mode when the worker is local to the session's device. Codex rejects
 a nonempty worker pin. An empty permission mode selects `auto` for Claude
-Code and `full-access` for Codex. Main-session fast mode is available for
-Codex.
+Code and `full-access` for Codex. Both kinds accept fast at creation.
+
+Use `UpdateSession` for `permission_mode` and `fast` as soon as they change.
+Agents reject either field with INVALID_ARGUMENT. SendMessage carries only
+model and effort selections. SessionConfig returns the choices alongside
+optional `effective_permission_mode` and `effective_fast`. Show the choice
+while its effective field is absent. Refresh on ephemeral `KIND_SETTINGS`
+(`{}`). Durable `KIND_SETTING_CHANGED` records `setting`, `chosen`,
+`effective` and an optional `reason` when the CLI overrides a choice.
 
 Local mode and any explicit pin are fixed at creation. Responses with
 config report `config.local`. `Session.pinned_worker_id` contains the

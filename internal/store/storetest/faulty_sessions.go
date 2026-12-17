@@ -363,3 +363,7 @@ func (o *faultyOps) CodexTunnelAuthorities(ctx context.Context, scopes []store.C
 	})
 	return v, err
 }
+
+func (o *faultyOps) SaveSettings(ctx context.Context, s store.Session) error {
+	return o.write(ctx, func(x store.Ops) error { return x.SaveSettings(ctx, s) })
+}

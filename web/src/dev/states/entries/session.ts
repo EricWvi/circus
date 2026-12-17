@@ -453,16 +453,21 @@ export const sessionEntries: Entry[] = [
     category: "session",
     title: { en: "Composer and model panel", zh: "输入框与模型面板" },
     description: {
-      en: "The composer ready and while a turn runs, its permission mode and Library attachments, and the model panel in local and remote mode, with a fallback model, and without models: nothing set up, workers offline or still reporting their models (a new session's and a leased one's), or none offered.",
-      zh: "输入框的就绪和运行中状态、权限模式、从资料空间附加的文件，以及模型面板在本机模式、远程模式、模型降级时的样子，还有没有模型的各种原因：没有设置好、工作节点离线或正在上报模型（新会话和持有租约的会话），或者没有提供任何模型。",
+      en: "The composer ready and while a turn runs, its permission mode and fast mode (and the CLI's notices when it runs other settings than chosen), its Library attachments, and the model panel in local and remote mode, with a fallback model, and without models: nothing set up, workers offline or still reporting their models (a new session's and a leased one's), or none offered.",
+      zh: "输入框的就绪和运行中状态、权限模式和 fast 模式（以及 CLI 采用的设置与所选不同时的提示）、从资料空间附加的文件，以及模型面板在本机模式、远程模式、模型降级时的样子，还有没有模型的各种原因：没有设置好、工作节点离线或正在上报模型（新会话和持有租约的会话），或者没有提供任何模型。",
     },
     route: "/p/toolbox/s/golangci-v2",
     keys: [
       "session.promptPlaceholder",
       "session.send",
       "session.stop",
-      "permissionMode.startModeLabel",
+      "permissionMode.chooseSession",
+      "permissionMode.immediateNote",
       "permissionMode.modes.auto.name",
+      "fastMode.label",
+      "fastMode.claudeDescription",
+      "fastMode.cacheNote",
+      "session.settingChanged.fastOffReason",
       "models.triggerLabel",
       "models.label",
       "models.model",
@@ -508,11 +513,37 @@ export const sessionEntries: Entry[] = [
         presets: ["codexmain"],
         route: "/p/circus/s/codex-chat",
         play: async (p) => {
-          // Both change with the next message, from the next turn on.
+          // Both are sent at once and apply from the next turn on.
           await p.click("button", p.t("fastMode.label"))
           await p.click("combobox", p.t("permissionMode.chooseSession"))
           await p.find("option", p.part(p.t("permissionMode.codexModes.ask.name")))
           await p.findText(p.t("permissionMode.nextTurnNote"))
+        },
+      },
+      {
+        id: "mode",
+        title: { en: "Claude Code session: its modes, changed at once", zh: "Claude Code 会话：权限模式立即生效" },
+        play: async (p) => {
+          // Claude Code takes a new mode at its next permission check, also in a running turn.
+          await p.click("combobox", p.t("permissionMode.chooseSession"))
+          await p.find("option", p.part(p.t("permissionMode.modes.dontAsk.name")))
+          await p.findText(p.t("permissionMode.immediateNote"))
+        },
+      },
+      {
+        id: "settings",
+        title: { en: "Settings the CLI changed or refused", zh: "CLI 改变或拒绝的设置" },
+        presets: ["settings"],
+        route: "/p/circus/s/settings-demo",
+        play: async (p) => {
+          // Claude Code refuses fast mode here, when the next turn starts it (the session holds no
+          // lease): the notice shows in the conversation and on the error line.
+          await p.click("button", p.t("fastMode.label"))
+          await p.submit("Go on")
+          const refused = p.t("session.settingChanged.fastOffReason", { reason: "extra_usage_disabled" })
+          await p.until("the refusal on the error line", () =>
+            [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent === refused),
+          )
         },
       },
       {

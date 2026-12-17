@@ -474,14 +474,19 @@ reviewer `user`. Ask uses `on-request` with reviewer `user`.
 Auto-review uses `on-request` with reviewer `auto_review` (Guardian).
 Codex agents use full access.
 
-Codex main sessions can set fast at creation and change permission mode
-and fast in SendMessage. An explicit false disables fast and an explicit
-empty mode restores full access. These fields follow the model and effort
-delivery rules, including updates on pending, untaken user inputs. The
-worker applies the latest selections before the next `turn/start` and
-carries them on that call. A steer affects future turns. Fast requests
-service tier `priority`. Claude Code main sessions keep their creation
-permission mode, and CreateSession refuses fast for them.
+Main sessions change permission mode and fast via UpdateSession.
+The holder reads SECTION_SETTINGS on a SETTINGS nudge. Claude Code applies
+`setPermissionMode` immediately and reports initialization, setter and
+status observations. It applies `fastMode` through `applyFlagSettings`
+and reports the next turn's init or result. Codex sends
+`thread/settings/update` immediately, reads `thread/settings/updated`,
+and snapshots the session's settings at the next turn. Fast requests
+service tier `priority`. Steers retain the running turn's settings.
+
+ReportSettings pairs each observed value with the choice it applied.
+The control plane ignores stale pairs. A mismatch replaces the choice
+and records a durable notice. Without a lease the choice takes effect
+immediately. Agents retain their creation settings and use ReportTurn.fast.
 
 In ask mode the worker immediately declines Codex's approval request and
 records a TOOL approval. A user's approval queues a retry and adds a

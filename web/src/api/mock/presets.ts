@@ -7,7 +7,7 @@ import { edgeLedgers, stressLedgers } from "@/mock/ledger"
 import { memoryEdges } from "@/mock/memory"
 
 import type { MockBackendOptions } from "./backend"
-import { addApprovalsDemo, addNotesDemo, addViewFullDemo } from "./conversation-seeds"
+import { addApprovalsDemo, addNotesDemo, addSettingsDemo, addViewFullDemo } from "./conversation-seeds"
 import {
   addAgentEdgesDemo,
   addProvidersDemo,
@@ -86,6 +86,7 @@ export const MOCK_PRESETS = {
   remote: { apply: addRemoteDemo },
   team: { apply: addTeamDemo, options: (now) => ({ issues: teamIssues(now) }) },
   codexmain: { apply: addCodexMainDemo },
+  settings: { apply: addSettingsDemo },
   release: { options: () => ({ serverVersion: "v0.2.0" }) },
   codexlogin: { options: () => ({ codexLoginsLeft: [MOCK_CODEX_CHATGPT_ID] }) },
   stress: { options: (now) => ({ ledgers: stressLedgers(now), largeSnapshotChange: true }) },

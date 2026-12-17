@@ -401,7 +401,7 @@ func (s *session) finishCodexTurn(t *turn, settings codexTurnSettings, outcome p
 	report.CodexEnvironmentDisconnected = s.codexDeviceID != "" && outcome == pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 	usage["duration_ms"] = duration
 	report.UsageJson = jsonString(usage)
-	if settings.fast {
+	if s.isAgent && settings.fast {
 		report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "model_unsupported"}
 		for _, model := range codexModels {
 			if model.GetModelId() == settings.model && slices.Contains(model.GetServiceTiers(), "priority") {

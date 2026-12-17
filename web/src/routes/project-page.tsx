@@ -62,7 +62,7 @@ function ProjectHome({ project }: { project: Project }) {
   // Each kind's permission mode, kept apart: the model chosen decides which applies.
   const [claudeMode, setClaudeMode] = useState<string>(DEFAULT_PERMISSION_MODE)
   const [codexMode, setCodexMode] = useState<string>(DEFAULT_CODEX_PERMISSION_MODE)
-  // Codex only: fast mode.
+  // Fast mode, for either kind.
   const [fast, setFast] = useState(false)
   // Not remembered: every visit starts an orchestrator unless unchecked.
   const [orchestrator, setOrchestrator] = useState(true)
@@ -84,7 +84,7 @@ function ProjectHome({ project }: { project: Project }) {
   // The model and effort: the latest choice, in this browser. A model the
   // location's workers no longer offer gives way to the first one they do.
   // The models are of every agent kind; the chosen one's kind is the
-  // session's, and decides the permission modes and the fast switch shown.
+  // session's, and decides the permission modes shown and what fast mode means.
   const [selection, setSelection] = useModelSelection()
   const available = useNewSessionModels(project.locations.at(locationIndex)?.device ?? "")
   const models = available.models
@@ -124,7 +124,7 @@ function ProjectHome({ project }: { project: Project }) {
     inFlight.current = true
     setStarting(true)
     setError(null)
-    const config = { model, effort, permissionMode, fast: agent === "codex" && fast, orchestrator }
+    const config = { model, effort, permissionMode, fast, orchestrator }
     try {
       const session = await createSession.mutateAsync({
         projectId: project.projectId,
@@ -304,13 +304,12 @@ function ProjectHome({ project }: { project: Project }) {
                   disabled={starting}
                   onChange={agent === "codex" ? setCodexMode : setClaudeMode}
                 />
-                {agent === "codex" && (
-                  <FastToggle
-                    value={fast}
-                    disabledReason={starting ? t("projects.creatingSession") : null}
-                    onChange={setFast}
-                  />
-                )}
+                <FastToggle
+                  agent={agent}
+                  value={fast}
+                  disabledReason={starting ? t("projects.creatingSession") : null}
+                  onChange={setFast}
+                />
               </>
             )
           }

@@ -78,6 +78,8 @@ export interface Transcript {
   readonly openTurnEvents: ReadonlySet<string> | null
   /** The number of the latest turn that started, 0 before any. */
   readonly turnNo: number
+  /** When the latest turn that started did (its TURN_STARTED, the server's clock); 0 before any. */
+  readonly turnStartedAtMs: number
   /**
    * The latest turn shows that it failed: an ERROR, or a failed RESULT's
    * line or text. The session view adds a line of its own when the server
@@ -239,6 +241,7 @@ export const emptyTranscript: Transcript = {
   turnOpen: false,
   openTurnEvents: null,
   turnNo: 0,
+  turnStartedAtMs: 0,
   turnFailureShown: false,
   workspace: null,
   queue: null,
@@ -512,6 +515,7 @@ class Builder {
   lastSeq: number
   turnOpen: boolean
   turnNo: number
+  turnStartedAtMs: number
   workspace: LiveWorkspace | null
   queue: LiveQueueReason | null
   worker: LiveWorkerLink | null
@@ -557,6 +561,7 @@ class Builder {
     this.lastSeq = base.lastSeq
     this.turnOpen = base.turnOpen
     this.turnNo = base.turnNo
+    this.turnStartedAtMs = base.turnStartedAtMs
     this.workspace = base.workspace
     this.queue = base.queue
     this.worker = base.worker
@@ -575,6 +580,7 @@ class Builder {
       turnOpen: this.turnOpen,
       openTurnEvents: this.turnOpen ? this.internal.turnEvents : null,
       turnNo: this.turnNo,
+      turnStartedAtMs: this.turnStartedAtMs,
       turnFailureShown: this.internal.turnErrors.length > 0 || this.internal.failedTurn !== null,
       workspace: this.workspace,
       queue: this.queue,
@@ -741,6 +747,7 @@ class Builder {
         return this.inputAccepted(p, at)
       case "turn_started": {
         this.turnOpen = true
+        this.turnStartedAtMs = raw.tsUnixMs
         this.internal.turnEvents = new Set()
         this.internal.failedTurn = null
         this.internal.turnErrors = []
@@ -869,6 +876,8 @@ class Builder {
         return
       case "codex_review":
         return this.codexReview(p, at)
+      case "setting_changed":
+        return this.settingChanged(p, raw.seq, at)
       default:
         // Progress, notices and kinds this view doesn't know.
         return
@@ -1317,6 +1326,21 @@ class Builder {
   }
 
   /**
+   * A recorded notice that the session's permission mode or fast mode runs
+   * other than chosen: one line. A setting or value this client doesn't
+   * know shows nothing.
+   */
+  private settingChanged(p: Json, seq: number, at: string) {
+    if (seq === 0) return
+    const base = { kind: "setting_changed" as const, id: `setting:${seq}`, at, seq, reason: str(p.reason) }
+    if (p.setting === "permission_mode" && typeof p.chosen === "string" && typeof p.effective === "string") {
+      this.add({ ...base, setting: "permission_mode", chosen: p.chosen, effective: p.effective })
+    } else if (p.setting === "fast" && typeof p.chosen === "boolean" && typeof p.effective === "boolean") {
+      this.add({ ...base, setting: "fast", chosen: p.chosen, effective: p.effective })
+    }
+  }
+
+  /**
    * The session's folder changed. The latest state, live or recorded, is
    * kept for the banner, which says what is under way. The conversation
    * keeps outcomes only: a line once the folder is ready, and a failure's
@@ -1528,6 +1552,7 @@ class Builder {
     const crossable = (e: SessionEvent) =>
       (e.kind === "user_message" && e.delivery !== "delivered") ||
       e.kind === "ledger" ||
+      e.kind === "setting_changed" ||
       e.kind === "workspace" ||
       e.kind === "history_gap" ||
       e.kind === "bgtask_ended"

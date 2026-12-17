@@ -960,9 +960,8 @@ export const zhCN = {
     label: "权限模式",
     choose: "新会话的权限模式",
     chooseSession: "会话的权限模式",
-    nextTurnNote: "修改会随你的下一条消息发送，从下一轮开始生效。",
-    startModeLabel: "会话开始时的权限模式：{{mode}}",
-    startModeNote: "Claude 可能在会话中切换模式；这里显示的是会话开始时的模式。",
+    immediateNote: "修改立即生效：从 Claude 的下一次权限检查开始，运行中的回合也一样；已在等待的批准不受影响。",
+    nextTurnNote: "修改从下一轮开始生效。",
     modes: {
       auto: {
         name: "自动",
@@ -1007,7 +1006,9 @@ export const zhCN = {
     on: "Fast 模式已开启",
     off: "Fast 模式已关闭",
     description: "Codex 请求优先服务等级，回复更快。",
-    nextTurnNote: "修改会随你的下一条消息发送，从下一轮开始生效。",
+    claudeDescription: "Claude Code 回复更快，价格更高。",
+    nextTurnNote: "修改从下一轮开始生效。",
+    cacheNote: "Fast 与标准速度使用各自的提示缓存：第一个 fast 回合会把已有对话按 fast 价格重新写入缓存。",
   },
 
   session: {
@@ -1171,6 +1172,14 @@ export const zhCN = {
     ledgerMergedNoNumbers: "Ledger 改动已合入。",
     ledgerDiscarded: "Ledger 改动已丢弃：{{reason}}",
     ledgerDiscardedNoReason: "Ledger 改动已丢弃。",
+    settingChanged: {
+      permissionMode: "权限模式现在是“{{effective}}”，而不是所选的“{{chosen}}”",
+      permissionModeReason: "权限模式现在是“{{effective}}”，而不是所选的“{{chosen}}”：{{reason}}",
+      fastOff: "Fast 模式现在是关闭的，而不是所选的开启",
+      fastOffReason: "Fast 模式现在是关闭的，而不是所选的开启：{{reason}}",
+      fastOn: "Fast 模式现在是开启的，而不是所选的关闭",
+      fastOnReason: "Fast 模式现在是开启的，而不是所选的关闭：{{reason}}",
+    },
     readOnly: {
       notice: "会话记录已满，不能继续。",
       newSession: "新建会话",

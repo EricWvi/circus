@@ -18,14 +18,14 @@ import (
 const inputFields = `input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
 	created_at, taken_at, persisted_at, event_seq, note, deferred`
 
-const inputCols = inputFields + `, model, effort, permission_mode, fast`
-const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort), coalesce(pending_permission_mode, permission_mode), coalesce(pending_fast, fast)`
+const inputCols = inputFields + `, model, effort`
+const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort)`
 
 func scanInput(s scanner) (store.Input, error) {
 	var in store.Input
 	var kind, priority, state string
 	err := s.Scan(&in.InputID, &in.SessionID, &in.ClientMsgID, &kind, nullStr{&in.Text}, &priority, &state,
-		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &in.Model, &in.Effort, &in.PermissionMode, &in.Fast)
+		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &in.Model, &in.Effort)
 	in.Kind, in.Priority, in.State = store.InputKind(kind), store.InputPriority(priority), store.InputState(state)
 	return in, mapErr(err)
 }
@@ -74,7 +74,7 @@ func checkInput(in store.Input) error {
 	if (in.Kind == store.InputNote) != (in.Note != "") || !validNote(in.Note) {
 		return invalid("a note input, and only a note input, names its category: 1..%d bytes of [a-z0-9_]", store.MaxInputNoteBytes)
 	}
-	if (in.Model != nil || in.Effort != nil || in.PermissionMode != nil || in.Fast != nil) && in.Kind != store.InputUser {
+	if (in.Model != nil || in.Effort != nil) && in.Kind != store.InputUser {
 		return invalid("only user inputs may change session settings")
 	}
 	if in.Model != nil && !store.ValidModel(*in.Model) {
@@ -230,7 +230,7 @@ var inputByClientMsgSQL = fixedSQL(`SELECT ` + inputCols + ` FROM session_inputs
 
 // insertInputSQL inserts a pending input.
 var insertInputSQL = fixedSQL(`INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
-	state, created_at, note, deferred, model, effort, permission_mode, fast) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`)
+	state, created_at, note, deferred, model, effort) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?)`)
 
 // obsoleteKeepaliveSQL marks a session's keepalive attempt obsolete.
 var obsoleteKeepaliveSQL = fixedSQL(`UPDATE sessions SET keepalive_attempt_obsolete = 1
@@ -238,9 +238,7 @@ var obsoleteKeepaliveSQL = fixedSQL(`UPDATE sessions SET keepalive_attempt_obsol
 
 // inputActivitySQL records a user input's activity and selections on its session.
 var inputActivitySQL = fixedSQL(`UPDATE sessions SET last_activity_at = max(last_activity_at, ?),
-	model = coalesce(?, model), effort = coalesce(?, effort),
-	permission_mode = coalesce(?, permission_mode),
-	fast = coalesce(?, fast) WHERE session_id = ?`)
+	model = coalesce(?, model), effort = coalesce(?, effort) WHERE session_id = ?`)
 
 // setTitleSQL sets an untitled session's title.
 var setTitleSQL = fixedSQL(`UPDATE sessions SET title = ? WHERE session_id = ? AND title = ''`)
@@ -264,12 +262,6 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	if in.Effort != nil && !store.ValidAgentEffort(s.Agent, *in.Effort) {
 		return out, invalid("invalid input effort")
 	}
-	if in.PermissionMode != nil || in.Fast != nil {
-		if s.Agent != store.AgentCodex || s.ParentSessionID != "" ||
-			(in.PermissionMode != nil && !store.ValidCodexPermissionMode(*in.PermissionMode)) {
-			return out, invalid("invalid input permission mode or fast selection")
-		}
-	}
 	old, err := scanInput(o.q.QueryRow(ctx, inputByClientMsgSQL, in.SessionID, in.ClientMsgID))
 	switch {
 	case err == nil:
@@ -277,7 +269,6 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		// first take, a stop or lease loss can change the delivery hold.
 		changedDeferral := old.Deferred != in.Deferred && (old.TakenAt == 0 || s.Agent != store.AgentCodex)
 		if !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
-			!sameSelection(old.PermissionMode, in.PermissionMode) || !sameSelection(old.Fast, in.Fast) ||
 			old.Kind != in.Kind || old.Note != in.Note || changedDeferral || old.Priority != in.Priority ||
 			(old.State != store.InputPersisted && old.Text != in.Text) {
 			return out, fmt.Errorf("%w: client message %q was submitted with other content", store.ErrExists, in.ClientMsgID)
@@ -304,17 +295,16 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		if err := o.checkLeaseInputSelection(ctx, s, in); err != nil {
 			return out, err
 		}
-		if in.Model != nil || in.Effort != nil || in.PermissionMode != nil || in.Fast != nil {
+		if in.Model != nil || in.Effort != nil {
 			if _, err := o.exec(ctx, `UPDATE session_inputs SET pending_model = coalesce(?, pending_model),
-				pending_effort = coalesce(?, pending_effort), pending_permission_mode = coalesce(?, pending_permission_mode),
-				pending_fast = coalesce(?, pending_fast)
+				pending_effort = coalesce(?, pending_effort)
 				WHERE session_id = ? AND kind = 'user' AND state = 'pending' AND taken_at IS NULL`,
-				in.Model, in.Effort, in.PermissionMode, in.Fast, in.SessionID); err != nil {
+				in.Model, in.Effort, in.SessionID); err != nil {
 				return out, err
 			}
 		}
 		if _, err := o.exec(ctx, insertInputSQL, in.InputID, in.SessionID, in.ClientMsgID,
-			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort, in.PermissionMode, in.Fast); err != nil {
+			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort); err != nil {
 			return out, err
 		}
 		out.Created = true
@@ -325,13 +315,8 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		}
 		// The user's answers are the user's activity too.
 		if in.Kind == store.InputUser || in.Kind == store.InputAnswer {
-			mode := in.PermissionMode
-			if mode != nil {
-				canonical := store.CanonicalCodexPermissionMode(*mode)
-				mode = &canonical
-			}
 			if _, err := o.exec(ctx, inputActivitySQL,
-				in.CreatedAt, in.Model, in.Effort, mode, in.Fast, in.SessionID); err != nil {
+				in.CreatedAt, in.Model, in.Effort, in.SessionID); err != nil {
 				return out, err
 			}
 		}
@@ -811,7 +796,7 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		default:
 			// The first ENDED: of an open turn, or late for a turn its
 			// successor closed as interrupted, whose outcome and end time stay.
-			if !s.Fast {
+			if s.ParentSessionID == "" || !s.Fast {
 				r.Fast = nil
 			}
 			if fast := r.Fast; fast != nil {

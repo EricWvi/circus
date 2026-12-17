@@ -38,6 +38,19 @@ describe("the session watch", () => {
     expect([...onBoundary.mock.calls[0][0]].sort()).toEqual(["input_accepted", "turn_started"])
   })
 
+  it("reports settings changes as boundaries: the live hint and the recorded notice", async () => {
+    const s = server()
+    const { onBoundary } = start(s)
+    s.streams[0].send(event(0, "settings", {}))
+    await tick()
+    expect(onBoundary).toHaveBeenCalledTimes(1)
+    expect([...onBoundary.mock.calls[0][0]]).toEqual(["settings"])
+    s.streams[0].send(event(1, "setting_changed", { setting: "fast", chosen: true, effective: false }))
+    await tick()
+    expect(onBoundary).toHaveBeenCalledTimes(2)
+    expect([...onBoundary.mock.calls[1][0]]).toEqual(["setting_changed"])
+  })
+
   it("reports ledger events as boundaries, live ones too", async () => {
     const s = server()
     const { onBoundary } = start(s)

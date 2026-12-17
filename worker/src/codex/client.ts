@@ -56,7 +56,7 @@ type Requests = {
   "thread/unarchive": [ThreadUnarchiveParams, ThreadUnarchiveResponse];
   "thread/unsubscribe": [ThreadUnsubscribeParams, ThreadUnsubscribeResponse];
   "thread/settings/update": [
-    Pick<TurnStartParams, "threadId" | "cwd" | "environments" | "approvalPolicy" | "approvalsReviewer" | "sandboxPolicy">,
+    Pick<TurnStartParams, "threadId" | "cwd" | "environments" | "approvalPolicy" | "approvalsReviewer" | "sandboxPolicy" | "serviceTier">,
     Record<string, never>,
   ];
   "turn/start": [TurnStartParams, TurnStartResponse];

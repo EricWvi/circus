@@ -677,6 +677,8 @@ message WorkerEvent {
       REASON_BGTASK_STOP = 6;
       // SessionState.keepalive_hold changed: GetSessionState.
       REASON_KEEPALIVE = 7;
+      // Read SECTION_SETTINGS and apply the latest choices.
+      REASON_SETTINGS = 8;
     }
   }
   message LeaseRevoked {
@@ -798,6 +800,7 @@ message SessionRequest {
     GetLaunchEnv get_launch_env = 23;
     ReportCache report_cache = 24;
     ReportKeepalive report_keepalive = 25;
+    ReportSettings report_settings = 26;
   }
 }
 
@@ -998,7 +1001,7 @@ message ReportTurn {
   // which tier served the turn. The control plane stores AgentInfo.fast,
   // and uses it in this turn's agent_stopped note. Ignored for other
   // sessions.
-  FastState fast = 8;
+  FastState fast = 8; // Agents only. Main sessions use ReportSettings.
   // True only on ENDED with INTERRUPTED for a remote Codex turn that
   // lost its execution environment (see CodexTunnelOpen). Other uses are
   // Rejected INVALID. Enqueue one codex_environment_disconnected note
@@ -1117,7 +1120,7 @@ message PatchSessionState {
 }
 
 message GetSessionState {
-  // Empty requests all sections; otherwise at most five distinct sections.
+  // Empty requests all sections; otherwise at most seven distinct sections.
   // SECTION_NONE, which must be alone, returns only the scalar fields.
   repeated Section sections = 1 [packed = false];
   enum Section {
@@ -1129,6 +1132,7 @@ message GetSessionState {
     SECTION_GRANTS = 5;
     SECTION_NONE = 6;
     SECTION_BGTASK_STOPS = 7;
+    SECTION_SETTINGS = 8;
   }
 }
 
@@ -1170,6 +1174,8 @@ message SessionState {
   // A rollout missing from both stores ends the session
   // (ReleaseLease.REASON_CODEX_THREAD_LOST).
   string codex_thread_id = 11;
+  // SECTION_SETTINGS for main sessions. Only mode and fast fields are set.
+  SessionConfig settings = 12;
   message Job {
     JobKey key = 1;
     // At most 128 bytes each: call_id, tool_use_id and device.
@@ -1453,6 +1459,25 @@ message ReportCache {
   string model = 6;
 }
 
+// Main sessions only. Report one setting at a time. Ok also acknowledges
+// stale observations whose applied choice no longer matches. Mode names
+// follow SessionConfig. Reason is optional diagnostic text (at most 512 bytes).
+message ReportSettings {
+  oneof setting {
+    Mode permission_mode = 1;
+    Fast fast = 2;
+  }
+  string reason = 3;
+  message Mode {
+    string applied = 1;
+    string effective = 2;
+  }
+  message Fast {
+    bool applied = 1;
+    bool effective = 2;
+  }
+}
+
 // ReportKeepalive ends one Keepalive attempt, answered Ok (also for an
 // unknown or already reported attempt_id). Sent only after the attempt's
 // process has exited.
@@ -1722,15 +1747,8 @@ message SessionReply {
       // turn/start.
       optional string model = 6;
       optional string effort = 7;
-      // KIND_USER only, Codex main sessions only:
-      // SendMessageRequest.permission_mode/fast, already validated, set
-      // exactly when the SendMessage set them. Before the next turn/start
-      // the worker sends thread/settings/update with the mode's
-      // approvalPolicy and approvalsReviewer (sandboxPolicy stays
-      // dangerFullAccess), and turn/start carries the same values and the
-      // serviceTier for fast, so a later turn/start cannot undo a change.
-      optional string permission_mode = 8;
-      optional bool fast = 9;
+      reserved 8, 9;
+      reserved "permission_mode", "fast";
       // A companion of a turn starter. Includes deferred notes and inputs
       // held after a Codex stop. Deliver together with the new input.
       bool deferred = 10;

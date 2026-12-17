@@ -16,14 +16,16 @@ import (
 )
 
 // reasonSet is a set of Nudge reasons, one bit per reason value.
-type reasonSet uint8
+type reasonSet uint16
 
-const allReasons = turnReasons | reasonInterrupt | reasonRelease | reasonBgtaskStop | reasonKeepalive
+const reasonCount = int(circusv1.WorkerEvent_Nudge_REASON_SETTINGS) + 1
+
+const allReasons = turnReasons | reasonInterrupt | reasonRelease | reasonBgtaskStop | reasonKeepalive | reasonSettings
 
 func reasonsOf(rs ...circusv1.WorkerEvent_Nudge_Reason) reasonSet {
 	var out reasonSet
 	for _, r := range rs {
-		if r > 0 && r < 8 {
+		if r > 0 && int(r) < reasonCount {
 			out |= 1 << r
 		}
 	}
@@ -32,7 +34,7 @@ func reasonsOf(rs ...circusv1.WorkerEvent_Nudge_Reason) reasonSet {
 
 func (r reasonSet) list() []circusv1.WorkerEvent_Nudge_Reason {
 	var out []circusv1.WorkerEvent_Nudge_Reason
-	for v := circusv1.WorkerEvent_Nudge_REASON_INPUT; v <= circusv1.WorkerEvent_Nudge_REASON_KEEPALIVE; v++ {
+	for v := circusv1.WorkerEvent_Nudge_REASON_INPUT; v <= circusv1.WorkerEvent_Nudge_REASON_SETTINGS; v++ {
 		if r&(1<<v) != 0 {
 			out = append(out, v)
 		}
@@ -53,6 +55,7 @@ const (
 	// reasonBgtaskStop: the user asked to stop background tasks; it stays
 	// pending until the holder reads SECTION_BGTASK_STOPS.
 	reasonBgtaskStop = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_BGTASK_STOP)
+	reasonSettings   = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_SETTINGS)
 	reasonKeepalive  = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_KEEPALIVE)
 )
 
@@ -100,7 +103,7 @@ type entry struct {
 	// operation clears a reason only if it was set no later than the
 	// generation the operation observed before reading the store, so a
 	// reason raised by a commit the operation did not see stays pending.
-	gen       [8]uint64
+	gen       [reasonCount]uint64
 	interrupt int64
 	// pending: the lease was acquired and its Lease reply has not reached
 	// the link yet. It is extended while its AcquireLease operation is
@@ -170,7 +173,7 @@ type entry struct {
 
 // bit returns the reason value of a one-reason set.
 func bit(r reasonSet) int {
-	for v := 1; v < 8; v++ {
+	for v := 1; v < reasonCount; v++ {
 		if r == 1<<v {
 			return v
 		}
@@ -219,7 +222,7 @@ func (s *Service) addReasons(e *entry, rs reasonSet) {
 		return
 	}
 	s.gen++
-	for v := 1; v < 8; v++ {
+	for v := 1; v < reasonCount; v++ {
 		if rs&(1<<v) != 0 {
 			e.gen[v] = s.gen
 		}
@@ -244,7 +247,7 @@ func (s *Service) clearReasons(id string, epoch int64, rs reasonSet, g uint64) {
 		return
 	}
 	had := e.reasons
-	for v := 1; v < 8; v++ {
+	for v := 1; v < reasonCount; v++ {
 		if rs&(1<<v) != 0 && e.gen[v] <= g {
 			e.reasons &^= 1 << v
 		}

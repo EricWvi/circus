@@ -73,7 +73,7 @@ export class HintQueue {
     if (event.case === "nudge") {
       const earlier = previous?.case === "nudge" ? previous.value : undefined;
       const reasons = [...new Set([...(earlier?.reasons ?? []), ...event.value.reasons])]
-        .filter((reason) => reason >= Reason.INPUT && reason <= Reason.KEEPALIVE);
+        .filter((reason) => reason >= Reason.INPUT && reason <= Reason.SETTINGS);
       const before = earlier?.interruptTurnNo ?? 0n;
       const after = event.value.interruptTurnNo;
       message = create(WorkerEventSchema, {

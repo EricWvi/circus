@@ -231,3 +231,78 @@ test("prompt backpressure times out without sending a control request past the q
     expect(model).not.toHaveBeenCalled();
   } finally { release.resolve(); h.runner.shutdown(); await h.done; }
 });
+
+test("confirms an unchanged Claude mode when the latest choice is unconfirmed", async () => {
+  const setPermissionMode = vi.fn();
+  const h = new Harness([fixture("text").steps], {
+    lease: l => { l.config!.permissionMode = "default"; },
+    replay: { onQuery: q => Object.assign(q, { setPermissionMode }) },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), text: "first" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "first result");
+    const before = h.link.ops("reportSettings").length;
+    // Two switches coalesced before the runner read the latest choice.
+    h.link.lease.config!.effectivePermissionMode = undefined;
+    h.runner.nudge([Reason.SETTINGS], 0n);
+    await waitFor(() => h.link.ops("reportSettings").length > before, "unchanged mode confirmation");
+    expect(h.link.ops("reportSettings")[before].setting).toMatchObject({
+      case: "permissionMode", value: { applied: "default", effective: "default" },
+    });
+    expect(setPermissionMode).not.toHaveBeenCalled();
+  } finally { h.runner.shutdown(); await h.done; }
+});
+
+test("unanswered permission and fast controls report refusals and unblock the next input", async () => {
+  const blocked = Promise.withResolvers<void>();
+  const h = new Harness([fixture("text").steps], {
+    deps: { abortGraceMs: 30 },
+    lease: l => { l.config!.permissionMode = "default"; },
+    replay: { onQuery: q => Object.assign(q, {
+      setPermissionMode: () => blocked.promise, applyFlagSettings: () => blocked.promise,
+    }) },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), text: "first" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "first result");
+    const before = h.link.ops("reportSettings").length;
+    Object.assign(h.link.lease.config!, { permissionMode: "auto", fast: true });
+    h.link.addInput({ inputId: crypto.randomUUID(), text: "second" });
+    h.runner.nudge([Reason.SETTINGS, Reason.INPUT], 0n);
+    await waitFor(() => h.query.pushed.length === 2, "input after both deadlines");
+    expect(h.link.ops("reportSettings").slice(before)).toMatchObject([
+      { setting: { value: { applied: "auto", effective: "default" } }, reason: expect.stringContaining("timed out") },
+      { setting: { value: { applied: true, effective: false } }, reason: expect.stringContaining("timed out") },
+    ]);
+  } finally { blocked.resolve(); h.runner.shutdown(); await h.done; }
+});
+
+test.each(["init", "result"])("a fast fallback at %s clears the CLI opt-in before another model", async (fallback) => {
+  const steps = fixture("text").steps;
+  for (const step of steps) {
+    if (step.t !== "msg") continue;
+    if (step.m.subtype === "init") step.m.fast_mode_state = fallback === "init" ? "off" : "on";
+    if (step.m.type === "result") step.m.fast_mode_state = "off";
+  }
+  const calls: string[] = [];
+  const h = new Harness([steps], {
+    lease: l => { l.config!.fast = true; },
+    replay: { onQuery: q => Object.assign(q, {
+      applyFlagSettings: async ({ fastMode }: { fastMode: boolean }) => { calls.push("fast " + fastMode); },
+      setModel: async (model: string) => { calls.push("model " + model); },
+    }) },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), text: "first" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "fallback");
+    expect(h.link.ops("reportSettings").some(({ setting }) =>
+      setting.case === "fast" && setting.value.applied && !setting.value.effective)).toBe(true);
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "second", model: "opus" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => h.query.pushed.length === 2, "input on a capable model");
+    expect(calls).toEqual(["fast false", "model opus"]);
+  } finally { h.runner.shutdown(); await h.done; }
+});

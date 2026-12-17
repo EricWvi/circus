@@ -1288,7 +1288,7 @@ export function createMockBackend({
         if (kind === "codex" && permissionMode !== "" && !isCodexPermissionMode(permissionMode)) {
           throw invalid("Codex's permission modes are full-access, ask and auto-review.", "config.permission_mode")
         }
-        if (kind === "claude_code" && fast) throw invalid("A Claude Code session can't start in fast mode.", "config.fast")
+
         // A retry returns the session the first request created, without
         // checking the location again; the same key for another request is
         // refused.

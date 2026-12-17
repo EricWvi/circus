@@ -16,7 +16,7 @@ function definitions({ orchestrator = false, agent = false, issues = true } = {}
   const core = new SessionCore(lease, "session", {
     link: new FakeLink("/"), ready: unexpected, slots: new Semaphore(1), log: createLogger("error"),
     agentLink: { agent: unexpected }, issueLink: { issue: unexpected },
-  }, { begin: unexpected, close: unexpected, nudge: unexpected, busy: unexpected, keptBy: unexpected });
+  }, { begin: unexpected, close: unexpected, settings: unexpected, nudge: unexpected, busy: unexpected, keptBy: unexpected });
   // Codex omits upload for agents and Claude Code disallows it.
   return core.tools(() => "/").definitions
     .filter(({ name }) => !agent || `mcp__circus__${name}` !== UPLOAD_TOOL)

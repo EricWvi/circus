@@ -34,6 +34,7 @@ const expected = {
   consumeGrant: "grant",
   transcriptRepaired: "ok",
   getLaunchEnv: "launchEnv",
+  reportSettings: "ok",
   reportCache: "ok",
   reportKeepalive: "ok",
 } as const satisfies Expected;

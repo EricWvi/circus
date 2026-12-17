@@ -123,9 +123,18 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 		t.Fatalf("async answer = %q", got)
 	}
 
+	_, err = api.UpdateSession(session.ctx, connect.NewRequest(&pb.UpdateSessionRequest{
+		SessionId: session.id, PermissionMode: proto.String("auto-review"), Fast: proto.Bool(false),
+	}))
+	must(t, err)
+	testwait.For(t, func() bool {
+		current, err := api.GetSession(session.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: session.id}))
+		must(t, err)
+		cfg := current.Msg.GetConfig()
+		return cfg.GetEffectivePermissionMode() == "auto-review" && cfg.EffectiveFast != nil && !cfg.GetEffectiveFast()
+	})
 	_, err = api.SendMessage(session.ctx, connect.NewRequest(&pb.SendMessageRequest{
 		SessionId: session.id, ClientMsgId: uuid.NewString(), Text: "/fake codex-settings", Effort: proto.String("high"),
-		PermissionMode: proto.String("auto-review"), Fast: proto.Bool(false),
 	}))
 	must(t, err)
 	if got := result(); got != fmt.Sprintf(`{"effort":"high","fast":false,"model":%q,"permission_mode":"auto-review"}`, fakeworker.CodexModel) {

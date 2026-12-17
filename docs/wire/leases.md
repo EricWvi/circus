@@ -205,10 +205,10 @@ or repeated, carry no authoritative state, and never replace the fence. The cont
 keeps each session's pending reasons until the holder acts on them
 (TakeInputs clears INPUT and APPROVAL; GetSessionState including jobs clears
 JOB; every GetSessionState clears KEEPALIVE; ReportTurn ENDED clears INTERRUPT;
-a delivered Lease reply clears JOB, INTERRUPT, RELEASE and KEEPALIVE, whose
+a delivered Lease reply clears JOB, INTERRUPT, RELEASE, SETTINGS and KEEPALIVE, whose
 state it carries. Otherwise RELEASE stays pending until the lease ends).
 A lease's first resumption after a control-plane restart adds INPUT, JOB
-and KEEPALIVE, plus INTERRUPT when the running turn is at or below the
+and KEEPALIVE, plus SETTINGS for unconfirmed changes and INTERRUPT when the running turn is at or below the
 stored interrupt level. Each Nudge carries the session's stored interrupt
 level and up to six reasons. The control plane splits a longer list across
 multiple Nudges. It re-sends:
@@ -238,6 +238,7 @@ reason withdraws an Offer the session no longer needs.
 | Nudge INTERRUPT | Interrupt the current turn only if its `turn_no` ≤ `Nudge.interrupt_turn_no`. If STARTED has not been answered yet, wait for its `turn_no`, then compare. |
 | Nudge RELEASE | Interrupt the running turn, close the query, flush what is needed, and send ReleaseLease with `REASON_RELEASED`. |
 | Nudge BGTASK_STOP | GetSessionState with `SECTION_BGTASK_STOPS` (Stopping a background task, below). |
+| Nudge SETTINGS | Read `SECTION_SETTINGS` to acknowledge the hint and apply the latest main-session choices. |
 | Nudge KEEPALIVE | GetSessionState for `keepalive_hold`. `SECTION_NONE` suffices. |
 | LeaseRevoked for the held epoch | The fencing procedure above. |
 | ReleaseIdle for the held epoch | If the session is idle (no turn running or starting, no turn end being reported, no input being taken or pushed and not yet answered, no background task running or ended and not yet told to the model, in the CLI or only in the worker's notes, no transcript repair, no transcript append unacknowledged), release even with `keepalive_hold` set. End the CLI's input and let it exit by itself (closed after a grace; meanwhile no turn starts and every tool use is denied), confirm its exit, store what it wrote as it exited (within the same grace), flush, ReleaseLease with `REASON_IDLE`. A session busy only for a moment (a turn end being reported, an append in flight) is released once that is over, unless a turn starts first or 30 seconds pass. Otherwise keep it: no answer. A Nudge for pending work queued before the request is consumed drops it. A KEEPALIVE-only Nudge can be handled alongside the request. |
@@ -353,7 +354,8 @@ next.
 | TakeInputs | inputs | Atomically take pending input and return all unpersisted inputs taken in this epoch in delivery order. Allow at most 32 inputs and 2 MiB of text per reply. Each input has at most 256 KiB of text, or 257 KiB for a peer note. |
 | ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules: [Inputs and turns](turns.md#inputs-and-turns). |
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by `agent_id`, files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids`: [Persistence marks](turns.md#persistence-marks). |
-| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
+| GetSessionState | state | Empty sections = all; otherwise at most seven distinct sections (cwds, files, jobs, calls, grants, bgtask stops, settings), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) acknowledges Nudge BGTASK_STOP, and `SECTION_SETTINGS` acknowledges Nudge SETTINGS. Metadata only; use CallQuery for call output. |
+| ReportSettings | ok | One applied choice and effective value per report. Stale reports also return ok. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
 | RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is a SHA-256 in 64 lowercase hex digits. For Claude Code it hashes the Bash command or Write/Edit path. For Codex see its [approval rules](sessions.md#codex-session-settings-and-approvals). Display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; only a synchronous question replaces an earlier synchronous one (`APPROVAL_RESOLVED` with state `superseded`). Async questions stay pending independently. |
 | ConsumeGrant | grant | Atomically find and consume one matching grant bound to the open `turn_no` for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) in that turn replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |

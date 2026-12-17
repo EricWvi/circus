@@ -855,7 +855,9 @@ export interface SessionDetails extends SessionSummary {
    * default when the server keeps none (Claude Code: `auto`; Codex:
    * `full-access`). Usually one of `PERMISSION_MODES` or
    * `CODEX_PERMISSION_MODES`; a mode this client doesn't know is kept as
-   * the server names it. A Codex main session changes it with a message.
+   * the server names it. The user's choice: a main session changes it
+   * with `updateSession` (Claude Code from its next permission check,
+   * Codex from its next turn); an agent's is fixed at creation.
    */
   permissionMode: string
   /** The agent that runs the session; it never changes. */
@@ -865,13 +867,20 @@ export interface SessionDetails extends SessionSummary {
   /** The reasoning effort the CLI starts with; empty for the CLI's default. */
   effort: Effort
   /**
-   * Fast mode requested: an agent's main session sets it when it creates
-   * the agent, and it never changes; a Codex main session sets it at
-   * creation and changes it with a message. Claude Code main sessions
-   * never have it. Whether an agent's CLI actually runs fast is
-   * `agentInfo.fast`.
+   * Fast mode requested, the user's choice: a main session changes it with
+   * `updateSession`, from its next turn; an agent's is fixed at creation.
+   * Whether an agent's CLI actually runs fast is `agentInfo.fast`.
    */
   fast: boolean
+  /**
+   * A main session's permission mode in effect, as its CLI reported it
+   * (named as `permissionMode` is); unset while
+   * unknown, such as after a change the CLI hasn't taken yet. Views show
+   * it when set, else the choice (`lib/session-settings.ts`).
+   */
+  effectivePermissionMode?: string
+  /** A main session's fast mode in effect, as `effectivePermissionMode`; unset while unknown. */
+  effectiveFast?: boolean
   /**
    * Local mode, set when the session was created: the worker on the
    * device's machine offered its model, so only that worker runs it, with
@@ -975,6 +984,14 @@ export type SessionEventKind =
   | "codex_error"
   /** Codex only, durable: an approval auto-review's progress, `{method, params}`. */
   | "codex_review"
+  /**
+   * Durable: a main session's permission mode or fast mode runs other than
+   * chosen, `{setting, chosen, effective, reason?}`; the value in effect
+   * became the choice.
+   */
+  | "setting_changed"
+  /** Live, `{}`: a main session's settings, chosen or in effect, changed; read it again. */
+  | "settings"
 
 /**
  * A session event as the control plane streams it. Durable events have
@@ -1047,7 +1064,7 @@ export interface CreateSessionRequest {
    * Codex: `full-access`).
    */
   permissionMode?: string
-  /** Codex models only: fast mode (the priority service tier). */
+  /** Fast mode, for either kind. */
   fast?: boolean
   /**
    * The session can create and manage agents; fixed once created. Missing
@@ -1112,10 +1129,6 @@ export interface SessionService {
    * switching to them in place when it takes the message; while the
    * session holds a lease, a model the lease's provider doesn't offer is
    * refused with `failed_precondition` and field "model".
-   * `permissionMode` and `fast` are a Codex main session's (refused with
-   * `invalid_argument` for any other session); like the model and effort
-   * they apply from the next turn the session starts, and unset keeps the
-   * session's.
    */
   sendMessage(req: {
     sessionId: string
@@ -1124,8 +1137,6 @@ export interface SessionService {
     priority?: InputPriority
     model?: string
     effort?: Effort
-    permissionMode?: string
-    fast?: boolean
   }): Promise<{ inputId: string; eventSeq: number }>
   /**
    * The session's durable events after `afterSeq`, then live events. Ends
@@ -1163,9 +1174,20 @@ export interface SessionService {
    * 1024 bytes (`checkSessionTitle`), else `invalid_argument`; and its
    * keepalive switch (`failed_precondition` for an archived session).
    * Turning the switch on inside the keepalive window starts an attempt at
-   * once; on an expired cache it waits for the next real turn.
+   * once; on an expired cache it waits for the next real turn. A main
+   * session's permission mode and fast mode: the answer means the choice
+   * was taken; whether the CLI took it comes on the stream (`settings`,
+   * `setting_changed`).
    */
-  updateSession(req: { sessionId: string; title?: string; keepalive?: boolean }): Promise<SessionDetails>
+  updateSession(req: {
+    sessionId: string
+    title?: string
+    keepalive?: boolean
+    /** A main session's (`invalid_argument` with field "permission_mode" for an agent or a mode not of its kind). */
+    permissionMode?: string
+    /** A main session's (`invalid_argument` with field "fast" for an agent); an explicit false turns it off. */
+    fast?: boolean
+  }): Promise<SessionDetails>
   /**
    * Starts a failed workspace of the session over (it becomes pending);
    * any other state comes back unchanged. `failed_precondition` for a

@@ -450,6 +450,7 @@ func testSessionCreate(t *testing.T, b Backend) {
 	want := s1
 	want.Name, want.StartDirectory = created.Session.Name, "/home/u"
 	want.InitialModel, want.InitialEffort, want.InitialPermissionMode = s1.Model, s1.Effort, s1.PermissionMode
+	want.EffectivePermissionMode, want.EffectiveFast = ptr(s1.PermissionMode), ptr(s1.Fast)
 	want.State, want.UpdatedAt, want.LastActivityAt = store.SessionIdle, t0, t0
 	want.StorageStage = store.StorageActive
 	mustEqual(t, "GetSession", getSession(t, s, "s1"), want)

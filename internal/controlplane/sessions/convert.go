@@ -299,13 +299,13 @@ func sha256Bytes(h string) ([]byte, bool) {
 }
 
 // sections maps GetSessionState sections to record sections; calls are
-// read separately. ok is false for an invalid request: more than five,
+// read separately. ok is false for an invalid request: more than seven,
 // UNSPECIFIED, a repeat, or NONE beside another section.
 func sections(in []circusv1.GetSessionState_Section) (recs store.RecordSections, calls bool, valid bool) {
 	if len(in) == 0 {
 		return store.RecordCwds | store.RecordFiles | store.RecordJobs | store.RecordGrants | store.RecordBgTasks, true, true
 	}
-	if len(in) > 5 {
+	if len(in) > 7 {
 		return 0, false, false
 	}
 	seen := map[circusv1.GetSessionState_Section]bool{}
@@ -327,6 +327,7 @@ func sections(in []circusv1.GetSessionState_Section) (recs store.RecordSections,
 			recs |= store.RecordGrants
 		case circusv1.GetSessionState_SECTION_BGTASK_STOPS:
 			recs |= store.RecordBgTasks
+		case circusv1.GetSessionState_SECTION_SETTINGS: // Read from the session row.
 		case circusv1.GetSessionState_SECTION_NONE:
 			if len(in) != 1 {
 				return 0, false, false

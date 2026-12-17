@@ -3,6 +3,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+function settings({ approvalPolicy, approvalsReviewer, serviceTier }) {
+  return { approvalPolicy, approvalsReviewer, serviceTier: serviceTier ?? "default" };
+}
+
 const fixture = process.env.FAKE_CODEX_MODE;
 const trace = process.env.FAKE_CODEX_TRACE;
 const credentials = join(process.env.CODEX_HOME, "fake-account");
@@ -239,9 +243,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       break;
     case "environment/add":
     case "environment/info":
-    case "thread/settings/update":
       result({});
       break;
+    case "thread/settings/update": {
+      const thread = threads.get(params.threadId);
+      if (fixture === "refuse-settings" && params.approvalsReviewer === "auto_review") {
+        error(-32600, "Reviewer unavailable");
+        break;
+      }
+      result({});
+      const next = settings({ ...thread.settings, ...params });
+      const changed = Object.keys(next).some((key) => next[key] !== thread.settings[key]);
+      thread.settings = next;
+      if (changed && !(fixture === "coalesce-settings" && params.approvalsReviewer === "auto_review")) {
+        notify("thread/settings/updated", { threadId: params.threadId, threadSettings: next });
+      }
+      break;
+    }
     case "config/read":
       result({ config: {} });
       break;
@@ -254,8 +272,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "thread/start": {
       if (fixture === "exit-thread-start") process.exit(18);
       const threadId = randomUUID();
-      threads.set(threadId, {});
-      result({ thread: { id: threadId, path: rollout(threadId), turns: [] }, cwd: params.cwd });
+      const initial = settings(params);
+      if (fixture === "standard-only") initial.serviceTier = "default";
+      threads.set(threadId, { settings: initial });
+      result({ thread: { id: threadId, path: rollout(threadId), turns: [] }, cwd: params.cwd, ...initial });
       break;
     }
     case "thread/resume": {
@@ -282,7 +302,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         const total = { inputTokens: 100, cachedInputTokens: 30, cacheWriteInputTokens: 10, outputTokens: 20, reasoningOutputTokens: 5 };
         notify("thread/tokenUsage/updated", { threadId, turnId: "old-turn", tokenUsage: { total, last: total } });
       }
-      result({ thread: { id: threadId, path: rollout(threadId), turns: [] } });
+      threads.get(threadId).settings = settings(params);
+      result({ thread: { id: threadId, path: rollout(threadId), turns: [] }, cwd: params.cwd, ...settings(params) });
       break;
     }
     case "thread/turns/list": {

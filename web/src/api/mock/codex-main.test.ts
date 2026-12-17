@@ -65,7 +65,7 @@ describe("creating a Codex main session", () => {
       "invalid_argument",
       "config.permission_mode",
     )
-    await expectRefused(client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5", fast: true }), "invalid_argument", "config.fast")
+    expect((await client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5", fast: true })).fast).toBe(true)
     await expectRefused(client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5", effort: "minimal" }), "invalid_argument", "config.effort")
     const claude = await client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5" })
     expect(claude).toMatchObject({ agent: "claude_code", permissionMode: "auto", fast: false })
@@ -73,20 +73,20 @@ describe("creating a Codex main session", () => {
 })
 
 describe("a Codex main session's messages", () => {
-  it("change its mode and fast mode; a Claude Code session refuses them", async () => {
+  it("update permission mode and fast independently of messages", async () => {
     const { client } = mock()
     const codex = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol" })
-    await client.sessions.sendMessage({ sessionId: codex.sessionId, clientMsgId: "c1", text: "hi", permissionMode: "auto-review", fast: true })
+    await client.sessions.updateSession({ sessionId: codex.sessionId, permissionMode: "auto-review", fast: true })
     expect(await client.sessions.getSession({ sessionId: codex.sessionId })).toMatchObject({ permissionMode: "auto-review", fast: true })
-    await client.sessions.sendMessage({ sessionId: codex.sessionId, clientMsgId: "c2", text: "hi", fast: false })
+    await client.sessions.updateSession({ sessionId: codex.sessionId, fast: false })
     expect(await client.sessions.getSession({ sessionId: codex.sessionId })).toMatchObject({ permissionMode: "auto-review", fast: false })
     await expectRefused(
-      client.sessions.sendMessage({ sessionId: codex.sessionId, clientMsgId: "c3", text: "hi", permissionMode: "bypassPermissions" }),
+      client.sessions.updateSession({ sessionId: codex.sessionId, permissionMode: "bypassPermissions" }),
       "invalid_argument",
       "permission_mode",
     )
-    await expectRefused(client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c4", text: "hi", permissionMode: "ask" }), "invalid_argument", "permission_mode")
-    await expectRefused(client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c5", text: "hi", fast: true }), "invalid_argument", "fast")
+    await expectRefused(client.sessions.updateSession({ sessionId: "web-vite", permissionMode: "ask" }), "invalid_argument", "permission_mode")
+    expect((await client.sessions.updateSession({ sessionId: "web-vite", fast: true })).fast).toBe(true)
     await expectRefused(client.sessions.updateSession({ sessionId: codex.sessionId, keepalive: true }), "failed_precondition", "keepalive")
   })
 

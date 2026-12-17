@@ -166,7 +166,9 @@ rest come to you for approval"); the classifier is part of Claude Code, not
 circus. `bypassPermissions` runs every call that deny rules and hooks do
 not stop. Plan mode is not available: the worker removes the
 `EnterPlanMode` and `ExitPlanMode` tools and does not accept `plan` as a
-mode. The Web UI shows the mode the session started with.
+mode. The worker always sets `allowDangerouslySkipPermissions` so the
+main session can enter bypass later. This flag alone grants no permissions.
+A change applies to subsequent checks, leaving pending approvals intact.
 
 When the permission mode does not let a tool call run, Claude Code asks
 the worker (the SDK's `canUseTool`), and the worker denies the call

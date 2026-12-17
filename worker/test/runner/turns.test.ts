@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { FastStateSchema, FastState_State, SessionEvent_Kind as Kind, InputPriority, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  ReleaseLease_Reason, ReportTurn_Phase, WorkerEvent_Nudge_Reason as Reason,
+  SessionReply_IdentitySchema, ReleaseLease_Reason, ReportTurn_Phase, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
 import { Harness, waitFor } from "./harness.js";
@@ -54,7 +54,7 @@ describe("turns", () => {
     { name: "missing state", reason: "extra_usage_disabled" },
     { name: "unknown state", state: "future" },
     { name: "state in a standard session", state: "off", reason: "sdk_opt_in_required", fast: false },
-  ])("reports ENDED fast mode for $name", async ({ state, reason, fast = true, expected }, t) => {
+  ])("reports agent ENDED fast mode for $name", async ({ state, reason, fast = true, expected }, t) => {
     const script = steps("text");
     for (const step of script) {
       if (step.t !== "msg") continue;
@@ -64,7 +64,10 @@ describe("turns", () => {
         step.m.fast_mode_disabled_reason = reason;
       }
     }
-    const h = new Harness([script], { lease: (lease) => { lease.config!.fast = fast; } });
+    const h = new Harness([script], { lease: (lease) => {
+      lease.identity = create(SessionReply_IdentitySchema, { parentSessionName: "main" });
+      lease.config!.fast = fast;
+    } });
     t.onTestFinished(async () => {
       h.runner?.shutdown();
       await h.done;

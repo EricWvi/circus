@@ -232,10 +232,12 @@ machine's URL and the printed pairing token in the Web UI, and the
 control plane dials the machine. Code: `internal/controlplane/machinedial`,
 `internal/machinelistener`.
 
-**Permission mode.** Claude Code's policy for tool use, chosen per
-session at creation: `auto` (the default; a classifier lets safe calls
-run), `default`, `acceptEdits`, `dontAsk` or `bypassPermissions`. Calls it
-denies become approvals. See [security.md](security.md#tool-execution).
+**Permission mode.** A session's tool approval policy. Claude Code uses
+`auto` (default), `default`, `acceptEdits`, `dontAsk` or `bypassPermissions`.
+Codex uses `full-access` (default), `ask` or `auto-review`. A change in a
+main session applies to the next permission check in Claude Code and the
+next turn in Codex. Pending approvals stay open. Agents keep their initial
+mode. See [security.md](security.md#tool-execution).
 
 **Principal.** An authenticated machine identity, a device or a worker
 (`store.PrincipalKind`), as returned by the link authenticator. `circus

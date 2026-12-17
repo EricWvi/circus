@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import {
   AcquireLeaseSchema, ReleaseLeaseSchema, ReleaseLease_Reason, SessionReply_Rejected_Code as Code,
-  type SessionReply_Lease, type WorkerEvent_Keepalive,
+  WorkerEvent_Nudge_Reason as Reason, type SessionReply_Lease, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { WorkerEvent_AgentsWanted as AgentsWanted, WorkerEvent_ProvidersWanted as ProvidersWanted } from "@circus/proto/circus/v1/worker_link_pb";
@@ -234,10 +234,12 @@ export class SessionPool {
     if (event.case !== "offer" && event.case !== "nudge") return;
     const id = event.value.sessionId;
     const keepalive = event.case === "offer" && event.value.keepalive;
-    const holdChanged = event.case === "nudge" && isKeepaliveHoldNudge(event.value.reasons);
+    const settings = event.case === "nudge" && event.value.reasons.includes(Reason.SETTINGS);
+    const holderOnly = event.case === "nudge" && (isKeepaliveHoldNudge(event.value.reasons) ||
+      (settings && event.value.reasons.every((reason) => reason === Reason.SETTINGS || reason === Reason.KEEPALIVE)));
     // A keepalive offer may race an INPUT nudge while the lease is acquired.
     if (this.#acquiring.has(id)) {
-      if (this.#acquiring.get(id) && event.case === "nudge") {
+      if ((this.#acquiring.get(id) || settings) && event.case === "nudge") {
         const previous = this.#earlyNudges.get(id);
         const { interruptTurnNo, reasons } = event.value;
         this.#earlyNudges.set(id, {
@@ -251,11 +253,11 @@ export class SessionPool {
     const runner = this.#runners.get(id);
     if (runner) {
       if (runner.ending) {
-        if (!holdChanged) this.#reoffered.set(id, (this.#reoffered.get(id) ?? true) && keepalive);
+        if (!holderOnly) this.#reoffered.set(id, (this.#reoffered.get(id) ?? true) && keepalive);
       } else if (event.case === "nudge") runner.nudge(event.value.reasons, event.value.interruptTurnNo);
       return;
     }
-    if (this.#stopping || holdChanged) return;
+    if (this.#stopping || holderOnly) return;
     const backoff = this.#backoff.get(id);
     if (backoff && backoff.until > performance.now()) return;
     if (this.#waiting(id, performance.now())) {

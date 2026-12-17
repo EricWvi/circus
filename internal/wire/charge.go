@@ -39,7 +39,7 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.PatchSessionState.bgtasks_ended", 64},
 	{"circus.v1.PatchSessionState.handed_jobs", 1024},
 	{"circus.v1.PatchSessionState.awaiting_call_ids", 16},
-	{"circus.v1.GetSessionState.sections", 5},
+	{"circus.v1.GetSessionState.sections", 7},
 	{"circus.v1.SessionState.cwds", 256},
 	{"circus.v1.SessionState.files", 4096},
 	{"circus.v1.SessionState.jobs", 1024},

@@ -12,6 +12,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
+	"google.golang.org/protobuf/proto"
 )
 
 // held returns a connection holding session s1 at the returned epoch,
@@ -118,6 +119,13 @@ func TestPatchAndState(t *testing.T) {
 	}
 	wantOk(t, call(t, c, wc.Patch("s1", epoch, p)), false)
 	st := call(t, c, wc.State("s1", epoch)).GetState().GetState()
+	all := call(t, c, wc.State("s1", epoch,
+		circusv1.GetSessionState_SECTION_CWDS, circusv1.GetSessionState_SECTION_FILES, circusv1.GetSessionState_SECTION_JOBS,
+		circusv1.GetSessionState_SECTION_CALLS, circusv1.GetSessionState_SECTION_GRANTS, circusv1.GetSessionState_SECTION_BGTASK_STOPS,
+		circusv1.GetSessionState_SECTION_SETTINGS)).GetState().GetState()
+	if all.GetSettings() == nil || !proto.Equal(st, all) {
+		t.Fatalf("explicit sections = %v, implicit = %v", all, st)
+	}
 	if len(st.GetCwds()) != 2 || st.GetCwds()[0].GetAgentId() != "" || st.GetCwds()[0].GetCwd() != "/work" ||
 		st.GetCwds()[1].GetAgentId() != "agent" || st.GetCwds()[1].GetCwd() != "/sub" ||
 		len(st.GetFiles()) != 1 || st.GetFiles()[0].GetSha256() != sha || st.GetFiles()[0].GetDevice() != "desk" || st.GetReadOnly() {

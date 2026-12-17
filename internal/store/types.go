@@ -1021,9 +1021,11 @@ type Session struct {
 	Model string
 	// Effort is the reasoning effort the CLI starts with: "" (the CLI's
 	// default) or one of Efforts.
-	Effort         string
-	Fast           bool   // mutable only for Codex main sessions
-	PermissionMode string // at most MaxIDBytes
+	Effort                  string
+	Fast                    bool   // mutable only for main sessions
+	PermissionMode          string // at most MaxIDBytes
+	EffectivePermissionMode *string
+	EffectiveFast           *bool
 	// PinnedWorkerID, when set, limits a Claude Code session to one worker.
 	PinnedWorkerID string
 	// Local is set at creation. Local sessions run on the device's machine.
@@ -1082,6 +1084,15 @@ func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, per
 	}
 	return (index == nil || *index == s.LocationIndex) && pinnedWorkerID == s.PinnedWorkerID &&
 		model == s.InitialModel && effort == s.InitialEffort && fast == s.InitialFast && permissionMode == s.InitialPermissionMode
+}
+
+// ValidClaudePermissionMode accepts SDK modes supported by the worker.
+func ValidClaudePermissionMode(mode string) bool {
+	switch mode {
+	case "", "default", "auto", "acceptEdits", "dontAsk", "bypassPermissions":
+		return true
+	}
+	return false
 }
 
 // Efforts are the reasoning efforts a session may choose besides "", the
@@ -1443,8 +1454,7 @@ const (
 
 // Input is one message for the session's CLI.
 type Input struct {
-	Model, Effort, PermissionMode *string // User selections; nil keeps the current value.
-	Fast                          *bool
+	Model, Effort *string // User selections; nil keeps the current value.
 	// InputID (UUID, chosen by the control plane) is also the uuid of the
 	// user message the worker pushes, so the transcript proves delivery.
 	InputID     string
@@ -1795,10 +1805,12 @@ const (
 // session's queue reason and its lease holder's disconnect. A worker batch
 // with either is dropped as invalid like any other control-plane kind.
 const (
-	EventKindQueue     = "QUEUE"
-	EventKindWorker    = "WORKER"
-	EventKindCache     = "CACHE"
-	EventKindKeepalive = "KEEPALIVE"
+	EventKindQueue          = "QUEUE"
+	EventKindWorker         = "WORKER"
+	EventKindSettings       = "SETTINGS"
+	EventKindSettingChanged = "SETTING_CHANGED"
+	EventKindCache          = "CACHE"
+	EventKindKeepalive      = "KEEPALIVE"
 )
 
 // ControlPlaneOnlyKind reports whether only the control plane records events
@@ -1807,7 +1819,7 @@ func ControlPlaneOnlyKind(kind string) bool {
 	switch kind {
 	case EventKindTranscriptGapAccepted, EventKindTurnInterrupted, EventKindTurnStopped,
 		EventKindInputAccepted, EventKindApprovalPending, EventKindApprovalResolved, EventKindSessionState, EventKindWorkspace, EventKindLedger,
-		EventKindQueue, EventKindWorker, EventKindCache, EventKindKeepalive:
+		EventKindQueue, EventKindWorker, EventKindCache, EventKindKeepalive, EventKindSettings, EventKindSettingChanged:
 		return true
 	}
 	return false
@@ -1837,7 +1849,7 @@ func IsCodexEvent(kind string) bool {
 // EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
 // events: a worker batch storing one is dropped as invalid.
 func EphemeralOnlyKind(kind string) bool {
-	return kind == EventKindBgTaskOutput || kind == EventKindCache || kind == EventKindCodexDelta
+	return kind == EventKindBgTaskOutput || kind == EventKindSettings || kind == EventKindCache || kind == EventKindCodexDelta
 }
 
 // EventPublish marks events a worker publishes: the fence of its
