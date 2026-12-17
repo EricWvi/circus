@@ -55,7 +55,9 @@ daemon 为远程 Codex 会话运行原生 Codex 执行器。它下载 worker 所
 
 设备 daemon 从会话的工作目录处理 Library 复制和上传。下载以只读副本的形式落在 `.circus/library/` 中，匹配的已缓存文件会被复用。上传在内容提交之前，会在同一设备上对照已批准的扫描进行检查。
 
-daemon 在 Git 仓库中于 `.circus/worktrees/` 下准备 agent worktree，并在那里运行项目可选的 setup 脚本。在 Git 之外启动的 agent 共享其主会话的工作目录。参见[工作区准备](wire/daemon-link.zh.md#工作区准备)。
+主会话创建 agent 时，daemon 先检查 agent 的目录：相对的 `cwd` 从主会话的起始目录算起，跟随符号链接，确认结果是已有的目录。这个检查不需要 Git，也不创建任何文件。
+
+项目设置里可选的初始化脚本用来准备新的 worktree。主会话每次在 Git 仓库里启动时，daemon 都会把这个脚本包装一层，写到仓库根目录下的 `.circus/worktree-setup.sh`；设置为空时则删除这个文件。circus 自己从不运行它：模型创建 worktree 后，按[主会话提示词](features/agent-issue.zh.md#主会话)的说明，在新目录里运行这个包装脚本。包装脚本导出 `CIRCUS_PROJECT_DIR`（安装脚本时所在的仓库根目录）和 `CIRCUS_WORKTREE`（运行时所在的目录），再用 `/bin/bash -c` 运行项目脚本。参见[工作区准备](wire/daemon-link.zh.md#工作区准备)。
 
 ## Worker 服务
 

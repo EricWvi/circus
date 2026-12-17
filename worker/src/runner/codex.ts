@@ -51,7 +51,7 @@ import { inputView, modelInput, SessionInputs } from "./inputs.js";
 import { memoryIndexText, readLocalMemoryIndex, truncateMemoryIndex } from "./memory.js";
 import { noteEvents, recoveryNotes, workerReminder, type Note } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError, type Semaphore } from "./ops.js";
-import { loadDeviceContext } from "./project-context.js";
+import { loadDeviceContext, ProjectContextError } from "./project-context.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
 import { TRANSCRIPT_REPAIR_ATTEMPTS, TranscriptLostError, TranscriptMirror, transcriptPages, type RetainedBudget } from "./store.js";
 import { TurnReporter, type ReportedTurn } from "./turns.js";
@@ -214,6 +214,7 @@ export class CodexSessionRunner {
   #mirrorFailed = false;
   #repairTurn?: ActiveTurn;
   #newThread?: { id: string; acknowledged?: boolean };
+  readonly #setupScript?: string;
   #prepared?: Promise<string | undefined>;
   #notes: Note[] = [];
   #threadId: string;
@@ -279,6 +280,7 @@ export class CodexSessionRunner {
       settled: () => this.#idle(),
       ending: () => this.#core.ending,
     });
+    if (!this.#core.isAgent) this.#setupScript = lease.setupScript;
     this.#prompt = {
       agent: this.#core.isAgent, identity: lease.identity, orchestrator: this.#core.orchestrator, issues: this.#core.issues,
       ledger: { path: lease.ledgerPath, readOnly: lease.snapshotPathsReadOnly },
@@ -307,21 +309,26 @@ export class CodexSessionRunner {
     if (!lease.config?.local) {
       if (!this.#deviceId || !this.deps.codexTunnels ||
           !(posix.isAbsolute(this.#cwd) || /^[a-z]:[\\/]|^\\\\[^\\]/i.test(this.#cwd))) {
-        throw new Error("Remote Codex requires a device ID and an absolute working directory.");
+        throw new Error(`Remote Codex requires a device ID and an absolute working directory. Received ${JSON.stringify(this.#cwd)}.`);
       }
     } else if (!this.#cwd || !statSync(this.#cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new Error("Codex requires the session's working directory on this worker.");
+      this.#core.publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(this.#cwd)} is not a directory on this machine.`));
+      this.#core.finish({ release: ReleaseLease_Reason.ERROR });
+      return;
     }
     this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
     this.#notes = recoveryNotes(lease.transcriptGapTurnNo, recovery);
-    if (lease.memoryPath) await this.#loadMemory(lease);
+    if (!lease.config?.local || lease.memoryPath) await this.#loadLaunchContext(lease);
+    if (this.ending) return;
+    // An empty script removes the old wrapper before the first turn.
+    const preparation = this.#prepareLibrary(this.#work.signal, true, this.#setupScript);
+    if (this.#setupScript !== undefined) await preparation;
     if (this.ending) return;
     this.#begun = true;
-    void this.#prepareLibrary(this.#work.signal, true);
     this.#inputs.kick();
   }
 
-  async #loadMemory(lease: SessionReply_Lease): Promise<void> {
+  async #loadLaunchContext(lease: SessionReply_Lease): Promise<void> {
     const path = lease.memoryPath;
     const local = lease.config?.local;
     const signal = this.#work.signal;
@@ -332,18 +339,22 @@ export class CodexSessionRunner {
         text = await readLocalMemoryIndex(path, warn);
       } else {
         const link = this.deps.remote?.link;
-        if (!link) throw new Error("The device call link is unavailable.");
+        if (!link) throw new ProjectContextError("The device call link is unavailable.");
         // Project context is excluded from tool recovery and persistence.
         const device = new RemoteDevice(link, this.sessionId, this.epoch, lease.config!.device, this.#cwd,
           undefined, async () => {}, () => {});
         const { memoryIndex } = await loadDeviceContext(device, path, signal);
+        if (!path) return;
         if (memoryIndex?.outcome === IndexOutcome.FAILED) warn(memoryIndex.errorDetail || "the device could not read MEMORY.md");
         text = memoryIndexText(memoryIndex, warn);
       }
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof FencedError || error instanceof ReleaseRequiredError) throw error;
-      if (error instanceof DeviceOfflineError) {
+      if (error instanceof ProjectContextError) {
+        this.#core.publisher.add(Kind.ERROR, errorPayload(`Cannot start in ${JSON.stringify(this.#cwd)}. ${error.message}`));
+        this.#core.finish({ release: ReleaseLease_Reason.ERROR });
+      } else if (error instanceof DeviceOfflineError) {
         this.#deferUnavailable(new CodexDeviceUnavailable("The Codex execution device is offline. Pending input will wait for the device."));
       } else {
         warn(String(error).slice(0, 1024));
@@ -357,11 +368,19 @@ export class CodexSessionRunner {
     this.#memoryContext = codexInstructions([prompt], "circus_memory");
   }
 
-  async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean): Promise<string | undefined> {
+  async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean, setupScript?: string): Promise<string | undefined> {
     if (!this.deps.libraryLink || signal.aborted) return;
     const client = new LibraryClient(this.deps.libraryLink, this.sessionId, this.epoch, signal,
       () => this.#core.lose("fenced on Library preparation"), this.#core.isAgent);
-    this.#prepared ??= client.prepareDevice({ retryOnLimit }).then(() => undefined, () => {
+    this.#prepared ??= client.prepareDevice({ retryOnLimit, setupScript }).then(({ setupPath, setupError, workspaceError }) => {
+      if (setupScript !== undefined) this.#prompt.setupPath = setupPath;
+      if (setupError) this.deps.log.warn("could not update the worktree setup script", { session_id: this.sessionId, error: setupError });
+      if (workspaceError) throw new Error(workspaceError);
+      return undefined;
+    }).catch((error) => {
+      this.deps.log.warn("could not prepare the Library workspace on the session device", {
+        session_id: this.sessionId, error: String(error).slice(0, 512),
+      });
       this.#prepared = undefined;
       return "The device could not prepare the Library workspace.";
     });

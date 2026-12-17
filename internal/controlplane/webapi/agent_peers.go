@@ -66,7 +66,7 @@ func (a *AgentService) teamEntry(ctx context.Context, tx store.Ops, id, caller s
 		CliAlive: alive, StartDirectory: dir, LastActivityAtUnixMs: s.LastActivityAt, IsCaller: id == caller}
 	for _, agent := range busy {
 		entry.BusyAgents = append(entry.BusyAgents, &pb.AgentReply_Team_BusyAgent{Name: agent.Name,
-			State: protoState(agent.State), QueueReason: a.queueReason(agent.State, agent.ID), Preparing: agent.Preparing,
+			State: protoState(agent.State), QueueReason: a.queueReason(agent.State, agent.ID),
 			IssueNumbers: agent.IssueNumbers, MoreIssues: agent.MoreIssues})
 	}
 	return entry, nil

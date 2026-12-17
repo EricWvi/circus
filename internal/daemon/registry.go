@@ -24,7 +24,7 @@ func DefaultToolsWithRead(manager *jobs.Manager, options bashtool.Options, read 
 	project.OpenMemorySnapshot = snapshots.OpenMemorySnapshot
 	tools := []Tool{read, fstools.NewWrite(), fstools.NewEdit(), bash, bashtool.NewTaskStop(manager),
 		project,
-		workspace.NewPrepare(ws), workspace.NewRemove(ws)}
+		workspace.CheckDirectory{}, workspace.NewPrepare(ws), workspace.NewRemove(ws)}
 	for _, tool := range snapshots.Tools() {
 		tools = append(tools, tool)
 	}

@@ -26,23 +26,6 @@ func (o *faultyOps) ShutdownAgent(ctx context.Context, agent store.Session, now 
 	return v, err
 }
 
-func (o *faultyOps) PutAgentPreparation(ctx context.Context, p store.AgentPreparation) error {
-	return o.write(ctx, func(x store.Ops) error { return x.PutAgentPreparation(ctx, p) })
-}
-
-func (o *faultyOps) GetAgentPreparation(ctx context.Context, id string) (v store.AgentPreparation, err error) {
-	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetAgentPreparation(ctx, id); return err })
-	return v, err
-}
-
-func (o *faultyOps) FinishAgentPreparation(ctx context.Context, agent store.Session, info store.AgentInfo, now int64) error {
-	return o.write(ctx, func(x store.Ops) error { return x.FinishAgentPreparation(ctx, agent, info, now) })
-}
-
-func (o *faultyOps) FailAgentPreparation(ctx context.Context, agent store.Session, note string, now int64) error {
-	return o.write(ctx, func(x store.Ops) error { return x.FailAgentPreparation(ctx, agent, note, now) })
-}
-
 func (o *faultyOps) AgentTurnRange(ctx context.Context, sessionID string, turn int64) (start, end int64, outcome store.TurnOutcome, err error) {
 	err = o.read(ctx, func(x store.Ops) error {
 		start, end, outcome, err = x.AgentTurnRange(ctx, sessionID, turn)

@@ -131,7 +131,7 @@ const quicBody = `Could the worker link run over QUIC with the current framing? 
 
 const retryBody = `A device job that was running when the worker link dropped is never retried. Retry it once the link is back, unless its session moved on.`
 
-const worktreesBody = `Shut-down agents leave their worktrees under \`.circus/worktrees\`. Offer to remove the ones whose branch is merged.`
+const directoriesBody = `Check agent directories for abandoned files before suggesting cleanup.`
 
 const benchBody = `Benchmark the thumbnailer before and after the libvips change on the sample set: median and p95 per size.`
 
@@ -313,8 +313,8 @@ export function teamIssues(loadedAt: number): MockIssues {
     },
     {
       number: 8,
-      title: "Clean up stale agent worktrees",
-      body: worktreesBody,
+      title: "Clean up stale directories",
+      body: directoriesBody,
       type: "idea",
       priority: "p3",
       parentNumber: 0,

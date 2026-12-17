@@ -349,9 +349,12 @@ func (s *daemonAgentStack) testIssueFiles(t *testing.T) {
 	requireIssueOK(t, closeIssue(a, number))
 
 	const name, prompt = "file-agent", "Prepare an issue comment."
-	agent := a.create(a.createRequest(name, prompt))
+	worktree := filepath.Join(dir, name)
+	must(t, os.Mkdir(worktree, 0700))
+	req := a.createRequest(name, prompt)
+	req.GetCreate().Cwd = name
+	agent := a.create(req)
 	a.note(name, "completed", prompt)
-	worktree := agentWorktree(dir, name)
 	if agent.GetAgent().GetPath() != worktree {
 		t.Fatalf("agent directory: %v, want %s", agent.GetAgent(), worktree)
 	}

@@ -928,7 +928,7 @@ message LibraryTransfer {
   // The session whose Library tool call this is; 1-128 bytes, charset
   // [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
   string session_id = 2;
-  // The session's start directory on this device (an agent's worktree),
+  // The session's start directory on this device,
   // not the main thread's current directory; absolute, at most 4 KiB.
   string cwd = 3;
   oneof op {
@@ -938,10 +938,13 @@ message LibraryTransfer {
     Prepare prepare = 13;
   }
 
-  // Prepare makes .circus/ ready in cwd as the first step of Download
-  // describes, and answers Prepared. It fails only when cwd is missing
-  // (NOT_FOUND) or .circus/ cannot be made a directory (IO).
-  message Prepare {}
+  // Prepare makes .circus/ ready in cwd. With setup_script present it
+  // independently updates the wrapper at the Git root. Prepared reports
+  // both outcomes even when one or both operations fail.
+  message Prepare {
+    // Absent for agents. Empty removes the wrapper at the Git root.
+    optional string setup_script = 1;
+  }
 
   // Download writes a read-only copy under <cwd>/.circus/library/:
   //   - a file item: .circus/library/<item_id><ext>, where <ext> is the
@@ -1156,6 +1159,10 @@ message LibraryTransferResult {
   message Prepared {
     // Absolute device path of <cwd>/.circus.
     string device_path = 1;
+    string setup_path = 2;
+    // Empty on success. Each diagnostic is at most 1024 bytes.
+    string workspace_error = 3;
+    string setup_error = 4;
   }
   message Downloaded {
     // Absolute device path of the copy (a file, or the directory holding

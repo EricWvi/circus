@@ -136,7 +136,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"strings"
+
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -202,7 +202,7 @@ type Config struct {
 	// Library serves one fenced request. It runs in a bounded operation
 	// goroutine, outside the receive loop and session-read permits.
 	Issue   func(context.Context, string, store.Fence, *circusv1.IssueRequest, uint64, int) *circusv1.IssueReply
-	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, *func(bool), uint64, int) *circusv1.AgentReply
+	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, uint64, int) *circusv1.AgentReply
 	Library func(context.Context, context.Context, string, store.Fence, *circusv1.LibraryRequest, int) *circusv1.LibraryReply
 	// UpdateFailed receives a worker's UpdateFailed with a valid update_id,
 	// with the worker id; nil drops it. It runs in the link's receive loop
@@ -980,14 +980,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 		wg.Go(func() {
 			defer op.cancel()
 			var reply *circusv1.AgentReply
-			var settle func(bool)
-			delivered := false
-			defer func() {
-				active := ops.end(rid, op)
-				if settle != nil {
-					settle(delivered && active)
-				}
-			}()
+			defer ops.end(rid, op)
 			switch {
 			case rejection != "":
 				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_INVALID, rejection)
@@ -997,7 +990,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				fence := store.Fence{SessionID: request.GetSessionId(), Epoch: int64(request.GetEpoch()),
 					WorkerID: principal.ID, BootID: hello.GetBootId(), ConnID: sc.ID()}
 				lease := sc.BoundLeaseContext(request.GetSessionId(), request.GetEpoch())
-				reply = h.cfg.Agent(op.ctx, lease, principal.UserID, fence, request, &settle, rid, replyLimit)
+				reply = h.cfg.Agent(op.ctx, lease, principal.UserID, fence, request, rid, replyLimit)
 			}
 			if !ops.active(rid, op) {
 				return
@@ -1018,13 +1011,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 			select {
 			case <-written:
-				delivered = true
 			case <-link.Done():
-				select {
-				case <-written:
-					delivered = true
-				default:
-				}
 			}
 		})
 	}
@@ -1573,8 +1560,7 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 	switch op := r.GetOp().(type) {
 	case *circusv1.AgentRequest_Create_:
 		create := op.Create
-		if !store.ValidModel(create.GetModel()) || len(create.GetEffort()) > store.MaxIDBytes ||
-			len(create.GetBase()) > 256 || strings.HasPrefix(create.GetBase(), "-") || strings.ContainsRune(create.GetBase(), 0) {
+		if !store.ValidModel(create.GetModel()) || len(create.GetEffort()) > store.MaxIDBytes {
 			return fmt.Sprintf(tooltext.InvalidModel, create.GetModel())
 		}
 		name, input, needsInput = create.GetName(), create.GetPrompt(), true

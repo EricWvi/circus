@@ -108,20 +108,9 @@ type Project struct {
 	// for Ledger fail with FAILED_PRECONDITION ("the Ledger is off for this
 	// project"). Project memory is independent of this setting.
 	LedgerAndIssues bool `protobuf:"varint,9,opt,name=ledger_and_issues,json=ledgerAndIssues,proto3" json:"ledger_and_issues,omitempty"`
-	// Agent setup script (D131), empty for none; at most 16 KiB of valid
-	// UTF-8 without NUL. When a main session creates an agent in a git
-	// repository, the agent's device runs it in the agent's new worktree
-	// right after creating it (PrepareWorkspaceRequest.Worktree), for
-	// example to install dependencies. It runs under bash, with the
-	// environment the device's Bash tool has, plus CIRCUS_AGENT_NAME (the
-	// agent's name), CIRCUS_WORKTREE (the worktree's absolute path, also the
-	// working directory) and CIRCUS_PROJECT_DIR (the absolute top level of
-	// the repository the worktree was made from). A nonzero exit fails the
-	// agent's creation. Processes it leaves in its process group are killed
-	// when it exits; a service meant to outlive it must detach itself
-	// (setsid). Not run for an agent outside a git repository. The
-	// agents already created keep what their script did; a change applies
-	// to agents created afterwards.
+	// Up to 16 KiB of UTF-8 without NUL. Main session launches install
+	// .circus/worktree-setup.sh at the git root, or remove it when empty.
+	// The wrapper exports CIRCUS_PROJECT_DIR and CIRCUS_WORKTREE.
 	SetupScript   string `protobuf:"bytes,10,opt,name=setup_script,json=setupScript,proto3" json:"setup_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

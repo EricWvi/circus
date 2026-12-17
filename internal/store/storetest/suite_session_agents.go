@@ -21,7 +21,7 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 	child := func(id, name string) store.Session {
 		s := newSession(id, f)
 		s.ParentSessionID, s.Name, s.ClientRequestID = main.Session.ID, name, ""
-		s.AgentInfo = store.AgentInfo{Preparing: true}
+		s.StartDirectory = "/work"
 		return s
 	}
 	create := func(ses store.Session) (store.SessionCreated, error) {
@@ -91,12 +91,8 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 	}
 	first, err := s.GetAgentSession(ctx, main.Session.ID, "quick-fox-42", t0)
 	must(t, err)
-	must(t, s.FailAgentPreparation(ctx, first, "", t0))
-	created, err := create(child("replacement", "quick-fox-42"))
-	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work", SharedDirectory: true}, t0))
-	must(t, s.MarkSessionDeleting(ctx, created.Session.ID, t0))
-	must(t, s.DeleteSession(ctx, created.Session.ID, t0))
+	must(t, s.MarkSessionDeleting(ctx, first.ID, t0))
+	must(t, s.DeleteSession(ctx, first.ID, t0))
 	if _, err := create(child("after-delete", "quick-fox-42")); !errors.Is(err, store.ErrSessionNameTaken) {
 		t.Fatalf("name reused after deletion: %v", err)
 	}
@@ -143,13 +139,12 @@ func testAgentFast(t *testing.T, b Backend) {
 		t.Helper()
 		child := newSession(name, f)
 		child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
-		child.AgentInfo = store.AgentInfo{Preparing: true}
+		child.StartDirectory = "/work"
 		child.Fast = fast
 		created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 		mustEqual(t, "created fast config", created.Session.Fast, fast)
 		mustEqual(t, "initial fast state", created.Session.AgentInfo.Fast, nil)
-		must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work"}, t0))
 		mustEqual(t, "stored fast config", getSession(t, s, child.ID).Fast, fast)
 		return acquire(t, s, child.ID, f.worker.ID, "b1", t0+1)
 	}
@@ -224,7 +219,7 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	child := func(id string) store.Session {
 		c := newSession(id, f)
 		c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", id
-		c.AgentInfo = store.AgentInfo{Preparing: true}
+		c.StartDirectory = "/work"
 		return c
 	}
 	create := func(c store.Session) {
@@ -234,13 +229,12 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	idle, started := child("idle"), child("starting")
 	create(idle)
 	create(started)
-	for _, c := range []store.Session{idle, started} {
-		must(t, s.FinishAgentPreparation(ctx, c, store.AgentInfo{Path: "/work"}, t0))
-	}
 	input := newInput(started.ID, 1)
 	must(t, errOf(s.SendAgentInput(ctx, started, "main", input, false)))
 	for i := range store.MaxBusyAgents - 1 {
-		create(child(fmt.Sprintf("preparing-%d", i)))
+		queued := child(fmt.Sprintf("queued-%d", i))
+		create(queued)
+		submit(t, s, newInput(queued.ID, 1))
 	}
 	fence := acquire(t, s, started.ID, f.worker.ID, "b1", t0+100)
 	mustEqual(t, "acquired before STARTED", getSession(t, s, started.ID).State, store.SessionIdle)
@@ -269,18 +263,17 @@ func testHeldLedgerNoteDoesNotConsumeAgentBusySlot(t *testing.T, b Backend) {
 				t.Helper()
 				child := newSession(name, f)
 				child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
-				child.AgentInfo = store.AgentInfo{Preparing: true}
+				child.StartDirectory = "/work"
 				created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 				must(t, err)
 				return created.Session
 			}
 			idle := create("idle-with-ledger-note")
-			must(t, s.FinishAgentPreparation(ctx, idle, store.AgentInfo{Path: "/work"}, t0))
 			for i := range store.MaxBusyAgents - 1 {
-				create(fmt.Sprintf("preparing-%d", i))
+				submit(t, s, newInput(create(fmt.Sprintf("queued-%d", i)).ID, 1))
 			}
 			if operation == "send" {
-				create("eighth")
+				submit(t, s, newInput(create("eighth").ID, 1))
 			}
 
 			note := newInput(idle.ID, 1)
@@ -304,7 +297,7 @@ func testArchivedAgentNoteDoesNotScheduleUnleasedMain(t *testing.T, b Backend) {
 	createSession(t, s, f, "main")
 	must(t, s.SetSessionsArchived(ctx, f.user.ID, []string{"main"}, true, t0+1))
 	child := store.Session{ID: "child", Name: "child", ParentSessionID: "main"}
-	ready, err := s.RecordAgentSetupFailure(ctx, child, "held", t0+2)
+	ready, err := recordLaunchFailure(t, s, f, child, t0+2)
 	must(t, err)
 	mustEqual(t, "held note is ineligible", ready, false)
 	main := getSession(t, s, "main")
@@ -332,7 +325,7 @@ func testAgentAcceptedEventEscaping(t *testing.T, b Backend) {
 	createSession(t, s, f, "main")
 	c := newSession("escaping", f)
 	c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", "escaping"
-	c.AgentInfo = store.AgentInfo{Preparing: true}
+	c.StartDirectory = "/work"
 	must(t, errOf(s.CreateSession(ctx, c, store.DefaultMaxSessionsPerUser)))
 	in := newInput(c.ID, 1)
 	in.Text = strings.Repeat(`"<&\é`, store.MaxInputTextBytes/6)
@@ -361,6 +354,20 @@ func testAgentAcceptedEventEscaping(t *testing.T, b Backend) {
 	t.Fatal("missing accepted event")
 }
 
+func recordLaunchFailure(t *testing.T, s store.Store, f fixture, agent store.Session, at int64) (bool, error) {
+	t.Helper()
+	child := newSession(agent.ID, f)
+	child.Name, child.ParentSessionID, child.StartDirectory, child.ClientRequestID = agent.Name, agent.ParentSessionID, "/work", ""
+	_, err := s.CreateSession(t.Context(), child, store.DefaultMaxSessionsPerUser)
+	must(t, err)
+	ctx := t.Context()
+	fence := acquire(t, s, child.ID, f.worker.ID, "b1", at)
+	must(t, errOf(s.AppendEvents(ctx, child.ID, &store.EventPublish{Fence: fence, BatchSeq: 1},
+		[]store.EventInput{{Kind: "ERROR", At: at, Payload: []byte(`{"message":"failed"}`)}}, store.DefaultMaxViewBytes)))
+	must(t, errOf(s.ReleaseLease(ctx, fence)))
+	return s.RecordAgentStartFailure(ctx, child, fence.Epoch, at)
+}
+
 func testAgentNoteBacklog(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	f := seed(t, s)
@@ -369,7 +376,7 @@ func testAgentNoteBacklog(t *testing.T, b Backend) {
 	record := func(i int) {
 		t.Helper()
 		c := store.Session{ID: fmt.Sprintf("agent-%d", i), Name: fmt.Sprintf("agent-%d", i), ParentSessionID: "main"}
-		inserted, err := s.RecordAgentSetupFailure(ctx, c, "failed", t0+int64(i))
+		inserted, err := recordLaunchFailure(t, s, f, c, t0+int64(i))
 		must(t, err)
 		mustEqual(t, "inserts deliverable notes", inserted, true)
 	}
@@ -413,7 +420,7 @@ func testAgentNoteBacklog(t *testing.T, b Backend) {
 	}
 	mustEqual(t, "bounded pending notes", count, 256)
 	for i := range 5 {
-		if !strings.Contains(summary, fmt.Sprintf("agent-%d: setup_failed", i)) {
+		if !strings.Contains(summary, fmt.Sprintf("agent-%d: start_failed", i)) {
 			t.Fatalf("missing folded outcome in %q", summary)
 		}
 	}
@@ -427,7 +434,7 @@ func testArchivedAgentNoteBatchIncludesStarter(t *testing.T, b Backend) {
 	record := func(i int, at int64, wantReady bool) {
 		t.Helper()
 		child := store.Session{ID: fmt.Sprintf("held-%d", i), Name: fmt.Sprintf("held-%d", i), ParentSessionID: "main"}
-		ready, err := s.RecordAgentSetupFailure(ctx, child, "held", at)
+		ready, err := recordLaunchFailure(t, s, f, child, at)
 		must(t, err)
 		mustEqual(t, "notification is eligible to start a turn", ready, wantReady)
 	}

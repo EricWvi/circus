@@ -72,7 +72,7 @@ describe("a main session's agents", () => {
     expect(state("opus-12-review")).toBe("Running")
     expect(state("docs-sweep")).toBe("Idle")
     expect(state("e2e-flaky")).toBe("Queued")
-    expect(state("bench-libvips")).toBe("Preparing")
+    expect(state("bench-libvips")).toBe("Queued")
     expect(state("spike-quic")).toBe("Shut down")
     // Why the queued one waits: the quota of every provider offering its model, with the earliest reset (its time on hover).
     const queue = rowOf("e2e-flaky").querySelector<HTMLElement>("[data-agent-item-queue]")!
@@ -135,7 +135,7 @@ describe("a main session's agents", () => {
       "completed",
       "completed",
       "completed",
-      "setup_failed",
+      "start_failed",
     ])
     // Never the note's raw text.
     expect(document.body.textContent).not.toContain("<agent-notification>")
@@ -149,10 +149,10 @@ describe("a main session's agents", () => {
     const result = docs.querySelector("[data-agent-note-result]")!
     expect(result.querySelector("li")).toBeTruthy()
     expect(result.querySelector("code")?.textContent).toBe("docs/architecture.md")
-    // An agent whose creation failed has no page: its name is no link.
+    // A failed launch leaves the agent page available.
     const failed = cards[6]!
-    expect(within(failed).getByText("couldn't be set up")).toBeTruthy()
-    expect(within(failed).queryByRole("link")).toBeNull()
+    expect(within(failed).getByText("couldn't start")).toBeTruthy()
+    expect(within(failed).getByRole("link", { name: "bench-libvips" }).getAttribute("href")).toBe("/p/circus/s/agent-bench")
     // Only spike-quic's turn ran without the fast mode it asked for.
     expect(cards.map((card) => card.querySelector<HTMLElement>("[data-agent-note-fast]")?.textContent ?? null)).toEqual([
       null,
@@ -273,9 +273,7 @@ describe("reading a main session's agents", () => {
     expect(count("listAgents", "web-vite")).toBe(1)
   })
 
-  it("polls from a first agent_create still running, so its preparing agent shows", async () => {
-    // web-vite has no agents; its turn has just called agent_create, which
-    // waits while the agent's worktree is prepared.
+  it("polls while the first agent_create is in flight", async () => {
     const state = seedState()
     const main = state.sessions.find((s) => s.sessionId === "web-vite")!
     const r = new Recorder(main, () => Date.now())
@@ -288,7 +286,7 @@ describe("reading a main session's agents", () => {
         type: "tool_use",
         id: "toolu_create",
         name: "mcp__circus__agent_create",
-        input: { name: "bench-libvips", prompt: "Benchmark the thumbnailer", model: "claude-sonnet-5-5" },
+        input: { cwd: ".", name: "bench-libvips", prompt: "Benchmark the thumbnailer", model: "claude-sonnet-5-5" },
       }),
     )
     const { wrapClient, count } = counting()
@@ -296,7 +294,6 @@ describe("reading a main session's agents", () => {
     expect(screen.getByText("Creating agent bench-libvips")).toBeTruthy()
     expect(indicator()).toBeNull()
     const before = count("listAgents", "web-vite")
-    // The control plane has created the agent, preparing.
     const bench = teamState().sessions.find((s) => s.sessionId === "agent-bench")!
     state.sessions.push({ ...bench, parentSessionId: "web-vite" })
     await advance(5_100)
@@ -304,7 +301,7 @@ describe("reading a main session's agents", () => {
     expect(indicator()?.getAttribute("aria-label")).toBe("1 agent")
     fireEvent.click(indicator()!)
     await advance(50)
-    expect(rowOf("bench-libvips").querySelector("[data-agent-item-state]")?.textContent).toBe("Preparing")
+    expect(rowOf("bench-libvips").querySelector("[data-agent-item-state]")?.textContent).toBe("Queued")
   })
 
   it("polls once the session has agents", async () => {
@@ -398,13 +395,11 @@ describe("an agent's page, besides its composer", () => {
     expect(screen.queryByText("Sent")).toBeNull()
   })
 
-  it("says a preparing agent prepares its worktree, not that it waits for a worker", async () => {
+  it("shows the scheduling reason after an agent fails to launch", async () => {
     await renderSession("/p/circus/s/agent-bench")
-    expect(document.querySelector("[data-agent-state]")?.getAttribute("data-agent-state")).toBe("preparing")
-    expect(document.querySelector("[data-agent-state]")?.textContent).toBe("Preparing")
-    expect(document.querySelector("[data-agent-preparing]")?.textContent).toMatch(/Preparing its worktree/)
-    expect(screen.queryByText("Waiting for a worker to pick this up")).toBeNull()
-    expect(document.querySelector("[data-queue-reason]")).toBeNull()
+    expect(document.querySelector("[data-agent-state]")?.getAttribute("data-agent-state")).toBe("queued")
+    expect(document.querySelector("[data-agent-state]")?.textContent).toBe("Queued")
+    expect(screen.getByText(/No worker.s provider offers.*Sonnet 5.5/)).toBeTruthy()
   })
 
   it("names the model of an agent tool call, and no provider", async () => {

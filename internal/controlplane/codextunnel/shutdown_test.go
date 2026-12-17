@@ -24,7 +24,7 @@ func TestCodexRelayStopsForwardingAfterAgentShutdown(t *testing.T) {
 		}
 		agents := webapi.NewAgentService(webapi.AgentConfig{Store: db, Bus: bus, Clock: clk, Sessions: svc, Logger: logger})
 		shutdown := &pb.AgentRequest{Op: &pb.AgentRequest_Shutdown_{Shutdown: &pb.AgentRequest_Shutdown{Name: "child"}}}
-		if reply := agents.LinkAgent(ctx, ctx, user, fence, shutdown, nil, 1, 1<<20); reply.GetOk() == nil {
+		if reply := agents.LinkAgent(ctx, ctx, user, fence, shutdown, 1, 1<<20); reply.GetOk() == nil {
 			t.Fatalf("shutdown reply = %v", reply)
 		}
 	})

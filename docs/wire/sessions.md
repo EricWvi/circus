@@ -24,7 +24,8 @@ change devices after creation. `SessionConfig.device` names the device.
 `SessionConfig.cwd` is the session's start directory (at most 4 KiB).
 A runnable lease supplies an absolute path on the device. Until a default
 workspace is READY, the Web API returns `~/circus/projects/<project_id>`.
-An agent's start directory can be empty while it is being prepared.
+For an agent this is the absolute path the daemon resolved and checked
+before creation, also recorded in `AgentInfo.path`.
 
 `SessionState.cwds` stores one current directory per `agent_id`. The empty
 ID identifies the main thread. Remote Claude Code reads and updates only

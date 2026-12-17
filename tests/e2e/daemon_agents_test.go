@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+
 	"strings"
 	"sync"
 	"syscall"
@@ -90,7 +91,7 @@ type daemonAgentTest struct {
 }
 
 // Reuse the processes across cases. Each case gets its own project and main
-// session, so names, inputs and worktrees are independent.
+// session, so names, inputs and directories are independent.
 type daemonAgentStack struct {
 	h       *harness
 	browser *http.Client
@@ -168,7 +169,7 @@ func (a *daemonAgentTest) call(req *pb.AgentRequest) *pb.AgentReply {
 
 func (a *daemonAgentTest) createRequest(name, prompt string) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Prompt: prompt, Model: providertest.Model,
+		Name: name, Cwd: ".", Prompt: prompt, Model: providertest.Model,
 	}}}
 }
 
@@ -271,117 +272,41 @@ func TestFakeWorkerAgentFastWithDaemon(t *testing.T) {
 
 func TestFakeWorkerAgentsWithDaemon(t *testing.T) {
 	s := newDaemonAgentStack(t)
-	t.Run("setup-in-worktree", func(t *testing.T) {
+	t.Run("directories", func(t *testing.T) {
 		dir := t.TempDir()
-		base := initAgentRepo(t, dir)
-		const name = "setup-agent"
-		const suffix = "setup stdout\nsetup stderr\n"
-		a := s.open(t, dir, `
-set -eu
-printf '%s\n' "$CIRCUS_AGENT_NAME" "$CIRCUS_WORKTREE" "$CIRCUS_PROJECT_DIR" > setup.env
-printf 'discarded-start\n%09000d' 0
-printf 'setup stdout\n'
-printf 'setup stderr\n' >&2
-`)
-		created := a.create(a.createRequest(name, "first task after setup"))
-		path := agentWorktree(dir, name)
-		info := created.GetAgent()
-		if info.GetPath() != path || info.GetBranch() != "agent/"+name || info.GetBaseCommit() != base ||
-			info.GetSharedDirectory() || info.GetPreparing() {
-			t.Fatalf("created workspace = %v", info)
+		a := s.open(t, dir, "")
+		must(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0600))
+		req := a.createRequest("one", "hello")
+		for _, cwd := range []string{"", "missing", "file"} {
+			req.GetCreate().Cwd = cwd
+			msg := requireAgentRejection(t, a.call(req), pb.AgentReply_Rejected_CODE_CWD_INVALID)
+			if !strings.Contains(msg, fmt.Sprintf("%q", cwd)) {
+				t.Fatalf("missing path in %q", msg)
+			}
 		}
-		if want := strings.Repeat("0", (8<<10)-len(suffix)) + suffix; created.GetSetupOutput() != want {
-			t.Fatalf("setup output (%d bytes) ends in %q, want an 8 KiB tail ending in %q",
-				len(created.GetSetupOutput()), recentOutput(created.GetSetupOutput()), suffix)
+		path := filepath.Join(dir, "shared")
+		must(t, os.Mkdir(path, 0700))
+		for i, cwd := range []string{"shared", path} {
+			req.GetCreate().Cwd = cwd
+			req.GetCreate().Name = []string{"one", "two"}[i]
+			created := a.create(req)
+			if got := created.GetAgent().GetPath(); got != path {
+				t.Fatalf("resolved directory = %q, want %q", got, path)
+			}
+			a.note(req.GetCreate().Name, "completed", "hello")
 		}
-		checkAgentWorktree(t, dir, name)
-		env, err := os.ReadFile(filepath.Join(path, "setup.env"))
-		must(t, err)
-		if want := name + "\n" + path + "\n" + dir + "\n"; string(env) != want {
-			t.Fatalf("setup environment = %q, want %q", env, want)
-		}
-		a.note(name, "completed", "first task after setup")
-	})
-
-	t.Run("shared-directory", func(t *testing.T) {
-		// A directory inside the checkout would itself belong to a git worktree.
-		dir, err := os.MkdirTemp(outsideDir, "shared-agent-")
-		must(t, err)
-		a := s.open(t, dir, "touch setup-ran; printf 'unexpected setup output'")
-		const name = "shared-agent"
-		created := a.create(a.createRequest(name, "first task in the shared directory"))
-		info := created.GetAgent()
-		if !info.GetSharedDirectory() || info.GetPath() != dir || info.GetBranch() != "" ||
-			info.GetBaseCommit() != "" || info.GetPreparing() || created.GetSetupOutput() != "" {
-			t.Fatalf("shared-directory Create = %v", created)
-		}
-		a.note(name, "completed", "first task in the shared directory")
-		config := a.session(created.GetSessionId()).state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED).GetConfig()
-		if cwd := config.GetCwd(); cwd != dir {
-			t.Fatalf("shared-directory cwd = %v, want %s", cwd, dir)
-		}
-		requireAgentPathMissing(t, filepath.Join(dir, "setup-ran"))
-		requireAgentPathMissing(t, agentWorktree(dir, name))
-	})
-
-	t.Run("setup-failure-frees-name", func(t *testing.T) {
-		dir := t.TempDir()
-		initAgentRepo(t, dir)
-		a := s.open(t, dir, `
-set -eu
-if [ ! -f "$CIRCUS_PROJECT_DIR/allow-setup" ]; then
-	touch incomplete
-	printf 'discarded-start\n%09000d' 0
-	printf 'setup failed on purpose\n' >&2
-	exit 23
-fi
-printf 'setup succeeded\n'
-`)
-		const name = "retry-agent"
-		req := a.createRequest(name, "run after successful setup")
-		message := requireAgentRejection(t, a.call(req), pb.AgentReply_Rejected_CODE_PREPARATION_FAILED)
-		const suffix = "setup failed on purpose\n"
-		want := "Workspace preparation failed for agent retry-agent. The setup script failed. The setup output ended with “" + strings.Repeat("0", (8<<10)-len(suffix)) + suffix + "”."
-		if message != want {
-			t.Fatalf("setup failure message ends in %q (length %d), first line %q", recentOutput(message), len(message), strings.SplitN(message, "\n", 2)[0])
-		}
-		path := agentWorktree(dir, name)
-		requireAgentPathMissing(t, path)
-		if branch := agentGit(t, dir, "branch", "--list", "agent/"+name); branch != "" {
-			t.Fatalf("failed setup left branch %q", branch)
-		}
-		if worktrees := agentGit(t, dir, "worktree", "list", "--porcelain"); strings.Contains(worktrees, path) {
-			t.Fatalf("failed setup left a registered worktree: %s", worktrees)
-		}
-		stateFiles, err := filepath.Glob(filepath.Join(dir, ".git", "circus", "worktrees", name+"-*.state*"))
-		must(t, err)
-		if len(stateFiles) != 0 {
-			t.Fatalf("failed setup left preparation records: %v", stateFiles)
-		}
-		must(t, os.WriteFile(filepath.Join(dir, "allow-setup"), nil, 0600))
-		if got := a.create(req).GetSetupOutput(); got != "setup succeeded\n" {
-			t.Fatalf("retry setup output = %q", got)
-		}
-		checkAgentWorktree(t, dir, name)
-		a.note(name, "completed", "run after successful setup")
 	})
 
 	t.Run("operations", s.testOperations)
 	t.Run("busy-limit", s.testBusyLimit)
 	t.Run("archive-unarchive-and-delete", s.testArchiveAndDelete)
 
-	shortWait := newDaemonAgentStack(t, "CIRCUS_E2E_AGENT_CREATE_WAIT=1500ms")
-	t.Run("preparing-before-first-turn", shortWait.testPreparing)
-	t.Run("restart-during-setup", shortWait.testSetupAfterRestart)
 }
 
-func recentOutput(s string) string { return s[max(0, len(s)-80):] }
-
-// The FIFO keeps setup inside bash so killing the daemon leaves no helper
-// processes behind. Each write admits one setup attempt to completion.
-func agentSetupGate(t *testing.T, dir string) func() {
+// Each write lets one blocked agent command finish.
+func agentCommandGate(t *testing.T, dir string) func() {
 	t.Helper()
-	path := filepath.Join(dir, "setup-gate")
+	path := filepath.Join(dir, "command-gate")
 	must(t, syscall.Mkfifo(path, 0600))
 	f, err := os.OpenFile(path, os.O_RDWR, 0600)
 	must(t, err)
@@ -391,47 +316,6 @@ func agentSetupGate(t *testing.T, dir string) func() {
 		_, err := f.WriteString("continue\n")
 		must(t, err)
 	}
-}
-
-func checkAgentPreparing(t *testing.T, a *daemonAgentTest, created *pb.AgentReply_Created) {
-	t.Helper()
-	if info := created.GetAgent(); !info.GetPreparing() || info.GetPath() != "" || created.GetSetupOutput() != "" {
-		t.Fatalf("Create while setup is blocked = %v", created)
-	}
-	session, err := a.main.api.GetSession(a.main.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: created.GetSessionId()}))
-	must(t, err)
-	if !session.Msg.GetAgent().GetPreparing() || session.Msg.GetTurnCount() != 0 {
-		t.Fatalf("agent started its first turn during setup: %v", session.Msg)
-	}
-}
-
-func (s *daemonAgentStack) testPreparing(t *testing.T) {
-	dir := t.TempDir()
-	initAgentRepo(t, dir)
-	release := agentSetupGate(t, dir)
-	a := s.open(t, dir, `
-set -eu
-touch setup-started
-read -r _ <>"$CIRCUS_PROJECT_DIR/setup-gate"
-touch setup-finished
-`)
-	const name = "slow-setup"
-	created := a.create(a.createRequest(name, "held until setup finishes"))
-	checkAgentPreparing(t, a, created)
-	path := agentWorktree(dir, name)
-	testwait.For(t, func() bool {
-		_, err := os.Stat(filepath.Join(path, "setup-started"))
-		return err == nil
-	})
-	requireAgentPathMissing(t, filepath.Join(path, "setup-finished"))
-	release()
-	a.note(name, "completed", "held until setup finishes")
-	state := a.session(created.GetSessionId()).state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if info := state.GetAgent(); info.GetPreparing() || info.GetPath() != path || state.GetTurnCount() != 1 {
-		t.Fatalf("agent after slow setup: %v", state)
-	}
-	_, err := os.Stat(filepath.Join(path, "setup-finished"))
-	must(t, err)
 }
 
 func (s *daemonAgentStack) testOperations(t *testing.T) {
@@ -523,7 +407,7 @@ func (s *daemonAgentStack) testOperations(t *testing.T) {
 	_, err = child.api.DeleteSession(child.ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: id}))
 	must(t, err)
 	requireAgentRejection(t, a.call(req), pb.AgentReply_Rejected_CODE_NAME_TAKEN)
-	checkAgentWorktree(t, dir, name)
+	requireAgentPathMissing(t, agentWorktree(dir, name))
 }
 
 func (s *daemonAgentStack) testBusyLimit(t *testing.T) {
@@ -549,13 +433,13 @@ func (s *daemonAgentStack) testBusyLimit(t *testing.T) {
 		req := a.createRequest(fmt.Sprintf("queued-agent-%d", i), "waiting for an eligible worker")
 		req.GetCreate().Model = spareModel
 		created := a.create(req)
-		if info := created.GetAgent(); info.GetPreparing() || info.GetBranch() != "agent/"+req.GetCreate().GetName() {
+		if info := created.GetAgent(); info.GetPath() != dir {
 			t.Fatalf("queued agent workspace = %v", info)
 		}
 		a.session(created.GetSessionId()).state(pb.Session_STATE_QUEUED, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED)
 	}
 	const extra = "over-the-limit"
-	requireAgentRejection(t, a.call(a.createRequest(extra, "should not get a worktree")), pb.AgentReply_Rejected_CODE_LIMIT)
+	requireAgentRejection(t, a.call(a.createRequest(extra, "should not start")), pb.AgentReply_Rejected_CODE_LIMIT)
 	requireAgentPathMissing(t, agentWorktree(dir, extra))
 }
 
@@ -602,70 +486,6 @@ func (s *daemonAgentStack) testArchiveAndDelete(t *testing.T) {
 			t.Fatalf("GetSession after deleting main, id %s = %v, want not found", deleted, err)
 		}
 	}
-	checkAgentWorktree(t, dir, name)
-	checkAgentWorktree(t, dir, other)
-}
-
-func (s *daemonAgentStack) testSetupAfterRestart(t *testing.T) {
-	dir := t.TempDir()
-	base := initAgentRepo(t, dir)
-	release := agentSetupGate(t, dir)
-	a := s.open(t, dir, `
-set -eu
-test ! -e attempt-leftover
-: > attempt-leftover
-printf '%s\n' "$BASHPID" >> "$CIRCUS_PROJECT_DIR/setup-attempts"
-read -r _ <>"$CIRCUS_PROJECT_DIR/setup-gate"
-: > setup-finished
-`)
-	const name = "restarted-agent"
-	created := a.create(a.createRequest(name, "run once after the daemon restarts"))
-	checkAgentPreparing(t, a, created)
-	path := agentWorktree(dir, name)
-	waitAttempts := func(count int) []string {
-		t.Helper()
-		var attempts []string
-		testwait.For(t, func() bool {
-			data, err := os.ReadFile(filepath.Join(dir, "setup-attempts"))
-			if errors.Is(err, os.ErrNotExist) {
-				return false
-			}
-			must(t, err)
-			attempts = strings.Fields(string(data))
-			return len(attempts) >= count
-		})
-		return attempts
-	}
-	pid, err := strconv.Atoi(waitAttempts(1)[0])
-	must(t, err)
-	fields := processFields(pid)
-	if len(fields) <= 19 || !processAlive(pid, fields[19]) {
-		t.Fatalf("first setup process %d is not alive", pid)
-	}
-
-	// SIGTERM would let the daemon clean up the worktree itself.
-	a.h.daemon.signal(t, syscall.SIGKILL)
-	if err := a.h.daemon.wait(t, testwait.Timeout); err == nil {
-		t.Fatal("daemon exited successfully after SIGKILL")
-	}
-	a.h.offline()
-	reapExited(t, pid, fields[19], testwait.Timeout)
-	_, err = os.Stat(filepath.Join(path, "attempt-leftover"))
-	must(t, err)
-	requireAgentPathMissing(t, filepath.Join(path, "setup-finished"))
-
-	a.h.restartDaemon()
-	if attempts := waitAttempts(2); len(attempts) != 2 || attempts[0] == attempts[1] {
-		t.Fatalf("setup attempts after restart = %q, want two distinct processes", attempts)
-	}
-	checkAgentPreparing(t, a, created)
-	release()
-	a.note(name, "completed", "run once after the daemon restarts")
-	state := a.session(created.GetSessionId()).state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if info := state.GetAgent(); info.GetPreparing() || info.GetPath() != path || info.GetBaseCommit() != base || state.GetTurnCount() != 1 {
-		t.Fatalf("agent after retry: %v", state)
-	}
-	_, err = os.Stat(filepath.Join(path, "setup-finished"))
-	must(t, err)
-	checkAgentWorktree(t, dir, name)
+	requireAgentPathMissing(t, agentWorktree(dir, name))
+	requireAgentPathMissing(t, agentWorktree(dir, other))
 }

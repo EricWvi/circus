@@ -22,7 +22,7 @@ export interface TeamPlace {
   local: boolean
 }
 
-export const worktreeOf = (cwd: string, name: string) => `${cwd}/.circus/worktrees/${name}`
+export const agentDirectory = (cwd: string, name: string) => `${cwd}/${name}`
 
 /** A session with nothing recorded yet. */
 export function blank(id: string, place: TeamPlace, at: number, fields: Partial<MockSession>): MockSession {

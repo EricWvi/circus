@@ -87,6 +87,21 @@ func (r repository) canonical(path string) string {
 	return real
 }
 
+// RepositoryRoot returns the checkout root containing cwd, or an empty
+// string if Git cannot identify a safe root for this directory.
+func RepositoryRoot(ctx context.Context, cwd string) string {
+	r := repository{cwd}
+	path, ok := r.read(ctx, "rev-parse", "--show-toplevel")
+	if !ok {
+		return ""
+	}
+	root := r.canonical(path)
+	if !r.safeRoot(root) {
+		return ""
+	}
+	return root
+}
+
 func gitSnapshot(ctx context.Context, cwd string, probe bool) (*pb.ProjectContextResult_Git, string) {
 	budget := 25 * time.Second // Leave time for the rest of the 30 s project_context call.
 	if probe {

@@ -274,9 +274,7 @@ func (o *ops) PruneWorkspaceCalls(ctx context.Context, sessionID string, limit i
 			(c.session_id GLOB 'workspace-*' AND c.call_id GLOB 'ws-*'
 			AND c.tool IN ('prepare_workspace', 'remove_workspace') AND NOT EXISTS (SELECT 1 FROM workspaces w
 				WHERE w.workspace_id = substr(c.session_id, 11) AND w.state = 'preparing' AND w.call_id = c.call_id))
-			OR (c.session_id GLOB 'worktree-*' AND c.call_id GLOB 'agent-prep-*'
-			AND c.tool = 'prepare_workspace' AND NOT EXISTS (
-				SELECT 1 FROM agent_preparations p WHERE p.session_id = substr(c.session_id, 10) AND p.call_id = c.call_id))
+			OR (c.tool = 'check_directory' AND c.session_id = ('cwd-' || c.call_id))
 		)`
 	var args []any
 	if sessionID != "" {

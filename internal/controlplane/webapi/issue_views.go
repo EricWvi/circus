@@ -47,7 +47,7 @@ func protoIssueParticipant(p store.IssueParticipant) *pb.IssueParticipant {
 func (s IssueLink) issueParticipants(rows []store.IssueParticipant) []*pb.IssueReply_Participant {
 	var out []*pb.IssueReply_Participant
 	for _, p := range rows {
-		participant := &pb.IssueReply_Participant{Participant: protoIssueParticipant(p), State: protoState(p.State), Preparing: p.Preparing}
+		participant := &pb.IssueReply_Participant{Participant: protoIssueParticipant(p), State: protoState(p.State)}
 		if p.State == store.SessionQueued && s.QueueReason != nil {
 			participant.QueueReason = s.QueueReason(p.SessionID)
 		}

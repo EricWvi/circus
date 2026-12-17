@@ -20,7 +20,7 @@ GetSessionState、ListDevices 以及 AcquireLease 的 Lease 应答）在循环�
 
 `SessionConfig.cwd` 是会话的启动目录，最长 4 KiB。可运行的租约提供设备上的绝对路径。
 默认工作区进入 READY 状态前，Web API 返回 `~/circus/projects/<project_id>`。
-agent 仍在准备时，启动目录可以为空。
+agent 的起始目录是 daemon 在创建前解析并检查过的绝对路径，也记录在 `AgentInfo.path` 中。
 
 `SessionState.cwds` 按 `agent_id` 存储当前目录，空 ID 表示主线程。远程 Claude Code
 只读取和更新主线程的记录。即使内置子代理执行过 `cd`，后续相对路径仍按主线程的

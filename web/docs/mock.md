@@ -898,7 +898,7 @@ seeded sessions get one drawn from their id, so it is the same from load
 to load, and new sessions a random `<adjective>-<noun>`
 (`src/api/mock/names.ts`). The session header shows it.
 
-`circus` comes with an agent setup script (project settings), which the
+`circus` comes with a worktree setup script (project settings), which the
 mock keeps (at most 16 KiB, no NUL; saved with the form and its version
 guard, like the name) but never runs.
 
@@ -922,10 +922,9 @@ neither sessions nor locations. Both keep the projects they add, like any.
 devbox, for that page load (`src/api/mock/agent-team.ts`): a main session
 named `brave-otter` that ran agents through its circus MCP tools. Its
 conversation has a `mcp__circus__usage` call, an `agent_create` call per
-agent (and one for `lint-fixer`, whose setup script failed, so it has no
-page), `agent_send`, `agent_shutdown`, `agent_list` and `session_read`
+agent, `agent_send`, `agent_shutdown`, `agent_list` and `session_read`
 calls, and the `agent_stopped` notes its agents' turns sent back, each
-starting a turn with a short reply: completed, an error and a setup
+starting a turn with a short reply: completed, an error and a launch
 failure. Its agents, listed behind the header's agent count (which counts
 those not shut down):
 
@@ -934,7 +933,7 @@ those not shut down):
 | `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max | on |
 | `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | | |
 | `e2e-flaky` | queued with `quota_exhausted` (Fable 5.2), resetting 2 hours 13 minutes after the page load, when Claude Max's Fable 5.2 window, used up by the same preset, resets | | |
-| `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | | |
+| `bench-libvips` | queued with `model_unavailable` after a missing directory caused a `start_failed` notification | | |
 | `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | | off, `extra_usage_disabled` |
 | `thumb-cache` | Codex: idle after one turn that holds every Codex item type (below) | (ChatGPT Pro with `?mock=codexlease`) | on |
 | `codex-migrate` | Codex: read-only after one turn, its worker having lost the Codex thread (`AgentInfo.codex_thread_lost`, reason `codex_thread_lost`) | | |
@@ -964,8 +963,7 @@ deleting the main session deletes its agents (its delete dialog counts
 them, and says a running agent is interrupted). Stopping an agent's turn
 (its page's Stop) sends its main session an `agent_stopped` note with the
 status `stopped`, which starts a turn there with a short reply, as an
-agent's completed turn would. An agent waits while preparing; otherwise
-it is scheduled as a main session is (with the main sessions' queue
+agent's completed turn would. An agent is scheduled as a main session is (with the main sessions' queue
 reasons), on a worker of its own agent kind, and holds a lease with that
 worker's provider. `e2e-flaky`'s `quota_exhausted` is held, as the mock
 doesn't judge usage.
@@ -1161,7 +1159,7 @@ owner changes show in the timeline as one-line entries:
 | #5 QUIC transport for the worker link | idea, P3 | open | `brave-otter` released it two days ago: no owner |
 | #6 Benchmark the thumbnailer with libvips | task, P2 | open | `brave-otter` released it, then `quiet-heron` took over the unowned issue and commented |
 | #7 Retry device jobs after a lost link | bug, P2 | open | Opened by `calm-finch`, a deleted session; `quiet-heron` took it over from `calm-finch` |
-| #8 Clean up stale agent worktrees | idea, P3 | open | Opened and still owned by `calm-finch`: the owner has no session to link |
+| #8 Clean up stale directories | idea, P3 | open | Opened and still owned by `calm-finch`: the owner has no session to link |
 
 Owners: `brave-otter` has #1 to #3, `quiet-heron` #4, #6 and #7,
 `calm-finch` #8, and #5 has none.

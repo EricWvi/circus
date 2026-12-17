@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
-	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/controlplane/workerlink"
 	"github.com/EricWvi/circus/internal/controlplane/workspaces"
@@ -91,7 +89,13 @@ func TestToolLinkRejections(t *testing.T) {
 	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, db *sqlite.DB) {
 		st.Store = db
 		service = webapi.NewAgentService(webapi.AgentConfig{Store: st, Clock: clock.Real{}, Sessions: cfg.Sessions, Logger: cfg.Logger,
-			Supports: func(string, string) (bool, bool) { return online, true }})
+			Submit: func(_ context.Context, _, _ string, call *pb.DeviceCall) (workspaces.Subscription, error) {
+				checked := &pb.CheckDirectoryResult{Path: "/work"}
+				if call.GetCheckDirectory().StartDirectory == "relative" {
+					checked.Error = "missing absolute start directory"
+				}
+				return directoryReply{&pb.CallUpdate{Update: &pb.CallUpdate_Result{Result: &pb.DeviceResult{Detail: &pb.DeviceResult_CheckDirectory{CheckDirectory: checked}}}}}, nil
+			}, Supports: func(string, string) (bool, bool) { return online, true }})
 	})
 	l.acquire(t)
 	now := time.Now().UnixMilli()
@@ -105,10 +109,10 @@ func TestToolLinkRejections(t *testing.T) {
 	st.target = store.Session{ID: "child", Name: "otter", State: store.SessionReadOnly}
 	call := func(req *pb.AgentRequest, code pb.AgentReply_Rejected_Code, want string) {
 		t.Helper()
-		r := service.LinkAgent(ctx, ctx, caller.UserID, fence, req, nil, 1, 1<<20)
+		r := service.LinkAgent(ctx, ctx, caller.UserID, fence, req, 1, 1<<20)
 		peerCode(t, r, code, want)
 	}
-	create := &pb.AgentRequest_Create{Name: "otter", Prompt: "work", Model: caller.Model}
+	create := &pb.AgentRequest_Create{Name: "otter", Cwd: ".", Prompt: "work", Model: caller.Model}
 	req := &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: create}}
 	invalid, missing, limit, stopped := pb.AgentReply_Rejected_CODE_INVALID, pb.AgentReply_Rejected_CODE_NOT_FOUND, pb.AgentReply_Rejected_CODE_LIMIT, pb.AgentReply_Rejected_CODE_SHUT_DOWN
 	create.IssueNumber = 12
@@ -129,7 +133,7 @@ func TestToolLinkRejections(t *testing.T) {
 	call(req, limit, "The user has reached the session limit of 10000.")
 	st.createErr = nil
 	st.caller.StartDirectory = "relative"
-	call(req, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, "Main session "+caller.Name+" has no absolute start directory on its device.")
+	call(req, pb.AgentReply_Rejected_CODE_CWD_INVALID, `Cannot use working directory ".": missing absolute start directory.`)
 	st.caller.StartDirectory = caller.StartDirectory
 	send := &pb.AgentRequest{Op: &pb.AgentRequest_Send_{Send: &pb.AgentRequest_Send{Name: "otter", Text: "work"}}}
 	call(send, stopped, "The transcript of agent otter is full.")
@@ -209,7 +213,7 @@ func TestInvalidWorkerToolRequests(t *testing.T) {
 	}{
 		{&pb.AgentRequest{Epoch: l.epoch}, "The agent operation is missing."},
 		{&pb.AgentRequest{}, "The session or its lease is invalid."},
-		{&pb.AgentRequest{Epoch: l.epoch, Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{Name: "otter", Model: "example", Base: "-bad"}}}, `The model "example", effort or base is invalid.`},
+		{&pb.AgentRequest{Epoch: l.epoch, Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{Name: "otter", Model: "bad model", Cwd: "."}}}, `The model "bad model" or effort is invalid.`},
 	} {
 		tc.req.SessionId = "s1"
 		r, err := l.c.Agent(wait.Ctx(t), tc.req)
@@ -239,74 +243,7 @@ func TestOversizedToolReplies(t *testing.T) {
 	issueCode(t, issueCall(t, l.c, "s1", l.epoch, issueRead(12)), pb.IssueReply_Rejected_CODE_LIMIT, "The issue reply exceeds the link limit of 32768 bytes.")
 }
 
-// Admission runs inside a transaction. These overrides affect only the
-// subsequent device lookup and the durable preparation attempt.
-type preparationStore struct {
-	store.Store
-	revoked bool
-}
+type directoryReply struct{ update *pb.CallUpdate }
 
-func (s preparationStore) GetIdentity(ctx context.Context, kind store.PrincipalKind, id string) (store.Identity, error) {
-	if s.revoked {
-		return store.Identity{}, store.ErrNotFound
-	}
-	return s.Store.GetIdentity(ctx, kind, id)
-}
-
-func (s preparationStore) GetAgentPreparation(ctx context.Context, id string) (store.AgentPreparation, error) {
-	p, err := s.Store.GetAgentPreparation(ctx, id)
-	p.LostAttempts = 2
-	return p, err
-}
-
-type preparationReply struct{ update *pb.CallUpdate }
-
-func (r preparationReply) Next(context.Context) (*pb.CallUpdate, error) { return r.update, nil }
-func (preparationReply) Close() error                                   { return nil }
-
-func TestAgentPreparationRejections(t *testing.T) {
-	var svc *sessions.Service
-	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, _ *sqlite.DB) { svc = cfg.Sessions })
-	l.acquire(t)
-	now := time.Now().UnixMilli()
-	main, err := l.st.GetSession(t.Context(), "s1", now)
-	must(t, err)
-	parent, err := l.st.CreateSession(t.Context(), store.Session{
-		ID: "parent", ClientRequestID: "parent", UserID: main.UserID, ProjectID: main.ProjectID,
-		DeviceID: main.DeviceID, ClaudeSessionID: "parent", Model: main.Model, Orchestrator: true,
-		StartDirectory: "/work", CreatedAt: now,
-	}, 10)
-	must(t, err)
-	fence := peerFence(peerLease(t, l, parent.Session.ID, now), now)
-	for _, tc := range []struct {
-		name   string
-		update *pb.CallUpdate
-		want   string
-	}{
-		{"revoked", nil, "The device's access was revoked."},
-		{"unsupported", nil, "The device does not support workspace preparation."},
-		{"canceled", &pb.CallUpdate{Update: &pb.CallUpdate_Cancelled_{Cancelled: &pb.CallUpdate_Cancelled{}}}, "Workspace preparation was canceled."},
-		{"lost", &pb.CallUpdate{Update: &pb.CallUpdate_Lost_{Lost: &pb.CallUpdate_Lost{}}}, "Workspace preparation was interrupted."},
-		{"refused", &pb.CallUpdate{Update: &pb.CallUpdate_Rejected_{Rejected: &pb.CallUpdate_Rejected{Code: pb.CallUpdate_Rejected_CODE_INVALID}}}, "The device could not prepare the workspace."},
-		{"malformed", &pb.CallUpdate{Update: &pb.CallUpdate_Result{Result: &pb.DeviceResult{}}}, "The device could not prepare the workspace."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(wait.Ctx(t))
-			a := webapi.NewAgentService(webapi.AgentConfig{
-				Store: preparationStore{l.st, tc.name == "revoked"}, Clock: clock.Real{},
-				Sessions: svc, Bus: sessions.NewBus(sessions.BusOptions{}), Logger: slog.New(slog.DiscardHandler),
-				Supports: func(string, string) (bool, bool) { return true, tc.name != "unsupported" },
-				Submit: func(context.Context, string, string, *pb.DeviceCall) (workspaces.Subscription, error) {
-					return preparationReply{tc.update}, nil
-				}})
-			done := make(chan struct{})
-			go func() { defer close(done); a.Run(ctx) }()
-			defer func() { cancel(); <-done }()
-			req := &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{Name: "otter", Prompt: "work", Model: main.Model}}}
-			var delivery func(bool)
-			r := a.LinkAgent(ctx, ctx, main.UserID, fence, req, &delivery, 1, 1<<20)
-			peerCode(t, r, pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, "Workspace preparation failed for agent otter. "+tc.want)
-			delivery(true)
-		})
-	}
-}
+func (r directoryReply) Next(context.Context) (*pb.CallUpdate, error) { return r.update, nil }
+func (directoryReply) Close() error                                   { return nil }

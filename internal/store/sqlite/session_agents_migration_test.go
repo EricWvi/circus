@@ -51,3 +51,45 @@ func TestSessionAgentsMigration(t *testing.T) {
 		t.Fatalf("name reservations = %d", n)
 	}
 }
+
+func TestAgentDirectoriesMigration(t *testing.T) {
+	ctx := t.Context()
+	_, raw := migrationDB(t, 67)
+	d, err := migrateThrough(ctx, raw, 72)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(err)
+	must(d.CreateUser(ctx, store.User{ID: "user", Name: "user", CreatedAt: 1}))
+	must(d.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "d", UserID: "user", Name: "box", MachineID: "m", CreatedAt: 1}))
+	_, err = d.CreateProject(ctx, store.Project{ID: "p", UserID: "user", Name: "project", CreatedAt: 1, UpdatedAt: 1})
+	must(err)
+	_, err = raw.ExecContext(ctx, `
+ INSERT INTO sessions (session_id,user_id,project_id,device_id,claude_session_id,created_at,updated_at,last_activity_at,state,name,parent_session_id,agent_preparing,agent_path,start_directory)
+ VALUES ('main','user','p','d','c1',1,1,1,'idle','main',NULL,0,'','/work'),
+ ('ready','user','p','d','c2',1,1,1,'queued','ready','main',0,'/work','/work'),
+ ('pending','user','p','d','c3',1,1,1,'queued','pending','main',1,'','');
+ INSERT INTO session_names(project_id,name) SELECT project_id,name FROM sessions;
+ INSERT INTO session_leases(session_id) SELECT session_id FROM sessions;
+ INSERT INTO session_inputs(input_id,session_id,client_msg_id,kind,text,priority,state,created_at)
+ SELECT session_id,session_id,session_id,'user','hello','normal','pending',1 FROM sessions;
+ INSERT INTO agent_preparations(session_id,dir,base,setup_script,call_id) VALUES('pending','/work','','','call');`)
+	must(err)
+	_, err = migrateThrough(ctx, raw, 73)
+	must(err)
+	for _, q := range []string{
+		"SELECT group_concat(session_id ORDER BY session_id) FROM sessions",
+		"SELECT group_concat(name ORDER BY name) FROM session_names",
+		"SELECT group_concat(session_id ORDER BY session_id) FROM session_leases",
+		"SELECT group_concat(session_id ORDER BY session_id) FROM session_inputs",
+	} {
+		var got string
+		must(raw.QueryRowContext(ctx, q).Scan(&got))
+		if got != "main,ready" {
+			t.Fatalf("%s: got %q", q, got)
+		}
+	}
+}

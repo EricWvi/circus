@@ -29,23 +29,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-type agentTestClock struct {
-	timeout chan time.Time
-	armed   chan struct{}
-}
-
-func (*agentTestClock) Now() time.Time { return time.Now() }
-func (c *agentTestClock) After(d time.Duration) <-chan time.Time {
-	if d == 10*time.Minute {
-		select {
-		case c.armed <- struct{}{}:
-		default:
-		}
-		return c.timeout
-	}
-	return time.After(d)
-}
-
 type agentLease struct {
 	identity             *pb.SessionReply_Identity
 	orchestrator, issues bool
@@ -62,8 +45,8 @@ type agentHarness struct {
 	parent                      *pb.Session
 	leases                      chan agentLease
 	daemon                      *wire.Link
-	clock                       *agentTestClock
-	box                         auth.Enrollment
+
+	box auth.Enrollment
 }
 
 func newAgentHarness(t *testing.T, online bool) *agentHarness {
@@ -73,8 +56,6 @@ func newAgentHarness(t *testing.T, online bool) *agentHarness {
 
 func newAgentHarnessWithConfig(t *testing.T, online bool, cfg controlplane.Config) *agentHarness {
 	t.Helper()
-	clk := &agentTestClock{timeout: make(chan time.Time, 1), armed: make(chan struct{}, 1)}
-	controlplane.SetAgentClock(&cfg, clk)
 	h := newServer(t, cfg, nil)
 	ctx := wait.Ctx(t)
 	var token string
@@ -151,7 +132,7 @@ func newAgentHarnessWithConfig(t *testing.T, online bool, cfg controlplane.Confi
 	}))
 	checkAgentTest(t, err)
 	return &agentHarness{harness: h, api: api, provider: provider, machines: machines, project: projectID, worker: w.Identity.ID,
-		providerID: providerID, parent: main.Msg.GetSession(), leases: leases, daemon: daemon, clock: clk, box: box}
+		providerID: providerID, parent: main.Msg.GetSession(), leases: leases, daemon: daemon, box: box}
 }
 
 func attachAgentDaemon(t *testing.T, base string, box auth.Enrollment) *wire.Link {
@@ -205,20 +186,18 @@ func (h *agentHarness) dispatch(t *testing.T, name string) *pb.DeviceCall {
 		if call == nil {
 			continue
 		}
-		worktree := call.GetPrepareWorkspace().GetWorktree()
-		if worktree.GetName() != name || worktree.GetDir() != "/work/project" || worktree.GetSetupScript() != "echo setup" ||
-			!strings.HasPrefix(call.GetSessionId(), store.WorktreeSessionPrefix) {
-			t.Fatalf("unexpected worktree preparation %v", call)
+		if req := call.GetCheckDirectory(); req.GetCwd() != name || req.GetStartDirectory() != "/work/project" {
+			t.Fatalf("unexpected directory check %v", call)
 		}
 		return call
 	}
 }
 
-func (h *agentHarness) prepared(t *testing.T, call *pb.DeviceCall, result *pb.PrepareWorkspaceResult) {
+func (h *agentHarness) checked(t *testing.T, call *pb.DeviceCall, result *pb.CheckDirectoryResult) {
 	t.Helper()
 	checkAgentTest(t, h.daemon.Send(wait.Ctx(t), &pb.DaemonUplink{Payload: &pb.DaemonUplink_Result{Result: &pb.DeviceResult{
 		CallId: call.GetCallId(), Output: &pb.ToolOutput{},
-		Detail: &pb.DeviceResult_PrepareWorkspace{PrepareWorkspace: result},
+		Detail: &pb.DeviceResult_CheckDirectory{CheckDirectory: result},
 	}}}))
 }
 
@@ -245,7 +224,7 @@ func agentRequest(t *testing.T, lease agentLease, r *pb.AgentRequest) *pb.AgentR
 
 func agentCreate(name, prompt string) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Prompt: prompt, Model: providertest.Model,
+		Name: name, Cwd: name, Prompt: prompt, Model: providertest.Model,
 	}}}
 }
 
@@ -253,11 +232,8 @@ func agentSend(name, text string, interrupt bool) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Send_{Send: &pb.AgentRequest_Send{Name: name, Text: text, Interrupt: interrupt}}}
 }
 
-func readyAgent(name string) *pb.PrepareWorkspaceResult {
-	return &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_READY,
-		Action: pb.PrepareWorkspaceResult_ACTION_WORKTREE_CREATED,
-		Path:   "/work/project/.circus/worktrees/" + name, Branch: "agent/" + name,
-		BaseCommit: strings.Repeat("1", 40), SetupOutput: "setup\n"}
+func readyAgent(name string) *pb.CheckDirectoryResult {
+	return &pb.CheckDirectoryResult{Path: "/work/project/" + name}
 }
 
 func (h *agentHarness) waitSession(t *testing.T, id string, test func(store.Session) bool) {
@@ -297,9 +273,9 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 	const name = "brave-otter-test"
 	pending := startAgentRequest(t, main, agentCreate(name, "agent first input"))
 	call := h.dispatch(t, name)
-	h.prepared(t, call, readyAgent(name))
+	h.checked(t, call, readyAgent(name))
 	created := wait.Recv(t, pending).GetCreated()
-	if created.GetAgent().GetBranch() != "agent/"+name || created.GetAgent().GetPreparing() || created.GetSetupOutput() != "setup\n" {
+	if created.GetAgent().GetPath() != readyAgent(name).Path {
 		t.Fatalf("Create reply = %v", created)
 	}
 	id := created.GetSessionId()
@@ -382,7 +358,27 @@ func TestAgentSessionLifecycleThroughWorkerLink(t *testing.T) {
 	}
 }
 
-func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
+func TestAgentCreateDeviceRevokedDuringCheck(t *testing.T) {
+	h := newAgentHarness(t, true)
+	main := wait.Recv(t, h.leases)
+	const name = "revoked-device"
+	pending := startAgentRequest(t, main, agentCreate(name, "unused"))
+	call := h.dispatch(t, name)
+	deleted, err := h.st.DeleteIdentity(t.Context(), store.KindDevice, h.box.Identity.ID, time.Now().UnixMilli())
+	checkAgentTest(t, err)
+	if !deleted {
+		t.Fatal("device was already deleted")
+	}
+	h.checked(t, call, readyAgent(name))
+	if got := wait.Recv(t, pending); got.GetRejected().GetCode() != pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE {
+		t.Fatalf("creation after revocation: %v", got)
+	}
+	if _, err := h.st.GetAgentSession(t.Context(), h.parent.SessionId, name, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("agent after revocation: %v", err)
+	}
+}
+
+func TestAgentCreateOffline(t *testing.T) {
 	t.Run("offline", func(t *testing.T) {
 		h := newAgentHarness(t, false)
 		lease := wait.Recv(t, h.leases)
@@ -392,90 +388,7 @@ func TestAgentCreationPreparationThroughWorkerLink(t *testing.T) {
 			}
 		}
 	})
-	t.Run("git diagnostics", func(t *testing.T) {
-		h := newAgentHarness(t, true)
-		main := wait.Recv(t, h.leases)
-		for _, tc := range []struct {
-			code         pb.WorkspaceError
-			detail, want string
-		}{
-			{pb.WorkspaceError_WORKSPACE_ERROR_WORKTREE_EXISTS, "", "The branch, worktree directory or Git worktree registration already exists."},
-			{pb.WorkspaceError_WORKSPACE_ERROR_IO, "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)", `A Git or file operation failed on the device. The device reported "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)".`},
-		} {
-			r := startAgentRequest(t, main, agentCreate("otter", "work"))
-			h.prepared(t, h.dispatch(t, "otter"), &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_FAILED, Error: tc.code, ErrorDetail: tc.detail})
-			got := wait.Recv(t, r).GetRejected()
-			if got.GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED || got.GetMessage() != "Workspace preparation failed for agent otter. "+tc.want {
-				t.Fatalf("Git failure = %v", got)
-			}
-		}
-	})
-	t.Run("failure-frees-name-shared-directory", func(t *testing.T) {
-		h := newAgentHarness(t, true)
-		lease := wait.Recv(t, h.leases)
-		const name = "shared-dir"
-		r := startAgentRequest(t, lease, agentCreate(name, "prompt"))
-		h.prepared(t, h.dispatch(t, name), failedAgentSetup())
-		rejected := wait.Recv(t, r).GetRejected()
-		if rejected.GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED || rejected.GetMessage() != fmt.Sprintf(`Workspace preparation failed for agent %s. The setup script failed. The device reported "cleanup failed (remove branch)". The setup output ended with “script output”.`, name) {
-			t.Fatalf("failed Create = %v", rejected)
-		}
-		if _, err := h.st.GetAgentSession(t.Context(), h.parent.SessionId, name, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
-			t.Fatalf("inactive agent row = %v", err)
-		}
-		r = startAgentRequest(t, lease, agentCreate(name, "prompt"))
-		h.prepared(t, h.dispatch(t, name), &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_READY,
-			Action: pb.PrepareWorkspaceResult_ACTION_NOT_REPOSITORY, Path: "/work/project"})
-		if got := wait.Recv(t, r).GetCreated().GetAgent(); !got.GetSharedDirectory() || got.GetBranch() != "" || got.GetPath() != "/work/project" {
-			t.Fatalf("shared directory = %v", got)
-		}
-	})
-	for _, success := range []bool{true, false} {
-		t.Run(fmt.Sprintf("background-success-%t", success), func(t *testing.T) {
-			h := newAgentHarness(t, true)
-			lease := wait.Recv(t, h.leases)
-			const name = "slow-start"
-			r := startAgentRequest(t, lease, agentCreate(name, "held first input"))
-			first := h.dispatch(t, name)
-			wait.Recv(t, h.clock.armed)
-			h.prepared(t, first, &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND, JobId: "background"})
-			followup := h.dispatch(t, name)
-			if followup.GetCallId() == first.GetCallId() || followup.GetPrepareWorkspace().GetResumeJobId() != "background" {
-				t.Fatalf("resume request = %v", followup)
-			}
-			h.clock.timeout <- time.Now()
-			created := wait.Recv(t, r).GetCreated()
-			if !created.GetAgent().GetPreparing() || created.GetAgent().GetPath() != "" {
-				t.Fatalf("Create at timeout = %v", created)
-			}
-			id := created.GetSessionId()
-			h.waitSession(t, id, func(s store.Session) bool { return s.AgentInfo.Preparing && s.TurnCount == 0 })
-			if success {
-				h.prepared(t, followup, readyAgent(name))
-				h.waitNote(t, "completed", "held first input")
-			} else {
-				failed := failedAgentSetup()
-				failed.SetupOutput = "FIRST-LINE-REMOVED\n" + strings.Repeat("é", 6000) + "\nSCRIPT-TAIL"
-				h.prepared(t, followup, failed)
-				h.waitNote(t, "setup_failed", "SCRIPT-TAIL")
-				text := h.agentNoteText(t, "setup_failed")
-				if !strings.Contains(text, "Workspace preparation failed for agent slow-start. The setup script failed. The device reported \"cleanup failed (remove branch)\".") || !strings.Contains(text, "earlier bytes of setup output") ||
-					strings.Contains(text, "FIRST-LINE-REMOVED") || strings.Contains(text, "agent_read") || len(text) > 12<<10 {
-					t.Fatalf("incorrect setup failure tail (%d bytes): %.140s", len(text), text)
-				}
-				if _, err := h.st.GetSession(t.Context(), id, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
-					t.Fatalf("failed agent remains: %v", err)
-				}
-			}
-		})
-	}
 }
-
-func failedAgentSetup() *pb.PrepareWorkspaceResult {
-	return &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_FAILED,
-		Error: pb.WorkspaceError_WORKSPACE_ERROR_SETUP_FAILED, ErrorDetail: "cleanup failed (remove branch)", SetupOutput: "script output"}
-}
-
 func TestAgentPlacementAndBusyLimit(t *testing.T) {
 	h := newAgentHarness(t, true)
 	lease := wait.Recv(t, h.leases)
@@ -495,7 +408,7 @@ func TestAgentPlacementAndBusyLimit(t *testing.T) {
 		req := agentCreate(name, "queued prompt")
 		req.GetCreate().Model = model
 		r := startAgentRequest(t, lease, req)
-		h.prepared(t, h.dispatch(t, name), readyAgent(name))
+		h.checked(t, h.dispatch(t, name), readyAgent(name))
 		got := wait.Recv(t, r)
 		if got.GetCreated() == nil {
 			t.Fatalf("Create %s = %v", name, got)
@@ -535,7 +448,9 @@ func TestAgentPlacementAndBusyLimit(t *testing.T) {
 	for i := 2; i < store.MaxBusyAgents; i++ {
 		create(fmt.Sprintf("queued-%d", i), spareModel)
 	}
-	if got := agentRequest(t, lease, agentCreate("one-too-many", "prompt")).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The main session has reached its limit of 8 busy agents." {
+	pending := startAgentRequest(t, lease, agentCreate("one-too-many", "prompt"))
+	h.checked(t, h.dispatch(t, "one-too-many"), readyAgent("one-too-many"))
+	if got := wait.Recv(t, pending).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The main session has reached its limit of 8 busy agents." {
 		t.Fatalf("Create beyond busy limit = %v", got)
 	}
 	if got := agentRequest(t, lease, agentSend("idle-target", "starts a new turn", false)).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_LIMIT || got.GetMessage() != "The main session has reached its limit of 8 busy agents." {
@@ -561,7 +476,7 @@ func TestAgentReadPagingErrorAndArchive(t *testing.T) {
 	const name = "long-reply"
 	text := strings.Repeat("é", 18000)
 	req := startAgentRequest(t, main, agentCreate(name, text))
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, req).GetCreated().GetSessionId()
 	if id == "" {
 		t.Fatal("no agent created")
@@ -624,7 +539,7 @@ func TestAgentArchivedNoteStartsTurnOnUnarchive(t *testing.T) {
 	main := wait.Recv(t, h.leases)
 	const name = "archive-agent"
 	reply := startAgentRequest(t, main, agentCreate(name, "/fake slow 30"))
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, reply).GetCreated().GetSessionId()
 	if id == "" {
 		t.Fatal("no agent created")
@@ -660,7 +575,7 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 	}
 	open := make([]pending, 0, 4)
 	for i := range 4 {
-		name := fmt.Sprintf("preparing-%d", i)
+		name := fmt.Sprintf("checking-%d", i)
 		ctx, cancel := context.WithCancel(wait.Ctx(t))
 		t.Cleanup(cancel)
 		reply := make(chan error, 1)
@@ -686,7 +601,7 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 	// Create immediately, with the other three still waiting.
 	const replacement = "replacement-create"
 	fifth := startAgentRequest(t, main, agentCreate(replacement, "prompt"))
-	h.prepared(t, h.dispatch(t, replacement), readyAgent(replacement))
+	h.checked(t, h.dispatch(t, replacement), readyAgent(replacement))
 	if got := wait.Recv(t, fifth); got.GetCreated() == nil {
 		t.Fatalf("Create immediately after Unwatch = %v", got)
 	}
@@ -699,9 +614,9 @@ func TestAgentCreateUnwatchAndOperationLimit(t *testing.T) {
 		return err == nil && got.GetUsage() != nil
 	})
 	for _, r := range open {
-		h.prepared(t, r.call, failedAgentSetup())
+		h.checked(t, r.call, &pb.CheckDirectoryResult{Error: "missing"})
 	}
-	h.waitNote(t, "setup_failed", "preparing-0")
+	h.requireNoAgentNote(t, "start_failed")
 }
 
 func TestAgentNormalSendAndShutdownRunning(t *testing.T) {
@@ -709,7 +624,7 @@ func TestAgentNormalSendAndShutdownRunning(t *testing.T) {
 	main := wait.Recv(t, h.leases)
 	const name = "running-agent"
 	r := startAgentRequest(t, main, agentCreate(name, "/fake slow 30"))
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, r).GetCreated().GetSessionId()
 	h.waitSession(t, id, func(s store.Session) bool { return s.State == store.SessionRunning && s.TurnCount == 1 })
 	if got := agentRequest(t, main, agentSend(name, "adjust the existing task", false)); got.GetOk() == nil {
@@ -741,7 +656,7 @@ func TestAgentWorkerLossNotifiesMainSession(t *testing.T) {
 	main := wait.Recv(t, h.leases)
 	const name = "losing-agent"
 	req := startAgentRequest(t, main, agentCreate(name, "/fake crash"))
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, req).GetCreated().GetSessionId()
 	if id == "" {
 		t.Fatal("agent was not created")
@@ -786,7 +701,7 @@ func TestAgentReadBoundsAndToolText(t *testing.T) {
 	const name = "bounded-read"
 	const prompt = "/fake slow 30"
 	r := startAgentRequest(t, main, agentCreate(name, prompt))
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, r).GetCreated().GetSessionId()
 	// The worker reports the turn start before it appends the prompt.
 	// Keep that prompt ahead of the synthetic events in the transcript.
@@ -841,195 +756,6 @@ func TestAgentReadBoundsAndToolText(t *testing.T) {
 	}
 }
 
-func TestAgentShutdownDuringPreparation(t *testing.T) {
-	h := newAgentHarness(t, true)
-	main := wait.Recv(t, h.leases)
-	for _, success := range []bool{false, true} {
-		name := fmt.Sprintf("shutdown-prep-%t", success)
-		r := startAgentRequest(t, main, agentCreate(name, "no turn"))
-		call := h.dispatch(t, name)
-		id := strings.TrimPrefix(call.GetSessionId(), store.WorktreeSessionPrefix)
-		got := agentRequest(t, main, &pb.AgentRequest{Op: &pb.AgentRequest_Shutdown_{Shutdown: &pb.AgentRequest_Shutdown{Name: name}}})
-		if got.GetOk() == nil {
-			t.Fatalf("Shutdown = %v", got)
-		}
-		if got := wait.Recv(t, r).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_SHUT_DOWN || got.GetMessage() != "Agent "+name+" has been shut down." {
-			t.Fatalf("Create during shutdown = %v", got)
-		}
-		result := failedAgentSetup()
-		if success {
-			result = readyAgent(name)
-		}
-		h.prepared(t, call, result)
-		h.waitSession(t, id, func(s store.Session) bool {
-			return s.State == store.SessionReadOnly && !s.AgentInfo.Preparing && s.AgentInfo.Path == "" && s.TurnCount == 0
-		})
-		if got := agentRequest(t, main, agentCreate(name, "again")).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_NAME_TAKEN || got.GetMessage() != "The name "+name+" is already taken in this project." {
-			t.Fatalf("name after shutdown = %v", got)
-		}
-	}
-	h.requireNoAgentNote(t, "setup_failed")
-}
-
-func TestAgentDeleteDuringPreparation(t *testing.T) {
-	for _, parent := range []bool{false, true} {
-		t.Run(fmt.Sprint(parent), func(t *testing.T) {
-			h := newAgentHarness(t, true)
-			main := wait.Recv(t, h.leases)
-			const name = "deleted-prep"
-			r := startAgentRequest(t, main, agentCreate(name, "no turn"))
-			call := h.dispatch(t, name)
-			id := strings.TrimPrefix(call.GetSessionId(), store.WorktreeSessionPrefix)
-			target := id
-			if parent {
-				target = h.parent.SessionId
-			}
-			_, err := h.api.DeleteSession(wait.Ctx(t), connect.NewRequest(&pb.DeleteSessionRequest{SessionId: target}))
-			checkAgentTest(t, err)
-			if got := wait.Recv(t, r).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_NOT_FOUND || got.GetMessage() != "Agent "+name+" was not found." {
-				t.Fatalf("Create during deletion = %v", got)
-			}
-			h.prepared(t, call, failedAgentSetup())
-			wait.For(t, func() bool {
-				_, err := h.st.DeletedSessionOwner(t.Context(), id)
-				return err == nil
-			})
-		})
-	}
-}
-
-func TestAgentPreparationReleasesSlotOfflineDuringBackoff(t *testing.T) {
-	h := newAgentHarness(t, true)
-	main := wait.Recv(t, h.leases)
-	const name = "offline-backoff"
-	reply := startAgentRequest(t, main, agentCreate(name, "run after reconnect"))
-	first := h.dispatch(t, name)
-	wait.Recv(t, h.clock.armed)
-	h.prepared(t, first, &pb.PrepareWorkspaceResult{
-		Outcome: pb.PrepareWorkspaceResult_OUTCOME_FAILED, Error: pb.WorkspaceError_WORKSPACE_ERROR_BUSY,
-	})
-	id := strings.TrimPrefix(first.GetSessionId(), store.WorktreeSessionPrefix)
-	var retry store.AgentPreparation
-	wait.For(t, func() bool {
-		var err error
-		retry, err = h.st.GetAgentPreparation(t.Context(), id)
-		return err == nil && retry.CallID != first.GetCallId() && retry.SlotHeld && retry.NextAttemptAt != 0
-	})
-	h.clock.timeout <- time.Now()
-	if got := wait.Recv(t, reply).GetCreated(); !got.GetAgent().GetPreparing() {
-		t.Fatalf("Create during backoff = %v", got)
-	}
-	checkAgentTest(t, h.daemon.Close())
-	wait.For(t, func() bool {
-		p, err := h.st.GetAgentPreparation(t.Context(), id)
-		return err == nil && !p.SlotHeld
-	})
-	p, err := h.st.GetAgentPreparation(t.Context(), id)
-	checkAgentTest(t, err)
-	if p.CallID != retry.CallID || p.NextAttemptAt != retry.NextAttemptAt || p.ResumeJobID != "" {
-		t.Fatalf("retry record changed while offline: %+v", p)
-	}
-	if _, err := h.st.GetCall(t.Context(), p.CallID); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("retry dispatched while offline: %v", err)
-	}
-	h.daemon = attachAgentDaemon(t, h.base, h.box)
-	resumed := h.dispatch(t, name)
-	if resumed.GetCallId() != retry.CallID {
-		t.Fatalf("reconnect dispatched %q, want %q", resumed.GetCallId(), retry.CallID)
-	}
-	h.prepared(t, resumed, readyAgent(name))
-	h.waitNote(t, "completed", "run after reconnect")
-}
-
-func TestAgentPreparationSurvivesServerRestart(t *testing.T) {
-	h := newAgentHarness(t, true)
-	main := wait.Recv(t, h.leases)
-	const name = "resume-after-restart"
-	r := startAgentRequest(t, main, agentCreate(name, "persist this prompt"))
-	first := h.dispatch(t, name)
-	wait.Recv(t, h.clock.armed)
-	h.prepared(t, first, &pb.PrepareWorkspaceResult{Outcome: pb.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND, JobId: "detached-job"})
-	followup := h.dispatch(t, name)
-	id := strings.TrimPrefix(first.GetSessionId(), store.WorktreeSessionPrefix)
-	h.clock.timeout <- time.Now()
-	if got := wait.Recv(t, r).GetCreated(); !got.GetAgent().GetPreparing() {
-		t.Fatalf("preparation before restart = %v", got)
-	}
-	checkAgentTest(t, h.daemon.Close())
-	checkAgentTest(t, h.srv.Shutdown(wait.Ctx(t)))
-	restarted := startServerOnStore(t, h.st, controlplane.Config{}, nil)
-	t.Cleanup(func() {
-		if t.Failed() {
-			c, e := h.st.GetCall(context.Background(), followup.GetCallId())
-			t.Logf("retained call: %+v (%v)", c, e)
-			t.Log(restarted.logs.String())
-		}
-	})
-	// The startup scan runs before the daemon is attached. It must leave
-	// the pending work and the detached job ID in the store.
-	p, err := h.st.GetAgentPreparation(t.Context(), id)
-	checkAgentTest(t, err)
-	if p.ResumeJobID != "detached-job" || p.CallID != followup.GetCallId() {
-		t.Fatalf("lost preparation after restart: %v", p)
-	}
-	h.daemon = connectAgentDaemon(t, restarted.base, h.box)
-	daemonCtx, stopDaemon := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	t.Cleanup(func() {
-		stopDaemon()
-		wait.Recv(t, done)
-	})
-	go func() {
-		defer close(done)
-		for {
-			msg, err := h.daemon.Receive(daemonCtx)
-			if daemonCtx.Err() != nil {
-				return
-			}
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			down := msg.(*pb.DaemonDownlink)
-			var response *pb.DaemonUplink
-			switch {
-			case down.GetListJobs() != nil:
-				response = &pb.DaemonUplink{Payload: &pb.DaemonUplink_JobSnapshot{JobSnapshot: &pb.JobSnapshot{}}}
-			case down.GetCallQuery() != nil:
-				query := down.GetCallQuery()
-				if query.GetCallId() != p.CallID {
-					t.Errorf("unexpected call query: %v", query)
-					return
-				}
-				result := &pb.DeviceResult{CallId: p.CallID, Output: &pb.ToolOutput{},
-					Detail: &pb.DeviceResult_PrepareWorkspace{PrepareWorkspace: readyAgent(name)}}
-				response = &pb.DaemonUplink{Payload: &pb.DaemonUplink_CallStatus{
-					CallStatus: &pb.CallStatus{CallId: p.CallID, State: pb.CallStatus_STATE_COMPLETED, Result: result},
-				}}
-			case down.GetDispatchCall() != nil:
-				dispatch := down.GetDispatchCall().GetCall()
-				if dispatch.GetPrepareWorkspace().GetResumeJobId() != p.ResumeJobID {
-					t.Errorf("missing job to resume: %v", dispatch)
-					return
-				}
-				response = &pb.DaemonUplink{Payload: &pb.DaemonUplink_Result{Result: &pb.DeviceResult{
-					CallId: dispatch.GetCallId(), Output: &pb.ToolOutput{},
-					Detail: &pb.DeviceResult_PrepareWorkspace{PrepareWorkspace: readyAgent(name)},
-				}}}
-			default:
-				continue
-			}
-			if err := h.daemon.Send(daemonCtx, response); err != nil && daemonCtx.Err() == nil {
-				t.Error(err)
-				return
-			}
-		}
-	}()
-	h.waitSession(t, id, func(s store.Session) bool {
-		return !s.AgentInfo.Preparing && s.AgentInfo.Branch == "agent/"+name && s.State == store.SessionQueued
-	})
-}
-
 func TestAgentCreateWaitEndsWithMainLease(t *testing.T) {
 	h := newAgentHarness(t, true)
 	main := wait.Recv(t, h.leases)
@@ -1043,11 +769,8 @@ func TestAgentCreateWaitEndsWithMainLease(t *testing.T) {
 	if got := wait.Recv(t, r); got.GetFenced() == nil {
 		t.Fatalf("Create after release = %v", got)
 	}
-	id := strings.TrimPrefix(call.GetSessionId(), store.WorktreeSessionPrefix)
-	h.waitSession(t, id, func(s store.Session) bool { return s.AgentInfo.Preparing })
-	h.prepared(t, call, failedAgentSetup())
-	wait.For(t, func() bool {
-		pending, err := h.st.PendingSessionInputs(t.Context(), h.parent.SessionId)
-		return err == nil && (pending || strings.Contains(h.agentNoteText(t, "setup_failed"), name))
-	})
+	h.checked(t, call, readyAgent(name))
+	if _, err := h.st.GetAgentSession(t.Context(), h.parent.SessionId, name, time.Now().UnixMilli()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("agent after lease release: %v", err)
+	}
 }

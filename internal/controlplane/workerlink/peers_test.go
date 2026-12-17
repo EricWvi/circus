@@ -112,8 +112,10 @@ func TestTeamThroughWorkerLink(t *testing.T) {
 		name := fmt.Sprintf("busy-%d", i)
 		a, err := l.st.CreateSession(ctx, store.Session{ID: name, Name: name, ParentSessionID: caller.ID,
 			UserID: caller.UserID, ProjectID: caller.ProjectID, DeviceID: caller.DeviceID,
-			ClaudeSessionID: name, Model: caller.Model, AgentInfo: store.AgentInfo{Preparing: true},
+			ClaudeSessionID: name, Model: caller.Model, StartDirectory: "/work",
 			CreatedAt: now}, 256)
+		must(t, err)
+		_, err = l.st.SubmitInput(ctx, peerUserInput(name, name, now))
 		must(t, err)
 		if i == 0 {
 			enrolled = a.Session.ID
@@ -148,7 +150,7 @@ func TestTeamThroughWorkerLink(t *testing.T) {
 		t.Fatalf("Team = %v", got)
 	}
 	busy := got.Sessions[0].BusyAgents
-	if len(busy) != 8 || busy[0].Name != "busy-0" || busy[7].Name != "busy-7" || !busy[0].Preparing ||
+	if len(busy) != 8 || busy[0].Name != "busy-0" || busy[7].Name != "busy-7" || busy[0].State != pb.Session_STATE_QUEUED ||
 		len(busy[0].IssueNumbers) != 16 || busy[0].IssueNumbers[1] != 3 || busy[0].IssueNumbers[15] != 17 || busy[0].MoreIssues != 2 {
 		t.Fatalf("busy agents = %v", busy)
 	}

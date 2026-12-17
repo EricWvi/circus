@@ -19,12 +19,12 @@ func testIssues(t *testing.T, b Backend) {
 	makeAgent := func(id string) store.Session {
 		a := newSession(id, f)
 		a.ParentSessionID, a.Name, a.ClientRequestID = main.ID, id, ""
-		a.AgentInfo = store.AgentInfo{Preparing: true}
+		a.StartDirectory = "/work"
 		c, err := s.CreateSession(ctx, a, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 		return c.Session
 	}
-	agent, failed := makeAgent("agent"), makeAgent("failed")
+	agent := makeAgent("agent")
 
 	project := main.ProjectID
 	makeIssue := func(title, body string, parent uint64, deps ...uint64) (uint64, error) {
@@ -68,8 +68,6 @@ func testIssues(t *testing.T, b Backend) {
 	must(t, s.SetIssueClosed(ctx, project, grandchild, false, t0))
 	mustIs(t, s.SetIssueClosed(ctx, project, child, true, t0), store.ErrIssueChildrenOpen)
 
-	must(t, s.RegisterIssueParticipant(ctx, project, root, failed.ID, t0))
-	must(t, s.FailAgentPreparation(ctx, failed, "", t0))
 	mainComment, err := s.AddIssueComment(ctx, project, root, main, "before joining", t0)
 	must(t, err)
 	must(t, s.RegisterIssueParticipant(ctx, project, root, agent.ID, t0))

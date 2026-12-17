@@ -1667,6 +1667,8 @@ message SessionReply {
     // The project enabled Ledger and issues at main session creation.
     // Agents inherit this flag. Mount issue tools and the issue prompt only then.
     bool issues = 15;
+    // Main sessions pass this to PrepareDevice even when empty.
+    string setup_script = 16;
   }
   // The worker gives the model these identity instructions:
   //   - a main session (parent_session_name empty): its name and the
@@ -1674,11 +1676,8 @@ message SessionReply {
   //     (agent_create, agent_send, agent_stop, agent_shutdown, session_read,
   //     agent_list, usage): an agent is a background worker it names, that cannot talk
   //     to the user; each agent's turn ending comes back as an agent_stopped
-  //     note; agents get their own git worktree under
-  //     .circus/worktrees/<name> in a git repository and otherwise share the
-  //     project directory, where agents can conflict, so it must keep their
-  //     work apart (agent_create's result says which applies); removing a
-  //     worktree is its own job, after agent_shutdown; agent_send reaches a
+  //     note; choose an existing cwd, avoid conflicts when sharing it,
+  //     and check agent_list before removing a worktree. agent_send reaches a
   //     running agent too: plainly for an adjustment the agent takes in its
   //     current turn, with interrupt to stop it and change direction (after
   //     learning from the user that the task was misunderstood, say).
@@ -1687,8 +1686,7 @@ message SessionReply {
   //     session_send to coordinate, ask your own user about their intent,
   //     and reply only when needed. Fetch team on demand;
   //   - an agent: its name, its main session's name and the user's; its
-  //     working directory and branch (or that it shares the directory with
-  //     its main session and other agents); that it cannot ask the user
+  //     working directory; that it cannot ask the user
   //     anything, that every message comes from its main session, and that
   //     ending its turn hands its final reply to its main session, so it
   //     ends the turn to report, to ask, or when it is stuck.
@@ -1821,8 +1819,7 @@ message SessionReply {
         // start one. It does not unarchive the session. Skip read-only or
         // deleting sessions. See ReportTurn.codex_environment_disconnected.
         //
-        // agent_stopped (D131): one of the session's agents ended a turn
-        // (or its creation failed after AgentRequest.Create had answered).
+        // agent_stopped: an agent ended a turn or failed to start one.
         // It starts a turn when the main session is idle, and is taken like
         // any NORMAL input while a turn runs; while the main session is
         // archived it starts no turn and is held, like a merged ledger note,
@@ -1835,15 +1832,14 @@ message SessionReply {
         // session is read-only or being deleted. Text, at most 12 KiB:
         //   <agent-notification>
         //   <name>NAME</name>
-        //   <status>completed|error|stopped|interrupted|setup_failed</status>
+        //   <status>completed|error|stopped|interrupted|start_failed</status>
         //   <fast>FAST</fast>
         //   <result>RESULT</result>
         //   </agent-notification>
         // status: the turn's TurnOutcome (stopped: interrupted by its main
         // session or the user; interrupted: lost with its worker), or
-        // setup_failed. RESULT is the turn's final reply (KIND_RESULT's
-        // result; its errors for error; for setup_failed the error and the
-        // setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
+        // start_failed before a turn begins. RESULT is the final reply,
+        // the turn errors or the launch error, cut to 8 KiB at a UTF-8 boundary and
         // then ending with "[truncated: N more bytes; session_read shows the
         // whole turn]". Characters "<" and "&" in RESULT are kept as they
         // are. The <fast> line is present only when the agent's
@@ -2102,11 +2098,13 @@ message LibraryRequest {
     string name = 2;
     string fingerprint = 3;
   }
-  // Makes the session's working directory on its device ready for the
-  // model's output, as LibraryTransfer.Prepare. The worker sends it once
-  // per lease, before the session's first turn, and ignores failures
-  // (the model is told on its first Library call). Answered Ok.
-  message PrepareDevice {}
+  // PrepareDevice runs before the first turn of each lease. Main sessions
+  // wait for the wrapper update, including removal. Library retries omit
+  // setup_script so they cannot overwrite another launch's script.
+  message PrepareDevice {
+    // Omit for agents. An empty string removes the wrapper.
+    optional string setup_script = 1;
+  }
   // Cancels this connection's transfer opened by request_id (the envelope
   // request_id of a transfer operation). Answered Ok at once, also for an
   // unknown or finished transfer; the transfer itself then answers
@@ -2131,7 +2129,12 @@ message LibraryReply {
     LibraryTransferResult.Downloaded downloaded = 15;
     LibraryTransferResult.Scanned scanned = 16;
   }
-  message Ok {}
+  message Ok {
+    // PrepareDevice reports the workspace and script independently.
+    string setup_path = 1;
+    string workspace_error = 2;
+    string setup_error = 3;
+  }
   message Rejected {
     Code code = 1;
     // At most 1024 bytes, diagnostic only; may name a field or path.
@@ -2193,17 +2196,15 @@ message LibraryReply {
 // sessions' agents and unknown or out-of-scope names are Rejected NOT_FOUND.
 // Check the caller's fence in the same snapshot or transaction as the
 // operation's authorization checks and effects.
-// Every operation but Create is answered without waiting for a target turn.
+// Create waits for the device directory check, never for a target turn.
 // The worker keeps at most 4 operations in flight per connection within the
 // shared WorkerUplink cap (Rejected LIMIT past that).
 //
-// A user interrupt of the main session's turn Unwatches an open Create; it
-// never cancels the creation. Once Create can no longer answer (Unwatched,
-// or its connection closed), a later failure of the preparation reaches
-// the main session as an agent_stopped note (setup_failed) instead.
+// Unwatch stops waiting for a reply. Check List before retrying a Create
+// that may already have committed.
 //
-// At most 8 of a main session's agents may be busy at once: RUNNING,
-// QUEUED or preparing. Create, and a Send to an idle agent (which starts a
+// At most 8 of a main session's agents may be busy at once: RUNNING
+// or QUEUED. Create, and a Send to an idle agent (which starts a
 // turn), past that are Rejected LIMIT; a Send to a busy agent changes
 // nothing in the count and is never refused for it.
 message AgentRequest {
@@ -2234,23 +2235,10 @@ message AgentRequest {
   // provider: it is scheduled exactly as a main session is, so the
   // scheduler picks the provider for each lease (usage windows, cache
   // affinity, load). It shares the main session's
-  // project, user and device. Keepalive is off, preparing is set,
-  // and the prompt is held as its first input (shown as from the main
-  // session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
-  // dangerFullAccess with automatic approval. The control plane then
-  // prepares the agent's directory on the main session's device
-  // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
-  // directory, the project's setup_script), only while that device is
-  // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-  // is removed). Placement follows SessionConfig.local. A prepared
-  // remote agent queues with QUEUE_REASON_DEVICE_OFFLINE if the device
-  // disconnects; otherwise it queues with a main session's reasons.
-  //
-  // Create answers when the preparation ends, or 10 minutes after it
-  // began with Created.preparing set (it continues; see AgentInfo).
-  // A failed preparation removes the agent session and frees its name, and
-  // answers Rejected PREPARATION_FAILED with the WorkspaceError's name,
-  // its detail and the setup output tail in message (up to 12 KiB).
+  // project, user and device. Keepalive is off. Before creating the
+  // session and delivering the prompt, check cwd on the device.
+  // Reject offline devices with DEVICE_UNAVAILABLE and invalid paths
+  // with CWD_INVALID.
   message Create {
     // Session.name rules.
     string name = 1;
@@ -2263,8 +2251,10 @@ message AgentRequest {
     string model = 4;
     // SessionConfig.effort; "" for the CLI's default.
     string effort = 5;
-    // PrepareWorkspaceRequest.Worktree.base; "" for HEAD.
-    string base = 6;
+    reserved 6;
+    reserved "base";
+    // Required existing directory, absolute or relative to the main session's start.
+    string cwd = 9;
     // Stored as the agent's immutable SessionConfig.fast. Fast support
     // does not gate creation; see AgentInfo.fast and agent_stopped notes.
     bool fast = 7;
@@ -2272,8 +2262,7 @@ message AgentRequest {
     // on, else Rejected NOT_ALLOWED ("Issues are off for this project.").
     // The issue must exist in the project (open or closed), else Rejected
     // NOT_FOUND. Register the agent as a participant
-    // in the transaction that creates its session. Failed preparation removes
-    // the registration along with the session.
+    // in the transaction that creates its session.
     uint64 issue_number = 8;
   }
   // Sends the agent a message (1 byte to 256 KiB), in any state but
@@ -2281,7 +2270,7 @@ message AgentRequest {
   // interrupt it is INPUT_PRIORITY_NORMAL: it starts a turn when the agent is idle,
   // is taken into the running turn otherwise (the CLI hands it to the model
   // between tool calls, or the Codex worker uses turn/steer), and
-  // waits behind earlier inputs while the agent is queued or preparing. With
+  // waits behind earlier inputs while the agent is queued. With
   // interrupt it is INPUT_PRIORITY_NOW: the running turn is interrupted
   // (turn/interrupt for Codex) and the message starts the next one. Only the
   // new turn sends an agent_stopped note (the main session asked to interrupt).
@@ -2300,8 +2289,7 @@ message AgentRequest {
   // Ends the agent for good: interrupts its running turn (no agent_stopped
   // note for it), drops its pending inputs, has its lease released, and
   // makes it READ_ONLY (KIND_SESSION_STATE reason "shutdown",
-  // AgentInfo.shutdown_at_unix_ms). Its worktree and branch stay; removing
-  // them is the main session's job. Idempotent: Ok when already shut down.
+  // AgentInfo.shutdown_at_unix_ms). Idempotent when already shut down.
   message Shutdown {
     string name = 1;
   }
@@ -2401,7 +2389,8 @@ message AgentReply {
       // Create: no provider of the user offers the model on a live worker.
       CODE_MODEL_UNAVAILABLE = 7;
       CODE_DEVICE_UNAVAILABLE = 8;
-      CODE_PREPARATION_FAILED = 9;
+      reserved 9;
+      CODE_CWD_INVALID = 14;
       // The target is READ_ONLY: shut down, or its transcript is full.
       CODE_SHUT_DOWN = 10;
       // The caller is being deleted or is read-only, or the peer target is
@@ -2418,8 +2407,8 @@ message AgentReply {
     string session_id = 1;
     // AgentInfo at the time of the answer.
     AgentInfo agent = 2;
-    // PrepareWorkspaceResult.setup_output, when the script ran.
-    string setup_output = 3;
+    reserved 3;
+    reserved "setup_output";
   }
   message Transcript {
     // The turn returned and how many the session has.
@@ -2480,7 +2469,7 @@ message AgentReply {
       int64 last_activity_at_unix_ms = 9;
       // True for the first entry. Identify it as the caller in tool output.
       bool is_caller = 10;
-      // RUNNING, QUEUED or preparing agents, up to 8, by name ascending.
+      // RUNNING or QUEUED agents, up to 8, by name ascending.
       repeated BusyAgent busy_agents = 11;
     }
     message BusyAgent {
@@ -2488,7 +2477,8 @@ message AgentReply {
       Session.State state = 2;
       // With QUEUED.
       QueueReason queue_reason = 3;
-      bool preparing = 4;
+      reserved 4;
+      reserved "preparing";
       // The first 16 open issue numbers in ascending order for which this
       // agent is a participant.
       repeated uint64 issue_numbers = 5;
@@ -2602,8 +2592,7 @@ message AgentReply {
 // present, must be nonempty. In both local and remote modes, the control plane
 // uses RawFileRequest on the session's device, with the root from
 // trusted session state: the main session's start directory or the agent's
-// AgentInfo.path (its worktree, or the shared start directory for a non-git
-// project). See RawFileRequest for confinement, UTF-8, the 256 KiB content
+// AgentInfo.path. See RawFileRequest for confinement, UTF-8, the 256 KiB content
 // limit and atomic output. Map RawFileResult.Failure to Rejected INVALID
 // and name the failed rule. Offline devices fail at once with Rejected
 // DEVICE_UNAVAILABLE and are never queued. Plain text operations need no device.
@@ -2877,7 +2866,8 @@ message IssueReply {
     Session.State state = 2;
     // Set with QUEUED.
     QueueReason queue_reason = 3;
-    bool preparing = 4;
+    reserved 4;
+    reserved "preparing";
   }
 
   message CommentPreview {

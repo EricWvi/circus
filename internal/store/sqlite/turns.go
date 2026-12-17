@@ -913,6 +913,7 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 	}
 	// A turn has started: nothing was closed without ENDED since.
 	_, err = o.exec(ctx, `UPDATE sessions SET turn_count = turn_count + 1, updated_at = ?, previous_turn_interrupted = 0, agent_turn_result = '', agent_turn_error = '',
+		agent_start_failure_notified = 0,
 		state = CASE WHEN state IN ('idle', 'queued') THEN 'running' ELSE state END
 		WHERE session_id = ?`, r.At, f.SessionID)
 	return err

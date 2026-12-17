@@ -786,10 +786,8 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	child := sess
 	child.ID, child.Name, child.ClaudeSessionID = "child", "child", "child-claude"
 	child.ClientRequestID, child.ParentSessionID, child.Model = "", sess.ID, "model"
-	child.AgentInfo = store.AgentInfo{Preparing: true}
-	made, err := s.CreateSession(ctx, child, 10)
-	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, t0))
+	child.StartDirectory = "/work"
+	must(t, errOf(s.CreateSession(ctx, child, 10)))
 	for i := range store.MaxOpenInputs {
 		must(t, errOf(s.SubmitInput(ctx, newInput(child.ID, i+1))))
 	}
@@ -1026,10 +1024,8 @@ func testProviderQuotaLeaseGate(t *testing.T, b Backend) {
 	must(t, errOf(s.CreateSession(ctx, main, 10)))
 	child := newSession("child", f)
 	child.Name, child.ParentSessionID, child.ClientRequestID = "child", main.ID, ""
-	child.Model, child.AgentInfo = "claude-fable", store.AgentInfo{Preparing: true}
-	made, err := s.CreateSession(ctx, child, 10)
-	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, t0))
+	child.Model, child.StartDirectory = "claude-fable", "/work"
+	must(t, errOf(s.CreateSession(ctx, child, 10)))
 	reset := t0 + 1_000
 	stored, err := s.SetProviderUsage(ctx, p.ID, store.ProviderUsage{ObservedAt: t0, Windows: []store.UsageWindow{
 		{Name: "model_fable", ModelScoped: true, ModelMatch: "fable", ResetsAt: reset, Status: store.UsageRejected},

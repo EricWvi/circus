@@ -71,7 +71,7 @@ Neither CLI needs a change to its system prompt between turns.
 
 ## Agent results
 
-When an agent's turn ends, its main session gets the outcome without polling. circus uses `<agent-notification>` instead of Claude's native `<task-notification>`, because a circus agent has a name: the main session can address it and continue its work with `agent_send`. There is no `<usage>` block.
+When an agent's turn ends, or the agent fails to start one, its main session gets the outcome without polling. circus uses `<agent-notification>` instead of Claude's native `<task-notification>`, because a circus agent has a name: the main session can address it and continue its work with `agent_send`. There is no `<usage>` block.
 
 ```
 <agent-notification>
@@ -82,13 +82,13 @@ When an agent's turn ends, its main session gets the outcome without polling. ci
 </agent-notification>
 ```
 
-`status` says how the turn ended:
+`status` says what happened:
 
 - `completed`: the turn finished.
 - `stopped`: the user stopped it in the Web UI, or the main session called `agent_stop`.
 - `interrupted`: the process stopped, or the Codex device disconnected.
 - `error`: the turn failed.
-- `setup_failed`: setup failed, and the agent no longer exists.
+- `start_failed`: the agent could not start a turn, for example because its directory is gone. The result holds the launch error. The agent still exists. Later launch attempts that fail stay quiet until the main session sends the agent new input or one of its turns starts.
 
 The `fast` line is optional. It appears only to report fast mode as `off` or `cooldown`, followed by the reason in parentheses. Without a reason there are no parentheses.
 

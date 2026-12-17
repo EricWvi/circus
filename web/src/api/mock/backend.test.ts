@@ -1008,8 +1008,8 @@ describe("agents", () => {
     expect(agents.find((s) => s.name === "docs-sweep")?.agentInfo).not.toHaveProperty("providerId")
     // With their config, unlike the other listings.
     expect(agents.find((s) => s.name === "docs-sweep")).toMatchObject({ model: "claude-sonnet-5-5", permissionMode: "bypassPermissions" })
-    expect(agents.find((s) => s.name === "bench-libvips")).toMatchObject({ serverState: "queued", queueReason: "unspecified" })
-    expect(agents.find((s) => s.name === "bench-libvips")?.agentInfo?.preparing).toBe(true)
+    expect(agents.find((s) => s.name === "bench-libvips")).toMatchObject({ serverState: "queued", queueReason: "model_unavailable" })
+    expect(agents.find((s) => s.name === "bench-libvips")?.agentInfo?.path).toMatch(/bench-libvips$/)
     await expectCode(client.sessions.listAgents({ parentSessionId: "agent-docs-sweep" }), "not_found")
     await expectCode(client.sessions.listAgents({ parentSessionId: "nope" }), "not_found")
   })

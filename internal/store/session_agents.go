@@ -5,20 +5,16 @@ import (
 	"errors"
 )
 
-const (
-	MaxBusyAgents        = 8
-	MaxAgentPreparations = 64
-)
+const MaxBusyAgents = 8
 
 var ErrSessionNameTaken = errors.New("store: session name is already taken in this project")
 
 // AgentInfo holds the lifecycle and workspace of a child session.
 type AgentInfo struct {
-	Path, Branch, BaseCommit   string
-	SharedDirectory, Preparing bool
-	ShutdownAt                 int64
-	Fast                       *FastState
-	CodexThreadLost            bool
+	Path            string
+	ShutdownAt      int64
+	Fast            *FastState
+	CodexThreadLost bool
 }
 
 // FastMode is the mode reported by the CLI. Values match the wire enum.
@@ -39,14 +35,6 @@ type FastState struct {
 	Reason string
 }
 
-// AgentPreparation preserves the exact request across device and server reconnects.
-type AgentPreparation struct {
-	SessionID, Dir, Base, SetupScript, CallID, ResumeJobID string
-	LostAttempts                                           int
-	NextAttemptAt, RetryDelayMS                            int64
-	SlotHeld                                               bool
-}
-
 type SessionAgentOps interface {
 	AgentTurnRange(context.Context, string, int64) (int64, int64, TurnOutcome, error)
 	// GetProjectNamedSession includes sessions marked deleting so callers can
@@ -58,20 +46,13 @@ type SessionAgentOps interface {
 	GetAgentSession(context.Context, string, string, int64) (Session, error)
 	SendAgentInput(context.Context, Session, string, Input, bool) (InputSubmitted, error)
 	ShutdownAgent(context.Context, Session, int64) (int64, error)
-	PutAgentPreparation(context.Context, AgentPreparation) error
-	GetAgentPreparation(context.Context, string) (AgentPreparation, error)
-	HoldAgentPreparationSlot(context.Context, string) (bool, error)
-	FinishAgentPreparation(context.Context, Session, AgentInfo, int64) error
-	FailAgentPreparation(context.Context, Session, string, int64) error
-	RecordAgentSetupFailure(context.Context, Session, string, int64) (bool, error)
+	RecordAgentStartFailure(context.Context, Session, int64, int64) (bool, error)
 }
 
 type TeamBusyAgent struct {
-	ID, Name     string
-	State        SessionState
-	Preparing    bool
+	ID, Name string
+	State    SessionState
+
 	IssueNumbers []uint64
 	MoreIssues   uint32
 }
-
-const WorktreeSessionPrefix = "worktree-"

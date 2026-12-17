@@ -473,8 +473,8 @@ export function circusToolCalls(r: Recorder, self: string): string {
   circusCall(
     r,
     "agent_create",
-    { name: "docs-pass", prompt: "Update docs/wire/sessions.md for the Codex approval flow.", model: "claude-sonnet-5-5", effort: "medium" },
-    "Created agent docs-pass (session ag-docs-pass) in the worktree /home/eric/projects/circus/.circus/worktrees/docs-pass on branch agent/docs-pass. Its agent_stopped note comes when its turn ends.",
+    { name: "docs-pass", cwd: "docs-pass", prompt: "Update docs/wire/sessions.md for the Codex approval flow.", model: "claude-sonnet-5-5", effort: "medium" },
+    "Agent docs-pass (ag-docs-pass) created in /home/eric/projects/circus/docs-pass.",
   )
   circusCall(r, "agent_send", { name: "docs-pass", message: "Also mention that a retry needs one more approval when the patch changed." }, "Sent; docs-pass takes it in its running turn.")
   circusCall(r, "agent_list", {}, "docs-pass: running (claude-sonnet-5-5, medium), started 1 minute ago.")

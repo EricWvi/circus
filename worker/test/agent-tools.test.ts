@@ -20,15 +20,14 @@ import { attach, hello, serve, type Peer } from "./peer.js";
 const sessionId = "main-session";
 const epoch = 7n;
 const target = { name: "swift-otter" };
-const createArgs = { ...target, prompt: "Find the tests.", model: "claude-opus-5-5" };
+const createArgs = { cwd: ".", ...target, prompt: "Find the tests.", model: "claude-opus-5-5" };
 const signal = new AbortController().signal;
 type Reply = NonNullable<MessageInitShape<typeof AgentReplySchema>["result"]>;
 const ok = { case: "ok", value: {} } as const;
 const listOp = { case: "list", value: create(AgentRequest_ListSchema) } as const;
 const emptyAgents = { case: "agents", value: {} } as const;
 const busy = "Too many requests in progress. Retry shortly.";
-const cancelledCreate = "Stopped waiting for the request. The agent may still be created. Check agent_list before retrying. " +
-  "If preparation fails, you get an <agent-notification> with status setup_failed.";
+const cancelledCreate = "Stopped waiting for the request. The agent may still be created. Check agent_list before retrying.";
 
 async function connect(t: TestContext, link: AgentLink) {
   const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, { link, orchestrator: true, issues: true });
@@ -57,38 +56,35 @@ async function fake(t: TestContext, ...replies: Reply[]) {
   return { ...mcp, requests };
 }
 
-const created = (agent: { path?: string; branch?: string; sharedDirectory?: boolean; preparing?: boolean }, setupOutput?: string): Reply =>
-  ({ case: "created", value: { sessionId: "child-id", agent, setupOutput } });
+const created = (agent: { path: string }): Reply =>
+  ({ case: "created", value: { sessionId: "child-id", agent } });
 const content = (text: string) => [{ type: "text", text }];
 
-test("agent_create sends the chosen model, effort and base, and describes the workspace", async (t) => {
+test("agent_create sends the chosen model, effort and cwd, and describes the workspace", async (t) => {
   const { call, requests } = await fake(t,
-    created({ path: "/project/.circus/worktrees/swift-otter", branch: "agent/swift-otter" }, "installed\n"),
-    created({ path: "/project", sharedDirectory: true }),
-    created({ preparing: true }));
-  expect((await call("agent_create", { ...createArgs, effort: "high", base: "main~2", issue: 12 })).content).toEqual(content(
-    "Agent swift-otter (child-id) created in worktree /project/.circus/worktrees/swift-otter on branch agent/swift-otter.\nSetup output tail:\ninstalled\n",
+    created({ path: "/project/sub" }), created({ path: "/project" }), created({ path: "/project" }));
+  expect((await call("agent_create", { ...createArgs, effort: "high", cwd: "sub", issue: 12 })).content).toEqual(content(
+    "Agent swift-otter (child-id) created in /project/sub.",
   ));
   expect((await call("agent_create", { ...createArgs, issue: "#12" })).content)
-    .toEqual(content("Agent swift-otter (child-id) created in shared directory /project."));
+    .toEqual(content("Agent swift-otter (child-id) created in /project."));
   expect((await call("agent_create", createArgs)).content).toEqual(content(
-    "Agent swift-otter (child-id) is still preparing. It starts its task when ready. " +
-    "If preparation fails, you get an <agent-notification> with status setup_failed.",
+    "Agent swift-otter (child-id) created in /project.",
   ));
   const prompt = "You are a participant of issue #12. Use issue_read and issue_updates to follow it.\n\n" + createArgs.prompt;
   expect(requests).toMatchObject([
-    { case: "create", value: { ...target, prompt, model: "claude-opus-5-5", effort: "high", base: "main~2", issueNumber: 12n } },
-    { case: "create", value: { prompt, effort: "", base: "", issueNumber: 12n } },
-    { case: "create", value: { prompt: createArgs.prompt, effort: "", base: "", issueNumber: 0n } },
+    { case: "create", value: { ...target, prompt, model: "claude-opus-5-5", effort: "high", cwd: "sub", issueNumber: 12n } },
+    { case: "create", value: { prompt, effort: "", cwd: ".", issueNumber: 12n } },
+    { case: "create", value: { prompt: createArgs.prompt, effort: "", cwd: ".", issueNumber: 0n } },
   ]);
 });
 
 test("agent_create exposes optional fast mode and only sends the wire field when enabled", async (t) => {
-  const shared = created({ path: "/project", sharedDirectory: true });
+  const shared = created({ path: "/project" });
   const { call, listTools, requests } = await fake(t, shared, shared, shared);
   const { tools } = await listTools();
   const schema = tools.find(({ name }) => name === "agent_create")?.inputSchema;
-  expect(schema?.required).toEqual(["name", "prompt", "model"]);
+  expect(schema?.required).toEqual(["name", "prompt", "model", "cwd"]);
   expect(schema?.properties).not.toHaveProperty("provider");
   expect(schema?.properties?.model).toMatchObject({ description: "A model id from usage." });
   expect(schema?.properties?.fast).toMatchObject({
@@ -190,7 +186,7 @@ test("team reports the caller, archived and queued peers, busy agents, and omitt
       { name: "brave-otter", isCaller: true, userDisplayName: "Alex", state: Session_State.RUNNING, cliAlive: true,
         startDirectory: "/project", lastActivityAtUnixMs: BigInt(now - 1_000), busyAgents: [
           { name: "scout", state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL, issueNumbers: [12n, 14n], moreIssues: 3 },
-          { name: "setup", preparing: true },
+          { name: "setup", state: Session_State.QUEUED },
           { name: "worker", state: Session_State.RUNNING, issueNumbers: [18n] },
         ] },
       { name: "patient-fox", userDisplayName: "Jo", state: Session_State.QUEUED, queueReason: QueueReason.DEVICE_OFFLINE,
@@ -205,7 +201,7 @@ test("team reports the caller, archived and queued peers, busy agents, and omitt
     'Start directory: "/project" · Last activity: just now',
     "Busy agents:",
     "- scout · queued (provider full) · #12, #14 (+3 more)",
-    "- setup · preparing",
+    "- setup · queued",
     "- worker · running · #18",
     "",
     "### patient-fox",
@@ -336,7 +332,7 @@ test("agent_list shows the reported fast state and reason for agents that opted 
     { name: "enabled", fast: true, agent: { fast: { state: FastState_State.ON } } },
     { name: "disabled", fast: true, agent: { fast: { state: FastState_State.OFF, reason: "extra_usage_disabled" } } },
     { name: "paused", fast: true, agent: { fast: { state: FastState_State.COOLDOWN } } },
-    { name: "pending", fast: true, agent: { preparing: true } },
+    { name: "pending", fast: true, agent: { path: "/project" } },
     { name: "standard", agent: { fast: { state: FastState_State.OFF } } },
   ].map((entry) => ({ agentKind: AgentKind.CLAUDE_CODE, state: Session_State.RUNNING, ...entry })) } });
   expect((await call("agent_list")).content).toEqual(content([
@@ -345,7 +341,7 @@ test("agent_list shows the reported fast state and reason for agents that opted 
     "| enabled | Claude Code | running, fast: on |  |  |  | 0 |  |  |",
     "| disabled | Claude Code | running, fast: off (extra_usage_disabled) |  |  |  | 0 |  |  |",
     "| paused | Claude Code | running, fast: cooldown |  |  |  | 0 |  |  |",
-    "| pending | Claude Code | preparing, fast: unknown |  |  |  | 0 |  |  |",
+    "| pending | Claude Code | running, fast: unknown |  |  |  | 0 |  | /project |",
     "| standard | Claude Code | running |  |  |  | 0 |  |  |",
   ].join("\n")));
 });
@@ -353,7 +349,7 @@ test("agent_list shows the reported fast state and reason for agents that opted 
 test.for(Object.values(Code).filter((code) => typeof code === "number" && code !== Code.DELETING))("rejection %s preserves the control plane message", async (code, t) => {
   const message = `Control plane rejection ${Code[code]}\nDetails to show verbatim.`;
   const { call } = await fake(t, { case: "rejected", value: { code, message } });
-  const standalone = [Code.UNSPECIFIED, Code.LIMIT, Code.NOT_ALLOWED, Code.PREPARATION_FAILED, Code.SHUT_DOWN].includes(code);
+  const standalone = [Code.UNSPECIFIED, Code.LIMIT, Code.NOT_ALLOWED, Code.CWD_INVALID, Code.SHUT_DOWN].includes(code);
   const expected = standalone ? message : expect.stringMatching(new RegExp("^" + message.replaceAll(".", "\\.") + " .+\\.$"));
   expect(await call("agent_create", createArgs)).toMatchObject({ isError: true, content: content(expected) });
 });
@@ -430,7 +426,7 @@ test("usage sends non-empty filters over the worker link and agent_create forwar
     const creation = call("agent_create", { ...createArgs, model, effort });
     const request = await next(peer);
     expect(request.payload).toMatchObject({ case: "agent", value: { op: { case: "create", value: { model, effort } } } });
-    peer.send({ case: "agentReply", value: { result: created({ path: "/project", sharedDirectory: true }) } }, request.requestId);
+    peer.send({ case: "agentReply", value: { result: created({ path: "/project" }) } }, request.requestId);
     expect((await creation).isError).toBeUndefined();
   }
 });
@@ -477,7 +473,7 @@ test("the wire queues after four requests, then admits in order on reply and Unw
   peer.ok(session.requestId);
   await sentinel;
 
-  const result = created({ preparing: true });
+  const result = created({ path: "/project" });
   peer.send({ case: "agentReply", value: { result } }, seen.shift()!);
   const fifth = await next(peer);
   expect(fifth.payload).toMatchObject({ case: "agent", value: { op: { value: { name: "agent-4" } } } });
@@ -582,7 +578,7 @@ test("the agent FIFO bounds serialized bytes and returns room when a queued call
     expect(request.payload).toMatchObject({
       case: "agent", value: { op: { case: "create", value: { name: `agent-${[1, 2, 3, 5][i]}` } } },
     });
-    if (i === 3) peer.send({ case: "agentReply", value: { result: created({ preparing: true }) } }, request.requestId);
+    if (i === 3) peer.send({ case: "agentReply", value: { result: created({ path: "/project" }) } }, request.requestId);
   }
   expect((await replacement).result.case).toBe("created");
 });

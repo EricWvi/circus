@@ -17,7 +17,7 @@ import (
 
 func TestAgentCreateAcceptsFastThroughWorkerLink(t *testing.T) {
 	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, _ *sqlite.DB) {
-		cfg.Agent = func(_ context.Context, _ context.Context, _ string, _ store.Fence, req *pb.AgentRequest, _ *func(bool), _ uint64, _ int) *pb.AgentReply {
+		cfg.Agent = func(_ context.Context, _ context.Context, _ string, _ store.Fence, req *pb.AgentRequest, _ uint64, _ int) *pb.AgentReply {
 			if !req.GetCreate().GetFast() {
 				t.Errorf("Create passed to the handler without fast: %v", req)
 			}
@@ -27,7 +27,7 @@ func TestAgentCreateAcceptsFastThroughWorkerLink(t *testing.T) {
 	l.acquire(t)
 	reply, err := l.c.Agent(wait.Ctx(t), &pb.AgentRequest{SessionId: "s1", Epoch: l.epoch,
 		Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-			Name: "fast-agent", Prompt: "hello", Model: providertest.Model, Fast: true,
+			Name: "fast-agent", Cwd: ".", Prompt: "hello", Model: providertest.Model, Fast: true,
 		}}})
 	must(t, err)
 	if reply.GetCreated().GetSessionId() != "fast-agent" {
@@ -45,10 +45,9 @@ func TestReportTurnFastValidation(t *testing.T) {
 	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "fast-agent", Name: "fast-agent", ParentSessionID: main.ID,
 		UserID: main.UserID, ProjectID: main.ProjectID, ClaudeSessionID: "agent-transcript", DeviceID: main.DeviceID,
-		Model: main.Model, CreatedAt: now, Fast: true, AgentInfo: store.AgentInfo{Preparing: true}}, 10)
+		Model: main.Model, CreatedAt: now, Fast: true, StartDirectory: "/work"}, 10)
 	must(t, err)
 	agent := created.Session
-	must(t, l.st.FinishAgentPreparation(ctx, agent, store.AgentInfo{Path: "/work"}, now))
 	epoch := uint64(peerLease(t, l, agent.ID, now).Epoch)
 	started := peerSessionOp(t, l, wc.Started(agent.ID, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
 	end := wc.Ended(agent.ID, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_COMPLETED, nil)
@@ -82,5 +81,72 @@ func TestReportTurnFastValidation(t *testing.T) {
 	want := store.FastState{State: store.FastOn}
 	if sess.AgentInfo.Fast == nil || *sess.AgentInfo.Fast != want {
 		t.Fatalf("stored state after valid retry = %+v, want %+v", sess.AgentInfo.Fast, want)
+	}
+}
+
+func TestAgentStartFailureOncePerInputOrTurn(t *testing.T) {
+	clk := clock.Real{}
+	l := newPeerLink(t, clk, 0)
+	ctx := t.Context()
+	now := clk.Now().UnixMilli()
+	main, err := l.st.GetSession(ctx, "s1", now)
+	must(t, err)
+	agent := store.Session{ID: "child", Name: "otter", ParentSessionID: main.ID,
+		UserID: main.UserID, ProjectID: main.ProjectID, DeviceID: main.DeviceID,
+		ClaudeSessionID: "child", Model: main.Model, StartDirectory: "/work", CreatedAt: now}
+	_, err = l.st.CreateSession(ctx, agent, 10)
+	must(t, err)
+	send := func(id string) {
+		t.Helper()
+		_, err := l.st.SendAgentInput(ctx, agent, main.Name, peerUserInput(agent.ID, id, now), id == "first")
+		must(t, err)
+	}
+	fail := func(path string) {
+		t.Helper()
+		epoch := uint64(peerLease(t, l, agent.ID, now).Epoch)
+		if path != "" {
+			peerSessionOp(t, l, wc.Publish(agent.ID, epoch, 1, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_ERROR, Json: `{"message":"missing ` + path + `"}`}))
+		}
+		for range 2 {
+			peerSessionOp(t, l, wc.Release(agent.ID, epoch, pb.ReleaseLease_REASON_ERROR))
+		}
+	}
+	send("first")
+	fail("")
+	fail("/first")
+	fail("/retry")
+	fail("/retry-again")
+	send("second")
+	fail("") // The preceding epoch's error must not consume this input's notification.
+	fail("/second")
+	fail("/retry-second")
+
+	epoch := uint64(peerLease(t, l, agent.ID, now).Epoch)
+	peerSessionOp(t, l, wc.Started(agent.ID, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
+	peerSessionOp(t, l, wc.Ended(agent.ID, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_COMPLETED, nil))
+	peerSessionOp(t, l, wc.Release(agent.ID, epoch, pb.ReleaseLease_REASON_ERROR))
+	fail("/relaunch")
+	fail("/retry-relaunch")
+
+	send("last")
+	epoch = uint64(peerLease(t, l, agent.ID, now).Epoch)
+	peerSessionOp(t, l, wc.Publish(agent.ID, epoch, 1, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_ERROR, Json: `{"message":"deleting"}`}))
+	must(t, l.st.MarkSessionDeleting(ctx, agent.ID, now))
+	peerSessionOp(t, l, wc.Release(agent.ID, epoch, pb.ReleaseLease_REASON_ERROR))
+
+	batch := peerSessionOp(t, l, wc.TakeInputs(main.ID, l.epoch)).GetInputs().GetInputs()
+	var notes []string
+	for _, in := range batch {
+		if strings.Contains(in.Text, "<status>start_failed</status>") {
+			notes = append(notes, in.Text)
+		}
+	}
+	if len(notes) != 3 {
+		t.Fatalf("unexpected launch notifications: %v", batch)
+	}
+	for i, path := range []string{"/first", "/second", "/relaunch"} {
+		if !strings.Contains(notes[i], "<result>missing "+path+"</result>") {
+			t.Fatalf("wrong launch notification: %q", notes[i])
+		}
 	}
 }

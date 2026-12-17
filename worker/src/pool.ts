@@ -451,7 +451,7 @@ export class SessionPool {
       const reply = await this.#opts.link.session(id, 0n, { case: "acquireLease", value: create(AcquireLeaseSchema, { fresh: true }) }, signal);
       if (reply.result.case !== "lease") return;
       await this.#opts.link.session(id, reply.result.value.epoch, {
-        case: "releaseLease", value: create(ReleaseLeaseSchema, { reason: ReleaseLease_Reason.ERROR }),
+        case: "releaseLease", value: create(ReleaseLeaseSchema, { reason: ReleaseLease_Reason.IDLE }),
       }, AbortSignal.any([stop, AbortSignal.timeout(ACQUIRE_TIMEOUT_MS)]));
     } catch (error) {
       this.#log.warn("could not release an unconfirmed lease; it expires", { session_id: id, error: String(error).slice(0, 512) });

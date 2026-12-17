@@ -48,9 +48,9 @@ export function agentToolOf(tool: string): AgentTool | null {
 export const isAgentSession = (session: Pick<SessionSummary, "parentSessionId">) => session.parentSessionId !== ""
 
 /** How an agent's turn ended, as its agent_stopped note says. */
-export type AgentStopStatus = "completed" | "error" | "stopped" | "interrupted" | "setup_failed" | "unknown"
+export type AgentStopStatus = "completed" | "error" | "stopped" | "interrupted" | "start_failed" | "unknown"
 
-const STATUSES: ReadonlySet<string> = new Set(["completed", "error", "stopped", "interrupted", "setup_failed"])
+const STATUSES: ReadonlySet<string> = new Set(["completed", "error", "stopped", "interrupted", "start_failed"])
 
 /**
  * The fast mode an agent asked for but its turn ran without, as its
@@ -130,11 +130,10 @@ function parseFast(value: string): AgentNoteFast {
 }
 
 /** What an agent's row says it does: the session's state, read for an agent. */
-export type AgentRowState = "running" | "idle" | "queued" | "preparing" | "shut_down" | "broken" | "read_only"
+export type AgentRowState = "running" | "idle" | "queued" | "shut_down" | "broken" | "read_only"
 
 /**
- * An agent's state as its list row and header show it: shut down and
- * preparing first (what the agent itself is), then what the session does.
+ * Shutdown takes precedence over the session state.
  * An agent asks for no approvals, and how its last turn ended shows in its
  * main session's notes, so an ended turn is idle.
  */
@@ -142,7 +141,6 @@ export function agentRowState(session: Pick<SessionSummary, "serverState" | "age
   if ((session.agentInfo?.shutdownAtUnixMs ?? 0) > 0) return "shut_down"
   // Its worker lost the Codex thread: whatever the session says, it runs nothing again.
   if (session.agentInfo?.codexThreadLost) return "read_only"
-  if (session.agentInfo?.preparing) return "preparing"
   switch (session.serverState) {
     case "running":
       return "running"

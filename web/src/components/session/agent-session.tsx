@@ -53,7 +53,6 @@ const dots: Record<AgentRowState, SessionState> = {
   running: "running",
   idle: "idle",
   queued: "queued",
-  preparing: "queued",
   shut_down: "read_only",
   broken: "broken",
   read_only: "read_only",
@@ -65,8 +64,7 @@ export function AgentStateDot({ state }: { state: AgentRowState }) {
 }
 
 /**
- * An agent's state in its page's header, in the agent list's words (so a
- * preparing agent reads "Preparing", not "Queued"); on narrow screens
+ * The agent list and page header use the same status. Narrow screens show
  * only its dot, its words for assistive technology and on hover.
  */
 export function AgentStateBadge({ state }: { state: AgentRowState }) {

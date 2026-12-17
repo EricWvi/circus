@@ -179,7 +179,7 @@ func TestFakeWorkerMainSessionsWithDaemon(t *testing.T) {
 	p := newMainSessionPair(t)
 	a, b := p.a, p.b
 	initAgentRepo(t, p.h.dir)
-	finishAgent := agentSetupGate(t, p.h.dir)
+	finishAgent := agentCommandGate(t, p.h.dir)
 
 	stream := &peerStreamGate{resume: make(chan time.Time)}
 	resumeStream := sync.OnceFunc(func() {
@@ -213,7 +213,7 @@ func TestFakeWorkerMainSessionsWithDaemon(t *testing.T) {
 	issue := createIssue(a, &pb.IssueRequest_Create{Title: "Coordinate the release", Body: proto.String("Review the release."),
 		Type: pb.Issue_TYPE_TASK, Priority: pb.Issue_PRIORITY_P1})
 	const agentName, agentResult = "release-agent", "Bash finished."
-	req := a.createRequest(agentName, "/fake bash read -r _ <> ../../../setup-gate; printf 'Agent work complete'")
+	req := a.createRequest(agentName, "/fake bash read -r _ <> command-gate; printf 'Agent work complete'")
 	req.GetCreate().IssueNumber = issue
 	agent := a.create(req)
 	agentWatch := a.session(agent.GetSessionId()).watch(0)

@@ -1120,12 +1120,12 @@ type SessionCursor struct {
 type SessionFilter struct {
 	MainOnly        bool
 	ParentSessionID string
-	PreparingOnly   bool
-	NewestCreated   bool
-	Oldest          bool // order by activity and then session ID, both ascending
-	Runnable        bool // skip sessions blocked on workspace or ledger snapshot preparation
-	UserID          string
-	ProjectID       string
+
+	NewestCreated bool
+	Oldest        bool // order by activity and then session ID, both ascending
+	Runnable      bool // skip sessions blocked on workspace or ledger snapshot preparation
+	UserID        string
+	ProjectID     string
 	// ParentSessionIDs selects children of any listed parent, up to
 	// MaxSessionBatch IDs. It must not be combined with ParentSessionID.
 	ParentSessionIDs []string

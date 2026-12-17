@@ -21,7 +21,7 @@ describe("parseAgentNotification", () => {
   })
 
   it("reads a setup failure and an empty result, and an unknown status as such", () => {
-    expect(parseAgentNotification("<agent-notification>\n<name>a</name>\n<status>setup_failed</status>\n<result>boom</result>\n</agent-notification>")?.status).toBe("setup_failed")
+    expect(parseAgentNotification("<agent-notification>\n<name>a</name>\n<status>start_failed</status>\n<result>boom</result>\n</agent-notification>")?.status).toBe("start_failed")
     expect(parseAgentNotification("<agent-notification>\n<name>a</name>\n<status>stopped</status>\n<result></result>\n</agent-notification>")).toEqual({
       name: "a",
       status: "stopped",
@@ -72,10 +72,9 @@ describe("agentToolOf", () => {
 })
 
 describe("agentRowState", () => {
-  const info = { path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0 }
-  it("puts shut down and preparing before what the session does", () => {
+  const info = { path: "", shutdownAtUnixMs: 0 }
+  it("puts shut down before what the session does", () => {
     expect(agentRowState({ serverState: "read_only", agentInfo: { ...info, shutdownAtUnixMs: 5 } })).toBe("shut_down")
-    expect(agentRowState({ serverState: "queued", agentInfo: { ...info, preparing: true } })).toBe("preparing")
     expect(agentRowState({ serverState: "running", agentInfo: info })).toBe("running")
     expect(agentRowState({ serverState: "queued", agentInfo: info })).toBe("queued")
     expect(agentRowState({ serverState: "idle", agentInfo: info })).toBe("idle")
@@ -84,7 +83,7 @@ describe("agentRowState", () => {
 })
 
 describe("agentFastMark", () => {
-  const info = { path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0 }
+  const info = { path: "", shutdownAtUnixMs: 0 }
   it("marks only an agent created with fast mode: what its CLI reported, or not reported yet", () => {
     expect(agentFastMark({ fast: false, agentInfo: info })).toBeNull()
     expect(agentFastMark({ fast: false, agentInfo: { ...info, fast: { state: "on", reason: "" } } })).toBeNull()

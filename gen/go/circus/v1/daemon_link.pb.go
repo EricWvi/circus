@@ -3984,7 +3984,7 @@ type LibraryTransfer struct {
 	// The session whose Library tool call this is; 1-128 bytes, charset
 	// [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
 	SessionId string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	// The session's start directory on this device (an agent's worktree),
+	// The session's start directory on this device,
 	// not the main thread's current directory; absolute, at most 4 KiB.
 	Cwd string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// Types that are valid to be assigned to Op:
@@ -5215,11 +5215,13 @@ func (x *ScanNativeMemoryResult_File) GetContent() []byte {
 	return nil
 }
 
-// Prepare makes .circus/ ready in cwd as the first step of Download
-// describes, and answers Prepared. It fails only when cwd is missing
-// (NOT_FOUND) or .circus/ cannot be made a directory (IO).
+// Prepare makes .circus/ ready in cwd. With setup_script present it
+// independently updates the wrapper at the Git root. Prepared reports
+// both outcomes even when one or both operations fail.
 type LibraryTransfer_Prepare struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absent for agents. Empty removes the wrapper at the Git root.
+	SetupScript   *string `protobuf:"bytes,1,opt,name=setup_script,json=setupScript,proto3,oneof" json:"setup_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5252,6 +5254,13 @@ func (x *LibraryTransfer_Prepare) ProtoReflect() protoreflect.Message {
 // Deprecated: Use LibraryTransfer_Prepare.ProtoReflect.Descriptor instead.
 func (*LibraryTransfer_Prepare) Descriptor() ([]byte, []int) {
 	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{30, 0}
+}
+
+func (x *LibraryTransfer_Prepare) GetSetupScript() string {
+	if x != nil && x.SetupScript != nil {
+		return *x.SetupScript
+	}
+	return ""
 }
 
 // Download writes a read-only copy under <cwd>/.circus/library/:
@@ -6039,9 +6048,13 @@ func (x *LibraryTransferReply_Chunk) GetSha256() string {
 type LibraryTransferResult_Prepared struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absolute device path of <cwd>/.circus.
-	DevicePath    string `protobuf:"bytes,1,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DevicePath string `protobuf:"bytes,1,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
+	SetupPath  string `protobuf:"bytes,2,opt,name=setup_path,json=setupPath,proto3" json:"setup_path,omitempty"`
+	// Empty on success. Each diagnostic is at most 1024 bytes.
+	WorkspaceError string `protobuf:"bytes,3,opt,name=workspace_error,json=workspaceError,proto3" json:"workspace_error,omitempty"`
+	SetupError     string `protobuf:"bytes,4,opt,name=setup_error,json=setupError,proto3" json:"setup_error,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *LibraryTransferResult_Prepared) Reset() {
@@ -6077,6 +6090,27 @@ func (*LibraryTransferResult_Prepared) Descriptor() ([]byte, []int) {
 func (x *LibraryTransferResult_Prepared) GetDevicePath() string {
 	if x != nil {
 		return x.DevicePath
+	}
+	return ""
+}
+
+func (x *LibraryTransferResult_Prepared) GetSetupPath() string {
+	if x != nil {
+		return x.SetupPath
+	}
+	return ""
+}
+
+func (x *LibraryTransferResult_Prepared) GetWorkspaceError() string {
+	if x != nil {
+		return x.WorkspaceError
+	}
+	return ""
+}
+
+func (x *LibraryTransferResult_Prepared) GetSetupError() string {
+	if x != nil {
+		return x.SetupError
 	}
 	return ""
 }
@@ -6555,7 +6589,7 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"T\n" +
 	"\x0fGitRemoteResult\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12/\n" +
-	"\x05error\x18\x02 \x01(\x0e2\x19.circus.v1.GitRemoteErrorR\x05error\"\xd9\x04\n" +
+	"\x05error\x18\x02 \x01(\x0e2\x19.circus.v1.GitRemoteErrorR\x05error\"\x92\x05\n" +
 	"\x0fLibraryTransfer\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x12\x1d\n" +
@@ -6566,8 +6600,10 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	" \x01(\v2#.circus.v1.LibraryTransfer.DownloadH\x00R\bdownload\x125\n" +
 	"\x04scan\x18\v \x01(\v2\x1f.circus.v1.LibraryTransfer.ScanH\x00R\x04scan\x12;\n" +
 	"\x06upload\x18\f \x01(\v2!.circus.v1.LibraryTransfer.UploadH\x00R\x06upload\x12>\n" +
-	"\aprepare\x18\r \x01(\v2\".circus.v1.LibraryTransfer.PrepareH\x00R\aprepare\x1a\t\n" +
-	"\aPrepare\x1a|\n" +
+	"\aprepare\x18\r \x01(\v2\".circus.v1.LibraryTransfer.PrepareH\x00R\aprepare\x1aB\n" +
+	"\aPrepare\x12&\n" +
+	"\fsetup_script\x18\x01 \x01(\tH\x00R\vsetupScript\x88\x01\x01B\x0f\n" +
+	"\r_setup_script\x1a|\n" +
 	"\bDownload\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12/\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1b.circus.v1.LibraryItem.KindR\x04kind\x12\x12\n" +
@@ -6656,7 +6692,7 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
-	"\x06result\"\x85\x06\n" +
+	"\x06result\"\xef\x06\n" +
 	"\x15LibraryTransferResult\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x125\n" +
@@ -6667,10 +6703,15 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"downloaded\x12D\n" +
 	"\ascanned\x18\v \x01(\v2(.circus.v1.LibraryTransferResult.ScannedH\x00R\ascanned\x12G\n" +
 	"\buploaded\x18\f \x01(\v2).circus.v1.LibraryTransferResult.UploadedH\x00R\buploaded\x12G\n" +
-	"\bprepared\x18\r \x01(\v2).circus.v1.LibraryTransferResult.PreparedH\x00R\bprepared\x1a+\n" +
+	"\bprepared\x18\r \x01(\v2).circus.v1.LibraryTransferResult.PreparedH\x00R\bprepared\x1a\x94\x01\n" +
 	"\bPrepared\x12\x1f\n" +
 	"\vdevice_path\x18\x01 \x01(\tR\n" +
-	"devicePath\x1ak\n" +
+	"devicePath\x12\x1d\n" +
+	"\n" +
+	"setup_path\x18\x02 \x01(\tR\tsetupPath\x12'\n" +
+	"\x0fworkspace_error\x18\x03 \x01(\tR\x0eworkspaceError\x12\x1f\n" +
+	"\vsetup_error\x18\x04 \x01(\tR\n" +
+	"setupError\x1ak\n" +
 	"\n" +
 	"Downloaded\x12\x1f\n" +
 	"\vdevice_path\x18\x01 \x01(\tR\n" +
@@ -7064,6 +7105,7 @@ func file_circus_v1_daemon_link_proto_init() {
 		(*LibraryTransferResult_Uploaded_)(nil),
 		(*LibraryTransferResult_Prepared_)(nil),
 	}
+	file_circus_v1_daemon_link_proto_msgTypes[45].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

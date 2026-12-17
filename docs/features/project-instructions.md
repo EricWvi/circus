@@ -14,7 +14,7 @@ directories in a shell later does not change that starting point.
 | Session | Source |
 | --- | --- |
 | Claude Code main | circus reads project files down to the session's start directory and expands imports. |
-| Claude Code agent | The same search starts from the agent's checkout. A linked worktree has its own root. |
+| Claude Code agent | The same search, down to the directory given as the agent's `cwd`. A linked worktree has its own root. |
 | Codex main | Codex reads its native project instructions. In each directory it uses `CLAUDE.md` as a fallback for `AGENTS.md`. |
 | Codex agent | Codex applies the same native rules in the agent's directory. |
 
@@ -37,8 +37,9 @@ For example, a session in `/repo/app` can get four files in order.
 3. `/repo/app/CLAUDE.md`
 4. `/repo/app/.claude/CLAUDE.md`
 
-An agent in a linked worktree at `/repo/.circus/worktrees/helper` starts
-at that worktree's root. It never inherits the main checkout's copy.
+Agents that share a directory read the same files. An agent whose `cwd`
+is the linked worktree `/repo/.circus/worktrees/helper` starts at that
+worktree's root and never reads the main checkout's copy.
 Unlike native Claude Code, circus skips personal files above the root,
 `CLAUDE.local.md` and `.claude/rules/`. Opening files deeper in the tree
 does not load more instructions automatically.

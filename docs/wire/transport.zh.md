@@ -485,7 +485,7 @@ worker 链路的关闭和撤销会中止连接。
 | `CollectLedgerResult.problems` | 1024 |
 
 `SessionConfig.cwd` 是固定的会话启动目录。之后 worker 的工作目录记录不会改变该路径，
-也不会改变在准备 agent worktree 时发送给设备的目录。
+也不会改变解析相对路径 `AgentRequest.Create.cwd` 时使用的基准目录。
 
 用户侧 RPC 的响应上限登记在同一张表中：
 `ListSessionsResponse.sessions` ≤ 1000，`ListApprovalsResponse.approvals` ≤ 32。

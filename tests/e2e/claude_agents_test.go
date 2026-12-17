@@ -12,7 +12,9 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/testutil/fakemodel"
+	"path/filepath"
 )
 
 func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
@@ -26,7 +28,7 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 	var log scriptLog
 	releaseAgent := make(chan struct{})
 	stackReady := make(chan struct{})
-	var worktree string
+	var worktree, setup string
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		<-stackReady
 		result, created := r.ToolResult("toolu_create_agent")
@@ -35,7 +37,7 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 			if r.HasTool(createTool) || r.Contains(createTool) || r.HasTool("mcp__circus__usage") || r.HasTool("AskUserQuestion") {
 				return log.fail("an agent was offered delegation or question tools")
 			}
-			if !r.Contains(prompt) || !strings.Contains(r.System, strconv.Quote(worktree)+" on branch "+strconv.Quote(branch)) {
+			if !r.Contains(prompt) || !strings.Contains(r.System, "Your working directory is "+strconv.Quote(worktree)+".") {
 				return log.fail("agent task or workspace missing: %.500s", r.Last().Text())
 			}
 			select {
@@ -55,15 +57,24 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 			}
 			return fakemodel.Text(acknowledged)
 		case created:
-			if result.IsError || !strings.Contains(result.ResultText(), "worktree "+worktree+" on branch "+branch) {
+			if result.IsError || !strings.Contains(result.ResultText(), "created in "+worktree) {
 				return log.fail("agent_create result: %+v", result)
 			}
 			return fakemodel.Text("I delegated the task.")
 		case r.Assistants() == 0 && r.HasTool("ToolSearch") && !r.HasTool(createTool):
 			return fakemodel.Tools(fakemodel.Use("toolu_find_create", "ToolSearch", map[string]any{"query": "select:" + createTool}))
 		case r.HasTool(createTool) && r.Contains("Delegate a task"):
+			if result, ok := r.ToolResult("toolu_worktree"); !ok {
+				if !strings.Contains(r.System, "git worktree add -b <branch>") || !strings.Contains(r.System, setup) {
+					return log.fail("missing worktree setup instructions")
+				}
+				relative := ".circus/worktrees/" + name
+				return fakemodel.Tools(fakemodel.Use("toolu_worktree", "Bash", map[string]any{"command": "git worktree add -b " + branch + " " + relative + " HEAD && cd " + relative + " && bash " + shellQuote(setup)}))
+			} else if result.IsError {
+				return log.fail("worktree setup failed: %s", result.ResultText())
+			}
 			return fakemodel.Tools(fakemodel.Use("toolu_create_agent", createTool, map[string]any{
-				"name": name, "prompt": prompt, "model": claudeModel,
+				"name": name, "cwd": worktree, "prompt": prompt, "model": claudeModel,
 			}))
 		default:
 			return log.fail("the main session has no task or create tool: %v", r.Tools)
@@ -72,9 +83,14 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 	s := newClaudeStack(t, fakemodel.Options{Main: main})
 	initAgentRepo(t, s.dir)
 	worktree = agentWorktree(s.dir, name)
+	setup = filepath.Join(s.dir, ".circus", "worktree-setup.sh")
+	script := `printf '%s' "$CIRCUS_WORKTREE" > setup.env`
+	projects := circusv1connect.NewProjectServiceClient(s.h.browser(), s.h.base)
+	_, err := projects.UpdateProject(s.ctx, connect.NewRequest(&pb.UpdateProjectRequest{ProjectId: s.project, SetupScript: &script}))
+	must(t, err)
 	close(stackReady)
 	s.startWorker()
-	sess := s.open("default")
+	sess := s.open("bypassPermissions")
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
@@ -88,6 +104,9 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 		t.Fatalf("main session after delegation: %v", state)
 	}
 	checkAgentWorktree(t, s.dir, name)
+	if got := readFile(t, filepath.Join(worktree, "setup.env")); got != worktree {
+		t.Fatalf("setup ran in %q", got)
+	}
 	s.waitFake(func(r *fakemodel.Request) bool {
 		return strings.Contains(r.System, "# Circus agent") && r.Contains(prompt)
 	})

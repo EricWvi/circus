@@ -51,7 +51,7 @@ const activeCallStates = `('accepted', 'dispatched', 'running', 'unknown')`
 // and while its ledger snapshot, when it has one, holds them
 // (store.SessionLedger.HoldsTurns): waiting for its device, prepared, or
 // with a merge or discard still to apply that no problem stops.
-const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stage <> 'active' OR (sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM workspaces w
+const workspaceBlocked = `(sessions.storage_stage <> 'active' OR (sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM workspaces w
 	WHERE w.project_id = sessions.project_id AND w.device_id = sessions.device_id AND w.state = 'ready'))
 	OR EXISTS (SELECT 1 FROM session_ledgers sl WHERE sl.session_id = sessions.session_id
 		AND (sl.state IN ('pending', 'preparing') OR (sl.state = 'ready' AND sl.pending <> '' AND sl.problem_count = 0)))
@@ -63,8 +63,7 @@ const pendingApprovals = `SELECT COUNT(*) FROM session_approvals a WHERE a.sessi
 
 const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQuestionTool + `')`
 
-const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_branch,
-	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
+const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
 	effective_permission_mode, effective_fast, start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
@@ -88,8 +87,7 @@ func scanSession(s scanner) (store.Session, error) {
 	var fastReason string
 	c, a := &x.Cache, &x.Cache.Attempt
 	aInfo := &x.AgentInfo
-	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.Branch,
-		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
+	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
 		&x.EffectivePermissionMode, &x.EffectiveFast, &x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
@@ -154,7 +152,7 @@ func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, client
 var insertSessionSQL = fixedSQL(`INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
 	model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 	client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
-	name, parent_session_id, agent_preparing, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues, effective_permission_mode, effective_fast)
+	name, parent_session_id, agent_path, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues, effective_permission_mode, effective_fast)
 	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 
 func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions int) (store.SessionCreated, error) {
@@ -184,7 +182,8 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		if err := store.CheckSessionName(s.Name); err != nil {
 			return out, err
 		}
-		if s.Orchestrator || !s.AgentInfo.Preparing || s.ClientRequestID != "" {
+		s.AgentInfo.Path = s.StartDirectory
+		if s.Orchestrator || s.StartDirectory == "" || s.ClientRequestID != "" {
 			return out, store.ErrInvalid
 		}
 	}
@@ -274,7 +273,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.Preparing, s.StartDirectory, s.Fast, initialMode, s.Fast, s.Orchestrator, s.Issues, s.PermissionMode, s.Fast); err != nil {
+			name, nstr(s.ParentSessionID), s.AgentInfo.Path, s.StartDirectory, s.Fast, initialMode, s.Fast, s.Orchestrator, s.Issues, s.PermissionMode, s.Fast); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
@@ -522,12 +521,6 @@ func listSessionsQuery(f store.SessionFilter) (string, []any) {
 	if len(f.ParentSessionIDs) > 0 {
 		where = append(where, "parent_session_id IN ("+placeholders(len(f.ParentSessionIDs))+")")
 		args = append(args, anys(f.ParentSessionIDs)...)
-	}
-	if f.PreparingOnly {
-		where = append(where, `agent_preparing = 1 AND EXISTS (
-			SELECT 1 FROM agent_preparations p WHERE p.session_id = sessions.session_id AND p.next_attempt_at <= ?1
-			AND (p.slot_held OR (SELECT COUNT(*) FROM agent_preparations q JOIN sessions s USING (session_id)
-				WHERE q.slot_held AND s.deleting = 0) < `+fmt.Sprint(store.MaxAgentPreparations)+`))`)
 	}
 	if f.UserID != "" {
 		where, args = append(where, "user_id = ?"), append(args, f.UserID)
@@ -1056,7 +1049,7 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 }
 
 // unqueueSessionSQL turns a queued session idle as its lease is acquired.
-var unqueueSessionSQL = fixedSQL(`UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
+var unqueueSessionSQL = fixedSQL(`UPDATE sessions SET agent_turn_error = '', state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
 	updated_at = ? WHERE session_id = ?`)
 
 func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.LeaseAcquired, error) {

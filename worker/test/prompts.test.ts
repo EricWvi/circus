@@ -32,11 +32,12 @@ const index = "# Project memory\n- [Build](build.md)";
 function scenario(agent: boolean, remote: boolean, snapshotPathsReadOnly: boolean, orchestrator: boolean, issues: boolean) {
   const root = remote ? "/device/project" : "/project";
   const identity = create(SessionReply_IdentitySchema, {
+    agent: agent ? { path: root + "/helper" } : undefined,
     userName: "Alex", sessionName: agent ? "helper" : "main", parentSessionName: agent ? "main" : "",
   });
   const ledger = { path: root + "/.circus/main/ledger", readOnly: snapshotPathsReadOnly };
   const memory = { path: root + "/.circus/main/memory", onDevice: remote, readOnly: memoryReadOnly(agent, snapshotPathsReadOnly), index };
-  return { instructions: { agent, ledger: issues ? ledger : undefined, identity, orchestrator, issues }, memory };
+  return { instructions: { agent, setupPath: remote && !agent ? root + "/.circus/worktree-setup.sh" : undefined, ledger: issues ? ledger : undefined, identity, orchestrator, issues }, memory };
 }
 
 test.for([

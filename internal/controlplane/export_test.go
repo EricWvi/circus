@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/EricWvi/circus/internal/auth"
-	"github.com/EricWvi/circus/internal/clock"
 )
 
 // HookGrace exposes Shutdown's post-deadline collection window to timing tests.
@@ -58,6 +57,3 @@ func InstanceID(s *Server) string { return s.instanceID }
 
 // Authenticator returns the server's single authenticator.
 func Authenticator(s *Server) *auth.Authenticator { return s.authn }
-
-// SetAgentClock changes the agent preparation clock before constructing the server.
-func SetAgentClock(cfg *Config, c clock.Clock) { cfg.agentClock = c }

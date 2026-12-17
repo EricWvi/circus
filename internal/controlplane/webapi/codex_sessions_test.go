@@ -191,7 +191,7 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 
 	child := store.Session{ID: "codex-child", ProjectID: project, UserID: h.owner.ID, DeviceID: "d1",
 		ClaudeSessionID: "child-thread", ParentSessionID: id, Name: "codex-child", CreatedAt: now,
-		Agent: store.AgentCodex, Model: "codex-two", AgentInfo: store.AgentInfo{Preparing: true}}
+		Agent: store.AgentCodex, Model: "codex-two", StartDirectory: "/work"}
 	if _, err := h.st.CreateSession(t.Context(), child, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}

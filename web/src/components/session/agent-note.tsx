@@ -24,7 +24,7 @@ const statusIcons: Record<AgentStopStatus, typeof CircleCheckIcon> = {
   error: CircleAlertIcon,
   stopped: CircleStopIcon,
   interrupted: TriangleAlertIcon,
-  setup_failed: CircleAlertIcon,
+  start_failed: CircleAlertIcon,
   unknown: BotIcon,
 }
 
@@ -61,7 +61,7 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
   const [open, setOpen] = useState(false)
   const { name, status, fast, result } = notification
   const Icon = statusIcons[status]
-  const failed = status === "error" || status === "setup_failed"
+  const failed = status === "error" || status === "start_failed"
   return (
     <div className="flex flex-col gap-2 border px-3 py-2 text-sm" data-agent-note={status}>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

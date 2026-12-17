@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -139,7 +140,7 @@ func (s *fakeCodexStack) waitProvider(t *testing.T, id string, ready func(*pb.Pr
 
 func codexCreate(name, prompt, model string, fast bool) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Prompt: prompt, Model: model, Effort: "low", Fast: fast,
+		Name: name, Cwd: ".", Prompt: prompt, Model: model, Effort: "low", Fast: fast,
 	}}}
 }
 
@@ -165,47 +166,37 @@ func codexResult(t *testing.T, event *pb.SessionEvent) (reply, failure string, u
 }
 
 func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
-	s := newFakeCodexStack(t, fakeworker.Options{})
+	// Hold each fresh lease until the watch can observe ephemeral deltas.
+	gates := make(chan chan struct{}, 2)
+	s := newFakeCodexStack(t, fakeworker.Options{AgentOps: func(_ string, lease *pb.SessionReply_Lease, _ fakeworker.AgentRequester, _ func(context.Context) error) {
+		if lease.GetIdentity().GetParentSessionName() == "" {
+			return
+		}
+		gate := make(chan struct{})
+		gates <- gate
+		select {
+		case <-gate:
+		case <-t.Context().Done():
+		}
+	}})
 	providerID := s.apiProvider(t, s.h.worker.PrincipalID)
 	dir := t.TempDir()
 	initAgentRepo(t, dir)
-	releaseSetup := agentSetupGate(t, dir)
-	a := s.open(t, dir, `read -r _ <>"$CIRCUS_PROJECT_DIR/setup-gate"`)
+	a := s.open(t, dir, "")
 	start := func(req *pb.AgentRequest) (*sessionBrowser, *sessionWatch) {
 		t.Helper()
-		type answer struct {
-			reply *pb.AgentReply
-			err   error
-		}
-		// agent_create waits for daemon preparation. Observe the child before
-		// unblocking preparation so the watch sees its ephemeral deltas.
-		done := make(chan answer, 1)
-		ctx := testwait.Ctx(t)
-		go func() {
-			reply, err := a.request(ctx, req)
-			done <- answer{reply: reply, err: err}
-		}()
-		name := req.GetCreate().GetName()
-		var child *sessionBrowser
-		testwait.For(t, func() bool {
-			list, err := a.main.api.ListSessions(ctx, connect.NewRequest(&pb.ListSessionsRequest{ParentSessionId: a.main.id}))
-			must(t, err)
-			for _, agent := range list.Msg.GetSessions() {
-				if agent.GetName() == name && agent.GetAgent().GetPreparing() {
-					child = a.session(agent.GetSessionId())
-					return true
-				}
-			}
-			return false
-		})
+		path := agentWorktree(dir, req.GetCreate().Name)
+		must(t, os.MkdirAll(path, 0700))
+		req.GetCreate().Cwd = path
+		created := a.create(req)
+		child := a.session(created.SessionId)
+		gate := testwait.Recv(t, gates)
+		defer close(gate)
 		watch := child.watch(0)
 		logOnFailure(t, watch)
 		watch.expect(pb.SessionEvent_KIND_INPUT_ACCEPTED)
-		releaseSetup()
-		res := testwait.Recv(t, done)
-		must(t, res.err)
-		if res.reply.GetCreated().GetSessionId() != child.id {
-			t.Fatalf("agent_create = %v, want session %s", res.reply, child.id)
+		if created.Agent.Path != path {
+			t.Fatalf("agent directory = %q, want %q", created.Agent.Path, path)
 		}
 		return child, watch
 	}
@@ -482,11 +473,9 @@ func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
 				switch {
 				case m.GetListJobs() != nil:
 					err = device.link.Send(daemonCtx, &pb.DaemonUplink{Payload: &pb.DaemonUplink_JobSnapshot{JobSnapshot: &pb.JobSnapshot{}}})
-				case m.GetDispatchCall().GetCall().GetPrepareWorkspace().GetWorktree() != nil:
+				case m.GetDispatchCall().GetCall().GetCheckDirectory() != nil:
 					call := m.GetDispatchCall().GetCall()
-					result := workspaceResult(call.GetCallId(), filepath.Join(dir, "remote-worktree"), pb.PrepareWorkspaceResult_ACTION_WORKTREE_CREATED)
-					result.GetPrepareWorkspace().Branch = "agent/remote-codex"
-					result.GetPrepareWorkspace().BaseCommit = strings.Repeat("1", 40)
+					result := &pb.DeviceResult{CallId: call.CallId, Output: &pb.ToolOutput{}, Detail: &pb.DeviceResult_CheckDirectory{CheckDirectory: &pb.CheckDirectoryResult{Path: dir}}}
 					err = device.link.Send(daemonCtx, &pb.DaemonUplink{Payload: &pb.DaemonUplink_Result{Result: result}})
 				case m.GetDispatchCall().GetCall().GetRemoveWorkspace() != nil:
 					call := m.GetDispatchCall().GetCall()

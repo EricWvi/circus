@@ -12,7 +12,7 @@ import { nanoid } from "nanoid"
 
 import type { AgentInfo, FastState } from "@/api/types"
 
-import { blank, circusCall, worktreeOf, TEAM_PEER_NAME, type TeamPlace } from "./team-base"
+import { blank, circusCall, agentDirectory, TEAM_PEER_NAME, type TeamPlace } from "./team-base"
 import { CODEX_TURN_ERROR, codexFailedTurn } from "./codex-team"
 import { assistantMessage, envelope, Recorder, result, textBlock, userMessage, type MockSession } from "./sessions"
 
@@ -104,11 +104,7 @@ const agentNote = (name: string, status: string, fast: string, text: string) => 
 
 function agentInfoOf(agent: EdgeAgent, cwd: string): AgentInfo {
   return {
-    path: worktreeOf(cwd, agent.name),
-    branch: `agent/${agent.name}`,
-    baseCommit: "3f2a9c1e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
-    sharedDirectory: false,
-    preparing: false,
+    path: agentDirectory(cwd, agent.name),
     shutdownAtUnixMs: 0,
     ...(agent.fast ? { fast: { ...agent.fast } } : {}),
   }
@@ -145,8 +141,8 @@ export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[]
   for (const agent of EDGE_AGENTS) {
     call(
       "agent_create",
-      { name: agent.name, prompt: agent.prompt, model: agent.model, ...(agent.fast !== undefined ? { fast: true } : {}) },
-      `Created agent ${agent.name} (session ${agent.id}) in the worktree ${worktreeOf(place.cwd, agent.name)} on branch agent/${agent.name}. Its agent_stopped note comes when its turn ends.`,
+      { name: agent.name, cwd: agentDirectory(place.cwd, agent.name), prompt: agent.prompt, model: agent.model, ...(agent.fast !== undefined ? { fast: true } : {}) },
+      `Agent ${agent.name} (${agent.id}) created in ${agentDirectory(place.cwd, agent.name)}.`,
     )
   }
   const started = "Five more agents are on it: **migration-review**, **log-scan**, **profile-cpu**, **profile-io** and, on Codex, **thumb-resize**."
@@ -211,7 +207,7 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
     ...(agent.fast !== undefined ? { fast: true as const } : {}),
     ...(agent.codex ? { agent: "codex" as const } : {}),
     permissionMode: agent.codex ? "" : "bypassPermissions",
-    cwd: worktreeOf(place.cwd, agent.name),
+    cwd: agentDirectory(place.cwd, agent.name),
   })
   let own = at
   const r = new Recorder(session, () => (own += 3_000), undefined, () => agent.model)
@@ -295,7 +291,7 @@ function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
   r.durable("user", userMessage(first, ask))
   r.text("Some of these may not go through; I'll try each.", `msg_${nanoid()}`, false, first)
   // The control plane's own rejection messages below are made up (not verified against internal/controlplane).
-  call("agent_create", { name: "docs-sweep", prompt: "Check the docs again.", model: "claude-sonnet-5-5" }, {
+  call("agent_create", { name: "docs-sweep", cwd: "docs-sweep", prompt: "Check the docs again.", model: "claude-sonnet-5-5" }, {
     error: "An agent named docs-sweep already exists in this project.",
   })
   // No name: the MCP server refuses the arguments before the worker sees them.
@@ -340,8 +336,8 @@ function tidyUp(r: Recorder, call: Call, place: TeamPlace) {
   )
   call(
     "agent_create",
-    { name: "fuzz-leases", prompt: "Fuzz the lease checks for an hour.", model: "claude-opus-5-5" },
-    `Created agent fuzz-leases (session agent-fuzz-leases) in the worktree ${worktreeOf(place.cwd, "fuzz-leases")} on branch agent/fuzz-leases. Its agent_stopped note comes when its turn ends.`,
+    { name: "fuzz-leases", cwd: "fuzz-leases", prompt: "Fuzz the lease checks for an hour.", model: "claude-opus-5-5" },
+    `Agent fuzz-leases (agent-fuzz-leases) created in ${agentDirectory(place.cwd, "fuzz-leases")}.`,
   )
   r.text("And quiet-heron, one message at a time as things settled.")
   const send = (message: string, output: string | { error: string }) => call("session_send", { name: TEAM_PEER_NAME, message }, output)
@@ -364,7 +360,7 @@ function runningTurn(r: Recorder) {
   r.durable("user", userMessage(second, next))
   r.text("Creating it now, and telling quiet-heron at the same time.", `msg_${nanoid()}`, false, second)
   for (const [tool, input] of [
-    ["agent_create", { name: "lease-fuzz", prompt: "Fuzz the lease checks for an hour.", model: "claude-opus-5-5" }],
+    ["agent_create", { name: "lease-fuzz", cwd: "lease-fuzz", prompt: "Fuzz the lease checks for an hour.", model: "claude-opus-5-5" }],
     ["session_send", { name: TEAM_PEER_NAME, message: "A lease fuzzer is starting; expect noise in the logs." }],
     // Every other tool's form while it waits.
     ["agent_list", {}],

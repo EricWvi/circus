@@ -649,10 +649,10 @@ export const en = {
     ledgerAndIssuesDescription:
       "The decision Ledger and issues, which sessions read and add to. A change applies to sessions created afterwards; turning them off keeps their data.",
     setupScript: {
-      title: "Agent setup script",
+      title: "Worktree setup script",
       description:
-        "Runs under bash in each new agent's worktree, right after it is created and before the agent's first turn, for example to install dependencies. A failure stops the agent's creation. Agents outside a git repository don't run it; a change applies to agents created afterwards.",
-      variables: "It runs with the environment of the device's Bash tool, plus:",
+        "When a main session starts, Circus writes this script to .circus/worktree-setup.sh in the Git repository. After creating a worktree, the model runs the script there. Clear the script to remove the file on the next launch.",
+      variables: "The script receives these environment variables",
       placeholder: "pnpm install --frozen-lockfile",
       size: "{{used}} of {{max}} KiB",
       sizeOver: "{{used}} of {{max}} bytes: {{over}} over the limit",
@@ -1051,7 +1051,6 @@ export const en = {
         running: "Running",
         idle: "Idle",
         queued: "Queued",
-        preparing: "Preparing",
         shut_down: "Shut down",
         broken: "Broken",
         read_only: "Read-only",
@@ -1083,7 +1082,7 @@ export const en = {
         error: "ended its turn with an error",
         stopped: "was stopped",
         interrupted: "lost its turn with its worker",
-        setup_failed: "couldn't be set up",
+        start_failed: "couldn't start",
         unknown: "ended its turn",
       },
       showResult: "Show result",
@@ -1099,7 +1098,6 @@ export const en = {
     // An agent's page.
     agentPage: {
       mark: "Agent",
-      preparing: "Preparing its worktree and running the project's setup script. It starts once they are ready.",
       onlyMain: "Only its main session <main>{{name}}</main> sends this agent messages. You can watch it and stop its turn.",
       onlyMainUnnamed: "Only its <main>main session</main> sends this agent messages. You can watch it and stop its turn.",
       shutDown: "Its main session <main>{{name}}</main> shut this agent down. It is read-only.",

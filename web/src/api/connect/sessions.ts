@@ -130,10 +130,6 @@ function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
   const fast = agent.fast && fastStates[agent.fast.state]
   return {
     path: agent.path,
-    branch: agent.branch,
-    baseCommit: agent.baseCommit,
-    sharedDirectory: agent.sharedDirectory,
-    preparing: agent.preparing,
     shutdownAtUnixMs: Number(agent.shutdownAtUnixMs),
     ...(fast ? { fast: { state: fast, reason: agent.fast!.reason } } : {}),
     codexThreadLost: agent.codexThreadLost,

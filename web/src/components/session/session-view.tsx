@@ -1,4 +1,4 @@
-import { ArchiveIcon, FileWarningIcon, FolderSyncIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
+import { ArchiveIcon, FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -160,10 +160,7 @@ export function SessionView({
       ).length,
     [transcript.events],
   )
-  // Any agent tool call, whatever its state, or agent_stopped note: from
-  // then on the agents are polled. A first agent_create holds its call open
-  // while the agent's worktree is prepared (up to ten minutes), and the
-  // agent already exists, preparing, all that time.
+  // Poll from the first agent tool call or notification.
   const usesAgents = useMemo(
     () =>
       transcript.events.some(
@@ -437,10 +434,8 @@ export function SessionView({
   const waitsForFolder = workspaceBlocks(workspace) && !readOnly && !watch.gone
   // A CLI that compacts before its turn starts has the session already.
   const waiting = !busy && session.state === "queued" && !waitsForFolder && !transcript.activity
-  // An agent's state in the agent list's words, the stream deciding whether
-  // a turn runs; its worktree and setup script may still be prepared.
+  // Use the stream to distinguish an active turn from an idle agent.
   const rowState = agentRowState(session)
-  const preparing = agent && rowState === "preparing"
   const agentState =
     rowState === "running" || rowState === "idle" || rowState === "queued"
       ? busy
@@ -815,13 +810,7 @@ export function SessionView({
                       </div>
                     )
                   )}
-                  {preparing && !readOnly && (
-                    <p role="status" data-agent-preparing className="flex items-start gap-2 text-sm text-muted-foreground">
-                      <FolderSyncIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                      {t("session.agentPage.preparing")}
-                    </p>
-                  )}
-                  {waiting && !preparing && (
+                  {waiting && (
                     <QueueNotice
                       queue={queueReason}
                       model={session.model}

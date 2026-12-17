@@ -173,13 +173,29 @@ func (op *operation) run() (*pb.LibraryTransferResult, error) {
 		out.Outcome = &pb.LibraryTransferResult_Downloaded_{Downloaded: got}
 		return out, err
 	case op.order.GetPrepare() != nil:
-		dir, err := prepareWorkspace(op.order.GetCwd())
+		cwd := op.order.GetCwd()
+		script := op.order.GetPrepare().SetupScript
+		prepared := &pb.LibraryTransferResult_Prepared{}
+		dir, err := prepareWorkspace(cwd)
 		if err == nil {
 			defer dir.Close()
 			_ = privateDirectory(dir, "library")
-			out.Outcome = &pb.LibraryTransferResult_Prepared_{Prepared: &pb.LibraryTransferResult_Prepared{DevicePath: dir.Name()}}
+			prepared.DevicePath = dir.Name()
+		} else if script == nil {
+			return out, err
+		} else {
+			prepared.WorkspaceError = deviceError(err).Message
 		}
-		return out, err
+		if script != nil {
+			path, setupErr := installSetupScript(op.ctx, cwd, *script)
+			if setupErr != nil {
+				prepared.SetupError = deviceError(setupErr).Message
+			} else {
+				prepared.SetupPath = path
+			}
+		}
+		out.Outcome = &pb.LibraryTransferResult_Prepared_{Prepared: prepared}
+		return out, nil
 	case op.order.GetScan() != nil:
 		plan, err := op.walkUpload(op.order.GetCwd(), op.order.GetScan().GetPath())
 		if err == nil {

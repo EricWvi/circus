@@ -26,7 +26,7 @@
   },
   {
     "name": "library_read",
-    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible.",
+    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory, with inline text or image content when possible.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -85,7 +85,7 @@
   },
   {
     "name": "agent_create",
-    "description": "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. The agent can only talk to you, and its turn ends with an <agent-notification>. In a Git repository it gets its own worktree. Otherwise it shares your directory, so keep agents' work apart. At most eight of your agents can be busy at once.",
+    "description": "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. The agent can only talk to you. It works in cwd, which can be a worktree you created, an existing worktree or your own directory. Several agents can share a directory. Coordinate edits to avoid conflicts. At most eight of your agents can be busy at once. You receive an <agent-notification> when its turn ends or it fails to start.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -126,9 +126,10 @@
             "ultra"
           ]
         },
-        "base": {
-          "description": "Git commit-ish to start the agent's worktree from. Omit to start at HEAD of your worktree. Ignored outside a Git repository, where the agent shares your directory.",
-          "type": "string"
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An existing directory, absolute or relative to your start directory."
         },
         "issue": {
           "description": "Issue number, such as 12 or \"#12\". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it.",
@@ -148,7 +149,8 @@
       "required": [
         "name",
         "prompt",
-        "model"
+        "model",
+        "cwd"
       ]
     }
   },
@@ -202,7 +204,7 @@
   },
   {
     "name": "agent_shutdown",
-    "description": "Permanently shut down an agent and drop its pending messages. A running turn ends without an <agent-notification>. Its history remains readable. Its worktree and branch stay on disk. Remove them yourself after shutdown, once you have saved the work you need.",
+    "description": "Permanently shut down an agent and drop its pending messages. A running turn ends without an <agent-notification>. Its history remains readable.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

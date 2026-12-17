@@ -6,7 +6,7 @@
 
 **Agent。** worker 为会话运行的编码 agent；目前只有 Claude Code（`AGENT_KIND_CLAUDE_CODE`）。worker 不随附 agent，并在用户请求时安装它。代码：`proto/circus/v1/agent.proto`、`worker/src/agents`。另见 *worker agent*。
 
-**Agent 会话。** 由编排者创建的具名子会话。它以固定的模型提供方和自己的 Git worktree 运行，或在仓库之外共享主会话的目录。其主会话发送其消息，并在其轮次结束时接收 `agent_stopped` 备注。
+**Agent 会话。** 编排者创建的具名子会话。它在主会话用 `agent_create` 的 `cwd` 指定的已有目录里工作，比如主会话自己的目录，或主会话建好的 worktree；多个 agent 可以共用一个目录。调度器在每次租约时为它选择提供方。主会话给它发消息，并在它的轮次结束或启动失败时收到 `agent_stopped` 备注。
 
 **批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。当会话的权限模式拒绝某个工具使用时，会创建一个 TOOL 批准；QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准没有时限（每个会话最多 32 个）。批准 TOOL 请求会创建一个*授权*和一条重试输入。拒绝时两者都不会创建。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
 

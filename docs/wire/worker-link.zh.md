@@ -144,7 +144,7 @@ fence 匹配但正在删除的会话返回 `Rejected DELETING`。缺失的条目
 
 `DownloadToDevice` 和 `UploadFromDevice` 在会话的设备上启动传输。
 `ScanDeviceUpload` 和 `PrepareDevice` 是短操作，在同一设备完成检查后才应答。
-worker 在每个租约的第一次轮次之前发送一次 `PrepareDevice`。
+worker 在每个租约的第一次轮次之前发送一次 `PrepareDevice`。主会话传入 `Lease.setup_script`，即使为空也传，并等待安装或删除完成。agent 和后续 Library 重试都省略该字段。`Ok.workspace_error` 和 `Ok.setup_error` 分别报告目录和脚本的错误。只有 `Ok.setup_path` 非空时，worker 才在身份提示词里加入运行脚本的命令。
 `CancelTransfer` 命名此连接上某次传输的 worker 请求 ID，即使该传输
 已经结束也返回 `Ok`。设备错误以 `device_failed` 返回。控制面的拒绝
 使用 `Rejected`。
@@ -179,11 +179,9 @@ Team 和 SendPeer。agent 调用 Read、Team 或 SendPeer 时，控制面在查�
 | SendPeer | peer_sent | 项目中的另一个主会话。入队一条普通的 `peer_message` 笔记并报告调度处置结果。 |
 
 只要会话持有当前未过期的租约且既未归档也不在删除中，其 CLI 就处于
-存活状态。Create 在调度第一个输入之前准备目录。如果准备仍在继续，
-它会在十分钟后以 `preparing` 应答。Unwatch 或租约结束会停止等待
-该应答，而已获准的准备会在设备上线后恢复。
-控制面一读到 Unwatch 就释放两个操作槽位。
-无法再应答 Create 的失败会以 `agent_stopped` 笔记送达主会话。模型收到的是状态为 `setup_failed` 的 `<agent-notification>`。
+存活状态。Create 必须指定主会话设备上已有的目录 `cwd`。相对路径以主会话起始目录为基准。设备离线时返回 `DEVICE_UNAVAILABLE`，路径不存在或不是目录时返回 `CWD_INVALID`，并说明路径和原因。检查通过后，控制面将绝对路径存入 `AgentInfo.path`，创建会话并投递第一条输入，然后应答。Unwatch 释放两个操作槽位。若回复丢失，先用 List 核实再重试。
+
+Claude Code 和 Codex 在启动时检查工作目录，远程会话通过项目上下文检查。目录缺失时，worker 发布 `KIND_ERROR`，在轮次开始前以 ERROR 释放租约。如果是 agent，控制面会在释放事务中写入一条状态为 `start_failed` 的 `agent_stopped` 通知，附上错误文字。即使换了租约，自动重试也不会重发通知。主会话发送新输入或 agent 开始新一轮后，才允许再次通知。保活租约或没有记录错误文字的释放不会触发启动失败通知。
 请求和回复可以跨多个帧，直至协商的消息限制，并使用共享发送
 预算。
 
@@ -191,6 +189,7 @@ Team 和 SendPeer。agent 调用 Read、Team 或 SendPeer 时，控制面在查�
 | --- | --- |
 | 48 B | Create、Send、Stop、Shutdown、Read 和 SendPeer 中的会话名 |
 | 256 KiB | Create 的提示词，以及 Send 或 SendPeer 的文本，各自非空 |
+| 4 KiB | Create 的 cwd，必填 |
 
 agent 轮次结束时发布同一条笔记，但被 Shutdown 或带中断的 Send 停止的
 轮次除外。请求了 fast 时，如果 ENDED 以 OFF 或 COOLDOWN 结束该轮次，则会加入

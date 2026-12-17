@@ -306,6 +306,8 @@ func newHarnessWithConfig(t *testing.T, startDaemon bool, extra []string, config
 	}
 	h.db = filepath.Join(h.dir, "db")
 	h.env = append(os.Environ(), "HOME="+h.dir, "CIRCUS_HOME=", "XDG_CONFIG_HOME="+filepath.Join(h.dir, "config"), "XDG_DATA_HOME="+filepath.Join(h.dir, "data"), "XDG_STATE_HOME="+filepath.Join(h.dir, "state"), "XDG_CACHE_HOME="+filepath.Join(h.dir, "cache"), "CIRCUS_E2E_CRASH_DISPATCH=0", "GORACE=atexit_sleep_ms=0")
+	// Launches in temporary projects must never update the outer checkout's setup script.
+	h.env = append(h.env, "GIT_CEILING_DIRECTORIES="+os.TempDir())
 	h.env = append(h.env, extra...)
 	// Finish preparing the schema before starting the server. Cold migrations
 	// only build the fixture template once per e2e process.

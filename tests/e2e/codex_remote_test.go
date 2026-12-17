@@ -113,7 +113,7 @@ func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexT
 			return fakemodel.Text("I delegated to Codex.")
 		case r.HasTool(tool):
 			return fakemodel.Tools(fakemodel.Use(callID, tool, map[string]any{
-				"name": nativeCodexName, "prompt": nativeInitial, "model": nativeCodexModel, "effort": "low",
+				"name": nativeCodexName, "cwd": filepath.Join(".circus", "worktrees", nativeCodexName), "prompt": nativeInitial, "model": nativeCodexModel, "effort": "low",
 			}))
 		case r.HasTool("ToolSearch"):
 			return fakemodel.Tools(fakemodel.Use("toolu_find_agent_create", "ToolSearch", map[string]any{"query": "select:" + tool}))
@@ -136,6 +136,7 @@ func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexT
 		must(t, credfile.Save(filepath.Join(s.h.dir, "config", "circus", "worker.json"), localWorker))
 	}
 	initAgentRepo(t, s.dir)
+	must(t, os.MkdirAll(agentWorktree(s.dir, nativeCodexName), 0700))
 	must(t, os.WriteFile(filepath.Join(s.dir, "AGENTS.md"), []byte("# Agent instructions\n"+nativeDeviceMark+"\n"), 0o600))
 	agentGit(t, s.dir, "add", "AGENTS.md")
 	agentGit(t, s.dir, "-c", "user.name=E2E", "-c", "user.email=e2e@example.test", "commit", "--quiet", "-m", "Add agent instructions")

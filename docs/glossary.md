@@ -13,9 +13,11 @@ installs it on the user's request. Code: `proto/circus/v1/agent.proto`,
 `worker/src/agents`. See also *worker agent*.
 
 **Agent session.** A named child session created by an orchestrator.
-It runs with a fixed model provider and its own Git worktree, or shares
-the main session's directory outside a repository. Its main session sends
-its messages and receives `agent_stopped` notes when its turns end.
+It works in an existing directory that its main session picks with
+`agent_create`'s `cwd`, such as the main session's own directory or a
+worktree the main session made; agents may share one. The scheduler picks
+its provider for each lease. Its main session sends its messages and
+receives `agent_stopped` notes when its turns end or it fails to start.
 
 **Approval.** A request for the user's decision, recorded by the control
 plane and shown in the Web UI. A TOOL approval is created when the

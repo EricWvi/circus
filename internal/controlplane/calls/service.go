@@ -95,9 +95,8 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 	}
 	prepare, remove := tool == "prepare_workspace", tool == "remove_workspace"
 	workspaceID, synthetic := strings.CutPrefix(call.SessionId, store.WorkspaceSessionPrefix)
-	worktreeID, worktree := strings.CutPrefix(call.SessionId, store.WorktreeSessionPrefix)
-	worktree = worktree && worktreeID != "" && prepare && call.GetPrepareWorkspace().GetWorktree() != nil
-	if (prepare || remove) && (!internal || (!worktree && (!synthetic || workspaceID == "" || call.GetPrepareWorkspace().GetWorktree() != nil))) {
+	checkDirectory := tool == "check_directory"
+	if (prepare || remove) && (!internal || !synthetic || workspaceID == "") || checkDirectory && !internal {
 		return r.once(ctx, user, rejected(id, circusv1.CallUpdate_Rejected_CODE_INVALID))
 	}
 	// A ledger snapshot call comes from the control plane only, under the
@@ -185,29 +184,7 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 			return err
 		}
 	}
-	if worktree {
-		admit = func(ctx context.Context, tx store.Ops) error {
-			agent, err := tx.GetSession(ctx, worktreeID, r.config.Clock.Now().UnixMilli())
-			if errors.Is(err, store.ErrNotFound) || (err == nil && (agent.UserID != user || !agent.AgentInfo.Preparing)) {
-				return refusal{circusv1.CallUpdate_Rejected_CODE_INVALID}
-			}
-			if err != nil {
-				return err
-			}
-			p, err := tx.GetAgentPreparation(ctx, worktreeID)
-			if err != nil {
-				return err
-			}
-			if p.CallID != id {
-				return refusal{circusv1.CallUpdate_Rejected_CODE_INVALID}
-			}
-			d, err := tx.GetIdentityByName(ctx, store.KindDevice, user, name)
-			if errors.Is(err, store.ErrNotFound) || (err == nil && d.ID != agent.DeviceID) {
-				return refusal{circusv1.CallUpdate_Rejected_CODE_UNKNOWN_DEVICE}
-			}
-			return err
-		}
-	} else if prepare || remove {
+	if prepare || remove {
 		admit = func(ctx context.Context, tx store.Ops) error {
 			w, err := tx.GetWorkspaceByID(ctx, workspaceID)
 			if errors.Is(err, store.ErrNotFound) || (err == nil && w.UserID != user) {
@@ -295,7 +272,7 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 	if err != nil {
 		return nil, err
 	}
-	if remove && (!online || !route.Ready) {
+	if (remove || checkDirectory) && (!online || !route.Ready) {
 		return r.once(ctx, user, r.offline(op.ctx, id, user))
 	}
 	now := r.config.Clock.Now().UnixMilli()

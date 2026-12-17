@@ -20,8 +20,8 @@ import { contextReply, withDeviceContext } from "./remote-fixtures.js";
 
 const main = { sessionName: "brave-otter", userName: "Alex" };
 const child = { sessionName: "swift-fox", userName: "Alex", parentSessionName: "brave-otter" };
-const worktree = { path: "/project/.circus/worktrees/swift-fox", branch: "agent/swift-fox" };
-const shared = { path: "/project", sharedDirectory: true };
+const worktree = { path: "/project/.circus/worktrees/swift-fox" };
+const shared = { path: "/project" };
 const prompt = (identity: MessageInitShape<typeof SessionReply_IdentitySchema>) =>
   identityPrompt(create(SessionReply_IdentitySchema, identity), { orchestrator: !identity.parentSessionName, issues: true });
 const mainTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_read", "session_send", "team", "agent_list", "usage"];
@@ -39,9 +39,9 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   );
   expect(section).toContain("The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.");
   expect(section).toContain(".circus/worktrees/<name>");
-  expect(section).toContain("they share the project directory");
+  expect(section).toContain("Agents may share a directory");
   expect(section).toContain("Set interrupt to stop that turn");
-  expect(section).toContain("Removing its worktree and branch afterward is your job.");
+  expect(section).toContain("make sure no agent is using it.");
   expect(section).toContain("comments notify nobody");
   expect(section).toContain("Use `mcp__circus__issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).");
   expect(section).toContain("start its body with `## 总结` or `## Summary`");
@@ -60,11 +60,11 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   expect(section).toContain("yourself, any agent of the project, or another main session whose CLI is not alive.");
 });
 
-test("the agent prompt names its parent, its user and its Git worktree and branch", () => {
+test("the agent prompt names its parent, its user and its working directory", () => {
   expect(prompt({ ...child, agent: worktree })).toBe([
     "# Circus agent",
     'You are "swift-fox". The user\'s name is "Alex". Your main session is "brave-otter".',
-    'Your working directory is "/project/.circus/worktrees/swift-fox" on branch "agent/swift-fox".',
+    'Your working directory is "/project/.circus/worktrees/swift-fox".',
     "Every message comes from your main session. You cannot ask the user questions or talk to them directly.",
     "Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.",
     "Use `mcp__circus__issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
@@ -74,19 +74,19 @@ test("the agent prompt names its parent, its user and its Git worktree and branc
 
 test("the agent prompt identifies a shared directory without a branch", () => {
   const section = prompt({ ...child, agent: shared });
-  expect(section).toContain('Your working directory is "/project", shared with your main session and other agents.');
+  expect(section).toContain('Your working directory is "/project".');
   expect(section).not.toContain("branch");
 });
 
 test("the identity prompt keeps quoted lease values on one line and omits an empty workspace", () => {
   const odd = 'quote"\\\r\n\u2028\u2029';
   const quoted = String.raw`"quote\"\\\r\n\u2028\u2029"`;
-  const section = prompt({ sessionName: odd, userName: odd, parentSessionName: odd, agent: { path: odd, branch: odd } });
+  const section = prompt({ sessionName: odd, userName: odd, parentSessionName: odd, agent: { path: odd } });
   expect(section.split("\n").slice(1, 3)).toEqual([
     `You are ${quoted}. The user's name is ${quoted}. Your main session is ${quoted}.`,
-    `Your working directory is ${quoted} on branch ${quoted}.`,
+    `Your working directory is ${quoted}.`,
   ]);
-  expect(prompt({ ...child, agent: { path: "", sharedDirectory: true } })).not.toContain("Your working directory");
+  expect(prompt({ ...child, agent: { path: "" } })).not.toContain("Your working directory");
 });
 
 const inputId = "00000000-0000-4000-8000-000000000001";

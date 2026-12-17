@@ -145,13 +145,12 @@ func (f *fixture) codexSession(id string) {
 func (f *fixture) codexSessionInMode(id string, local bool) {
 	f.t.Helper()
 	ctx := f.t.Context()
-	child, err := f.st.CreateSession(ctx, store.Session{
+	_, err := f.st.CreateSession(ctx, store.Session{
 		ID: id, Name: id, ParentSessionID: "parent", UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "unused-" + id,
 		DeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
-		Local: local, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true},
+		Local: local, CreatedAt: ms(f), StartDirectory: "/work/codex",
 	}, store.DefaultMaxSessionsPerUser)
 	must(f.t, err)
-	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, ms(f)))
 	f.input(id, "go", store.InputNormal)
 }
 

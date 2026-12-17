@@ -92,7 +92,7 @@ type Options struct {
 	// Git overrides the git executable: a path, or a name looked up on the
 	// environment's PATH.
 	Git string
-	// Clock times setup, the background lifetime and result retention.
+	// Clock times the background lifetime and result retention.
 	Clock clock.Clock
 	// Logger receives diagnostics; it never sees credentials.
 	Logger *slog.Logger
@@ -158,15 +158,12 @@ func (p *Prepare) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1
 	if result.Outcome == circusv1.PrepareWorkspaceResult_OUTCOME_FAILED {
 		p.opts.Logger.Info("workspace preparation failed", "session_id", call.SessionId, "call_id", call.CallId, "path", result.Path, "error", result.Error.String())
 	}
-	return deviceResult(result, req.Worktree != nil), nil
+	return deviceResult(result), nil
 }
 
 func (p *Prepare) run(ctx context.Context, call *circusv1.DeviceCall, req *circusv1.PrepareWorkspaceRequest) *prepareResult {
 	if runtime.GOOS == "windows" {
 		return failed("", errUnsupportedOS, "")
-	}
-	if req.Worktree != nil {
-		return p.runWorktree(ctx, call, req)
 	}
 	path, _, code := resolvePath(req.Path, p.opts.lookupHome)
 	if code != 0 {
@@ -176,7 +173,7 @@ func (p *Prepare) run(ctx context.Context, call *circusv1.DeviceCall, req *circu
 		return failed(path, errInvalidRequest, "")
 	}
 	if req.ResumeJobId != "" {
-		if result := p.resume(ctx, call, req.ResumeJobId, preparationKey{path: path}); result != nil {
+		if result := p.resume(ctx, call, req.ResumeJobId, path); result != nil {
 			return result
 		}
 	}
@@ -208,16 +205,13 @@ func (p *Prepare) run(ctx context.Context, call *circusv1.DeviceCall, req *circu
 
 // resume answers for a background job of an earlier attempt, or returns
 // nil when this daemon does not know it.
-func (p *Prepare) resume(ctx context.Context, call *circusv1.DeviceCall, id string, key preparationKey) *prepareResult {
+func (p *Prepare) resume(ctx context.Context, call *circusv1.DeviceCall, id, path string) *prepareResult {
 	p.mu.Lock()
 	p.expireLocked()
 	j := p.jobs[id]
 	p.mu.Unlock()
-	if j == nil || j.sessionID != call.SessionId || j.key != key {
+	if j == nil || j.sessionID != call.SessionId || j.path != path {
 		return nil
-	}
-	if key.agent != "" && !toolcontext.RequireCompletion(ctx) {
-		return failed(j.path(), errCancelled, "")
 	}
 	toolcontext.StartTimeout(ctx)
 	select {
@@ -231,7 +225,7 @@ func (p *Prepare) resume(ctx context.Context, call *circusv1.DeviceCall, id stri
 	default:
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return inBackground(j.path(), id)
+		return inBackground(j.path, id)
 	}
 	j.Stop()
 	<-j.done
@@ -545,10 +539,8 @@ func (a *attempt) clone(ctx context.Context, call *circusv1.DeviceCall) (*prepar
 		<-proc.done
 		return a.finishClone(errCancelled), false
 	}
-	path := a.path
-	key := preparationKey{path: path}
 	lifetime := a.p.opts.Clock.After(BackgroundLifetime)
-	j, err := a.p.background(call, key, func() string { return path }, "git clone "+displayURL(a.repoURL), func(stop <-chan struct{}) (*prepareResult, workspaceError) {
+	j, err := a.p.background(call, a.path, "git clone "+displayURL(a.repoURL), func(stop <-chan struct{}) (*prepareResult, workspaceError) {
 		defer a.release()
 		return a.waitForClone(stop, lifetime)
 	})
@@ -683,18 +675,11 @@ func fsErrorCode(err error) workspaceError {
 
 var errClosed = errors.New("workspace tool is shut down")
 
-// preparationKey identifies a workspace or an agent in a start directory.
-type preparationKey struct {
-	path  string
-	agent string
-}
-
 // backgroundJob is a preparation moved to the background, as a jobs.Job.
 type backgroundJob struct {
 	p             *Prepare
 	id, sessionID string
-	key           preparationKey
-	path          func() string
+	path          string
 	stop          chan struct{}
 	stopOnce      sync.Once
 	done          chan struct{}
@@ -705,7 +690,7 @@ type backgroundJob struct {
 	err    error
 }
 
-func (p *Prepare) background(call *circusv1.DeviceCall, key preparationKey, path func() string, command string, finish func(<-chan struct{}) (*prepareResult, workspaceError)) (*backgroundJob, error) {
+func (p *Prepare) background(call *circusv1.DeviceCall, path, command string, finish func(<-chan struct{}) (*prepareResult, workspaceError)) (*backgroundJob, error) {
 	var job *backgroundJob
 	_, err := p.opts.Jobs.Start(call.SessionId, call.CallId, command, func(id string) (jobs.Job, string, error) {
 		p.mu.Lock()
@@ -713,7 +698,7 @@ func (p *Prepare) background(call *circusv1.DeviceCall, key preparationKey, path
 			p.mu.Unlock()
 			return nil, "", errClosed
 		}
-		job = &backgroundJob{p: p, id: id, sessionID: call.SessionId, key: key, path: path, stop: make(chan struct{}), done: make(chan struct{})}
+		job = &backgroundJob{p: p, id: id, sessionID: call.SessionId, path: path, stop: make(chan struct{}), done: make(chan struct{})}
 		p.expireLocked()
 		p.jobs[id] = job
 		p.wg.Add(1)
@@ -872,12 +857,10 @@ func failed(path string, code workspaceError, detail string) *prepareResult {
 }
 
 var actionText = map[circusv1.PrepareWorkspaceResult_Action]string{
-	circusv1.PrepareWorkspaceResult_ACTION_CREATED:          "created an empty directory",
-	circusv1.PrepareWorkspaceResult_ACTION_USED_EMPTY:       "using the existing empty directory",
-	circusv1.PrepareWorkspaceResult_ACTION_CLONED:           "cloned the repository",
-	circusv1.PrepareWorkspaceResult_ACTION_USED_REPOSITORY:  "using the existing repository",
-	circusv1.PrepareWorkspaceResult_ACTION_WORKTREE_CREATED: "agent worktree ready",
-	circusv1.PrepareWorkspaceResult_ACTION_NOT_REPOSITORY:   "using the original directory",
+	circusv1.PrepareWorkspaceResult_ACTION_CREATED:         "created an empty directory",
+	circusv1.PrepareWorkspaceResult_ACTION_USED_EMPTY:      "using the existing empty directory",
+	circusv1.PrepareWorkspaceResult_ACTION_CLONED:          "cloned the repository",
+	circusv1.PrepareWorkspaceResult_ACTION_USED_REPOSITORY: "using the existing repository",
 }
 
 // errorText names a workspace error in output text, e.g. "not empty".
@@ -885,16 +868,13 @@ func errorText(code workspaceError) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(code.String(), "WORKSPACE_ERROR_"), "_", " "))
 }
 
-func deviceResult(r *prepareResult, worktree bool) *circusv1.DeviceResult {
+func deviceResult(r *prepareResult) *circusv1.DeviceResult {
 	var text string
 	switch r.Outcome {
 	case circusv1.PrepareWorkspaceResult_OUTCOME_READY:
 		text = fmt.Sprintf("Workspace ready at %s (%s)", r.Path, actionText[r.Action])
 	case circusv1.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND:
 		activity := "Cloning into"
-		if worktree {
-			activity = "Preparing"
-		}
 		text = fmt.Sprintf("%s %s continues in the background as job %s", activity, r.Path, r.JobId)
 	default:
 		where := r.Path

@@ -184,8 +184,8 @@ export class LibraryClient {
 
   // The control plane enforces the progress deadline for checks and transfers.
   // Both can run longer than a short reply timeout while the device makes progress.
-  prepareDevice({ retryOnLimit = true } = {}) {
-    const value = create(LibraryRequest_PrepareDeviceSchema);
+  prepareDevice({ retryOnLimit = true, setupScript }: { retryOnLimit?: boolean; setupScript?: string } = {}) {
+    const value = create(LibraryRequest_PrepareDeviceSchema, { setupScript });
     return this.#request({ case: "prepareDevice", value }, "ok", ".circus/", { onDevice: true, retryOnLimit });
   }
 

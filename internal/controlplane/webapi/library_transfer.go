@@ -42,7 +42,7 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 		return nil, err
 	}
 	// Copies land in, and relative upload paths start from, the session's
-	// start directory (an agent's worktree), whatever directory the main
+	// start directory, whatever directory the main
 	// thread has moved to: the one .circus the session prepared.
 	cwd, err := sessions.StartDirectory(ctx, l.cfg.Store, session)
 	if err != nil {
@@ -84,7 +84,11 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 		info := libraryProtoItem(item)
 		order.Op = &pb.LibraryTransfer_Download_{Download: &pb.LibraryTransfer_Download{ItemId: id, Kind: info.GetKind(), Name: info.GetName(), Path: path}}
 	case *pb.LibraryRequest_PrepareDevice_:
-		order.Op = &pb.LibraryTransfer_Prepare_{Prepare: &pb.LibraryTransfer_Prepare{}}
+		script := op.PrepareDevice.SetupScript
+		if script != nil && (session.ParentSessionID != "" || store.CheckSetupScript(*script) != nil) {
+			return nil, store.ErrInvalid
+		}
+		order.Op = &pb.LibraryTransfer_Prepare_{Prepare: &pb.LibraryTransfer_Prepare{SetupScript: script}}
 	case *pb.LibraryRequest_ScanDeviceUpload_:
 		if err := checkDevicePath(op.ScanDeviceUpload.GetPath()); err != nil {
 			return nil, err
@@ -129,7 +133,12 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 	case order.GetDownload() != nil && result.GetDownloaded() != nil:
 		return &pb.LibraryReply{Result: &pb.LibraryReply_Downloaded{Downloaded: result.GetDownloaded()}}, nil
 	case order.GetPrepare() != nil && result.GetPrepared() != nil:
-		return libraryLinkOK(), nil
+		reply := libraryLinkOK()
+		prepared := result.GetPrepared()
+		reply.GetOk().SetupPath = prepared.GetSetupPath()
+		reply.GetOk().WorkspaceError = libraryMessage(prepared.GetWorkspaceError())
+		reply.GetOk().SetupError = libraryMessage(prepared.GetSetupError())
+		return reply, nil
 	case order.GetScan() != nil && result.GetScanned() != nil:
 		return &pb.LibraryReply{Result: &pb.LibraryReply_Scanned{Scanned: result.GetScanned()}}, nil
 	default:

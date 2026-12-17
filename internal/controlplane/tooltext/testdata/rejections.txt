@@ -14,7 +14,7 @@ No connected worker offers model "example".
 Effort "high" is unavailable for model "example".
 Effort "ultra" is unavailable for model "claude-example".
 The device for main session otter is offline.
-Main session otter has no absolute start directory on its device.
+Cannot use working directory "/missing": no such file or directory.
 The caller entry for main exceeds the team reply limit of 524288 bytes.
 There is no other main session named otter in this project.
 Session otter is being deleted.
@@ -25,8 +25,6 @@ Session otter has a live CLI.
 Session otter has no matching turn (requested 12, total 12).
 The page token is invalid for session otter, turn 12.
 The page offset is invalid for session otter, turn 12.
-The device does not support workspace preparation.
-Workspace preparation failed for agent otter. The setup script failed.
 The issue store is temporarily unavailable.
 The project is being deleted.
 Only a main session can perform this issue operation.
@@ -44,7 +42,7 @@ Session otter is archived.
 The request can specify only one of owner, take_over=true or release=true.
 Issue file arguments are unavailable because the start directory "example" is not a clean absolute path.
 The file path must be a clean absolute UTF-8 device path of at most 4096 bytes without NUL.
-The file path must be strictly inside the session's start directory or worktree.
+The file path must be strictly inside the session's start directory.
 The file .circus/.gitignore is reserved and cannot be written.
 The device did not return file content.
 The rendered Markdown exceeds the 256 KiB output limit.
@@ -72,7 +70,7 @@ The device for session otter is unavailable.
 The device returned an unexpected Library transfer result.
 The session, lease or issue operation is invalid.
 The Library reply exceeds the link limit.
-The model "example", effort or base is invalid.
+The model "example" or effort is invalid.
 The agent operation is missing.
 The message must contain 1 byte to 256 KiB of UTF-8 text.
 The agent request is invalid.
@@ -80,11 +78,9 @@ Main session otter was not found.
 The Library has reached its limit of 10000 items.
 The file exceeds the Library limit of 2147483648 bytes.
 The upload is missing file "example".
-The setup output ended with “Build failed”.
 The requested agent or session was not found.
 The request for otter is invalid.
 The session name "bad name" is reserved or invalid. Names must be 1 to 48 bytes of lowercase letters and digits separated by single hyphens.
-A Git or file operation failed on the device. The device reported "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)".
 The Codex thread for session otter was lost.
 The Library page token is invalid.
 The main session has reached its limit of 8 busy agents.
@@ -127,28 +123,6 @@ The Library item ID is invalid.
 A Library name must contain 1 to 255 UTF-8 bytes without slashes or control characters.
 The Library path contains an invalid relative segment.
 The upload contains an undeclared path, an incorrect offset or an invalid chunk size.
-The device could not prepare the workspace.
-The workspace request is invalid.
-The device's home directory is unknown.
-The device's operating system is unsupported.
-Part of the workspace path is not a directory.
-The workspace directory is not empty and is not a usable repository.
-The repository has a different remote.
-Git is unavailable on the device.
-Git could not clone the repository.
-The device ran out of disk space or quota.
-The device denied access to the workspace.
-Workspace preparation timed out.
-The device is busy preparing another workspace.
-Workspace preparation was canceled.
-A Git or file operation failed on the device.
-The device refused the workspace request.
-The branch, worktree directory or Git worktree registration already exists.
-Git could not find the requested base revision.
-The setup script failed.
-The device's access was revoked.
-Workspace preparation was interrupted.
-The device could not prepare the workspace.
 The device could not complete the file operation for "report.md".
 The request for "report.md" is invalid or the path is not an allowed destination.
 The device could not find "report.md", its parent, the session root or a symlink target.

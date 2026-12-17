@@ -305,10 +305,33 @@ test.for(["read", "failed", "offline"] as const)("loads remote memory once at le
   expect(deviceCall).toHaveBeenCalledTimes(1);
 });
 
+test("remote Codex checks the start directory before loading the thread without memory", async (t) => {
+  const h = new Harness(t, undefined, "", {
+    codexTunnels: { hold: () => { throw new Error("unexpected tunnel"); } },
+    remote: { link: { deviceCall: async (submit) => create(CallUpdateSchema, {
+      callId: submit.call!.callId, update: { case: "result", value: { output: {
+        isError: true, content: [{ block: { case: "text", value: "not a directory" } }],
+      } } },
+    }) } },
+  });
+  h.link.lease.config!.local = false;
+  h.link.lease.deviceId = "device";
+  h.link.lease.config!.cwd = "/missing";
+  h.input("pending");
+  await h.start();
+  await h.done;
+  expect(h.link.released).toEqual([Release.ERROR]);
+  expect(h.link.events.some(({ kind, payload }) => kind === Kind.ERROR && String(payload.message).includes("/missing"))).toBe(true);
+  expect(h.acquire).not.toHaveBeenCalled();
+  expect(h.link.ops("takeInputs")).toEqual([]);
+});
+
+
 test("a native environment disconnect interrupts the current turn without closing its tunnel", async (t) => {
   const controller = new AbortController();
   const tunnel = { deviceId: "device", closed: controller.signal } as CodexTunnel;
   const h = new Harness(t, "stop-completed", "", {
+    remote: { link: { deviceCall: async (submit) => contextReply(submit, []) } },
     codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
   });
   h.link.lease.config!.local = false;
@@ -339,6 +362,7 @@ test.for(["suspended", "closed"] as const)("an initialization failure on a %s tu
   const rpc = Promise.withResolvers<never>();
   const h = new Harness(t, undefined, "", {
     codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
+    remote: { link: { deviceCall: async (submit) => contextReply(submit, []) } },
     codexProcesses: { acquire: async (...args) => {
       const app = await h.acquire(...args);
       const request = app.client.request.bind(app.client);
@@ -2045,4 +2069,36 @@ test("a refused Codex settings change preserves the thread, old settings and lat
   expect(h.link.ops("reportSettings").slice(4).map((r) => r.setting.value)).toMatchObject([
     { applied: "ask", effective: "ask" }, { applied: true, effective: true },
   ]);
+});
+
+test.for(["", "echo old"])("Codex waits for the launch script update and omits it on Library retries (%s)", async (script, t) => {
+  const scripts: Array<string | undefined> = [];
+  const prepared = Promise.withResolvers<void>();
+  t.onTestFinished(() => prepared.resolve());
+  const path = "/project/.circus/worktree-setup.sh";
+  const h = new Harness(t, undefined, "", {
+    libraryLink: { async libraryConnection() {
+      return { frameBytes: 1 << 20, async request(_session, _epoch, op) {
+        if (op.case !== "prepareDevice") return create(LibraryReplySchema, { result: { case: "rejected", value: { message: "missing item" } } });
+        scripts.push(op.value.setupScript);
+        await prepared.promise;
+        return create(LibraryReplySchema, { result: { case: "ok", value: scripts.length === 1
+          ? { setupPath: script ? path : "", workspaceError: "blocked directory" } : {} } });
+      } };
+    } },
+  });
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.lease.setupScript = script;
+  h.input("first");
+  await h.start();
+  await waitFor(() => scripts.length === 1, "launch preparation");
+  expect(h.link.ops("takeInputs")).toEqual([]);
+  expect(h.acquire).not.toHaveBeenCalled();
+  prepared.resolve();
+  const first = await h.waitForMethod("turn/start");
+  expect(JSON.stringify(first.additionalContext).includes(path)).toBe(Boolean(script));
+  const { url, http_headers: { Authorization } } = h.messages("thread/start")[0].params.config["mcp_servers.circus"];
+  const client = await mcpClient(t, url, Authorization);
+  await client.callTool({ name: "library_read", arguments: { item_id: "lib_missing" } });
+  expect(scripts).toEqual([script, undefined]);
 });

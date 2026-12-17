@@ -779,8 +779,7 @@ const (
 	// start one. It does not unarchive the session. Skip read-only or
 	// deleting sessions. See ReportTurn.codex_environment_disconnected.
 	//
-	// agent_stopped (D131): one of the session's agents ended a turn
-	// (or its creation failed after AgentRequest.Create had answered).
+	// agent_stopped: an agent ended a turn or failed to start one.
 	// It starts a turn when the main session is idle, and is taken like
 	// any NORMAL input while a turn runs; while the main session is
 	// archived it starts no turn and is held, like a merged ledger note,
@@ -794,16 +793,15 @@ const (
 	//
 	//	<agent-notification>
 	//	<name>NAME</name>
-	//	<status>completed|error|stopped|interrupted|setup_failed</status>
+	//	<status>completed|error|stopped|interrupted|start_failed</status>
 	//	<fast>FAST</fast>
 	//	<result>RESULT</result>
 	//	</agent-notification>
 	//
 	// status: the turn's TurnOutcome (stopped: interrupted by its main
 	// session or the user; interrupted: lost with its worker), or
-	// setup_failed. RESULT is the turn's final reply (KIND_RESULT's
-	// result; its errors for error; for setup_failed the error and the
-	// setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
+	// start_failed before a turn begins. RESULT is the final reply,
+	// the turn errors or the launch error, cut to 8 KiB at a UTF-8 boundary and
 	// then ending with "[truncated: N more bytes; session_read shows the
 	// whole turn]". Characters "<" and "&" in RESULT are kept as they
 	// are. The <fast> line is present only when the agent's
@@ -1005,7 +1003,7 @@ const (
 	// Create: no provider of the user offers the model on a live worker.
 	AgentReply_Rejected_CODE_MODEL_UNAVAILABLE  AgentReply_Rejected_Code = 7
 	AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE AgentReply_Rejected_Code = 8
-	AgentReply_Rejected_CODE_PREPARATION_FAILED AgentReply_Rejected_Code = 9
+	AgentReply_Rejected_CODE_CWD_INVALID        AgentReply_Rejected_Code = 14
 	// The target is READ_ONLY: shut down, or its transcript is full.
 	AgentReply_Rejected_CODE_SHUT_DOWN AgentReply_Rejected_Code = 10
 	// The caller is being deleted or is read-only, or the peer target is
@@ -1029,7 +1027,7 @@ var (
 		6:  "CODE_NAME_TAKEN",
 		7:  "CODE_MODEL_UNAVAILABLE",
 		8:  "CODE_DEVICE_UNAVAILABLE",
-		9:  "CODE_PREPARATION_FAILED",
+		14: "CODE_CWD_INVALID",
 		10: "CODE_SHUT_DOWN",
 		11: "CODE_DELETING",
 		12: "CODE_ARCHIVED",
@@ -1045,7 +1043,7 @@ var (
 		"CODE_NAME_TAKEN":         6,
 		"CODE_MODEL_UNAVAILABLE":  7,
 		"CODE_DEVICE_UNAVAILABLE": 8,
-		"CODE_PREPARATION_FAILED": 9,
+		"CODE_CWD_INVALID":        14,
 		"CODE_SHUT_DOWN":          10,
 		"CODE_DELETING":           11,
 		"CODE_ARCHIVED":           12,
@@ -6337,17 +6335,15 @@ func (*LibraryReply_Scanned) isLibraryReply_Result() {}
 // sessions' agents and unknown or out-of-scope names are Rejected NOT_FOUND.
 // Check the caller's fence in the same snapshot or transaction as the
 // operation's authorization checks and effects.
-// Every operation but Create is answered without waiting for a target turn.
+// Create waits for the device directory check, never for a target turn.
 // The worker keeps at most 4 operations in flight per connection within the
 // shared WorkerUplink cap (Rejected LIMIT past that).
 //
-// A user interrupt of the main session's turn Unwatches an open Create; it
-// never cancels the creation. Once Create can no longer answer (Unwatched,
-// or its connection closed), a later failure of the preparation reaches
-// the main session as an agent_stopped note (setup_failed) instead.
+// Unwatch stops waiting for a reply. Check List before retrying a Create
+// that may already have committed.
 //
-// At most 8 of a main session's agents may be busy at once: RUNNING,
-// QUEUED or preparing. Create, and a Send to an idle agent (which starts a
+// At most 8 of a main session's agents may be busy at once: RUNNING
+// or QUEUED. Create, and a Send to an idle agent (which starts a
 // turn), past that are Rejected LIMIT; a Send to a busy agent changes
 // nothing in the count and is never refused for it.
 type AgentRequest struct {
@@ -6797,8 +6793,7 @@ func (*AgentReply_Usage_) isAgentReply_Result() {}
 // present, must be nonempty. In both local and remote modes, the control plane
 // uses RawFileRequest on the session's device, with the root from
 // trusted session state: the main session's start directory or the agent's
-// AgentInfo.path (its worktree, or the shared start directory for a non-git
-// project). See RawFileRequest for confinement, UTF-8, the 256 KiB content
+// AgentInfo.path. See RawFileRequest for confinement, UTF-8, the 256 KiB content
 // limit and atomic output. Map RawFileResult.Failure to Rejected INVALID
 // and name the failed rule. Offline devices fail at once with Rejected
 // DEVICE_UNAVAILABLE and are never queued. Plain text operations need no device.
@@ -9546,7 +9541,9 @@ type SessionReply_Lease struct {
 	Orchestrator bool `protobuf:"varint,14,opt,name=orchestrator,proto3" json:"orchestrator,omitempty"`
 	// The project enabled Ledger and issues at main session creation.
 	// Agents inherit this flag. Mount issue tools and the issue prompt only then.
-	Issues        bool `protobuf:"varint,15,opt,name=issues,proto3" json:"issues,omitempty"`
+	Issues bool `protobuf:"varint,15,opt,name=issues,proto3" json:"issues,omitempty"`
+	// Main sessions pass this to PrepareDevice even when empty.
+	SetupScript   string `protobuf:"bytes,16,opt,name=setup_script,json=setupScript,proto3" json:"setup_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9686,17 +9683,21 @@ func (x *SessionReply_Lease) GetIssues() bool {
 	return false
 }
 
+func (x *SessionReply_Lease) GetSetupScript() string {
+	if x != nil {
+		return x.SetupScript
+	}
+	return ""
+}
+
 // The worker gives the model these identity instructions:
 //   - a main session (parent_session_name empty): its name and the
 //     user's, and how to run agents with the circus MCP tools
 //     (agent_create, agent_send, agent_stop, agent_shutdown, session_read,
 //     agent_list, usage): an agent is a background worker it names, that cannot talk
 //     to the user; each agent's turn ending comes back as an agent_stopped
-//     note; agents get their own git worktree under
-//     .circus/worktrees/<name> in a git repository and otherwise share the
-//     project directory, where agents can conflict, so it must keep their
-//     work apart (agent_create's result says which applies); removing a
-//     worktree is its own job, after agent_shutdown; agent_send reaches a
+//     note; choose an existing cwd, avoid conflicts when sharing it,
+//     and check agent_list before removing a worktree. agent_send reaches a
 //     running agent too: plainly for an adjustment the agent takes in its
 //     current turn, with interrupt to stop it and change direction (after
 //     learning from the user that the task was misunderstood, say).
@@ -9705,8 +9706,7 @@ func (x *SessionReply_Lease) GetIssues() bool {
 //     session_send to coordinate, ask your own user about their intent,
 //     and reply only when needed. Fetch team on demand;
 //   - an agent: its name, its main session's name and the user's; its
-//     working directory and branch (or that it shares the directory with
-//     its main session and other agents); that it cannot ask the user
+//     working directory; that it cannot ask the user
 //     anything, that every message comes from its main session, and that
 //     ending its turn hands its final reply to its main session, so it
 //     ends the turn to report, to ask, or when it is stuck.
@@ -11065,12 +11065,13 @@ func (x *LibraryRequest_UploadFromDevice) GetFingerprint() string {
 	return ""
 }
 
-// Makes the session's working directory on its device ready for the
-// model's output, as LibraryTransfer.Prepare. The worker sends it once
-// per lease, before the session's first turn, and ignores failures
-// (the model is told on its first Library call). Answered Ok.
+// PrepareDevice runs before the first turn of each lease. Main sessions
+// wait for the wrapper update, including removal. Library retries omit
+// setup_script so they cannot overwrite another launch's script.
 type LibraryRequest_PrepareDevice struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Omit for agents. An empty string removes the wrapper.
+	SetupScript   *string `protobuf:"bytes,1,opt,name=setup_script,json=setupScript,proto3,oneof" json:"setup_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11103,6 +11104,13 @@ func (x *LibraryRequest_PrepareDevice) ProtoReflect() protoreflect.Message {
 // Deprecated: Use LibraryRequest_PrepareDevice.ProtoReflect.Descriptor instead.
 func (*LibraryRequest_PrepareDevice) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 7}
+}
+
+func (x *LibraryRequest_PrepareDevice) GetSetupScript() string {
+	if x != nil && x.SetupScript != nil {
+		return *x.SetupScript
+	}
+	return ""
 }
 
 // Cancels this connection's transfer opened by request_id (the envelope
@@ -11154,9 +11162,13 @@ func (x *LibraryRequest_CancelTransfer) GetRequestId() uint64 {
 }
 
 type LibraryReply_Ok struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// PrepareDevice reports the workspace and script independently.
+	SetupPath      string `protobuf:"bytes,1,opt,name=setup_path,json=setupPath,proto3" json:"setup_path,omitempty"`
+	WorkspaceError string `protobuf:"bytes,2,opt,name=workspace_error,json=workspaceError,proto3" json:"workspace_error,omitempty"`
+	SetupError     string `protobuf:"bytes,3,opt,name=setup_error,json=setupError,proto3" json:"setup_error,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *LibraryReply_Ok) Reset() {
@@ -11187,6 +11199,27 @@ func (x *LibraryReply_Ok) ProtoReflect() protoreflect.Message {
 // Deprecated: Use LibraryReply_Ok.ProtoReflect.Descriptor instead.
 func (*LibraryReply_Ok) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 0}
+}
+
+func (x *LibraryReply_Ok) GetSetupPath() string {
+	if x != nil {
+		return x.SetupPath
+	}
+	return ""
+}
+
+func (x *LibraryReply_Ok) GetWorkspaceError() string {
+	if x != nil {
+		return x.WorkspaceError
+	}
+	return ""
+}
+
+func (x *LibraryReply_Ok) GetSetupError() string {
+	if x != nil {
+		return x.SetupError
+	}
+	return ""
 }
 
 type LibraryReply_Rejected struct {
@@ -11420,23 +11453,10 @@ func (x *LibraryReply_Chunk) GetSha256() string {
 // provider: it is scheduled exactly as a main session is, so the
 // scheduler picks the provider for each lease (usage windows, cache
 // affinity, load). It shares the main session's
-// project, user and device. Keepalive is off, preparing is set,
-// and the prompt is held as its first input (shown as from the main
-// session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
-// dangerFullAccess with automatic approval. The control plane then
-// prepares the agent's directory on the main session's device
-// (PrepareWorkspaceRequest.Worktree, dir = the main session's start
-// directory, the project's setup_script), only while that device is
-// connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-// is removed). Placement follows SessionConfig.local. A prepared
-// remote agent queues with QUEUE_REASON_DEVICE_OFFLINE if the device
-// disconnects; otherwise it queues with a main session's reasons.
-//
-// Create answers when the preparation ends, or 10 minutes after it
-// began with Created.preparing set (it continues; see AgentInfo).
-// A failed preparation removes the agent session and frees its name, and
-// answers Rejected PREPARATION_FAILED with the WorkspaceError's name,
-// its detail and the setup output tail in message (up to 12 KiB).
+// project, user and device. Keepalive is off. Before creating the
+// session and delivering the prompt, check cwd on the device.
+// Reject offline devices with DEVICE_UNAVAILABLE and invalid paths
+// with CWD_INVALID.
 type AgentRequest_Create struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Session.name rules.
@@ -11448,8 +11468,8 @@ type AgentRequest_Create struct {
 	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	// SessionConfig.effort; "" for the CLI's default.
 	Effort string `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
-	// PrepareWorkspaceRequest.Worktree.base; "" for HEAD.
-	Base string `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
+	// Required existing directory, absolute or relative to the main session's start.
+	Cwd string `protobuf:"bytes,9,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// Stored as the agent's immutable SessionConfig.fast. Fast support
 	// does not gate creation; see AgentInfo.fast and agent_stopped notes.
 	Fast bool `protobuf:"varint,7,opt,name=fast,proto3" json:"fast,omitempty"`
@@ -11457,8 +11477,7 @@ type AgentRequest_Create struct {
 	// on, else Rejected NOT_ALLOWED ("Issues are off for this project.").
 	// The issue must exist in the project (open or closed), else Rejected
 	// NOT_FOUND. Register the agent as a participant
-	// in the transaction that creates its session. Failed preparation removes
-	// the registration along with the session.
+	// in the transaction that creates its session.
 	IssueNumber   uint64 `protobuf:"varint,8,opt,name=issue_number,json=issueNumber,proto3" json:"issue_number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -11522,9 +11541,9 @@ func (x *AgentRequest_Create) GetEffort() string {
 	return ""
 }
 
-func (x *AgentRequest_Create) GetBase() string {
+func (x *AgentRequest_Create) GetCwd() string {
 	if x != nil {
-		return x.Base
+		return x.Cwd
 	}
 	return ""
 }
@@ -11548,7 +11567,7 @@ func (x *AgentRequest_Create) GetIssueNumber() uint64 {
 // interrupt it is INPUT_PRIORITY_NORMAL: it starts a turn when the agent is idle,
 // is taken into the running turn otherwise (the CLI hands it to the model
 // between tool calls, or the Codex worker uses turn/steer), and
-// waits behind earlier inputs while the agent is queued or preparing. With
+// waits behind earlier inputs while the agent is queued. With
 // interrupt it is INPUT_PRIORITY_NOW: the running turn is interrupted
 // (turn/interrupt for Codex) and the message starts the next one. Only the
 // new turn sends an agent_stopped note (the main session asked to interrupt).
@@ -11663,8 +11682,7 @@ func (x *AgentRequest_Stop) GetName() string {
 // Ends the agent for good: interrupts its running turn (no agent_stopped
 // note for it), drops its pending inputs, has its lease released, and
 // makes it READ_ONLY (KIND_SESSION_STATE reason "shutdown",
-// AgentInfo.shutdown_at_unix_ms). Its worktree and branch stay; removing
-// them is the main session's job. Idempotent: Ok when already shut down.
+// AgentInfo.shutdown_at_unix_ms). Idempotent when already shut down.
 type AgentRequest_Shutdown struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -12080,9 +12098,7 @@ type AgentReply_Created struct {
 	// The agent session's id (its Web page).
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// AgentInfo at the time of the answer.
-	Agent *AgentInfo `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
-	// PrepareWorkspaceResult.setup_output, when the script ran.
-	SetupOutput   string `protobuf:"bytes,3,opt,name=setup_output,json=setupOutput,proto3" json:"setup_output,omitempty"`
+	Agent         *AgentInfo `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12129,13 +12145,6 @@ func (x *AgentReply_Created) GetAgent() *AgentInfo {
 		return x.Agent
 	}
 	return nil
-}
-
-func (x *AgentReply_Created) GetSetupOutput() string {
-	if x != nil {
-		return x.SetupOutput
-	}
-	return ""
 }
 
 type AgentReply_Transcript struct {
@@ -12608,7 +12617,7 @@ type AgentReply_Team_Entry struct {
 	LastActivityAtUnixMs int64  `protobuf:"varint,9,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
 	// True for the first entry. Identify it as the caller in tool output.
 	IsCaller bool `protobuf:"varint,10,opt,name=is_caller,json=isCaller,proto3" json:"is_caller,omitempty"`
-	// RUNNING, QUEUED or preparing agents, up to 8, by name ascending.
+	// RUNNING or QUEUED agents, up to 8, by name ascending.
 	BusyAgents    []*AgentReply_Team_BusyAgent `protobuf:"bytes,11,rep,name=busy_agents,json=busyAgents,proto3" json:"busy_agents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -12727,7 +12736,6 @@ type AgentReply_Team_BusyAgent struct {
 	State Session_State          `protobuf:"varint,2,opt,name=state,proto3,enum=circus.v1.Session_State" json:"state,omitempty"`
 	// With QUEUED.
 	QueueReason QueueReason `protobuf:"varint,3,opt,name=queue_reason,json=queueReason,proto3,enum=circus.v1.QueueReason" json:"queue_reason,omitempty"`
-	Preparing   bool        `protobuf:"varint,4,opt,name=preparing,proto3" json:"preparing,omitempty"`
 	// The first 16 open issue numbers in ascending order for which this
 	// agent is a participant.
 	IssueNumbers []uint64 `protobuf:"varint,5,rep,packed,name=issue_numbers,json=issueNumbers,proto3" json:"issue_numbers,omitempty"`
@@ -12786,13 +12794,6 @@ func (x *AgentReply_Team_BusyAgent) GetQueueReason() QueueReason {
 		return x.QueueReason
 	}
 	return QueueReason_QUEUE_REASON_UNSPECIFIED
-}
-
-func (x *AgentReply_Team_BusyAgent) GetPreparing() bool {
-	if x != nil {
-		return x.Preparing
-	}
-	return false
 }
 
 func (x *AgentReply_Team_BusyAgent) GetIssueNumbers() []uint64 {
@@ -13833,7 +13834,6 @@ type IssueReply_Participant struct {
 	State       Session_State          `protobuf:"varint,2,opt,name=state,proto3,enum=circus.v1.Session_State" json:"state,omitempty"`
 	// Set with QUEUED.
 	QueueReason   QueueReason `protobuf:"varint,3,opt,name=queue_reason,json=queueReason,proto3,enum=circus.v1.QueueReason" json:"queue_reason,omitempty"`
-	Preparing     bool        `protobuf:"varint,4,opt,name=preparing,proto3" json:"preparing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13887,13 +13887,6 @@ func (x *IssueReply_Participant) GetQueueReason() QueueReason {
 		return x.QueueReason
 	}
 	return QueueReason_QUEUE_REASON_UNSPECIFIED
-}
-
-func (x *IssueReply_Participant) GetPreparing() bool {
-	if x != nil {
-		return x.Preparing
-	}
-	return false
 }
 
 type IssueReply_CommentPreview struct {
@@ -15195,7 +15188,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x8a\x1e\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xad\x1e\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -15236,7 +15229,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x15\n" +
 	"\x11CODE_STORAGE_FULL\x10\f\x12\x1b\n" +
-	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\xe9\x04\n" +
+	"\x17CODE_PROVIDER_EXHAUSTED\x10\r\x1a\x8c\x05\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -15257,7 +15250,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x12\x1b\n" +
 	"\tdevice_id\x18\r \x01(\tR\bdeviceId\x12\"\n" +
 	"\forchestrator\x18\x0e \x01(\bR\forchestrator\x12\x16\n" +
-	"\x06issues\x18\x0f \x01(\bR\x06issues\x1a\xa6\x01\n" +
+	"\x06issues\x18\x0f \x01(\bR\x06issues\x12!\n" +
+	"\fsetup_script\x18\x10 \x01(\tR\vsetupScript\x1a\xa6\x01\n" +
 	"\bIdentity\x12!\n" +
 	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12.\n" +
@@ -15330,7 +15324,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x03 \x01(\x04R\x05epoch\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
 	"\bdeleting\x18\x05 \x01(\bR\bdeletingB\b\n" +
-	"\x06result\"\xb8\n" +
+	"\x06result\"\xf1\n" +
 	"\n" +
 	"\x0eLibraryRequest\x12\x1d\n" +
 	"\n" +
@@ -15373,12 +15367,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x10UploadFromDevice\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
-	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\x1a\x0f\n" +
-	"\rPrepareDevice\x1a/\n" +
+	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\x1aH\n" +
+	"\rPrepareDevice\x12&\n" +
+	"\fsetup_script\x18\x01 \x01(\tH\x00R\vsetupScript\x88\x01\x01B\x0f\n" +
+	"\r_setup_script\x1a/\n" +
 	"\x0eCancelTransfer\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\x04R\trequestIdB\x04\n" +
-	"\x02op\"\xdb\t\n" +
+	"\x02op\"\xc4\n" +
+	"\n" +
 	"\fLibraryReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.LibraryReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -15392,8 +15389,13 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"downloaded\x18\x0f \x01(\v2+.circus.v1.LibraryTransferResult.DownloadedH\x00R\n" +
 	"downloaded\x12D\n" +
-	"\ascanned\x18\x10 \x01(\v2(.circus.v1.LibraryTransferResult.ScannedH\x00R\ascanned\x1a\x04\n" +
-	"\x02Ok\x1a\xc6\x02\n" +
+	"\ascanned\x18\x10 \x01(\v2(.circus.v1.LibraryTransferResult.ScannedH\x00R\ascanned\x1am\n" +
+	"\x02Ok\x12\x1d\n" +
+	"\n" +
+	"setup_path\x18\x01 \x01(\tR\tsetupPath\x12'\n" +
+	"\x0fworkspace_error\x18\x02 \x01(\tR\x0eworkspaceError\x12\x1f\n" +
+	"\vsetup_error\x18\x03 \x01(\tR\n" +
+	"setupError\x1a\xc6\x02\n" +
 	"\bRejected\x129\n" +
 	"\x04code\x18\x01 \x01(\x0e2%.circus.v1.LibraryReply.Rejected.CodeR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\xe4\x01\n" +
@@ -15423,7 +15425,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
-	"\x06result\"\x81\t\n" +
+	"\x06result\"\x8b\t\n" +
 	"\fAgentRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -15437,15 +15439,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05usage\x18\x0f \x01(\v2\x1d.circus.v1.AgentRequest.UsageH\x00R\x05usage\x122\n" +
 	"\x04list\x18\x10 \x01(\v2\x1c.circus.v1.AgentRequest.ListH\x00R\x04list\x122\n" +
 	"\x04team\x18\x11 \x01(\v2\x1c.circus.v1.AgentRequest.TeamH\x00R\x04team\x12?\n" +
-	"\tsend_peer\x18\x12 \x01(\v2 .circus.v1.AgentRequest.SendPeerH\x00R\bsendPeer\x1a\xc0\x01\n" +
+	"\tsend_peer\x18\x12 \x01(\v2 .circus.v1.AgentRequest.SendPeerH\x00R\bsendPeer\x1a\xca\x01\n" +
 	"\x06Create\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
-	"\x06effort\x18\x05 \x01(\tR\x06effort\x12\x12\n" +
-	"\x04base\x18\x06 \x01(\tR\x04base\x12\x12\n" +
+	"\x06effort\x18\x05 \x01(\tR\x06effort\x12\x10\n" +
+	"\x03cwd\x18\t \x01(\tR\x03cwd\x12\x12\n" +
 	"\x04fast\x18\a \x01(\bR\x04fast\x12!\n" +
-	"\fissue_number\x18\b \x01(\x04R\vissueNumberJ\x04\b\x03\x10\x04R\vprovider_id\x1aL\n" +
+	"\fissue_number\x18\b \x01(\x04R\vissueNumberJ\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\vprovider_idR\x04base\x1aL\n" +
 	"\x04Send\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
@@ -15467,7 +15469,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bSendPeer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04textB\x04\n" +
-	"\x02op\"\xe0\x1b\n" +
+	"\x02op\"\xc3\x1b\n" +
 	"\n" +
 	"AgentReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.AgentReply.OkH\x00R\x02ok\x128\n" +
@@ -15482,10 +15484,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04team\x18\x0e \x01(\v2\x1a.circus.v1.AgentReply.TeamH\x00R\x04team\x12=\n" +
 	"\tpeer_sent\x18\x0f \x01(\v2\x1e.circus.v1.AgentReply.PeerSentH\x00R\bpeerSent\x123\n" +
 	"\x05usage\x18\x10 \x01(\v2\x1b.circus.v1.AgentReply.UsageH\x00R\x05usage\x1a\x04\n" +
-	"\x02Ok\x1a\x9b\x03\n" +
+	"\x02Ok\x1a\x9a\x03\n" +
 	"\bRejected\x127\n" +
 	"\x04code\x18\x01 \x01(\x0e2#.circus.v1.AgentReply.Rejected.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xbb\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xba\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x12\n" +
@@ -15496,18 +15498,17 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x10CODE_NOT_ALLOWED\x10\x05\x12\x13\n" +
 	"\x0fCODE_NAME_TAKEN\x10\x06\x12\x1a\n" +
 	"\x16CODE_MODEL_UNAVAILABLE\x10\a\x12\x1b\n" +
-	"\x17CODE_DEVICE_UNAVAILABLE\x10\b\x12\x1b\n" +
-	"\x17CODE_PREPARATION_FAILED\x10\t\x12\x12\n" +
+	"\x17CODE_DEVICE_UNAVAILABLE\x10\b\x12\x14\n" +
+	"\x10CODE_CWD_INVALID\x10\x0e\x12\x12\n" +
 	"\x0eCODE_SHUT_DOWN\x10\n" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x11\n" +
 	"\rCODE_ARCHIVED\x10\f\x12\x16\n" +
-	"\x12CODE_SESSION_ALIVE\x10\r\x1aw\n" +
+	"\x12CODE_SESSION_ALIVE\x10\r\"\x04\b\t\x10\t\x1ah\n" +
 	"\aCreated\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12*\n" +
-	"\x05agent\x18\x02 \x01(\v2\x14.circus.v1.AgentInfoR\x05agent\x12!\n" +
-	"\fsetup_output\x18\x03 \x01(\tR\vsetupOutput\x1ar\n" +
+	"\x05agent\x18\x02 \x01(\v2\x14.circus.v1.AgentInfoR\x05agentJ\x04\b\x03\x10\x04R\fsetup_output\x1ar\n" +
 	"\n" +
 	"Transcript\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\x04R\x04turn\x12\x14\n" +
@@ -15534,7 +15535,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x12\x12\n" +
 	"\x04fast\x18\r \x01(\bR\x04fast\x123\n" +
 	"\n" +
-	"agent_kind\x18\x0e \x01(\x0e2\x14.circus.v1.AgentKindR\tagentKind\x1a\xb2\x06\n" +
+	"agent_kind\x18\x0e \x01(\x0e2\x14.circus.v1.AgentKindR\tagentKind\x1a\xa5\x06\n" +
 	"\x04Team\x12<\n" +
 	"\bsessions\x18\x01 \x03(\v2 .circus.v1.AgentReply.Team.EntryR\bsessions\x12)\n" +
 	"\x10omitted_sessions\x18\x02 \x01(\rR\x0fomittedSessions\x1a\xcf\x03\n" +
@@ -15552,15 +15553,14 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\tis_caller\x18\n" +
 	" \x01(\bR\bisCaller\x12E\n" +
 	"\vbusy_agents\x18\v \x03(\v2$.circus.v1.AgentReply.Team.BusyAgentR\n" +
-	"busyAgents\x1a\xee\x01\n" +
+	"busyAgents\x1a\xe1\x01\n" +
 	"\tBusyAgent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.circus.v1.Session.StateR\x05state\x129\n" +
-	"\fqueue_reason\x18\x03 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12\x1c\n" +
-	"\tpreparing\x18\x04 \x01(\bR\tpreparing\x12#\n" +
+	"\fqueue_reason\x18\x03 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12#\n" +
 	"\rissue_numbers\x18\x05 \x03(\x04R\fissueNumbers\x12\x1f\n" +
 	"\vmore_issues\x18\x06 \x01(\rR\n" +
-	"moreIssues\x1a\x97\x04\n" +
+	"moreIssuesJ\x04\b\x04\x10\x05R\tpreparing\x1a\x97\x04\n" +
 	"\bPeerSent\x12L\n" +
 	"\vdisposition\x18\x01 \x01(\x0e2*.circus.v1.AgentReply.PeerSent.DispositionR\vdisposition\x12J\n" +
 	"\vhold_reason\x18\x02 \x01(\x0e2).circus.v1.AgentReply.PeerSent.HoldReasonR\n" +
@@ -15670,7 +15670,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x06Search\x12%\n" +
 	"\x0einclude_closed\x18\x02 \x01(\bR\rincludeClosed\x12\x18\n" +
 	"\aqueries\x18\x03 \x03(\tR\aqueriesJ\x04\b\x01\x10\x02R\x05queryB\x04\n" +
-	"\x02op\"\xcd\x1c\n" +
+	"\x02op\"\xc0\x1c\n" +
 	"\n" +
 	"IssueReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.IssueReply.OkH\x00R\x02ok\x128\n" +
@@ -15712,12 +15712,11 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12\x14\n" +
 	"\x10CODE_OWNER_ALIVE\x10\v\x12\x18\n" +
 	"\x14CODE_TARGET_ARCHIVED\x10\f\x12\x13\n" +
-	"\x0fCODE_ISSUES_OFF\x10\r\x1a\xd5\x01\n" +
+	"\x0fCODE_ISSUES_OFF\x10\r\x1a\xc8\x01\n" +
 	"\vParticipant\x12=\n" +
 	"\vparticipant\x18\x01 \x01(\v2\x1b.circus.v1.IssueParticipantR\vparticipant\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.circus.v1.Session.StateR\x05state\x129\n" +
-	"\fqueue_reason\x18\x03 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12\x1c\n" +
-	"\tpreparing\x18\x04 \x01(\bR\tpreparing\x1a\x99\x02\n" +
+	"\fqueue_reason\x18\x03 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReasonJ\x04\b\x04\x10\x05R\tpreparing\x1a\x99\x02\n" +
 	"\x0eCommentPreview\x12\x1d\n" +
 	"\n" +
 	"comment_id\x18\x01 \x01(\tR\tcommentId\x12.\n" +
@@ -16509,6 +16508,7 @@ func file_circus_v1_worker_link_proto_init() {
 	file_circus_v1_worker_link_proto_msgTypes[70].OneofWrappers = []any{}
 	file_circus_v1_worker_link_proto_msgTypes[89].OneofWrappers = []any{}
 	file_circus_v1_worker_link_proto_msgTypes[91].OneofWrappers = []any{}
+	file_circus_v1_worker_link_proto_msgTypes[102].OneofWrappers = []any{}
 	file_circus_v1_worker_link_proto_msgTypes[130].OneofWrappers = []any{}
 	file_circus_v1_worker_link_proto_msgTypes[131].OneofWrappers = []any{}
 	file_circus_v1_worker_link_proto_msgTypes[132].OneofWrappers = []any{}

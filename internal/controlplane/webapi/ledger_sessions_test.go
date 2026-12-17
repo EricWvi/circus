@@ -325,7 +325,7 @@ func TestSessionLedgerRPCsDoNotExposeAgentSnapshots(t *testing.T) {
 	}
 	agent := store.Session{ID: "child", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID,
 		UserID: main.UserID, DeviceID: main.DeviceID, ClaudeSessionID: "claude-child",
-		Model: main.Model, CreatedAt: h.clock.Load(), AgentInfo: store.AgentInfo{Preparing: true}}
+		Model: main.Model, CreatedAt: h.clock.Load(), StartDirectory: "/work"}
 	if _, err := h.st.CreateSession(ctx, agent, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestCreateSessionCapturesOrchestratorAndIssues(t *testing.T) {
 		ID: "child", Name: "child", ClaudeSessionID: "cli-child", Agent: parent.Agent,
 		UserID: parent.UserID, ProjectID: parent.ProjectID, ParentSessionID: parent.ID,
 		DeviceID: parent.DeviceID, CreatedAt: h.clock.Load(), Model: parent.Model,
-		AgentInfo: store.AgentInfo{Preparing: true}, Orchestrator: true,
+		StartDirectory: "/work", Orchestrator: true,
 	}
 	if _, err := h.st.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("create orchestrator agent: %v, want invalid", err)

@@ -81,12 +81,6 @@ func privateDirectory(root *os.Root, path string) error {
 
 func owns(info os.FileInfo) bool { return info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) }
 
-// PrepareWorkspace makes .circus ready for worktree creation. The ignore
-// file is required because the new worktree lives inside the source tree.
-func PrepareWorkspace(cwd string) (*os.Root, error) {
-	return prepareWorkspaceRoot(cwd, true)
-}
-
 func prepareWorkspace(cwd string) (*os.Root, error) {
 	return prepareWorkspaceRoot(cwd, false)
 }

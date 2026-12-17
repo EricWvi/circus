@@ -162,11 +162,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		s.snapshots = snapshots
 	}
 
-	agentClock := c.agentClock
-	if agentClock == nil {
-		agentClock = clk
-	}
-	s.agentLinks = webapi.NewAgentService(webapi.AgentConfig{Store: s.st, Clock: agentClock, Submit: workspaces.SubmitThrough(r),
+	s.agentLinks = webapi.NewAgentService(webapi.AgentConfig{Store: s.st, Clock: clk, Submit: workspaces.SubmitThrough(r),
 		Supports: g.Supports, Sessions: svc, Bus: bus, Logger: s.logger})
 	issues := webapi.IssueLink{Store: s.st, Clock: clk, Files: g, QueueReason: svc.QueueReason, Logger: s.logger}
 	w, err := workerlink.New(workerlink.Config{CodexTunnels: tunnels, Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent, Issue: issues.LinkIssue,

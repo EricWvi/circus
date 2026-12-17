@@ -168,7 +168,7 @@ export function codexTurn(r: Recorder): string {
   item(r, {
     type: "commandExecution",
     command: "rg -n 'thumbs\\.(New|Cache)' --type go",
-    cwd: "/home/eric/projects/circus/.circus/worktrees/thumb-cache",
+    cwd: "/home/eric/projects/circus/thumb-cache",
     status: "completed",
     aggregatedOutput:
       "internal/thumbs/cache.go:9:func New() *Cache {\ninternal/web/thumbnail.go:31:\tcache: thumbs.New(),\ncmd/worker/main.go:88:\tthumbCache := thumbs.New()\n",
@@ -218,7 +218,7 @@ export function codexTurn(r: Recorder): string {
   item(r, {
     type: "commandExecution",
     command: "go test ./internal/thumbs/...",
-    cwd: "/home/eric/projects/circus/.circus/worktrees/thumb-cache",
+    cwd: "/home/eric/projects/circus/thumb-cache",
     status: "failed",
     aggregatedOutput: TEST_FAIL_OUTPUT,
     exitCode: 1,
@@ -244,7 +244,7 @@ export function codexTurn(r: Recorder): string {
   item(r, {
     type: "commandExecution",
     command: "go test ./internal/thumbs/...",
-    cwd: "/home/eric/projects/circus/.circus/worktrees/thumb-cache",
+    cwd: "/home/eric/projects/circus/thumb-cache",
     status: "completed",
     aggregatedOutput: TEST_PASS_OUTPUT,
     exitCode: 0,
@@ -264,7 +264,7 @@ export function codexThreadLostTurn(r: Recorder): string {
   item(r, {
     type: "commandExecution",
     command: "rg -l 'legacyconfig' --type go",
-    cwd: "/home/eric/projects/circus/.circus/worktrees/codex-migrate",
+    cwd: "/home/eric/projects/circus/codex-migrate",
     status: "completed",
     aggregatedOutput: "cmd/importer/main.go\ncmd/worker/main.go\ninternal/web/server.go\n",
     exitCode: 0,
@@ -290,7 +290,7 @@ export function codexThreadLostTurn(r: Recorder): string {
 /** thumb-resize's failed turn: the error its RESULT names. */
 export const CODEX_TURN_ERROR = "unexpected status 401 Unauthorized: Your ChatGPT session expired. Sign in again to continue."
 
-const RESIZE_CWD = "/home/eric/projects/circus/.circus/worktrees/thumb-resize"
+const RESIZE_CWD = "/home/eric/projects/circus/thumb-resize"
 
 /**
  * thumb-resize's turn, which shows the items the first Codex turn doesn't:

@@ -76,7 +76,6 @@ type IssueParticipant struct {
 	SessionID, Name string
 	JoinedAt        int64
 	State           SessionState
-	Preparing       bool
 }
 
 type IssueCommentKind int32

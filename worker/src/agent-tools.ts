@@ -21,13 +21,13 @@ import { rejectionText, toolErrors } from "./prompts/tool-errors.js";
 
 const descriptions = {
   agent_create: "Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. " +
-    "The agent can only talk to you, and its turn ends with an <agent-notification>. In a Git repository it gets its own worktree. " +
-    "Otherwise it shares your directory, so keep agents' work apart. At most eight of your agents can be busy at once.",
+    "The agent can only talk to you. It works in cwd, which can be a worktree you created, an existing worktree or your own directory. " +
+    "Several agents can share a directory. Coordinate edits to avoid conflicts. At most eight of your agents can be busy at once. " +
+    "You receive an <agent-notification> when its turn ends or it fails to start.",
   agent_send: "Send a message to one of your agents. An idle agent starts a turn. A running agent gets the message during its current turn. " +
     "Use interrupt to stop that turn and start a new one when you need to change direction. Only the new turn sends an <agent-notification> in that case.",
   agent_stop: "Interrupt an agent's running turn without sending a new instruction. The stopped turn sends an <agent-notification>, and you can send to the agent again.",
-  agent_shutdown: "Permanently shut down an agent and drop its pending messages. A running turn ends without an <agent-notification>. Its history remains readable. " +
-    "Its worktree and branch stay on disk. Remove them yourself after shutdown, once you have saved the work you need.",
+  agent_shutdown: "Permanently shut down an agent and drop its pending messages. A running turn ends without an <agent-notification>. Its history remains readable.",
   session_read: "Read one turn of any agent in this project, yourself, or another main session without a live CLI. " +
     "For a live main session, use session_send. Returns messages, tool calls and results in pages.",
   session_send: "Send a message to another main session in this project. The result reports its disposition at acceptance.",
@@ -64,7 +64,6 @@ const failed = (message: string): CallToolResult => ({ ...text(message), isError
 const checkAgentList = " Check agent_list before retrying.";
 const peerDeliveryUnknown = " The message may already have been delivered. Resend only if needed.";
 
-const setupFailure = "If preparation fails, you get an <agent-notification> with status setup_failed.";
 
 function agentNextStep(op: AgentOp, code: Code): string | undefined {
   switch (code) {
@@ -111,7 +110,7 @@ function agentErrorText(op: AgentOp, signal: AbortSignal, error: unknown): strin
   const deliveryHint = op.case === "sendPeer" ? peerDeliveryUnknown : "";
   if (signal.aborted) {
     return creating
-      ? `${toolErrors.stopped} The agent may still be created.${checkAgentList} ${setupFailure}`
+      ? `${toolErrors.stopped} The agent may still be created.${checkAgentList}`
       : toolErrors.stopped + deliveryHint;
   }
   if (error instanceof AgentOperationsBusyError) return error.message + retryHint;
@@ -162,12 +161,11 @@ export function agentTools(call: AgentCaller, issues: boolean) {
       effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional()
         .describe("Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. " +
           "Omit for the CLI default."),
-      base: z.string().refine((value) => Buffer.byteLength(value) <= 256 && !value.startsWith("-") && !value.includes("\0"),
-        "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
-        .describe("Git commit-ish to start the agent's worktree from. Omit to start at HEAD of your worktree. " +
-          "Ignored outside a Git repository, where the agent shares your directory."),
+      cwd: z.string().min(1).refine((value) => Buffer.byteLength(value) <= 4096 && !value.includes("\0"),
+        "Use a path of up to 4096 UTF-8 bytes without NUL.")
+        .describe("An existing directory, absolute or relative to your start directory."),
       ...(issues ? { issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it.") } : {}),
-    }, async ({ name, prompt, model, fast, effort, base, issue }, signal) => {
+    }, async ({ name, prompt, model, fast, effort, cwd, issue }, signal) => {
       const number = typeof issue === "number" || typeof issue === "string" ? parseIssueNumber(issue) : 0n;
       const firstMessage = number
         ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
@@ -176,13 +174,11 @@ export function agentTools(call: AgentCaller, issues: boolean) {
         return failed("Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.");
       }
       return call(signal, { case: "create", value: create(AgentRequest_CreateSchema, {
-        name, prompt: firstMessage, model, fast, effort, base, issueNumber: number,
-      }) }, "created", ({ sessionId, agent, setupOutput }) => {
+        name, prompt: firstMessage, model, fast, effort, cwd, issueNumber: number,
+      }) }, "created", ({ sessionId, agent }) => {
         if (!agent) throw new Error("The control plane did not return the agent's workspace.");
         const label = `Agent ${name} (${sessionId})`;
-        if (agent.preparing) return `${label} is still preparing. It starts its task when ready. ${setupFailure}`;
-        const workspace = agent.sharedDirectory ? `shared directory ${agent.path}` : `worktree ${agent.path} on branch ${agent.branch}`;
-        return `${label} created in ${workspace}.${setupOutput ? `\nSetup output tail:\n${setupOutput}` : ""}`;
+        return `${label} created in ${agent.path}.`;
       });
     }),
     tool("agent_send", descriptions.agent_send, {
@@ -203,7 +199,7 @@ export function agentTools(call: AgentCaller, issues: boolean) {
     }, "agents", ({ agents }) => agents.length === 0 ? "No agents." : table(
       ["Agent", "Kind", "State", "Provider", "Model", "Effort", "Turns", "Last outcome", "Directory"],
       agents.map(({ name, agentKind, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent, fast }) => {
-        const status = agent?.preparing ? "preparing" : agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason);
+        const status = agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason);
         return [
           name, agentKinds[agentKind] ?? "", fast ? `${status}, ${renderFast(agent?.fast)}` : status,
           providerName, model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
@@ -313,10 +309,10 @@ function renderTeam({ sessions, omittedSessions }: AgentReply_Team): string {
   const now = Date.now();
   const blocks = sessions.map((session) => {
     const { name, isCaller, userDisplayName, state, queueReason, archived, cliAlive, startDirectory, lastActivityAtUnixMs, busyAgents } = session;
-    const agents = busyAgents.map(({ name, state, queueReason, preparing, issueNumbers, moreIssues }) => {
+    const agents = busyAgents.map(({ name, state, queueReason, issueNumbers, moreIssues }) => {
       const issues = issueNumbers.map((number) => `#${number}`).join(", ");
       const more = moreIssues ? ` (+${moreIssues} more)` : "";
-      return `- ${name} · ${preparing ? "preparing" : sessionState(state, queueReason)}${issues ? ` · ${issues}` : ""}${more}`;
+      return `- ${name} · ${sessionState(state, queueReason)}${issues ? ` · ${issues}` : ""}${more}`;
     });
     return [
       `### ${name}${isCaller ? " (you)" : ""}`,

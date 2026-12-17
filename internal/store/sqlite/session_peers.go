@@ -39,14 +39,14 @@ func (o *ops) ListTeamSessions(ctx context.Context, project, caller string, arch
 }
 
 func (o *ops) ListTeamBusyAgents(ctx context.Context, parent string) ([]store.TeamBusyAgent, error) {
-	rows, err := o.q.QueryContext(ctx, `SELECT session_id, name, state, agent_preparing FROM sessions
-		WHERE parent_session_id = ? AND deleting = 0 AND (state IN ('running', 'queued') OR agent_preparing)
+	rows, err := o.q.QueryContext(ctx, `SELECT session_id, name, state FROM sessions
+		WHERE parent_session_id = ? AND deleting = 0 AND state IN ('running', 'queued')
 		ORDER BY name LIMIT ?`, parent, store.MaxBusyAgents)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	agents, err := collect(rows, func(row scanner) (a store.TeamBusyAgent, err error) {
-		err = mapErr(row.Scan(&a.ID, &a.Name, &a.State, &a.Preparing))
+		err = mapErr(row.Scan(&a.ID, &a.Name, &a.State))
 		return
 	})
 	if err != nil {

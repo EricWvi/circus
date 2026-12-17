@@ -560,12 +560,23 @@ while the tool is still waiting. Cancellation withdraws queued frames,
 unwatches sent requests and attempts to abort the upload. If a commit already
 left the worker and its outcome is unknown, the tool says so.
 
-`library_list` and `library_read` are in `allowedTools`. On CLI launch, the
-worker prepares `.circus/local/` for outputs and `.circus/.gitignore` to
-ignore the directory. If workspace preparation fails, the worker logs a
-warning once per session runner and starts the CLI. Library tools check the
-workspace when called and report any remaining problem. Worker-managed
-directories use mode 0700 and downloaded copies use mode 0400. Downloads
+`library_list` and `library_read` are in `allowedTools`. At launch Claude Code
+and Codex check the working directory locally or through the daemon's
+project context. If the directory is missing, the worker publishes
+`KIND_ERROR` with the path and releases the lease with `ERROR` before
+starting the CLI or Codex thread.
+
+The daemon prepares `.circus/local/` and `.circus/.gitignore` in the
+start directory. Independently, on each main session launch inside a Git
+repository, it installs `.circus/worktree-setup.sh` at the repository root
+or removes it when the project script is empty. Both runners wait for
+the daemon's response before a main session's first turn. Only a returned script
+path adds the setup command to the prompt. Either operation can fail
+without blocking launch. The worker logs the failure and retries a failed
+workspace preparation on demand. Agents and Library retries omit the
+script so they leave the current wrapper intact.
+
+Worker-managed directories use mode 0700 and downloaded copies use mode 0400. Downloads
 go to `.circus/library/`. The worker verifies the file against the SHA-256
 supplied with its chunks before publishing it. Its sidecar records that digest, size, modification
 time, device and inode. A cache hit with changed metadata requires a new

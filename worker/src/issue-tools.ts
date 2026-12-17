@@ -287,9 +287,9 @@ function classification(type: Issue["type"], priority: Issue["priority"]): strin
   return `${typeName}/${priorityName}`;
 }
 
-function participant({ participant, state, queueReason, preparing }: IssueReply_Participant): string {
-  const label = preparing ? "preparing" : (Session_State[state] ?? "unspecified").toLowerCase().replaceAll("_", " ");
-  const reason = state === Session_State.QUEUED && !preparing && queueReason
+function participant({ participant, state, queueReason }: IssueReply_Participant): string {
+  const label = (Session_State[state] ?? "unspecified").toLowerCase().replaceAll("_", " ");
+  const reason = state === Session_State.QUEUED && queueReason
     ? `, ${(QueueReason[queueReason] ?? "unknown reason").toLowerCase().replaceAll("_", " ")}` : "";
   return `${participant?.agentSessionName ?? "(unknown agent)"} (${label}${reason})`;
 }

@@ -58,11 +58,16 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	}
 
 	create := agentCreate(name, "first Codex prompt")
+	checkCreate := func() *pb.AgentReply {
+		pending := startAgentRequest(t, main, create)
+		h.checked(t, h.dispatch(t, name), readyAgent(name))
+		return wait.Recv(t, pending)
+	}
 	create.GetCreate().Model, create.GetCreate().Effort, create.GetCreate().Fast = model, "ultra", true
 	if entry := visible(usage); entry != nil {
 		t.Fatalf("offline Codex provider = %v, want no models", entry)
 	}
-	if got := agentRequest(t, main, create).GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE || got.GetMessage() != fmt.Sprintf("No connected worker offers model %q.", model) {
+	if got := checkCreate().GetRejected(); got.GetCode() != pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE || got.GetMessage() != fmt.Sprintf("No connected worker offers model %q.", model) {
 		t.Fatalf("create with only an offline worker = %v", got)
 	}
 
@@ -92,12 +97,12 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		t.Fatalf("filtered usage = %v", entries)
 	}
 	create.GetCreate().Effort = "medium"
-	if got := agentRequest(t, main, create).GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_INVALID {
+	if got := checkCreate().GetRejected().GetCode(); got != pb.AgentReply_Rejected_CODE_INVALID {
 		t.Fatalf("unsupported effort = %v", got)
 	}
 	create.GetCreate().Effort = "ultra"
 	pending := startAgentRequest(t, main, create)
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	child := wait.Recv(t, pending).GetCreated().GetSessionId()
 	if child == "" {
 		t.Fatal("Codex agent was not created")

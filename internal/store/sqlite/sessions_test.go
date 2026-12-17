@@ -115,7 +115,7 @@ func seedSessionBatch(t *testing.T, sessions ...store.Session) *DB {
 			sess.ClientRequestID = sess.ID
 		} else {
 			sess.Name = sess.ID
-			sess.AgentInfo = store.AgentInfo{Preparing: true}
+			sess.StartDirectory = "/work"
 		}
 		_, err := d.CreateSession(ctx, sess, 10)
 		must(err)

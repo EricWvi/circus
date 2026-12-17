@@ -1307,9 +1307,6 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 }
 
 func (s *Service) sessionDeleting(id string, held bool) {
-	if s.agentSessionDeleting != nil {
-		s.agentSessionDeleting(id)
-	}
 	s.bus.Deleted(id)
 	reasons := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_RELEASE}
 	if held {

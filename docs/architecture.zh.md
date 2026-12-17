@@ -156,7 +156,9 @@ Claude Code worker 在每次请求后报告主线程的提示缓存（年龄、T
 
 ### 工作区
 
-没有路径的项目位置使用项目的**工作区**，即 wire 协议定义在设备上的默认目录。控制面在会话第一个轮次之前用一次设备调用准备它，并在项目删除时移除它。代码：`internal/controlplane/workspaces`、`internal/daemon/workspace`（[doc.go](../internal/daemon/workspace/doc.go)）。协议：[wire/daemon-link.zh.md, "工作区准备"](wire/daemon-link.zh.md#工作区准备)。agent 的准备工作使用相同的设备调用路径。它会创建一个 worktree 并在其中运行项目的 setup 脚本，或者在 Git 之外使用共享目录。agent 的第一个输入会保持挂起，直到设备报告目录就绪。worktree 在删除或关闭后保留在原处。
+没有路径的项目位置使用项目的**工作区**，即 wire 协议定义在设备上的默认目录。控制面在会话第一个轮次之前用一次设备调用准备它，并在项目删除时移除它。代码：`internal/controlplane/workspaces`、`internal/daemon/workspace`（[doc.go](../internal/daemon/workspace/doc.go)）。协议：[wire/daemon-link.zh.md, "工作区准备"](wire/daemon-link.zh.md#工作区准备)。
+
+agent 没有自己的工作区。主会话创建 agent 时，控制面先让主会话的设备检查指定的目录（`DeviceCall.check_directory`），再在同一个事务里创建 agent 会话和它的第一条输入。多个 agent 可以共用一个目录，关闭或删除 agent 都不会动它的目录。worktree 由主会话自己创建和删除，daemon 只负责为它们安装项目的初始化脚本（见[设备](devices.zh.md#设备-daemon-服务)）。
 
 ### Ledger 与项目记忆
 

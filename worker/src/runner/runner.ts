@@ -268,6 +268,8 @@ export class SessionRunner {
   readonly #ledgerPath: string;
   readonly #memoryPath: string;
   readonly #snapshotsReadOnly: boolean;
+  readonly #setupScript?: string;
+  #setupPath?: string;
   readonly #identity: SessionReply_Lease["identity"];
 
   #cwd: string;
@@ -366,6 +368,7 @@ export class SessionRunner {
     this.#memoryPath = lease.memoryPath;
     this.#snapshotsReadOnly = lease.snapshotPathsReadOnly;
     this.#identity = lease.identity;
+    if (!lease.identity?.parentSessionName) this.#setupScript = lease.setupScript;
     this.#shutdownGraceMs = deps.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
     this.epoch = lease.epoch;
     this.#log = deps.log;
@@ -820,9 +823,12 @@ export class SessionRunner {
       this.#notes.push(note);
       if (note.task) this.#owedLost.add(note.task.taskId);
     }
+    // An empty script removes the old wrapper before the first turn.
+    const preparation = this.#prepareLibraryDevice(this.#core.signal, { setupScript: this.#setupScript });
+    if (this.#setupScript !== undefined) await preparation;
+    if (this.#core.ending) return;
     this.#beginning = false;
     this.#stopsAgain ||= !!state?.bgtaskStopIds.length;
-    void this.#prepareLibraryDevice(this.#core.signal);
     this.#kickInputs();
   }
 
@@ -894,12 +900,15 @@ export class SessionRunner {
     }
   }
 
-  async #prepareLibraryDevice(signal: AbortSignal, { retryOnLimit = true } = {}): Promise<string | undefined> {
+  async #prepareLibraryDevice(signal: AbortSignal, options: { retryOnLimit?: boolean; setupScript?: string }): Promise<string | undefined> {
     const link = this.deps.libraryLink;
     if (!link || signal.aborted) return;
     const client = new LibraryClient(link, this.sessionId, this.epoch, signal, undefined, this.#core.isAgent);
     try {
-      await client.prepareDevice({ retryOnLimit });
+      const { setupPath, setupError, workspaceError } = await client.prepareDevice(options);
+      if (options.setupScript !== undefined) this.#setupPath = setupPath;
+      if (setupError) this.#log.warn("could not update the worktree setup script", { session_id: this.sessionId, error: setupError });
+      if (workspaceError) throw new Error(workspaceError);
       this.#libraryPreparation = "ready";
     } catch (error) {
       // Parallel retries may finish in either order. A successful prepare
@@ -1199,7 +1208,7 @@ export class SessionRunner {
       settingSources: [], strictMcpConfig: true,
       systemPrompt: claudeSystemPrompt({
         agent: this.#core.isAgent, orchestrator: this.#core.orchestrator, issues: this.#core.issues,
-        device: this.#deviceReminder ? devicePrompt : undefined, identity: this.#identity,
+        device: this.#deviceReminder ? devicePrompt : undefined, identity: this.#identity, setupPath: this.#setupPath,
         ledger: { path: this.#ledgerPath, readOnly: this.#snapshotsReadOnly },
       }),
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases } : {}),

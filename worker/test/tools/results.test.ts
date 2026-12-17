@@ -30,7 +30,7 @@ function verified(sentence: string) {
 const now = Date.UTC(2026, 11, 16, 0, 0);
 const codes = (values: object) => Object.values(values).filter((v): v is number => typeof v === "number");
 const target = { name: "otter" };
-const prompt = { ...target, model: "gpt-example", prompt: "Check the queue." };
+const prompt = { cwd: ".", ...target, model: "gpt-example", prompt: "Check the queue." };
 const send = { ...target, message: "Ready?" };
 const issue = { issue: 12 };
 const upload = { path: "report.txt" };
@@ -127,8 +127,8 @@ test("agent and collaboration results", async (t) => {
     stub.agent = reply;
     await record(name, args, label);
   }
-  for (const agent of [{ preparing: true }, { path: "/project", sharedDirectory: true }, { path: "/work", branch: "agent/otter" }]) {
-    await success("agent_create", prompt, { case: "created", value: { sessionId: "child", agent, setupOutput: agent.branch ? "Installed." : "" } });
+  for (const agent of [{ path: "/project" }, { path: "/work" }]) {
+    await success("agent_create", prompt, { case: "created", value: { sessionId: "child", agent } });
   }
   for (const name of ["agent_send", "agent_stop", "agent_shutdown"]) {
     await success(name, name === "agent_send" ? send : target, { case: "ok", value: {} });
@@ -136,7 +136,7 @@ test("agent and collaboration results", async (t) => {
   await success("agent_list", {}, { case: "agents", value: {} }, "empty");
   await success("agent_list", {}, { case: "agents", value: { agents: [
     { ...target, agentKind: AgentKind.CODEX, model: prompt.model, state: State.RUNNING, turnCount: 2n, agent: { path: "/work" } },
-    { name: "owl", agentKind: AgentKind.CLAUDE_CODE, agent: { preparing: true } },
+    { name: "owl", agentKind: AgentKind.CLAUDE_CODE, agent: { path: "/work" } },
   ] } });
   for (const nextPageToken of ["page2", ""]) {
     await success("session_read", target, { case: "transcript", value: { turn: 1n, turns: 2n, text: "Hello.", nextPageToken } });
@@ -181,7 +181,7 @@ test("agent and collaboration results", async (t) => {
     ["agent_create", createArgs, AgentCode.INVALID, "The request for otter is invalid."],
     ["agent_create", createArgs, AgentCode.LIMIT, "The user has reached the session limit of 25."],
     ["agent_create", createArgs, AgentCode.DEVICE_UNAVAILABLE, "The device for main session otter is offline."],
-    ["agent_create", createArgs, AgentCode.PREPARATION_FAILED, "Workspace preparation failed for agent otter. The setup script failed."],
+    ["agent_create", createArgs, AgentCode.CWD_INVALID, 'Cannot use working directory "/missing": no such file or directory.'],
     ["agent_create", { ...createArgs, issue: 12 }, AgentCode.NOT_ALLOWED, "Issues are off for this project."],
     ["agent_send", send, AgentCode.LIMIT, "The main session has reached its limit of 8 busy agents."],
     ["agent_send", send, AgentCode.LIMIT, "The last input slot for otter requires an available model."],
@@ -215,7 +215,7 @@ test("agent and collaboration results", async (t) => {
   stub.agent = { case: "rejected", value: { code: AgentCode.LIMIT } };
   await fail("agent_send", send, "limit");
   await fail("agent_create", { ...prompt, name: "BAD" }, "name");
-  await fail("agent_create", { ...prompt, base: "-x" }, "base");
+  await fail("agent_create", { ...prompt, cwd: "" }, "cwd");
   await fail("agent_create", { ...prompt, model: "" }, "model");
   await fail("agent_create", { ...prompt, effort: "bad" }, "effort");
   await fail("agent_create", { ...prompt, issue: "#0" }, "issue");

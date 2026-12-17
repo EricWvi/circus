@@ -122,9 +122,21 @@ working directory. Downloads land in `.circus/library/` as read-only
 copies and matching cached files are reused. Uploads are checked against
 the approved scan on the same device before their content is committed.
 
-The daemon prepares agent worktrees under `.circus/worktrees/` in Git
-repositories and runs the project's optional setup script there. Agents
-started outside Git share their main session's working directory. See
+When a main session creates an agent, the daemon checks the agent's
+directory first. It resolves a relative `cwd` from the main session's
+start directory, follows symlinks and confirms that the result is an
+existing directory. The check needs no Git and creates nothing.
+
+The project's optional setup script prepares new worktrees. Each time a
+main session launches inside a Git repository, the daemon wraps the
+script and writes it to `.circus/worktree-setup.sh` at the repository
+root. If the setting is empty, it removes that file instead. circus never
+runs the script itself. After creating a worktree, the model runs the
+wrapper inside it, as the
+[main session prompt](features/agent-issue.md#main-session) tells it to.
+The wrapper exports `CIRCUS_PROJECT_DIR` (the repository root it was
+installed in) and `CIRCUS_WORKTREE` (the directory it runs in), then runs
+the script with `/bin/bash -c`. See
 [workspace preparation](wire/daemon-link.md#workspace-preparation).
 
 ## Worker service

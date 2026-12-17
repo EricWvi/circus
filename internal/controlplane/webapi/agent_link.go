@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/controlplane/calls"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/tooltext"
@@ -21,15 +21,9 @@ import (
 	"github.com/EricWvi/circus/internal/wire"
 )
 
-// AgentService serves a main session's agent operations and owns durable preparation.
+// AgentService serves a main session's agent operations.
 type AgentService struct {
 	cfg AgentConfig
-	// Admission and terminal preparation transitions share this serialization point.
-	mu      sync.Mutex
-	waiting map[string]*agentWaiter
-	active  map[string]bool
-	kick    chan struct{}
-	after   *store.SessionCursor
 }
 
 type AgentConfig struct {
@@ -42,44 +36,7 @@ type AgentConfig struct {
 	Logger   *slog.Logger
 }
 
-type agentWaiter struct {
-	ctx, lease     context.Context
-	parentID, name string
-	done           chan struct{}
-	reply          *pb.AgentReply
-	failureNote    func()
-}
-
-func (w *agentWaiter) available() bool {
-	return w != nil && w.reply == nil && w.ctx.Err() == nil && w.lease != nil && w.lease.Err() == nil
-}
-
-// settle is called under AgentService.mu. A detached waiter has no reply
-// to take, and a settled waiter cannot be overwritten by a later result.
-func (w *agentWaiter) settle(reply *pb.AgentReply) {
-	if w != nil && w.reply == nil {
-		w.reply = reply
-		close(w.done)
-	}
-}
-
-func (a *AgentService) SessionDeleting(id string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for child, wait := range a.waiting {
-		if child == id || wait.parentID == id {
-			wait.settle(a.replyError(wait.ctx, wait.name, store.ErrNotFound))
-		}
-	}
-}
-
-func agentShutdownReply(name string) *pb.AgentReply {
-	return agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, fmt.Sprintf(tooltext.Shutdown, name)}.reply()
-}
-
-func NewAgentService(cfg AgentConfig) *AgentService {
-	return &AgentService{cfg: cfg, waiting: make(map[string]*agentWaiter), active: make(map[string]bool), kick: make(chan struct{}, 1)}
-}
+func NewAgentService(cfg AgentConfig) *AgentService { return &AgentService{cfg: cfg} }
 
 type agentRejection struct {
 	code    pb.AgentReply_Rejected_Code
@@ -109,9 +66,9 @@ func agentOK() *pb.AgentReply {
 	return &pb.AgentReply{Result: &pb.AgentReply_Ok_{Ok: &pb.AgentReply_Ok{}}}
 }
 
-func agentCreated(agent store.Session, output string) *pb.AgentReply {
+func agentCreated(agent store.Session) *pb.AgentReply {
 	return &pb.AgentReply{Result: &pb.AgentReply_Created_{Created: &pb.AgentReply_Created{
-		SessionId: agent.ID, Agent: sessions.ProtoAgentInfo(agent), SetupOutput: clipAgentText(output, 8<<10),
+		SessionId: agent.ID, Agent: sessions.ProtoAgentInfo(agent),
 	}}}
 }
 
@@ -145,9 +102,9 @@ func (a *AgentService) replyError(ctx context.Context, name string, err error) *
 	}
 }
 
-func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fence store.Fence, req *pb.AgentRequest, onDelivery *func(bool), rid uint64, limit int) *pb.AgentReply {
+func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fence store.Fence, req *pb.AgentRequest, rid uint64, limit int) *pb.AgentReply {
 	if req.GetCreate() != nil {
-		return a.createAgent(ctx, lease, userID, fence, req.GetCreate(), onDelivery)
+		return a.createAgent(ctx, lease, userID, fence, req.GetCreate())
 	}
 	collaboration := req.GetTeam() != nil || req.GetSendPeer() != nil || req.GetRead() != nil
 	var result *pb.AgentReply
@@ -253,11 +210,6 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	}
 	if seq != 0 {
 		a.cfg.Bus.Durable(id, uint64(seq))
-		if req.GetShutdown() != nil {
-			a.mu.Lock()
-			a.waiting[id].settle(agentShutdownReply(req.GetShutdown().GetName()))
-			a.mu.Unlock()
-		}
 	}
 	if id != "" {
 		a.cfg.Sessions.Wake(id, hint...)
@@ -478,7 +430,7 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 	return reply, nil
 }
 
-func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fence store.Fence, create *pb.AgentRequest_Create, onDelivery *func(bool)) *pb.AgentReply {
+func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fence store.Fence, create *pb.AgentRequest_Create) *pb.AgentReply {
 	id, err := newID()
 	if err != nil {
 		return a.replyError(ctx, create.GetName(), err)
@@ -487,26 +439,14 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 	if err != nil {
 		return a.replyError(ctx, create.GetName(), err)
 	}
-	callID, err := agentCallID()
-	if err != nil {
-		return a.replyError(ctx, create.GetName(), err)
+	if lease == nil {
+		return a.replyError(ctx, create.Name, &store.FencedError{})
 	}
-	var child store.Session
-	wait := &agentWaiter{ctx: ctx, lease: lease, parentID: fence.SessionID, name: create.GetName(), done: make(chan struct{})}
-	// The request context controls delivery only. An Unwatch can race even
-	// the initial transaction, so that transaction needs its own deadline.
-	admitCtx, cancelAdmission := context.WithTimeout(context.WithoutCancel(ctx), sessions.StoreTimeout)
-	a.mu.Lock()
-	err = a.cfg.Store.Tx(admitCtx, func(ctx context.Context, tx store.Ops) error {
-		now := a.cfg.Clock.Now().UnixMilli()
-		fence.Now = now
-		parent, err := agentParent(ctx, tx, userID, fence, false)
-		if err != nil {
-			return err
-		}
-		if lease == nil {
-			return &store.FencedError{Epoch: fence.Epoch}
-		}
+	checkCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(lease, cancel)
+	defer stop()
+	checkIssue := func(ctx context.Context, tx store.Ops, parent store.Session) error {
 		if create.GetIssueNumber() != 0 {
 			project, err := tx.GetProject(ctx, userID, parent.ProjectID)
 			if err != nil {
@@ -521,6 +461,62 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 				}
 				return err
 			}
+		}
+		return nil
+	}
+	liveDevice := func(ctx context.Context, tx store.Ops, parent store.Session) (store.Identity, error) {
+		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DeviceID)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && (device.DeletedAt != 0 || device.UserID != userID)) {
+			return store.Identity{}, agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf("The device for main session %s was removed.", parent.Name)}
+		}
+		return device, err
+	}
+	var main, child store.Session
+	var device store.Identity
+	var start string
+	err = a.cfg.Store.ReadTx(checkCtx, func(ctx context.Context, tx store.Ops) error {
+		fence.Now = a.cfg.Clock.Now().UnixMilli()
+		var err error
+		main, err = agentParent(ctx, tx, userID, fence, false)
+		if err != nil {
+			return err
+		}
+		if err = checkIssue(ctx, tx, main); err != nil {
+			return err
+		}
+		device, err = liveDevice(ctx, tx, main)
+		if err != nil {
+			return err
+		}
+		start, err = sessions.StartDirectory(ctx, tx, main)
+		return err
+	})
+	if err != nil {
+		return a.replyError(ctx, create.Name, err)
+	}
+	path, err := a.checkDirectory(checkCtx, main, device.Name, start, create.Cwd)
+	if lease.Err() != nil {
+		return a.replyError(ctx, create.Name, &store.FencedError{})
+	}
+	if err != nil {
+		return a.replyError(ctx, create.Name, err)
+	}
+	if _, problem := checkPath(path, device.OS); len(path) > store.MaxPathBytes || problem != "" || !isAbsolutePath(path, device.OS) {
+		return agentRejection{pb.AgentReply_Rejected_CODE_CWD_INVALID, fmt.Sprintf("Invalid resolved working directory %q for %q.", path, create.Cwd)}.reply()
+	}
+	err = a.cfg.Store.Tx(checkCtx, func(ctx context.Context, tx store.Ops) error {
+		now := a.cfg.Clock.Now().UnixMilli()
+		fence.Now = now
+		parent, err := agentParent(ctx, tx, userID, fence, false)
+		if err != nil {
+			return err
+		}
+		// The device may have been revoked while the directory check was in flight.
+		if _, err := liveDevice(ctx, tx, parent); err != nil {
+			return err
+		}
+		if err := checkIssue(ctx, tx, parent); err != nil {
+			return err
 		}
 		ps, models, err := liveAgentModels(ctx, tx, a.cfg.Sessions.OnlineWorkers, userID, now)
 		if err != nil {
@@ -539,15 +535,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			permissionMode = "bypassPermissions"
 		}
 
-		online, _ := a.cfg.Supports(parent.DeviceID, wire.FeaturePrepareWorkspace)
-		if !online {
-			return agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf(tooltext.Offline, parent.Name)}
-		}
 		input, err := agentInput(id, create.GetPrompt(), false, now)
-		if err != nil {
-			return err
-		}
-		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DeviceID)
 		if err != nil {
 			return err
 		}
@@ -560,7 +548,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
 			ClaudeSessionID: claudeID, CreatedAt: now, DeviceID: parent.DeviceID, Agent: kind, Local: placements[0].Local,
 			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: permissionMode,
-			AgentInfo: store.AgentInfo{Preparing: true},
+			StartDirectory: path,
 		}, store.DefaultMaxSessionsPerUser)
 		if err != nil {
 			return err
@@ -574,86 +562,65 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if _, err := tx.SendAgentInput(ctx, child, parent.Name, input, true); err != nil {
 			return err
 		}
-		dir, err := sessions.StartDirectory(ctx, tx, parent)
-		if err != nil {
-			return err
-		}
-		if _, problem := checkPath(dir, device.OS); len(dir) > store.MaxPathBytes || problem != "" || !isAbsolutePath(dir, device.OS) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_PREPARATION_FAILED, fmt.Sprintf(tooltext.StartDir, parent.Name)}
-		}
-		project, err := tx.GetProject(ctx, userID, parent.ProjectID)
-		if err != nil {
-			return err
-		}
-		return tx.PutAgentPreparation(ctx, store.AgentPreparation{SessionID: id, Dir: dir, Base: create.GetBase(),
-			SetupScript: project.SetupScript, CallID: callID})
-	})
-	if err == nil {
-		a.waiting[id] = wait
-	}
-	a.mu.Unlock()
-	cancelAdmission()
-	if err != nil {
-		return a.replyError(ctx, create.GetName(), err)
-	}
-	a.kickPreparation()
-	// Admission has committed. The work is now independent of this request.
-	select {
-	case <-wait.done:
-	case <-ctx.Done():
-	case <-lease.Done():
-	case <-a.cfg.Clock.After(10 * time.Minute):
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.waiting, id)
-	if wait.failureNote != nil {
-		cancelled := ctx.Err() != nil || lease.Err() != nil
-		*onDelivery = func(delivered bool) {
-			if cancelled || !delivered {
-				wait.failureNote()
-			}
-		}
-		if cancelled {
-			return a.replyError(ctx, create.GetName(), &store.FencedError{})
-		}
-		return wait.reply
-	}
-	if wait.reply != nil && wait.reply.GetCreated() == nil {
-		return wait.reply
-	}
-	if ctx.Err() != nil {
-		return a.replyError(ctx, create.GetName(), ctx.Err())
-	}
-	readCtx, cancel := context.WithTimeout(ctx, sessions.StoreTimeout)
-	defer cancel()
-	fence.Now = a.cfg.Clock.Now().UnixMilli()
-	var current store.Session
-	err = a.cfg.Store.ReadTx(readCtx, func(ctx context.Context, tx store.Ops) error {
-		var err error
-		current, err = tx.GetSession(ctx, id, fence.Now)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.GetSession(ctx, fence.SessionID, fence.Now); err != nil {
-			return err
-		}
-		_, err = tx.CheckFence(ctx, fence)
-		return err
+		return nil
 	})
 	if err != nil {
-		return a.replyError(ctx, create.GetName(), err)
+		return a.replyError(ctx, create.Name, err)
 	}
-	if lease.Err() != nil {
-		return a.replyError(ctx, create.GetName(), &store.FencedError{})
-	}
-	if current.AgentInfo.ShutdownAt != 0 {
-		return agentShutdownReply(current.Name)
-	}
-	return agentCreated(current, wait.reply.GetCreated().GetSetupOutput())
+	a.cfg.Sessions.Wake(child.ID, pb.WorkerEvent_Nudge_REASON_INPUT)
+	return agentCreated(child)
 }
 
-func agentCallID() (string, error) {
+func (a *AgentService) checkDirectory(ctx context.Context, parent store.Session, device, start, cwd string) (string, error) {
+	invalid := func(reason string) (string, error) {
+		return "", agentRejection{pb.AgentReply_Rejected_CODE_CWD_INVALID, fmt.Sprintf(tooltext.InvalidCwd, cwd, reason)}
+	}
+	if cwd == "" || len(cwd) > store.MaxPathBytes || strings.ContainsRune(cwd, 0) {
+		return invalid("expected a nonempty path of at most 4096 bytes without NUL")
+	}
+	offline := agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, fmt.Sprintf(tooltext.Offline, parent.Name)}
+	if online, _ := a.cfg.Supports(parent.DeviceID, ""); !online {
+		return "", offline
+	}
 	id, err := newID()
-	return fmt.Sprintf("agent-prep-%s", id), err
+	if err != nil {
+		return "", err
+	}
+	call := &pb.DeviceCall{
+		CallId: id, SessionId: "cwd-" + id, TimeoutMs: 30000,
+		Tool: &pb.DeviceCall_CheckDirectory{CheckDirectory: &pb.CheckDirectoryRequest{StartDirectory: start, Cwd: cwd}},
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	sub, err := a.cfg.Submit(ctx, parent.UserID, device, call)
+	if errors.Is(err, calls.ErrDeviceOffline) {
+		return "", offline
+	}
+	if err != nil {
+		return "", err
+	}
+	defer sub.Close()
+	for {
+		update, err := sub.Next(ctx)
+		if err != nil {
+			return "", err
+		}
+		switch u := update.Update.(type) {
+		case *pb.CallUpdate_Accepted_, *pb.CallUpdate_Dispatched_:
+			continue
+		case *pb.CallUpdate_Result:
+			checked := u.Result.GetCheckDirectory()
+			if checked.GetError() != "" {
+				return invalid(checked.Error)
+			}
+			if checked.GetPath() == "" || u.Result.GetFault() != nil {
+				return "", errors.New("directory check returned no path")
+			}
+			return checked.Path, nil
+		case *pb.CallUpdate_Offline, *pb.CallUpdate_Unknown_, *pb.CallUpdate_Lost_:
+			return "", offline
+		default:
+			return "", errors.New("device refused directory check")
+		}
+	}
 }

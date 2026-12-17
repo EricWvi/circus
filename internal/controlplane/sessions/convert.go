@@ -440,8 +440,7 @@ func ProtoAgentInfo(s store.Session) *circusv1.AgentInfo {
 		return nil
 	}
 	a := s.AgentInfo
-	out := &circusv1.AgentInfo{Path: a.Path, Branch: a.Branch, BaseCommit: a.BaseCommit,
-		SharedDirectory: a.SharedDirectory, Preparing: a.Preparing, ShutdownAtUnixMs: a.ShutdownAt, CodexThreadLost: a.CodexThreadLost}
+	out := &circusv1.AgentInfo{Path: a.Path, ShutdownAtUnixMs: a.ShutdownAt, CodexThreadLost: a.CodexThreadLost}
 	if a.Fast != nil {
 		out.Fast = &circusv1.FastState{State: circusv1.FastState_State(a.Fast.State), Reason: a.Fast.Reason}
 	}

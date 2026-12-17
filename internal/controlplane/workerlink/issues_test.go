@@ -101,10 +101,9 @@ func issueAgent(t *testing.T, l *sessionLink, now int64, root string) (store.Ses
 	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "agent", UserID: main.UserID, ProjectID: main.ProjectID,
 		ClaudeSessionID: "agent-transcript", DeviceID: main.DeviceID, ParentSessionID: main.ID, Name: "issue-agent", Model: main.Model,
-		AgentInfo: store.AgentInfo{Preparing: true}, CreatedAt: now}, store.DefaultMaxSessionsPerUser)
+		StartDirectory: root, CreatedAt: now}, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	a := created.Session
-	must(t, l.st.FinishAgentPreparation(ctx, a, store.AgentInfo{Path: root}, now))
 	lease, err := l.st.AcquireLease(ctx, store.LeaseRequest{SessionID: a.ID, WorkerID: mainLease.WorkerID, BootID: mainLease.BootID,
 		ConnID: mainLease.ConnID, Now: now, ExpiresAt: now + time.Minute.Milliseconds()})
 	must(t, err)
@@ -450,7 +449,7 @@ func TestIssueFileArgumentsThroughWorkerLink(t *testing.T) {
 	for _, bad := range []string{"", "relative", "/work/project/../project/unclean", "/work/project-namesake/file", "/work/project"} {
 		want := "The file path must be a clean absolute UTF-8 device path of at most 4096 bytes without NUL."
 		if bad == "/work/project-namesake/file" || bad == "/work/project" {
-			want = "The file path must be strictly inside the session's start directory or worktree."
+			want = "The file path must be strictly inside the session's start directory."
 		}
 		issueCode(t, main(issueUpdate(&pb.IssueRequest_Update{Number: 1, BodyPath: &bad})), pb.IssueReply_Rejected_CODE_INVALID, want)
 	}

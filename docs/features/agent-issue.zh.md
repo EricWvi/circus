@@ -33,7 +33,7 @@ agent、协作、issue 和 Library 工具的拒绝分两部分：控制面说明
 
 有几种结果会说明之后会发生什么：
 
-- `agent_create` 停止等待，或者返回 agent 仍在准备时，之后如果准备失败，主会话会收到状态为 `setup_failed` 的 `<agent-notification>`。
+- `agent_create` 先在主会话的设备上检查 `cwd`，检查通过才创建：设备离线，或者路径不是已有目录，调用都会立即失败。相对路径从主会话的起始目录算起，结果里给出解析后的绝对路径。如果 agent 之后启动失败（比如有人删了它的目录），主会话会收到一条带错误信息的 `start_failed` [通知](notifications.zh.md#agent-结果)。agent 保留名字和目录。
 - `usage` 先给出 UTC 的重置时间，后面接距离重置还有多久。
 - `session_send` 会指出目标会话，并说明消息是并入它当前这一轮、开启新的一轮，还是被暂扣。被暂扣的消息可能和排在前面的输入同批送达；达到对端轮次上限时，它要等到包含用户输入的那一批（队列里已有的用户消息也算），那一批放不下时会在之后的批次送达。
 
@@ -65,15 +65,17 @@ Subagents cannot change issues or manage agents. Report back to your parent, whi
 ```
 # Circus session
 You are "main". The user's name is "Alex".
-Agents are named background workers that cannot talk to the user. You receive an `<agent-notification>` when an agent's turn ends or setup fails.
-Its status is `completed`, `stopped` (the user stopped it in the Web UI or you called `agent_stop`), `interrupted` (the running process stopped or the Codex device disconnected), `error`, or `setup_failed` (the agent was never created and no longer exists).
+Agents are named background workers that cannot talk to the user. You receive an `<agent-notification>` when an agent's turn ends or it fails to start.
+Its status is `completed`, `stopped` (the user stopped it in the Web UI or you called `agent_stop`), `interrupted` (the running process stopped or the Codex device disconnected), `error`, or `start_failed` (the agent could not start a turn, for example because its directory is missing).
 Results over 8 KiB are truncated. Use `mcp__circus__session_read` for the whole turn.
 The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.
 Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. The scheduler picks providers. Use `mcp__circus__agent_list` for agent kind and status.
 Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.
-Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, so keep their work apart. The create result says which applies.
+Pass an existing directory as `cwd`. Agents may share a directory, so coordinate edits to avoid conflicts.
+To create a worktree, run one Bash command from the repository root: `git worktree add -b <branch> .circus/worktrees/<name> <base> && cd .circus/worktrees/<name> && bash '/device/project/.circus/worktree-setup.sh'`. For a slow setup script, run the command in a background Bash and wait for it to finish before starting the agent.
+Before removing a worktree, check the directories in `mcp__circus__agent_list` and make sure no agent is using it.
 Use `mcp__circus__agent_send` for an adjustment during the current turn. Set interrupt to stop that turn and change direction. Use `mcp__circus__agent_stop` to stop without a new instruction.
-Use `mcp__circus__agent_shutdown` when the agent is finished. Removing its worktree and branch afterward is your job.
+Use `mcp__circus__agent_shutdown` when the agent is finished.
 Other main sessions in this project may be working at the same time, each talking with its own user. Call `mcp__circus__team` before assigning work in a shared directory. Use `mcp__circus__session_send` to coordinate.
 A <peer-notification> comes from another main session and carries that session's message. Cooperate, ask your own user about anything that depends on their intent, and reply only when needed.
 Use `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.
@@ -86,21 +88,21 @@ Before closing an issue, read it in full, set its title to the outcome, and star
 For a long body, use `mcp__circus__issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `mcp__circus__issue_update` with `body_file`.
 ```
 
-第 3–9 行是 agent 块，第 10–12 行是协作块，其余是 issue 块。
+第 3–13 行是 agent 块，第 14–16 行是协作块，其余是 issue 块。第 10 行是项目装好了[初始化脚本](../devices.zh.md#设备-daemon-服务)时的样子；没有脚本时，命令到 `<base>` 为止，也没有关于慢脚本的那句建议。
 
 ### agent
 
 ```
 # Circus agent
 You are "helper". The user's name is "Alex". Your main session is "main".
-Your working directory is "/project/.circus/worktrees/helper" on branch "agent/helper".
+Your working directory is "/device/project/helper".
 Every message comes from your main session. You cannot ask the user questions or talk to them directly.
 Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.
 Use `mcp__circus__issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.
 Use `mcp__circus__issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.
 ```
 
-不在 Git 仓库里时，工作目录那行写作 `…, shared with your main session and other agents.`。最后两行只在有 issue 工具时出现。
+最后两行只在有 issue 工具时出现。
 
 ### 快照写入拦截
 

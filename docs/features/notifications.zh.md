@@ -71,7 +71,7 @@ No human input has been received since the last genuine user message in this con
 
 ## Agent 结果
 
-agent 的一轮结束后，主会话不用轮询就能收到结果。circus 用 `<agent-notification>`，而不是 Claude 原生的 `<task-notification>`，因为 circus 的 agent 有名字：主会话可以按名字找到它，用 `agent_send` 让它继续干活。这里没有 `<usage>` 块。
+agent 的一轮结束后，或者 agent 没能开始新的一轮时，主会话不用轮询就能收到结果。circus 用 `<agent-notification>`，而不是 Claude 原生的 `<task-notification>`，因为 circus 的 agent 有名字：主会话可以按名字找到它，用 `agent_send` 让它继续干活。这里没有 `<usage>` 块。
 
 ```
 <agent-notification>
@@ -82,13 +82,13 @@ agent 的一轮结束后，主会话不用轮询就能收到结果。circus 用 
 </agent-notification>
 ```
 
-`status` 说明这一轮怎么结束的：
+`status` 说明发生了什么：
 
 - `completed`：正常完成。
 - `stopped`：用户在 Web 界面停止了它，或者主会话调用了 `agent_stop`。
 - `interrupted`：进程停止了，或者 Codex 设备断开了。
 - `error`：这一轮出错。
-- `setup_failed`：准备失败，agent 已不存在。
+- `start_failed`：agent 没能开始这一轮，比如它的目录已经不在了。结果里是启动错误。agent 仍然存在。之后的启动尝试再失败也不会通知，直到主会话给它发了新输入，或者它开始了新的一轮。
 
 `fast` 行是可选的，只在需要报告快速模式为 `off` 或 `cooldown` 时出现，后面的括号里写原因。没有原因时不带括号。
 

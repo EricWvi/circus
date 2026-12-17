@@ -30,10 +30,9 @@ func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
 	}
 	child := store.Session{ID: "child", Name: "helper", ParentSessionID: parent.ID, ProjectID: parent.ProjectID,
 		UserID: parent.UserID, DeviceID: parent.DeviceID, ClaudeSessionID: "claude-child",
-		Model: parent.Model, CreatedAt: ms(f), AgentInfo: store.AgentInfo{Preparing: true}}
-	res, err := f.st.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
+		Model: parent.Model, CreatedAt: ms(f), StartDirectory: "/agent-worktree"}
+	_, err := f.st.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 	must(t, err)
-	must(t, f.st.FinishAgentPreparation(ctx, res.Session, store.AgentInfo{Path: "/agent-worktree"}, ms(f)))
 	c := f.dial(0, "boot")
 	ev := f.attach(c, 8)
 	f.input(child.ID, "1", store.InputNormal)

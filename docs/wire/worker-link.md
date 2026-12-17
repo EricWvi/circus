@@ -164,7 +164,11 @@ transfer.
 `DownloadToDevice` and `UploadFromDevice` start transfers on the session's
 device. `ScanDeviceUpload` and `PrepareDevice` are short operations that
 answer after the same device serves the check. The worker sends
-`PrepareDevice` once per lease before the first turn.
+`PrepareDevice` once per lease before the first turn. Main sessions pass
+`Lease.setup_script` even when empty and wait for installation or removal.
+Agents and subsequent Library retries omit the field. The worker includes
+the setup command in the identity prompt only when `Ok.setup_path` is set.
+`Ok.workspace_error` and `Ok.setup_error` report independent failures.
 `CancelTransfer` names a transfer's worker request ID on this connection
 and returns `Ok` even if it has already ended. Device errors are returned
 as `device_failed`. Control-plane refusals use `Rejected`.
@@ -204,20 +208,31 @@ The check runs before any target lookup or message delivery.
 | SendPeer | peer_sent | Another main session in the project. Enqueue a normal `peer_message` note and report the scheduling disposition. |
 
 A CLI is alive while its session has the current unexpired lease and is
-neither archived nor deleting. Create prepares the directory before
-scheduling the first input. It answers with `preparing` after ten minutes
-if preparation continues. Unwatch or the end of the lease stops waiting
-for the answer, and admitted preparation resumes when the device is online.
-Unwatch releases both operation slots as soon as the control plane reads it.
-A failure that can no longer answer Create reaches the main session as an
-`agent_stopped` note. The model receives an `<agent-notification>` with
-status `setup_failed`. Requests and replies can span multiple frames up to
-the negotiated message limit and use the shared send budget.
+neither archived nor deleting. Create requires an existing `cwd` on the
+main session's device. Relative paths start at the main session's start
+directory. An offline device returns `DEVICE_UNAVAILABLE`. A missing path
+or non-directory returns `CWD_INVALID` with the path and reason. On success
+the control plane stores the absolute path in `AgentInfo.path`, creates
+the session and delivers its first input before answering. Unwatch releases
+both operation slots. Check List before retrying if the reply was lost.
+
+Claude Code and Codex check their working directories at launch. Remote
+sessions use project context. A missing directory produces `KIND_ERROR`
+and an ERROR release before the turn starts. For an agent with a recorded
+launch error, the release transaction writes one `agent_stopped` note with
+status `start_failed` and the error text. Retries across leases stay silent.
+The next new input from the main session or the start of a turn enables
+one new notification. Keepalive leases and releases without a recorded
+error produce no launch notification.
+
+Requests and replies share the send budget and
+can span multiple frames up to the negotiated message limit.
 
 | Cap | AgentRequest fields |
 | --- | --- |
 | 48 B | Session names in Create, Send, Stop, Shutdown, Read and SendPeer |
 | 256 KiB | Create prompt and Send or SendPeer text, each nonempty |
+| 4 KiB | Create cwd, required |
 
 Agent turns publish the same note when they end, except for turns stopped
 by Shutdown or by Send with interrupt. With fast requested, ENDED adds

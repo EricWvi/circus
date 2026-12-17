@@ -143,7 +143,7 @@ Go 发送方细节，仅供参考（`Link.next`）：每个调度轮次至多写
 
 ## daemon 链路上的 Library 传输
 
-控制面解析会话的设备及其起始目录（agent 为它的 worktree，不是主线程当前所在的目录），然后在该用户当前设备连接上
+控制面解析会话的设备及起始目录，不受当前 shell 目录变化的影响，然后在该用户当前设备连接上
 发送 `LibraryTransfer{transfer_id, session_id, cwd, op}`。正是这条连接
 拥有其传输 ID。下载和上传共享两个活动槽位。设备检查（`Scan` 和
 `Prepare`）共享四个活动槽位。每一类都有自己的 FIFO。一次 scan 读取
@@ -229,13 +229,9 @@ Hello 中声明了 `device_call.prepare_workspace` 或
 `output` 持有一行人类可读文本，`is_error` 与 `OUTCOME_FAILED` 匹配。
 daemon 失败仍为 `DaemonFault`。
 
-对于 agent，控制面把 `PrepareWorkspaceRequest.worktree` 以
-`worktree-<agent session id>` 为会话 ID 发送给主会话已连接的设备。
-daemon 使用主会话的起始目录。在仓库中，它在
-`<git top>/.circus/worktrees/<name>` 创建 `agent/<name>`，并在那里运行
-项目的 setup 脚本。在仓库之外，它返回共享目录。后台结果会为后续调用的
-`resume_job_id` 提供 job ID。setup 失败会在 daemon 应答之前移除
-worktree 和分支。
+创建 agent 时，控制面单独调用 `DeviceCall.check_directory`。如果 `cwd` 是相对路径，daemon 会以 `start_directory` 为基准解析。它会跟随符号链接，确认目标存在且是目录，在 `DeviceResult.check_directory` 中返回绝对路径或错误原因。这个调用不执行 Git 命令，也不创建文件。
+
+启动主会话时，`LibraryTransfer.Prepare.setup_script` 携带项目脚本。在 Git 仓库中，daemon 原子替换 `<git top>/.circus/worktree-setup.sh`，通过 `Prepared.setup_path` 返回绝对路径。空脚本会移除文件。仓库外跳过写入。这两种情况都返回空路径。启动 agent 或重试 Library 操作时省略该字段，保留已有脚本。准备起始目录和安装脚本相互独立，分别由 `Prepared.workspace_error` 和 `Prepared.setup_error` 报告错误。即使子目录里的 `.circus/` 不可用，仍可更新仓库根目录下的脚本。
 
 ### Daemon
 
@@ -279,43 +275,6 @@ daemon 绝不修改目标的现有内容。克隆会运行
 仓库始终是一个已完成的克隆。如果重命名发现目标不再为空，应答为
 `NOT_EMPTY`；那里是非目录则为 `PATH_CONFLICT`。重复一次成功的准备会
 报告 `READY`，且不做任何改动。
-
-**Agent worktree。** 控制面发送 `PrepareWorkspaceRequest.worktree`，
-`session_id` 为 `worktree-<agent_session_id>`，`path` 和 `repo_url` 为空。
-`dir` 是一个已存在的绝对起始目录。如果 Git 不可用，或 `dir` 位于 Git
-工作树之外，daemon 返回 `READY`/`NOT_REPOSITORY` 和解析后的 `dir`。
-否则 daemon 使用 Git 的顶层，准备 Library 忽略的 `.circus/` 目录，
-并加锁创建 `.circus/worktrees/<name>`，分支为 `agent/<name>`，基于指定
-的 commit-ish（默认 `HEAD`）。Git 应用其通常的上游跟踪规则。无法解析为
-commit 的 base 返回 `BASE_NOT_FOUND`。Git 失败返回 `IO`，附带净化后的
-stderr 尾部。
-
-可选的 setup 脚本在新 worktree 中由 Bash 运行，环境为 Bash 工具导出的
-环境加上 `CIRCUS_AGENT_NAME`、`CIRCUS_WORKTREE` 和
-`CIRCUS_PROJECT_DIR`。非零退出或信号返回 `SETUP_FAILED`。脚本退出时，
-daemon 会杀死留在脚本进程组中的进程。必须比 setup 存活更久的服务必须
-用 `setsid` 自行脱离。到一小时时，daemon 停止脚本的进程组并返回
-`TIMEOUT`。这些结果以及 `READY` 至多携带 8 KiB 的合并 setup 输出。
-一旦 `git worktree add` 开始，失败或取消会在返回结果之前触发对其注册、
-目录和分支的清理。如果分支的末端仍与解析后的 base 匹配，daemon 会删除
-该分支。清理失败会出现在 `error_detail` 中。
-
-成功返回 `READY`/`WORKTREE_CREATED`，附带目标路径、分支和完整的起始
-commit 哈希。准备锁和记录位于仓库公共 Git 目录下的 `circus/worktrees/`
-中。在锁下，daemon 在 `git worktree add` 之前原子地记录 base commit，
-并在 setup 成功之后把记录标记为完成。
-
-已完成的记录及其已注册的 checkout 会以记录的 base 返回 `READY`，无论
-该 worktree 的 HEAD 或锁状态如何。daemon 会再次准备 `.circus/`，包括
-恢复其 `.gitignore`，并跳过 setup。checkout 已消失的注册返回
-`WORKTREE_EXISTS`，且不触动仓库。进行中的记录允许在重试之前清理。
-已存在的分支、注册或目标若没有适用的记录，返回 `WORKTREE_EXISTS`。
-目标处或其父路径中的符号链接返回 `PATH_CONFLICT`，且不清理。支持
-Git 2.25 及更高版本。
-
-该调用可以在其截止时间转为 job 继续，`resume_job_id` 的作用与克隆
-相同，按会话、起始目录和 agent 名称匹配。两小时的后台生存期覆盖 Git
-和 setup。任一时间限制都会返回 `TIMEOUT`，并以 `KILLED` 结束后台 job。
 
 **同一远端。** origin 和 `repo_url` 都会经过
 `git -C <target> ls-remote --get-url`，它会在不访问网络的情况下应用

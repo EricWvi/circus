@@ -514,6 +514,13 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		if err != nil {
 			return err
 		}
+		if sess.ParentSessionID == "" {
+			project, err := tx.GetProject(ctx, sess.UserID, sess.ProjectID)
+			if err != nil {
+				return err
+			}
+			lease.SetupScript = project.SetupScript
+		}
 		lease.Orchestrator, lease.Issues = sess.Orchestrator, sess.Issues
 		lease.Identity = &circusv1.SessionReply_Identity{SessionName: sess.Name, UserName: held.UserDisplayName, Agent: ProtoAgentInfo(sess)}
 		if sess.ParentSessionID != "" {
@@ -687,6 +694,10 @@ func (c *Conn) release(ctx context.Context, f store.Fence, reason circusv1.Relea
 			loss, err = tx.ReleaseCodexThreadLost(ctx, f)
 		} else {
 			loss, err = tx.ReleaseLease(ctx, f)
+			if err == nil && reason == circusv1.ReleaseLease_REASON_ERROR && !loss.Repeated && !loss.Interrupted &&
+				!loss.Released.KeepaliveOnly && loss.Session.ParentSessionID != "" {
+				loss.AgentNoteInserted, err = tx.RecordAgentStartFailure(ctx, loss.Session, f.Epoch, f.Now)
+			}
 		}
 		return err
 	})

@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-var busyAgent = `s.state NOT IN ('read_only', 'broken') AND (s.state IN ('running', 'queued') OR s.agent_preparing
+var busyAgent = `s.state NOT IN ('read_only', 'broken') AND (s.state IN ('running', 'queued')
 	OR EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = s.session_id
 		AND (i.state = 'taken' OR (i.state = 'pending' AND ` + startsTurn + `))))`
 
@@ -80,6 +80,9 @@ func (o *ops) SendAgentInput(ctx context.Context, agent store.Session, sender st
 		}
 		out, err = tx.submitInput(ctx, in)
 		if err != nil || !out.Created {
+			return err
+		}
+		if _, err := tx.exec(ctx, `UPDATE sessions SET agent_start_failure_notified = 0 WHERE session_id = ?`, current.ID); err != nil {
 			return err
 		}
 		payload, err := agentInputPayload(in, sender)
@@ -169,101 +172,28 @@ func (o *ops) ShutdownAgent(ctx context.Context, agent store.Session, now int64)
 	return seq, err
 }
 
-func (o *ops) PutAgentPreparation(ctx context.Context, p store.AgentPreparation) error {
-	_, err := o.exec(ctx, `INSERT INTO agent_preparations (session_id, dir, base, setup_script, call_id, resume_job_id, lost_attempts,
-		next_attempt_at, retry_delay_ms, slot_held)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM sessions WHERE session_id = ?1 AND deleting = 0
-		AND agent_preparing = 1 ON CONFLICT (session_id) DO UPDATE SET call_id = excluded.call_id,
-		resume_job_id = excluded.resume_job_id, lost_attempts = excluded.lost_attempts, next_attempt_at = excluded.next_attempt_at,
-		retry_delay_ms = excluded.retry_delay_ms, slot_held = excluded.slot_held`,
-		p.SessionID, p.Dir, p.Base, p.SetupScript, p.CallID, p.ResumeJobID, p.LostAttempts, p.NextAttemptAt, p.RetryDelayMS, p.SlotHeld)
-	return err
-}
-
-func (o *ops) GetAgentPreparation(ctx context.Context, id string) (store.AgentPreparation, error) {
-	p := store.AgentPreparation{SessionID: id}
-	err := o.q.QueryRow(ctx, `SELECT dir, base, setup_script, call_id, resume_job_id, lost_attempts, next_attempt_at, retry_delay_ms, slot_held
-		FROM agent_preparations WHERE session_id = ?`, id).
-		Scan(&p.Dir, &p.Base, &p.SetupScript, &p.CallID, &p.ResumeJobID, &p.LostAttempts, &p.NextAttemptAt, &p.RetryDelayMS, &p.SlotHeld)
-	return p, mapErr(err)
-}
-
-func (o *ops) HoldAgentPreparationSlot(ctx context.Context, id string) (bool, error) {
-	n, err := o.exec(ctx, `UPDATE agent_preparations SET slot_held = 1 WHERE session_id = ?1
-		AND EXISTS (SELECT 1 FROM sessions WHERE session_id = ?1 AND deleting = 0)
-		AND (slot_held OR (SELECT COUNT(*) FROM agent_preparations p JOIN sessions s USING (session_id)
-			WHERE p.slot_held AND s.deleting = 0) < ?2)`, id, store.MaxAgentPreparations)
-	return n != 0, err
-}
-
-func (o *ops) FinishAgentPreparation(ctx context.Context, agent store.Session, info store.AgentInfo, now int64) error {
-	return o.unit(ctx, func(tx *ops) error {
-		current, err := tx.GetSession(ctx, agent.ID, now)
-		if err != nil {
-			return err
-		}
-		if current.AgentInfo.ShutdownAt != 0 {
-			return tx.clearAgentPreparation(ctx, agent.ID)
-		}
-		n, err := tx.exec(ctx, `UPDATE sessions SET agent_preparing = 0, agent_path = ?, agent_branch = ?,
-			agent_base_commit = ?, start_directory = ?, agent_shared_directory = ?, updated_at = ?
-			WHERE session_id = ? AND agent_preparing = 1 AND deleting = 0`,
-			info.Path, info.Branch, info.BaseCommit, info.Path, info.SharedDirectory, now, agent.ID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return store.ErrNotFound
-		}
-		if _, err := tx.exec(ctx, `INSERT INTO session_cwds (session_id, agent_id, cwd, updated_at)
-			VALUES (?, '', ?, ?)`, agent.ID, info.Path, now); err != nil {
-			return err
-		}
-		_, err = tx.exec(ctx, `DELETE FROM agent_preparations WHERE session_id = ?`, agent.ID)
-		return err
-	})
-}
-
-func (o *ops) FailAgentPreparation(ctx context.Context, agent store.Session, note string, now int64) error {
-	return o.unit(ctx, func(tx *ops) error {
-		current, err := tx.GetSessionIncludingDeleting(ctx, agent.ID, now)
-		if isNotFound(err) || (err == nil && (current.Deleting || !current.AgentInfo.Preparing)) {
+// RecordAgentStartFailure claims one notification across lease retries.
+// A new agent input or a started turn clears the claim. Negative epochs
+// distinguish launch notifications from normal turn IDs.
+func (o *ops) RecordAgentStartFailure(ctx context.Context, agent store.Session, epoch, now int64) (bool, error) {
+	if agent.Deleting || agent.AgentInfo.ShutdownAt != 0 {
+		return false, nil
+	}
+	var inserted bool
+	err := o.unit(ctx, func(tx *ops) error {
+		var problem string
+		err := mapErr(tx.q.QueryRow(ctx, `UPDATE sessions SET agent_start_failure_notified = 1
+			WHERE session_id = ?1 AND parent_session_id IS NOT NULL AND deleting = 0 AND agent_shutdown_at = 0
+			AND agent_start_failure_notified = 0 AND agent_turn_error <> ''
+			AND NOT EXISTS (SELECT 1 FROM session_turns WHERE session_id = ?1 AND epoch = ?2)
+			RETURNING agent_turn_error`, agent.ID, epoch).Scan(&problem))
+		if isNotFound(err) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if current.AgentInfo.ShutdownAt != 0 {
-			return tx.clearAgentPreparation(ctx, agent.ID)
-		}
-		n, err := tx.exec(ctx, `DELETE FROM sessions WHERE session_id = ? AND agent_preparing = 1 AND deleting = 0`, agent.ID)
-		if err != nil || n == 0 {
-			return err
-		}
-		if _, err := tx.exec(ctx, `DELETE FROM session_names WHERE project_id = ? AND name = ?`, agent.ProjectID, agent.Name); err != nil {
-			return err
-		}
-		if note != "" {
-			_, err := tx.agentNote(ctx, agent, "setup_failed", note, nil, 0, now)
-			return err
-		}
-		return nil
-	})
-}
-
-func (o *ops) clearAgentPreparation(ctx context.Context, id string) error {
-	if _, err := o.exec(ctx, `UPDATE sessions SET agent_preparing = 0 WHERE session_id = ? AND deleting = 0`, id); err != nil {
-		return err
-	}
-	_, err := o.exec(ctx, `DELETE FROM agent_preparations WHERE session_id = ?`, id)
-	return err
-}
-
-func (o *ops) RecordAgentSetupFailure(ctx context.Context, agent store.Session, note string, now int64) (bool, error) {
-	var inserted bool
-	err := o.unit(ctx, func(tx *ops) error {
-		var err error
-		inserted, err = tx.agentNote(ctx, agent, "setup_failed", note, nil, 0, now)
+		inserted, err = tx.agentNote(ctx, agent, "start_failed", problem, nil, -epoch, now)
 		return err
 	})
 	return inserted, err
@@ -291,7 +221,7 @@ func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result
 	return parent.ArchivedAt == 0, o.foldAgentNotes(ctx, parent.ID, id)
 }
 
-// agentNotification is the agent_stopped note of a turn or setup outcome.
+// agentNotification is the agent_stopped note of a turn or launch outcome.
 func agentNotification(name, status, result string, fast *store.FastState) string {
 	var mode, reason string
 	if fast != nil {
@@ -389,7 +319,7 @@ func (o *ops) captureAgentResult(ctx context.Context, sessionID string, events [
 	}
 	_, err := o.exec(ctx, `UPDATE sessions SET agent_turn_result = COALESCE(?, agent_turn_result),
 		agent_turn_error = COALESCE(?, agent_turn_error)
-		WHERE session_id = ? AND parent_session_id IS NOT NULL AND turn_count > 0`, result, problem, sessionID)
+		WHERE session_id = ? AND parent_session_id IS NOT NULL`, result, problem, sessionID)
 	return err
 }
 

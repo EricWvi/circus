@@ -336,10 +336,15 @@ turn and removes it when the project is deleted. Code:
 `internal/controlplane/workspaces`, `internal/daemon/workspace`
 ([doc.go](../internal/daemon/workspace/doc.go)). Protocol:
 [wire/daemon-link.md, "Workspace preparation"](wire/daemon-link.md#workspace-preparation).
-Agent preparation uses the same device-call path. It creates a worktree
-and runs the project's setup script inside it, or uses the shared directory
-outside Git. The agent's first input stays held until the device reports
-the directory ready. Worktrees are left in place after deletion or shutdown.
+
+Agents need no workspace of their own. When a main session creates one,
+the control plane has the main session's device check the requested
+directory (`DeviceCall.check_directory`), then creates the agent session
+and its first input in one transaction. Several agents may share a
+directory, and shutting down or deleting an agent leaves its directory
+alone. Worktrees are the main session's to create and remove; the daemon
+only installs the project's setup script for them
+([devices](devices.md#device-daemon-service)).
 
 ### Ledger and project memory
 

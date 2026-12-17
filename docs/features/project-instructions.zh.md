@@ -11,7 +11,7 @@
 | 会话 | 指令来源 |
 | --- | --- |
 | Claude Code 主会话 | circus 逐级读取项目文件，直到会话的起始目录，并展开导入。 |
-| Claude Code agent | 按同样的规则读取 agent 所在工作树的文件。关联 worktree 有自己的根目录。 |
+| Claude Code agent | 规则相同，一直读到 agent 的 `cwd` 指定的目录。关联 worktree 有自己的根目录。 |
 | Codex 主会话 | Codex 按原生规则读取项目指令。每一级目录里，如果没有 `AGENTS.md`，就读 `CLAUDE.md`。 |
 | Codex agent | Codex 在 agent 所在的目录按同样的原生规则读取。 |
 
@@ -28,7 +28,7 @@ Codex 原样保留 `@` 引用，不展开导入。下文的格式、导入限制
 3. `/repo/app/CLAUDE.md`
 4. `/repo/app/.claude/CLAUDE.md`
 
-如果 agent 在 `/repo/.circus/worktrees/helper` 这个关联 worktree 中启动，读取范围就从这里开始，不会再读主工作树里的那份指令。
+共用一个目录的 agent 读到的项目文件相同。`cwd` 是关联 worktree（例如 `/repo/.circus/worktrees/helper`）时，读取从这个 worktree 的根目录开始，不会读主工作树里的那份指令。
 
 与原生 Claude Code 相比，circus 会跳过根目录以上的个人文件、`CLAUDE.local.md` 和 `.claude/rules/`。在会话中打开更深层目录里的文件，也不会自动加载那些目录的指令。
 

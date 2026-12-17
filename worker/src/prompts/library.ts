@@ -21,5 +21,5 @@ export const agentLibraryPrompt = [
     "If you need to upload to the Library, tell your main session.",
   libraryInputs,
   libraryOutputs,
-  "- Files under `.circus/local/` are not committed and are deleted with your worktree. Name them in your report so your main session can keep them.",
+  "- Files under `.circus/local/` are not committed and may be lost if the directory is removed. Name them in your report so your main session can keep them.",
 ].join("\n");

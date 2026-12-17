@@ -106,9 +106,6 @@ type Config struct {
 	KeepaliveTiming sessions.KeepaliveTiming
 	WakeKeepalive   func()
 
-	// AgentSessionDeleting ends pending Create replies when deletion begins.
-	AgentSessionDeleting func(string)
-
 	// OnlineWorkers reports which of a user's workers have an attached
 	// connection of their current boot. Optional (nil: every worker offline).
 	OnlineWorkers OnlineFunc
@@ -192,8 +189,6 @@ type Service struct {
 	dialer          *machinedial.Manager
 	deviceQueryMu   sync.Mutex
 	deviceQueries   map[string]int
-
-	agentSessionDeleting func(string)
 }
 
 var (
@@ -212,7 +207,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{st: cfg.Store, interceptor: cfg.Interceptor, online: cfg.Online, now: cfg.Now, logger: cfg.Logger,
 		publicURL: strings.TrimRight(cfg.PublicURL, "/"), version: cfg.Version,
-		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive, agentSessionDeleting: cfg.AgentSessionDeleting,
+		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive,
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,

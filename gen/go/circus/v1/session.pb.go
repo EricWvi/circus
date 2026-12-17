@@ -970,8 +970,7 @@ type SessionConfig struct {
 	Device string `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
 	// Session start directory, at most 4 KiB. A runnable lease supplies an
 	// absolute device path. Before a default workspace is READY, the Web API
-	// returns ~/circus/projects/<project_id>. A preparing agent may have no
-	// path yet. Claude Code uses the start directory in BashRequest.working_dirs[0]
+	// returns ~/circus/projects/<project_id>. Claude Code uses the start directory in BashRequest.working_dirs[0]
 	// and Codex uses it as the native environment's initial cwd.
 	Cwd string `protobuf:"bytes,2,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
@@ -1307,8 +1306,7 @@ type Session struct {
 	// ^[a-z0-9]+(-[a-z0-9]+)*$, unique in the project among main sessions and
 	// agents together, and never reused there.
 	// Names starting with a dot or equal to worktrees, tmp, local or library
-	// are reserved. The name stays taken after shutdown or deletion. Only
-	// an agent whose creation failed frees its name.
+	// are reserved. The name stays taken after shutdown or deletion.
 	// A main session's name is generated at CreateSession
 	// as "<adjective>-<noun>" (for example "brave-otter"), drawn again on a
 	// collision; an agent's is the one its main session gave
@@ -1575,23 +1573,8 @@ func (x *Session) GetOrchestrator() bool {
 // AgentInfo is what an agent session has beyond a session (D131).
 type AgentInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The agent's working directory on the session's device: its worktree
-	// "<top>/.circus/worktrees/<name>", or, with shared_directory, the main
-	// session's start directory. Also the agent's SessionConfig.cwd.
-	// Empty while preparing.
+	// Absolute start directory on the device, also SessionConfig.cwd.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	// "agent/<name>"; empty with shared_directory.
-	Branch string `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
-	// The full hash the worktree started from; empty with shared_directory.
-	BaseCommit string `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	// The main session's start directory is not in a git repository: the
-	// agent works in it directly, beside its main session and other agents.
-	SharedDirectory bool `protobuf:"varint,5,opt,name=shared_directory,json=sharedDirectory,proto3" json:"shared_directory,omitempty"`
-	// Its worktree and setup script are still being prepared (creation
-	// outlived the wait of AgentRequest.Create); the agent runs no turn
-	// until they are ready. If they fail, the agent is deleted, its name is
-	// freed, and its main session gets an agent_stopped note saying why.
-	Preparing bool `protobuf:"varint,6,opt,name=preparing,proto3" json:"preparing,omitempty"`
 	// Nonzero once the main session shut it down (AgentRequest.Shutdown):
 	// the agent is READ_ONLY from then on.
 	ShutdownAtUnixMs int64 `protobuf:"varint,7,opt,name=shutdown_at_unix_ms,json=shutdownAtUnixMs,proto3" json:"shutdown_at_unix_ms,omitempty"`
@@ -1642,34 +1625,6 @@ func (x *AgentInfo) GetPath() string {
 		return x.Path
 	}
 	return ""
-}
-
-func (x *AgentInfo) GetBranch() string {
-	if x != nil {
-		return x.Branch
-	}
-	return ""
-}
-
-func (x *AgentInfo) GetBaseCommit() string {
-	if x != nil {
-		return x.BaseCommit
-	}
-	return ""
-}
-
-func (x *AgentInfo) GetSharedDirectory() bool {
-	if x != nil {
-		return x.SharedDirectory
-	}
-	return false
-}
-
-func (x *AgentInfo) GetPreparing() bool {
-	if x != nil {
-		return x.Preparing
-	}
-	return false
 }
 
 func (x *AgentInfo) GetShutdownAtUnixMs() int64 {
@@ -3234,7 +3189,7 @@ func (*StopBackgroundTaskResponse) Descriptor() ([]byte, []int) {
 // removes the snapshots from the device (DeviceCall remove_ledger),
 // later if the device is offline.
 // Deleting a main session deletes its agents with it. Deleting a session
-// never touches an agent's worktree on the device, and its name stays
+// never touches an agent's directory on the device, and its name stays
 // taken (Session.name).
 type DeleteSessionRequest struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
@@ -3332,7 +3287,7 @@ func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
 // happened (not exposed), and does not change last_activity_at.
 // An id naming an agent is INVALID_ARGUMENT for the whole call. Archiving a
 // main session interrupts every turn its agents are running (as
-// Interrupt); it does not shut them down or touch their worktrees.
+// Interrupt); it does not shut them down or touch their directories.
 type SetSessionsArchivedRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionIds    []string               `protobuf:"bytes,1,rep,name=session_ids,json=sessionIds,proto3" json:"session_ids,omitempty"`
@@ -3782,18 +3737,13 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x10\n" +
 	"\fSTATE_BROKEN\x10\x05\x12\x13\n" +
-	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xbf\x02\n" +
+	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xf5\x01\n" +
 	"\tAgentInfo\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
-	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x1f\n" +
-	"\vbase_commit\x18\x04 \x01(\tR\n" +
-	"baseCommit\x12)\n" +
-	"\x10shared_directory\x18\x05 \x01(\bR\x0fsharedDirectory\x12\x1c\n" +
-	"\tpreparing\x18\x06 \x01(\bR\tpreparing\x12-\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12-\n" +
 	"\x13shutdown_at_unix_ms\x18\a \x01(\x03R\x10shutdownAtUnixMs\x12(\n" +
 	"\x04fast\x18\t \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12*\n" +
 	"\x11codex_thread_lost\x18\n" +
-	" \x01(\bR\x0fcodexThreadLostJ\x04\b\x01\x10\x02J\x04\b\b\x10\tR\vprovider_id\"\xa6\x01\n" +
+	" \x01(\bR\x0fcodexThreadLostJ\x04\b\x01\x10\x02J\x04\b\x03\x10\aJ\x04\b\b\x10\tR\vprovider_idR\x06branchR\vbase_commitR\x10shared_directoryR\tpreparing\"\xa6\x01\n" +
 	"\tFastState\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.circus.v1.FastState.StateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"O\n" +

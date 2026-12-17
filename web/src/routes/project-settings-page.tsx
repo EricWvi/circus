@@ -408,9 +408,7 @@ export function ProjectForm({
 }
 
 /**
- * The agent setup script: what each new agent's device runs in the agent's
- * worktree right after creating it. Saved with the form (and its version
- * guard); a counter shows its size against the limit.
+ * Save the worktree setup script with the versioned project form.
  */
 function SetupScriptField({
   value,
@@ -438,8 +436,6 @@ function SetupScriptField({
           <span>{t("projects.setupScript.description")}</span>
           <span>
             {t("projects.setupScript.variables")}{" "}
-            <code className="font-mono text-xs">CIRCUS_AGENT_NAME</code>
-            {t("common.listSeparator")}
             <code className="font-mono text-xs">CIRCUS_WORKTREE</code>
             {t("common.listSeparator")}
             <code className="font-mono text-xs">CIRCUS_PROJECT_DIR</code>

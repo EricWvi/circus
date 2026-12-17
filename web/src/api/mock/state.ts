@@ -279,12 +279,12 @@ export function seedState(now: number = Date.now()): MockState {
   return state
 }
 
-/** The demo setup script of circus, which runs in each new agent's worktree. */
+/** Demo worktree setup script. */
 export const CIRCUS_SETUP_SCRIPT = `set -euo pipefail
 # Dependencies of the new worktree, as the main checkout has them.
 pnpm install --frozen-lockfile
 cp "$CIRCUS_PROJECT_DIR/.env.local" "$CIRCUS_WORKTREE/" 2>/dev/null || true
-echo "ready: $CIRCUS_AGENT_NAME"
+echo "ready: $CIRCUS_WORKTREE"
 `
 
 /** The Claude Code version the demo workers' builds run. */

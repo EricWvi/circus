@@ -1,6 +1,6 @@
 // The mock's agent team: a main session of circus that runs agents through
 // its circus MCP tools, with one agent in each state an agent can be in
-// (running, idle, queued until its quota resets, preparing, shut down); two
+// (running, idle, queued until its quota resets, shut down); two
 // asked for fast mode, one running fast and one whose account's extra
 // usage is off, as its agent_stopped note says. Their transcripts hold the inputs their main session sent (with `sender`), and
 // the main session's the agent tool calls and the agent_stopped notes that
@@ -13,7 +13,7 @@ import { nanoid } from "nanoid"
 
 import type { AgentInfo, FastState } from "@/api/types"
 
-import { blank, circusCall, TEAM_MAIN_ID, TEAM_MAIN_NAME, TEAM_PEER_ID, TEAM_PEER_NAME, worktreeOf, type TeamPlace } from "./team-base"
+import { blank, circusCall, TEAM_MAIN_ID, TEAM_MAIN_NAME, TEAM_PEER_ID, TEAM_PEER_NAME, agentDirectory, type TeamPlace } from "./team-base"
 import { seedTeamEdges } from "./team-edges"
 import { codexTurn, codexTurnRead, CODEX_REPLY, CODEX_THREAD_LOST_REPLY, codexThreadLostTurn } from "./codex-team"
 
@@ -42,7 +42,7 @@ export const QUOTA_RESET_IN = 2 * 60 * MINUTE + 13 * MINUTE
 const DAY = 24 * 60 * MINUTE
 
 /** `thread_lost`: a Codex agent whose worker lost its thread (read-only). */
-type AgentState = "running" | "idle" | "queued" | "preparing" | "shut_down" | "thread_lost"
+type AgentState = "running" | "idle" | "queued" | "shut_down" | "thread_lost"
 
 interface TeamAgent {
   id: string
@@ -83,10 +83,10 @@ const AGENTS: TeamAgent[] = [
     model: "claude-sonnet-5-5",
     prompt: "Find the docs that still describe the old session states (`stopped`, `paused`) and update them to the current ones. Keep the wording style of each page.",
     reply:
-      "I updated **4 pages**:\n\n- `docs/architecture.md`: the state diagram and its legend\n- `docs/glossary.md`: *session state*\n- `docs/operations.md`: the cleanup section\n- `web/README.md`: one sentence\n\n`docs/wire/` was already current. Nothing is committed yet; the changes are in my worktree on `agent/docs-sweep`.",
+      "I updated **4 pages**:\n\n- `docs/architecture.md`: the state diagram and its legend\n- `docs/glossary.md`: *session state*\n- `docs/operations.md`: the cleanup section\n- `web/README.md`: one sentence\n\n`docs/wire/` was already current. Nothing is committed yet; the changes are in my working directory.",
     followUp: {
-      text: "Commit them on your branch with one commit per page.",
-      reply: "Done: four commits on `agent/docs-sweep`, one per page, each titled `docs: current session states in <page>`.",
+      text: "Commit them with one commit per page.",
+      reply: "Done: four commits, one per page, each titled `docs: current session states in <page>`.",
     },
   },
   {
@@ -99,7 +99,7 @@ const AGENTS: TeamAgent[] = [
   {
     id: "agent-bench",
     name: "bench-libvips",
-    state: "preparing",
+    state: "queued",
     model: "claude-sonnet-5-5",
     prompt: "Benchmark the thumbnailer before and after the libvips change on the sample set, and report the median and p95 per size.",
   },
@@ -145,19 +145,10 @@ const fastListed = (agent: TeamAgent) =>
 /** The agents' session ids by name, for demo data that names them (the team's issues). */
 export const TEAM_AGENT_IDS: Readonly<Record<string, string>> = Object.fromEntries(AGENTS.map((a) => [a.name, a.id]))
 
-/** The setup failure the main session was told of: that agent was never created, so it has no page. */
-const SETUP_FAILED_NAME = "lint-fixer"
-const SETUP_FAILED_RESULT =
-  "WORKSPACE_ERROR_SETUP_FAILED: the setup script exited with status 1\n\n```\n+ pnpm install --frozen-lockfile\nERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\" because pnpm-lock.yaml is not up to date with package.json\n```"
 
 function agentInfoOf(agent: TeamAgent, cwd: string, at: number): AgentInfo {
-  const preparing = agent.state === "preparing"
   return {
-    path: preparing ? "" : worktreeOf(cwd, agent.name),
-    branch: `agent/${agent.name}`,
-    baseCommit: preparing ? "" : "3f2a9c1e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
-    sharedDirectory: false,
-    preparing,
+    path: agentDirectory(cwd, agent.name),
     shutdownAtUnixMs: agent.state === "shut_down" ? at : 0,
     ...(agent.fast ? { fast: { ...agent.fast } } : {}),
     ...(agent.state === "thread_lost" ? { codexThreadLost: true } : {}),
@@ -206,22 +197,15 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
       ...(agent.codex ? { agent: "codex" as const } : {}),
       // Codex runs with its own full access, no permission mode.
       permissionMode: agent.codex ? "" : "bypassPermissions",
-      cwd: agent.state === "preparing" ? place.cwd : worktreeOf(place.cwd, agent.name),
+      cwd: agentDirectory(place.cwd, agent.name),
     })
     call(
       "agent_create",
-      { name: agent.name, prompt: agent.prompt, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
-      agent.state === "preparing"
-        ? `Created agent ${agent.name} (session ${agent.id}). Its worktree and setup script are still being prepared; it starts once they are ready, and an agent_stopped note says so if they fail.`
-        : `Created agent ${agent.name} (session ${agent.id}) in the worktree ${worktreeOf(place.cwd, agent.name)} on branch agent/${agent.name}. Its agent_stopped note comes when its turn ends.`,
+      { name: agent.name, cwd: agentDirectory(place.cwd, agent.name), prompt: agent.prompt, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
+      `Agent ${agent.name} (${agent.id}) created in ${session.cwd}.`,
     )
     return { agent, session }
   })
-  call(
-    "agent_create",
-    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", model: "claude-sonnet-5-5" },
-    `The agent ${SETUP_FAILED_NAME} is still being prepared after 10 minutes; an agent_stopped note will say when it is ready or why it failed.`,
-  )
   m.text(
     "Seven agents are on it: **opus-12-review** reviews the leases, **docs-sweep** updates the docs, **e2e-flaky** hunts flaky specs, **bench-libvips** benchmarks the thumbnailer, **spike-quic** tries QUIC, and on Codex **thumb-cache** caps the thumbnail cache while **codex-migrate** moves the config loader. The review is #1, with the leases in #2 and the docs in #3; #4 tracks the flaky specs. I'll report as they finish.",
   )
@@ -271,16 +255,11 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     switch (agent.state) {
       case "thread_lost":
         break
-      case "queued":
-      case "preparing": {
+      case "queued": {
         const inputId = r.input(agent.prompt, undefined, TEAM_MAIN_NAME)
         session.queue.push({ inputId, text: agent.prompt, approval: false })
-        // Queued either way, as the control plane keeps it: until the quota
-        // of every provider offering its model resets (held, as the mock's
-        // scheduler doesn't judge usage), or (preparing) with no reason
-        // while its worktree and setup script are made; its page says which.
         session.state = "queued"
-        if (agent.state === "queued") {
+        if (agent.name === "e2e-flaky") {
           const resetsAtUnixMs = loadedAt + QUOTA_RESET_IN
           session.hold = { reason: "quota_exhausted", inputId, resetsAtUnixMs }
           session.queueReason = "quota_exhausted"
@@ -334,7 +313,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
           agent.reply ?? "",
           "spike-quic is done: QUIC works with two changes, not worth it before v0.3. It ran without fast mode, since extra usage is off for this account. I'm shutting it down.",
           () => {
-            call("agent_shutdown", { name: agent.name }, `${agent.name} is shut down. Its worktree and branch stay; remove them with git when you no longer need them.`)
+            call("agent_shutdown", { name: agent.name }, `${agent.name} is shut down.`)
           },
           agent.fast,
         )
@@ -349,10 +328,10 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   }
   noteTurn(
     clock,
-    SETUP_FAILED_NAME,
-    "setup_failed",
-    SETUP_FAILED_RESULT,
-    "lint-fixer couldn't start: the project's setup script failed because the lockfile is out of date. I'll leave the lint fixes until it is updated.",
+    "bench-libvips",
+    "start_failed",
+    `The session's working directory "${agentDirectory(place.cwd, "bench-libvips")}" is not a directory on this device.`,
+    "The benchmark directory is missing. I'll restore it before retrying.",
   )
   const peers = seedPeers(place, loadedAt, m, () => clock, (at) => (clock = Math.max(clock, at)))
   // keen-lark and its agents, in the states and forms the team's don't show.
@@ -380,7 +359,7 @@ function teamResult(place: TeamPlace, caller: string, archived = false): string 
     ].join("\n")
   const main = block(TEAM_MAIN_NAME, "idle", false, true, "3 minutes ago", [
     "opus-12-review · running · #1, #2",
-    "bench-libvips · preparing · #6",
+    "bench-libvips · queued · #6",
     "e2e-flaky · queued (quota exhausted) · #4",
   ])
   const peer = block(TEAM_PEER_NAME, "idle", false, true, "6 minutes ago", [])

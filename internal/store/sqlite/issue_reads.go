@@ -78,7 +78,7 @@ func (o *ops) issueRelationRefs(ctx context.Context, project string, number uint
 }
 
 func (o *ops) issueParticipants(ctx context.Context, project string, number uint64) ([]store.IssueParticipant, error) {
-	rows, err := o.q.QueryContext(ctx, `SELECT p.session_id, s.name, p.joined_at, s.state, s.agent_preparing
+	rows, err := o.q.QueryContext(ctx, `SELECT p.session_id, s.name, p.joined_at, s.state
 		FROM issue_participants p JOIN sessions s ON s.session_id = p.session_id
 		WHERE p.project_id = ? AND p.number = ? AND s.deleting = 0 ORDER BY p.sequence`, project, number)
 	if err != nil {
@@ -88,7 +88,7 @@ func (o *ops) issueParticipants(ctx context.Context, project string, number uint
 	var participants []store.IssueParticipant
 	for rows.Next() {
 		var p store.IssueParticipant
-		if err := rows.Scan(&p.SessionID, &p.Name, &p.JoinedAt, &p.State, &p.Preparing); err != nil {
+		if err := rows.Scan(&p.SessionID, &p.Name, &p.JoinedAt, &p.State); err != nil {
 			return nil, mapErr(err)
 		}
 		participants = append(participants, p)

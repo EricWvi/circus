@@ -30,7 +30,7 @@ func TestRejections(t *testing.T) {
 		fmt.Sprintf(Effort, "high", "example"),
 		fmt.Sprintf(Effort, "ultra", "claude-example"),
 		fmt.Sprintf(Offline, "otter"),
-		fmt.Sprintf(StartDir, "otter"),
+		fmt.Sprintf(InvalidCwd, "/missing", "no such file or directory"),
 		fmt.Sprintf(TeamLimit, "main", 524288),
 		fmt.Sprintf(PeerMissing, "otter"),
 		fmt.Sprintf(Deleting, "otter"),
@@ -41,8 +41,6 @@ func TestRejections(t *testing.T) {
 		fmt.Sprintf(TurnMissing, "otter", 12, 12),
 		fmt.Sprintf(PageToken, "otter", 12),
 		fmt.Sprintf(PageOffset, "otter", 12),
-		Unsupported,
-		fmt.Sprintf(Preparation, "otter", Workspace(pb.WorkspaceError_WORKSPACE_ERROR_SETUP_FAILED)),
 		IssueUnavailable,
 		ProjectDeleting,
 		IssueMain,
@@ -96,11 +94,9 @@ func TestRejections(t *testing.T) {
 		fmt.Sprintf(ItemLimit, store.MaxLibraryItems),
 		fmt.Sprintf(LibraryFileLimit, store.MaxLibraryFileBytes),
 		fmt.Sprintf(MissingFile, "example"),
-		fmt.Sprintf(SetupOutput, "Build failed"),
 		AgentTargetMissing,
 		fmt.Sprintf(InvalidTarget, "otter"),
 		InvalidName("bad name"),
-		WorkspaceFailure(pb.WorkspaceError_WORKSPACE_ERROR_IO, "fatal: cannot lock ref 'refs/heads/agent/otter'\ncleanup failed (remove branch)"),
 		fmt.Sprintf(PeerThreadLost, "otter"),
 		LibraryPage,
 		AgentLimit("otter", store.ErrLimit),
@@ -126,9 +122,6 @@ func TestRejections(t *testing.T) {
 	}
 	for _, reason := range slices.Sorted(maps.Keys(invalidLibrary)) {
 		messages = append(messages, LibraryInvalid(fmt.Errorf("%w: %s", store.ErrInvalid, reason)))
-	}
-	for _, code := range slices.Sorted(maps.Keys(pb.WorkspaceError_name)) {
-		messages = append(messages, Workspace(pb.WorkspaceError(code)))
 	}
 	for _, code := range slices.Sorted(maps.Keys(pb.RawFileResult_Failure_Code_name)) {
 		messages = append(messages, FileFailure("report.md", pb.RawFileResult_Failure_Code(code)))

@@ -54,23 +54,21 @@ func TestIssueAgentRegistrationAndProjectRead(t *testing.T) {
 	}
 	pending := startAgentRequest(t, main, create(number))
 	call := h.dispatch(t, name)
-	preparing, err := h.st.GetAgentSession(ctx, parent.ID, name, time.Now().UnixMilli())
-	checkAgentTest(t, err)
-	if p := members(); len(p) != 1 || p[0].SessionID != preparing.ID || !p[0].Preparing {
-		t.Fatalf("members during preparation = %v", p)
+	if p := members(); len(p) != 0 {
+		t.Fatalf("members before directory check = %v", p)
 	}
-	h.prepared(t, call, failedAgentSetup())
-	if r := wait.Recv(t, pending); r.GetRejected().GetCode() != pb.AgentReply_Rejected_CODE_PREPARATION_FAILED {
-		t.Fatalf("failed preparation = %v", r)
+	h.checked(t, call, &pb.CheckDirectoryResult{Error: "missing"})
+	if r := wait.Recv(t, pending); r.GetRejected().GetCode() != pb.AgentReply_Rejected_CODE_CWD_INVALID {
+		t.Fatalf("failed directory check = %v", r)
 	}
 	if p := members(); len(p) != 0 {
-		t.Fatalf("members after failed preparation = %v", p)
+		t.Fatalf("members after failed directory check = %v", p)
 	}
 	pending = startAgentRequest(t, main, create(number))
-	h.prepared(t, h.dispatch(t, name), readyAgent(name))
+	h.checked(t, h.dispatch(t, name), readyAgent(name))
 	id := wait.Recv(t, pending).GetCreated().GetSessionId()
-	if p := members(); len(p) != 1 || p[0].SessionID != id || p[0].Preparing {
-		t.Fatalf("members after successful preparation = %v", p)
+	if p := members(); len(p) != 1 || p[0].SessionID != id {
+		t.Fatalf("members after successful directory check = %v", p)
 	}
 	wait.Recv(t, h.leases) // The child acquires a lease for its first turn.
 	h.waitNote(t, "completed", "issue evidence")

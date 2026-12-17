@@ -826,8 +826,6 @@ export function createMockBackend({
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
-      // An agent runs nothing while its worktree is prepared; otherwise it is scheduled as a main session is.
-      if (s.agentInfo?.preparing) return false
       const held = holdOf(s)
       if (held) {
         // As TakeInputs refused: the holder releases its lease.

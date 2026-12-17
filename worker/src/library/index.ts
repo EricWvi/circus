@@ -73,7 +73,7 @@ export class LibraryTools {
     this.definitions = [
       tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
         (input, signal) => call(signal, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
-      tool("library_read", "Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), " +
+      tool("library_read", "Download an immutable Library item or file to `.circus/library/` in the session's start directory, " +
         "with inline text or image content when possible.",
         readFields, (input, signal) => call(signal, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
       tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,

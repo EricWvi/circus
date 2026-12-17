@@ -60,7 +60,7 @@ List this user's top-level Library items or the entries of one folder directory.
 
 ### library_read
 
-Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible.
+Download an immutable Library item or file to `.circus/library/` in the session's start directory, with inline text or image content when possible.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -80,7 +80,7 @@ With the user's approval, upload a local file or folder as a new Library item.
 
 ### agent_create
 
-Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. The agent can only talk to you, and its turn ends with an `<agent-notification>`. In a Git repository it gets its own worktree. Otherwise it shares your directory, so keep agents' work apart. At most eight of your agents can be busy at once.
+Create a named background agent and give it its first task. Call usage to choose its model and effort. The model determines the agent kind. The agent can only talk to you. It works in cwd, which can be a worktree you created, an existing worktree or your own directory. Several agents can share a directory. Coordinate edits to avoid conflicts. At most eight of your agents can be busy at once. You receive an `<agent-notification>` when its turn ends or it fails to start.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ Create a named background agent and give it its first task. Call usage to choose
 | `model` | string | Yes | A model id from usage. |
 | `fast` | boolean | No | Run the agent in fast mode for faster output, billed at a higher rate. Only Opus and Fable support it, and the provider's account must allow it. The actual state appears in agent_list and in `<fast>` lines of agent notifications. |
 | `effort` | `""`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | No | Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for the CLI default. |
-| `base` | string | No | Git commit-ish to start the agent's worktree from. Omit to start at HEAD of your worktree. Ignored outside a Git repository, where the agent shares your directory. |
+| `cwd` | string | Yes | An existing directory, absolute or relative to your start directory. |
 | `issue` | integer or string | No | Issue number, such as 12 or "#12". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it. |
 
 ### agent_send
@@ -112,7 +112,7 @@ Interrupt an agent's running turn without sending a new instruction. The stopped
 
 ### agent_shutdown
 
-Permanently shut down an agent and drop its pending messages. A running turn ends without an `<agent-notification>`. Its history remains readable. Its worktree and branch stay on disk. Remove them yourself after shutdown, once you have saved the work you need.
+Permanently shut down an agent and drop its pending messages. A running turn ends without an `<agent-notification>`. Its history remains readable.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

@@ -26,7 +26,7 @@
   },
   {
     "name": "library_read",
-    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory (your worktree for an agent), with inline text or image content when possible.",
+    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory, with inline text or image content when possible.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

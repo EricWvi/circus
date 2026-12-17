@@ -638,10 +638,10 @@ export const zhCN = {
     ledgerAndIssues: "Ledger 与 issue",
     ledgerAndIssuesDescription: "决策 Ledger 与 issue，供会话读取和补充。更改只对之后新建的会话生效；关闭后数据仍会保留。",
     setupScript: {
-      title: "Agent 初始化脚本",
+      title: "Worktree 初始化脚本",
       description:
-        "每个新 agent 的 worktree 创建后、agent 第一轮开始前，用 bash 在其中运行，比如安装依赖。失败时 agent 创建失败。不在 git 仓库里的 agent 不运行它；修改只对之后创建的 agent 生效。",
-      variables: "它沿用设备上 Bash 工具的环境，另外还有：",
+        "主会话启动时，Circus 会将脚本写入 Git 仓库的 .circus/worktree-setup.sh。模型创建 worktree 后，会在新目录中运行该脚本。清空脚本后，下次启动主会话时会删除该文件。",
+      variables: "脚本可使用以下环境变量",
       placeholder: "pnpm install --frozen-lockfile",
       size: "{{used}} / {{max}} KiB",
       sizeOver: "{{used}} / {{max}} 字节：超出上限 {{over}} 字节",
@@ -1021,7 +1021,6 @@ export const zhCN = {
         running: "运行中",
         idle: "空闲",
         queued: "排队中",
-        preparing: "准备中",
         shut_down: "已关闭",
         broken: "已损坏",
         read_only: "只读",
@@ -1046,7 +1045,7 @@ export const zhCN = {
         error: "这一轮因错误而结束",
         stopped: "被停止了",
         interrupted: "这一轮随工作节点丢失",
-        setup_failed: "初始化失败",
+        start_failed: "启动失败",
         unknown: "结束了这一轮",
       },
       showResult: "查看结果",
@@ -1059,7 +1058,6 @@ export const zhCN = {
     },
     agentPage: {
       mark: "Agent",
-      preparing: "正在准备它的 worktree 并运行项目的初始化脚本，准备好后开始。",
       onlyMain: "只有主会话 <main>{{name}}</main> 能给这个 agent 发消息。你可以查看它，也可以停止它的这一轮。",
       onlyMainUnnamed: "只有它的<main>主会话</main>能给这个 agent 发消息。你可以查看它，也可以停止它的这一轮。",
       shutDown: "主会话 <main>{{name}}</main> 已关闭这个 agent，它现在只读。",

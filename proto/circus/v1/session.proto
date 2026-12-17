@@ -46,8 +46,7 @@ message SessionConfig {
   string device = 1;
   // Session start directory, at most 4 KiB. A runnable lease supplies an
   // absolute device path. Before a default workspace is READY, the Web API
-  // returns ~/circus/projects/<project_id>. A preparing agent may have no
-  // path yet. Claude Code uses the start directory in BashRequest.working_dirs[0]
+  // returns ~/circus/projects/<project_id>. Claude Code uses the start directory in BashRequest.working_dirs[0]
   // and Codex uses it as the native environment's initial cwd.
   string cwd = 2;
   // Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
@@ -339,8 +338,7 @@ message Session {
   // ^[a-z0-9]+(-[a-z0-9]+)*$, unique in the project among main sessions and
   // agents together, and never reused there.
   // Names starting with a dot or equal to worktrees, tmp, local or library
-  // are reserved. The name stays taken after shutdown or deletion. Only
-  // an agent whose creation failed frees its name.
+  // are reserved. The name stays taken after shutdown or deletion.
   // A main session's name is generated at CreateSession
   // as "<adjective>-<noun>" (for example "brave-otter"), drawn again on a
   // collision; an agent's is the one its main session gave
@@ -376,23 +374,10 @@ message AgentInfo {
   // its current lease.
   reserved 1;
   reserved "provider_id";
-  // The agent's working directory on the session's device: its worktree
-  // "<top>/.circus/worktrees/<name>", or, with shared_directory, the main
-  // session's start directory. Also the agent's SessionConfig.cwd.
-  // Empty while preparing.
+  // Absolute start directory on the device, also SessionConfig.cwd.
   string path = 2;
-  // "agent/<name>"; empty with shared_directory.
-  string branch = 3;
-  // The full hash the worktree started from; empty with shared_directory.
-  string base_commit = 4;
-  // The main session's start directory is not in a git repository: the
-  // agent works in it directly, beside its main session and other agents.
-  bool shared_directory = 5;
-  // Its worktree and setup script are still being prepared (creation
-  // outlived the wait of AgentRequest.Create); the agent runs no turn
-  // until they are ready. If they fail, the agent is deleted, its name is
-  // freed, and its main session gets an agent_stopped note saying why.
-  bool preparing = 6;
+  reserved 3 to 6;
+  reserved "branch", "base_commit", "shared_directory", "preparing";
   // Nonzero once the main session shut it down (AgentRequest.Shutdown):
   // the agent is READ_ONLY from then on.
   int64 shutdown_at_unix_ms = 7;
@@ -1036,7 +1021,7 @@ message StopBackgroundTaskResponse {}
 // removes the snapshots from the device (DeviceCall remove_ledger),
 // later if the device is offline.
 // Deleting a main session deletes its agents with it. Deleting a session
-// never touches an agent's worktree on the device, and its name stays
+// never touches an agent's directory on the device, and its name stays
 // taken (Session.name).
 message DeleteSessionRequest {
   string session_id = 1;
@@ -1052,7 +1037,7 @@ message DeleteSessionResponse {}
 // happened (not exposed), and does not change last_activity_at.
 // An id naming an agent is INVALID_ARGUMENT for the whole call. Archiving a
 // main session interrupts every turn its agents are running (as
-// Interrupt); it does not shut them down or touch their worktrees.
+// Interrupt); it does not shut them down or touch their directories.
 message SetSessionsArchivedRequest {
   repeated string session_ids = 1;
   bool archived = 2;

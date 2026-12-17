@@ -319,13 +319,8 @@ func (o *faultyOps) KeepaliveHasInputs(ctx context.Context, id string) (v bool, 
 	return
 }
 
-func (o *faultyOps) RecordAgentSetupFailure(ctx context.Context, agent store.Session, note string, now int64) (v bool, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.RecordAgentSetupFailure(ctx, agent, note, now); return err })
-	return v, err
-}
-
-func (o *faultyOps) HoldAgentPreparationSlot(ctx context.Context, id string) (v bool, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.HoldAgentPreparationSlot(ctx, id); return err })
+func (o *faultyOps) RecordAgentStartFailure(ctx context.Context, agent store.Session, epoch, now int64) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.RecordAgentStartFailure(ctx, agent, epoch, now); return err })
 	return v, err
 }
 

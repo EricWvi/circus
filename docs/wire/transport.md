@@ -521,7 +521,7 @@ Further size rules:
 
 `SessionConfig.cwd` is the frozen session start
 directory. Later worker working-directory records do not change that path
-or the directory sent to the device when preparing an agent worktree.
+or the base used to resolve a relative `AgentRequest.Create.cwd`.
 
 User-side RPC response caps are registered in the same table:
 `ListSessionsResponse.sessions` ≤ 1000, `ListApprovalsResponse.approvals` ≤ 32.

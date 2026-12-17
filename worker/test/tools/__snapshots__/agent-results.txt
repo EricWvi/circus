@@ -1,16 +1,10 @@
 ## agent_create
 
-Agent otter (child) is still preparing. It starts its task when ready. If preparation fails, you get an <agent-notification> with status setup_failed.
+Agent otter (child) created in /project.
 
 ## agent_create
 
-Agent otter (child) created in shared directory /project.
-
-## agent_create
-
-Agent otter (child) created in worktree /work on branch agent/otter.
-Setup output tail:
-Installed.
+Agent otter (child) created in /work.
 
 ## agent_send
 
@@ -33,7 +27,7 @@ No agents.
 | Agent | Kind | State | Provider | Model | Effort | Turns | Last outcome | Directory |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | otter | Codex | running |  | gpt-example |  | 2 |  | /work |
-| owl | Claude Code | preparing |  |  |  | 0 |  |  |
+| owl | Claude Code | unspecified |  |  |  | 0 |  | /work |
 
 ## session_read
 
@@ -127,7 +121,7 @@ The request was rejected. Call usage to choose an available model.
 
 The request was rejected. Ask the user to check the device connection.
 
-## agent_create / PREPARATION_FAILED fallback / error
+## agent_create / CWD_INVALID fallback / error
 
 The request was rejected.
 
@@ -187,9 +181,9 @@ The user has reached the session limit of 25.
 
 The device for main session otter is offline. Ask the user to check the device connection.
 
-## agent_create / PREPARATION_FAILED / error
+## agent_create / CWD_INVALID / error
 
-Workspace preparation failed for agent otter. The setup script failed.
+Cannot use working directory "/missing": no such file or directory.
 
 ## agent_create / NOT_ALLOWED / error
 
@@ -310,15 +304,18 @@ MCP error -32602: Input validation error: Invalid arguments for tool agent_creat
   }
 ]
 
-## agent_create / base / error
+## agent_create / cwd / error
 
 MCP error -32602: Input validation error: Invalid arguments for tool agent_create: [
   {
-    "code": "custom",
+    "origin": "string",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
     "path": [
-      "base"
+      "cwd"
     ],
-    "message": "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL."
+    "message": "Too small: expected string to have >=1 characters"
   }
 ]
 
@@ -462,7 +459,7 @@ Too many requests in progress. Retry shortly. Check agent_list before retrying.
 
 ## agent_create / aborted / error
 
-Stopped waiting for the request. The agent may still be created. Check agent_list before retrying. If preparation fails, you get an <agent-notification> with status setup_failed.
+Stopped waiting for the request. The agent may still be created. Check agent_list before retrying.
 
 ## session_send / lease lost / error
 

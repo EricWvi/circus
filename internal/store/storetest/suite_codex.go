@@ -71,10 +71,8 @@ func testCodexLeaseRollout(t *testing.T, b Backend) {
 	child := newSession("child", f)
 	child.Name, child.ParentSessionID, child.Agent, child.PermissionMode = "child", "parent", store.AgentCodex, ""
 	child.ClientRequestID = ""
-	child.AgentInfo.Preparing = true
-	created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
-	must(t, err)
-	must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work"}, t0))
+	child.StartDirectory = "/work"
+	must(t, errOf(s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)))
 	placement := func(now int64) []any {
 		t.Helper()
 		got, err := s.GetSession(ctx, child.ID, now)
@@ -145,7 +143,7 @@ func testCodexMainSession(t *testing.T, b Backend) {
 
 	child := newSession("codex-child", f)
 	child.Agent, child.ParentSessionID, child.Name, child.ClientRequestID = store.AgentCodex, main.ID, "child", ""
-	child.AgentInfo.Preparing = true
+	child.StartDirectory = "/work"
 	child.PermissionMode = "ask"
 	mustIs(t, errOf(s.CreateSession(ctx, child, 8)), store.ErrInvalid)
 	child.PermissionMode = ""

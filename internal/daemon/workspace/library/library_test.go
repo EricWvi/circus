@@ -1024,7 +1024,7 @@ func TestPrepareWorkspacePreservesIgnoreRules(t *testing.T) {
 		name    string
 		prepare func(string) (*os.Root, error)
 	}{
-		{"worktree", PrepareWorkspace},
+		{"setup script", func(cwd string) (*os.Root, error) { return prepareWorkspaceRoot(cwd, true) }},
 		{"library", prepareWorkspace},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

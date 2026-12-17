@@ -218,8 +218,7 @@ export interface Project {
    */
   ledgerAndIssues: boolean
   /**
-   * The agent setup script, empty for none: at most `MAX_SETUP_SCRIPT_BYTES`
-   * of UTF-8 without NUL. It runs in each new agent's worktree.
+   * Worktree setup script, at most `MAX_SETUP_SCRIPT_BYTES` of UTF-8 without NUL.
    */
   setupScript: string
   createdAtUnixMs: number
@@ -760,16 +759,8 @@ export interface SessionSummary {
  * send it messages.
  */
 export interface AgentInfo {
-  /** Its working directory on the session's device; empty while preparing. */
+  /** Absolute start directory on the session device. */
   path: string
-  /** `agent/<name>`; empty with `sharedDirectory`. */
-  branch: string
-  /** The commit its worktree started from; empty with `sharedDirectory`. */
-  baseCommit: string
-  /** It works in its main session's directory, not in a worktree of its own. */
-  sharedDirectory: boolean
-  /** Its worktree and setup script are still being prepared; no turn runs. */
-  preparing: boolean
   /** When its main session shut it down (it is read-only from then on); 0 while it isn't. */
   shutdownAtUnixMs: number
   /**

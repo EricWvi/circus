@@ -103,8 +103,7 @@ function agentLabelForm(status: ToolCallEvent["status"]): "running" | "done" | "
 
 /**
  * What a call of the main session's agent and session tools does, in
- * words: "Creating agent opus-12-review" while it runs (a creation waits
- * for the agent's worktree), "Created agent opus-12-review" once done,
+ * words: "Creating agent opus-12-review" while it runs, "Created agent opus-12-review" once done,
  * "Couldn't create agent opus-12-review" when it failed (a name taken,
  * say); null for any other tool, and for a tool without the agent or
  * session it needs (its card then names the tool).

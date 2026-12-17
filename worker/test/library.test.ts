@@ -608,7 +608,7 @@ for (const end of ["interrupt", "lease loss"] as const) test(`Library runner abo
   expect(h.link.approvals).toEqual([]);
 });
 
-test("Library prepares the device once per lease before the first turn without waiting for the reply", async (t) => {
+test("a main session waits for script removal before the first turn and prepares once per lease", async (t) => {
   const preparation = Promise.withResolvers<Reply>();
   t.onTestFinished(() => preparation.resolve(ok));
   const { link, requests } = fakeLibrary(() => preparation.promise, "sess-1");
@@ -629,15 +629,19 @@ test("Library prepares the device once per lease before the first turn without w
 
   h.link.addInput({ inputId, text: "Start the first turn" });
   await h.start();
-  await waitFor(() => turnsEnded(h).length === 1 && h.query?.closed, "first turn to end and close its CLI before preparation answers");
+  await waitFor(() => requests.length === 1, "launch preparation");
+  expect(requests[0]).toMatchObject({ case: "prepareDevice", value: { setupScript: "" } });
+  expect(h.link.ops("takeInputs")).toEqual([]);
+  expect(requestsAtStart).toEqual([]);
+  preparation.resolve(ok);
+  await waitFor(() => turnsEnded(h).length === 1 && h.query?.closed, "first turn to end and close its CLI");
   h.link.addInput({ inputId: approvalId, text: "Start a new CLI on the same lease" });
   h.runner.nudge([Reason.INPUT], 0n);
-  await waitFor(() => turnsEnded(h).length === 2, "second turn to finish before preparation answers");
+  await waitFor(() => turnsEnded(h).length === 2, "second turn to finish without preparing again");
   expect(h.replay.instances).toHaveLength(2);
   expect(turnsEnded(h).map((turn) => turn.outcome)).toEqual([TurnOutcome.ERROR, TurnOutcome.COMPLETED]);
   expect(requestsAtStart).toEqual([["prepareDevice"], ["prepareDevice"]]);
   expect(requests.map((op) => op.case)).toEqual(["prepareDevice"]);
-  preparation.resolve(ok);
 });
 
 for (const recovers of [true, false]) test(`Library retries preparation before a read and ${recovers ? "clears the old failure" : "reports the new failure"}`, async (t) => {
@@ -651,7 +655,10 @@ for (const recovers of [true, false]) test(`Library retries preparation before a
     if (prepares === 1) return { case: "rejected", value: { code: Code.DEVICE_UNAVAILABLE, message: "The device is unavailable." } };
     return prepares === 2 ? retry.promise : ok;
   }, "sess-1");
-  const h = new Harness([fixture("text").steps], { deps: { libraryLink: link } });
+  const h = new Harness([fixture("text").steps], {
+    lease(lease) { lease.setupScript = "echo old"; },
+    deps: { libraryLink: link },
+  });
   closeRunner(t, h);
   h.link.addInput({ inputId, text: "Start a turn" });
   await h.start();
@@ -667,6 +674,7 @@ for (const recovers of [true, false]) test(`Library retries preparation before a
   const firstCall = readItem();
   await waitFor(() => prepares === 2, "preparation retry");
   expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "prepareDevice"]);
+  expect(requests.map((op) => op.case === "prepareDevice" && op.value.setupScript)).toEqual(["echo old", undefined]);
   retry.resolve(recovers ? ok : { case: "rejected", value: { code: Code.LIMIT, message: "Too many requests in progress." } });
   const first = await firstCall;
   expect(first.isError).toBeUndefined();
@@ -700,4 +708,22 @@ test("Library upload surfaces the user's upload limit without retrying", async (
   expect(callText(result)).toMatch(/maximum number of uploads in progress.*try again after another upload finishes/i);
   expect(callText(result)).not.toContain("USER_LIMIT");
   expect(attempts).toBe(1);
+});
+
+test("Claude keeps the installed script path when its Library workspace fails", async (t) => {
+  const setupPath = "/project/.circus/worktree-setup.sh";
+  const { link } = fakeLibrary(() => ({ case: "ok", value: { setupPath, workspaceError: "blocked directory" } }), "sess-1");
+  const h = new Harness([fixture("text").steps], {
+    lease(lease) {
+      lease.setupScript = "echo ready";
+      lease.identity = create(SessionReply_IdentitySchema, { sessionName: "main", userName: "Alex" });
+    },
+    deps: { libraryLink: link },
+  });
+  closeRunner(t, h);
+  h.link.addInput({ inputId, text: "Start a turn" });
+  await h.start();
+  await waitFor(() => turnsEnded(h).length === 1, "first turn");
+  expect(h.query.options.systemPrompt).toMatchObject({ append: expect.stringContaining(setupPath) });
+  expect(h.log.lines.some(({ fields }) => String(fields?.error).includes("blocked directory"))).toBe(true);
 });

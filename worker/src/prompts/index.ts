@@ -21,6 +21,7 @@ export interface PromptScenario {
   orchestrator: boolean;
   issues: boolean;
   ledger?: { path: string; readOnly: boolean };
+  setupPath?: string;
   identity?: SessionReply_Identity;
   device?: string;
   permissionMode?: string;

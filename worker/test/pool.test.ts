@@ -1,11 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import {
-  ResumeLeases_HeldSchema, SessionReply_Rejected_Code as Code, SessionReply_Resumed_OutcomeSchema, WorkerEventSchema,
+  ReleaseLease_Reason, ResumeLeases_HeldSchema, SessionReply_Rejected_Code as Code, SessionReply_Resumed_OutcomeSchema, WorkerEventSchema,
   WorkerEvent_Nudge_Reason as Reason, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, test, vi } from "vitest";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
+import { LinkLostError } from "../src/link/index.js";
 import { SessionPool, type PoolOptions, type Runner } from "../src/pool.js";
 import type { RunnerEnd } from "../src/runner/runner.js";
 import { FakeLink, rejected } from "./runner/fake-link.js";
@@ -144,6 +145,21 @@ describe("SessionPool", () => {
     idle.end("released");
     await waitFor(() => runners.length === 2, "waiting runner");
     expect(runners[1].sessionId).toBe("waiting");
+  });
+
+  test("an unconfirmed acquisition is released without reporting a launch error", async () => {
+    const { link, offer, pool, runners } = setup();
+    const ready = vi.spyOn(pool, "waitReady").mockResolvedValue(undefined);
+    let lost = 0;
+    link.interceptors.push(({ op }) => {
+      if (op.case === "acquireLease" && lost++ < 5) throw new LinkLostError("lost acquisition");
+      return undefined;
+    });
+    offer("s1");
+    await waitFor(() => link.released.length === 1, "unconfirmed lease release");
+    expect(ready).toHaveBeenCalledTimes(5);
+    expect(link.released).toEqual([ReleaseLease_Reason.IDLE]);
+    expect(runners).toHaveLength(0);
   });
 
   test("a refused acquisition holds nothing", async () => {

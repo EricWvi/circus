@@ -19,6 +19,7 @@ import { CODEX_ROLLOUT } from "../src/runner/codex-rollout.js";
 import { Semaphore } from "../src/runner/ops.js";
 import { catalogCall, customCall, responses } from "./fixtures/codex-responses.js";
 import { tunnelPeer } from "./fixtures/codex-tunnel-peer.js";
+import { contextReply } from "./runner/remote-fixtures.js";
 import { FakeLink, reply } from "./runner/fake-link.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
 
@@ -135,6 +136,10 @@ async function fixture(t: TestContext, suspensionTimer?: Parameters<typeof tunne
     const lease = response.result.value;
     peer.link.setHeld(fake.sessionId, lease.epoch);
     const runner = new CodexSessionRunner(lease, fake.sessionId, {
+      remote: { link: { deviceCall: async (submit) => {
+        expect(submit.call?.tool).toMatchObject({ case: "projectContext", value: { cwd: lease.config!.cwd } });
+        return contextReply(submit);
+      } } },
       link: peer.link, log, ready: async () => {}, slots: new Semaphore(48), codexProcesses: processes, codexTunnels: tunnels,
     });
     const running = { runner, done: runner.start() };

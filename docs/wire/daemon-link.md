@@ -178,7 +178,7 @@ on a daemon. Excess orders receive `BUSY` and can be retried with a fresh ID.
 ## Library transfers on the daemon link
 
 The control plane resolves the session's device and its start
-directory (an agent's worktree; not the main thread's current directory),
+directory, regardless of the current shell directory,
 then sends `LibraryTransfer{transfer_id, session_id, cwd, op}` on
 that user's current device connection. That exact connection owns its
 transfer IDs. Downloads and uploads share two active slots. Device checks
@@ -284,14 +284,22 @@ in their current Hello. Results carry `DeviceResult.prepare_workspace` or
 `DeviceResult.remove_workspace`; `output` holds one human-readable line and
 `is_error` matches `OUTCOME_FAILED`. Daemon failures remain `DaemonFault`s.
 
-For an agent, the control plane sends `PrepareWorkspaceRequest.worktree`
-under `worktree-<agent session id>` to the main session's connected
-device. The daemon uses the main session's starting directory.
-In a repository it creates `agent/<name>` at
-`<git top>/.circus/worktrees/<name>` and runs the project's setup script
-there. Outside a repository it returns the shared directory. A background
-result supplies the job ID for a follow-up call's `resume_job_id`.
-A failed setup removes the worktree and branch before the daemon answers.
+Agent creation uses a separate control-plane call, `DeviceCall.check_directory`.
+The daemon resolves `cwd` relative to `start_directory` if needed, follows
+symlinks and checks that the target exists and is a directory.
+`DeviceResult.check_directory` returns an absolute path or a diagnostic.
+This call runs no Git command and creates no files.
+
+On main session launches, `LibraryTransfer.Prepare.setup_script` carries
+the project script. Inside a Git repository the daemon atomically replaces
+`<git top>/.circus/worktree-setup.sh` and returns its absolute path in
+`Prepared.setup_path`. An empty script removes the file. Outside Git the
+daemon skips installation. Both cases return an empty path. Agent launches
+and Library retries omit the field and leave any wrapper alone.
+Preparing the start directory and installing the script are independent.
+`Prepared.workspace_error` and `Prepared.setup_error` describe failures
+separately. A blocked `.circus/` in a subdirectory still allows a script
+update at the repository root.
 
 ### Daemon
 
@@ -340,50 +348,6 @@ so a repository of the same remote at the target is always a finished
 clone. If the rename finds the target no longer empty the answer is
 `NOT_EMPTY`; a non-directory there is `PATH_CONFLICT`. Repeating a
 successful preparation reports `READY` without changing anything.
-
-**Agent worktrees.** The control plane sends `PrepareWorkspaceRequest.worktree`
-with `session_id` `worktree-<agent_session_id>` and empty `path` and
-`repo_url`. `dir` is an existing absolute start directory. If Git is
-unavailable or `dir` lies outside a Git work tree, the daemon returns
-`READY`/`NOT_REPOSITORY` with the resolved `dir`. Otherwise the daemon
-uses Git's top level, prepares the Library's ignored `.circus/` directory,
-and locks and creates `.circus/worktrees/<name>` on branch `agent/<name>`
-from the specified commit-ish (default `HEAD`). Git applies its usual
-upstream tracking rules. A base that cannot resolve to a commit returns
-`BASE_NOT_FOUND`. Git failures return `IO` with a sanitized stderr tail.
-
-The optional setup script runs in the new worktree under Bash with the
-Bash tool's exported environment plus `CIRCUS_AGENT_NAME`, `CIRCUS_WORKTREE`
-and `CIRCUS_PROJECT_DIR`. A nonzero exit or signal returns `SETUP_FAILED`.
-The daemon kills processes left in the script's group when the script
-exits. A service that must outlive setup must detach itself with `setsid`.
-At one hour the daemon stops the script's process group and returns `TIMEOUT`.
-These results and `READY` carry up to 8 KiB of combined setup output.
-Once `git worktree add` starts, failure or cancellation triggers cleanup
-of its registration, directory and branch before the result is returned.
-The daemon deletes the branch if its tip still matches the resolved base.
-Cleanup failures appear in `error_detail`.
-
-Success returns `READY`/`WORKTREE_CREATED` with the target path, branch and
-full starting commit hash. The preparation lock and record live in the
-repository's common Git directory under `circus/worktrees/`. Under the lock,
-the daemon atomically records the base commit before `git worktree add`
-and marks the record complete after setup succeeds.
-
-A completed record and its registered checkout return `READY` with the
-recorded base, regardless of the worktree's HEAD or lock state. The daemon
-prepares `.circus/` again, including restoring its `.gitignore`, and skips
-setup. A registration whose checkout is gone returns `WORKTREE_EXISTS`
-and leaves the repository untouched. An in-progress record permits cleanup
-before trying again. An existing branch, registration or target without an
-applicable record returns `WORKTREE_EXISTS`. A symlink at the target or in
-its parent path returns `PATH_CONFLICT` without cleanup. Git 2.25 and later
-are supported.
-
-The call can continue as a job at its deadline, and `resume_job_id` works
-as for a clone, matched by session, start directory and agent name. The
-two-hour background lifetime covers Git and setup. Either time limit
-returns `TIMEOUT` and ends a background job as `KILLED`.
 
 **Same remote.** Both the origin and `repo_url` pass
 `git -C <target> ls-remote --get-url`, which applies `url.*.insteadOf`

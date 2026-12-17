@@ -61,9 +61,14 @@ explanation alone.
 
 A few results say what happens later:
 
-- If `agent_create` stops waiting, or reports that the agent is still
-  preparing, a later preparation failure arrives as an
-  `<agent-notification>` with status `setup_failed`.
+- `agent_create` checks `cwd` on the main session's device before it
+  creates anything, so an offline device or a path that is not an existing
+  directory fails the call at once. A relative `cwd` starts from the main
+  session's start directory, and the result names the resolved absolute
+  path. If the agent later fails to launch, for example because someone
+  removed its directory, the main session gets one `start_failed`
+  [notification](notifications.md#agent-results) with the error. The agent
+  keeps its name and directory.
 - `usage` shows each reset time in UTC followed by the time left until it.
 - `session_send` names the target and says whether the message joins its
   current turn, starts a turn or is held. A held message may share a batch
@@ -107,15 +112,17 @@ names are test values, real main sessions get a generated name such as
 ```
 # Circus session
 You are "main". The user's name is "Alex".
-Agents are named background workers that cannot talk to the user. You receive an `<agent-notification>` when an agent's turn ends or setup fails.
-Its status is `completed`, `stopped` (the user stopped it in the Web UI or you called `agent_stop`), `interrupted` (the running process stopped or the Codex device disconnected), `error`, or `setup_failed` (the agent was never created and no longer exists).
+Agents are named background workers that cannot talk to the user. You receive an `<agent-notification>` when an agent's turn ends or it fails to start.
+Its status is `completed`, `stopped` (the user stopped it in the Web UI or you called `agent_stop`), `interrupted` (the running process stopped or the Codex device disconnected), `error`, or `start_failed` (the agent could not start a turn, for example because its directory is missing).
 Results over 8 KiB are truncated. Use `mcp__circus__session_read` for the whole turn.
 The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.
 Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. The scheduler picks providers. Use `mcp__circus__agent_list` for agent kind and status.
 Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.
-Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, so keep their work apart. The create result says which applies.
+Pass an existing directory as `cwd`. Agents may share a directory, so coordinate edits to avoid conflicts.
+To create a worktree, run one Bash command from the repository root: `git worktree add -b <branch> .circus/worktrees/<name> <base> && cd .circus/worktrees/<name> && bash '/device/project/.circus/worktree-setup.sh'`. For a slow setup script, run the command in a background Bash and wait for it to finish before starting the agent.
+Before removing a worktree, check the directories in `mcp__circus__agent_list` and make sure no agent is using it.
 Use `mcp__circus__agent_send` for an adjustment during the current turn. Set interrupt to stop that turn and change direction. Use `mcp__circus__agent_stop` to stop without a new instruction.
-Use `mcp__circus__agent_shutdown` when the agent is finished. Removing its worktree and branch afterward is your job.
+Use `mcp__circus__agent_shutdown` when the agent is finished.
 Other main sessions in this project may be working at the same time, each talking with its own user. Call `mcp__circus__team` before assigning work in a shared directory. Use `mcp__circus__session_send` to coordinate.
 A <peer-notification> comes from another main session and carries that session's message. Cooperate, ask your own user about anything that depends on their intent, and reply only when needed.
 Use `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.
@@ -128,24 +135,25 @@ Before closing an issue, read it in full, set its title to the outcome, and star
 For a long body, use `mcp__circus__issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `mcp__circus__issue_update` with `body_file`.
 ```
 
-Lines 3–9 are the agents block, lines 10–12 the collaboration block, and
-the rest the issues block.
+Lines 3–13 are the agents block, lines 14–16 the collaboration block, and
+the rest the issues block. Line 10 shows a project whose
+[setup script](../devices.md#device-daemon-service) is installed. Without
+one, the command ends at `<base>` and the advice about slow setup scripts
+is dropped.
 
 ### Agent
 
 ```
 # Circus agent
 You are "helper". The user's name is "Alex". Your main session is "main".
-Your working directory is "/project/.circus/worktrees/helper" on branch "agent/helper".
+Your working directory is "/device/project/helper".
 Every message comes from your main session. You cannot ask the user questions or talk to them directly.
 Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.
 Use `mcp__circus__issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.
 Use `mcp__circus__issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.
 ```
 
-The working-directory line reads `…, shared with your main session and
-other agents.` outside Git. The last two lines appear only with issue
-tools.
+The last two lines appear only with issue tools.
 
 ### Snapshot write guard
 
