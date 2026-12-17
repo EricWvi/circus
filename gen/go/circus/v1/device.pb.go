@@ -1800,9 +1800,10 @@ type ImageBlock struct {
 	// image/png, image/jpeg, image/gif and image/webp.
 	MediaType string `protobuf:"bytes,1,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
 	// Original image bytes or a rendered PDF page. The daemon never resizes or
-	// re-encodes. The worker hands them to Claude Code as an MCP image block,
-	// and Claude Code applies its native limits itself (longest side 2000 px,
-	// re-encoding above 512000 bytes, the dimension note).
+	// re-encodes. Claude Code 2.1.348 processes MCP images like native Read,
+	// capping the longest side at 2000 px and re-encoding above 512000 bytes.
+	// Some models impose tighter bounds (1932 px for squares on Sonnet 5.5).
+	// MCP adds a worker source path with scaling details when resized.
 	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

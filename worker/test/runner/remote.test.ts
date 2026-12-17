@@ -546,7 +546,48 @@ const invalidCalls = ["pdf-type", "numeric-fraction", "write-missing", "edit-typ
   return { name, tool: tool as string, args: input, blocks: [] as string[], expected: result.content as string };
 });
 
+// Each model has its own native reference. The source note also pins the
+// displayed dimensions independently of fixture regeneration.
+function imageRead(id: string, original?: string, displayed?: string, scale?: string) {
+  const name = "read-imgsize-" + id;
+  const fixture = JSON.parse(readFileSync(new URL(
+    `../../../tests/parity/fixtures/native/Read/${name}.json`, import.meta.url), "utf8"));
+  const file = Object.keys(fixture.setup.files)[0];
+  const encoded = Buffer.from(fixture.setup.files[file].base64, "base64");
+  const data = Buffer.alloc(fixture.setup.sparse?.[file] ?? encoded.length);
+  encoded.copy(data);
+  const ext = file.split(".").at(-1);
+  const mediaType = ext === "jpg" ? "image/jpeg" : "image/" + ext;
+  const suffix = original
+    ? `, original ${original}, displayed at ${displayed}. Multiply coordinates by ${scale} to map to original image.`
+    : "";
+  return {
+    name, tool: "Read", args: { file_path: file }, blocks: [] as string[],
+    raster: { data, mediaType, model: fixture.model ?? "claude-sonnet-4-6",
+      native: fixture.steps[0].result.content, noteEnd: `.${ext}${suffix}]` },
+  };
+}
+
 test.skipIf(!existsSync(executable)).each([
+  imageRead("landscape-png", "4000x3000", "2000x1500", "2.00"),
+  imageRead("portrait-jpg", "3000x4000", "1500x2000", "2.00"),
+  imageRead("edge-png", "2001x1000", "2000x1000", "1.00"),
+  imageRead("landscape-gif", "4000x3000", "2000x1500", "2.00"),
+  imageRead("limit-png"),
+  imageRead("over-png"),
+  imageRead("quality-jpg"),
+  imageRead("square-png"),
+  imageRead("square-webp", "3000x3000", "2000x2000", "1.50"),
+  imageRead("below-png"),
+  imageRead("above-png"),
+  imageRead("wide-below-png"),
+  imageRead("wide-above-png"),
+  imageRead("square-png-sonnet55", "2000x2000", "1932x1932", "1.04"),
+  imageRead("square-webp-sonnet55", "3000x3000", "1932x1932", "1.55"),
+  imageRead("below-png-sonnet55"),
+  imageRead("above-png-sonnet55", "1933x1933", "1932x1932", "1.00"),
+  imageRead("wide-below-png-sonnet55"),
+  imageRead("wide-above-png-sonnet55", "2000x1849", "1999x1848", "1.00"),
   { name: "PDF pages", imageCount: 20, tool: "Read", args: { file_path: "letter.pdf", pages: "1-20" }, blocks: ["x".repeat(500000)] },
   { name: "notebook images", imageCount: 87, tool: "Read", args: { file_path: "images.ipynb" }, blocks: ["y".repeat(500000)] },
   { name: "PDF", tool: "Read", args: pdfRead.input, blocks: [pdfRead.result.content[0].text + "\n\nPage 2"] },
@@ -558,6 +599,7 @@ test.skipIf(!existsSync(executable)).each([
   ...invalidCalls,
 ])("real CLI delivers $name device output in the next Messages request", async (scenario) => {
   const { tool, args, blocks, name } = scenario;
+  const raster = "raster" in scenario ? scenario.raster : undefined;
   const imageCount = "imageCount" in scenario ? scenario.imageCount ?? 0 : 0;
   const root = scratch();
   const jpeg = imageCount ? execFileSync("go", ["run", resolve(import.meta.dirname, "../testdata/letter.go")],
@@ -578,6 +620,7 @@ test.skipIf(!existsSync(executable)).each([
       output: { content: [
         ...blocks.map((value) => ({ block: { case: "text" as const, value } })),
         ...images,
+        ...(raster ? [{ block: { case: "image" as const, value: { data: raster.data, mediaType: raster.mediaType } } }] : []),
       ] },
     } },
   }));
@@ -595,7 +638,7 @@ test.skipIf(!existsSync(executable)).each([
     server.setRequestHandler(CallToolRequestSchema, () => ({ content: [{ type: "text", text: blocks[0] }] }));
   }
   const sdk = query({ prompt: "Remote device integration", options: {
-    cwd: root, pathToClaudeCodeExecutable: executable, model: "claude-sonnet-4-6",
+    cwd: root, pathToClaudeCodeExecutable: executable, model: raster?.model ?? "claude-sonnet-4-6",
     env: {
       ...remoteEnvironment,
       HOME: root, TMPDIR: root, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: join(root, ".claude"),
@@ -612,6 +655,21 @@ test.skipIf(!existsSync(executable)).each([
     const results = requests[1]?.messages?.flatMap(({ content }) => Array.isArray(content) ? content : []) ?? [];
     const result = results.find((block) => block.type === "tool_result" && block.tool_use_id === id);
     expect(result).toBeDefined();
+    if (raster) {
+      expect(deviceCall).toHaveBeenCalledOnce();
+      expect(deviceCall.mock.calls[0][0].call?.tool).toMatchObject({ case: "read" });
+      expect(requests[1].model).toBe(raster.model);
+      expect(result.content.slice(2)).toEqual(raster.native.slice(1));
+      const [image, note] = result.content;
+      expect(image.type).toBe("image");
+      expect(image.source.media_type).toBe(raster.native[0].source.media_type);
+      expect(image.source.data === raster.native[0].source.data, "native image bytes").toBe(true);
+      expect(note.type).toBe("text");
+      expect(note.text.startsWith(`[Image: source: ${root}/`)).toBe(true);
+      expect(note.text).toContain("/tool-results/");
+      expect(note.text.trimEnd().endsWith(raster.noteEnd), note.text).toBe(true);
+      return;
+    }
     const text = typeof result.content === "string" ? result.content
       : result.content.map((block: { text: string }) => block.text).join("");
     if (name === "CLI ceiling") {

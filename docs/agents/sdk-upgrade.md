@@ -297,6 +297,10 @@ the fixtures on every upgrade:
 
 - Bump the harness's SDK to the worker's new version, run `node capture.mjs`
   for all cases and the `measure-*` scripts, and read the `changed` cases.
+- Run `npm -w @circus/worker test -- test/runner/remote.test.ts -t read-imgsize`
+  with the bundled CLI installed. Check that all 19 cases run. Compare image
+  bytes and source notes for each model, including the near-square boundaries.
+  The daemon test checks original bytes before CLI processing.
 - Where the new fixtures differ, change the daemon (and the worker) to match
   native behavior. Do not keep an old fixture to keep a test green. A
   deliberate deviation stays only if `NATIVE-BEHAVIOR.md` already lists it.

@@ -1,3 +1,4 @@
+import { imageSetup } from './image-size-cases.mjs';
 import { truncate, mkdir, mkdtemp, writeFile, readFile, readdir, rm, stat, lstat, readlink, symlink, link, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
@@ -18,7 +19,6 @@ const root = import.meta.dirname;
 export const outputDir = process.env.CIRCUS_NATIVE_OUTPUT ?? join(root, '.tmp');
 const sdkPackage = JSON.parse(await readFile(new URL('./package.json', import.meta.resolve('@anthropic-ai/claude-agent-sdk')), 'utf8'));
 const fixtures = resolve(root, '../fixtures/native');
-const model = 'claude-sonnet-4-6';
 const toolNames = ['Bash', 'Read', 'Write', 'Edit', 'TaskStop'];
 const glob = pattern => new RegExp(`^${pattern.split('*').map(s => s.split('?').map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.')).join('.*')}$`);
 
@@ -29,6 +29,8 @@ const replaceData = (value, fn) => typeof value === 'string' ? fn(value) : Array
     ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceData(v, fn)])) : value;
 
 export async function capture(definition, { persist = true, schemas: batch, diagnosticsDir = outputDir } = {}) {
+  const model = definition.model ?? 'claude-sonnet-4-6';
+  if (definition.image) definition = { ...definition, setup: await imageSetup(definition.image) };
   await mkdir(diagnosticsDir, { recursive: true });
   // Native enables its local rm wrapper with scratch space under the checkout.
   const scratch = definition.id.startsWith('bash-guard-') ? join(root, '.tmp') : tmpdir();
@@ -322,7 +324,7 @@ export async function capture(definition, { persist = true, schemas: batch, diag
         const path = join(dir, entry.name);
         if (entry.isDirectory()) await walk(path);
         else if (entry.isFile()) {
-          if (definition.setup.generate?.path === relative(cwd, path) || definition.setup.sparse?.[relative(cwd, path)]) {
+          if (definition.image || definition.setup.generate?.path === relative(cwd, path) || definition.setup.sparse?.[relative(cwd, path)]) {
             filesAfter[relative(cwd, path)] = await summarizeFile(path);
             continue;
           }
@@ -370,6 +372,7 @@ export async function capture(definition, { persist = true, schemas: batch, diag
       ...(definition.recordPDF ? { pdftoppm: await readFile(join(home, "args"), "utf8").catch(() => "") } : {}),
       ...(definition.interrupt_read ? { interrupt_read: true } : {}),
       ...(customTimeout ? { background_timeout_ms: definition.background_timeout_ms, default_timeout_ms: definition.default_timeout_ms, max_timeout_ms: definition.max_timeout_ms, bash_schema: tools.find(t => t.name === 'Bash') } : {}),
+      ...(definition.model ? { model, read_schema: tools.find(t => t.name === 'Read') } : {}),
       meta: { claude_code_version: version, sdk_version: sdkPackage.version, captured_at: '{{TIME}}' },
       case: definition.id, description: definition.description, setup: definition.setup,
       ...(definition.shell ? { shell: definition.shell } : {}), steps,
@@ -397,7 +400,8 @@ export async function capture(definition, { persist = true, schemas: batch, diag
     let previous;
     try { previous = await readFile(path, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     await writeFile(path, output);
-    if (!customTimeout) {
+    // Model-specific tool descriptions differ. Keep their Read schema in the fixture.
+    if (!customTimeout && !definition.model) {
       const schemas = json(normalize(tools));
       const toolsPath = join(fixtures, 'tools.json');
       if (batch && !batch.value) {

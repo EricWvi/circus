@@ -4,6 +4,17 @@ This harness scripts the bundled Claude Code model through a local fake Anthropi
 Messages API. The real built-in tools run; their next model-facing requests are
 the evidence. It does not simulate tool implementations or call a real model.
 
+## Image sizes
+
+Run `node capture.mjs --case 'read-imgsize-*'` twice and check that all 19
+results say `identical` on the second pass. The pinned capture-only `sharp`
+dependency generates PNG, JPEG, GIF and WebP inputs and checks their decoded
+dimensions. Two cases extend the same PNG with zero bytes via `setup.sparse`.
+The fixture stores the input, the model-facing bytes and a digest of the final
+file. Six near-square inputs run under both the default `claude-sonnet-4-6`
+and `claude-sonnet-5-5`. The latter has different tool descriptions, so its
+fixtures include the model and Read schema separately from `tools.json`.
+
 ## Device cases
 
 `device-cases.mjs` adds 140 cases. Run the selection below twice and check

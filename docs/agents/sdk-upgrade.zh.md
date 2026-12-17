@@ -108,6 +108,7 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 抓取工具和 worker 必须固定同一个精确的 SDK 版本，脚本测试会同时检查两边的 `package.json`。SDK 要定期升级，每次升级都重新抓 fixture：
 
 - 把抓取工具的 SDK 升到 worker 的新版本，对全部用例运行 `node capture.mjs`，再跑各个 `measure-*` 脚本，逐个看结果为 `changed` 的用例。
+- 安装配套的 CLI 后运行 `npm -w @circus/worker test -- test/runner/remote.test.ts -t read-imgsize`，确认 19 个用例都已执行。按模型核对图片字节和来源提示，尤其是接近正方形的图片在缩放边界上的表现。daemon 测试检查的是 CLI 处理前的原始字节。
 - 新 fixture 和原来不一致的地方，改 daemon（以及 worker）去跟上原生，不要为了让测试保持绿色而留着旧 fixture。有意的偏离只保留 `NATIVE-BEHAVIOR.md` 里已经列出的那些。
 - 更新 `NATIVE-BEHAVIOR.md` 和抓取工具 README 里的版本号与测得的数值。
 - 跟进 changelog 里 Claude Code 的新功能：新的内置工具、工具的新参数、结果或上限的变化，为它们补抓取用例。

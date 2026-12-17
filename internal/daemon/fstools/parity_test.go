@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -736,6 +737,19 @@ func TestNativeParity(t *testing.T) {
 						t.Errorf("step %d is_error: expected %v, got %v", i+1, step.Result.IsError, r.Output.IsError)
 					}
 					block := r.Output.Content[0]
+					if strings.HasPrefix(name, "Read/read-imgsize-") {
+						// The daemon forwards the file unchanged. The real CLI test in
+						// worker/test/runner/remote.test.ts compares resized bytes with native Read.
+						original, err := os.ReadFile(step.Input.Path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						image := block.GetImage()
+						if len(r.Output.Content) != 1 || image == nil || image.MediaType != http.DetectContentType(original) || !bytes.Equal(image.Data, original) {
+							t.Errorf("step %d expected one image with the original media type and bytes", i+1)
+						}
+						continue
+					}
 					if bytes.HasPrefix(bytes.TrimSpace(step.Result.Content), []byte("[")) {
 						compareNativeBlocks(t, i+1, step.Result.Content, r.Output.Content)
 						continue

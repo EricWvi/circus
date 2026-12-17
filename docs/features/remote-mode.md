@@ -52,6 +52,15 @@ read-only refuses writes to them. A malformed Write or Edit still gets the
 validation error first, as it would natively. A valid one then goes through
 the read-only check.
 
+### Images
+
+Remote Read sends the original image to the worker. Claude Code resizes
+and re-encodes it as it does for native Read. The longest side is at most
+2000 px. Some models use a tighter limit for nearly square images, such as
+1932×1932 for squares on Sonnet 5.5. The `[Image: source: …]` note points
+to a worker file that device tools cannot open. For resized images it also
+explains how to map coordinates back to the original.
+
 ### Notebooks
 
 Read returns a notebook's cells and their outputs in order, images

@@ -4,7 +4,7 @@ Ground truth: Claude Agent SDK **0.3.348**, bundled Claude Code **2.1.348**,
 Node 24.20.0, Linux x64, `/bin/bash`, bypass permissions, fresh isolated HOME and
 config, no settings sources or MCP servers. The fake model emits exactly one
 tool per turn; evidence is the next Messages API request, not SDK display text.
-The 495 cases comprise 137 Read, 35 Write, 91 Edit, 178 Bash, 52 Validation and 2 TaskStop-category
+The 525 cases comprise 166 Read, 35 Write, 91 Edit, 178 Bash, 53 Validation and 2 TaskStop-category
 cases; the Bash stop case also exercises TaskStop. The 172 cases added from the
 differential runner are described in [Differential-runner rules](#differential-runner-rules). All cases are in
 [`fixtures/native`](fixtures/native/), with exact setups, inputs, side effects,
@@ -19,7 +19,9 @@ or explicitly unmeasured.
 
 ## Wire representation and shared suffix
 
-Text tools return a string. Successful raster images return an image block and a text reminder. Fixtures
+Text tools return a string. Successful raster images return an image block.
+The default `claude-sonnet-4-6` also gets a token reminder. The
+`claude-sonnet-5-5` image captures have no such reminder. Fixtures
 normally retain this native type; the new huge-result descriptors below are
 capture metadata replacing strings of at least 1 MiB. `result.is_error` is boolean
 (`false` also represents an omitted wire flag). The interrupted Read has sibling text blocks and a fresh 15000000-token budget. The huge successful Reads can first deliver
@@ -2613,6 +2615,28 @@ symlink presence explicitly.
   daemon checks the native 128 MiB limit before inspecting the signature. It
   caps valid images at the lower of 20 MiB and the link's message limit minus
   64 KiB for the envelope.
+  The `read-imgsize-*` fixtures pin the next Messages request. The Go
+  replay checks the original bytes and MIME type. The real CLI tests in
+  `worker/test/runner/remote.test.ts` compare the model-facing image with
+  native Read byte for byte using the same model identifier.
+
+  - The longest side shrank to 2000 px for 4000×3000 and 3000×4000 inputs.
+    Even 2001×1000 became 2000×1000. Resizing a GIF produced PNG. At
+    320×240 a PNG padded to 512000 bytes passed through unchanged. At
+    512001 bytes it became JPEG. A 525280-byte JPEG became a 151545-byte
+    JPEG at the same 424×424 dimensions.
+  - The tighter near-square limit follows the model identifier on both
+    paths. With `claude-sonnet-4-6`, 2000×2000 PNG passed through unchanged
+    and 3000×3000 WebP became 2000×2000. With `claude-sonnet-5-5`, both
+    became 1932×1932. A 1932×1932 square survived unchanged and 1933×1933
+    shrank to 1932×1932. At width 2000 the last unchanged height was 1848.
+    Increasing it to 1849 produced 1999×1848. A single pixel count cannot
+    explain both boundaries.
+  - Native Read adds no dimension note. MCP inserts a text block
+    `[Image: source: …]` after the image. Its path points to the worker's
+    saved copy and is inaccessible to device tools. When resized, the same
+    block includes original and displayed dimensions and a coordinate
+    multiplier. Re-encoding alone did not add scaling details.
 - PDF delivery uses the native wrapper, extracted text and one JPEG per
   page because MCP cannot deliver the document block. This requires Poppler
   on the device even for small files. Documents that cannot render get the
@@ -2633,7 +2657,9 @@ symlink presence explicitly.
 
 ## Reproducibility
 
-The device result extensions add 140 cases and 153 steps for a total of
+Two captures of all 19 `read-imgsize-*` cases produced byte-identical fixtures.
+
+The device result extensions originally added 140 cases and 153 steps for a total of
 495 cases and 643 steps. The six literal Edit cases and the Unicode miss
 each matched byte for byte across two captures.
 
