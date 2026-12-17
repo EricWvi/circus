@@ -247,7 +247,8 @@ interface ModelRequest {
   messages?: Array<{ role: string; content: unknown }>;
 }
 
-function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], script?: { name: string; id: string; input: object }[][]) {
+function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], script?: { name: string; id: string; input: object }[][],
+  mark?: (phase: string) => void) {
   let seq = 0;
   let toolsIssued = 0;
   let agentToolsIssued = 0;
@@ -264,6 +265,8 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], scri
     const main = body.tools?.some(({ name }) => name === deviceAliases.Bash) &&
       firstUser.includes("Remote device integration");
     const agent = !main && firstUser.includes("Explore the read-only device");
+    if (main) mark?.(`main request ${requests.length + 1}`);
+    if (agent) mark?.(`agent request ${agentRequests.length + 1}`);
     if (main) requests.push(body);
     if (agent) agentRequests.push(body);
     const mainSteps = script ?? [
@@ -302,14 +305,26 @@ function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[], scri
   });
 }
 
-test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a peer with device tools", async () => {
+test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a peer with device tools", async (t) => {
+  // The outer timeout can fire while unwinding an earlier turn timeout.
+  // Keep the timeline available even if the finally block never completes.
+  const start = performance.now();
+  const phases: string[] = [];
+  const mark = (phase: string) => phases.push(`${Math.round(performance.now() - start)}ms ${phase}`);
+  const dump = () => {
+    mark("test finished");
+    console.error("[remote lease] " + phases.join(" | "));
+  };
+  if (process.env.CIRCUS_TRACE_REMOTE_TEST) t.onTestFinished(dump);
+  else t.onTestFailed(dump);
+  mark("setup");
   const root = scratch();
   const home = join(root, "home");
   mkdirSync(home);
   const server = await serve();
   const messages: ModelRequest[] = [];
   const agentMessages: ModelRequest[] = [];
-  const model = fakeModel(messages, agentMessages);
+  const model = fakeModel(messages, agentMessages, undefined, mark);
   model.listen(0, "127.0.0.1");
   await once(model, "listening");
   const env = {
@@ -318,13 +333,32 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
   };
   const options: Options[] = [];
   const sdk = vi.fn<typeof query>((args) => {
+    mark(options.length ? "session query" : "preset query");
     options.push(args.options!);
     return query(args);
   });
   const log = captureLogger();
-  const processes = new CliProcesses(root, undefined, log);
+  class TimedProcesses extends CliProcesses {
+    override spawn(...args: Parameters<CliProcesses["spawn"]>) {
+      const name = options.length === 1 ? "preset" : "session";
+      mark(`${name} spawn`);
+      const child = super.spawn(...args);
+      mark(`${name} spawned`);
+      child.once("exit", (code, signal) => mark(`${name} exit ${code ?? signal}`));
+      return child;
+    }
+  }
+  const processes = new TimedProcesses(root, undefined, log);
   const preset = remotePresetTools(sdk, processes, root, env);
   const link = server.link(log);
+  const deviceCall = link.deviceCall.bind(link);
+  vi.spyOn(link, "deviceCall").mockImplementation(async (...args) => {
+    const tool = args[0].call!.tool.case;
+    mark(`${tool} send`);
+    const result = await deviceCall(...args);
+    mark(`${tool} ${result.update.case}`);
+    return result;
+  });
   const session = new FakeLink("/project-on-the-device");
   const { config, state } = session.lease;
   config!.local = false;
@@ -352,13 +386,16 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     link, processes, log, maxSessions: 1,
     runner: { query: sdk, env, remote: { link, root, tools: preset }, agentExecutable: () => executable },
   });
+  mark("worker start");
   const poolDone = pool.run();
   link.start();
   const peer = await server.peers.take();
+  mark("peer connected");
   await hello(peer);
   peer.welcome();
   const attached = await attach(peer);
   peer.resume(await peer.receive(), []);
+  mark("link ready");
   const calls: SubmitCall[] = [];
   const job = create(SessionState_JobSchema, {
     key: { deviceId: "device", bootId: "boot", jobId: "123456789abc" }, device: "box", toolUseId: "toolu_device_job",
@@ -376,9 +413,12 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
       if (payload.case === "session") {
         const { sessionId, epoch, op } = payload.value;
         if (op.case === undefined) throw new Error("missing session operation");
+        if (op.case === "acquireLease" || op.case === "releaseLease" || op.case === "getLaunchEnv") mark(op.case);
+        if (op.case === "reportTurn") mark(`turn ${op.value.localSeq} ${ReportTurn_Phase[op.value.phase]}`);
         peer.send({ case: "sessionReply", value: await session.session(sessionId, epoch, op) }, requestId);
         if (op.case === "releaseLease") return;
       } else if (payload.case === "submitCall") {
+        mark(`peer received ${payload.value.call!.tool.case}`);
         calls.push(payload.value);
         const callId = payload.value.call!.callId;
         if (payload.value.call!.tool.case === "projectContext") {
@@ -416,6 +456,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
   })();
   void serving.catch(() => {});
   try {
+    mark("offer");
     peer.send({ case: "workerEvent", value: { event: { case: "offer", value: { sessionId: session.sessionId } } } }, attached.requestId);
     await Promise.race([serving, waitFor(() => session.reports.some((report) => report.phase === ReportTurn_Phase.ENDED), "remote SDK turn", 7000)]);
     const context = calls.shift()!;
@@ -461,6 +502,7 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     expect(options).toHaveLength(2);
     expect(await preset(executable)).toEqual(options[1].tools);
     expect(options).toHaveLength(2);
+    mark("notify");
     job.state = JobEvent_State.EXITED;
     peer.send({ case: "workerEvent", value: { event: { case: "nudge", value: {
       sessionId: session.sessionId, reasons: [Reason.JOB],
@@ -473,12 +515,20 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
       task_id: job.key!.jobId, status: "completed", circus_output: { output: "job\n\n[exited with code 0]\n" },
     });
     expect(JSON.stringify(messages.at(-1)?.messages)).toContain("<task-notification>");
+  } catch (error) {
+    mark("turn or assertion failed");
+    throw error;
   } finally {
+    mark("shutdown");
     await pool.shutdown(7000);
+    mark("pool stopped");
     await server.close();
+    mark("server closed");
     await poolDone;
+    mark("pool run ended");
     model.closeAllConnections();
     await new Promise<void>((done) => model.close(() => done()));
+    mark("model closed");
     expect(existsSync(options[1]?.cwd ?? "")).toBe(false);
     rmSync(root, { recursive: true, force: true });
   }
