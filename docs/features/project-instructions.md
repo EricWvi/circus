@@ -98,6 +98,15 @@ even on another worker. If a command such as `/help` consumes the first
 input or the CLI exits before recording it, the worker tries again on
 the next input.
 
+In main and agent sessions, circus supports only two Claude Code slash
+commands, `/compact` and `/clear`. For other known built-in commands, circus
+shows a "not supported" notice below the message without starting a model
+turn. File paths starting with `/` pass through unchanged.
+
+circus does not support Claude Code's built-in scheduling features, including
+`ScheduleWakeup`, `CronCreate`, `CronList`, `CronDelete`, `RemoteTrigger`,
+`/loop` and `/schedule`.
+
 Automatic compaction, `/compact` and `/clear` give the conversation a fresh
 copy of the instructions. The `SessionStart` hooks ask the worker to reread
 the files. If that takes more than 2.5 seconds, the worker uses the last

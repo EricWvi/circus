@@ -121,6 +121,7 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 2. `npm -w @circus/worker run manifest`（重写被忽略的 `worker/src/agents/claude-code.generated.ts`；构建、类型检查和测试也会运行它）和 `npm -w @circus/worker run sdk-surface`。
 3. `npm -w @circus/worker run typecheck`；triage `SDK_MESSAGES` 中的每个错误（第 2 层）并修复其他类型错误。
 4. 阅读表面 diff（第 1 层）和 changelog；记录什么是新的以及 worker 应使用什么。
+   对照新版 CLI 的 `system/init.slash_commands`，逐项确定新增命令是否支持，并将其加入 `worker/src/runner/slash-commands.ts` 中对应的集合。用隔离配置和本地模拟 Messages API 运行随 SDK 捆绑的 `claude`，分别设置虚拟的 `ANTHROPIC_API_KEY` 和 `CLAUDE_CODE_OAUTH_TOKEN`，比较两次的 `slash_commands` 和 `skills`，核对仅在 OAuth 下可用的名称。运行 `remote.test.ts` 中的命令清单测试。
 5. 更新版本引用：`worker/README.md`、`worker/DESIGN.md` 中测量的行为、`worker/test/fixtures/sdk/` 中的记录（重新记录），以及指明版本的测试（用 `git grep` 查找旧 SDK 和 Claude Code 版本）。
 6. 用新 SDK 重新抓原生工具 fixture（第 5 层），不一致的地方改 daemon，并更新 `NATIVE-BEHAVIOR.md`。
 7. 更新手写文档（`docs/`、`web/DESIGN.md` 等，中英文两个版本）里的版本引用。用 `git grep -n -F -e <旧 Claude Code 版本> -e <旧 SDK 版本> -- '*.md'` 查找，`docs/agents/sdk-upgrades/` 下的升级记录除外。新的录制、fixture 或抓包能证实的说法，改成新版本；不能证实的，注明是在哪个版本上测得的。

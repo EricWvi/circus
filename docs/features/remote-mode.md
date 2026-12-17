@@ -302,6 +302,15 @@ session in its private project directory.
 
 ### Compaction and `/clear`
 
+In main and agent sessions, circus supports only two Claude Code slash
+commands, `/compact` and `/clear`. For other known built-in commands, circus
+shows a "not supported" notice below the message without starting a model
+turn. File paths starting with `/` pass through unchanged.
+
+circus does not support Claude Code's built-in scheduling features, including
+`ScheduleWakeup`, `CronCreate`, `CronList`, `CronDelete`, `RemoteTrigger`,
+`/loop` and `/schedule`.
+
 Automatic compaction, `/compact` and `/clear` start a new context, without
 the block. The main CLI runs `SessionStart` hooks to restore the project
 instructions first and the device block separately. The worker allows

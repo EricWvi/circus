@@ -69,6 +69,7 @@ export type SdkNotice =
   | { type: "status"; compacting: boolean }
   | ({ type: "api_retry" } & Omit<Extract<LiveActivity, { kind: "retry" }>, "kind">)
   | { type: "compact_boundary"; manual: boolean; preTokens: number | null; postTokens: number | null }
+  | { type: "unsupported_command"; inputId: string; command: string }
   | { type: "informational"; text: string }
   | { type: "model_switch"; originalModel: string; fallbackModel: string; category: string; oneResponse: boolean }
   | { type: "model_refusal"; originalModel: string; category: string }
@@ -114,6 +115,8 @@ export function readNotice(p: Json): SdkNotice {
         postTokens: num(meta.post_tokens),
       }
     }
+    case "unsupported_command":
+      return { type: "unsupported_command", inputId: str(p.input_id), command: str(p.command) }
     case "informational":
       return { type: "informational", text: str(p.content) }
     case "model_refusal_fallback":

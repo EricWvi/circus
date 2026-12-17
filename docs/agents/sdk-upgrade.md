@@ -328,6 +328,13 @@ MCP tool) instead of leaving it Claude Code only.
    `SDK_MESSAGES` (layer 2) and fix other type errors.
 4. Read the surface diff (layer 1) and the changelogs; note what is new
    and what the worker should use.
+   Check the new CLI's `system/init.slash_commands`. For each new command,
+   choose whether to support it and add it to the corresponding set in
+   `worker/src/runner/slash-commands.ts`. Verify OAuth-only names against the
+   bundled `claude` executable by comparing `slash_commands` and `skills` with
+   a dummy `ANTHROPIC_API_KEY` and then a dummy `CLAUDE_CODE_OAUTH_TOKEN`,
+   using isolated configs and a local fake Messages API. Run the command
+   inventory tests in `remote.test.ts`.
 5. Update the version references: `worker/README.md`, the measured
    behavior in `worker/DESIGN.md`, the recordings in
    `worker/test/fixtures/sdk/` (re-recorded), and tests that name the

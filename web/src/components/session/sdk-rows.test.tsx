@@ -200,3 +200,9 @@ describe("the CLI's own line", () => {
     expect(document.querySelector("[data-cli-notice]")!.textContent).toBe(line)
   })
 })
+
+it.each([["en", "does not support /loop"], ["zh-CN", "暂不支持 /loop"]])("localizes unsupported commands in %s", async (language, fragment) => {
+  await i18n.changeLanguage(language)
+  render(<CliNoticeRow event={{ kind: "cli_notice", ...base, command: "loop" }} />)
+  expect(document.querySelector("[data-cli-notice]")!.textContent).toContain(fragment)
+})

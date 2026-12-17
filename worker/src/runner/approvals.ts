@@ -220,8 +220,10 @@ export class PublishedToolUses {
 
 /** The tool whose calls become question approvals. */
 export const QUESTION_TOOL = "AskUserQuestion";
-/** Tools the worker removes: plan mode needs an approval flow it does not have. */
-export const DISALLOWED_TOOLS = ["EnterPlanMode", "ExitPlanMode"];
+/** Plan mode needs its own approval flow. Native timers can start turns outside the worker. */
+export const DISALLOWED_TOOLS = [
+  "EnterPlanMode", "ExitPlanMode", "ScheduleWakeup", "CronCreate", "CronList", "CronDelete", "RemoteTrigger",
+];
 /** The largest AskUserQuestion input the control plane stores. */
 export const QUESTION_INPUT_BYTES = 32 * 1024;
 

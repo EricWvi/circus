@@ -57,6 +57,7 @@ import { memoryReadOnly } from "../prompts/index.js";
 import { collectProjectInstructions } from "../prompts/project-instructions.js";
 import { devicePrompt, deviceReminder, projectInstructions, projectReminder } from "../prompts/device.js";
 import { boundaryHook, ClaudeConversation, contextHooks, hookParts, publishBoundary, removeStaleTranscript, writeBoundaryContext } from "./claude-conversation.js";
+import { disabledCommand } from "./slash-commands.js";
 import { SessionInputs, inputView, modelInput } from "./inputs.js";
 import { modelsOf, usageOf, validModel } from "./provider-state.js";
 import { CLAUDE_CODE_VERSION } from "../agents/claude-code.generated.js";
@@ -2053,7 +2054,27 @@ export class SessionRunner {
       this.#queueRemoteNotices(await this.#remoteTasks.finishJobs());
     } else if (!this.#remoteTasks && this.#stopsAgain) this.#kickStops();
     if (this.#core.ending) return;
-    const inputs = await this.#inputs.read();
+    const inputs: SessionReply_Inputs_Input[] = [];
+    const blocked: string[] = [];
+    for (const input of await this.#inputs.read()) {
+      const command = input.kind === InputKind.USER && disabledCommand(input.text);
+      if (!command) {
+        inputs.push(input);
+        continue;
+      }
+      // Acknowledge the accepted bubble and pair it with a durable notice, even
+      // when several inputs were accepted before this batch. No SDK delivery.
+      const { event } = inputView(this.#claudeSessionId, input, new Date().toISOString());
+      this.#publisher.add(event.kind, event.payload);
+      this.#publisher.add(Kind.SDK_NOTICE, {
+        type: "system", subtype: "unsupported_command", input_id: input.inputId, command,
+      });
+      blocked.push(input.inputId);
+    }
+    if (blocked.length) {
+      await this.#publisher.flush();
+      await this.#turns.patchPersisted(create(ReportTurn_PersistedSchema, { inputIds: blocked }));
+    }
     const notification = !inputs.length && !this.#turn && !this.#settling &&
       ![...this.#deliveries.values()].some((d) => !d.unnamed) && !this.#nextTurn.length && this.#notes.some((note) => note.notify);
     if (!inputs.length && !notification) {

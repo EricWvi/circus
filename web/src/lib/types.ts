@@ -481,11 +481,8 @@ export interface ModelRefusalEvent extends EventBase {
   category: string
 }
 
-/** A line the CLI wrote for the user (system/informational); its own words, not translated. */
-export interface CliNoticeEvent extends EventBase {
-  kind: "cli_notice"
-  text: string
-}
+/** The CLI's own words or a localized worker notice about a command. */
+export type CliNoticeEvent = EventBase & { kind: "cli_notice" } & ({ text: string } | { command: string })
 
 /**
  * How far a Codex item came, from its item/completed status; `interrupted`

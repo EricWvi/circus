@@ -92,7 +92,7 @@ test("a slash command invalidates both selections before the next explicit choic
     lease: l => { l.config!.model = "sonnet"; l.config!.effort = "high"; },
     replay: { onQuery: q => Object.assign(q, { setModel: model, applyFlagSettings: effort }) },
   });
-  for (const text of ["/model opus", "again", "same"]) {
+  for (const text of ["/compact", "again", "same"]) {
     h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text, model: "sonnet", effort: "high" });
   }
   await h.start();

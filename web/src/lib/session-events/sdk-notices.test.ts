@@ -499,3 +499,17 @@ describe("SDK notices this client doesn't know", () => {
     debug.mockRestore()
   })
 })
+
+it("pairs a command notice with its accepted input even after another input and a redelivery", () => {
+  const notice = { command: "loop", input_id: "a" }
+  const t = run(new Stream()
+    .durable("input_accepted", { input_id: "a", text: "/loop check" })
+    .durable("input_accepted", { input_id: "b", text: "next" })
+    .user("a", "/loop check").system("unsupported_command", notice)
+    .user("a", "/loop check").system("unsupported_command", notice))
+  expect(t.events).toMatchObject([
+    { kind: "user_message", text: "/loop check", delivery: "delivered" },
+    { kind: "cli_notice", command: "loop" },
+    { kind: "user_message", text: "next", delivery: "accepted" },
+  ])
+})

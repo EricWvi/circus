@@ -1124,6 +1124,13 @@ class Builder {
         this.activity = { kind: "retry", ...retry }
         return
       }
+      case "unsupported_command": {
+        const input = this.internal.inputs.get(notice.inputId)
+        if (seq > 0 && input && notice.command) {
+          this.insertAfter(input, { kind: "cli_notice", id: `unsupported:${notice.inputId}`, at, command: notice.command })
+        }
+        return
+      }
       case "unknown":
         return skippedNotice(notice.key)
       case "none":

@@ -168,6 +168,10 @@ daemon 在会话的起始目录采集这份快照：
 
 ### 压缩与 `/clear`
 
+在 Claude Code 主会话和代理会话中，circus 仅支持 `/compact` 和 `/clear`。输入其他已知的内置斜杠命令时，circus 会在消息下方提示暂不支持该命令，不会启动模型轮次。以 `/` 开头的文件路径仍按原文发送。
+
+circus 不支持 Claude Code 内置调度功能，包括 `ScheduleWakeup`、`CronCreate`、`CronList`、`CronDelete`、`RemoteTrigger`、`/loop` 和 `/schedule`。
+
 自动压缩、`/compact` 和 `/clear` 会开启不含设备块的新上下文。主 CLI 通过 `SessionStart` 钩子先补回项目指令，再单独提供设备块。worker 重新读取项目文件，超过 2.5 秒就沿用上一次的快照。命令钩子从私有 JSON 文件读取设备块。Claude Code 把合并后的内容放进边界之后的第一条 system 角色消息，前缀为 `SessionStart hook additional context:`，提醒标签会被转义。
 
 - 在轮次中连续调用工具时，或下一条输入已经排队时，同样生效。

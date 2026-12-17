@@ -97,11 +97,13 @@ async function finish(h: Harness): Promise<void> {
 }
 
 describe("query options", () => {
-  test("every query has canUseTool and disallows plan mode's tools", async () => {
+  test("every query has canUseTool and disallows plan mode and scheduling tools", async () => {
     const h = await run(fixture("text").steps);
     expect(typeof h.query.options.canUseTool).toBe("function");
-    expect(h.query.options.disallowedTools).toEqual(["EnterPlanMode", "ExitPlanMode"]);
-    expect(DISALLOWED_TOOLS).toEqual(["EnterPlanMode", "ExitPlanMode"]);
+    expect(h.query.options.disallowedTools).toEqual(DISALLOWED_TOOLS);
+    expect(DISALLOWED_TOOLS).toEqual([
+      "EnterPlanMode", "ExitPlanMode", "ScheduleWakeup", "CronCreate", "CronList", "CronDelete", "RemoteTrigger",
+    ]);
     await finish(h);
   });
 });

@@ -1357,6 +1357,7 @@ export const zhCN = {
       },
       httpStatus: "HTTP {{status}}",
     },
+    unsupportedCommand: "circus 暂不支持 /{{command}}。",
     compaction: {
       done: "已压缩上下文",
       doneManual: "已压缩上下文（手动）",

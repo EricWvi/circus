@@ -159,12 +159,14 @@ export function ModelRefusalRow({ event }: { event: ModelRefusalEvent }) {
   )
 }
 
-/** A line the CLI wrote for the user, in its own words. */
+/** A line the CLI wrote for the user in its own words, or a localized notice about a command. */
 export function CliNoticeRow({ event }: { event: CliNoticeEvent }) {
+  const { t } = useTranslation()
+  const text = "command" in event ? t("session.unsupportedCommand", { command: event.command }) : event.text
   return (
     <p className={ROW} data-cli-notice>
       <InfoIcon className={ICON} aria-hidden />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{event.text}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </p>
   )
 }

@@ -17,7 +17,8 @@ import { expect, test, vi } from "vitest";
 import { platformKey } from "../../src/agents/install.js";
 import { SessionPool } from "../../src/pool.js";
 import { CliProcesses } from "../../src/process.js";
-import { approvalSubject } from "../../src/runner/approvals.js";
+import { DISABLED_COMMANDS, OAUTH_ONLY_COMMANDS, SUPPORTED_COMMANDS } from "../../src/runner/slash-commands.js";
+import { DISALLOWED_TOOLS, approvalSubject } from "../../src/runner/approvals.js";
 import { claudeProjectDirectory } from "../../src/runner/claude-conversation.js";
 import { ToolResults, toolResultRefusal } from "../../src/runner/tool-results.js";
 import { RemoteDevice, deviceAliases } from "../../src/runner/device.js";
@@ -1052,6 +1053,38 @@ test.skipIf(!existsSync(executable)).each([
   } finally {
     sdk.close();
     mount.abandon();
+    api.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(!existsSync(executable)).each(["key", "oauth"])("bundled CLI slash commands and disabled scheduling tools (%s)", async (auth) => {
+  const root = scratch();
+  const api = fakeModel([], []);
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  try {
+    const sdk = query({ prompt: "Hello", options: {
+      cwd: root, pathToClaudeCodeExecutable: executable, settingSources: [], strictMcpConfig: true,
+      disallowedTools: DISALLOWED_TOOLS,
+      env: {
+        HOME: root, TMPDIR: root, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: root,
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        ...(auth === "key" ? { ANTHROPIC_API_KEY: "test" } : { CLAUDE_CODE_OAUTH_TOKEN: "test" }),
+      },
+    } });
+    let initialized = false;
+    for await (const message of sdk) {
+      if (message.type !== "system" || message.subtype !== "init") continue;
+      initialized = true;
+      const expected = [...SUPPORTED_COMMANDS, ...DISABLED_COMMANDS]
+        .filter(name => auth === "oauth" || !OAUTH_ONLY_COMMANDS.has(name));
+      expect([...message.slash_commands].sort()).toEqual(expected.sort());
+      for (const name of DISALLOWED_TOOLS) expect(message.tools).not.toContain(name);
+    }
+    expect(initialized).toBe(true);
+  } finally {
     api.close();
     rmSync(root, { recursive: true, force: true });
   }

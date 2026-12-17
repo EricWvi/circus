@@ -205,6 +205,9 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(allowed).toEqual([]);
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(options.disallowedTools).toContain("AskUserQuestion");
+    expect(options.disallowedTools).toEqual(expect.arrayContaining([
+      "ScheduleWakeup", "CronCreate", "CronList", "CronDelete", "RemoteTrigger",
+    ]));
     expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("If you need to upload to the Library, tell your main session.") });
     expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Name them in your report so your main session can keep them.") });
     expect(options.systemPrompt).not.toMatchObject({ append: expect.stringContaining("ask the user for approval") });

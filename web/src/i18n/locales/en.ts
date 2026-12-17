@@ -1419,6 +1419,7 @@ export const en = {
       },
       httpStatus: "HTTP {{status}}",
     },
+    unsupportedCommand: "circus does not support /{{command}} yet.",
     // A compaction of the context: one row that opens to the summary.
     compaction: {
       done: "Context compacted",

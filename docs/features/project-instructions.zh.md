@@ -65,6 +65,10 @@ Run project checks.
 
 修改文件不会改写已有对话，也不会改变系统提示。即使换了 worker，CLI 恢复时也会逐字节重放已记录的指令块。如果第一条输入是 `/help` 这类本地命令，或者 CLI 还没记下消息就退出了，worker 会在下一条输入时重试。
 
+在 Claude Code 主会话和代理会话中，circus 仅支持 `/compact` 和 `/clear`。输入其他已知的内置斜杠命令时，circus 会在消息下方提示暂不支持该命令，不会启动模型轮次。以 `/` 开头的文件路径仍按原文发送。
+
+circus 不支持 Claude Code 内置调度功能，包括 `ScheduleWakeup`、`CronCreate`、`CronList`、`CronDelete`、`RemoteTrigger`、`/loop` 和 `/schedule`。
+
 自动压缩、`/compact` 和 `/clear` 都会让会话重新加载项目指令。`SessionStart` 钩子会请 worker 重新读取文件。如果 2.5 秒内没有读完，就沿用上一次的快照。命令钩子读取私有 JSON 文件，worker 每次都以原子方式替换这个文件。Claude Code 把钩子输出放进一条 system 角色的消息，加上前缀 `SessionStart hook additional context:`，并转义提醒标签。
 
 即使第一条输入就是 `/clear`，也只由钩子提供提醒。如果没有收到提醒，worker 会在下一条输入时重试。本机会话一旦收到回复，哪怕当时没有项目指令，恢复时也会保持原样。主 CLI 和保活分叉都只从最近一次生效的 `/clear` 开始重放，保留这次清空时写入的钩子附件。这样，旧的 `last-prompt` 记录就不会把会话带回清空前的对话。保活分叉本身不运行钩子。
