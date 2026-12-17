@@ -208,8 +208,9 @@ describing the device in the first user message.
 
 ### The fixed rule
 
-The worker appends this rule to the system prompt, after Library and before
-identity when present.
+The worker appends this rule to the system prompt, after the attachments
+section and before identity, skipping whichever is absent (agents have no
+attachments section).
 
 ```text
 # Device

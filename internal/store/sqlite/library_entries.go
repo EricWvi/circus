@@ -35,7 +35,7 @@ func (o *ops) ListLibraryEntries(ctx context.Context, userID, id, directory, aft
 		}
 	}
 	err = o.atomic(ctx, func(tx *ops) error {
-		item, err := tx.GetLibraryItem(ctx, userID, id)
+		item, err := tx.contentItem(ctx, userID, id)
 		if err != nil {
 			return err
 		}
@@ -52,7 +52,7 @@ func (o *ops) ListLibraryEntries(ctx context.Context, userID, id, directory, aft
 		if after != "" {
 			// Check the directory independently of the page cursor, which
 			// might follow even its last entry.
-			if err := tx.q.QueryRow(ctx, `SELECT 1 FROM library_entries WHERE item_id = ?
+			if err := tx.q.QueryRow(ctx, `SELECT 1 FROM `+manifestTable(id)+` WHERE item_id = ?
 				AND sort_path >= ? AND sort_path < ? LIMIT 1`, id, lower, upper).Scan(new(int)); err != nil {
 				return mapErr(err)
 			}
@@ -60,7 +60,7 @@ func (o *ops) ListLibraryEntries(ctx context.Context, userID, id, directory, aft
 		}
 		for len(entries) < limit {
 			var first libraryLeaf
-			err := mapErr(tx.q.QueryRow(ctx, `SELECT path, sha256, size, file_number, bytes_through FROM library_entries
+			err := mapErr(tx.q.QueryRow(ctx, `SELECT path, sha256, size, file_number, bytes_through FROM `+manifestTable(id)+`
 				WHERE item_id = ? AND sort_path >= ? AND sort_path < ? ORDER BY sort_path LIMIT 1`,
 				id, lower, upper).Scan(&first.path, &first.sha256, &first.size, &first.number, &first.bytesThrough))
 			if errors.Is(err, store.ErrNotFound) && (directory == "" || after != "" || len(entries) > 0) {
@@ -75,7 +75,7 @@ func (o *ops) ListLibraryEntries(ctx context.Context, userID, id, directory, aft
 			entry := store.LibraryEntry{Path: child, Size: first.size, FileCount: 1, Directory: isDir}
 			if isDir {
 				var last libraryLeaf
-				if err := tx.q.QueryRow(ctx, `SELECT file_number, bytes_through FROM library_entries
+				if err := tx.q.QueryRow(ctx, `SELECT file_number, bytes_through FROM `+manifestTable(id)+`
 					WHERE item_id = ? AND sort_path < ? ORDER BY sort_path DESC LIMIT 1`,
 					id, lower).Scan(&last.number, &last.bytesThrough); err != nil {
 					return mapErr(err)
@@ -108,7 +108,7 @@ func (o *ops) GetLibraryDownload(ctx context.Context, userID, id, path string) (
 	}
 	err = o.atomic(ctx, func(tx *ops) error {
 		var err error
-		item, err = tx.GetLibraryItem(ctx, userID, id)
+		item, err = tx.contentItem(ctx, userID, id)
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func (o *ops) GetLibraryDownload(ctx context.Context, userID, id, path string) (
 				` FROM library_objects o WHERE o.user_id = ? AND o.sha256 = ?`, userID, item.SHA256))
 		case path != "" && item.Kind == store.LibraryFolder:
 			file, err = scanLibraryDownload(tx.q.QueryRow(ctx, `SELECT e.path, `+libraryDownloadCols+
-				` FROM library_entries e JOIN library_objects o ON o.user_id = ? AND o.sha256 = e.sha256
+				` FROM `+manifestTable(id)+` e JOIN library_objects o ON o.user_id = ? AND o.sha256 = e.sha256
 				WHERE e.item_id = ? AND e.path = ?`, userID, id, path))
 		default:
 			err = store.ErrNotFound
@@ -131,7 +131,7 @@ func (o *ops) GetLibraryDownload(ctx context.Context, userID, id, path string) (
 func (o *ops) ListLibraryDownloads(ctx context.Context, userID, id string) (item store.LibraryItem, files []store.LibraryDownload, err error) {
 	err = o.atomic(ctx, func(tx *ops) error {
 		var err error
-		item, err = tx.GetLibraryItem(ctx, userID, id)
+		item, err = tx.contentItem(ctx, userID, id)
 		if err != nil {
 			return err
 		}
@@ -139,7 +139,7 @@ func (o *ops) ListLibraryDownloads(ctx context.Context, userID, id string) (item
 			return store.ErrNotFound
 		}
 		files, err = libraryRows(ctx, tx.q, `SELECT e.path, `+libraryDownloadCols+
-			` FROM library_entries e JOIN library_objects o ON o.user_id = ? AND o.sha256 = e.sha256
+			` FROM `+manifestTable(id)+` e JOIN library_objects o ON o.user_id = ? AND o.sha256 = e.sha256
 			WHERE e.item_id = ? ORDER BY e.path`, []any{userID, id}, scanLibraryDownload)
 		if err == nil && len(files) != item.FileCount {
 			return errors.New("Library manifest has missing objects")
@@ -147,4 +147,13 @@ func (o *ops) ListLibraryDownloads(ctx context.Context, userID, id string) (item
 		return err
 	})
 	return item, files, err
+}
+
+// A UNION view forces a temporary sort for each directory seek in SQLite.
+// Only these two fixed table names are interpolated into queries.
+func manifestTable(id string) string {
+	if strings.HasPrefix(id, "att_") {
+		return "attachment_entries"
+	}
+	return "library_entries"
 }

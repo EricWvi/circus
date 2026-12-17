@@ -51,7 +51,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 			if id := holder.Descriptor().Fields().ByName("call_id"); id != nil {
 				holder.Set(id, protoreflect.ValueOfString(callID))
 			}
-			if id := body.Descriptor().Fields().ByName("session_id"); (f.Name() == "session" || f.Name() == "library" || f.Name() == "issue") && id != nil {
+			if id := body.Descriptor().Fields().ByName("session_id"); (f.Name() == "session" || f.Name() == "attachment" || f.Name() == "issue") && id != nil {
 				body.Set(id, protoreflect.ValueOfString(callID))
 			}
 			if id := body.Descriptor().Fields().ByName("transfer_id"); id != nil {
@@ -105,19 +105,19 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "issue/"+callID {
 					t.Errorf("issue ordering key for %s: %q", f.FullName(), key)
 				}
-			case "library":
-				if key != "library/"+callID {
+			case "attachment":
+				if key != "attachment/"+callID {
 					t.Errorf("Library ordering key for %s: %q", f.FullName(), key)
 				}
-			case "library_transfer", "cancel_library_transfer", "library_transfer_request", "library_transfer_result":
-				if key != "library/transfer-test" {
+			case "attachment_transfer", "cancel_attachment_transfer", "attachment_transfer_request", "attachment_transfer_result":
+				if key != "attachment/transfer-test" {
 					t.Errorf("Library transfer ordering key for %s: %q", f.FullName(), key)
 				}
 			case "models_report", "codex_provider_report", "codex_account_update", "codex_account_command":
 				if key != "provider/provider-test" {
 					t.Errorf("provider ordering key for %s: %q", f.FullName(), key)
 				}
-			case "get_launch_env", "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
+			case "get_launch_env", "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "attachment_transfer_reply", "attachment_reply", "worker_event", "update_machine", "update_failed":
 				if key != "" {
 					t.Errorf("unexpected ordering key for %s: %q", f.FullName(), key)
 				}

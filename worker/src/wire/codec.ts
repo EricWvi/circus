@@ -29,7 +29,7 @@ function requireWire(condition: unknown, message: string): asserts condition {
 
 // Same per-envelope counters as internal/wire/charge.go for the worker schemas.
 const repeatedLimits = new Map<string, number>(Object.entries({
-  "LibraryReply.Items.items": 100,
+  "AttachmentReply.Items.items": 100,
   "AgentReply.Agents.agents": 1000,
   "AgentReply.Team.sessions": 100,
   "AgentReply.Team.Entry.busy_agents": 8,
@@ -88,6 +88,9 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "SessionReply.TranscriptPage.entries": MAX_NODES - 3,
   "SessionReply.TranscriptKeys.subpaths": 1024,
   "SessionReply.Inputs.inputs": 32,
+  "SessionReply.Inputs.Input.attachments": 320,
+  "LibraryItem.versions": 8000,
+  "AttachmentReply.Entries.entries": 200,
   "SessionReply.Devices.devices": 256,
   "SessionReply.Resumed.leases": 64,
   "SessionReply.LaunchEnv.env": 72,
@@ -315,8 +318,8 @@ class Scanner extends Budget {
         let limit = METADATA_BYTES;
         switch (field.name) {
           case "codex_tunnel_data": limit = TUNNEL_DATA_ENVELOPE_BYTES; break;
-          case "library":
-          case "library_reply": limit = Math.min(this.fragmentBytes, LIBRARY_FRAME_BYTES); break;
+          case "attachment":
+          case "attachment_reply": limit = Math.min(this.fragmentBytes, LIBRARY_FRAME_BYTES); break;
           case "fragment": limit = this.fragmentBytes + FRAME_OVERHEAD; break;
           case "session":
           case "session_reply":
@@ -525,7 +528,7 @@ export function measureUplink(message: WorkerUplink, maxBytes: number, fragmentB
   } else if (payload.case === "issue") {
     requireWire(payload.value.op.case !== undefined, "missing issue operation");
     limit = maxBytes;
-  } else if (payload.case === "library") {
+  } else if (payload.case === "attachment") {
     requireWire(payload.value.op.case !== undefined, "missing Library operation");
     limit = Math.min(maxBytes, fragmentBytes, LIBRARY_FRAME_BYTES);
   } else if (payload.case === "fragment") {

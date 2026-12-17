@@ -26,12 +26,12 @@ import { create } from "@bufbuild/protobuf";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   AgentRequestSchema, type AgentReply, type AgentRequest,
-  AttachSchema, CallUpdate_Rejected_Code, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
+  AttachSchema, CallUpdate_Rejected_Code, AttachmentReply_Rejected_Code, AttachmentRequestSchema, AttachmentRequest_CancelTransferSchema,
   GetSessionStateSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   IssueRequestSchema, type IssueReply, type IssueRequest,
   GetLaunchEnvSchema, type SessionReply_LaunchEnv, type ModelsReport, type CodexProviderReport, type CodexAccountUpdate, type CodexAccountCommand,
   UnwatchSchema, WorkerUplinkSchema,
-  type Attach, type LibraryReply, type LibraryRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
+  type Attach, type AttachmentReply, type AttachmentRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
   type CallUpdate, type SubmitCall, type ProviderReport, type WorkerEvent, type WorkerUplink,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { CallQuerySchema, CancelCallSchema } from "@circus/proto/circus/v1/device_pb";
@@ -52,7 +52,7 @@ export { TerminalLinkError };
 export type { SessionReply, WorkerEvent };
 export type SessionOp = Exclude<SessionRequest["op"], { case: undefined }>;
 export type ResumeOutcome = SessionReply_Resumed_Outcome;
-export type LibraryOp = Exclude<LibraryRequest["op"], { case: undefined }>;
+export type LibraryOp = Exclude<AttachmentRequest["op"], { case: undefined }>;
 export type AgentOp = Exclude<AgentRequest["op"], { case: undefined }>;
 export type IssueOp = Exclude<IssueRequest["op"], { case: undefined }>;
 
@@ -70,14 +70,14 @@ export const MAX_KEEPALIVE_LEASES = RESUME_BATCH;
 /** A snapshot of the ready link. Transfers cannot resume on another connection. */
 export interface LibraryConnection {
   readonly frameBytes: number;
-  request(sessionId: string, epoch: bigint, op: LibraryOp, signal: AbortSignal, timing?: LibraryRequestTiming): Promise<LibraryReply>;
+  request(sessionId: string, epoch: bigint, op: LibraryOp, signal: AbortSignal, timing?: AttachmentRequestTiming): Promise<AttachmentReply>;
 }
 
 export interface LibraryLink {
   libraryConnection(signal: AbortSignal): Promise<LibraryConnection>;
 }
 
-export interface LibraryRequestTiming {
+export interface AttachmentRequestTiming {
   replyMs: number;
 }
 
@@ -120,7 +120,7 @@ export class LinkLostError extends Error {
   override name = "LinkLostError";
 }
 
-export class LibraryRequestNotSentError extends LinkLostError {}
+export class AttachmentRequestNotSentError extends LinkLostError {}
 
 export class AgentOperationsBusyError extends Error {
   constructor() {
@@ -220,13 +220,13 @@ interface LibraryOperation {
   requestId: bigint;
   message: WorkerUplink;
   bytes: number;
-  resolve: (reply: LibraryReply) => void;
+  resolve: (reply: AttachmentReply) => void;
   reject: (error: unknown) => void;
   cleanup: () => void;
   cancelFrame?: () => boolean;
   started: boolean;
   transfer: boolean;
-  timing?: LibraryRequestTiming;
+  timing?: AttachmentRequestTiming;
   timer?: NodeJS.Timeout;
   abort: (reason: unknown) => void;
 }
@@ -301,7 +301,7 @@ class Connection implements TunnelConnection {
           if (requestId !== 0n || !this.#attachId) throw new ProtocolError("invalid Codex tunnel message ID");
           tunnel(this, payload);
           break;
-        case "libraryReply": {
+        case "attachmentReply": {
           const op = this.#libraryOps.get(requestId);
           if (!op) {
             if (this.#ops.get(requestId)?.sent || (requestId !== 0n && requestId === this.#attachId)) {
@@ -683,16 +683,16 @@ class Connection implements TunnelConnection {
   }
 
   async library(sessionId: string, epoch: bigint, op: LibraryOp, signal: AbortSignal,
-    timing?: LibraryRequestTiming): Promise<LibraryReply> {
+    timing?: AttachmentRequestTiming): Promise<AttachmentReply> {
     signal.throwIfAborted();
-    if (!this.wire.active) throw new LibraryRequestNotSentError("worker link is disconnected");
+    if (!this.wire.active) throw new AttachmentRequestNotSentError("worker link is disconnected");
     if (!validSessionId(sessionId) || epoch <= 0n || epoch > MAX_UINT64) throw new RangeError("invalid session ID or epoch");
     const requestId = this.#id();
     const message = create(WorkerUplinkSchema, {
-      requestId, payload: { case: "library", value: create(LibraryRequestSchema, { sessionId, epoch, op }) },
+      requestId, payload: { case: "attachment", value: create(AttachmentRequestSchema, { sessionId, epoch, op }) },
     });
     const bytes = this.wire.measure(message);
-    const pending = Promise.withResolvers<LibraryReply>();
+    const pending = Promise.withResolvers<AttachmentReply>();
     const transfer = op.case === "downloadToDevice" || op.case === "uploadFromDevice";
     const onAbort = () => this.#cancelLibrary(operation, signal.reason);
     const operation: LibraryOperation = {
@@ -750,7 +750,7 @@ class Connection implements TunnelConnection {
       op.cleanup();
       op.reject(reason);
       const request = op.message.payload;
-      if (request.case === "library") {
+      if (request.case === "attachment") {
         void this.#cancelTransfer(request.value, op.requestId);
       }
       return;
@@ -779,14 +779,14 @@ class Connection implements TunnelConnection {
     this.#drainLibrary();
   }
 
-  async #cancelTransfer({ sessionId, epoch }: LibraryRequest, requestId: bigint): Promise<void> {
-    const op = { case: "cancelTransfer", value: create(LibraryRequest_CancelTransferSchema, { requestId }) } as const;
+  async #cancelTransfer({ sessionId, epoch }: AttachmentRequest, requestId: bigint): Promise<void> {
+    const op = { case: "cancelTransfer", value: create(AttachmentRequest_CancelTransferSchema, { requestId }) } as const;
     const signal = new AbortController().signal;
     let backoff = LIBRARY_FIRST_BACKOFF_MS;
     try {
       while (this.wire.active && this.#libraryOps.has(requestId)) {
         const { result } = await this.library(sessionId, epoch, op, signal, { replyMs: LIBRARY_REPLY_MS });
-        if (result.case !== "rejected" || result.value.code !== LibraryReply_Rejected_Code.LIMIT) return;
+        if (result.case !== "rejected" || result.value.code !== AttachmentReply_Rejected_Code.LIMIT) return;
         await delay(backoff, undefined, { ref: false });
         backoff = Math.min(backoff * 2, LIBRARY_MAX_BACKOFF_MS);
       }
@@ -806,7 +806,7 @@ class Connection implements TunnelConnection {
 
   #lost(cause?: unknown): void {
     const error = new LinkLostError("worker link closed before the reply", { cause });
-    const unsent = new LibraryRequestNotSentError("worker link closed before the request was sent", { cause });
+    const unsent = new AttachmentRequestNotSentError("worker link closed before the request was sent", { cause });
     for (const queue of [this.#agentQueue, this.#issueQueue]) {
       for (const waiter of queue.waiters) waiter.cancel(error);
     }

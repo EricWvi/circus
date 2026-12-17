@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -16,16 +17,19 @@ import (
 // Inputs.
 
 const inputFields = `input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
-	created_at, taken_at, persisted_at, event_seq, note, deferred`
+	created_at, taken_at, persisted_at, event_seq, note, deferred, attachment_ids`
 
 const inputCols = inputFields + `, model, effort`
 const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort)`
 
 func scanInput(s scanner) (store.Input, error) {
 	var in store.Input
-	var kind, priority, state string
+	var kind, priority, state, ids string
 	err := s.Scan(&in.InputID, &in.SessionID, &in.ClientMsgID, &kind, nullStr{&in.Text}, &priority, &state,
-		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &in.Model, &in.Effort)
+		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &ids, &in.Model, &in.Effort)
+	if ids != "" {
+		in.AttachmentIDs = strings.Split(ids, ",")
+	}
 	in.Kind, in.Priority, in.State = store.InputKind(kind), store.InputPriority(priority), store.InputState(state)
 	return in, mapErr(err)
 }
@@ -93,7 +97,7 @@ func checkInput(in store.Input) error {
 			return invalid("a peer note must have normal priority and no stored deferral")
 		}
 	}
-	if in.Text == "" || len(in.Text) > limit {
+	if (in.Text == "" && len(in.AttachmentIDs) == 0) || len(in.Text) > limit {
 		return invalid("input text must be 1..%d bytes", limit)
 	}
 	return nil
@@ -230,7 +234,7 @@ var inputByClientMsgSQL = fixedSQL(`SELECT ` + inputCols + ` FROM session_inputs
 
 // insertInputSQL inserts a pending input.
 var insertInputSQL = fixedSQL(`INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
-	state, created_at, note, deferred, model, effort) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?)`)
+	state, created_at, note, deferred, attachment_ids, model, effort) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?)`)
 
 // obsoleteKeepaliveSQL marks a session's keepalive attempt obsolete.
 var obsoleteKeepaliveSQL = fixedSQL(`UPDATE sessions SET keepalive_attempt_obsolete = 1
@@ -267,9 +271,9 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	case err == nil:
 		// A persisted input no longer has its text to compare. After the
 		// first take, a stop or lease loss can change the delivery hold.
-		changedDeferral := old.Deferred != in.Deferred && (old.TakenAt == 0 || s.Agent != store.AgentCodex)
+		changedDeferral := old.Deferred != in.Deferred && (old.TakenAt == 0 || (s.Agent != store.AgentCodex && len(old.AttachmentIDs) == 0))
 		if !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
-			old.Kind != in.Kind || old.Note != in.Note || changedDeferral || old.Priority != in.Priority ||
+			!slices.Equal(old.AttachmentIDs, in.AttachmentIDs) || old.Kind != in.Kind || old.Note != in.Note || changedDeferral || old.Priority != in.Priority ||
 			(old.State != store.InputPersisted && old.Text != in.Text) {
 			return out, fmt.Errorf("%w: client message %q was submitted with other content", store.ErrExists, in.ClientMsgID)
 		}
@@ -303,8 +307,11 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 				return out, err
 			}
 		}
+		if err := o.bindAttachments(ctx, s, in); err != nil {
+			return out, err
+		}
 		if _, err := o.exec(ctx, insertInputSQL, in.InputID, in.SessionID, in.ClientMsgID,
-			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort); err != nil {
+			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, strings.Join(in.AttachmentIDs, ","), in.Model, in.Effort); err != nil {
 			return out, err
 		}
 		out.Created = true
@@ -447,7 +454,19 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 			return mapErr(err)
 		}
 		out, err = collect(rows, scanInput)
-		if err != nil || len(out) == 0 || !lease.KeepaliveOnly {
+		if err != nil {
+			return err
+		}
+		for i := range out {
+			for _, id := range out[i].AttachmentIDs {
+				var v store.LibraryItem
+				if err := tx.attachment(ctx, s.UserID, s.ID, id, 1, &v); err != nil {
+					return err
+				}
+				out[i].Attachments = append(out[i].Attachments, v)
+			}
+		}
+		if len(out) == 0 || !lease.KeepaliveOnly {
 			return err
 		}
 		p, err := tx.GetProvider(ctx, s.UserID, lease.ProviderID, f.Now)
@@ -759,9 +778,6 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		if err != nil {
 			return err
 		}
-		if len(r.DeferredInputIDs) != 0 && s.Agent != store.AgentCodex {
-			return invalid("only Codex can defer stopped inputs")
-		}
 		if r.CodexEnvironmentDisconnected && (s.Agent != store.AgentCodex || s.Local) {
 			return invalid("environment loss requires remote Codex")
 		}
@@ -841,6 +857,15 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 				// Re-select the entire outstanding batch. In particular NOW may
 				// already be taken, and a deferred input needs a pending starter.
 				ids := idArgs(r.DeferredInputIDs)
+				if s.Agent != store.AgentCodex {
+					n, err := tx.count(ctx, `SELECT count(*) FROM session_inputs WHERE session_id=? AND state='taken' AND taken_epoch=? AND attachment_ids<>'' AND input_id IN (`+placeholders(len(ids))+`)`, append([]any{f.SessionID, f.Epoch}, ids...)...)
+					if err != nil {
+						return err
+					}
+					if n != len(ids) {
+						return invalid("only attachment deliveries can be deferred by Claude")
+					}
+				}
 				if _, err := tx.exec(ctx, `UPDATE session_inputs SET state = 'pending', taken_epoch = NULL,
 					deferred = deferred OR input_id IN (`+placeholders(len(ids))+`)
 					WHERE session_id = ? AND state = 'taken' AND taken_epoch = ?`, append(ids, f.SessionID, f.Epoch)...); err != nil {

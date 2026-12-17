@@ -36,7 +36,7 @@ async function mount(t: TestContext, tools: LibraryTools) {
 // A main session's tools, plus an agent's for the agent-only issue_updates.
 async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/work", onFenced?: () => void) {
   const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced });
-  const agentTools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced }, undefined, undefined, true);
+  const agentTools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, { link, cwd, onFenced }, undefined, true);
   const client = await mount(t, tools);
   const agentClient = await mount(t, agentTools);
   return {

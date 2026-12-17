@@ -1280,7 +1280,12 @@ export const zhCN = {
       readOnly: "未发送：会话记录已满。",
       unreachable: "未发送：无法连接服务器。",
       modelUnavailable: "未发送：会话的提供方不提供这个模型。请另选一个后重试。",
+      tooManyAttachments: "未发送：会话的附件已达上限（1000 个）。",
+      attachmentsInvalid: "未发送：有附件已不可用。请去掉它后重新发送。",
+      attachmentsTooLong: "未发送：附件的名称等信息让这条消息过长。请减少附件，或使用名称更短的附件。",
       other: "未发送。",
+      // The worker downloads the message's attachments to the session's device before the model gets it.
+      transferring: "正在把附件传到设备…",
     },
     turnStopped: "你停止了这一轮",
     unsaved: "未保存：Claude 不记得这部分内容",
@@ -1444,6 +1449,8 @@ export const zhCN = {
       drop: "松开即可添加附件",
       pastedImage: "粘贴的图片 {{time}}",
       percent: "{{percent}}%",
+      // A Library item being copied as an attachment.
+      copying: "复制中",
     },
     send: "发送",
     stop: "停止",
@@ -1461,15 +1468,6 @@ export const zhCN = {
       },
       merged: "重复请求已合并到此审批。",
       modeDenied: "权限模式拒绝了 {{tool}}",
-      upload: {
-        title: "上传到资料空间？",
-        path: "设备上的路径",
-        kind: "类型",
-        files: "文件数",
-        size: "总大小",
-        name: "在资料空间中的名称",
-        note: "会在资料空间中新建一项，不会替换已有内容。",
-      },
     },
     question: {
       title_one: "Claude 有一个问题",
@@ -1634,7 +1632,7 @@ export const zhCN = {
     },
     picker: {
       title: "从资料空间选择",
-      description: "选择要添加到消息中的文件或文件夹。打开文件夹可以选择其中的单个文件。",
+      description: "选择文件或文件夹，把副本添加到消息中。打开文件夹可以选择其中的单个文件。",
       items: "资料空间中的项目",
       done: "完成",
       attached: "已添加",
@@ -1675,6 +1673,7 @@ export const zhCN = {
       summary: "已用 {{used}}，共 {{quota}}",
       files: "文件",
       sessions: "会话",
+      attachments: "附件",
       uploading: "上传中",
       nearlyFull: "存储空间快满了。",
       full: "存储空间已满。删除文件或会话可以释放空间。",
@@ -1738,6 +1737,7 @@ export const zhCN = {
     errors: {
       storageFull: "存储空间已满。",
       tooManyItems: "资料空间已满：最多 10000 项，删除一些后才能上传。",
+      tooManyAttachments: "附件过多：每个会话最多 1000 个，等待新会话的附件最多 100 个。",
       diskFull: "服务器磁盘空间不足，请联系管理员。",
       fileTooLarge: "文件超过 2 GB。",
       busy: "服务器繁忙，请重试。",
@@ -1766,9 +1766,9 @@ export const zhCN = {
       deleteFolderBody_other: "这个文件夹及其中的 {{count}} 个文件会从资料空间删除，且无法恢复。",
       uploadedAt: "上传于 {{time}}",
       source: {
-        label: "由会话上传",
-        session: "由会话上传：<session>{{title}}</session>",
-        deleted: "由会话上传：已删除的会话",
+        label: "存自会话",
+        session: "存自会话：<session>{{title}}</session>",
+        deleted: "存自已删除的会话",
       },
       folder: "文件夹",
       file: "文件",
@@ -1786,7 +1786,9 @@ export const zhCN = {
       collapseDirectory: "收起 {{name}}",
     },
     sessions: {
-      note: "会话记录和文件共用同一份存储配额。",
+      note: "会话记录、附件和文件共用同一份存储配额。",
+      // A session's size: its transcript and its attachments.
+      sizeDetail: "记录 {{transcript}} · 附件 {{attachments}}",
       stage: {
         packed: "已打包",
         packedHint: "历史记录已压缩存放，继续会话时自动取回。",
@@ -1795,6 +1797,44 @@ export const zhCN = {
       },
       empty: "没有会话",
       loadFailed: "无法读取会话",
+    },
+  },
+
+  // A main session's attachments: files the user attached to messages and
+  // files the model uploaded, apart from the Library.
+  attachments: {
+    title: "附件",
+    note: "消息中添加的文件和模型上传的文件。会话最后一次活动 30 天后，附件内容会被清理。",
+    empty: "还没有附件。你在消息中添加的文件和模型上传的文件会显示在这里。",
+    loadFailed: "无法读取附件",
+    source: {
+      user: "来自你",
+      model: "来自模型",
+    },
+    versions: {
+      count_one: "{{count}} 个版本",
+      count_other: "{{count}} 个版本",
+      of: "第 {{version}} 版，共 {{latest}} 版",
+      choose: "第 {{version}} 版，共 {{latest}} 版，选择其他版本",
+      version: "第 {{version}} 版",
+      latest: "第 {{version}} 版（最新）",
+      short: "v{{version}}",
+    },
+    cleared: "已清理",
+    clearedNamed: "{{name}} 已在会话最后一次活动 30 天后清理",
+    clearedLong: "这个附件已在会话最后一次活动 30 天后清理。名称和版本记录还在，内容已删除。",
+    missing: "找不到",
+    missingNamed: "{{name}} 不是这个会话的附件",
+    notFound: "这个附件或其中的这个文件不存在。",
+    save: {
+      action: "存进资料空间",
+      actionNamed: "把 {{name}} 存进资料空间",
+      title: "存进资料空间",
+      description: "会在资料空间中新建一项副本，附件本身不变。",
+      descriptionVersion: "会把第 {{version}} 版的副本新建为资料空间中的一项，附件本身不变。",
+      confirm: "保存",
+      saved: "已保存为 {{name}}。",
+      done: "完成",
     },
   },
 

@@ -17,14 +17,14 @@ const (
 
 var replacement = json.RawMessage(`"` + Placeholder + `"`)
 
-// ClearEntry replaces tool output in a Claude Code transcript entry.
+// ClearEntry replaces user images and tool output in a Claude Code transcript entry.
 // The second result reports invalid JSON.
 func ClearEntry(raw []byte) ([]byte, bool) {
 	return clearJSON(raw, "")
 }
 
 // clearJSON redacts these stored view fields:
-//   - USER: message.content[].content on tool_result blocks and tool_use_result
+//   - USER: image blocks, message.content[].content on tool_result blocks and tool_use_result
 //     output fields (see clearUseResult). tool_result_meta carries decisions.
 //   - PERMISSION_DENIED: message, which repeats the denied tool result.
 //   - BGTASK_ENDED: circus_output.output and MCP resource_links.
@@ -34,18 +34,25 @@ func clearJSON(raw []byte, kind string) ([]byte, bool) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return raw, !json.Valid(raw)
 	}
-	if kind == "" && !bytes.Equal(bytes.TrimSpace(fields["type"]), []byte(`"user"`)) {
-		return raw, false
-	}
 	var changed bool
 	switch kind {
-	case "", userEvent:
-		if message := fields["message"]; len(message) > 0 {
-			fields["message"], changed = clearBlocks(message)
-		}
-		if kind == "" {
+	case "":
+		switch string(bytes.TrimSpace(fields["type"])) {
+		case `"attachment"`:
+			// Claude stores inputs merged into a running turn as queued
+			// commands. Preserve their delivery and parent identifiers.
+			fields["attachment"], changed = clearBlocks(fields["attachment"], "prompt")
+		case `"user"`:
+			if message := fields["message"]; len(message) > 0 {
+				fields["message"], changed = clearBlocks(message, "content")
+			}
 			changed = replaceField(fields, "toolUseResult") || changed
-		} else if result, ok := fields["tool_use_result"]; ok {
+		}
+	case userEvent:
+		if message := fields["message"]; len(message) > 0 {
+			fields["message"], changed = clearBlocks(message, "content")
+		}
+		if result, ok := fields["tool_use_result"]; ok {
 			cleared := clearUseResult(result)
 			fields["tool_use_result"] = cleared
 			changed = changed || !bytes.Equal(result, cleared)
@@ -131,26 +138,36 @@ func redactResultString(key, value string) bool {
 	}
 }
 
-func clearBlocks(raw json.RawMessage) (json.RawMessage, bool) {
+func clearBlocks(raw json.RawMessage, key string) (json.RawMessage, bool) {
 	var message map[string]json.RawMessage
 	var blocks []json.RawMessage
-	if json.Unmarshal(raw, &message) != nil || json.Unmarshal(message["content"], &blocks) != nil {
+	if json.Unmarshal(raw, &message) != nil ||
+		(key == "prompt" && string(bytes.TrimSpace(message["type"])) != `"queued_command"`) ||
+		json.Unmarshal(message[key], &blocks) != nil {
 		return raw, false
 	}
 	var changed bool
 	for i, rawBlock := range blocks {
 		var block map[string]json.RawMessage
-		if json.Unmarshal(rawBlock, &block) != nil || !bytes.Equal(bytes.TrimSpace(block["type"]), []byte(`"tool_result"`)) {
+		if json.Unmarshal(rawBlock, &block) != nil {
 			continue
 		}
-		block["content"] = replacement
-		blocks[i] = marshalCleared(block)
-		changed = true
+		switch string(bytes.TrimSpace(block["type"])) {
+		case `"image"`:
+			blocks[i] = json.RawMessage(`{"type":"text","text":"` + Placeholder + `"}`)
+			changed = true
+		case `"tool_result"`:
+			if key == "content" {
+				block["content"] = replacement
+				blocks[i] = marshalCleared(block)
+				changed = true
+			}
+		}
 	}
 	if !changed {
 		return raw, false
 	}
-	message["content"] = marshalCleared(blocks)
+	message[key] = marshalCleared(blocks)
 	return marshalCleared(message), true
 }
 

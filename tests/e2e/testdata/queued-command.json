@@ -1,0 +1,40 @@
+{
+  "parentUuid": "8676132d-52aa-4bd2-bef2-2eb7c8d2c2a8",
+  "isSidechain": false,
+  "attachment": {
+    "type": "queued_command",
+    "prompt": [
+      {
+        "type": "image",
+        "source": {
+          "type": "base64",
+          "media_type": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP48SzO4aUMw4a/39MLKwA2hQd25oi+xAAAAABJRU5ErkJggg=="
+        }
+      },
+      {
+        "type": "text",
+        "text": "Please check this photo."
+      }
+    ],
+    "source_uuid": "58240b1b-af9c-4ded-81e3-00f4cf302546",
+    "delivery_id": "fd9d5fed-5667-47aa-8144-dc762b1b6f47",
+    "inlinedImagePaths": [
+      "/work/images/photo.png"
+    ],
+    "commandMode": "prompt",
+    "rowSource": "local",
+    "timestamp": "2026-12-17T18:35:10.685Z",
+    "hostsOwnTurn": true
+  },
+  "type": "attachment",
+  "uuid": "b7143d7e-98e2-417c-a170-25c8d3614d91",
+  "timestamp": "2026-12-17T18:35:10.685Z",
+  "renderedRole": "system",
+  "userType": "external",
+  "entrypoint": "sdk-ts",
+  "cwd": "/work/project",
+  "sessionId": "d50bf54b-3171-4429-89ab-b95e5ebb5d0f",
+  "version": "2.1.348",
+  "gitBranch": "main"
+}

@@ -167,7 +167,7 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
   const client = await connectCircus(t, h);
   const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name);
-  expect(names).toContain("library_read");
+  expect(names.includes("attachment_read")).toBe(!isAgent);
   const issues = isAgent
     ? ["issue_comment", "issue_read", "issue_comments", "issue_updates", "issue_search"]
     : ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen", "issue_read", "issue_comments", "issue_brief", "issue_search"];
@@ -208,14 +208,13 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(options.disallowedTools).toEqual(expect.arrayContaining([
       "ScheduleWakeup", "CronCreate", "CronList", "CronDelete", "RemoteTrigger",
     ]));
-    expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("If you need to upload to the Library, tell your main session.") });
-    expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Name them in your report so your main session can keep them.") });
+    expect(options.systemPrompt).not.toMatchObject({ append: expect.stringContaining("# Attachments") });
+    expect(names).not.toContain("attachment_list");
     expect(options.systemPrompt).not.toMatchObject({ append: expect.stringContaining("ask the user for approval") });
     const signal = new AbortController().signal;
     const ask = await options.canUseTool!("AskUserQuestion", {}, { requestId: "ask", toolUseID: "question", signal });
     expect(ask).toMatchObject({ behavior: "deny" });
-    const upload = await options.canUseTool!("mcp__circus__library_upload", {}, { requestId: "upload", toolUseID: "upload", signal });
-    expect(upload).toMatchObject({ behavior: "deny", message: expect.stringContaining("Tell your main session what to upload.") });
+    expect(names).not.toContain("attachment_upload");
     expect(h.link.ops("requestApproval")).toEqual([]);
   } else {
     expect(sessionHook?.onFailure).toBe("block");
@@ -228,7 +227,7 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(allowed.sort()).toEqual(mainTools.map((name) => `mcp__circus__${name}`).sort());
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(options.disallowedTools).not.toContain("AskUserQuestion");
-    expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Each upload shows the user an approval card") });
+    expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("publish a new version") });
     expect(options.systemPrompt).not.toMatchObject({ append: expect.stringContaining("tell your main session") });
   }
 });

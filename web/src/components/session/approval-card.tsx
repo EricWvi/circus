@@ -1,12 +1,10 @@
-import { CheckIcon, CircleSlashIcon, ReplaceIcon, ShieldAlertIcon, UploadIcon, type LucideIcon } from "lucide-react"
+import { CheckIcon, CircleSlashIcon, ReplaceIcon, ShieldAlertIcon, type LucideIcon } from "lucide-react"
 import { useId, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { ConfirmationAction } from "@/components/ai-elements/confirmation"
 import { DisabledReason } from "@/components/disabled-reason"
-import { formatSize } from "@/lib/library"
-import { LIBRARY_UPLOAD_TOOL, parseUploadDisplay, type UploadDisplay } from "@/lib/library-upload"
 import type { ApprovalDecision, ToolCallEvent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -102,7 +100,7 @@ export function ApprovalFrame({
   )
 }
 
-/** A Claude Code session's approval (and any session's Library upload), waiting or decided. */
+/** A Claude Code session's approval, waiting or decided. */
 export function ApprovalCard({
   event,
   deviceName,
@@ -116,8 +114,6 @@ export function ApprovalCard({
   onDecide: Decide
 }) {
   const { t } = useTranslation()
-  const upload = event.tool === LIBRARY_UPLOAD_TOOL ? parseUploadDisplay(event.approval?.display ?? "") : null
-  if (upload) return <UploadApprovalCard event={event} upload={upload} disabledReason={disabledReason} onDecide={onDecide} />
   const command =
     event.approval?.display ||
     (typeof event.input.command === "string" ? event.input.command : JSON.stringify(event.input, null, 2))
@@ -137,65 +133,6 @@ export function ApprovalCard({
       <span className="text-pretty text-muted-foreground">
         {event.approval?.reason || t("session.approval.modeDenied", { tool: event.tool })}
       </span>
-    </ApprovalFrame>
-  )
-}
-
-/**
- * The device path, whole: the one thing the user must see exactly before
- * approving. Wrapped anywhere, so a long one fits a phone too.
- */
-function DevicePath({ path }: { path: string }) {
-  return (
-    <span className="font-mono text-xs break-all" data-upload-path>
-      {path}
-    </span>
-  )
-}
-
-/**
- * The agent asks to upload a file or folder of the device to the Library:
- * where it is on the device, what it is, its file count and size, and the
- * name it gets as a new item.
- */
-function UploadApprovalCard({
-  event,
-  upload,
-  disabledReason,
-  onDecide,
-}: {
-  event: ToolCallEvent
-  upload: UploadDisplay
-  disabledReason: string | null
-  onDecide: Decide
-}) {
-  const { t, i18n } = useTranslation()
-  const rows: [string, ReactNode][] = [
-    [t("session.approval.upload.path"), <DevicePath key="path" path={upload.path} />],
-    [t("session.approval.upload.kind"), t(upload.kind === "folder" ? "library.items.folder" : "library.items.file")],
-    [t("session.approval.upload.files"), upload.files.toLocaleString(i18n.language)],
-    [t("session.approval.upload.size"), formatSize(upload.bytes)],
-    [t("session.approval.upload.name"), <span key="name" className="break-all">{upload.name}</span>],
-  ]
-  const title = t("session.approval.upload.title")
-  return (
-    <ApprovalFrame
-      event={event}
-      icon={UploadIcon}
-      heading={title}
-      pendingNote={<span className="text-pretty text-muted-foreground">{t("session.approval.upload.note")}</span>}
-      disabledReason={disabledReason}
-      onDecide={onDecide}
-      data-upload-approval
-    >
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0">{value}</dd>
-          </div>
-        ))}
-      </dl>
     </ApprovalFrame>
   )
 }

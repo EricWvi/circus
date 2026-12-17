@@ -878,8 +878,16 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 		if in.Priority == store.InputNow {
 			prio = circusv1.InputPriority_INPUT_PRIORITY_NOW
 		}
+		var attachments []*circusv1.LibraryItem
+		for _, item := range in.Attachments {
+			kind := circusv1.LibraryItem_KIND_FILE
+			if item.Kind == store.LibraryFolder {
+				kind = circusv1.LibraryItem_KIND_FOLDER
+			}
+			attachments = append(attachments, &circusv1.LibraryItem{ItemId: item.ID, Name: item.Name, Kind: kind, SizeBytes: item.Size, FileCount: uint32(item.FileCount), Source: item.Source, Version: item.Version})
+		}
 		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{
-			InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Deferred: in.Deferred,
+			Attachments: attachments, InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Deferred: in.Deferred,
 			Model: in.Model, Effort: in.Effort,
 		})
 	}

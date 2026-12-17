@@ -119,11 +119,11 @@ func IssueError(number uint64, err error) string {
 }
 
 var invalidLibrary = map[string]string{
-	"name must be 1–255 UTF-8 bytes without slashes or control characters": "A Library name must contain 1 to 255 UTF-8 bytes without slashes or control characters.",
-	"path must contain valid relative segments":                            "The Library path contains an invalid relative segment.",
-	"invalid lib id":                              "The Library item ID is invalid.",
-	"a folder must contain 1–10000 files":         "A Library folder must contain 1 to 10000 files.",
-	"file size must be between 0 and 2 GiB":       "A Library file must be between 0 and 2 GiB.",
+	"name must be 1–255 UTF-8 bytes without slashes or control characters": "An attachment name must contain 1 to 255 UTF-8 bytes without slashes or control characters.",
+	"path must contain valid relative segments":                            "The attachment path contains an invalid relative segment.",
+	"invalid att id":                              "The attachment ID is invalid.",
+	"a folder must contain 1–10000 files":         "An attachment folder must contain 1 to 10000 files.",
+	"file size must be between 0 and 2 GiB":       "An attachment file must be between 0 and 2 GiB.",
 	"duplicate path":                              "The upload contains a duplicate path.",
 	"a parent directory is declared as a file":    "The upload lists a parent directory as a file.",
 	"declarations exceed total_bytes":             "The files exceed the declared upload size.",

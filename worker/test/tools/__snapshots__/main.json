@@ -1,12 +1,12 @@
 [
   {
-    "name": "library_list",
-    "description": "List this user's top-level Library items or the entries of one folder directory.",
+    "name": "attachment_list",
+    "description": "List this session's attachments with source, versions and cleared status or the entries of one folder directory.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
-        "item_id": {
+        "id": {
           "description": "Folder item ID. Omit to list top-level items.",
           "type": "string",
           "maxLength": 128
@@ -25,16 +25,22 @@
     }
   },
   {
-    "name": "library_read",
-    "description": "Download an immutable Library item or file to `.circus/library/` in the session's start directory, with inline text or image content when possible.",
+    "name": "attachment_read",
+    "description": "Download an immutable attachment or file to `.circus/attachments/` in the session's start directory, with inline text or image content when possible.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
-        "item_id": {
+        "version": {
+          "description": "Version to read. Omit for latest.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "id": {
           "type": "string",
           "maxLength": 128,
-          "description": "Library item ID."
+          "description": "attachment ID."
         },
         "path": {
           "description": "File path inside the folder. Omit to download the whole item.",
@@ -55,25 +61,30 @@
         }
       },
       "required": [
-        "item_id"
+        "id"
       ]
     }
   },
   {
-    "name": "library_upload",
-    "description": "With the user's approval, upload a local file or folder as a new Library item.",
+    "name": "attachment_upload",
+    "description": "Upload a local file or folder as a new attachment or version.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
+        "id": {
+          "description": "Publish a new version of this model attachment. Keeps its original name and kind.",
+          "type": "string",
+          "maxLength": 128
+        },
         "path": {
           "type": "string",
           "minLength": 1,
           "maxLength": 32768,
-          "description": "Local file or folder path, absolute or relative to the session's start directory."
+          "description": "File or folder inside the session's start directory. Copy outside files into this directory first."
         },
         "name": {
-          "description": "Name for the new Library item. Defaults to the local basename.",
+          "description": "Name for the new attachment. Defaults to the local basename.",
           "type": "string",
           "maxLength": 255
         }

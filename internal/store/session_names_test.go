@@ -6,7 +6,7 @@ import (
 )
 
 func TestSessionNamesAvoidReservedSnapshotEntries(t *testing.T) {
-	for _, name := range []string{"worktrees", "tmp", "local", "library", ".snapshot-staging", ".agent"} {
+	for _, name := range []string{"worktrees", "tmp", "local", "library", "attachments", ".snapshot-staging", ".agent"} {
 		if err := CheckSessionName(name); !errors.Is(err, ErrInvalid) {
 			t.Errorf("accepted reserved name %q: %v", name, err)
 		}

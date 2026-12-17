@@ -9,6 +9,7 @@ import {
   invalidateSessionRead,
   trackLiveArrivals,
 } from "@/api/hooks"
+import { invalidateSessionAttachments } from "@/api/library-hooks"
 
 import { lostSince, LOST_NOTICE_MS } from "./connection"
 import { createSessionWatch, type SessionWatchState } from "./session-watch"
@@ -38,7 +39,9 @@ export function onSessionBoundary(sessionId: string, listener: BoundaryListener)
 /**
  * Watches the session while the calling component is mounted (key it by
  * session). Boundary events refresh the session and the lists; ledger
- * events (live ones too) the session's snapshot as well. The watch is kept
+ * events (live ones too) the session's snapshot as well; a message carrying
+ * attachments, the model's upload and a reconnect the session's
+ * attachments. The watch is kept
  * after unmount (see `session-watch-cache`): a working session's goes on in
  * the background, refreshing only the session's own read (the lists poll),
  * and a viewed one's stops; mounting again shows the transcript so far at
@@ -72,7 +75,12 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
         // fetches anyway): a loss's reconnect, and a kept watch resumed by
         // a later mount. The session may have moved on meanwhile, live-only
         // values too.
-        onReopen: (shown) => invalidateSessionLedger(queryClient, sessionId, { lists: shown }),
+        onReopen: (shown) => {
+          invalidateSessionLedger(queryClient, sessionId, { lists: shown })
+          invalidateSessionAttachments(queryClient, sessionId)
+        },
+        // A message carrying attachments was accepted, or the model uploaded one.
+        onAttachmentsChanged: () => invalidateSessionAttachments(queryClient, sessionId),
         onExhausted,
       })
       // For as long as the watch is kept: the session is read in the

@@ -56,6 +56,9 @@ type ColdStorageJob struct {
 }
 
 type ColdStorageOps interface {
+	// ClearColdAttachmentBatch retires one eligible attachment or releases
+	// one batch of manifest references. An empty user ID means no work.
+	ClearColdAttachmentBatch(ctx context.Context, before, now int64) (string, error)
 	// ListAutoArchiveUsers returns up to limit enabled user IDs in ascending
 	// order, strictly after the supplied ID. An empty cursor starts the scan.
 	ListAutoArchiveUsers(ctx context.Context, after string, limit int) ([]string, error)

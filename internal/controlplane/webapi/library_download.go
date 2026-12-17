@@ -69,9 +69,6 @@ func (l *Library) serveLibraryFile(w http.ResponseWriter, r *http.Request, path 
 
 // pinLibraryFile keeps the object readable while the transfer is in progress.
 func (l *Library) pinLibraryFile(ctx context.Context, userID, id, path string) (store.LibraryItem, store.LibraryDownload, error) {
-	if err := store.CheckLibraryID(id, "lib_"); err != nil {
-		return store.LibraryItem{}, store.LibraryDownload{}, err
-	}
 	l.pinsMu.Lock()
 	defer l.pinsMu.Unlock()
 	item, file, err := l.cfg.Store.GetLibraryDownload(ctx, userID, id, path)
@@ -83,10 +80,6 @@ func (l *Library) pinLibraryFile(ctx context.Context, userID, id, path string) (
 
 func (l *Library) downloadZip(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("item")
-	if err := store.CheckLibraryID(id, "lib_"); err != nil {
-		l.httpError(w, r, err)
-		return
-	}
 	u, _ := auth.WebUser(r.Context())
 	l.pinsMu.Lock()
 	item, files, err := l.cfg.Store.ListLibraryDownloads(r.Context(), u.ID, id)

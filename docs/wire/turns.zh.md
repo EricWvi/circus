@@ -93,7 +93,7 @@ STOPPED 要求 worker 观察到一次可归因于应用于该轮次的用户 Int
 待处理的停止请求而成为 STOPPED。不明确的终止会报告为 ERROR。STOPPED 是一种轮次结果。
 transcript 记录决定保存了哪些部分 assistant 文本。
 
-Codex 停止时，worker 在 `ReportTurn.deferred_input_ids` 中列出尚未确认投递的插入消息和答案。
+停止时，worker 在 `ReportTurn.deferred_input_ids` 中列出尚未投递的附件输入和 Codex 尚未确认的插入消息与答案。
 最多 32 个 ID，不能与 `persisted.input_ids` 重叠。首次以 STOPPED 结束该轮的事务会把这些输入
 退回待处理队列，并设置 `deferred=true`。同一租约已取走但尚未持久化的其他输入也会退回队列，
 保留原来的标记。这样，即使 worker 已经取走 NOW 消息，也能把这些输入带到替代轮次。
@@ -238,7 +238,7 @@ Codex 保留 approvalId 作为消费授权的工具调用 ID。
 被批准的输入会加入活动轮次，或在空闲时启动一个。它要求模型以新的工具使用 ID 重试。只有当
 ConsumeGrant 返回 `allowed` 时，worker 才允许该重试。
 
-Claude、Codex 和资料库上传都用 `SessionState.Grant.input_id` 标识普通优先级的重试输入。
+Claude 和 Codex 都用 `SessionState.Grant.input_id` 标识普通优先级的重试输入。
 读取授权和 TakeInputs 都不会激活授权。ReportTurn STARTED 用 `approval_input_ids` 报告
 本轮投递的重试 ID（最多 32 个）。Claude 在中途收到重试时用相同的 local_seq 再报 STARTED。
 Codex 把重试留到下一轮。ConsumeGrant 携带分配的 `turn_no`。轮次结束时（包括 STOPPED、失败、隐式中断和租约丢失），
@@ -514,3 +514,9 @@ Attach，或 `max_sessions` 超出 1..64 的 Attach，会关闭链路。它们�
 全部适配 M 以及[解码限制](transport.zh.md#解码限制)的结构限制；`Lease.state` 把调用留给
 `Lease.recovery`，以便 Lease 保持在 8192 个消息节点以内。会话 op 请求侧受 64 KiB 规则约束，
 追加和事件批次除外。
+
+## 附件投递
+
+`TakeInputs` 在 `Inputs.Input.attachments` 中按消息顺序传递版本 1 的元数据。worker 在 Claude 入队、Codex `turn/start` 或 `turn/steer` 之前逐个请求设备下载。模型收到附在正文末尾的名称、类型和路径。失败时写明原因并提示用 `attachment_read` 重试，继续投递。设备下载与内联读取相互独立。worker 按消息顺序识别 PNG、JPEG、GIF、WebP 文件，所有内联图片的 base64 总长度最多为 5 MB（5000000 字节）。放不下的图片保留设备路径并在说明中标明。每条消息的传输总时限为 120 秒，超时后继续投递并说明失败原因。内联图片会写入 Claude 记录或 Codex rollout，在清理前计入 256 MiB 的记录上限。默认 30 天清理时，记录和持久视图事件中的用户图片块会替换为与工具结果相同的占位文字。
+
+worker 在空闲主会话传输附件前上报 `STARTED`，让停止操作可以定位该轮。停止会取消尚未交给 CLI 的传输。worker 通过 `STOPPED` 和 `deferred_input_ids` 保留未投递的输入，等待下一条触发轮次的消息。NOW 输入会先中断当前轮，再传输附件。Codex 的插入消息跨轮时按输入 ID 复用传输。

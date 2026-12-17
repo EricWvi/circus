@@ -30,7 +30,7 @@ func noFollow(root *os.Root, path string, flags int, mode os.FileMode) (*os.File
 		return nil, err
 	}
 	if before.Mode()&os.ModeSymlink != 0 {
-		return nil, &os.PathError{Op: "open Library path", Path: path, Err: syscall.ELOOP}
+		return nil, &os.PathError{Op: "open attachment path", Path: path, Err: syscall.ELOOP}
 	}
 	f, err := root.OpenFile(path, flags|unix.O_NONBLOCK, mode)
 	if err != nil {
@@ -38,7 +38,7 @@ func noFollow(root *os.Root, path string, flags int, mode os.FileMode) (*os.File
 	}
 	after, err := f.Stat()
 	if err == nil && !os.SameFile(before, after) {
-		err = failure(pb.LibraryDeviceError_CODE_IO, "Library path %q changed while opening it", path)
+		err = failure(pb.AttachmentDeviceError_CODE_IO, "Attachment path %q changed while opening it", path)
 	}
 	if err != nil {
 		_ = f.Close()
@@ -71,7 +71,7 @@ func privateDirectory(root *os.Root, path string) error {
 		return err
 	}
 	if !owns(info) {
-		return failure(pb.LibraryDeviceError_CODE_IO, "Library directory %q must belong to the daemon user", path)
+		return failure(pb.AttachmentDeviceError_CODE_IO, "Attachment directory %q must belong to the daemon user", path)
 	}
 	if info.Mode()&(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0700 {
 		return f.Chmod(0700)
@@ -92,11 +92,11 @@ func prepareWorkspaceRoot(cwd string, requireIgnore bool) (*os.Root, error) {
 	}
 	defer root.Close()
 	if err := privateDirectory(root, ".circus"); err != nil {
-		return nil, failure(pb.LibraryDeviceError_CODE_IO, "prepare %q: %v", filepath.Join(cwd, ".circus"), err)
+		return nil, failure(pb.AttachmentDeviceError_CODE_IO, "prepare %q: %v", filepath.Join(cwd, ".circus"), err)
 	}
 	circus, err := root.OpenRoot(".circus")
 	if err != nil {
-		return nil, failure(pb.LibraryDeviceError_CODE_IO, "open %q: %v", filepath.Join(cwd, ".circus"), err)
+		return nil, failure(pb.AttachmentDeviceError_CODE_IO, "open %q: %v", filepath.Join(cwd, ".circus"), err)
 	}
 	pinned, err := circus.Open(".")
 	if err == nil {
@@ -151,10 +151,10 @@ func workspace(cwd string) (*os.Root, error) {
 		return nil, err
 	}
 	defer circus.Close()
-	if err := privateDirectory(circus, "library"); err != nil {
+	if err := privateDirectory(circus, "attachments"); err != nil {
 		return nil, err
 	}
-	library, err := circus.OpenRoot("library")
+	library, err := circus.OpenRoot("attachments")
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +299,7 @@ func (d *diskReservations) reserve(root *os.Root, device uint64, bytes int64) (*
 		return nil, err
 	}
 	if free-d.unwritten[device]-bytes < max(1<<30, (total-1)/20+1) {
-		return nil, failure(pb.LibraryDeviceError_CODE_NO_SPACE, "copy needs %d bytes and must leave 1 GiB and 5%% free at %q", bytes, root.Name())
+		return nil, failure(pb.AttachmentDeviceError_CODE_NO_SPACE, "copy needs %d bytes and must leave 1 GiB and 5%% free at %q", bytes, root.Name())
 	}
 	if d.unwritten == nil {
 		d.unwritten = make(map[uint64]int64)
@@ -338,7 +338,7 @@ func (r *diskReservation) write(f *os.File, data []byte) error {
 	r.remaining -= int64(n)
 	r.unwritten[r.device] -= int64(n)
 	if errors.Is(err, syscall.ENOSPC) {
-		return failure(pb.LibraryDeviceError_CODE_NO_SPACE, "device ran out of space writing %q", f.Name())
+		return failure(pb.AttachmentDeviceError_CODE_NO_SPACE, "device ran out of space writing %q", f.Name())
 	}
 	return err
 }

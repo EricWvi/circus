@@ -899,38 +899,38 @@ func (SessionReply_Inputs_Input_Kind) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{37, 7, 0, 0}
 }
 
-type LibraryReply_Rejected_Code int32
+type AttachmentReply_Rejected_Code int32
 
 const (
-	LibraryReply_Rejected_CODE_UNSPECIFIED LibraryReply_Rejected_Code = 0
-	LibraryReply_Rejected_CODE_INVALID     LibraryReply_Rejected_Code = 1
+	AttachmentReply_Rejected_CODE_UNSPECIFIED AttachmentReply_Rejected_Code = 0
+	AttachmentReply_Rejected_CODE_INVALID     AttachmentReply_Rejected_Code = 1
 	// No such item or path of the session's user.
-	LibraryReply_Rejected_CODE_NOT_FOUND LibraryReply_Rejected_Code = 2
+	AttachmentReply_Rejected_CODE_NOT_FOUND AttachmentReply_Rejected_Code = 2
 	// Retryable: the store or object storage failed; nothing was created.
-	LibraryReply_Rejected_CODE_UNAVAILABLE LibraryReply_Rejected_Code = 3
+	AttachmentReply_Rejected_CODE_UNAVAILABLE AttachmentReply_Rejected_Code = 3
 	// Too many operations of this class in flight on this connection.
 	// Retryable after a short delay.
-	LibraryReply_Rejected_CODE_LIMIT LibraryReply_Rejected_Code = 4
+	AttachmentReply_Rejected_CODE_LIMIT AttachmentReply_Rejected_Code = 4
 	// The user's storage quota would be passed.
-	LibraryReply_Rejected_CODE_QUOTA LibraryReply_Rejected_Code = 5
+	AttachmentReply_Rejected_CODE_QUOTA AttachmentReply_Rejected_Code = 5
 	// Over a size limit (file, folder, path).
-	LibraryReply_Rejected_CODE_TOO_LARGE LibraryReply_Rejected_Code = 6
+	AttachmentReply_Rejected_CODE_TOO_LARGE AttachmentReply_Rejected_Code = 6
 	// The session is being deleted. Not retryable.
-	LibraryReply_Rejected_CODE_DELETING LibraryReply_Rejected_Code = 7
+	AttachmentReply_Rejected_CODE_DELETING AttachmentReply_Rejected_Code = 7
 	// The session's device is not connected, or during the transfer its
 	// link closed or it made no progress for 60 seconds. Retryable.
-	LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE LibraryReply_Rejected_Code = 8
+	AttachmentReply_Rejected_CODE_DEVICE_UNAVAILABLE AttachmentReply_Rejected_Code = 8
 	// The worker canceled the transfer.
-	LibraryReply_Rejected_CODE_CANCELED LibraryReply_Rejected_Code = 9
+	AttachmentReply_Rejected_CODE_CANCELED AttachmentReply_Rejected_Code = 9
 	// The user already has the most uploads in progress at once (the
 	// browser's included). Not retried by the worker: the model is told
 	// to try again once other uploads finish.
-	LibraryReply_Rejected_CODE_USER_LIMIT LibraryReply_Rejected_Code = 10
+	AttachmentReply_Rejected_CODE_USER_LIMIT AttachmentReply_Rejected_Code = 10
 )
 
-// Enum value maps for LibraryReply_Rejected_Code.
+// Enum value maps for AttachmentReply_Rejected_Code.
 var (
-	LibraryReply_Rejected_Code_name = map[int32]string{
+	AttachmentReply_Rejected_Code_name = map[int32]string{
 		0:  "CODE_UNSPECIFIED",
 		1:  "CODE_INVALID",
 		2:  "CODE_NOT_FOUND",
@@ -943,7 +943,7 @@ var (
 		9:  "CODE_CANCELED",
 		10: "CODE_USER_LIMIT",
 	}
-	LibraryReply_Rejected_Code_value = map[string]int32{
+	AttachmentReply_Rejected_Code_value = map[string]int32{
 		"CODE_UNSPECIFIED":        0,
 		"CODE_INVALID":            1,
 		"CODE_NOT_FOUND":          2,
@@ -958,30 +958,30 @@ var (
 	}
 )
 
-func (x LibraryReply_Rejected_Code) Enum() *LibraryReply_Rejected_Code {
-	p := new(LibraryReply_Rejected_Code)
+func (x AttachmentReply_Rejected_Code) Enum() *AttachmentReply_Rejected_Code {
+	p := new(AttachmentReply_Rejected_Code)
 	*p = x
 	return p
 }
 
-func (x LibraryReply_Rejected_Code) String() string {
+func (x AttachmentReply_Rejected_Code) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (LibraryReply_Rejected_Code) Descriptor() protoreflect.EnumDescriptor {
+func (AttachmentReply_Rejected_Code) Descriptor() protoreflect.EnumDescriptor {
 	return file_circus_v1_worker_link_proto_enumTypes[11].Descriptor()
 }
 
-func (LibraryReply_Rejected_Code) Type() protoreflect.EnumType {
+func (AttachmentReply_Rejected_Code) Type() protoreflect.EnumType {
 	return &file_circus_v1_worker_link_proto_enumTypes[11]
 }
 
-func (x LibraryReply_Rejected_Code) Number() protoreflect.EnumNumber {
+func (x AttachmentReply_Rejected_Code) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use LibraryReply_Rejected_Code.Descriptor instead.
-func (LibraryReply_Rejected_Code) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply_Rejected_Code.Descriptor instead.
+func (AttachmentReply_Rejected_Code) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 1, 0}
 }
 
@@ -1331,7 +1331,7 @@ type WorkerUplink struct {
 	//	*WorkerUplink_ReportAgents
 	//	*WorkerUplink_UpdateFailed
 	//	*WorkerUplink_ProviderReport
-	//	*WorkerUplink_Library
+	//	*WorkerUplink_Attachment
 	//	*WorkerUplink_Agent
 	//	*WorkerUplink_Issue
 	//	*WorkerUplink_CodexProviderReport
@@ -1514,10 +1514,10 @@ func (x *WorkerUplink) GetProviderReport() *ProviderReport {
 	return nil
 }
 
-func (x *WorkerUplink) GetLibrary() *LibraryRequest {
+func (x *WorkerUplink) GetAttachment() *AttachmentRequest {
 	if x != nil {
-		if x, ok := x.Payload.(*WorkerUplink_Library); ok {
-			return x.Library
+		if x, ok := x.Payload.(*WorkerUplink_Attachment); ok {
+			return x.Attachment
 		}
 	}
 	return nil
@@ -1702,11 +1702,11 @@ type WorkerUplink_ProviderReport struct {
 	ProviderReport *ProviderReport `protobuf:"bytes,21,opt,name=provider_report,json=providerReport,proto3,oneof"`
 }
 
-type WorkerUplink_Library struct {
-	// Opens one Library operation for a session this worker holds: a short
+type WorkerUplink_Attachment struct {
+	// Opens one attachment operation for a session this worker holds: a short
 	// one, or a transfer on the session's device; answered by exactly one
-	// LibraryReply (see LibraryRequest).
-	Library *LibraryRequest `protobuf:"bytes,22,opt,name=library,proto3,oneof"`
+	// AttachmentReply (see AttachmentRequest).
+	Attachment *AttachmentRequest `protobuf:"bytes,22,opt,name=attachment,proto3,oneof"`
 }
 
 type WorkerUplink_Agent struct {
@@ -1789,7 +1789,7 @@ func (*WorkerUplink_UpdateFailed) isWorkerUplink_Payload() {}
 
 func (*WorkerUplink_ProviderReport) isWorkerUplink_Payload() {}
 
-func (*WorkerUplink_Library) isWorkerUplink_Payload() {}
+func (*WorkerUplink_Attachment) isWorkerUplink_Payload() {}
 
 func (*WorkerUplink_Agent) isWorkerUplink_Payload() {}
 
@@ -2286,7 +2286,7 @@ type WorkerDownlink struct {
 	//	*WorkerDownlink_CallUpdate
 	//	*WorkerDownlink_SessionReply
 	//	*WorkerDownlink_WorkerEvent
-	//	*WorkerDownlink_LibraryReply
+	//	*WorkerDownlink_AttachmentReply
 	//	*WorkerDownlink_AgentReply
 	//	*WorkerDownlink_IssueReply
 	//	*WorkerDownlink_CodexAccountCommand
@@ -2406,10 +2406,10 @@ func (x *WorkerDownlink) GetWorkerEvent() *WorkerEvent {
 	return nil
 }
 
-func (x *WorkerDownlink) GetLibraryReply() *LibraryReply {
+func (x *WorkerDownlink) GetAttachmentReply() *AttachmentReply {
 	if x != nil {
-		if x, ok := x.Payload.(*WorkerDownlink_LibraryReply); ok {
-			return x.LibraryReply
+		if x, ok := x.Payload.(*WorkerDownlink_AttachmentReply); ok {
+			return x.AttachmentReply
 		}
 	}
 	return nil
@@ -2535,8 +2535,8 @@ type WorkerDownlink_WorkerEvent struct {
 	WorkerEvent *WorkerEvent `protobuf:"bytes,13,opt,name=worker_event,json=workerEvent,proto3,oneof"`
 }
 
-type WorkerDownlink_LibraryReply struct {
-	LibraryReply *LibraryReply `protobuf:"bytes,14,opt,name=library_reply,json=libraryReply,proto3,oneof"`
+type WorkerDownlink_AttachmentReply struct {
+	AttachmentReply *AttachmentReply `protobuf:"bytes,14,opt,name=attachment_reply,json=attachmentReply,proto3,oneof"`
 }
 
 type WorkerDownlink_AgentReply struct {
@@ -2590,7 +2590,7 @@ func (*WorkerDownlink_SessionReply) isWorkerDownlink_Payload() {}
 
 func (*WorkerDownlink_WorkerEvent) isWorkerDownlink_Payload() {}
 
-func (*WorkerDownlink_LibraryReply) isWorkerDownlink_Payload() {}
+func (*WorkerDownlink_AttachmentReply) isWorkerDownlink_Payload() {}
 
 func (*WorkerDownlink_AgentReply) isWorkerDownlink_Payload() {}
 
@@ -4073,8 +4073,8 @@ type ReportTurn struct {
 	// plane ends a turn as INTERRUPTED after fencing its lease and knows its
 	// execution tunnel closed, enqueue the same note in that transaction.
 	CodexEnvironmentDisconnected bool `protobuf:"varint,9,opt,name=codex_environment_disconnected,json=codexEnvironmentDisconnected,proto3" json:"codex_environment_disconnected,omitempty"`
-	// Codex ENDED with STOPPED only. Up to 32 taken input IDs (128 bytes
-	// each) missing from the mirrored rollout. On first closure, return
+	// ENDED with STOPPED only. Up to 32 taken input IDs (128 bytes each)
+	// missing from the Codex rollout or stopped during Claude attachment delivery. On first closure, return
 	// these to pending as deferred companions of the next starter. A NOW
 	// replacement already taken by the worker also counts as a starter.
 	// Disjoint from persisted.input_ids. Repeated or late ends cannot
@@ -4769,8 +4769,7 @@ func (x *PublishEvents) GetBatchSeq() uint64 {
 //     approval. A managed Codex home mounts only the circus MCP server,
 //     registered with default_tools_approval_mode "approve", so its tools
 //     never ask through Codex (and the request carries no item id to match
-//     a grant); library_upload asks through RequestApproval itself, as for
-//     Claude Code.
+//     a grant). Attachment uploads do not require approval.
 //
 // A command request without a command (Codex's managed network approval,
 // which an unrestricted sandbox should not produce) is declined at once
@@ -4945,7 +4944,7 @@ func (x *RequestApproval) GetInputJson() string {
 // key gets allowed=false. Only allowed=true permits the hook to allow a tool.
 type ConsumeGrant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Assigned by STARTED. Includes Library uploads.
+	// Assigned by STARTED.
 	TurnNo uint64 `protobuf:"varint,5,opt,name=turn_no,json=turnNo,proto3" json:"turn_no,omitempty"`
 	// At most 256 bytes.
 	Tool string `protobuf:"bytes,1,opt,name=tool,proto3" json:"tool,omitempty"`
@@ -5857,14 +5856,14 @@ func (*SessionReply_Resumed_) isSessionReply_Result() {}
 
 func (*SessionReply_LaunchEnv_) isSessionReply_Result() {}
 
-// LibraryRequest is one operation for the model's Library tools on a
-// session this worker holds. Data with ordering key library/<session_id>,
+// AttachmentRequest is one operation for the main session's attachment tools on a
+// session this worker holds. Data with ordering key attachment/<session_id>,
 // so it never waits behind the session's own requests (session/<session_id>)
 // and they never wait behind it. Like a SessionRequest it is fenced by
 // (session, epoch, worker, boot, connection): a mismatch is Fenced, a
 // deleting session Rejected DELETING; it acts as the session's user, with
 // the same item, path and per-user concurrency rules as the browser's
-// Library (library.proto).
+// Library (library.proto). Agents may only use PrepareDevice.
 //
 // Two classes of operation:
 //   - Short (ListItems, GetItem, ListFolder, ReadChunk, CancelTransfer, and
@@ -5874,20 +5873,20 @@ func (*SessionReply_LaunchEnv_) isSessionReply_Result() {}
 //     device has finished it.
 //
 // Device checks and transfers run on the session's device over
-// that daemon's link (LibraryTransfer in daemon_link.proto), in the
-// main thread's current directory from session state. File content never
+// that daemon's link (AttachmentTransfer in daemon_link.proto), in the
+// session start directory. File content never
 // crosses the worker link for a transfer.
 //
-// Every LibraryRequest and every LibraryReply fits one frame (at most
+// Every AttachmentRequest and every AttachmentReply fits one frame (at most
 // 256 KiB with its envelope, so it is never fragmented). The worker keeps
 // at most 4 short (device checks included) and at most 2 transfer
 // operations in flight per connection, counted separately, and queues the
 // rest itself (one FIFO per class); the control plane answers Rejected
 // LIMIT at once past either cap (the worker retries after a short delay).
-// On the downlink, the scheduler interleaves one Library frame after eight
+// On the downlink, the scheduler interleaves one attachment frame after eight
 // ordinary business frames while both classes have eligible work.
 // Heartbeats have their own scheduling priority. The control plane serves
-// Library requests off the link's read loop (a slow store, object read or
+// Attachment requests off the link's read loop (a slow store, object read or
 // device never stalls other traffic) and frees an operation's slot only
 // once its reply has been written.
 //
@@ -5898,7 +5897,7 @@ func (*SessionReply_LaunchEnv_) isSessionReply_Result() {}
 // (CANCELED). When the session's lease ends or this worker connection
 // closes, the control plane cancels it on the device; no reply is owed on a
 // closed connection. A failed or canceled upload never creates an item.
-type LibraryRequest struct {
+type AttachmentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required, 1-128 bytes, charset [A-Za-z0-9_-].
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -5906,34 +5905,34 @@ type LibraryRequest struct {
 	Epoch uint64 `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
 	// Types that are valid to be assigned to Op:
 	//
-	//	*LibraryRequest_ListItems_
-	//	*LibraryRequest_GetItem_
-	//	*LibraryRequest_ListFolder_
-	//	*LibraryRequest_ReadChunk_
-	//	*LibraryRequest_DownloadToDevice_
-	//	*LibraryRequest_ScanDeviceUpload_
-	//	*LibraryRequest_UploadFromDevice_
-	//	*LibraryRequest_CancelTransfer_
-	//	*LibraryRequest_PrepareDevice_
-	Op            isLibraryRequest_Op `protobuf_oneof:"op"`
+	//	*AttachmentRequest_ListItems_
+	//	*AttachmentRequest_GetItem_
+	//	*AttachmentRequest_ListFolder_
+	//	*AttachmentRequest_ReadChunk_
+	//	*AttachmentRequest_DownloadToDevice_
+	//	*AttachmentRequest_ScanDeviceUpload_
+	//	*AttachmentRequest_UploadFromDevice_
+	//	*AttachmentRequest_CancelTransfer_
+	//	*AttachmentRequest_PrepareDevice_
+	Op            isAttachmentRequest_Op `protobuf_oneof:"op"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest) Reset() {
-	*x = LibraryRequest{}
+func (x *AttachmentRequest) Reset() {
+	*x = AttachmentRequest{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest) String() string {
+func (x *AttachmentRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest) ProtoMessage() {}
+func (*AttachmentRequest) ProtoMessage() {}
 
-func (x *LibraryRequest) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -5945,204 +5944,204 @@ func (x *LibraryRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest.ProtoReflect.Descriptor instead.
-func (*LibraryRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38}
 }
 
-func (x *LibraryRequest) GetSessionId() string {
+func (x *AttachmentRequest) GetSessionId() string {
 	if x != nil {
 		return x.SessionId
 	}
 	return ""
 }
 
-func (x *LibraryRequest) GetEpoch() uint64 {
+func (x *AttachmentRequest) GetEpoch() uint64 {
 	if x != nil {
 		return x.Epoch
 	}
 	return 0
 }
 
-func (x *LibraryRequest) GetOp() isLibraryRequest_Op {
+func (x *AttachmentRequest) GetOp() isAttachmentRequest_Op {
 	if x != nil {
 		return x.Op
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetListItems() *LibraryRequest_ListItems {
+func (x *AttachmentRequest) GetListItems() *AttachmentRequest_ListItems {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_ListItems_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_ListItems_); ok {
 			return x.ListItems
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetGetItem() *LibraryRequest_GetItem {
+func (x *AttachmentRequest) GetGetItem() *AttachmentRequest_GetItem {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_GetItem_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_GetItem_); ok {
 			return x.GetItem
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetListFolder() *LibraryRequest_ListFolder {
+func (x *AttachmentRequest) GetListFolder() *AttachmentRequest_ListFolder {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_ListFolder_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_ListFolder_); ok {
 			return x.ListFolder
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetReadChunk() *LibraryRequest_ReadChunk {
+func (x *AttachmentRequest) GetReadChunk() *AttachmentRequest_ReadChunk {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_ReadChunk_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_ReadChunk_); ok {
 			return x.ReadChunk
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetDownloadToDevice() *LibraryRequest_DownloadToDevice {
+func (x *AttachmentRequest) GetDownloadToDevice() *AttachmentRequest_DownloadToDevice {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_DownloadToDevice_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_DownloadToDevice_); ok {
 			return x.DownloadToDevice
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetScanDeviceUpload() *LibraryRequest_ScanDeviceUpload {
+func (x *AttachmentRequest) GetScanDeviceUpload() *AttachmentRequest_ScanDeviceUpload {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_ScanDeviceUpload_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_ScanDeviceUpload_); ok {
 			return x.ScanDeviceUpload
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetUploadFromDevice() *LibraryRequest_UploadFromDevice {
+func (x *AttachmentRequest) GetUploadFromDevice() *AttachmentRequest_UploadFromDevice {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_UploadFromDevice_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_UploadFromDevice_); ok {
 			return x.UploadFromDevice
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetCancelTransfer() *LibraryRequest_CancelTransfer {
+func (x *AttachmentRequest) GetCancelTransfer() *AttachmentRequest_CancelTransfer {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_CancelTransfer_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_CancelTransfer_); ok {
 			return x.CancelTransfer
 		}
 	}
 	return nil
 }
 
-func (x *LibraryRequest) GetPrepareDevice() *LibraryRequest_PrepareDevice {
+func (x *AttachmentRequest) GetPrepareDevice() *AttachmentRequest_PrepareDevice {
 	if x != nil {
-		if x, ok := x.Op.(*LibraryRequest_PrepareDevice_); ok {
+		if x, ok := x.Op.(*AttachmentRequest_PrepareDevice_); ok {
 			return x.PrepareDevice
 		}
 	}
 	return nil
 }
 
-type isLibraryRequest_Op interface {
-	isLibraryRequest_Op()
+type isAttachmentRequest_Op interface {
+	isAttachmentRequest_Op()
 }
 
-type LibraryRequest_ListItems_ struct {
-	ListItems *LibraryRequest_ListItems `protobuf:"bytes,10,opt,name=list_items,json=listItems,proto3,oneof"`
+type AttachmentRequest_ListItems_ struct {
+	ListItems *AttachmentRequest_ListItems `protobuf:"bytes,10,opt,name=list_items,json=listItems,proto3,oneof"`
 }
 
-type LibraryRequest_GetItem_ struct {
-	GetItem *LibraryRequest_GetItem `protobuf:"bytes,11,opt,name=get_item,json=getItem,proto3,oneof"`
+type AttachmentRequest_GetItem_ struct {
+	GetItem *AttachmentRequest_GetItem `protobuf:"bytes,11,opt,name=get_item,json=getItem,proto3,oneof"`
 }
 
-type LibraryRequest_ListFolder_ struct {
-	ListFolder *LibraryRequest_ListFolder `protobuf:"bytes,12,opt,name=list_folder,json=listFolder,proto3,oneof"`
+type AttachmentRequest_ListFolder_ struct {
+	ListFolder *AttachmentRequest_ListFolder `protobuf:"bytes,12,opt,name=list_folder,json=listFolder,proto3,oneof"`
 }
 
-type LibraryRequest_ReadChunk_ struct {
-	ReadChunk *LibraryRequest_ReadChunk `protobuf:"bytes,13,opt,name=read_chunk,json=readChunk,proto3,oneof"`
+type AttachmentRequest_ReadChunk_ struct {
+	ReadChunk *AttachmentRequest_ReadChunk `protobuf:"bytes,13,opt,name=read_chunk,json=readChunk,proto3,oneof"`
 }
 
-type LibraryRequest_DownloadToDevice_ struct {
-	DownloadToDevice *LibraryRequest_DownloadToDevice `protobuf:"bytes,20,opt,name=download_to_device,json=downloadToDevice,proto3,oneof"`
+type AttachmentRequest_DownloadToDevice_ struct {
+	DownloadToDevice *AttachmentRequest_DownloadToDevice `protobuf:"bytes,20,opt,name=download_to_device,json=downloadToDevice,proto3,oneof"`
 }
 
-type LibraryRequest_ScanDeviceUpload_ struct {
-	ScanDeviceUpload *LibraryRequest_ScanDeviceUpload `protobuf:"bytes,21,opt,name=scan_device_upload,json=scanDeviceUpload,proto3,oneof"`
+type AttachmentRequest_ScanDeviceUpload_ struct {
+	ScanDeviceUpload *AttachmentRequest_ScanDeviceUpload `protobuf:"bytes,21,opt,name=scan_device_upload,json=scanDeviceUpload,proto3,oneof"`
 }
 
-type LibraryRequest_UploadFromDevice_ struct {
-	UploadFromDevice *LibraryRequest_UploadFromDevice `protobuf:"bytes,22,opt,name=upload_from_device,json=uploadFromDevice,proto3,oneof"`
+type AttachmentRequest_UploadFromDevice_ struct {
+	UploadFromDevice *AttachmentRequest_UploadFromDevice `protobuf:"bytes,22,opt,name=upload_from_device,json=uploadFromDevice,proto3,oneof"`
 }
 
-type LibraryRequest_CancelTransfer_ struct {
-	CancelTransfer *LibraryRequest_CancelTransfer `protobuf:"bytes,23,opt,name=cancel_transfer,json=cancelTransfer,proto3,oneof"`
+type AttachmentRequest_CancelTransfer_ struct {
+	CancelTransfer *AttachmentRequest_CancelTransfer `protobuf:"bytes,23,opt,name=cancel_transfer,json=cancelTransfer,proto3,oneof"`
 }
 
-type LibraryRequest_PrepareDevice_ struct {
-	PrepareDevice *LibraryRequest_PrepareDevice `protobuf:"bytes,24,opt,name=prepare_device,json=prepareDevice,proto3,oneof"`
+type AttachmentRequest_PrepareDevice_ struct {
+	PrepareDevice *AttachmentRequest_PrepareDevice `protobuf:"bytes,24,opt,name=prepare_device,json=prepareDevice,proto3,oneof"`
 }
 
-func (*LibraryRequest_ListItems_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_ListItems_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_GetItem_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_GetItem_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_ListFolder_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_ListFolder_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_ReadChunk_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_ReadChunk_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_DownloadToDevice_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_DownloadToDevice_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_ScanDeviceUpload_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_ScanDeviceUpload_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_UploadFromDevice_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_UploadFromDevice_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_CancelTransfer_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_CancelTransfer_) isAttachmentRequest_Op() {}
 
-func (*LibraryRequest_PrepareDevice_) isLibraryRequest_Op() {}
+func (*AttachmentRequest_PrepareDevice_) isAttachmentRequest_Op() {}
 
-type LibraryReply struct {
+type AttachmentReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Result:
 	//
-	//	*LibraryReply_Ok_
-	//	*LibraryReply_Fenced
-	//	*LibraryReply_Rejected_
-	//	*LibraryReply_DeviceFailed
-	//	*LibraryReply_Items_
-	//	*LibraryReply_Item
-	//	*LibraryReply_Entries_
-	//	*LibraryReply_Chunk_
-	//	*LibraryReply_Downloaded
-	//	*LibraryReply_Scanned
-	Result        isLibraryReply_Result `protobuf_oneof:"result"`
+	//	*AttachmentReply_Ok_
+	//	*AttachmentReply_Fenced
+	//	*AttachmentReply_Rejected_
+	//	*AttachmentReply_DeviceFailed
+	//	*AttachmentReply_Items_
+	//	*AttachmentReply_Item
+	//	*AttachmentReply_Entries_
+	//	*AttachmentReply_Chunk_
+	//	*AttachmentReply_Downloaded
+	//	*AttachmentReply_Scanned
+	Result        isAttachmentReply_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryReply) Reset() {
-	*x = LibraryReply{}
+func (x *AttachmentReply) Reset() {
+	*x = AttachmentReply{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryReply) String() string {
+func (x *AttachmentReply) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryReply) ProtoMessage() {}
+func (*AttachmentReply) ProtoMessage() {}
 
-func (x *LibraryReply) ProtoReflect() protoreflect.Message {
+func (x *AttachmentReply) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -6154,177 +6153,177 @@ func (x *LibraryReply) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryReply.ProtoReflect.Descriptor instead.
-func (*LibraryReply) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply.ProtoReflect.Descriptor instead.
+func (*AttachmentReply) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39}
 }
 
-func (x *LibraryReply) GetResult() isLibraryReply_Result {
+func (x *AttachmentReply) GetResult() isAttachmentReply_Result {
 	if x != nil {
 		return x.Result
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetOk() *LibraryReply_Ok {
+func (x *AttachmentReply) GetOk() *AttachmentReply_Ok {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Ok_); ok {
+		if x, ok := x.Result.(*AttachmentReply_Ok_); ok {
 			return x.Ok
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetFenced() *SessionReply_Fenced {
+func (x *AttachmentReply) GetFenced() *SessionReply_Fenced {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Fenced); ok {
+		if x, ok := x.Result.(*AttachmentReply_Fenced); ok {
 			return x.Fenced
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetRejected() *LibraryReply_Rejected {
+func (x *AttachmentReply) GetRejected() *AttachmentReply_Rejected {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Rejected_); ok {
+		if x, ok := x.Result.(*AttachmentReply_Rejected_); ok {
 			return x.Rejected
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetDeviceFailed() *LibraryDeviceError {
+func (x *AttachmentReply) GetDeviceFailed() *AttachmentDeviceError {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_DeviceFailed); ok {
+		if x, ok := x.Result.(*AttachmentReply_DeviceFailed); ok {
 			return x.DeviceFailed
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetItems() *LibraryReply_Items {
+func (x *AttachmentReply) GetItems() *AttachmentReply_Items {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Items_); ok {
+		if x, ok := x.Result.(*AttachmentReply_Items_); ok {
 			return x.Items
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetItem() *LibraryItem {
+func (x *AttachmentReply) GetItem() *LibraryItem {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Item); ok {
+		if x, ok := x.Result.(*AttachmentReply_Item); ok {
 			return x.Item
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetEntries() *LibraryReply_Entries {
+func (x *AttachmentReply) GetEntries() *AttachmentReply_Entries {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Entries_); ok {
+		if x, ok := x.Result.(*AttachmentReply_Entries_); ok {
 			return x.Entries
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetChunk() *LibraryReply_Chunk {
+func (x *AttachmentReply) GetChunk() *AttachmentReply_Chunk {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Chunk_); ok {
+		if x, ok := x.Result.(*AttachmentReply_Chunk_); ok {
 			return x.Chunk
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetDownloaded() *LibraryTransferResult_Downloaded {
+func (x *AttachmentReply) GetDownloaded() *AttachmentTransferResult_Downloaded {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Downloaded); ok {
+		if x, ok := x.Result.(*AttachmentReply_Downloaded); ok {
 			return x.Downloaded
 		}
 	}
 	return nil
 }
 
-func (x *LibraryReply) GetScanned() *LibraryTransferResult_Scanned {
+func (x *AttachmentReply) GetScanned() *AttachmentTransferResult_Scanned {
 	if x != nil {
-		if x, ok := x.Result.(*LibraryReply_Scanned); ok {
+		if x, ok := x.Result.(*AttachmentReply_Scanned); ok {
 			return x.Scanned
 		}
 	}
 	return nil
 }
 
-type isLibraryReply_Result interface {
-	isLibraryReply_Result()
+type isAttachmentReply_Result interface {
+	isAttachmentReply_Result()
 }
 
-type LibraryReply_Ok_ struct {
-	Ok *LibraryReply_Ok `protobuf:"bytes,1,opt,name=ok,proto3,oneof"`
+type AttachmentReply_Ok_ struct {
+	Ok *AttachmentReply_Ok `protobuf:"bytes,1,opt,name=ok,proto3,oneof"`
 }
 
-type LibraryReply_Fenced struct {
+type AttachmentReply_Fenced struct {
 	Fenced *SessionReply_Fenced `protobuf:"bytes,2,opt,name=fenced,proto3,oneof"`
 }
 
-type LibraryReply_Rejected_ struct {
-	Rejected *LibraryReply_Rejected `protobuf:"bytes,3,opt,name=rejected,proto3,oneof"`
+type AttachmentReply_Rejected_ struct {
+	Rejected *AttachmentReply_Rejected `protobuf:"bytes,3,opt,name=rejected,proto3,oneof"`
 }
 
-type LibraryReply_DeviceFailed struct {
+type AttachmentReply_DeviceFailed struct {
 	// A transfer failed on the device.
-	DeviceFailed *LibraryDeviceError `protobuf:"bytes,4,opt,name=device_failed,json=deviceFailed,proto3,oneof"`
+	DeviceFailed *AttachmentDeviceError `protobuf:"bytes,4,opt,name=device_failed,json=deviceFailed,proto3,oneof"`
 }
 
-type LibraryReply_Items_ struct {
-	Items *LibraryReply_Items `protobuf:"bytes,10,opt,name=items,proto3,oneof"`
+type AttachmentReply_Items_ struct {
+	Items *AttachmentReply_Items `protobuf:"bytes,10,opt,name=items,proto3,oneof"`
 }
 
-type LibraryReply_Item struct {
+type AttachmentReply_Item struct {
 	// GetItem; UploadFromDevice (the new item).
 	Item *LibraryItem `protobuf:"bytes,11,opt,name=item,proto3,oneof"`
 }
 
-type LibraryReply_Entries_ struct {
-	Entries *LibraryReply_Entries `protobuf:"bytes,12,opt,name=entries,proto3,oneof"`
+type AttachmentReply_Entries_ struct {
+	Entries *AttachmentReply_Entries `protobuf:"bytes,12,opt,name=entries,proto3,oneof"`
 }
 
-type LibraryReply_Chunk_ struct {
-	Chunk *LibraryReply_Chunk `protobuf:"bytes,13,opt,name=chunk,proto3,oneof"`
+type AttachmentReply_Chunk_ struct {
+	Chunk *AttachmentReply_Chunk `protobuf:"bytes,13,opt,name=chunk,proto3,oneof"`
 }
 
-type LibraryReply_Downloaded struct {
-	Downloaded *LibraryTransferResult_Downloaded `protobuf:"bytes,15,opt,name=downloaded,proto3,oneof"`
+type AttachmentReply_Downloaded struct {
+	Downloaded *AttachmentTransferResult_Downloaded `protobuf:"bytes,15,opt,name=downloaded,proto3,oneof"`
 }
 
-type LibraryReply_Scanned struct {
-	Scanned *LibraryTransferResult_Scanned `protobuf:"bytes,16,opt,name=scanned,proto3,oneof"`
+type AttachmentReply_Scanned struct {
+	Scanned *AttachmentTransferResult_Scanned `protobuf:"bytes,16,opt,name=scanned,proto3,oneof"`
 }
 
-func (*LibraryReply_Ok_) isLibraryReply_Result() {}
+func (*AttachmentReply_Ok_) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Fenced) isLibraryReply_Result() {}
+func (*AttachmentReply_Fenced) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Rejected_) isLibraryReply_Result() {}
+func (*AttachmentReply_Rejected_) isAttachmentReply_Result() {}
 
-func (*LibraryReply_DeviceFailed) isLibraryReply_Result() {}
+func (*AttachmentReply_DeviceFailed) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Items_) isLibraryReply_Result() {}
+func (*AttachmentReply_Items_) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Item) isLibraryReply_Result() {}
+func (*AttachmentReply_Item) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Entries_) isLibraryReply_Result() {}
+func (*AttachmentReply_Entries_) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Chunk_) isLibraryReply_Result() {}
+func (*AttachmentReply_Chunk_) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Downloaded) isLibraryReply_Result() {}
+func (*AttachmentReply_Downloaded) isAttachmentReply_Result() {}
 
-func (*LibraryReply_Scanned) isLibraryReply_Result() {}
+func (*AttachmentReply_Scanned) isAttachmentReply_Result() {}
 
 // AgentRequest is one agent or session tool operation on a main session this
 // worker holds. Data with ordering key agent/<session_id>, fenced like
-// LibraryRequest (a mismatch is Fenced). Create, Send, Stop, Shutdown,
+// AttachmentRequest (a mismatch is Fenced). Create, Send, Stop, Shutdown,
 // List and Usage require an orchestrator. Non-orchestrators are Rejected
 // NOT_ALLOWED ("This session does not run agents."). Read, Team and
 // SendPeer are open to all main sessions. Agents cannot call these
@@ -9506,7 +9505,7 @@ type SessionReply_Lease struct {
 	// writable access it also describes the format and temporary numbers.
 	LedgerPath string `protobuf:"bytes,9,opt,name=ledger_path,json=ledgerPath,proto3" json:"ledger_path,omitempty"`
 	// Who the session is, for its prompt. Always set. Codex puts the circus
-	// identity, Library and issue instructions in turn/start.additionalContext,
+	// identity, attachment and issue instructions in turn/start.additionalContext,
 	// at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
 	// the session's working directory on the device.
 	Identity *SessionReply_Identity `protobuf:"bytes,10,opt,name=identity,proto3" json:"identity,omitempty"`
@@ -9713,7 +9712,7 @@ func (x *SessionReply_Lease) GetSetupScript() string {
 //
 // Only a main session gets the agent and peer-session tools above. An
 // agent runs without interactive approvals or questions. Codex attaches
-// the circus Library and issue tools through a loopback Streamable HTTP
+// the circus attachment and issue tools through a loopback Streamable HTTP
 // MCP endpoint; a per-session bearer token routes calls to its lease.
 type SessionReply_Identity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -10356,8 +10355,10 @@ type SessionReply_Inputs_Input struct {
 	Model  *string `protobuf:"bytes,6,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	Effort *string `protobuf:"bytes,7,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
 	// A companion of a turn starter. Includes deferred notes and inputs
-	// held after a Codex stop. Deliver together with the new input.
-	Deferred      bool `protobuf:"varint,10,opt,name=deferred,proto3" json:"deferred,omitempty"`
+	// held after a stop. Deliver together with the new input.
+	Deferred bool `protobuf:"varint,10,opt,name=deferred,proto3" json:"deferred,omitempty"`
+	// User attachments in message order, pinned at v1.
+	Attachments   []*LibraryItem `protobuf:"bytes,11,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10446,6 +10447,13 @@ func (x *SessionReply_Inputs_Input) GetDeferred() bool {
 		return x.Deferred
 	}
 	return false
+}
+
+func (x *SessionReply_Inputs_Input) GetAttachments() []*LibraryItem {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
 }
 
 type SessionReply_Devices_Device struct {
@@ -10664,28 +10672,28 @@ func (x *SessionReply_Resumed_Outcome) GetDeleting() bool {
 	return false
 }
 
-// Top-level items, newest first, as ListLibraryItems (page size 100).
-type LibraryRequest_ListItems struct {
+// This session's attachments, newest first, including cleared metadata (page size 100).
+type AttachmentRequest_ListItems struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PageToken     string                 `protobuf:"bytes,1,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_ListItems) Reset() {
-	*x = LibraryRequest_ListItems{}
+func (x *AttachmentRequest_ListItems) Reset() {
+	*x = AttachmentRequest_ListItems{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_ListItems) String() string {
+func (x *AttachmentRequest_ListItems) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_ListItems) ProtoMessage() {}
+func (*AttachmentRequest_ListItems) ProtoMessage() {}
 
-func (x *LibraryRequest_ListItems) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_ListItems) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -10697,39 +10705,40 @@ func (x *LibraryRequest_ListItems) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_ListItems.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_ListItems) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_ListItems.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_ListItems) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 0}
 }
 
-func (x *LibraryRequest_ListItems) GetPageToken() string {
+func (x *AttachmentRequest_ListItems) GetPageToken() string {
 	if x != nil {
 		return x.PageToken
 	}
 	return ""
 }
 
-type LibraryRequest_GetItem struct {
+type AttachmentRequest_GetItem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       uint32                 `protobuf:"varint,5,opt,name=version,proto3" json:"version,omitempty"` // Zero selects latest.
 	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_GetItem) Reset() {
-	*x = LibraryRequest_GetItem{}
+func (x *AttachmentRequest_GetItem) Reset() {
+	*x = AttachmentRequest_GetItem{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_GetItem) String() string {
+func (x *AttachmentRequest_GetItem) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_GetItem) ProtoMessage() {}
+func (*AttachmentRequest_GetItem) ProtoMessage() {}
 
-func (x *LibraryRequest_GetItem) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_GetItem) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -10741,12 +10750,19 @@ func (x *LibraryRequest_GetItem) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_GetItem.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_GetItem) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_GetItem.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_GetItem) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 1}
 }
 
-func (x *LibraryRequest_GetItem) GetItemId() string {
+func (x *AttachmentRequest_GetItem) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *AttachmentRequest_GetItem) GetItemId() string {
 	if x != nil {
 		return x.ItemId
 	}
@@ -10754,9 +10770,10 @@ func (x *LibraryRequest_GetItem) GetItemId() string {
 }
 
 // One directory of a folder, as ListFolderEntries.
-type LibraryRequest_ListFolder struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+type AttachmentRequest_ListFolder struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version uint32                 `protobuf:"varint,5,opt,name=version,proto3" json:"version,omitempty"` // Zero selects latest.
+	ItemId  string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	// "" for the folder's top directory.
 	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
@@ -10764,20 +10781,20 @@ type LibraryRequest_ListFolder struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_ListFolder) Reset() {
-	*x = LibraryRequest_ListFolder{}
+func (x *AttachmentRequest_ListFolder) Reset() {
+	*x = AttachmentRequest_ListFolder{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_ListFolder) String() string {
+func (x *AttachmentRequest_ListFolder) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_ListFolder) ProtoMessage() {}
+func (*AttachmentRequest_ListFolder) ProtoMessage() {}
 
-func (x *LibraryRequest_ListFolder) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_ListFolder) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -10789,26 +10806,33 @@ func (x *LibraryRequest_ListFolder) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_ListFolder.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_ListFolder) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_ListFolder.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_ListFolder) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 2}
 }
 
-func (x *LibraryRequest_ListFolder) GetItemId() string {
+func (x *AttachmentRequest_ListFolder) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *AttachmentRequest_ListFolder) GetItemId() string {
 	if x != nil {
 		return x.ItemId
 	}
 	return ""
 }
 
-func (x *LibraryRequest_ListFolder) GetPath() string {
+func (x *AttachmentRequest_ListFolder) GetPath() string {
 	if x != nil {
 		return x.Path
 	}
 	return ""
 }
 
-func (x *LibraryRequest_ListFolder) GetPageToken() string {
+func (x *AttachmentRequest_ListFolder) GetPageToken() string {
 	if x != nil {
 		return x.PageToken
 	}
@@ -10817,16 +10841,17 @@ func (x *LibraryRequest_ListFolder) GetPageToken() string {
 
 // Up to length bytes of a file item (path "") or of one file of a folder
 // item, from offset, for showing text or an image to the model inline
-// (library_read): the Library's content, identical to the copy
+// (attachment_read): the selected version, identical to the copy
 // DownloadToDevice writes. length is 1 to 196608 (192 KiB); a read past
 // the end returns fewer bytes (none at or past the end). Each ReadChunk
 // is a one-shot read: the control plane keeps no read position between
 // requests, so nothing holds the user's download slots once a tool call
 // has its bytes. The worker reads at most the first 256 KiB of a text
-// file and 5 MiB of an image this way; text past that is read on the
+// file and images up to 5 MB base64 per message this way; text past that is read on the
 // device copy.
-type LibraryRequest_ReadChunk struct {
+type AttachmentRequest_ReadChunk struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       uint32                 `protobuf:"varint,5,opt,name=version,proto3" json:"version,omitempty"` // Zero selects latest.
 	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	Offset        int64                  `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
@@ -10835,20 +10860,20 @@ type LibraryRequest_ReadChunk struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_ReadChunk) Reset() {
-	*x = LibraryRequest_ReadChunk{}
+func (x *AttachmentRequest_ReadChunk) Reset() {
+	*x = AttachmentRequest_ReadChunk{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_ReadChunk) String() string {
+func (x *AttachmentRequest_ReadChunk) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_ReadChunk) ProtoMessage() {}
+func (*AttachmentRequest_ReadChunk) ProtoMessage() {}
 
-func (x *LibraryRequest_ReadChunk) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_ReadChunk) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -10860,33 +10885,40 @@ func (x *LibraryRequest_ReadChunk) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_ReadChunk.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_ReadChunk) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_ReadChunk.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_ReadChunk) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 3}
 }
 
-func (x *LibraryRequest_ReadChunk) GetItemId() string {
+func (x *AttachmentRequest_ReadChunk) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *AttachmentRequest_ReadChunk) GetItemId() string {
 	if x != nil {
 		return x.ItemId
 	}
 	return ""
 }
 
-func (x *LibraryRequest_ReadChunk) GetPath() string {
+func (x *AttachmentRequest_ReadChunk) GetPath() string {
 	if x != nil {
 		return x.Path
 	}
 	return ""
 }
 
-func (x *LibraryRequest_ReadChunk) GetOffset() int64 {
+func (x *AttachmentRequest_ReadChunk) GetOffset() int64 {
 	if x != nil {
 		return x.Offset
 	}
 	return 0
 }
 
-func (x *LibraryRequest_ReadChunk) GetLength() uint32 {
+func (x *AttachmentRequest_ReadChunk) GetLength() uint32 {
 	if x != nil {
 		return x.Length
 	}
@@ -10894,31 +10926,32 @@ func (x *LibraryRequest_ReadChunk) GetLength() uint32 {
 }
 
 // Downloads a read-only copy of an item, or of one file or directory of a
-// folder item, under <cwd>/.circus/library/ on the device (layout in
-// LibraryTransfer.Download). Answered by Downloaded.
-type LibraryRequest_DownloadToDevice struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+// folder item, under <cwd>/.circus/attachments/ on the device (layout in
+// AttachmentTransfer.Download). Answered by Downloaded.
+type AttachmentRequest_DownloadToDevice struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version uint32                 `protobuf:"varint,5,opt,name=version,proto3" json:"version,omitempty"` // Zero selects latest.
+	ItemId  string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	// "" for the whole item; else a file or directory inside a folder item.
 	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_DownloadToDevice) Reset() {
-	*x = LibraryRequest_DownloadToDevice{}
+func (x *AttachmentRequest_DownloadToDevice) Reset() {
+	*x = AttachmentRequest_DownloadToDevice{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_DownloadToDevice) String() string {
+func (x *AttachmentRequest_DownloadToDevice) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_DownloadToDevice) ProtoMessage() {}
+func (*AttachmentRequest_DownloadToDevice) ProtoMessage() {}
 
-func (x *LibraryRequest_DownloadToDevice) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_DownloadToDevice) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -10930,29 +10963,36 @@ func (x *LibraryRequest_DownloadToDevice) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_DownloadToDevice.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_DownloadToDevice) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_DownloadToDevice.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_DownloadToDevice) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 4}
 }
 
-func (x *LibraryRequest_DownloadToDevice) GetItemId() string {
+func (x *AttachmentRequest_DownloadToDevice) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *AttachmentRequest_DownloadToDevice) GetItemId() string {
 	if x != nil {
 		return x.ItemId
 	}
 	return ""
 }
 
-func (x *LibraryRequest_DownloadToDevice) GetPath() string {
+func (x *AttachmentRequest_DownloadToDevice) GetPath() string {
 	if x != nil {
 		return x.Path
 	}
 	return ""
 }
 
-// Walks a path on the device for library_upload's approval: answered by
+// Walks a path inside the session start directory for attachment_upload: answered by
 // Scanned (what an upload of it would hold) or device_failed (it cannot be
 // uploaded). No content leaves the device.
-type LibraryRequest_ScanDeviceUpload struct {
+type AttachmentRequest_ScanDeviceUpload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absolute, or relative to the session's working directory; at most
 	// 4 KiB.
@@ -10961,20 +11001,20 @@ type LibraryRequest_ScanDeviceUpload struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_ScanDeviceUpload) Reset() {
-	*x = LibraryRequest_ScanDeviceUpload{}
+func (x *AttachmentRequest_ScanDeviceUpload) Reset() {
+	*x = AttachmentRequest_ScanDeviceUpload{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_ScanDeviceUpload) String() string {
+func (x *AttachmentRequest_ScanDeviceUpload) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_ScanDeviceUpload) ProtoMessage() {}
+func (*AttachmentRequest_ScanDeviceUpload) ProtoMessage() {}
 
-func (x *LibraryRequest_ScanDeviceUpload) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_ScanDeviceUpload) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -10986,25 +11026,24 @@ func (x *LibraryRequest_ScanDeviceUpload) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_ScanDeviceUpload.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_ScanDeviceUpload) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_ScanDeviceUpload.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_ScanDeviceUpload) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 5}
 }
 
-func (x *LibraryRequest_ScanDeviceUpload) GetPath() string {
+func (x *AttachmentRequest_ScanDeviceUpload) GetPath() string {
 	if x != nil {
 		return x.Path
 	}
 	return ""
 }
 
-// Uploads a path on the device as one new top-level item named name,
-// after the user approved it. fingerprint is Scanned.fingerprint from the
-// scan the approval showed: the device walks the path again and fails
-// with LibraryDeviceError CHANGED if anything differs. The item records
-// the session in source_session_id. Answered by the new LibraryItem.
-type LibraryRequest_UploadFromDevice struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
+// Creates a model attachment or appends a version to one in this session.
+// Use the fingerprint returned by ScanDeviceUpload. The daemon walks
+// again and reports CHANGED on mismatch. No approval is required.
+type AttachmentRequest_UploadFromDevice struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AttachmentId string                 `protobuf:"bytes,4,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"` // Empty creates a new model attachment.
 	// As ScanDeviceUpload.path.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// Library item name rules (library.proto).
@@ -11014,20 +11053,20 @@ type LibraryRequest_UploadFromDevice struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_UploadFromDevice) Reset() {
-	*x = LibraryRequest_UploadFromDevice{}
+func (x *AttachmentRequest_UploadFromDevice) Reset() {
+	*x = AttachmentRequest_UploadFromDevice{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_UploadFromDevice) String() string {
+func (x *AttachmentRequest_UploadFromDevice) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_UploadFromDevice) ProtoMessage() {}
+func (*AttachmentRequest_UploadFromDevice) ProtoMessage() {}
 
-func (x *LibraryRequest_UploadFromDevice) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_UploadFromDevice) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11039,26 +11078,33 @@ func (x *LibraryRequest_UploadFromDevice) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_UploadFromDevice.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_UploadFromDevice) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_UploadFromDevice.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_UploadFromDevice) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 6}
 }
 
-func (x *LibraryRequest_UploadFromDevice) GetPath() string {
+func (x *AttachmentRequest_UploadFromDevice) GetAttachmentId() string {
+	if x != nil {
+		return x.AttachmentId
+	}
+	return ""
+}
+
+func (x *AttachmentRequest_UploadFromDevice) GetPath() string {
 	if x != nil {
 		return x.Path
 	}
 	return ""
 }
 
-func (x *LibraryRequest_UploadFromDevice) GetName() string {
+func (x *AttachmentRequest_UploadFromDevice) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *LibraryRequest_UploadFromDevice) GetFingerprint() string {
+func (x *AttachmentRequest_UploadFromDevice) GetFingerprint() string {
 	if x != nil {
 		return x.Fingerprint
 	}
@@ -11066,9 +11112,9 @@ func (x *LibraryRequest_UploadFromDevice) GetFingerprint() string {
 }
 
 // PrepareDevice runs before the first turn of each lease. Main sessions
-// wait for the wrapper update, including removal. Library retries omit
+// wait for the wrapper update, including removal. Attachment retries omit
 // setup_script so they cannot overwrite another launch's script.
-type LibraryRequest_PrepareDevice struct {
+type AttachmentRequest_PrepareDevice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Omit for agents. An empty string removes the wrapper.
 	SetupScript   *string `protobuf:"bytes,1,opt,name=setup_script,json=setupScript,proto3,oneof" json:"setup_script,omitempty"`
@@ -11076,20 +11122,20 @@ type LibraryRequest_PrepareDevice struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_PrepareDevice) Reset() {
-	*x = LibraryRequest_PrepareDevice{}
+func (x *AttachmentRequest_PrepareDevice) Reset() {
+	*x = AttachmentRequest_PrepareDevice{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_PrepareDevice) String() string {
+func (x *AttachmentRequest_PrepareDevice) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_PrepareDevice) ProtoMessage() {}
+func (*AttachmentRequest_PrepareDevice) ProtoMessage() {}
 
-func (x *LibraryRequest_PrepareDevice) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_PrepareDevice) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11101,12 +11147,12 @@ func (x *LibraryRequest_PrepareDevice) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_PrepareDevice.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_PrepareDevice) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_PrepareDevice.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_PrepareDevice) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 7}
 }
 
-func (x *LibraryRequest_PrepareDevice) GetSetupScript() string {
+func (x *AttachmentRequest_PrepareDevice) GetSetupScript() string {
 	if x != nil && x.SetupScript != nil {
 		return *x.SetupScript
 	}
@@ -11117,27 +11163,27 @@ func (x *LibraryRequest_PrepareDevice) GetSetupScript() string {
 // request_id of a transfer operation). Answered Ok at once, also for an
 // unknown or finished transfer; the transfer itself then answers
 // CANCELED unless it already answered. A short operation.
-type LibraryRequest_CancelTransfer struct {
+type AttachmentRequest_CancelTransfer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     uint64                 `protobuf:"varint,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryRequest_CancelTransfer) Reset() {
-	*x = LibraryRequest_CancelTransfer{}
+func (x *AttachmentRequest_CancelTransfer) Reset() {
+	*x = AttachmentRequest_CancelTransfer{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryRequest_CancelTransfer) String() string {
+func (x *AttachmentRequest_CancelTransfer) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryRequest_CancelTransfer) ProtoMessage() {}
+func (*AttachmentRequest_CancelTransfer) ProtoMessage() {}
 
-func (x *LibraryRequest_CancelTransfer) ProtoReflect() protoreflect.Message {
+func (x *AttachmentRequest_CancelTransfer) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11149,19 +11195,19 @@ func (x *LibraryRequest_CancelTransfer) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryRequest_CancelTransfer.ProtoReflect.Descriptor instead.
-func (*LibraryRequest_CancelTransfer) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentRequest_CancelTransfer.ProtoReflect.Descriptor instead.
+func (*AttachmentRequest_CancelTransfer) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{38, 8}
 }
 
-func (x *LibraryRequest_CancelTransfer) GetRequestId() uint64 {
+func (x *AttachmentRequest_CancelTransfer) GetRequestId() uint64 {
 	if x != nil {
 		return x.RequestId
 	}
 	return 0
 }
 
-type LibraryReply_Ok struct {
+type AttachmentReply_Ok struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// PrepareDevice reports the workspace and script independently.
 	SetupPath      string `protobuf:"bytes,1,opt,name=setup_path,json=setupPath,proto3" json:"setup_path,omitempty"`
@@ -11171,20 +11217,20 @@ type LibraryReply_Ok struct {
 	sizeCache      protoimpl.SizeCache
 }
 
-func (x *LibraryReply_Ok) Reset() {
-	*x = LibraryReply_Ok{}
+func (x *AttachmentReply_Ok) Reset() {
+	*x = AttachmentReply_Ok{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryReply_Ok) String() string {
+func (x *AttachmentReply_Ok) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryReply_Ok) ProtoMessage() {}
+func (*AttachmentReply_Ok) ProtoMessage() {}
 
-func (x *LibraryReply_Ok) ProtoReflect() protoreflect.Message {
+func (x *AttachmentReply_Ok) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11196,55 +11242,55 @@ func (x *LibraryReply_Ok) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryReply_Ok.ProtoReflect.Descriptor instead.
-func (*LibraryReply_Ok) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply_Ok.ProtoReflect.Descriptor instead.
+func (*AttachmentReply_Ok) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 0}
 }
 
-func (x *LibraryReply_Ok) GetSetupPath() string {
+func (x *AttachmentReply_Ok) GetSetupPath() string {
 	if x != nil {
 		return x.SetupPath
 	}
 	return ""
 }
 
-func (x *LibraryReply_Ok) GetWorkspaceError() string {
+func (x *AttachmentReply_Ok) GetWorkspaceError() string {
 	if x != nil {
 		return x.WorkspaceError
 	}
 	return ""
 }
 
-func (x *LibraryReply_Ok) GetSetupError() string {
+func (x *AttachmentReply_Ok) GetSetupError() string {
 	if x != nil {
 		return x.SetupError
 	}
 	return ""
 }
 
-type LibraryReply_Rejected struct {
-	state protoimpl.MessageState     `protogen:"open.v1"`
-	Code  LibraryReply_Rejected_Code `protobuf:"varint,1,opt,name=code,proto3,enum=circus.v1.LibraryReply_Rejected_Code" json:"code,omitempty"`
+type AttachmentReply_Rejected struct {
+	state protoimpl.MessageState        `protogen:"open.v1"`
+	Code  AttachmentReply_Rejected_Code `protobuf:"varint,1,opt,name=code,proto3,enum=circus.v1.AttachmentReply_Rejected_Code" json:"code,omitempty"`
 	// At most 1024 bytes, diagnostic only; may name a field or path.
 	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryReply_Rejected) Reset() {
-	*x = LibraryReply_Rejected{}
+func (x *AttachmentReply_Rejected) Reset() {
+	*x = AttachmentReply_Rejected{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryReply_Rejected) String() string {
+func (x *AttachmentReply_Rejected) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryReply_Rejected) ProtoMessage() {}
+func (*AttachmentReply_Rejected) ProtoMessage() {}
 
-func (x *LibraryReply_Rejected) ProtoReflect() protoreflect.Message {
+func (x *AttachmentReply_Rejected) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11256,26 +11302,26 @@ func (x *LibraryReply_Rejected) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryReply_Rejected.ProtoReflect.Descriptor instead.
-func (*LibraryReply_Rejected) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply_Rejected.ProtoReflect.Descriptor instead.
+func (*AttachmentReply_Rejected) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 1}
 }
 
-func (x *LibraryReply_Rejected) GetCode() LibraryReply_Rejected_Code {
+func (x *AttachmentReply_Rejected) GetCode() AttachmentReply_Rejected_Code {
 	if x != nil {
 		return x.Code
 	}
-	return LibraryReply_Rejected_CODE_UNSPECIFIED
+	return AttachmentReply_Rejected_CODE_UNSPECIFIED
 }
 
-func (x *LibraryReply_Rejected) GetMessage() string {
+func (x *AttachmentReply_Rejected) GetMessage() string {
 	if x != nil {
 		return x.Message
 	}
 	return ""
 }
 
-type LibraryReply_Items struct {
+type AttachmentReply_Items struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*LibraryItem         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
 	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
@@ -11283,20 +11329,20 @@ type LibraryReply_Items struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryReply_Items) Reset() {
-	*x = LibraryReply_Items{}
+func (x *AttachmentReply_Items) Reset() {
+	*x = AttachmentReply_Items{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryReply_Items) String() string {
+func (x *AttachmentReply_Items) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryReply_Items) ProtoMessage() {}
+func (*AttachmentReply_Items) ProtoMessage() {}
 
-func (x *LibraryReply_Items) ProtoReflect() protoreflect.Message {
+func (x *AttachmentReply_Items) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11308,26 +11354,26 @@ func (x *LibraryReply_Items) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryReply_Items.ProtoReflect.Descriptor instead.
-func (*LibraryReply_Items) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply_Items.ProtoReflect.Descriptor instead.
+func (*AttachmentReply_Items) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 2}
 }
 
-func (x *LibraryReply_Items) GetItems() []*LibraryItem {
+func (x *AttachmentReply_Items) GetItems() []*LibraryItem {
 	if x != nil {
 		return x.Items
 	}
 	return nil
 }
 
-func (x *LibraryReply_Items) GetNextPageToken() string {
+func (x *AttachmentReply_Items) GetNextPageToken() string {
 	if x != nil {
 		return x.NextPageToken
 	}
 	return ""
 }
 
-type LibraryReply_Entries struct {
+type AttachmentReply_Entries struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entries       []*FolderEntry         `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
 	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
@@ -11335,20 +11381,20 @@ type LibraryReply_Entries struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryReply_Entries) Reset() {
-	*x = LibraryReply_Entries{}
+func (x *AttachmentReply_Entries) Reset() {
+	*x = AttachmentReply_Entries{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryReply_Entries) String() string {
+func (x *AttachmentReply_Entries) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryReply_Entries) ProtoMessage() {}
+func (*AttachmentReply_Entries) ProtoMessage() {}
 
-func (x *LibraryReply_Entries) ProtoReflect() protoreflect.Message {
+func (x *AttachmentReply_Entries) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11360,26 +11406,26 @@ func (x *LibraryReply_Entries) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryReply_Entries.ProtoReflect.Descriptor instead.
-func (*LibraryReply_Entries) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply_Entries.ProtoReflect.Descriptor instead.
+func (*AttachmentReply_Entries) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 3}
 }
 
-func (x *LibraryReply_Entries) GetEntries() []*FolderEntry {
+func (x *AttachmentReply_Entries) GetEntries() []*FolderEntry {
 	if x != nil {
 		return x.Entries
 	}
 	return nil
 }
 
-func (x *LibraryReply_Entries) GetNextPageToken() string {
+func (x *AttachmentReply_Entries) GetNextPageToken() string {
 	if x != nil {
 		return x.NextPageToken
 	}
 	return ""
 }
 
-type LibraryReply_Chunk struct {
+type AttachmentReply_Chunk struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
 	// The file's whole size.
@@ -11390,20 +11436,20 @@ type LibraryReply_Chunk struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LibraryReply_Chunk) Reset() {
-	*x = LibraryReply_Chunk{}
+func (x *AttachmentReply_Chunk) Reset() {
+	*x = AttachmentReply_Chunk{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LibraryReply_Chunk) String() string {
+func (x *AttachmentReply_Chunk) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LibraryReply_Chunk) ProtoMessage() {}
+func (*AttachmentReply_Chunk) ProtoMessage() {}
 
-func (x *LibraryReply_Chunk) ProtoReflect() protoreflect.Message {
+func (x *AttachmentReply_Chunk) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -11415,26 +11461,26 @@ func (x *LibraryReply_Chunk) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LibraryReply_Chunk.ProtoReflect.Descriptor instead.
-func (*LibraryReply_Chunk) Descriptor() ([]byte, []int) {
+// Deprecated: Use AttachmentReply_Chunk.ProtoReflect.Descriptor instead.
+func (*AttachmentReply_Chunk) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{39, 4}
 }
 
-func (x *LibraryReply_Chunk) GetData() []byte {
+func (x *AttachmentReply_Chunk) GetData() []byte {
 	if x != nil {
 		return x.Data
 	}
 	return nil
 }
 
-func (x *LibraryReply_Chunk) GetSizeBytes() int64 {
+func (x *AttachmentReply_Chunk) GetSizeBytes() int64 {
 	if x != nil {
 		return x.SizeBytes
 	}
 	return 0
 }
 
-func (x *LibraryReply_Chunk) GetSha256() string {
+func (x *AttachmentReply_Chunk) GetSha256() string {
 	if x != nil {
 		return x.Sha256
 	}
@@ -14702,7 +14748,7 @@ var File_circus_v1_worker_link_proto protoreflect.FileDescriptor
 
 const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
-	"\x1bcircus/v1/worker_link.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x1bcircus/v1/daemon_link.proto\x1a\x16circus/v1/device.proto\x1a\x15circus/v1/issue.proto\x1a\x17circus/v1/library.proto\x1a\x14circus/v1/link.proto\x1a\x18circus/v1/provider.proto\x1a\x17circus/v1/session.proto\"\xb8\f\n" +
+	"\x1bcircus/v1/worker_link.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x1bcircus/v1/daemon_link.proto\x1a\x16circus/v1/device.proto\x1a\x15circus/v1/issue.proto\x1a\x17circus/v1/library.proto\x1a\x14circus/v1/link.proto\x1a\x18circus/v1/provider.proto\x1a\x17circus/v1/session.proto\"\xc1\f\n" +
 	"\fWorkerUplink\x12(\n" +
 	"\x05hello\x18\x01 \x01(\v2\x10.circus.v1.HelloH\x00R\x05hello\x124\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x14.circus.v1.HeartbeatH\x00R\theartbeat\x121\n" +
@@ -14721,8 +14767,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\flist_devices\x18\x11 \x01(\v2\x16.circus.v1.ListDevicesH\x00R\vlistDevices\x12>\n" +
 	"\rreport_agents\x18\x12 \x01(\v2\x17.circus.v1.ReportAgentsH\x00R\freportAgents\x12>\n" +
 	"\rupdate_failed\x18\x13 \x01(\v2\x17.circus.v1.UpdateFailedH\x00R\fupdateFailed\x12D\n" +
-	"\x0fprovider_report\x18\x15 \x01(\v2\x19.circus.v1.ProviderReportH\x00R\x0eproviderReport\x125\n" +
-	"\alibrary\x18\x16 \x01(\v2\x19.circus.v1.LibraryRequestH\x00R\alibrary\x12/\n" +
+	"\x0fprovider_report\x18\x15 \x01(\v2\x19.circus.v1.ProviderReportH\x00R\x0eproviderReport\x12>\n" +
+	"\n" +
+	"attachment\x18\x16 \x01(\v2\x1c.circus.v1.AttachmentRequestH\x00R\n" +
+	"attachment\x12/\n" +
 	"\x05agent\x18\x17 \x01(\v2\x17.circus.v1.AgentRequestH\x00R\x05agent\x12/\n" +
 	"\x05issue\x18\x18 \x01(\v2\x17.circus.v1.IssueRequestH\x00R\x05issue\x12T\n" +
 	"\x15codex_provider_report\x18\x19 \x01(\v2\x1e.circus.v1.CodexProviderReportH\x00R\x13codexProviderReport\x12?\n" +
@@ -14783,7 +14831,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x1a$\n" +
 	"\fLogoutResult\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05errorB\b\n" +
-	"\x06update\"\xb6\t\n" +
+	"\x06update\"\xbf\t\n" +
 	"\x0eWorkerDownlink\x12.\n" +
 	"\awelcome\x18\x01 \x01(\v2\x12.circus.v1.WelcomeH\x00R\awelcome\x12+\n" +
 	"\x06reject\x18\x02 \x01(\v2\x11.circus.v1.RejectH\x00R\x06reject\x124\n" +
@@ -14793,8 +14841,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	" \x01(\v2\x15.circus.v1.CallUpdateH\x00R\n" +
 	"callUpdate\x12>\n" +
 	"\rsession_reply\x18\f \x01(\v2\x17.circus.v1.SessionReplyH\x00R\fsessionReply\x12;\n" +
-	"\fworker_event\x18\r \x01(\v2\x16.circus.v1.WorkerEventH\x00R\vworkerEvent\x12>\n" +
-	"\rlibrary_reply\x18\x0e \x01(\v2\x17.circus.v1.LibraryReplyH\x00R\flibraryReply\x128\n" +
+	"\fworker_event\x18\r \x01(\v2\x16.circus.v1.WorkerEventH\x00R\vworkerEvent\x12G\n" +
+	"\x10attachment_reply\x18\x0e \x01(\v2\x1a.circus.v1.AttachmentReplyH\x00R\x0fattachmentReply\x128\n" +
 	"\vagent_reply\x18\x0f \x01(\v2\x15.circus.v1.AgentReplyH\x00R\n" +
 	"agentReply\x128\n" +
 	"\vissue_reply\x18\x10 \x01(\v2\x15.circus.v1.IssueReplyH\x00R\n" +
@@ -15188,7 +15236,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xad\x1e\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xe7\x1e\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -15262,9 +15310,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq\x12\x12\n" +
 	"\x04done\x18\x03 \x01(\bR\x04done\x1a,\n" +
 	"\x0eTranscriptKeys\x12\x1a\n" +
-	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\xf4\x03\n" +
+	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\xae\x04\n" +
 	"\x06Inputs\x12<\n" +
-	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xab\x03\n" +
+	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xe5\x03\n" +
 	"\x05Input\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12=\n" +
 	"\x04kind\x18\x02 \x01(\x0e2).circus.v1.SessionReply.Inputs.Input.KindR\x04kind\x12\x12\n" +
@@ -15274,7 +15322,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05model\x18\x06 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
 	"\x06effort\x18\a \x01(\tH\x01R\x06effort\x88\x01\x01\x12\x1a\n" +
 	"\bdeferred\x18\n" +
-	" \x01(\bR\bdeferred\"^\n" +
+	" \x01(\bR\bdeferred\x128\n" +
+	"\vattachments\x18\v \x03(\v2\x16.circus.v1.LibraryItemR\vattachments\"^\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_USER\x10\x01\x12\x11\n" +
@@ -15324,47 +15373,51 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x03 \x01(\x04R\x05epoch\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
 	"\bdeleting\x18\x05 \x01(\bR\bdeletingB\b\n" +
-	"\x06result\"\xf1\n" +
-	"\n" +
-	"\x0eLibraryRequest\x12\x1d\n" +
+	"\x06result\"\x9e\f\n" +
+	"\x11AttachmentRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
-	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12D\n" +
+	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12G\n" +
 	"\n" +
 	"list_items\x18\n" +
-	" \x01(\v2#.circus.v1.LibraryRequest.ListItemsH\x00R\tlistItems\x12>\n" +
-	"\bget_item\x18\v \x01(\v2!.circus.v1.LibraryRequest.GetItemH\x00R\agetItem\x12G\n" +
-	"\vlist_folder\x18\f \x01(\v2$.circus.v1.LibraryRequest.ListFolderH\x00R\n" +
-	"listFolder\x12D\n" +
+	" \x01(\v2&.circus.v1.AttachmentRequest.ListItemsH\x00R\tlistItems\x12A\n" +
+	"\bget_item\x18\v \x01(\v2$.circus.v1.AttachmentRequest.GetItemH\x00R\agetItem\x12J\n" +
+	"\vlist_folder\x18\f \x01(\v2'.circus.v1.AttachmentRequest.ListFolderH\x00R\n" +
+	"listFolder\x12G\n" +
 	"\n" +
-	"read_chunk\x18\r \x01(\v2#.circus.v1.LibraryRequest.ReadChunkH\x00R\treadChunk\x12Z\n" +
-	"\x12download_to_device\x18\x14 \x01(\v2*.circus.v1.LibraryRequest.DownloadToDeviceH\x00R\x10downloadToDevice\x12Z\n" +
-	"\x12scan_device_upload\x18\x15 \x01(\v2*.circus.v1.LibraryRequest.ScanDeviceUploadH\x00R\x10scanDeviceUpload\x12Z\n" +
-	"\x12upload_from_device\x18\x16 \x01(\v2*.circus.v1.LibraryRequest.UploadFromDeviceH\x00R\x10uploadFromDevice\x12S\n" +
-	"\x0fcancel_transfer\x18\x17 \x01(\v2(.circus.v1.LibraryRequest.CancelTransferH\x00R\x0ecancelTransfer\x12P\n" +
-	"\x0eprepare_device\x18\x18 \x01(\v2'.circus.v1.LibraryRequest.PrepareDeviceH\x00R\rprepareDevice\x1a*\n" +
+	"read_chunk\x18\r \x01(\v2&.circus.v1.AttachmentRequest.ReadChunkH\x00R\treadChunk\x12]\n" +
+	"\x12download_to_device\x18\x14 \x01(\v2-.circus.v1.AttachmentRequest.DownloadToDeviceH\x00R\x10downloadToDevice\x12]\n" +
+	"\x12scan_device_upload\x18\x15 \x01(\v2-.circus.v1.AttachmentRequest.ScanDeviceUploadH\x00R\x10scanDeviceUpload\x12]\n" +
+	"\x12upload_from_device\x18\x16 \x01(\v2-.circus.v1.AttachmentRequest.UploadFromDeviceH\x00R\x10uploadFromDevice\x12V\n" +
+	"\x0fcancel_transfer\x18\x17 \x01(\v2+.circus.v1.AttachmentRequest.CancelTransferH\x00R\x0ecancelTransfer\x12S\n" +
+	"\x0eprepare_device\x18\x18 \x01(\v2*.circus.v1.AttachmentRequest.PrepareDeviceH\x00R\rprepareDevice\x1a*\n" +
 	"\tListItems\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x01 \x01(\tR\tpageToken\x1a\"\n" +
-	"\aGetItem\x12\x17\n" +
-	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x1aX\n" +
+	"page_token\x18\x01 \x01(\tR\tpageToken\x1a<\n" +
+	"\aGetItem\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\rR\aversion\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x1ar\n" +
 	"\n" +
-	"ListFolder\x12\x17\n" +
+	"ListFolder\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\rR\aversion\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\x1ah\n" +
-	"\tReadChunk\x12\x17\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x1a\x82\x01\n" +
+	"\tReadChunk\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\rR\aversion\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06offset\x18\x03 \x01(\x03R\x06offset\x12\x16\n" +
-	"\x06length\x18\x04 \x01(\rR\x06length\x1a?\n" +
-	"\x10DownloadToDevice\x12\x17\n" +
+	"\x06length\x18\x04 \x01(\rR\x06length\x1aY\n" +
+	"\x10DownloadToDevice\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\rR\aversion\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x1a&\n" +
 	"\x10ScanDeviceUpload\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x1a\\\n" +
-	"\x10UploadFromDevice\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x1a\x81\x01\n" +
+	"\x10UploadFromDevice\x12#\n" +
+	"\rattachment_id\x18\x04 \x01(\tR\fattachmentId\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\x1aH\n" +
@@ -15374,30 +15427,30 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x0eCancelTransfer\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\x04R\trequestIdB\x04\n" +
-	"\x02op\"\xc4\n" +
+	"\x02op\"\xe2\n" +
 	"\n" +
-	"\fLibraryReply\x12,\n" +
-	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.LibraryReply.OkH\x00R\x02ok\x128\n" +
-	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
-	"\brejected\x18\x03 \x01(\v2 .circus.v1.LibraryReply.RejectedH\x00R\brejected\x12D\n" +
-	"\rdevice_failed\x18\x04 \x01(\v2\x1d.circus.v1.LibraryDeviceErrorH\x00R\fdeviceFailed\x125\n" +
+	"\x0fAttachmentReply\x12/\n" +
+	"\x02ok\x18\x01 \x01(\v2\x1d.circus.v1.AttachmentReply.OkH\x00R\x02ok\x128\n" +
+	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12A\n" +
+	"\brejected\x18\x03 \x01(\v2#.circus.v1.AttachmentReply.RejectedH\x00R\brejected\x12G\n" +
+	"\rdevice_failed\x18\x04 \x01(\v2 .circus.v1.AttachmentDeviceErrorH\x00R\fdeviceFailed\x128\n" +
 	"\x05items\x18\n" +
-	" \x01(\v2\x1d.circus.v1.LibraryReply.ItemsH\x00R\x05items\x12,\n" +
-	"\x04item\x18\v \x01(\v2\x16.circus.v1.LibraryItemH\x00R\x04item\x12;\n" +
-	"\aentries\x18\f \x01(\v2\x1f.circus.v1.LibraryReply.EntriesH\x00R\aentries\x125\n" +
-	"\x05chunk\x18\r \x01(\v2\x1d.circus.v1.LibraryReply.ChunkH\x00R\x05chunk\x12M\n" +
+	" \x01(\v2 .circus.v1.AttachmentReply.ItemsH\x00R\x05items\x12,\n" +
+	"\x04item\x18\v \x01(\v2\x16.circus.v1.LibraryItemH\x00R\x04item\x12>\n" +
+	"\aentries\x18\f \x01(\v2\".circus.v1.AttachmentReply.EntriesH\x00R\aentries\x128\n" +
+	"\x05chunk\x18\r \x01(\v2 .circus.v1.AttachmentReply.ChunkH\x00R\x05chunk\x12P\n" +
 	"\n" +
-	"downloaded\x18\x0f \x01(\v2+.circus.v1.LibraryTransferResult.DownloadedH\x00R\n" +
-	"downloaded\x12D\n" +
-	"\ascanned\x18\x10 \x01(\v2(.circus.v1.LibraryTransferResult.ScannedH\x00R\ascanned\x1am\n" +
+	"downloaded\x18\x0f \x01(\v2..circus.v1.AttachmentTransferResult.DownloadedH\x00R\n" +
+	"downloaded\x12G\n" +
+	"\ascanned\x18\x10 \x01(\v2+.circus.v1.AttachmentTransferResult.ScannedH\x00R\ascanned\x1am\n" +
 	"\x02Ok\x12\x1d\n" +
 	"\n" +
 	"setup_path\x18\x01 \x01(\tR\tsetupPath\x12'\n" +
 	"\x0fworkspace_error\x18\x02 \x01(\tR\x0eworkspaceError\x12\x1f\n" +
 	"\vsetup_error\x18\x03 \x01(\tR\n" +
-	"setupError\x1a\xc6\x02\n" +
-	"\bRejected\x129\n" +
-	"\x04code\x18\x01 \x01(\x0e2%.circus.v1.LibraryReply.Rejected.CodeR\x04code\x12\x18\n" +
+	"setupError\x1a\xc9\x02\n" +
+	"\bRejected\x12<\n" +
+	"\x04code\x18\x01 \x01(\x0e2(.circus.v1.AttachmentReply.Rejected.CodeR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\xe4\x01\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
@@ -15819,7 +15872,7 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(ReportKeepalive_Outcome)(0),                // 8: circus.v1.ReportKeepalive.Outcome
 	(SessionReply_Rejected_Code)(0),             // 9: circus.v1.SessionReply.Rejected.Code
 	(SessionReply_Inputs_Input_Kind)(0),         // 10: circus.v1.SessionReply.Inputs.Input.Kind
-	(LibraryReply_Rejected_Code)(0),             // 11: circus.v1.LibraryReply.Rejected.Code
+	(AttachmentReply_Rejected_Code)(0),          // 11: circus.v1.AttachmentReply.Rejected.Code
 	(AgentReply_Rejected_Code)(0),               // 12: circus.v1.AgentReply.Rejected.Code
 	(AgentReply_PeerSent_Disposition)(0),        // 13: circus.v1.AgentReply.PeerSent.Disposition
 	(AgentReply_PeerSent_HoldReason)(0),         // 14: circus.v1.AgentReply.PeerSent.HoldReason
@@ -15862,8 +15915,8 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*ListDevices)(nil),                         // 51: circus.v1.ListDevices
 	(*ReportAgents)(nil),                        // 52: circus.v1.ReportAgents
 	(*SessionReply)(nil),                        // 53: circus.v1.SessionReply
-	(*LibraryRequest)(nil),                      // 54: circus.v1.LibraryRequest
-	(*LibraryReply)(nil),                        // 55: circus.v1.LibraryReply
+	(*AttachmentRequest)(nil),                   // 54: circus.v1.AttachmentRequest
+	(*AttachmentReply)(nil),                     // 55: circus.v1.AttachmentReply
 	(*AgentRequest)(nil),                        // 56: circus.v1.AgentRequest
 	(*AgentReply)(nil),                          // 57: circus.v1.AgentReply
 	(*IssueRequest)(nil),                        // 58: circus.v1.IssueRequest
@@ -15919,20 +15972,20 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*SessionReply_Devices_Device)(nil),         // 108: circus.v1.SessionReply.Devices.Device
 	(*SessionReply_LaunchEnv_Var)(nil),          // 109: circus.v1.SessionReply.LaunchEnv.Var
 	(*SessionReply_Resumed_Outcome)(nil),        // 110: circus.v1.SessionReply.Resumed.Outcome
-	(*LibraryRequest_ListItems)(nil),            // 111: circus.v1.LibraryRequest.ListItems
-	(*LibraryRequest_GetItem)(nil),              // 112: circus.v1.LibraryRequest.GetItem
-	(*LibraryRequest_ListFolder)(nil),           // 113: circus.v1.LibraryRequest.ListFolder
-	(*LibraryRequest_ReadChunk)(nil),            // 114: circus.v1.LibraryRequest.ReadChunk
-	(*LibraryRequest_DownloadToDevice)(nil),     // 115: circus.v1.LibraryRequest.DownloadToDevice
-	(*LibraryRequest_ScanDeviceUpload)(nil),     // 116: circus.v1.LibraryRequest.ScanDeviceUpload
-	(*LibraryRequest_UploadFromDevice)(nil),     // 117: circus.v1.LibraryRequest.UploadFromDevice
-	(*LibraryRequest_PrepareDevice)(nil),        // 118: circus.v1.LibraryRequest.PrepareDevice
-	(*LibraryRequest_CancelTransfer)(nil),       // 119: circus.v1.LibraryRequest.CancelTransfer
-	(*LibraryReply_Ok)(nil),                     // 120: circus.v1.LibraryReply.Ok
-	(*LibraryReply_Rejected)(nil),               // 121: circus.v1.LibraryReply.Rejected
-	(*LibraryReply_Items)(nil),                  // 122: circus.v1.LibraryReply.Items
-	(*LibraryReply_Entries)(nil),                // 123: circus.v1.LibraryReply.Entries
-	(*LibraryReply_Chunk)(nil),                  // 124: circus.v1.LibraryReply.Chunk
+	(*AttachmentRequest_ListItems)(nil),         // 111: circus.v1.AttachmentRequest.ListItems
+	(*AttachmentRequest_GetItem)(nil),           // 112: circus.v1.AttachmentRequest.GetItem
+	(*AttachmentRequest_ListFolder)(nil),        // 113: circus.v1.AttachmentRequest.ListFolder
+	(*AttachmentRequest_ReadChunk)(nil),         // 114: circus.v1.AttachmentRequest.ReadChunk
+	(*AttachmentRequest_DownloadToDevice)(nil),  // 115: circus.v1.AttachmentRequest.DownloadToDevice
+	(*AttachmentRequest_ScanDeviceUpload)(nil),  // 116: circus.v1.AttachmentRequest.ScanDeviceUpload
+	(*AttachmentRequest_UploadFromDevice)(nil),  // 117: circus.v1.AttachmentRequest.UploadFromDevice
+	(*AttachmentRequest_PrepareDevice)(nil),     // 118: circus.v1.AttachmentRequest.PrepareDevice
+	(*AttachmentRequest_CancelTransfer)(nil),    // 119: circus.v1.AttachmentRequest.CancelTransfer
+	(*AttachmentReply_Ok)(nil),                  // 120: circus.v1.AttachmentReply.Ok
+	(*AttachmentReply_Rejected)(nil),            // 121: circus.v1.AttachmentReply.Rejected
+	(*AttachmentReply_Items)(nil),               // 122: circus.v1.AttachmentReply.Items
+	(*AttachmentReply_Entries)(nil),             // 123: circus.v1.AttachmentReply.Entries
+	(*AttachmentReply_Chunk)(nil),               // 124: circus.v1.AttachmentReply.Chunk
 	(*AgentRequest_Create)(nil),                 // 125: circus.v1.AgentRequest.Create
 	(*AgentRequest_Send)(nil),                   // 126: circus.v1.AgentRequest.Send
 	(*AgentRequest_Stop)(nil),                   // 127: circus.v1.AgentRequest.Stop
@@ -16008,10 +16061,10 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*SessionConfig)(nil),                       // 197: circus.v1.SessionConfig
 	(ApprovalKind)(0),                           // 198: circus.v1.ApprovalKind
 	(CacheTtl)(0),                               // 199: circus.v1.CacheTtl
-	(*LibraryDeviceError)(nil),                  // 200: circus.v1.LibraryDeviceError
+	(*AttachmentDeviceError)(nil),               // 200: circus.v1.AttachmentDeviceError
 	(*LibraryItem)(nil),                         // 201: circus.v1.LibraryItem
-	(*LibraryTransferResult_Downloaded)(nil),    // 202: circus.v1.LibraryTransferResult.Downloaded
-	(*LibraryTransferResult_Scanned)(nil),       // 203: circus.v1.LibraryTransferResult.Scanned
+	(*AttachmentTransferResult_Downloaded)(nil), // 202: circus.v1.AttachmentTransferResult.Downloaded
+	(*AttachmentTransferResult_Scanned)(nil),    // 203: circus.v1.AttachmentTransferResult.Scanned
 	(CodexLogin_State)(0),                       // 204: circus.v1.CodexLogin.State
 	(Provider_Kind)(0),                          // 205: circus.v1.Provider.Kind
 	(AgentKind)(0),                              // 206: circus.v1.AgentKind
@@ -16047,7 +16100,7 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	52,  // 11: circus.v1.WorkerUplink.report_agents:type_name -> circus.v1.ReportAgents
 	177, // 12: circus.v1.WorkerUplink.update_failed:type_name -> circus.v1.UpdateFailed
 	17,  // 13: circus.v1.WorkerUplink.provider_report:type_name -> circus.v1.ProviderReport
-	54,  // 14: circus.v1.WorkerUplink.library:type_name -> circus.v1.LibraryRequest
+	54,  // 14: circus.v1.WorkerUplink.attachment:type_name -> circus.v1.AttachmentRequest
 	56,  // 15: circus.v1.WorkerUplink.agent:type_name -> circus.v1.AgentRequest
 	58,  // 16: circus.v1.WorkerUplink.issue:type_name -> circus.v1.IssueRequest
 	19,  // 17: circus.v1.WorkerUplink.codex_provider_report:type_name -> circus.v1.CodexProviderReport
@@ -16073,7 +16126,7 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	25,  // 37: circus.v1.WorkerDownlink.call_update:type_name -> circus.v1.CallUpdate
 	53,  // 38: circus.v1.WorkerDownlink.session_reply:type_name -> circus.v1.SessionReply
 	27,  // 39: circus.v1.WorkerDownlink.worker_event:type_name -> circus.v1.WorkerEvent
-	55,  // 40: circus.v1.WorkerDownlink.library_reply:type_name -> circus.v1.LibraryReply
+	55,  // 40: circus.v1.WorkerDownlink.attachment_reply:type_name -> circus.v1.AttachmentReply
 	57,  // 41: circus.v1.WorkerDownlink.agent_reply:type_name -> circus.v1.AgentReply
 	59,  // 42: circus.v1.WorkerDownlink.issue_reply:type_name -> circus.v1.IssueReply
 	20,  // 43: circus.v1.WorkerDownlink.codex_account_command:type_name -> circus.v1.CodexAccountCommand
@@ -16164,25 +16217,25 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	104, // 128: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
 	106, // 129: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
 	105, // 130: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
-	111, // 131: circus.v1.LibraryRequest.list_items:type_name -> circus.v1.LibraryRequest.ListItems
-	112, // 132: circus.v1.LibraryRequest.get_item:type_name -> circus.v1.LibraryRequest.GetItem
-	113, // 133: circus.v1.LibraryRequest.list_folder:type_name -> circus.v1.LibraryRequest.ListFolder
-	114, // 134: circus.v1.LibraryRequest.read_chunk:type_name -> circus.v1.LibraryRequest.ReadChunk
-	115, // 135: circus.v1.LibraryRequest.download_to_device:type_name -> circus.v1.LibraryRequest.DownloadToDevice
-	116, // 136: circus.v1.LibraryRequest.scan_device_upload:type_name -> circus.v1.LibraryRequest.ScanDeviceUpload
-	117, // 137: circus.v1.LibraryRequest.upload_from_device:type_name -> circus.v1.LibraryRequest.UploadFromDevice
-	119, // 138: circus.v1.LibraryRequest.cancel_transfer:type_name -> circus.v1.LibraryRequest.CancelTransfer
-	118, // 139: circus.v1.LibraryRequest.prepare_device:type_name -> circus.v1.LibraryRequest.PrepareDevice
-	120, // 140: circus.v1.LibraryReply.ok:type_name -> circus.v1.LibraryReply.Ok
-	93,  // 141: circus.v1.LibraryReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	121, // 142: circus.v1.LibraryReply.rejected:type_name -> circus.v1.LibraryReply.Rejected
-	200, // 143: circus.v1.LibraryReply.device_failed:type_name -> circus.v1.LibraryDeviceError
-	122, // 144: circus.v1.LibraryReply.items:type_name -> circus.v1.LibraryReply.Items
-	201, // 145: circus.v1.LibraryReply.item:type_name -> circus.v1.LibraryItem
-	123, // 146: circus.v1.LibraryReply.entries:type_name -> circus.v1.LibraryReply.Entries
-	124, // 147: circus.v1.LibraryReply.chunk:type_name -> circus.v1.LibraryReply.Chunk
-	202, // 148: circus.v1.LibraryReply.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
-	203, // 149: circus.v1.LibraryReply.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
+	111, // 131: circus.v1.AttachmentRequest.list_items:type_name -> circus.v1.AttachmentRequest.ListItems
+	112, // 132: circus.v1.AttachmentRequest.get_item:type_name -> circus.v1.AttachmentRequest.GetItem
+	113, // 133: circus.v1.AttachmentRequest.list_folder:type_name -> circus.v1.AttachmentRequest.ListFolder
+	114, // 134: circus.v1.AttachmentRequest.read_chunk:type_name -> circus.v1.AttachmentRequest.ReadChunk
+	115, // 135: circus.v1.AttachmentRequest.download_to_device:type_name -> circus.v1.AttachmentRequest.DownloadToDevice
+	116, // 136: circus.v1.AttachmentRequest.scan_device_upload:type_name -> circus.v1.AttachmentRequest.ScanDeviceUpload
+	117, // 137: circus.v1.AttachmentRequest.upload_from_device:type_name -> circus.v1.AttachmentRequest.UploadFromDevice
+	119, // 138: circus.v1.AttachmentRequest.cancel_transfer:type_name -> circus.v1.AttachmentRequest.CancelTransfer
+	118, // 139: circus.v1.AttachmentRequest.prepare_device:type_name -> circus.v1.AttachmentRequest.PrepareDevice
+	120, // 140: circus.v1.AttachmentReply.ok:type_name -> circus.v1.AttachmentReply.Ok
+	93,  // 141: circus.v1.AttachmentReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	121, // 142: circus.v1.AttachmentReply.rejected:type_name -> circus.v1.AttachmentReply.Rejected
+	200, // 143: circus.v1.AttachmentReply.device_failed:type_name -> circus.v1.AttachmentDeviceError
+	122, // 144: circus.v1.AttachmentReply.items:type_name -> circus.v1.AttachmentReply.Items
+	201, // 145: circus.v1.AttachmentReply.item:type_name -> circus.v1.LibraryItem
+	123, // 146: circus.v1.AttachmentReply.entries:type_name -> circus.v1.AttachmentReply.Entries
+	124, // 147: circus.v1.AttachmentReply.chunk:type_name -> circus.v1.AttachmentReply.Chunk
+	202, // 148: circus.v1.AttachmentReply.downloaded:type_name -> circus.v1.AttachmentTransferResult.Downloaded
+	203, // 149: circus.v1.AttachmentReply.scanned:type_name -> circus.v1.AttachmentTransferResult.Scanned
 	125, // 150: circus.v1.AgentRequest.create:type_name -> circus.v1.AgentRequest.Create
 	126, // 151: circus.v1.AgentRequest.send:type_name -> circus.v1.AgentRequest.Send
 	127, // 152: circus.v1.AgentRequest.stop:type_name -> circus.v1.AgentRequest.Stop
@@ -16250,64 +16303,65 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	110, // 214: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
 	10,  // 215: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
 	210, // 216: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
-	11,  // 217: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
-	201, // 218: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
-	211, // 219: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
-	206, // 220: circus.v1.AgentRequest.Usage.agents:type_name -> circus.v1.AgentKind
-	12,  // 221: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
-	209, // 222: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
-	142, // 223: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
-	143, // 224: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
-	13,  // 225: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
-	14,  // 226: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
-	212, // 227: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
-	213, // 228: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
-	145, // 229: circus.v1.AgentReply.Usage.entries:type_name -> circus.v1.AgentReply.Usage.Entry
-	212, // 230: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
-	213, // 231: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	209, // 232: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
-	195, // 233: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
-	206, // 234: circus.v1.AgentReply.Agents.Entry.agent_kind:type_name -> circus.v1.AgentKind
-	212, // 235: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
-	213, // 236: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	144, // 237: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
-	212, // 238: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
-	213, // 239: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
-	206, // 240: circus.v1.AgentReply.Usage.Entry.agent:type_name -> circus.v1.AgentKind
-	214, // 241: circus.v1.AgentReply.Usage.Entry.windows:type_name -> circus.v1.ProviderUsage.Window
-	215, // 242: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
-	216, // 243: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
-	215, // 244: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
-	216, // 245: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
-	15,  // 246: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
-	217, // 247: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
-	212, // 248: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
-	213, // 249: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
-	218, // 250: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
-	219, // 251: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
-	220, // 252: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
-	221, // 253: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
-	221, // 254: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
-	221, // 255: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
-	160, // 256: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
-	161, // 257: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	167, // 258: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
-	222, // 259: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
-	168, // 260: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
-	170, // 261: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
-	169, // 262: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
-	171, // 263: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
-	161, // 264: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	215, // 265: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
-	216, // 266: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
-	221, // 267: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
-	160, // 268: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
-	161, // 269: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
-	270, // [270:270] is the sub-list for method output_type
-	270, // [270:270] is the sub-list for method input_type
-	270, // [270:270] is the sub-list for extension type_name
-	270, // [270:270] is the sub-list for extension extendee
-	0,   // [0:270] is the sub-list for field type_name
+	201, // 217: circus.v1.SessionReply.Inputs.Input.attachments:type_name -> circus.v1.LibraryItem
+	11,  // 218: circus.v1.AttachmentReply.Rejected.code:type_name -> circus.v1.AttachmentReply.Rejected.Code
+	201, // 219: circus.v1.AttachmentReply.Items.items:type_name -> circus.v1.LibraryItem
+	211, // 220: circus.v1.AttachmentReply.Entries.entries:type_name -> circus.v1.FolderEntry
+	206, // 221: circus.v1.AgentRequest.Usage.agents:type_name -> circus.v1.AgentKind
+	12,  // 222: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
+	209, // 223: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
+	142, // 224: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
+	143, // 225: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
+	13,  // 226: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
+	14,  // 227: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
+	212, // 228: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
+	213, // 229: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
+	145, // 230: circus.v1.AgentReply.Usage.entries:type_name -> circus.v1.AgentReply.Usage.Entry
+	212, // 231: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
+	213, // 232: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	209, // 233: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
+	195, // 234: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
+	206, // 235: circus.v1.AgentReply.Agents.Entry.agent_kind:type_name -> circus.v1.AgentKind
+	212, // 236: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
+	213, // 237: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	144, // 238: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
+	212, // 239: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
+	213, // 240: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
+	206, // 241: circus.v1.AgentReply.Usage.Entry.agent:type_name -> circus.v1.AgentKind
+	214, // 242: circus.v1.AgentReply.Usage.Entry.windows:type_name -> circus.v1.ProviderUsage.Window
+	215, // 243: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
+	216, // 244: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
+	215, // 245: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
+	216, // 246: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
+	15,  // 247: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
+	217, // 248: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
+	212, // 249: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
+	213, // 250: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
+	218, // 251: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
+	219, // 252: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
+	220, // 253: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
+	221, // 254: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
+	221, // 255: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
+	221, // 256: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
+	160, // 257: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
+	161, // 258: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
+	167, // 259: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
+	222, // 260: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
+	168, // 261: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
+	170, // 262: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
+	169, // 263: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
+	171, // 264: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
+	161, // 265: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
+	215, // 266: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
+	216, // 267: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
+	221, // 268: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
+	160, // 269: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
+	161, // 270: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
+	271, // [271:271] is the sub-list for method output_type
+	271, // [271:271] is the sub-list for method input_type
+	271, // [271:271] is the sub-list for extension type_name
+	271, // [271:271] is the sub-list for extension extendee
+	0,   // [0:271] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_worker_link_proto_init() }
@@ -16338,7 +16392,7 @@ func file_circus_v1_worker_link_proto_init() {
 		(*WorkerUplink_ReportAgents)(nil),
 		(*WorkerUplink_UpdateFailed)(nil),
 		(*WorkerUplink_ProviderReport)(nil),
-		(*WorkerUplink_Library)(nil),
+		(*WorkerUplink_Attachment)(nil),
 		(*WorkerUplink_Agent)(nil),
 		(*WorkerUplink_Issue)(nil),
 		(*WorkerUplink_CodexProviderReport)(nil),
@@ -16363,7 +16417,7 @@ func file_circus_v1_worker_link_proto_init() {
 		(*WorkerDownlink_CallUpdate)(nil),
 		(*WorkerDownlink_SessionReply)(nil),
 		(*WorkerDownlink_WorkerEvent)(nil),
-		(*WorkerDownlink_LibraryReply)(nil),
+		(*WorkerDownlink_AttachmentReply)(nil),
 		(*WorkerDownlink_AgentReply)(nil),
 		(*WorkerDownlink_IssueReply)(nil),
 		(*WorkerDownlink_CodexAccountCommand)(nil),
@@ -16436,27 +16490,27 @@ func file_circus_v1_worker_link_proto_init() {
 		(*SessionReply_LaunchEnv_)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[38].OneofWrappers = []any{
-		(*LibraryRequest_ListItems_)(nil),
-		(*LibraryRequest_GetItem_)(nil),
-		(*LibraryRequest_ListFolder_)(nil),
-		(*LibraryRequest_ReadChunk_)(nil),
-		(*LibraryRequest_DownloadToDevice_)(nil),
-		(*LibraryRequest_ScanDeviceUpload_)(nil),
-		(*LibraryRequest_UploadFromDevice_)(nil),
-		(*LibraryRequest_CancelTransfer_)(nil),
-		(*LibraryRequest_PrepareDevice_)(nil),
+		(*AttachmentRequest_ListItems_)(nil),
+		(*AttachmentRequest_GetItem_)(nil),
+		(*AttachmentRequest_ListFolder_)(nil),
+		(*AttachmentRequest_ReadChunk_)(nil),
+		(*AttachmentRequest_DownloadToDevice_)(nil),
+		(*AttachmentRequest_ScanDeviceUpload_)(nil),
+		(*AttachmentRequest_UploadFromDevice_)(nil),
+		(*AttachmentRequest_CancelTransfer_)(nil),
+		(*AttachmentRequest_PrepareDevice_)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[39].OneofWrappers = []any{
-		(*LibraryReply_Ok_)(nil),
-		(*LibraryReply_Fenced)(nil),
-		(*LibraryReply_Rejected_)(nil),
-		(*LibraryReply_DeviceFailed)(nil),
-		(*LibraryReply_Items_)(nil),
-		(*LibraryReply_Item)(nil),
-		(*LibraryReply_Entries_)(nil),
-		(*LibraryReply_Chunk_)(nil),
-		(*LibraryReply_Downloaded)(nil),
-		(*LibraryReply_Scanned)(nil),
+		(*AttachmentReply_Ok_)(nil),
+		(*AttachmentReply_Fenced)(nil),
+		(*AttachmentReply_Rejected_)(nil),
+		(*AttachmentReply_DeviceFailed)(nil),
+		(*AttachmentReply_Items_)(nil),
+		(*AttachmentReply_Item)(nil),
+		(*AttachmentReply_Entries_)(nil),
+		(*AttachmentReply_Chunk_)(nil),
+		(*AttachmentReply_Downloaded)(nil),
+		(*AttachmentReply_Scanned)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[40].OneofWrappers = []any{
 		(*AgentRequest_Create_)(nil),

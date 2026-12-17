@@ -42,6 +42,11 @@ func clearCodexRollout(raw []byte) ([]byte, bool) {
 
 func clearCodexResponseItem(item codexFields) bool {
 	switch string(item["type"]) {
+	case `"message"`:
+		if string(item["role"]) != `"user"` {
+			return false
+		}
+		return item.array("content", clearCodexInputImage)
 	case `"function_call_output"`, `"custom_tool_call_output"`:
 		return item.functionOutput()
 	case `"tool_search_output"`:
@@ -59,7 +64,18 @@ func clearCodexResponseItem(item codexFields) bool {
 
 func clearCodexRolloutEvent(event codexFields) bool {
 	switch string(event["type"]) {
-	case `"item_completed"`:
+	case `"user_message"`:
+		// Older rollouts also store data URLs outside the typed content array.
+		var images []json.RawMessage
+		if json.Unmarshal(event["images"], &images) != nil || len(images) == 0 {
+			return false
+		}
+		var message string
+		_ = json.Unmarshal(event["message"], &message)
+		event["message"] = marshalCleared(message + "\n" + Placeholder)
+		event["images"] = json.RawMessage(`[]`)
+		return true
+	case `"item_started"`, `"item_completed"`:
 		return event.object("item", clearCodexItem)
 	case `"exec_command_end"`:
 		return event.text("stdout", "stderr", "aggregated_output")
@@ -85,6 +101,9 @@ func clearCodexRolloutEvent(event codexFields) bool {
 }
 
 func clearCodexView(raw []byte, kind string) ([]byte, bool) {
+	if kind == userEvent {
+		return clearJSON(raw, kind)
+	}
 	if kind != store.EventKindCodexItem {
 		// Guardian review notifications describe the proposed action and
 		// the review outcome. They contain no execution result.
@@ -97,6 +116,8 @@ func clearCodexView(raw []byte, kind string) ([]byte, bool) {
 // In view events the app-server ThreadItem uses camelCase and patch arrays.
 func clearCodexItem(item codexFields) bool {
 	switch string(item["type"]) {
+	case `"UserMessage"`, `"userMessage"`:
+		return item.array("content", clearCodexInputImage)
 	case `"CommandExecution"`, `"commandExecution"`:
 		return item.text("aggregated_output", "aggregatedOutput")
 	case `"McpToolCall"`, `"mcpToolCall"`:
@@ -129,6 +150,22 @@ func clearCodexItem(item codexFields) bool {
 		}
 	}
 	return false
+}
+
+func clearCodexInputImage(block codexFields) bool {
+	switch string(block["type"]) {
+	case `"input_image"`:
+		clear(block)
+		block["type"] = json.RawMessage(`"input_text"`)
+	case `"image"`:
+		clear(block)
+		block["type"] = json.RawMessage(`"text"`)
+		block["text_elements"] = json.RawMessage(`[]`)
+	default:
+		return false
+	}
+	block["text"] = replacement
+	return true
 }
 
 func clearCodexPatchChanges(changes codexFields) bool {

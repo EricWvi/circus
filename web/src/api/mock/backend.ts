@@ -70,6 +70,7 @@ import {
   type MockStorageFill,
   type MockUploadTiming,
 } from "./library"
+import { ATTACHMENTS_DEMO_ID, ATTACHMENTS_DEMO_SEEDS } from "./attachments-demo"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
 import { createMockEnroll, defaultEnrollBehavior, type MockEnrollBehavior } from "./enroll"
 import { defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
@@ -201,6 +202,8 @@ export interface MockBackendOptions {
   maxItems?: number
   /** Adds the many items demo to the demo owner's Library (`?mock=manyitems`). */
   manyItems?: boolean
+  /** Seeds the attachments of the attachments demo session (`?mock=attachments`). */
+  attachmentsDemo?: boolean
 }
 
 /** Failed sign-ins per email within the window before further tries are refused. */
@@ -253,6 +256,7 @@ export function createMockBackend({
   storageFill = "seed",
   maxItems,
   manyItems = false,
+  attachmentsDemo = false,
 }: MockBackendOptions): MockBackend {
   const methods = (): LoginMethods =>
     oidc ? structuredClone(MOCK_LOGIN_METHODS) : { password: MOCK_LOGIN_METHODS.password }
@@ -654,6 +658,7 @@ export function createMockBackend({
   })
   if (storageFill !== "seed") library.fill(SEED_OWNER_ID, storageFill)
   if (manyItems) library.addMany(SEED_OWNER_ID)
+  if (attachmentsDemo) library.seedAttachments(SEED_OWNER_ID, ATTACHMENTS_DEMO_ID, ATTACHMENTS_DEMO_SEEDS)
 
   const providers = createMockModelProviders({
     state,
@@ -736,7 +741,10 @@ export function createMockBackend({
   function removeSessions(sessions: readonly MockSession[]) {
     if (sessions.length === 0) return
     const owner = ownerOf(sessions[0])
-    for (const s of sessions) runtime.remove(s)
+    for (const s of sessions) {
+      runtime.remove(s)
+      library.dropAttachments(s.sessionId)
+    }
     const gone = new Set(sessions)
     state.sessions = state.sessions.filter((s) => !gone.has(s))
     letGo(owner, "any")
@@ -822,7 +830,8 @@ export function createMockBackend({
     now,
     timing: sessionTiming,
     leaseOf,
-    libraryUpload: (s, upload) => library.agentUpload(ownerOf(s) ?? "", s.sessionId, upload).itemId,
+    bindAttachments: (s, ids) => library.bindAttachments(ownerOf(s) ?? "", s.sessionId, ids),
+    attachmentUpload: (s, upload) => library.modelUpload(ownerOf(s) ?? "", s.sessionId, upload),
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false

@@ -24,7 +24,7 @@
 
 **Changeset。** Ledger 变更的唯一方式：基于主线提交的一组开放的更改，检查后合并或丢弃。每个会话最多有一个开放的 changeset，由其 ledger 快照填充。代码：`proto/circus/v1/ledger.proto` 中的 `LedgerChangesetService`、`internal/ledger`、`cmd/circus/ledger.go`。参见 [ledger.zh.md](features/ledger.zh.md)。
 
-**冷存储。** 空闲会话 transcript 的各个阶段：active（在 SQLite 中）、packed（默认 14 天后移动到 Library 存储后端中压缩的、引用计数的对象）和 cleared（默认 30 天后替换工具输出）。Web 视图仍在 SQLite 中。代码：`internal/controlplane/coldstorage`。参见 [operations.zh.md](operations.zh.md#会话冷存储)。
+**冷存储。** 空闲会话 transcript 的各个阶段：active（在 SQLite 中）、packed（默认 14 天后移动到 Library 存储后端中压缩的、引用计数的对象）和 cleared（默认 30 天后替换工具输出和内联图片，并清除附件内容）。Web 视图仍在 SQLite 中。代码：`internal/controlplane/coldstorage`。参见 [operations.zh.md](operations.zh.md#会话冷存储)。
 
 **控制面。** circus 服务器（`circus server`）：持有持久状态、提供 Web UI 并接受机器链路的唯一服务。代码：`internal/controlplane`。
 
@@ -34,7 +34,7 @@
 
 **开发者模式。** 一个每用户设置，在 Web UI 中显示额外细节，例如带 API 请求的保活尝试。默认关闭。
 
-**设备。** 以 daemon 角色注册的机器：一个具有自己凭据的设备身份（`store.KindDevice`），按用户命名。项目位置、工具调用和 Library 传输都指明设备。代码：`internal/auth`、`internal/store`。
+**设备。** 以 daemon 角色注册的机器：一个具有自己凭据的设备身份（`store.KindDevice`），按用户命名。项目位置、工具调用和附件传输都指明设备。代码：`internal/auth`、`internal/store`。
 
 **注册、加入。** 将一次性注册 token 转换为机器身份及其长期凭据。CLI 命令是 `circus join`；服务器端是 `internal/auth` 中的 `Enroll`。链接 `https://host/join#<token>`（或双角色的 `#<daemonToken>.<workerToken>`）携带 token；token 默认在一小时后过期。加入会替换本机该角色的先前身份，重新加入链接还会替换指定的设备或 worker。在监听模式下，加入会准备一个凭据，由 Web UI 中的*配对*完成。参见 [getting-started.zh.md](getting-started.zh.md)。
 
@@ -58,7 +58,7 @@
 
 **Ledger 快照。** 会话在其设备上对其项目 Ledger 的副本，位于其起始目录中的 `.circus/<session-name>/ledger/`。agent 用普通工具编辑它，控制面在每个轮次后收集它。代码：`internal/controlplane/ledgersnaps`、`internal/daemon/ledgersnap`；wire："Session ledger snapshots"。
 
-**Library、Library 条目。** 每个用户存储的文件和文件夹快照。一个条目是一个上传的文件或文件夹；在对话中它被引用为 `circus://library/<item_id>`（文件夹中的文件追加其路径）。条目计入用户的存储配额；相同的字节共享一个存储对象。代码：`internal/controlplane/webapi`（`library*.go`）、`internal/objstore`、`proto/circus/v1/library.proto`。
+**资料空间（Library）、附件。** 资料空间存放每个用户上传的文件和文件夹快照。附件是属于某个主会话的文件或文件夹快照，由用户添加到消息中，或由模型发布，带有编号的版本。在对话中它被引用为 `circus://attachment/<id>`（文件夹中的文件追加其路径，`?v=<n>` 指定版本）。在消息里选用资料空间条目会把它复制进会话，把附件的某个版本存进资料空间则会复制到资料空间。两者都计入用户的存储配额，相同的字节共享一个存储对象。参见 [features/library-attachment.zh.md](features/library-attachment.zh.md)。代码：`internal/controlplane/webapi`（`attachments.go`、`library*.go`）、`internal/objstore`、`proto/circus/v1/library.proto`。
 
 **本地模式、本地会话。** 只在与会话设备同机的 worker 上运行的会话（相同机器 ID、已连接、相同主机 boot、机器不重复），其中 agent 直接运行其原生工具。Claude Code 会话可以携带到特定 worker 的客户端 pin。控制面在创建时设置模式（`SessionConfig.local`）。Wire："Local mode"。
 

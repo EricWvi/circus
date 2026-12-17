@@ -1,31 +1,15 @@
 import { describe, expect, it } from "vitest"
 
-import {
-  escapeLinkText,
-  isCircusUrl,
-  libraryPagePath,
-  libraryRefLink,
-  libraryRefUrl,
-  messageWithRefs,
-  parseLibraryRef,
-  splitUserText,
-} from "./library-refs"
+import { isAttachment, isCircusUrl, libraryPagePath, parseLibraryRef, sameTarget } from "./library-refs"
 
 describe("Library reference URLs", () => {
-  it("name an item, or a file of a folder with each path segment percent-encoded", () => {
-    expect(libraryRefUrl({ itemId: "lib_abc" })).toBe("circus://library/lib_abc")
-    expect(libraryRefUrl({ itemId: "lib_abc", path: "docs/a b/(draft) 100%.md" })).toBe(
-      "circus://library/lib_abc/docs/a%20b/%28draft%29%20100%25.md",
-    )
-    expect(libraryRefUrl({ itemId: "lib_abc", path: "图/[x]!.txt" })).toBe(
-      "circus://library/lib_abc/%E5%9B%BE/%5Bx%5D%21.txt",
-    )
-  })
-
-  it("parse back to what they name", () => {
-    for (const target of [{ itemId: "lib_abc" }, { itemId: "lib_abc", path: "docs/a b/(draft) 100%.md" }, { itemId: "lib_x", path: "图/[x]!.txt" }]) {
-      expect(parseLibraryRef(libraryRefUrl(target))).toEqual(target)
-    }
+  it("parse to an item, or a file of a folder with each path segment percent-decoded", () => {
+    expect(parseLibraryRef("circus://library/lib_abc")).toEqual({ itemId: "lib_abc" })
+    expect(parseLibraryRef("circus://library/lib_abc/docs/a%20b/%28draft%29%20100%25.md")).toEqual({
+      itemId: "lib_abc",
+      path: "docs/a b/(draft) 100%.md",
+    })
+    expect(parseLibraryRef("circus://library/lib_x/%E5%9B%BE/%5Bx%5D%21.txt")).toEqual({ itemId: "lib_x", path: "图/[x]!.txt" })
   })
 
   it("refuse what isn't a Library reference", () => {
@@ -50,50 +34,6 @@ describe("Library reference URLs", () => {
   })
 })
 
-describe("a message with attachments", () => {
-  it("is the text, a blank line, then one Markdown link per attachment, one per line", () => {
-    expect(
-      messageWithRefs("Look at these", [
-        { itemId: "lib_a", name: "notes.md" },
-        { itemId: "lib_b", path: "src/a b.ts", name: "a b.ts" },
-        { itemId: "lib_c", name: "archive" },
-      ]),
-    ).toBe(
-      "Look at these\n\n[notes.md](circus://library/lib_a)\n[a b.ts](circus://library/lib_b/src/a%20b.ts)\n[archive](circus://library/lib_c)",
-    )
-  })
-
-  it("is only the links without text, and the text alone without attachments", () => {
-    expect(messageWithRefs("", [{ itemId: "lib_a", name: "notes.md" }])).toBe("[notes.md](circus://library/lib_a)")
-    expect(messageWithRefs("Just text", [])).toBe("Just text")
-  })
-
-  it("escapes a name's Markdown punctuation so the link's text reads as the name", () => {
-    expect(escapeLinkText("a [b] *c* _d_ `e` $f$ \\g")).toBe("a \\[b\\] \\*c\\* \\_d\\_ \\`e\\` \\$f\\$ \\\\g")
-    expect(libraryRefLink({ itemId: "lib_a", name: "[x].md" })).toBe("[\\[x\\].md](circus://library/lib_a)")
-  })
-})
-
-describe("a user message's text", () => {
-  it("cuts out its Library references, named by their unescaped link text", () => {
-    const text = messageWithRefs("See", [
-      { itemId: "lib_a", name: "[x] *y*.md" },
-      { itemId: "lib_b", path: "d/e f.png", name: "e f.png" },
-    ])
-    expect(splitUserText(text)).toEqual([
-      { kind: "text", text: "See\n\n" },
-      { kind: "ref", ref: { itemId: "lib_a", name: "[x] *y*.md" }, source: "[\\[x\\] \\*y\\*.md](circus://library/lib_a)" },
-      { kind: "text", text: "\n" },
-      { kind: "ref", ref: { itemId: "lib_b", path: "d/e f.png", name: "e f.png" }, source: "[e f.png](circus://library/lib_b/d/e%20f.png)" },
-    ])
-  })
-
-  it("keeps other links, other circus links and malformed references as typed", () => {
-    const text = "[a](https://example.com) [s](circus://sessions/s1) [bad](circus://library/lib_a/../x)"
-    expect(splitUserText(text)).toEqual([{ kind: "text", text }])
-  })
-})
-
 describe("Show in Library", () => {
   it("goes to a folder's directory, or picks a file out on the item list", () => {
     expect(libraryPagePath({ itemId: "lib_a" }, false)).toBe("/library?item=lib_a")
@@ -103,25 +43,17 @@ describe("Show in Library", () => {
   })
 })
 
-describe("Library links quoted as code in a user message", () => {
-  const link = "[a.md](circus://library/lib_a)"
-
-  it("stay code inside a backtick span", () => {
-    for (const text of [`see \`${link}\` here`, `see \`\` x ${link} \`\` here`]) {
-      expect({ text, parts: splitUserText(text) }).toEqual({ text, parts: [{ kind: "text", text }] })
-    }
+describe("targets", () => {
+  it("are the same only for the same item, file, session and version", () => {
+    expect(sameTarget({ itemId: "a", path: "x" }, { itemId: "a", path: "x" })).toBe(true)
+    expect(sameTarget({ itemId: "a" }, { itemId: "a", sessionId: "s" })).toBe(false)
+    expect(sameTarget({ itemId: "a", sessionId: "s", version: 1 }, { itemId: "a", sessionId: "s", version: 2 })).toBe(false)
+    expect(sameTarget({ itemId: "a", sessionId: "s", version: 2 }, { itemId: "a", sessionId: "s", version: 2 })).toBe(true)
   })
 
-  it("stay code inside a fenced block, closed or not", () => {
-    for (const text of [`before\n\`\`\`\n${link}\n\`\`\`\nafter`, `~~~md\n${link}\n~~~`, `\`\`\`\n${link}`]) {
-      expect({ text, parts: splitUserText(text) }).toEqual({ text, parts: [{ kind: "text", text }] })
-    }
-  })
-
-  it("become chips outside code, and a lone backtick opens no code", () => {
-    expect(splitUserText(`\`code\` then ${link}`).map((p) => p.kind)).toEqual(["text", "ref"])
-    expect(splitUserText(`it's a \` tick ${link}`).map((p) => p.kind)).toEqual(["text", "ref"])
-    expect(splitUserText(`\`\`\`\nx\n\`\`\`\n${link}`).map((p) => p.kind)).toEqual(["text", "ref"])
-    expect(splitUserText(`\`\` one ${link}`).map((p) => p.kind)).toEqual(["text", "ref"])
+  it("are attachments when they name a session", () => {
+    expect(isAttachment({ itemId: "att_a", sessionId: "s" })).toBe(true)
+    expect(isAttachment({ itemId: "lib_a" })).toBe(false)
+    expect(isAttachment({ itemId: "lib_a", sessionId: "" })).toBe(false)
   })
 })

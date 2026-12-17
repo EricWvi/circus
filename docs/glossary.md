@@ -72,7 +72,8 @@ Code: `LedgerChangesetService` in `proto/circus/v1/ledger.proto`,
 **Cold storage.** The stages of an idle session's transcript: active (in
 SQLite), packed (moved to a compressed, reference-counted object in the
 Library's storage backend, after 14 days by default) and cleared (tool
-output replaced, after 30 days). The Web view stays in SQLite. Code:
+output and inline images replaced and attachment contents removed, after
+30 days). The Web view stays in SQLite. Code:
 `internal/controlplane/coldstorage`. See
 [operations.md](operations.md#session-cold-storage).
 
@@ -95,7 +96,7 @@ UI, such as keepalive attempts with the API requests. Off by default.
 
 **Device.** A machine enrolled in the daemon role: a device identity
 (`store.KindDevice`) with its own credential, named per user. Project
-locations, tool calls and Library transfers name devices. Code:
+locations, tool calls and attachment transfers name devices. Code:
 `internal/auth`, `internal/store`.
 
 **Enrollment, join.** Turning a one-time enrollment token into a
@@ -168,12 +169,18 @@ collects it after every turn. Code:
 `internal/controlplane/ledgersnaps`, `internal/daemon/ledgersnap`; wire:
 "Session ledger snapshots".
 
-**Library, Library item.** Each user's stored files and folder snapshots.
-An item is one uploaded file or folder; in a conversation it is
-referenced as `circus://library/<item_id>` (a file in a folder appends
-its path). Items count toward the user's storage quota; identical bytes
-share one stored object. Code: `internal/controlplane/webapi`
-(`library*.go`), `internal/objstore`, `proto/circus/v1/library.proto`.
+**Library, attachment.** The Library holds each user's uploaded files and
+folder snapshots. An attachment is a file or folder snapshot that belongs
+to one main session: the user attaches it to a message, or the model
+publishes it, in numbered versions. In a conversation it is referenced as
+`circus://attachment/<id>` (a file in a folder appends its path, and
+`?v=<n>` selects a version). Choosing a Library item copies it into the
+session, and saving an attachment version copies it into the Library.
+Both count toward the user's storage quota; identical bytes share one
+stored object. See
+[features/library-attachment.md](features/library-attachment.md). Code:
+`internal/controlplane/webapi` (`attachments.go`, `library*.go`),
+`internal/objstore`, `proto/circus/v1/library.proto`.
 
 **Local mode, local session.** A session that runs only on the worker
 local to its device (same machine id, connected, same host boot,

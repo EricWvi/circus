@@ -218,3 +218,27 @@ func checkCodexClear(t *testing.T, raw []byte, clear func([]byte) ([]byte, bool)
 	}
 	return got
 }
+
+func TestClearInlineUserImages(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		clear     func([]byte) ([]byte, bool)
+	}{
+		{"Claude", `{"type":"user","message":{"content":[{"type":"image","source":{"data":"SECRET"}},{"type":"text","text":"keep"}]}}`, ClearEntry},
+		{"Claude queued", `{"type":"attachment","attachment":{"type":"queued_command","prompt":[{"type":"image","source":{"data":"SECRET"}},{"type":"text","text":"keep"}]}}`, ClearEntry},
+		{"Claude view", `{"message":{"content":[{"type":"image","source":{"data":"SECRET"}}]},"uuid":"keep"}`, func(raw []byte) ([]byte, bool) { return clearJSON(raw, userEvent) }},
+		{"Codex input", `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"keep"},{"type":"input_image","image_url":"SECRET"}]}}`, clearCodexRollout},
+		{"Codex history", `{"type":"compacted","payload":{"replacement_history":[{"type":"message","role":"user","id":"keep","content":[{"type":"input_image","image_url":"SECRET"}]}]}}`, clearCodexRollout},
+		{"Codex event", `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","client_id":"keep","content":[{"type":"image","url":"SECRET"}]}}}`, clearCodexRollout},
+		{"Codex legacy", `{"type":"event_msg","payload":{"type":"user_message","message":"keep","images":["SECRET"]}}`, clearCodexRollout},
+		{"Codex view", `{"type":"userMessage","id":"keep","content":[{"type":"image","url":"SECRET"}]}`, func(raw []byte) ([]byte, bool) { return clearCodexView(raw, store.EventKindCodexItem) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, bad := tc.clear([]byte(tc.raw))
+			again, _ := tc.clear(got)
+			if bad || !json.Valid(got) || strings.Contains(string(got), "SECRET") || !strings.Contains(string(got), "keep") || !strings.Contains(string(got), Placeholder) || !bytes.Equal(got, again) {
+				t.Fatalf("cleared = %s", got)
+			}
+		})
+	}
+}

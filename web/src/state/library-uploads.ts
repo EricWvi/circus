@@ -89,6 +89,8 @@ interface FileTask {
 interface Entry {
   id: string
   origin: UploadOrigin
+  /** Uploaded as an attachment: of this session, or pending when empty. */
+  attachmentSessionId?: string
   /** Told the item once it exists. */
   onUploaded?: (item: LibraryItem) => void
   kind: "file" | "folder"
@@ -130,7 +132,7 @@ export interface FolderReading {
 
 /** What the manager tells the rest of the app. */
 export interface UploadEvents {
-  /** An item was created. */
+  /** An item (or an attachment) was created. */
   uploaded?: (item: LibraryItem) => void
   /** The storage usage changed (a reservation, an item, an abort). */
   usageChanged?: () => void
@@ -199,11 +201,20 @@ export class LibraryUploads {
   /**
    * Uploads each file as its own item, under `name` when given (a pasted
    * image's); returns the rows' ids, none after `stopAll`. A composer's
-   * uploads (`origin`) are told their item (`onUploaded`).
+   * uploads (`origin`) become attachments (`attachmentSessionId`: of that
+   * session, or pending when empty) and are told their item (`onUploaded`).
    */
   addFiles(
     files: readonly (File | { file: File; name: string })[],
-    { origin = "library", onUploaded }: { origin?: UploadOrigin; onUploaded?: (id: string, item: LibraryItem) => void } = {},
+    {
+      origin = "library",
+      attachmentSessionId,
+      onUploaded,
+    }: {
+      origin?: UploadOrigin
+      attachmentSessionId?: string
+      onUploaded?: (id: string, item: LibraryItem) => void
+    } = {},
   ): string[] {
     if (this.stopped) return []
     const ids: string[] = []
@@ -211,6 +222,7 @@ export class LibraryUploads {
       const { file, name } = added instanceof File ? { file: added, name: added.name } : added
       const problems = fileProblems(name, file.size)
       const entry = this.add("file", name, origin)
+      entry.attachmentSessionId = attachmentSessionId
       if (onUploaded) entry.onUploaded = (item) => onUploaded(entry.id, item)
       this.fill(entry, [{ path: name, file }], problems)
       if (problems.length === 0) this.enqueue(entry.files)
@@ -512,7 +524,14 @@ export class LibraryUploads {
     try {
       if (entry.kind === "file") {
         const item = await this.withRetry(
-          () => this.client.uploadFile({ name: entry.name, body: task.file, onProgress, signal: abort.signal }),
+          () =>
+            this.client.uploadFile({
+              name: entry.name,
+              ...(entry.attachmentSessionId === undefined ? {} : { attachmentSessionId: entry.attachmentSessionId }),
+              body: task.file,
+              onProgress,
+              signal: abort.signal,
+            }),
           abort.signal,
         )
         this.setTask(task, "done")

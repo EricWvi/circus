@@ -22,6 +22,7 @@ export function withOutbox(
         id: messageEventId(m.clientMsgId),
         at: m.at,
         text: m.text,
+        ...(m.attachments.length > 0 ? { attachments: m.attachments } : {}),
         clientMsgId: m.clientMsgId,
         delivery: m.delivery,
         ...(m.failure ? { failure: m.failure } : {}),

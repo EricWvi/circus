@@ -118,6 +118,31 @@ describe("useSessionWatch", () => {
     expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: queryKeys.session("s1") }))
   })
 
+  it("reads the session's attachments again when its stream opens again, and when they change", async () => {
+    const { s, queryClient, mount, leave } = setup()
+    const first = mount()
+    s.streams[0].send(keepalive, input(1, "a"))
+    await tick()
+    await leave(first)
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const attachmentReads = () =>
+      invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(queryKeys.sessionAttachments("s1")))
+    mount()
+    s.streams[1].send(keepalive)
+    await tick()
+    expect(attachmentReads()).toHaveLength(1)
+    s.streams[1].send(
+      event(2, "input_accepted", {
+        input_id: "in-b",
+        client_msg_id: "b",
+        text: "",
+        attachments: [{ id: "att_a", name: "a.png", kind: "file", source: "user", version: 1, size_bytes: 1, file_count: 1 }],
+      }),
+    )
+    await tick()
+    expect(attachmentReads()).toHaveLength(2)
+  })
+
   it("keeps a session the user sent a message to streaming after its page leaves", async () => {
     const { s, sessions, queryClient, mount, leave, texts } = setup()
     const first = mount()

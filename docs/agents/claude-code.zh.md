@@ -42,7 +42,7 @@ CLI 的主提示里有一句："The system may send updates, reminders, or modif
 
 ## circus 追加的内容
 
-worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、Library、远程模式的固定 `# Device` 规则、身份和记忆，各段用空行分隔，跳过缺失的段落。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。Claude Code 在 `claude_code` 预设后依次追加 Ledger、附件、远程模式的固定 `# Device` 规则、身份和记忆，各段用空行分隔，跳过缺失的段落。
 
 每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。agent 结束一轮时向主会话汇报，由主会话决定是否转告其他主会话。
 
@@ -56,7 +56,7 @@ CLI 记录的第一条用户消息带有[项目指令](../features/project-instr
 
 两种模式都注册了匹配 `compact|clear` 的 `SessionStart` 钩子，在自动压缩、`/compact` 或 `/clear` 后重新读取项目指令。命令钩子读取由 worker 原子替换的私有文件。SDK 回调把长指令拆成每段最多 10,000 个 UTF-16 码元，让 CLI 保留全文。`/clear` 之后，主 CLI 和保活分叉都只重放清空以来的对话和钩子输出。worker 会在同步回来的对话记录里查找用户消息中的提醒块或钩子附件。未确认送达时，下一条输入会重试。
 
-CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是更少的上下文。它们拿到的是启动、压缩或清空时最近一次读取的项目指令，远程模式下还在其前面依次加上固定规则和当前租约的设备提醒。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、Library、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
+CLI 子代理（Explore、Plan、general-purpose 等）经 `SubagentStart` 拿到的是更少的上下文。它们拿到的是启动、压缩或清空时最近一次读取的项目指令，远程模式下还在其前面依次加上固定规则和当前租约的设备提醒。它们把结果交给上级 CLI，所以不注入身份说明，Ledger、附件、记忆这几段也都不带。它们能调用主线程的 circus 工具，但 PreToolUse hook 会拒绝任何子代理的 issue 写入和 agent 写操作（"Subagents cannot change issues or manage agents. Report back to your parent, which can do it."），并拒绝 Explore、Plan 写文件和把 issue 导出到文件。
 
 记忆可写时，worker 设置 `autoMemoryEnabled: true` 和 `autoMemoryDirectory`，由 Claude Code 加载原生自动记忆。circus 只在末尾追加收集器提示。记忆只读或没有目录时，worker 关闭原生自动记忆，不设置目录。
 
@@ -102,7 +102,7 @@ worker 以 0700 权限创建共享目录，覆盖继承的配置路径。目录�
 | agent，空 `HOME` | 16,659 |
 | 主会话，带用户的 `~/.claude` 配置 | 20,408 |
 
-worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。agent 少约 2.7k tokens，主要因为没有 AskUserQuestion 工具（约 1.5k），以及 Ledger、Library 和身份提示更短。同一个 body，`count_tokens` 接口的结果比真实请求多约 2.2k，只能用来比较相对大小。
+worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。agent 少约 2.7k tokens，主要因为没有 AskUserQuestion 工具（约 1.5k），以及 Ledger、Library 和身份提示更短。这些数字测于会话附件之前：当时 agent 有较短的 Library 段落，现在 agent 没有附件段落。同一个 body，`count_tokens` 接口的结果比真实请求多约 2.2k，只能用来比较相对大小。
 
 ## API key 和 OAuth
 

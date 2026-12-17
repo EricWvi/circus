@@ -426,21 +426,21 @@ func (c *Client) Session(ctx context.Context, req *circusv1.SessionRequest) (*ci
 }
 
 // OpenLibrary sends a Library operation and exposes its request ID for cancellation.
-func (c *Client) OpenLibrary(ctx context.Context, req *circusv1.LibraryRequest) (*Stream, error) {
-	return c.Open(ctx, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Library{Library: req}})
+func (c *Client) OpenLibrary(ctx context.Context, req *circusv1.AttachmentRequest) (*Stream, error) {
+	return c.Open(ctx, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Attachment{Attachment: req}})
 }
 
 // Library sends a Library operation and waits for its one reply.
-func (c *Client) Library(ctx context.Context, req *circusv1.LibraryRequest) (*circusv1.LibraryReply, error) {
+func (c *Client) Library(ctx context.Context, req *circusv1.AttachmentRequest) (*circusv1.AttachmentReply, error) {
 	s, err := c.OpenLibrary(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	return s.LibraryReply(ctx)
+	return s.AttachmentReply(ctx)
 }
 
-// LibraryReply waits for one terminal Library reply.
-func (s *Stream) LibraryReply(ctx context.Context) (*circusv1.LibraryReply, error) {
+// AttachmentReply waits for one terminal Library reply.
+func (s *Stream) AttachmentReply(ctx context.Context) (*circusv1.AttachmentReply, error) {
 	defer s.c.forget(s.ID)
 	d, err := s.Next(ctx)
 	if err != nil {
@@ -449,10 +449,10 @@ func (s *Stream) LibraryReply(ctx context.Context) (*circusv1.LibraryReply, erro
 		}
 		return nil, err
 	}
-	if d.GetLibraryReply() == nil {
+	if d.GetAttachmentReply() == nil {
 		return nil, fmt.Errorf("workerclient: Library operation got %T", d.GetPayload())
 	}
-	return d.GetLibraryReply(), nil
+	return d.GetAttachmentReply(), nil
 }
 
 // Resume sends ResumeLeases and waits for its reply.

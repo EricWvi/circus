@@ -26,6 +26,8 @@ func TestDeveloperModeMigration(t *testing.T) {
 	// name migrations at versions 45 and 50.
 	db, err := migrateThrough(ctx, raw, 50)
 	must(err)
+	// Finish the upgrade before using the current user projection.
+	must(db.migrate(ctx))
 	u, err := db.GetSuperUser(ctx)
 	must(err)
 	want := store.User{ID: "u", Name: "admin", DisplayName: "admin", CreatedAt: 1, Email: "admin@example.com", Role: store.RoleSuper, PasswordHash: "old-hash", AutoArchiveDays: 14}

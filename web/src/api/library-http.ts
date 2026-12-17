@@ -11,7 +11,14 @@ import { ApiError, type ErrorCode } from "./errors"
 import { reportIfUnauthenticated } from "./unauthenticated"
 import { toLibraryItem } from "./connect/library-item"
 import { observingServerTime } from "./connect/server-time"
-import type { LibraryDownload, LibraryItem, LibraryPreview, LibraryPreviewTarget, UploadBody } from "./types"
+import type {
+  ContentSource,
+  LibraryDownload,
+  LibraryItem,
+  LibraryPreview,
+  LibraryPreviewTarget,
+  UploadBody,
+} from "./types"
 
 // Why a request was refused, as the control plane names it: the reason of a
 // Connect error's google.rpc.ErrorInfo, or an HTTP endpoint's
@@ -27,6 +34,13 @@ export const TOO_MANY_UPLOADS = "TOO_MANY_UPLOADS"
 export const TOO_MANY_DOWNLOADS = "TOO_MANY_DOWNLOADS"
 /** The user has 10000 items (RESOURCE_EXHAUSTED, HTTP 409). */
 export const TOO_MANY_ITEMS = "TOO_MANY_ITEMS"
+/**
+ * The session has 1000 attachments, or the user 100 pending ones (or their
+ * folders 100000 files) (RESOURCE_EXHAUSTED, HTTP 409).
+ */
+export const TOO_MANY_ATTACHMENTS = "TOO_MANY_ATTACHMENTS"
+/** The attachment's content was cleared, 30 days after its session's last activity (HTTP 410). */
+export const ATTACHMENT_CLEARED = "ATTACHMENT_CLEARED"
 /** The server's disk lacks room for the upload (RESOURCE_EXHAUSTED, HTTP 507). */
 export const DISK_FULL = "DISK_FULL"
 /**
@@ -56,6 +70,7 @@ const statusCodes: Record<number, ErrorCode> = {
   403: "permission_denied",
   404: "not_found",
   409: "aborted",
+  410: "failed_precondition",
   413: "resource_exhausted",
   429: "resource_exhausted",
   507: "resource_exhausted",
@@ -64,12 +79,12 @@ const statusCodes: Record<number, ErrorCode> = {
 /**
  * The ApiError for a failed response: its code by the status, its reason
  * from the `Circus-Error-Reason` header (`reason`), the server's text as
- * the cause. A 409 for the item limit is `resource_exhausted`; a 503 is the
- * server being busy (`SERVER_BUSY`).
+ * the cause. A 409 for the item or attachment limit is
+ * `resource_exhausted`; a 503 is the server being busy (`SERVER_BUSY`).
  */
 export function httpError(status: number, body: string, reason?: string | null): ApiError {
   let code: ErrorCode = statusCodes[status] ?? (status >= 502 && status <= 504 ? "unavailable" : "internal")
-  if (reason === TOO_MANY_ITEMS) code = "resource_exhausted"
+  if (reason === TOO_MANY_ITEMS || reason === TOO_MANY_ATTACHMENTS) code = "resource_exhausted"
   const named = reason || (status === 503 ? SERVER_BUSY : undefined)
   return new ApiError(code, "Something went wrong. Try again.", undefined, {
     cause: new HttpError(status, body.trim()),
@@ -94,18 +109,31 @@ export function abandonFolderUpload(uploadId: string): void {
   })
 }
 
+/** Where an item's content is: a Library item's, or a session attachment's. */
+function contentPath(target: { itemId: string } & ContentSource) {
+  const id = encodeURIComponent(target.itemId)
+  return target.sessionId
+    ? `/v1/sessions/${encodeURIComponent(target.sessionId)}/attachments/${id}`
+    : `/v1/library/items/${id}`
+}
+
+/** `url` for an attachment's `version`; the latest when unset. */
+function withVersion(url: string, version?: number) {
+  return version ? `${url}${url.includes("?") ? "&" : "?"}v=${version}` : url
+}
+
 /** Where a download link points (always an attachment, never shown inline). */
 export function libraryDownloadPath(target: LibraryDownload): string {
-  const item = `/v1/library/items/${encodeURIComponent(target.itemId)}`
-  if ("zip" in target) return `${item}/zip`
-  if ("path" in target) return `${item}/files?path=${encodeURIComponent(target.path)}`
-  return item
+  const item = contentPath(target)
+  if ("zip" in target) return withVersion(`${item}/zip`, target.version)
+  if ("path" in target) return withVersion(`${item}/files?path=${encodeURIComponent(target.path)}`, target.version)
+  return withVersion(item, target.version)
 }
 
 /** Where a file's preview is read (inline, for the Web only). */
 export function libraryPreviewPath(target: LibraryPreviewTarget): string {
-  const item = `/v1/library/items/${encodeURIComponent(target.itemId)}/preview`
-  return target.path === undefined ? item : `${item}?path=${encodeURIComponent(target.path)}`
+  const item = `${contentPath(target)}/preview`
+  return withVersion(target.path === undefined ? item : `${item}?path=${encodeURIComponent(target.path)}`, target.version)
 }
 
 /** The header that marks a text preview cut at 1 MiB. */
@@ -162,8 +190,11 @@ export async function fetchPreview({ signal, ...target }: LibraryPreviewTarget &
   }
 }
 
-/** Where one file of an upload goes: a new item, or a file of a folder upload. */
+/** Where one file of an upload goes: a new item, a new attachment, or a file of a folder upload. */
 export const fileUploadPath = (name: string) => `/v1/library/files?name=${encodeURIComponent(name)}`
+/** A session's new attachment; a pending one (for a session not created yet) when `sessionId` is empty. */
+export const attachmentUploadPath = (sessionId: string, name: string) =>
+  `/v1/${sessionId ? `sessions/${encodeURIComponent(sessionId)}/` : ""}attachments/files?name=${encodeURIComponent(name)}`
 export const folderFileUploadPath = (uploadId: string, path: string) =>
   `/v1/library/uploads/${encodeURIComponent(uploadId)}/files?path=${encodeURIComponent(path)}`
 
@@ -206,9 +237,15 @@ export function put(url: string, { body, onProgress, signal }: UploadBody): Prom
   })
 }
 
-/** Uploads one file as a new top-level item; the answer is the item (protojson). */
-export async function uploadFile(req: { name: string } & UploadBody): Promise<LibraryItem> {
-  const text = await put(fileUploadPath(req.name), req)
+/**
+ * Uploads one file as a new top-level item, or as an attachment (of the
+ * session `attachmentSessionId`, pending when it is empty); the answer is
+ * the item (protojson).
+ */
+export async function uploadFile(req: { name: string; attachmentSessionId?: string } & UploadBody): Promise<LibraryItem> {
+  const path =
+    req.attachmentSessionId === undefined ? fileUploadPath(req.name) : attachmentUploadPath(req.attachmentSessionId, req.name)
+  const text = await put(path, req)
   let json: JsonValue
   try {
     json = JSON.parse(text) as JsonValue

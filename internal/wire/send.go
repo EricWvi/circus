@@ -36,18 +36,18 @@ func (l *Link) Send(ctx context.Context, m proto.Message) error {
 // Library frames use a separate per-link queue budget sized for the
 // worker request slots and the daemon transfer batches, plus compact refusals.
 const (
-	LibraryOperations         = 4
-	LibraryTransferOperations = 2
-	LibraryChunkBytes         = 192 << 10
-	LibraryRefusals           = 64
-	librarySendBytes          = (LibraryOperations+LibraryTransferOperations)*DefaultMaxFragmentBytes + LibraryRefusals*256
+	LibraryOperations            = 4
+	AttachmentTransferOperations = 2
+	LibraryChunkBytes            = 192 << 10
+	LibraryRefusals              = 64
+	librarySendBytes             = (LibraryOperations+AttachmentTransferOperations)*DefaultMaxFragmentBytes + LibraryRefusals*256
 )
 
-// SendLibraryReply queues one reply in the bounded Library send reserve.
+// SendAttachmentReply queues one reply in the bounded Library send reserve.
 // The returned channel closes after the socket write succeeds. If the link
 // closes before the write, callers can stop waiting on Link.Done.
-func (l *Link) SendLibraryReply(ctx context.Context, m *circusv1.WorkerDownlink) (<-chan struct{}, error) {
-	if m.GetLibraryReply() == nil {
+func (l *Link) SendAttachmentReply(ctx context.Context, m *circusv1.WorkerDownlink) (<-chan struct{}, error) {
+	if m.GetAttachmentReply() == nil {
 		return nil, fmt.Errorf("wire: expected a Library reply")
 	}
 	written := make(chan struct{})
@@ -57,10 +57,10 @@ func (l *Link) SendLibraryReply(ctx context.Context, m *circusv1.WorkerDownlink)
 	return written, nil
 }
 
-// SendLibraryTransferReply orders the reply with messages of its transfer
+// SendAttachmentTransferReply orders the reply with messages of its transfer
 // and returns a notification of the completed socket write.
-func (l *Link) SendLibraryTransferReply(ctx context.Context, transferID string, reply *circusv1.LibraryTransferReply) (<-chan struct{}, error) {
-	m := &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_LibraryTransferReply{LibraryTransferReply: reply}}
+func (l *Link) SendAttachmentTransferReply(ctx context.Context, transferID string, reply *circusv1.AttachmentTransferReply) (<-chan struct{}, error) {
+	m := &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_AttachmentTransferReply{AttachmentTransferReply: reply}}
 	written := make(chan struct{})
 	if err := l.send(ctx, m, Data, libraryOrderingKey(transferID), written); err != nil {
 		return nil, err
@@ -184,7 +184,7 @@ func (l *Link) enqueue(m *outbound) error {
 		return ErrClosing
 	}
 	if m.library {
-		if m.size > librarySendBytes-l.librarySendBytes || l.librarySendCount >= LibraryOperations+LibraryTransferOperations+LibraryRefusals {
+		if m.size > librarySendBytes-l.librarySendBytes || l.librarySendCount >= LibraryOperations+AttachmentTransferOperations+LibraryRefusals {
 			l.mu.Unlock()
 			return ErrBusy
 		}

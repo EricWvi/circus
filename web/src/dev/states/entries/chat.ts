@@ -212,8 +212,8 @@ export const chatEntries: Entry[] = [
     category: "chat",
     title: { en: "Approval cards", zh: "审批卡片" },
     description: {
-      en: "A pending Bash approval and what becomes of it, and the Library upload approval. Decided, each stays its approval card in place and says how it ended: approved once for a retry, denied, or pushed out by newer requests.",
-      zh: "待审批的 Bash 请求及其结局，以及上传到资料空间的审批。处理之后仍是原地的审批卡，并写明结果：已批准一次并重试、已拒绝，或被更新的请求挤出。",
+      en: "A pending Bash approval and what becomes of it. Decided, each stays its approval card in place and says how it ended: approved once for a retry, denied, or pushed out by newer requests.",
+      zh: "待审批的 Bash 请求及其结局。处理之后仍是原地的审批卡，并写明结果：已批准一次并重试、已拒绝，或被更新的请求挤出。",
     },
     route: "/p/circus/s/fix-auth-refresh",
     keys: [
@@ -225,16 +225,7 @@ export const chatEntries: Entry[] = [
       "session.approval.outcome.denied",
       "session.approval.outcome.superseded",
       "session.readOnly.line",
-      "session.approval.upload.title",
-      "session.approval.upload.path",
-      "session.approval.upload.kind",
-      "session.approval.upload.files",
-      "session.approval.upload.size",
-      "session.approval.upload.name",
-      "session.approval.upload.note",
-      "library.ref.open",
       "session.approval.modeDenied",
-      "library.items.folder",
     ],
     subStates: [
       {
@@ -275,40 +266,12 @@ export const chatEntries: Entry[] = [
         },
       },
       {
-        id: "upload",
-        title: { en: "Library upload", zh: "上传到资料空间" },
-        route: IDLE,
-        play: async (p) => {
-          await p.submit("library upload")
-          await p.find("button", p.t("session.approval.approve"), { timeout: 20_000 })
-        },
-      },
-      {
-        id: "uploadApproved",
-        title: { en: "Upload approved", zh: "上传已批准" },
-        route: IDLE,
-        play: async (p) => {
-          await p.submit("library upload")
-          await p.click("button", p.t("session.approval.approve"), { timeout: 20_000 })
-          await p.findText(p.part("Uploaded the report to your Library"), { timeout: 20_000 })
-        },
-      },
-      {
         id: "modeDenied",
         title: { en: "Asked by the permission mode", zh: "权限模式要求审批" },
         route: IDLE,
         play: async (p) => {
           await p.submit("mode denied")
           await p.findText(p.t("session.approval.modeDenied", { tool: "Bash" }), { timeout: 20_000 })
-        },
-      },
-      {
-        id: "uploadFolder",
-        title: { en: "Folder upload", zh: "上传文件夹" },
-        route: IDLE,
-        play: async (p) => {
-          await p.submit("library upload folder")
-          await p.find("button", p.t("session.approval.approve"), { timeout: 20_000 })
         },
       },
       {

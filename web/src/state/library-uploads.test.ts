@@ -497,3 +497,20 @@ describe("a dropped folder being read", () => {
     expect(uploads.startReading("late")).toBeNull()
   })
 })
+
+describe("a composer's upload", () => {
+  it("uploads as an attachment of its session, or a pending one, never as a Library item", async () => {
+    const { uploads, library } = setup()
+    const told = vi.fn()
+    uploads.addFiles([file("shot.png", 100)], { origin: "composer", attachmentSessionId: "web-vite", onUploaded: told })
+    uploads.addFiles([file("brief.md", 100)], { origin: "composer", attachmentSessionId: "" })
+    await advance(1000)
+    expect(told).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ name: "shot.png", source: "user", version: 1 }))
+    const { attachments } = await read(library.listAttachments({ sessionId: "web-vite" }))
+    expect(attachments.map((a) => a.name)).toEqual(["shot.png"])
+    const { items } = await read(library.listItems({ pageSize: 100 }))
+    expect(items.map((i) => i.name)).not.toContain("shot.png")
+    expect(items.map((i) => i.name)).not.toContain("brief.md")
+    expect((await read(library.getStorageUsage())).attachmentBytes).toBe(200)
+  })
+})

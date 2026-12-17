@@ -6,7 +6,6 @@
 // Only the fields the view shows are read, and anything missing or of
 // another type reads as empty.
 
-import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
 
 import type {
   CodexFileChange,
@@ -367,9 +366,3 @@ export function circusToolCall(event: CodexItemEvent): ToolCallEvent | null {
 export const circusOrToolCall = (event: SessionEvent): ToolCallEvent | null =>
   event.kind === "tool_call" ? event : event.kind === "codex_item" ? circusToolCall(event) : null
 
-/**
- * Whether a tool call of a Codex session is one of Codex's approvals; a
- * Library upload asks as in a Claude Code session, on the same card.
- */
-export const isCodexApproval = (event: Pick<ToolCallEvent, "approval" | "tool">) =>
-  event.approval !== undefined && event.tool !== LIBRARY_UPLOAD_TOOL

@@ -7,10 +7,13 @@
 // for those ("question" anywhere in it), several calls with thinking
 // and a narration summary between them when it asks to "look around", and background Bash tasks
 // with live output when it mentions "background". "library links" gets a
-// reply that links Library files (`circus://library/...`), and "library
-// upload" asks to upload a file to the Library (the agent's
-// `mcp__circus__library_upload` tool), which, once approved, creates the
-// item for the session. After each reply it
+// reply that links Library files (`circus://library/...`), "attachment
+// links" one that links the session's attachments
+// (`circus://attachment/...`), and "attachment upload" (or "attachment
+// update") has the model upload a report as an attachment (or a new
+// version of it). A message with attachments first has them moved to the
+// device (ATTACHMENT_TRANSFER), for a minute when it says "slow transfer".
+// After each reply it
 // reports the context's usage and the prompt cache (`keepalive.ts`), and a
 // few words play what only the SDK's notices tell: compaction, API
 // retries, rate limits and refusals (see web/docs/mock.md, "Sessions").
@@ -24,6 +27,8 @@ import type {
   ApprovalAnswer,
   Effort,
   FastState,
+  LibraryItem,
+  MessageAttachment,
   QueueReason,
   RawSessionEvent,
   SessionApproval,
@@ -32,9 +37,9 @@ import type {
   SessionService,
   SessionSummary,
 } from "@/api/types"
+import { ATTACHMENT_UPLOAD_TOOL } from "@/lib/attachment-refs"
 import { isPermissionModeOf, sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
-import { LIBRARY_UPLOAD_TOOL, type UploadDisplay } from "@/lib/library-upload"
 import { answerLine, CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
 import { NARRATION_SIGNATURES } from "@/lib/session-events/signature-fixtures"
 import { titleFromMessage } from "@/lib/title"
@@ -63,7 +68,7 @@ export interface MockApproval {
   createdAtUnixMs: number
   /** A tool approval's tool; Bash when missing. A Codex question's, when it is request_user_input_async. */
   tool?: string
-  /** What the approval shows, when it isn't the command (the upload's JSON). */
+  /** What the approval shows, when it isn't the command. */
   display?: string
   /** Set for a question: the AskUserQuestion input. */
   question?: MockQuestionInput
@@ -118,7 +123,8 @@ export interface MockSession extends MockCacheFields {
     text: string
     approval: boolean
     answer?: boolean
-    upload?: UploadDisplay
+    /** The attachments the message carries, moved to the device before the turn's model gets it. */
+    attachments?: MessageAttachment[]
     /** An approved call of the device's bash (remote mode), which runs as one. */
     device?: boolean
     /** An approved Codex call: its approval's tool and declined item, which the retry runs. */
@@ -126,6 +132,8 @@ export interface MockSession extends MockCacheFields {
     codexItem?: Record<string, unknown>
   }[]
   turns: number
+  /** The report the model uploaded last ("attachment upload"), which "attachment update" gives a new version. */
+  modelReport?: { attachmentId: string; version: number }
   /** The request that created the session, for retries of it; forgotten with the session. */
   created?: {
     clientRequestId: string
@@ -303,7 +311,24 @@ export const LIBRARY_LINKS_REPLY = [
   "",
   "The [session](circus://sessions/libvips) that wrote the script isn't a Library file.",
 ].join("\n")
-const UPLOAD_DENIAL = "Uploading to the Library needs the user's approval."
+/** A reply that links the attachments demo's attachments (`attachments-demo.ts`): a version, the latest, a file of a folder, a cleared one and one of another session. */
+export const ATTACHMENT_LINKS_REPLY = [
+  "Here is what the session holds:",
+  "",
+  "- the report: [report.md](circus://attachment/att_demo_report), and the first draft [report.md](circus://attachment/att_demo_report?v=1)",
+  "- your screenshot [dashboard.png](circus://attachment/att_demo_dashboard)",
+  "- the fixture notes [README.md](circus://attachment/att_demo_fixtures/README.md) in [fixtures](circus://attachment/att_demo_fixtures), but not [missing.md](circus://attachment/att_demo_fixtures/missing.md)",
+  "- the trace [old-trace.json](circus://attachment/att_demo_trace), cleared since",
+  "- [notes.md](circus://attachment/att_other_session), which isn't this session's",
+].join("\n")
+
+/** What the model uploads as an attachment ("attachment upload"), and a new version of it ("attachment update"). */
+export const MOCK_REPORT_NAME = "report-2026-12.md"
+const reportText = (version: number) =>
+  `# Thumbnail benchmarks, December 2026\n\nRevision ${version}.\n\n| Library | p50 | p99 |\n| --- | --- | --- |\n| libvips | 11 ms | 38 ms |\n| ImageMagick | ${30 + version * 2} ms | ${120 - version * 3} ms |\n`
+/** How many steps moving a message's attachments to the device takes; "slow transfer" holds it a minute. */
+export const TRANSFER_STEPS = 5
+export const SLOW_TRANSFER_MS = 60_000
 const DENIAL = `Permission for this action was denied by the Claude Code auto mode classifier. Reason: ${APPROVAL_REASON}` +
   ". If you have other tasks that don't depend on this action, continue working on those. " +
   "IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. " +
@@ -328,10 +353,27 @@ export const envelope = (type: string, uuid: string) => ({ type, uuid, session_i
  * A user message; `note` names the kind of one the worker wrote for the
  * model (docs/wire/turns.md). Answers to a question are an ordinary user message.
  */
-export const userMessage = (uuid: string, content: unknown, note?: "approval_retry" | "user_interrupt" | "question_answer") => ({
+export const userMessage = (
+  uuid: string,
+  content: unknown,
+  note?: "approval_retry" | "user_interrupt" | "question_answer",
+  attachments: readonly MessageAttachment[] = [],
+) => ({
   ...envelope("user", uuid),
   message: { role: "user", content },
   ...(note === "question_answer" ? { circus_note: note } : note ? { isSynthetic: true, circus_note: note } : {}),
+  ...(attachments.length > 0 ? { attachments: attachments.map(attachmentPayload) } : {}),
+})
+
+/** An attachment as INPUT_ACCEPTED and USER name it (snake_case). */
+export const attachmentPayload = (a: MessageAttachment) => ({
+  id: a.attachmentId,
+  name: a.name,
+  kind: a.kind,
+  source: a.source,
+  version: a.version,
+  size_bytes: a.sizeBytes,
+  file_count: a.fileCount,
 })
 /**
  * The model of an assistant message as built here: the recorder puts the
@@ -802,7 +844,7 @@ export class Recorder {
    * A new input; returns its id. `sender`: an agent's input from its main
    * session (that session's name), which has no client message id.
    */
-  input(text: string, clientMsgId: string = nanoid(), sender?: string): string {
+  input(text: string, clientMsgId: string = nanoid(), sender?: string, attachments: readonly MessageAttachment[] = []): string {
     const inputId = nanoid()
     this.durable("input_accepted", {
       input_id: inputId,
@@ -810,6 +852,7 @@ export class Recorder {
       priority: "normal",
       text,
       ...(sender ? { sender } : {}),
+      ...(attachments.length > 0 ? { attachments: attachments.map(attachmentPayload) } : {}),
     })
     if (this.session.title === "") this.session.title = titleFromMessage(text) ?? ""
     return inputId
@@ -1682,8 +1725,16 @@ export interface MockSessionHost {
   released?(s: MockSession): void
   /** A leased session's lease (`Session.lease_provider_id`, `lease_worker_id`). */
   leaseOf?: LeaseOf
-  /** The session's agent uploads to its user's Library (approved): the new item's id. */
-  libraryUpload?(s: MockSession, upload: UploadDisplay): string
+  /**
+   * A message carries these attachments: checked and taken as SendMessage
+   * does (see the Library's `bindAttachments`); what the message names.
+   */
+  bindAttachments?(s: MockSession, ids: readonly string[]): MessageAttachment[]
+  /** The model uploads an attachment, or a new version of its own (`attachmentId`). */
+  attachmentUpload?(
+    s: MockSession,
+    upload: { name: string; kind: "file" | "folder"; sizeBytes: number; content?: Blob; attachmentId?: string },
+  ): LibraryItem
 }
 
 type Live = (event: RawSessionEvent) => void
@@ -2127,12 +2178,42 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }))
       r.durable("user", syntheticUser([textBlock(REFUSAL_NOTE)], { refused_message_id: "msg_mock_refusal" }))
     }
+    // A message with attachments has them moved to the device before the
+    // model gets it, which the stream tells live (ATTACHMENT_TRANSFER); the
+    // turn has started by then. "slow transfer" holds it a minute. `opening`
+    // is the step that starts the turn and hands the message over: split
+    // around the transfer.
+    const transferFirst = (
+      steps: (() => number | void)[],
+      opening?: { start: () => void; turnStarted: () => void; handOver: () => void },
+    ): (() => number | void)[] => {
+      if ((input.attachments ?? []).length === 0) return steps
+      const transfer = () => {
+        r.ephemeral("attachment_transfer", { input_id: input.inputId, active: true })
+        return /\bslow transfer\b/i.test(input.text) ? SLOW_TRANSFER_MS : TRANSFER_STEPS * host.timing.stepMs
+      }
+      const done = () => r.ephemeral("attachment_transfer", { input_id: input.inputId, active: false })
+      const at = opening ? steps.indexOf(opening.start) : -1
+      if (!opening || at < 0) return [transfer, done, ...steps]
+      return [
+        ...steps.slice(0, at),
+        () => {
+          opening.turnStarted()
+          return transfer()
+        },
+        () => {
+          done()
+          opening.handOver()
+        },
+        ...steps.slice(at + 1),
+      ]
+    }
     // A Codex main session plays Codex's turns, as a Codex worker records them (`codex-main.ts`).
     if (s.agent === "codex" && !s.parentSessionId) {
       const startedAt = host.now()
       turn = schedule(
         s,
-        codexMainSteps({
+        transferFirst(codexMainSteps({
           s,
           r,
           input,
@@ -2155,7 +2236,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
               }
             }
           },
-        }),
+        })),
         input.inputId,
       )
       return
@@ -2166,10 +2247,13 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     if (/\b5m cache\b/i.test(input.text)) s.cacheTtl = "5m"
     if (/\bprefix changed\b/i.test(input.text)) s.keepaliveOutcomes = ["prefix_changed"]
     if (/\bkeepalive fails\b/i.test(input.text)) s.keepaliveOutcomes = ["failed", "failed", "failed"]
+    const handOver = () => {
+      const note = input.approval ? "approval_retry" : input.answer ? "question_answer" : undefined
+      r.durable("user", userMessage(input.inputId, input.text, note, input.attachments))
+    }
     const start = () => {
       r.turnStarted()
-      const note = input.approval ? "approval_retry" : input.answer ? "question_answer" : undefined
-      r.durable("user", userMessage(input.inputId, input.text, note))
+      handOver()
     }
     let steps: (() => number | void)[]
     // The words of `session-words.ts`, before the ones below that they extend.
@@ -2234,16 +2318,6 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           r.durable("user", questionsSentResult(toolId))
         },
         finish("", refusalDetails(toolId, "AskUserQuestion", MOCK_QUESTIONS)),
-      ]
-    } else if (input.upload) {
-      const upload = input.upload
-      const itemId = host.libraryUpload?.(s, upload) ?? "lib_missing"
-      const link = `[${upload.name}](circus://library/${itemId})`
-      steps = [
-        start,
-        ...callSteps(s, current, LIBRARY_UPLOAD_TOOL, { path: upload.path }, `Uploaded to the Library as ${link}.`),
-        ...streamSteps(s, current, `Uploaded the report to your Library: ${link}`),
-        finish("Uploaded."),
       ]
     } else if (input.approval) {
       const command = input.text
@@ -2313,20 +2387,20 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       ]
     } else if (/\blarge image\b/i.test(input.text)) {
       // A screenshot read on the device too large for a session event,
-      // which the worker records without it; then a Library image, which
+      // which the worker records without it; then an attached image, which
       // comes back with the copy's note.
       const shot = `${s.cwd}/docs/screenshots/dashboard-4k.png`
       steps = [
         start,
-        ...streamSteps(s, current, "Let me look at the dashboard screenshot and the one in your Library."),
+        ...streamSteps(s, current, "Let me look at the dashboard screenshot and the one you attached."),
         ...contentSteps(s, current, "mcp__device__read", { file_path: shot }, [
           { type: "circus_image_omitted", media_type: "image/png", bytes: 1_843_200 },
           textBlock(`[Image: source: /home/circus/.claude/projects/-tmp-circus-cli/${s.sessionId}/tool-results/mcp-device-blob-7d01e4.png, original 3840x2160, displayed at 2000x1125. Multiply coordinates by 1.92 to map to original image.]`),
         ]),
-        ...contentSteps(s, current, "mcp__circus__library_read", { item_id: "lib_screenshot" }, [
+        ...contentSteps(s, current, "mcp__circus__attachment_read", { id: "att_demo_dashboard" }, [
           textBlock(
-            `Library copy is available at "${s.cwd}/.circus/library/screenshot 2026-11-30.png" (880640 bytes). It is a read-only copy of ` +
-              "[screenshot 2026-11-30.png](circus://library/lib_screenshot) (Library item lib_screenshot). Do not modify it. " +
+            `Attachment copy is available at "${s.cwd}/.circus/attachments/att_demo_dashboard/v1/dashboard.png" (182400 bytes). It is a read-only copy of ` +
+              "[dashboard.png](circus://attachment/att_demo_dashboard?v=1) (attachment att_demo_dashboard). Do not modify it. " +
               'You can use Bash or other tools to work with the copy. Write derived files that do not belong in the project under ".circus/local/".',
           ),
           { type: "image", source: { type: "base64", media_type: "image/png", data: SAMPLE_PNG } },
@@ -2336,35 +2410,31 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       ]
     } else if (/\blibrary links\b/i.test(input.text)) {
       steps = [start, ...streamSteps(s, current, LIBRARY_LINKS_REPLY), finish("Here is what I found in your Library.")]
-    } else if (/\blibrary upload\b/i.test(input.text)) {
-      const upload: UploadDisplay = {
-        path: `${s.cwd}/.circus/local/thumbnail-benchmarks/report-2026-12.md`,
+    } else if (/\battachment links\b/i.test(input.text)) {
+      steps = [start, ...streamSteps(s, current, ATTACHMENT_LINKS_REPLY), finish("Here are the session's attachments.")]
+    } else if (/\battachment (upload|update)\b/i.test(input.text)) {
+      // A new version of the report the model uploaded last, or a new one.
+      const update = /\battachment update\b/i.test(input.text) && s.modelReport !== undefined
+      const path = `${s.cwd}/.circus/local/thumbnail-benchmarks/${MOCK_REPORT_NAME}`
+      const previous = update ? s.modelReport : undefined
+      const content = new Blob([reportText(previous ? previous.version + 1 : 1)], { type: "text/markdown" })
+      const item = host.attachmentUpload?.(s, {
+        name: MOCK_REPORT_NAME,
         kind: "file",
-        files: 1,
-        bytes: 18_432,
-        name: "report-2026-12.md",
-      }
-      const display = JSON.stringify(upload)
-      const toolId = `toolu_${nanoid()}`
+        sizeBytes: content.size,
+        content,
+        ...(previous ? { attachmentId: previous.attachmentId } : {}),
+      })
+      if (item) s.modelReport = { attachmentId: item.itemId, version: item.version ?? 1 }
+      const link = item ? `[${item.name}](circus://attachment/${item.itemId}?v=${item.version})` : MOCK_REPORT_NAME
+      const toolInput = { path, ...(previous ? { id: previous.attachmentId } : {}) }
+      const output = item ? `Uploaded as attachment ${item.itemId}, version ${item.version}.` : "Error: the upload failed."
       steps = [
         start,
-        ...streamSteps(s, current, "I wrote the report. I'll upload it to your Library."),
-        () => {
-          r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name: LIBRARY_UPLOAD_TOOL, input: { path: upload.path } }))
-        },
-        () => {
-          // Asked in every permission mode; the model hears it was not allowed yet.
-          r.durable("permission_denied", { ...permissionDenied(toolId), tool_name: LIBRARY_UPLOAD_TOOL, decision_reason: "", message: UPLOAD_DENIAL })
-          if (!makeRoomForApproval(s, r)) return
-          const approvalId = nanoid()
-          s.approvals.push({ approvalId, toolUseId: toolId, command: upload.path, state: "pending", createdAtUnixMs: host.now(), tool: LIBRARY_UPLOAD_TOOL, display })
-          r.durable("approval_pending", { approval_id: approvalId, tool: LIBRARY_UPLOAD_TOOL, kind: "tool", device: s.device, tool_use_id: toolId, display, reason: "" })
-          r.durable("user", toolResult(nanoid(), toolId, UPLOAD_DENIAL, true, `Error: ${UPLOAD_DENIAL}`, {
-            permission_decision: { decision: "reject", reason_type: "user", source: "user" },
-          }))
-        },
-        ...streamSteps(s, current, "I need your approval to upload the report."),
-        finish("I need your approval to upload the report."),
+        ...streamSteps(s, current, previous ? "I updated the report; uploading the new version." : "I wrote the report. Uploading it as an attachment."),
+        ...callSteps(s, current, ATTACHMENT_UPLOAD_TOOL, toolInput, output),
+        ...streamSteps(s, current, item ? `Here is the report: ${link}` : "The upload failed."),
+        finish("Uploaded."),
       ]
     } else if (/approve/i.test(input.text)) {
       const command = "git push -u origin HEAD"
@@ -2545,7 +2615,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         finish("Done."),
       ]
     }
-    turn = schedule(s, steps, input.inputId)
+    turn = schedule(s, transferFirst(steps, { start, turnStarted: () => r.turnStarted(), handOver }), input.inputId)
   }
 
   /**
@@ -2703,17 +2773,18 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       await host.delay()
       return detailsOf(host.own(sessionId), host.leaseOf)
     },
-    sendMessage: async ({ sessionId, clientMsgId, text, model, effort }) => {
+    sendMessage: async ({ sessionId, clientMsgId, text, attachmentIds = [], model, effort }) => {
       await host.delay()
       const s = host.own(sessionId)
-      if (text.trim() === "") throw new ApiError("invalid_argument", "The message is empty.", "text")
+      if (text.trim() === "" && attachmentIds.length === 0) throw new ApiError("invalid_argument", "The message is empty.", "text")
       const seen = s.events.find(
         (e) => e.kind === "input_accepted" && JSON.parse(e.payloadJson).client_msg_id === clientMsgId,
       )
       if (seen) {
-        const payload = JSON.parse(seen.payloadJson) as { input_id: string; text: string }
-        if (payload.text !== text) {
-          throw new ApiError("already_exists", "This message id was sent with other text.", "client_msg_id")
+        const payload = JSON.parse(seen.payloadJson) as { input_id: string; text: string; attachments?: { id: string }[] }
+        const ids = (payload.attachments ?? []).map((a) => a.id)
+        if (payload.text !== text || ids.join("\n") !== attachmentIds.join("\n")) {
+          throw new ApiError("already_exists", "This message id was sent with other content.", "client_msg_id")
         }
         return { inputId: payload.input_id, eventSeq: seen.seq }
       }
@@ -2725,9 +2796,16 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (s.leavesAutoOnModelSwitch && (s.model ?? MOCK_DEFAULT_MODEL) !== modelBefore) leaveAuto(s)
       // Taken: an archived session comes back to the list with it.
       setArchived(s, false, host.now())
+      // As on the server, the attachments are checked, pending ones taken
+      // and the input recorded together at the end of the call, which takes
+      // a step, longer than the page's reads: those of a pending attachment
+      // meanwhile (its list, then the attachment itself) don't find it in
+      // the session yet.
+      if (attachmentIds.length > 0) await new Promise((resolve) => setTimeout(resolve, host.timing.stepMs))
+      const attachments = attachmentIds.length > 0 ? (host.bindAttachments?.(s, attachmentIds) ?? []) : []
       const before = lastSeqOf(s)
-      const inputId = recorder(s).input(text, clientMsgId)
-      s.queue.push({ inputId, text, approval: false })
+      const inputId = recorder(s).input(text, clientMsgId, undefined, attachments)
+      s.queue.push({ inputId, text, approval: false, ...(attachments.length > 0 ? { attachments } : {}) })
       if (s.state === "idle") s.state = "queued"
       startNext(s)
       // 0 when a full view didn't keep its acceptance.
@@ -2795,7 +2873,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
                   // A local Codex session's approvals name no device.
                   device: s.agent === "codex" && s.local ? "" : s.device,
                   display: a.display ?? a.command,
-                  reason: a.reason ?? (a.tool === LIBRARY_UPLOAD_TOOL ? "" : APPROVAL_REASON),
+                  reason: a.reason ?? APPROVAL_REASON,
                   // A tool approval waits until decided or pushed out.
                   expiresAtUnixMs: 0,
                   kind: "tool",
@@ -2846,12 +2924,10 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       approval.state = approve ? "approved" : "denied"
       recorder(s).durable("approval_resolved", { approval_id: approvalId, state: approval.state })
       if (approve) {
-        const upload = approval.tool === LIBRARY_UPLOAD_TOOL && approval.display ? (JSON.parse(approval.display) as UploadDisplay) : undefined
         s.queue.push({
           inputId: nanoid(),
           text: approval.command,
           approval: true,
-          upload,
           device: approval.tool === DEVICE_BASH,
           ...(s.agent === "codex" ? { tool: approval.tool, codexItem: approval.codexItem } : {}),
         })

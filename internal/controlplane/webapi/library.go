@@ -31,7 +31,7 @@ const (
 	libraryUploadStall         = time.Minute
 	libraryDownloadStall       = time.Minute
 	libraryRPCTimeout          = 2 * time.Minute
-	maxLibraryRequestBytes     = 4 << 10
+	maxAttachmentRequestBytes  = 4 << 10
 	// A path byte may take six bytes in JSON. Allow another 64 bytes per
 	// file for the field names, decimal size, delimiters and framing.
 	maxLibraryManifestBytes = store.MaxLibraryFiles*(6*store.MaxLibraryPathBytes+64) +
@@ -80,8 +80,8 @@ var _ circusv1connect.LibraryServiceHandler = (*Library)(nil)
 
 // Register serves Connect metadata calls and HTTP streaming transfers.
 func (l *Library) Register(mux *http.ServeMux, webAuth *auth.WebService) {
-	path, handler := circusv1connect.NewLibraryServiceHandler(l, connect.WithReadMaxBytes(maxLibraryRequestBytes))
-	mux.Handle(path, l.libraryRPC(handler, webAuth, maxLibraryRequestBytes, false))
+	path, handler := circusv1connect.NewLibraryServiceHandler(l, connect.WithReadMaxBytes(maxAttachmentRequestBytes))
+	mux.Handle(path, l.libraryRPC(handler, webAuth, maxAttachmentRequestBytes, false))
 	_, manifest := circusv1connect.NewLibraryServiceHandler(l, connect.WithReadMaxBytes(maxLibraryManifestBytes),
 		connect.WithCodec(libraryManifestCodec("proto")), connect.WithCodec(libraryManifestCodec("json")))
 	mux.Handle(circusv1connect.LibraryServiceCreateFolderUploadProcedure, l.libraryRPC(manifest, webAuth, maxLibraryManifestBytes, true))
@@ -104,6 +104,12 @@ func (l *Library) Register(mux *http.ServeMux, webAuth *auth.WebService) {
 	download := func(handler http.HandlerFunc) http.Handler {
 		return withStreamWriter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			u, _ := auth.WebUser(r.Context())
+			if id := r.PathValue("item"); id != "" {
+				if err := store.CheckLibraryID(id, "lib_"); err != nil {
+					l.httpError(w, r, err)
+					return
+				}
+			}
 			if !l.downloads.take(u.ID) {
 				l.httpError(w, r, errLibraryDownloadLimit)
 				return
@@ -116,6 +122,13 @@ func (l *Library) Register(mux *http.ServeMux, webAuth *auth.WebService) {
 			handler.ServeHTTP(w, r)
 		}), l.downloadStall)
 	}
+	mux.Handle("PUT /v1/sessions/{session}/attachments/files", upload(l.putAttachment))
+	mux.Handle("PUT /v1/attachments/files", upload(l.putAttachment))
+	const attachmentPath = "GET /v1/sessions/{session}/attachments/{attachment}"
+	mux.Handle(attachmentPath, webAuth.RequireWeb(download(l.attachmentDownload(l.downloadFile))))
+	mux.Handle(attachmentPath+"/files", webAuth.RequireWeb(download(l.attachmentDownload(l.downloadFolderFile))))
+	mux.Handle(attachmentPath+"/zip", webAuth.RequireWeb(download(l.attachmentDownload(l.downloadZip))))
+	mux.Handle(attachmentPath+"/preview", previewHeaders(webAuth.RequireWeb(previewHeaders(download(l.attachmentDownload(l.previewFile))))))
 	mux.Handle("PUT /v1/library/files", upload(l.putFile))
 	mux.Handle("PUT /v1/library/uploads/{upload}/files", upload(l.putUploadFile))
 	mux.Handle("GET /v1/library/items/{item}", webAuth.RequireWeb(download(l.downloadFile)))
@@ -184,6 +197,12 @@ func libraryLimitError(reason string, err error) error {
 func (l *Library) rpcError(ctx context.Context, err error) error {
 	var missing *store.MissingLibraryFile
 	switch {
+	case errors.Is(err, store.ErrInvalid):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, store.ErrAttachmentLimit), errors.Is(err, store.ErrPendingAttachmentLimit):
+		return libraryLimitError("TOO_MANY_ATTACHMENTS", err)
+	case errors.Is(err, store.ErrAttachmentCleared):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, errors.New("Library entry not found"))
 	case errors.Is(err, store.ErrStorageFull):
@@ -210,8 +229,12 @@ func libraryProtoItem(item store.LibraryItem) *pb.LibraryItem {
 	if item.Kind == store.LibraryFolder {
 		kind = pb.LibraryItem_KIND_FOLDER
 	}
-	return &pb.LibraryItem{ItemId: item.ID, Name: item.Name, Kind: kind, SizeBytes: item.Size,
+	out := &pb.LibraryItem{Source: item.Source, Version: item.Version, LatestVersion: item.LatestVersion, ClearedAtUnixMs: item.ClearedAt, ItemId: item.ID, Name: item.Name, Kind: kind, SizeBytes: item.Size,
 		FileCount: uint32(item.FileCount), CreatedAtUnixMs: item.CreatedAt, SourceSessionId: item.SourceSessionID}
+	for _, v := range item.Versions {
+		out.Versions = append(out.Versions, &pb.AttachmentVersion{Version: v.Version, SizeBytes: v.Size, CreatedAtUnixMs: v.CreatedAt, FileCount: uint32(v.FileCount)})
+	}
+	return out
 }
 
 func libraryID(prefix string) (string, error) {
@@ -229,7 +252,7 @@ func (l *Library) GetStorageUsage(ctx context.Context, _ *connect.Request[pb.Get
 		return nil, l.rpcError(ctx, err)
 	}
 	return connect.NewResponse(&pb.GetStorageUsageResponse{QuotaBytes: l.cfg.Quota, SessionBytes: usage.SessionBytes,
-		FileBytes: usage.FileBytes, UploadBytes: usage.UploadBytes}), nil
+		AttachmentBytes: usage.AttachmentBytes, FileBytes: usage.FileBytes, UploadBytes: usage.UploadBytes}), nil
 }
 
 func libraryPage(size uint32, defaultSize int) (int, error) {
@@ -317,7 +340,13 @@ func (l *Library) ListFolderEntries(ctx context.Context, req *connect.Request[pb
 		return nil, err
 	}
 	id, directory := req.Msg.GetItemId(), req.Msg.GetDirectory()
-	if err := store.CheckLibraryID(id, "lib_"); err != nil {
+	if req.Msg.GetSessionId() != "" {
+		item, err := l.resolveAttachment(ctx, u.ID, req.Msg.GetSessionId(), id, req.Msg.GetVersion())
+		if err != nil {
+			return nil, l.rpcError(ctx, err)
+		}
+		id = item.ContentID()
+	} else if err := store.CheckLibraryID(id, "lib_"); err != nil {
 		return nil, invalidField("item_id", err.Error())
 	}
 	if directory != "" {
@@ -441,7 +470,7 @@ func (l *Library) CreateFolderUpload(ctx context.Context, req *connect.Request[p
 		now := l.cfg.Now()
 		expiry = now.Add(store.LibraryUploadIdle).UnixMilli()
 		return tx.CreateLibraryUpload(ctx, store.LibraryUpload{ID: id, UserID: u.ID, Name: req.Msg.GetName(),
-			ExpiresAt: now.Add(libraryUploadLifetime).UnixMilli(), Files: files}, l.cfg.Quota, now.UnixMilli())
+			AttachmentSessionID: req.Msg.AttachmentSessionId, ExpiresAt: now.Add(libraryUploadLifetime).UnixMilli(), Files: files}, l.cfg.Quota, now.UnixMilli())
 	})
 	if err != nil {
 		return nil, l.rpcError(ctx, err)
@@ -537,11 +566,11 @@ func (l *Library) ListSessionStorage(ctx context.Context, req *connect.Request[p
 			stage = pb.SessionStorage_STAGE_CLEARED
 		}
 		out.Sessions = append(out.Sessions, &pb.SessionStorage{SessionId: row.ID, ProjectId: row.ProjectID, Title: row.Title,
-			TranscriptBytes: row.TranscriptBytes, LastActivityAtUnixMs: row.LastActivityAt, Stage: stage})
+			AttachmentBytes: row.AttachmentBytes, TranscriptBytes: row.TranscriptBytes, LastActivityAtUnixMs: row.LastActivityAt, Stage: stage})
 	}
 	if len(rows) > limit {
 		last := rows[limit-1]
-		out.NextPageToken = encodeLibraryCursor(last.TranscriptBytes, last.ID)
+		out.NextPageToken = encodeLibraryCursor(last.TranscriptBytes+last.AttachmentBytes, last.ID)
 	}
 	return connect.NewResponse(out), nil
 }

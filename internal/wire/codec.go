@@ -225,11 +225,11 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 						b.tunnelID = string(raw)
 					}
 				}
-			case "circus.v1.LibraryTransferRequest.request_id":
+			case "circus.v1.AttachmentTransferRequest.request_id":
 				if typ == protowire.VarintType {
 					b.requestID, _ = protowire.ConsumeVarint(data)
 				}
-			case "circus.v1.LibraryTransferRequest.transfer_id":
+			case "circus.v1.AttachmentTransferRequest.transfer_id":
 				if typ == protowire.BytesType {
 					raw, _ := protowire.ConsumeBytes(data)
 					if len(raw) <= 128 {
@@ -238,7 +238,7 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 						b.transferID = ""
 					}
 				}
-			case "circus.v1.LibraryTransferRequest.WriteChunk.data", "circus.v1.LibraryTransferReply.Chunk.data", "circus.v1.LibraryReply.Chunk.data":
+			case "circus.v1.AttachmentTransferRequest.WriteChunk.data", "circus.v1.AttachmentTransferReply.Chunk.data", "circus.v1.AttachmentReply.Chunk.data":
 				if raw, _ := protowire.ConsumeBytes(data); len(raw) > LibraryChunkBytes {
 					return protocol("Library chunk size limit")
 				}

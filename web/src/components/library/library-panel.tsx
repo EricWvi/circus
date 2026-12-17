@@ -1,8 +1,9 @@
-// The session page's right panel: a Library reference opened from a
-// message or the composer, beside the conversation. Its left edge drags to
-// resize it (about 40 % of the page at first; the width is kept in this
-// browser); a button or Escape closes it. On a phone it is a full-screen
-// sheet. One item at a time: opening another replaces it.
+// The session page's right panel, beside the conversation: a Library
+// reference or an attachment opened from a message or the composer, or the
+// session's attachments (from the header). Its left edge drags to resize
+// it (about 40 % of the page at first; the width is kept in this browser);
+// a button or Escape closes it. On a phone it is a full-screen sheet. One
+// thing at a time: opening another replaces it.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -11,8 +12,9 @@ import { Sheet, SheetContent } from "@/components/ui/sheet"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { LibraryRef } from "@/lib/library-refs"
 
+import { AttachmentsPane } from "./attachments-pane"
 import { LibraryPanelContext, type LibraryPanelControl } from "./library-panel-context"
-import { LibraryPreviewPane, type PanelView } from "./library-preview"
+import { LibraryPreviewPane, type PanelView, type PanelPlace } from "./library-preview"
 
 /** Where the panel's width is kept, as a share of the page. */
 export const PANEL_WIDTH_KEY = "circus.libraryPanelWidth"
@@ -47,11 +49,15 @@ function typingElsewhere(target: EventTarget | null, panel: HTMLElement | null) 
   return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
 }
 
-/** The page's content with the panel beside it, and the control that opens it for the references inside. */
-export function LibraryPanelLayout({ children }: { children: ReactNode }) {
+/**
+ * The page's content with the panel beside it, and the control that opens
+ * it for the references inside; `sessionId` names the session whose
+ * attachments they are (null for an agent's page, which has none).
+ */
+export function LibraryPanelLayout({ sessionId = null, children }: { sessionId?: string | null; children: ReactNode }) {
   const { t } = useTranslation()
   const mobile = useIsMobile()
-  const [view, setView] = useState<PanelView | null>(null)
+  const [view, setView] = useState<PanelPlace | null>(null)
   const [share, setShare] = useState(loadShare)
   const opener = useRef<HTMLElement | null>(null)
   const container = useRef<HTMLDivElement>(null)
@@ -69,7 +75,20 @@ export function LibraryPanelLayout({ children }: { children: ReactNode }) {
     // Focus goes back to the chip that opened it, while it is still there.
     if (back?.isConnected) back.focus({ preventScroll: true })
   }, [])
-  const control = useMemo<LibraryPanelControl>(() => ({ open, current: view?.ref ?? null }), [open, view])
+  const openAttachments = useCallback((from?: HTMLElement | null) => {
+    opener.current = from ?? null
+    setView("attachments")
+  }, [])
+  const control = useMemo<LibraryPanelControl>(
+    () => ({
+      open,
+      openAttachments: sessionId === null ? null : openAttachments,
+      current: view === null || view === "attachments" ? null : view.ref,
+      listing: view === "attachments",
+      sessionId,
+    }),
+    [open, openAttachments, view, sessionId],
+  )
 
   // Escape closes it, unless something on top took the key (a menu, a
   // dialog) or a text field elsewhere has it.
@@ -89,7 +108,7 @@ export function LibraryPanelLayout({ children }: { children: ReactNode }) {
   // folder's list, the list again, another directory of it. The control
   // that led there is gone, so focus would fall out of the page.
   const sheetContent = useRef<HTMLDivElement>(null)
-  const shownKey = view ? `${view.ref.itemId}/${view.ref.path ?? ""}/${view.directory ?? ""}` : null
+  const shownKey = view === null ? null : view === "attachments" ? view : shownKeyOf(view)
   useEffect(() => {
     if (shownKey === null) return
     ;(mobile ? sheetContent.current : panel.current)?.focus({ preventScroll: true })
@@ -128,14 +147,19 @@ export function LibraryPanelLayout({ children }: { children: ReactNode }) {
     })
 
   const pane = (sheet: boolean) =>
-    view && (
-      <LibraryPreviewPane
-        view={view}
-        onNavigate={setView}
+    view === "attachments" && sessionId !== null ? (
+      <AttachmentsPane
+        sessionId={sessionId}
+        onOpen={(ref) => setView({ ref, back: "attachments" })}
         onClose={close}
         titleId={titleId}
         inSheet={sheet}
       />
+    ) : (
+      view &&
+      view !== "attachments" && (
+        <LibraryPreviewPane view={view} onNavigate={setView} onClose={close} titleId={titleId} inSheet={sheet} />
+      )
     )
 
   return (
@@ -192,3 +216,7 @@ export function LibraryPanelLayout({ children }: { children: ReactNode }) {
     </LibraryPanelContext.Provider>
   )
 }
+
+/** What a view shows, for moving focus when it changes. */
+const shownKeyOf = (view: PanelView) =>
+  [view.ref.sessionId ?? "", view.ref.itemId, view.ref.version ?? "", view.ref.path ?? "", view.directory ?? ""].join("/")

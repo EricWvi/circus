@@ -83,10 +83,10 @@ func TestDaemonLibraryReceiveLimitPreservesRequestIdentityAndCallTraffic(t *test
 		t.Fatal(err)
 	}
 	defer link.Close()
-	req := &circusv1.LibraryTransferRequest{RequestId: 123, TransferId: "upload",
-		Op: &circusv1.LibraryTransferRequest_WriteChunk_{WriteChunk: &circusv1.LibraryTransferRequest_WriteChunk{Data: make([]byte, LibraryChunkBytes)}}}
+	req := &circusv1.AttachmentTransferRequest{RequestId: 123, TransferId: "upload",
+		Op: &circusv1.AttachmentTransferRequest_WriteChunk_{WriteChunk: &circusv1.AttachmentTransferRequest_WriteChunk{Data: make([]byte, LibraryChunkBytes)}}}
 	for _, m := range []*circusv1.DaemonUplink{
-		{Payload: &circusv1.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: req}},
+		{Payload: &circusv1.DaemonUplink_AttachmentTransferRequest{AttachmentTransferRequest: req}},
 		{Payload: &circusv1.DaemonUplink_CallAck{CallAck: &circusv1.CallAck{CallId: "other"}}},
 	} {
 		data, err := proto.Marshal(m)
@@ -143,8 +143,8 @@ func TestLibraryWriteClearsCreditWhenQueueDrains(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	written, err := l.SendLibraryTransferReply(t.Context(), "transfer", &circusv1.LibraryTransferReply{RequestId: 1,
-		Result: &circusv1.LibraryTransferReply_Ok_{Ok: &circusv1.LibraryTransferReply_Ok{}}})
+	written, err := l.SendAttachmentTransferReply(t.Context(), "transfer", &circusv1.AttachmentTransferReply{RequestId: 1,
+		Result: &circusv1.AttachmentTransferReply_Ok_{Ok: &circusv1.AttachmentTransferReply_Ok{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,12 +16,30 @@ const stages: Record<number, SessionStorageStage> = {
 export function createConnectLibrary(transport: Transport): LibraryService {
   const client = createClient(LibraryServiceDesc, transport)
   return {
+    listAttachments: (req) =>
+      call(async () => {
+        const res = await client.listAttachments({
+          sessionId: req.sessionId,
+          pageSize: req.pageSize ?? 0,
+          pageToken: req.pageToken ?? "",
+        })
+        return {
+          attachments: res.attachments.map((a) => toLibraryItem(a, "ListAttachments")),
+          nextPageToken: res.nextPageToken,
+        }
+      }),
+    getAttachment: (req) =>
+      call(async () => toLibraryItem((await client.getAttachment(req)).attachment, "GetAttachment")),
+    copyLibraryAttachment: (req) =>
+      call(async () => toLibraryItem((await client.copyLibraryAttachment(req)).attachment, "CopyLibraryAttachment")),
+    saveAttachment: (req) => call(async () => toLibraryItem((await client.saveAttachment(req)).item, "SaveAttachment")),
     getStorageUsage: () =>
       call(async () => {
         const res = await client.getStorageUsage({})
         return {
           quotaBytes: Number(res.quotaBytes),
           fileBytes: Number(res.fileBytes),
+          attachmentBytes: Number(res.attachmentBytes),
           sessionBytes: Number(res.sessionBytes),
           uploadBytes: Number(res.uploadBytes),
         }
@@ -37,6 +55,8 @@ export function createConnectLibrary(transport: Transport): LibraryService {
         const res = await client.listFolderEntries({
           itemId: req.itemId,
           directory: req.directory,
+          sessionId: req.sessionId,
+          version: req.version,
           pageSize: req.pageSize ?? 0,
           pageToken: req.pageToken ?? "",
         })
@@ -59,6 +79,7 @@ export function createConnectLibrary(transport: Transport): LibraryService {
       call(async () => {
         const res = await client.createFolderUpload({
           name: req.name,
+          attachmentSessionId: req.attachmentSessionId,
           files: req.files.map((f) => ({ path: f.path, sizeBytes: BigInt(f.sizeBytes) })),
         })
         return { uploadId: res.uploadId, expiresAtUnixMs: Number(res.expiresAtUnixMs) }
@@ -77,6 +98,7 @@ export function createConnectLibrary(transport: Transport): LibraryService {
             projectId: s.projectId,
             title: s.title,
             transcriptBytes: Number(s.transcriptBytes),
+            attachmentBytes: Number(s.attachmentBytes),
             lastActivityAtUnixMs: Number(s.lastActivityAtUnixMs),
             stage: stages[s.stage] ?? "unspecified",
           })),

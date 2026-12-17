@@ -5,9 +5,11 @@ import { issueTools } from "../issue-tools.js";
 import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "./client.js";
 import { LIBRARY_FOLDER, errorText, libraryId, libraryLink, libraryName, libraryPath } from "./contract.js";
-import { readLibrary } from "./read.js";
+import type { SessionReply_Inputs_Input as Input } from "@circus/proto/circus/v1/worker_link_pb";
+import type { NoteImage } from "../runner/notes.js";
+import { INLINE_IMAGE_BUDGET, inlineImage, readLibrary } from "./read.js";
 import { tool, type ToolDefinition } from "./tool.js";
-import { uploadPlan, type UploadPlan } from "./upload-approval.js";
+import { uploadPlan, type UploadPlan } from "./upload.js";
 import { toolErrors } from "../prompts/tool-errors.js";
 
 const text = (text: string): CallToolResult => ({ content: [{ type: "text", text }] });
@@ -20,33 +22,34 @@ async function withPreparationNotice(notice: string | undefined, run: () => Prom
 }
 
 const listFields = {
-  item_id: z.string().max(128).optional().describe("Folder item ID. Omit to list top-level items."),
+  id: z.string().max(128).optional().describe("Folder item ID. Omit to list top-level items."),
   path: z.string().max(1024).optional().describe("Directory path inside the folder."),
   page_token: z.string().max(4096).optional().describe("Next page token from an earlier list result."),
 };
 const readFields = {
-  item_id: z.string().max(128).describe("Library item ID."),
+  version: z.number().int().min(1).max(100).optional().describe("Version to read. Omit for latest."),
+  id: z.string().max(128).describe("attachment ID."),
   path: z.string().max(1024).optional().describe("File path inside the folder. Omit to download the whole item."),
   offset: z.number().int().positive().optional().describe("First line of inline text, counting from 1."),
   limit: z.number().int().positive().optional().describe("Maximum lines of inline text."),
 };
 const uploadFields = {
-  path: z.string().min(1).max(32_768).describe("Local file or folder path, absolute or relative to the session's start directory."),
-  name: z.string().max(255).optional().describe("Name for the new Library item. Defaults to the local basename."),
+  id: z.string().max(128).optional().describe("Publish a new version of this model attachment. Keeps its original name and kind."),
+  path: z.string().min(1).max(32_768).describe("File or folder inside the session's start directory. Copy outside files into this directory first."),
+  name: z.string().max(255).optional().describe("Name for the new attachment. Defaults to the local basename."),
 };
 const uploadInput = z.object(uploadFields);
 type UploadInput = z.infer<typeof uploadInput>;
-export type AuthorizeUpload = (input: Record<string, unknown>, signal: AbortSignal, callId?: string) => Promise<UploadPlan>;
 interface IssueToolsContext {
   link: IssueLink;
   cwd: () => string;
   onFenced?: () => void;
 }
+// Includes admission, reconnection, device transfers and all inline reads.
+export const MESSAGE_TRANSFER_MS = 120_000;
 const INLINE_LIST_BYTES = 20 << 10;
-const PERMIT_MS = 60_000;
 
 export class LibraryTools {
-  readonly #permits = new Map<string, { plan: UploadPlan; expires: number }>();
   readonly #listPages = new Map<string, { scope: string; lines: string[]; next: string }>();
   #calls = new AbortController();
   readonly definitions: readonly ToolDefinition[];
@@ -54,7 +57,7 @@ export class LibraryTools {
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
     readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
     agents?: { link: AgentLink; orchestrator: boolean; issues: boolean; onFenced?: () => void }, issues?: IssueToolsContext, private readonly onFenced?: () => void,
-    authorizeUpload?: AuthorizeUpload, private readonly isAgent = false) {
+    private readonly isAgent = false) {
     const call = async (cancellation: AbortSignal | undefined, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
         if (this.signal.aborted) throw new Error("The session is ending.");
@@ -71,19 +74,14 @@ export class LibraryTools {
     };
     const send = agents && agentCaller(agents.link, sessionId, epoch, (signal) => this.callSignal(signal), agents.onFenced);
     this.definitions = [
-      tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
+      ...(isAgent ? [] : [tool("attachment_list", "List this session's attachments with source, versions and cleared status or the entries of one folder directory.", listFields,
         (input, signal) => call(signal, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
-      tool("library_read", "Download an immutable Library item or file to `.circus/library/` in the session's start directory, " +
+      tool("attachment_read", "Download an immutable attachment or file to `.circus/attachments/` in the session's start directory, " +
         "with inline text or image content when possible.",
         readFields, (input, signal) => call(signal, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
-      tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
-        (input, signal, callId) => call(signal, async (client) => {
-          if (!authorizeUpload) return this.#upload(client, input);
-          const plan = await authorizeUpload(input, client.signal, callId);
-          if (client.signal.aborted) throw new Error(toolErrors.stopped);
-          return this.#uploadApproved(client, input, plan);
-        }, false),
-        { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
+      tool("attachment_upload", "Upload a local file or folder as a new attachment or version.", uploadFields,
+        (input, signal) => call(signal, (client) => this.#upload(client, input), false),
+        { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } })]),
       ...(agents?.orchestrator && send ? agentTools(send, agents.issues) : []),
       ...(send ? collaborationTools(send) : []),
       ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced, this.isAgent) : []),
@@ -104,7 +102,53 @@ export class LibraryTools {
   interrupt() {
     this.#calls.abort();
     this.#calls = new AbortController();
-    this.#permits.clear();
+  }
+
+  async deliver(input: Input, status: (payload: { input_id: string; active: boolean }) => void, remaining = INLINE_IMAGE_BUDGET) {
+    const images: NoteImage[] = [];
+    const lines: string[] = [];
+    if (!input.attachments.length) return { images, note: "" };
+    const stopped = this.callSignal();
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), MESSAGE_TRANSFER_MS);
+    const signal = AbortSignal.any([stopped, deadline.signal]);
+    const failure = (error: unknown) => deadline.signal.aborted ? "message transfer timed out." : errorText(error);
+    status({ input_id: input.inputId, active: true });
+    try {
+      for (const item of input.attachments) {
+        if (stopped.aborted) break;
+        const folder = item.kind === LIBRARY_FOLDER;
+        const label = `${JSON.stringify(item.name)} (${folder ? "folder" : "file"}, ${item.itemId})`;
+        const client = this.link && new LibraryClient(this.link, this.sessionId, this.epoch, signal, this.onFenced);
+        if (client) client.version = item.version;
+        try {
+          signal.throwIfAborted();
+          if (!client) throw new Error(toolErrors.disconnected);
+          const copy = await client.downloadToDevice(item.itemId, "");
+          lines.push(`- ${label}: ${JSON.stringify(copy.devicePath)}`);
+        } catch (error) {
+          lines.push(`- ${label}: download failed: ${failure(error)} Retry with attachment_read.`);
+        }
+        // The object store may be readable even when the device is offline.
+        if (!folder && client && !signal.aborted) {
+          try {
+            const image = await inlineImage(client, item.itemId, Number(item.sizeBytes), remaining);
+            if (image === "over-budget") {
+              lines.push("  Image omitted from inline input because it exceeds the remaining 5 MB base64 budget.");
+            } else if (image) {
+              remaining -= image.source.data.length;
+              images.push(image);
+            }
+          } catch (error) {
+            lines.push(`  Inline preview unavailable: ${failure(error)}`);
+          }
+        }
+      }
+      return { images, note: "\n\nAttachments (read-only device copies):\n" + lines.join("\n") };
+    } finally {
+      clearTimeout(timer);
+      status({ input_id: input.inputId, active: false });
+    }
   }
 
   async prepare(input: unknown, signal?: AbortSignal): Promise<UploadPlan> {
@@ -117,54 +161,33 @@ export class LibraryTools {
     return uploadPlan(scanned, name);
   }
 
-  /** A successful permission check gives the MCP handler a one-use upload plan. */
-  permit(input: unknown, plan: UploadPlan) {
-    const now = performance.now();
-    for (const [key, permit] of this.#permits) {
-      if (permit.expires <= now) this.#permits.delete(key);
-    }
-    const key = this.#key(uploadInput.parse(input));
-    if (this.#permits.has(key)) throw new Error("This Library upload is already approved and waiting to run.");
-    if (this.#permits.size >= 32) throw new Error("Too many approved Library calls are waiting to run.");
-    this.#permits.set(key, { plan, expires: now + PERMIT_MS });
-  }
-
-  #key({ path, name }: UploadInput): string {
-    return JSON.stringify([path, name]);
-  }
-
   async #upload(client: LibraryClient, input: UploadInput): Promise<CallToolResult> {
-    const key = this.#key(input);
-    const permit = this.#permits.get(key);
-    this.#permits.delete(key);
-    if (!permit || permit.expires <= performance.now()) throw new Error("Library upload requires the user's one-time approval.");
-    return this.#uploadApproved(client, input, permit.plan);
-  }
-
-  async #uploadApproved(client: LibraryClient, input: UploadInput, { name, fingerprint }: UploadPlan): Promise<CallToolResult> {
-    const item = await client.uploadFromDevice(input.path, name, fingerprint);
-    return text(`Created a new Library item ${libraryLink(libraryId(item.itemId), libraryName(item.name))}.`);
+    const id = input.id === undefined ? undefined : libraryId(input.id);
+    const { name, fingerprint } = await this.prepare(input, client.signal);
+    const item = await client.uploadFromDevice(input.path, name, fingerprint, id);
+    return text(`Published attachment ${libraryLink(libraryId(item.itemId), libraryName(item.name), undefined, item.version)} (v${item.version}).`);
   }
 
   async #list(client: LibraryClient, input: z.infer<z.ZodObject<typeof listFields>>): Promise<CallToolResult> {
     const pageToken = input.page_token ?? "";
-    const scope = JSON.stringify([input.item_id, input.path]);
+    const scope = JSON.stringify([input.id, input.path]);
     if (pageToken.startsWith("local:")) {
       const page = this.#listPages.get(pageToken);
-      if (!page || page.scope !== scope) throw new Error("This Library page has expired. List the directory again.");
+      if (!page || page.scope !== scope) throw new Error("This attachment page has expired. List the directory again.");
       return this.#page(scope, page.lines, page.next);
     }
-    if (input.item_id === undefined) {
-      if (input.path !== undefined) throw new Error("A Library path requires a folder item ID.");
+    if (input.id === undefined) {
+      if (input.path !== undefined) throw new Error("An attachment path requires a folder item ID.");
       const page = await client.listItems(pageToken);
       const lines = page.items.map((item) => {
         const id = libraryId(item.itemId);
         return `- ${libraryLink(id, libraryName(item.name))} (${id}, ${item.kind === LIBRARY_FOLDER ? "folder" : "file"}, ` +
-          `${item.sizeBytes} bytes, uploaded ${new Date(Number(item.createdAtUnixMs)).toISOString()})`;
+          `${item.source}, latest v${item.latestVersion}, ${item.clearedAtUnixMs ? "cleared" : "available"}): ` +
+          item.versions.map((v) => `v${v.version}: ${v.sizeBytes} bytes, ${new Date(Number(v.createdAtUnixMs)).toISOString()}`).join("; ");
       });
       return this.#page(scope, lines, page.nextPageToken);
     }
-    const id = libraryId(input.item_id);
+    const id = libraryId(input.id);
     const directory = input.path === undefined ? "" : libraryPath(input.path);
     const page = await client.listEntries(id, directory, pageToken);
     const lines = page.entries.map((entry) => {
@@ -191,6 +214,6 @@ export class LibraryTools {
       lines = lines.slice(0, end);
       next = cursor;
     }
-    return text((lines.length ? lines.join("\n") : "This Library location is empty.") + (next ? `\n\nNext page token: ${next}` : ""));
+    return text((lines.length ? lines.join("\n") : "This attachment location is empty.") + (next ? `\n\nNext page token: ${next}` : ""));
   }
 }

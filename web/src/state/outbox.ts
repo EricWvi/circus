@@ -1,13 +1,14 @@
 // Messages the user sent that the session's stream doesn't show yet. Each
 // gets its own client message id, shows at once as "sending", and stays
-// here (failed, with a retry that reuses the id and the text, so the server
-// can't take it twice) until the stream brings its INPUT_ACCEPTED event.
-// Each keeps the model and effort it was sent with.
+// here (failed, with a retry that reuses the id, the text and the
+// attachments, so the server can't take it twice) until the stream brings
+// its INPUT_ACCEPTED event. Each keeps the model and effort it was sent with.
 // It lives above the pages, so a message sent from the project page is
 // still there, failed or not, on the session page it leads to.
 
 import { isApiError } from "@/api/errors"
-import type { Effort, InputPriority, SessionService } from "@/api/types"
+import { TOO_MANY_ATTACHMENTS } from "@/api/library-http"
+import type { Effort, InputPriority, MessageAttachment, SessionService } from "@/api/types"
 import type { ModelChoice } from "@/lib/models"
 import { serverNow } from "@/lib/server-clock"
 import type { SendFailure } from "@/lib/types"
@@ -17,6 +18,8 @@ export interface OutboxMessage {
   sessionId: string
   clientMsgId: string
   text: string
+  /** The attachments it carries (by id), as the composer had them. */
+  attachments: readonly MessageAttachment[]
   priority: InputPriority
   /** What it is sent with; unset keeps the session's. */
   model?: string
@@ -30,11 +33,12 @@ export interface OutboxMessage {
 
 export interface Outbox {
   /**
-   * Sends a new message, with the model and effort `choice` names (the
-   * session's when unset). Resolves once the server accepted it; rejects
-   * with the error otherwise, and the message stays as failed.
+   * Sends a new message, with its attachments, and the model and effort
+   * `choice` names (the session's when unset). Resolves once the server
+   * accepted it; rejects with the error otherwise, and the message stays as
+   * failed.
    */
-  send(sessionId: string, text: string, choice?: ModelChoice, priority?: InputPriority): Promise<void>
+  send(sessionId: string, text: string, options?: SendOptions): Promise<void>
   /**
    * Sends a failed message again, with the same id, text, model and
    * effort; with `choice` instead when the model was refused (the one
@@ -48,8 +52,25 @@ export interface Outbox {
   subscribe(listener: () => void): () => void
 }
 
+/** What a new message is sent with besides its text. */
+export interface SendOptions {
+  choice?: ModelChoice
+  priority?: InputPriority
+  attachments?: readonly MessageAttachment[]
+}
+
+/** The reason the server gives when the attachments' metadata would make the message's event too large. */
+const ATTACHMENTS_TOO_LONG = "ATTACHMENTS_TOO_LONG"
+
 /** Why a send failed, by the server's answer. */
 export function sendFailure(error: unknown): SendFailure {
+  if (isApiError(error) && error.reason === TOO_MANY_ATTACHMENTS) return "too_many_attachments"
+  if (isApiError(error, "invalid_argument") && error.field === "attachment_ids") {
+    // Too much to record with the message (many attachments with long names).
+    if (error.reason === ATTACHMENTS_TOO_LONG) return "attachments_too_long"
+    // An attachment that is gone, cleared, another session's or a pending one expired.
+    return "attachments_invalid"
+  }
   if (isApiError(error, "resource_exhausted")) return "too_many"
   // The session's provider doesn't offer the message's model.
   if (isApiError(error) && error.field === "model") return "model_unavailable"
@@ -107,7 +128,7 @@ export function createOutbox(
   }
 
   async function deliver(message: OutboxMessage) {
-    const { sessionId, clientMsgId, text, priority, model, effort } = message
+    const { sessionId, clientMsgId, text, attachments, priority, model, effort } = message
     inFlight.add(clientMsgId)
     update(clientMsgId, { delivery: "sending", failure: undefined })
     onSending(sessionId)
@@ -116,6 +137,7 @@ export function createOutbox(
         sessionId,
         clientMsgId,
         text,
+        ...(attachments.length > 0 ? { attachmentIds: attachments.map((a) => a.attachmentId) } : {}),
         priority,
         model,
         effort,
@@ -133,11 +155,12 @@ export function createOutbox(
   }
 
   return {
-    send(sessionId, text, choice, priority = "normal") {
+    send(sessionId, text, { choice, priority = "normal", attachments = [] } = {}) {
       const message: OutboxMessage = {
         sessionId,
         clientMsgId: newClientMsgId(),
         text,
+        attachments,
         priority,
         ...choice,
         at: new Date(now()).toISOString(),

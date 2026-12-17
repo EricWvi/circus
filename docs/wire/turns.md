@@ -133,7 +133,7 @@ Natural completion or error is not STOPPED merely because a stop request
 was pending. Ambiguous termination is reported ERROR. STOPPED is a turn outcome.
 Transcript records determine which partial assistant text was saved.
 
-When Codex stops, the worker lists unconfirmed steers and answers in
+On Stop, the worker lists undelivered attachment inputs and unconfirmed Codex steers and answers in
 `ReportTurn.deferred_input_ids` (up to 32 IDs, disjoint from
 `persisted.input_ids`). The transaction that first closes the turn as
 STOPPED returns these inputs to pending with `deferred=true`. Other
@@ -332,7 +332,7 @@ approved input joins an active turn or starts one while idle. It asks the
 model to retry with a new tool-use ID. The worker only permits that retry
 when ConsumeGrant returns `allowed`.
 
-For Claude, Codex and Library uploads, `SessionState.Grant.input_id` identifies
+For Claude and Codex, `SessionState.Grant.input_id` identifies
 the normal-priority retry. Neither a grants read nor TakeInputs activates it.
 ReportTurn STARTED lists the retry IDs in `approval_input_ids` (up to 32).
 Claude repeats STARTED with the same local sequence for a retry that joins
@@ -711,3 +711,9 @@ All fit M and the structure limits of [Decode limits](transport.md#decode-limits
 to `Lease.recovery` so that the Lease stays within 8192 message nodes. The
 session-op request side is bounded by the 64 KiB rule, except appends and
 event batches.
+
+## Attachment delivery
+
+`TakeInputs` carries v1 metadata in `Inputs.Input.attachments` in message order. Before queuing Claude input or calling Codex `turn/start` or `turn/steer`, the worker requests each device download in order. The model receives a note after the text with names, kinds and paths. Failures include the reason and a hint to retry with `attachment_read`. Delivery continues. Device downloads and inline reads are independent. The worker checks PNG, JPEG, GIF and WebP signatures in message order. All inline images together may use at most 5 MB (5,000,000 bytes) of base64 per message. The note identifies images that only fit on disk. Transfers share a 120-second deadline per message. Delivery continues with failure details on timeout. Inline images are stored in Claude transcripts or Codex rollouts and count toward the 256 MiB transcript cap until cleared. The default 30-day clear replaces user image blocks in transcripts and durable view events with the tool-result placeholder.
+
+The worker reports `STARTED` before transferring an idle prompt's attachments so Stop can target that turn. Stop cancels the transfer before CLI handoff. The worker returns undelivered inputs in `deferred_input_ids` with `STOPPED` to wait for a new starter. NOW interrupts the running turn before transferring attachments. A Codex steer crossing a turn boundary reuses the transfer by input ID.

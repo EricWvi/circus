@@ -113,7 +113,7 @@ directory and `provider.key`, has that power too.
 
 - run every device call the control plane sends it, with the local
   permissions of the user running it; it does not authorize calls itself;
-- read and write Library content for transfers the control plane orders
+- read and write attachment content for transfers the control plane orders
   for its sessions.
 
 It cannot see other devices, other users' data, sessions' transcripts or
@@ -128,7 +128,7 @@ transfer data.
   of the lease's provider, including its key or token;
 - submit device calls to any device of its user, with or without a
   session (`circus call` uses exactly this);
-- list, read and upload Library items for a session it leases;
+- list, read and upload the attachments of a main session it leases;
 - open, check, merge and discard Ledger changesets of its user's projects
   (`circus ledger`); merging changesets it did not open, and sessions'
   changesets, needs the integrator grant.
@@ -186,23 +186,25 @@ the Bash or PowerShell command verbatim; the absolute path for Write, Edit,
 MultiEdit and NotebookEdit (any content at that path); the URL for
 WebFetch and the query for WebSearch; `pattern` and `path` for Glob;
 `pattern`, `path`, `glob` and `type` for Grep; `subagent_type` for Agent
-(any prompt to that subagent type). Library uploads hash the full JSON
-summary, a newline and the file or folder fingerprint. Other MCP tools
-and remaining tools hash canonical JSON of the whole input. The full table is in
+(any prompt to that subagent type). MCP tools
+and the remaining tools hash canonical JSON of the whole input. The full table is in
 [worker/DESIGN.md](../worker/DESIGN.md#approvals).
 
-### Library uploads
+### Session attachments
 
-`library_upload`, the agent's tool that copies a local file or folder into
-the Library, runs a dedicated permission check in every permission mode,
-`bypassPermissions` included. The daemon on the session's device walks the
-path (at most 10,000 files, 10,000 directories and 100,000 entries) and
-the worker asks for an approval that shows the absolute path, kind, file
-count, byte count and destination name; any change to those needs a new
-approval. On the device the daemon checks the approved
-fingerprint before it sends content, and checks the files again before the
-commit. Downloads land as read-only copies (mode 0400) under
-`<cwd>/.circus/library/` after their size and SHA-256 are verified.
+`attachment_upload`, the main session's tool that publishes a local file
+or folder as an attachment, needs no approval in any permission mode,
+`bypassPermissions` included. The daemon on the session's device confines
+it instead: the path must resolve inside the session's start directory
+when the daemon scans it, when it reopens each file and before the commit,
+so a symbolic link cannot carry an upload out of that directory. Files from
+elsewhere must be copied in first, and the Bash command that copies them
+goes through Bash's usual approval. A scan covers at most 10,000 files,
+10,000 directories and 100,000 entries and accepts only regular files and
+directories. The daemon checks the scan's fingerprint before it sends
+content, and checks the files again before the commit. Agents have no
+attachment tools. Downloads land as read-only copies (mode 0400) under
+`<cwd>/.circus/attachments/` after their size and SHA-256 are verified.
 
 ### Model credentials inside the CLI
 
@@ -266,10 +268,13 @@ Claude Code against the sha512 digest pinned at build time.
   payloads, provider secrets, base URLs or custom variable names
   (`internal/controlplane/sessions/doc.go`, "Logging").
 
-## Library previews
+## Library and attachment previews
 
-The conversation's right panel previews Library files. The server serves
-them from `GET /v1/library/items/{item}/preview`, which:
+The Web UI previews Library files through
+`GET /v1/library/items/{item}/preview` and attachments through
+`GET /v1/sessions/{session}/attachments/{attachment}/preview`. Both take
+an optional `path` for a file inside a folder, and the attachment endpoint
+also takes `v` for a version. Each endpoint:
 
 - requires a signed-in browser session;
 - types content by sniffing it, never by name: PNG, JPEG, GIF and WebP by

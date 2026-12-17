@@ -4,7 +4,7 @@ import type { RawSessionEvent, SessionEventKind } from "@/api/types"
 import { parseQuestions } from "@/lib/questions"
 import type { CodexItemEvent, QuestionEvent, SessionEvent, ToolCallEvent } from "@/lib/types"
 
-import { circusOrToolCall, circusToolCall, isCodexApproval, readCodexReview } from "./codex"
+import { circusOrToolCall, circusToolCall, readCodexReview } from "./codex"
 import { conversationRows } from "./tool-groups"
 import { applyEvents, emptyTranscript, type Transcript } from "./transcript"
 
@@ -53,7 +53,6 @@ describe("a Codex approval", () => {
       approval: { approvalId: "ap1", display: "rm -rf ~/.cache/x", reason: "Deletes files." },
       codexItem: { type: "commandExecution", command: "rm -rf ~/.cache/x" },
     })
-    expect(isCodexApproval(call)).toBe(true)
     expect(ofKind(t, "codex_item")).toHaveLength(0)
   })
 
@@ -162,10 +161,6 @@ describe("a Codex approval", () => {
     const t = run([...(first ? [duplicate, merged] : [merged, duplicate]), resolved("up", "denied")].map((e) => ({ ...e, seq: ++seq })), original)
     expect(t.events).toMatchObject([{ id: "tool:original", approval: { merged: true, decision: "denied" } }])
     expect(JSON.stringify(t.events)).not.toContain("Upload denied")
-  })
-
-  it("leaves a Library upload to the Library's own card", () => {
-    expect(isCodexApproval({ tool: "mcp__circus__library_upload", approval: { approvalId: "a", reason: "", display: "", requestedAtUnixMs: 0 } })).toBe(false)
   })
 })
 

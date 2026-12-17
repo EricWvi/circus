@@ -13,7 +13,7 @@ var sessionNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // CheckSessionName validates a name shared by main sessions and agents.
 func CheckSessionName(name string) error {
 	switch name {
-	case "worktrees", "tmp", "local", "library":
+	case "worktrees", "tmp", "local", "library", "attachments":
 		return invalid("session name %q is reserved", name)
 	}
 	if strings.HasPrefix(name, ".") {

@@ -37,9 +37,9 @@ import type { UserInput } from "../codex/protocol/v2/UserInput.js";
 import { codexAdditionalContext, codexInstructions, missingRollout, permissionSettings, resumeThread, sandboxPolicy, steerTurnEnded,
   threadParams, unloadThread, waitForStop } from "../codex/thread.js";
 import { CodexTurnUsage, CodexUsage } from "../codex/turn-usage.js";
+import { INLINE_IMAGE_BUDGET } from "../library/read.js";
 import { LibraryTools } from "../library/index.js";
 import { LibraryClient } from "../library/client.js";
-import { UPLOAD_TOOL } from "../library/contract.js";
 import { clipUtf8, type ApprovalSubject } from "./approvals.js";
 import { CodexApprovals, fileChangeSubject } from "./codex-approvals.js";
 import {
@@ -206,6 +206,9 @@ export class CodexSessionRunner {
   readonly #prompt: Omit<PromptScenario, "cli">;
   #memoryContext: ReturnType<typeof codexInstructions> = {};
   readonly #library: LibraryTools;
+  // A steer can become the next prompt while its device transfer is still
+  // running. Keep that promise across reconciliation, until CLI handoff.
+  readonly #transfers = new Map<string, ReturnType<LibraryTools["deliver"]>>();
   readonly #publishedInputs = new Set<string>();
   readonly #publishedNotes = new WeakSet<Note>();
   readonly #events: CodexEvents;
@@ -268,11 +271,10 @@ export class CodexSessionRunner {
     }, deps.appendBudgetMs, undefined, deps.retained);
     this.#rollout = new RolloutFollower(this.#mirror);
     this.#events = new CodexEvents(this.#core.publisher, this.#core.signal);
-    this.#approvals = new CodexApprovals(this.#core, deps.log, config?.local ? "" : device, device, () => this.#events.idle(),
+    this.#approvals = new CodexApprovals(this.#core, deps.log, config?.local ? "" : device, () => this.#events.idle(),
       () => this.#turn?.report.turnNo ?? 0n);
     this.#library = this.#core.tools(() => this.#cwd, this.#work.signal,
-      (signal) => this.#prepareLibrary(signal, false), () => this.#core.lose("fenced on Library request"),
-      (input, signal, callId) => this.#approvals.authorizeUpload(this.#library, input, signal, callId));
+      (signal) => this.#prepareLibrary(signal, false), () => this.#core.lose("fenced on attachment request"));
     this.#inputs = new SessionInputs(this.#core.ops, {
       take: () => this.#takeInputs(),
       started: () => this.#core.clearIdle(),
@@ -371,18 +373,18 @@ export class CodexSessionRunner {
   async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean, setupScript?: string): Promise<string | undefined> {
     if (!this.deps.libraryLink || signal.aborted) return;
     const client = new LibraryClient(this.deps.libraryLink, this.sessionId, this.epoch, signal,
-      () => this.#core.lose("fenced on Library preparation"), this.#core.isAgent);
+      () => this.#core.lose("fenced on attachment preparation"), this.#core.isAgent);
     this.#prepared ??= client.prepareDevice({ retryOnLimit, setupScript }).then(({ setupPath, setupError, workspaceError }) => {
       if (setupScript !== undefined) this.#prompt.setupPath = setupPath;
       if (setupError) this.deps.log.warn("could not update the worktree setup script", { session_id: this.sessionId, error: setupError });
       if (workspaceError) throw new Error(workspaceError);
       return undefined;
     }).catch((error) => {
-      this.deps.log.warn("could not prepare the Library workspace on the session device", {
+      this.deps.log.warn("could not prepare the attachment workspace on the session device", {
         session_id: this.sessionId, error: String(error).slice(0, 512),
       });
       this.#prepared = undefined;
-      return "The device could not prepare the Library workspace.";
+      return "The device could not prepare the attachment workspace.";
     });
     return this.#prepared;
   }
@@ -544,10 +546,7 @@ export class CodexSessionRunner {
       return;
     }
     if (!this.#mount) {
-      // Agents cannot ask the user, so they get no upload tool (as with Claude's disallowedTools).
-      const tools = this.#core.isAgent
-        ? this.#library.definitions.filter(({ name }) => `mcp__circus__${name}` !== UPLOAD_TOOL)
-        : this.#library.definitions;
+      const tools = this.#library.definitions;
       const mount = await mountCodexTools(tools);
       if (signal.aborted) mount.unregister();
       signal.throwIfAborted();
@@ -875,6 +874,8 @@ export class CodexSessionRunner {
       return;
     }
     if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
+    const content = await this.#content(turn, delivery);
+    if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
     this.#show(delivery);
     await this.#events.idle();
     await this.#core.publisher.flush();
@@ -887,7 +888,7 @@ export class CodexSessionRunner {
     turn.sent = true;
     this.#accept(delivery);
     const startParams: TurnStartParams = {
-      threadId: thread.id!, clientUserMessageId: delivery.id, input: this.#content(delivery),
+      threadId: thread.id!, clientUserMessageId: delivery.id, input: content,
       cwd: this.#cwd, model: settings.model, effort: settings.effort, summary: "auto", serviceTier,
       // Null effort alone inherits the current setting. An empty instruction
       // override prevents app-server from installing the Default mode template.
@@ -933,17 +934,44 @@ export class CodexSessionRunner {
     return create(FastStateSchema, supported ? { state: FastState_State.ON } : { state: FastState_State.OFF, reason: "model_unsupported" });
   }
 
-  #content(delivery: Delivery): UserInput[] {
-    return [
-      ...delivery.notes.map(workerReminder),
-      ...delivery.inputs.map(modelInput),
-    ].map((text) => ({ type: "text", text, text_elements: [] }));
+  async #content(turn: ActiveTurn, delivery: Delivery): Promise<UserInput[]> {
+    // Deferred inputs and the new prompt share one native user message.
+    let remaining = INLINE_IMAGE_BUDGET;
+    const content: UserInput[] = delivery.notes.map((note) => ({ type: "text", text: workerReminder(note), text_elements: [] }));
+    for (const input of delivery.inputs) {
+      if (turn.terminal || turn.interruption || this.#work.signal.aborted) break;
+      if (!input.attachments.length) {
+        content.push({ type: "text", text: modelInput(input), text_elements: [] });
+        continue;
+      }
+      let transfer = this.#transfers.get(input.inputId);
+      if (!transfer) {
+        transfer = this.#library.deliver(input, (payload) => this.#publish(Kind.ATTACHMENT_TRANSFER, payload, true), remaining);
+        this.#transfers.set(input.inputId, transfer);
+      }
+      const { note, images } = await transfer;
+      const text = { type: "text" as const, text: modelInput(input) + note, text_elements: [] };
+      content.push(text);
+      for (const { source } of images) {
+        // A reused steer may have had more room in its original delivery.
+        if (source.data.length > remaining) {
+          text.text += "\nImage omitted from the combined prompt to stay within its 5 MB base64 budget.";
+          continue;
+        }
+        remaining -= source.data.length;
+        content.push({ type: "image", url: `data:${source.media_type};base64,${source.data}` });
+      }
+    }
+    return content;
   }
 
   #accept(delivery: Delivery): void {
     if (delivery.pushed) return;
     delivery.pushed = true;
-    for (const input of delivery.inputs) this.#inputs.pushed(input.inputId);
+    for (const input of delivery.inputs) {
+      this.#transfers.delete(input.inputId);
+      this.#inputs.pushed(input.inputId);
+    }
     this.#show(delivery);
   }
 
@@ -1009,6 +1037,7 @@ export class CodexSessionRunner {
   #forgetInputs(ids: string[]): void {
     for (const id of ids) {
       this.#inputs.forget(id);
+      this.#transfers.delete(id);
       this.#publishedInputs.delete(id);
     }
   }
@@ -1029,10 +1058,12 @@ export class CodexSessionRunner {
       turn.deliveries.set(delivery.id, delivery);
       if (!nativeId) return;
       try {
+        const content = await this.#content(turn, delivery);
+        if (turn.terminal || turn.steerClosed || turn.interruption || this.#work.signal.aborted) return;
         const { turnId } = await turn.thread.client.request("turn/steer", {
           // Omitting the map makes Codex forget every key sent at turn/start.
           additionalContext: turn.additionalContext,
-          threadId: turn.thread.id!, expectedTurnId: nativeId, clientUserMessageId: delivery.id, input: this.#content(delivery),
+          threadId: turn.thread.id!, expectedTurnId: nativeId, clientUserMessageId: delivery.id, input: content,
         });
         if (turnId !== nativeId) throw new Error("Codex steered a different turn.");
         if (!turn.steerClosed) this.#accept(delivery);
@@ -1329,6 +1360,11 @@ export class CodexSessionRunner {
 
   async #interruptTurn(turn: ActiveTurn): Promise<void> {
     this.#library.interrupt();
+    this.#transfers.clear();
+    if (!turn.sent && turn.userAbort) {
+      this.#finish(turn, TurnOutcome.STOPPED);
+      return turn.finished.promise;
+    }
     if (turn.environmentDisconnected && !turn.sent) {
       this.#finish(turn, TurnOutcome.INTERRUPTED);
       return turn.finished.promise;

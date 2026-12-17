@@ -10,6 +10,7 @@ import { queueStateFromPayload, type LiveQueueReason } from "@/lib/queue-reason"
 import { cacheStatusFromPayload, type LiveCache } from "@/lib/prompt-cache"
 import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/worker-link"
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
+import { messageAttachmentsOf } from "@/lib/attachment-refs"
 import { answerLine, ASK_USER_QUESTION, CODEX_ASYNC_USER_INPUT, parseAnswers, parseQuestions } from "@/lib/questions"
 import { serverNow } from "@/lib/server-clock"
 import { nativeToolName } from "@/lib/tool-names"
@@ -26,6 +27,7 @@ import type {
   ReasoningEvent,
   SessionEvent,
   ToolCallEvent,
+  UserMessageEvent,
 } from "../types"
 import {
   emptyBgTasks,
@@ -233,6 +235,8 @@ interface Internal {
   firstSeqs: Map<string, number>
   /** See `Transcript.requests`. */
   requests: Map<string, { seq: number; atMs: number }>
+  /** The user messages whose attachments the worker is downloading (live only), by event id. */
+  transfers: Set<string>
 }
 
 export const emptyTranscript: Transcript = {
@@ -280,6 +284,7 @@ export const emptyTranscript: Transcript = {
     failure: null,
     firstSeqs: new Map(),
     requests: new Map(),
+    transfers: new Set(),
   },
 }
 
@@ -506,6 +511,7 @@ export function withoutStreaming(transcript: Transcript, { streamClosed = true }
     t.bgtasks = outputsStale(t.bgtasks)
     // Live only: the stream tells it again if it still goes on.
     t.activity = null
+    t.endTransfers()
   }
   return t.build()
 }
@@ -557,6 +563,7 @@ class Builder {
       failure: i.failure,
       firstSeqs: new Map(i.firstSeqs),
       requests: new Map(i.requests),
+      transfers: new Set(i.transfers),
     }
     this.lastSeq = base.lastSeq
     this.turnOpen = base.turnOpen
@@ -776,8 +783,10 @@ class Builder {
         return this.approvalResolved(p, at)
       case "result":
         // The turn is over: nothing answers a tool call still running in it
-        // (its result may have been too large for the view).
+        // (its result may have been too large for the view), and no
+        // attachment is on its way to the device any more.
         this.turnOpen = false
+        this.endTransfers()
         this.settle(false, "no_result")
         if (raw.seq > 0 && resultFailed(p)) {
           if (isCodexResult(p)) this.codexTurnFailed(p, raw.seq, at)
@@ -791,6 +800,7 @@ class Builder {
         return
       case "turn_stopped":
         this.turnOpen = false
+        this.endTransfers()
         this.turnEnded()
         this.retractFailure(p)
         this.settle(false)
@@ -798,6 +808,7 @@ class Builder {
         return
       case "turn_interrupted":
         this.turnOpen = false
+        this.endTransfers()
         this.turnEnded()
         this.retractFailure(p)
         this.settle(true)
@@ -806,6 +817,7 @@ class Builder {
       case "session_state":
         if (p.state === "read_only") {
           this.turnOpen = false
+          this.endTransfers()
           this.turnEnded()
           this.settle(false)
           // Its CLI closed: the background tasks still running ended with it.
@@ -822,6 +834,8 @@ class Builder {
         this.add({ kind: "history_gap", id: `gap:${raw.seq}`, at })
         return
       case "error":
+        // The turn failed: whatever was being moved to the device for it isn't any more.
+        this.endTransfers()
         if (raw.seq > 0) {
           this.internal.turnErrors = [...this.internal.turnErrors, str(p.message)]
           this.add({ kind: "turn_error", id: `error:${raw.seq}`, at, message: str(p.message) })
@@ -838,6 +852,8 @@ class Builder {
       case "worker":
         // Live only, like a queue reason: the latest one received counts.
         this.worker = { disconnectedAtUnixMs: workerDisconnectedAtFromPayload(p), receivedAtMs: raw.receivedAtMs ?? 0 }
+        // Its worker is gone: it moves nothing to the device any more.
+        if (this.worker.disconnectedAtUnixMs > 0) this.endTransfers()
         return
       case "cache":
         // Live only, like a queue reason: the latest one received counts.
@@ -878,6 +894,8 @@ class Builder {
         return this.codexReview(p, at)
       case "setting_changed":
         return this.settingChanged(p, raw.seq, at)
+      case "attachment_transfer":
+        return this.attachmentTransfer(p)
       default:
         // Progress, notices and kinds this view doesn't know.
         return
@@ -1431,7 +1449,48 @@ class Builder {
     if (this.get(id)) return
     // An agent's input from its main session names that session.
     const sender = str(p.sender)
-    this.add({ kind: "user_message", id, at, text: str(p.text), clientMsgId, delivery: "accepted", ...(sender ? { sender } : {}) })
+    const attachments = messageAttachmentsOf(p.attachments)
+    this.add({
+      kind: "user_message",
+      id,
+      at,
+      text: str(p.text),
+      ...(attachments.length > 0 ? { attachments } : {}),
+      clientMsgId,
+      delivery: "accepted",
+      ...(sender ? { sender } : {}),
+    })
+  }
+
+  /** ATTACHMENT_TRANSFER (live): the worker started or ended downloading an input's attachments. */
+  private attachmentTransfer(p: Json) {
+    const id = this.internal.inputs.get(str(p.input_id))
+    const event = id === undefined ? undefined : this.get(id)
+    if (event?.kind !== "user_message") return
+    // Once the agent has the message, its attachments are on the device.
+    const active = p.active === true && event.delivery !== "delivered"
+    this.setTransferring(event, active)
+  }
+
+  private setTransferring(event: UserMessageEvent, active: boolean) {
+    if (active) this.internal.transfers.add(event.id)
+    else this.internal.transfers.delete(event.id)
+    if ((event.transferring ?? false) === active) return
+    const { transferring: _, ...rest } = event
+    this.put(active ? { ...rest, transferring: true } : rest)
+  }
+
+  /**
+   * No transfer is known to go on: the stream closed (the next one tells
+   * again), the turn ended, stopped, was interrupted or failed, or the
+   * worker disconnected.
+   */
+  endTransfers() {
+    for (const id of [...this.internal.transfers]) {
+      const event = this.get(id)
+      if (event?.kind === "user_message") this.setTransferring(event, false)
+      else this.internal.transfers.delete(id)
+    }
   }
 
   private user(p: Json, seq: number, at: string, notesBefore: string[]) {
@@ -1439,10 +1498,14 @@ class Builder {
     const content = message.content
     const input = this.internal.inputs.get(str(p.uuid))
     if (input) {
-      // The worker handed the user's own message to the agent.
+      // The worker handed the user's own message to the agent, its
+      // attachments downloaded (or given up on) before.
       const event = this.get(input)
       if (event?.kind === "user_message" && event.delivery !== "delivered") {
-        this.put({ ...event, delivery: "delivered" })
+        this.internal.transfers.delete(input)
+        const { transferring: _, ...rest } = event
+        const attachments = event.attachments ?? messageAttachmentsOf(p.attachments)
+        this.put({ ...rest, ...(attachments.length > 0 ? { attachments } : {}), delivery: "delivered" })
       }
       // The notes it carried were read first: they go right before it.
       if (event) this.moveBefore(notesBefore, input)

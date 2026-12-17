@@ -4,7 +4,7 @@
 
 用户的机器承担两种角色，各自通过 `circus join` 注册并持有自己的凭据：
 
-- **设备 daemon**（`circus daemon`），在机器上执行工具调用、Library 传输、工作区准备以及 Ledger 和 memory 快照；
+- **设备 daemon**（`circus daemon`），在机器上执行工具调用、附件传输、工作区准备以及 Ledger 和 memory 快照；
 - **worker**（`worker/` 中的 TypeScript 程序），运行用户的 Claude Code 会话和 Codex agent。
 
 远程 Codex agent 在其持有租约的 worker 上运行 app-server 并保存其线程历史。会话的设备通过一条经租约授权的隧道运行原生 exec-server。命令、文件编辑和项目指令使用设备的起始目录。短暂的连接中断可以在两分钟内恢复。如果执行环境在一轮进行中丢失，worker 会报告该被中断的轮次，会话会收到一条断开说明。
@@ -53,7 +53,7 @@ daemon 为远程 Codex 会话运行原生 Codex 执行器。它下载 worker 所
 | `CIRCUS_NPM_REGISTRY` | `https://registry.npmjs.org` | Codex 包的 HTTP(S) 基础 URL，可带镜像路径，不含 userinfo、query 或 fragment。重定向保持在同一 origin。 |
 | `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`（或小写） | 未设置 | 下载代理设置。HTTP 代理可通过 CONNECT 隧道 HTTPS。主机、端口、IP 和 CIDR 排除规则生效，localhost 和回环地址直接连接。 |
 
-设备 daemon 从会话的工作目录处理 Library 复制和上传。下载以只读副本的形式落在 `.circus/library/` 中，匹配的已缓存文件会被复用。上传在内容提交之前，会在同一设备上对照已批准的扫描进行检查。
+设备 daemon 把主会话的附件复制到会话起始目录，也从该目录上传文件。副本在大小和 SHA-256 校验通过后，以只读文件（权限 0400）放在 `.circus/attachments/<id>/v<version>/<name>`，匹配的缓存副本会直接复用。上传不需要审批，但路径解析后必须位于会话起始目录内：daemon 在扫描路径、重新打开每个文件和提交之前都会检查。一次扫描最多 10000 个文件、10000 个目录和 100000 个条目。daemon 在发送内容前比对扫描指纹，提交前再检查一遍文件。见 [features/library-attachment.zh.md](features/library-attachment.zh.md#在会话中)。
 
 主会话创建 agent 时，daemon 先检查 agent 的目录：相对的 `cwd` 从主会话的起始目录算起，跟随符号链接，确认结果是已有的目录。这个检查不需要 Git，也不创建任何文件。
 

@@ -169,9 +169,11 @@ type GetStorageUsageResponse struct {
 	// Logical size of the user's session transcripts.
 	SessionBytes int64 `protobuf:"varint,3,opt,name=session_bytes,json=sessionBytes,proto3" json:"session_bytes,omitempty"`
 	// Declared sizes of uncommitted folder uploads.
-	UploadBytes   int64 `protobuf:"varint,4,opt,name=upload_bytes,json=uploadBytes,proto3" json:"upload_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	UploadBytes int64 `protobuf:"varint,4,opt,name=upload_bytes,json=uploadBytes,proto3" json:"upload_bytes,omitempty"`
+	// Includes pending attachments and all live versions.
+	AttachmentBytes int64 `protobuf:"varint,5,opt,name=attachment_bytes,json=attachmentBytes,proto3" json:"attachment_bytes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetStorageUsageResponse) Reset() {
@@ -232,6 +234,13 @@ func (x *GetStorageUsageResponse) GetUploadBytes() int64 {
 	return 0
 }
 
+func (x *GetStorageUsageResponse) GetAttachmentBytes() int64 {
+	if x != nil {
+		return x.AttachmentBytes
+	}
+	return 0
+}
+
 type LibraryItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "lib_" followed by a random suffix; at most 128 bytes.
@@ -243,11 +252,15 @@ type LibraryItem struct {
 	// 1 for a file; the number of files in a folder.
 	FileCount       uint32 `protobuf:"varint,5,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
 	CreatedAtUnixMs int64  `protobuf:"varint,6,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	// The session whose agent uploaded the item (library_upload, through
-	// LibraryTransferRequest.CommitUpload on its device's link);
-	// empty for the user's own uploads. Kept when the session is
-	// deleted.
+	// Session of a saved attachment, retained after deletion. Empty for browser uploads.
 	SourceSessionId string `protobuf:"bytes,7,opt,name=source_session_id,json=sourceSessionId,proto3" json:"source_session_id,omitempty"`
+	// Attachment responses only. item_id starts with att_. Size, file count
+	// and version describe the selected version (latest by default).
+	Source          string               `protobuf:"bytes,8,opt,name=source,proto3" json:"source,omitempty"` // user or model
+	Version         uint32               `protobuf:"varint,9,opt,name=version,proto3" json:"version,omitempty"`
+	LatestVersion   uint32               `protobuf:"varint,10,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	Versions        []*AttachmentVersion `protobuf:"bytes,11,rep,name=versions,proto3" json:"versions,omitempty"`
+	ClearedAtUnixMs int64                `protobuf:"varint,12,opt,name=cleared_at_unix_ms,json=clearedAtUnixMs,proto3" json:"cleared_at_unix_ms,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -329,6 +342,41 @@ func (x *LibraryItem) GetSourceSessionId() string {
 		return x.SourceSessionId
 	}
 	return ""
+}
+
+func (x *LibraryItem) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetLatestVersion() uint32 {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetVersions() []*AttachmentVersion {
+	if x != nil {
+		return x.Versions
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetClearedAtUnixMs() int64 {
+	if x != nil {
+		return x.ClearedAtUnixMs
+	}
+	return 0
 }
 
 type ListLibraryItemsRequest struct {
@@ -525,8 +573,11 @@ func (x *GetLibraryItemResponse) GetItem() *LibraryItem {
 }
 
 type ListFolderEntriesRequest struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// For att_ IDs supply the owning session and optionally a version.
+	SessionId string `protobuf:"bytes,5,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Version   uint32 `protobuf:"varint,6,opt,name=version,proto3" json:"version,omitempty"`
+	ItemId    string `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	// The directory to list: empty for the folder's top level, else a
 	// directory path inside it (no trailing "/"); NOT_FOUND when the folder
 	// has no such directory.
@@ -566,6 +617,20 @@ func (x *ListFolderEntriesRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListFolderEntriesRequest.ProtoReflect.Descriptor instead.
 func (*ListFolderEntriesRequest) Descriptor() ([]byte, []int) {
 	return file_circus_v1_library_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListFolderEntriesRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ListFolderEntriesRequest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
 }
 
 func (x *ListFolderEntriesRequest) GetItemId() string {
@@ -920,11 +985,13 @@ func (*DeleteLibraryItemResponse) Descriptor() ([]byte, []int) {
 // hours after it is created unless committed; an expired or aborted
 // upload releases its reservation and its uploaded files.
 type CreateFolderUploadRequest struct {
-	state         protoimpl.MessageState            `protogen:"open.v1"`
-	Name          string                            `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Files         []*CreateFolderUploadRequest_File `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState            `protogen:"open.v1"`
+	Name  string                            `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Files []*CreateFolderUploadRequest_File `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	// Omit for Library, set to "" for pending or a main session ID.
+	AttachmentSessionId *string `protobuf:"bytes,3,opt,name=attachment_session_id,json=attachmentSessionId,proto3,oneof" json:"attachment_session_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CreateFolderUploadRequest) Reset() {
@@ -969,6 +1036,13 @@ func (x *CreateFolderUploadRequest) GetFiles() []*CreateFolderUploadRequest_File
 		return x.Files
 	}
 	return nil
+}
+
+func (x *CreateFolderUploadRequest) GetAttachmentSessionId() string {
+	if x != nil && x.AttachmentSessionId != nil {
+		return *x.AttachmentSessionId
+	}
+	return ""
 }
 
 type CreateFolderUploadResponse struct {
@@ -1257,6 +1331,7 @@ type SessionStorage struct {
 	TranscriptBytes      int64                `protobuf:"varint,4,opt,name=transcript_bytes,json=transcriptBytes,proto3" json:"transcript_bytes,omitempty"`
 	LastActivityAtUnixMs int64                `protobuf:"varint,5,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
 	Stage                SessionStorage_Stage `protobuf:"varint,6,opt,name=stage,proto3,enum=circus.v1.SessionStorage_Stage" json:"stage,omitempty"`
+	AttachmentBytes      int64                `protobuf:"varint,7,opt,name=attachment_bytes,json=attachmentBytes,proto3" json:"attachment_bytes,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1333,6 +1408,13 @@ func (x *SessionStorage) GetStage() SessionStorage_Stage {
 	return SessionStorage_STAGE_UNSPECIFIED
 }
 
+func (x *SessionStorage) GetAttachmentBytes() int64 {
+	if x != nil {
+		return x.AttachmentBytes
+	}
+	return 0
+}
+
 type ListSessionStorageResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sessions      []*SessionStorage      `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
@@ -1385,6 +1467,506 @@ func (x *ListSessionStorageResponse) GetNextPageToken() string {
 	return ""
 }
 
+type AttachmentVersion struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Version         uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	SizeBytes       int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	CreatedAtUnixMs int64                  `protobuf:"varint,3,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
+	FileCount       uint32                 `protobuf:"varint,4,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *AttachmentVersion) Reset() {
+	*x = AttachmentVersion{}
+	mi := &file_circus_v1_library_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttachmentVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttachmentVersion) ProtoMessage() {}
+
+func (x *AttachmentVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttachmentVersion.ProtoReflect.Descriptor instead.
+func (*AttachmentVersion) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *AttachmentVersion) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *AttachmentVersion) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *AttachmentVersion) GetCreatedAtUnixMs() int64 {
+	if x != nil {
+		return x.CreatedAtUnixMs
+	}
+	return 0
+}
+
+func (x *AttachmentVersion) GetFileCount() uint32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
+}
+
+type ListAttachmentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	PageSize      uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAttachmentsRequest) Reset() {
+	*x = ListAttachmentsRequest{}
+	mi := &file_circus_v1_library_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAttachmentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAttachmentsRequest) ProtoMessage() {}
+
+func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAttachmentsRequest.ProtoReflect.Descriptor instead.
+func (*ListAttachmentsRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListAttachmentsRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ListAttachmentsRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListAttachmentsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListAttachmentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Attachments   []*LibraryItem         `protobuf:"bytes,1,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAttachmentsResponse) Reset() {
+	*x = ListAttachmentsResponse{}
+	mi := &file_circus_v1_library_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAttachmentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAttachmentsResponse) ProtoMessage() {}
+
+func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAttachmentsResponse.ProtoReflect.Descriptor instead.
+func (*ListAttachmentsResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListAttachmentsResponse) GetAttachments() []*LibraryItem {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *ListAttachmentsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type GetAttachmentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	AttachmentId  string                 `protobuf:"bytes,2,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
+	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"` // Zero selects latest.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetAttachmentRequest) Reset() {
+	*x = GetAttachmentRequest{}
+	mi := &file_circus_v1_library_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAttachmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAttachmentRequest) ProtoMessage() {}
+
+func (x *GetAttachmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAttachmentRequest.ProtoReflect.Descriptor instead.
+func (*GetAttachmentRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *GetAttachmentRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *GetAttachmentRequest) GetAttachmentId() string {
+	if x != nil {
+		return x.AttachmentId
+	}
+	return ""
+}
+
+func (x *GetAttachmentRequest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+type GetAttachmentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Attachment    *LibraryItem           `protobuf:"bytes,1,opt,name=attachment,proto3" json:"attachment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetAttachmentResponse) Reset() {
+	*x = GetAttachmentResponse{}
+	mi := &file_circus_v1_library_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAttachmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAttachmentResponse) ProtoMessage() {}
+
+func (x *GetAttachmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAttachmentResponse.ProtoReflect.Descriptor instead.
+func (*GetAttachmentResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *GetAttachmentResponse) GetAttachment() *LibraryItem {
+	if x != nil {
+		return x.Attachment
+	}
+	return nil
+}
+
+type CopyLibraryAttachmentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"` // Empty for pending.
+	ItemId        string                 `protobuf:"bytes,2,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"` // Optional file within a folder.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyLibraryAttachmentRequest) Reset() {
+	*x = CopyLibraryAttachmentRequest{}
+	mi := &file_circus_v1_library_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyLibraryAttachmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyLibraryAttachmentRequest) ProtoMessage() {}
+
+func (x *CopyLibraryAttachmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyLibraryAttachmentRequest.ProtoReflect.Descriptor instead.
+func (*CopyLibraryAttachmentRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *CopyLibraryAttachmentRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *CopyLibraryAttachmentRequest) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *CopyLibraryAttachmentRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type CopyLibraryAttachmentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Attachment    *LibraryItem           `protobuf:"bytes,1,opt,name=attachment,proto3" json:"attachment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyLibraryAttachmentResponse) Reset() {
+	*x = CopyLibraryAttachmentResponse{}
+	mi := &file_circus_v1_library_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyLibraryAttachmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyLibraryAttachmentResponse) ProtoMessage() {}
+
+func (x *CopyLibraryAttachmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyLibraryAttachmentResponse.ProtoReflect.Descriptor instead.
+func (*CopyLibraryAttachmentResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *CopyLibraryAttachmentResponse) GetAttachment() *LibraryItem {
+	if x != nil {
+		return x.Attachment
+	}
+	return nil
+}
+
+type SaveAttachmentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	AttachmentId  string                 `protobuf:"bytes,2,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
+	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"` // Zero selects latest.
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`        // Empty keeps the attachment name.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveAttachmentRequest) Reset() {
+	*x = SaveAttachmentRequest{}
+	mi := &file_circus_v1_library_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveAttachmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveAttachmentRequest) ProtoMessage() {}
+
+func (x *SaveAttachmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveAttachmentRequest.ProtoReflect.Descriptor instead.
+func (*SaveAttachmentRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SaveAttachmentRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SaveAttachmentRequest) GetAttachmentId() string {
+	if x != nil {
+		return x.AttachmentId
+	}
+	return ""
+}
+
+func (x *SaveAttachmentRequest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SaveAttachmentRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type SaveAttachmentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Item          *LibraryItem           `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveAttachmentResponse) Reset() {
+	*x = SaveAttachmentResponse{}
+	mi := &file_circus_v1_library_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveAttachmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveAttachmentResponse) ProtoMessage() {}
+
+func (x *SaveAttachmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_library_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveAttachmentResponse.ProtoReflect.Descriptor instead.
+func (*SaveAttachmentResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_library_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *SaveAttachmentResponse) GetItem() *LibraryItem {
+	if x != nil {
+		return x.Item
+	}
+	return nil
+}
+
 type CreateFolderUploadRequest_File struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -1395,7 +1977,7 @@ type CreateFolderUploadRequest_File struct {
 
 func (x *CreateFolderUploadRequest_File) Reset() {
 	*x = CreateFolderUploadRequest_File{}
-	mi := &file_circus_v1_library_proto_msgTypes[23]
+	mi := &file_circus_v1_library_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1407,7 +1989,7 @@ func (x *CreateFolderUploadRequest_File) String() string {
 func (*CreateFolderUploadRequest_File) ProtoMessage() {}
 
 func (x *CreateFolderUploadRequest_File) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_library_proto_msgTypes[23]
+	mi := &file_circus_v1_library_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1442,14 +2024,15 @@ var File_circus_v1_library_proto protoreflect.FileDescriptor
 const file_circus_v1_library_proto_rawDesc = "" +
 	"\n" +
 	"\x17circus/v1/library.proto\x12\tcircus.v1\"\x18\n" +
-	"\x16GetStorageUsageRequest\"\xa1\x01\n" +
+	"\x16GetStorageUsageRequest\"\xcc\x01\n" +
 	"\x17GetStorageUsageResponse\x12\x1f\n" +
 	"\vquota_bytes\x18\x01 \x01(\x03R\n" +
 	"quotaBytes\x12\x1d\n" +
 	"\n" +
 	"file_bytes\x18\x02 \x01(\x03R\tfileBytes\x12#\n" +
 	"\rsession_bytes\x18\x03 \x01(\x03R\fsessionBytes\x12!\n" +
-	"\fupload_bytes\x18\x04 \x01(\x03R\vuploadBytes\"\xc0\x02\n" +
+	"\fupload_bytes\x18\x04 \x01(\x03R\vuploadBytes\x12)\n" +
+	"\x10attachment_bytes\x18\x05 \x01(\x03R\x0fattachmentBytes\"\x80\x04\n" +
 	"\vLibraryItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12/\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1b.circus.v1.LibraryItem.KindR\x04kind\x12\x12\n" +
@@ -1459,7 +2042,13 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\n" +
 	"file_count\x18\x05 \x01(\rR\tfileCount\x12+\n" +
 	"\x12created_at_unix_ms\x18\x06 \x01(\x03R\x0fcreatedAtUnixMs\x12*\n" +
-	"\x11source_session_id\x18\a \x01(\tR\x0fsourceSessionId\"<\n" +
+	"\x11source_session_id\x18\a \x01(\tR\x0fsourceSessionId\x12\x16\n" +
+	"\x06source\x18\b \x01(\tR\x06source\x12\x18\n" +
+	"\aversion\x18\t \x01(\rR\aversion\x12%\n" +
+	"\x0elatest_version\x18\n" +
+	" \x01(\rR\rlatestVersion\x128\n" +
+	"\bversions\x18\v \x03(\v2\x1c.circus.v1.AttachmentVersionR\bversions\x12+\n" +
+	"\x12cleared_at_unix_ms\x18\f \x01(\x03R\x0fclearedAtUnixMs\"<\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_FILE\x10\x01\x12\x0f\n" +
@@ -1474,8 +2063,11 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\x15GetLibraryItemRequest\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\"D\n" +
 	"\x16GetLibraryItemResponse\x12*\n" +
-	"\x04item\x18\x01 \x01(\v2\x16.circus.v1.LibraryItemR\x04item\"\x8d\x01\n" +
-	"\x18ListFolderEntriesRequest\x12\x17\n" +
+	"\x04item\x18\x01 \x01(\v2\x16.circus.v1.LibraryItemR\x04item\"\xc6\x01\n" +
+	"\x18ListFolderEntriesRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x05 \x01(\tR\tsessionId\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\rR\aversion\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\rR\bpageSize\x12\x1d\n" +
@@ -1500,14 +2092,16 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\x04item\x18\x01 \x01(\v2\x16.circus.v1.LibraryItemR\x04item\"3\n" +
 	"\x18DeleteLibraryItemRequest\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\"\x1b\n" +
-	"\x19DeleteLibraryItemResponse\"\xab\x01\n" +
+	"\x19DeleteLibraryItemResponse\"\xfe\x01\n" +
 	"\x19CreateFolderUploadRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12?\n" +
-	"\x05files\x18\x02 \x03(\v2).circus.v1.CreateFolderUploadRequest.FileR\x05files\x1a9\n" +
+	"\x05files\x18\x02 \x03(\v2).circus.v1.CreateFolderUploadRequest.FileR\x05files\x127\n" +
+	"\x15attachment_session_id\x18\x03 \x01(\tH\x00R\x13attachmentSessionId\x88\x01\x01\x1a9\n" +
 	"\x04File\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"f\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytesB\x18\n" +
+	"\x16_attachment_session_id\"f\n" +
 	"\x1aCreateFolderUploadResponse\x12\x1b\n" +
 	"\tupload_id\x18\x01 \x01(\tR\buploadId\x12+\n" +
 	"\x12expires_at_unix_ms\x18\x02 \x01(\x03R\x0fexpiresAtUnixMs\"8\n" +
@@ -1521,7 +2115,7 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\x19ListSessionStorageRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x02 \x01(\tR\tpageToken\"\xd5\x02\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"\x80\x03\n" +
 	"\x0eSessionStorage\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
@@ -1530,7 +2124,8 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12)\n" +
 	"\x10transcript_bytes\x18\x04 \x01(\x03R\x0ftranscriptBytes\x126\n" +
 	"\x18last_activity_at_unix_ms\x18\x05 \x01(\x03R\x14lastActivityAtUnixMs\x125\n" +
-	"\x05stage\x18\x06 \x01(\x0e2\x1f.circus.v1.SessionStorage.StageR\x05stage\"U\n" +
+	"\x05stage\x18\x06 \x01(\x0e2\x1f.circus.v1.SessionStorage.StageR\x05stage\x12)\n" +
+	"\x10attachment_bytes\x18\a \x01(\x03R\x0fattachmentBytes\"U\n" +
 	"\x05Stage\x12\x15\n" +
 	"\x11STAGE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fSTAGE_ACTIVE\x10\x01\x12\x10\n" +
@@ -1538,8 +2133,55 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\rSTAGE_CLEARED\x10\x03\"{\n" +
 	"\x1aListSessionStorageResponse\x125\n" +
 	"\bsessions\x18\x01 \x03(\v2\x19.circus.v1.SessionStorageR\bsessions\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xc7\a\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x98\x01\n" +
+	"\x11AttachmentVersion\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12+\n" +
+	"\x12created_at_unix_ms\x18\x03 \x01(\x03R\x0fcreatedAtUnixMs\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x04 \x01(\rR\tfileCount\"s\n" +
+	"\x16ListAttachmentsRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"{\n" +
+	"\x17ListAttachmentsResponse\x128\n" +
+	"\vattachments\x18\x01 \x03(\v2\x16.circus.v1.LibraryItemR\vattachments\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"t\n" +
+	"\x14GetAttachmentRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
+	"\rattachment_id\x18\x02 \x01(\tR\fattachmentId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\"O\n" +
+	"\x15GetAttachmentResponse\x126\n" +
+	"\n" +
+	"attachment\x18\x01 \x01(\v2\x16.circus.v1.LibraryItemR\n" +
+	"attachment\"j\n" +
+	"\x1cCopyLibraryAttachmentRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
+	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"W\n" +
+	"\x1dCopyLibraryAttachmentResponse\x126\n" +
+	"\n" +
+	"attachment\x18\x01 \x01(\v2\x16.circus.v1.LibraryItemR\n" +
+	"attachment\"\x89\x01\n" +
+	"\x15SaveAttachmentRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
+	"\rattachment_id\x18\x02 \x01(\tR\fattachmentId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"D\n" +
+	"\x16SaveAttachmentResponse\x12*\n" +
+	"\x04item\x18\x01 \x01(\v2\x16.circus.v1.LibraryItemR\x04item2\xb8\n" +
+	"\n" +
 	"\x0eLibraryService\x12X\n" +
+	"\x0fListAttachments\x12!.circus.v1.ListAttachmentsRequest\x1a\".circus.v1.ListAttachmentsResponse\x12R\n" +
+	"\rGetAttachment\x12\x1f.circus.v1.GetAttachmentRequest\x1a .circus.v1.GetAttachmentResponse\x12j\n" +
+	"\x15CopyLibraryAttachment\x12'.circus.v1.CopyLibraryAttachmentRequest\x1a(.circus.v1.CopyLibraryAttachmentResponse\x12U\n" +
+	"\x0eSaveAttachment\x12 .circus.v1.SaveAttachmentRequest\x1a!.circus.v1.SaveAttachmentResponse\x12X\n" +
 	"\x0fGetStorageUsage\x12!.circus.v1.GetStorageUsageRequest\x1a\".circus.v1.GetStorageUsageResponse\x12[\n" +
 	"\x10ListLibraryItems\x12\".circus.v1.ListLibraryItemsRequest\x1a#.circus.v1.ListLibraryItemsResponse\x12U\n" +
 	"\x0eGetLibraryItem\x12 .circus.v1.GetLibraryItemRequest\x1a!.circus.v1.GetLibraryItemResponse\x12^\n" +
@@ -1564,7 +2206,7 @@ func file_circus_v1_library_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_library_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_circus_v1_library_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_circus_v1_library_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_circus_v1_library_proto_goTypes = []any{
 	(LibraryItem_Kind)(0),                  // 0: circus.v1.LibraryItem.Kind
 	(SessionStorage_Stage)(0),              // 1: circus.v1.SessionStorage.Stage
@@ -1591,43 +2233,65 @@ var file_circus_v1_library_proto_goTypes = []any{
 	(*ListSessionStorageRequest)(nil),      // 22: circus.v1.ListSessionStorageRequest
 	(*SessionStorage)(nil),                 // 23: circus.v1.SessionStorage
 	(*ListSessionStorageResponse)(nil),     // 24: circus.v1.ListSessionStorageResponse
-	(*CreateFolderUploadRequest_File)(nil), // 25: circus.v1.CreateFolderUploadRequest.File
+	(*AttachmentVersion)(nil),              // 25: circus.v1.AttachmentVersion
+	(*ListAttachmentsRequest)(nil),         // 26: circus.v1.ListAttachmentsRequest
+	(*ListAttachmentsResponse)(nil),        // 27: circus.v1.ListAttachmentsResponse
+	(*GetAttachmentRequest)(nil),           // 28: circus.v1.GetAttachmentRequest
+	(*GetAttachmentResponse)(nil),          // 29: circus.v1.GetAttachmentResponse
+	(*CopyLibraryAttachmentRequest)(nil),   // 30: circus.v1.CopyLibraryAttachmentRequest
+	(*CopyLibraryAttachmentResponse)(nil),  // 31: circus.v1.CopyLibraryAttachmentResponse
+	(*SaveAttachmentRequest)(nil),          // 32: circus.v1.SaveAttachmentRequest
+	(*SaveAttachmentResponse)(nil),         // 33: circus.v1.SaveAttachmentResponse
+	(*CreateFolderUploadRequest_File)(nil), // 34: circus.v1.CreateFolderUploadRequest.File
 }
 var file_circus_v1_library_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.LibraryItem.kind:type_name -> circus.v1.LibraryItem.Kind
-	4,  // 1: circus.v1.ListLibraryItemsResponse.items:type_name -> circus.v1.LibraryItem
-	4,  // 2: circus.v1.GetLibraryItemResponse.item:type_name -> circus.v1.LibraryItem
-	10, // 3: circus.v1.ListFolderEntriesResponse.entries:type_name -> circus.v1.FolderEntry
-	4,  // 4: circus.v1.RenameLibraryItemResponse.item:type_name -> circus.v1.LibraryItem
-	25, // 5: circus.v1.CreateFolderUploadRequest.files:type_name -> circus.v1.CreateFolderUploadRequest.File
-	4,  // 6: circus.v1.CommitFolderUploadResponse.item:type_name -> circus.v1.LibraryItem
-	1,  // 7: circus.v1.SessionStorage.stage:type_name -> circus.v1.SessionStorage.Stage
-	23, // 8: circus.v1.ListSessionStorageResponse.sessions:type_name -> circus.v1.SessionStorage
-	2,  // 9: circus.v1.LibraryService.GetStorageUsage:input_type -> circus.v1.GetStorageUsageRequest
-	5,  // 10: circus.v1.LibraryService.ListLibraryItems:input_type -> circus.v1.ListLibraryItemsRequest
-	7,  // 11: circus.v1.LibraryService.GetLibraryItem:input_type -> circus.v1.GetLibraryItemRequest
-	9,  // 12: circus.v1.LibraryService.ListFolderEntries:input_type -> circus.v1.ListFolderEntriesRequest
-	12, // 13: circus.v1.LibraryService.RenameLibraryItem:input_type -> circus.v1.RenameLibraryItemRequest
-	14, // 14: circus.v1.LibraryService.DeleteLibraryItem:input_type -> circus.v1.DeleteLibraryItemRequest
-	16, // 15: circus.v1.LibraryService.CreateFolderUpload:input_type -> circus.v1.CreateFolderUploadRequest
-	18, // 16: circus.v1.LibraryService.CommitFolderUpload:input_type -> circus.v1.CommitFolderUploadRequest
-	20, // 17: circus.v1.LibraryService.AbortFolderUpload:input_type -> circus.v1.AbortFolderUploadRequest
-	22, // 18: circus.v1.LibraryService.ListSessionStorage:input_type -> circus.v1.ListSessionStorageRequest
-	3,  // 19: circus.v1.LibraryService.GetStorageUsage:output_type -> circus.v1.GetStorageUsageResponse
-	6,  // 20: circus.v1.LibraryService.ListLibraryItems:output_type -> circus.v1.ListLibraryItemsResponse
-	8,  // 21: circus.v1.LibraryService.GetLibraryItem:output_type -> circus.v1.GetLibraryItemResponse
-	11, // 22: circus.v1.LibraryService.ListFolderEntries:output_type -> circus.v1.ListFolderEntriesResponse
-	13, // 23: circus.v1.LibraryService.RenameLibraryItem:output_type -> circus.v1.RenameLibraryItemResponse
-	15, // 24: circus.v1.LibraryService.DeleteLibraryItem:output_type -> circus.v1.DeleteLibraryItemResponse
-	17, // 25: circus.v1.LibraryService.CreateFolderUpload:output_type -> circus.v1.CreateFolderUploadResponse
-	19, // 26: circus.v1.LibraryService.CommitFolderUpload:output_type -> circus.v1.CommitFolderUploadResponse
-	21, // 27: circus.v1.LibraryService.AbortFolderUpload:output_type -> circus.v1.AbortFolderUploadResponse
-	24, // 28: circus.v1.LibraryService.ListSessionStorage:output_type -> circus.v1.ListSessionStorageResponse
-	19, // [19:29] is the sub-list for method output_type
-	9,  // [9:19] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	25, // 1: circus.v1.LibraryItem.versions:type_name -> circus.v1.AttachmentVersion
+	4,  // 2: circus.v1.ListLibraryItemsResponse.items:type_name -> circus.v1.LibraryItem
+	4,  // 3: circus.v1.GetLibraryItemResponse.item:type_name -> circus.v1.LibraryItem
+	10, // 4: circus.v1.ListFolderEntriesResponse.entries:type_name -> circus.v1.FolderEntry
+	4,  // 5: circus.v1.RenameLibraryItemResponse.item:type_name -> circus.v1.LibraryItem
+	34, // 6: circus.v1.CreateFolderUploadRequest.files:type_name -> circus.v1.CreateFolderUploadRequest.File
+	4,  // 7: circus.v1.CommitFolderUploadResponse.item:type_name -> circus.v1.LibraryItem
+	1,  // 8: circus.v1.SessionStorage.stage:type_name -> circus.v1.SessionStorage.Stage
+	23, // 9: circus.v1.ListSessionStorageResponse.sessions:type_name -> circus.v1.SessionStorage
+	4,  // 10: circus.v1.ListAttachmentsResponse.attachments:type_name -> circus.v1.LibraryItem
+	4,  // 11: circus.v1.GetAttachmentResponse.attachment:type_name -> circus.v1.LibraryItem
+	4,  // 12: circus.v1.CopyLibraryAttachmentResponse.attachment:type_name -> circus.v1.LibraryItem
+	4,  // 13: circus.v1.SaveAttachmentResponse.item:type_name -> circus.v1.LibraryItem
+	26, // 14: circus.v1.LibraryService.ListAttachments:input_type -> circus.v1.ListAttachmentsRequest
+	28, // 15: circus.v1.LibraryService.GetAttachment:input_type -> circus.v1.GetAttachmentRequest
+	30, // 16: circus.v1.LibraryService.CopyLibraryAttachment:input_type -> circus.v1.CopyLibraryAttachmentRequest
+	32, // 17: circus.v1.LibraryService.SaveAttachment:input_type -> circus.v1.SaveAttachmentRequest
+	2,  // 18: circus.v1.LibraryService.GetStorageUsage:input_type -> circus.v1.GetStorageUsageRequest
+	5,  // 19: circus.v1.LibraryService.ListLibraryItems:input_type -> circus.v1.ListLibraryItemsRequest
+	7,  // 20: circus.v1.LibraryService.GetLibraryItem:input_type -> circus.v1.GetLibraryItemRequest
+	9,  // 21: circus.v1.LibraryService.ListFolderEntries:input_type -> circus.v1.ListFolderEntriesRequest
+	12, // 22: circus.v1.LibraryService.RenameLibraryItem:input_type -> circus.v1.RenameLibraryItemRequest
+	14, // 23: circus.v1.LibraryService.DeleteLibraryItem:input_type -> circus.v1.DeleteLibraryItemRequest
+	16, // 24: circus.v1.LibraryService.CreateFolderUpload:input_type -> circus.v1.CreateFolderUploadRequest
+	18, // 25: circus.v1.LibraryService.CommitFolderUpload:input_type -> circus.v1.CommitFolderUploadRequest
+	20, // 26: circus.v1.LibraryService.AbortFolderUpload:input_type -> circus.v1.AbortFolderUploadRequest
+	22, // 27: circus.v1.LibraryService.ListSessionStorage:input_type -> circus.v1.ListSessionStorageRequest
+	27, // 28: circus.v1.LibraryService.ListAttachments:output_type -> circus.v1.ListAttachmentsResponse
+	29, // 29: circus.v1.LibraryService.GetAttachment:output_type -> circus.v1.GetAttachmentResponse
+	31, // 30: circus.v1.LibraryService.CopyLibraryAttachment:output_type -> circus.v1.CopyLibraryAttachmentResponse
+	33, // 31: circus.v1.LibraryService.SaveAttachment:output_type -> circus.v1.SaveAttachmentResponse
+	3,  // 32: circus.v1.LibraryService.GetStorageUsage:output_type -> circus.v1.GetStorageUsageResponse
+	6,  // 33: circus.v1.LibraryService.ListLibraryItems:output_type -> circus.v1.ListLibraryItemsResponse
+	8,  // 34: circus.v1.LibraryService.GetLibraryItem:output_type -> circus.v1.GetLibraryItemResponse
+	11, // 35: circus.v1.LibraryService.ListFolderEntries:output_type -> circus.v1.ListFolderEntriesResponse
+	13, // 36: circus.v1.LibraryService.RenameLibraryItem:output_type -> circus.v1.RenameLibraryItemResponse
+	15, // 37: circus.v1.LibraryService.DeleteLibraryItem:output_type -> circus.v1.DeleteLibraryItemResponse
+	17, // 38: circus.v1.LibraryService.CreateFolderUpload:output_type -> circus.v1.CreateFolderUploadResponse
+	19, // 39: circus.v1.LibraryService.CommitFolderUpload:output_type -> circus.v1.CommitFolderUploadResponse
+	21, // 40: circus.v1.LibraryService.AbortFolderUpload:output_type -> circus.v1.AbortFolderUploadResponse
+	24, // 41: circus.v1.LibraryService.ListSessionStorage:output_type -> circus.v1.ListSessionStorageResponse
+	28, // [28:42] is the sub-list for method output_type
+	14, // [14:28] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_library_proto_init() }
@@ -1635,13 +2299,14 @@ func file_circus_v1_library_proto_init() {
 	if File_circus_v1_library_proto != nil {
 		return
 	}
+	file_circus_v1_library_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_library_proto_rawDesc), len(file_circus_v1_library_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

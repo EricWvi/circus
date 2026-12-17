@@ -341,7 +341,7 @@ func TestSessionInputNoteMigration(t *testing.T) {
 	var got []store.Input
 	must(d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		rows, err := tx.(*ops).q.QueryContext(ctx, `SELECT input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
-			created_at, taken_at, persisted_at, event_seq, note, 0, NULL, NULL FROM session_inputs WHERE session_id = 's' ORDER BY created_at, input_id`)
+			created_at, taken_at, persisted_at, event_seq, note, 0, '', NULL, NULL FROM session_inputs WHERE session_id = 's' ORDER BY created_at, input_id`)
 		if err != nil {
 			return err
 		}
@@ -502,6 +502,8 @@ func TestTurnGrantMigration(t *testing.T) {
 	}
 	d, err = migrateThrough(ctx, raw, 72)
 	must(err)
+	// The current session projection includes attachment accounting.
+	must(d.migrate(ctx))
 	sess, err := d.GetSession(ctx, "s", 100)
 	must(err)
 	if sess.PendingApprovalCount != 1 || sess.LastEventSeq != 3 || sess.ViewBytes != int64(len(page.Events[0].Payload)+len(page.Events[1].Payload)+len(page.Events[2].Payload)) {

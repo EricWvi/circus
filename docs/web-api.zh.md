@@ -73,13 +73,23 @@ SetSessionsRead 使用相同的批大小、不同 ID 和所有权规则。它在
 
 每日任务在冷存储之前应用自动归档，包括在补跑时。它在早于用户设置的符合条件的会话上设置 `archived_at`，时间从最后活动和最后一次取消归档中较晚者算起。它跳过已归档、正在删除、正在运行、排队中和未读的会话，以及有待处理审批或打开 WatchSession 流的会话。归档在清除开关时发出一个实时的 `KIND_CACHE` 快照。
 
-30 天后，冷存储在 transcript 和持久视图事件中替换工具输出。对于 Codex，这涵盖 `codex-rollout` 中的原始输出，包括已完成条目和压缩检查点中的副本，以及 `CODEX_ITEM` 视图事件中的输出。已清除的 rollout 记录保留其 schema 和标识符，以便 worker 能重新加载它们。
+30 天后，冷存储在 transcript 和持久视图事件中替换用户内联图片和工具输出。对于 Codex，这涵盖 `codex-rollout` 中的原始输出，包括已完成条目和压缩检查点中的副本，以及 `CODEX_ITEM` 视图事件中的输出。已清除的 rollout 记录保留其 schema 和标识符，以便 worker 能重新加载它们。同一任务随后还会清除会话附件的内容（见[会话附件](#会话附件)）。
 
 SendMessage 在插入新输入时取消归档。ResolveApproval 在批准或拒绝待处理的工具审批，或回答或关闭待处理问题时取消归档。两者都在与用户操作相同的事务中这样做。重复、拒绝和后台活动保留归档状态。已归档会话仍然有资格进行真实轮次。
 
 当有带变更的打开 Ledger 或记忆 changeset 时，DeleteSession 需要 `discard_ledger_changes`。到期的 Ledger 收集也需要该标志，READY Ledger 快照在有轮次运行或持有活动租约时同样需要。在这些情况下，省略该标志会返回 FAILED_PRECONDITION 和 LEDGER_CHANGES。仅到期的记忆收集允许删除。成功时它把会话标记为正在删除。ListSessions 会省略它，会话 RPC 返回 NOT_FOUND，打开的观察结束。ListChangesets 中的会话过滤器要求指名项目中有可见会话。
 
 租约清扫在在线设备上请求停止任务，并在其租约结束且没有非终止调用残留时移除会话的行。它在物理移除后记录墓碑 30 天（设备挂起时其任务时间停止，因此长时间休眠仍必须覆盖）。SubmitCall（包括没有 epoch 的调用）拒绝正在删除和已立墓碑的会话。这些会话的任务报告会被丢弃，运行中的报告会触发上报 daemon 上的 StopSessionJobs。临时会话 ID 保留其通常的任务处理。删除设备会将其正在运行的任务标记为丢失。会话移除还会排队清理会话的 Git 引用和设备快照。
+
+## 会话附件
+
+每名用户最多有 100 个待绑定附件，其中的文件夹清单合计最多 100000 条，空文件也计数。超限沿用 `TOO_MANY_ATTACHMENTS`。若附件元数据使消息事件超过上限，`SendMessage` 会对 `attachment_ids` 返回 `INVALID_ARGUMENT`，原因为 `ATTACHMENTS_TOO_LONG`。
+
+`LibraryService` 新增 `ListAttachments(session_id, page_size, page_token)`、`GetAttachment(session_id, attachment_id, version)`、`CopyLibraryAttachment(session_id, item_id, path)` 和 `SaveAttachment(session_id, attachment_id, version, name)`。复制时可指定文件夹内单个文件，保存时可改名。列表返回 `attachments` 和 `next_page_token`，读取和复制返回 `attachment`，保存返回 `item`。附件复用 `LibraryItem`，以 `att_` 开头的 `item_id` 是附件 ID，另含 `source`、`version`、`latest_version`、`versions` 和 `cleared_at_unix_ms`。版本含版本号、原始字节数、文件数和创建时间。省略版本表示最新版本。`GetStorageUsage` 和 `SessionStorage` 单列 `attachment_bytes`。
+
+单文件向 `/v1/sessions/{session}/attachments/files?name=…` 发送 PUT，待绑定时使用 `/v1/attachments/files?name=…`。返回 201 和附件的 protojson。文件夹沿用下文的上传流程，`CreateFolderUpload.attachment_session_id` 传会话 ID 或空字符串（待绑定），省略时上传到资料空间。复制时空会话 ID 同样表示待绑定。`ListFolderEntries` 增加 `session_id` 和 `version`。
+
+GET 使用 `/v1/sessions/{session}/attachments/{attachment}`，文件夹成员、打包下载和沙箱预览分别加 `/files?path=…`、`/zip`、`/preview`。预览可带 `path`，所有 GET 均可带 `v`。已清理的内容返回 410 `ATTACHMENT_CLEARED`，保存和列目录返回 `FAILED_PRECONDITION`。会话附件超限返回 409 或 `RESOURCE_EXHAUSTED`，原因是 `TOO_MANY_ATTACHMENTS`。详见[消息附件](wire/sessions.zh.md#消息附件)。
 
 ## Library
 

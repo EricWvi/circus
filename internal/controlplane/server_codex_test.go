@@ -157,7 +157,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		`{"type":"reasoning","summary":["considering approach"],"content":["read the files"]}`,
 		`{"type":"commandExecution","command":"echo hello","aggregatedOutput":"hello output"}`,
 		`{"type":"fileChange","changes":[{"path":"main.go","kind":{"type":"update"},"diff":"+ new line"}]}`,
-		`{"type":"mcpToolCall","server":"circus","tool":"library_list","arguments":{},"result":{"content":[]}}`,
+		`{"type":"mcpToolCall","server":"circus","tool":"attachment_list","arguments":{},"result":{"content":[]}}`,
 		`{"type":"webSearch","query":"search phrase"}`,
 		`{"type":"plan","text":"write the tests"}`,
 		`{"type":"contextCompaction"}`,
@@ -202,7 +202,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		}
 	}
 	for _, text := range []string{longReply, "User: first Codex prompt", "considering approach", "read the files", "echo hello", "hello output", "main.go", "+ new line",
-		"circus/library_list", "search phrase", "write the tests", "context compacted", "app-server error", "[error]"} {
+		"circus/attachment_list", "search phrase", "write the tests", "context compacted", "app-server error", "[error]"} {
 		if !strings.Contains(rendered.String(), text) {
 			t.Fatalf("Codex read did not render %q", text[:min(len(text), 64)])
 		}

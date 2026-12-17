@@ -148,6 +148,42 @@ the label; it moves left to stay inside a narrow window
 stays in view. The choice
 is part of the start's request key, like the model and the location.
 
+## Session attachments
+
+A main session's files live apart from the Library, as its attachments
+(`LibraryService` with a session; `src/api/library-hooks.ts`). The
+composer uploads files as attachments of the session through the tab's
+upload manager, or copies a Library item (`CopyLibraryAttachment`); a new
+session's composer makes pending ones, which `start` hands to the new
+session's first `SendMessage` (`src/state/composer-attachments.ts`). The
+message carries their ids (`attachmentIds`), never links in its text, and
+waits until every one is ready. The outbox keeps them with the message, so
+a retry sends the same ones.
+
+A user message shows the attachments its INPUT_ACCEPTED (or USER) names,
+as they were when sent; while it is still being sent (or failed) its chips
+look nothing up, since a new session's pending attachments become the
+session's only once the message is accepted. `attachment_transfer` is
+live only: the message says its attachments are being moved to the
+device until the event says it is done, the agent has the message, the
+turn ends, stops, is cut off or fails, the worker disconnects, or the
+stream closes (`transcript.ts`). Replies link attachments as
+`circus://attachment/<id>[/<path>][?v=<n>]` (`src/lib/attachment-refs.ts`);
+both open in the session page's right panel, which also lists the
+session's attachments from the header. The panel reads an attachment at
+the version named, else its latest, and offers a menu of its versions;
+saving copies the version shown into the Library. Chips take what they
+show (the kind, whether it was cleared) from the session's list, read once
+for all of them, and read an attachment on its own only when the list
+doesn't hold it; a cleared one (`clearedAtUnixMs`) opens nothing.
+
+Attachment reads aren't read again on a timer or on window focus: the
+session's watch reads them again when its stream says they changed (an
+INPUT_ACCEPTED that names attachments, the end of the model's
+`attachment_upload` call) and when it reopens after a loss
+(`attachment-changes.ts`, `use-session-watch.ts`). The 30-day clearing is
+told by nothing; a reload shows it.
+
 ## Memory page
 
 `/p/:projectId/memory` shows project memory read-only, even when Ledger

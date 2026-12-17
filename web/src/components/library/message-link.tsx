@@ -1,8 +1,10 @@
 import type { ComponentProps } from "react"
 import { defaultComponents, type ExtraProps } from "streamdown"
 
+import { parseAttachmentRef } from "@/lib/attachment-refs"
 import { baseName, isCircusUrl, parseLibraryRef } from "@/lib/library-refs"
 
+import { AttachmentRefChip } from "./attachment-chip"
 import { LibraryRefChip } from "./library-chip"
 
 interface HastLike {
@@ -18,12 +20,17 @@ const textOf = (node: HastLike | undefined): string =>
 const DefaultLink = defaultComponents.a as (props: ComponentProps<"a"> & ExtraProps) => React.ReactNode
 
 /**
- * A link in a message: a Library reference shows as its chip (named by the
- * link's text), another circus link as its text, any other link as
- * Streamdown shows it.
+ * A link in a message: an attachment's or a Library reference shows as its
+ * chip (named by the link's text), another circus link as its text, any
+ * other link as Streamdown shows it.
  */
 export function MessageLink(props: ComponentProps<"a"> & ExtraProps) {
   const { href, children, node } = props
+  const attachment = parseAttachmentRef(href)
+  if (attachment) {
+    const name = textOf(node as HastLike | undefined).trim() || baseName(attachment.path ?? attachment.attachmentId)
+    return <AttachmentRefChip target={attachment} name={name} />
+  }
   const target = parseLibraryRef(href)
   if (target) {
     const name = textOf(node as HastLike | undefined).trim() || baseName(target.path ?? target.itemId)

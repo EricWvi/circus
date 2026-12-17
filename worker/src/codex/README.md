@@ -48,8 +48,8 @@ matching one-time grant. If there is no grant, it declines the native
 request and records a Circus approval. The approved action can run when
 the model retries it with the same input. The Circus MCP server is
 registered with `default_tools_approval_mode = "approve"`. Its
-`library_upload` tool scans the device path and requires a Circus grant
-for that fingerprint. Agents cannot upload to the Library. Main sessions
+attachment tools belong to main sessions. Uploads recheck the device
+scan fingerprint without a grant. Main sessions
 decline native MCP elicitations and command approvals without a command.
 
 Main sessions enable the under-development Codex feature

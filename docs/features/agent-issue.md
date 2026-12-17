@@ -53,7 +53,7 @@ run agents."). While the switch is off, issue requests get
 the same message. An issue cannot be handed to a session without issue tools (for example, "Session
 otter does not have issue tools.").
 
-Rejections of agent, collaboration, issue and Library tools come in two
+Rejections of agent, collaboration, issue and attachment tools come in two
 parts. The control plane says what happened, and the worker adds a next
 step chosen from the tool, its arguments and the rejection code. When the
 possible causes have no common remedy, the model gets the control plane's

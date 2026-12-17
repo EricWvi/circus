@@ -716,8 +716,8 @@ describe("query options", () => {
     expect(options.resume).toBeUndefined();
     expect(options.tools).toBeUndefined();
     expect(options.mcpServers?.circus).toMatchObject({ type: "sdk", name: "circus" });
-    expect(options.hooks?.PreToolUse).toHaveLength(2);
-    expect(options.hooks?.PreToolUse?.[1]).toMatchObject({ matcher: UPLOAD_TOOL, onFailure: "block" });
+    expect(options.hooks?.PreToolUse).toHaveLength(1);
+    expect(options.allowedTools).toContain(UPLOAD_TOOL);
     expect(typeof options.spawnClaudeCodeProcess).toBe("function");
     h.runner.shutdown();
     await h.done;

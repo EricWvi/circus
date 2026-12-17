@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
-import { LibraryDeviceError_Code as DeviceCode } from "@circus/proto/circus/v1/daemon_link_pb";
+import { AttachmentDeviceError_Code as DeviceCode } from "@circus/proto/circus/v1/daemon_link_pb";
 import { QueueReason, Session_State as State } from "@circus/proto/circus/v1/session_pb";
 import {
   AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as Hold,
   AgentReply_Rejected_Code as AgentCode, AgentReplySchema, IssueReply_Rejected_Code as IssueCode, IssueReplySchema,
-  LibraryReply_Rejected_Code as LibraryCode, LibraryReplySchema,
+  AttachmentReply_Rejected_Code as LibraryCode, AttachmentReplySchema,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -18,7 +18,7 @@ import { AgentOperationsBusyError, IssueOperationsBusyError, LinkLostError, type
 
 type Agent = MessageInitShape<typeof AgentReplySchema>["result"];
 type Issue = MessageInitShape<typeof IssueReplySchema>["result"];
-type Library = MessageInitShape<typeof LibraryReplySchema>["result"];
+type Library = MessageInitShape<typeof AttachmentReplySchema>["result"];
 type Args = Record<string, unknown>;
 // Only use control-plane examples that the Go golden test also verifies.
 const sentences = new Set(readFileSync(new URL("../../../internal/controlplane/tooltext/testdata/rejections.txt", import.meta.url), "utf8").split("\n"));
@@ -59,15 +59,15 @@ async function results(t: TestContext, family: string) {
       if (stub.error?.name === "TimeoutError") throw stub.error;
       return { frameBytes: 256 << 10, async request(_id, _epoch, op) {
         check();
-        return create(LibraryReplySchema, { result: stub.library?.(op) });
+        return create(AttachmentReplySchema, { result: stub.library?.(op) });
       } };
     },
   }, "main", 1n, signal, undefined, {
     orchestrator: true, issues: true,
     link: { async agent() { check(); return create(AgentReplySchema, { result: stub.agent }); } },
-  }, issues, undefined, (input) => tools.prepare(input));
+  }, issues);
   const agent = new LibraryTools(tools.link, "agent", 1n, signal, undefined, undefined,
-    family === "issue" ? issues : undefined, undefined, undefined, true);
+    family === "issue" ? issues : undefined, undefined, true);
   async function connect(definitions: LibraryTools["definitions"]) {
     const [consumer, provider] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "results", version: "1" });
@@ -101,7 +101,7 @@ async function results(t: TestContext, family: string) {
     await fail(name, args, "not connected");
     stub.error = new LinkLostError();
     await fail(name, args, "link lost");
-    if (family !== "library") {
+    if (family !== "attachment") {
       stub.error = family === "issue" ? new IssueOperationsBusyError() : new AgentOperationsBusyError();
       await fail(name, args, "busy");
     }
@@ -112,7 +112,7 @@ async function results(t: TestContext, family: string) {
   }
   async function snapshot() {
     const names = definitions.map(({ name }) => name).filter((name) =>
-      family === "agent" ? !/^(issue|library)_/.test(name) : name.startsWith(family + "_"));
+      family === "agent" ? !/^(issue|attachment)_/.test(name) : name.startsWith(family + "_"));
     expect(covered).toEqual(new Set(names));
     await expect(lines.join("\n")).toMatchFileSnapshot(`./__snapshots__/${family}-results.txt`);
   }
@@ -320,19 +320,19 @@ test("issue results", async (t) => {
 });
 
 test("Library results", async (t) => {
-  const { stub, record, fail, agentFail, errors, snapshot } = await results(t, "library");
-  const item = { itemId: "lib_example", name: upload.path, kind: 1, sizeBytes: 5n, fileCount: 1 } as const;
-  const read = { item_id: item.itemId };
+  const { stub, record, fail, errors, snapshot } = await results(t, "attachment");
+  const item = { itemId: "att_example", name: upload.path, source: "model", version: 1, latestVersion: 1, versions: [{ version: 1, sizeBytes: 5n, fileCount: 1, createdAtUnixMs: BigInt(now) }], kind: 1, sizeBytes: 5n, fileCount: 1 };
+  const read = { id: item.itemId };
   const scan: Library = { case: "scanned", value: { ...item, devicePath: "/project/report.txt", fingerprint: "a".repeat(64) } };
   stub.library = () => ({ case: "items", value: {} });
-  await record("library_list", {}, "empty");
+  await record("attachment_list", {}, "empty");
   stub.library = () => ({ case: "items", value: { items: [item], nextPageToken: "page2" } });
-  await record("library_list", {}, "paged");
+  await record("attachment_list", {}, "paged");
   stub.library = () => ({ case: "entries", value: { entries: [{ name: "dir", path: "dir", directory: true },
     { name: item.name, path: item.name, sizeBytes: 5n }] } });
-  await record("library_list", read, "folder");
+  await record("attachment_list", read, "folder");
   stub.library = (op) => op.case === "scanDeviceUpload" ? scan : { case: "item", value: item };
-  await record("library_upload", upload);
+  await record("attachment_upload", upload);
   for (const [label, data] of [
     ["text", Buffer.from("hello\nworld")], ["empty", Buffer.alloc(0)], ["folder", Buffer.alloc(0)],
     ["image", Buffer.from("89504e470d0a1a0a", "hex")], ["binary", Buffer.from("%PDF-")],
@@ -345,79 +345,77 @@ test("Library results", async (t) => {
     const sizeBytes = BigInt(data.length);
     stub.library = (op) => {
       if (op.case === "getItem") return { case: "item", value: { ...item, sizeBytes, kind: label === "folder" ? 2 : 1 } };
-      if (op.case === "downloadToDevice") return { case: "downloaded", value: { devicePath: "/project/.circus/library/lib_example", sizeBytes, fileCount: 1 } };
+      if (op.case === "downloadToDevice") return { case: "downloaded", value: { devicePath: "/project/.circus/attachments/att_example/v1/report.txt", sizeBytes, fileCount: 1 } };
       if (op.case !== "readChunk" || label === "preview unavailable") return { case: "rejected", value: { code: LibraryCode.NOT_FOUND } };
       const offset = Number(op.value.offset);
       return { case: "chunk", value: { data: data.subarray(offset, offset + op.value.length), sizeBytes } };
     };
-    await record("library_read", label === "offset" ? { ...read, offset: 4 } : label === "byte limit" ? { ...read, offset: 2 } : read, label);
+    await record("attachment_read", label === "offset" ? { ...read, offset: 4 } : label === "byte limit" ? { ...read, offset: 2 } : read, label);
   }
   const folder: Library = { case: "item", value: { ...item, kind: 2 } };
   for (const [name, args, code, sentence] of [
-    ...codes(LibraryCode).map((code) => ["library_upload", upload, code, ""] as const),
-    ["library_list", { page_token: "bad" }, LibraryCode.INVALID, "The Library page token is invalid."],
-    ["library_list", { ...read, page_token: "bad" }, LibraryCode.INVALID, "The Library page token is invalid."],
-    ["library_list", read, LibraryCode.INVALID, "The Library request is invalid."],
-    ["library_list", {}, LibraryCode.DELETING, "The session is being deleted."],
-    ["library_read", { ...read, path: "missing" }, LibraryCode.NOT_FOUND, "The Library item or path was not found."],
-    ["library_read", read, LibraryCode.UNAVAILABLE, "The Library is temporarily unavailable."],
-    ["library_read", read, LibraryCode.DEVICE_UNAVAILABLE, "The device for session otter is unavailable."],
-    ["library_upload", upload, LibraryCode.CANCELED, "The Library transfer was canceled."],
-    ["library_upload", upload, LibraryCode.LIMIT, "Too many requests in progress."],
-    ["library_upload", upload, LibraryCode.USER_LIMIT, "The user already has 4 Library uploads in progress."],
-    ["library_upload", upload, LibraryCode.TOO_LARGE, "The upload exceeds the limit of 10000 files."],
-    ["library_upload", upload, LibraryCode.QUOTA, "The Library has reached its limit of 10000 items."],
-    ["library_upload", upload, LibraryCode.QUOTA, "The upload would exceed the storage quota of 1073741824 bytes."],
+    ...codes(LibraryCode).map((code) => ["attachment_upload", upload, code, ""] as const),
+    ["attachment_list", { page_token: "bad" }, LibraryCode.INVALID, "The attachment page token is invalid."],
+    ["attachment_list", { ...read, page_token: "bad" }, LibraryCode.INVALID, "The attachment page token is invalid."],
+    ["attachment_list", read, LibraryCode.INVALID, "The attachment request is invalid."],
+    ["attachment_list", {}, LibraryCode.DELETING, "The session is being deleted."],
+    ["attachment_read", { ...read, path: "missing" }, LibraryCode.NOT_FOUND, "The attachment or path was not found."],
+    ["attachment_read", read, LibraryCode.UNAVAILABLE, "The attachment service is temporarily unavailable."],
+    ["attachment_read", read, LibraryCode.DEVICE_UNAVAILABLE, "The device for session otter is unavailable."],
+    ["attachment_upload", upload, LibraryCode.CANCELED, "The attachment transfer was canceled."],
+    ["attachment_upload", upload, LibraryCode.LIMIT, "Too many requests in progress."],
+    ["attachment_upload", upload, LibraryCode.USER_LIMIT, "The user already has 4 uploads in progress."],
+    ["attachment_upload", upload, LibraryCode.TOO_LARGE, "The upload exceeds the limit of 10000 files."],
+    ["attachment_upload", upload, LibraryCode.QUOTA, "This session already has 1000 attachments."],
+    ["attachment_upload", upload, LibraryCode.QUOTA, "The upload would exceed the storage quota of 1073741824 bytes."],
   ] as const) {
     const message = sentence && verified(sentence);
     stub.library = (op) => op.case === "getItem" ? folder : op.case === "scanDeviceUpload" ? scan : { case: "rejected", value: { code, message } };
     if (code === LibraryCode.LIMIT) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await fail(name, args, LibraryCode[code] + (message ? "" : " fallback"));
-      if (name === "library_read" && code === LibraryCode.DEVICE_UNAVAILABLE) await agentFail(name, args, LibraryCode[code]);
     } finally { vi.useRealTimers(); }
   }
   stub.library = (op) => op.case === "getItem" ? folder : { case: "deviceFailed", value: {
-    code: DeviceCode.NOT_FOUND, message: 'Library path "missing" was not found',
+    code: DeviceCode.NOT_FOUND, message: 'Attachment path "missing" was not found',
   } };
-  await fail("library_read", { ...read, path: "missing" }, "missing folder entry");
+  await fail("attachment_read", { ...read, path: "missing" }, "missing folder entry");
   stub.library = (op) => op.case === "getItem" ? folder : { case: "deviceFailed", value: {
     code: DeviceCode.NOT_FOUND, message: "working directory missing",
   } };
-  await fail("library_read", read, "working directory");
-  await agentFail("library_read", read, "working directory");
-  await agentFail("library_read", { ...read, path: "nested" }, "working directory with subpath");
+  await fail("attachment_read", read, "working directory");
+  await fail("attachment_read", { ...read, path: "nested" }, "working directory with subpath");
   for (const code of [DeviceCode.NO_SPACE, DeviceCode.IO]) {
     stub.library = (op) => op.case === "getItem" ? folder : { case: "deviceFailed", value: { code } };
-    await agentFail("library_read", read, DeviceCode[code]);
+    await fail("attachment_read", read, DeviceCode[code]);
   }
   stub.library = () => ({ case: "deviceFailed", value: {
-    code: DeviceCode.INVALID_NAME, message: String.raw`Library names must be 1 to 255 UTF-8 bytes without slashes or control characters. Invalid name "bad\nname" in "nested/bad\nname"`,
+    code: DeviceCode.INVALID_NAME, message: String.raw`Attachment names must be 1 to 255 UTF-8 bytes without slashes or control characters. Invalid name "bad\nname" in "nested/bad\nname"`,
   } });
-  await fail("library_upload", upload, "invalid member name");
+  await fail("attachment_upload", upload, "invalid member name");
   stub.library = () => ({ case: "deviceFailed", value: {
-    code: DeviceCode.INVALID, message: 'A Library folder must contain at least one file. Folder: "/project/empty"',
+    code: DeviceCode.INVALID, message: 'An attachment folder must contain at least one file. Folder: "/project/empty"',
   } });
-  await fail("library_upload", { path: "empty" }, "empty folder");
+  await fail("attachment_upload", { path: "empty" }, "empty folder");
   for (const code of codes(DeviceCode)) {
     stub.library = () => ({ case: "deviceFailed", value: { code, message: "Failed at report.txt" } });
-    await fail("library_upload", upload, "device " + DeviceCode[code]);
+    await fail("attachment_upload", upload, "device " + DeviceCode[code]);
   }
   stub.library = () => ({ case: "item", value: item });
-  await fail("library_read", { ...read, path: "nested" }, "file with path");
-  await fail("library_list", { path: "dir" }, "missing ID");
-  await fail("library_list", { page_token: "local:expired" }, "expired");
-  await fail("library_read", { item_id: "bad" }, "ID");
-  await fail("library_read", { ...read, path: "../file" }, "traversal");
-  await fail("library_read", { ...read, path: "é".repeat(513) }, "long path");
-  await fail("library_read", { ...read, offset: 0 }, "offset");
-  await fail("library_upload", { path: "bad\0path" }, "invalid path");
-  await fail("library_upload", { ...upload, name: "a/b" }, "invalid name");
+  await fail("attachment_read", { ...read, path: "nested" }, "file with path");
+  await fail("attachment_list", { path: "dir" }, "missing ID");
+  await fail("attachment_list", { page_token: "local:expired" }, "expired");
+  await fail("attachment_read", { id: "bad" }, "ID");
+  await fail("attachment_read", { ...read, path: "../file" }, "traversal");
+  await fail("attachment_read", { ...read, path: "é".repeat(513) }, "long path");
+  await fail("attachment_read", { ...read, offset: 0 }, "offset");
+  await fail("attachment_upload", { path: "bad\0path" }, "invalid path");
+  await fail("attachment_upload", { ...upload, name: "a/b" }, "invalid name");
   stub.library = (op) => {
     if (op.case === "scanDeviceUpload") return scan;
     throw new LinkLostError();
   };
-  await fail("library_upload", upload, "link lost after approval");
-  await errors("library_upload", upload);
+  await fail("attachment_upload", upload, "link lost after scan");
+  await errors("attachment_upload", upload);
   await snapshot();
 });

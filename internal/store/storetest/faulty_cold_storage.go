@@ -101,3 +101,8 @@ func (o *faultyOps) BeginColdStorage(ctx context.Context) error {
 func (o *faultyOps) FinishColdStorage(ctx context.Context, now int64) error {
 	return o.write(ctx, func(x store.Ops) error { return x.FinishColdStorage(ctx, now) })
 }
+
+func (o *faultyOps) ClearColdAttachmentBatch(ctx context.Context, before, now int64) (user string, err error) {
+	err = o.write(ctx, func(x store.Ops) error { user, err = x.ClearColdAttachmentBatch(ctx, before, now); return err })
+	return user, err
+}

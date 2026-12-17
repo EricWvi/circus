@@ -1,6 +1,6 @@
-// How messages render Markdown, beyond Streamdown's defaults: links to the
-// Library (`circus://library/...`) survive sanitizing so they can show as
-// chips; every other circus link shows as its text (see
+// How messages render Markdown, beyond Streamdown's defaults: links to
+// attachments and the Library (`circus://attachment/...`,
+// `circus://library/...`) survive sanitizing so they can show as chips; every other circus link shows as its text (see
 // `components/library/message-link.tsx`); "#12" refers to an issue of the
 // session's project.
 

@@ -7,7 +7,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from "react-route
 import { isApiError } from "@/api/errors"
 import { useCreateSession, useDevices, useProjects, useSessionList, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
-import type { AgentKind, Device, Location, Project, ProjectLocation } from "@/api/types"
+import type { AgentKind, Device, Location, MessageAttachment, Project, ProjectLocation } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { PageHeader } from "@/components/page-header"
 import { ProjectSessions } from "@/components/projects/project-sessions"
@@ -116,7 +116,7 @@ function ProjectHome({ project }: { project: Project }) {
     }
   }, [])
 
-  const start = async (text: string) => {
+  const start = async (text: string, attachments: MessageAttachment[]) => {
     if (inFlight.current) throw new Error("already starting a session")
     const location = project.locations.at(locationIndex)
     if (locationIndex < 0 || !location) throw new Error("no location to start a session in")
@@ -141,7 +141,8 @@ function ProjectHome({ project }: { project: Project }) {
       // Once the session exists, the message belongs to it: its page shows
       // it sending and, if sending fails, failed with a retry; no other
       // session is created for it.
-      outbox.send(session.sessionId, text).catch(() => {})
+      // Its first message takes the pending attachments.
+      outbox.send(session.sessionId, text, { attachments }).catch(() => {})
       // Don't pull the user back if they moved on while this was running.
       if (mounted.current) void navigate(sessionPath(session))
       else inFlight.current = false
@@ -269,6 +270,8 @@ function ProjectHome({ project }: { project: Project }) {
           sendDisabledReason={modelBlocked}
           onSend={start}
           draftKey={projectDraftKey(project.projectId)}
+          // Pending attachments: the new session's first message takes them.
+          attachTo=""
           tools={
             !noLocation &&
             (available.failed ? (

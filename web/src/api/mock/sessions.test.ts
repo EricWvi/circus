@@ -6,9 +6,9 @@ import { applyEvents, emptyTranscript } from "@/lib/session-events/transcript"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 
 import { createMockBackend } from "./backend"
-import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
+import { ATTACHMENT_UPLOAD_TOOL } from "@/lib/attachment-refs"
 
-import { answerText, LIBRARY_LINKS_REPLY, MOCK_QUESTIONS } from "./sessions"
+import { answerText, LIBRARY_LINKS_REPLY, MOCK_QUESTIONS, MOCK_REPORT_NAME } from "./sessions"
 import { addRemoteDemo, addWorkerDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 function mock(state: MockState = seedState()) {
@@ -127,30 +127,67 @@ describe("mock sessions", () => {
     }
   })
 
-  it("asks to upload to the Library on \"library upload\", and once approved uploads it for the session", async () => {
+  it("uploads a report as the model's attachment on \"attachment upload\", and a new version of it on \"attachment update\"", async () => {
     const { client } = mock()
-    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "library upload please" })
-    const pending = await watchUntil(client, "web-vite", has("approval_pending"))
-    const [approval] = await client.sessions.listApprovals({ sessionId: "web-vite" })
-    expect(approval).toMatchObject({ tool: LIBRARY_UPLOAD_TOOL, kind: "tool", reason: "" })
-    const display = JSON.parse(approval!.display)
-    expect(display).toEqual({
-      path: expect.stringMatching(/^\/.*\/\.circus\/local\/.*report-2026-12\.md$/),
-      kind: "file",
-      files: 1,
-      bytes: 18_432,
-      name: "report-2026-12.md",
-    })
-    expect(view(pending).events.at(-1)).toMatchObject({ kind: "tool_call", tool: LIBRARY_UPLOAD_TOOL, status: "awaiting_approval" })
-    await watchUntil(client, "web-vite", has("result", 2))
-
-    await client.sessions.resolveApproval({ approvalId: approval!.approvalId, approve: true })
-    const events = await watchUntil(client, "web-vite", has("result", 3))
-    const { items } = await client.library.listItems({ pageSize: 100 })
-    const uploaded = items.find((i) => i.name === "report-2026-12.md")
-    expect(uploaded).toMatchObject({ kind: "file", sizeBytes: 18_432, sourceSessionId: "web-vite" })
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "attachment upload please" })
+    const events = await watchUntil(client, "web-vite", has("result", 2))
+    const { attachments } = await client.library.listAttachments({ sessionId: "web-vite" })
+    const report = attachments.find((a) => a.name === MOCK_REPORT_NAME)!
+    expect(report).toMatchObject({ source: "model", version: 1, latestVersion: 1 })
+    const call = view(events).events.findLast((e) => e.kind === "tool_call")
+    expect(call).toMatchObject({ tool: ATTACHMENT_UPLOAD_TOOL, status: "completed" })
     const reply = view(events).events.findLast((e) => e.kind === "assistant_text")
-    expect(reply?.kind === "assistant_text" && reply.text).toContain(`[report-2026-12.md](circus://library/${uploaded!.itemId})`)
+    expect(reply?.kind === "assistant_text" && reply.text).toContain(`[${MOCK_REPORT_NAME}](circus://attachment/${report.itemId}?v=1)`)
+
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "d", text: "attachment update please" })
+    const next = await watchUntil(client, "web-vite", has("result", 3))
+    const updated = await client.library.getAttachment({ sessionId: "web-vite", attachmentId: report.itemId })
+    expect(updated).toMatchObject({ version: 2, latestVersion: 2, versions: [{ version: 1 }, { version: 2 }] })
+    const again = view(next).events.findLast((e) => e.kind === "assistant_text")
+    expect(again?.kind === "assistant_text" && again.text).toContain(`circus://attachment/${report.itemId}?v=2`)
+  })
+
+  it("carries attachments by id, moving them to the device before the model gets the message", async () => {
+    const { client } = mock()
+    const item = await client.library.copyLibraryAttachment({ sessionId: "web-vite", itemId: "lib_screenshot" })
+    // Watching first: the transfer is told live only.
+    const watching = watchUntil(client, "web-vite", has("result", 2))
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "", attachmentIds: [item.itemId] })
+    const events = await watching
+    const accepted = events.findLast((e) => e.kind === "input_accepted")!
+    expect(JSON.parse(accepted.payloadJson).attachments).toEqual([
+      { id: item.itemId, name: "screenshot 2026-11-30.png", kind: "file", source: "user", version: 1, size_bytes: item.sizeBytes, file_count: 1 },
+    ])
+    const transfers = events.filter((e) => e.kind === "attachment_transfer").map((e) => JSON.parse(e.payloadJson).active)
+    expect(transfers).toEqual([true, false])
+    const lastTransfer = events.findLastIndex((e) => e.kind === "attachment_transfer")
+    const handed = events.findLastIndex((e) => e.kind === "user" && JSON.parse(e.payloadJson).uuid === JSON.parse(accepted.payloadJson).input_id)
+    expect(handed).toBeGreaterThan(lastTransfer)
+    expect(view(events).events.findLast((e) => e.kind === "user_message")).toMatchObject({
+      delivery: "delivered",
+      attachments: [{ attachmentId: item.itemId, name: "screenshot 2026-11-30.png" }],
+    })
+  })
+
+  it("refuses attachments that aren't the session's, repeated or over ten", async () => {
+    const { client } = mock()
+    const other = await client.library.copyLibraryAttachment({ sessionId: "libvips", itemId: "lib_notes" })
+    const refused = (attachmentIds: string[]) =>
+      client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "x", attachmentIds }).catch((e: unknown) => e)
+    expect(await refused([other.itemId])).toMatchObject({ code: "invalid_argument", field: "attachment_ids" })
+    const own = await client.library.copyLibraryAttachment({ sessionId: "web-vite", itemId: "lib_logo" })
+    expect(await refused([own.itemId, own.itemId])).toMatchObject({ code: "invalid_argument", field: "attachment_ids" })
+    expect(await refused(Array.from({ length: 11 }, (_, i) => `att_${i}`))).toMatchObject({ code: "invalid_argument" })
+  })
+
+  it("binds pending attachments to the session whose first message carries them", async () => {
+    const { client } = mock()
+    const pending = await client.library.copyLibraryAttachment({ sessionId: "", itemId: "lib_notes" })
+    expect(pending).toMatchObject({ name: "notes.md", source: "user" })
+    expect((await client.library.listAttachments({ sessionId: "web-vite" })).attachments).toEqual([])
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "read it", attachmentIds: [pending.itemId] })
+    const { attachments } = await client.library.listAttachments({ sessionId: "web-vite" })
+    expect(attachments.map((a) => a.itemId)).toEqual([pending.itemId])
   })
 
   it("counts a pending async request separately from synchronous questions", async () => {
@@ -772,7 +809,7 @@ describe("the mock's typed /compact", () => {
 })
 
 describe("a message asking for a large image", () => {
-  it("reads one the worker left out of the event, then a Library image with the copy's note", async () => {
+  it("reads one the worker left out of the event, then an attached image with the copy's note", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "show me the large image" })
     const events = await watchUntil(client, "web-vite", has("result", 2))
@@ -785,9 +822,9 @@ describe("a message asking for a large image", () => {
         images: [{ mediaType: "image/png", omittedBytes: 1_843_200 }],
       }),
       expect.objectContaining({
-        tool: "mcp__circus__library_read",
+        tool: "mcp__circus__attachment_read",
         status: "completed",
-        output: expect.stringContaining("Library copy is available"),
+        output: expect.stringContaining("Attachment copy is available"),
         images: [expect.objectContaining({ mediaType: "image/png", data: expect.any(String) })],
       }),
     ])

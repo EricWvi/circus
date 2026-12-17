@@ -58,9 +58,9 @@ func TestPrepareReportsWorkspaceAndSetupIndependently(t *testing.T) {
 	must(t, os.MkdirAll(cwd, 0700))
 	must(t, exec.Command("git", "init", "-q", root).Run())
 	d := newTestDevice(t, wire.DefaultMaxFragmentBytes)
-	prepare := func(script string) *pb.LibraryTransferResult_Prepared {
+	prepare := func(script string) *pb.AttachmentTransferResult_Prepared {
 		t.Helper()
-		d.Start(&pb.LibraryTransfer{TransferId: "prepare", SessionId: "session", Cwd: cwd, Op: &pb.LibraryTransfer_Prepare_{Prepare: &pb.LibraryTransfer_Prepare{SetupScript: &script}}})
+		d.Start(&pb.AttachmentTransfer{TransferId: "prepare", SessionId: "session", Cwd: cwd, Op: &pb.AttachmentTransfer_Prepare_{Prepare: &pb.AttachmentTransfer_Prepare{SetupScript: &script}}})
 		result := d.exchange(nil)
 		if result.GetPrepared() == nil {
 			t.Fatalf("unexpected result: %v", result)

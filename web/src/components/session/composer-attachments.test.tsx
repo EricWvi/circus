@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { MockBackendOptions } from "@/api/mock/backend"
+import type { CircusClient, MessageAttachment } from "@/api/types"
 import { UploadsPanel } from "@/components/library/uploads-panel"
 import { i18n } from "@/i18n/i18n"
 import { MAX_ATTACHMENTS, pastedImageTime } from "@/state/composer-attachments"
@@ -11,13 +12,27 @@ import { advance, renderWithBackend } from "@/test/render"
 
 import { SessionPrompt } from "./session-prompt"
 
-const DRAFT = "session:test"
+/** The seeded session the composer attaches to. */
+const SESSION = "web-vite"
+const DRAFT = `session:${SESSION}`
+
+type Send = (text: string, attachments: MessageAttachment[]) => void | Promise<void>
 
 async function renderComposer({
-  onSend = vi.fn<(text: string) => void | Promise<void>>(),
+  onSend = vi.fn<Send>(),
   busy = false,
+  attachTo = SESSION,
   options = {},
-}: { onSend?: ReturnType<typeof vi.fn<(text: string) => void | Promise<void>>>; busy?: boolean; options?: Partial<Omit<MockBackendOptions, "state">> } = {}) {
+  wrap = (client) => client,
+}: {
+  onSend?: ReturnType<typeof vi.fn<Send>>
+  busy?: boolean
+  /** The session attached to; empty for a new session's composer. */
+  attachTo?: string
+  options?: Partial<Omit<MockBackendOptions, "state">>
+  /** Stands between the composer and the mock (to hold or fail calls). */
+  wrap?: (client: CircusClient) => CircusClient
+} = {}) {
   const router = createMemoryRouter(
     [
       {
@@ -26,7 +41,7 @@ async function renderComposer({
           <>
             {/* The Library page's panel, which a composer's uploads stay out of. */}
             <UploadsPanel />
-            <SessionPrompt onSend={onSend} busy={busy} onStop={() => {}} draftKey={DRAFT} />
+            <SessionPrompt onSend={onSend} busy={busy} onStop={() => {}} draftKey={DRAFT} attachTo={attachTo} />
           </>
         ),
       },
@@ -35,6 +50,7 @@ async function renderComposer({
     { initialEntries: ["/"] },
   )
   const result = await renderWithBackend(<RouterProvider router={router} />, {
+    wrapClient: wrap,
     options: { uploadTiming: { tickMs: 100, bytesPerSecond: 1000, minMs: 500 }, ...options },
   })
   return { ...result, router, onSend }
@@ -46,6 +62,8 @@ const textarea = () => document.querySelector("textarea")!
 const chip = (name: string) => document.querySelector<HTMLElement>(`[data-attachment="${name}"]`)
 const chips = () => Array.from(document.querySelectorAll<HTMLElement>("[data-attachment]"), (c) => c.dataset.attachment)
 const submit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Submit" })
+/** What a send carried: its text and its attachments' names. */
+const sent = (call: Parameters<Send> | undefined) => call && { text: call[0], names: call[1].map((a) => a.name) }
 
 /** Waits for a mock call, which answers on the fake clock. */
 async function read<T>(call: Promise<T>): Promise<T> {
@@ -102,7 +120,7 @@ afterEach(async () => {
 })
 
 describe("attaching files to a message", () => {
-  it("uploads picked files as Library items, with their progress, and sends their links after the text", async () => {
+  it("uploads picked files as attachments of the session, with their progress, and sends them by id with the text", async () => {
     const { onSend, client } = await renderComposer()
     await upload(file("draft.md", 1000), file("plan (v2).txt", 1000))
     expect(chips()).toEqual(["draft.md", "plan (v2).txt"])
@@ -124,20 +142,25 @@ describe("attaching files to a message", () => {
     await advance(1000)
     expect(chips().map((name) => chip(name!)!.dataset.state)).toEqual(["ready", "ready"])
     expect(submit().disabled).toBe(false)
+    const { attachments } = await read(client.library.listAttachments({ sessionId: SESSION }))
+    const ids = Object.fromEntries(attachments.map((a) => [a.name, a.itemId]))
+    expect(attachments.map((a) => a.source)).toEqual(["user", "user"])
+    // Attachments, not Library items.
     const { items } = await read(client.library.listItems({ pageSize: 100 }))
-    const ids = Object.fromEntries(items.map((i) => [i.name, i.itemId]))
+    expect(items.map((i) => i.name)).not.toContain("draft.md")
     fireEvent.click(submit())
     await advance(0)
-    expect(onSend).toHaveBeenCalledWith(
-      `Please read these\n\n[draft.md](circus://library/${ids["draft.md"]})\n[plan (v2).txt](circus://library/${ids["plan (v2).txt"]})`,
-    )
+    expect(onSend).toHaveBeenCalledWith("Please read these", [
+      { attachmentId: ids["draft.md"], name: "draft.md", kind: "file", source: "user", version: 1, sizeBytes: 1000, fileCount: 1 },
+      { attachmentId: ids["plan (v2).txt"], name: "plan (v2).txt", kind: "file", source: "user", version: 1, sizeBytes: 1000, fileCount: 1 },
+    ])
     // Sent: the chips go.
     expect(chips()).toEqual([])
   })
 
   it("keeps attachments added while a message is on its way for the next one", async () => {
     let delivered = () => {}
-    const onSend = vi.fn<(text: string) => Promise<void>>(() => new Promise<void>((resolve) => (delivered = resolve)))
+    const onSend = vi.fn<Send>(() => new Promise<void>((resolve) => (delivered = resolve)))
     await renderComposer({ onSend })
     await upload(file("first.txt"))
     await advance(1000)
@@ -148,19 +171,19 @@ describe("attaching files to a message", () => {
     delivered()
     await advance(0)
     expect(chips()).toEqual(["second.txt"])
-    expect(onSend.mock.calls[0]![0]).toMatch(/^\[first\.txt\]\(circus:\/\/library\/lib_[\w-]+\)$/)
+    expect(sent(onSend.mock.calls[0])).toEqual({ text: "", names: ["first.txt"] })
   })
 
-  it("sends attachments without text as their links alone", async () => {
+  it("sends attachments without text", async () => {
     const { onSend } = await renderComposer()
     await upload(file("a.txt"))
     await advance(1000)
     fireEvent.click(submit())
     await advance(0)
-    expect(onSend).toHaveBeenCalledWith(expect.stringMatching(/^\[a\.txt\]\(circus:\/\/library\/lib_[\w-]+\)$/))
+    expect(sent(onSend.mock.calls[0])).toEqual({ text: "", names: ["a.txt"] })
   })
 
-  it("cancels an upload, and a removed attachment leaves the message but stays in the Library", async () => {
+  it("cancels an upload, and a removed attachment leaves the message but stays in the session", async () => {
     const { onSend, client } = await renderComposer()
     await upload(file("cancel-me.txt"), file("keep.txt"), file("drop-later.txt"))
     await advance(200)
@@ -169,13 +192,13 @@ describe("attaching files to a message", () => {
     expect(chips()).toEqual(["keep.txt", "drop-later.txt"])
     fireEvent.click(screen.getByRole("button", { name: "Remove drop-later.txt" }))
     expect(chips()).toEqual(["keep.txt"])
-    const names = (await read(client.library.listItems({ pageSize: 100 }))).items.map((i) => i.name)
+    const names = (await read(client.library.listAttachments({ sessionId: SESSION }))).attachments.map((a) => a.name)
     expect(names).not.toContain("cancel-me.txt")
     expect(names).toContain("drop-later.txt")
     fireEvent.click(submit())
     await advance(0)
     expect(onSend).toHaveBeenCalledTimes(1)
-    expect(onSend.mock.calls[0]![0]).toMatch(/^\[keep\.txt\]\(circus:\/\/library\/lib_[\w-]+\)$/)
+    expect(sent(onSend.mock.calls[0])).toEqual({ text: "", names: ["keep.txt"] })
   })
 
   it("shows why an upload failed, with Retry, and sends once it is retried", async () => {
@@ -259,7 +282,9 @@ describe("attaching files to a message", () => {
   it("keeps Stop working during a turn while attachments upload, and Enter doesn't send them yet", async () => {
     const stop = vi.fn()
     const send = vi.fn()
-    const router = createMemoryRouter([{ path: "/", element: <SessionPrompt onSend={send} busy onStop={stop} draftKey={DRAFT} /> }])
+    const router = createMemoryRouter([
+      { path: "/", element: <SessionPrompt onSend={send} busy onStop={stop} draftKey={DRAFT} attachTo={SESSION} /> },
+    ])
     await renderWithBackend(<RouterProvider router={router} />, {
       options: { uploadTiming: { tickMs: 100, bytesPerSecond: 1000, minMs: 500 } },
     })
@@ -275,7 +300,7 @@ describe("attaching files to a message", () => {
     await advance(1000)
     fireEvent.keyDown(textarea(), { key: "Enter" })
     await advance(0)
-    expect(send).toHaveBeenCalledWith(expect.stringMatching(/^and this\n\n\[a\.txt\]\(circus:\/\/library\/lib_[\w-]+\)$/))
+    expect(sent(send.mock.calls[0] as Parameters<Send>)).toEqual({ text: "and this", names: ["a.txt"] })
   })
 
   it("keeps the attachments of a composer that goes and comes back", async () => {
@@ -299,13 +324,17 @@ describe("choosing from the Library", () => {
     return screen.getByRole("dialog", { name: "Choose from Library" })
   }
 
-  it("attaches files, a file of a folder and a whole folder at once, and sends their links", async () => {
-    const { onSend } = await renderComposer()
+  it("copies files, a file of a folder and a whole folder at once as attachments, and sends them by id", async () => {
+    const { onSend, client } = await renderComposer()
     let dialog = await choose()
     const report = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Attach quarterly-report.pdf" })
     report.focus()
     fireEvent.click(report)
     expect(chips()).toEqual(["quarterly-report.pdf"])
+    // Copied by the server: a moment, during which the message can't go.
+    expect(chip("quarterly-report.pdf")!.dataset.state).toBe("copying")
+    expect(chip("quarterly-report.pdf")!.querySelector("[data-attachment-status]")!.textContent).toBe("Copying")
+    await advance(10)
     expect(chip("quarterly-report.pdf")!.dataset.state).toBe("ready")
     // Picked: marked, not picked twice, and focus stays where it was.
     expect(report.getAttribute("aria-disabled")).toBe("true")
@@ -341,10 +370,119 @@ describe("choosing from the Library", () => {
 
     fireEvent.click(submit())
     await advance(0)
-    expect(onSend).toHaveBeenCalledWith(
-      "[quarterly-report.pdf](circus://library/lib_report)\n[auth.ts](circus://library/lib_archive/src/api/auth.ts)\n[design-mockups](circus://library/lib_mockups)",
-    )
+    const [text, carried] = onSend.mock.calls[0]!
+    expect(text).toBe("")
+    expect(carried.map((a) => [a.name, a.kind])).toEqual([
+      ["quarterly-report.pdf", "file"],
+      ["auth.ts", "file"],
+      ["design-mockups", "folder"],
+    ])
+    // Copies: attachments of the session, the Library's items as they were.
+    const { attachments } = await read(client.library.listAttachments({ sessionId: SESSION }))
+    expect(attachments.map((a) => a.itemId).sort()).toEqual(carried.map((a) => a.attachmentId).sort())
+    expect(carried.every((a) => a.attachmentId.startsWith("att_"))).toBe(true)
     dialog = await choose()
     expect(within(dialog).getByRole("button", { name: "Attach quarterly-report.pdf" }).getAttribute("aria-disabled")).toBe("false")
+  })
+})
+
+describe("a copy on its way", () => {
+  it("keeps the message from being sent until the attachment exists", async () => {
+    let finish = () => {}
+    const held = new Promise<void>((resolve) => (finish = resolve))
+    const { onSend } = await renderComposer({
+      wrap: (client) => ({
+        ...client,
+        library: {
+          ...client.library,
+          copyLibraryAttachment: async (req) => {
+            await held
+            return client.library.copyLibraryAttachment(req)
+          },
+        },
+      }),
+    })
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Attach files" }), { button: 0, ctrlKey: false, pointerType: "mouse" })
+    await advance(10)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Choose from Library" }))
+    await advance(50)
+    const dialog = screen.getByRole("dialog", { name: "Choose from Library" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Attach logo.svg" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }))
+    await advance(50)
+    expect(chip("logo.svg")!.dataset.state).toBe("copying")
+    fireEvent.change(textarea(), { target: { value: "Use this logo" } })
+    expect(submit().disabled).toBe(true)
+    expect(screen.getByLabelText("Waiting for the attachments to upload")).toBeTruthy()
+    fireEvent.click(submit())
+    fireEvent.keyDown(textarea(), { key: "Enter" })
+    await advance(10)
+    expect(onSend).not.toHaveBeenCalled()
+
+    finish()
+    await advance(10)
+    expect(chip("logo.svg")!.dataset.state).toBe("ready")
+    fireEvent.click(submit())
+    await advance(0)
+    expect(sent(onSend.mock.calls[0])).toEqual({ text: "Use this logo", names: ["logo.svg"] })
+  })
+})
+
+describe("a copy the server refuses", () => {
+  it("shows why on its chip, with Retry", async () => {
+    await renderComposer({ options: { storageFill: "full" } })
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Attach files" }), { button: 0, ctrlKey: false, pointerType: "mouse" })
+    await advance(10)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Choose from Library" }))
+    await advance(50)
+    const dialog = screen.getByRole("dialog", { name: "Choose from Library" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Attach build.log" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }))
+    await advance(50)
+    expect(chip("build.log")!.dataset.state).toBe("failed")
+    const reason = document.querySelector<HTMLElement>("[data-attachment-reason='build.log']")!
+    expect(reason.querySelector("[data-failure='storage_full']")).not.toBeNull()
+    expect(screen.getByRole("button", { name: "Retry build.log" })).toBeTruthy()
+    expect(submit().disabled).toBe(true)
+  })
+
+  it("names the attachment limit", async () => {
+    const { client } = await renderComposer()
+    const failure = await read(
+      Promise.all(Array.from({ length: 101 }, () => client.library.copyLibraryAttachment({ sessionId: "", itemId: "lib_logo" }))).catch(
+        (e: unknown) => e,
+      ),
+    )
+    expect(failure).toMatchObject({ code: "resource_exhausted", reason: "TOO_MANY_ATTACHMENTS" })
+    const { failureText } = await import("@/lib/library-text")
+    expect(failureText(failure)).toBe("Too many attachments: a session holds at most 1000, and at most 100 can wait for a new session.")
+  })
+})
+
+describe("a new session's composer", () => {
+  it("uploads pending attachments, which no session lists until its first message takes them", async () => {
+    const { onSend, client } = await renderComposer({ attachTo: "" })
+    await upload(file("brief.md", 300))
+    await advance(1000)
+    expect(chip("brief.md")!.dataset.state).toBe("ready")
+    // No session yet: nothing opens it.
+    expect(within(chip("brief.md")!).queryByRole("button", { name: "Open brief.md" })).toBeNull()
+    expect((await read(client.library.listAttachments({ sessionId: SESSION }))).attachments).toEqual([])
+    const usage = await read(client.library.getStorageUsage())
+    expect(usage.attachmentBytes).toBe(300)
+    fireEvent.change(textarea(), { target: { value: "Start with this" } })
+    fireEvent.click(submit())
+    await advance(0)
+    const [, carried] = onSend.mock.calls[0]!
+    // The server takes the message, and its attachments, at the end of the call.
+    const sending = client.sessions.sendMessage({
+      sessionId: SESSION,
+      clientMsgId: "c",
+      text: "Start with this",
+      attachmentIds: carried.map((a) => a.attachmentId),
+    })
+    await advance(500)
+    await sending
+    expect((await read(client.library.listAttachments({ sessionId: SESSION }))).attachments.map((a) => a.name)).toEqual(["brief.md"])
   })
 })

@@ -17,19 +17,19 @@ var ErrLibraryCanceled = errors.New("worker canceled Library transfer")
 const libraryStall = 60 * time.Second
 
 // LibraryStep serves one request on an admitted transfer.
-type LibraryStep func(ctx context.Context, request *pb.LibraryTransferRequest, frameBytes int, progress func()) *pb.LibraryTransferReply
+type LibraryStep func(ctx context.Context, request *pb.AttachmentTransferRequest, frameBytes int, progress func()) *pb.AttachmentTransferReply
 
 // LibraryRunner owns transfers on one daemon connection generation.
 // It calls closeRead after joining the steps, before waiting for device cleanup.
-type LibraryRunner func(ctx context.Context, order *pb.LibraryTransfer, step LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error)
+type LibraryRunner func(ctx context.Context, order *pb.AttachmentTransfer, step LibraryStep, closeRead func()) (*pb.AttachmentTransferResult, error)
 
 type libraryTransfer struct {
-	order                *pb.LibraryTransfer
+	order                *pb.AttachmentTransfer
 	step                 LibraryStep
 	ctx                  context.Context
 	cancel               context.CancelFunc
 	started              chan struct{}
-	result               chan *pb.LibraryTransferResult
+	result               chan *pb.AttachmentTransferResult
 	progress             chan struct{}
 	work                 sync.WaitGroup
 	running, ended, busy bool
@@ -93,11 +93,11 @@ func (h *handler) DeviceLibrary(ctx context.Context, userID, deviceID string) (L
 	return library.run, nil
 }
 
-func (p *libraryPeer) run(ctx context.Context, order *pb.LibraryTransfer, step LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error) {
+func (p *libraryPeer) run(ctx context.Context, order *pb.AttachmentTransfer, step LibraryStep, closeRead func()) (*pb.AttachmentTransferResult, error) {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	t := &libraryTransfer{order: order, step: step, ctx: work, cancel: cancel,
-		started: make(chan struct{}), result: make(chan *pb.LibraryTransferResult, 1), progress: make(chan struct{}, 1)}
+		started: make(chan struct{}), result: make(chan *pb.AttachmentTransferResult, 1), progress: make(chan struct{}, 1)}
 	p.mu.Lock()
 	if p.closed || p.ctx.Err() != nil || ctx.Err() != nil {
 		p.mu.Unlock()
@@ -111,7 +111,7 @@ func (p *libraryPeer) run(ctx context.Context, order *pb.LibraryTransfer, step L
 	p.advance(t.class)
 	p.mu.Unlock()
 
-	var result *pb.LibraryTransferResult
+	var result *pb.AttachmentTransferResult
 	var err error
 	select {
 	case <-t.started:
@@ -154,7 +154,7 @@ func (p *libraryPeer) advance(class int) {
 			if n >= [2]int{2, 4}[class] {
 				return
 			}
-			message := &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_LibraryTransfer{LibraryTransfer: t.order}}
+			message := &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_AttachmentTransfer{AttachmentTransfer: t.order}}
 			if err := p.link.Send(t.ctx, message); err != nil {
 				delete(p.active, id)
 				t.result <- nil
@@ -168,7 +168,7 @@ func (p *libraryPeer) advance(class int) {
 	}
 }
 
-func (p *libraryPeer) await(ctx context.Context, t *libraryTransfer) (*pb.LibraryTransferResult, error) {
+func (p *libraryPeer) await(ctx context.Context, t *libraryTransfer) (*pb.AttachmentTransferResult, error) {
 	timer := time.NewTimer(p.stall)
 	defer timer.Stop()
 	for {
@@ -215,8 +215,8 @@ func (p *libraryPeer) finish(t *libraryTransfer) bool {
 		p.advance(t.class)
 		return false
 	}
-	m := &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_CancelLibraryTransfer{
-		CancelLibraryTransfer: &pb.CancelLibraryTransfer{TransferId: id}}}
+	m := &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_CancelAttachmentTransfer{
+		CancelAttachmentTransfer: &pb.CancelAttachmentTransfer{TransferId: id}}}
 	if err := p.link.Send(p.ctx, m); err != nil {
 		p.stop()
 		return false
@@ -232,7 +232,7 @@ func (p *libraryPeer) finish(t *libraryTransfer) bool {
 	return true
 }
 
-func (p *libraryPeer) result(r *pb.LibraryTransferResult) {
+func (p *libraryPeer) result(r *pb.AttachmentTransferResult) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	id := r.GetTransferId()
@@ -250,12 +250,12 @@ func (p *libraryPeer) result(r *pb.LibraryTransferResult) {
 	p.advance(t.class)
 }
 
-func endedTransferReply() *pb.LibraryTransferReply {
-	return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ended_{Ended: &pb.LibraryTransferReply_Ended{}}}
+func endedTransferReply() *pb.AttachmentTransferReply {
+	return &pb.AttachmentTransferReply{Result: &pb.AttachmentTransferReply_Ended_{Ended: &pb.AttachmentTransferReply_Ended{}}}
 }
 
-func transferRefusal(code pb.LibraryTransferReply_Rejected_Code) *pb.LibraryTransferReply {
-	return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Rejected_{Rejected: &pb.LibraryTransferReply_Rejected{Code: code}}}
+func transferRefusal(code pb.AttachmentTransferReply_Rejected_Code) *pb.AttachmentTransferReply {
+	return &pb.AttachmentTransferReply{Result: &pb.AttachmentTransferReply_Rejected_{Rejected: &pb.AttachmentTransferReply_Rejected{Code: code}}}
 }
 
 // releaseWritten returns slots only after the socket write; callers hold mu.
@@ -273,7 +273,7 @@ func (p *libraryPeer) releaseWritten() {
 	}
 }
 
-func (p *libraryPeer) request(id uint64, transferID string, req *pb.LibraryTransferRequest) error {
+func (p *libraryPeer) request(id uint64, transferID string, req *pb.AttachmentTransferRequest) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.releaseWritten()
@@ -289,16 +289,15 @@ func (p *libraryPeer) request(id uint64, transferID string, req *pb.LibraryTrans
 	if t == nil || !t.running || t.ended || t.ctx.Err() != nil {
 		return p.reply(id, transferID, pending, endedTransferReply())
 	}
-	t.markProgress()
 	skipped := req == nil
 	if p.slots >= wire.LibraryOperations || t.busy || skipped && t.order.GetUpload() == nil {
-		return p.reply(id, transferID, pending, transferRefusal(pb.LibraryTransferReply_Rejected_CODE_LIMIT))
+		return p.reply(id, transferID, pending, transferRefusal(pb.AttachmentTransferReply_Rejected_CODE_LIMIT))
 	}
 	if skipped {
 		// The receive budget dropped the payload. Refresh the upload through
 		// the normal progress step while leaving the refused data for retry.
-		req = &pb.LibraryTransferRequest{RequestId: id, TransferId: transferID,
-			Op: &pb.LibraryTransferRequest_Progress_{Progress: &pb.LibraryTransferRequest_Progress{}}}
+		req = &pb.AttachmentTransferRequest{RequestId: id, TransferId: transferID,
+			Op: &pb.AttachmentTransferRequest_Progress_{Progress: &pb.AttachmentTransferRequest_Progress{}}}
 	}
 	p.slots++
 	t.busy = true
@@ -307,7 +306,10 @@ func (p *libraryPeer) request(id uint64, transferID string, req *pb.LibraryTrans
 	p.work.Go(func() {
 		r := t.step(t.ctx, req, p.frame, t.markProgress)
 		if skipped && r.GetOk() != nil {
-			r = transferRefusal(pb.LibraryTransferReply_Rejected_CODE_LIMIT)
+			r = transferRefusal(pb.AttachmentTransferReply_Rejected_CODE_LIMIT)
+		}
+		if r.GetRejected() == nil && r.GetEnded() == nil {
+			t.markProgress()
 		}
 		t.work.Done()
 		p.mu.Lock()
@@ -338,13 +340,13 @@ func (p *libraryPeer) request(id uint64, transferID string, req *pb.LibraryTrans
 }
 
 // reply submits a bounded frame without waiting for socket I/O. mu is held.
-func (p *libraryPeer) reply(id uint64, transferID string, pending *libraryRequest, r *pb.LibraryTransferReply) error {
+func (p *libraryPeer) reply(id uint64, transferID string, pending *libraryRequest, r *pb.AttachmentTransferReply) error {
 	r.RequestId = id
-	if proto.Size(&pb.DaemonDownlink{Payload: &pb.DaemonDownlink_LibraryTransferReply{LibraryTransferReply: r}}) > p.frame {
-		r = transferRefusal(pb.LibraryTransferReply_Rejected_CODE_TOO_LARGE)
+	if proto.Size(&pb.DaemonDownlink{Payload: &pb.DaemonDownlink_AttachmentTransferReply{AttachmentTransferReply: r}}) > p.frame {
+		r = transferRefusal(pb.AttachmentTransferReply_Rejected_CODE_TOO_LARGE)
 		r.RequestId = id
 	}
-	written, err := p.link.SendLibraryTransferReply(p.ctx, transferID, r)
+	written, err := p.link.SendAttachmentTransferReply(p.ctx, transferID, r)
 	pending.written = written
 	return err
 }

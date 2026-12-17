@@ -362,13 +362,13 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 			if h.config.UpdateFailed != nil {
 				_ = h.config.UpdateFailed(ctx, principal.ID, v.UpdateFailed)
 			}
-		case *circusv1.DaemonUplink_LibraryTransferRequest:
-			req := v.LibraryTransferRequest
+		case *circusv1.DaemonUplink_AttachmentTransferRequest:
+			req := v.AttachmentTransferRequest
 			if err := p.library.request(req.GetRequestId(), req.GetTransferId(), req); err != nil {
 				return
 			}
-		case *circusv1.DaemonUplink_LibraryTransferResult:
-			p.library.result(v.LibraryTransferResult)
+		case *circusv1.DaemonUplink_AttachmentTransferResult:
+			p.library.result(v.AttachmentTransferResult)
 		case *circusv1.DaemonUplink_CodexTunnelOpenResult:
 			if tunnelEnd == nil {
 				return

@@ -1,4 +1,3 @@
-import { isCodexApproval } from "@/lib/session-events/codex"
 
 import { CodexApprovalCard } from "./codex-approval"
 import { CodexItemCard, CodexRetryRow, CodexReviewNote } from "./codex-item"
@@ -29,7 +28,7 @@ export function CodexEventItem(props: EventItemProps) {
       return <SettingChangedRow event={event} agent="codex" />
     case "tool_call": {
       const approval = event.approval
-      if (!approval || !isCodexApproval(event)) break
+      if (!approval) break
       // A decided one has nothing left to decide.
       const blocked = approval.decision ? null : props.approvalDisabledReason ? props.approvalDisabledReason(approval) : actionsBlocked
       return (

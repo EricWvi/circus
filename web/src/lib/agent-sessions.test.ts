@@ -66,7 +66,7 @@ describe("agentToolOf", () => {
   it("knows the circus agent tools only", () => {
     expect(agentToolOf("mcp__circus__agent_create")).toBe("agent_create")
     expect(agentToolOf("mcp__circus__usage")).toBe("usage")
-    expect(agentToolOf("mcp__circus__library_read")).toBeNull()
+    expect(agentToolOf("mcp__circus__attachment_read")).toBeNull()
     expect(agentToolOf("agent_create")).toBeNull()
   })
 })

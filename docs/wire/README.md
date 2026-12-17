@@ -25,9 +25,9 @@ Notation: F = negotiated `max_fragment_bytes`, M = negotiated
 ## Files
 
 - [transport.md](transport.md): transport, handshake, framing, liveness, decode limits and ordering.
-- [daemon-link.md](daemon-link.md): Codex tunnels, device queries, direct file orders, Library transfers, machine updates and workspace preparation on the daemon link.
+- [daemon-link.md](daemon-link.md): Codex tunnels, device queries, direct file orders, Attachment transfers, machine updates and workspace preparation on the daemon link.
 - [ledger-snapshots.md](ledger-snapshots.md): session ledger snapshots.
-- [worker-link.md](worker-link.md): worker link operations and request IDs, Library and agents on the worker link.
+- [worker-link.md](worker-link.md): worker link operations and request IDs, attachments and agents on the worker link.
 - [sessions.md](sessions.md): the session processing contract, local mode, providers and the launch environment.
 - [leases.md](leases.md): fencing and leases, hints, read-only and deletion, stopping a background task, session operations, prompt-cache keepalive.
 - [turns.md](turns.md): transcript append, inputs and turns, persistence marks, worker event payloads, broken transcripts, recovery, states, rejections and field caps.

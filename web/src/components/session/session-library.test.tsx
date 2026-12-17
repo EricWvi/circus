@@ -61,20 +61,4 @@ describe("the Library on the session page", () => {
     const panel = document.querySelector<HTMLElement>("aside[data-library-panel]")!
     expect(within(panel).getByRole("heading", { name: "auth.ts" })).toBeTruthy()
   })
-
-  it("asks to upload to the Library with its own card, and the reply links the new item once approved", async () => {
-    const { client } = await renderSession()
-    await send("library upload")
-    const card = document.querySelector<HTMLElement>("[data-upload-approval]")!
-    expect(within(card).getByText("Upload to the Library?")).toBeTruthy()
-    expect(within(card).getByText("report-2026-12.md")).toBeTruthy()
-    fireEvent.click(within(card).getByRole("button", { name: "Approve" }))
-    await advance(5000)
-    const items = client.library.listItems({ pageSize: 100 })
-    await advance(10)
-    const uploaded = (await items).items.find((i) => i.name === "report-2026-12.md")!
-    expect(uploaded.sourceSessionId).toBe("web-vite")
-    const chip = screen.getAllByRole("button", { name: "Open report-2026-12.md" })
-    expect(chip.length).toBeGreaterThan(0)
-  })
 })

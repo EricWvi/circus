@@ -32,7 +32,7 @@ const reveal =
 
 /**
  * The Sessions tab: the user's sessions by the storage their transcripts
- * use, largest first, a page at a time; each opens the session, and its
+ * and attachments use, largest first, a page at a time; each opens the session, and its
  * menu deletes it (as the project page does, Ledger step included).
  */
 export function LibrarySessions() {
@@ -144,8 +144,15 @@ function SessionRow({
               {t(`library.sessions.stage.${cold}`)}
             </span>
           )}
-          <span className="w-16 shrink-0 text-right whitespace-nowrap text-foreground tabular-nums" data-size>
-            {formatSize(s.transcriptBytes)}
+          <span
+            className="w-16 shrink-0 text-right whitespace-nowrap text-foreground tabular-nums"
+            title={t("library.sessions.sizeDetail", {
+              transcript: formatSize(s.transcriptBytes),
+              attachments: formatSize(s.attachmentBytes),
+            })}
+            data-size
+          >
+            {formatSize(s.transcriptBytes + s.attachmentBytes)}
           </span>
           <time
             dateTime={new Date(s.lastActivityAtUnixMs).toISOString()}

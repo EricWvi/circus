@@ -233,8 +233,8 @@ func TestCodexOpenReceiveBudgetRefusalPreservesRequestID(t *testing.T) {
 		MaxMessageBytes: 1 << 20, MaxReceiveBytes: budget.Stats().Receive.Limit})
 	must(t, err)
 	t.Cleanup(func() { _ = filler.Close() })
-	fill := func(req *circusv1.LibraryTransferRequest) {
-		envelope := &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: req}}
+	fill := func(req *circusv1.AttachmentTransferRequest) {
+		envelope := &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_AttachmentTransferRequest{AttachmentTransferRequest: req}}
 		data, err := proto.Marshal(envelope)
 		must(t, err)
 		cost, err := wire.Charge(envelope, wire.DefaultMaxFragmentBytes)
@@ -245,10 +245,10 @@ func TestCodexOpenReceiveBudgetRefusalPreservesRequestID(t *testing.T) {
 			wait.For(t, func() bool { return filler.Stats().ReceivedMessages == want })
 		}
 	}
-	fill(&circusv1.LibraryTransferRequest{Op: &circusv1.LibraryTransferRequest_WriteChunk_{
-		WriteChunk: &circusv1.LibraryTransferRequest_WriteChunk{Data: make([]byte, 192<<10)},
+	fill(&circusv1.AttachmentTransferRequest{Op: &circusv1.AttachmentTransferRequest_WriteChunk_{
+		WriteChunk: &circusv1.AttachmentTransferRequest_WriteChunk{Data: make([]byte, 192<<10)},
 	}})
-	fill(&circusv1.LibraryTransferRequest{})
+	fill(&circusv1.AttachmentTransferRequest{})
 
 	conn := raw(t, f)
 	write(t, conn, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Hello{

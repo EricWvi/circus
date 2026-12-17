@@ -1,15 +1,19 @@
-// What the session page's right panel shows of a Library reference: a
-// header (name, folder path, size; Download, Show in Library, Close) and
-// the content. Text is rendered here (highlighted by extension, Markdown
-// rendered as untrusted); images, SVG included, show only through <img>
-// from a blob: URL, never as markup in this page; a folder lists its files,
-// each opening here; anything else shows what is known about it.
+// What the session page's right panel shows of a Library reference or a
+// session's attachment: a header (name, folder path, size; Download, Show
+// in Library or, for an attachment, its version and Save to Library;
+// Close) and the content. Text is rendered here (highlighted by extension,
+// Markdown rendered as untrusted); images, SVG included, show only through
+// <img> from a blob: URL, never as markup in this page; a folder lists its
+// files, each opening here; anything else shows what is known about it. An
+// attachment whose content was cleared says so and offers nothing.
 
 import {
+  ArchiveXIcon,
   ArrowLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
   FolderOpenIcon,
+  LibraryBigIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react"
@@ -20,30 +24,45 @@ import type { BundledLanguage } from "shiki"
 
 import { useClient } from "@/api/context"
 import { isApiError } from "@/api/errors"
-import { loadedEntries, useFolderEntries, useLibraryItem } from "@/api/library-hooks"
-import type { LibraryDownload, LibraryPreview } from "@/api/types"
+import { loadedEntries, useAttachment, useFolderEntries, useLibraryItem } from "@/api/library-hooks"
+import type { ContentSource, LibraryDownload, LibraryPreview } from "@/api/types"
 import { CodeBlockBody, CodeBlockContainer, createRawTokens, highlightUncached } from "@/components/ai-elements/code-block"
 import { Button } from "@/components/ui/button"
 import { SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { formatSize } from "@/lib/library"
-import { baseName, isMarkdownName, libraryPagePath, parentDirectory, type LibraryRef } from "@/lib/library-refs"
+import {
+  baseName,
+  isAttachment,
+  isMarkdownName,
+  libraryPagePath,
+  parentDirectory,
+  type LibraryRef,
+} from "@/lib/library-refs"
+import { isAttachmentCleared } from "@/lib/library-text"
 import { HIGHLIGHT_MAX_CHARS, previewLanguage } from "@/lib/preview-language"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
+import { SaveAttachmentDialog, VersionMenu } from "./attachment-actions"
 import { LibraryIcon } from "./library-chip"
 import { PreviewMarkdown } from "./preview-markdown"
 
-/** What the panel shows: a reference, and for a file opened from a folder's list, that list. */
+/**
+ * What the panel shows of a reference (an attachment's names its session
+ * and maybe a version), and where it came from.
+ */
 export interface PanelView {
   ref: LibraryRef
   /** A folder's directory shown (its top when empty or missing). */
   directory?: string
-  /** The folder listing a file was opened from, to go back to. */
-  back?: PanelView
+  /** The folder listing a file was opened from, or the attachment list, to go back to. */
+  back?: PanelPlace
 }
+
+/** What the panel shows: a reference, or the session's attachments. */
+export type PanelPlace = PanelView | "attachments"
 
 const FILE = "file"
 const FOLDER = "folder"
@@ -57,7 +76,7 @@ export function LibraryPreviewPane({
   inSheet = false,
 }: {
   view: PanelView
-  onNavigate: (view: PanelView) => void
+  onNavigate: (place: PanelPlace) => void
   onClose: () => void
   /** The heading's id, which names the panel. */
   titleId: string
@@ -67,11 +86,23 @@ export function LibraryPreviewPane({
   const { t } = useTranslation()
   const client = useClient()
   const { ref } = view
-  const item = useLibraryItem(ref.itemId, { staleTime: 60_000 })
+  const attachment = isAttachment(ref)
+  const sessionId = ref.sessionId ?? ""
+  const libraryItem = useLibraryItem(ref.itemId, { staleTime: 60_000, enabled: !attachment })
+  const attachmentItem = useAttachment(sessionId, ref.itemId, { version: ref.version, enabled: attachment })
+  const item = attachment ? attachmentItem : libraryItem
+  const cleared = attachment && (item.data?.clearedAtUnixMs ?? 0) > 0
+  // An attachment's version shown: the one asked for, or the latest once read.
+  const version = attachment ? item.data?.version : undefined
+  const source: ContentSource = attachment ? { sessionId, version } : {}
+  const [saving, setSaving] = useState(false)
   const inFolder = ref.path !== undefined
   const directory = parentDirectory(ref.path ?? "")
   // A file of a folder: its size from its directory's listing.
-  const siblings = useFolderEntries(ref.itemId, directory, { enabled: inFolder })
+  const siblings = useFolderEntries(ref.itemId, directory, {
+    enabled: inFolder && (!attachment || (version !== undefined && !cleared)),
+    source,
+  })
   const entries = loadedEntries(siblings.data)
   const entry = inFolder ? entries?.find((e) => e.path === ref.path && !e.directory) : undefined
   useEffect(() => {
@@ -88,10 +119,10 @@ export function LibraryPreviewPane({
   const size = inFolder ? entry?.sizeBytes : item.data?.sizeBytes
   const kind = folder ? "folder" : "file"
   const download: LibraryDownload = inFolder
-    ? { itemId: ref.itemId, path: ref.path! }
+    ? { ...source, itemId: ref.itemId, path: ref.path! }
     : folder
-      ? { itemId: ref.itemId, zip: true }
-      : { itemId: ref.itemId }
+      ? { ...source, itemId: ref.itemId, zip: true }
+      : { ...source, itemId: ref.itemId }
   const downloadName = folder ? `${name}.zip` : name
   const heading = (
     <h2 id={titleId} className="truncate text-sm leading-tight font-medium" title={name}>
@@ -124,15 +155,21 @@ export function LibraryPreviewPane({
                 {folderLabel(item.data?.name ?? ref.itemId, directory)}
               </span>
             )}
-            {size !== undefined && (
+            {size !== undefined && !cleared && (
               <span className="shrink-0 tabular-nums" data-panel-size>
                 {formatSize(size)}
               </span>
             )}
+            {attachment && item.data && (item.data.versions?.length ?? 0) > 1 && (
+              <VersionMenu
+                item={item.data}
+                onChoose={(next) => onNavigate({ ref: { ...ref, version: next }, ...(view.back ? { back: view.back } : {}) })}
+              />
+            )}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {!gone && (
+          {!gone && !cleared && (
             <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
               <a
                 href={downloadUrl}
@@ -144,7 +181,19 @@ export function LibraryPreviewPane({
               </a>
             </Button>
           )}
-          {!gone && (
+          {attachment && !gone && !cleared && item.data && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={actionClass}
+              aria-label={t("attachments.save.action")}
+              title={t("attachments.save.action")}
+              onClick={() => setSaving(true)}
+            >
+              <LibraryBigIcon />
+            </Button>
+          )}
+          {!attachment && !gone && (
             <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
               <Link
                 to={libraryPagePath(ref, folder, view.directory)}
@@ -169,7 +218,12 @@ export function LibraryPreviewPane({
       </header>
       <div className="min-h-0 flex-1 overflow-auto" data-panel-body>
         {gone ? (
-          <Message icon={<TriangleAlertIcon className="size-4" />} text={t("library.folder.notFound")} />
+          <Message
+            icon={<TriangleAlertIcon className="size-4" />}
+            text={t(attachment ? "attachments.notFound" : "library.folder.notFound")}
+          />
+        ) : cleared ? (
+          <Message icon={<ArchiveXIcon className="size-4" />} text={t("attachments.clearedLong")} />
         ) : item.isError ? (
           <LoadFailed onRetry={() => void item.refetch()} />
         ) : inFolder && siblings.isError && !entry ? (
@@ -190,17 +244,21 @@ export function LibraryPreviewPane({
           </p>
           <FolderListing
             itemId={ref.itemId}
+            source={source}
             folderName={item.data.name}
             directory={view.directory ?? ""}
             onDirectory={(next) => onNavigate({ ...view, directory: next })}
-            onOpenFile={(path) => onNavigate({ ref: { itemId: ref.itemId, path, name: baseName(path) }, back: view })}
+            onOpenFile={(path) =>
+              onNavigate({ ref: { ...ref, ...(version === undefined ? {} : { version }), path, name: baseName(path) }, back: view })
+            }
           />
           </>
         ) : (
           <FilePreview
             // A new file starts afresh (its blob URL goes with the old one).
-            key={`${ref.itemId}/${ref.path ?? ""}`}
+            key={`${sessionId}/${ref.itemId}/${version ?? ""}/${ref.path ?? ""}`}
             itemId={ref.itemId}
+            source={source}
             path={ref.path}
             name={name}
             sizeBytes={size ?? 0}
@@ -210,6 +268,15 @@ export function LibraryPreviewPane({
           />
         )}
       </div>
+      {attachment && item.data && (
+        <SaveAttachmentDialog
+          open={saving}
+          onOpenChange={setSaving}
+          sessionId={sessionId}
+          attachment={item.data}
+          version={version}
+        />
+      )}
     </div>
   )
 }
@@ -252,17 +319,22 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
 type PreviewState = { status: "loading" } | { status: "done"; preview: LibraryPreview } | { status: "failed"; error: unknown }
 
 /** Reads a file's preview; aborted when the file changes, a retry starts or the panel closes. */
-function usePreview(itemId: string, path: string | undefined) {
+function usePreview(itemId: string, path: string | undefined, { sessionId, version }: ContentSource) {
   const client = useClient()
   const [attempt, setAttempt] = useState(0)
   // Each read is named by what it reads; a result of another read shows as loading.
-  const request = useMemo(() => ({ itemId, path, attempt }), [itemId, path, attempt])
+  const request = useMemo(() => ({ itemId, path, sessionId, version, attempt }), [itemId, path, sessionId, version, attempt])
   const [result, setResult] = useState<{ request: typeof request; state: PreviewState } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
     const { itemId: id, path: file } = request
     client.library
-      .preview({ itemId: id, ...(file === undefined ? {} : { path: file }), signal: abort.signal })
+      .preview({
+        itemId: id,
+        ...(file === undefined ? {} : { path: file }),
+        ...(request.sessionId ? { sessionId: request.sessionId, version: request.version } : {}),
+        signal: abort.signal,
+      })
       .then(
         (preview) => !abort.signal.aborted && setResult({ request, state: { status: "done", preview } }),
         (error: unknown) => !abort.signal.aborted && setResult({ request, state: { status: "failed", error } }),
@@ -275,6 +347,7 @@ function usePreview(itemId: string, path: string | undefined) {
 
 function FilePreview({
   itemId,
+  source,
   path,
   name,
   sizeBytes,
@@ -283,6 +356,7 @@ function FilePreview({
   downloadName,
 }: {
   itemId: string
+  source: ContentSource
   path?: string
   name: string
   sizeBytes: number
@@ -291,11 +365,15 @@ function FilePreview({
   downloadName: string
 }) {
   const { t } = useTranslation()
-  const { state, retry } = usePreview(itemId, path)
+  const { state, retry } = usePreview(itemId, path, source)
   if (state.status === "loading") return <Loading />
   if (state.status === "failed") {
     if (isApiError(state.error, "not_found")) {
       return <Message icon={<TriangleAlertIcon className="size-4" />} text={t("library.folder.notFound")} />
+    }
+    // Cleared since the panel read the attachment.
+    if (isAttachmentCleared(state.error)) {
+      return <Message icon={<ArchiveXIcon className="size-4" />} text={t("attachments.clearedLong")} />
     }
     return <LoadFailed onRetry={retry} />
   }
@@ -526,19 +604,21 @@ function ImagePreview({ name, blob }: { name: string; blob: Blob }) {
 /** A folder's directory: its subdirectories and files, each file opening in the panel. */
 function FolderListing({
   itemId,
+  source,
   folderName,
   directory,
   onDirectory,
   onOpenFile,
 }: {
   itemId: string
+  source: ContentSource
   folderName: string
   directory: string
   onDirectory: (directory: string) => void
   onOpenFile: (path: string) => void
 }) {
   const { t } = useTranslation()
-  const entries = useFolderEntries(itemId, directory)
+  const entries = useFolderEntries(itemId, directory, { source })
   const rows = loadedEntries(entries.data)
   const rowClass =
     "flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"

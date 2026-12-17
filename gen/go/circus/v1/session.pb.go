@@ -382,7 +382,7 @@ const (
 	// Workers with the agent and a provider are online, but none's provider
 	// offers the session's model; a SendMessage naming another model changes it.
 	QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE QueueReason = 8
-	// The user's storage (session transcripts, Library items and pending
+	// The user's storage (session transcripts, attachments, Library items and pending
 	// folder uploads) reached the user's storage quota. No turn of the user's
 	// sessions starts until space is freed (a session or an item is deleted,
 	// an upload ends); a turn already running finishes. The session keeps its
@@ -677,7 +677,10 @@ const (
 	SessionEvent_KIND_TURN_STARTED SessionEvent_Kind = 1
 	SessionEvent_KIND_ASSISTANT    SessionEvent_Kind = 2
 	// An SDK user message a worker publishes. The user's own messages enter
-	// the view as INPUT_ACCEPTED.
+	// the view as INPUT_ACCEPTED. Both payloads include an optional top-level
+	// attachments array in message order. Each entry has id, name, kind
+	// (file or folder), source (user), version (1), size_bytes and file_count.
+	// The view keeps the submitted text without inline data or device paths.
 	SessionEvent_KIND_USER          SessionEvent_Kind = 3
 	SessionEvent_KIND_TOOL_PROGRESS SessionEvent_Kind = 4
 	// For Claude Code, the SDK result. A Codex worker publishes one durable
@@ -737,7 +740,7 @@ const (
 	SessionEvent_KIND_TURN_STOPPED SessionEvent_Kind = 17
 	// Recorded by the control plane only, when SendMessage accepts a new
 	// input; SendMessageResponse.event_seq is its seq. payload_json:
-	// {"input_id":..., "client_msg_id":..., "priority":..., "text":...}.
+	// {"input_id":..., "client_msg_id":..., "priority":..., "text":..., "attachments":[...]}.
 	// Also recorded for an agent's inputs from its main session
 	// (AgentRequest.Create and Send), with "sender":"<main session name>"
 	// and an empty client_msg_id.
@@ -854,6 +857,8 @@ const (
 	// Control plane only, ephemeral. Refresh GetSession for current choices
 	// and effective values. Payload is {}.
 	SessionEvent_KIND_SETTINGS SessionEvent_Kind = 33
+	// Ephemeral only. {"input_id":string,"active":boolean}
+	SessionEvent_KIND_ATTACHMENT_TRANSFER SessionEvent_Kind = 34
 )
 
 // Enum value maps for SessionEvent_Kind.
@@ -893,6 +898,7 @@ var (
 		31: "KIND_CODEX_REVIEW",
 		32: "KIND_SETTING_CHANGED",
 		33: "KIND_SETTINGS",
+		34: "KIND_ATTACHMENT_TRANSFER",
 	}
 	SessionEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":             0,
@@ -929,6 +935,7 @@ var (
 		"KIND_CODEX_REVIEW":            31,
 		"KIND_SETTING_CHANGED":         32,
 		"KIND_SETTINGS":                33,
+		"KIND_ATTACHMENT_TRANSFER":     34,
 	}
 )
 
@@ -1305,7 +1312,7 @@ type Session struct {
 	// The session's name (D131): 1 to 48 bytes matching
 	// ^[a-z0-9]+(-[a-z0-9]+)*$, unique in the project among main sessions and
 	// agents together, and never reused there.
-	// Names starting with a dot or equal to worktrees, tmp, local or library
+	// Names starting with a dot or equal to worktrees, tmp, local, library or attachments
 	// are reserved. The name stays taken after shutdown or deletion.
 	// A main session's name is generated at CreateSession
 	// as "<adjective>-<noun>" (for example "brave-otter"), drawn again on a
@@ -2076,11 +2083,14 @@ func (x *CreateSessionResponse) GetSession() *Session {
 // session accepts them, but they are not delivered until its transcript is
 // repaired.
 type SendMessageRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	ClientMsgId string                 `protobuf:"bytes,2,opt,name=client_msg_id,json=clientMsgId,proto3" json:"client_msg_id,omitempty"`
-	Text        string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Priority    InputPriority          `protobuf:"varint,4,opt,name=priority,proto3,enum=circus.v1.InputPriority" json:"priority,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Up to ten distinct user attachments, in display order. Only the first
+	// user message may bind pending attachments (valid for 24 hours).
+	AttachmentIds []string      `protobuf:"bytes,9,rep,name=attachment_ids,json=attachmentIds,proto3" json:"attachment_ids,omitempty"`
+	SessionId     string        `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ClientMsgId   string        `protobuf:"bytes,2,opt,name=client_msg_id,json=clientMsgId,proto3" json:"client_msg_id,omitempty"`
+	Text          string        `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Priority      InputPriority `protobuf:"varint,4,opt,name=priority,proto3,enum=circus.v1.InputPriority" json:"priority,omitempty"`
 	// The model and effort this message is sent with (the composer's
 	// selection), with SessionConfig's rules; unset keeps the session's
 	// current values. They never interrupt or restart anything: the control
@@ -2129,6 +2139,13 @@ func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SendMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendMessageRequest) Descriptor() ([]byte, []int) {
 	return file_circus_v1_session_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SendMessageRequest) GetAttachmentIds() []string {
+	if x != nil {
+		return x.AttachmentIds
+	}
+	return nil
 }
 
 func (x *SendMessageRequest) GetSessionId() string {
@@ -3760,7 +3777,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"stopReason\x128\n" +
 	"\x19next_keepalive_at_unix_ms\x18\x05 \x01(\x03R\x15nextKeepaliveAtUnixMs\x125\n" +
 	"\x17keepalive_until_unix_ms\x18\x06 \x01(\x03R\x14keepaliveUntilUnixMs\x12#\n" +
-	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\xda\a\n" +
+	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\xf8\a\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -3768,7 +3785,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x04 \x01(\tR\vpayloadJson\x12\x1c\n" +
 	"\tephemeral\x18\x05 \x01(\bR\tephemeral\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\x88\x06\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xa6\x06\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11KIND_TURN_STARTED\x10\x01\x12\x12\n" +
@@ -3807,7 +3824,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x10KIND_CODEX_ERROR\x10\x1e\x12\x15\n" +
 	"\x11KIND_CODEX_REVIEW\x10\x1f\x12\x18\n" +
 	"\x14KIND_SETTING_CHANGED\x10 \x12\x11\n" +
-	"\rKIND_SETTINGS\x10!\"\xcd\x02\n" +
+	"\rKIND_SETTINGS\x10!\x12\x1c\n" +
+	"\x18KIND_ATTACHMENT_TRANSFER\x10\"\"\xcd\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +
@@ -3819,8 +3837,9 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x11_pinned_worker_idB\x11\n" +
 	"\x0f_location_indexJ\x04\b\x06\x10\aR\vprovider_id\"E\n" +
 	"\x15CreateSessionResponse\x12,\n" +
-	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\x91\x02\n" +
-	"\x12SendMessageRequest\x12\x1d\n" +
+	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xb8\x02\n" +
+	"\x12SendMessageRequest\x12%\n" +
+	"\x0eattachment_ids\x18\t \x03(\tR\rattachmentIds\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\"\n" +
 	"\rclient_msg_id\x18\x02 \x01(\tR\vclientMsgId\x12\x12\n" +

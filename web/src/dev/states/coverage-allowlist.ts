@@ -130,6 +130,16 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "race",
+    reason: "An attachment cleared while the panel shows it: the list and the chips open no attachment already cleared.",
+    keys: ["attachments.clearedLong"],
+  },
+  {
+    group: "gap",
+    reason: "A session at 1000 attachments, or 100 waiting for a new session: the mock's sessions hold a few.",
+    keys: ["library.errors.tooManyAttachments"],
+  },
+  {
+    group: "race",
     reason: "A session's worker gone before the server's clock is known: the clock comes with the first answer.",
     keys: ["session.worker.disconnectedRunningUntimed", "session.worker.disconnectedUntimed"],
   },
@@ -186,8 +196,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "auth.creatingAccount",
       "providers.account.canceling",
       "library.uploads.committing",
-      "session.attachments.percent",
-      "session.attachments.sendWaiting",
       "providers.login.reconnecting",
     ],
   },
@@ -211,7 +219,7 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "devices.integratorFailed",
       "devices.add.commandFailed",
       "devices.add.listFailing",
-      "session.attachments.sendFailed",
+      "attachments.loadFailed",
     ],
   },
   {
@@ -276,7 +284,7 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "gap",
-    reason: "Conversation rows the seeded sessions don't hold (named rate-limit windows without a percent, a request of an unknown model, a peer message note, an approval the server no longer counts while the view still shows it waiting, read-only and model-unavailable deliveries, Continue after a cut-off turn, a refused attachment, a keepalive attempt on the 5-minute tier).",
+    reason: "Conversation rows the seeded sessions don't hold (named rate-limit windows without a percent, a request of an unknown model, a peer message note, an approval the server no longer counts while the view still shows it waiting, read-only, model-unavailable and attachment-refused deliveries, Continue after a cut-off turn, a keepalive attempt on the 5-minute tier).",
     keys: [
       "session.rateLimit.windowInSentence.five_hour",
       "session.rateLimit.windowInSentence.seven_day",
@@ -286,8 +294,10 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "session.approval.noLongerPending",
       "session.delivery.readOnly",
       "session.delivery.modelUnavailable",
+      "session.delivery.tooManyAttachments",
+      "session.delivery.attachmentsInvalid",
+      "session.delivery.attachmentsTooLong",
       "session.continuePrompt",
-      "session.attachments.reason",
       "session.keepaliveAttempt.ttlValue.5m",
     ],
   },

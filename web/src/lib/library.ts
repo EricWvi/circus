@@ -137,8 +137,8 @@ export function usageLevel(usedBytes: number, quotaBytes: number): UsageLevel {
 }
 
 /** Everything the quota counts. */
-export const usedBytes = (u: { fileBytes: number; sessionBytes: number; uploadBytes: number }) =>
-  u.fileBytes + u.sessionBytes + u.uploadBytes
+export const usedBytes = (u: { fileBytes: number; sessionBytes: number; attachmentBytes: number; uploadBytes: number }) =>
+  u.fileBytes + u.sessionBytes + u.attachmentBytes + u.uploadBytes
 
 /** The Library's routes. */
 export const LIBRARY_PATH = "/library"

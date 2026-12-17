@@ -29,7 +29,7 @@ import { LibraryClient } from "../library/client.js";
 import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
 import { mountClaudeTools } from "../library/claude.js";
 import { LibraryTools } from "../library/index.js";
-import { uploadSubject } from "../library/upload-approval.js";
+import { INLINE_IMAGE_BUDGET } from "../library/read.js";
 import type { Logger } from "../log.js";
 import { acquireRemoteDirectory, ensureStateDirectory, resumeDirectory, stateDirectory, type CliProcessesPort } from "../process.js";
 import {
@@ -150,7 +150,19 @@ interface Delivery {
   worker?: boolean;
 }
 
+interface InputTransfer {
+  // If the preceding turn ends mid-download, the transfer acquires its
+  // own interrupt level before handing the prompt to the SDK.
+  opening?: Promise<void>;
+  inputId: string;
+  stopped: boolean;
+}
+
 interface Turn extends ReportedTurn {
+  transfer?: InputTransfer;
+  // A transfer can open a turn before the SDK takes it. Silent inputs
+  // never take it, even when their own init and result arrive.
+  awaitingInit: boolean;
   joiningApproval?: Promise<void>;
   lostTasks: string[];
   /** Tasks whose notice, owed by the CLI while idle, this turn delivers: their records end when it is persisted. */
@@ -343,7 +355,7 @@ export class SessionRunner {
   #stopsBusy = false;
   #stopsAgain = false;
   /** A turn's ENDED is being reported and its marks applied. */
-  #settling = false;
+  #settling?: Promise<void>;
   /** The CLI's input has ended for a graceful end: no turn may start and every tool use is denied. */
   #exiting = false;
   #keepaliveHold: boolean;
@@ -809,7 +821,7 @@ export class SessionRunner {
     this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
     for (const grant of state?.grants ?? []) {
       if (grant.device !== this.#device) continue;
-      if (grant.tool !== UPLOAD_TOOL) this.#rememberGrant(grant.tool, grant.matchKey);
+      this.#rememberGrant(grant.tool, grant.matchKey);
     }
     if (config.local && recovery?.calls.length) {
       this.#log.error("recovery lists device calls for a local session; ignoring them", {
@@ -916,10 +928,10 @@ export class SessionRunner {
       if (signal.aborted || this.#libraryPreparation === "ready") return;
       this.#libraryPreparation = "failed";
       const detail = errorText(error);
-      this.#log.warn("could not prepare the Library workspace on the session device", {
+      this.#log.warn("could not prepare the attachment workspace on the session device", {
         session_id: this.sessionId, error: detail.slice(0, 512),
       });
-      return `The device could not prepare the Library workspace. ${detail}`;
+      return `The device could not prepare the attachment workspace. ${detail}`;
     }
   }
 
@@ -1094,18 +1106,8 @@ export class SessionRunner {
       return denyReadOnlyMutation(input, toolUseId, options);
     };
     const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal, device, readSnapshots, writeSnapshots);
-    const uploadHook: HookCallback = async (input, _toolUseId, { signal }) => {
-      if (input.hook_event_name !== "PreToolUse" || input.tool_name !== UPLOAD_TOOL) return {};
-      const decision = await this.#authorizeUpload(library, published, input.tool_input, input.tool_use_id, input.agent_id ?? "", signal);
-      return { hookSpecificOutput: {
-        hookEventName: "PreToolUse", permissionDecision: decision.behavior, permissionDecisionReason: decision.message,
-      } };
-    };
     const canUseTool: CanUseTool = (tool, input, { toolUseID, agentID, decisionReason, signal }) =>
-      tool === UPLOAD_TOOL
-        ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
-          decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
-        : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
+      this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
     if (this.#hasTranscript) {
       this.#hasTranscript = await conversation.prepare();
       if (!this.#mayStart()) return undefined;
@@ -1157,7 +1159,6 @@ export class SessionRunner {
           ...(this.#core.mountsIssueTools ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
           ...(this.#core.mountsAgentTools ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
           ...(this.#core.mountsCollaboration ? [{ matcher: readOnlyCollaborationMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-          { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
         ],
       },
       // With canUseTool, a call the permission mode asks about reaches the
@@ -1213,7 +1214,7 @@ export class SessionRunner {
       }),
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases } : {}),
       allowedTools: [
-        ...READ_TOOLS,
+        ...(!this.#core.isAgent ? [...READ_TOOLS, UPLOAD_TOOL] : []),
         ...(this.#core.mountsAgentTools ? agentToolNames : []),
         ...(this.#core.mountsCollaboration ? collaborationToolNames : []),
         ...(this.#core.mountsIssueTools ? issueToolNamesFor(this.#core.isAgent) : []),
@@ -1222,7 +1223,7 @@ export class SessionRunner {
       allowDangerouslySkipPermissions: true,
       model: this.#config?.model ?? "",
       ...(isEffortLevel(effort) ? { effort } : {}),
-      disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL, UPLOAD_TOOL] : DISALLOWED_TOOLS,
+      disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL] : DISALLOWED_TOOLS,
       pathToClaudeCodeExecutable: executable,
       ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
     };
@@ -1382,6 +1383,7 @@ export class SessionRunner {
         message.permissionMode && message.permissionMode !== gen.mode) {
       this.#observeMode(gen, message.permissionMode);
     }
+    let fastAlignment: Promise<void> | undefined;
     if (!this.#core.isAgent && ((message.type === "system" && message.subtype === "init") || message.type === "result")) {
       gen.turnFast ??= gen.fast;
       // Fork the settings of the last real turn, even after an idle switch.
@@ -1397,7 +1399,7 @@ export class SessionRunner {
           // A model or provider fallback can leave the opt-in flag set.
           // Clear it before another model can silently resume fast billing.
           gen.fast = this.#config.fast = enabled;
-          await this.#inInputOrder(gen, async () => {
+          fastAlignment = this.#inInputOrder(gen, async () => {
             if (this.#config?.fast !== enabled || gen.fast !== enabled) return;
             try {
               await withTimeout(gen.query.applyFlagSettings({ fastMode: enabled }), this.#abortGraceMs);
@@ -1407,7 +1409,10 @@ export class SessionRunner {
           });
         }
       }
-      if (message.type === "result") gen.turnFast = undefined;
+      if (message.type === "result") {
+        if (fastAlignment) await fastAlignment;
+        gen.turnFast = undefined;
+      }
     }
     if (gen.modelEchoes.size && message.type === "user" && message.parent_tool_use_id === null
       && message.isReplay === true && typeof message.message.content === "string") {
@@ -1428,10 +1433,18 @@ export class SessionRunner {
     if (!triaged || triaged.disposition === "ignored") return;
     const { key, disposition } = triaged;
     if (key === "system/init") {
-      if (!this.#turn && !this.#silentInit(message)) {
+      // A transfer may have opened the control-plane turn before the SDK
+      // announced its model and the inputs it took.
+      if ((!this.#turn || this.#turn.awaitingInit) && !this.#silentInit(message)) {
         if (validModel(message.model)) gen.usageModel = message.model;
-        await this.#startTurn(resultUuids(message));
+        if (this.#turn) {
+          this.#sdkTookTurn(this.#turn);
+          for (const uuid of resultUuids(message)) this.#attribute(uuid);
+        } else await this.#startTurn(resultUuids(message));
       }
+      // A download can hold the input queue. Let Stop target the SDK
+      // before waiting for the queued fast-mode change.
+      if (fastAlignment) await fastAlignment;
       return;
     }
     if (key === "command_lifecycle") {
@@ -1465,7 +1478,10 @@ export class SessionRunner {
       // (status, task events) leave the notes silent.
       if (key === "assistant" || key === "stream_event" || key === "user") this.#quiet = false;
     }
-    if (!this.#turn && (key === "assistant" || key === "stream_event" || key === "user" || isResult(key))) await this.#startTurn();
+    if (key === "assistant" || key === "stream_event" || key === "user" || isResult(key)) {
+      if (!this.#turn) await this.#startTurn();
+      else if (this.#turn.awaitingInit) this.#sdkTookTurn(this.#turn);
+    }
     // Task events are published by #task, for background tasks only.
     const viewMessage = this.#remoteTasks?.withJobMetadata(message) ?? message;
     const event = disposition.view?.byRunner ? undefined : sdkEvent(viewMessage, { interruptNote: !this.#turn?.workerAbort });
@@ -1693,7 +1709,7 @@ export class SessionRunner {
     return true;
   }
 
-  async #startTurn(claimed: readonly string[] = []): Promise<void> {
+  async #startTurn(claimed: readonly string[] = [], transfer?: InputTransfer): Promise<void> {
     // A graceful end: the CLI started a turn after all; leaving the loop
     // ends the wait, and the query is closed at once.
     void this.#cancelKeepalives();
@@ -1704,14 +1720,14 @@ export class SessionRunner {
     // when their announcement was missed.
     for (const uuid of claimed) this.#attribute(uuid);
     // The worker's own notes ride on a turn the CLI starts (a stopped task's notice).
-    const origin: TurnOriginName = this.#nextTurn.some((d) => !d.worker) ? "input"
+    const origin: TurnOriginName = transfer || this.#nextTurn.some((d) => !d.worker) ? "input"
       : this.#nextTurn.some((d) => d.message.origin?.kind === "task-notification") ? "notification" : "cli";
     // A CLI turn delivers the notices of tasks that ended while idle:
     // their records end once it is persisted.
     const delivers = [...this.#undelivered].filter(([, notice]) => notice.patched).map(([taskId]) => taskId);
     this.#undelivered.clear();
     const turn: Turn = {
-      ...this.#turns.next(origin), lostTasks: [], endedTasks: delivers,
+      ...this.#turns.next(origin), transfer, awaitingInit: !!transfer, lostTasks: [], endedTasks: delivers,
       userAbort: false, interruptSent: false, workerAbort: false, authFailed: false, incomplete: false,
     };
     this.#turn = turn;
@@ -1781,7 +1797,7 @@ export class SessionRunner {
     for (const denial of Array.isArray(result.permission_denials) ? result.permission_denials as Array<Record<string, unknown>> : []) {
       const toolUseId = typeof denial.tool_use_id === "string" ? denial.tool_use_id : "";
       const tool = typeof denial.tool_name === "string" ? denial.tool_name : "";
-      if (!toolUseId || !tool || tool === QUESTION_TOOL || tool === UPLOAD_TOOL || this.#handledDenials.has(toolUseId)) continue;
+      if (!toolUseId || !tool || tool === QUESTION_TOOL || this.#handledDenials.has(toolUseId)) continue;
       this.#trackDenial(toolUseId);
       this.#toolUses.remember(toolUseId, { tool, input: denial.tool_input, agentId: this.#toolUses.get(toolUseId)?.agentId ?? "" });
       await this.#requestApproval(toolUseId, tool, undefined);
@@ -1798,12 +1814,14 @@ export class SessionRunner {
     const marks = this.#marks(turn, result !== undefined);
     this.#turn = undefined;
     this.#granted.clear();
-    this.#settling = true;
+    const settled = Promise.withResolvers<void>();
+    this.#settling = settled.promise;
     try {
       await this.#cache.endTurn();
       await this.#settle(turn, outcome, result, marks);
     } finally {
-      this.#settling = false;
+      this.#settling = undefined;
+      settled.resolve();
     }
     if (this.#storageFull) {
       this.release();
@@ -1812,6 +1830,10 @@ export class SessionRunner {
     if (this.#stopping) {
       this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
+    }
+    if (turn.transfer && !turn.transfer.stopped && this.#mayStart() && this.#gen && !this.#gen.closing) {
+      turn.transfer.opening = this.#startTurn([], turn.transfer);
+      await turn.transfer.opening;
     }
     if (this.#remoteTasks && (this.#remoteTasks.hasEndedJobs || this.#pollCalls || this.#notes.some((note) => note.notify))) {
       this.#kickInputs();
@@ -1824,6 +1846,8 @@ export class SessionRunner {
       marks, transcriptIncomplete: turn.incomplete,
       beforeReport: () => this.#beforeTurnEnd(turn, marks),
       details: () => ({
+        deferredInputIds: outcome === TurnOutcome.STOPPED && !turn.incomplete && turn.transfer?.stopped
+          ? [turn.transfer.inputId] : [],
         usageJson: result ? usageJson(result) : "",
         fast: this.#core.isAgent && this.#config?.fast && result ? fastState(result) : undefined,
       }),
@@ -1886,6 +1910,16 @@ export class SessionRunner {
     }
   }
 
+  #sdkTookTurn(turn: Turn): void {
+    turn.awaitingInit = false;
+    // Stop may already have cancelled the download while the SDK init
+    // was in flight. The SDK result now owns the end of this turn.
+    if (turn.transfer?.stopped) {
+      this.#gen?.device?.interrupt();
+      void this.#interrupt();
+    }
+  }
+
   async #checkInterrupt(): Promise<void> {
     if (this.#stopping || this.#core.ending || this.#repair) return;
     const turn = this.#turn;
@@ -1900,6 +1934,13 @@ export class SessionRunner {
     turn.interruptSent = true;
     turn.userAbort = true;
     this.#log.info("interrupting turn", { session_id: this.sessionId, turn_no: Number(turnNo) });
+    if (turn.transfer) {
+      turn.transfer.stopped = true;
+      if (turn.awaitingInit) {
+        this.#gen?.library.interrupt();
+        return;
+      }
+    }
     this.#gen?.device?.interrupt();
     await this.#interrupt();
   }
@@ -2177,7 +2218,7 @@ export class SessionRunner {
     if (this.#core.ending || this.#repair) return;
     await this.#cancelKeepalives();
     if (this.#core.ending) return;
-    if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#refreshGrants(inputs);
+    if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#refreshGrants();
     // The next input replaces a query whose login failed (its background tasks are told lost).
     await this.#replaceAfterAuth(false);
     if (this.#core.ending) return;
@@ -2196,15 +2237,53 @@ export class SessionRunner {
     // A note keeps its place before a NOW input by taking its priority.
     const now = inputs.map((input) => input.priority === InputPriority.NOW);
     await this.#inInputOrder(gen, async () => {
+      let remaining = INLINE_IMAGE_BUDGET;
       for (const [i, input] of inputs.entries()) {
         if (input.kind === InputKind.USER) {
           await this.#select(gen, input);
           if (this.#core.ending || gen.closing) return;
         }
-        const silent = input.kind === InputKind.NOTE && i < inputs.length - 1;
+        const silent = (input.kind === InputKind.NOTE || input.deferred) && i < inputs.length - 1;
         const reminder = !silent && gen.conversation.offer(input.inputId, input.text) ? this.#reminders(this.#deviceTools ? await this.#currentReminder() : undefined) : undefined;
         if (this.#core.ending || gen.closing) return;
-        this.#push(gen, input, silent, silent && now.slice(i + 1).some(Boolean), reminder);
+        let attachments: Awaited<ReturnType<LibraryTools["deliver"]>> | undefined;
+        if (input.attachments.length) {
+          // NOW must interrupt before any network wait. Do not interrupt
+          // the same query a second time on a duplicate nudge.
+          const prior = this.#turn;
+          if (prior && now[i] && !prior.interruptSent) {
+            prior.interruptSent = prior.userAbort = true;
+            gen.device?.interrupt();
+            await this.#interrupt();
+          }
+          if (this.#core.ending || gen.closing) return;
+          if (this.#settling) await this.#settling;
+          if (!this.#mayStart() || gen.closing) return;
+          // Open the control-plane turn before downloading an idle input,
+          // so Interrupt has a live turn number even before the SDK sees it.
+          const transfer: InputTransfer = { inputId: input.inputId, stopped: false };
+          if (!this.#turn) await this.#startTurn([], transfer);
+          const turn = this.#turn;
+          if (!turn || this.#core.ending || gen.closing) return;
+          turn.transfer = transfer;
+          if (!transfer.stopped) {
+            attachments = await gen.library.deliver(input, (payload) => this.#publisher.add(Kind.ATTACHMENT_TRANSFER, payload, true), remaining);
+            for (const image of attachments.images) remaining -= image.source.data.length;
+          }
+          if (this.#core.ending || gen.closing) return;
+          if (transfer.opening) await transfer.opening;
+          const owner = this.#turn;
+          if (this.#core.ending || gen.closing) return;
+          if (transfer.stopped) {
+            gen.conversation.settled(input.inputId);
+            if (owner?.transfer === transfer && owner.awaitingInit) await this.#reportEnded(owner, TurnOutcome.STOPPED);
+            return;
+          }
+          if (owner?.transfer === transfer) owner.transfer = undefined;
+          turn.transfer = undefined;
+        }
+        this.#push(gen, input, silent, silent && now.slice(i + 1).some(Boolean), reminder, attachments);
+        if (!silent) remaining = INLINE_IMAGE_BUDGET;
         if (input.kind === InputKind.USER && input.text.startsWith("/")) {
           gen.selectionRevision.model++;
           gen.selectionRevision.effort++;
@@ -2318,7 +2397,8 @@ export class SessionRunner {
     this.#publisher.add(Kind.ERROR, errorPayload(message));
   }
 
-  #push(gen: Generation, input: SessionReply_Inputs_Input, silent: boolean, nowAfter: boolean, reminder?: string[]): void {
+  #push(gen: Generation, input: SessionReply_Inputs_Input, silent: boolean, nowAfter: boolean, reminder?: string[],
+    attachments?: Awaited<ReturnType<LibraryTools["deliver"]>>): void {
     const timestamp = new Date().toISOString();
     const notes = this.#notes.splice(0);
     const events = noteEvents(this.#claudeSessionId, notes, timestamp);
@@ -2327,7 +2407,8 @@ export class SessionRunner {
     // Only the SDK transcript gets the snapshot. The view above keeps the original input.
     const prefix = this.#noteContent(notes);
     if (reminder) prefix.unshift(...reminder.map((text) => ({ type: "text" as const, text })));
-    const text = modelInput(input);
+    if (attachments) prefix.push(...attachments.images);
+    const text = modelInput(input) + (attachments?.note ?? "");
     const content = prefix.length ? [...prefix, { type: "text" as const, text }] : text;
     const now = input.priority === InputPriority.NOW || nowAfter;
     const message: SDKUserMessage = {
@@ -2342,7 +2423,7 @@ export class SessionRunner {
     this.#deliveries.set(input.inputId, { inputId: input.inputId, notes, events, pushedAtSeq: this.#turns.localSeq, message,
       approval: input.kind === InputKind.APPROVAL });
     // A NOW input aborts the turn running at its delivery, not its replacement.
-    if (now && this.#turn) {
+    if (now && this.#turn && !input.attachments.length) {
       this.#turn.userAbort = true;
       if (!this.#stopping && !this.#core.ending && !this.#repair) gen.device?.interrupt();
     }
@@ -2387,12 +2468,11 @@ export class SessionRunner {
     if (this.#handledDenials.size > MAX_TRACKED) this.#handledDenials.delete(this.#handledDenials.values().next().value!);
   }
 
-  async #refreshGrants(inputs: SessionReply_Inputs_Input[]): Promise<void> {
+  async #refreshGrants(): Promise<void> {
     if (this.#broken) return;
     const grants = await this.#approvalRpc.readGrants();
     this.#grants.clear();
     for (const grant of grants) {
-      if (grant.tool === UPLOAD_TOOL && !this.#inputs.has(grant.inputId) && !inputs.some((input) => input.inputId === grant.inputId)) continue;
       this.#rememberGrant(grant.tool, grant.matchKey);
     }
   }
@@ -2412,7 +2492,6 @@ export class SessionRunner {
     if (input.hook_event_name !== "PreToolUse") return {};
     const agentId = input.agent_id ?? "";
     if (!device && !agentId && input.cwd) this.#localCwd = input.cwd;
-    if (input.tool_name === UPLOAD_TOOL) return {};
     this.#toolUses.remember(input.tool_use_id, { tool: input.tool_name, input: input.tool_input, agentId });
     // The session is ending (its CLI may still run while it closes, or
     // during a graceful end, which only an ending session starts): no tool
@@ -2480,7 +2559,7 @@ export class SessionRunner {
     const key = `${subject.tool}\n${subject.matchKey}`;
     // Allowed already, for the same tool and input (another hook may have
     // rewritten the input since).
-    const approval = subject.tool === UPLOAD_TOOL ? `${key}\n${subject.display}` : key;
+    const approval = key;
     if (this.#granted.has(toolUseId)) return this.#granted.get(toolUseId) === approval;
     const turn = this.#turn;
     if (!turn || this.#broken || !this.#grants.has(key) || signal.aborted) return false;
@@ -2510,7 +2589,7 @@ export class SessionRunner {
     const toolUseId = typeof message.tool_use_id === "string" ? message.tool_use_id : "";
     const tool = typeof message.tool_name === "string" ? message.tool_name : "";
     // A question is never a tool approval: canUseTool asks it, or it was refused.
-    if (!toolUseId || !tool || tool === QUESTION_TOOL || tool === UPLOAD_TOOL || this.#handledDenials.has(toolUseId)) return;
+    if (!toolUseId || !tool || tool === QUESTION_TOOL || this.#handledDenials.has(toolUseId)) return;
     this.#trackDenial(toolUseId);
     // Explicit deny rules and hooks decided on purpose; only the permission
     // mode (auto's classifier, dontAsk, ...) is asked about.
@@ -2606,55 +2685,11 @@ export class SessionRunner {
     }
   }
 
-  async #authorizeUpload(library: LibraryTools, published: PublishedToolUses, input: unknown, toolUseId: string, agentId: string,
-    signal: AbortSignal): Promise<{ behavior: "allow" | "deny"; message: string }> {
-    const deny = (message: string) => ({ behavior: "deny" as const, message });
-    if (this.#core.isAgent) return deny("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
-    if (this.#core.ending || library.signal.aborted) return deny(denials.ending);
-    signal = library.callSignal(signal);
-    const turn = this.#turn;
-    let plan;
-    try {
-      signal.throwIfAborted();
-      plan = await library.prepare(input, signal);
-    } catch (error) {
-      return deny(errorText(error));
-    }
-    if (turn !== this.#turn) return deny(denials.ending);
-    const subject = uploadSubject(plan);
-    const approval = `${subject.tool}\n${subject.matchKey}\n${subject.display}`;
-    if (this.#core.ending || library.signal.aborted) return deny(denials.ending);
-    if (signal.aborted) return deny(denials.toolFailed);
-    if (this.#granted.get(toolUseId) === approval) return { behavior: "allow", message: "The user approved this upload once." };
-    if (await this.#consumeGrant(subject, toolUseId, signal)) {
-      if (signal.aborted || library.signal.aborted || this.#core.ending) return deny(denials.ending);
-      try {
-        library.permit(input, plan);
-      } catch (error) {
-        this.#granted.delete(toolUseId);
-        return deny(errorText(error));
-      }
-      return { behavior: "allow", message: "The user approved this upload once." };
-    }
-    if (this.#handledDenials.has(toolUseId)) return deny(denials.toolSent);
-    this.#trackDenial(toolUseId);
-    try {
-      const waited = agentId ? "published" : await published.wait(toolUseId, signal);
-      if (waited === "cancelled" || signal.aborted || library.signal.aborted || this.#core.ending) return deny(denials.toolFailed);
-      const asked = await this.#requestApproval(toolUseId, UPLOAD_TOOL, "Library uploads require one-time user approval.", agentId, subject);
-      return deny(asked ? `Upload denied pending user approval. ${denials.toolSent}` : denials.toolFailed);
-    } catch (error) {
-      this.#core.fatal(error);
-      return deny(denials.toolFailed);
-    }
-  }
-
   /** Requests a tool approval; false when none was requested. */
-  async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string,
-    prepared?: ApprovalSubject): Promise<boolean> {
+  async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string): Promise<boolean> {
     if (this.#core.isAgent || this.#broken) return false;
     const use = this.#toolUses.get(toolUseId);
-    const subject = prepared ?? (use ? this.#approvalSubject(tool, use.input) : undefined);
+    const subject = use ? this.#approvalSubject(tool, use.input) : undefined;
     if (!subject) {
       this.#log.warn("denied tool use without a known input; no approval requested", { session_id: this.sessionId, tool: tool.slice(0, 256) });
       return false;
@@ -2664,7 +2699,6 @@ export class SessionRunner {
       await this.#approvalRpc.requestApproval({
         toolUseId, agentId: agentId ?? use?.agentId ?? "", tool: subject.tool, device: this.#device,
         matchKey: subject.matchKey, display: subject.display, reason: why,
-        ...(prepared ? { kind: ApprovalKind.TOOL } : {}),
       });
       return true;
     } catch (error) {

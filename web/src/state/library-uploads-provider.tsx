@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react"
 
 import { beforeSignOut } from "@/api/before-sign-out"
 import { useClient } from "@/api/context"
-import { invalidateStorageUsage } from "@/api/library-hooks"
+import { invalidateSessionAttachments, invalidateStorageUsage } from "@/api/library-hooks"
 import { queryKeys } from "@/api/query-client"
 
 import { ComposerAttachments } from "./composer-attachments"
@@ -12,7 +12,8 @@ import { ComposerAttachmentsContext, LibraryUploadsContext } from "./library-upl
 
 /**
  * Holds the tab's Library uploads, which go on while the user moves
- * between pages, and the composers' attachments, which upload with them. Mount it per signed-in user: unmounted, its uploads stop.
+ * between pages, and the composers' attachments, which upload with them.
+ * Mount it per signed-in user: unmounted, its uploads stop.
  * While something is being sent (or a failed folder still holds its
  * upload), leaving or reloading the page asks first, since uploads don't
  * resume; once the page goes, the folder uploads left open are aborted.
@@ -23,12 +24,19 @@ export function LibraryUploadsProvider({ children }: { children: ReactNode }) {
   const [uploads] = useState(
     () =>
       new LibraryUploads(client.library, {
-        uploaded: () => void queryClient.invalidateQueries({ queryKey: queryKeys.libraryItems }),
+        // An attachment (it names its source) isn't in the Library.
+        uploaded: (item) => item.source === undefined && void queryClient.invalidateQueries({ queryKey: queryKeys.libraryItems }),
         usageChanged: () => invalidateStorageUsage(queryClient),
       }),
   )
   // The composers' attachments upload through the same manager.
-  const [attachments] = useState(() => new ComposerAttachments(uploads))
+  const [attachments] = useState(
+    () =>
+      new ComposerAttachments(uploads, client.library, (sessionId) => {
+        if (sessionId !== "") invalidateSessionAttachments(queryClient, sessionId)
+        invalidateStorageUsage(queryClient)
+      }),
+  )
   // Unmounted when the user switches (in another tab) or signs out: their
   // open folder uploads are aborted.
   useEffect(() => {

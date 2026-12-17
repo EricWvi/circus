@@ -5,7 +5,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { SessionConfig } from "@circus/proto/circus/v1/session_pb";
 import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
-import { LibraryTools, type AuthorizeUpload } from "../library/index.js";
+import { LibraryTools } from "../library/index.js";
 import type { Logger } from "../log.js";
 import { EventPublisher, Kind, errorPayload } from "./events.js";
 import { FencedError, ReleaseRequiredError, SessionOps, type LinkPort, type ReadyWaiter, type Semaphore } from "./ops.js";
@@ -156,13 +156,12 @@ export class SessionCore {
 
   /** Builds one set of tools with this lease's links and a runtime-scoped signal. */
   tools(cwd: () => string, signal = this.signal,
-    retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined, onLibraryFenced?: () => void,
-    authorizeUpload?: AuthorizeUpload): LibraryTools {
+    retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined, onLibraryFenced?: () => void): LibraryTools {
     const { libraryLink, agentLink, issueLink } = this.deps;
     return new LibraryTools(libraryLink, this.sessionId, this.ops.epoch, signal, retryPreparation,
       this.mountsCollaboration && agentLink ? { link: agentLink, orchestrator: this.orchestrator, issues: this.issues, onFenced: () => this.lose("fenced on agent request") } : undefined,
       this.issues && issueLink ? { link: issueLink, cwd, onFenced: () => this.lose("fenced on issue request") } : undefined,
-      onLibraryFenced, authorizeUpload, this.isAgent);
+      onLibraryFenced, this.isAgent);
   }
 
   observeInterrupt(turnNo: bigint): void {

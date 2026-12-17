@@ -8,14 +8,15 @@ import { cn } from "@/lib/utils"
 /** The segments of the bar, in order, with their swatches. */
 const SEGMENTS = [
   { key: "fileBytes", label: "library.usage.files", swatch: "bg-foreground/75" },
-  { key: "sessionBytes", label: "library.usage.sessions", swatch: "bg-foreground/40" },
-  { key: "uploadBytes", label: "library.usage.uploading", swatch: "bg-foreground/20" },
+  { key: "sessionBytes", label: "library.usage.sessions", swatch: "bg-foreground/50" },
+  { key: "attachmentBytes", label: "library.usage.attachments", swatch: "bg-foreground/30" },
+  { key: "uploadBytes", label: "library.usage.uploading", swatch: "bg-foreground/15" },
 ] as const
 
 /**
- * The storage quota as a bar: files, sessions and uploads in progress
- * as segments of it, with a legend and the numbers. Amber from 80 %,
- * red from 100 %.
+ * The storage quota as a bar: files, session transcripts, session
+ * attachments and uploads in progress as segments of it, with a legend
+ * and the numbers. Amber from 80 %, red from 100 %.
  */
 export function UsageBar() {
   const { t } = useTranslation()

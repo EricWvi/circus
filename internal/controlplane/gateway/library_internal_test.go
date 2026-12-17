@@ -57,10 +57,10 @@ func (p libraryTestPeer) receive(t *testing.T) *pb.DaemonDownlink {
 }
 
 func startTestTransfer(p libraryTestPeer, ctx context.Context, id string, scan bool, work LibraryStep) <-chan error {
-	order := &pb.LibraryTransfer{SessionId: "session", TransferId: id, Cwd: "/home",
-		Op: &pb.LibraryTransfer_Download_{Download: &pb.LibraryTransfer_Download{ItemId: "lib_item"}}}
+	order := &pb.AttachmentTransfer{SessionId: "session", TransferId: id, Cwd: "/home",
+		Op: &pb.AttachmentTransfer_Download_{Download: &pb.AttachmentTransfer_Download{ItemId: "lib_item"}}}
 	if scan {
-		order.Op = &pb.LibraryTransfer_Scan_{Scan: &pb.LibraryTransfer_Scan{Path: "project"}}
+		order.Op = &pb.AttachmentTransfer_Scan_{Scan: &pb.AttachmentTransfer_Scan{Path: "project"}}
 	}
 	done := make(chan error, 1)
 	go func() { _, err := p.run(ctx, order, work, func() {}); done <- err }()
@@ -74,11 +74,11 @@ func TestLibraryDaemonQueueAndCancellation(t *testing.T) {
 	}
 	recv := func(id string) {
 		t.Helper()
-		if got := p.receive(t).GetLibraryTransfer().GetTransferId(); got != id {
+		if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != id {
 			t.Fatalf("order = %s, want %s", got, id)
 		}
 	}
-	complete := func(id string) { p.result(&pb.LibraryTransferResult{TransferId: id}) }
+	complete := func(id string) { p.result(&pb.AttachmentTransferResult{TransferId: id}) }
 	aCtx, cancel := context.WithCancel(p.ctx)
 	defer cancel()
 	a := startTestTransfer(p, aCtx, "first", false, nil)
@@ -90,14 +90,14 @@ func TestLibraryDaemonQueueAndCancellation(t *testing.T) {
 	d := start("independent-scan", true)
 	recv("independent-scan")
 	cancel()
-	if got := p.receive(t).GetCancelLibraryTransfer().GetTransferId(); got != "first" {
+	if got := p.receive(t).GetCancelAttachmentTransfer().GetTransferId(); got != "first" {
 		t.Fatalf("canceled %q", got)
 	}
 	if err := wait.Recv(t, a); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled transfer returned %v", err)
 	}
-	mustLibrary(t, p.request(42, "first", &pb.LibraryTransferRequest{RequestId: 42, TransferId: "first"}))
-	if r := p.receive(t).GetLibraryTransferReply(); r.GetRequestId() != 42 || r.GetEnded() == nil {
+	mustLibrary(t, p.request(42, "first", &pb.AttachmentTransferRequest{RequestId: 42, TransferId: "first"}))
+	if r := p.receive(t).GetAttachmentTransferReply(); r.GetRequestId() != 42 || r.GetEnded() == nil {
 		t.Fatalf("canceled request = %v", r)
 	}
 	complete("first")
@@ -114,53 +114,53 @@ func TestLibraryDaemonFourRequestsAndOffReader(t *testing.T) {
 	p := testLibraryPeer(t)
 	release := make(chan struct{})
 	started := make(chan uint64, 4)
-	work := func(ctx context.Context, r *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
+	work := func(ctx context.Context, r *pb.AttachmentTransferRequest, _ int, _ func()) *pb.AttachmentTransferReply {
 		started <- r.GetRequestId()
 		select {
 		case <-release:
 		case <-ctx.Done():
 		}
-		return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ok_{Ok: &pb.LibraryTransferReply_Ok{}}}
+		return &pb.AttachmentTransferReply{Result: &pb.AttachmentTransferReply_Ok_{Ok: &pb.AttachmentTransferReply_Ok{}}}
 	}
 	var done []<-chan error
 	for i := range 4 {
 		id := fmt.Sprintf("scan%d", i)
 		done = append(done, startTestTransfer(p, p.ctx, id, true, work))
-		if order := p.receive(t).GetLibraryTransfer(); order.GetTransferId() != id {
+		if order := p.receive(t).GetAttachmentTransfer(); order.GetTransferId() != id {
 			t.Fatal(order)
 		}
 	}
 	for i := range 4 {
 		id := fmt.Sprintf("scan%d", i)
-		mustLibrary(t, p.request(uint64(i+1), id, &pb.LibraryTransferRequest{RequestId: uint64(i + 1), TransferId: id}))
+		mustLibrary(t, p.request(uint64(i+1), id, &pb.AttachmentTransferRequest{RequestId: uint64(i + 1), TransferId: id}))
 	}
 	for range 4 {
 		wait.Recv(t, started)
 	}
 	other := startTestTransfer(p, p.ctx, "download", false, work)
-	if got := p.receive(t).GetLibraryTransfer().GetTransferId(); got != "download" {
+	if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "download" {
 		t.Fatalf("order = %q", got)
 	}
-	req := &pb.LibraryTransferRequest{RequestId: 5, TransferId: "download"}
+	req := &pb.AttachmentTransferRequest{RequestId: 5, TransferId: "download"}
 	mustLibrary(t, p.request(5, "download", req))
-	if r := p.receive(t).GetLibraryTransferReply(); r.GetRejected().GetCode() != pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+	if r := p.receive(t).GetAttachmentTransferReply(); r.GetRejected().GetCode() != pb.AttachmentTransferReply_Rejected_CODE_LIMIT {
 		t.Fatalf("fifth request = %v", r)
 	}
 	close(release)
 	for range 4 {
-		if r := p.receive(t).GetLibraryTransferReply(); r.GetOk() == nil {
+		if r := p.receive(t).GetAttachmentTransferReply(); r.GetOk() == nil {
 			t.Fatalf("request reply = %v", r)
 		}
 	}
 	req.RequestId = 6
 	mustLibrary(t, p.request(6, "download", req))
-	if r := p.receive(t).GetLibraryTransferReply(); r.GetOk() == nil {
+	if r := p.receive(t).GetAttachmentTransferReply(); r.GetOk() == nil {
 		t.Fatalf("request after writes = %v", r)
 	}
 	for i := range 4 {
-		p.result(&pb.LibraryTransferResult{TransferId: fmt.Sprintf("scan%d", i)})
+		p.result(&pb.AttachmentTransferResult{TransferId: fmt.Sprintf("scan%d", i)})
 	}
-	p.result(&pb.LibraryTransferResult{TransferId: "download"})
+	p.result(&pb.AttachmentTransferResult{TransferId: "download"})
 	for _, c := range append(done, other) {
 		mustLibrary(t, wait.Recv(t, c))
 	}
@@ -170,14 +170,14 @@ func TestLibraryDaemonLinkCloseStopsWork(t *testing.T) {
 	p := testLibraryPeer(t)
 	started := make(chan struct{})
 	closed := make(chan struct{})
-	done := startTestTransfer(p, p.ctx, "download", false, func(ctx context.Context, _ *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
+	done := startTestTransfer(p, p.ctx, "download", false, func(ctx context.Context, _ *pb.AttachmentTransferRequest, _ int, _ func()) *pb.AttachmentTransferReply {
 		close(started)
 		<-ctx.Done()
 		close(closed)
 		return endedTransferReply()
 	})
 	_ = p.receive(t)
-	mustLibrary(t, p.request(1, "download", &pb.LibraryTransferRequest{RequestId: 1, TransferId: "download"}))
+	mustLibrary(t, p.request(1, "download", &pb.AttachmentTransferRequest{RequestId: 1, TransferId: "download"}))
 	wait.Recv(t, started)
 	mustLibrary(t, p.client.Close())
 	wait.Recv(t, closed)
@@ -196,12 +196,12 @@ func TestLibraryDaemonExplicitCancelWaitsForCleanup(t *testing.T) {
 		p := testLibraryPeer(t)
 		ctx, cancel := context.WithCancelCause(p.ctx)
 		defer cancel(nil)
-		order := &pb.LibraryTransfer{SessionId: "session", TransferId: "download", Cwd: "/home",
-			Op: &pb.LibraryTransfer_Download_{Download: &pb.LibraryTransfer_Download{ItemId: "lib_item"}}}
+		order := &pb.AttachmentTransfer{SessionId: "session", TransferId: "download", Cwd: "/home",
+			Op: &pb.AttachmentTransfer_Download_{Download: &pb.AttachmentTransfer_Download{ItemId: "lib_item"}}}
 		started, canceled := make(chan struct{}), make(chan struct{})
 		release := make(chan struct{}, 1)
 		defer close(release)
-		step := func(ctx context.Context, _ *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
+		step := func(ctx context.Context, _ *pb.AttachmentTransferRequest, _ int, _ func()) *pb.AttachmentTransferReply {
 			close(started)
 			<-ctx.Done()
 			close(canceled)
@@ -215,12 +215,12 @@ func TestLibraryDaemonExplicitCancelWaitsForCleanup(t *testing.T) {
 			done <- err
 		}()
 		_ = p.receive(t)
-		mustLibrary(t, p.request(1, "download", &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_ReadChunk_{
-			ReadChunk: &pb.LibraryTransferRequest_ReadChunk{Length: 1},
+		mustLibrary(t, p.request(1, "download", &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_ReadChunk_{
+			ReadChunk: &pb.AttachmentTransferRequest_ReadChunk{Length: 1},
 		}}))
 		wait.Recv(t, started)
 		cancel(ErrLibraryCanceled)
-		if got := p.receive(t).GetCancelLibraryTransfer().GetTransferId(); got != "download" {
+		if got := p.receive(t).GetCancelAttachmentTransfer().GetTransferId(); got != "download" {
 			t.Fatalf("canceled %q", got)
 		}
 		wait.Recv(t, canceled)
@@ -238,7 +238,7 @@ func TestLibraryDaemonExplicitCancelWaitsForCleanup(t *testing.T) {
 			t.Fatalf("worker got %v before device confirmed cleanup", err)
 		default:
 		}
-		p.result(&pb.LibraryTransferResult{TransferId: "download"})
+		p.result(&pb.AttachmentTransferResult{TransferId: "download"})
 		if err := wait.Recv(t, done); !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancel returned %v", err)
 		}
@@ -247,12 +247,12 @@ func TestLibraryDaemonExplicitCancelWaitsForCleanup(t *testing.T) {
 
 func TestLibraryReceiveRefusalRefreshesUpload(t *testing.T) {
 	p := testLibraryPeer(t)
-	order := &pb.LibraryTransfer{SessionId: "session", TransferId: "upload", Cwd: "/home",
-		Op: &pb.LibraryTransfer_Upload_{Upload: &pb.LibraryTransfer_Upload{Path: "result.txt"}}}
-	progress := make(chan *pb.LibraryTransferRequest, 1)
-	step := func(_ context.Context, req *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
+	order := &pb.AttachmentTransfer{SessionId: "session", TransferId: "upload", Cwd: "/home",
+		Op: &pb.AttachmentTransfer_Upload_{Upload: &pb.AttachmentTransfer_Upload{Path: "result.txt"}}}
+	progress := make(chan *pb.AttachmentTransferRequest, 1)
+	step := func(_ context.Context, req *pb.AttachmentTransferRequest, _ int, _ func()) *pb.AttachmentTransferReply {
 		progress <- req
-		return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ok_{Ok: &pb.LibraryTransferReply_Ok{}}}
+		return &pb.AttachmentTransferReply{Result: &pb.AttachmentTransferReply_Ok_{Ok: &pb.AttachmentTransferReply_Ok{}}}
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -261,8 +261,8 @@ func TestLibraryReceiveRefusalRefreshesUpload(t *testing.T) {
 	}()
 	_ = p.receive(t)
 	mustLibrary(t, p.request(1, "upload", nil))
-	r := p.receive(t).GetLibraryTransferReply()
-	if r.GetRequestId() != 1 || r.GetRejected().GetCode() != pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+	r := p.receive(t).GetAttachmentTransferReply()
+	if r.GetRequestId() != 1 || r.GetRejected().GetCode() != pb.AttachmentTransferReply_Rejected_CODE_LIMIT {
 		t.Fatalf("receive refusal = %v", r)
 	}
 	select {
@@ -273,7 +273,7 @@ func TestLibraryReceiveRefusalRefreshesUpload(t *testing.T) {
 	default:
 		t.Fatal("receive refusal did not refresh upload activity")
 	}
-	p.result(&pb.LibraryTransferResult{TransferId: "upload"})
+	p.result(&pb.AttachmentTransferResult{TransferId: "upload"})
 	mustLibrary(t, wait.Recv(t, done))
 }
 
@@ -281,10 +281,10 @@ func TestLibraryDaemonStallSendsCancelAndReleasesLink(t *testing.T) {
 	p := testLibraryPeer(t)
 	p.stall = 250 * time.Millisecond
 	done := startTestTransfer(p, p.ctx, "stalled", false, nil)
-	if got := p.receive(t).GetLibraryTransfer().GetTransferId(); got != "stalled" {
+	if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "stalled" {
 		t.Fatalf("started %q", got)
 	}
-	if got := p.receive(t).GetCancelLibraryTransfer().GetTransferId(); got != "stalled" {
+	if got := p.receive(t).GetCancelAttachmentTransfer().GetTransferId(); got != "stalled" {
 		t.Fatalf("canceled %q", got)
 	}
 	if err := wait.Recv(t, done); !errors.Is(err, ErrNoRoute) {
@@ -303,7 +303,7 @@ func (g libraryReplyGate) WriteMessage(ctx context.Context, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if m.(*pb.DaemonDownlink).GetLibraryTransferReply() != nil {
+	if m.(*pb.DaemonDownlink).GetAttachmentTransferReply() != nil {
 		select {
 		case <-g.release:
 		case <-ctx.Done():
@@ -316,8 +316,8 @@ func (g libraryReplyGate) WriteMessage(ctx context.Context, data []byte) error {
 func TestLibraryDaemonSlotsStayHeldThroughWrites(t *testing.T) {
 	release := make(chan struct{})
 	p := gatedLibraryPeer(t, release)
-	work := func(_ context.Context, _ *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
-		return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ok_{Ok: &pb.LibraryTransferReply_Ok{}}}
+	work := func(_ context.Context, _ *pb.AttachmentTransferRequest, _ int, _ func()) *pb.AttachmentTransferReply {
+		return &pb.AttachmentTransferReply{Result: &pb.AttachmentTransferReply_Ok_{Ok: &pb.AttachmentTransferReply_Ok{}}}
 	}
 	var done []<-chan error
 	ids := []string{"one", "two", "three", "four", "five"}
@@ -326,15 +326,15 @@ func TestLibraryDaemonSlotsStayHeldThroughWrites(t *testing.T) {
 		_ = p.receive(t)
 	}
 	for i, id := range ids[:4] {
-		mustLibrary(t, p.request(uint64(i+1), id, &pb.LibraryTransferRequest{}))
+		mustLibrary(t, p.request(uint64(i+1), id, &pb.AttachmentTransferRequest{}))
 	}
 	wait.For(t, func() bool { return p.link.Stats().QueuedMessages == 4 })
-	mustLibrary(t, p.request(5, "five", &pb.LibraryTransferRequest{}))
+	mustLibrary(t, p.request(5, "five", &pb.AttachmentTransferRequest{}))
 	close(release)
 	for range 5 {
-		r := p.receive(t).GetLibraryTransferReply()
+		r := p.receive(t).GetAttachmentTransferReply()
 		if r.GetRequestId() == 5 {
-			if r.GetRejected().GetCode() != pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+			if r.GetRejected().GetCode() != pb.AttachmentTransferReply_Rejected_CODE_LIMIT {
 				t.Fatalf("fifth request before writes = %v", r)
 			}
 		} else if r.GetOk() == nil {
@@ -342,12 +342,12 @@ func TestLibraryDaemonSlotsStayHeldThroughWrites(t *testing.T) {
 		}
 	}
 	for i, id := range ids {
-		p.result(&pb.LibraryTransferResult{TransferId: id})
+		p.result(&pb.AttachmentTransferResult{TransferId: id})
 		mustLibrary(t, wait.Recv(t, done[i]))
 	}
 }
 
-func TestLibraryRequestArrivalCountsEvenWhenRefused(t *testing.T) {
+func TestAttachmentRefusalsDoNotExtendStallDeadline(t *testing.T) {
 	p := testLibraryPeer(t)
 	p.stall = 400 * time.Millisecond
 	done := startTestTransfer(p, p.ctx, "active", false, nil)
@@ -359,10 +359,16 @@ func TestLibraryRequestArrivalCountsEvenWhenRefused(t *testing.T) {
 		// A request skipped by the wire receive budget still arrived for
 		// the active transfer, and it receives a LIMIT refusal.
 		mustLibrary(t, p.request(id, "active", nil))
-		if m := p.receive(t); m.GetLibraryTransferReply().GetRejected().GetCode() != pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+		m := p.receive(t)
+		if m.GetCancelAttachmentTransfer().GetTransferId() == "active" {
+			if err := wait.Recv(t, done); !errors.Is(err, ErrNoRoute) {
+				t.Fatalf("stall = %v", err)
+			}
+			return
+		}
+		if m.GetAttachmentTransferReply().GetRejected().GetCode() != pb.AttachmentTransferReply_Rejected_CODE_LIMIT {
 			t.Fatalf("request %d: %v", id, m)
 		}
 	}
-	p.result(&pb.LibraryTransferResult{TransferId: "active"})
-	mustLibrary(t, wait.Recv(t, done))
+	t.Fatal("refused requests extended the transfer deadline")
 }

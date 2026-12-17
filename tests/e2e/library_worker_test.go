@@ -3,9 +3,12 @@
 package e2e
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"google.golang.org/protobuf/encoding/protojson"
 	"io"
 	"net/http"
 	"os"
@@ -30,10 +33,29 @@ import (
 func TestLibraryWorkerAccess(t *testing.T) {
 	h := newHarness(t)
 	b := newLibraryBrowser(h)
-	const notes = "notes for the worker"
-	original := b.put("notes.txt", notes)
-	downloadRequest := func(id, path string) *pb.LibraryRequest {
-		return &pb.LibraryRequest{Op: &pb.LibraryRequest_DownloadToDevice_{DownloadToDevice: &pb.LibraryRequest_DownloadToDevice{ItemId: id, Path: path}}}
+	body, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+	must(t, err)
+	notes := string(body)
+	put, err := http.NewRequestWithContext(t.Context(), http.MethodPut, h.base+"/v1/attachments/files?name=photo.png", bytes.NewReader(body))
+	must(t, err)
+	put.Header.Set("Origin", h.base)
+	pendingFile, err := b.client.Do(put)
+	must(t, err)
+	rawBody, err := io.ReadAll(pendingFile.Body)
+	must(t, err)
+	must(t, pendingFile.Body.Close())
+	if pendingFile.StatusCode != http.StatusCreated {
+		t.Fatalf("pending upload = %d: %s", pendingFile.StatusCode, rawBody)
+	}
+	original := &pb.LibraryItem{}
+	must(t, protojson.Unmarshal(rawBody, original))
+	savedSource, err := b.api.ListLibraryItems(t.Context(), connect.NewRequest(&pb.ListLibraryItemsRequest{}))
+	must(t, err)
+	if len(savedSource.Msg.GetItems()) != 0 {
+		t.Fatal("pending upload leaked into Library")
+	}
+	downloadRequest := func(id, path string) *pb.AttachmentRequest {
+		return &pb.AttachmentRequest{Op: &pb.AttachmentRequest_DownloadToDevice_{DownloadToDevice: &pb.AttachmentRequest_DownloadToDevice{ItemId: id, Path: path}}}
 	}
 	cwd := filepath.Join(h.dir, "session-cwd")
 	must(t, os.Mkdir(cwd, 0700))
@@ -55,20 +77,21 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	s := openFakeSession(t, sessions, project.Msg.GetProject().GetProjectId())
 
 	epoch := uint64(1)
-	request := func(r *pb.LibraryRequest) *pb.LibraryReply {
+	request := func(r *pb.AttachmentRequest) *pb.AttachmentReply {
 		t.Helper()
 		r.SessionId, r.Epoch = s.id, epoch
 		reply, err := link.Library(s.ctx, r)
 		must(t, err)
 		return reply
 	}
-	list := func() *pb.LibraryReply {
-		return request(&pb.LibraryRequest{Op: &pb.LibraryRequest_ListItems_{ListItems: &pb.LibraryRequest_ListItems{}}})
+	list := func() *pb.AttachmentReply {
+		return request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ListItems_{ListItems: &pb.AttachmentRequest_ListItems{}}})
 	}
 	if reply := request(downloadRequest(original.GetItemId(), "")); reply.GetFenced() == nil {
 		t.Fatalf("without lease: %v", reply)
 	}
-	s.send("Read and upload Library items", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	_, err = sessions.SendMessage(s.ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: s.id, ClientMsgId: "attach", Text: "Read and upload attachments", Priority: pb.InputPriority_INPUT_PRIORITY_NORMAL, AttachmentIds: []string{original.GetItemId()}}))
+	must(t, err)
 	event, err := offers.Next(s.ctx)
 	must(t, err)
 	if event.GetOffer().GetSessionId() != s.id {
@@ -81,8 +104,14 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		t.Fatalf("lease acquisition = %v", acquired)
 	}
 
+	taken, err := link.Session(s.ctx, sessionclient.TakeInputs(s.id, epoch))
+	must(t, err)
+	inputs := taken.GetInputs().GetInputs()
+	if len(inputs) != 1 || len(inputs[0].GetAttachments()) != 1 || inputs[0].GetAttachments()[0].GetItemId() != original.GetItemId() {
+		t.Fatalf("input attachments = %v", taken)
+	}
 	circus := filepath.Join(cwd, ".circus")
-	if reply := request(&pb.LibraryRequest{Op: &pb.LibraryRequest_PrepareDevice_{PrepareDevice: &pb.LibraryRequest_PrepareDevice{}}}); reply.GetOk() == nil {
+	if reply := request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_PrepareDevice_{PrepareDevice: &pb.AttachmentRequest_PrepareDevice{}}}); reply.GetOk() == nil {
 		t.Fatalf("workspace preparation = %v", reply)
 	}
 	ignored, err := os.ReadFile(filepath.Join(circus, ".gitignore"))
@@ -100,7 +129,7 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	if len(page) != 1 || !proto.Equal(page[0], original) {
 		t.Fatalf("worker list = %v, want %v", page, original)
 	}
-	got := request(&pb.LibraryRequest{Op: &pb.LibraryRequest_GetItem_{GetItem: &pb.LibraryRequest_GetItem{
+	got := request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_GetItem_{GetItem: &pb.AttachmentRequest_GetItem{
 		ItemId: original.GetItemId(),
 	}}}).GetItem()
 	if !proto.Equal(got, original) {
@@ -108,7 +137,7 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	}
 	read := func(id, path, want string) {
 		t.Helper()
-		reply := request(&pb.LibraryRequest{Op: &pb.LibraryRequest_ReadChunk_{ReadChunk: &pb.LibraryRequest_ReadChunk{
+		reply := request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ReadChunk_{ReadChunk: &pb.AttachmentRequest_ReadChunk{
 			ItemId: id, Path: path, Length: 192 << 10,
 		}}})
 		chunk := reply.GetChunk()
@@ -130,7 +159,7 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		}
 		return info
 	}
-	download := func(id, sub, want string) *pb.LibraryTransferResult_Downloaded {
+	download := func(id, sub, want string) *pb.AttachmentTransferResult_Downloaded {
 		t.Helper()
 		r := request(downloadRequest(id, sub))
 		d := r.GetDownloaded()
@@ -139,8 +168,8 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		}
 		return d
 	}
-	dir := filepath.Join(circus, "library")
-	target := filepath.Join(dir, original.GetItemId()+".txt")
+	dir := filepath.Join(circus, "attachments")
+	target := filepath.Join(dir, original.GetItemId(), "v1", original.GetName())
 	download(original.GetItemId(), "", target)
 	before := checkCopy(target, notes)
 
@@ -154,9 +183,9 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	}
 	must(t, os.Rename(key+".hidden", key))
 
-	scan := func(path string, kind pb.LibraryItem_Kind, size int64) *pb.LibraryTransferResult_Scanned {
+	scan := func(path string, kind pb.LibraryItem_Kind, size int64) *pb.AttachmentTransferResult_Scanned {
 		t.Helper()
-		r := request(&pb.LibraryRequest{Op: &pb.LibraryRequest_ScanDeviceUpload_{ScanDeviceUpload: &pb.LibraryRequest_ScanDeviceUpload{Path: path}}})
+		r := request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ScanDeviceUpload_{ScanDeviceUpload: &pb.AttachmentRequest_ScanDeviceUpload{Path: path}}})
 		got := r.GetScanned()
 		if got.GetKind() != kind || got.GetFileCount() != 1 || got.GetSizeBytes() != size || got.GetDevicePath() != filepath.Join(cwd, path) ||
 			len(got.GetFingerprint()) != 64 {
@@ -164,22 +193,22 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		}
 		return got
 	}
-	uploadRequest := func(path, name, fingerprint string) *pb.LibraryRequest {
-		return &pb.LibraryRequest{SessionId: s.id, Epoch: epoch, Op: &pb.LibraryRequest_UploadFromDevice_{UploadFromDevice: &pb.LibraryRequest_UploadFromDevice{
+	uploadRequest := func(path, name, fingerprint string) *pb.AttachmentRequest {
+		return &pb.AttachmentRequest{SessionId: s.id, Epoch: epoch, Op: &pb.AttachmentRequest_UploadFromDevice_{UploadFromDevice: &pb.AttachmentRequest_UploadFromDevice{
 			Path: path, Name: name, Fingerprint: fingerprint}}}
 	}
 	upload := func(path, name, member string, kind pb.LibraryItem_Kind) *pb.LibraryItem {
 		t.Helper()
-		approved := scan(path, kind, int64(len(notes)))
-		r := request(uploadRequest(path, name, approved.GetFingerprint()))
+		scanned := scan(path, kind, int64(len(notes)))
+		r := request(uploadRequest(path, name, scanned.GetFingerprint()))
 		item := r.GetItem()
-		if item.GetSourceSessionId() != s.id || item.GetKind() != kind {
+		if item.GetSource() != "model" || item.GetVersion() != 1 || item.GetKind() != kind {
 			t.Fatalf("upload = %v", r)
 		}
 		read(item.GetItemId(), member, notes)
-		get, err := b.api.GetLibraryItem(s.ctx, connect.NewRequest(&pb.GetLibraryItemRequest{ItemId: item.GetItemId()}))
+		get, err := b.api.GetAttachment(s.ctx, connect.NewRequest(&pb.GetAttachmentRequest{SessionId: s.id, AttachmentId: item.GetItemId()}))
 		must(t, err)
-		if !proto.Equal(get.Msg.GetItem(), item) {
+		if !proto.Equal(get.Msg.GetAttachment(), item) {
 			t.Fatalf("browser item = %v, want %v", get.Msg, item)
 		}
 		return item
@@ -190,19 +219,19 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	const member = "nested/note.txt"
 	must(t, os.WriteFile(filepath.Join(cwd, "result", member), []byte(notes), 0600))
 	folder := upload("result", "model folder", member, pb.LibraryItem_KIND_FOLDER)
-	entries := request(&pb.LibraryRequest{Op: &pb.LibraryRequest_ListFolder_{ListFolder: &pb.LibraryRequest_ListFolder{
+	entries := request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ListFolder_{ListFolder: &pb.AttachmentRequest_ListFolder{
 		ItemId: folder.GetItemId(), Path: "nested",
 	}}}).GetEntries().GetEntries()
 	if len(entries) != 1 || entries[0].GetPath() != member {
 		t.Fatalf("folder entries = %v", entries)
 	}
-	folderTarget := filepath.Join(dir, folder.GetItemId())
+	folderTarget := filepath.Join(dir, folder.GetItemId(), "v1", folder.GetName())
 	download(folder.GetItemId(), "", folderTarget)
 	checkCopy(filepath.Join(folderTarget, member), notes)
 
-	approved := scan("result", pb.LibraryItem_KIND_FOLDER, int64(len(notes)))
+	scanned := scan("result", pb.LibraryItem_KIND_FOLDER, int64(len(notes)))
 	must(t, os.Mkdir(filepath.Join(cwd, "result", "empty-after-approval"), 0700))
-	if reply := request(uploadRequest("result", "changed", approved.GetFingerprint())); reply.GetDeviceFailed().GetCode() != pb.LibraryDeviceError_CODE_CHANGED {
+	if reply := request(uploadRequest("result", "changed", scanned.GetFingerprint())); reply.GetDeviceFailed().GetCode() != pb.AttachmentDeviceError_CODE_CHANGED {
 		t.Fatalf("changed upload = %v", reply)
 	}
 
@@ -219,16 +248,34 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		must(t, err)
 		return u.UploadBytes == big
 	})
-	cancel := request(&pb.LibraryRequest{Op: &pb.LibraryRequest_CancelTransfer_{CancelTransfer: &pb.LibraryRequest_CancelTransfer{RequestId: pending.ID}}})
+	cancel := request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_CancelTransfer_{CancelTransfer: &pb.AttachmentRequest_CancelTransfer{RequestId: pending.ID}}})
 	if cancel.GetOk() == nil {
 		t.Fatalf("cancel = %v", cancel)
 	}
-	stopped, err := pending.LibraryReply(s.ctx)
+	stopped, err := pending.AttachmentReply(s.ctx)
 	must(t, err)
-	if stopped.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_CANCELED {
+	if stopped.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_CANCELED {
 		t.Fatalf("canceled transfer = %v", stopped)
 	}
-	b.usage(3*int64(len(notes)), 0)
+	usage, err := b.api.GetStorageUsage(s.ctx, connect.NewRequest(&pb.GetStorageUsageRequest{}))
+	must(t, err)
+	if usage.Msg.GetFileBytes() != 0 || usage.Msg.GetAttachmentBytes() != 3*int64(len(notes)) || usage.Msg.GetUploadBytes() != 0 {
+		t.Fatalf("usage = %v", usage.Msg)
+	}
+	update := uploadRequest("model.txt", file.GetName(), scan("model.txt", pb.LibraryItem_KIND_FILE, int64(len(notes))).GetFingerprint())
+	update.GetUploadFromDevice().AttachmentId = file.GetItemId()
+	if result := request(update); result.GetItem().GetVersion() != 2 || len(result.GetItem().GetVersions()) != 2 {
+		t.Fatalf("model update = %v", result)
+	}
+	var saved []*pb.LibraryItem
+	for _, item := range []*pb.LibraryItem{file, folder} {
+		res, err := b.api.SaveAttachment(s.ctx, connect.NewRequest(&pb.SaveAttachmentRequest{SessionId: s.id, AttachmentId: item.GetItemId(), Version: 1}))
+		must(t, err)
+		if res.Msg.GetItem().GetSourceSessionId() != s.id {
+			t.Fatalf("saved item = %v", res.Msg)
+		}
+		saved = append(saved, res.Msg.GetItem())
+	}
 	stages, err := os.ReadDir(filepath.Join(h.dir, "library", ".pending"))
 	must(t, err)
 	if len(stages) != 0 {
@@ -240,7 +287,7 @@ func TestLibraryWorkerAccess(t *testing.T) {
 
 	// Keep a large raw object sparse on the server. Wait for the device to
 	// stage its copy before sending CancelTransfer.
-	const largeItem = "lib_cancel_download"
+	const largeItem = "att_cancel_download"
 	const keyDigest = "49bc20df15e412a64472421e13fe86ff1c5165e18b2afccf160d4dc19fe68a14" // SHA-256 of 1 GiB of zeroes.
 	obj := store.LibraryObjectKey{UserID: h.user(), SHA256: keyDigest}
 	rawPath := filepath.Join(h.dir, "library", objstore.Key(obj.UserID, obj.SHA256))
@@ -252,8 +299,9 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	when := time.Now().UnixMilli()
 	_, err = h.st.StageLibraryObject(s.ctx, store.LibraryObject{LibraryObjectKey: obj, Size: big, StoredSize: big, Encoding: store.LibraryRaw}, when)
 	must(t, err)
-	must(t, h.st.CreateLibraryFile(s.ctx, store.LibraryItem{ID: largeItem, UserID: h.user(), Name: "large", Size: big,
-		FileCount: 1, Kind: store.LibraryFile, SHA256: keyDigest, CreatedAt: when}, store.DefaultUserStorageQuota))
+	_, err = h.st.CreateAttachmentFile(s.ctx, s.id, store.LibraryItem{ID: largeItem, UserID: h.user(), Name: "large", Size: big,
+		FileCount: 1, Kind: store.LibraryFile, SHA256: keyDigest, CreatedAt: when}, store.DefaultUserStorageQuota)
+	must(t, err)
 	toDownload := downloadRequest(largeItem, "")
 	toDownload.SessionId, toDownload.Epoch = s.id, epoch
 	downloading, err := link.OpenLibrary(s.ctx, toDownload)
@@ -264,13 +312,13 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		must(t, err)
 		return len(files) != 0
 	})
-	cancel = request(&pb.LibraryRequest{Op: &pb.LibraryRequest_CancelTransfer_{CancelTransfer: &pb.LibraryRequest_CancelTransfer{RequestId: downloading.ID}}})
+	cancel = request(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_CancelTransfer_{CancelTransfer: &pb.AttachmentRequest_CancelTransfer{RequestId: downloading.ID}}})
 	if cancel.GetOk() == nil {
 		t.Fatalf("cancel download = %v", cancel)
 	}
-	stopped, err = downloading.LibraryReply(s.ctx)
+	stopped, err = downloading.AttachmentReply(s.ctx)
 	must(t, err)
-	if stopped.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_CANCELED {
+	if stopped.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_CANCELED {
 		t.Fatalf("canceled download = %v", stopped)
 	}
 	copies, err := filepath.Glob(staging)
@@ -278,10 +326,9 @@ func TestLibraryWorkerAccess(t *testing.T) {
 	if len(copies) != 0 {
 		t.Fatalf("download left temporary files: %v", copies)
 	}
-	if _, err := os.Lstat(filepath.Join(dir, largeItem)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(dir, largeItem, "v1", "large")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canceled download published a copy: %v", err)
 	}
-	b.remove(largeItem)
 
 	now := time.Now().UnixMilli()
 	const otherUser, otherWorker = "other-library-user", "other-library-worker"
@@ -303,12 +350,12 @@ func TestLibraryWorkerAccess(t *testing.T) {
 
 	h.daemon.signal(t, syscall.SIGKILL)
 	h.offline()
-	if reply := request(downloadRequest(original.GetItemId(), "")); reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE {
+	if reply := request(downloadRequest(original.GetItemId(), "")); reply.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_DEVICE_UNAVAILABLE {
 		t.Fatalf("offline download = %v", reply)
 	}
 
 	// An authenticated link never grants browser API access.
-	httpReq, err := http.NewRequestWithContext(s.ctx, http.MethodGet, h.base+"/v1/library/items/"+original.GetItemId(), nil)
+	httpReq, err := http.NewRequestWithContext(s.ctx, http.MethodGet, h.base+"/v1/sessions/"+s.id+"/attachments/"+original.GetItemId(), nil)
 	must(t, err)
 	httpReq.Header.Set("Authorization", "Bearer "+h.worker.Token)
 	httpReq.Header.Set("Circus-Session-Id", s.id)
@@ -347,7 +394,12 @@ func TestLibraryWorkerAccess(t *testing.T) {
 		must(t, err)
 		return false
 	})
-	for _, item := range []*pb.LibraryItem{file, folder} {
+	after, err := b.api.GetStorageUsage(testwait.Ctx(t), connect.NewRequest(&pb.GetStorageUsageRequest{}))
+	must(t, err)
+	if after.Msg.GetAttachmentBytes() != 0 {
+		t.Fatalf("after deletion = %v", after.Msg)
+	}
+	for _, item := range saved {
 		get, err := b.api.GetLibraryItem(testwait.Ctx(t), connect.NewRequest(&pb.GetLibraryItemRequest{ItemId: item.GetItemId()}))
 		must(t, err)
 		if !proto.Equal(get.Msg.GetItem(), item) {

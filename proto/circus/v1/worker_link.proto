@@ -69,10 +69,10 @@ message WorkerUplink {
     // One-way: carries request_id 0, opens no operation, has no reply and
     // does not count toward the per-connection operation cap.
     ProviderReport provider_report = 21;
-    // Opens one Library operation for a session this worker holds: a short
+    // Opens one attachment operation for a session this worker holds: a short
     // one, or a transfer on the session's device; answered by exactly one
-    // LibraryReply (see LibraryRequest).
-    LibraryRequest library = 22;
+    // AttachmentReply (see AttachmentRequest).
+    AttachmentRequest attachment = 22;
     // Opens one agent operation of a main session this worker holds,
     // answered by exactly one AgentReply (see AgentRequest).
     AgentRequest agent = 23;
@@ -279,7 +279,7 @@ message WorkerDownlink {
     CallUpdate call_update = 10;
     SessionReply session_reply = 12;
     WorkerEvent worker_event = 13;
-    LibraryReply library_reply = 14;
+    AttachmentReply attachment_reply = 14;
     AgentReply agent_reply = 15;
     IssueReply issue_reply = 16;
     // Unsolicited, with request_id 0.
@@ -348,7 +348,7 @@ message WorkerDownlink {
 // session's permission mode, see SessionConfig.permission_mode; sandbox
 // "danger-full-access" or sandboxPolicy "dangerFullAccess" as appropriate
 // to the RPC). Codex reads AGENTS.md
-// on the device through native tools. Library and issue MCP calls and web
+// on the device through native tools. Attachment and issue MCP calls and web
 // search stay on the worker. Ledger access is constrained by the agent's
 // read-only prompt as in local mode.
 //
@@ -1011,8 +1011,8 @@ message ReportTurn {
   // plane ends a turn as INTERRUPTED after fencing its lease and knows its
   // execution tunnel closed, enqueue the same note in that transaction.
   bool codex_environment_disconnected = 9;
-  // Codex ENDED with STOPPED only. Up to 32 taken input IDs (128 bytes
-  // each) missing from the mirrored rollout. On first closure, return
+  // ENDED with STOPPED only. Up to 32 taken input IDs (128 bytes each)
+  // missing from the Codex rollout or stopped during Claude attachment delivery. On first closure, return
   // these to pending as deferred companions of the next starter. A NOW
   // replacement already taken by the worker also counts as a starter.
   // Disjoint from persisted.input_ids. Repeated or late ends cannot
@@ -1297,8 +1297,7 @@ message PublishEvents {
 //     approval. A managed Codex home mounts only the circus MCP server,
 //     registered with default_tools_approval_mode "approve", so its tools
 //     never ask through Codex (and the request carries no item id to match
-//     a grant); library_upload asks through RequestApproval itself, as for
-//     Claude Code.
+//     a grant). Attachment uploads do not require approval.
 // A command request without a command (Codex's managed network approval,
 // which an unrestricted sandbox should not produce) is declined at once
 // without a circus approval and logged.
@@ -1368,7 +1367,7 @@ message RequestApproval {
 // allowed=true without consuming another; the same tool_use_id with another
 // key gets allowed=false. Only allowed=true permits the hook to allow a tool.
 message ConsumeGrant {
-  // Assigned by STARTED. Includes Library uploads.
+  // Assigned by STARTED.
   uint64 turn_no = 5;
   // At most 256 bytes.
   string tool = 1;
@@ -1631,7 +1630,7 @@ message SessionReply {
     // writable access it also describes the format and temporary numbers.
     string ledger_path = 9;
     // Who the session is, for its prompt. Always set. Codex puts the circus
-    // identity, Library and issue instructions in turn/start.additionalContext,
+    // identity, attachment and issue instructions in turn/start.additionalContext,
     // at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
     // the session's working directory on the device.
     Identity identity = 10;
@@ -1692,7 +1691,7 @@ message SessionReply {
   //     ends the turn to report, to ask, or when it is stuck.
   // Only a main session gets the agent and peer-session tools above. An
   // agent runs without interactive approvals or questions. Codex attaches
-  // the circus Library and issue tools through a loopback Streamable HTTP
+  // the circus attachment and issue tools through a loopback Streamable HTTP
   // MCP endpoint; a per-session bearer token routes calls to its lease.
   message Identity {
     // Session.name.
@@ -1748,8 +1747,10 @@ message SessionReply {
       reserved 8, 9;
       reserved "permission_mode", "fast";
       // A companion of a turn starter. Includes deferred notes and inputs
-      // held after a Codex stop. Deliver together with the new input.
+      // held after a stop. Deliver together with the new input.
       bool deferred = 10;
+      // User attachments in message order, pinned at v1.
+      repeated LibraryItem attachments = 11;
       enum Kind {
         KIND_UNSPECIFIED = 0;
         KIND_USER = 1;
@@ -1984,14 +1985,14 @@ message SessionReply {
   }
 }
 
-// LibraryRequest is one operation for the model's Library tools on a
-// session this worker holds. Data with ordering key library/<session_id>,
+// AttachmentRequest is one operation for the main session's attachment tools on a
+// session this worker holds. Data with ordering key attachment/<session_id>,
 // so it never waits behind the session's own requests (session/<session_id>)
 // and they never wait behind it. Like a SessionRequest it is fenced by
 // (session, epoch, worker, boot, connection): a mismatch is Fenced, a
 // deleting session Rejected DELETING; it acts as the session's user, with
 // the same item, path and per-user concurrency rules as the browser's
-// Library (library.proto).
+// Library (library.proto). Agents may only use PrepareDevice.
 //
 // Two classes of operation:
 //   - Short (ListItems, GetItem, ListFolder, ReadChunk, CancelTransfer, and
@@ -2000,20 +2001,20 @@ message SessionReply {
 //   - Transfer (DownloadToDevice, UploadFromDevice): answered once the
 //     device has finished it.
 // Device checks and transfers run on the session's device over
-// that daemon's link (LibraryTransfer in daemon_link.proto), in the
-// main thread's current directory from session state. File content never
+// that daemon's link (AttachmentTransfer in daemon_link.proto), in the
+// session start directory. File content never
 // crosses the worker link for a transfer.
 //
-// Every LibraryRequest and every LibraryReply fits one frame (at most
+// Every AttachmentRequest and every AttachmentReply fits one frame (at most
 // 256 KiB with its envelope, so it is never fragmented). The worker keeps
 // at most 4 short (device checks included) and at most 2 transfer
 // operations in flight per connection, counted separately, and queues the
 // rest itself (one FIFO per class); the control plane answers Rejected
 // LIMIT at once past either cap (the worker retries after a short delay).
-// On the downlink, the scheduler interleaves one Library frame after eight
+// On the downlink, the scheduler interleaves one attachment frame after eight
 // ordinary business frames while both classes have eligible work.
 // Heartbeats have their own scheduling priority. The control plane serves
-// Library requests off the link's read loop (a slow store, object read or
+// Attachment requests off the link's read loop (a slow store, object read or
 // device never stalls other traffic) and frees an operation's slot only
 // once its reply has been written.
 //
@@ -2024,7 +2025,7 @@ message SessionReply {
 // (CANCELED). When the session's lease ends or this worker connection
 // closes, the control plane cancels it on the device; no reply is owed on a
 // closed connection. A failed or canceled upload never creates an item.
-message LibraryRequest {
+message AttachmentRequest {
   // Required, 1-128 bytes, charset [A-Za-z0-9_-].
   string session_id = 1;
   // The lease epoch; required (nonzero).
@@ -2040,15 +2041,17 @@ message LibraryRequest {
     CancelTransfer cancel_transfer = 23;
     PrepareDevice prepare_device = 24;
   }
-  // Top-level items, newest first, as ListLibraryItems (page size 100).
+  // This session's attachments, newest first, including cleared metadata (page size 100).
   message ListItems {
     string page_token = 1;
   }
   message GetItem {
+    uint32 version = 5; // Zero selects latest.
     string item_id = 1;
   }
   // One directory of a folder, as ListFolderEntries.
   message ListFolder {
+    uint32 version = 5; // Zero selects latest.
     string item_id = 1;
     // "" for the folder's top directory.
     string path = 2;
@@ -2056,29 +2059,31 @@ message LibraryRequest {
   }
   // Up to length bytes of a file item (path "") or of one file of a folder
   // item, from offset, for showing text or an image to the model inline
-  // (library_read): the Library's content, identical to the copy
+  // (attachment_read): the selected version, identical to the copy
   // DownloadToDevice writes. length is 1 to 196608 (192 KiB); a read past
   // the end returns fewer bytes (none at or past the end). Each ReadChunk
   // is a one-shot read: the control plane keeps no read position between
   // requests, so nothing holds the user's download slots once a tool call
   // has its bytes. The worker reads at most the first 256 KiB of a text
-  // file and 5 MiB of an image this way; text past that is read on the
+  // file and images up to 5 MB base64 per message this way; text past that is read on the
   // device copy.
   message ReadChunk {
+    uint32 version = 5; // Zero selects latest.
     string item_id = 1;
     string path = 2;
     int64 offset = 3;
     uint32 length = 4;
   }
   // Downloads a read-only copy of an item, or of one file or directory of a
-  // folder item, under <cwd>/.circus/library/ on the device (layout in
-  // LibraryTransfer.Download). Answered by Downloaded.
+  // folder item, under <cwd>/.circus/attachments/ on the device (layout in
+  // AttachmentTransfer.Download). Answered by Downloaded.
   message DownloadToDevice {
+    uint32 version = 5; // Zero selects latest.
     string item_id = 1;
     // "" for the whole item; else a file or directory inside a folder item.
     string path = 2;
   }
-  // Walks a path on the device for library_upload's approval: answered by
+  // Walks a path inside the session start directory for attachment_upload: answered by
   // Scanned (what an upload of it would hold) or device_failed (it cannot be
   // uploaded). No content leaves the device.
   message ScanDeviceUpload {
@@ -2086,12 +2091,11 @@ message LibraryRequest {
     // 4 KiB.
     string path = 1;
   }
-  // Uploads a path on the device as one new top-level item named name,
-  // after the user approved it. fingerprint is Scanned.fingerprint from the
-  // scan the approval showed: the device walks the path again and fails
-  // with LibraryDeviceError CHANGED if anything differs. The item records
-  // the session in source_session_id. Answered by the new LibraryItem.
+  // Creates a model attachment or appends a version to one in this session.
+  // Use the fingerprint returned by ScanDeviceUpload. The daemon walks
+  // again and reports CHANGED on mismatch. No approval is required.
   message UploadFromDevice {
+    string attachment_id = 4; // Empty creates a new model attachment.
     // As ScanDeviceUpload.path.
     string path = 1;
     // Library item name rules (library.proto).
@@ -2099,7 +2103,7 @@ message LibraryRequest {
     string fingerprint = 3;
   }
   // PrepareDevice runs before the first turn of each lease. Main sessions
-  // wait for the wrapper update, including removal. Library retries omit
+  // wait for the wrapper update, including removal. Attachment retries omit
   // setup_script so they cannot overwrite another launch's script.
   message PrepareDevice {
     // Omit for agents. An empty string removes the wrapper.
@@ -2114,20 +2118,20 @@ message LibraryRequest {
   }
 }
 
-message LibraryReply {
+message AttachmentReply {
   oneof result {
     Ok ok = 1;
     SessionReply.Fenced fenced = 2;
     Rejected rejected = 3;
     // A transfer failed on the device.
-    LibraryDeviceError device_failed = 4;
+    AttachmentDeviceError device_failed = 4;
     Items items = 10;
     // GetItem; UploadFromDevice (the new item).
     LibraryItem item = 11;
     Entries entries = 12;
     Chunk chunk = 13;
-    LibraryTransferResult.Downloaded downloaded = 15;
-    LibraryTransferResult.Scanned scanned = 16;
+    AttachmentTransferResult.Downloaded downloaded = 15;
+    AttachmentTransferResult.Scanned scanned = 16;
   }
   message Ok {
     // PrepareDevice reports the workspace and script independently.
@@ -2185,7 +2189,7 @@ message LibraryReply {
 
 // AgentRequest is one agent or session tool operation on a main session this
 // worker holds. Data with ordering key agent/<session_id>, fenced like
-// LibraryRequest (a mismatch is Fenced). Create, Send, Stop, Shutdown,
+// AttachmentRequest (a mismatch is Fenced). Create, Send, Stop, Shutdown,
 // List and Usage require an orchestrator. Non-orchestrators are Rejected
 // NOT_ALLOWED ("This session does not run agents."). Read, Team and
 // SendPeer are open to all main sessions. Agents cannot call these

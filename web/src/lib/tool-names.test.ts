@@ -12,7 +12,7 @@ describe("nativeToolName", () => {
   })
 
   it("keeps every other name as it is", () => {
-    for (const name of ["Bash", "Read", "TaskStop", "mcp__circus__library_upload", "mcp__device__glob", "mcp__other__bash", "toString", "__proto__", ""]) {
+    for (const name of ["Bash", "Read", "TaskStop", "mcp__circus__attachment_upload", "mcp__device__glob", "mcp__other__bash", "toString", "__proto__", ""]) {
       expect(nativeToolName(name)).toBe(name)
     }
   })

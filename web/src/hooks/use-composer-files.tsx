@@ -1,7 +1,7 @@
 // A composer's attachments: files picked, dropped on the composer or
-// pasted into it (images) upload as new Library items; Library items are
-// chosen in a dialog. The parts that show them are in
-// `components/session/composer-attachments.tsx`.
+// pasted into it (images) upload as attachments of the session; Library
+// items chosen in a dialog are copied as attachments. The parts that show
+// them are in `components/session/composer-attachments.tsx`.
 
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -50,9 +50,11 @@ export interface ComposerFiles {
 
 /**
  * The attachments of the composer with draft key `draftKey` (one of its
- * own when null).
+ * own when null), attached to the session `sessionId`: pending ones, which
+ * the new session's first message takes, when it is empty; none at all
+ * when it is null.
  */
-export function useComposerFiles(draftKey: string | null): ComposerFiles | null {
+export function useComposerFiles(draftKey: string | null, sessionId: string | null): ComposerFiles | null {
   const { t } = useTranslation()
   const ownKey = useId()
   const key = draftKey ?? `composer:${ownKey}`
@@ -63,18 +65,18 @@ export function useComposerFiles(draftKey: string | null): ComposerFiles | null 
   // Drag events fire for each child entered and left: count them.
   const depth = useRef(0)
   const [dragging, setDragging] = useState(false)
-  if (!attachments) return null
+  if (!attachments || sessionId === null) return null
   const { views, store } = attachments
 
   const addFiles = (files: AttachedFile[], folders = 0, unreadable = 0) => {
-    const added = files.length === 0 ? 0 : store.addFiles(key, files)
+    const added = files.length === 0 ? 0 : store.addFiles(key, sessionId, files)
     if (added < files.length) setNote("limit")
     else if (folders > 0) setNote("folder")
     else if (unreadable > 0) setNote("unreadable")
     else setNote(null)
   }
 
-  const uploading = views.some((v) => v.state === "uploading")
+  const uploading = views.some((v) => v.state === "uploading" || v.state === "copying")
   const failed = views.some((v) => v.state === "failed" || v.state === "rejected")
   const sendBlocked = uploading
     ? t("session.attachments.sendWaiting")
@@ -169,7 +171,7 @@ export function useComposerFiles(draftKey: string | null): ComposerFiles | null 
           attached={(target) => store.has(key, target)}
           room={store.room(key)}
           onPick={(ref, kind) => {
-            const added = store.addRefs(key, [{ ref, kind }])
+            const added = store.addPicks(key, sessionId, [{ ...ref, kind }])
             setNote(added === 0 && store.room(key) === 0 ? "limit" : null)
           }}
         />

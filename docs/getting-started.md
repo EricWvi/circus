@@ -288,12 +288,12 @@ require a worker credential that dials the control plane. To rejoin a
 listening role, use `circus join --listen --role ROLE --force` and pair
 through **Rejoin…** on its offline identity.
 
-Worker Library operations use the authenticated worker link in both
+Worker attachment operations use the authenticated worker link in both
 dialing and listening mode. Each operation names the session and current
 lease epoch. The control plane checks the lease and charges the session
 user's quota and concurrency limits. File transfers run on the session's
 device over its daemon link in either connection mode
-([wire protocol](wire/daemon-link.md#library-transfers-on-the-daemon-link)).
+([wire protocol](wire/daemon-link.md#attachment-transfers-on-the-daemon-link)).
 
 For Web development in listen mode, see
 [development.md](development.md#web-ui-against-the-control-plane).

@@ -127,6 +127,8 @@ func TestLibraryCanceledDeviceReadReleasesBrowserSlotBeforeDeviceAck(t *testing.
 	f := newLibraryFixture(t, objects, 1<<20, nil)
 	seedLibraryRead(t, f, int64(len(content)))
 	fence := libraryTestFence(t, f)
+	_, copyErr := f.store.CopyAttachment(t.Context(), store.AttachmentCopy{ID: "lib_file", NewID: "att_file", SessionID: fence.SessionID, UserID: libraryTestUser, Now: f.now.Load(), Quota: 1 << 20})
+	libraryMust(t, copyErr)
 	for range maxLibraryDownloadsPerUser - 1 {
 		if !f.library.downloads.take(libraryTestUser) {
 			t.Fatal("could not occupy a download slot")
@@ -135,13 +137,13 @@ func TestLibraryCanceledDeviceReadReleasesBrowserSlotBeforeDeviceAck(t *testing.
 	}
 
 	ctx, cancel := context.WithCancelCause(t.Context())
-	read := make(chan *pb.LibraryTransferReply, 1)
+	read := make(chan *pb.AttachmentTransferReply, 1)
 	closed := make(chan struct{})
 	ack := make(chan struct{})
 	f.library.SetDeviceLibrary(func(context.Context, string, string) (gateway.LibraryRunner, error) {
-		return func(ctx context.Context, _ *pb.LibraryTransfer, step gateway.LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error) {
-			read <- step(ctx, &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_ReadChunk_{
-				ReadChunk: &pb.LibraryTransferRequest_ReadChunk{Length: 4},
+		return func(ctx context.Context, _ *pb.AttachmentTransfer, step gateway.LibraryStep, closeRead func()) (*pb.AttachmentTransferResult, error) {
+			read <- step(ctx, &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_ReadChunk_{
+				ReadChunk: &pb.AttachmentTransferRequest_ReadChunk{Length: 4},
 			}}, wire.DefaultMaxFragmentBytes, func() {})
 			<-ctx.Done()
 			closeRead()
@@ -150,11 +152,11 @@ func TestLibraryCanceledDeviceReadReleasesBrowserSlotBeforeDeviceAck(t *testing.
 			return nil, ctx.Err()
 		}, nil
 	})
-	result := make(chan *pb.LibraryReply, 1)
+	result := make(chan *pb.AttachmentReply, 1)
 	go func() {
 		defer close(result)
-		req := &pb.LibraryRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.LibraryRequest_DownloadToDevice_{
-			DownloadToDevice: &pb.LibraryRequest_DownloadToDevice{ItemId: "lib_file"},
+		req := &pb.AttachmentRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.AttachmentRequest_DownloadToDevice_{
+			DownloadToDevice: &pb.AttachmentRequest_DownloadToDevice{ItemId: "att_file"},
 		}}
 		result <- f.library.LinkLibrary(ctx, t.Context(), libraryTestUser, fence, req, wire.DefaultMaxFragmentBytes)
 	}()
@@ -195,12 +197,12 @@ func TestLibraryWorkerReadReleasesStreamAfterEveryChunk(t *testing.T) {
 	f := newLibraryFixture(t, objects, 1<<20, nil)
 	fence := libraryTestFence(t, f)
 	const body = "a compressed upload for a slow worker"
-	data, _ := f.request(t, http.MethodPut, "/v1/library/files?name=notes.txt", strings.NewReader(body), http.StatusCreated)
+	data, _ := f.request(t, http.MethodPut, "/v1/sessions/"+fence.SessionID+"/attachments/files?name=notes.txt", strings.NewReader(body), http.StatusCreated)
 	var item pb.LibraryItem
 	libraryMust(t, protojson.Unmarshal(data, &item))
 	for _, offset := range []int{0, 8, 3} {
-		req := &pb.LibraryRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.LibraryRequest_ReadChunk_{
-			ReadChunk: &pb.LibraryRequest_ReadChunk{ItemId: item.GetItemId(), Offset: int64(offset), Length: 8},
+		req := &pb.AttachmentRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.AttachmentRequest_ReadChunk_{
+			ReadChunk: &pb.AttachmentRequest_ReadChunk{ItemId: item.GetItemId(), Offset: int64(offset), Length: 8},
 		}}
 		reply := f.library.LinkLibrary(t.Context(), t.Context(), libraryTestUser, fence, req, wire.DefaultMaxFragmentBytes)
 		if got := string(reply.GetChunk().GetData()); got != body[offset:offset+8] {
@@ -220,7 +222,7 @@ func TestLibraryWorkerReadReleasesStreamAfterEveryChunk(t *testing.T) {
 
 // A session's Library copies land in its start directory even after the
 // main thread has changed directory, so the session keeps one .circus.
-func TestLibraryTransferUsesStartDirectoryNotCurrentDirectory(t *testing.T) {
+func TestAttachmentTransferUsesStartDirectoryNotCurrentDirectory(t *testing.T) {
 	const content = "file contents"
 	objects := &libraryReadStore{open: func(context.Context, string) (io.ReadCloser, error) {
 		return io.NopCloser(strings.NewReader(content)), nil
@@ -228,6 +230,8 @@ func TestLibraryTransferUsesStartDirectoryNotCurrentDirectory(t *testing.T) {
 	f := newLibraryFixture(t, objects, 1<<20, nil)
 	seedLibraryRead(t, f, int64(len(content)))
 	fence := libraryTestFence(t, f)
+	_, copyErr := f.store.CopyAttachment(t.Context(), store.AttachmentCopy{ID: "lib_file", NewID: "att_file", SessionID: fence.SessionID, UserID: libraryTestUser, Now: f.now.Load(), Quota: 1 << 20})
+	libraryMust(t, copyErr)
 	sess, err := f.store.GetSession(t.Context(), fence.SessionID, fence.Now)
 	libraryMust(t, err)
 	libraryMust(t, f.store.PatchSessionRecords(t.Context(), fence, store.RecordsPatch{
@@ -235,13 +239,13 @@ func TestLibraryTransferUsesStartDirectoryNotCurrentDirectory(t *testing.T) {
 	}))
 	cwds := make(chan string, 1)
 	f.library.SetDeviceLibrary(func(context.Context, string, string) (gateway.LibraryRunner, error) {
-		return func(_ context.Context, order *pb.LibraryTransfer, _ gateway.LibraryStep, _ func()) (*pb.LibraryTransferResult, error) {
+		return func(_ context.Context, order *pb.AttachmentTransfer, _ gateway.LibraryStep, _ func()) (*pb.AttachmentTransferResult, error) {
 			cwds <- order.GetCwd()
 			return nil, errors.New("stop after the order")
 		}, nil
 	})
-	req := &pb.LibraryRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.LibraryRequest_DownloadToDevice_{
-		DownloadToDevice: &pb.LibraryRequest_DownloadToDevice{ItemId: "lib_file"},
+	req := &pb.AttachmentRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.AttachmentRequest_DownloadToDevice_{
+		DownloadToDevice: &pb.AttachmentRequest_DownloadToDevice{ItemId: "att_file"},
 	}}
 	f.library.LinkLibrary(t.Context(), t.Context(), libraryTestUser, fence, req, wire.DefaultMaxFragmentBytes)
 	if got := wait.Recv(t, cwds); got != sess.StartDirectory {

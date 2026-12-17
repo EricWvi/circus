@@ -8,7 +8,11 @@ import (
 )
 
 // storageUsageSQL reads a user's storage use at ?1.
-var storageUsageSQL = fixedSQL(`SELECT transcript_bytes, library_bytes,
+var storageUsageSQL = fixedSQL(`SELECT transcript_bytes,
+ attachment_bytes - (SELECT COALESCE(SUM(v.size), 0)
+    FROM session_attachments a JOIN attachment_versions v ON v.attachment_id = a.id
+    WHERE a.cleared_at IS NULL AND a.expires_at <= ?1 AND a.user_id = users.id),
+ library_bytes,
 	(SELECT COALESCE(SUM(u.declared_size), 0) FROM library_uploads u
 	WHERE u.user_id = users.id AND u.item_id IS NULL AND ` + activeLibraryUpload + `)
 		FROM users WHERE id = ?2`)
@@ -18,7 +22,7 @@ func (o *ops) GetStorageUsage(ctx context.Context, userID string, now int64) (st
 	if err := store.CheckID("user id", userID); err != nil {
 		return u, err
 	}
-	err := o.q.QueryRow(ctx, storageUsageSQL, now, userID).Scan(&u.SessionBytes, &u.FileBytes, &u.UploadBytes)
+	err := o.q.QueryRow(ctx, storageUsageSQL, now, userID).Scan(&u.SessionBytes, &u.AttachmentBytes, &u.FileBytes, &u.UploadBytes)
 	return u, mapErr(err)
 }
 
@@ -232,20 +236,20 @@ func (o *ops) ListLibrarySessions(ctx context.Context, userID string, after *sto
 	if err := store.CheckID("user id", userID); err != nil {
 		return nil, err
 	}
-	query := `SELECT session_id, project_id, title, transcript_bytes, last_activity_at, storage_stage
+	query := `SELECT session_id, project_id, title, transcript_bytes, attachment_bytes, last_activity_at, storage_stage
 		FROM sessions WHERE user_id = ? AND deleting = 0`
 	args := []any{userID}
 	if after != nil {
 		if err := store.CheckID("session id", after.ID); err != nil {
 			return nil, err
 		}
-		query += ` AND (transcript_bytes, session_id) < (?, ?)`
+		query += ` AND (transcript_bytes + attachment_bytes, session_id) < (?, ?)`
 		args = append(args, after.Value, after.ID)
 	}
-	return libraryRows(ctx, o.q, query+` ORDER BY transcript_bytes DESC, session_id DESC LIMIT ?`, append(args, limit),
+	return libraryRows(ctx, o.q, query+` ORDER BY transcript_bytes + attachment_bytes DESC, session_id DESC LIMIT ?`, append(args, limit),
 		func(row scanner) (store.LibrarySession, error) {
 			var v store.LibrarySession
-			err := row.Scan(&v.ID, &v.ProjectID, &v.Title, &v.TranscriptBytes, &v.LastActivityAt, &v.StorageStage)
+			err := row.Scan(&v.ID, &v.ProjectID, &v.Title, &v.TranscriptBytes, &v.AttachmentBytes, &v.LastActivityAt, &v.StorageStage)
 			return v, mapErr(err)
 		})
 }

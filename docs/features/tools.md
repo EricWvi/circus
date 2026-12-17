@@ -2,7 +2,7 @@
 
 Generated from the tool definitions by `npm -w worker run tools:docs`. Do not edit by hand.
 
-The worker exposes Library, collaboration, agent and issue tools through the circus MCP server.
+The worker exposes attachment, collaboration, agent and issue tools through the circus MCP server.
 Both CLIs defer loading the definitions. Claude Code lists tool names first and uses `ToolSearch`
 to load their definitions. Codex exposes them in the deferred `mcp__circus` namespace.
 
@@ -12,13 +12,13 @@ The first three columns assume Ledger and issues are enabled. Turning them off r
 tools and the `issue` parameter of `agent_create`. The last column shows this for an orchestrator.
 Only main sessions can use `session_read`, `session_send` and `team`. An agent ends its turn
 to report to its main session, which decides what to share with other sessions.
-For agents, Codex omits `library_upload` and Claude Code disallows it.
+Only main sessions have attachment tools.
 
 | Tool | Orchestrator main | Other main | Agent | Orchestrator main with Ledger and issues off |
 | --- | --- | --- | --- | --- |
-| [library_list](#library_list) | Yes | Yes | Yes | Yes |
-| [library_read](#library_read) | Yes | Yes | Yes | Yes |
-| [library_upload](#library_upload) | Yes | Yes | — | Yes |
+| [attachment_list](#attachment_list) | Yes | Yes | — | Yes |
+| [attachment_read](#attachment_read) | Yes | Yes | — | Yes |
+| [attachment_upload](#attachment_upload) | Yes | Yes | — | Yes |
 | [agent_create](#agent_create) | Yes | — | — | Yes |
 | [agent_send](#agent_send) | Yes | — | — | Yes |
 | [agent_stop](#agent_stop) | Yes | — | — | Yes |
@@ -43,40 +43,42 @@ For agents, Codex omits `library_upload` and Claude Code disallows it.
 
 Issue file paths use the current working directory. Claude Code tracks the local CLI directory
 or the remote device directory. Codex uses the thread's fixed working directory.
-Library downloads and relative upload paths use the session's start directory.
+Attachment downloads and relative upload paths use the session's start directory.
 
 The Required column describes individual fields. For `issue_create` and `issue_comment`,
 supply exactly one of `body` and `body_file`. For `issue_update`, supply at most one.
 
-### library_list
+### attachment_list
 
-List this user's top-level Library items or the entries of one folder directory.
+List this session's attachments with source, versions and cleared status or the entries of one folder directory.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `item_id` | string | No | Folder item ID. Omit to list top-level items. |
+| `id` | string | No | Folder item ID. Omit to list top-level items. |
 | `path` | string | No | Directory path inside the folder. |
 | `page_token` | string | No | Next page token from an earlier list result. |
 
-### library_read
+### attachment_read
 
-Download an immutable Library item or file to `.circus/library/` in the session's start directory, with inline text or image content when possible.
+Download an immutable attachment or file to `.circus/attachments/` in the session's start directory, with inline text or image content when possible.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `item_id` | string | Yes | Library item ID. |
+| `version` | integer | No | Version to read. Omit for latest. |
+| `id` | string | Yes | attachment ID. |
 | `path` | string | No | File path inside the folder. Omit to download the whole item. |
 | `offset` | integer | No | First line of inline text, counting from 1. |
 | `limit` | integer | No | Maximum lines of inline text. |
 
-### library_upload
+### attachment_upload
 
-With the user's approval, upload a local file or folder as a new Library item.
+Upload a local file or folder as a new attachment or version.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | string | Yes | Local file or folder path, absolute or relative to the session's start directory. |
-| `name` | string | No | Name for the new Library item. Defaults to the local basename. |
+| `id` | string | No | Publish a new version of this model attachment. Keeps its original name and kind. |
+| `path` | string | Yes | File or folder inside the session's start directory. Copy outside files into this directory first. |
+| `name` | string | No | Name for the new attachment. Defaults to the local basename. |
 
 ### agent_create
 

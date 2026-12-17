@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -307,6 +308,17 @@ func TestSessionColdStorage(t *testing.T) {
 		background := w.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, "PRIVATE_BACKGROUND_OUTPUT"))
 		c.idle(s)
 
+		// Captured from the SDK SessionStore while a Read tool call was
+		// running against a local API. Only paths and branch are normalized.
+		queued, err := os.ReadFile("testdata/queued-command.json")
+		must(t, err)
+		var wantQueued map[string]any
+		must(t, json.Unmarshal(queued, &wantQueued))
+		queuedID := wantQueued["uuid"].(string)
+		appendColdFixture(t, c, s, "", []store.TranscriptEntry{{UUID: queuedID, JSON: queued}})
+		prompt := wantQueued["attachment"].(map[string]any)["prompt"].([]any)
+		prompt[0] = map[string]any{"type": "text", "text": coldstorage.Placeholder}
+
 		// Include a subagent result and an opaque malformed SDK entry.
 		now := time.Now().UnixMilli()
 		appendColdFixture(t, c, s, "subagents/agent-a.jsonl", []store.TranscriptEntry{
@@ -314,6 +326,14 @@ func TestSessionColdStorage(t *testing.T) {
 			{UUID: "opaque", JSON: []byte("malformed-opaque")},
 		})
 
+		source := c.browser.put("retained.txt", "attachment")
+		copied, err := c.browser.api.CopyLibraryAttachment(s.ctx, connect.NewRequest(&pb.CopyLibraryAttachmentRequest{SessionId: s.id, ItemId: source.GetItemId()}))
+		must(t, err)
+		c.browser.remove(source.GetItemId())
+		id := copied.Msg.GetAttachment().GetItemId()
+		if c.browser.usage(0, 0).GetAttachmentBytes() != 10 {
+			t.Fatal("missing attachment charge before packing")
+		}
 		before := c.browser.usage(0, 0).GetSessionBytes()
 		c.runDaily()()
 		c.stage(s, pb.SessionStorage_STAGE_PACKED)
@@ -325,6 +345,27 @@ func TestSessionColdStorage(t *testing.T) {
 
 		c.runDaily()()
 		row := c.stage(s, pb.SessionStorage_STAGE_CLEARED)
+		meta, err := c.browser.api.GetAttachment(s.ctx, connect.NewRequest(&pb.GetAttachmentRequest{SessionId: s.id, AttachmentId: id}))
+		must(t, err)
+		if meta.Msg.GetAttachment().GetClearedAtUnixMs() != 0 || row.GetAttachmentBytes() != 10 {
+			t.Fatalf("fresh attachment cleared with old transcript: %v", meta.Msg)
+		}
+		// The session is already cleared when the attachment itself ages out.
+		_, err = db.ExecContext(s.ctx, "UPDATE session_attachments SET created_at=? WHERE id=?", now-20_000, id)
+		must(t, err)
+		_, err = db.ExecContext(s.ctx, "UPDATE attachment_versions SET created_at=? WHERE attachment_id=?", now-20_000, id)
+		must(t, err)
+		c.runDaily()()
+		row = c.stage(s, pb.SessionStorage_STAGE_CLEARED)
+		meta, err = c.browser.api.GetAttachment(s.ctx, connect.NewRequest(&pb.GetAttachmentRequest{SessionId: s.id, AttachmentId: id}))
+		must(t, err)
+		if meta.Msg.GetAttachment().GetClearedAtUnixMs() == 0 || meta.Msg.GetAttachment().GetVersions()[0].GetSizeBytes() != 10 || row.GetAttachmentBytes() != 0 || c.browser.usage(0, 0).GetAttachmentBytes() != 0 {
+			t.Fatalf("cleared attachment = %v", meta.Msg)
+		}
+		_, err = c.browser.api.SaveAttachment(s.ctx, connect.NewRequest(&pb.SaveAttachmentRequest{SessionId: s.id, AttachmentId: id}))
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("save cleared = %v", err)
+		}
 		after := c.browser.usage(0, 0).GetSessionBytes()
 		if after <= 0 || after >= before || row.GetTranscriptBytes() != after || len(c.history(s)) != 0 {
 			t.Fatalf("cleared usage %d, packed usage %d, storage %v", after, before, row)
@@ -353,6 +394,16 @@ func TestSessionColdStorage(t *testing.T) {
 		replay.until(durableContains(pb.SessionEvent_KIND_RESULT, "continue after clearing"))
 		c.idle(s)
 		history := c.sawHistory(s)
+		var resumed map[string]any
+		for _, row := range history {
+			if strings.Contains(row, queuedID) {
+				must(t, json.Unmarshal([]byte(row), &resumed))
+				break
+			}
+		}
+		if !reflect.DeepEqual(resumed, wantQueued) {
+			t.Fatalf("resumed queued command = %v, want %v", resumed, wantQueued)
+		}
 		loaded := strings.Join(history, "\n")
 		for _, token := range []string{coldstorage.Placeholder, `"tool_use_id":"sub-tool"`, `"is_error":true`, "malformed-opaque"} {
 			if !strings.Contains(loaded, token) {

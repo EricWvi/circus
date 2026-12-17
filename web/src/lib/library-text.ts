@@ -1,7 +1,14 @@
 // What the Library says about problems and failures.
 
 import { errorMessage, isApiError, isLedgerBusy } from "@/api/errors"
-import { DISK_FULL, FILE_TOO_LARGE, SERVER_BUSY, TOO_MANY_ITEMS } from "@/api/library-http"
+import {
+  ATTACHMENT_CLEARED,
+  DISK_FULL,
+  FILE_TOO_LARGE,
+  SERVER_BUSY,
+  TOO_MANY_ATTACHMENTS,
+  TOO_MANY_ITEMS,
+} from "@/api/library-http"
 import type { Checked } from "@/api/validation"
 import { i18n } from "@/i18n/i18n"
 import { isStorageFull, isTooManyUploads } from "@/state/library-uploads"
@@ -41,15 +48,18 @@ export function checkItemName(raw: string): Checked {
 }
 
 /**
- * How a Library request failed, by the reason the server named: over the
- * quota, too many uploads at once, the item limit, the server's disk, the
- * server busy, an upload's folder upload gone (it expired), or anything
- * else.
+ * How a Library or attachment request failed, by the reason the server
+ * named: over the quota, too many uploads at once, the item limit, the
+ * attachment limit, an attachment's content cleared, the server's disk,
+ * the server busy, an upload's folder upload gone (it expired), or
+ * anything else.
  */
 export type FailureKind =
   | "storage_full"
   | "too_many"
   | "too_many_items"
+  | "too_many_attachments"
+  | "cleared"
   | "disk_full"
   | "file_too_large"
   | "busy"
@@ -60,6 +70,8 @@ export function failureKind(error: unknown): FailureKind {
   if (isStorageFull(error)) return "storage_full"
   if (isTooManyUploads(error)) return "too_many"
   if (isApiError(error) && error.reason === TOO_MANY_ITEMS) return "too_many_items"
+  if (isApiError(error) && error.reason === TOO_MANY_ATTACHMENTS) return "too_many_attachments"
+  if (isAttachmentCleared(error)) return "cleared"
   if (isApiError(error) && error.reason === DISK_FULL) return "disk_full"
   if (isApiError(error) && error.reason === FILE_TOO_LARGE) return "file_too_large"
   if ((isApiError(error) && error.reason === SERVER_BUSY) || isLedgerBusy(error)) return "busy"
@@ -72,6 +84,8 @@ const KIND_TEXTS = {
   storage_full: "library.errors.storageFull",
   too_many: "library.errors.tooManyUploads",
   too_many_items: "library.errors.tooManyItems",
+  too_many_attachments: "library.errors.tooManyAttachments",
+  cleared: "attachments.cleared",
   disk_full: "library.errors.diskFull",
   file_too_large: "library.errors.fileTooLarge",
   busy: "library.errors.busy",
@@ -95,6 +109,12 @@ export function failureText(error: unknown): string {
   const sentence = raw.charAt(0).toUpperCase() + raw.slice(1)
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`
 }
+
+/**
+ * An attachment whose content was cleared: the HTTP endpoints' 410 (see
+ * `attachmentError` for the Connect calls, which name no reason).
+ */
+export const isAttachmentCleared = (error: unknown) => isApiError(error) && error.reason === ATTACHMENT_CLEARED
 
 /** The space between a sentence and a link after it: none after Chinese punctuation. */
 export const spaceAfter = (text: string) => (/[。！？：]$/.test(text) ? "" : " ")

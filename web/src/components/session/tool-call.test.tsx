@@ -251,12 +251,12 @@ describe("ToolCall images", () => {
     expect(zh.container.querySelector("[data-image-omitted]")?.textContent).toBe("图片过大，无法预览")
   })
 
-  it("draws the images of any tool, after its result: the Library's read of an image", () => {
+  it("draws the images of any tool, after its result: the read of an image attachment", () => {
     const event = card(
-      "mcp__circus__library_read",
-      { item_id: "lib_screenshot" },
+      "mcp__circus__attachment_read",
+      { id: "att_shot" },
       {
-        output: "Library copy is available at \"/u/x/.circus/library/shot.png\" (880640 bytes).",
+        output: "Attachment copy is available at \"/u/x/.circus/attachments/att_shot/v1/shot.png\" (880640 bytes).",
         images: [
           { mediaType: "image/png", data: "AAAA" },
           { mediaType: "image/png", omittedBytes: 900000 },
@@ -264,7 +264,7 @@ describe("ToolCall images", () => {
       },
     )
     const { container } = render(<ToolCall event={event} />)
-    expect(container.textContent).toContain("Library copy is available")
+    expect(container.textContent).toContain("Attachment copy is available")
     expect(screen.getByRole("img", { name: "Image" }).getAttribute("src")).toBe("data:image/png;base64,AAAA")
     expect(container.querySelector("[data-image-omitted]")).toBeTruthy()
   })

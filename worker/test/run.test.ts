@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import {
-  LibraryReply_Rejected_Code as LibraryCode, ReleaseLease_Reason, ReportTurn_Phase,
+  AttachmentReply_Rejected_Code as LibraryCode, ReleaseLease_Reason, ReportTurn_Phase,
   SessionReply_Inputs_Input_Kind,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -132,8 +132,8 @@ test.each(shutdownCases)("SIGTERM during an active turn when $name", async ({ ti
       if (op.case === undefined) throw new Error("Worker sent an empty session request");
       const response = fake.handle({ sessionId, epoch, op });
       peer.send({ case: "sessionReply", value: response }, requestId);
-    } else if (payload.case === "library") {
-      peer.send({ case: "libraryReply", value: { result: { case: "rejected", value: { code: LibraryCode.NOT_FOUND } } } }, requestId);
+    } else if (payload.case === "attachment") {
+      peer.send({ case: "attachmentReply", value: { result: { case: "rejected", value: { code: LibraryCode.NOT_FOUND } } } }, requestId);
     } else {
       throw new Error(`Unexpected worker message: ${payload.case}`);
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { RawSessionEvent, SessionEventKind } from "@/api/types"
 import { fakeWorkerEvents } from "@/test/fake-worker-events"
-import { interruptedTurnInput } from "@/lib/turns"
+import { interruptedTurnMessage } from "@/lib/turns"
 import type { QuestionEvent, SessionEvent } from "@/lib/types"
 
 import { applyEvents, emptyTranscript, type Transcript } from "./transcript"
@@ -382,7 +382,7 @@ describe("an AskUserQuestion call", () => {
 describe("an interrupted turn the answers started", () => {
   it("retries with the text Claude was sent", () => {
     const t = run([...asked, answered(8), answerMessage(9), at(10, "turn_interrupted", { turn_no: "2" })])
-    expect(interruptedTurnInput(t.events as SessionEvent[])).toBe(ANSWER_TEXT)
+    expect(interruptedTurnMessage(t.events as SessionEvent[])?.text).toBe(ANSWER_TEXT)
   })
 
   it("has nothing to retry once answers were sent after the interruption", () => {
@@ -394,7 +394,7 @@ describe("an interrupted turn the answers started", () => {
       answered(7),
       answerMessage(8),
     ])
-    expect(interruptedTurnInput(t.events as SessionEvent[])).toBeNull()
+    expect(interruptedTurnMessage(t.events as SessionEvent[])).toBeNull()
   })
 })
 

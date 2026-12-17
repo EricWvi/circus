@@ -230,28 +230,32 @@ control plane presents when it dials listen-mode machines.
 
 ## Library storage
 
-The Library holds each user's uploaded files and folder snapshots. In a
-conversation, `circus://library/<item_id>` references an item. A file in a
-folder appends its relative path with each segment URL-encoded. The
-conversation preview serves text and supported images through a
-browser-only, sandboxed endpoint (see
-[security.md](security.md#library-previews)). Downloads are attachments.
+The Library holds each user's uploaded files and folder snapshots. Each
+main session also has its own attachments: the files the user attaches to
+messages and the files the model publishes, in numbered versions. Choosing
+a Library item for a message copies it into the session, and saving an
+attachment version copies it into the Library. A saved item keeps the
+source session's ID even after that session is deleted. Deleting a session
+deletes its attachments. See
+[features/library-attachment.md](features/library-attachment.md).
 
-A worker holding a session lease can list items, read inline content and
-ask the control plane to transfer files on the session's device.
-The daemon downloads items into the session workspace or scans and uploads
-local files and folders after approval. Uploaded items retain the source
-session ID even after that session is deleted. An unfinished upload releases
-its reservation when the transfer ends.
+Files added to a new session's composer before the session exists are
+pending attachments. They count toward the quota at once and expire after
+24 hours unless the session's first message binds them. A user may hold up
+to 100 pending attachments, with at most 100,000 folder entries in total,
+empty files included. Cold storage removes attachment contents after 30
+days by default (see [Session cold storage](#session-cold-storage)).
 
 The `user_storage_quota_bytes` setting defaults to 20 GiB per user. The quota
 combines logical session transcript bytes, the original sizes of Library
-items, and reservations for unfinished folder uploads. Session Web views are
+items and of every attachment version (pending attachments included), and
+reservations for unfinished folder uploads. Session Web views are
 excluded. Identical bytes from the same user share one stored object, and
-each item still contributes its full size to usage. At the quota, sessions
-queue before starting another turn. Uploads beyond the quota are refused.
-Deleting a Library item or session, or aborting or expiring a folder upload,
-triggers another evaluation of queued sessions.
+each item or version still contributes its full size to usage. At the
+quota, sessions queue before starting another turn. Uploads beyond the
+quota are refused. Deleting a Library item or session, aborting or
+expiring a folder upload, or clearing attachment contents triggers another
+evaluation of queued sessions.
 
 By default, the server stores Library objects in `library/` beside the
 SQLite database. Set `storage.backend: local` and optionally set
@@ -290,10 +294,19 @@ Both ages are measured from the last activity. After 14 days by default,
 the control plane packs the transcript, including subagent records, into
 a reference-counted zstd object in the same backend as Library uploads.
 The Web view stays in SQLite, and packing preserves the transcript charge.
-After 30 days by default, the job replaces tool output with
-`[Tool result removed after 30 days]` in the packed transcript and stored
-view and recalculates usage. The Library reports the active, packed, or
-cleared stage.
+After 30 days by default, the job replaces tool output and the images sent
+inline with user messages with `[Tool result removed after 30 days]` in
+the packed transcript and stored view, and recalculates usage. Until then
+those images count toward the transcript cap. The Library reports the
+active, packed, or cleared stage.
+
+Once a session is cleared, the same daily job also clears each of its
+attachments whose latest version is older than `clear_after`. It checks
+cleared sessions again on every run, so an attachment that was too recent
+is cleared later. Clearing removes the content of every version and
+releases its charge in one transaction. The name and the versions' sizes
+and times remain. Large folders release their stored files in batches,
+and an interrupted run resumes where it stopped.
 
 Sending work to a cold session queues it for restoration. The control plane
 restores up to four sessions at a time and retries temporary storage failures.

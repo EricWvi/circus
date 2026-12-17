@@ -277,15 +277,15 @@ with `REASON_RELEASED`. It reads SessionState on a RELEASE hint to know
 whether it should skip flushing a deleting session.
 
 The user storage quota gates offers and input delivery. It includes logical
-transcript bytes, original Library item sizes and active upload reservations. A holder checks
+transcript bytes, all live attachment versions, pending attachments, original Library item sizes and active upload reservations. A holder checks
 TakeInputs again before reporting a later or autonomous turn. At the cap a
 session with pending work queues with `STORAGE_FULL`. TakeInputs returns
 `STORAGE_FULL` without taking inputs, including during a running turn.
 
 The holder stops taking inputs, reports the running turn's end if any,
 then closes the query and releases with `REASON_RELEASED`. The scheduler
-re-evaluates the user's queued sessions when a session or Library item is deleted
-or an upload reservation is released.
+re-evaluates the user's queued sessions when a session or Library item is deleted,
+an upload reservation is released or the cold-storage clear removes attachment contents.
 
 A session with pending work and a packed or cleared transcript queues with
 `QUEUE_REASON_RESTORING`. The control plane restores the transcript in the

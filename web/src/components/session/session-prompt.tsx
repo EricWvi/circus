@@ -10,8 +10,8 @@ import {
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input"
 import { DisabledReason } from "@/components/disabled-reason"
+import type { MessageAttachment } from "@/api/types"
 import { useComposerFiles } from "@/hooks/use-composer-files"
-import { messageWithRefs } from "@/lib/library-refs"
 import { useComposerDraft } from "@/state/composer-drafts"
 import type { ReactNode } from "react"
 
@@ -33,6 +33,7 @@ export function SessionPrompt({
   context,
   actions,
   draftKey = null,
+  attachTo = null,
 }: {
   /** A turn is running; the submit button stops it. */
   busy?: boolean
@@ -50,9 +51,10 @@ export function SessionPrompt({
   disabledReason?: string | null
   /**
    * A rejected promise keeps the text (and the attachments) for another
-   * try. The text ends with a Markdown link to each attachment.
+   * try. The attachments are ready (uploaded or copied); the text may be
+   * empty when there are some.
    */
-  onSend: (text: string) => void | Promise<void>
+  onSend: (text: string, attachments: MessageAttachment[]) => void | Promise<void>
   onStop?: () => void
   /** Controls in the composer's bottom left corner. */
   tools?: ReactNode
@@ -65,12 +67,17 @@ export function SessionPrompt({
    * so it comes back after a reload; null keeps nothing.
    */
   draftKey?: string | null
+  /**
+   * The session files are attached to; empty for a new session's composer
+   * (pending attachments its first message takes); null takes none.
+   */
+  attachTo?: string | null
 }) {
   const status = pending ? "submitted" : busy ? "streaming" : "ready"
   const draft = useComposerDraft(draftKey)
-  // Files dropped or pasted become attachments (Library items), which the
-  // message references once they are all uploaded.
-  const files = useComposerFiles(draftKey)
+  // Files dropped or pasted become attachments of the session, which the
+  // message carries once they are all uploaded.
+  const files = useComposerFiles(draftKey, attachTo)
   const attachments = files?.views ?? []
   const attachBlocked = files?.sendBlocked ?? null
   // While a turn runs, the button stops it: attachments that aren't ready
@@ -80,7 +87,7 @@ export function SessionPrompt({
     const trimmed = text.trim()
     if (pending || blocked || attachBlocked || (!trimmed && attachments.length === 0)) throw new Error("nothing to send")
     const sending = attachments
-    await onSend(messageWithRefs(trimmed, sending.map((a) => a.ref!)))
+    await onSend(trimmed, sending.map((a) => a.attachment!))
     // Dropped here, not when the provider empties the input: a send that
     // leaves the page unmounts the composer first. Attachments added
     // meanwhile stay.

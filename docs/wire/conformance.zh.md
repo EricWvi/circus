@@ -45,7 +45,7 @@ worker 链路服务器在 Welcome 中发送 **`max_in_flight_messages = 1`**
    以 1000 关闭，在给定延迟之后重连。
 8. **操作**（[worker 链路操作](worker-link.zh.md#worker-链路操作)）：每连接从 1 开始
    的请求 id 计数器；一张打开操作表，至多 64 个，按 request_id 路由每个 CallUpdate、
-   SessionReply、LibraryReply 和 WorkerEvent，并丢弃未知 id；操作在其最后一个应答处结束
+   SessionReply、AttachmentReply 和 WorkerEvent，并丢弃未知 id；操作在其最后一个应答处结束
    （Submit 为终止更新，Query/Cancel/SessionRequest/ResumeLeases/ListDevices 为一个应答；
    Attach 为 WorkerEvent 保持打开），或在 worker 为其发送 Unwatch 时结束，后者立即释放其
    槽位。Attach 使用同样 64 个槽位之一，并且每条连接至多允许一次。保持至多 48 个调用操作
@@ -76,7 +76,7 @@ worker 链路服务器在 Welcome 中发送 **`max_in_flight_messages = 1`**
 - [ ] 无论流量如何，每个 `heartbeat_interval_ms` 发送心跳；在没有收到帧的 `heartbeat_timeout_ms` 之后关闭。
 - [ ] 绝不发送违反[解码限制](transport.zh.md#解码限制)的 envelope（大小、重复上限、节点、字段、深度、组、UTF-8）。
 - [ ] 通过冲刷并以 1000 关闭来停机；将其他关闭视为错误。
-- [ ] worker 链路：在操作上发送非零 `request_id`，且绝不在一条连接上复用它（从 1 开始的计数器）。单向提供方上报和 Codex 账户更新携带 0。按 `request_id` 路由 CallUpdate/SessionReply/LibraryReply/WorkerEvent，单独处理未经请求的 CodexAccountCommand 并丢弃未知操作 id；保持至多 64 个操作打开，包括 Attach 和所有会话操作；操作在其最后一个应答处结束（Submit：终止更新；Query、Cancel、SessionRequest、ResumeLeases、ListDevices 和 LibraryRequest：它们的唯一应答；Attach：流直到 Unwatch/断开），或通过发送 `Unwatch` 结束，后者立即释放槽位且不获得应答；让 `Unwatch` 先于任何后续操作；将 `unknown` 和 `NOT_FOUND` 视为非终止的调用状态；通过重连并查询来恢复。
+- [ ] worker 链路：在操作上发送非零 `request_id`，且绝不在一条连接上复用它（从 1 开始的计数器）。单向提供方上报和 Codex 账户更新携带 0。按 `request_id` 路由 CallUpdate/SessionReply/AttachmentReply/WorkerEvent，单独处理未经请求的 CodexAccountCommand 并丢弃未知操作 id；保持至多 64 个操作打开，包括 Attach 和所有会话操作；操作在其最后一个应答处结束（Submit：终止更新；Query、Cancel、SessionRequest、ResumeLeases、ListDevices 和 AttachmentRequest：它们的唯一应答；Attach：流直到 Unwatch/断开），或通过发送 `Unwatch` 结束，后者立即释放槽位且不获得应答；让 `Unwatch` 先于任何后续操作；将 `unknown` 和 `NOT_FOUND` 视为非终止的调用状态；通过重连并查询来恢复。
 - [ ] worker 会话：每条连接至多 Attach 一次；公布 1..64 的容量；将 WorkerEvent 提示（除 UpdateMachine 外全部）视为可重复/可合并，并获取权威状态，对收到的每个 UpdateMachine 都要处理，因为它只发送一次；对于未持有的会话，用 AcquireLease 应答 Offer 或 Nudge；只中断 `turn_no` ≤ `interrupt_turn_no` 的轮次；在 Nudge RELEASE 或 READ_ONLY、DELETING 拒绝时中断并以 RELEASED 释放。在 TakeInputs 返回 STORAGE_FULL 时停止取走输入，并在活动轮次结束之后以 RELEASED 释放。
 - [ ] 每条连接保持至多 48 个调用操作（Submit、Query、Cancel）打开，使会话操作总能找到槽位。
 - [ ] 只在 AcquireLease 上使用 epoch 0，只要不持有本地状态就设置 `fresh`，并用 AcquireLease 重试丢失的 AcquireLease 应答；重连之后先发送 Attach，然后 ResumeLeases，然后是重发的操作；围栏其他每个会话读/写和 SubmitCall；只在其最新连接上发送会话操作；携带不透明的 tool_use_id；将 SESSION_FENCED、SESSION_READ_ONLY 和 SESSION_DELETING 视为终止性且未被记录。

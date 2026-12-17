@@ -42,6 +42,10 @@ func Run(t *testing.T, b Backend) {
 		fn   func(*testing.T, Backend)
 	}{
 		{"Users", testUsers},
+		{"Attachments", testAttachments},
+		{"AttachmentFolders", testAttachmentFolders},
+		{"StoppedAttachment", testStoppedAttachment},
+		{"AttachmentVersions", testAttachmentVersions},
 		{"LibraryMetadata", testLibraryMetadata},
 		{"LibrarySessionLease", testLibrarySessionLease},
 		{"LibraryReservations", testLibraryReservations},

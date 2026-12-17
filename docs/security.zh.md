@@ -52,7 +52,7 @@
 **设备 daemon** 可以：
 
 - 运行控制面发给它的每个设备调用，具有运行它的用户的本地权限；它本身不授权调用；
-- 为其会话按控制面命令进行的传输读写 Library 内容。
+- 为其会话按控制面命令进行的传输读写附件内容。
 
 它无法看到其他设备、其他用户的数据、会话的 transcript 或提供方机密。其链路只携带自己的结果、job 事件和传输数据。
 
@@ -61,7 +61,7 @@
 - 获取控制面提供给它的其用户会话的租约，并在租约的 epoch 下运行每个会话操作；
 - 在租约会话的每次 CLI 启动时，接收租约提供方的启动环境，包括其 key 或 token；
 - 向其用户的任何设备提交设备调用，无论是否有会话（`circus call` 正是使用这一点）；
-- 为其租用的会话列出、读取和上传 Library 条目；
+- 为其租用的主会话列出、读取和上传附件；
 - 打开、检查、合并和丢弃其用户项目的 Ledger changeset（`circus ledger`）；合并它未打开的 changeset 以及会话的 changeset 需要 integrator 授权。
 
 它无法到达另一个用户的设备、会话、提供方或 Library。每个会话操作都在与其效果相同的事务中检查 fence（会话、epoch、worker、boot、连接）。
@@ -80,11 +80,11 @@
 
 当权限模式不允许某个工具调用运行时，Claude Code 询问 worker（SDK 的 `canUseTool`），worker 在不等待用户的情况下拒绝该调用，并向控制面请求一个**批准**。显式拒绝规则和 hook 是有意决定的，不会被询问。用户在 Web UI 中批准或拒绝。批准会创建一个**授权**和一个重试该调用的输入。worker 只有在 `ConsumeGrant` 原子地消费了收到重试消息的那一轮中匹配的工具授权时才允许调用在授权下运行。待处理审批没有时限，授权随重试轮次结束而作废，每个会话最多各 32 个。
 
-授权是一次性的，匹配该工具的下一个具有相同匹配键的调用，匹配键并不总是整个输入。键是以下内容的 SHA-256：原样的 Bash 或 PowerShell 命令；Write、Edit、MultiEdit 和 NotebookEdit 的绝对路径（该路径下的任何内容）；WebFetch 的 URL 和 WebSearch 的查询；Glob 的 `pattern` 和 `path`；Grep 的 `pattern`、`path`、`glob` 和 `type`；Agent 的 `subagent_type`（发送到该 subagent 类型的任何提示）。资料库上传对完整的 JSON 摘要、换行符和文件或文件夹指纹一起计算哈希。其余 MCP 工具和其他工具使用整个输入的规范 JSON。完整表格在 [worker/DESIGN.md](../worker/DESIGN.md#approvals) 中。
+授权是一次性的，匹配该工具的下一个具有相同匹配键的调用，匹配键并不总是整个输入。键是以下内容的 SHA-256：原样的 Bash 或 PowerShell 命令；Write、Edit、MultiEdit 和 NotebookEdit 的绝对路径（该路径下的任何内容）；WebFetch 的 URL 和 WebSearch 的查询；Glob 的 `pattern` 和 `path`；Grep 的 `pattern`、`path`、`glob` 和 `type`；Agent 的 `subagent_type`（发送到该 subagent 类型的任何提示）。MCP 工具和其他工具使用整个输入的规范 JSON。完整表格在 [worker/DESIGN.md](../worker/DESIGN.md#approvals) 中。
 
-### Library 上传
+### 会话附件
 
-`library_upload` 是 agent 将本地文件或文件夹复制到 Library 的工具，它在每种权限模式下都运行专门的权限检查，包括 `bypassPermissions`。会话设备上的 daemon 遍历路径（最多 10,000 个文件、10,000 个目录和 100,000 个条目），worker 请求一个显示绝对路径、种类、文件数、字节数和目标名称的批准；其中任何变化都需要新的批准。在设备上，daemon 在发送内容之前检查已批准的指纹，并在提交之前再次检查文件。下载在验证其大小和 SHA-256 后以只读副本（模式 0400）落在 `<cwd>/.circus/library/` 下。
+`attachment_upload` 是主会话把本地文件或文件夹发布为附件的工具，它在任何权限模式下（包括 `bypassPermissions`）都不需要审批，改由会话设备上的 daemon 加以限制：daemon 扫描路径、重新打开每个文件和提交之前，路径解析后都必须位于会话起始目录内，因此符号链接无法把上传引到目录之外。其他位置的文件必须先复制进来，执行复制的 Bash 命令照常经过 Bash 的审批。一次扫描最多 10000 个文件、10000 个目录和 100000 个条目，只接受普通文件和目录。daemon 在发送内容前检查扫描指纹，提交前再检查一遍文件。agent 没有附件工具。下载在校验大小和 SHA-256 后，以只读副本（权限 0400）放在 `<cwd>/.circus/attachments/` 下。
 
 ### CLI 内的模型凭据
 
@@ -109,9 +109,9 @@
 - **服务文件**（daemon 和 worker 的）仅用户可读。它们按设置值持有代理变量，包括代理 URL 中的凭据，不含其他机密内容。
 - **日志。** 会话服务从不记录消息或输入文本、transcript 条目、工具输入或输出、批准文本、事件 payload、提供方机密、base URL 或自定义变量名（`internal/controlplane/sessions/doc.go`，"Logging"）。
 
-## Library 预览
+## 资料空间与附件预览
 
-对话的右侧面板预览 Library 文件。服务器从 `GET /v1/library/items/{item}/preview` 提供它们，该端点：
+Web UI 通过 `GET /v1/library/items/{item}/preview` 预览资料空间文件，通过 `GET /v1/sessions/{session}/attachments/{attachment}/preview` 预览附件。两者都可用可选的 `path` 指定文件夹内的文件，附件端点还可用 `v` 指定版本。每个端点都：
 
 - 需要已登录的浏览器会话；
 - 通过嗅探内容而非名称来确定内容类型：PNG、JPEG、GIF 和 WebP 按其签名，SVG 按其根元素，否则仅对不含 NUL 字节的有效 UTF-8 作为 `text/plain`；其他任何内容都被拒绝（415）；

@@ -21,7 +21,12 @@ import (
 	"github.com/EricWvi/circus/internal/prompts"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 )
+
+// Reason of the INVALID_ARGUMENT refusal on attachment_ids when the
+// attachments' metadata would make the message's event too large.
+const attachmentsTooLong = "ATTACHMENTS_TOO_LONG"
 
 // Session API bounds.
 const (
@@ -251,11 +256,21 @@ func appendEvent(ctx context.Context, tx store.Ops, sessionID string, kind circu
 
 // Payloads of the view events the control plane records itself.
 type (
+	messageAttachment struct {
+		ID        string            `json:"id"`
+		Name      string            `json:"name"`
+		Kind      store.LibraryKind `json:"kind"`
+		Size      int64             `json:"size_bytes"`
+		Version   uint32            `json:"version"`
+		Source    string            `json:"source"`
+		FileCount int               `json:"file_count"`
+	}
 	userEventPayload struct {
-		InputID     string `json:"input_id"`
-		ClientMsgID string `json:"client_msg_id"`
-		Priority    string `json:"priority"`
-		Text        string `json:"text"`
+		Attachments []messageAttachment `json:"attachments,omitempty"`
+		InputID     string              `json:"input_id"`
+		ClientMsgID string              `json:"client_msg_id"`
+		Priority    string              `json:"priority"`
+		Text        string              `json:"text"`
 	}
 )
 
@@ -517,7 +532,9 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		return nil, invalidField("client_msg_id", "client message id is required")
 	case len(m.GetClientMsgId()) > store.MaxIDBytes:
 		return nil, invalidField("client_msg_id", "client message id is too long")
-	case jsTrim(m.GetText()) == "":
+	case len(m.GetAttachmentIds()) > store.MaxMessageAttachments:
+		return nil, invalidField("attachment_ids", "at most ten attachments")
+	case jsTrim(m.GetText()) == "" && len(m.GetAttachmentIds()) == 0:
 		return nil, invalidField("text", "enter a message")
 	case len(m.GetText()) > store.MaxInputTextBytes:
 		return nil, invalidField("text", "message is longer than 256 KiB")
@@ -588,7 +605,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		}
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
-			Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
+			AttachmentIDs: m.GetAttachmentIds(), Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
 		})
 		if unsupportedEffort && res.Created {
 			return invalidField("effort", "effort is unavailable for this model")
@@ -606,6 +623,28 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 				return err
 			}
 		}
+		for _, id := range m.GetAttachmentIds() {
+			item, err := tx.GetAttachment(ctx, u.ID, sess.ID, id, 1)
+			if err != nil {
+				return err
+			}
+			userEvent.Attachments = append(userEvent.Attachments, messageAttachment{
+				ID: id, Name: item.Name, Kind: item.Kind, Size: item.Size, Version: item.Version, Source: item.Source, FileCount: item.FileCount,
+			})
+		}
+		if len(userEvent.Attachments) > 0 {
+			body, err := encodePayload(userEvent)
+			if err != nil {
+				return err
+			}
+			if len(body) > store.MaxEventPayloadBytes {
+				err := invalidField("attachment_ids", "attachment metadata makes the message too long for the conversation view")
+				if detail, detailErr := connect.NewErrorDetail(&errdetails.ErrorInfo{Domain: errorDomain, Reason: attachmentsTooLong}); detailErr == nil {
+					err.AddDetail(detail)
+				}
+				return err
+			}
+		}
 		// The user's message enters the view with the input, so every
 		// watcher sees it at once; its seq is the reply's event_seq.
 		seq, err = appendEvent(ctx, tx, m.GetSessionId(), circusv1.SessionEvent_KIND_INPUT_ACCEPTED, userEvent, now, false)
@@ -617,6 +656,10 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if err != nil {
 		if ctx.Err() == nil {
 			switch {
+			case errors.Is(err, store.ErrInputAttachment):
+				return nil, invalidField("attachment_ids", err.Error())
+			case errors.Is(err, store.ErrAttachmentLimit):
+				return nil, libraryLimitError("TOO_MANY_ATTACHMENTS", err)
 			case errors.Is(err, store.ErrEffortNotOffered):
 				return nil, invalidField("effort", "the lease's provider does not offer this effort for the model")
 			case errors.Is(err, store.ErrModelNotOffered):

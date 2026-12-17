@@ -983,6 +983,11 @@ export type SessionEventKind =
   | "setting_changed"
   /** Live, `{}`: a main session's settings, chosen or in effect, changed; read it again. */
   | "settings"
+  /**
+   * Live, `{input_id, active}`: the worker is (`active`) or is done
+   * downloading an input's attachments to the device.
+   */
+  | "attachment_transfer"
 
 /**
  * A session event as the control plane streams it. Durable events have
@@ -1124,6 +1129,12 @@ export interface SessionService {
   sendMessage(req: {
     sessionId: string
     clientMsgId: string
+    /**
+     * The session's attachments (or, for a new session's first message, the
+     * user's pending ones) the message carries; at most 10. With them the
+     * text may be empty.
+     */
+    attachmentIds?: string[]
     text: string
     priority?: InputPriority
     model?: string
@@ -1207,13 +1218,37 @@ export interface StorageUsage {
   fileBytes: number
   /** Logical size of the user's session transcripts. */
   sessionBytes: number
+  /** Every version of the sessions' attachments, and the pending ones. */
+  attachmentBytes: number
   /** Declared sizes of folder uploads not committed yet. */
   uploadBytes: number
 }
 
-/** A top-level item of the Library: an uploaded file, or a folder (an immutable snapshot). */
+/** One version of a session attachment. */
+export interface AttachmentVersion {
+  /** From 1. */
+  version: number
+  sizeBytes: number
+  fileCount: number
+  createdAtUnixMs: number
+}
+
+/**
+ * A top-level item of the Library: an uploaded file, or a folder (an
+ * immutable snapshot). A session's attachment has the same shape, with the
+ * attachment fields set.
+ */
 export interface LibraryItem {
-  /** "lib_" and a random suffix. */
+  /** An attachment's: who added it, the user or the model. Unset for a Library item. */
+  source?: "user" | "model"
+  /** An attachment's version this item describes (its size and file count are that version's). */
+  version?: number
+  latestVersion?: number
+  /** Non-zero once the attachment's content was cleared (30 days after the session's last activity). */
+  clearedAtUnixMs?: number
+  /** An attachment's versions, oldest first. */
+  versions?: AttachmentVersion[]
+  /** "lib_" and a random suffix; an attachment's "att_". */
   itemId: string
   kind: "file" | "folder"
   /** Not unique: two items may share a name. */
@@ -1224,10 +1259,24 @@ export interface LibraryItem {
   fileCount: number
   createdAtUnixMs: number
   /**
-   * The session whose agent uploaded the item; empty for the user's own
-   * uploads. Kept when the session is deleted.
+   * The session whose attachment the item was saved from; empty for the
+   * user's own uploads. Kept when the session is deleted.
    */
   sourceSessionId: string
+}
+
+/**
+ * An attachment as a message names it (INPUT_ACCEPTED's and USER's
+ * `attachments`): what it was when the message was sent.
+ */
+export interface MessageAttachment {
+  attachmentId: string
+  name: string
+  kind: "file" | "folder"
+  source: "user" | "model"
+  version: number
+  sizeBytes: number
+  fileCount: number
 }
 
 /** One entry of a folder's directory: a file, or a directory with the files below it. */
@@ -1254,15 +1303,27 @@ export interface SessionStorage {
   title: string
   /** Logical size of the transcript, as counted against the quota. */
   transcriptBytes: number
+  /** Every version of the session's attachments; the session uses `transcriptBytes + attachmentBytes`. */
+  attachmentBytes: number
   lastActivityAtUnixMs: number
   stage: SessionStorageStage
 }
 
+/**
+ * Where a Library item or an attachment is: an attachment names its
+ * session (`sessionId`) and may name a version (the latest when unset).
+ */
+export interface ContentSource {
+  sessionId?: string
+  version?: number
+}
+
 /** What a download link fetches: an item, one file of a folder (`path`), or a folder as a zip. */
-export type LibraryDownload = { itemId: string } | { itemId: string; path: string } | { itemId: string; zip: true }
+export type LibraryDownload = ContentSource &
+  ({ itemId: string } | { itemId: string; path: string } | { itemId: string; zip: true })
 
 /** What a preview shows: a file item, or one file of a folder (`path`). */
-export interface LibraryPreviewTarget {
+export interface LibraryPreviewTarget extends ContentSource {
   itemId: string
   path?: string
 }
@@ -1294,16 +1355,40 @@ export interface UploadBody {
  * plain HTTP (see `library-http.ts`); the rest is LibraryService over
  * Connect. Refusals name their reason in `ApiError.reason` (see
  * `library-http.ts`): over the quota `STORAGE_FULL`, too many uploads at
- * once `TOO_MANY_UPLOADS`, the item limit `TOO_MANY_ITEMS`, the server's
- * disk `DISK_FULL`.
+ * once `TOO_MANY_UPLOADS`, the item limit `TOO_MANY_ITEMS`, too many
+ * attachments `TOO_MANY_ATTACHMENTS`, the server's disk `DISK_FULL`.
+ *
+ * A main session's attachments live here too, apart from the Library
+ * items: files the user attached to messages and files the model
+ * uploaded, each with its versions (the user's have one). Their content is
+ * cleared 30 days after the session's last activity (`clearedAtUnixMs`);
+ * reading it then fails as `failed_precondition`.
  */
 export interface LibraryService {
+  /** A session's attachments, newest first. `pageSize` 0 or missing: 100. */
+  listAttachments(req: {
+    sessionId: string
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{ attachments: LibraryItem[]; nextPageToken: string }>
+  /** One attachment, as of `version` (the latest when unset). */
+  getAttachment(req: { sessionId: string; attachmentId: string; version?: number }): Promise<LibraryItem>
+  /** Saves a version of an attachment as a new Library item, under `name` (the attachment's when empty). */
+  saveAttachment(req: { sessionId: string; attachmentId: string; version?: number; name?: string }): Promise<LibraryItem>
+  /**
+   * Copies a Library item, or one file of a folder (`path`), as a new
+   * attachment of the session; an empty `sessionId` makes it a pending
+   * attachment, which a new session's first message takes.
+   */
+  copyLibraryAttachment(req: { sessionId: string; itemId: string; path?: string }): Promise<LibraryItem>
   getStorageUsage(): Promise<StorageUsage>
   /** Newest first. `pageSize` 0 or missing: 100. */
   listItems(req: { pageSize?: number; pageToken?: string }): Promise<{ items: LibraryItem[]; nextPageToken: string }>
   getItem(req: { itemId: string }): Promise<LibraryItem>
   /** One directory level of a folder (`directory` empty for its top), ordered by name bytewise. */
   listFolderEntries(req: {
+    sessionId?: string
+    version?: number
     itemId: string
     directory: string
     pageSize?: number
@@ -1312,10 +1397,19 @@ export interface LibraryService {
   renameItem(req: { itemId: string; name: string }): Promise<LibraryItem>
   /** The item is gone at once, and its size leaves the usage. */
   deleteItem(req: { itemId: string }): Promise<void>
-  /** Uploads one file as a new item (PUT /v1/library/files). */
-  uploadFile(req: { name: string } & UploadBody): Promise<LibraryItem>
-  /** Reserves a folder's declared size against the quota; then its files are uploaded and it is committed. */
+  /**
+   * Uploads one file as a new item (PUT /v1/library/files), or as an
+   * attachment: of the session `attachmentSessionId`, or a pending one
+   * when it is empty.
+   */
+  uploadFile(req: { name: string; attachmentSessionId?: string } & UploadBody): Promise<LibraryItem>
+  /**
+   * Reserves a folder's declared size against the quota; then its files
+   * are uploaded and it is committed. As an attachment with
+   * `attachmentSessionId`, as `uploadFile`.
+   */
   createFolderUpload(req: {
+    attachmentSessionId?: string
     name: string
     files: { path: string; sizeBytes: number }[]
   }): Promise<{ uploadId: string; expiresAtUnixMs: number }>
@@ -1329,7 +1423,7 @@ export interface LibraryService {
    * (`keepalive`), answering nothing: for leaving the page or signing out.
    */
   abandonFolderUpload(req: { uploadId: string }): void
-  /** The user's sessions, largest transcript first. `pageSize` 0 or missing: 100. */
+  /** The user's sessions, largest (transcript and attachments) first. `pageSize` 0 or missing: 100. */
   listSessionStorage(req: {
     pageSize?: number
     pageToken?: string
@@ -1337,7 +1431,8 @@ export interface LibraryService {
   /** Where a download link points; the server always answers with an attachment. */
   downloadUrl(target: LibraryDownload): string
   /**
-   * A file's preview (GET /v1/library/items/<id>/preview): a missing item
+   * A file's preview (GET /v1/library/items/<id>/preview, or an
+   * attachment's GET /v1/sessions/<id>/attachments/<id>/preview): a missing item
    * or path is `not_found`; `signal` aborts it (`canceled`).
    */
   preview(req: LibraryPreviewTarget & { signal?: AbortSignal }): Promise<LibraryPreview>

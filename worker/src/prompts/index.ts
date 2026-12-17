@@ -1,7 +1,7 @@
 import type { SessionReply_Identity } from "@circus/proto/circus/v1/worker_link_pb";
 import { identityPrompt } from "./identity.js";
 import { ledgerPrompt } from "./ledger.js";
-import { agentLibraryPrompt, libraryPrompt } from "./library.js";
+import { attachmentPrompt } from "./attachments.js";
 
 export { memorySection, type MemoryScenario } from "./memory.js";
 
@@ -38,7 +38,7 @@ function approvalPrompt(mode?: string): string {
 export function instructionSections(s: PromptScenario): string[] {
   return [
     s.ledger?.path ? ledgerPrompt(s.ledger.path, s.ledger.readOnly) : "",
-    s.agent ? agentLibraryPrompt : libraryPrompt,
+    s.agent ? "" : attachmentPrompt,
     s.cli === "claude" ? s.device ?? "" : "",
     s.identity ? identityPrompt(s.identity, s) : "",
     s.cli === "codex" && !s.agent ? approvalPrompt(s.permissionMode) : "",

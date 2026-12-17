@@ -32,10 +32,10 @@ message DaemonUplink {
     DeviceQueryResult device_query_result = 15;
     // Only for an UpdateMachine this daemon received.
     UpdateFailed update_failed = 16;
-    // One step of a running Library download or upload (LibraryTransfer).
-    LibraryTransferRequest library_transfer_request = 17;
-    // Ends one LibraryTransfer.
-    LibraryTransferResult library_transfer_result = 18;
+    // One step of a running attachment download or upload (AttachmentTransfer).
+    AttachmentTransferRequest attachment_transfer_request = 17;
+    // Ends one AttachmentTransfer.
+    AttachmentTransferResult attachment_transfer_result = 18;
     RawFileResult raw_file_result = 19;
     ScanNativeMemoryResult scan_native_memory_result = 20;
     CodexTunnelOpenResult codex_tunnel_open_result = 21;
@@ -51,8 +51,8 @@ message DaemonUplink {
 // including resends. ListJobs and StopSessionJobs are barriers behind every
 // earlier DispatchCall, including queued and partially written dispatches.
 // Only heartbeats, GoAway and acknowledgements receive urgent control priority.
-// Library transfer messages have their own ordering key per transfer and
-// yield to other business messages (see LibraryTransfer).
+// attachment transfer messages have their own ordering key per transfer and
+// yield to other business messages (see AttachmentTransfer).
 // Unrelated small business messages may bypass large ones with different keys;
 // ordinary business messages respect barriers. Codex tunnel messages use
 // their own scheduling class (see CodexTunnelCredit). Fragmented controls
@@ -72,11 +72,11 @@ message DaemonDownlink {
     DeviceQuery device_query = 15;
     // Sent only to a daemon whose Hello.features lists "machine_update".
     UpdateMachine update_machine = 16;
-    // Library content to or from the device for a session's tool call.
-    LibraryTransfer library_transfer = 17;
-    CancelLibraryTransfer cancel_library_transfer = 18;
-    // Answers one LibraryTransferRequest.
-    LibraryTransferReply library_transfer_reply = 19;
+    // attachment content to or from the device for a session's message or tool call.
+    AttachmentTransfer attachment_transfer = 17;
+    CancelAttachmentTransfer cancel_attachment_transfer = 18;
+    // Answers one AttachmentTransferRequest.
+    AttachmentTransferReply attachment_transfer_reply = 19;
     RawFileRequest raw_file = 20;
     ScanNativeMemoryRequest scan_native_memory = 21;
     OpenCodexTunnel open_codex_tunnel = 22;
@@ -571,7 +571,7 @@ message DeviceQueryError {
 }
 
 // RawFileRequest is a short control-plane order to the session's daemon.
-// Like a LibraryTransfer.Scan, it uses a direct request and result on the
+// Like a AttachmentTransfer.Scan, it uses a direct request and result on the
 // daemon link. It carries one whole file and needs neither Library
 // transfer steps nor a persisted DeviceCall. Each order gets exactly one
 // RawFileResult with the same request_id on that link. Orders and results
@@ -618,7 +618,7 @@ message RawFileRequest {
   // <allowed_root>/.circus/tmp/ whose resolved parents are also within
   // that subtree. When a write creates <allowed_root>/.circus, or finds
   // it without a .gitignore, write .circus/.gitignore containing "*" (as
-  // the Library workspace does); an existing .gitignore is left as it is.
+  // the attachment workspace does); an existing .gitignore is left as it is.
   // Refuse .circus/.gitignore itself as an output target. If any step
   // fails, leave the output file unchanged and remove its temporary file.
   // Created directories and the .gitignore may remain.
@@ -875,25 +875,25 @@ enum GitRemoteError {
   GIT_REMOTE_ERROR_FAILED = 7;
 }
 
-// LibraryTransfer asks the daemon to move Library content between the
-// control plane and the device for one session's Library tool call
-// (WorkerUplink LibraryRequest's transfer operations, worker_link.proto).
+// AttachmentTransfer asks the daemon to move attachment content between the
+// control plane and the device for one session's message or attachment tool call
+// (WorkerUplink AttachmentRequest's transfer operations, worker_link.proto).
 // Like DeviceQuery it is not persisted, deduplicated, fenced to a boot or
 // resent, has no ordering relative to calls, ListJobs or StopSessionJobs
 // and is never a barrier; if the link closes, both sides abandon every
 // transfer of that link (the daemon removes its temporary files; nothing
 // resumes on reconnect).
 //
-// The daemon answers every LibraryTransfer it receives with exactly one
-// LibraryTransferResult with the same transfer_id, including orders it
+// The daemon answers every AttachmentTransfer it receives with exactly one
+// AttachmentTransferResult with the same transfer_id, including orders it
 // cannot parse or run. While a download or upload runs, the daemon drives
-// it: it sends LibraryTransferRequests and the control plane answers each
-// with one LibraryTransferReply. Checks (Scan, Prepare) send only
+// it: it sends AttachmentTransferRequests and the control plane answers each
+// with one AttachmentTransferReply. Checks (Scan, Prepare) send only
 // Progress.
 //
-// Flow control (the same rules as the worker link's Library traffic):
-//   - Every LibraryTransfer, LibraryTransferRequest, LibraryTransferReply
-//     and LibraryTransferResult fits one frame (at most 256 KiB with its
+// Flow control (the same rules as the worker link's attachment traffic):
+//   - Every AttachmentTransfer, AttachmentTransferRequest, AttachmentTransferReply
+//     and AttachmentTransferResult fits one frame (at most 256 KiB with its
 //     envelope; never fragmented); content moves in chunks of at most
 //     196608 bytes (192 KiB), one chunk per request or reply.
 //   - The daemon keeps at most one request in flight per transfer. The
@@ -908,24 +908,24 @@ enum GitRemoteError {
 //     checks (Scan, Prepare) per daemon at a time and queues the rest, one
 //     FIFO per class, so a queued download never holds up a check; a daemon
 //     that receives more answers BUSY.
-//   - Library messages have their own ordering key, library/<transfer_id>,
+//   - Attachment messages have their own ordering key, attachment/<transfer_id>,
 //     in both directions: heartbeats, GoAway and acknowledgements keep their
 //     control priority, other business messages are never queued behind
-//     Library frames, and when both are pending each side's writer sends
-//     at least 8 other frames for every Library frame. At most four Library
+//     attachment frames, and when both are pending each side's writer sends
+//     at least 8 other frames for every attachment frame. At most four attachment
 //     frames precede any other business frame, including one already being
 //     written.
-//   - A transfer fails on the control plane when it receives nothing for
-//     it for 60 seconds: no request (any request counts, Progress
-//     included) and no result. While the daemon works locally without
+//   - The control plane cancels a transfer after 60 seconds without progress.
+//     A LIMIT rejection does not extend the deadline. Each request has
+//     a 30-second backoff budget. While the daemon works locally without
 //     other requests (walking, hashing, waiting for another transfer that
 //     writes the same copy), it sends Progress at least every 20 seconds.
 //     The control plane then cancels it on the device.
-message LibraryTransfer {
+message AttachmentTransfer {
   // Required: 1-128 bytes, charset [A-Za-z0-9_-]; unique among the link's
   // outstanding transfers.
   string transfer_id = 1;
-  // The session whose Library tool call this is; 1-128 bytes, charset
+  // The session owning this transfer; 1-128 bytes, charset
   // [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
   string session_id = 2;
   // The session's start directory on this device,
@@ -946,34 +946,31 @@ message LibraryTransfer {
     optional string setup_script = 1;
   }
 
-  // Download writes a read-only copy under <cwd>/.circus/library/:
-  //   - a file item: .circus/library/<item_id><ext>, where <ext> is the
-  //     extension of name (its last "." and what follows, when that is 1 to
-  //     16 bytes of [A-Za-z0-9]; else none);
-  //   - a folder item: .circus/library/<item_id>/<path of each file>; path
-  //     names the whole folder (""), one directory or one file of it, and
-  //     only that part is written.
+  // Download writes a read-only copy to
+  // <cwd>/.circus/attachments/<item_id>/v<version>/<name>. For a folder,
+  // path selects its entire tree (empty), a directory or a single file.
   // The daemon first makes .circus/ ready, best effort and never failing a
   // download for anything but the directories it needs: .circus/ (0700)
   // holding a .gitignore whose content is "*" (rewritten when missing or
-  // different), and the directories .circus/local/ and .circus/library/
-  // (0700). Copies are 0400, directories under .circus/library/ 0700.
+  // different), and the directories .circus/local/ and .circus/attachments/
+  // (0700). Copies are 0400, directories under .circus/attachments/ 0700.
   //
   // The daemon reads a folder's layout, with each file's size and SHA-256,
   // with ListFolder, and content with ReadChunk (a file item's size and
   // SHA-256 come with its first chunk). A copy already present whose
   // size, modification and change times and inode match what the daemon
   // recorded when it wrote it, and whose recorded SHA-256 equals the
-  // Library's, is kept without moving its content (for a folder, without
+  // attachment's, is kept without moving its content (for a folder, without
   // any ReadChunk). Files are written to a
   // temporary name outside every copy's tree, checked against the
-  // Library's size and SHA-256, then renamed into place. In the part of a
-  // folder being downloaded, entries the Library does not list are removed
-  // (symlinks removed, never followed). Two Library names that the device's
+  // attachment's size and SHA-256, then renamed into place. In the part of a
+  // folder being downloaded, entries the manifest does not list are removed
+  // (symlinks removed, never followed). Two attachment names that the device's
   // file system treats as the same name fail NAME_CONFLICT before anything
   // is written. Before writing, free space must exceed the bytes still to
   // write plus a margin (NO_SPACE otherwise).
   message Download {
+    uint32 version = 5;
     string item_id = 1;
     LibraryItem.Kind kind = 2;
     // The item's name.
@@ -983,9 +980,9 @@ message LibraryTransfer {
   }
 
   // Scan walks path (absolute, or relative to cwd) as an upload would and
-  // reports what it holds. Only path itself and what lies below it are
-  // checked: a symlink, device, FIFO or socket there fails NOT_REGULAR
-  // (symlinks among path's ancestors are followed). The Library's limits
+  // reports what it holds. The resolved selection must stay within cwd on scan,
+  // reopen and commit. Ancestor symlinks are confined to cwd. A symlink,
+  // device, FIFO or socket at or below the selection fails NOT_REGULAR. The Library's limits
   // apply (a file at most 2 GiB, a folder 1 to 10000 files, paths valid
   // UTF-8 and at most 1024 bytes, the folder path rules of
   // CreateFolderUploadRequest), plus at most 10000 subdirectories and
@@ -1014,21 +1011,21 @@ message LibraryTransfer {
   }
 }
 
-// CancelLibraryTransfer stops a transfer of this link. The daemon stops
+// CancelAttachmentTransfer stops a transfer of this link. The daemon stops
 // sending requests for it, removes its temporary files and answers its
-// LibraryTransferResult (CANCELED unless it had already finished). An
+// AttachmentTransferResult (CANCELED unless it had already finished). An
 // unknown or finished transfer_id is ignored. The control plane answers
 // Rejected ENDED to any later request of a canceled transfer.
-message CancelLibraryTransfer {
+message CancelAttachmentTransfer {
   string transfer_id = 1;
 }
 
-// LibraryTransferRequest is one step of a running download or upload. The
+// AttachmentTransferRequest is one step of a running download or upload. The
 // item, the user and the session come from the transfer; the control plane
 // checks each request against it: the transfer still runs on this
 // connection (Rejected ENDED otherwise; the daemon stops it) and every
 // path is inside the item or upload.
-message LibraryTransferRequest {
+message AttachmentTransferRequest {
   // Nonzero; unique among the link's outstanding requests.
   uint64 request_id = 1;
   string transfer_id = 2;
@@ -1094,7 +1091,7 @@ message LibraryTransferRequest {
   message CommitUpload {}
 }
 
-message LibraryTransferReply {
+message AttachmentTransferReply {
   uint64 request_id = 1;
   oneof result {
     Rejected rejected = 2;
@@ -1143,12 +1140,12 @@ message LibraryTransferReply {
   }
 }
 
-// LibraryTransferResult ends one LibraryTransfer.
-message LibraryTransferResult {
+// AttachmentTransferResult ends one AttachmentTransfer.
+message AttachmentTransferResult {
   string transfer_id = 1;
   // Exactly one outcome.
   oneof outcome {
-    LibraryDeviceError error = 2;
+    AttachmentDeviceError error = 2;
     Downloaded downloaded = 10;
     Scanned scanned = 11;
     // The upload's CommitUpload succeeded; the control plane already holds
@@ -1186,8 +1183,8 @@ message LibraryTransferResult {
   message Uploaded {}
 }
 
-// LibraryDeviceError reports why the daemon did not complete a transfer.
-message LibraryDeviceError {
+// AttachmentDeviceError reports why the daemon did not complete a transfer.
+message AttachmentDeviceError {
   enum Code {
     CODE_UNSPECIFIED = 0;
     // A malformed order, such as a missing transfer_id or an empty oneof.
@@ -1196,7 +1193,7 @@ message LibraryDeviceError {
     CODE_BUSY = 2;
     // The daemon is shutting down.
     CODE_SHUTTING_DOWN = 3;
-    // A CancelLibraryTransfer stopped it.
+    // A CancelAttachmentTransfer stopped it.
     CODE_CANCELED = 4;
     // The control plane answered a request with Rejected (other than a
     // LIMIT the daemon retries) or Ended; it knows why and tells the worker
@@ -1211,14 +1208,14 @@ message LibraryDeviceError {
     CODE_TOO_LARGE = 8;
     // A name is not valid UTF-8 or breaks the Library's path rules.
     CODE_INVALID_NAME = 9;
-    // The content differs from the approved scan, or changed while it was
+    // The content differs from the initial scan, or changed while it was
     // read.
     CODE_CHANGED = 10;
     // Not enough free space on the device.
     CODE_NO_SPACE = 11;
-    // Two Library names map to one name on the device's file system.
+    // Two attachment names map to one name on the device's file system.
     CODE_NAME_CONFLICT = 12;
-    // A copy did not match the Library's size or SHA-256 after writing.
+    // A copy did not match the attachment's size or SHA-256 after writing.
     CODE_CORRUPT = 13;
     // Any other I/O error (permissions, a read-only file system, .circus
     // not a directory); message says which.

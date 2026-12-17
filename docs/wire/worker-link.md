@@ -5,10 +5,10 @@ English | [中文](worker-link.zh.md)
 ## Worker link operations
 
 Every `SubmitCall`, `CallQuery`, `CancelCall`, `Attach`, `SessionRequest`,
-`ResumeLeases`, `ListDevices` and `LibraryRequest` opens one **operation** named by the
+`ResumeLeases`, `ListDevices` and `AttachmentRequest` opens one **operation** named by the
 worker envelope's `request_id`; `Unwatch` names an open operation.
 Among the new session operations, only Attach is a stream; each of the
-others gets exactly one SessionReply. LibraryRequest gets one LibraryReply.
+others gets exactly one SessionReply. AttachmentRequest gets one AttachmentReply.
 SubmitCall retains its existing stream.
 `CancelCall` and `CallQuery` are the messages the daemon link uses too, so
 the ID lives only on the worker envelope.
@@ -28,7 +28,7 @@ the ID lives only on the worker envelope.
 - An opening business uplink with `request_id = 0` closes the link. ProviderReport, ModelsReport, CodexProviderReport and CodexAccountUpdate are one-way and carry 0;
   so does an opening payload whose ID names an operation that is
   still open (the server can only detect reuse of an open id).
-- Every `CallUpdate`, `SessionReply`, `LibraryReply` and `WorkerEvent` carries the `request_id` of the
+- Every `CallUpdate`, `SessionReply`, `AttachmentReply` and `WorkerEvent` carries the `request_id` of the
   operation it answers (two operations on the same call get separate
   updates). WorkerEvent uses the Attach request_id. Hello, Welcome, Reject,
   Heartbeat, Fragment and CodexAccountCommand frames carry 0.
@@ -42,7 +42,7 @@ the ID lives only on the worker envelope.
 | `CancelCall{call_id}` | Cancel before dispatch; after dispatch record the intent (the daemon's result wins). The intent is recorded in receive order, so it cannot overtake an earlier Submit of the same call. | Exactly one `CallUpdate`: the call's state read after the intent was recorded (the call may have finished in between). `cancelled`: cancelled before dispatch. `dispatched` or `unknown`: intent recorded, the daemon's result decides. A terminal outcome (`result`, `lost`, ...): the call had already finished; `unknown` with reason `DEVICE_OFFLINE` when it finished but its result cannot be read now. `rejected NOT_FOUND`: no such call for this user; `rejected INVALID`: invalid id. | At that reply (or Unwatch). The intent stays recorded either way. |
 | `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then ProvidersWanted, Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
 | `SessionRequest{session_id, epoch, op}` | One of the [session operations](leases.md#operations); Data with key `session/<session_id>`. | Exactly one SessionReply, success, Fenced or Rejected. | At that reply (or Unwatch). |
-| `LibraryRequest{session_id, epoch, op}` | A Library operation for the leased session with key `library/<session_id>`. | Exactly one LibraryReply. | At that reply or Unwatch. |
+| `AttachmentRequest{session_id, epoch, op}` | An attachment operation for the leased session with key `attachment/<session_id>`. | Exactly one AttachmentReply. | At that reply or Unwatch. |
 | `ResumeLeases{leases}` | Reattach up to 64 (session_id, epoch) leases on the same worker boot before expiry, rebinding each to this connection. | One SessionReply.resumed, one outcome per requested lease, with retained epoch (and `read_only` or `deleting`) on success or current epoch when fenced. | At that reply (or Unwatch). |
 | `ListDevices{}` | List the user's devices. | One SessionReply.devices, at most 256 devices with name, online, os, arch, hostname, last_seen_unix_ms. | At that reply (or Unwatch). |
 | `ReportAgents{agents}` | Replace the worker's reported agent states (same rules as `Attach.agents`); sent on every change, at most once a second for install progress. A session is offered to a worker only while it reports the session's agent INSTALLED at its target version and the user still wants it. | One SessionReply: ok, or `rejected INVALID` for a field rule, a replaced boot, or a connection older than the worker's latest attached one (a late report there is older than that Attach's). An Attach of a replaced boot closes the link. | At that reply (or Unwatch). |
@@ -82,7 +82,7 @@ Semantics:
   `rejected OVERLOADED`: terminal for this submission, nothing is recorded,
   and the same `call_id` may be submitted again later.
 - **Per-connection operation cap: 64** (`workerlink.maxOperations`). Every
-  open Submit, Query, Cancel, Attach, SessionRequest, ResumeLeases, ListDevices and LibraryRequest
+  open Submit, Query, Cancel, Attach, SessionRequest, ResumeLeases, ListDevices and AttachmentRequest
   holds a slot. Attach occupies one slot for its entire stream; even with
   `max_sessions = 64`, a worker has only 63 other operation slots while
   attached. The server releases a slot
@@ -144,16 +144,18 @@ Semantics:
 - WorkerDownlink field 11 and name `job_event` are reserved; WorkerJobEvent
   is removed. The server sends no GoAway on this link.
 
-## Library on the worker link
+## Attachments on the worker link
 
-A worker uses `LibraryRequest` on its authenticated link for the session
+A worker uses `AttachmentRequest` on its authenticated link for the session
 named by `session_id` and `epoch`. The control plane checks the lease's
 worker, boot and connection and uses the session's owner for all metadata
 and quota. A stale fence returns `Fenced` with the current epoch. A deleting
 session with a matching fence returns `Rejected DELETING`. Missing items
 and paths, including those of other users, return `Rejected NOT_FOUND`.
 
-`ListItems` and `ListFolder` page through the browser's item and directory
+Only main sessions can access attachments, scoped to the leased session. Agents use only `PrepareDevice`. Lists include source, version sizes and times, latest version and clear time. `GetItem`, `ListFolder`, `ReadChunk` and `DownloadToDevice` accept `version` (zero selects latest). A read pins that version across chunks and device copies. Cleared attachments remain listed and reads return `INVALID`. `UploadFromDevice.attachment_id` selects an existing model attachment to update. Omit it to create one. The daemon rechecks the scan fingerprint without approval.
+
+`ListItems` and `ListFolder` page through the session's attachment and directory
 order. `GetItem` returns one item. `ReadChunk` reads a file or folder entry
 at a byte offset and returns its total size and stored SHA-256 alongside
 the bytes. At or past EOF it returns an empty chunk. A page may end early
@@ -166,21 +168,22 @@ device. `ScanDeviceUpload` and `PrepareDevice` are short operations that
 answer after the same device serves the check. The worker sends
 `PrepareDevice` once per lease before the first turn. Main sessions pass
 `Lease.setup_script` even when empty and wait for installation or removal.
-Agents and subsequent Library retries omit the field. The worker includes
+Agents and subsequent attachment retries omit the field. The worker includes
 the setup command in the identity prompt only when `Ok.setup_path` is set.
 `Ok.workspace_error` and `Ok.setup_error` report independent failures.
 `CancelTransfer` names a transfer's worker request ID on this connection
 and returns `Ok` even if it has already ended. Device errors are returned
 as `device_failed`. Control-plane refusals use `Rejected`.
 
+Attachment delivery has a 120-second total deadline per message, including retries.
 Every request and reply fits one frame. Worker `ReadChunk` carries up to
 192 KiB per reply for inline text and images. One worker connection may
 have four short operations, including device checks and cancellation, and
 two transfer operations in flight. The classes have separate slots. A slot stays
 occupied until its reply is written or the link closes. The handler works
 off the reader and replies `LIMIT` when either class or the receive budget
-is full. A bounded Library send reserve leaves room for ordinary session
-and call traffic. On the downlink, the scheduler interleaves one Library
+is full. A bounded attachment send reserve leaves room for ordinary session
+and call traffic. On the downlink, the scheduler interleaves one attachment
 frame after eight ordinary business frames while both classes have
 eligible work.
 

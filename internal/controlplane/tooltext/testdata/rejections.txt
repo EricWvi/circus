@@ -52,37 +52,37 @@ The file content is too large for the link.
 The device file request is temporarily unavailable.
 The session's device is offline, disconnected or did not answer.
 The session or its lease is invalid.
-The Library transfer was canceled.
+The attachment transfer was canceled.
 The session is being deleted.
-The Library item or path was not found.
-The Library is temporarily unavailable.
-The user already has 4 Library uploads in progress.
+The attachment or path was not found.
+The attachment service is temporarily unavailable.
+The user already has 4 uploads in progress.
 The upload would exceed the storage quota of 1073741824 bytes.
 Too many requests in progress.
-A Library name exceeds the limit of 255 bytes.
-The Library path exceeds the limit of 1024 bytes.
+An attachment name exceeds the limit of 255 bytes.
+The attachment path exceeds the limit of 1024 bytes.
 The device path exceeds the limit of 4096 bytes.
 The upload exceeds the limit of 10000 files.
-The concurrent Library download limit has been reached (8 per user, 64 overall).
-The Library request is invalid.
+The concurrent attachment download limit has been reached (8 per user, 64 overall).
+The attachment request is invalid.
 The device or working directory for session otter is unavailable.
 The device for session otter is unavailable.
-The device returned an unexpected Library transfer result.
+The device returned an unexpected attachment transfer result.
 The session, lease or issue operation is invalid.
-The Library reply exceeds the link limit.
+The attachment reply exceeds the link limit.
 The model "example" or effort is invalid.
 The agent operation is missing.
 The message must contain 1 byte to 256 KiB of UTF-8 text.
 The agent request is invalid.
 Main session otter was not found.
-The Library has reached its limit of 10000 items.
-The file exceeds the Library limit of 2147483648 bytes.
+This session already has 1000 attachments.
+The file exceeds the attachment limit of 2147483648 bytes.
 The upload is missing file "example".
 The requested agent or session was not found.
 The request for otter is invalid.
 The session name "bad name" is reserved or invalid. Names must be 1 to 48 bytes of lowercase letters and digits separated by single hyphens.
 The Codex thread for session otter was lost.
-The Library page token is invalid.
+The attachment page token is invalid.
 The main session has reached its limit of 8 busy agents.
 The agent operation exceeds a limit.
 The last input slot for otter requires an available model.
@@ -114,14 +114,14 @@ Search queries must be distinct when case is ignored.
 Each search query must be valid UTF-8, 1 to 256 bytes.
 The issue title must be one line of valid UTF-8, 1 to 512 bytes.
 The issue type or priority is invalid.
-A Library folder must contain 1 to 10000 files.
+An attachment folder must contain 1 to 10000 files.
 The upload lists a parent directory as a file.
 The files exceed the declared upload size.
 The upload contains a duplicate path.
-A Library file must be between 0 and 2 GiB.
-The Library item ID is invalid.
-A Library name must contain 1 to 255 UTF-8 bytes without slashes or control characters.
-The Library path contains an invalid relative segment.
+An attachment file must be between 0 and 2 GiB.
+The attachment ID is invalid.
+An attachment name must contain 1 to 255 UTF-8 bytes without slashes or control characters.
+The attachment path contains an invalid relative segment.
 The upload contains an undeclared path, an incorrect offset or an invalid chunk size.
 The device could not complete the file operation for "report.md".
 The request for "report.md" is invalid or the path is not an allowed destination.

@@ -35,10 +35,12 @@ var (
 )
 
 type StorageUsage struct {
-	SessionBytes, FileBytes, UploadBytes int64
+	SessionBytes, AttachmentBytes, FileBytes, UploadBytes int64
 }
 
-func (u StorageUsage) Total() int64 { return u.SessionBytes + u.FileBytes + u.UploadBytes }
+func (u StorageUsage) Total() int64 {
+	return u.SessionBytes + u.AttachmentBytes + u.FileBytes + u.UploadBytes
+}
 
 type LibraryKind string
 
@@ -62,7 +64,17 @@ type LibraryObject struct {
 	Encoding         LibraryEncoding
 }
 
+type AttachmentVersion struct {
+	Version         uint32
+	Size, CreatedAt int64
+	FileCount       int
+}
+
 type LibraryItem struct {
+	Source                   string
+	Version, LatestVersion   uint32
+	ClearedAt                int64
+	Versions                 []AttachmentVersion
 	ID, Name, UserID, SHA256 string
 	// SourceSessionID is empty for browser uploads and survives session deletion.
 	SourceSessionID string
@@ -78,14 +90,16 @@ type LibraryFileSpec struct {
 }
 
 type LibraryUpload struct {
-	ID, UserID, Name string
-	ExpiresAt        int64
-	Files            []LibraryFileSpec
+	AttachmentSessionID *string
+	ID, UserID, Name    string
+	ExpiresAt           int64
+	Files               []LibraryFileSpec
 }
 
 // LibraryLinkUpload reserves storage for a daemon transfer. The ID is its transfer ID.
 // The lease fields allow reservations to expire if the session loses its lease.
 type LibraryLinkUpload struct {
+	AttachmentID                string
 	ID, UserID, SessionID, Name string
 	Epoch, Size                 int64
 	Count                       int
@@ -115,9 +129,9 @@ type LibraryDownload struct {
 }
 
 type LibrarySession struct {
-	StorageStage                    StorageStage
-	ID, ProjectID, Title            string
-	TranscriptBytes, LastActivityAt int64
+	StorageStage                                     StorageStage
+	ID, ProjectID, Title                             string
+	TranscriptBytes, AttachmentBytes, LastActivityAt int64
 }
 
 type LibraryCursor struct {
@@ -134,6 +148,11 @@ func (e *MissingLibraryFile) Error() string { return fmt.Sprintf("missing file %
 // deletion queue. The service serializes Stage through publication and
 // Queue through physical deletion for each object key.
 type LibraryOps interface {
+	CheckAttachmentQuota(ctx context.Context, userID, sessionID string, size, quota, now int64) error
+	CreateAttachmentFile(ctx context.Context, sessionID string, item LibraryItem, quota int64) (LibraryItem, error)
+	GetAttachment(ctx context.Context, userID, sessionID, id string, version uint32) (LibraryItem, error)
+	ListAttachments(ctx context.Context, userID, sessionID string, after *LibraryCursor, limit int) ([]LibraryItem, error)
+	CopyAttachment(ctx context.Context, copy AttachmentCopy) (LibraryItem, error)
 	CheckLibraryLinkFence(context.Context, Fence, string) error
 	CreateLibraryLinkUpload(context.Context, LibraryLinkUpload, int64, int64) error
 	TouchLibraryLinkUpload(context.Context, LibraryLinkUpload, []LibraryFileSpec, bool, int64) error
@@ -243,4 +262,36 @@ func CheckLibraryFiles(files []LibraryFileSpec) (int64, int, error) {
 		}
 	}
 	return total, -1, nil
+}
+
+const (
+	MaxMessageAttachments       = 10
+	MaxSessionAttachments       = 1000
+	MaxPendingAttachments       = 100
+	MaxPendingAttachmentEntries = 100000
+	MaxAttachmentVersions       = 100
+)
+
+var (
+	ErrPendingAttachmentLimit = errors.New("pending attachment count or manifest limit reached")
+	ErrAttachmentLimit        = errors.New("session attachment limit reached")
+	ErrVersionLimit           = errors.New("attachment version limit reached")
+	ErrAttachmentCleared      = errors.New("attachment content was cleared")
+	ErrAttachmentImmutable    = errors.New("user attachments cannot be updated")
+	ErrInputAttachment        = errors.New("invalid, unavailable or expired message attachment")
+)
+
+type AttachmentCopy struct {
+	UserID, SessionID, ID, NewID, Name, Path string
+	Version                                  uint32
+	Save                                     bool
+	Now, Quota                               int64
+}
+
+// ContentID addresses one immutable manifest in the shared read path.
+func (v LibraryItem) ContentID() string {
+	if v.Version == 0 {
+		return v.ID
+	}
+	return fmt.Sprintf("%s:%d", v.ID, v.Version)
 }

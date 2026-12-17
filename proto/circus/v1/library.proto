@@ -29,7 +29,7 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // file is allowed.
 //
 // Quota. A user's storage quota (default 20 GiB) covers the logical size
-// of their session transcripts (as before, the Web view excluded), the
+// of their session transcripts (as before, the Web view excluded), the sizes of all live attachment versions (including pending uploads), the
 // sizes of their items (each item counts its full size, even when its
 // content is stored once for several items), and the declared sizes of
 // their uncommitted folder uploads. A write that would pass it is
@@ -88,13 +88,21 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // once (429 / RESOURCE_EXHAUSTED past them). An upload request whose body
 // stalls for 60 seconds is ended.
 //
-// Agents. The model's Library tools reach the user's Library only over the
-// links, never through these calls or endpoints: the worker lists and reads
-// small parts over its link (worker_link.proto LibraryRequest), and content
-// moves between the Library and the session's device over that daemon's
-// link (daemon_link.proto LibraryTransfer). Items an agent uploads record
-// the session in LibraryItem.source_session_id.
+// Each user may have 100 pending attachments with 100000 folder entries
+// in total, including zero-byte files. Both caps use TOO_MANY_ATTACHMENTS.
+// Main sessions own attachments. Browser PUT /v1/sessions/{session}/attachments/files?name=...
+// and PUT /v1/attachments/files?name=... (pending) both return 201 LibraryItem.
+// Folder uploads use attachment_session_id and the usual manifest, PUT and commit.
+// GET /v1/sessions/{session}/attachments/{attachment} supports the same file,
+// /files, /zip and /preview forms as Library items. Optional v pins a version.
+// Cleared content returns 410. Metadata retains all versions and the clear time.
+// Only the session's worker may access its attachments over AttachmentRequest.
+// Saving and picking each create an independent, fully charged copy.
 service LibraryService {
+  rpc ListAttachments(ListAttachmentsRequest) returns (ListAttachmentsResponse);
+  rpc GetAttachment(GetAttachmentRequest) returns (GetAttachmentResponse);
+  rpc CopyLibraryAttachment(CopyLibraryAttachmentRequest) returns (CopyLibraryAttachmentResponse);
+  rpc SaveAttachment(SaveAttachmentRequest) returns (SaveAttachmentResponse);
   rpc GetStorageUsage(GetStorageUsageRequest) returns (GetStorageUsageResponse);
   // Newest first (created_at descending, then item_id descending).
   rpc ListLibraryItems(ListLibraryItemsRequest) returns (ListLibraryItemsResponse);
@@ -108,7 +116,7 @@ service LibraryService {
   rpc CreateFolderUpload(CreateFolderUploadRequest) returns (CreateFolderUploadResponse);
   rpc CommitFolderUpload(CommitFolderUploadRequest) returns (CommitFolderUploadResponse);
   rpc AbortFolderUpload(AbortFolderUploadRequest) returns (AbortFolderUploadResponse);
-  // The user's sessions by transcript size, largest first (then
+  // The user's sessions by transcript plus attachment size, largest first (then
   // session_id descending).
   rpc ListSessionStorage(ListSessionStorageRequest) returns (ListSessionStorageResponse);
 }
@@ -122,6 +130,8 @@ message GetStorageUsageResponse {
   int64 session_bytes = 3;
   // Declared sizes of uncommitted folder uploads.
   int64 upload_bytes = 4;
+  // Includes pending attachments and all live versions.
+  int64 attachment_bytes = 5;
 }
 
 message LibraryItem {
@@ -139,11 +149,15 @@ message LibraryItem {
   // 1 for a file; the number of files in a folder.
   uint32 file_count = 5;
   int64 created_at_unix_ms = 6;
-  // The session whose agent uploaded the item (library_upload, through
-  // LibraryTransferRequest.CommitUpload on its device's link);
-  // empty for the user's own uploads. Kept when the session is
-  // deleted.
+  // Session of a saved attachment, retained after deletion. Empty for browser uploads.
   string source_session_id = 7;
+  // Attachment responses only. item_id starts with att_. Size, file count
+  // and version describe the selected version (latest by default).
+  string source = 8; // user or model
+  uint32 version = 9;
+  uint32 latest_version = 10;
+  repeated AttachmentVersion versions = 11;
+  int64 cleared_at_unix_ms = 12;
 }
 
 message ListLibraryItemsRequest {
@@ -164,6 +178,9 @@ message GetLibraryItemResponse {
 }
 
 message ListFolderEntriesRequest {
+  // For att_ IDs supply the owning session and optionally a version.
+  string session_id = 5;
+  uint32 version = 6;
   string item_id = 1;
   // The directory to list: empty for the folder's top level, else a
   // directory path inside it (no trailing "/"); NOT_FOUND when the folder
@@ -217,6 +234,8 @@ message CreateFolderUploadRequest {
   }
   string name = 1;
   repeated File files = 2;
+  // Omit for Library, set to "" for pending or a main session ID.
+  optional string attachment_session_id = 3;
 }
 message CreateFolderUploadResponse {
   string upload_id = 1;
@@ -261,8 +280,51 @@ message SessionStorage {
   int64 transcript_bytes = 4;
   int64 last_activity_at_unix_ms = 5;
   Stage stage = 6;
+  int64 attachment_bytes = 7;
 }
 message ListSessionStorageResponse {
   repeated SessionStorage sessions = 1;
   string next_page_token = 2;
+}
+
+message AttachmentVersion {
+  uint32 version = 1;
+  int64 size_bytes = 2;
+  int64 created_at_unix_ms = 3;
+  uint32 file_count = 4;
+}
+
+message ListAttachmentsRequest {
+  string session_id = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+message ListAttachmentsResponse {
+  repeated LibraryItem attachments = 1;
+  string next_page_token = 2;
+}
+message GetAttachmentRequest {
+  string session_id = 1;
+  string attachment_id = 2;
+  uint32 version = 3; // Zero selects latest.
+}
+message GetAttachmentResponse {
+  LibraryItem attachment = 1;
+}
+message CopyLibraryAttachmentRequest {
+  string session_id = 1; // Empty for pending.
+  string item_id = 2;
+  string path = 3; // Optional file within a folder.
+}
+message CopyLibraryAttachmentResponse {
+  LibraryItem attachment = 1;
+}
+message SaveAttachmentRequest {
+  string session_id = 1;
+  string attachment_id = 2;
+  uint32 version = 3; // Zero selects latest.
+  string name = 4; // Empty keeps the attachment name.
+}
+message SaveAttachmentResponse {
+  LibraryItem item = 1;
 }

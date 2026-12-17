@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { ToolDefinition } from "../library/tool.js";
@@ -59,6 +60,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     return;
   }
   const server = new McpServer({ name: "circus", version: "1.0.0" });
+  if (!definitions.length) {
+    server.server.registerCapabilities({ tools: {} });
+    server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  }
   for (const { name, description, inputSchema, handler, annotations } of definitions) {
     server.registerTool(name, { description, inputSchema, annotations }, (args, extra) => {
       const callId = extra._meta?.callId;

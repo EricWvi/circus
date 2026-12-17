@@ -39,23 +39,26 @@ type downloadDir struct {
 	names map[string]bool // true for a directory
 }
 
-func (op *operation) download() (*pb.LibraryTransferResult_Downloaded, error) {
+func (op *operation) download() (*pb.AttachmentTransferResult_Downloaded, error) {
 	order := op.order.GetDownload()
 	id, sub := order.GetItemId(), order.GetPath()
-	if err := store.CheckLibraryID(id, "lib_"); err != nil {
-		return nil, failure(pb.LibraryDeviceError_CODE_INVALID, "invalid Library item id")
+	if err := store.CheckLibraryID(id, "att_"); err != nil || order.GetVersion() == 0 || order.GetVersion() > store.MaxAttachmentVersions {
+		return nil, failure(pb.AttachmentDeviceError_CODE_INVALID, "invalid attachment id")
 	}
 	if sub != "" && store.CheckLibraryPath(sub) != nil {
-		return nil, failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "invalid Library path %q", sub)
+		return nil, failure(pb.AttachmentDeviceError_CODE_INVALID_NAME, "invalid attachment path %q", sub)
 	}
-	name := id
+	if store.CheckLibraryName(order.GetName()) != nil || order.GetName() == "." || order.GetName() == ".." {
+		return nil, failure(pb.AttachmentDeviceError_CODE_INVALID_NAME, "invalid attachment name")
+	}
+	name := path.Join(id, fmt.Sprintf("v%d", order.GetVersion()), order.GetName())
 	if order.GetKind() == pb.LibraryItem_KIND_FILE {
 		if sub != "" {
-			return nil, failure(pb.LibraryDeviceError_CODE_INVALID, "a file item has no subpaths")
+			return nil, failure(pb.AttachmentDeviceError_CODE_INVALID, "a file item has no subpaths")
 		}
-		name += extension(order.GetName())
+
 	} else if order.GetKind() != pb.LibraryItem_KIND_FOLDER {
-		return nil, failure(pb.LibraryDeviceError_CODE_INVALID, "invalid Library item kind")
+		return nil, failure(pb.AttachmentDeviceError_CODE_INVALID, "invalid attachment kind")
 	}
 	layout, err := op.layout(name, sub, order.GetKind() == pb.LibraryItem_KIND_FOLDER)
 	if err != nil {
@@ -109,17 +112,7 @@ func (op *operation) download() (*pb.LibraryTransferResult_Downloaded, error) {
 	if err := op.pruneLayout(root, layout, normalize); err != nil {
 		return nil, err
 	}
-	return &pb.LibraryTransferResult_Downloaded{DevicePath: filepath.Join(root.Name(), layout.target), FileCount: uint32(len(layout.files)), SizeBytes: total}, nil
-}
-
-func extension(name string) string {
-	ext := path.Ext(name)
-	if len(ext) < 2 || len(ext) > 17 || strings.IndexFunc(ext[1:], func(r rune) bool {
-		return !(r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z')
-	}) >= 0 {
-		return ""
-	}
-	return ext
+	return &pb.AttachmentTransferResult_Downloaded{DevicePath: filepath.Join(root.Name(), layout.target), FileCount: uint32(len(layout.files)), SizeBytes: total}, nil
 }
 
 func (op *operation) layout(item, sub string, folder bool) (downloadLayout, error) {
@@ -144,7 +137,7 @@ func (op *operation) layout(item, sub string, folder bool) (downloadLayout, erro
 				return layout, err
 			}
 			if !found {
-				return layout, failure(pb.LibraryDeviceError_CODE_NOT_FOUND, "Library path %q was not found", sub)
+				return layout, failure(pb.AttachmentDeviceError_CODE_NOT_FOUND, "Attachment path %q was not found", sub)
 			}
 		}
 		if directory {
@@ -173,7 +166,7 @@ func (op *operation) directoryLayout(layout *downloadLayout, item, dir string) e
 			return op.directoryLayout(layout, item, e.GetPath())
 		}
 		if len(layout.files) >= store.MaxLibraryFiles {
-			return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "too many files in Library item")
+			return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "too many files in attachment")
 		}
 		f, err := listedFile(e, path.Join(item, e.GetPath()))
 		if err != nil {
@@ -187,7 +180,7 @@ func (op *operation) directoryLayout(layout *downloadLayout, item, dir string) e
 func listedFile(entry *pb.FolderEntry, target string) (downloadFile, error) {
 	size, digest := entry.GetSizeBytes(), entry.GetSha256()
 	if size < 0 || size > store.MaxLibraryFileBytes || !goodDigest(digest) {
-		return downloadFile{}, failure(pb.LibraryDeviceError_CODE_CORRUPT, "invalid Library metadata for %q", entry.GetPath())
+		return downloadFile{}, failure(pb.AttachmentDeviceError_CODE_CORRUPT, "invalid attachment metadata for %q", entry.GetPath())
 	}
 	return downloadFile{path: entry.GetPath(), target: target, size: size, digest: digest}, nil
 }
@@ -249,20 +242,20 @@ func (op *operation) entries(dir string, visit func(*pb.FolderEntry) error) erro
 	seen := make(map[string]bool)
 	page := ""
 	for {
-		r, err := op.request(&pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_ListFolder_{ListFolder: &pb.LibraryTransferRequest_ListFolder{
+		r, err := op.request(&pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_ListFolder_{ListFolder: &pb.AttachmentTransferRequest_ListFolder{
 			Path: dir, PageToken: page}}})
 		if err != nil {
 			return err
 		}
 		reply := r.GetEntries()
 		if reply == nil {
-			return failure(pb.LibraryDeviceError_CODE_CORRUPT, "missing Library folder listing")
+			return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "missing attachment folder listing")
 		}
 		for _, e := range reply.GetEntries() {
 			name, relative := e.GetName(), e.GetPath()
 			if store.CheckLibraryName(name) != nil || name == "." || name == ".." || store.CheckLibraryPath(relative) != nil || relative != path.Join(dir, name) ||
 				seen[name] || len(seen) >= store.MaxLibraryFiles {
-				return failure(pb.LibraryDeviceError_CODE_CORRUPT, "invalid Library folder entry %q", relative)
+				return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "invalid attachment folder entry %q", relative)
 			}
 			seen[name] = true
 			if err := visit(e); err != nil {
@@ -274,7 +267,7 @@ func (op *operation) entries(dir string, visit func(*pb.FolderEntry) error) erro
 			return nil
 		}
 		if next == page || len(reply.GetEntries()) == 0 {
-			return failure(pb.LibraryDeviceError_CODE_CORRUPT, "invalid Library folder page")
+			return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "invalid attachment folder page")
 		}
 		page = next
 	}
@@ -296,20 +289,20 @@ func (op *operation) fileMetadata(relative, target string) (downloadFile, error)
 		return downloadFile{}, err
 	}
 	if len(r.GetData()) != 0 || r.GetSizeBytes() < 0 || r.GetSizeBytes() > store.MaxLibraryFileBytes || !goodDigest(r.GetSha256()) {
-		return downloadFile{}, failure(pb.LibraryDeviceError_CODE_CORRUPT, "invalid Library metadata for %q", relative)
+		return downloadFile{}, failure(pb.AttachmentDeviceError_CODE_CORRUPT, "invalid attachment metadata for %q", relative)
 	}
 	return downloadFile{path: relative, target: target, size: r.GetSizeBytes(), digest: r.GetSha256()}, nil
 }
 
-func (op *operation) readChunk(path string, offset int64, length uint32) (*pb.LibraryTransferReply_Chunk, error) {
-	req := &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_ReadChunk_{ReadChunk: &pb.LibraryTransferRequest_ReadChunk{
+func (op *operation) readChunk(path string, offset int64, length uint32) (*pb.AttachmentTransferReply_Chunk, error) {
+	req := &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_ReadChunk_{ReadChunk: &pb.AttachmentTransferRequest_ReadChunk{
 		Path: path, Offset: offset, Length: length}}}
 	r, err := op.request(req)
 	if err != nil {
 		return nil, err
 	}
 	if r.GetChunk() == nil {
-		return nil, failure(pb.LibraryDeviceError_CODE_CORRUPT, "missing Library chunk for %q", path)
+		return nil, failure(pb.AttachmentDeviceError_CODE_CORRUPT, "missing attachment chunk for %q", path)
 	}
 	return r.GetChunk(), nil
 }
@@ -446,7 +439,7 @@ func (op *operation) copyFile(root *os.Root, reservation *diskReservation, copy 
 		data := r.GetData()
 		if r.GetSizeBytes() != copy.size || r.GetSha256() != copy.digest || len(data) == 0 ||
 			len(data) > wire.LibraryChunkBytes || int64(len(data)) > copy.size-offset {
-			return failure(pb.LibraryDeviceError_CODE_CORRUPT, "unexpected Library chunk for %q", copy.path)
+			return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "unexpected attachment chunk for %q", copy.path)
 		}
 		if err := reservation.write(f, data); err != nil {
 			return err
@@ -456,7 +449,7 @@ func (op *operation) copyFile(root *os.Root, reservation *diskReservation, copy 
 		op.advance()
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != copy.digest {
-		return failure(pb.LibraryDeviceError_CODE_CORRUPT, "Library checksum mismatch for %q", copy.path)
+		return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "Attachment checksum mismatch for %q", copy.path)
 	}
 	if err := f.Chmod(0400); err != nil {
 		return err
@@ -466,7 +459,7 @@ func (op *operation) copyFile(root *os.Root, reservation *diskReservation, copy 
 		return err
 	}
 	if info.Size() != copy.size {
-		return failure(pb.LibraryDeviceError_CODE_CORRUPT, "Library size mismatch for %q", copy.path)
+		return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "Attachment size mismatch for %q", copy.path)
 	}
 	if err := op.ctx.Err(); err != nil {
 		return err
@@ -483,7 +476,7 @@ func (op *operation) copyFile(root *os.Root, reservation *diskReservation, copy 
 }
 
 func nameConflict(name string) error {
-	return failure(pb.LibraryDeviceError_CODE_NAME_CONFLICT, "Library name %q conflicts with another spelling on this file system", name)
+	return failure(pb.AttachmentDeviceError_CODE_NAME_CONFLICT, "Attachment name %q conflicts with another spelling on this file system", name)
 }
 
 func (op *operation) checkNames(root *os.Root, layout downloadLayout) (func(string) string, error) {

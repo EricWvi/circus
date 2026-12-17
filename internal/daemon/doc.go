@@ -19,8 +19,8 @@
 // before hashing or execution. ErrInvalidCall distinguishes invalid requests.
 // Daemon failures carry a fixed-code fault; tool-reported errors do not.
 //
-// The link also owns Library transfers independently of device calls. The
-// workspace/library package walks approved upload paths and installs verified
+// The link also owns attachment transfers independently of device calls. The
+// workspace/library package walks scanned upload paths and installs verified
 // read-only downloads beneath the session working directory. File work runs
 // outside the link reader and stops when canceled or when its connection ends.
 //

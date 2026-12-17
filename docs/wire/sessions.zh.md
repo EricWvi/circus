@@ -325,7 +325,7 @@ ReportSettings 为每个观测值附上对应的选择值。控制面忽略过�
 排队一次重试并添加一个一次性 grant。ConsumeGrant 优先使用回调的 approvalId，缺省时使用 itemId。两者不同时，RequestApproval 用 `codex_item_id` 另传原生条目 ID 供卡片关联。重试以相同的工具、设备
 和键消耗该 grant。本机 Codex 使用空设备，远程 Codex 使用会话的设备。工具和 SHA-256 匹配键
 定义在 worker-link proto 的 `RequestApproval` 上。Guardian 审查以 `CODEX_REVIEW` 事件到达
-视图。Circus MCP 工具使用审批模式 `approve`，`library_upload` 会请求其自身的审批。
+视图。Circus MCP 工具使用审批模式 `approve`。附件上传无需审批。
 
 worker 为 Codex 主会话启用 `features.default_mode_request_user_input`。一个
 `item/tool/requestUserInput` 请求会变成针对 `request_user_input` 的 QUESTION 审批。worker
@@ -357,3 +357,9 @@ transcript 子路径下镜像其 rollout，每个 `TranscriptEntry.json` 对应�
 持久的 `RESULT`，包含其最终回复、错误字符串、时长、用量计数和任何已知成本。如果租约在其
 结果到达之前结束了某个打开的轮次，控制面会在该轮次边界之前记录一个被中断的结果。
 `session_read` 在现有 transcript 页限制内渲染持久的 Codex item 和错误。
+
+## 消息附件
+
+`SendMessage.attachment_ids` 按顺序列出最多 10 个不同的用户附件 ID。正文可为空。首条用户消息可绑定同一用户名下未过期的待绑定上传。控制面在同一事务里验证归属、绑定、写入输入和 `INPUT_ACCEPTED`。相同的 `client_msg_id` 必须重放相同列表。
+
+`INPUT_ACCEPTED` 和 `USER` 在原 JSON 顶层增加可选的 `attachments` 数组。每项包含 `id`、`name`、`kind`（file 或 folder）、`source`（user）、`version`（1）、`size_bytes`、`file_count`。用前者的 `input_id` 和后者的 `uuid` 关联。`ATTACHMENT_TRANSFER` 是临时事件，载荷为 `{"input_id":"…","active":true}`，结束时为 false。

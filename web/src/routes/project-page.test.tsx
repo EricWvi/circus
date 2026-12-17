@@ -346,6 +346,85 @@ describe("the first message", () => {
   })
 })
 
+describe("a first message with attachments", () => {
+  it("uploads them as pending, and the new session's first message takes them", async () => {
+    const state = seedState()
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    const sends: { attachmentIds?: string[] }[] = []
+    const { client } = await renderProject("circus", state, (c) => ({
+      ...c,
+      sessions: {
+        ...c.sessions,
+        sendMessage: (req) => {
+          sends.push(req)
+          return c.sessions.sendMessage(req)
+        },
+      },
+    }))
+    const input = document.querySelector<HTMLInputElement>("[data-attach-input]")!
+    fireEvent.change(input, { target: { files: [new File(["# brief"], "brief.md")] } })
+    await advance(100)
+    // Uploading: nothing starts yet.
+    expect(document.querySelector<HTMLElement>("[data-attachment='brief.md']")!.dataset.state).toBe("uploading")
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Submit" }).disabled).toBe(true)
+    await advance(3000)
+    expect(document.querySelector<HTMLElement>("[data-attachment='brief.md']")!.dataset.state).toBe("ready")
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(300)
+    const created = state.sessions.find((s) => !before.has(s.sessionId))!
+    expect(sends).toHaveLength(1)
+    expect(sends[0]!.attachmentIds).toHaveLength(1)
+    const listing = client.library.listAttachments({ sessionId: created.sessionId })
+    await advance(10)
+    expect((await listing).attachments.map((a) => [a.itemId, a.name])).toEqual([[sends[0]!.attachmentIds![0], "brief.md"]])
+    // The session's page shows the message with its attachment, which opens.
+    expect(document.querySelector("[data-message-attachments] [data-chip-name]")!.textContent).toBe("brief.md")
+    expect(document.querySelector("[data-message-attachments] [data-missing]")).toBeNull()
+    expect(screen.getByRole("button", { name: "Open brief.md" })).toBeTruthy()
+  })
+
+  it("shows them as the message names them while it is sent, and as the session's once it is accepted", async () => {
+    const state = seedState()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const asked: string[] = []
+    await renderProject("circus", state, (c) => ({
+      ...c,
+      library: {
+        ...c.library,
+        getAttachment: (req) => {
+          asked.push(req.attachmentId)
+          return c.library.getAttachment(req)
+        },
+      },
+      sessions: {
+        ...c.sessions,
+        // The server takes the message (and binds its attachments) only once released.
+        sendMessage: async (req) => {
+          await held
+          return c.sessions.sendMessage(req)
+        },
+      },
+    }))
+    const input = document.querySelector<HTMLInputElement>("[data-attach-input]")!
+    fireEvent.change(input, { target: { files: [new File(["# brief"], "brief.md")] } })
+    await advance(3000)
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(300)
+    // On the new session's page, still sending: shown, not looked up, not openable.
+    const chip = () => document.querySelector<HTMLElement>("[data-message-attachments] [data-attachment-ref]")!
+    expect(chip().dataset.unsent).toBe("true")
+    expect(chip().dataset.missing).toBeUndefined()
+    expect(screen.queryByRole("button", { name: "Open brief.md" })).toBeNull()
+    expect(asked).toEqual([])
+    release()
+    await advance(300)
+    expect(chip().dataset.unsent).toBeUndefined()
+    expect(chip().dataset.missing).toBeUndefined()
+    expect(screen.getByRole("button", { name: "Open brief.md" })).toBeTruthy()
+  })
+})
+
 describe("the unsent first message", () => {
   it("comes back when the project's page is opened again, in that project only, and is gone once the session starts", async () => {
     const state = seedState()

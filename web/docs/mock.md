@@ -293,6 +293,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=manyissues` | 70 issues in palace, with the edge cases of an issue ([Issues](#issues)) |
 | `?mock=manyitems` | More Library items than a page, and a folder with more entries than a page ([Library](#library)) |
 | `?mock=itemsfull` | The Library at its item limit ([Library](#library)) |
+| `?mock=attachments` | `Benchmark the thumbnails` in circus, whose messages carry attachments and whose replies link them: the model's report in three versions, a folder, and an attachment cleared since ([Session attachments](#session-attachments)) |
 | `?mock=oldaccount` | The demo owner without a display name, as an account saved before they existed ([Demo accounts and storage](#demo-accounts-and-storage)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read at load and kept for the tab like the states panel's other switches; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times and countdowns can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
 
@@ -710,8 +711,7 @@ And these the corners of questions and approvals:
 - `question unshowable`: a question request whose questions can't be read:
   its card can only be dismissed;
 - `mode denied`: a Bash approval the permission mode asks for, with no
-  reason of its own;
-- `library upload folder`: as `library upload`, for a folder of 24 files.
+  reason of its own.
 
 These words in a message play what the session's storage does:
 
@@ -721,8 +721,8 @@ These words in a message play what the session's storage does:
   background tasks end with the reason `session_released`) and releases
   it, and the turn ends interrupted;
 - `storage full`: the message waits, queued as when the user's storage
-  (sessions and Library together) is full, until a session or a Library
-  item is deleted;
+  (sessions, attachments and Library together) is full, until a session
+  or a Library item is deleted;
 - `workers full`: the message waits, queued as when every worker that may
   run the session is full, until another session's turn ends or a session
   is deleted.
@@ -730,21 +730,30 @@ These words in a message play what the session's storage does:
 A message containing "large image" reads a screenshot on the device that
 is too large for a session event, so its result carries the worker's
 `circus_image_omitted` block in place of the image (the card says the
-image is too large to preview), then reads a Library image
-(`mcp__circus__library_read`: the copy's note and the image, in the
+image is too large to preview), then reads an attached image
+(`mcp__circus__attachment_read`: the copy's note and the image, in the
 generic card).
 
-These words play the agent's Library tools:
+These words play links and the model's attachment tools:
 
-- `library links`: a reply that links Library files as the agent does
+- `library links`: a reply that links Library files
   (`circus://library/...`): a file, an image, an SVG, a file of a folder,
   a folder, an item deleted since and a circus link that isn't the
   Library's (shown as text);
-- `library upload`: the agent asks to upload a report from the session's
-  `.circus/local/` to the Library (the `mcp__circus__library_upload`
-  approval card); approved, the item is created for the session (its row
-  on `/library` names the session) and the reply links it; denied, the
-  turn stays as it ended.
+- `attachment links`: a reply that links the attachments of
+  `?mock=attachments`'s session (`circus://attachment/...`): the report's
+  latest version and its first, a screenshot, a file of a folder and the
+  folder, the cleared trace, and an attachment of no session (elsewhere
+  they read as not found);
+- `attachment upload`: the model uploads a report from the session's
+  `.circus/local/` as an attachment (`mcp__circus__attachment_upload`, no
+  approval) and the reply links it; `attachment update` then uploads a
+  new version of it.
+
+A message carrying attachments has them moved to the device first: the
+stream says so live (`ATTACHMENT_TRANSFER`, active then done) for five
+steps, or a minute when the message says `slow transfer`, before the turn
+hands it to the model.
 
 After every reply the mock reports the context as the worker does
 (`KIND_CONTEXT`): live after each response and recorded at the turn's end,
@@ -1043,7 +1052,7 @@ RESULT. Words in a message:
   `async question text`: only the one without suggestions;
 - `circus tools`: calls of circus's own tools (usage, agent_create,
   agent_send, agent_list, team, session_send, issue_create and a failed
-  library_read), drawn on the cards a Claude Code session has for them.
+  attachment_read), drawn on the cards a Claude Code session has for them.
 
 `?mock=codexmain` adds four Codex main sessions to circus on devbox
 (`src/api/mock/codex-main-demo.ts`): `swift-kestrel` (`codex-ask`, Ask for
@@ -1328,12 +1337,13 @@ The Library (`/library`) lives in the tab's memory too
 tab. The demo owner starts with ten files and two folders:
 `project-archive` holds 301 files in nested directories (`docs/design/diagrams`,
 `src/components/ui`, 150 icons under `assets/icons`, one page of entries), and
-`design-mockups` six. `thumbnail.py` was uploaded by the agent of
-`Migrate thumbnailer to libvips` and `benchmarks.csv` by a session deleted
+`design-mockups` six. `thumbnail.py` was saved from an attachment of
+`Migrate thumbnailer to libvips` and `benchmarks.csv` from a session deleted
 since, which the item list says. The usage counts the items, the transcripts of the
 user's sessions (a size each session stands for, plus what it records here;
-the read-only one is at its 256 MiB cap) and the folder uploads not yet
-committed, against a 20 GiB quota. Uploads take fake time, about 6 MiB a
+the read-only one is at its 256 MiB cap), the sessions' attachments (every
+version, until cleared) and the folder uploads not yet committed, against a
+20 GiB quota. Uploads take fake time, about 6 MiB a
 second and at least two and a half seconds each, with progress as they go;
 the mock keeps sizes, not contents, so a download is a short text file.
 The mock refuses what the server refuses, naming the reason as the server
@@ -1376,8 +1386,33 @@ no preview (415).
 files, for that page load. `?mock=manyitems` adds 60 older files (more
 than a page of the list), `photo-dump` with 1,200 photos in its `raw`
 directory (more than a page of a folder's entries), a folder of one file,
-and `bench-results`, a folder the agent of `Migrate thumbnailer to libvips`
-uploaded. `?mock=itemsfull` sets the item limit to the demo owner's item
+and `bench-results`, a folder saved from an attachment of
+`Migrate thumbnailer to libvips`. `?mock=itemsfull` sets the item limit to the demo owner's item
 count, so the next upload is refused as too many items. Over the quota, uploads are refused and every
 session's next turn waits as storage full until an item, an upload or a
 session is deleted and the usage is under the quota again.
+
+## Session attachments
+
+A main session's attachments live in the same tab's memory as the
+Library (`src/api/mock/library.ts`), apart from its items. A file the
+composer uploads becomes an attachment of the session (a pending one in a
+new session's composer, which the session's first message takes, or
+which goes after 24 hours); a Library item (or a file of a folder) chosen
+there is copied as one. SendMessage checks the ids as the server does:
+the session's own or pending ones, none cleared, repeated or over ten
+(`invalid_argument` on `attachment_ids`), at most 1000 a session and 100
+pending (`TOO_MANY_ATTACHMENTS`). As on the server, it takes the
+attachments and records the input together at the end of the call, a step
+after it was asked, so a read meanwhile doesn't find a pending attachment
+in the session yet. The message's INPUT_ACCEPTED and USER name them. Every version counts against the quota until the attachment is
+cleared; saving one to the Library makes a new item that names the
+session; deleting the session deletes its attachments.
+
+`?mock=attachments` adds `Benchmark the thumbnails` to circus
+(`src/api/mock/attachments-demo.ts`), whose messages carry
+`old-trace.json` (cleared since: it keeps its name and versions, but its
+content can't be read), `dashboard.png` and the folder `fixtures`, and
+whose replies link `report.md`, the model's attachment, in its three
+versions.
+

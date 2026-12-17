@@ -24,9 +24,9 @@ const libraryChunkBytes = wire.LibraryChunkBytes
 
 // LinkLibrary is called by the worker link with its authenticated identity
 // and the fence of the request. Storage work runs on the operation context.
-func (l *Library) LinkLibrary(ctx, connection context.Context, userID string, f store.Fence, req *pb.LibraryRequest, frameBytes int) *pb.LibraryReply {
+func (l *Library) LinkLibrary(ctx, connection context.Context, userID string, f store.Fence, req *pb.AttachmentRequest, frameBytes int) *pb.AttachmentReply {
 	if !identifier.Valid(f.SessionID, false) || f.BootID == "" || req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 {
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.InvalidLease)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, tooltext.InvalidLease)
 	}
 	f.Now = l.cfg.Now().UnixMilli()
 	fenceCtx := ctx
@@ -39,7 +39,7 @@ func (l *Library) LinkLibrary(ctx, connection context.Context, userID string, f 
 	reply, err := l.serveLibraryLink(ctx, userID, f, req, min(frameBytes, wire.DefaultMaxFragmentBytes))
 	if err != nil {
 		if context.Cause(ctx) == gateway.ErrLibraryCanceled {
-			return libraryRejection(pb.LibraryReply_Rejected_CODE_CANCELED, tooltext.Canceled)
+			return libraryRejection(pb.AttachmentReply_Rejected_CODE_CANCELED, tooltext.Canceled)
 		}
 		if ctx.Err() != nil && connection.Err() == nil {
 			f.Now = l.cfg.Now().UnixMilli()
@@ -52,8 +52,8 @@ func (l *Library) LinkLibrary(ctx, connection context.Context, userID string, f 
 	return reply
 }
 
-func libraryRejection(code pb.LibraryReply_Rejected_Code, msg string) *pb.LibraryReply {
-	return &pb.LibraryReply{Result: &pb.LibraryReply_Rejected_{Rejected: &pb.LibraryReply_Rejected{Code: code, Message: libraryMessage(msg)}}}
+func libraryRejection(code pb.AttachmentReply_Rejected_Code, msg string) *pb.AttachmentReply {
+	return &pb.AttachmentReply{Result: &pb.AttachmentReply_Rejected_{Rejected: &pb.AttachmentReply_Rejected{Code: code, Message: libraryMessage(msg)}}}
 }
 
 func libraryMessage(msg string) string {
@@ -67,84 +67,93 @@ func libraryMessage(msg string) string {
 	return msg
 }
 
-func (l *Library) libraryLinkError(ctx context.Context, err error) *pb.LibraryReply {
+func (l *Library) libraryLinkError(ctx context.Context, err error) *pb.AttachmentReply {
 	var fenced *store.FencedError
 	var missing *store.MissingLibraryFile
 	var rpc *connect.Error
 	switch {
 	case errors.As(err, &fenced):
-		return &pb.LibraryReply{Result: &pb.LibraryReply_Fenced{Fenced: &pb.SessionReply_Fenced{Epoch: uint64(max(fenced.Epoch, 0))}}}
+		return &pb.AttachmentReply{Result: &pb.AttachmentReply_Fenced{Fenced: &pb.SessionReply_Fenced{Epoch: uint64(max(fenced.Epoch, 0))}}}
+	case errors.Is(err, store.ErrAttachmentCleared), errors.Is(err, store.ErrAttachmentImmutable):
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, err.Error())
+	case errors.Is(err, store.ErrVersionLimit):
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_QUOTA, err.Error())
 	case errors.Is(err, store.ErrDeleting):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_DELETING, tooltext.LibraryDeleting)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_DELETING, tooltext.LibraryDeleting)
 	case errors.Is(err, store.ErrNotFound):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_NOT_FOUND, tooltext.LibraryMissing)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_NOT_FOUND, tooltext.LibraryMissing)
 	case errors.Is(err, store.ErrLibraryUploadLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_USER_LIMIT, fmt.Sprintf(tooltext.Uploads, store.MaxLibraryUploads))
-	case errors.Is(err, store.ErrLibraryItemLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_QUOTA, fmt.Sprintf(tooltext.ItemLimit, store.MaxLibraryItems))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_USER_LIMIT, fmt.Sprintf(tooltext.Uploads, store.MaxLibraryUploads))
+	case errors.Is(err, store.ErrAttachmentLimit):
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_QUOTA, fmt.Sprintf(tooltext.ItemLimit, store.MaxSessionAttachments))
 	case errors.Is(err, store.ErrStorageFull):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_QUOTA, fmt.Sprintf(tooltext.Quota, l.cfg.Quota))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_QUOTA, fmt.Sprintf(tooltext.Quota, l.cfg.Quota))
 	case errors.Is(err, errLibraryDownloadLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.Downloads, maxLibraryDownloadsPerUser, maxLibraryDownloads))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_LIMIT, fmt.Sprintf(tooltext.Downloads, maxLibraryDownloadsPerUser, maxLibraryDownloads))
 	case errors.Is(err, store.ErrLimit):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_LIMIT, tooltext.Busy)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_LIMIT, tooltext.Busy)
 	case errors.Is(err, errLibraryFileSize):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryFileLimit, store.MaxLibraryFileBytes))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryFileLimit, store.MaxLibraryFileBytes))
 	case errors.Is(err, errLibraryLinkSize):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, tooltext.LibraryReplyLimit)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_TOO_LARGE, tooltext.AttachmentReplyLimit)
 	case errors.Is(err, errNameSize):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryNameLimit, store.MaxLibraryNameBytes))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryNameLimit, store.MaxLibraryNameBytes))
 	case errors.Is(err, errPathSize):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryPathLimit, store.MaxLibraryPathBytes))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryPathLimit, store.MaxLibraryPathBytes))
 	case errors.Is(err, errDevicePathSize):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, tooltext.DevicePathLimit)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_TOO_LARGE, tooltext.DevicePathLimit)
 	case errors.Is(err, errFileCount):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryCountLimit, store.MaxLibraryFiles))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_TOO_LARGE, fmt.Sprintf(tooltext.LibraryCountLimit, store.MaxLibraryFiles))
 	case errors.As(err, &missing):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.MissingFile, missing.Path))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.MissingFile, missing.Path))
 	case errors.Is(err, errLibraryPage):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.LibraryPage)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, tooltext.LibraryPage)
 	case errors.Is(err, store.ErrInvalid):
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.LibraryInvalid(err))
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, tooltext.LibraryInvalid(err))
 	case errors.As(err, &rpc) && rpc.Code() == connect.CodeInvalidArgument:
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_INVALID, tooltext.InvalidLibrary)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, tooltext.InvalidLibrary)
 	default:
 		if ctx.Err() == nil {
 			l.cfg.Logger.WarnContext(ctx, "Library link operation unavailable", "error", err)
 		}
-		return libraryRejection(pb.LibraryReply_Rejected_CODE_UNAVAILABLE, tooltext.LibraryUnavailable)
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_UNAVAILABLE, tooltext.LibraryUnavailable)
 	}
 }
 
-func libraryLinkOK() *pb.LibraryReply {
-	return &pb.LibraryReply{Result: &pb.LibraryReply_Ok_{Ok: &pb.LibraryReply_Ok{}}}
+func libraryLinkOK() *pb.AttachmentReply {
+	return &pb.AttachmentReply{Result: &pb.AttachmentReply_Ok_{Ok: &pb.AttachmentReply_Ok{}}}
 }
 
-func libraryLinkItem(item store.LibraryItem) *pb.LibraryReply {
-	return &pb.LibraryReply{Result: &pb.LibraryReply_Item{Item: libraryProtoItem(item)}}
+func libraryLinkItem(item store.LibraryItem) *pb.AttachmentReply {
+	return &pb.AttachmentReply{Result: &pb.AttachmentReply_Item{Item: libraryProtoItem(item)}}
 }
 
-func (l *Library) serveLibraryLink(ctx context.Context, userID string, f store.Fence, req *pb.LibraryRequest, frameBytes int) (*pb.LibraryReply, error) {
-	switch op := req.GetOp().(type) {
-	case *pb.LibraryRequest_ListItems_:
-		return l.linkListItems(ctx, userID, op.ListItems.GetPageToken(), frameBytes)
-	case *pb.LibraryRequest_GetItem_:
-		id := op.GetItem.GetItemId()
-		if err := store.CheckLibraryID(id, "lib_"); err != nil {
+func (l *Library) serveLibraryLink(ctx context.Context, userID string, f store.Fence, req *pb.AttachmentRequest, frameBytes int) (*pb.AttachmentReply, error) {
+	if req.GetPrepareDevice() == nil {
+		session, err := l.cfg.Store.GetSession(ctx, f.SessionID, f.Now)
+		if err != nil {
 			return nil, err
 		}
-		item, err := l.cfg.Store.GetLibraryItem(ctx, userID, id)
+		if session.ParentSessionID != "" {
+			return nil, store.ErrInvalid
+		}
+	}
+	switch op := req.GetOp().(type) {
+	case *pb.AttachmentRequest_ListItems_:
+		return l.linkListItems(ctx, userID, f.SessionID, op.ListItems.GetPageToken(), frameBytes)
+	case *pb.AttachmentRequest_GetItem_:
+		item, err := l.resolveAttachment(ctx, userID, f.SessionID, op.GetItem.GetItemId(), op.GetItem.GetVersion())
 		if err != nil {
 			return nil, err
 		}
 		return libraryLinkItem(item), nil
-	case *pb.LibraryRequest_ListFolder_:
-		return l.linkListFolder(ctx, userID, op.ListFolder, frameBytes)
-	case *pb.LibraryRequest_ReadChunk_:
-		return l.linkReadChunk(ctx, userID, op.ReadChunk, frameBytes)
-	case *pb.LibraryRequest_DownloadToDevice_, *pb.LibraryRequest_ScanDeviceUpload_, *pb.LibraryRequest_UploadFromDevice_, *pb.LibraryRequest_PrepareDevice_:
+	case *pb.AttachmentRequest_ListFolder_:
+		return l.linkListFolder(ctx, userID, f.SessionID, op.ListFolder, frameBytes)
+	case *pb.AttachmentRequest_ReadChunk_:
+		return l.linkReadChunk(ctx, userID, f.SessionID, op.ReadChunk, frameBytes)
+	case *pb.AttachmentRequest_DownloadToDevice_, *pb.AttachmentRequest_ScanDeviceUpload_, *pb.AttachmentRequest_UploadFromDevice_, *pb.AttachmentRequest_PrepareDevice_:
 		return l.transferLibrary(ctx, userID, f, req)
-	case *pb.LibraryRequest_CancelTransfer_:
+	case *pb.AttachmentRequest_CancelTransfer_:
 		if op.CancelTransfer.GetRequestId() == 0 {
 			return nil, store.ErrInvalid
 		}
@@ -157,19 +166,25 @@ func (l *Library) serveLibraryLink(ctx context.Context, userID string, f store.F
 // The request ID and the envelope tags need at most 16 bytes.
 const libraryReplyEnvelope = 16
 
-func (l *Library) linkListItems(ctx context.Context, userID, token string, frameBytes int) (*pb.LibraryReply, error) {
-	after, err := decodeLibraryCursor(token, "lib_")
+func (l *Library) linkListItems(ctx context.Context, userID, sid, token string, frameBytes int) (*pb.AttachmentReply, error) {
+	after, err := decodeLibraryCursor(token, "att_")
 	if err != nil {
 		return nil, errLibraryPage
 	}
 	const page = 100
-	items, err := l.cfg.Store.ListLibraryItems(ctx, userID, after, page+1)
+	items, err := l.cfg.Store.ListAttachments(ctx, userID, sid, after, page+1)
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.LibraryReply_Items{}
-	reply := &pb.LibraryReply{Result: &pb.LibraryReply_Items_{Items: out}}
+	// The decoder counts repeated fields across the whole envelope.
+	versions := 0
+	out := &pb.AttachmentReply_Items{}
+	reply := &pb.AttachmentReply{Result: &pb.AttachmentReply_Items_{Items: out}}
 	for i, item := range items[:min(page, len(items))] {
+		versions += len(item.Versions)
+		if versions > 8000 {
+			break
+		}
 		out.Items = append(out.Items, libraryProtoItem(item))
 		prior := out.NextPageToken
 		out.NextPageToken = ""
@@ -188,11 +203,8 @@ func (l *Library) linkListItems(ctx context.Context, userID, token string, frame
 	return reply, nil
 }
 
-func (l *Library) linkListFolder(ctx context.Context, userID string, req *pb.LibraryRequest_ListFolder, frameBytes int) (*pb.LibraryReply, error) {
+func (l *Library) linkListFolder(ctx context.Context, userID, sid string, req *pb.AttachmentRequest_ListFolder, frameBytes int) (*pb.AttachmentReply, error) {
 	id, path := req.GetItemId(), req.GetPath()
-	if err := store.CheckLibraryID(id, "lib_"); err != nil {
-		return nil, err
-	}
 	if path != "" {
 		if err := checkLinkPath(path); err != nil {
 			return nil, err
@@ -202,13 +214,17 @@ func (l *Library) linkListFolder(ctx context.Context, userID string, req *pb.Lib
 	if err != nil {
 		return nil, errLibraryPage
 	}
-	const page = 200
-	entries, err := l.cfg.Store.ListLibraryEntries(ctx, userID, id, path, after, page+1)
+	item, err := l.resolveAttachment(ctx, userID, sid, id, req.GetVersion())
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.LibraryReply_Entries{}
-	reply := &pb.LibraryReply{Result: &pb.LibraryReply_Entries_{Entries: out}}
+	const page = 200
+	entries, err := l.cfg.Store.ListLibraryEntries(ctx, userID, item.ContentID(), path, after, page+1)
+	if err != nil {
+		return nil, err
+	}
+	out := &pb.AttachmentReply_Entries{}
+	reply := &pb.AttachmentReply{Result: &pb.AttachmentReply_Entries_{Entries: out}}
 	for i, entry := range entries[:min(page, len(entries))] {
 		out.Entries = append(out.Entries, libraryProtoEntry(entry))
 		prior := out.NextPageToken
@@ -228,19 +244,23 @@ func (l *Library) linkListFolder(ctx context.Context, userID string, req *pb.Lib
 	return reply, nil
 }
 
-func (l *Library) linkReadChunk(ctx context.Context, userID string, req *pb.LibraryRequest_ReadChunk, frameBytes int) (*pb.LibraryReply, error) {
-	result, err := l.libraryChunk(ctx, userID, req.GetItemId(), req.GetPath(), req.GetOffset(), req.GetLength(), frameBytes,
+func (l *Library) linkReadChunk(ctx context.Context, userID, sid string, req *pb.AttachmentRequest_ReadChunk, frameBytes int) (*pb.AttachmentReply, error) {
+	item, err := l.resolveAttachment(ctx, userID, sid, req.GetItemId(), req.GetVersion())
+	if err != nil {
+		return nil, err
+	}
+	result, err := l.libraryChunk(ctx, userID, item.ContentID(), req.GetPath(), req.GetOffset(), req.GetLength(), frameBytes,
 		func(ctx context.Context, obj store.LibraryObject, offset int64, data []byte) error {
 			return l.readLibraryRange(ctx, obj, offset, data)
 		})
 	if err != nil {
 		return nil, err
 	}
-	return &pb.LibraryReply{Result: &pb.LibraryReply_Chunk_{Chunk: result}}, nil
+	return &pb.AttachmentReply{Result: &pb.AttachmentReply_Chunk_{Chunk: result}}, nil
 }
 
 func (l *Library) libraryChunk(ctx context.Context, userID, id, path string, offset int64, length uint32, frameBytes int,
-	read func(context.Context, store.LibraryObject, int64, []byte) error) (*pb.LibraryReply_Chunk, error) {
+	read func(context.Context, store.LibraryObject, int64, []byte) error) (*pb.AttachmentReply_Chunk, error) {
 	if offset < 0 || length == 0 || length > libraryChunkBytes {
 		return nil, store.ErrInvalid
 	}
@@ -254,7 +274,7 @@ func (l *Library) libraryChunk(ctx context.Context, userID, id, path string, off
 		return nil, err
 	}
 	defer l.unpin(file.LibraryObjectKey)
-	result := &pb.LibraryReply_Chunk{SizeBytes: file.Size, Sha256: file.SHA256}
+	result := &pb.AttachmentReply_Chunk{SizeBytes: file.Size, Sha256: file.SHA256}
 	if offset < file.Size {
 		// Allow room for the digest, size, nested tags and envelope.
 		if frameBytes <= 128 {

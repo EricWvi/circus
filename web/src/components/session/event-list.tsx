@@ -231,6 +231,9 @@ const readOnlyLines = {
 
 const failureKeys = {
   too_many: "session.delivery.tooMany",
+  too_many_attachments: "session.delivery.tooManyAttachments",
+  attachments_invalid: "session.delivery.attachmentsInvalid",
+  attachments_too_long: "session.delivery.attachmentsTooLong",
   read_only: "session.delivery.readOnly",
   unreachable: "session.delivery.unreachable",
   model_unavailable: "session.delivery.modelUnavailable",
@@ -239,12 +242,21 @@ const failureKeys = {
 
 /**
  * How far a sent message has come, quietly under its bubble: sending, sent
- * (the server has it; the agent hasn't received it yet) or failed with a
- * retry. Nothing once the agent received it.
+ * (the server has it; the agent hasn't received it yet), its attachments
+ * being moved to the device, or failed with a retry. Nothing once the
+ * agent received it.
  */
 function Delivery({ event, onRetry }: { event: UserMessageEvent; onRetry: () => void }) {
   const { t } = useTranslation()
   const line = "flex items-center justify-end gap-1.5 text-xs text-muted-foreground"
+  if (event.transferring && event.delivery !== "delivered") {
+    return (
+      <p className={line} role="status" data-attachment-transfer>
+        <Spinner className="size-3" aria-hidden />
+        {t("session.delivery.transferring")}
+      </p>
+    )
+  }
   switch (event.delivery) {
     case "delivered":
       return null
@@ -330,6 +342,8 @@ export function EventItem({
       return (
         <UserMessage
           text={event.text}
+          attachments={event.attachments}
+          unsent={event.delivery === "sending" || event.delivery === "failed"}
           at={event.at}
           sender={event.sender}
           // A message from an agent's main session: how far it came is the main session's business.

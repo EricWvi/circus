@@ -47,6 +47,10 @@ func libraryQuery(r *http.Request, key string) (string, error) {
 
 func (l *Library) httpError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, store.ErrAttachmentCleared):
+		libraryRefuse(w, http.StatusGone, "ATTACHMENT_CLEARED", err.Error())
+	case errors.Is(err, store.ErrAttachmentLimit), errors.Is(err, store.ErrPendingAttachmentLimit):
+		libraryRefuse(w, http.StatusConflict, "TOO_MANY_ATTACHMENTS", err.Error())
 	case errors.Is(err, store.ErrInvalid):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, store.ErrNotFound):
@@ -77,6 +81,14 @@ func (l *Library) httpError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (l *Library) putFile(w http.ResponseWriter, r *http.Request) {
+	l.putNamedFile(w, r, false)
+}
+
+func (l *Library) putAttachment(w http.ResponseWriter, r *http.Request) {
+	l.putNamedFile(w, r, true)
+}
+
+func (l *Library) putNamedFile(w http.ResponseWriter, r *http.Request, attachment bool) {
 	name, err := libraryQuery(r, "name")
 	if err == nil {
 		err = store.CheckLibraryName(name)
@@ -85,7 +97,7 @@ func (l *Library) putFile(w http.ResponseWriter, r *http.Request) {
 		l.httpError(w, r, err)
 		return
 	}
-	l.put(w, r, name, "", "")
+	l.put(w, r, name, "", "", attachment)
 }
 
 func (l *Library) putUploadFile(w http.ResponseWriter, r *http.Request) {
@@ -102,10 +114,10 @@ func (l *Library) putUploadFile(w http.ResponseWriter, r *http.Request) {
 		l.httpError(w, r, err)
 		return
 	}
-	l.put(w, r, "", id, path)
+	l.put(w, r, "", id, path, false)
 }
 
-func (l *Library) put(w http.ResponseWriter, r *http.Request, name, uploadID, path string) {
+func (l *Library) put(w http.ResponseWriter, r *http.Request, name, uploadID, path string, attachment bool) {
 	ctx := r.Context()
 	u, _ := auth.WebUser(ctx)
 	size := r.ContentLength
@@ -126,7 +138,13 @@ func (l *Library) put(w http.ResponseWriter, r *http.Request, name, uploadID, pa
 		l.httpError(w, r, err)
 		return
 	}
-	if uploadID == "" {
+	sid := r.PathValue("session")
+	if attachment {
+		if err := l.cfg.Store.CheckAttachmentQuota(ctx, u.ID, sid, size, l.cfg.Quota, l.cfg.Now().UnixMilli()); err != nil {
+			l.httpError(w, r, err)
+			return
+		}
+	} else if uploadID == "" {
 		if err := l.cfg.Store.CheckLibraryFileQuota(ctx, u.ID, size, l.cfg.Quota, l.cfg.Now().UnixMilli()); err != nil {
 			l.httpError(w, r, err)
 			return
@@ -153,12 +171,20 @@ func (l *Library) put(w http.ResponseWriter, r *http.Request, name, uploadID, pa
 			if uploadID != "" {
 				return tx.SetLibraryUploadFile(ctx, u.ID, uploadID, path, key.SHA256, size, now)
 			}
-			id, err := libraryID("lib_")
+			prefix := "lib_"
+			if attachment {
+				prefix = "att_"
+			}
+			id, err := libraryID(prefix)
 			if err != nil {
 				return err
 			}
 			item = store.LibraryItem{ID: id, UserID: u.ID, Name: name, SHA256: key.SHA256,
 				Kind: store.LibraryFile, Size: size, CreatedAt: now, FileCount: 1}
+			if attachment {
+				item, err = tx.CreateAttachmentFile(ctx, sid, item, l.cfg.Quota)
+				return err
+			}
 			return tx.CreateLibraryFile(ctx, item, l.cfg.Quota)
 		})
 	})

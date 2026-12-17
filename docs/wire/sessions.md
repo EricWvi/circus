@@ -497,8 +497,7 @@ RequestApproval for the card. The retry consumes the grant with the same tool, d
 device, and remote Codex uses the session's device. The tools and SHA-256
 match keys are defined on `RequestApproval` in the worker-link proto.
 Guardian reviews reach the view as `CODEX_REVIEW` events. Circus MCP
-tools use approval mode `approve`, and `library_upload` requests its
-own approval.
+tools use approval mode `approve`. Attachment uploads require no approval.
 
 The worker enables `features.default_mode_request_user_input` for Codex
 main sessions. An `item/tool/requestUserInput` request becomes a QUESTION
@@ -545,3 +544,9 @@ usage counters and any known cost. If a lease ends an open turn before
 its result arrives, the control plane records an interrupted result
 before the turn boundary. `session_read` renders durable Codex items
 and errors within the existing transcript page limits.
+
+## Message attachments
+
+`SendMessage.attachment_ids` lists up to ten distinct user attachment IDs in order. Text may be empty. The first user message may bind the same user's unexpired pending uploads. Ownership checks, binding, input insertion and `INPUT_ACCEPTED` share a transaction. Retries with the same `client_msg_id` must repeat the list.
+
+`INPUT_ACCEPTED` and `USER` add an optional top-level `attachments` array to the original JSON. Entries contain `id`, `name`, `kind` (file or folder), `source` (user), `version` (1), `size_bytes` and `file_count`. Match the former's `input_id` to the latter's `uuid`. Ephemeral `ATTACHMENT_TRANSFER` carries `{"input_id":"…","active":true}` at the start and false at the end.

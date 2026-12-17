@@ -175,15 +175,15 @@ no lists. More than 2 MiB of accepted bytes also returns `OVER_LIMIT`,
 with the entry and accepted byte counts. Two scans can run concurrently
 on a daemon. Excess orders receive `BUSY` and can be retried with a fresh ID.
 
-## Library transfers on the daemon link
+## Attachment transfers on the daemon link
 
 The control plane resolves the session's device and its start
 directory, regardless of the current shell directory,
-then sends `LibraryTransfer{transfer_id, session_id, cwd, op}` on
+then sends `AttachmentTransfer{transfer_id, session_id, cwd, op}` on
 that user's current device connection. That exact connection owns its
 transfer IDs. Downloads and uploads share two active slots. Device checks
 (`Scan` and `Prepare`) share four active slots. Each class has its own FIFO.
-A scan reads metadata and returns an approval fingerprint. `Prepare`
+A scan reads metadata and returns a fingerprint. `Prepare`
 makes `.circus/` ready before the first turn, including its Git ignore
 and local output directory.
 
@@ -191,7 +191,7 @@ A download uses `ListFolder` for a folder's layout, file sizes and SHA-256
 digests. It requests missing content with `ReadChunk`. A file item supplies
 its metadata with the first chunk reply. The daemon stages writes outside
 the destination tree, verifies size and SHA-256 and installs files with
-mode 0400 under `<cwd>/.circus/library/`. The daemon reuses copies whose
+mode 0400 under `<cwd>/.circus/attachments/<id>/v<version>/<name>`. The daemon reuses copies whose
 recorded digest, size, modification time, change time and inode match. A
 cached folder file needs only its listing entry. The daemon
 reserves the remaining write bytes before staging content. It leaves at
@@ -199,7 +199,9 @@ least 1 GiB and 5% of the destination volume free. It checks names on that
 volume before writing and prunes unlisted entries in the requested folder
 or subtree.
 
-For an upload, the daemon verifies the approved fingerprint, then sends
+Uploads must resolve inside the session's start directory. The daemon enforces this on scan, reopen and commit. The model must first copy outside files into that directory. Bash retains its own approval rules.
+
+For an upload, the daemon verifies the scan fingerprint, then sends
 `BeginUpload`, batches of at most 1000 `DeclareFiles` entries for a folder,
 and sequential `WriteChunk` requests. It checks file identity during a
 read and repeats the walk before each `CommitUpload` attempt. After a
@@ -207,9 +209,8 @@ commit returns `LIMIT`, the daemon backs off from 250 ms to at most
 5 seconds before the next walk. Scan and upload skip the session's own
 `<cwd>/.circus` only when it is below the chosen path. The caller may
 select `.circus` itself or a path under it, such as `.circus/local/report.pdf`.
-The control plane reserves bytes against the user's Library quota, validates
-the manifest and offsets, publishes the objects, and commits the item with
-`source_session_id`. Repeating a successful commit of an active transfer
+The control plane reserves bytes against the user's storage quota, validates
+the manifest and offsets, publishes the objects, and commits a new model attachment or version. Repeating a successful commit of an active transfer
 returns the same item. Too many unfinished uploads returns `USER_LIMIT`.
 The storage and item count limits return `QUOTA`.
 
@@ -218,18 +219,17 @@ carries up to 192 KiB of content. The daemon keeps one request in flight
 per transfer and retries `LIMIT` with a bounded backoff. The daemon sends
 `Progress` within 20 seconds when local work has advanced between
 requests. While a download waits for another transfer to write the same
-copy, the writing transfer's progress also counts. Any request counts
-toward the control plane's 60-second progress deadline. The control plane
+copy, the writing transfer's progress also counts. Only progress extends the 60-second stall deadline. A refused request does not reset it. Each request has a 30-second backoff budget. The control plane
 handles requests off the receive loop with four slots per daemon link. A
 slot stays occupied through the socket write of its reply. Slot or upload
 receive-budget exhaustion returns `LIMIT` without waiting. The transfer
-ordering key is `library/<transfer_id>`, including replies paired with a
+ordering key is `attachment/<transfer_id>`, including replies paired with a
 request by request ID. Both writers serve eight ordinary business frames
-per Library frame while both have eligible work. Heartbeats and small call
+per attachment frame while both have eligible work. Heartbeats and small call
 acknowledgements have first service.
 
-The daemon sends one terminal `LibraryTransferResult` per accepted order
-on a live connection. `CancelLibraryTransfer` interrupts the work and
+The daemon sends one terminal `AttachmentTransferResult` per accepted order
+on a live connection. `CancelAttachmentTransfer` interrupts the work and
 releases temporary files, and later requests for that transfer receive
 `Ended`. The control plane cancels on lease loss, worker disconnect or
 explicit cancellation. A daemon disconnect or 60 seconds without progress
@@ -290,12 +290,12 @@ symlinks and checks that the target exists and is a directory.
 `DeviceResult.check_directory` returns an absolute path or a diagnostic.
 This call runs no Git command and creates no files.
 
-On main session launches, `LibraryTransfer.Prepare.setup_script` carries
+On main session launches, `AttachmentTransfer.Prepare.setup_script` carries
 the project script. Inside a Git repository the daemon atomically replaces
 `<git top>/.circus/worktree-setup.sh` and returns its absolute path in
 `Prepared.setup_path`. An empty script removes the file. Outside Git the
 daemon skips installation. Both cases return an empty path. Agent launches
-and Library retries omit the field and leave any wrapper alone.
+and attachment retries omit the field and leave any wrapper alone.
 Preparing the start directory and installing the script are independent.
 `Prepared.workspace_error` and `Prepared.setup_error` describe failures
 separately. A blocked `.circus/` in a subdirectory still allows a script

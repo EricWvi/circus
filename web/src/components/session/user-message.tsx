@@ -1,19 +1,19 @@
 import { MessageSquareShareIcon, PencilIcon } from "lucide-react"
-import { Fragment, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import type { MessageAttachment } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
-import { LibraryRefChip } from "@/components/library/library-chip"
+import { MessageAttachmentChip } from "@/components/library/attachment-chip"
 import { Button } from "@/components/ui/button"
-import { splitUserText } from "@/lib/library-refs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
 
 /**
- * A message the user sent: the bubble on the right, with when it was sent,
- * Edit and Copy. In a wide conversation column on a device whose pointer
+ * A message the user sent: the bubble on the right (its text, then the
+ * chips of its attachments), with when it was sent, Edit and Copy. In a wide conversation column on a device whose pointer
  * hovers (`wide-hover`) they sit left of the bubble, level with its last line, shown as
  * `MessageActionsBar` says. Elsewhere they go under the bubble, at the
  * right, always shown, on the line of `footer` (how far its delivery has
@@ -23,11 +23,16 @@ import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./m
  */
 export function UserMessage({
   text,
+  attachments = [],
+  unsent = false,
   at,
   footer,
   sender,
 }: {
   text: string
+  attachments?: readonly MessageAttachment[]
+  /** Not accepted yet (sending, or failed): its attachments show only as it names them. */
+  unsent?: boolean
   at: string
   footer?: ReactNode
   /** An agent's input from its main session: that session's name. */
@@ -51,7 +56,20 @@ export function UserMessage({
         className="col-span-3 row-start-1 w-auto min-w-0 wide-hover:col-span-1 wide-hover:col-start-2 wide-hover:max-w-none"
       >
         <MessageContent className="whitespace-pre-wrap break-words">
-          <UserText text={text} />
+          {text}
+          {attachments.length > 0 && (
+            <ul
+              className={cn("flex min-w-0 flex-wrap gap-1.5 whitespace-normal", text !== "" && "mt-1")}
+              aria-label={t("session.attachments.label")}
+              data-message-attachments
+            >
+              {attachments.map((a) => (
+                <li key={a.attachmentId} className="flex min-w-0 max-w-full">
+                  <MessageAttachmentChip attachment={a} unsent={unsent} />
+                </li>
+              ))}
+            </ul>
+          )}
         </MessageContent>
       </Message>
       <MessageActionsBar
@@ -109,27 +127,6 @@ function SenderMessage({ text, at, footer, sender }: { text: string; at: string;
           {footer}
         </div>
       </div>
-    </div>
-  )
-}
-
-/**
- * A message's text as typed, but for its Library references
- * (`[name](circus://library/...)`), which show as chips.
- */
-function UserText({ text }: { text: string }) {
-  const parts = splitUserText(text)
-  if (parts.length === 1 && parts[0]!.kind === "text") return text
-  return (
-    // One block, so the chips flow with the text.
-    <div>
-      {parts.map((part, i) =>
-        part.kind === "text" ? (
-          <Fragment key={i}>{part.text}</Fragment>
-        ) : (
-          <LibraryRefChip key={i} libraryRef={part.ref} />
-        ),
-      )}
     </div>
   )
 }

@@ -90,7 +90,7 @@ only the previous answer and the new user message.
 ## What circus adds
 
 The worker builds both CLIs' prompts in `worker/src/prompts/`. On each
-`turn/start`, Codex receives Ledger, Library, identity, approval and memory
+`turn/start`, Codex receives Ledger, attachments, identity, approval and memory
 in that order through `additionalContext`. `codexInstructions` in
 `worker/src/codex/thread.ts` splits the text into entries of at most 4,000
 bytes, using `circus_001` onwards for instructions and `circus_memory_001`

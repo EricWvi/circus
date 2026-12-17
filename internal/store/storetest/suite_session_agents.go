@@ -38,7 +38,7 @@ func testSessionAgentNames(t *testing.T, b Backend) {
 		t.Fatalf("create with main's name: %v", err)
 	}
 
-	for _, name := range []string{"worktrees", "tmp", "local", "library", ".hidden"} {
+	for _, name := range []string{"worktrees", "tmp", "local", "library", "attachments", ".hidden"} {
 		_, err := create(child("reserved", name))
 		mustIs(t, err, store.ErrInvalid)
 	}

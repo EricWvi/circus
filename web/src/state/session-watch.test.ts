@@ -417,3 +417,51 @@ describe("the session watch", () => {
     })
   })
 })
+
+describe("the session's attachments", () => {
+  const attachment = { id: "att_a", name: "a.png", kind: "file", source: "user", version: 1, size_bytes: 1, file_count: 1 }
+  const assistant = (seq: number, id: string, tool: string) =>
+    event(seq, "assistant", {
+      type: "assistant",
+      uuid: `u-${id}`,
+      message: { id: `msg-${id}`, role: "assistant", content: [{ type: "tool_use", id, name: tool, input: {} }] },
+    })
+  const result = (seq: number, id: string) =>
+    event(seq, "user", {
+      type: "user",
+      uuid: `r-${id}`,
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Uploaded.", is_error: false }] },
+    })
+
+  function watchAttachments() {
+    const s = server()
+    const onAttachmentsChanged = vi.fn()
+    const watch = createSessionWatch({ sessions: s, sessionId: "s1", onAttachmentsChanged })
+    current = watch
+    watch.start()
+    return { s, onAttachmentsChanged }
+  }
+
+  it("changed when a message carrying some was accepted, not for one without", async () => {
+    const { s, onAttachmentsChanged } = watchAttachments()
+    s.streams[0].send(input(1, "a"))
+    await tick()
+    expect(onAttachmentsChanged).not.toHaveBeenCalled()
+    s.streams[0].send(event(2, "input_accepted", { input_id: "in-b", client_msg_id: "b", text: "", attachments: [attachment] }))
+    await tick()
+    expect(onAttachmentsChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it("changed once the model's upload has its result, not for its call or other tools", async () => {
+    const { s, onAttachmentsChanged } = watchAttachments()
+    s.streams[0].send(event(1, "turn_started", { turn_no: "1" }), assistant(2, "t1", "mcp__circus__attachment_upload"))
+    await tick()
+    expect(onAttachmentsChanged).not.toHaveBeenCalled()
+    s.streams[0].send(assistant(3, "t2", "Bash"), result(4, "t2"))
+    await tick()
+    expect(onAttachmentsChanged).not.toHaveBeenCalled()
+    s.streams[0].send(result(5, "t1"))
+    await tick()
+    expect(onAttachmentsChanged).toHaveBeenCalledTimes(1)
+  })
+})

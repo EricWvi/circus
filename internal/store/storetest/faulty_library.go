@@ -175,3 +175,23 @@ func (o *faultyOps) GetLibraryObject(ctx context.Context, key store.LibraryObjec
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetLibraryObject(ctx, key); return err })
 	return
 }
+
+func (o *faultyOps) CheckAttachmentQuota(ctx context.Context, u, sid string, size, q, now int64) error {
+	return o.read(ctx, func(s store.Ops) error { return s.CheckAttachmentQuota(ctx, u, sid, size, q, now) })
+}
+func (o *faultyOps) CreateAttachmentFile(ctx context.Context, sid string, item store.LibraryItem, q int64) (v store.LibraryItem, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.CreateAttachmentFile(ctx, sid, item, q); return err })
+	return
+}
+func (o *faultyOps) GetAttachment(ctx context.Context, u, sid, id string, n uint32) (v store.LibraryItem, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetAttachment(ctx, u, sid, id, n); return err })
+	return
+}
+func (o *faultyOps) ListAttachments(ctx context.Context, u, sid string, a *store.LibraryCursor, n int) (v []store.LibraryItem, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListAttachments(ctx, u, sid, a, n); return err })
+	return
+}
+func (o *faultyOps) CopyAttachment(ctx context.Context, c store.AttachmentCopy) (v store.LibraryItem, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.CopyAttachment(ctx, c); return err })
+	return
+}

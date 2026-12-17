@@ -345,7 +345,7 @@ func (l *Link) decodeReceived(r *reassembler, data []byte, limit int, assembled 
 	}
 	switch {
 	case c.tunnel != nil:
-	case b.payload == "library_transfer_request" || b.payload == "library":
+	case b.payload == "attachment_transfer_request" || b.payload == "attachment":
 		if assembled {
 			return nil, charge{}, protocol("Library requests may not be fragmented")
 		}

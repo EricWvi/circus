@@ -77,7 +77,13 @@ export function inputView(sessionId: string, input: SessionReply_Inputs_Input, t
     synthetic,
     event: {
       kind: Kind.USER,
-      payload: userMessagePayload(sessionId, input.inputId, input.text, note, timestamp, note !== undefined && !snapshot && !answer),
+      payload: {
+        ...userMessagePayload(sessionId, input.inputId, input.text, note, timestamp, note !== undefined && !snapshot && !answer),
+        ...(input.attachments.length ? { attachments: input.attachments.map((item) => ({
+          id: item.itemId, name: item.name, kind: item.kind === 2 ? "folder" : "file", version: item.version,
+          size_bytes: Number(item.sizeBytes), source: item.source, file_count: item.fileCount,
+        })) } : {}),
+      },
     },
   };
 }

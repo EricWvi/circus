@@ -227,18 +227,18 @@ func TestOversizedToolReplies(t *testing.T) {
 	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, _ *sqlite.DB) {
 		cfg.Wire.MaxMessageBytes = 32 << 10
 		cfg.Wire.MaxFragmentBytes = 16 << 10
-		cfg.Library = func(context.Context, context.Context, string, store.Fence, *pb.LibraryRequest, int) *pb.LibraryReply {
-			return &pb.LibraryReply{Result: &pb.LibraryReply_Chunk_{Chunk: &pb.LibraryReply_Chunk{Data: make([]byte, 20<<10)}}}
+		cfg.Library = func(context.Context, context.Context, string, store.Fence, *pb.AttachmentRequest, int) *pb.AttachmentReply {
+			return &pb.AttachmentReply{Result: &pb.AttachmentReply_Chunk_{Chunk: &pb.AttachmentReply_Chunk{Data: make([]byte, 20<<10)}}}
 		}
 		cfg.Issue = func(context.Context, string, store.Fence, *pb.IssueRequest, uint64, int) *pb.IssueReply {
 			return &pb.IssueReply{Result: &pb.IssueReply_Read{Read: &pb.IssueReply_ReadResult{Issue: &pb.Issue{Body: strings.Repeat("x", 40<<10)}}}}
 		}
 	})
 	l.acquire(t)
-	r, err := l.c.Library(wait.Ctx(t), &pb.LibraryRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.LibraryRequest_ListItems_{ListItems: &pb.LibraryRequest_ListItems{}}})
+	r, err := l.c.Library(wait.Ctx(t), &pb.AttachmentRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.AttachmentRequest_ListItems_{ListItems: &pb.AttachmentRequest_ListItems{}}})
 	must(t, err)
-	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_TOO_LARGE || r.GetRejected().GetMessage() != "The Library reply exceeds the link limit." {
-		t.Fatalf("oversized Library reply = %v", r.GetRejected())
+	if r.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_TOO_LARGE || r.GetRejected().GetMessage() != "The attachment reply exceeds the link limit." {
+		t.Fatalf("oversized attachment reply = %v", r.GetRejected())
 	}
 	issueCode(t, issueCall(t, l.c, "s1", l.epoch, issueRead(12)), pb.IssueReply_Rejected_CODE_LIMIT, "The issue reply exceeds the link limit of 32768 bytes.")
 }

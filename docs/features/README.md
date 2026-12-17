@@ -10,7 +10,7 @@ The "Prompts" sections cover main sessions and agents. Claude Code's CLI
 subagents (Explore, Plan, general-purpose and the like) get a separate,
 smaller context through the `SubagentStart` hook: the project instructions and, in
 remote mode, the fixed device rule and current lease’s device snapshot. The other
-sections (Ledger, Library, memory, identity) are omitted. When the main
+sections (Ledger, attachments, memory, identity) are omitted. When the main
 session's memory is writable, a general-purpose subagent's first message
 still carries Claude Code's natively loaded `MEMORY.md` index, with the
 memory directory's path, but not the native `# Memory` instructions;
@@ -26,7 +26,7 @@ the main thread's circus tools, except issue and agent writes. See
 | [notifications.md](notifications.md) | Runtime notifications, recipients, exact wording and background event warnings |
 | [approvals.md](approvals.md) | Approvals, questions, one-time grants, async replies and permission changes |
 | [ledger.md](ledger.md) | The Ledger: storage, changesets, session snapshots, notes, limits |
-| [library.md](library.md) | The Library in sessions: list, read and upload tools, upload approval |
+| [library-attachment.md](library-attachment.md) | The Library and session attachments: limits, delivery to the model, attachment tools |
 | [memory.md](memory.md) | Project memory: storage, snapshots, publication, import, and the prompts of both CLIs |
 | [project-instructions.md](project-instructions.md) | Project files by session type, import limits, prompt format and replay |
 | [remote-mode.md](remote-mode.md) | Remote Claude Code device environment, Git snapshot, time zone and CLI subagents |

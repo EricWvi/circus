@@ -29,7 +29,7 @@
 
 控制面执行同样的规则：不是编排者的会话发来 agent 管理请求，回 `CODE_NOT_ALLOWED`（"This session does not run agents."）；开关关闭时，issue 请求返回 `CODE_ISSUES_OFF`（"Issues are off for this project."）。带 `issue_number` 的 `AgentRequest.Create` 返回 `CODE_NOT_ALLOWED`，消息相同。issue 不能转交给没有 issue 工具的会话（例如 "Session otter does not have issue tools."）。
 
-agent、协作、issue 和 Library 工具的拒绝分两部分：控制面说明发生了什么，worker 再根据工具、调用参数和拒绝码补一句下一步。可能的原因没有共同的处理办法时，模型只看到控制面的说明。
+agent、协作、issue 和附件工具的拒绝分两部分：控制面说明发生了什么，worker 再根据工具、调用参数和拒绝码补一句下一步。可能的原因没有共同的处理办法时，模型只看到控制面的说明。
 
 有几种结果会说明之后会发生什么：
 

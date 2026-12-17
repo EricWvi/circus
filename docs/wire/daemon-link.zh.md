@@ -141,48 +141,49 @@ Go 发送方细节，仅供参考（`Link.next`）：每个调度轮次至多写
 也返回 `OVER_LIMIT`，并附带条目数和已接受字节数。一个 daemon 上可以
 并发运行两个扫描。超出的指令收到 `BUSY`，可用新的 ID 重试。
 
-## daemon 链路上的 Library 传输
+## daemon 链路上的附件传输
 
 控制面解析会话的设备及起始目录，不受当前 shell 目录变化的影响，然后在该用户当前设备连接上
-发送 `LibraryTransfer{transfer_id, session_id, cwd, op}`。正是这条连接
+发送 `AttachmentTransfer{transfer_id, session_id, cwd, op}`。正是这条连接
 拥有其传输 ID。下载和上传共享两个活动槽位。设备检查（`Scan` 和
 `Prepare`）共享四个活动槽位。每一类都有自己的 FIFO。一次 scan 读取
-元数据并返回一个审批指纹。`Prepare` 在第一次轮次之前使 `.circus/`
+元数据并返回一个扫描指纹。`Prepare` 在第一次轮次之前使 `.circus/`
 就绪，包括其 Git ignore 和本地输出目录。
 
 下载使用 `ListFolder` 获取文件夹的布局、文件大小和 SHA-256 摘要。它用
 `ReadChunk` 请求缺失的内容。文件条目在第一个分块回复中提供其元数据。
 daemon 在目标树之外暂存写入，校验大小和 SHA-256，并以 0400 模式把
-文件安装到 `<cwd>/.circus/library/` 下。daemon 复用记录摘要、大小、
+文件安装到 `<cwd>/.circus/attachments/<id>/v<version>/<name>` 下。daemon 复用记录摘要、大小、
 修改时间、变更时间和 inode 都匹配的副本。已缓存的文件夹文件只需要其
 列表条目。daemon 在暂存内容之前预留剩余的写入字节。它使目标卷至少
 保留 1 GiB 和 5% 的空闲空间。它在写入之前检查该卷上的名称，并修剪
 所请求文件夹或子树中未列出的条目。
 
-对于上传，daemon 校验已批准的指纹，然后发送 `BeginUpload`、每文件夹
+上传路径须位于会话起始目录内。daemon 在扫描、重新打开文件和提交前检查解析后的路径。模型如需上传目录外的文件，必须先把它复制到目录内。Bash 仍按自身权限规则执行。
+
+对于上传，daemon 校验扫描时的指纹，然后发送 `BeginUpload`、每文件夹
 至多 1000 个 `DeclareFiles` 条目的批次，以及顺序的 `WriteChunk` 请求。
 它在读取期间检查文件标识，并在每次 `CommitUpload` 尝试之前重复遍历。
 在 commit 返回 `LIMIT` 之后，daemon 在下一次遍历之前从 250 毫秒退避到
 至多 5 秒。scan 和 upload 仅当会话自己的 `<cwd>/.circus` 位于所选路径
 之下时才跳过它。调用者可以选择 `.circus` 本身或其下的路径，例如
-`.circus/local/report.pdf`。控制面按用户的 Library 配额预留字节，
-校验 manifest 和偏移，发布对象，并用 `source_session_id` 提交条目。
+`.circus/local/report.pdf`。控制面按用户的存储配额预留字节，
+校验 manifest 和偏移，发布对象，并创建模型附件或追加一个版本。
 对活动传输重复一次成功的 commit 会返回同一条目。未完成的上传过多返回
 `USER_LIMIT`。存储和条目数限制返回 `QUOTA`。
 
 每个指令、请求、回复、取消和结果都适配一帧。一个分块携带至多 192 KiB
 内容。daemon 每次传输保持一个在途请求，并在有界退避下重试 `LIMIT`。
 当本地工作在请求之间取得进展时，daemon 在 20 秒内发送 `Progress`。
-当一次下载等待另一个传输写入同一副本时，写入传输的进度也计入。任何
-请求都计入控制面的 60 秒进度截止时间。控制面在接收循环之外处理请求，
+当一次下载等待另一个传输写入同一副本时，写入传输的进度也计入。只有实际进展才会重置 60 秒停滞计时器，被拒绝的请求不会续期。每个请求累计退避不超过 30 秒。控制面在接收循环之外处理请求，
 每条 daemon 链路有四个槽位。槽位在其回复的套接字写入期间保持占用。
 槽位或上传接收预算耗尽会不等待地返回 `LIMIT`。传输的排序键是
-`library/<transfer_id>`，包括通过请求 ID 与请求配对的回复。两个写入方
-在两者都有可处理工作时，每八个普通业务帧服务一个 Library 帧。心跳和
+`attachment/<transfer_id>`，包括通过请求 ID 与请求配对的回复。两个写入方
+在两者都有可处理工作时，每八个普通业务帧服务一个附件帧。心跳和
 小调用确认享有最优先的服务。
 
 daemon 在活动连接上为每个已接受的指令发送一个终态
-`LibraryTransferResult`。`CancelLibraryTransfer` 中断工作并释放临时
+`AttachmentTransferResult`。`CancelAttachmentTransfer` 中断工作并释放临时
 文件，之后针对该传输的请求会收到 `Ended`。控制面在租约丢失、worker
 断开或显式取消时取消。daemon 断开或 60 秒没有进展会以
 `DEVICE_UNAVAILABLE` 结束传输。显式的 worker 取消返回 `CANCELED`。
@@ -231,7 +232,7 @@ daemon 失败仍为 `DaemonFault`。
 
 创建 agent 时，控制面单独调用 `DeviceCall.check_directory`。如果 `cwd` 是相对路径，daemon 会以 `start_directory` 为基准解析。它会跟随符号链接，确认目标存在且是目录，在 `DeviceResult.check_directory` 中返回绝对路径或错误原因。这个调用不执行 Git 命令，也不创建文件。
 
-启动主会话时，`LibraryTransfer.Prepare.setup_script` 携带项目脚本。在 Git 仓库中，daemon 原子替换 `<git top>/.circus/worktree-setup.sh`，通过 `Prepared.setup_path` 返回绝对路径。空脚本会移除文件。仓库外跳过写入。这两种情况都返回空路径。启动 agent 或重试 Library 操作时省略该字段，保留已有脚本。准备起始目录和安装脚本相互独立，分别由 `Prepared.workspace_error` 和 `Prepared.setup_error` 报告错误。即使子目录里的 `.circus/` 不可用，仍可更新仓库根目录下的脚本。
+启动主会话时，`AttachmentTransfer.Prepare.setup_script` 携带项目脚本。在 Git 仓库中，daemon 原子替换 `<git top>/.circus/worktree-setup.sh`，通过 `Prepared.setup_path` 返回绝对路径。空脚本会移除文件。仓库外跳过写入。这两种情况都返回空路径。启动 agent 或重试附件操作时省略该字段，保留已有脚本。准备起始目录和安装脚本相互独立，分别由 `Prepared.workspace_error` 和 `Prepared.setup_error` 报告错误。即使子目录里的 `.circus/` 不可用，仍可更新仓库根目录下的脚本。
 
 ### Daemon
 

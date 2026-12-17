@@ -1,13 +1,13 @@
 import { create } from "@bufbuild/protobuf";
-import { LibraryDeviceError_Code as DeviceCode } from "@circus/proto/circus/v1/daemon_link_pb";
+import { AttachmentDeviceError_Code as DeviceCode } from "@circus/proto/circus/v1/daemon_link_pb";
 import {
-  LibraryReply_Rejected_Code as Code,
-  LibraryRequest_DownloadToDeviceSchema, LibraryRequest_GetItemSchema, LibraryRequest_ListFolderSchema,
-  LibraryRequest_ListItemsSchema, LibraryRequest_PrepareDeviceSchema, LibraryRequest_ReadChunkSchema, LibraryRequest_ScanDeviceUploadSchema,
-  LibraryRequest_UploadFromDeviceSchema, type LibraryReply,
+  AttachmentReply_Rejected_Code as Code,
+  AttachmentRequest_DownloadToDeviceSchema, AttachmentRequest_GetItemSchema, AttachmentRequest_ListFolderSchema,
+  AttachmentRequest_ListItemsSchema, AttachmentRequest_PrepareDeviceSchema, AttachmentRequest_ReadChunkSchema, AttachmentRequest_ScanDeviceUploadSchema,
+  AttachmentRequest_UploadFromDeviceSchema, type AttachmentReply,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import {
-  LIBRARY_FIRST_BACKOFF_MS, LIBRARY_MAX_BACKOFF_MS, LIBRARY_REPLY_MS, LibraryRequestNotSentError,
+  LIBRARY_FIRST_BACKOFF_MS, LIBRARY_MAX_BACKOFF_MS, LIBRARY_REPLY_MS, AttachmentRequestNotSentError,
   LinkLostError, type LibraryConnection, type LibraryLink, type LibraryOp,
 } from "../link/index.js";
 import { sleep } from "../runner/ops.js";
@@ -17,22 +17,22 @@ import { rejectionText, toolErrors } from "../prompts/tool-errors.js";
 const UNAVAILABLE_RETRIES = 6;
 const LIMIT_BACKOFF_BUDGET_MS = 30_000;
 
-type Result = Exclude<LibraryReply["result"], { case: undefined }>;
+type Result = Exclude<AttachmentReply["result"], { case: undefined }>;
 type Results = { [R in Result as R["case"]]: R["value"] };
 
 function libraryNextStep(op: LibraryOp, code: Code, agent: boolean): string | undefined {
   switch (code) {
     case Code.INVALID:
       if ((op.case === "listItems" || op.case === "listFolder") && op.value.pageToken) {
-        return "Call library_list for the same location without page_token, then use the returned token.";
+        return "Call attachment_list for the same location without page_token, then use the returned token.";
       }
       if (op.case === "listFolder" || op.case === "downloadToDevice" || op.case === "getItem") {
-        return "Check the item ID and path with library_list.";
+        return "Check the item ID and path with attachment_list.";
       }
       break;
     case Code.NOT_FOUND:
       if (op.case === "downloadToDevice" || op.case === "listFolder" || op.case === "getItem" || op.case === "readChunk") {
-        return "Use library_list to check the item ID and choose an existing path.";
+        return "Use attachment_list to check the item ID and choose an existing path.";
       }
       break;
     case Code.UNAVAILABLE: case Code.LIMIT: return "Retry shortly.";
@@ -51,15 +51,15 @@ const deviceErrors: Record<DeviceCode, DeviceRecovery> = {
   [DeviceCode.BUSY]: ["The device is busy with other transfers.", "Try again later."],
   [DeviceCode.SHUTTING_DOWN]: ["The device is shutting down.", "Try again when it is connected."],
   [DeviceCode.CANCELED]: ["The device canceled the transfer.", "Try again if it is still needed."],
-  [DeviceCode.REFUSED]: ["The Library refused the device's transfer."],
+  [DeviceCode.REFUSED]: ["The attachment service refused the device's transfer."],
   [DeviceCode.NOT_FOUND]: ["The path or session working directory was not found on the device.", "Choose an existing path or ask the user to check the working directory."],
   [DeviceCode.NOT_REGULAR]: ["The upload contains a symbolic link or special file.", "Choose a regular file or a folder containing only regular files and directories."],
   [DeviceCode.TOO_LARGE]: ["The transfer exceeds a size or count limit."],
-  [DeviceCode.INVALID_NAME]: ["A file or directory name is invalid for the Library.", "Rename it or choose another path."],
-  [DeviceCode.CHANGED]: ["The content changed since the user approved it.", "Ask for approval of the current content before uploading again."],
+  [DeviceCode.INVALID_NAME]: ["A file or directory name is invalid for the attachment service.", "Rename it or choose another path."],
+  [DeviceCode.CHANGED]: ["The content changed since the scan.", "Retry the upload to scan the current content."],
   [DeviceCode.NO_SPACE]: ["The device has insufficient disk space.", "Ask the user to free space."],
-  [DeviceCode.NAME_CONFLICT]: ["Two names in the Library map to the same name on the device.", "Choose a single file or another path."],
-  [DeviceCode.CORRUPT]: ["The copy did not match the Library file.", "Try again later."],
+  [DeviceCode.NAME_CONFLICT]: ["Two names in the attachment service map to the same name on the device.", "Choose a single file or another path."],
+  [DeviceCode.CORRUPT]: ["The copy did not match the attachment service file.", "Try again later."],
   [DeviceCode.IO]: ["The device could not read or write the path.", "Check permissions or ask the user to check the device's file system."],
 };
 
@@ -67,7 +67,7 @@ function deviceRecovery(op: LibraryOp, code: DeviceCode, agent: boolean): Device
   if (op.case === "downloadToDevice" && code === DeviceCode.NOT_FOUND) {
     if (op.value.path) {
       const next = agent ? "report the device problem to your main session." : "ask the user to check the working directory.";
-      return ["The Library path or device working directory was not found.", `Check the folder path with library_list. If it exists, ${next}`];
+      return ["The attachment service path or device working directory was not found.", `Check the folder path with attachment_list. If it exists, ${next}`];
     }
     return ["The requested path was not found.", agent ? toolErrors.reportDevice : "Ask the user to check the working directory."];
   }
@@ -84,6 +84,8 @@ function deviceRecovery(op: LibraryOp, code: DeviceCode, agent: boolean): Device
 }
 
 export class LibraryClient {
+  // Each call has a private client. Pin all steps of a read to one immutable version.
+  version = 0;
   constructor(readonly link: LibraryLink, readonly sessionId: string, readonly epoch: bigint, readonly signal: AbortSignal,
     private readonly onFenced?: () => void, private readonly isAgent = false) {}
 
@@ -92,7 +94,7 @@ export class LibraryClient {
     let backoff = LIBRARY_FIRST_BACKOFF_MS;
     let unavailable = 0;
     let limitWait = 0;
-    const fail = (message: string, cause?: unknown) => new Error(`Library request for ${JSON.stringify(target)}: ${message}`, { cause });
+    const fail = (message: string, cause?: unknown) => new Error(`Attachment request for ${JSON.stringify(target)}: ${message}`, { cause });
     let fenced = false;
     try {
       for (;;) {
@@ -105,16 +107,21 @@ export class LibraryClient {
         });
         this.signal.throwIfAborted();
         const op = typeof request === "function" ? request(peer) : request;
-        let result: LibraryReply["result"];
+        let result: AttachmentReply["result"];
         try {
           ({ result } = await peer.request(this.sessionId, this.epoch, op, this.signal,
             onDevice ? undefined : { replyMs: LIBRARY_REPLY_MS }));
           this.signal.throwIfAborted();
         } catch (error) {
           if (this.signal.aborted) throw error;
-          if (error instanceof LibraryRequestNotSentError || (!onDevice && error instanceof LinkLostError)) continue;
+          if (error instanceof AttachmentRequestNotSentError || (!onDevice && error instanceof LinkLostError)) {
+            if (++unavailable > UNAVAILABLE_RETRIES) throw fail(toolErrors.disconnected, error);
+            await sleep(backoff, this.signal);
+            backoff = Math.min(backoff * 2, LIBRARY_MAX_BACKOFF_MS);
+            continue;
+          }
           if (error instanceof LinkLostError) {
-            const recovery = op.case === "uploadFromDevice" ? "Check the Library before retrying the upload." : "Try again when the connection is ready.";
+            const recovery = op.case === "uploadFromDevice" ? "Check the attachment service before retrying the upload." : "Try again when the connection is ready.";
             throw fail(`${toolErrors.linkLost} ${recovery}`, error);
           }
           throw fail(error instanceof Error ? error.message : "The request could not be sent. Try again later.", error);
@@ -144,7 +151,7 @@ export class LibraryClient {
           backoff = Math.min(backoff * 2, LIBRARY_MAX_BACKOFF_MS);
           continue;
         }
-        if (result.case !== expected) throw fail("The Library returned an unexpected reply. Try again later.");
+        if (result.case !== expected) throw fail("The attachment service returned an unexpected reply. Try again later.");
         return result.value as Results[K];
       }
     } catch (error) {
@@ -158,15 +165,15 @@ export class LibraryClient {
   }
 
   listItems(pageToken: string) {
-    return this.#request({ case: "listItems", value: create(LibraryRequest_ListItemsSchema, { pageToken }) }, "items", "Library root");
+    return this.#request({ case: "listItems", value: create(AttachmentRequest_ListItemsSchema, { pageToken }) }, "items", "attachments");
   }
 
   getItem(itemId: string, path = ""): Promise<Results["item"]> {
-    return this.#request({ case: "getItem", value: create(LibraryRequest_GetItemSchema, { itemId }) }, "item", itemPath(itemId, path));
+    return this.#request({ case: "getItem", value: create(AttachmentRequest_GetItemSchema, { itemId, version: this.version }) }, "item", itemPath(itemId, path));
   }
 
   listEntries(itemId: string, path: string, pageToken: string) {
-    const value = create(LibraryRequest_ListFolderSchema, { itemId, path, pageToken });
+    const value = create(AttachmentRequest_ListFolderSchema, { itemId, path, pageToken, version: this.version });
     return this.#request({ case: "listFolder", value }, "entries", itemPath(itemId, path));
   }
 
@@ -175,32 +182,32 @@ export class LibraryClient {
     const chunk = await this.#request((peer) => {
       // Leave room for both envelopes, including the file size and digest.
       length = Math.min(remaining, LIBRARY_CHUNK_BYTES, peer.frameBytes - 384 - Buffer.byteLength(path));
-      if (length < 1) throw new Error("The Library connection cannot fit an inline read. Use the downloaded copy.");
-      return { case: "readChunk", value: create(LibraryRequest_ReadChunkSchema, { itemId, path, offset: BigInt(offset), length }) };
+      if (length < 1) throw new Error("The attachment service connection cannot fit an inline read. Use the downloaded copy.");
+      return { case: "readChunk", value: create(AttachmentRequest_ReadChunkSchema, { itemId, path, version: this.version, offset: BigInt(offset), length }) };
     }, "chunk", itemPath(itemId, path));
-    if (chunk.data.length > length) throw new Error("The Library returned more bytes than requested.");
+    if (chunk.data.length > length) throw new Error("The attachment service returned more bytes than requested.");
     return chunk;
   }
 
   // The control plane enforces the progress deadline for checks and transfers.
   // Both can run longer than a short reply timeout while the device makes progress.
   prepareDevice({ retryOnLimit = true, setupScript }: { retryOnLimit?: boolean; setupScript?: string } = {}) {
-    const value = create(LibraryRequest_PrepareDeviceSchema, { setupScript });
+    const value = create(AttachmentRequest_PrepareDeviceSchema, { setupScript });
     return this.#request({ case: "prepareDevice", value }, "ok", ".circus/", { onDevice: true, retryOnLimit });
   }
 
   downloadToDevice(itemId: string, path: string) {
-    const value = create(LibraryRequest_DownloadToDeviceSchema, { itemId, path });
+    const value = create(AttachmentRequest_DownloadToDeviceSchema, { itemId, path, version: this.version });
     return this.#request({ case: "downloadToDevice", value }, "downloaded", itemPath(itemId, path), { onDevice: true });
   }
 
   scanDeviceUpload(path: string) {
-    const value = create(LibraryRequest_ScanDeviceUploadSchema, { path });
+    const value = create(AttachmentRequest_ScanDeviceUploadSchema, { path });
     return this.#request({ case: "scanDeviceUpload", value }, "scanned", path, { onDevice: true });
   }
 
-  uploadFromDevice(path: string, name: string, fingerprint: string): Promise<Results["item"]> {
-    const value = create(LibraryRequest_UploadFromDeviceSchema, { path, name, fingerprint });
+  uploadFromDevice(path: string, name: string, fingerprint: string, attachmentId?: string): Promise<Results["item"]> {
+    const value = create(AttachmentRequest_UploadFromDeviceSchema, { path, name, fingerprint, attachmentId });
     return this.#request({ case: "uploadFromDevice", value }, "item", path, { onDevice: true });
   }
 }

@@ -109,7 +109,7 @@ the system prompt intact.
 ## What circus adds
 
 The worker builds both CLIs' prompts in `worker/src/prompts/`. For Claude
-Code it appends Ledger, Library, the fixed remote `# Device` rule,
+Code it appends Ledger, attachments, the fixed remote `# Device` rule,
 identity and memory to the `claude_code` preset in that order. It skips absent sections
 and separates the others with blank lines.
 
@@ -153,7 +153,7 @@ CLI subagents (Explore, Plan, general-purpose and the like) get a separate,
 smaller context through `SubagentStart`. They get the latest project instructions
 from launch, compaction or clear, preceded in
 remote mode by the fixed rule and the current lease’s device reminder. They report to their parent CLI,
-so they get no identity note, and the Ledger, Library and memory sections
+so they get no identity note, and the Ledger, attachments and memory sections
 are not part of it either. They can call the main thread's circus tools,
 but a PreToolUse hook refuses issue and agent writes from any subagent
 ("Subagents cannot change issues or manage agents. Report back to your
@@ -244,7 +244,8 @@ real API, OAuth, 2.1.330; not repeated on 2.1.348):
 The `used_tokens` of the worker's `KIND_CONTEXT` event matched these numbers.
 An agent uses about 2.7k fewer tokens, mostly because it has no
 AskUserQuestion tool (about 1.5k) and shorter Ledger, Library and identity
-prompts. The `count_tokens` endpoint reports about 2.2k more than the real
+prompts. These numbers predate session attachments: agents then had a
+shorter Library section and now have no attachment section. The `count_tokens` endpoint reports about 2.2k more than the real
 request for the same body, so use it only for relative sizes.
 
 ## API key and OAuth

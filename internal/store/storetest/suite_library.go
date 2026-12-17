@@ -350,3 +350,280 @@ func testLibraryInterruptedFileUpload(t *testing.T, b Backend) {
 	mustEqual(t, "hard expiry applies to an in-flight request", expired, user)
 	must(t, s.FinishLibraryUploadFile(ctx, f.ID, hard))
 }
+
+func testAttachments(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	user := f.user.ID
+	createSession(t, s, f, "main")
+	createSession(t, s, f, "other")
+	obj := libraryTestObject(user, "data")
+	_, err := s.StageLibraryObject(ctx, obj, t0)
+	must(t, err)
+	file := store.LibraryItem{ID: "att_pending", UserID: user, Kind: store.LibraryFile, Name: "file", SHA256: obj.SHA256, FileCount: 1, Size: 4, CreatedAt: t0}
+	_, err = s.CreateAttachmentFile(ctx, "", file, 4)
+	must(t, err)
+	file.ID = "att_next"
+	_, err = s.CreateAttachmentFile(ctx, "main", file, 7)
+	mustIs(t, err, store.ErrStorageFull)
+	in := store.Input{InputID: "input", ClientMsgID: "msg", SessionID: "main", Kind: store.InputUser, Priority: store.InputNormal, CreatedAt: t0 + 1, AttachmentIDs: []string{"att_pending", "att_missing"}}
+	_, err = s.SubmitInput(ctx, in)
+	mustIs(t, err, store.ErrInputAttachment)
+	in.AttachmentIDs = in.AttachmentIDs[:1]
+	_, err = s.SubmitInput(ctx, in)
+	must(t, err)
+	in.SessionID = "other"
+	_, err = s.SubmitInput(ctx, in)
+	mustIs(t, err, store.ErrInputAttachment)
+	copy := store.AttachmentCopy{UserID: user, SessionID: "main", Save: true, ID: "att_pending", NewID: "lib_saved", Version: 1, Now: t0 + 2, Quota: 8}
+	saved, err := s.CopyAttachment(ctx, copy)
+	must(t, err)
+	mustEqual(t, "saved source", saved.SourceSessionID, "main")
+	copy.NewID = "lib_another"
+	_, err = s.CopyAttachment(ctx, copy)
+	mustIs(t, err, store.ErrStorageFull)
+	_, err = s.CreateAttachmentFile(ctx, "", file, 12)
+	must(t, err)
+	// A pending file cannot be bound on a later message, even before the
+	// first message has been taken by a worker.
+	in.SessionID, in.InputID, in.ClientMsgID, in.AttachmentIDs = "main", "second", "second", []string{file.ID}
+	_, err = s.SubmitInput(ctx, in)
+	mustIs(t, err, store.ErrInputAttachment)
+	expiry := t0 + (24 * time.Hour).Milliseconds()
+	beforeSweep, err := s.GetStorageUsage(ctx, user, expiry)
+	must(t, err)
+	mustEqual(t, "expired pending no longer counts before sweep", beforeSweep.AttachmentBytes, int64(4))
+	expired, err := s.ExpireLibraryUpload(ctx, expiry)
+	must(t, err)
+	mustEqual(t, "expired pending", expired, user)
+	u, err := s.GetStorageUsage(ctx, user, expiry)
+	must(t, err)
+	mustEqual(t, "two copies", u.Total(), int64(8))
+	mustEqual(t, "attachment charge", u.AttachmentBytes, int64(4))
+	must(t, s.MarkSessionDeleting(ctx, "main", expiry))
+	must(t, s.DeleteSession(ctx, "main", expiry+store.DeletingLeaseGraceMs))
+	u, err = s.GetStorageUsage(ctx, user, expiry)
+	must(t, err)
+	mustEqual(t, "saved copy survives", u.Total(), int64(4))
+	_, _, err = s.GetLibraryDownload(ctx, user, saved.ID, "")
+	must(t, err)
+	_, err = s.DeleteLibraryItem(ctx, user, saved.ID, expiry)
+	must(t, err)
+	unused, err := s.ListUnusedLibraryObjects(ctx, expiry+store.DeletingLeaseGraceMs, 10)
+	must(t, err)
+	if len(unused) != 1 || unused[0] != obj.LibraryObjectKey {
+		t.Fatalf("unreferenced objects = %v", unused)
+	}
+}
+
+func testAttachmentVersions(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	user := f.user.ID
+	createSession(t, s, f, "main")
+	fence := acquire(t, s, "main", f.worker.ID, "boot", t0)
+	obj := libraryTestObject(user, "data")
+	_, err := s.StageLibraryObject(ctx, obj, t0)
+	must(t, err)
+	file := store.LibraryItem{ID: "att_user", UserID: user, Kind: store.LibraryFile, Name: "user", SHA256: obj.SHA256, FileCount: 1, Size: 4, CreatedAt: t0}
+	_, err = s.CreateAttachmentFile(ctx, "main", file, 1000)
+	must(t, err)
+	publish := func(n int, update string) (store.LibraryItem, error) {
+		u := store.LibraryLinkUpload{ID: fmt.Sprintf("wup_%d", n), Name: "model", UserID: user, SessionID: "main", Epoch: fence.Epoch, File: true, Count: 1, Size: 4, AttachmentID: update}
+		must(t, s.CreateLibraryLinkUpload(ctx, u, 1000, t0))
+		must(t, s.SetLibraryLinkUploadFile(ctx, u, "", obj.SHA256, obj.Size, t0))
+		v, err := s.CommitLibraryLinkUpload(ctx, u, "att_model", t0)
+		must(t, s.AbortLibraryLinkUpload(ctx, u, t0))
+		return v, err
+	}
+	_, err = publish(0, file.ID)
+	mustIs(t, err, store.ErrAttachmentImmutable)
+	var id string
+	for n := 1; n <= store.MaxAttachmentVersions; n++ {
+		v, err := publish(n, id)
+		must(t, err)
+		id = v.ID
+		if v.Source != "model" || int(v.Version) != n || len(v.Versions) != n {
+			t.Fatalf("version %d = %+v", n, v)
+		}
+	}
+	_, err = publish(101, id)
+	mustIs(t, err, store.ErrVersionLimit)
+	v, err := s.GetAttachment(ctx, user, "main", id, 1)
+	must(t, err)
+	mustEqual(t, "latest version", v.LatestVersion, uint32(100))
+	mustEqual(t, "version selected", v.Version, uint32(1))
+	sess, err := s.GetSession(ctx, "main", t0)
+	must(t, err)
+	mustEqual(t, "all versions charged", sess.AttachmentBytes, int64(404))
+	mustEqual(t, "transcript unchanged", sess.TranscriptBytes, int64(0))
+}
+
+// Repeated hashes must stay referenced by each independent copy until its
+// last member is gone. Exercise both directions and both cleanup paths.
+func testAttachmentFolders(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	user := seed(t, s)
+	sid := "folder-session"
+	createSession(t, s, user, sid)
+	uid := user.user.ID
+	obj := libraryTestObject(uid, "x")
+	_, err := s.StageLibraryObject(ctx, obj, t0)
+	must(t, err)
+	const quota = 1 << 20
+	folder := store.LibraryUpload{ID: "upl_tree", UserID: uid, Name: "tree", AttachmentSessionID: &sid, ExpiresAt: t0 + 100}
+	for i := 0; i < store.ColdBatchRows+1; i++ {
+		folder.Files = append(folder.Files, store.LibraryFileSpec{Path: fmt.Sprintf("dir/%04d", i), Size: 1})
+	}
+	must(t, s.CreateLibraryUpload(ctx, folder, quota, t0))
+	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		for _, file := range folder.Files {
+			if err := tx.SetLibraryUploadFile(ctx, uid, folder.ID, file.Path, obj.SHA256, 1, t0); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	a, err := s.CommitLibraryUpload(ctx, uid, folder.ID, "lib_tree", t0)
+	must(t, err)
+	checkSessionBytes := func(want int64) {
+		t.Helper()
+		session, err := s.GetSession(ctx, sid, t0+40)
+		must(t, err)
+		mustEqual(t, "session attachment bytes", session.AttachmentBytes, want)
+	}
+	checkSessionBytes(int64(len(folder.Files)))
+	entries, err := s.ListLibraryEntries(ctx, uid, a.ContentID(), "", "", 1)
+	must(t, err)
+	mustEqual(t, "published folder", entries, []store.LibraryEntry{{Path: "dir", Directory: true, FileCount: len(folder.Files), Size: int64(len(folder.Files))}})
+	saved, err := s.CopyAttachment(ctx, store.AttachmentCopy{Save: true, SessionID: sid, UserID: uid, ID: a.ID, NewID: "lib_saved", Now: t0, Quota: quota})
+	must(t, err)
+	stage := func(stage store.StorageStage) store.ColdSession {
+		rows, err := s.ListColdCandidates(ctx, stage, t0+100, nil, 10)
+		must(t, err)
+		mustEqual(t, "candidate", len(rows), 1)
+		return rows[0]
+	}
+	pack := libraryTestObject(uid, "packed")
+	_, err = s.StageLibraryObject(ctx, pack, t0)
+	must(t, err)
+	ok, err := s.PackSession(ctx, stage(store.StorageActive), pack.LibraryObjectKey, pack.Size, t0+1, false)
+	must(t, err)
+	mustEqual(t, "packed", ok, true)
+	ok, err = s.ClearSessionPack(ctx, stage(store.StoragePacked), pack.LibraryObjectKey, pack.Size, t0+2, nil)
+	must(t, err)
+	mustEqual(t, "cleared", ok, true)
+	drain := func(before int64) int {
+		steps := 0
+		for {
+			id, err := s.ClearColdAttachmentBatch(ctx, before, t0+20)
+			must(t, err)
+			if id == "" {
+				return steps
+			}
+			steps++
+			if steps > 10 {
+				t.Fatal("cleanup did not finish")
+			}
+		}
+	}
+	if steps := drain(t0 + 2); steps < 3 {
+		t.Fatalf("folder cleanup took %d batches", steps)
+	}
+	meta, err := s.GetAttachment(ctx, uid, sid, a.ID, 1)
+	must(t, err)
+	checkSessionBytes(0)
+	mustEqual(t, "cleared time", meta.ClearedAt, t0+20)
+	mustEqual(t, "retained size", meta.Size, int64(len(folder.Files)))
+	_, _, err = s.GetLibraryDownload(ctx, uid, a.ContentID(), folder.Files[0].Path)
+	mustIs(t, err, store.ErrNotFound)
+	referenced := func() {
+		unused, err := s.ListUnusedLibraryObjects(ctx, t0+100, 10)
+		must(t, err)
+		for _, key := range unused {
+			if key == obj.LibraryObjectKey {
+				t.Fatal("a live copy lost its object reference")
+			}
+		}
+	}
+	referenced()
+	duplicate := func(id string) store.LibraryItem {
+		copy, err := s.CopyAttachment(ctx, store.AttachmentCopy{SessionID: sid, UserID: uid, ID: saved.ID, NewID: id, Now: t0 + 30, Quota: quota})
+		must(t, err)
+		return copy
+	}
+	second := duplicate("att_recent")
+	mustEqual(t, "new copy protected", drain(t0+29), 0)
+	checkSessionBytes(int64(len(folder.Files)))
+	if drain(t0+30) < 3 {
+		t.Fatal("copy in cleared session not drained in batches")
+	}
+	checkSessionBytes(0)
+	_, err = s.GetAttachment(ctx, uid, sid, second.ID, 1)
+	must(t, err)
+	referenced()
+	third := duplicate("att_delete")
+	_, err = s.DeleteLibraryItem(ctx, uid, saved.ID, t0+40)
+	must(t, err)
+	referenced()
+	_, files, err := s.ListLibraryDownloads(ctx, uid, third.ContentID())
+	must(t, err)
+	mustEqual(t, "copied manifest", len(files), len(folder.Files))
+	must(t, s.MarkSessionDeleting(ctx, sid, t0+50))
+	deleted := t0 + 50 + store.DeletingLeaseGraceMs
+	must(t, s.DeleteSession(ctx, sid, deleted))
+	usage, err := s.GetStorageUsage(ctx, uid, deleted)
+	must(t, err)
+	mustEqual(t, "all charges released", usage.Total(), int64(0))
+	unused, err := s.ListUnusedLibraryObjects(ctx, deleted, 10)
+	must(t, err)
+	for _, key := range unused {
+		if key == obj.LibraryObjectKey {
+			return
+		}
+	}
+	t.Fatal("last folder deletion did not release all copies")
+}
+
+func testStoppedAttachment(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	createSession(t, s, f, "main")
+	obj := libraryTestObject(f.user.ID, "picture")
+	_, err := s.StageLibraryObject(ctx, obj, t0)
+	must(t, err)
+	file := store.LibraryItem{ID: "att_pic", UserID: f.user.ID, Kind: store.LibraryFile, Name: "pic", SHA256: obj.SHA256, FileCount: 1, Size: obj.Size, CreatedAt: t0}
+	_, err = s.CreateAttachmentFile(ctx, "main", file, 100)
+	must(t, err)
+	initial := store.Input{InputID: "before", ClientMsgID: "first", SessionID: "main", Kind: store.InputUser, Priority: store.InputNormal, CreatedAt: t0, AttachmentIDs: []string{file.ID}}
+	_, err = s.SubmitInput(ctx, initial)
+	must(t, err)
+	fence := acquire(t, s, "main", f.worker.ID, "boot", t0+1)
+	inputs, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "first delivery", len(inputs), 1)
+	_, err = s.ReportTurn(ctx, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted, Origin: store.TurnFromInput, At: t0 + 1})
+	must(t, err)
+	_, _, changed, err := s.InterruptSession(ctx, "main", t0+2)
+	must(t, err)
+	mustEqual(t, "interrupt targets transfer", changed, true)
+	_, err = s.ReportTurn(ctx, at(fence, t0+3), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Outcome: store.TurnStopped, DeferredInputIDs: []string{"before"}, At: t0 + 3})
+	must(t, err)
+	retry, err := s.SubmitInput(ctx, initial)
+	must(t, err)
+	mustEqual(t, "retry keeps stopped input", retry.Created, false)
+	inputs, err = s.TakeInputs(ctx, at(fence, t0+4))
+	must(t, err)
+	mustEqual(t, "stop waits for a new input", len(inputs), 0)
+	_, err = s.SubmitInput(ctx, store.Input{InputID: "after", ClientMsgID: "next", SessionID: "main", Kind: store.InputUser, Priority: store.InputNormal, Text: "resume", CreatedAt: t0 + 5})
+	must(t, err)
+	inputs, err = s.TakeInputs(ctx, at(fence, t0+6))
+	must(t, err)
+	if len(inputs) != 2 || !inputs[0].Deferred || inputs[0].InputID != "before" || len(inputs[0].Attachments) != 1 || inputs[0].Attachments[0].ID != file.ID || inputs[1].InputID != "after" {
+		t.Fatalf("redelivery = %+v", inputs)
+	}
+}

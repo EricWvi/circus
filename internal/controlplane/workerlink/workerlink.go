@@ -203,7 +203,7 @@ type Config struct {
 	// goroutine, outside the receive loop and session-read permits.
 	Issue   func(context.Context, string, store.Fence, *circusv1.IssueRequest, uint64, int) *circusv1.IssueReply
 	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, uint64, int) *circusv1.AgentReply
-	Library func(context.Context, context.Context, string, store.Fence, *circusv1.LibraryRequest, int) *circusv1.LibraryReply
+	Library func(context.Context, context.Context, string, store.Fence, *circusv1.AttachmentRequest, int) *circusv1.AttachmentReply
 	// UpdateFailed receives a worker's UpdateFailed with a valid update_id,
 	// with the worker id; nil drops it. It runs in the link's receive loop
 	// and must return promptly. An error (the report could not be
@@ -877,15 +877,15 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 	// A Library slot covers processing, queueing and the socket write.
 	// Refusals are separately bounded and never do storage work.
 	librarySlots := make(chan struct{}, wire.LibraryOperations)
-	transferSlots := make(chan struct{}, wire.LibraryTransferOperations)
+	transferSlots := make(chan struct{}, wire.AttachmentTransferOperations)
 	libraryRefusals := make(chan struct{}, wire.LibraryRefusals)
-	libraryReply := func(rid uint64, op *operation, req *circusv1.LibraryRequest, receiveLimited bool) {
+	libraryReply := func(rid uint64, op *operation, req *circusv1.AttachmentRequest, receiveLimited bool) {
 		slots := librarySlots
 		device := true
 		switch req.GetOp().(type) {
-		case *circusv1.LibraryRequest_DownloadToDevice_, *circusv1.LibraryRequest_UploadFromDevice_:
+		case *circusv1.AttachmentRequest_DownloadToDevice_, *circusv1.AttachmentRequest_UploadFromDevice_:
 			slots = transferSlots
-		case *circusv1.LibraryRequest_ScanDeviceUpload_, *circusv1.LibraryRequest_PrepareDevice_:
+		case *circusv1.AttachmentRequest_ScanDeviceUpload_, *circusv1.AttachmentRequest_PrepareDevice_:
 		default:
 			device = false
 		}
@@ -931,10 +931,10 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			defer func() { <-slots }()
 			defer op.cancel()
 			defer ops.end(rid, op)
-			var r *circusv1.LibraryReply
+			var r *circusv1.AttachmentReply
 			if slots == libraryRefusals {
-				r = &circusv1.LibraryReply{Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{
-					Code: circusv1.LibraryReply_Rejected_CODE_LIMIT, Message: tooltext.Busy,
+				r = &circusv1.AttachmentReply{Result: &circusv1.AttachmentReply_Rejected_{Rejected: &circusv1.AttachmentReply_Rejected{
+					Code: circusv1.AttachmentReply_Rejected_CODE_LIMIT, Message: tooltext.Busy,
 				}}}
 			} else {
 				f := store.Fence{SessionID: req.GetSessionId(), Epoch: int64(req.GetEpoch()), WorkerID: principal.ID,
@@ -947,14 +947,14 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			if !ops.active(rid, op) {
 				return
 			}
-			payload := &circusv1.WorkerDownlink_LibraryReply{LibraryReply: r}
+			payload := &circusv1.WorkerDownlink_AttachmentReply{AttachmentReply: r}
 			m := &circusv1.WorkerDownlink{RequestId: rid, Payload: payload}
 			if proto.Size(m) > min(opts.MaxFragmentBytes, wire.DefaultMaxFragmentBytes) {
-				payload.LibraryReply = &circusv1.LibraryReply{
-					Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{Code: circusv1.LibraryReply_Rejected_CODE_TOO_LARGE, Message: tooltext.LibraryReplyLimit}},
+				payload.AttachmentReply = &circusv1.AttachmentReply{
+					Result: &circusv1.AttachmentReply_Rejected_{Rejected: &circusv1.AttachmentReply_Rejected{Code: circusv1.AttachmentReply_Rejected_CODE_TOO_LARGE, Message: tooltext.AttachmentReplyLimit}},
 				}
 			}
-			written, err := link.SendLibraryReply(op.ctx, m)
+			written, err := link.SendAttachmentReply(op.ctx, m)
 			if err != nil {
 				if op.ctx.Err() == nil {
 					h.cfg.Logger.WarnContext(ctx, "worker Library reply closed link", "error", err)
@@ -1196,13 +1196,13 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			if op, ok := admit(rid); ok {
 				agentReply(rid, op, v.Agent)
 			}
-		case *circusv1.WorkerUplink_Library:
+		case *circusv1.WorkerUplink_Attachment:
 			if sc == nil || h.cfg.Library == nil {
 				protocolError("unexpected Library payload", rid)
 				return
 			}
 			if op, ok := admit(rid); ok {
-				libraryReply(rid, op, v.Library, false)
+				libraryReply(rid, op, v.Attachment, false)
 			}
 		case *circusv1.WorkerUplink_ResumeLeases:
 			if sc == nil {

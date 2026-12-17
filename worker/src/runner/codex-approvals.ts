@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { ApprovalKind } from "@circus/proto/circus/v1/session_pb";
 import type { RequestApprovalSchema } from "@circus/proto/circus/v1/worker_link_pb";
@@ -12,8 +11,6 @@ import type { FileUpdateChange } from "../codex/protocol/v2/FileUpdateChange.js"
 import type { ToolRequestUserInputParams } from "../codex/protocol/v2/ToolRequestUserInputParams.js";
 import type { ToolRequestUserInputResponse } from "../codex/protocol/v2/ToolRequestUserInputResponse.js";
 import { permissionSettings } from "../codex/thread.js";
-import type { LibraryTools } from "../library/index.js";
-import { uploadSubject } from "../library/upload-approval.js";
 import { pendingApproval } from "../prompts/index.js";
 import { ApprovalRpc } from "./approval-rpc.js";
 import {
@@ -60,19 +57,17 @@ export function fileChangeSubject(changes: FileUpdateChange[]): ApprovalSubject 
 
 export class CodexApprovals {
   readonly #native: ApprovalRpc;
-  readonly #library: ApprovalRpc;
   #broken = false;
   #asyncQuestions = Promise.resolve(true);
 
   constructor(private readonly core: SessionCore, private readonly log: SessionCoreDeps["log"],
-    private readonly device: string, private readonly libraryDevice: string, private readonly drainEvents: () => Promise<void>,
+    private readonly device: string, private readonly drainEvents: () => Promise<void>,
     private readonly turnNo: () => bigint) {
     this.#native = new ApprovalRpc(core, device);
-    this.#library = device === libraryDevice ? this.#native : new ApprovalRpc(core, libraryDevice);
   }
 
   readGrants() {
-    return this.#library.readGrants();
+    return this.#native.readGrants();
   }
 
   handlers(client: AppServerClient, threadId: string, active: () => ApprovalTurn | undefined): Array<() => void> {
@@ -179,21 +174,6 @@ export class CodexApprovals {
       kind: ApprovalKind.QUESTION, toolUseId, tool: QUESTION_TOOL, display: questionDisplay(input), inputJson,
     });
     return answer(asked ? QUESTION_SENT : QUESTION_FAILED);
-  }
-
-  async authorizeUpload(library: LibraryTools, input: unknown, signal: AbortSignal, callId?: string) {
-    if (this.core.isAgent) throw new Error("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
-    if (!this.#available()) throw new Error(this.core.ending ? denials.ending : denials.toolFailed);
-    const turnNo = this.turnNo();
-    const plan = await library.prepare(input, signal);
-    const action = uploadSubject(plan);
-    // Codex uses the MCP call ID for the tool item in the session view.
-    const toolUseId = callId ?? randomUUID();
-    if (callId === undefined) this.#warn("Codex Library upload lacked an MCP call ID; using a generated ID");
-    if (await this.#consume(this.#library, action, toolUseId, signal, turnNo)) return plan;
-    const asked = !signal.aborted && await this.#requestTool(this.#library, action, toolUseId, this.libraryDevice,
-      "Library uploads require one-time user approval.");
-    throw new Error(asked ? "Upload was sent to the user for approval. " + pendingApproval : denials.toolFailed);
   }
 
   #available(): boolean {

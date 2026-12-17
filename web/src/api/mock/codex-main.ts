@@ -486,6 +486,6 @@ export function circusToolCalls(r: Recorder, self: string): string {
   )
   circusCall(r, "session_send", { name: "quiet-heron", message: "The approval docs are being updated by docs-pass." }, "Accepted; at acceptance it would start a turn.")
   circusCall(r, "issue_create", { title: "Codex approvals: document the retry", labels: ["docs"] }, "Created #9 Codex approvals: document the retry.")
-  circusCall(r, "library_read", { path: "circus://library/lib_missing" }, { error: "library_read: no such item" })
+  circusCall(r, "attachment_read", { id: "att_missing" }, { error: "attachment_read: no such attachment" })
   return "docs-pass is updating the docs, quiet-heron knows, and #9 tracks it."
 }

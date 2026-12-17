@@ -71,10 +71,35 @@ describe("the outbox", () => {
     expect(outbox.messages("s1")[0]).toMatchObject({ delivery: "accepted" })
   })
 
+  it("sends a message's attachments by id, again on a retry, and says why they were refused", async () => {
+    const s = server()
+    const outbox = createOutbox(s)
+    const shot = { attachmentId: "att_a", name: "shot.png", kind: "file" as const, source: "user" as const, version: 1, sizeBytes: 9, fileCount: 1 }
+    const first = outbox.send("s1", "", { attachments: [shot] })
+    expect(s.calls[0].req).toMatchObject({ text: "", attachmentIds: ["att_a"] })
+    expect(outbox.messages("s1")[0]).toMatchObject({ attachments: [shot] })
+    s.calls[0].reject(new ApiError("invalid_argument", "gone", "attachment_ids"))
+    await expect(first).rejects.toBeInstanceOf(ApiError)
+    expect(outbox.messages("s1")[0]).toMatchObject({ delivery: "failed", failure: "attachments_invalid" })
+    const again = outbox.retry(outbox.messages("s1")[0].clientMsgId)
+    expect(s.calls[1].req).toEqual(s.calls[0].req)
+    s.calls[1].reject(new ApiError("resource_exhausted", "full", undefined, { reason: "TOO_MANY_ATTACHMENTS" }))
+    await expect(again).rejects.toBeInstanceOf(ApiError)
+    expect(outbox.messages("s1")[0]).toMatchObject({ failure: "too_many_attachments" })
+    // Too much metadata to record with the message, by the server's reason.
+    const third = outbox.retry(outbox.messages("s1")[0].clientMsgId)
+    s.calls[2].reject(new ApiError("invalid_argument", "x", "attachment_ids", { reason: "ATTACHMENTS_TOO_LONG" }))
+    await expect(third).rejects.toBeInstanceOf(ApiError)
+    expect(outbox.messages("s1")[0]).toMatchObject({ failure: "attachments_too_long" })
+    // Without attachments the request names none.
+    void outbox.send("s1", "plain")
+    expect(s.calls[3].req).not.toHaveProperty("attachmentIds")
+  })
+
   it("sends a message with its model and effort, and again with them unless the model was refused", async () => {
     const s = server()
     const outbox = createOutbox(s)
-    const first = outbox.send("s1", "a", { model: "claude-opus-5-5", effort: "high" })
+    const first = outbox.send("s1", "a", { choice: { model: "claude-opus-5-5", effort: "high" } })
     expect(s.calls[0].req).toMatchObject({ text: "a", model: "claude-opus-5-5", effort: "high" })
     s.calls[0].reject(new ApiError("unavailable", "down"))
     await expect(first).rejects.toBeInstanceOf(ApiError)
@@ -155,6 +180,7 @@ describe("withOutbox", () => {
     sessionId: "s1",
     clientMsgId,
     text: "again",
+    attachments: [],
     priority: "normal" as const,
     at,
     delivery: "failed" as const,

@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { SessionReply_LeaseSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test } from "vitest";
 import { z } from "zod";
-import { UPLOAD_TOOL } from "../../src/library/contract.js";
 import { createLogger } from "../../src/log.js";
 import { Semaphore } from "../../src/runner/ops.js";
 import { SessionCore } from "../../src/runner/session-core.js";
@@ -17,9 +16,7 @@ function definitions({ orchestrator = false, agent = false, issues = true } = {}
     link: new FakeLink("/"), ready: unexpected, slots: new Semaphore(1), log: createLogger("error"),
     agentLink: { agent: unexpected }, issueLink: { issue: unexpected },
   }, { begin: unexpected, close: unexpected, settings: unexpected, nudge: unexpected, busy: unexpected, keptBy: unexpected });
-  // Codex omits upload for agents and Claude Code disallows it.
   return core.tools(() => "/").definitions
-    .filter(({ name }) => !agent || `mcp__circus__${name}` !== UPLOAD_TOOL)
     .map(({ name, description, inputSchema }) => ({
       name, description,
       inputSchema: z.toJSONSchema(z.object(inputSchema), { target: "draft-7", io: "input" }),
@@ -57,7 +54,7 @@ function toolsPage(): string {
   const lines = [
     "# circus MCP tools", "",
     "Generated from the tool definitions by `npm -w worker run tools:docs`. Do not edit by hand.", "",
-    "The worker exposes Library, collaboration, agent and issue tools through the circus MCP server.",
+    "The worker exposes attachment, collaboration, agent and issue tools through the circus MCP server.",
     "Both CLIs defer loading the definitions. Claude Code lists tool names first and uses `ToolSearch`",
     "to load their definitions. Codex exposes them in the deferred `mcp__circus` namespace.", "",
     "## Availability", "",
@@ -65,7 +62,7 @@ function toolsPage(): string {
     "tools and the `issue` parameter of `agent_create`. The last column shows this for an orchestrator.",
     "Only main sessions can use `session_read`, `session_send` and `team`. An agent ends its turn",
     "to report to its main session, which decides what to share with other sessions.",
-    "For agents, Codex omits `library_upload` and Claude Code disallows it.", "",
+    "Only main sessions have attachment tools.", "",
     "| Tool | Orchestrator main | Other main | Agent | Orchestrator main with Ledger and issues off |",
     "| --- | --- | --- | --- | --- |",
   ];
@@ -82,7 +79,7 @@ function toolsPage(): string {
   lines.push("", "## Tool reference", "",
     "Issue file paths use the current working directory. Claude Code tracks the local CLI directory",
     "or the remote device directory. Codex uses the thread's fixed working directory.",
-    "Library downloads and relative upload paths use the session's start directory.", "",
+    "Attachment downloads and relative upload paths use the session's start directory.", "",
     "The Required column describes individual fields. For `issue_create` and `issue_comment`,",
     "supply exactly one of `body` and `body_file`. For `issue_update`, supply at most one.", "");
   for (const { name, description, inputSchema } of tools.values()) {

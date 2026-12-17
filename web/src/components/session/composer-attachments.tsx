@@ -1,7 +1,8 @@
-// A composer's attachments (see `hooks/use-composer-files.tsx`): the paperclip menu (upload files, choose from
-// the Library), files dropped on the composer and images pasted into it,
-// and the chips above the text. Each file uploads as a new top-level
-// Library item; the message references the items once they all exist.
+// A composer's attachments (see `hooks/use-composer-files.tsx`): the
+// paperclip menu (upload files, choose from the Library), files dropped on
+// the composer and images pasted into it, and the chips above the text.
+// Each file uploads as an attachment of the session, each Library item
+// chosen is copied as one; the message carries them once they all exist.
 
 import { FileUpIcon, LibraryIcon, PaperclipIcon, RotateCwIcon, TriangleAlertIcon, UploadIcon, XIcon } from "lucide-react"
 import { Trans, useTranslation } from "react-i18next"
@@ -11,6 +12,7 @@ import { DisabledReason } from "@/components/disabled-reason"
 import { Failure } from "@/components/library/failure"
 import { ChipLabel, chipClass } from "@/components/library/library-chip"
 import { useLibraryPanel } from "@/components/library/library-panel-context"
+import { attachmentPanelRef } from "@/lib/attachment-refs"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { InputGroupButton } from "@/components/ui/input-group"
@@ -118,8 +120,9 @@ export function AttachmentList({ files }: { files: ComposerFiles }) {
 
 /**
  * One attachment: its kind's icon and name, then while it uploads its
- * progress (cancel), once failed the server's reason (retry, remove), and
- * once ready a way to open it in the session's panel (remove).
+ * progress (cancel), while a Library item is copied that it is, once
+ * failed the server's reason (retry, remove), and once ready a way to open
+ * it in the session's panel (remove).
  */
 function AttachmentChip({ view: v, files }: { view: AttachmentView; files: ComposerFiles }) {
   const { t } = useTranslation()
@@ -144,13 +147,15 @@ function AttachmentChip({ view: v, files }: { view: AttachmentView; files: Compo
   return (
     <li className="flex max-w-full min-w-0" data-attachment={v.name} data-state={v.state}>
       <span className={cn(chipClass, "relative h-7 max-w-72 gap-1 overflow-hidden pr-0.5", failed && "border-destructive/50")}>
-        {v.state === "ready" && panel ? (
+        {v.state === "ready" && panel && v.sessionId !== "" ? (
           <button
             type="button"
             className="flex min-w-0 cursor-pointer items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
             aria-label={t("library.ref.open", { name: v.name })}
             title={v.name}
-            onClick={(e) => panel.open(v.ref!, e.currentTarget)}
+            onClick={(e) =>
+              panel.open(attachmentPanelRef(v.sessionId, { attachmentId: v.attachment!.attachmentId }, v.name), e.currentTarget)
+            }
           >
             {label}
           </button>
@@ -162,6 +167,11 @@ function AttachmentChip({ view: v, files }: { view: AttachmentView; files: Compo
         {v.state === "uploading" && (
           <span className="shrink-0 pl-0.5 text-muted-foreground tabular-nums" data-attachment-status>
             {v.waiting ? t("library.uploads.waiting") : t("session.attachments.percent", { percent })}
+          </span>
+        )}
+        {v.state === "copying" && (
+          <span className="shrink-0 pl-0.5 text-muted-foreground" data-attachment-status>
+            {t("session.attachments.copying")}
           </span>
         )}
         {failed && (

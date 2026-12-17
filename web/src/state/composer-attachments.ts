@@ -1,14 +1,16 @@
 // The attachments of the tab's composers, per draft key (a session's, or a
-// project's new-session composer): files being uploaded to the Library and
-// Library items chosen there. A file uploads through the tab's upload
-// manager as a new top-level item (shown here, not in the Library page's
-// uploads panel) and becomes a reference once it exists. They live as
-// long as the tab's uploads, so leaving a session's page keeps them and
-// its uploads go on; a reload forgets them.
+// project's new-session composer): files being uploaded as attachments of
+// the session (pending ones in a new-session composer, which its first
+// message takes) and Library items being copied as attachments. A file
+// uploads through the tab's upload manager (shown here, not in the Library
+// page's uploads panel); a Library item is copied at once. Either way it
+// is ready once the attachment exists, and the message names it by id.
+// They live as long as the tab's uploads, so leaving a session's page
+// keeps them and its uploads go on; a reload forgets them.
 
-import type { LibraryItem } from "@/api/types"
+import type { LibraryItem, LibraryService, MessageAttachment } from "@/api/types"
 import type { UploadProblem } from "@/lib/library"
-import { sameTarget, type LibraryRef, type LibraryTarget } from "@/lib/library-refs"
+import { sameTarget, type LibraryTarget } from "@/lib/library-refs"
 
 import type { LibraryUploads, UploadView } from "./library-uploads"
 
@@ -16,17 +18,19 @@ import type { LibraryUploads, UploadView } from "./library-uploads"
 export const MAX_ATTACHMENTS = 10
 
 /**
- * Where an attachment is: uploading (or waiting for its turn), failed
- * (retry or remove), rejected before it was sent (remove only), or ready:
- * a Library item the message will reference.
+ * Where an attachment is: uploading (or waiting for its turn), a Library
+ * item being copied, failed (retry or remove), rejected before it was
+ * sent (remove only), or ready: an attachment the message will carry.
  */
-export type AttachmentState = "uploading" | "failed" | "rejected" | "ready"
+export type AttachmentState = "uploading" | "copying" | "failed" | "rejected" | "ready"
 
 export interface AttachmentView {
   id: string
   name: string
   kind: "file" | "folder"
   state: AttachmentState
+  /** The session it is attached to; empty for a pending one (a new session's). */
+  sessionId: string
   /** Uploading, but waiting for a free request: nothing sent yet. */
   waiting: boolean
   sentBytes: number
@@ -35,25 +39,49 @@ export interface AttachmentView {
   error: unknown
   /** Why it was rejected. */
   problems: UploadProblem[]
-  /** What the message references once ready. */
-  ref?: LibraryRef
+  /** What the message carries once ready. */
+  attachment?: MessageAttachment
 }
 
 /** A file to attach, under its own name or another (a pasted image's). */
 export type AttachedFile = File | { file: File; name: string }
 
+/** A Library item, or a file of a folder (`path`), to attach as a copy. */
+export interface LibraryPick extends LibraryTarget {
+  name: string
+  kind: "file" | "folder"
+}
+
 interface Attachment {
   id: string
   name: string
   kind: "file" | "folder"
+  sessionId: string
   /** Its row in the upload manager, while it uploads or failed. */
   uploadId?: string
   /** Kept until it is uploaded, to start it again if its row went. */
   file?: File
-  ref?: LibraryRef
+  /** The Library item it copies. */
+  pick?: LibraryPick
+  copying?: boolean
+  copyError?: unknown
+  /** Taken off the message: a copy that comes back is dropped. */
+  removed?: boolean
+  attachment?: MessageAttachment
 }
 
 let nextId = 0
+
+/** An attachment as a message carries it, from the item the server answered with. */
+export const messageAttachmentFrom = (item: LibraryItem): MessageAttachment => ({
+  attachmentId: item.itemId,
+  name: item.name,
+  kind: item.kind,
+  source: item.source ?? "user",
+  version: item.version ?? 1,
+  sizeBytes: item.sizeBytes,
+  fileCount: item.fileCount,
+})
 
 export class ComposerAttachments {
   private lists = new Map<string, Attachment[]>()
@@ -61,7 +89,12 @@ export class ComposerAttachments {
   private version = 0
   private listeners = new Set<() => void>()
 
-  constructor(private readonly uploads: LibraryUploads) {
+  constructor(
+    private readonly uploads: LibraryUploads,
+    private readonly library: Pick<LibraryService, "copyLibraryAttachment">,
+    /** An attachment of `sessionId` (empty: a pending one) was created. */
+    private readonly attached: (sessionId: string) => void = () => {},
+  ) {
     // Progress and failures of the uploads change the views.
     uploads.subscribe(() => this.changed())
   }
@@ -93,22 +126,22 @@ export class ComposerAttachments {
     return Math.max(0, MAX_ATTACHMENTS - (this.lists.get(key)?.length ?? 0))
   }
 
-  /** Whether `key` already references `target`. */
+  /** Whether `key` already attaches a copy of the Library's `target`. */
   has(key: string, target: LibraryTarget): boolean {
-    return (this.lists.get(key) ?? []).some((a) => a.ref !== undefined && sameTarget(a.ref, target))
+    return (this.lists.get(key) ?? []).some((a) => a.pick !== undefined && sameTarget(a.pick, target))
   }
 
   /**
-   * Uploads files as new Library items and attaches them, as many as there
-   * is room for; returns how many were attached.
+   * Uploads files as attachments of `sessionId` (pending ones when empty),
+   * as many as there is room for; returns how many were attached.
    */
-  addFiles(key: string, files: readonly AttachedFile[]): number {
+  addFiles(key: string, sessionId: string, files: readonly AttachedFile[]): number {
     const taken = files.slice(0, this.room(key))
     if (taken.length === 0) return 0
     const list = this.list(key)
     for (const added of taken) {
       const { file, name } = added instanceof File ? { file: added, name: added.name } : added
-      const attachment: Attachment = { id: `attachment-${++nextId}`, name, kind: "file", file }
+      const attachment: Attachment = { id: `attachment-${++nextId}`, name, kind: "file", sessionId, file }
       list.push(attachment)
       this.start(attachment)
     }
@@ -117,36 +150,45 @@ export class ComposerAttachments {
   }
 
   /**
-   * Attaches Library items (or files of folders) at once, as many as there
-   * is room for, each once; returns how many were attached.
+   * Copies Library items (or files of folders) as attachments of
+   * `sessionId` (pending ones when empty), as many as there is room for,
+   * each once; returns how many were attached.
    */
-  addRefs(key: string, refs: readonly { ref: LibraryRef; kind: "file" | "folder" }[]): number {
+  addPicks(key: string, sessionId: string, picks: readonly LibraryPick[]): number {
     const list = this.list(key)
     let added = 0
-    for (const { ref, kind } of refs) {
+    for (const pick of picks) {
       if (this.room(key) === 0) break
-      if (this.has(key, ref)) continue
-      list.push({ id: `attachment-${++nextId}`, name: ref.name, kind, ref })
+      if (this.has(key, pick)) continue
+      const attachment: Attachment = { id: `attachment-${++nextId}`, name: pick.name, kind: pick.kind, sessionId, pick }
+      list.push(attachment)
+      void this.copy(attachment)
       added++
     }
     if (added > 0) this.changed()
     return added
   }
 
-  /** Takes an attachment off the message; its upload stops. What is in the Library stays. */
+  /** Takes an attachment off the message; its upload stops. An attachment already made stays in the session. */
   remove(key: string, id: string) {
     const list = this.lists.get(key)
     const attachment = list?.find((a) => a.id === id)
     if (!list || !attachment) return
-    if (attachment.uploadId !== undefined && attachment.ref === undefined) this.uploads.cancel(attachment.uploadId)
+    attachment.removed = true
+    if (attachment.uploadId !== undefined && attachment.attachment === undefined) this.uploads.cancel(attachment.uploadId)
     list.splice(list.indexOf(attachment), 1)
     this.changed()
   }
 
-  /** Uploads a failed attachment again. */
+  /** Uploads (or copies) a failed attachment again. */
   retry(key: string, id: string) {
     const attachment = this.lists.get(key)?.find((a) => a.id === id)
-    if (!attachment || attachment.ref !== undefined) return
+    if (!attachment || attachment.attachment !== undefined) return
+    if (attachment.pick) {
+      if (attachment.copying) return
+      void this.copy(attachment)
+      return
+    }
     const row = this.uploads.snapshot().find((v) => v.id === attachment.uploadId)
     if (row?.state === "failed") this.uploads.retry(row.id)
     else if (!row) this.start(attachment)
@@ -178,14 +220,37 @@ export class ComposerAttachments {
     if (!file) return
     const [uploadId] = this.uploads.addFiles([{ file, name: attachment.name }], {
       origin: "composer",
+      attachmentSessionId: attachment.sessionId,
       onUploaded: (_id, item: LibraryItem) => {
-        attachment.ref = { itemId: item.itemId, name: item.name }
+        attachment.attachment = messageAttachmentFrom(item)
         attachment.file = undefined
         attachment.uploadId = undefined
+        this.attached(attachment.sessionId)
         this.changed()
       },
     })
     attachment.uploadId = uploadId
+  }
+
+  private async copy(attachment: Attachment) {
+    const pick = attachment.pick!
+    attachment.copying = true
+    attachment.copyError = undefined
+    this.changed()
+    try {
+      const item = await this.library.copyLibraryAttachment({
+        sessionId: attachment.sessionId,
+        itemId: pick.itemId,
+        ...(pick.path === undefined ? {} : { path: pick.path }),
+      })
+      attachment.attachment = messageAttachmentFrom(item)
+      this.attached(attachment.sessionId)
+    } catch (error) {
+      attachment.copyError = error
+    } finally {
+      attachment.copying = false
+      if (!attachment.removed) this.changed()
+    }
   }
 
   private changed() {
@@ -195,8 +260,22 @@ export class ComposerAttachments {
 }
 
 function viewOf(a: Attachment, row: UploadView | undefined): AttachmentView {
-  const base = { id: a.id, name: a.name, kind: a.kind, waiting: false, sentBytes: 0, totalBytes: 0, error: undefined, problems: [] }
-  if (a.ref) return { ...base, state: "ready", ref: a.ref }
+  const base = {
+    id: a.id,
+    name: a.name,
+    kind: a.kind,
+    sessionId: a.sessionId,
+    waiting: false,
+    sentBytes: 0,
+    totalBytes: 0,
+    error: undefined,
+    problems: [],
+  }
+  if (a.attachment) return { ...base, state: "ready", attachment: a.attachment }
+  if (a.pick) {
+    if (a.copying) return { ...base, state: "copying" }
+    return { ...base, state: "failed", error: a.copyError }
+  }
   // The upload stopped without a word (the page was hidden, say): it can start again.
   if (!row) return { ...base, state: "failed" }
   if (row.state === "rejected") return { ...base, state: "rejected", problems: row.problems }
@@ -218,8 +297,7 @@ const sameView = (a: AttachmentView, b: AttachmentView) =>
   a.totalBytes === b.totalBytes &&
   a.error === b.error &&
   a.problems === b.problems &&
-  a.ref?.itemId === b.ref?.itemId &&
-  a.ref?.path === b.ref?.path
+  a.attachment === b.attachment
 
 /** A pasted image's extension by its type; PNG when the type says nothing known. */
 const PASTED_EXTENSIONS: Record<string, string> = {

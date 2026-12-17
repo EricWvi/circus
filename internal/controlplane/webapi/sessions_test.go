@@ -521,3 +521,30 @@ func TestRecoverColdGapNotifiesStorageScheduler(t *testing.T) {
 		t.Fatalf("quota release did not notify the scheduler: %v", got)
 	}
 }
+
+func TestSendMessageAttachmentValidation(t *testing.T) {
+	h, c := newHarness(t)
+	_, session := sessionSetup(t, h, c)
+	for _, ids := range [][]string{{"lib_private"}, {"att_missing"}, {"bad"}, make([]string, 11)} {
+		_, err := c.sessions.SendMessage(t.Context(), connect.NewRequest(&circusv1.SendMessageRequest{SessionId: session.GetSessionId(), ClientMsgId: "msg", Text: "test", AttachmentIds: ids}))
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("invalid attachments = %v", err)
+		}
+	}
+	key := store.LibraryObjectKey{UserID: h.owner.ID, SHA256: strings.Repeat("a", 64)}
+	now := h.clock.Load()
+	if _, err := h.st.StageLibraryObject(t.Context(), store.LibraryObject{LibraryObjectKey: key, Encoding: store.LibraryRaw}, now); err != nil {
+		t.Fatal(err)
+	}
+	item, err := h.st.CreateAttachmentFile(t.Context(), session.GetSessionId(), store.LibraryItem{ID: "att_meta", UserID: key.UserID, Name: strings.Repeat("x", 255), Kind: store.LibraryFile, FileCount: 1, SHA256: key.SHA256, CreatedAt: now}, store.DefaultUserStorageQuota)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.sessions.SendMessage(t.Context(), connect.NewRequest(&circusv1.SendMessageRequest{SessionId: session.GetSessionId(), ClientMsgId: "large", Text: strings.Repeat("x", store.MaxEventPayloadBytes-256), AttachmentIds: []string{item.ID}}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || fieldOf(err) != "attachment_ids" {
+		t.Fatalf("oversized metadata = %v, field %s", err, fieldOf(err))
+	}
+	if events := h.events(t, session.GetSessionId()); len(events) != 0 {
+		t.Fatalf("rejected messages published %v", events)
+	}
+}

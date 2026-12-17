@@ -9,7 +9,7 @@
 circus 有三个程序和一个 Web UI：
 
 - **控制面**（`circus server`，Go，`internal/controlplane`）是唯一的服务器。它把所有持久状态保存在 SQLite 中，提供 Web UI 及其 API，接受 daemon 和 worker 的链路，在它们之间路由工具调用，并把会话调度到 worker 上。
-- **设备 daemon**（`circus daemon`，Go，`internal/daemon`）运行在用户的机器上。它执行**设备调用**（Bash、Read、Write、Edit、后台任务、目录列举），准备项目工作区，搬运 Library 文件，并保存 Ledger 和记忆快照。它不保存任何对话状态。
+- **设备 daemon**（`circus daemon`，Go，`internal/daemon`）运行在用户的机器上。它执行**设备调用**（Bash、Read、Write、Edit、后台任务、目录列举），准备项目工作区，搬运附件文件，并保存 Ledger 和记忆快照。它不保存任何对话状态。
 - **worker**（TypeScript，`worker/`）运行每个会话的 agent：Claude Code 通过 Claude Agent SDK，Codex 通过 app-server。它从控制面租用会话并发布视图事件。Claude Code 为每个持有的会话运行一个 CLI，并镜像其 transcript。Codex 会话按 worker 和提供方共享一个 app-server，把 rollout 存储在提供方的本地状态目录中，并镜像到会话 transcript 的 `codex-rollout` 下。
 - **Web UI**（React，`web/`）是用户工作的地方：项目、会话、设备和 worker、模型提供方、Library、Ledger 和项目记忆。它只与控制面通信。
 
@@ -52,18 +52,18 @@ flowchart LR
 | 运行于 | 程序 | 持有 |
 | --- | --- | --- |
 | 服务器 | `circus server` | 用户、浏览器会话、机器身份和凭据哈希、项目、会话（租约、输入、transcript、视图事件、审批、授权）、调用元数据、提供方密钥（加密）、Library 对象、Ledger 和项目记忆仓库 |
-| 用户的机器 | `circus daemon` | 其凭据；内存中正在运行的调用和最近结果；后台任务；`~/circus/projects/` 下的工作区；`<cwd>/.circus/` 下的 Library 副本；`<work_root>/.circus/<session_name>/` 下的 Ledger 和记忆快照 |
+| 用户的机器 | `circus daemon` | 其凭据；内存中正在运行的调用和最近结果；后台任务；`~/circus/projects/` 下的工作区；`<cwd>/.circus/attachments/` 下的附件副本；`<work_root>/.circus/<session_name>/` 下的 Ledger 和记忆快照 |
 | 用户的机器 | worker 及其 agent | 其凭据；安装在 `<data>/agents/` 下的 agent；Claude Code CLI 和 Codex app-server，Codex rollout 和 ChatGPT 凭据存储在本地 |
 | 浏览器 | Web UI | 除 `localStorage` 中的少量偏好外，没有持久数据 |
 
 ### 本机模式
 
-Claude Code 和 Codex 在与会话设备同机的 worker 上运行本机会话，其原生工具直接运行。每个操作系统用户、容器和 `CIRCUS_INSTANCE` 都是一台独立的机器，因此一个设备至多有一个本机 worker；本机会话会等待它，而不是迁移到另一个 worker。远程 Claude Code 通过 daemon 链路运行文件和 shell 工具。远程 Codex 通过跨越两条链路的隧道访问设备的原生执行服务器。daemon 准备工作区、搬运 Library 文件、保存会话快照并提供路径选择器。参见 [wire/sessions.zh.md, "本机模式"](wire/sessions.zh.md#本机模式)。
+Claude Code 和 Codex 在与会话设备同机的 worker 上运行本机会话，其原生工具直接运行。每个操作系统用户、容器和 `CIRCUS_INSTANCE` 都是一台独立的机器，因此一个设备至多有一个本机 worker；本机会话会等待它，而不是迁移到另一个 worker。远程 Claude Code 通过 daemon 链路运行文件和 shell 工具。远程 Codex 通过跨越两条链路的隧道访问设备的原生执行服务器。daemon 准备工作区、搬运附件文件、保存会话快照并提供路径选择器。参见 [wire/sessions.zh.md, "本机模式"](wire/sessions.zh.md#本机模式)。
 
 ## 信任边界
 
 - **控制面**被其他所有组件信任。它认证每个浏览器请求（cookie 会话）和每条机器链路（bearer token），并检查请求中提到的每个对象都属于调用者的 Web 用户。
-- **设备 daemon** 以该用户的本地权限执行控制面为其用户发送的任何设备调用。除了对已批准的 Library 上传做指纹检查之外，它自身不做任何授权。
+- **设备 daemon** 以该用户的本地权限执行控制面为其用户发送的任何设备调用。它自身不做授权；上传附件时只检查路径是否位于会话起始目录内，以及内容是否仍与扫描结果一致。
 - **worker** 凭据可以驱动控制面提供给它的、其用户的会话，并向同一用户的任何设备提交设备调用（`circus call` 用它做的就是这件事）。它无法访问另一个用户的设备或会话。
 - **模型提供方**接收对话内容。控制面加密 API 密钥和 Claude OAuth token，并通过 worker 链路把它们发送给符合条件的 worker。Codex 在绑定的 worker 上管理 ChatGPT 凭据。
 - 机器上报的身份字段（机器 id、主机名、操作系统）绝不用于授权。
@@ -150,9 +150,9 @@ Codex 以不受限制的文件系统和网络访问运行。它的主会话默�
 
 Claude Code worker 在每次请求后报告主线程的提示缓存（年龄、TTL 层级、上下文大小、前缀稳定性）。开启会话的开关后，控制面会在缓存过期前不久安排一次刷新，适用于空闲会话和等待审批或回答的会话，时间限制取决于层级（数值见 [operations.zh.md](operations.zh.md#提示缓存保活)）。一次尝试是一个一次性 fork 的 CLI，它发送一个请求，一旦看到缓存读取就被杀掉；保活不算活动。代码：`internal/store/keepalive.go`、`internal/controlplane/sessions`、`worker/src/runner/keepalive.ts` 和 `cache.ts`。协议：[wire/leases.zh.md, "提示缓存保活"](wire/leases.zh.md#提示缓存保活)。面向用户的行为：[operations.zh.md](operations.zh.md#提示缓存保活)。
 
-### Library
+### 资料空间与附件
 
-每个用户上传的文件和文件夹快照，作为引用计数对象存储（本地目录或 S3），元数据在 SQLite 中。浏览器通过 HTTP 上传和下载；在对话中，文件以 `circus://library/<item_id>` 链接传输，agent 从 worker 中的一个进程内 MCP 服务器获得 list、read 和 upload 工具。文件内容在 Library 和会话的设备之间通过 daemon 链路移动；来自设备的上传需要用户批准。代码：`internal/controlplane/webapi`（`library*.go`）、`internal/objstore`、`internal/daemon/workspace/library`、`worker/src/library`。协议：[wire/daemon-link.zh.md, "daemon 链路上的 Library 传输"](wire/daemon-link.zh.md#daemon-链路上的-library-传输)、[wire/worker-link.zh.md, "worker 链路上的 Library"](wire/worker-link.zh.md#worker-链路上的-library) 和 [web-api.zh.md, "Library"](web-api.zh.md#library)。运维：[operations.zh.md](operations.zh.md#library-存储)。
+每个用户的资料空间（Library）条目和每个主会话的附件，作为引用计数对象存储（本地目录或 S3），元数据在 SQLite 中。浏览器通过 HTTP 上传和下载。在消息里选用资料空间条目会把它复制进会话，把附件的某个版本存进资料空间则复制到资料空间。在对话中，附件以 `circus://attachment/<id>` 链接出现；主会话的模型从 worker 中的进程内 MCP 服务器获得附件的 list、read 和 upload 工具，没有资料空间工具。文件内容在控制面和会话设备之间通过 daemon 链路传输。代码：`internal/controlplane/webapi`（`attachments.go`、`library*.go`）、`internal/store/sqlite`（`attachments.go`、`library*.go`）、`internal/objstore`、`internal/daemon/workspace/library`、`worker/src/library`。功能：[features/library-attachment.zh.md](features/library-attachment.zh.md)。协议：[wire/sessions.zh.md，"消息附件"](wire/sessions.zh.md#消息附件)、[wire/daemon-link.zh.md，"daemon 链路上的附件传输"](wire/daemon-link.zh.md#daemon-链路上的附件传输)、[wire/worker-link.zh.md，"worker 链路上的附件"](wire/worker-link.zh.md#worker-链路上的附件)和 [web-api.zh.md，"会话附件"](web-api.zh.md#会话附件)。运维：[operations.zh.md](operations.zh.md#library-存储)。
 
 ### 工作区
 
@@ -207,7 +207,7 @@ agent 没有自己的工作区。主会话创建 agent 时，控制面先让主�
 | `internal/daemon/link/` | daemon 唯一的出站控制面连接 |
 | `internal/daemon/toolcontext/` | 派发器和工具共享的执行计时器信号 |
 | `internal/daemon/workspace/` | 设备上的工作区准备和移除 |
-| `internal/daemon/workspace/library/` | 会话设备上的 Library 传输 |
+| `internal/daemon/workspace/library/` | 会话设备上的附件传输 |
 | `internal/ledger/` | Ledger 和记忆 Git 仓库以及 Ledger SQLite 索引 |
 | `internal/ledger/snapshot/` | ledger 的纯目录副本和变更检测 |
 | `internal/auth/` | 机器凭据、密码和 OIDC 人类登录、设置 token 和浏览器会话 |

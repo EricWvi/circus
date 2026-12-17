@@ -274,7 +274,7 @@ test.each([true, false])("launches local=%s with the expected permissions, cwd, 
       });
       expect(Object.keys(options.mcpServers!)).toEqual(["circus", "device"]);
     }
-    expect(options.systemPrompt).toMatchObject({ type: "preset", append: expect.stringContaining("Library") });
+    expect(options.systemPrompt).toMatchObject({ type: "preset", append: expect.stringContaining("# Attachments") });
   } finally {
     h.runner.shutdown();
     await h.done;

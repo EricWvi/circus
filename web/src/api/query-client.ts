@@ -73,6 +73,14 @@ export const queryKeys = {
   folderEntries: (itemId: string, directory: string) => ["library", "item", itemId, "entries", directory] as const,
   /** The sessions by storage, page by page (an infinite query). */
   sessionStorage: ["library", "sessions"] as const,
+  /** A session's attachments: the list page by page (an infinite query), and each by id. */
+  sessionAttachments: (sessionId: string) => ["library", "attachments", sessionId] as const,
+  attachmentList: (sessionId: string) => ["library", "attachments", sessionId, "list"] as const,
+  /** An attachment as of a version (0: the latest), and (under it) its folder's directories. */
+  attachment: (sessionId: string, attachmentId: string, version = 0) =>
+    ["library", "attachments", sessionId, "item", attachmentId, version] as const,
+  attachmentEntries: (sessionId: string, attachmentId: string, version: number, directory: string) =>
+    ["library", "attachments", sessionId, "item", attachmentId, version, "entries", directory] as const,
 }
 
 /**

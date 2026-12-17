@@ -278,7 +278,7 @@ As you answer the user's questions, you can use the following context:
   expect(h.link.events.filter(({ kind }) => kind === Kind.USER).map(({ payload }) => payload)).toMatchObject([{ message: { content: "Run the test." } }]);
   const first = h.query.options.systemPrompt;
   expect(first).toMatchObject({ append: expect.stringContaining(h.link.lease.ledgerPath) });
-  expect(first).toMatchObject({ append: expect.stringMatching(/Library[\s\S]*# Device/) });
+  expect(first).toMatchObject({ append: expect.stringMatching(/Attachments[\s\S]*# Device/) });
   expect((first as { append: string }).append.endsWith(append)).toBe(true);
   expect(await hookText(h.query.options, "SubagentStart")).toEqual(
     [append, reminder, project.slice("<system-reminder>\n".length, -"</system-reminder>".length)].join("\n\n"));

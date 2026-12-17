@@ -1,4 +1,4 @@
-// Package library executes Library transfers on the session's device. Each
+// Package library executes attachment transfers on the session's device. Each
 // link owns its transfers, and each transfer exchanges one request at a time.
 package library
 
@@ -33,7 +33,7 @@ type Link struct {
 	stopping bool
 	next     uint64
 	active   map[string]*operation
-	replies  map[uint64]chan *pb.LibraryTransferReply
+	replies  map[uint64]chan *pb.AttachmentTransferReply
 	work     sync.WaitGroup
 	disk     diskReservations
 	copies   copyLocks
@@ -43,7 +43,7 @@ type operation struct {
 	*Link
 	ctx           context.Context
 	cancel        context.CancelCauseFunc
-	order         *pb.LibraryTransfer
+	order         *pb.AttachmentTransfer
 	steps         atomic.Uint64
 	heldCopy      *copyLock // owned by the file-work goroutine
 	requestMu     sync.Mutex
@@ -53,12 +53,12 @@ type operation struct {
 
 func NewLink(ctx context.Context, frame int, send sendFunc, failed func(error)) *Link {
 	return &Link{ctx: ctx, frame: min(frame, wire.DefaultMaxFragmentBytes), send: send, failed: failed,
-		active: make(map[string]*operation), replies: make(map[uint64]chan *pb.LibraryTransferReply)}
+		active: make(map[string]*operation), replies: make(map[uint64]chan *pb.AttachmentTransferReply)}
 }
 
 // Start admits an order on the reader and moves device work into a bounded
 // goroutine. An outstanding ID continues to refer to its original order.
-func (l *Link) Start(order *pb.LibraryTransfer) {
+func (l *Link) Start(order *pb.AttachmentTransfer) {
 	id := order.GetTransferId()
 	l.mu.Lock()
 	if l.closed || l.active[id] != nil {
@@ -68,10 +68,10 @@ func (l *Link) Start(order *pb.LibraryTransfer) {
 	var err error
 	switch {
 	case l.stopping:
-		err = failure(pb.LibraryDeviceError_CODE_SHUTTING_DOWN, "daemon is shutting down")
+		err = failure(pb.AttachmentDeviceError_CODE_SHUTTING_DOWN, "daemon is shutting down")
 	case !identifier.Valid(id, false) || !identifier.Valid(order.GetSessionId(), false) ||
 		!validPath(order.GetCwd()) || !filepath.IsAbs(order.GetCwd()) || order.GetOp() == nil:
-		err = failure(pb.LibraryDeviceError_CODE_INVALID, "invalid Library transfer order")
+		err = failure(pb.AttachmentDeviceError_CODE_INVALID, "invalid attachment transfer order")
 	default:
 		check := libraryCheck(order)
 		n := 0
@@ -81,7 +81,7 @@ func (l *Link) Start(order *pb.LibraryTransfer) {
 			}
 		}
 		if check && n >= 4 || !check && n >= 2 {
-			err = failure(pb.LibraryDeviceError_CODE_BUSY, "device Library transfer limit")
+			err = failure(pb.AttachmentDeviceError_CODE_BUSY, "device attachment transfer limit")
 		}
 	}
 	if err != nil {
@@ -89,7 +89,7 @@ func (l *Link) Start(order *pb.LibraryTransfer) {
 		if !identifier.Valid(id, false) {
 			id = ""
 		}
-		l.sendResult(&pb.LibraryTransferResult{TransferId: id}, err)
+		l.sendResult(&pb.AttachmentTransferResult{TransferId: id}, err)
 		return
 	}
 	ctx, cancel := context.WithCancelCause(l.ctx)
@@ -115,15 +115,15 @@ func (l *Link) Start(order *pb.LibraryTransfer) {
 	l.mu.Unlock()
 }
 
-func libraryCheck(order *pb.LibraryTransfer) bool {
+func libraryCheck(order *pb.AttachmentTransfer) bool {
 	return order.GetScan() != nil || order.GetPrepare() != nil
 }
 
-func (l *Link) sendResult(result *pb.LibraryTransferResult, err error) {
+func (l *Link) sendResult(result *pb.AttachmentTransferResult, err error) {
 	if err != nil {
-		result.Outcome = &pb.LibraryTransferResult_Error{Error: deviceError(err)}
+		result.Outcome = &pb.AttachmentTransferResult_Error{Error: deviceError(err)}
 	}
-	m := &pb.DaemonUplink{Payload: &pb.DaemonUplink_LibraryTransferResult{LibraryTransferResult: result}}
+	m := &pb.DaemonUplink{Payload: &pb.DaemonUplink_AttachmentTransferResult{AttachmentTransferResult: result}}
 	if err := l.send(l.ctx, m); err != nil && l.ctx.Err() == nil && !errors.Is(err, wire.ErrClosing) {
 		l.failed(err)
 	}
@@ -137,7 +137,7 @@ func (l *Link) Cancel(id string) {
 	}
 }
 
-func (l *Link) Reply(r *pb.LibraryTransferReply) {
+func (l *Link) Reply(r *pb.AttachmentTransferReply) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if ch := l.replies[r.GetRequestId()]; ch != nil {
@@ -165,21 +165,23 @@ func (l *Link) Close() {
 	l.work.Wait()
 }
 
-func (op *operation) run() (*pb.LibraryTransferResult, error) {
-	out := &pb.LibraryTransferResult{TransferId: op.order.GetTransferId()}
+func (op *operation) run() (*pb.AttachmentTransferResult, error) {
+	out := &pb.AttachmentTransferResult{TransferId: op.order.GetTransferId()}
 	switch {
 	case op.order.GetDownload() != nil:
 		got, err := op.download()
-		out.Outcome = &pb.LibraryTransferResult_Downloaded_{Downloaded: got}
+		out.Outcome = &pb.AttachmentTransferResult_Downloaded_{Downloaded: got}
 		return out, err
 	case op.order.GetPrepare() != nil:
 		cwd := op.order.GetCwd()
 		script := op.order.GetPrepare().SetupScript
-		prepared := &pb.LibraryTransferResult_Prepared{}
+		prepared := &pb.AttachmentTransferResult_Prepared{}
 		dir, err := prepareWorkspace(cwd)
 		if err == nil {
 			defer dir.Close()
-			_ = privateDirectory(dir, "library")
+			if err := privateDirectory(dir, "attachments"); err != nil {
+				prepared.WorkspaceError = deviceError(err).Message
+			}
 			prepared.DevicePath = dir.Name()
 		} else if script == nil {
 			return out, err
@@ -194,20 +196,20 @@ func (op *operation) run() (*pb.LibraryTransferResult, error) {
 				prepared.SetupPath = path
 			}
 		}
-		out.Outcome = &pb.LibraryTransferResult_Prepared_{Prepared: prepared}
+		out.Outcome = &pb.AttachmentTransferResult_Prepared_{Prepared: prepared}
 		return out, nil
 	case op.order.GetScan() != nil:
 		plan, err := op.walkUpload(op.order.GetCwd(), op.order.GetScan().GetPath())
 		if err == nil {
-			out.Outcome = &pb.LibraryTransferResult_Scanned_{Scanned: plan.scan()}
+			out.Outcome = &pb.AttachmentTransferResult_Scanned_{Scanned: plan.scan()}
 		}
 		return out, err
 	case op.order.GetUpload() != nil:
 		err := op.upload()
-		out.Outcome = &pb.LibraryTransferResult_Uploaded_{Uploaded: &pb.LibraryTransferResult_Uploaded{}}
+		out.Outcome = &pb.AttachmentTransferResult_Uploaded_{Uploaded: &pb.AttachmentTransferResult_Uploaded{}}
 		return out, err
 	}
-	return out, failure(pb.LibraryDeviceError_CODE_INVALID, "missing Library transfer operation")
+	return out, failure(pb.AttachmentDeviceError_CODE_INVALID, "missing attachment transfer operation")
 }
 
 func (op *operation) advance() {
@@ -248,27 +250,28 @@ func (op *operation) progressIfIdle() error {
 	if op.steps.Load() == op.reportedSteps || time.Since(op.lastRequest) < libraryProgressInterval {
 		return nil
 	}
-	r, err := op.exchange(&pb.LibraryTransferRequest{TransferId: op.order.GetTransferId(),
-		Op: &pb.LibraryTransferRequest_Progress_{Progress: &pb.LibraryTransferRequest_Progress{}}})
+	r, err := op.exchange(&pb.AttachmentTransferRequest{TransferId: op.order.GetTransferId(),
+		Op: &pb.AttachmentTransferRequest_Progress_{Progress: &pb.AttachmentTransferRequest_Progress{}}})
 	if err != nil {
 		return err
 	}
-	if r.GetOk() != nil || r.GetRejected().GetCode() == pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+	if r.GetOk() != nil || r.GetRejected().GetCode() == pb.AttachmentTransferReply_Rejected_CODE_LIMIT {
 		return nil
 	}
 	return requestRefused()
 }
 
 func requestRefused() error {
-	return failure(pb.LibraryDeviceError_CODE_REFUSED, "control plane refused the Library request")
+	return failure(pb.AttachmentDeviceError_CODE_REFUSED, "control plane refused the attachment request")
 }
 
-func (op *operation) request(r *pb.LibraryTransferRequest) (*pb.LibraryTransferReply, error) {
+func (op *operation) request(r *pb.AttachmentTransferRequest) (*pb.AttachmentTransferReply, error) {
 	return op.requestChecked(r, nil)
 }
 
-func (op *operation) requestChecked(r *pb.LibraryTransferRequest, beforeSend func() error) (*pb.LibraryTransferReply, error) {
+func (op *operation) requestChecked(r *pb.AttachmentTransferRequest, beforeSend func() error) (*pb.AttachmentTransferReply, error) {
 	r.TransferId = op.order.GetTransferId()
+	var waited time.Duration
 	delay := 25 * time.Millisecond
 	maxDelay := 500 * time.Millisecond
 	if r.GetCommitUpload() != nil {
@@ -287,7 +290,11 @@ func (op *operation) requestChecked(r *pb.LibraryTransferRequest, beforeSend fun
 		if err != nil {
 			return nil, err
 		}
-		if reply.GetRejected().GetCode() == pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+		if reply.GetRejected().GetCode() == pb.AttachmentTransferReply_Rejected_CODE_LIMIT {
+			waited += delay
+			if waited > 30*time.Second {
+				return nil, failure(pb.AttachmentDeviceError_CODE_BUSY, "Attachment transfer throttled for 30 seconds. Retry later.")
+			}
 			timer := time.NewTimer(delay)
 			select {
 			case <-timer.C:
@@ -305,11 +312,11 @@ func (op *operation) requestChecked(r *pb.LibraryTransferRequest, beforeSend fun
 	}
 }
 
-func (op *operation) exchange(r *pb.LibraryTransferRequest) (*pb.LibraryTransferReply, error) {
+func (op *operation) exchange(r *pb.AttachmentTransferRequest) (*pb.AttachmentTransferReply, error) {
 	if err := op.ctx.Err(); err != nil {
 		return nil, err
 	}
-	ch := make(chan *pb.LibraryTransferReply, 1)
+	ch := make(chan *pb.AttachmentTransferReply, 1)
 	op.mu.Lock()
 	op.next++
 	id := op.next
@@ -323,7 +330,7 @@ func (op *operation) exchange(r *pb.LibraryTransferRequest) (*pb.LibraryTransfer
 	}()
 	op.lastRequest = time.Now()
 	op.reportedSteps = op.steps.Load()
-	m := &pb.DaemonUplink{Payload: &pb.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: r}}
+	m := &pb.DaemonUplink{Payload: &pb.DaemonUplink_AttachmentTransferRequest{AttachmentTransferRequest: r}}
 	if err := op.send(op.ctx, m); err != nil {
 		return nil, err
 	}
@@ -336,26 +343,26 @@ func (op *operation) exchange(r *pb.LibraryTransferRequest) (*pb.LibraryTransfer
 }
 
 type transferError struct {
-	code pb.LibraryDeviceError_Code
+	code pb.AttachmentDeviceError_Code
 	text string
 }
 
 func (e *transferError) Error() string { return e.text }
 
-func failure(code pb.LibraryDeviceError_Code, format string, args ...any) error {
+func failure(code pb.AttachmentDeviceError_Code, format string, args ...any) error {
 	return &transferError{code: code, text: fmt.Sprintf(format, args...)}
 }
 
-func deviceError(err error) *pb.LibraryDeviceError {
-	code := pb.LibraryDeviceError_CODE_IO
+func deviceError(err error) *pb.AttachmentDeviceError {
+	code := pb.AttachmentDeviceError_CODE_IO
 	var transfer *transferError
 	switch {
 	case errors.Is(err, context.Canceled):
-		code = pb.LibraryDeviceError_CODE_CANCELED
+		code = pb.AttachmentDeviceError_CODE_CANCELED
 	case errors.As(err, &transfer):
 		code = transfer.code
 	case errors.Is(err, os.ErrNotExist):
-		code = pb.LibraryDeviceError_CODE_NOT_FOUND
+		code = pb.AttachmentDeviceError_CODE_NOT_FOUND
 	}
 	message := strings.ToValidUTF8(err.Error(), "�")
 	for len(message) > 1024 {
@@ -364,7 +371,7 @@ func deviceError(err error) *pb.LibraryDeviceError {
 			message = message[:len(message)-1]
 		}
 	}
-	return &pb.LibraryDeviceError{Code: code, Message: message}
+	return &pb.AttachmentDeviceError{Code: code, Message: message}
 }
 
 func validPath(path string) bool {

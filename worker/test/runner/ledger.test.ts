@@ -3,7 +3,7 @@ import {
   ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
-import { libraryPrompt } from "../../src/prompts/library.js";
+import { attachmentPrompt } from "../../src/prompts/attachments.js";
 import { ledgerNoteMarker, ledgerPrompt } from "../../src/prompts/ledger.js";
 import { memoryNotePrompt } from "../../src/prompts/memory.js";
 import { reply } from "./fake-link.js";
@@ -72,7 +72,7 @@ describe("ledger snapshot in the system prompt", () => {
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
     expect(h.query.options.systemPrompt).toEqual({
-      type: "preset", preset: "claude_code", append: [ledgerPrompt(LEDGER), libraryPrompt].join("\n\n"),
+      type: "preset", preset: "claude_code", append: [ledgerPrompt(LEDGER), attachmentPrompt].join("\n\n"),
     });
     h.runner.shutdown();
     await h.done;

@@ -126,7 +126,7 @@ directory and the device tool set. Both use `settingSources: []` and
 MCP servers and ancestor instructions are excluded. System policy remains
 in effect.
 
-The worker appends Ledger, Library, the remote device note, project
+The worker appends Ledger, main-session attachments, the remote device note, project
 instructions, identity and memory to the `claude_code` preset when applicable.
 The local worker or remote daemon expands the start directory's `CLAUDE.md`
 and its in-project imports. The worker saves this section with the launch
@@ -141,12 +141,11 @@ is selected, the launch settings include `fastMode: true`.
 The remaining query options include partial messages; `sessionId`, or
 `resume` once the session has a transcript; the control-plane SessionStore
 with eager flushing; the in-process `circus` MCP server (`mcpServers`, see
-"Library") with its read tools in `allowedTools`
-(`mcp__circus__library_list`, `mcp__circus__library_read`); `disallowedTools`
+"Session attachments") with all three attachment tools in `allowedTools`
+for main sessions; `disallowedTools` with
 `EnterPlanMode` and `ExitPlanMode`, so plan mode is unavailable until plan
 approval exists (`plan` is not an accepted permission mode either); the
-`canUseTool` callback and two PreToolUse hooks (one for every tool, one for
-`mcp__circus__library_upload`; see "Approvals"); the installed Claude Code
+`canUseTool` callback and the PreToolUse hooks (see "Approvals"); the installed Claude Code
 executable and the CLI launcher below; and the launch environment below.
 No alias or agent is set (`src/runner/runner.ts`, `#launchOptions` and the
 query options next to it). The CLI starts with `SessionConfig.model` and
@@ -515,7 +514,6 @@ The match key is the SHA-256 of:
 | Glob | canonical JSON of `pattern` and `path` (those present; `path` made absolute against the cwd) |
 | Grep | canonical JSON of `pattern`, `path`, `glob` and `type` (those present; `path` made absolute) |
 | Agent (Task) | `subagent_type`, verbatim |
-| `mcp__circus__library_upload` | Compact JSON of the full approval summary, with the absolute path, kind, file count, byte count and destination name, followed by a newline and the fingerprint |
 | Other MCP tools (`mcp__*`) and every other tool | canonical JSON of the whole input (object keys sorted at every level), so only an identical input matches |
 
 The reason is the permission mode's own, clipped to 1 KiB, or empty when
@@ -539,32 +537,20 @@ the live Claude and Codex MCP servers. For a read-only memory snapshot
 with issues off, the file-write denial directs proposed memories to the
 main session via the agent's reply.
 
-## Library
+## Session attachments
 
-Every Claude Code query registers the worker's in-process `circus` MCP
-server. Library requests use the authenticated worker link in dial and listen
-modes. Each request names the session and its current lease epoch.
+Only main sessions mount the three attachment tools. The daemon prepares
+the session start directory, scans uploads and checks the fingerprint
+again before committing a model attachment or a new version. Downloads
+use the daemon link. The worker also reads chunks for inline text and
+images over the authenticated worker link. Message transfers run in input
+order before Claude prompt delivery and Codex start or steer. The view
+carries the original message and attachment metadata.
 
-Library messages fit one negotiated frame, with data chunks up to 192 KiB.
-At most four Library requests can be outstanding on a connection, with FIFO
-admission. At most two transfers run at a time, with one outstanding chunk
-per transfer. Metadata requests can use the other slots. The send queue
-gives heartbeats priority and interleaves a waiting Library frame after at
-most eight ordinary frames, including fragments of transcript appends,
-while preserving protocol ordering for attach, resume and ordinary Unwatch.
-The worker retries server limits with backoff until the tool deadline.
-Downloads resume at their last written and hashed offset after a reconnect.
-Uploads abort the old upload and start again after a reconnect during
-declarations or writes. The worker can replay a commit whose reply was lost
-while the tool is still waiting. Cancellation withdraws queued frames,
-unwatches sent requests and attempts to abort the upload. If a commit already
-left the worker and its outcome is unknown, the tool says so.
-
-`library_list` and `library_read` are in `allowedTools`. At launch Claude Code
-and Codex check the working directory locally or through the daemon's
-project context. If the directory is missing, the worker publishes
-`KIND_ERROR` with the path and releases the lease with `ERROR` before
-starting the CLI or Codex thread.
+At launch Claude Code and Codex check the working directory locally or
+through the daemon's project context. If the directory is missing, the
+worker publishes `KIND_ERROR` with the path and releases the lease with
+`ERROR` before starting the CLI or Codex thread.
 
 The daemon prepares `.circus/local/` and `.circus/.gitignore` in the
 start directory. Independently, on each main session launch inside a Git
@@ -573,50 +559,12 @@ or removes it when the project script is empty. Both runners wait for
 the daemon's response before a main session's first turn. Only a returned script
 path adds the setup command to the prompt. Either operation can fail
 without blocking launch. The worker logs the failure and retries a failed
-workspace preparation on demand. Agents and Library retries omit the
+workspace preparation on demand. Agents and attachment retries omit the
 script so they leave the current wrapper intact.
 
-Worker-managed directories use mode 0700 and downloaded copies use mode 0400. Downloads
-go to `.circus/library/`. The worker verifies the file against the SHA-256
-supplied with its chunks before publishing it. Its sidecar records that digest, size, modification
-time, device and inode. A cache hit with changed metadata requires a new
-hash before reusing the copy. Copies stage outside the downloaded folder tree.
-A whole-folder download checks for filesystem name conflicts and prunes
-unlisted local entries when complete. Downloads lock only the item being
-copied, and disk-space checks reserve only unwritten bytes on the same
-filesystem. Images up to 5 MiB and numbered text lines can be returned
-inline. If the text reaches binary data, the tool points to the full copy.
-
-`library_upload` runs a dedicated PreToolUse permission check in every mode.
-It walks the local path one entry at a time, with limits of 10,000 files,
-10,000 subdirectories and 20,000 entries. It sends the absolute path, kind,
-file count, byte count and destination name in an ordinary tool approval.
-A change to those fields requires a separate approval. The initial call
-returns a denial while the user decides. The retry input identifies the one-off grant across workers.
-The worker rescans the upload and consumes a grant matching the full summary
-and fingerprint in the retry turn. The MCP handler requires the resulting one-use upload
-plan. Folder manifests are declared in batches of at most 1,000 entries,
-with smaller batches for long paths to fit the frame limit. The worker
-checks the folder members again before sending the commit. Transfer deadlines
-start at admission and scale with bytes and file count. Commit has a
-separate size-scaled deadline to allow time for the control plane to publish
-the data.
-
-Measured with the pinned SDK and Claude Code and Haiku:
-
-- Bare `allowedTools` entries let in-process MCP list and read calls run
-  without `canUseTool` in every worker permission mode. In
-  `bypassPermissions`, `canUseTool` did not run for the upload probe.
-  PreToolUse saw the call and could deny it with a tool error. An explicit
-  PreToolUse allow let the retry run in all five modes.
-- A PNG containing a random four-digit number reached the model as MCP
-  image content. The model returned that number.
-- Native Read used one-based line numbers with a tab, kept trailing empty
-  lines, and refused a default read over 256 KiB. The CLI defaults to
-  25,000 tokens for a native Read or an MCP result. In the MCP probe,
-  40,000 ASCII hex characters arrived inline while 70,000 and 80,000
-  were replaced with a tool-results file notice. Library inline text
-  uses a 24 KiB budget so its local-copy instructions stay visible.
+See [Library and session attachments](../docs/features/library-attachment.md),
+[worker link](../docs/wire/worker-link.md#attachments-on-the-worker-link)
+and [daemon link](../docs/wire/daemon-link.md#attachment-transfers-on-the-daemon-link).
 
 ## Claude Code processes
 

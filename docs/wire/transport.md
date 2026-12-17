@@ -230,10 +230,10 @@ Each envelope has a single `oneof payload`.
 
 | Envelope | Payload fields (number) |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
-| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24 (11 and `job_event` reserved) |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
+| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24 (11 and `job_event` reserved) |
 
 Both worker envelopes also have `uint64 request_id = 20` beside the oneof
 ([Worker link operations](worker-link.md#worker-link-operations)). It is 0 (absent) on hello, welcome, reject, heartbeat and
@@ -271,12 +271,12 @@ scheduling metadata; nothing about them is on the wire.
 | job_event (daemon uplink) | Data | one key for the whole boot |
 | session (worker uplink) | Data | `session/<session_id>` |
 | agent (worker uplink) | Data | `agent/<session_id>` |
-| library (worker uplink) | Data | `library/<session_id>` |
-| library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_result | Data | `library/<transfer_id>` |
-| library_transfer_reply | Data | `library/<transfer_id>` resolved from its request |
+| attachment (worker uplink) | Data | `attachment/<session_id>` |
+| attachment_transfer, cancel_attachment_transfer, attachment_transfer_request, attachment_transfer_result | Data | `attachment/<transfer_id>` |
+| attachment_transfer_reply | Data | `attachment/<transfer_id>` resolved from its request |
 | models_report, codex_provider_report, codex_account_update, codex_account_command | Data | `provider/<provider_id>` for valid IDs |
 | open_codex_tunnel, codex_tunnel_* | Tunnel | `codex_tunnel/<tunnel_id>` |
-| list_devices, report_agents, get_launch_env, session_reply, library_reply, agent_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
+| list_devices, report_agents, get_launch_env, session_reply, attachment_reply, agent_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
 
 Independently of the class, a message is **small** if its serialized
@@ -295,7 +295,7 @@ Rules the sender enforces (`blocked`):
 - Messages with the same nonempty key are written in enqueue order, and a
   later one is not started until the earlier one is completely written.
 - A Barrier waits for earlier ordinary Data/Barrier messages to finish.
-  Later Data/Barrier messages wait for the barrier. A queued Library frame
+  Later Data/Barrier messages wait for the barrier. A queued attachment frame
   can yield its place to a barrier for ordinary business traffic.
 - Control messages are never held back by keys or barriers.
 - Messages without a key have no order relative to anything else.
@@ -432,7 +432,7 @@ closing; other senders MUST NOT send what the scan would reject.
 | Payload | Max envelope bytes |
 | --- | --- |
 | dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply, agent, agent_reply, issue, issue_reply, raw_file, raw_file_result, scan_native_memory, scan_native_memory_result | M |
-| library, library_reply, library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_reply, library_transfer_result | min(F, 256 KiB), always unfragmented |
+| attachment, attachment_reply, attachment_transfer, cancel_attachment_transfer, attachment_transfer_request, attachment_transfer_reply, attachment_transfer_result | min(F, 256 KiB), always unfragmented |
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
 | fragment | F + 128 (`FrameOverhead`) |
@@ -468,7 +468,7 @@ Further size rules:
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |
-| `LibraryTransferRequest.DeclareFiles.files` | 1000 |
+| `AttachmentTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids`, `IssueRequest.Search.queries` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |
 | `Issue.depends_on`, `IssueReply.ReadResult.dependencies`, `IssueReply.BriefResult.Entry.open_dependencies` | 64 each, per issue |
 | `IssueReply.ReadResult.children` | 1000 |
@@ -486,7 +486,9 @@ Further size rules:
 | `AgentRequest.Usage.agents` | 65534 packed enums, subject to the envelope field budget; the handler rejects duplicates or unsupported kinds |
 | `AgentReply.Usage.entries` | 128 |
 | `AgentReply.Usage.Entry.windows`, `AgentReply.Usage.Entry.efforts` | 16 windows and 8 efforts per model |
-| `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
+| `SessionReply.Inputs.Input.attachments` | 320 |
+| `LibraryItem.versions` | 8000 |
+| `AttachmentReply.Items.items`, `AttachmentReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
 | `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output). Reserve one more node each for `git` and `memory_index` when present. |
 | `BashRequest.working_dirs` elements | 256 |
@@ -547,7 +549,7 @@ charges this estimate against its local receive memory before decoding; on
 a link with a shared budget, an unfragmented frame whose cost plus its
 length fits 64 KiB (`LinkReserveBytes`) uses a per-link reserve instead of
 the shared pool. Codex tunnel traffic uses the shared pools outside the
-liveness reserve. Library requests try the shared pool without waiting and
+liveness reserve. Attachment requests try the shared pool without waiting and
 receive LIMIT when it has no space. This accounting is local to Go. Other
 implementations can bound their memory differently.
 
@@ -564,7 +566,7 @@ A peer can rely on:
   also carry increasing `seq`).
 - **Barriers:** `ListJobs`/`StopSessionJobs`/`Unwatch`/`Attach`/`ResumeLeases` arrive after every
   ordinary Data/Barrier message sent before them. Later Data/Barrier messages
-  wait for them. Earlier Library frames can yield to a daemon-link barrier.
+  wait for them. Earlier attachment frames can yield to a daemon-link barrier.
   Codex tunnel envelopes bypass ordinary barriers in either direction.
 - **Interleaving:** small messages and other messages' fragments can arrive
   between the fragments of a large message.

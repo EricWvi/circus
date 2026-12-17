@@ -33,6 +33,18 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// LibraryServiceListAttachmentsProcedure is the fully-qualified name of the LibraryService's
+	// ListAttachments RPC.
+	LibraryServiceListAttachmentsProcedure = "/circus.v1.LibraryService/ListAttachments"
+	// LibraryServiceGetAttachmentProcedure is the fully-qualified name of the LibraryService's
+	// GetAttachment RPC.
+	LibraryServiceGetAttachmentProcedure = "/circus.v1.LibraryService/GetAttachment"
+	// LibraryServiceCopyLibraryAttachmentProcedure is the fully-qualified name of the LibraryService's
+	// CopyLibraryAttachment RPC.
+	LibraryServiceCopyLibraryAttachmentProcedure = "/circus.v1.LibraryService/CopyLibraryAttachment"
+	// LibraryServiceSaveAttachmentProcedure is the fully-qualified name of the LibraryService's
+	// SaveAttachment RPC.
+	LibraryServiceSaveAttachmentProcedure = "/circus.v1.LibraryService/SaveAttachment"
 	// LibraryServiceGetStorageUsageProcedure is the fully-qualified name of the LibraryService's
 	// GetStorageUsage RPC.
 	LibraryServiceGetStorageUsageProcedure = "/circus.v1.LibraryService/GetStorageUsage"
@@ -67,6 +79,10 @@ const (
 
 // LibraryServiceClient is a client for the circus.v1.LibraryService service.
 type LibraryServiceClient interface {
+	ListAttachments(context.Context, *connect.Request[v1.ListAttachmentsRequest]) (*connect.Response[v1.ListAttachmentsResponse], error)
+	GetAttachment(context.Context, *connect.Request[v1.GetAttachmentRequest]) (*connect.Response[v1.GetAttachmentResponse], error)
+	CopyLibraryAttachment(context.Context, *connect.Request[v1.CopyLibraryAttachmentRequest]) (*connect.Response[v1.CopyLibraryAttachmentResponse], error)
+	SaveAttachment(context.Context, *connect.Request[v1.SaveAttachmentRequest]) (*connect.Response[v1.SaveAttachmentResponse], error)
 	GetStorageUsage(context.Context, *connect.Request[v1.GetStorageUsageRequest]) (*connect.Response[v1.GetStorageUsageResponse], error)
 	// Newest first (created_at descending, then item_id descending).
 	ListLibraryItems(context.Context, *connect.Request[v1.ListLibraryItemsRequest]) (*connect.Response[v1.ListLibraryItemsResponse], error)
@@ -80,7 +96,7 @@ type LibraryServiceClient interface {
 	CreateFolderUpload(context.Context, *connect.Request[v1.CreateFolderUploadRequest]) (*connect.Response[v1.CreateFolderUploadResponse], error)
 	CommitFolderUpload(context.Context, *connect.Request[v1.CommitFolderUploadRequest]) (*connect.Response[v1.CommitFolderUploadResponse], error)
 	AbortFolderUpload(context.Context, *connect.Request[v1.AbortFolderUploadRequest]) (*connect.Response[v1.AbortFolderUploadResponse], error)
-	// The user's sessions by transcript size, largest first (then
+	// The user's sessions by transcript plus attachment size, largest first (then
 	// session_id descending).
 	ListSessionStorage(context.Context, *connect.Request[v1.ListSessionStorageRequest]) (*connect.Response[v1.ListSessionStorageResponse], error)
 }
@@ -96,6 +112,30 @@ func NewLibraryServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 	baseURL = strings.TrimRight(baseURL, "/")
 	libraryServiceMethods := v1.File_circus_v1_library_proto.Services().ByName("LibraryService").Methods()
 	return &libraryServiceClient{
+		listAttachments: connect.NewClient[v1.ListAttachmentsRequest, v1.ListAttachmentsResponse](
+			httpClient,
+			baseURL+LibraryServiceListAttachmentsProcedure,
+			connect.WithSchema(libraryServiceMethods.ByName("ListAttachments")),
+			connect.WithClientOptions(opts...),
+		),
+		getAttachment: connect.NewClient[v1.GetAttachmentRequest, v1.GetAttachmentResponse](
+			httpClient,
+			baseURL+LibraryServiceGetAttachmentProcedure,
+			connect.WithSchema(libraryServiceMethods.ByName("GetAttachment")),
+			connect.WithClientOptions(opts...),
+		),
+		copyLibraryAttachment: connect.NewClient[v1.CopyLibraryAttachmentRequest, v1.CopyLibraryAttachmentResponse](
+			httpClient,
+			baseURL+LibraryServiceCopyLibraryAttachmentProcedure,
+			connect.WithSchema(libraryServiceMethods.ByName("CopyLibraryAttachment")),
+			connect.WithClientOptions(opts...),
+		),
+		saveAttachment: connect.NewClient[v1.SaveAttachmentRequest, v1.SaveAttachmentResponse](
+			httpClient,
+			baseURL+LibraryServiceSaveAttachmentProcedure,
+			connect.WithSchema(libraryServiceMethods.ByName("SaveAttachment")),
+			connect.WithClientOptions(opts...),
+		),
 		getStorageUsage: connect.NewClient[v1.GetStorageUsageRequest, v1.GetStorageUsageResponse](
 			httpClient,
 			baseURL+LibraryServiceGetStorageUsageProcedure,
@@ -161,16 +201,40 @@ func NewLibraryServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // libraryServiceClient implements LibraryServiceClient.
 type libraryServiceClient struct {
-	getStorageUsage    *connect.Client[v1.GetStorageUsageRequest, v1.GetStorageUsageResponse]
-	listLibraryItems   *connect.Client[v1.ListLibraryItemsRequest, v1.ListLibraryItemsResponse]
-	getLibraryItem     *connect.Client[v1.GetLibraryItemRequest, v1.GetLibraryItemResponse]
-	listFolderEntries  *connect.Client[v1.ListFolderEntriesRequest, v1.ListFolderEntriesResponse]
-	renameLibraryItem  *connect.Client[v1.RenameLibraryItemRequest, v1.RenameLibraryItemResponse]
-	deleteLibraryItem  *connect.Client[v1.DeleteLibraryItemRequest, v1.DeleteLibraryItemResponse]
-	createFolderUpload *connect.Client[v1.CreateFolderUploadRequest, v1.CreateFolderUploadResponse]
-	commitFolderUpload *connect.Client[v1.CommitFolderUploadRequest, v1.CommitFolderUploadResponse]
-	abortFolderUpload  *connect.Client[v1.AbortFolderUploadRequest, v1.AbortFolderUploadResponse]
-	listSessionStorage *connect.Client[v1.ListSessionStorageRequest, v1.ListSessionStorageResponse]
+	listAttachments       *connect.Client[v1.ListAttachmentsRequest, v1.ListAttachmentsResponse]
+	getAttachment         *connect.Client[v1.GetAttachmentRequest, v1.GetAttachmentResponse]
+	copyLibraryAttachment *connect.Client[v1.CopyLibraryAttachmentRequest, v1.CopyLibraryAttachmentResponse]
+	saveAttachment        *connect.Client[v1.SaveAttachmentRequest, v1.SaveAttachmentResponse]
+	getStorageUsage       *connect.Client[v1.GetStorageUsageRequest, v1.GetStorageUsageResponse]
+	listLibraryItems      *connect.Client[v1.ListLibraryItemsRequest, v1.ListLibraryItemsResponse]
+	getLibraryItem        *connect.Client[v1.GetLibraryItemRequest, v1.GetLibraryItemResponse]
+	listFolderEntries     *connect.Client[v1.ListFolderEntriesRequest, v1.ListFolderEntriesResponse]
+	renameLibraryItem     *connect.Client[v1.RenameLibraryItemRequest, v1.RenameLibraryItemResponse]
+	deleteLibraryItem     *connect.Client[v1.DeleteLibraryItemRequest, v1.DeleteLibraryItemResponse]
+	createFolderUpload    *connect.Client[v1.CreateFolderUploadRequest, v1.CreateFolderUploadResponse]
+	commitFolderUpload    *connect.Client[v1.CommitFolderUploadRequest, v1.CommitFolderUploadResponse]
+	abortFolderUpload     *connect.Client[v1.AbortFolderUploadRequest, v1.AbortFolderUploadResponse]
+	listSessionStorage    *connect.Client[v1.ListSessionStorageRequest, v1.ListSessionStorageResponse]
+}
+
+// ListAttachments calls circus.v1.LibraryService.ListAttachments.
+func (c *libraryServiceClient) ListAttachments(ctx context.Context, req *connect.Request[v1.ListAttachmentsRequest]) (*connect.Response[v1.ListAttachmentsResponse], error) {
+	return c.listAttachments.CallUnary(ctx, req)
+}
+
+// GetAttachment calls circus.v1.LibraryService.GetAttachment.
+func (c *libraryServiceClient) GetAttachment(ctx context.Context, req *connect.Request[v1.GetAttachmentRequest]) (*connect.Response[v1.GetAttachmentResponse], error) {
+	return c.getAttachment.CallUnary(ctx, req)
+}
+
+// CopyLibraryAttachment calls circus.v1.LibraryService.CopyLibraryAttachment.
+func (c *libraryServiceClient) CopyLibraryAttachment(ctx context.Context, req *connect.Request[v1.CopyLibraryAttachmentRequest]) (*connect.Response[v1.CopyLibraryAttachmentResponse], error) {
+	return c.copyLibraryAttachment.CallUnary(ctx, req)
+}
+
+// SaveAttachment calls circus.v1.LibraryService.SaveAttachment.
+func (c *libraryServiceClient) SaveAttachment(ctx context.Context, req *connect.Request[v1.SaveAttachmentRequest]) (*connect.Response[v1.SaveAttachmentResponse], error) {
+	return c.saveAttachment.CallUnary(ctx, req)
 }
 
 // GetStorageUsage calls circus.v1.LibraryService.GetStorageUsage.
@@ -225,6 +289,10 @@ func (c *libraryServiceClient) ListSessionStorage(ctx context.Context, req *conn
 
 // LibraryServiceHandler is an implementation of the circus.v1.LibraryService service.
 type LibraryServiceHandler interface {
+	ListAttachments(context.Context, *connect.Request[v1.ListAttachmentsRequest]) (*connect.Response[v1.ListAttachmentsResponse], error)
+	GetAttachment(context.Context, *connect.Request[v1.GetAttachmentRequest]) (*connect.Response[v1.GetAttachmentResponse], error)
+	CopyLibraryAttachment(context.Context, *connect.Request[v1.CopyLibraryAttachmentRequest]) (*connect.Response[v1.CopyLibraryAttachmentResponse], error)
+	SaveAttachment(context.Context, *connect.Request[v1.SaveAttachmentRequest]) (*connect.Response[v1.SaveAttachmentResponse], error)
 	GetStorageUsage(context.Context, *connect.Request[v1.GetStorageUsageRequest]) (*connect.Response[v1.GetStorageUsageResponse], error)
 	// Newest first (created_at descending, then item_id descending).
 	ListLibraryItems(context.Context, *connect.Request[v1.ListLibraryItemsRequest]) (*connect.Response[v1.ListLibraryItemsResponse], error)
@@ -238,7 +306,7 @@ type LibraryServiceHandler interface {
 	CreateFolderUpload(context.Context, *connect.Request[v1.CreateFolderUploadRequest]) (*connect.Response[v1.CreateFolderUploadResponse], error)
 	CommitFolderUpload(context.Context, *connect.Request[v1.CommitFolderUploadRequest]) (*connect.Response[v1.CommitFolderUploadResponse], error)
 	AbortFolderUpload(context.Context, *connect.Request[v1.AbortFolderUploadRequest]) (*connect.Response[v1.AbortFolderUploadResponse], error)
-	// The user's sessions by transcript size, largest first (then
+	// The user's sessions by transcript plus attachment size, largest first (then
 	// session_id descending).
 	ListSessionStorage(context.Context, *connect.Request[v1.ListSessionStorageRequest]) (*connect.Response[v1.ListSessionStorageResponse], error)
 }
@@ -250,6 +318,30 @@ type LibraryServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewLibraryServiceHandler(svc LibraryServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	libraryServiceMethods := v1.File_circus_v1_library_proto.Services().ByName("LibraryService").Methods()
+	libraryServiceListAttachmentsHandler := connect.NewUnaryHandler(
+		LibraryServiceListAttachmentsProcedure,
+		svc.ListAttachments,
+		connect.WithSchema(libraryServiceMethods.ByName("ListAttachments")),
+		connect.WithHandlerOptions(opts...),
+	)
+	libraryServiceGetAttachmentHandler := connect.NewUnaryHandler(
+		LibraryServiceGetAttachmentProcedure,
+		svc.GetAttachment,
+		connect.WithSchema(libraryServiceMethods.ByName("GetAttachment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	libraryServiceCopyLibraryAttachmentHandler := connect.NewUnaryHandler(
+		LibraryServiceCopyLibraryAttachmentProcedure,
+		svc.CopyLibraryAttachment,
+		connect.WithSchema(libraryServiceMethods.ByName("CopyLibraryAttachment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	libraryServiceSaveAttachmentHandler := connect.NewUnaryHandler(
+		LibraryServiceSaveAttachmentProcedure,
+		svc.SaveAttachment,
+		connect.WithSchema(libraryServiceMethods.ByName("SaveAttachment")),
+		connect.WithHandlerOptions(opts...),
+	)
 	libraryServiceGetStorageUsageHandler := connect.NewUnaryHandler(
 		LibraryServiceGetStorageUsageProcedure,
 		svc.GetStorageUsage,
@@ -312,6 +404,14 @@ func NewLibraryServiceHandler(svc LibraryServiceHandler, opts ...connect.Handler
 	)
 	return "/circus.v1.LibraryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case LibraryServiceListAttachmentsProcedure:
+			libraryServiceListAttachmentsHandler.ServeHTTP(w, r)
+		case LibraryServiceGetAttachmentProcedure:
+			libraryServiceGetAttachmentHandler.ServeHTTP(w, r)
+		case LibraryServiceCopyLibraryAttachmentProcedure:
+			libraryServiceCopyLibraryAttachmentHandler.ServeHTTP(w, r)
+		case LibraryServiceSaveAttachmentProcedure:
+			libraryServiceSaveAttachmentHandler.ServeHTTP(w, r)
 		case LibraryServiceGetStorageUsageProcedure:
 			libraryServiceGetStorageUsageHandler.ServeHTTP(w, r)
 		case LibraryServiceListLibraryItemsProcedure:
@@ -340,6 +440,22 @@ func NewLibraryServiceHandler(svc LibraryServiceHandler, opts ...connect.Handler
 
 // UnimplementedLibraryServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedLibraryServiceHandler struct{}
+
+func (UnimplementedLibraryServiceHandler) ListAttachments(context.Context, *connect.Request[v1.ListAttachmentsRequest]) (*connect.Response[v1.ListAttachmentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.LibraryService.ListAttachments is not implemented"))
+}
+
+func (UnimplementedLibraryServiceHandler) GetAttachment(context.Context, *connect.Request[v1.GetAttachmentRequest]) (*connect.Response[v1.GetAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.LibraryService.GetAttachment is not implemented"))
+}
+
+func (UnimplementedLibraryServiceHandler) CopyLibraryAttachment(context.Context, *connect.Request[v1.CopyLibraryAttachmentRequest]) (*connect.Response[v1.CopyLibraryAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.LibraryService.CopyLibraryAttachment is not implemented"))
+}
+
+func (UnimplementedLibraryServiceHandler) SaveAttachment(context.Context, *connect.Request[v1.SaveAttachmentRequest]) (*connect.Response[v1.SaveAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.LibraryService.SaveAttachment is not implemented"))
+}
 
 func (UnimplementedLibraryServiceHandler) GetStorageUsage(context.Context, *connect.Request[v1.GetStorageUsageRequest]) (*connect.Response[v1.GetStorageUsageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.LibraryService.GetStorageUsage is not implemented"))

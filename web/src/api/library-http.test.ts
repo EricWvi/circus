@@ -5,12 +5,17 @@ import { serverNow } from "@/lib/server-clock"
 import { ApiError } from "./errors"
 import {
   abandonFolderUpload,
+  ATTACHMENT_CLEARED,
+  attachmentUploadPath,
   DISK_FULL,
   fetchPreview,
   FILE_TOO_LARGE,
   type HttpError,
+  httpError,
   libraryDownloadPath,
+  libraryPreviewPath,
   SERVER_BUSY,
+  TOO_MANY_ATTACHMENTS,
   TOO_MANY_ITEMS,
   STORAGE_FULL,
   TOO_MANY_UPLOADS,
@@ -207,5 +212,33 @@ describe("abandoning a folder upload", () => {
       headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
       body: '{"uploadId":"up_1"}',
     })
+  })
+})
+
+describe("attachments over HTTP", () => {
+  it("are uploaded to their session, or as pending ones", () => {
+    expect(attachmentUploadPath("s 1", "a b.png")).toBe("/v1/sessions/s%201/attachments/files?name=a%20b.png")
+    expect(attachmentUploadPath("", "a.png")).toBe("/v1/attachments/files?name=a.png")
+  })
+
+  it("are read from their session, at a version when one is named", () => {
+    expect(libraryDownloadPath({ sessionId: "s1", itemId: "att_a" })).toBe("/v1/sessions/s1/attachments/att_a")
+    expect(libraryDownloadPath({ sessionId: "s1", itemId: "att_a", version: 2 })).toBe("/v1/sessions/s1/attachments/att_a?v=2")
+    expect(libraryDownloadPath({ sessionId: "s1", itemId: "att_a", zip: true, version: 3 })).toBe("/v1/sessions/s1/attachments/att_a/zip?v=3")
+    expect(libraryDownloadPath({ sessionId: "s1", itemId: "att_a", path: "a b/c.md", version: 3 })).toBe(
+      "/v1/sessions/s1/attachments/att_a/files?path=a%20b%2Fc.md&v=3",
+    )
+    expect(libraryPreviewPath({ sessionId: "s1", itemId: "att_a", path: "x.md", version: 1 })).toBe(
+      "/v1/sessions/s1/attachments/att_a/preview?path=x.md&v=1",
+    )
+    expect(libraryPreviewPath({ itemId: "lib_a" })).toBe("/v1/library/items/lib_a/preview")
+  })
+
+  it("name their refusals: too many as exhausted, cleared content as a failed precondition", () => {
+    expect(httpError(409, "too many attachments", TOO_MANY_ATTACHMENTS)).toMatchObject({
+      code: "resource_exhausted",
+      reason: TOO_MANY_ATTACHMENTS,
+    })
+    expect(httpError(410, "cleared", ATTACHMENT_CLEARED)).toMatchObject({ code: "failed_precondition", reason: ATTACHMENT_CLEARED })
   })
 })

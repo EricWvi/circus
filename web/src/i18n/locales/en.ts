@@ -1339,7 +1339,12 @@ export const en = {
       readOnly: "Not sent: this session's history is full.",
       unreachable: "Not sent: can't reach the server.",
       modelUnavailable: "Not sent: the session's provider doesn't offer this model. Choose another and retry.",
+      tooManyAttachments: "Not sent: the session has as many attachments as it can hold (1000).",
+      attachmentsInvalid: "Not sent: an attachment is no longer available. Send the message again without it.",
+      attachmentsTooLong: "Not sent: the attachments' names and details make the message too long. Send fewer attachments, or ones with shorter names.",
       other: "Not sent.",
+      // The worker downloads the message's attachments to the session's device before the model gets it.
+      transferring: "Transferring attachments to the device…",
     },
     turnStopped: "You stopped this turn",
     unsaved: "Not saved — Claude doesn't remember this part",
@@ -1513,6 +1518,8 @@ export const en = {
       drop: "Drop files to attach them",
       pastedImage: "Pasted image {{time}}",
       percent: "{{percent}}%",
+      // A Library item being copied as an attachment.
+      copying: "Copying",
     },
     send: "Submit",
     stop: "Stop",
@@ -1533,16 +1540,6 @@ export const en = {
       merged: "Repeated requests share this approval.",
       // An approval whose denial gave no reason of its own.
       modeDenied: "The permission mode denied {{tool}}",
-      // The agent asks to upload a file or folder of the device to the Library.
-      upload: {
-        title: "Upload to the Library?",
-        path: "Path on the device",
-        kind: "Kind",
-        files: "Files",
-        size: "Total size",
-        name: "Name in the Library",
-        note: "It becomes a new item in the Library; nothing there is replaced.",
-      },
     },
     // The model's AskUserQuestion: questions the user answers here.
     question: {
@@ -1757,7 +1754,7 @@ export const en = {
     // Choosing Library items to attach to a message.
     picker: {
       title: "Choose from Library",
-      description: "Pick files or folders to attach to the message. A folder opens to pick one of its files.",
+      description: "Pick files or folders to attach a copy of to the message. A folder opens to pick one of its files.",
       items: "Library items",
       done: "Done",
       attached: "Attached",
@@ -1798,6 +1795,7 @@ export const en = {
       summary: "{{used}} of {{quota}} used",
       files: "Files",
       sessions: "Sessions",
+      attachments: "Attachments",
       uploading: "Uploading",
       nearlyFull: "Storage is nearly full.",
       full: "Storage is full. Delete files or sessions to free space.",
@@ -1861,6 +1859,7 @@ export const en = {
     errors: {
       storageFull: "Storage is full.",
       tooManyItems: "The Library is full: 10000 items. Delete some to upload more.",
+      tooManyAttachments: "Too many attachments: a session holds at most 1000, and at most 100 can wait for a new session.",
       diskFull: "The server is out of disk space. Ask its administrator.",
       fileTooLarge: "The file is larger than 2 GB.",
       busy: "The server is busy, try again.",
@@ -1888,11 +1887,11 @@ export const en = {
       deleteFolderBody_one: "The folder and its {{count}} file are deleted from the Library. This can't be undone.",
       deleteFolderBody_other: "The folder and its {{count}} files are deleted from the Library. This can't be undone.",
       uploadedAt: "Uploaded {{time}}",
-      // Where an item came from, when a session's agent uploaded it.
+      // Where an item came from, when it was saved from a session's attachment.
       source: {
-        label: "Uploaded by a session",
-        session: "Uploaded by a session: <session>{{title}}</session>",
-        deleted: "Uploaded by a session: deleted session",
+        label: "Saved from a session",
+        session: "Saved from <session>{{title}}</session>",
+        deleted: "Saved from a deleted session",
       },
       folder: "Folder",
       file: "File",
@@ -1910,7 +1909,9 @@ export const en = {
       collapseDirectory: "Collapse {{name}}",
     },
     sessions: {
-      note: "Session transcripts count toward the same storage quota as your files.",
+      note: "Session transcripts and attachments count toward the same storage quota as your files.",
+      // A session's size: its transcript and its attachments.
+      sizeDetail: "Transcript {{transcript}} · attachments {{attachments}}",
       stage: {
         packed: "Packed",
         packedHint: "Its history is compressed in storage and comes back when the session continues.",
@@ -1919,6 +1920,46 @@ export const en = {
       },
       empty: "No sessions",
       loadFailed: "Couldn't load the sessions",
+    },
+  },
+
+  // A main session's attachments: files the user attached to messages and
+  // files the model uploaded, apart from the Library.
+  attachments: {
+    title: "Attachments",
+    note: "Files attached to messages and files the model uploaded. Their content is cleared 30 days after the session's last activity.",
+    empty: "No attachments yet. Files you attach to a message and files the model uploads show here.",
+    loadFailed: "Couldn't load the attachments",
+    source: {
+      user: "From you",
+      model: "From the model",
+    },
+    versions: {
+      count_one: "{{count}} version",
+      count_other: "{{count}} versions",
+      // The version shown, as the header's version menu says it.
+      of: "Version {{version}} of {{latest}}",
+      choose: "Version {{version}} of {{latest}}, choose another",
+      version: "Version {{version}}",
+      latest: "Version {{version}} (latest)",
+      // On a chip: the version a link names.
+      short: "v{{version}}",
+    },
+    cleared: "Cleared",
+    clearedNamed: "{{name}} was cleared 30 days after the session's last activity",
+    clearedLong: "This attachment was cleared 30 days after the session's last activity. Its name and versions are kept, its content is gone.",
+    missing: "Not found",
+    missingNamed: "{{name}} is not an attachment of this session",
+    notFound: "This attachment, or this file of it, doesn't exist.",
+    save: {
+      action: "Save to Library",
+      actionNamed: "Save {{name}} to the Library",
+      title: "Save to the Library",
+      description: "A copy becomes a new item in the Library. The attachment stays as it is.",
+      descriptionVersion: "A copy of version {{version}} becomes a new item in the Library. The attachment stays as it is.",
+      confirm: "Save",
+      saved: "Saved as {{name}}.",
+      done: "Done",
     },
   },
 

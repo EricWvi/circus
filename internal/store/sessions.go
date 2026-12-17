@@ -332,7 +332,8 @@ type SessionOps interface {
 	//
 	// Run on the store outside a Tx. Each transaction rechecks the
 	// preconditions and removes up to DeleteChunkRows transcript entries or
-	// calls before the final cascade. Removed transcript bytes are charged
+	// calls before the final cascade. Attachments drain one reservation, attachment,
+	// manifest batch or version batch per transaction. Removed transcript bytes are charged
 	// back in the same chunk. The marker survives interruptions, so later
 	// sweeps can continue. The final transaction records the tombstone
 	// and queues Ledger ref and snapshot removal.
@@ -649,7 +650,7 @@ type SessionOps interface {
 	// Other sessions ignore Fast.
 	// STOPPED means the holder observed a user abort from Interrupt or NOW;
 	// the store does not infer it from an interrupt level or input priority.
-	// On the first Codex STOPPED closure, DeferredInputIDs return to
+	// On the first STOPPED closure, DeferredInputIDs return to
 	// pending to accompany the next starter (including a taken NOW).
 	// The first closure wins: STOPPED and INTERRUPTED each record exactly
 	// one control-plane-only durable boundary, atomically with the outcome.

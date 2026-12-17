@@ -37,7 +37,7 @@ Codex 按键记住已发送的条目。两个切换场景的抓包都显示，�
 
 ## circus 追加的内容
 
-worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `turn/start` 都通过 `additionalContext` 依次发送 Ledger、Library、身份、审批和记忆。`worker/src/codex/thread.ts` 中的 `codexInstructions` 将文本拆为每条最多 4,000 字节的条目，指令从 `circus_001` 开始编号，记忆从 `circus_memory_001` 开始编号。
+worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `turn/start` 都通过 `additionalContext` 依次发送 Ledger、附件、身份、审批和记忆。`worker/src/codex/thread.ts` 中的 `codexInstructions` 将文本拆为每条最多 4,000 字节的条目，指令从 `circus_001` 开始编号，记忆从 `circus_memory_001` 开始编号。
 
 每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。agent 结束一轮时向主会话汇报，由主会话决定是否转告其他主会话。
 

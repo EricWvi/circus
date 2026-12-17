@@ -212,10 +212,10 @@ base/2。
 
 | 信封 | 载荷字段（编号） |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
-| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24（11 和 `job_event` 为保留项） |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
+| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24（11 和 `job_event` 为保留项） |
 
 两个 worker 信封还在 oneof 旁边带有 `uint64 request_id = 20`
 （[Worker 链路操作](worker-link.zh.md#worker-链路操作)）。在 hello、welcome、reject、heartbeat 和
@@ -250,12 +250,12 @@ daemon 链路服务器会忽略它们。`heartbeat` 和 `fragment` 属于传输�
 | job_event（daemon 上行） | Data | 整个 boot 共用一个键 |
 | session（worker 上行） | Data | `session/<session_id>` |
 | agent（worker 上行） | Data | `agent/<session_id>` |
-| library（worker 上行） | Data | `library/<session_id>` |
-| library_transfer、cancel_library_transfer、library_transfer_request、library_transfer_result | Data | `library/<transfer_id>` |
-| library_transfer_reply | Data | 由请求解析得到的 `library/<transfer_id>` |
+| attachment（worker 上行） | Data | `attachment/<session_id>` |
+| attachment_transfer、cancel_attachment_transfer、attachment_transfer_request、attachment_transfer_result | Data | `attachment/<transfer_id>` |
+| attachment_transfer_reply | Data | 由请求解析得到的 `attachment/<transfer_id>` |
 | models_report、codex_provider_report、codex_account_update、codex_account_command | Data | 对有效 ID 为 `provider/<provider_id>` |
 | open_codex_tunnel、codex_tunnel_* | Tunnel | `codex_tunnel/<tunnel_id>` |
-| list_devices、report_agents、get_launch_env、session_reply、library_reply、agent_reply、worker_event、update_machine、update_failed、provider_report | Data | 无 |
+| list_devices、report_agents、get_launch_env、session_reply、attachment_reply、agent_reply、worker_event、update_machine、update_failed、provider_report | Data | 无 |
 | result、call_status、job_snapshot（以及 hello、welcome、reject） | Data | 无 |
 
 与类别无关，如果消息的序列化信封 ≤ F 字节，它就是**小**的（作为
@@ -273,7 +273,7 @@ Data。
 - 具有相同非空键的消息按入队顺序写出，后一条在前一条完全写出之前
   不会开始。
 - Barrier 会等待更早的普通 Data/Barrier 消息完成。
-  更晚的 Data/Barrier 消息会等待该屏障。排队的 Library 帧可以为普通
+  更晚的 Data/Barrier 消息会等待该屏障。排队的附件帧可以为普通
   业务流量的屏障让出位置。
 - Control 消息绝不会被键或屏障阻挡。
 - 没有键的消息相对于其他任何消息都没有顺序。
@@ -399,7 +399,7 @@ worker 链路的关闭和撤销会中止连接。
 | 载荷 | 最大信封字节数 |
 | --- | --- |
 | dispatch_call、submit_call、result、call_status、call_ack、call_update、session、session_reply、agent、agent_reply、issue、issue_reply、raw_file、raw_file_result、scan_native_memory、scan_native_memory_result | M |
-| library、library_reply、library_transfer、cancel_library_transfer、library_transfer_request、library_transfer_reply、library_transfer_result | min(F, 256 KiB)，始终不分片 |
+| attachment、attachment_reply、attachment_transfer、cancel_attachment_transfer、attachment_transfer_request、attachment_transfer_reply、attachment_transfer_result | min(F, 256 KiB)，始终不分片 |
 | job_snapshot | 8 MiB（`MaxSnapshotBytes`） |
 | device_query_result | 4 MiB（`MaxDirectoryResultBytes`） |
 | fragment | F + 128（`FrameOverhead`） |
@@ -433,7 +433,7 @@ worker 链路的关闭和撤销会中止连接。
 | `JobSnapshot.jobs` 元素 | 4096（`MaxSnapshotJobs`） |
 | `ListDirectoryResult.entries` 元素 | 1000（`MaxDirectoryEntries`） |
 | `ScanNativeMemoryResult.Scan.files`、`ScanNativeMemoryResult.Scan.skipped` | 各 200，应用层合计 200 |
-| `LibraryTransferRequest.DeclareFiles.files` | 1000 |
+| `AttachmentTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`、`IssueRequest.Update.add_depends_on`、`IssueRequest.Update.remove_depends_on`、`IssueRequest.Comments.comment_ids`、`IssueRequest.Search.queries` | 各 65534，受信封字段预算约束。issue 处理器执行更小的操作限制并返回拒绝。 |
 | `Issue.depends_on`、`IssueReply.ReadResult.dependencies`、`IssueReply.BriefResult.Entry.open_dependencies` | 每个 issue 各 64 |
 | `IssueReply.ReadResult.children` | 1000 |
@@ -451,7 +451,9 @@ worker 链路的关闭和撤销会中止连接。
 | `AgentRequest.Usage.agents` | 65534 个 packed 枚举，受信封字段预算约束；处理器拒绝重复项或不支持的种类 |
 | `AgentReply.Usage.entries` | 128 |
 | `AgentReply.Usage.Entry.windows`、`AgentReply.Usage.Entry.efforts` | 每个模型 16 个 windows 和 8 个 efforts |
-| `LibraryReply.Items.items`、`LibraryReply.Entries.entries`、`ListFolderEntriesResponse.entries` | 分别为 100、200 和 200 |
+| `SessionReply.Inputs.Input.attachments` | 320 |
+| `LibraryItem.versions` | 8000 |
+| `AttachmentReply.Items.items`、`AttachmentReply.Entries.entries`、`ListFolderEntriesResponse.entries` | 分别为 100、200 和 200 |
 | `ToolOutput.content` 元素 | 128 |
 | `ProjectContextResult.files` | 8185（8192 个节点减去带环境和输出的重放确认中的七个节点）。`git` 和 `memory_index` 存在时各多预留一个节点。 |
 | `BashRequest.working_dirs` 元素 | 256 |
@@ -511,7 +513,7 @@ protobuf 解码器拒绝的任何内容，特别是
 在解码之前把该估算计入其本地接收内存；在具有共享
 预算的链路上，代价加上长度适配 64 KiB（`LinkReserveBytes`）的未分片帧
 使用每链路预留，而不是共享池。Codex 隧道流量使用活性预留之外的
-共享池。Library 请求不等待地尝试共享池，在无空间时
+共享池。附件请求不等待地尝试共享池，在无空间时
 收到 LIMIT。此计账是 Go 本地的。其他
 实现可以用不同方式约束其内存。
 
@@ -528,7 +530,7 @@ WebSocket 在每个方向上保持帧的 FIFO。
   `seq`）。
 - **屏障：** `ListJobs`/`StopSessionJobs`/`Unwatch`/`Attach`/`ResumeLeases` 在它们之前发送的每条
   普通 Data/Barrier 消息之后到达。更晚的 Data/Barrier 消息
-  会等待它们。更早的 Library 帧可以让位给 daemon 链路的屏障。
+  会等待它们。更早的附件帧可以让位给 daemon 链路的屏障。
   Codex 隧道信封在两个方向上都绕过普通屏障。
 - **交错：** 小消息和其他消息的分片可以到达于
   一条大消息的分片之间。

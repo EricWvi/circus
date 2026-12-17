@@ -177,6 +177,6 @@ circus worker install
 
 `circus doctor` 报告每个监听角色的绑定地址、配对状态以及其端口是否已绑定。`circus call` 和 `circus ledger` 需要一个能拨通控制面的 worker 凭据。要重新加入一个监听角色，使用 `circus join --listen --role ROLE --force`，并通过其离线身份上的 **Rejoin…** 进行配对。
 
-worker 的 Library 操作在拨号和监听模式下都使用经过认证的 worker 链路。每个操作都指明会话和当前租约 epoch。控制面检查租约，并计入会话用户的配额和并发限制。文件传输在任一连接模式下通过会话设备的 daemon 链路进行（[wire 协议](wire/daemon-link.zh.md#daemon-链路上的-library-传输)）。
+worker 的附件操作在拨号和监听模式下都使用经过认证的 worker 链路。每个操作都指明会话和当前租约 epoch。控制面检查租约，并计入会话用户的配额和并发限制。文件传输在任一连接模式下通过会话设备的 daemon 链路进行（[wire 协议](wire/daemon-link.zh.md#daemon-链路上的附件传输)）。
 
 关于监听模式下的 Web 开发，参见 [development.zh.md](development.zh.md#针对控制面的-web-ui)。

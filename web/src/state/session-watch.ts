@@ -24,6 +24,7 @@
 
 import { isApiError } from "@/api/errors"
 import type { RawSessionEvent, SessionEventKind, SessionService } from "@/api/types"
+import { carriesAttachments, finishedAttachmentUploads, toolResultKinds } from "@/lib/session-events/attachment-changes"
 import {
   applyEvents,
   emptyTranscript,
@@ -121,6 +122,12 @@ export interface SessionWatchOptions {
    */
   onReopen?: (shown: boolean) => void
   /**
+   * The session's attachments changed (see `attachment-changes.ts`): a
+   * message carrying some was accepted, or the model's upload ended (only
+   * between `start` and `stop`).
+   */
+  onAttachmentsChanged?: () => void
+  /**
    * Opening a stream was refused as one too many for the user
    * (`resource_exhausted`; only between `start` and `stop`). Called once
    * the refusal is settled, so `retryNow` then tries again at once.
@@ -145,6 +152,7 @@ export function createSessionWatch({
   sessionId,
   onBoundary = () => {},
   onReopen = () => {},
+  onAttachmentsChanged = () => {},
   onExhausted = () => {},
   afterResultMs = 1_000,
   online = true,
@@ -164,6 +172,8 @@ export function createSessionWatch({
   /** A stream has opened before. */
   let openedBefore = false
   let pending: RawSessionEvent[] = []
+  /** The model's attachment uploads that have ended, as of the last batch. */
+  let uploads = 0
   let flushTimer: ReturnType<typeof setTimeout> | null = null
   const listeners = new Set<() => void>()
 
@@ -207,7 +217,14 @@ export function createSessionWatch({
       if (durable || live) kinds.add(e.kind)
       if (e.kind === "session_state" && e.seq > 0 && readOnlyState(e.payloadJson)) readOnly = true
     }
+    let attachmentsChanged = batch.some((e) => e.seq > before && carriesAttachments(e))
+    if (batch.some((e) => e.seq > before && toolResultKinds.has(e.kind))) {
+      const done = finishedAttachmentUploads(transcript)
+      if (done > uploads) attachmentsChanged = true
+      uploads = done
+    }
     publish()
+    if (attachmentsChanged && running) onAttachmentsChanged()
     if (kinds.size === 0 || !running) return
     onBoundary(kinds, shown)
     if (kinds.has("result")) {

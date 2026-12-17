@@ -7,6 +7,7 @@ import { edgeLedgers, stressLedgers } from "@/mock/ledger"
 import { memoryEdges } from "@/mock/memory"
 
 import type { MockBackendOptions } from "./backend"
+import { addAttachmentsDemo } from "./attachments-demo"
 import { addApprovalsDemo, addNotesDemo, addSettingsDemo, addViewFullDemo } from "./conversation-seeds"
 import {
   addAgentEdgesDemo,
@@ -117,6 +118,7 @@ export const MOCK_PRESETS = {
   manyissues: { options: (now) => ({ issues: manyIssues(now) }) },
   manyitems: { options: () => ({ manyItems: true }) },
   itemsfull: { options: () => ({ maxItems: seededItemCount() }) },
+  attachments: { apply: addAttachmentsDemo, options: () => ({ attachmentsDemo: true }) },
   oldaccount: { apply: forgetDisplayName },
 } satisfies Record<string, MockPreset>
 

@@ -3,12 +3,15 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { addAttachmentsDemo, ATTACHMENTS_DEMO_ID, ATTACHMENTS_DEMO_SEEDS } from "@/api/mock/attachments-demo"
 import type { MockBackendOptions } from "@/api/mock/backend"
 import { ApiError } from "@/api/errors"
 import { seedState, type MockState } from "@/api/mock/state"
+import { queryKeys } from "@/api/query-client"
 import type { CircusClient, LibraryService } from "@/api/types"
 import { ThemeProvider } from "@/components/theme/theme-provider"
 import { i18n } from "@/i18n/i18n"
+import { formatSize } from "@/lib/library"
 import { advance, renderWithBackend } from "@/test/render"
 
 import { AppShell } from "./app-shell"
@@ -149,6 +152,34 @@ describe("the Library page", () => {
       "sessionBytes",
     ])
     expect(screen.getByText(/^\d+(\.\d)? GB of 20 GB used$/)).toBeTruthy()
+    // No attachments yet: their legend says none.
+    expect(screen.getByText("Attachments").nextElementSibling!.textContent).toBe("0 B")
+  })
+
+  it("counts the sessions' attachments in the usage, and in each session's size", async () => {
+    const state = seedState()
+    addAttachmentsDemo(state, Date.now())
+    const { client } = await renderLibrary("/library/sessions", { state, options: { attachmentsDemo: true } })
+    const meter = screen.getByRole("meter")
+    expect(Array.from(meter.querySelectorAll("[data-segment]"), (s) => s.getAttribute("data-segment"))).toEqual([
+      "fileBytes",
+      "sessionBytes",
+      "attachmentBytes",
+    ])
+    const reading = client.library.getStorageUsage()
+    await advance(10)
+    const usage = await reading
+    // The cleared attachment no longer counts; every version of the others does.
+    expect(usage.attachmentBytes).toBe(182_400 + 4_304_600 + ATTACHMENTS_DEMO_SEEDS[2]!.versions.reduce((n, v) => n + v.text!.length, 0))
+    expect(screen.getByText("Attachments").nextElementSibling!.textContent).toBe(formatSize(usage.attachmentBytes))
+    const row = document.querySelector<HTMLElement>(`[data-session-storage="${ATTACHMENTS_DEMO_ID}"]`)!
+    const size = row.querySelector<HTMLElement>("[data-size]")!
+    const listing = client.library.listSessionStorage({})
+    await advance(10)
+    const demo = (await listing).sessions.find((s) => s.sessionId === ATTACHMENTS_DEMO_ID)!
+    expect(demo.attachmentBytes).toBe(usage.attachmentBytes)
+    expect(size.textContent).toBe(formatSize(demo.transcriptBytes + demo.attachmentBytes))
+    expect(size.title).toBe(`Transcript ${formatSize(demo.transcriptBytes)} · attachments ${formatSize(demo.attachmentBytes)}`)
   })
 
   it("reads the usage again every minute", async () => {
@@ -751,7 +782,7 @@ describe("the Sessions tab", () => {
 
   it("lists the sessions largest first, with their project, and opens one", async () => {
     const { client, router } = await renderLibrary("/library/sessions")
-    expect(screen.getByText("Session transcripts count toward the same storage quota as your files.")).toBeTruthy()
+    expect(screen.getByText("Session transcripts and attachments count toward the same storage quota as your files.")).toBeTruthy()
     // Awaited before going on: an act left running beside the next ones left the following test's render empty.
     const reading = client.library.listSessionStorage({})
     await advance(10)
@@ -801,14 +832,14 @@ describe("the Sessions tab", () => {
   })
 })
 
-describe("items an agent uploaded", () => {
-  it("say a session uploaded them, linking to it, or that the session is gone", async () => {
+describe("items saved from a session's attachments", () => {
+  it("name the session, linking to it, or say it is gone", async () => {
     const { router } = await renderLibrary()
     await advance(50)
     const source = (itemId: string) => itemRow(itemId)!.querySelector<HTMLElement>("[data-source-session]")
     expect(source("lib_report")).toBeNull()
-    expect(source("lib_thumbnail")!.textContent).toBe("Uploaded by a session: Migrate thumbnailer to libvips")
-    expect(source("lib_benchmarks")!.textContent).toBe("Uploaded by a session: deleted session")
+    expect(source("lib_thumbnail")!.textContent).toBe("Saved from Migrate thumbnailer to libvips")
+    expect(source("lib_benchmarks")!.textContent).toBe("Saved from a deleted session")
     expect(within(source("lib_benchmarks")!).queryByRole("link")).toBeNull()
     fireEvent.click(within(source("lib_thumbnail")!).getByRole("link", { name: "Migrate thumbnailer to libvips" }))
     await advance(0)
@@ -820,9 +851,26 @@ describe("items an agent uploaded", () => {
     await renderLibrary()
     await advance(50)
     expect(itemRow("lib_thumbnail")!.querySelector("[data-source-session]")!.textContent).toBe(
-      "由会话上传：Migrate thumbnailer to libvips",
+      "存自会话：Migrate thumbnailer to libvips",
     )
-    expect(itemRow("lib_benchmarks")!.querySelector("[data-source-session]")!.textContent).toBe("由会话上传：已删除的会话")
+    expect(itemRow("lib_benchmarks")!.querySelector("[data-source-session]")!.textContent).toBe("存自已删除的会话")
+  })
+
+  it("name the session an item saved from an attachment just now came from", async () => {
+    const state = seedState()
+    addAttachmentsDemo(state, Date.now())
+    const { client, router, queryClient } = await renderLibrary("/library", { state, options: { attachmentsDemo: true } })
+    const saving = client.library.saveAttachment({ sessionId: ATTACHMENTS_DEMO_ID, attachmentId: "att_demo_report", version: 2, name: "report v2.md" })
+    await advance(10)
+    const saved = await saving
+    // As the session page's save does: the list is read again.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.libraryItems })
+    await advance(50)
+    const source = itemRow(saved.itemId)!.querySelector<HTMLElement>("[data-source-session]")!
+    expect(source.textContent).toBe("Saved from Benchmark the thumbnails")
+    fireEvent.click(within(source).getByRole("link", { name: "Benchmark the thumbnails" }))
+    await advance(0)
+    expect(router.state.location.pathname).toBe(`/p/circus/s/${ATTACHMENTS_DEMO_ID}`)
   })
 })
 

@@ -38,7 +38,7 @@ Every message comes from your main session. You cannot ask the user questions or
 - 忽略问题时，模型不会收到任何消息。
 - 工具审批和问题都没有倒计时。会话转为只读（包括 Codex 线程丢失）或被删除时，所有待批工具请求和待答问题都会失效。
 - 相同操作的重复请求共用一张卡片和一次重试机会。
-- 批准后，重试消息按普通优先级排队。一次性授权随消息等待，换 worker 也不受影响。只有收到消息的那一轮能使用授权。Claude 可以在轮次中途接收，Codex 会留到下一轮。重试输入已持久化时，该轮完成、中断、失败或丢失租约都会使授权作废。若输入退回队列，未用的授权会随它等待再次投递。已用授权不会恢复。会话只读或删除时撤销所有授权。资料库上传同样处理，文件指纹仍须匹配。
+- 批准后，重试消息按普通优先级排队。一次性授权随消息等待，换 worker 也不受影响。只有收到消息的那一轮能使用授权。Claude 可以在轮次中途接收，Codex 会留到下一轮。重试输入已持久化时，该轮完成、中断、失败或丢失租约都会使授权作废。若输入退回队列，未用的授权会随它等待再次投递。已用授权不会恢复。会话只读或删除时撤销所有授权。
 - 待答问题和待批工具请求共用 32 个名额。名额用满时，最早的待批工具请求被挤出（superseded）。如果 32 个名额全是问题，控制面会拒绝需要新名额的请求。
 
 ### 通过 API 回答
@@ -72,7 +72,7 @@ circus 的审批比原生 CLI 更窄：
 
 - 一次批准只允许同一操作原样重试一次。两个 CLI 原生的“以后不再询问”选项在这里都没有。
 - 两个 CLI 在 circus 里都不支持计划模式（Plan mode）。
-- 在主会话里，每次[上传到 Library](library.zh.md) 都需要单独批准一次。agent 没有上传工具。
+- 主会话[上传附件](library-attachment.zh.md)不需要审批。agent 没有附件工具。
 
 ### Codex 的权限模式
 
@@ -217,22 +217,4 @@ This call was not allowed, and asking the user for approval failed. Do not retry
 
 ```text
 The session is ending.
-```
-
-Library 上传有专用的消息。下面依次是 Claude Code 的拒绝消息、Codex 的错误消息、给 agent 的拒绝消息，以及 Claude Code 的授权确认。
-
-```text
-Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
-```
-
-```text
-Upload was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
-```
-
-```text
-Agents cannot ask the user for upload approval. Tell your main session what to upload.
-```
-
-```text
-The user approved this upload once.
 ```

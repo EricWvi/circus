@@ -8,7 +8,7 @@ import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { ApprovalKind, FastState_State, InputPriority, SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  AcquireLeaseSchema, AgentReplySchema, CallUpdateSchema, IssueReplySchema, LibraryReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
+  AcquireLeaseSchema, AgentReplySchema, CallUpdateSchema, IssueReplySchema, AttachmentReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
   SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Reject,
   WorkerEvent_Nudge_Reason as Reason, WorkerEventSchema, TranscriptEntrySchema, type CallUpdate, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
@@ -22,7 +22,6 @@ import { CodexProcesses } from "../../src/codex/processes.js";
 import { codexInstructions, permissionSettings } from "../../src/codex/thread.js";
 import { CodexDeviceUnavailable, type CodexTunnel } from "../../src/codex/tunnel.js";
 import { tool } from "../../src/library/tool.js";
-import { agentLibraryPrompt } from "../../src/prompts/library.js";
 import { SessionPool } from "../../src/pool.js";
 import { spawnGuardedStdio } from "../../src/process.js";
 import { CodexSessionRunner, type CodexRunnerDeps } from "../../src/runner/codex.js";
@@ -181,7 +180,7 @@ test("the pool selects Codex and registers the new thread after its first rollou
   const sections = Object.values(params.additionalContext) as Array<{ kind: string; value: string }>;
   expect(sections.every(({ value, kind }) => Buffer.byteLength(value) <= 4_000 && kind === "application")).toBe(true);
   expect(sections.map(({ value }) => value).join("")).toContain("界".repeat(2_000));
-  expect(sections.map(({ value }) => value).join(" ")).toMatch(/Library.*issue_comment/s);
+  expect(sections.map(({ value }) => value).join(" ")).toMatch(/issue_comment/s);
   await h.finish();
   await waitFor(() => h.ended.length === 1, "turn ended");
   expect(h.ended[0].fast).toMatchObject({ state: FastState_State.ON });
@@ -221,7 +220,7 @@ test("keeps local memory context fixed for the lease under its own keys", async 
   expect(memory[0][1].value).toContain(h.root);
   expect(memory.map(([, { value }]) => value).join("").split("\n\n").at(-1)).toBe(index.split("\n").slice(0, 200).join("\n"));
   expect(Object.fromEntries(entries.filter(([key]) => !key.startsWith("circus_memory_")))).toEqual(codexInstructions([
-    ledgerPrompt(lease.ledgerPath, true), agentLibraryPrompt, identityPrompt(lease.identity!, lease),
+    ledgerPrompt(lease.ledgerPath, true), identityPrompt(lease.identity!, lease),
   ]));
   await h.finish();
   await waitFor(() => h.ended.length === 1, "first turn ended");
@@ -1251,18 +1250,19 @@ test("a fenced Library call through HTTP MCP ends the runner as lost", async (t)
       return {
         frameBytes: 1 << 20,
         async request(_session, _epoch, op) {
-          return create(LibraryReplySchema, { result: op.case === "prepareDevice"
+          return create(AttachmentReplySchema, { result: op.case === "prepareDevice"
             ? { case: "ok", value: {} } : { case: "fenced", value: { epoch: 9n } } });
         },
       };
     } },
   });
+  h.link.lease.identity!.parentSessionName = "";
   h.input("first");
   await h.start();
   await h.waitForMethod("turn/start");
   const { url, http_headers: { Authorization } } = h.messages("thread/start")[0].params.config["mcp_servers.circus"];
   const client = await mcpClient(t, url, Authorization);
-  expect(await client.callTool({ name: "library_list" })).toMatchObject({
+  expect(await client.callTool({ name: "attachment_list" })).toMatchObject({
     isError: true, content: [{ text: expect.stringContaining("session lease was lost") }],
   });
   expect(await h.done).toBe("lost");
@@ -1285,7 +1285,7 @@ test("HTTP MCP routes tool calls by token; lease loss unregisters and stops only
   expect(other.authorization).not.toBe(Authorization);
   const first = await mcpClient(t, url, Authorization);
   const second = await mcpClient(t, other.endpoint, other.authorization);
-  expect((await first.listTools()).tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["issue_brief", "library_list"]));
+  expect((await first.listTools()).tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["issue_brief", "attachment_list"]));
   expect(await first.callTool({ name: "issue_brief" })).toMatchObject({ content: [{ type: "text", text: "You own no open issues." }] });
   expect(await second.callTool({ name: "issue_brief" })).toMatchObject({ content: [{ type: "text", text: "other lease" }] });
   expect(issue).toHaveBeenCalledExactlyOnceWith(h.link.sessionId, runner.epoch, expect.objectContaining({ case: "brief" }), expect.any(AbortSignal));
@@ -1893,14 +1893,14 @@ test.for([false, true])("routes agent tools and Library uploads over Codex MCP, 
     libraryLink: { async libraryConnection() {
       return { frameBytes: 1 << 20, async request(_session, _epoch, op) {
         calls.push(op.case);
-        if (op.case === "scanDeviceUpload") return create(LibraryReplySchema, { result: { case: "scanned", value: {
+        if (op.case === "scanDeviceUpload") return create(AttachmentReplySchema, { result: { case: "scanned", value: {
           devicePath: "/device/note.txt", kind: 1, fileCount: 1, sizeBytes: 42n, fingerprint,
         } } });
         if (op.case === "uploadFromDevice") {
           expect(op.value).toMatchObject({ path: "note.txt", fingerprint });
-          return create(LibraryReplySchema, { result: { case: "item", value: { itemId: "lib_item", name: "note.txt" } } });
+          return create(AttachmentReplySchema, { result: { case: "item", value: { itemId: "att_item", name: "note.txt" } } });
         }
-        return create(LibraryReplySchema, { result: { case: "ok", value: {} } });
+        return create(AttachmentReplySchema, { result: { case: "ok", value: {} } });
       } };
     } },
   });
@@ -1913,34 +1913,22 @@ test.for([false, true])("routes agent tools and Library uploads over Codex MCP, 
   const tools = (await client.listTools()).tools.map(({ name }) => name);
   const agentTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_read", "agent_list", "usage", "session_send", "team"];
   const upload = (callId?: string) => client.callTool({
-    name: "library_upload", arguments: { path: "note.txt" }, _meta: callId ? { callId, itemId: "response-item" } : undefined,
+    name: "attachment_upload", arguments: { path: "note.txt" }, _meta: callId ? { callId, itemId: "response-item" } : undefined,
   });
   if (isAgent) {
     expect(tools.filter((name) => agentTools.includes(name))).toEqual([]);
-    expect(tools).toContain("library_list");
-    expect(tools).not.toContain("library_upload");
+    expect(tools).not.toContain("attachment_list");
+    expect(tools).not.toContain("attachment_upload");
     expect(calls).not.toContain("scanDeviceUpload");
     expect(h.link.approvals).toEqual([]);
   } else {
     expect(tools).toEqual(expect.arrayContaining(agentTools));
     expect(await client.callTool({ name: "agent_list" })).not.toHaveProperty("isError", true);
     expect(agent).toHaveBeenCalledExactlyOnceWith(h.link.sessionId, runner.epoch, expect.objectContaining({ case: "list" }), expect.any(AbortSignal));
-    expect(await upload("original-call")).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Upload was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it") }] });
-    expect(calls).not.toContain("uploadFromDevice");
-    const [approval] = h.link.approvals;
-    expect(approval).toMatchObject({ tool: "mcp__circus__library_upload", kind: ApprovalKind.TOOL, device: "box", toolUseId: "original-call" });
-    h.link.grant(approval.tool, approval.matchKey, approval.device, "retry-upload");
-    h.input("retry-upload", InputPriority.NORMAL, InputKind.APPROVAL);
-    await h.finish();
-    await h.waitForMethod("turn/start", 2);
-    expect(await upload("retry-call")).toMatchObject({ content: [{ text: expect.stringContaining("circus://library/lib_item") }] });
-    expect(h.link.ops("consumeGrant").map(({ toolUseId }) => toolUseId)).toEqual(["original-call", "retry-call"]);
+    expect(await upload("original-call")).toMatchObject({ content: [{ text: expect.stringContaining("circus://attachment/att_item") }] });
+    expect(h.link.ops("consumeGrant")).toEqual([]);
+    expect(h.link.approvals).toEqual([]);
     expect(calls.filter((name) => name === "uploadFromDevice")).toHaveLength(1);
-    expect(await upload()).toMatchObject({ isError: true });
-    const fallback = h.link.approvals[1].toolUseId;
-    expect(fallback).toMatch(/^[a-f0-9-]{36}$/);
-    expect(h.link.ops("consumeGrant").at(-1)?.toolUseId).toBe(fallback);
-    expect(h.log.lines).toContainEqual(expect.objectContaining({ message: expect.stringContaining("lacked an MCP call ID") }));
   }
 });
 
@@ -1967,8 +1955,7 @@ test.for([
   const client = await mcpClient(t, url, Authorization);
   const { tools } = await client.listTools();
   const expected = [
-    "library_list", "library_read",
-    ...(!agent ? ["library_upload", "team", "session_read", "session_send"] : []),
+    ...(!agent ? ["attachment_list", "attachment_read", "attachment_upload", "team", "session_read", "session_send"] : []),
     ...(orchestrator ? ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "agent_list", "usage"] : []),
     ...(issues ? ["issue_comment", "issue_read", "issue_comments", "issue_search",
       ...(agent ? ["issue_updates"] : ["issue_create", "issue_update", "issue_close", "issue_reopen", "issue_brief"])] : []),
@@ -2079,10 +2066,10 @@ test.for(["", "echo old"])("Codex waits for the launch script update and omits i
   const h = new Harness(t, undefined, "", {
     libraryLink: { async libraryConnection() {
       return { frameBytes: 1 << 20, async request(_session, _epoch, op) {
-        if (op.case !== "prepareDevice") return create(LibraryReplySchema, { result: { case: "rejected", value: { message: "missing item" } } });
+        if (op.case !== "prepareDevice") return create(AttachmentReplySchema, { result: { case: "rejected", value: { message: "missing item" } } });
         scripts.push(op.value.setupScript);
         await prepared.promise;
-        return create(LibraryReplySchema, { result: { case: "ok", value: scripts.length === 1
+        return create(AttachmentReplySchema, { result: { case: "ok", value: scripts.length === 1
           ? { setupPath: script ? path : "", workspaceError: "blocked directory" } : {} } });
       } };
     } },
@@ -2099,6 +2086,89 @@ test.for(["", "echo old"])("Codex waits for the launch script update and omits i
   expect(JSON.stringify(first.additionalContext).includes(path)).toBe(Boolean(script));
   const { url, http_headers: { Authorization } } = h.messages("thread/start")[0].params.config["mcp_servers.circus"];
   const client = await mcpClient(t, url, Authorization);
-  await client.callTool({ name: "library_read", arguments: { item_id: "lib_missing" } });
+  await client.callTool({ name: "attachment_read", arguments: { id: "att_missing" } });
   expect(scripts).toEqual([script, undefined]);
+});
+
+test("Codex starts and steers with inline images and device paths", async (t) => {
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const path = "/project/.circus/attachments/att_pic/v1/pic.png";
+  const h = new Harness(t, undefined, "", {
+    libraryLink: { async libraryConnection() {
+      return { frameBytes: 1 << 18, async request(_id, _epoch, op) {
+        if (op.case === "prepareDevice") return create(AttachmentReplySchema, { result: { case: "ok", value: {} } });
+        if (op.case === "downloadToDevice") return create(AttachmentReplySchema, { result: { case: "downloaded", value: { devicePath: path, sizeBytes: 8n, fileCount: 1 } } });
+        expect(op.case).toBe("readChunk");
+        return create(AttachmentReplySchema, { result: { case: "chunk", value: { data: png, sizeBytes: 8n } } });
+      } };
+    } },
+  });
+  h.link.lease.identity!.parentSessionName = "";
+  const add = (inputId: string) => h.link.addInput({ inputId, kind: InputKind.USER, text: "look", attachments: [
+    { itemId: "att_pic", name: "pic.png", kind: 1, sizeBytes: 8n, fileCount: 1, version: 1, source: "user" },
+  ] });
+  const expected = [{ type: "text", text: expect.stringContaining(path) }, { type: "image", url: `data:image/png;base64,${png.toString("base64")}` }];
+  add("first");
+  const runner = await h.start();
+  expect((await h.waitForMethod("turn/start")).input).toMatchObject(expected);
+  add("next");
+  runner.nudge([Reason.INPUT], 0n);
+  expect((await h.waitForMethod("turn/steer")).input).toMatchObject(expected);
+});
+
+function heldAttachment(t: TestContext) {
+  const opened = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<void>();
+  const downloads: string[] = [];
+  const h = new Harness(t, undefined, "", {
+    abortGraceMs: 80,
+    libraryLink: { async libraryConnection() {
+      return { frameBytes: 1 << 18, async request(_id, _epoch, op, signal) {
+        if (op.case === "prepareDevice") return create(AttachmentReplySchema, { result: { case: "ok", value: {} } });
+        if (op.case !== "downloadToDevice") throw new Error("unexpected transfer");
+        downloads.push(op.value.itemId);
+        opened.resolve(signal);
+        await Promise.race([release.promise, new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }))]);
+        return create(AttachmentReplySchema, { result: { case: "downloaded", value: { devicePath: "/project/file" } } });
+      } };
+    } },
+  });
+  h.link.lease.identity!.parentSessionName = "";
+  const add = () => h.link.addInput({ inputId: "held", kind: InputKind.USER, text: "look", attachments: [
+    { itemId: "att_file", name: "file", kind: 1, fileCount: 1, version: 1, source: "user" },
+  ] });
+  t.onTestFinished(() => release.resolve());
+  return { h, add, opened, release, downloads };
+}
+
+test("Codex Stop before handoff defers the input and never sends turn/start", async (t) => {
+  const { h, add, opened, release } = heldAttachment(t);
+  add();
+  const runner = await h.start();
+  const signal = await opened.promise;
+  runner.nudge([Reason.INTERRUPT], 1n);
+  await waitFor(() => h.ended.length === 1, "stopped transfer");
+  expect(signal.aborted).toBe(true);
+  expect(h.messages("turn/start")).toEqual([]);
+  expect(h.ended[0]).toMatchObject({ outcome: TurnOutcome.STOPPED, deferredInputIds: ["held"] });
+  release.resolve();
+  h.input("next");
+  expect((await h.waitForMethod("turn/start")).input).toMatchObject([{ text: expect.stringContaining("/project/file") }, { text: "next" }]);
+});
+
+test("Codex carries a pending attachment steer across the turn boundary once", async (t) => {
+  const { h, add, opened, release, downloads } = heldAttachment(t);
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  add();
+  runner.nudge([Reason.INPUT], 0n);
+  await opened.promise;
+  await h.finish();
+  await waitFor(() => h.link.reports.filter((r) => r.phase === Phase.STARTED).length === 2, "next turn inherits transfer");
+  release.resolve();
+  expect((await h.waitForMethod("turn/start", 2)).input).toMatchObject([{ text: expect.stringContaining("/project/file") }]);
+  expect(downloads).toEqual(["att_file"]);
+  expect(h.messages("turn/steer")).toEqual([]);
+  expect(h.link.events.filter((event) => event.kind === Kind.ATTACHMENT_TRANSFER).map((event) => event.payload.active)).toEqual([true, false]);
 });

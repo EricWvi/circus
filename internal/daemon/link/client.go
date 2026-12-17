@@ -705,12 +705,12 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_JobSnapshot{JobSnapshot: snapshot}})
 		case *circusv1.DaemonDownlink_StopSessionJobs:
 			c.jobs.RequestStopSession(p.StopSessionJobs.GetSessionId())
-		case *circusv1.DaemonDownlink_LibraryTransfer:
-			a.library.Start(p.LibraryTransfer)
-		case *circusv1.DaemonDownlink_LibraryTransferReply:
-			a.library.Reply(p.LibraryTransferReply)
-		case *circusv1.DaemonDownlink_CancelLibraryTransfer:
-			a.library.Cancel(p.CancelLibraryTransfer.GetTransferId())
+		case *circusv1.DaemonDownlink_AttachmentTransfer:
+			a.library.Start(p.AttachmentTransfer)
+		case *circusv1.DaemonDownlink_AttachmentTransferReply:
+			a.library.Reply(p.AttachmentTransferReply)
+		case *circusv1.DaemonDownlink_CancelAttachmentTransfer:
+			a.library.Cancel(p.CancelAttachmentTransfer.GetTransferId())
 		case *circusv1.DaemonDownlink_OpenCodexTunnel,
 			*circusv1.DaemonDownlink_CodexTunnelData, *circusv1.DaemonDownlink_CodexTunnelAck,
 			*circusv1.DaemonDownlink_CodexTunnelCredit, *circusv1.DaemonDownlink_CodexTunnelSuspended,

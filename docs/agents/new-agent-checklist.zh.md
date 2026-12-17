@@ -42,7 +42,7 @@ circus 目前运行两种 agent 类型：Claude Code（通过 Claude Agent SDK�
 
 ## circus 功能
 
-11. **circus 工具。** 仅为编排者挂载 agent 工具（`agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage`）。所有主会话都获得 `team`、`session_send` 和 `session_read`。仅在 `Lease.issues` 为真时挂载 issue 工具。该值来自主会话创建时项目的 Ledger 与 issue 开关，agent 继承主会话的值。选择一个挂载点（Claude：进程内 SDK MCP 服务器；Codex：worker 本地 HTTP MCP，`worker/src/codex/mcp.ts`），在只读会话中阻止变更型工具，Library 上传要等用户在审批卡片上批准，并且不给 agent 提供上传工具。
+11. **circus 工具。** 仅为编排者挂载 agent 工具（`agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage`）。所有主会话都获得 `team`、`session_send` 和 `session_read`。仅在 `Lease.issues` 为真时挂载 issue 工具。该值来自主会话创建时项目的 Ledger 与 issue 开关，agent 继承主会话的值。选择一个挂载点（Claude：进程内 SDK MCP 服务器；Codex：worker 本地 HTTP MCP，`worker/src/codex/mcp.ts`），在只读会话中阻止变更型工具，只向主会话提供附件工具，上传无需审批。
     `worker/src/library/index.ts`、`worker/src/agent-tools.ts`、`worker/src/issue-tools.ts`。
 12. **项目上下文。** agent 读取哪些指令文件（CLAUDE.md、AGENTS.md）、circus 指令如何注入、环境更新、历史缺口通知和同级备注。
     `worker/src/runner/project-context.ts`、`worker/src/runner/notes.ts`。

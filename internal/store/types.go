@@ -122,6 +122,7 @@ type User struct {
 	// sessions, kept by AppendTranscript and DeleteSession for the per-user
 	// cap. CreateUser ignores it.
 	TranscriptBytes int64
+	AttachmentBytes int64
 }
 
 // Identity is one machine × role: a device or a worker.
@@ -1051,6 +1052,7 @@ type Session struct {
 	// Usage is the sum over every ended turn, kept when old turns are
 	// deleted.
 	Usage           TurnUsage
+	AttachmentBytes int64 // logical bytes of all live attachment versions
 	TranscriptBytes int64 // the transcript's charge (TranscriptCharge)
 	ViewBytes       int64 // stored event payload bytes
 	ViewTruncated   bool  // events past the view cap were dropped
@@ -1454,6 +1456,8 @@ const (
 
 // Input is one message for the session's CLI.
 type Input struct {
+	AttachmentIDs []string
+	Attachments   []LibraryItem
 	Model, Effort *string // User selections; nil keeps the current value.
 	// InputID (UUID, chosen by the control plane) is also the uuid of the
 	// user message the worker pushes, so the transcript proves delivery.
@@ -1475,7 +1479,7 @@ type Input struct {
 	// [a-z0-9_]); empty for other kinds.
 	Note string
 	// Deferred inputs wait for another input to start a turn. Only notes
-	// can be submitted deferred. A Codex stop can defer inputs already
+	// can be submitted deferred. A stop can defer inputs already
 	// taken but absent from the mirrored rollout.
 	Deferred bool
 }
@@ -1584,7 +1588,7 @@ type TurnReport struct {
 	Fast                 *FastState
 	// CodexEnvironmentDisconnected records loss during an interrupted remote turn.
 	CodexEnvironmentDisconnected bool
-	// DeferredInputIDs are unmirrored inputs held by a Codex STOPPED end.
+	// DeferredInputIDs hold unmirrored Codex inputs or interrupted Claude attachment deliveries.
 	DeferredInputIDs []string
 	ApprovalInputIDs []string // Retry inputs delivered by this turn (STARTED only).
 }
@@ -1849,7 +1853,7 @@ func IsCodexEvent(kind string) bool {
 // EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
 // events: a worker batch storing one is dropped as invalid.
 func EphemeralOnlyKind(kind string) bool {
-	return kind == EventKindBgTaskOutput || kind == EventKindSettings || kind == EventKindCache || kind == EventKindCodexDelta
+	return kind == "ATTACHMENT_TRANSFER" || kind == EventKindBgTaskOutput || kind == EventKindSettings || kind == EventKindCache || kind == EventKindCodexDelta
 }
 
 // EventPublish marks events a worker publishes: the fence of its

@@ -57,7 +57,7 @@ func newTestLibraryLink(t *testing.T, quota int64) testLibraryLink {
 	return testLibraryLink{t: t, f: f, fence: libraryTestFence(t, f)}
 }
 
-func (link testLibraryLink) op(req *pb.LibraryRequest) *pb.LibraryReply {
+func (link testLibraryLink) op(req *pb.AttachmentRequest) *pb.AttachmentReply {
 	link.t.Helper()
 	ctx := link.t.Context()
 	req.SessionId, req.Epoch = link.fence.SessionID, uint64(link.fence.Epoch)
@@ -66,43 +66,43 @@ func (link testLibraryLink) op(req *pb.LibraryRequest) *pb.LibraryReply {
 
 func (link testLibraryLink) upload(id string) *libraryDeviceTransfer {
 	return &libraryDeviceTransfer{library: link.f.library, fence: link.fence, user: libraryTestUser,
-		order: &pb.LibraryTransfer{TransferId: id, Op: &pb.LibraryTransfer_Upload_{Upload: &pb.LibraryTransfer_Upload{Name: "output"}}}}
+		order: &pb.AttachmentTransfer{TransferId: id, Op: &pb.AttachmentTransfer_Upload_{Upload: &pb.AttachmentTransfer_Upload{Name: "output"}}}}
 }
 
-func (t *libraryDeviceTransfer) begin(ctx context.Context, kind pb.LibraryItem_Kind, count uint32, size int64) *pb.LibraryTransferReply {
-	return t.step(ctx, &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_BeginUpload_{BeginUpload: &pb.LibraryTransferRequest_BeginUpload{
+func (t *libraryDeviceTransfer) begin(ctx context.Context, kind pb.LibraryItem_Kind, count uint32, size int64) *pb.AttachmentTransferReply {
+	return t.step(ctx, &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_BeginUpload_{BeginUpload: &pb.AttachmentTransferRequest_BeginUpload{
 		Kind: kind, FileCount: count, TotalBytes: size}}}, wire.DefaultMaxFragmentBytes, nil)
 }
 
-func (t *libraryDeviceTransfer) declare(ctx context.Context, files ...*pb.CreateFolderUploadRequest_File) *pb.LibraryTransferReply {
-	return t.step(ctx, &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_DeclareFiles_{DeclareFiles: &pb.LibraryTransferRequest_DeclareFiles{
+func (t *libraryDeviceTransfer) declare(ctx context.Context, files ...*pb.CreateFolderUploadRequest_File) *pb.AttachmentTransferReply {
+	return t.step(ctx, &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_DeclareFiles_{DeclareFiles: &pb.AttachmentTransferRequest_DeclareFiles{
 		Files: files}}}, wire.DefaultMaxFragmentBytes, nil)
 }
 
-func (t *libraryDeviceTransfer) write(ctx context.Context, path string, offset int64, data string) *pb.LibraryTransferReply {
-	return t.step(ctx, &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_WriteChunk_{WriteChunk: &pb.LibraryTransferRequest_WriteChunk{
+func (t *libraryDeviceTransfer) write(ctx context.Context, path string, offset int64, data string) *pb.AttachmentTransferReply {
+	return t.step(ctx, &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{
 		Path: path, Offset: offset, Data: []byte(data)}}}, wire.DefaultMaxFragmentBytes, nil)
 }
 
-func (t *libraryDeviceTransfer) commit(ctx context.Context) *pb.LibraryTransferReply {
-	return t.step(ctx, &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_CommitUpload_{CommitUpload: &pb.LibraryTransferRequest_CommitUpload{}}}, wire.DefaultMaxFragmentBytes, nil)
+func (t *libraryDeviceTransfer) commit(ctx context.Context) *pb.AttachmentTransferReply {
+	return t.step(ctx, &pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_CommitUpload_{CommitUpload: &pb.AttachmentTransferRequest_CommitUpload{}}}, wire.DefaultMaxFragmentBytes, nil)
 }
 
-func linkCode(t *testing.T, reply *pb.LibraryReply, want pb.LibraryReply_Rejected_Code) {
+func linkCode(t *testing.T, reply *pb.AttachmentReply, want pb.AttachmentReply_Rejected_Code) {
 	t.Helper()
 	if reply.GetRejected().GetCode() != want {
 		t.Fatalf("reply = %v, want %s", reply, want)
 	}
 }
 
-func transferCode(t *testing.T, reply *pb.LibraryTransferReply, want pb.LibraryTransferReply_Rejected_Code) {
+func transferCode(t *testing.T, reply *pb.AttachmentTransferReply, want pb.AttachmentTransferReply_Rejected_Code) {
 	t.Helper()
 	if reply.GetRejected().GetCode() != want {
 		t.Fatalf("reply = %v, want %s", reply, want)
 	}
 }
 
-func transferOK(t *testing.T, reply *pb.LibraryTransferReply) {
+func transferOK(t *testing.T, reply *pb.AttachmentTransferReply) {
 	t.Helper()
 	if reply.GetOk() == nil {
 		t.Fatalf("reply = %v, want OK", reply)
@@ -122,10 +122,13 @@ func TestLibraryLinkAuthorization(t *testing.T) {
 	item := store.LibraryItem{ID: "lib_private", UserID: other, SHA256: key.SHA256, Name: "private.txt", Kind: store.LibraryFile,
 		Size: int64(len(data)), FileCount: 1, CreatedAt: now}
 	libraryMust(t, f.store.CreateLibraryFile(t.Context(), item, 1<<20))
-	get := &pb.LibraryRequest{Op: &pb.LibraryRequest_GetItem_{GetItem: &pb.LibraryRequest_GetItem{ItemId: item.ID}}}
-	linkCode(t, link.op(get), pb.LibraryReply_Rejected_CODE_NOT_FOUND)
-	linkCode(t, link.op(&pb.LibraryRequest{Op: &pb.LibraryRequest_ReadChunk_{ReadChunk: &pb.LibraryRequest_ReadChunk{ItemId: item.ID, Length: 1}}}),
-		pb.LibraryReply_Rejected_CODE_NOT_FOUND)
+	_, err = f.store.CopyAttachment(t.Context(), store.AttachmentCopy{UserID: other, ID: item.ID, NewID: "att_private", Now: now, Quota: 1 << 20})
+	libraryMust(t, err)
+	item.ID = "att_private"
+	get := &pb.AttachmentRequest{Op: &pb.AttachmentRequest_GetItem_{GetItem: &pb.AttachmentRequest_GetItem{ItemId: item.ID}}}
+	linkCode(t, link.op(get), pb.AttachmentReply_Rejected_CODE_NOT_FOUND)
+	linkCode(t, link.op(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ReadChunk_{ReadChunk: &pb.AttachmentRequest_ReadChunk{ItemId: item.ID, Length: 1}}}),
+		pb.AttachmentReply_Rejected_CODE_NOT_FOUND)
 
 	for _, change := range []struct {
 		name string
@@ -147,7 +150,7 @@ func TestLibraryLinkAuthorization(t *testing.T) {
 		})
 	}
 	libraryMust(t, f.store.MarkSessionDeleting(t.Context(), link.fence.SessionID, now))
-	linkCode(t, link.op(get), pb.LibraryReply_Rejected_CODE_DELETING)
+	linkCode(t, link.op(get), pb.AttachmentReply_Rejected_CODE_DELETING)
 }
 
 func TestLibraryLinkUploads(t *testing.T) {
@@ -160,7 +163,7 @@ func TestLibraryLinkUploads(t *testing.T) {
 	libraryMust(t, err)
 	browserID := browser.Msg.GetUploadId()
 	link.f.request(t, http.MethodPut, "/v1/library/uploads/"+browserID+"/files?path=browser.txt", strings.NewReader("b"), http.StatusNoContent)
-	transferCode(t, link.upload(browserID).commit(ctx), pb.LibraryTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, link.upload(browserID).commit(ctx), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	original, err := api.CommitFolderUpload(ctx, connect.NewRequest(&pb.CommitFolderUploadRequest{UploadId: browserID}))
 	libraryMust(t, err)
 	if original.Msg.GetItem().GetSourceSessionId() != "" {
@@ -169,8 +172,8 @@ func TestLibraryLinkUploads(t *testing.T) {
 	const id = "wup_test"
 	upload := link.upload(id)
 	t.Cleanup(upload.close)
-	transferCode(t, upload.begin(ctx, pb.LibraryItem_KIND_FILE, 1, 16), pb.LibraryTransferReply_Rejected_CODE_QUOTA)
-	transferCode(t, upload.begin(ctx, pb.LibraryItem_KIND_FILE, 1, store.MaxLibraryFileBytes+1), pb.LibraryTransferReply_Rejected_CODE_TOO_LARGE)
+	transferCode(t, upload.begin(ctx, pb.LibraryItem_KIND_FILE, 1, 16), pb.AttachmentTransferReply_Rejected_CODE_QUOTA)
+	transferCode(t, upload.begin(ctx, pb.LibraryItem_KIND_FILE, 1, store.MaxLibraryFileBytes+1), pb.AttachmentTransferReply_Rejected_CODE_TOO_LARGE)
 
 	transferOK(t, upload.begin(ctx, pb.LibraryItem_KIND_FOLDER, 3, 5))
 	link.f.request(t, http.MethodPut, "/v1/library/uploads/"+id+"/files?path=x", strings.NewReader("x"), http.StatusBadRequest)
@@ -178,26 +181,26 @@ func TestLibraryLinkUploads(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("browser committed link upload: %v", err)
 	}
-	transferCode(t, upload.write(ctx, "a/x", 0, "xx"), pb.LibraryTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.write(ctx, "a/x", 0, "xx"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	transferOK(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "a/x", SizeBytes: 2}))
 	transferCode(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 3},
-		&pb.CreateFolderUploadRequest_File{Path: "a"}), pb.LibraryTransferReply_Rejected_CODE_INVALID)
-	transferCode(t, upload.write(ctx, "z", 0, "z"), pb.LibraryTransferReply_Rejected_CODE_INVALID)
-	transferCode(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 4}), pb.LibraryTransferReply_Rejected_CODE_INVALID)
-	transferCode(t, upload.commit(ctx), pb.LibraryTransferReply_Rejected_CODE_INVALID)
+		&pb.CreateFolderUploadRequest_File{Path: "a"}), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.write(ctx, "z", 0, "z"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 4}), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.commit(ctx), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	transferOK(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 3},
 		&pb.CreateFolderUploadRequest_File{Path: "empty"}))
 	if got := upload.commit(ctx); !strings.Contains(got.GetRejected().GetMessage(), "a/x") {
 		t.Fatalf("first missing file = %v", got)
 	}
-	transferCode(t, upload.write(ctx, "a/x", 1, "a"), pb.LibraryTransferReply_Rejected_CODE_INVALID)
-	transferCode(t, upload.write(ctx, "a/x", 0, "abc"), pb.LibraryTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.write(ctx, "a/x", 1, "a"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.write(ctx, "a/x", 0, "abc"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	transferOK(t, upload.write(ctx, "a/x", 0, "a"))
 	transferOK(t, upload.write(ctx, "z", 0, "xyz"))
-	transferCode(t, upload.write(ctx, "a/x", 0, "b"), pb.LibraryTransferReply_Rejected_CODE_INVALID)
+	transferCode(t, upload.write(ctx, "a/x", 0, "b"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	transferOK(t, upload.write(ctx, "a/x", 1, "b"))
 	item := upload.commit(ctx).GetItem()
-	if item.GetSourceSessionId() != link.fence.SessionID || item.GetFileCount() != 3 || item.GetSizeBytes() != 5 {
+	if item.GetSource() != "model" || item.GetVersion() != 1 || item.GetFileCount() != 3 || item.GetSizeBytes() != 5 {
 		t.Fatalf("committed item = %v", item)
 	}
 	if same := upload.commit(ctx).GetItem(); !proto.Equal(item, same) {
@@ -207,7 +210,7 @@ func TestLibraryLinkUploads(t *testing.T) {
 		offset int64
 		want   string
 	}{{0, "ab"}, {1, "b"}, {2, ""}, {9, ""}} {
-		reply := link.op(&pb.LibraryRequest{Op: &pb.LibraryRequest_ReadChunk_{ReadChunk: &pb.LibraryRequest_ReadChunk{
+		reply := link.op(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ReadChunk_{ReadChunk: &pb.AttachmentRequest_ReadChunk{
 			ItemId: item.GetItemId(), Path: "a/x", Offset: tc.offset, Length: 2,
 		}}})
 		data := reply.GetChunk()
@@ -218,7 +221,7 @@ func TestLibraryLinkUploads(t *testing.T) {
 	}
 }
 
-func TestLibraryTransferEmptyFile(t *testing.T) {
+func TestAttachmentTransferEmptyFile(t *testing.T) {
 	link := newTestLibraryLink(t, 100)
 	upload := link.upload("wup_empty")
 	t.Cleanup(upload.close)
@@ -229,7 +232,7 @@ func TestLibraryTransferEmptyFile(t *testing.T) {
 	}
 }
 
-func TestLibraryTransferReservationCleanup(t *testing.T) {
+func TestAttachmentTransferReservationCleanup(t *testing.T) {
 	link := newTestLibraryLink(t, 100)
 	kind := pb.LibraryItem_KIND_FILE
 	ctx := t.Context()
@@ -245,11 +248,11 @@ func TestLibraryTransferReservationCleanup(t *testing.T) {
 		}
 	})
 	overflow := link.upload("wup_overflow")
-	transferCode(t, overflow.begin(ctx, kind, 1, 1), pb.LibraryTransferReply_Rejected_CODE_USER_LIMIT)
-	linkCode(t, overflow.refusal, pb.LibraryReply_Rejected_CODE_USER_LIMIT)
-	quota := overflow.reject(ctx, store.ErrLibraryItemLimit)
-	transferCode(t, quota, pb.LibraryTransferReply_Rejected_CODE_QUOTA)
-	linkCode(t, overflow.refusal, pb.LibraryReply_Rejected_CODE_QUOTA)
+	transferCode(t, overflow.begin(ctx, kind, 1, 1), pb.AttachmentTransferReply_Rejected_CODE_USER_LIMIT)
+	linkCode(t, overflow.refusal, pb.AttachmentReply_Rejected_CODE_USER_LIMIT)
+	quota := overflow.reject(ctx, store.ErrAttachmentLimit)
+	transferCode(t, quota, pb.AttachmentTransferReply_Rejected_CODE_QUOTA)
+	linkCode(t, overflow.refusal, pb.AttachmentReply_Rejected_CODE_QUOTA)
 	uploads[0].close()
 	transferOK(t, overflow.begin(ctx, kind, 1, 1))
 	overflow.close()
@@ -257,7 +260,7 @@ func TestLibraryTransferReservationCleanup(t *testing.T) {
 	transferOK(t, uploads[1].write(ctx, "", 0, "x"))
 	link.f.now.Add(1)
 	libraryMust(t, link.f.library.ReapLinkUploads(ctx, false))
-	transferCode(t, uploads[2].write(ctx, "", 0, "x"), pb.LibraryTransferReply_Rejected_CODE_NOT_FOUND)
+	transferCode(t, uploads[2].write(ctx, "", 0, "x"), pb.AttachmentTransferReply_Rejected_CODE_NOT_FOUND)
 	count := func(want int64) {
 		t.Helper()
 		u, err := link.f.store.GetStorageUsage(ctx, libraryTestUser, link.f.now.Load())
@@ -355,8 +358,8 @@ func TestLibraryUploadProgressRenewsReservation(t *testing.T) {
 	transferOK(t, upload.begin(t.Context(), pb.LibraryItem_KIND_FILE, 1, 1))
 	for range 3 {
 		link.f.now.Add(store.LibraryLinkUploadIdle.Milliseconds() / 2)
-		transferOK(t, upload.step(t.Context(), &pb.LibraryTransferRequest{
-			Op: &pb.LibraryTransferRequest_Progress_{Progress: &pb.LibraryTransferRequest_Progress{}},
+		transferOK(t, upload.step(t.Context(), &pb.AttachmentTransferRequest{
+			Op: &pb.AttachmentTransferRequest_Progress_{Progress: &pb.AttachmentTransferRequest_Progress{}},
 		}, wire.DefaultMaxFragmentBytes, nil))
 		libraryMust(t, link.f.library.ReapLinkUploads(t.Context(), false))
 	}
@@ -382,7 +385,7 @@ func TestLibraryRefusedChunkRenewsReservation(t *testing.T) {
 		for range 3 {
 			link.f.now.Add(store.LibraryLinkUploadIdle.Milliseconds() / 2)
 			libraryMust(t, lib.ReapLinkUploads(ctx, false))
-			transferCode(t, upload.write(ctx, "", 0, "x"), pb.LibraryTransferReply_Rejected_CODE_LIMIT)
+			transferCode(t, upload.write(ctx, "", 0, "x"), pb.AttachmentTransferReply_Rejected_CODE_LIMIT)
 		}
 	}()
 	transferOK(t, upload.write(ctx, "", 0, "x"))
@@ -405,17 +408,17 @@ func TestLibraryCommittedItemWinsOverLateCancellation(t *testing.T) {
 				if user != libraryTestUser || device != string(store.KindDevice) {
 					t.Fatalf("routed to %q/%q", user, device)
 				}
-				return func(ctx context.Context, order *pb.LibraryTransfer, step gateway.LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error) {
+				return func(ctx context.Context, order *pb.AttachmentTransfer, step gateway.LibraryStep, closeRead func()) (*pb.AttachmentTransferResult, error) {
 					defer closeRead()
-					transferOK(t, step(ctx, &pb.LibraryTransferRequest{
-						Op: &pb.LibraryTransferRequest_BeginUpload_{BeginUpload: &pb.LibraryTransferRequest_BeginUpload{
+					transferOK(t, step(ctx, &pb.AttachmentTransferRequest{
+						Op: &pb.AttachmentTransferRequest_BeginUpload_{BeginUpload: &pb.AttachmentTransferRequest_BeginUpload{
 							Kind: pb.LibraryItem_KIND_FILE, FileCount: 1, TotalBytes: 1}},
 					}, wire.DefaultMaxFragmentBytes, nil))
-					transferOK(t, step(ctx, &pb.LibraryTransferRequest{
-						Op: &pb.LibraryTransferRequest_WriteChunk_{WriteChunk: &pb.LibraryTransferRequest_WriteChunk{Data: []byte("a")}},
+					transferOK(t, step(ctx, &pb.AttachmentTransferRequest{
+						Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{Data: []byte("a")}},
 					}, wire.DefaultMaxFragmentBytes, nil))
-					committed = step(ctx, &pb.LibraryTransferRequest{
-						Op: &pb.LibraryTransferRequest_CommitUpload_{CommitUpload: &pb.LibraryTransferRequest_CommitUpload{}},
+					committed = step(ctx, &pb.AttachmentTransferRequest{
+						Op: &pb.AttachmentTransferRequest_CommitUpload_{CommitUpload: &pb.AttachmentTransferRequest_CommitUpload{}},
 					}, wire.DefaultMaxFragmentBytes, nil).GetItem()
 					if committed == nil {
 						t.Fatal("commit did not create the item")
@@ -425,22 +428,57 @@ func TestLibraryCommittedItemWinsOverLateCancellation(t *testing.T) {
 						libraryMust(t, err)
 					}
 					cancel(tc.cause)
-					return &pb.LibraryTransferResult{TransferId: order.GetTransferId(), Outcome: &pb.LibraryTransferResult_Error{
-						Error: &pb.LibraryDeviceError{Code: pb.LibraryDeviceError_CODE_CANCELED}}}, ctx.Err()
+					return &pb.AttachmentTransferResult{TransferId: order.GetTransferId(), Outcome: &pb.AttachmentTransferResult_Error{
+						Error: &pb.AttachmentDeviceError{Code: pb.AttachmentDeviceError_CODE_CANCELED}}}, ctx.Err()
 				}, nil
 			})
-			req := &pb.LibraryRequest{SessionId: link.fence.SessionID, Epoch: uint64(link.fence.Epoch),
-				Op: &pb.LibraryRequest_UploadFromDevice_{UploadFromDevice: &pb.LibraryRequest_UploadFromDevice{
+			req := &pb.AttachmentRequest{SessionId: link.fence.SessionID, Epoch: uint64(link.fence.Epoch),
+				Op: &pb.AttachmentRequest_UploadFromDevice_{UploadFromDevice: &pb.AttachmentRequest_UploadFromDevice{
 					Path: "source", Name: "committed", Fingerprint: strings.Repeat("a", 64)}}}
 			reply := link.f.library.LinkLibrary(ctx, t.Context(), libraryTestUser, link.fence, req, wire.DefaultMaxFragmentBytes)
-			if !proto.Equal(reply.GetItem(), committed) || committed.GetSourceSessionId() != link.fence.SessionID {
+			if !proto.Equal(reply.GetItem(), committed) || committed.GetSource() != "model" || committed.GetVersion() != 1 {
 				t.Fatalf("late cancel returned %v, want committed item %v", reply, committed)
 			}
 			usage, err := link.f.store.GetStorageUsage(t.Context(), libraryTestUser, link.f.now.Load())
 			libraryMust(t, err)
-			if usage.UploadBytes != 0 || usage.FileBytes != 1 {
+			if usage.UploadBytes != 0 || usage.AttachmentBytes != 1 || usage.FileBytes != 0 {
 				t.Fatalf("storage usage after commit = %+v", usage)
 			}
 		})
+	}
+}
+
+func TestAttachmentUploadsAndCopies(t *testing.T) {
+	link := newTestLibraryLink(t, 1<<20)
+	f := link.f
+	ctx := t.Context()
+	api := circusv1connect.NewLibraryServiceClient(f.client, f.server.URL)
+	sid := link.fence.SessionID
+	base := "/v1/sessions/" + sid + "/attachments/"
+	f.request(t, http.MethodPut, "/v1/attachments/files?name=pending.txt", strings.NewReader("text"), http.StatusCreated)
+	res, err := api.CreateFolderUpload(ctx, connect.NewRequest(&pb.CreateFolderUploadRequest{AttachmentSessionId: &sid, Name: "docs", Files: []*pb.CreateFolderUploadRequest_File{{Path: "dir/test.txt", SizeBytes: 4}}}))
+	libraryMust(t, err)
+	id := res.Msg.GetUploadId()
+	f.request(t, http.MethodPut, "/v1/library/uploads/"+id+"/files?path=dir/test.txt", strings.NewReader("text"), http.StatusNoContent)
+	commit := func() *pb.LibraryItem {
+		result, err := api.CommitFolderUpload(ctx, connect.NewRequest(&pb.CommitFolderUploadRequest{UploadId: id}))
+		libraryMust(t, err)
+		return result.Msg.GetItem()
+	}
+	item := commit()
+	if !proto.Equal(item, commit()) || item.GetSource() != "user" {
+		t.Fatal("unstable upload receipt")
+	}
+	data, _ := f.request(t, http.MethodGet, base+item.GetItemId()+"/preview?v=1&path=dir/test.txt", nil, http.StatusOK)
+	if string(data) != "text" {
+		t.Fatalf("preview = %q", data)
+	}
+	saved, err := api.SaveAttachment(ctx, connect.NewRequest(&pb.SaveAttachmentRequest{SessionId: sid, AttachmentId: item.GetItemId(), Version: 1, Name: "saved"}))
+	libraryMust(t, err)
+	copied, err := api.CopyLibraryAttachment(ctx, connect.NewRequest(&pb.CopyLibraryAttachmentRequest{SessionId: sid, ItemId: saved.Msg.GetItem().GetItemId(), Path: "dir/test.txt"}))
+	libraryMust(t, err)
+	data, _ = f.request(t, http.MethodGet, base+copied.Msg.GetAttachment().GetItemId(), nil, http.StatusOK)
+	if string(data) != "text" || copied.Msg.GetAttachment().GetName() != "test.txt" {
+		t.Fatalf("copied = %v", copied.Msg)
 	}
 }

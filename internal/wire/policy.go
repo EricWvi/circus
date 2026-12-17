@@ -127,9 +127,9 @@ func classify(m proto.Message) (Class, string, error) {
 		return Data, "agent/" + m.(*circusv1.WorkerUplink).GetAgent().GetSessionId(), nil
 	case "issue":
 		return Data, "issue/" + m.(*circusv1.WorkerUplink).GetIssue().GetSessionId(), nil
-	case "library":
-		return Data, "library/" + m.(*circusv1.WorkerUplink).GetLibrary().GetSessionId(), nil
-	case "library_transfer", "cancel_library_transfer", "library_transfer_request", "library_transfer_result":
+	case "attachment":
+		return Data, "attachment/" + m.(*circusv1.WorkerUplink).GetAttachment().GetSessionId(), nil
+	case "attachment_transfer", "cancel_attachment_transfer", "attachment_transfer_request", "attachment_transfer_result":
 		id := body(m).(interface{ GetTransferId() string }).GetTransferId()
 		return Data, libraryOrderingKey(id), nil
 	case "models_report", "codex_provider_report", "codex_account_update", "codex_account_command":
@@ -138,7 +138,7 @@ func classify(m proto.Message) (Class, string, error) {
 			return Data, "", nil
 		}
 		return Data, "provider/" + id, nil
-	case "get_launch_env", "library_transfer_reply", "library_reply", "agent_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
+	case "get_launch_env", "attachment_transfer_reply", "attachment_reply", "agent_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
 		return Data, "", nil
 	case "hello", "welcome", "reject", "fragment", "result", "call_status", "job_snapshot":
 		return Data, "", nil
@@ -151,13 +151,13 @@ func libraryOrderingKey(id string) string {
 	if !identifier.Valid(id, false) {
 		return ""
 	}
-	return "library/" + id
+	return "attachment/" + id
 }
 
 func isLibrary(name protoreflect.Name) bool {
 	switch name {
-	case "library", "library_reply", "library_transfer", "cancel_library_transfer",
-		"library_transfer_request", "library_transfer_reply", "library_transfer_result":
+	case "attachment", "attachment_reply", "attachment_transfer", "cancel_attachment_transfer",
+		"attachment_transfer_request", "attachment_transfer_reply", "attachment_transfer_result":
 		return true
 	}
 	return false

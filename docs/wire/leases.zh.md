@@ -189,13 +189,13 @@ RELEASE。
 运行的轮次，关闭查询，并用 `REASON_RELEASED` 发送 ReleaseLease。它会在 RELEASE 提示上读取
 SessionState，以了解是否应跳过对删除中会话的冲刷。
 
-用户存储配额门控 Offer 和输入投递。它包括逻辑 transcript 字节、原始 Library 条目大小和
+用户存储配额门控 Offer 和输入投递。它包括逻辑 transcript 字节、全部有效附件版本、待绑定附件、原始 Library 条目大小和
 活动上传预留。持有者在报告后续轮次或自主轮次之前会再次检查 TakeInputs。达到上限时，有
 未完成工作的会话以 `STORAGE_FULL` 排队。TakeInputs 会在不取走输入的情况下返回
 `STORAGE_FULL`，包括在正在运行的轮次期间。
 
 持有者停止取走输入，报告正在运行的轮次的结束（如果有），然后关闭查询并以
-`REASON_RELEASED` 释放。当会话或 Library 条目被删除、或某个上传预留被释放时，调度器会重新
+`REASON_RELEASED` 释放。当会话或 Library 条目被删除、某个上传预留被释放或冷存储清理移除附件内容时，调度器会重新
 评估该用户排队的会话。
 
 有未完成工作且 transcript 被压缩或已清空的会话以 `QUEUE_REASON_RESTORING` 排队。控制面在

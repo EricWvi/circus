@@ -266,8 +266,9 @@ function NoItems({ pickers }: { pickers: UploadPickers }) {
 }
 
 /**
- * Where an item an agent uploaded came from: "Uploaded by a session", with
- * a link to it, or that the session was deleted since.
+ * The session an item was saved from (one of its attachments): "Saved
+ * from" the session, with a link to it, or that the session was deleted
+ * since.
  */
 export function SourceSession({ sessionId, linked = true }: { sessionId: string; linked?: boolean }) {
   const { t } = useTranslation()

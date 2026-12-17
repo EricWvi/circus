@@ -66,7 +66,7 @@ const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQu
 const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
 	effective_permission_mode, effective_fast, start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
-	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
+	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, attachment_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
 	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, effort, agent, ` + workspaceBlocked + `,
 	(` + pendingApprovals + ` AND NOT ` + asyncQuestion + `),
@@ -92,7 +92,7 @@ func scanSession(s scanner) (store.Session, error) {
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
-		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
+		&x.TranscriptBytes, &x.AttachmentBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.Effort, &x.Agent, &x.WorkspaceBlocked,
 		&x.PendingApprovalCount, &x.PendingAsyncQuestionCount,
@@ -759,6 +759,9 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 			}
 			// The bounded rest: every other table hangs off the session.
 			if _, err := tx.exec(ctx, `DELETE FROM jobs WHERE session_id = ? AND user_id = ?`, sessionID, s.UserID); err != nil {
+				return err
+			}
+			if drained, err := tx.deleteAttachmentBatch(ctx, sessionID, s.UserID, now); err != nil || !drained {
 				return err
 			}
 			if err := tx.chargeTranscript(ctx, sessionID, s.UserID, -s.TranscriptBytes); err != nil {

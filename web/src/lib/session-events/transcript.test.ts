@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { RawSessionEvent, SessionEventKind } from "@/api/types"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
-import { interruptedTurnInput } from "@/lib/turns"
+import { interruptedTurnMessage } from "@/lib/turns"
 import type { SessionEvent, ToolCallEvent } from "@/lib/types"
 
 import fixture from "@/lib/session-events/fake-worker.fixture.json"
@@ -270,7 +270,7 @@ describe("turns that end early", () => {
     expect(kinds(t)).toEqual(["user_message", "assistant_text", "turn_interrupted"])
     expect(t.events[1]).toMatchObject({ streaming: false, unsaved: true })
     expect(t.turnOpen).toBe(false)
-    expect(interruptedTurnInput(t.events)).toBe("/fake crash")
+    expect(interruptedTurnMessage(t.events)?.text).toBe("/fake crash")
   })
 
   it("keeps streamed text as unsaved when the worker is lost mid-stream", () => {
@@ -1459,5 +1459,78 @@ describe("device tools (remote mode)", () => {
     expect(tools(t)).toEqual([
       expect.objectContaining({ tool: "Read", status: "completed", output: "", images: [{ mediaType: "image/png", omittedBytes: 1843200 }] }),
     ])
+  })
+})
+
+describe("a message with attachments", () => {
+  const ev = (seq: number, kind: SessionEventKind, payload: object, ephemeral = false): RawSessionEvent => ({
+    seq,
+    tsUnixMs: 1_700_000_000_000 + seq,
+    kind,
+    payloadJson: JSON.stringify(payload),
+    ephemeral,
+    truncated: false,
+  })
+  const shot = { id: "att_a", name: "shot.png", kind: "file", source: "user", version: 1, size_bytes: 9, file_count: 1 }
+  const fixtures = { id: "att_b", name: "fixtures", kind: "folder", source: "user", version: 1, size_bytes: 90, file_count: 3 }
+  const accepted = ev(1, "input_accepted", { input_id: "in1", client_msg_id: "c1", text: "", attachments: [shot, fixtures] })
+  const started = ev(2, "turn_started", { turn_no: "1" })
+  const transfer = (active: boolean) => ev(0, "attachment_transfer", { input_id: "in1", active }, true)
+  const delivered = ev(3, "user", { type: "user", uuid: "in1", message: { role: "user", content: "" }, attachments: [shot, fixtures] })
+  const message = (t: Transcript) => ofKind(t, "user_message")[0]!
+
+  it("names its attachments from INPUT_ACCEPTED, with empty text", () => {
+    expect(message(run([accepted]))).toMatchObject({
+      text: "",
+      attachments: [
+        { attachmentId: "att_a", name: "shot.png", kind: "file", source: "user", version: 1, sizeBytes: 9, fileCount: 1 },
+        { attachmentId: "att_b", name: "fixtures", kind: "folder", sizeBytes: 90, fileCount: 3 },
+      ],
+    })
+    expect(message(run([ev(1, "input_accepted", { input_id: "in2", client_msg_id: "c2", text: "hi" })])).attachments).toBeUndefined()
+  })
+
+  it("is transferring while the worker says so, until it says it is done", () => {
+    const during = run([accepted, started, transfer(true)])
+    expect(message(during).transferring).toBe(true)
+    const done = run([transfer(false)], during)
+    expect(message(done).transferring).toBeUndefined()
+  })
+
+  it("stops transferring once the agent has it, or the stream closed", () => {
+    const during = run([accepted, started, transfer(true)])
+    const handed = run([delivered], during)
+    expect(message(handed)).toMatchObject({ delivery: "delivered" })
+    expect(message(handed).transferring).toBeUndefined()
+    // A late start changes nothing once it is delivered.
+    expect(message(run([transfer(true)], handed)).transferring).toBeUndefined()
+    expect(message(withoutStreaming(during)).transferring).toBeUndefined()
+  })
+
+  it("stops transferring when the turn ends, fails, stops or is cut off, or its worker disconnects", () => {
+    const during = run([accepted, started, transfer(true)])
+    const ends = [
+      ev(4, "result", { type: "result", subtype: "success", is_error: false, result: "" }),
+      ev(4, "error", { message: "the worker crashed" }),
+      ev(4, "turn_stopped", { turn_no: "1", outcome: "stopped" }),
+      ev(4, "turn_interrupted", { turn_no: "1" }),
+      ev(4, "session_state", { state: "read_only", reason: "transcript_full" }),
+      ev(0, "worker", { disconnected_at_unix_ms: "1700000000100" }, true),
+    ]
+    for (const end of ends) {
+      expect({ kind: end.kind, transferring: message(run([end], during)).transferring }).toEqual({ kind: end.kind, transferring: undefined })
+    }
+    // A worker that is back (no disconnect time) changes nothing.
+    expect(message(run([ev(0, "worker", { disconnected_at_unix_ms: "0" }, true)], during)).transferring).toBe(true)
+  })
+
+  it("takes its attachments from USER when INPUT_ACCEPTED named none", () => {
+    const bare = ev(1, "input_accepted", { input_id: "in1", client_msg_id: "c1", text: "x" })
+    expect(message(run([bare, started, delivered])).attachments!.map((a) => a.name)).toEqual(["shot.png", "fixtures"])
+  })
+
+  it("is ignored for an input the view doesn't know", () => {
+    const t = run([accepted])
+    expect(run([ev(0, "attachment_transfer", { input_id: "other", active: true }, true)], t).events).toBe(t.events)
   })
 })

@@ -21,9 +21,9 @@ Go 实现；数值型传输限制会给出对应的 Go 符号（包 `wire`，另
 ## 文件
 
 - [transport.md](transport.zh.md)：传输、握手、分帧、活性、解码限制与排序。
-- [daemon-link.md](daemon-link.zh.md)：daemon 链路上的 Codex 隧道、设备查询、直接文件指令、Library 传输、机器更新与工作区准备。
+- [daemon-link.md](daemon-link.zh.md)：daemon 链路上的 Codex 隧道、设备查询、直接文件指令、附件传输、机器更新与工作区准备。
 - [ledger-snapshots.md](ledger-snapshots.zh.md)：会话 Ledger 快照。
-- [worker-link.md](worker-link.zh.md)：worker 链路操作与请求 ID，以及 worker 链路上的 Library 和 agent。
+- [worker-link.md](worker-link.zh.md)：worker 链路操作与请求 ID，以及 worker 链路上的附件和 agent。
 - [sessions.md](sessions.zh.md)：会话处理契约、本机模式、提供方与启动环境。
 - [leases.md](leases.zh.md)：fencing 与租约、提示、只读与删除、停止后台任务、会话操作、提示词缓存保活。
 - [turns.md](turns.zh.md)：transcript 追加、输入与轮次、持久化标记、worker 事件载荷、损坏的 transcript、恢复、状态、拒绝与字段上限。

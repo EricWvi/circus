@@ -29,7 +29,7 @@ import {
   useSetSessionsRead,
   useStopBackgroundTask,
 } from "@/api/hooks"
-import type { Project, SessionDetails, WorkspaceStatus } from "@/api/types"
+import type { MessageAttachment, Project, SessionDetails, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState, SettingChangedEvent } from "@/lib/types"
 import {
   Conversation,
@@ -40,6 +40,7 @@ import {
 import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
+import { AttachmentsButton } from "@/components/library/attachments-pane"
 import { LibraryPanelLayout } from "@/components/library/library-panel"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { PageHeader } from "@/components/page-header"
@@ -76,7 +77,7 @@ import { serverNow } from "@/lib/server-clock"
 import { approvalNoLongerPending, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { newSessionState, projectPath, sessionPath } from "@/lib/tree"
-import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
+import { interruptedTurnMessage, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
 import { currentWorkerDisconnectedAt } from "@/lib/worker-link"
@@ -347,12 +348,12 @@ export function SessionView({
       ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
   }
 
-  const send = (text: string) => {
+  const send = (text: string, attachments: readonly MessageAttachment[]) => {
     setActionError(null)
     // New sessions start with what was last sent.
     if (selection.model !== "") saveSelection({ agent: session.agent, model: selection.model, effort: selection.effort })
     // The message shows in the conversation, failed or not; nothing to do here.
-    outbox.send(sessionId, text, selection).catch(() => {})
+    outbox.send(sessionId, text, { choice: selection, attachments }).catch(() => {})
   }
 
   // Approvals that can't be decided any more: the session is read-only, or
@@ -595,8 +596,8 @@ export function SessionView({
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
-        {/* Library references in the messages and the composer open beside the conversation. */}
-        <LibraryPanelLayout>
+        {/* Attachments and Library references in the messages and the composer open beside the conversation. */}
+        <LibraryPanelLayout sessionId={agent ? null : sessionId}>
         <div className="flex h-full min-h-0 flex-col">
           <PageHeader
             actions={
@@ -605,6 +606,7 @@ export function SessionView({
                 <AgentIndicator agents={agents} />
                 {/* The session's repository state will sit beside its Ledger. */}
                 <LedgerButton ref={ledgerButton} status={ledger} onOpen={() => openLedger(true)} />
+                <AttachmentsButton />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
                 {/* In a narrow header, the folder's badge and banner already say it. */}
                 {deviceOffline && !waitsForFolder && (
@@ -774,12 +776,12 @@ export function SessionView({
                             event.id === interruptId && !agent
                               ? {
                                   onRetry: () => {
-                                    const text = interruptedTurnInput(events)
-                                    if (text !== null) send(text)
+                                    const message = interruptedTurnMessage(events)
+                                    if (message !== null) send(message.text, message.attachments)
                                     focusComposer()
                                   },
                                   onContinue: () => {
-                                    send(t("session.continuePrompt"))
+                                    send(t("session.continuePrompt"), [])
                                     focusComposer()
                                   },
                                   disabledReason: disconnected,
@@ -867,6 +869,7 @@ export function SessionView({
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
                 draftKey={sessionDraftKey(sessionId)}
+                attachTo={sessionId}
                 onStop={() => act(interrupt, { sessionId })}
                 tools={
                   available.failed ? (

@@ -6,7 +6,7 @@ A user's machines run two roles, each enrolled with `circus join` and
 holding its own credential:
 
 - the **device daemon** (`circus daemon`), which executes tool calls,
-  Library transfers, workspace preparation and Ledger and memory snapshots on the
+  attachment transfers, workspace preparation and Ledger and memory snapshots on the
   machine;
 - the **worker** (the TypeScript program in `worker/`), which runs the
   user's Claude Code sessions and Codex agents.
@@ -117,10 +117,17 @@ the daemon user, starts in that user's home, and communicates through stdio.
 | `CIRCUS_NPM_REGISTRY` | `https://registry.npmjs.org` | HTTP(S) base URL for Codex packages, with an optional mirror path and no userinfo, query or fragment. Redirects stay on the same origin. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (or lowercase) | unset | Download proxy settings. HTTP proxies can tunnel HTTPS with CONNECT. Host, port, IP and CIDR exclusions apply, and localhost and loopback addresses connect directly. |
 
-The device daemon handles Library copies and uploads from the session's
-working directory. Downloads land in `.circus/library/` as read-only
-copies and matching cached files are reused. Uploads are checked against
-the approved scan on the same device before their content is committed.
+The device daemon copies a main session's attachments into its start
+directory and uploads files from it. A copy lands in
+`.circus/attachments/<id>/v<version>/<name>` as a read-only file (mode
+0400) once its size and SHA-256 are verified, and a matching cached copy
+is reused. An upload needs no approval, but its path must resolve inside
+the session's start directory: the daemon checks this when it scans the
+path, when it reopens each file and before the commit. A scan covers at
+most 10,000 files, 10,000 directories and 100,000 entries. The daemon
+compares the scan's fingerprint before it sends content and checks the
+files again before the commit. See
+[features/library-attachment.md](features/library-attachment.md#in-a-session).
 
 When a main session creates an agent, the daemon checks the agent's
 directory first. It resolves a relative `cwd` from the main session's

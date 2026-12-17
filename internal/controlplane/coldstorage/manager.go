@@ -134,6 +134,17 @@ func (m *Manager) RunDaily(ctx context.Context, watching func(string) bool) (res
 			after = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
 		}
 	}
+	before := now.Add(-m.cfg.ClearAfter).UnixMilli()
+	for ctx.Err() == nil {
+		user, err := m.st.ClearColdAttachmentBatch(ctx, before, m.now().UnixMilli())
+		if err != nil {
+			return result, err
+		}
+		if user == "" {
+			break
+		}
+		m.freed(user)
+	}
 	return result, ctx.Err()
 }
 

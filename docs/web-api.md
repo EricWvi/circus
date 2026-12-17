@@ -307,11 +307,13 @@ It skips already-archived, deleting, running, queued, and unread sessions,
 along with sessions with pending approvals or open WatchSession streams.
 Archiving emits a live `KIND_CACHE` snapshot when it clears the switch.
 
-After 30 days cold storage replaces tool output in transcripts and durable
+After 30 days cold storage replaces inline user images and tool output in transcripts and durable
 view events. For Codex this covers raw outputs in `codex-rollout`, including
 copies in completed items and compaction checkpoints, and outputs in
 `CODEX_ITEM` view events. Cleared rollout records retain their schema and
-identifiers so the worker can reload them.
+identifiers so the worker can reload them. The same job later clears the
+contents of the session's attachments (see
+[Session attachments](#session-attachments)).
 
 SendMessage unarchives when it inserts a new input. ResolveApproval
 unarchives when it approves or denies a pending tool approval or answers
@@ -339,6 +341,16 @@ running reports trigger StopSessionJobs on the reporting daemon. Ad hoc
 session IDs keep their usual job handling. Deleting a device marks its
 running jobs lost. Session removal also queues the session's Git refs and
 device snapshots for cleanup.
+
+## Session attachments
+
+Each user may have up to 100 pending attachments with at most 100,000 folder entries in total, including empty files. Both limits use `TOO_MANY_ATTACHMENTS`. When attachment metadata pushes the event past its size limit, `SendMessage` returns `INVALID_ARGUMENT` on `attachment_ids` with reason `ATTACHMENTS_TOO_LONG`.
+
+`LibraryService` exposes `ListAttachments(session_id, page_size, page_token)`, `GetAttachment(session_id, attachment_id, version)`, `CopyLibraryAttachment(session_id, item_id, path)` and `SaveAttachment(session_id, attachment_id, version, name)`. Copy may select one folder member. Save accepts a new name. List returns `attachments` and `next_page_token`, get and copy return `attachment`, save returns `item`. Attachments use `LibraryItem` with an `att_` ID in `item_id`, plus `source`, `version`, `latest_version`, `versions` and `cleared_at_unix_ms`. Versions give the number, logical size, file count and creation time. Omit version for latest. `GetStorageUsage` and `SessionStorage` report `attachment_bytes` separately.
+
+PUT a file to `/v1/sessions/{session}/attachments/files?name=…` or `/v1/attachments/files?name=…` for pending uploads. Both return 201 with attachment protojson. For the folder flow below set `CreateFolderUpload.attachment_session_id` to the session ID or an empty string for pending. Omit it to upload to the Library. Copy also accepts an empty session ID for pending. `ListFolderEntries` takes additional `session_id` and `version` fields.
+
+GET `/v1/sessions/{session}/attachments/{attachment}` for a file. Append `/files?path=…`, `/zip` or `/preview` for a member, archive or sandboxed preview. Preview accepts an optional `path`. All GETs accept `v`. Cleared content returns 410 `ATTACHMENT_CLEARED`. Save and folder listing return `FAILED_PRECONDITION`. The session attachment cap returns 409 or `RESOURCE_EXHAUSTED` with reason `TOO_MANY_ATTACHMENTS`. See [message attachments](wire/sessions.md#message-attachments).
 
 ## Library
 

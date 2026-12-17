@@ -28,6 +28,8 @@ func TestSessionAgentsMigration(t *testing.T) {
 	must(err)
 	db, err := migrateThrough(ctx, raw, 50)
 	must(err)
+	// Finish the upgrade before using the current user projection.
+	must(db.migrate(ctx))
 	u, err := db.GetUser(ctx, "u")
 	must(err)
 	if u.DisplayName != strings.Repeat("日", 64) {

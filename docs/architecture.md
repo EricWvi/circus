@@ -19,7 +19,7 @@ circus has three programs and a Web UI:
 - The **device daemon** (`circus daemon`, Go, `internal/daemon`) runs on a
   user's machine. It executes **device calls** (Bash, Read, Write, Edit,
   background jobs, directory listings), prepares project workspaces, moves
-  Library files, and keeps Ledger and memory snapshots. It keeps no conversation
+  attachment files, and keeps Ledger and memory snapshots. It keeps no conversation
   state.
 - The **worker** (TypeScript, `worker/`) runs the agent of each session:
   Claude Code through the Claude Agent SDK and Codex through app-server.
@@ -76,7 +76,7 @@ dials the machine instead (`internal/controlplane/machinedial`,
 | Runs on | Program | Holds |
 | --- | --- | --- |
 | Server | `circus server` | users, browser sessions, machine identities and credential hashes, projects, sessions (leases, inputs, transcripts, view events, approvals, grants), call metadata, provider secrets (encrypted), Library objects, Ledger and project memory repositories |
-| User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; Library copies under `<cwd>/.circus/`; Ledger and memory snapshots under `<work_root>/.circus/<session_name>/` |
+| User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; attachment copies under `<cwd>/.circus/attachments/`; Ledger and memory snapshots under `<work_root>/.circus/<session_name>/` |
 | User's machine | worker and its agents | its credential; agents installed under `<data>/agents/`; Claude Code CLIs and Codex app-servers, with Codex rollouts and ChatGPT credentials stored locally |
 | Browser | Web UI | nothing durable but a few preferences in `localStorage` |
 
@@ -89,7 +89,7 @@ at most one local worker; a local session waits for it rather than move
 to another worker. Remote Claude
 Code runs file and shell tools through the daemon link. Remote Codex
 reaches the device's native execution server through a tunnel over both
-links. The daemon prepares workspaces, moves Library files, keeps
+links. The daemon prepares workspaces, moves attachment files, keeps
 session snapshots and serves the path picker.
 See [wire/sessions.md, "Local mode"](wire/sessions.md#local-mode).
 
@@ -101,8 +101,9 @@ See [wire/sessions.md, "Local mode"](wire/sessions.md#local-mode).
   caller's Web user.
 - A **device daemon** executes whatever device calls the control plane
   sends it for its user, with that user's local permissions. It does no
-  authorization of its own beyond fingerprint checks of approved Library
-  uploads.
+  authorization of its own. For attachment uploads it only checks that the
+  path stays inside the session's start directory and that the content
+  still matches its scan.
 - A **worker** credential can drive the sessions of its user that the
   control plane offers it, and submit device calls to any device of the
   same user (that is what `circus call` does with it). It cannot reach
@@ -311,20 +312,26 @@ read is seen; keepalives are not activity. Code: `internal/store/keepalive.go`, 
 [wire/leases.md, "Prompt-cache keepalive"](wire/leases.md#prompt-cache-keepalive).
 User-facing behavior: [operations.md](operations.md#prompt-cache-keepalive).
 
-### The Library
+### The Library and attachments
 
-Each user's uploaded files and folder snapshots, stored as
+Each user's Library items and each main session's attachments, stored as
 reference-counted objects (local directory or S3) with metadata in SQLite.
-Browsers upload and download over HTTP; in a conversation, files travel
-as `circus://library/<item_id>` links and the agent gets list, read and
-upload tools from an in-process MCP server in the worker. File content
-moves between the Library and the session's device over the daemon link;
-uploads from the device need the user's approval. Code:
-`internal/controlplane/webapi` (`library*.go`), `internal/objstore`,
-`internal/daemon/workspace/library`, `worker/src/library`. Protocol:
-[wire/daemon-link.md, "Library transfers on the daemon link"](wire/daemon-link.md#library-transfers-on-the-daemon-link),
-[wire/worker-link.md, "Library on the worker link"](wire/worker-link.md#library-on-the-worker-link) and
-[web-api.md, "Library"](web-api.md#library). Operations:
+Browsers upload and download over HTTP. Choosing a Library item for a
+message copies it into the session, and saving an attachment version
+copies it into the Library. In a conversation, attachments travel as
+`circus://attachment/<id>` links, and a main session's model gets list,
+read and upload tools for its attachments from an in-process MCP server in
+the worker; it has no Library tools. File content moves between the
+control plane and the session's device over the daemon link. Code:
+`internal/controlplane/webapi` (`attachments.go`, `library*.go`),
+`internal/store/sqlite` (`attachments.go`, `library*.go`),
+`internal/objstore`, `internal/daemon/workspace/library`,
+`worker/src/library`. Feature:
+[features/library-attachment.md](features/library-attachment.md). Protocol:
+[wire/sessions.md, "Message attachments"](wire/sessions.md#message-attachments),
+[wire/daemon-link.md, "Attachment transfers on the daemon link"](wire/daemon-link.md#attachment-transfers-on-the-daemon-link),
+[wire/worker-link.md, "Attachments on the worker link"](wire/worker-link.md#attachments-on-the-worker-link) and
+[web-api.md, "Session attachments"](web-api.md#session-attachments). Operations:
 [operations.md](operations.md#library-storage).
 
 ### Workspaces
@@ -421,7 +428,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/daemon/link/` | The daemon's single outbound control-plane connection |
 | `internal/daemon/toolcontext/` | Execution timer signal shared by dispatcher and tools |
 | `internal/daemon/workspace/` | Workspace preparation and removal on the device |
-| `internal/daemon/workspace/library/` | Library transfers on the session's device |
+| `internal/daemon/workspace/library/` | Attachment transfers on the session's device |
 | `internal/ledger/` | Ledger and memory Git repositories and the Ledger SQLite index |
 | `internal/ledger/snapshot/` | Plain-directory copies of a ledger and change detection |
 | `internal/auth/` | Machine credentials, password and OIDC human login, setup tokens and browser sessions |

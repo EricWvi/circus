@@ -57,8 +57,7 @@ once and how a client answers through the API.
   Claude can accept it mid-turn. Codex holds it for the next prompt.
   Once the input is persisted, the grant ends with that turn, including on
   interruption, failure or lease loss. An unused grant follows a retry
-  returned to the queue. A spent grant never returns. Read-only mode and deletion revoke all grants. Library uploads follow
-  the same rule and still require a matching file fingerprint.
+  returned to the queue. A spent grant never returns. Read-only mode and deletion revoke all grants.
 - Questions and tool requests share 32 pending slots. When all are taken,
   the oldest pending tool request is superseded to make room. If every slot
   holds a question, the control plane refuses any request that needs
@@ -121,8 +120,8 @@ Approvals in circus are narrower than in the native CLIs:
 - An approval grants one retry of the same action. Neither CLI offers its
   native “don’t ask again” option here.
 - Neither CLI supports Plan mode in circus.
-- In main sessions, every [Library upload](library.md) needs its own
-  one-time approval. Agents have no upload tool.
+- [Attachment uploads](library-attachment.md) need no approval. Agents have
+  no attachment tools.
 
 ### Codex permission modes
 
@@ -307,24 +306,4 @@ This call was not allowed, and asking the user for approval failed. Do not retry
 
 ```text
 The session is ending.
-```
-
-Library uploads have their own messages. In order: the Claude Code denial,
-the Codex error, the refusal for agents and the Claude Code confirmation of
-a grant.
-
-```text
-Upload denied pending user approval. This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
-```
-
-```text
-Upload was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.
-```
-
-```text
-Agents cannot ask the user for upload approval. Tell your main session what to upload.
-```
-
-```text
-The user approved this upload once.
 ```

@@ -337,7 +337,7 @@ message Session {
   // The session's name (D131): 1 to 48 bytes matching
   // ^[a-z0-9]+(-[a-z0-9]+)*$, unique in the project among main sessions and
   // agents together, and never reused there.
-  // Names starting with a dot or equal to worktrees, tmp, local or library
+  // Names starting with a dot or equal to worktrees, tmp, local, library or attachments
   // are reserved. The name stays taken after shutdown or deletion.
   // A main session's name is generated at CreateSession
   // as "<adjective>-<noun>" (for example "brave-otter"), drawn again on a
@@ -513,7 +513,7 @@ enum QueueReason {
   // Workers with the agent and a provider are online, but none's provider
   // offers the session's model; a SendMessage naming another model changes it.
   QUEUE_REASON_MODEL_UNAVAILABLE = 8;
-  // The user's storage (session transcripts, Library items and pending
+  // The user's storage (session transcripts, attachments, Library items and pending
   // folder uploads) reached the user's storage quota. No turn of the user's
   // sessions starts until space is freed (a session or an item is deleted,
   // an upload ends); a turn already running finishes. The session keeps its
@@ -566,7 +566,10 @@ message SessionEvent {
     KIND_TURN_STARTED = 1;
     KIND_ASSISTANT = 2;
     // An SDK user message a worker publishes. The user's own messages enter
-    // the view as INPUT_ACCEPTED.
+    // the view as INPUT_ACCEPTED. Both payloads include an optional top-level
+    // attachments array in message order. Each entry has id, name, kind
+    // (file or folder), source (user), version (1), size_bytes and file_count.
+    // The view keeps the submitted text without inline data or device paths.
     KIND_USER = 3;
     KIND_TOOL_PROGRESS = 4;
     // For Claude Code, the SDK result. A Codex worker publishes one durable
@@ -626,7 +629,7 @@ message SessionEvent {
     KIND_TURN_STOPPED = 17;
     // Recorded by the control plane only, when SendMessage accepts a new
     // input; SendMessageResponse.event_seq is its seq. payload_json:
-    // {"input_id":..., "client_msg_id":..., "priority":..., "text":...}.
+    // {"input_id":..., "client_msg_id":..., "priority":..., "text":..., "attachments":[...]}.
     // Also recorded for an agent's inputs from its main session
     // (AgentRequest.Create and Send), with "sender":"<main session name>"
     // and an empty client_msg_id.
@@ -743,6 +746,8 @@ message SessionEvent {
     // Control plane only, ephemeral. Refresh GetSession for current choices
     // and effective values. Payload is {}.
     KIND_SETTINGS = 33;
+    // Ephemeral only. {"input_id":string,"active":boolean}
+    KIND_ATTACHMENT_TRANSFER = 34;
   }
   Kind kind = 3;
   // JSON defined by kind. Durable view payloads over 256 KiB are truncated.
@@ -793,6 +798,9 @@ message CreateSessionResponse {
 // session accepts them, but they are not delivered until its transcript is
 // repaired.
 message SendMessageRequest {
+  // Up to ten distinct user attachments, in display order. Only the first
+  // user message may bind pending attachments (valid for 24 hours).
+  repeated string attachment_ids = 9;
   string session_id = 1;
   string client_msg_id = 2;
   string text = 3;

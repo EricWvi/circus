@@ -17,15 +17,15 @@ import (
 
 func TestLibraryWireLimits(t *testing.T) {
 	uplink := func(size int) *pb.DaemonUplink {
-		return &pb.DaemonUplink{Payload: &pb.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: &pb.LibraryTransferRequest{
-			RequestId: 1, TransferId: "transfer", Op: &pb.LibraryTransferRequest_WriteChunk_{WriteChunk: &pb.LibraryTransferRequest_WriteChunk{
+		return &pb.DaemonUplink{Payload: &pb.DaemonUplink_AttachmentTransferRequest{AttachmentTransferRequest: &pb.AttachmentTransferRequest{
+			RequestId: 1, TransferId: "transfer", Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{
 				Data: bytes.Repeat([]byte{1}, size),
 			}},
 		}}}
 	}
 	downlink := func(size int) *pb.WorkerDownlink {
-		return &pb.WorkerDownlink{RequestId: 1, Payload: &pb.WorkerDownlink_LibraryReply{LibraryReply: &pb.LibraryReply{
-			Result: &pb.LibraryReply_Chunk_{Chunk: &pb.LibraryReply_Chunk{Data: bytes.Repeat([]byte{1}, size)}},
+		return &pb.WorkerDownlink{RequestId: 1, Payload: &pb.WorkerDownlink_AttachmentReply{AttachmentReply: &pb.AttachmentReply{
+			Result: &pb.AttachmentReply_Chunk_{Chunk: &pb.AttachmentReply_Chunk{Data: bytes.Repeat([]byte{1}, size)}},
 		}}}
 	}
 	var protocol *wire.ProtocolError
@@ -91,14 +91,14 @@ func TestDaemonLibraryWritersYieldDuringLargeTransfer(t *testing.T) {
 			chunk := func(id uint64) {
 				t.Helper()
 				if direction == "download" {
-					_, err := link.SendLibraryTransferReply(ctx, fmt.Sprintf("transfer%d", id%2), &pb.LibraryTransferReply{
-						RequestId: id, Result: &pb.LibraryTransferReply_Chunk_{Chunk: &pb.LibraryTransferReply_Chunk{Data: content, SizeBytes: 2 << 30}}})
+					_, err := link.SendAttachmentTransferReply(ctx, fmt.Sprintf("transfer%d", id%2), &pb.AttachmentTransferReply{
+						RequestId: id, Result: &pb.AttachmentTransferReply_Chunk_{Chunk: &pb.AttachmentTransferReply_Chunk{Data: content, SizeBytes: 2 << 30}}})
 					if err != nil {
 						t.Fatal(err)
 					}
 				} else {
-					send(t, link, &pb.DaemonUplink{Payload: &pb.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: &pb.LibraryTransferRequest{
-						RequestId: id, TransferId: fmt.Sprintf("transfer%d", id%2), Op: &pb.LibraryTransferRequest_WriteChunk_{WriteChunk: &pb.LibraryTransferRequest_WriteChunk{
+					send(t, link, &pb.DaemonUplink{Payload: &pb.DaemonUplink_AttachmentTransferRequest{AttachmentTransferRequest: &pb.AttachmentTransferRequest{
+						RequestId: id, TransferId: fmt.Sprintf("transfer%d", id%2), Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{
 							Offset: (2 << 30) - int64(id)*wire.LibraryChunkBytes, Data: content}}}}})
 				}
 			}
@@ -142,9 +142,9 @@ func TestDaemonLibraryWritersYieldDuringLargeTransfer(t *testing.T) {
 				var isLibrary, isUrgent, isHeartbeat bool
 				switch m := read().(type) {
 				case *pb.DaemonUplink:
-					isHeartbeat, isUrgent, isLibrary = m.GetHeartbeat() != nil, m.GetCallAck() != nil, m.GetLibraryTransferRequest() != nil
+					isHeartbeat, isUrgent, isLibrary = m.GetHeartbeat() != nil, m.GetCallAck() != nil, m.GetAttachmentTransferRequest() != nil
 				case *pb.DaemonDownlink:
-					isHeartbeat, isLibrary = m.GetHeartbeat() != nil, m.GetLibraryTransferReply() != nil
+					isHeartbeat, isLibrary = m.GetHeartbeat() != nil, m.GetAttachmentTransferReply() != nil
 				}
 				switch {
 				case isHeartbeat:

@@ -7,8 +7,6 @@
 
 import { nanoid } from "nanoid"
 
-import type { UploadDisplay } from "@/lib/library-upload"
-import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
 
 // Types only: sessions.ts imports this module, and hands over its payload builders in the context.
 import { makeRoomForApproval } from "./approval-limit"
@@ -90,7 +88,6 @@ export function sessionWord(c: WordContext): Step[] | null {
   if (has(/\bquestion unsent\b/i)) return questionUnsent(c)
   if (has(/\bquestion unshowable\b/i)) return questionUnshowable(c)
   if (has(/\bmode denied\b/i)) return modeDenied(c)
-  if (has(/\blibrary upload folder\b/i)) return folderUpload(c)
   return null
 }
 
@@ -579,39 +576,5 @@ function modeDenied(c: WordContext): Step[] {
     },
     ...c.stream("I need your approval to stop the stack."),
     c.finish("I need your approval to stop the stack."),
-  ]
-}
-
-/** An upload of a whole folder to the Library, which waits for approval. */
-function folderUpload(c: WordContext): Step[] {
-  const r = c.r
-  const upload: UploadDisplay = {
-    path: `${c.s.cwd}/.circus/local/thumbnail-benchmarks`,
-    kind: "folder",
-    files: 24,
-    bytes: 3_481_600,
-    name: "thumbnail-benchmarks",
-  }
-  const display = JSON.stringify(upload)
-  const toolId = `toolu_${nanoid()}`
-  const denial = "Uploading to the Library needs the user's approval."
-  return [
-    c.start,
-    ...c.stream("The benchmark results are ready. I'll upload the folder to your Library."),
-    () => {
-      r.durable("assistant", c.payloads.assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name: LIBRARY_UPLOAD_TOOL, input: { path: upload.path } }))
-    },
-    () => {
-      r.durable("permission_denied", { ...c.payloads.permissionDenied(toolId), tool_name: LIBRARY_UPLOAD_TOOL, decision_reason: "", message: denial })
-      if (!makeRoomForApproval(c.s, r)) return
-      const approvalId = nanoid()
-      c.s.approvals.push({ approvalId, toolUseId: toolId, command: upload.path, state: "pending", createdAtUnixMs: c.now(), tool: LIBRARY_UPLOAD_TOOL, display })
-      r.durable("approval_pending", { approval_id: approvalId, tool: LIBRARY_UPLOAD_TOOL, kind: "tool", device: c.s.device, tool_use_id: toolId, display, reason: "" })
-      r.durable("user", c.payloads.toolResult(nanoid(), toolId, denial, true, `Error: ${denial}`, {
-        permission_decision: { decision: "reject", reason_type: "user", source: "user" },
-      }))
-    },
-    ...c.stream("I need your approval to upload the folder."),
-    c.finish("I need your approval to upload the folder."),
   ]
 }

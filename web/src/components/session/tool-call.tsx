@@ -161,7 +161,7 @@ function Body({
   const errorBlock = error ? (
     <ToolOutput output={undefined} errorText={error} className="[&>div]:p-3" />
   ) : null
-  // Any tool may return images (the Library's read of an image item does);
+  // Any tool may return images (the read of an image attachment does);
   // Read shows them in place of the file's text, the others after their output.
   const images = <ToolImages images={event.images} path={str(input.file_path)} />
 

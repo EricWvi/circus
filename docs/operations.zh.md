@@ -70,11 +70,11 @@ SQLite 数据库默认为 `$XDG_DATA_HOME/circus/circus.db`（`~/.local/share/ci
 
 ## Library 存储
 
-Library 保存每个用户上传的文件和文件夹快照。在对话中，`circus://library/<item_id>` 引用一个条目。文件夹中的文件会附加其相对路径，每一段都做 URL 编码。对话预览通过仅限浏览器的沙箱化端点提供文本和受支持的图片（见 [security.zh.md](security.zh.md#library-预览)）。下载是附件。
+Library（资料空间）保存每个用户上传的文件和文件夹快照。每个主会话另有自己的附件：用户在消息中添加的文件和模型发布的文件，带有编号的版本。在消息里选用 Library 条目会把它复制进会话，把附件的某个版本存进 Library 则会复制到 Library。存入的条目即使在来源会话删除后仍保留其 ID。删除会话会删除它的附件。参见 [features/library-attachment.zh.md](features/library-attachment.zh.md)。
 
-持有会话租约的 worker 可以列出条目、读取内联内容，并请求控制面在会话的设备上传输文件。daemon 把条目下载到会话工作区，或在批准后扫描并上传本地文件和文件夹。上传的条目即使在其源会话被删除后仍保留源会话 ID。未完成的上传在传输结束时释放其预留。
+新会话创建前在输入框中添加的文件是待绑定附件。它们立即计入配额，如果会话的第一条消息没有绑定它们，24 小时后过期。每名用户最多有 100 个待绑定附件，其中的文件夹条目合计最多 100000 条，空文件也计数。冷存储默认在 30 天后清除附件内容（见[会话冷存储](#会话冷存储)）。
 
-`user_storage_quota_bytes` 设置默认为每个用户 20 GiB。配额合并逻辑会话 transcript 字节、Library 条目的原始大小，以及未完成文件夹上传的预留。会话 Web 视图被排除。来自同一用户的相同字节共享一个存储对象，每个条目仍按其完整大小计入用量。达到配额时，会话在开始另一轮之前排队。超过配额的上传会被拒绝。删除 Library 条目或会话，或中止或使文件夹上传过期，会触发对排队会话的另一次评估。
+`user_storage_quota_bytes` 设置默认为每个用户 20 GiB。配额合并逻辑会话 transcript 字节、Library 条目和每个附件版本（包括待绑定附件）的原始大小，以及未完成文件夹上传的预留。会话 Web 视图被排除。来自同一用户的相同字节共享一个存储对象，每个条目或版本仍按其完整大小计入用量。达到配额时，会话在开始另一轮之前排队。超过配额的上传会被拒绝。删除 Library 条目或会话、中止文件夹上传或使其过期，以及清除附件内容，都会触发对排队会话的另一次评估。
 
 默认情况下，服务器把 Library 对象存储在 SQLite 数据库旁的 `library/` 中。设置 `storage.backend: local`，并可选地设置 `storage.local_dir` 以选择另一个目录。要使用兼容 S3 的存储，设置 `storage.backend: s3`，并把 `storage.s3.endpoint` 配置为 HTTP 或 HTTPS 来源，配置一个已存在的 `bucket`、可选的 `region` 和键 `prefix`，如果端点需要路径风格寻址，则设置 `path_style: true`。不可达的 bucket 不会阻止控制面运行。服务器会记录启动失败，Library 请求会返回不可用，直到 bucket 探测成功。把访问密钥放在一个单独的私有常规 JSON 文件中（模式 0600 或更严格），路径为 `storage.s3.credentials_file`，包含字符串字段 `access_key_id` 和 `secret_access_key`。为每个数据库使用专用目录或 S3 bucket 前缀。配置 S3 使未完成的分段上传过期，以便在服务器上传过程中停止时回收分片。启用 bucket 版本控制时，已删除的版本会保留，直到 bucket 使其过期。
 
@@ -88,7 +88,9 @@ cold_storage:
   clear_after: 720h
 ```
 
-两个时长都从最后活动算起。默认在 14 天后，控制面把 transcript（包括子 agent 记录）打包成与 Library 上传相同后端中的引用计数 zstd 对象。Web 视图保留在 SQLite 中，打包会保留 transcript 计费。默认在 30 天后，任务在打包的 transcript 和存储的视图中把工具输出替换为 `[Tool result removed after 30 days]`，并重新计算用量。Library 报告活动、已打包或已清除的阶段。
+两个时长都从最后活动算起。默认在 14 天后，控制面把 transcript（包括子 agent 记录）打包成与 Library 上传相同后端中的引用计数 zstd 对象。Web 视图保留在 SQLite 中，打包会保留 transcript 计费。默认在 30 天后，任务在打包的 transcript 和存储的视图中把工具输出和随用户消息内联发送的图片替换为 `[Tool result removed after 30 days]`，并重新计算用量。在此之前，这些图片计入 transcript 上限。Library 报告活动、已打包或已清除的阶段。
+
+会话清理之后，同一每日任务还会清理该会话中最新版本早于 `clear_after` 的附件。每次运行都会重新检查已清理的会话，所以当时还太新的附件会在之后清理。清理会删除所有版本的内容，并在同一事务中释放其用量；名称以及各版本的大小和时间保留。大文件夹分批释放其中的文件，任务中断后从停下的地方继续。
 
 向冷会话发送工作会将其排队等待恢复。控制面一次最多恢复四个会话，并重试临时存储故障。打开会话会直接读取其 Web 视图。如果包损坏，会话进入 broken 状态。接受历史缺口会以空 transcript 继续，删除会话会释放包以供回收。
 

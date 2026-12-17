@@ -102,6 +102,22 @@ async function open(p: Play, name: string) {
   await p.find("button", p.t("library.panel.close"))
 }
 
+/** The attachments demo session, with its attachments seeded. */
+const ATTACHMENTS_ROUTE = "/p/circus/s/attachments-demo"
+
+/** Opens the session's attachment list from its header. */
+async function openAttachments(p: Play) {
+  await p.click("button", p.t("attachments.title"))
+  await p.find("list", p.t("attachments.title"))
+}
+
+/** Picks `files` with the composer's "Upload files" (its hidden input). */
+async function attachFiles(p: Play, files: File[]) {
+  const input = () => document.querySelector<HTMLInputElement>("input[data-attach-input]")
+  await p.until("the composer's file input", () => input() !== null)
+  await p.upload(input()!, files)
+}
+
 export const libraryEntries: Entry[] = [
   {
     id: "library.files",
@@ -472,12 +488,14 @@ export const libraryEntries: Entry[] = [
     category: "library",
     title: { en: "Session storage", zh: "会话存储" },
     description: {
-      en: "Session transcripts counted against storage: size, stage and last activity; packed sessions and paging.",
-      zh: "计入存储的会话记录：大小、阶段和最后活动时间；已打包的会话和分页。",
+      en: "Session transcripts and attachments counted against storage: size, stage and last activity; packed sessions and paging.",
+      zh: "计入存储的会话记录和附件：大小、阶段和最后活动时间；已打包的会话和分页。",
     },
     route: "/library/sessions",
     keys: [
       "library.sessions.note",
+      "library.sessions.sizeDetail",
+      "library.usage.attachments",
       "library.tabs.sessions",
       "sessionList.rowActions",
       "library.sessions.stage.packed",
@@ -498,6 +516,15 @@ export const libraryEntries: Entry[] = [
         },
       },
       { id: "empty", title: { en: "No sessions", zh: "没有会话" }, account: "dev" },
+      {
+        id: "attachments",
+        title: { en: "With attachments", zh: "含附件" },
+        presets: ["attachments"],
+        play: async (p) => {
+          await p.findText(p.t("library.usage.attachments"))
+          await p.hover("link", /Benchmark the thumbnails/)
+        },
+      },
       {
         id: "cleared",
         title: { en: "Tool results cleared", zh: "工具结果已清除" },
@@ -590,6 +617,140 @@ export const libraryEntries: Entry[] = [
           await p.click("button", /^geist-bold\.woff2/)
           await p.find("button", p.t("library.panel.back"))
           await p.findText(p.t("library.panel.noPreview"))
+        },
+      },
+    ],
+  },
+  {
+    id: "library.attachments",
+    category: "library",
+    title: { en: "Session attachments", zh: "会话附件" },
+    description: {
+      en: "A session's attachments: chips in its messages and replies (a version, a file of a folder, a cleared one, one not of the session), the transfer to the device, the attachment list with sources and versions, the preview with its version menu, and saving to the Library.",
+      zh: "会话的附件：消息和回复中的附件卡片（指定版本、文件夹中的文件、已清理的、不属于本会话的）、传到设备的进度、带来源和版本的附件列表、带版本菜单的预览，以及存进资料空间。",
+    },
+    presets: ["attachments"],
+    route: ATTACHMENTS_ROUTE,
+    play: openAttachments,
+    keys: [
+      "attachments.title",
+      "attachments.note",
+      "attachments.source.user",
+      "attachments.source.model",
+      "attachments.versions.count_other",
+      "attachments.cleared",
+      "attachments.clearedNamed",
+      "attachments.save.action",
+      "attachments.save.actionNamed",
+      "attachments.save.title",
+      "attachments.save.description",
+      "attachments.save.descriptionVersion",
+      "attachments.save.confirm",
+      "attachments.save.saved",
+      "attachments.missing",
+      "attachments.notFound",
+      "attachments.empty",
+      "session.delivery.transferring",
+      "session.attachments.percent",
+      "session.attachments.sendWaiting",
+      "attachments.versions.of",
+      "attachments.versions.choose",
+      "attachments.versions.short",
+      "session.attachments.label",
+      "library.ref.open",
+    ],
+    subStates: [
+      {
+        id: "links",
+        title: { en: "Links in a reply", zh: "回复中的链接" },
+        play: async (p) => {
+          await p.send("attachment links")
+          await p.findText(p.t("attachments.missing"))
+        },
+      },
+      {
+        id: "preview",
+        title: { en: "Preview and versions", zh: "预览与版本" },
+        play: async (p) => {
+          // The second: the reply that links the latest version.
+          await p.click("button", p.t("library.ref.open", { name: "report.md" }), { index: 1 })
+          await p.click("button", p.t("attachments.versions.choose", { version: 3, latest: 3 }))
+          await p.find("menuitemradio", p.part(p.t("attachments.versions.latest", { version: 3 })))
+        },
+      },
+      {
+        id: "folder",
+        title: { en: "Folder attachment", zh: "文件夹附件" },
+        play: async (p) => {
+          await openAttachments(p)
+          await p.click("button", p.t("library.ref.open", { name: "fixtures" }))
+          await p.find("button", /^images/)
+        },
+      },
+      {
+        id: "save",
+        title: { en: "Save to the Library", zh: "存进资料空间" },
+        play: async (p) => {
+          await openAttachments(p)
+          await p.click("button", p.t("attachments.save.actionNamed", { name: "dashboard.png" }))
+          await p.find("dialog", p.t("attachments.save.title"))
+          await p.findText(p.t("attachments.save.description"))
+        },
+      },
+      {
+        id: "saved",
+        title: { en: "Saved", zh: "已保存" },
+        play: async (p) => {
+          await openAttachments(p)
+          await p.click("button", p.t("attachments.save.actionNamed", { name: "report.md" }))
+          const dialog = await p.find("dialog", p.t("attachments.save.title"))
+          await p.click("button", p.t("attachments.save.confirm"), { within: dialog })
+          await p.findText(p.t("attachments.save.saved", { name: "report.md" }))
+        },
+      },
+      {
+        id: "gone",
+        title: { en: "A file that isn't there", zh: "不存在的文件" },
+        play: async (p) => {
+          await p.send("attachment links")
+          await p.click("button", p.t("library.ref.open", { name: "missing.md" }))
+          await p.findText(p.t("attachments.notFound"))
+        },
+      },
+      {
+        id: "empty",
+        title: { en: "No attachments", zh: "没有附件" },
+        route: "/p/circus/s/web-vite",
+        play: async (p) => {
+          await p.click("button", p.t("attachments.title"))
+          await p.findText(p.t("attachments.empty"))
+        },
+      },
+      {
+        id: "uploading",
+        title: { en: "Uploading in the composer", zh: "输入框中上传" },
+        play: async (p) => {
+          await attachFiles(p, [file("benchmark-input.tar", 48 * MIB), file("notes.md", 4_000)])
+          await p.find("progressbar", "benchmark-input.tar")
+        },
+      },
+      {
+        id: "transfer",
+        title: { en: "Moving to the device", zh: "传到设备" },
+        play: async (p) => {
+          await attachFiles(p, [file("profile.json", 2_000)])
+          await p.until("the attachment uploaded", () => document.querySelector("[data-attachment][data-state=ready]") !== null, 20_000)
+          await p.submit("Look at this profile, slow transfer")
+          await p.findText(p.t("session.delivery.transferring"), { timeout: 20_000 })
+        },
+      },
+      {
+        id: "pending",
+        title: { en: "New session's attachments", zh: "新会话的附件" },
+        route: "/p/circus",
+        play: async (p) => {
+          await attachFiles(p, [file("brief.md", 2_000)])
+          await p.until("the attachment uploaded", () => document.querySelector("[data-attachment][data-state=ready]") !== null, 20_000)
         },
       },
     ],

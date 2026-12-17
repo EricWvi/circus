@@ -50,44 +50,86 @@ type uploadPlan struct {
 	fingerprint string
 }
 
-func (p *uploadPlan) scan() *pb.LibraryTransferResult_Scanned {
-	return &pb.LibraryTransferResult_Scanned{DevicePath: p.root, Kind: p.kind, FileCount: uint32(len(p.files)), SizeBytes: p.total, Fingerprint: p.fingerprint}
+func (p *uploadPlan) scan() *pb.AttachmentTransferResult_Scanned {
+	return &pb.AttachmentTransferResult_Scanned{DevicePath: p.root, Kind: p.kind, FileCount: uint32(len(p.files)), SizeBytes: p.total, Fingerprint: p.fingerprint}
 }
 
-// walkUpload opens every component below the selected root relative to the
-// directory just checked. Only ancestors of the selected root may be symlinks.
+var errOutsideUpload = failure(pb.AttachmentDeviceError_CODE_INVALID,
+	"Attachment uploads must stay inside the session start directory. Copy the file or folder into that directory first.")
+
+// Resolve aliases inside the start directory, then open the actual parent
+// through a confined root. A rename or symlink swap after resolution cannot
+// redirect the final no-follow stat/open outside the session directory.
+func uploadParent(cwd, selected string) (*os.File, string, error) {
+	base, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return nil, "", err
+	}
+	// Reject an out-of-tree absolute selection before probing its parent.
+	local := func(root string) bool {
+		rel, err := filepath.Rel(root, selected)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	if !local(cwd) && !local(base) {
+		return nil, "", errOutsideUpload
+	}
+	parent, name := filepath.Split(selected)
+	if selected == cwd || selected == base {
+		parent, name = base, "."
+	}
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return nil, "", err
+	}
+	relative, err := filepath.Rel(base, resolved)
+	if err != nil || !filepath.IsLocal(relative) || name == ".." {
+		return nil, "", errOutsideUpload
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return nil, "", err
+	}
+	defer root.Close()
+	dir, err := root.OpenFile(relative, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	return dir, name, nil
+}
+
 func (op *operation) walkUpload(cwd, path string) (*uploadPlan, error) {
 	if !validPath(path) {
-		return nil, failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "invalid upload path %q", path)
+		return nil, failure(pb.AttachmentDeviceError_CODE_INVALID_NAME, "invalid upload path %q", path)
 	}
 	if err := op.ctx.Err(); err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(cwd)
+	cwdInfo, err := os.Stat(cwd)
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
-		return nil, failure(pb.LibraryDeviceError_CODE_NOT_FOUND, "working directory %q is not a directory", cwd)
+	if !cwdInfo.IsDir() {
+		return nil, failure(pb.AttachmentDeviceError_CODE_NOT_FOUND, "working directory %q is not a directory", cwd)
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cwd, path)
 	}
 	path = filepath.Clean(path)
 	if !validPath(path) {
-		return nil, failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "invalid upload path %q", path)
+		return nil, failure(pb.AttachmentDeviceError_CODE_INVALID_NAME, "invalid upload path %q", path)
 	}
-	skip, protected, err := excludedWorkspace(cwd, path)
+	parent, name, err := uploadParent(cwd, path)
 	if err != nil {
 		return nil, err
 	}
+	defer parent.Close()
 	p := &uploadPlan{root: path, kind: pb.LibraryItem_KIND_FILE}
-	stat, err := statUpload(unix.AT_FDCWD, path)
+	stat, err := statUpload(int(parent.Fd()), name)
 	if err != nil {
 		return nil, err
 	}
 	if stat.Mode&unix.S_IFMT == unix.S_IFDIR {
-		root, info, err := openUpload(unix.AT_FDCWD, path)
+		root, info, err := openUpload(int(parent.Fd()), name)
 		if err != nil {
 			return nil, err
 		}
@@ -97,12 +139,19 @@ func (op *operation) walkUpload(cwd, path string) (*uploadPlan, error) {
 		}
 		p.kind = pb.LibraryItem_KIND_FOLDER
 		p.addDirectory("", identity(info))
-		w := uploadWalk{operation: op, plan: p, pending: []string{""}, skip: skip, protected: protected}
+		w := uploadWalk{operation: op, plan: p, pending: []string{""}}
+		if os.SameFile(info, cwdInfo) {
+			w.skip = ".circus"
+			w.protected, err = os.Lstat(filepath.Join(cwd, ".circus"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		}
 		if err := w.walk(root); err != nil {
 			return nil, err
 		}
 		if len(p.files) == 0 {
-			return nil, failure(pb.LibraryDeviceError_CODE_INVALID, "A Library folder must contain at least one file. Folder: %q", path)
+			return nil, failure(pb.AttachmentDeviceError_CODE_INVALID, "An attachment folder must contain at least one file. Folder: %q", path)
 		}
 	} else if err := p.addFile("", statIdentity(stat)); err != nil {
 		return nil, err
@@ -120,27 +169,6 @@ func (op *operation) walkUpload(cwd, path string) (*uploadPlan, error) {
 	return p, nil
 }
 
-// Resolve the ancestors of both paths so a symlinked cwd or upload
-// ancestor cannot disguise the session's workspace below the selected root.
-func excludedWorkspace(cwd, selected string) (string, os.FileInfo, error) {
-	realCwd, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return "", nil, err
-	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(selected))
-	if err != nil {
-		return "", nil, err
-	}
-	root := filepath.Join(parent, filepath.Base(selected))
-	workspace := filepath.Join(realCwd, ".circus")
-	protected, err := os.Lstat(workspace)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", nil, err
-	}
-	relative, err := filepath.Rel(root, workspace)
-	return filepath.ToSlash(relative), protected, err
-}
-
 func statIdentity(st unix.Stat_t) fileIdentity {
 	return fileIdentity{Size: st.Size, Modified: st.Mtim.Nano(), Changed: st.Ctim.Nano(), Device: uint64(st.Dev), Inode: st.Ino}
 }
@@ -152,7 +180,7 @@ func statUpload(parent int, name string) (unix.Stat_t, error) {
 	}
 	mode := st.Mode & unix.S_IFMT
 	if mode != unix.S_IFREG && mode != unix.S_IFDIR {
-		return st, failure(pb.LibraryDeviceError_CODE_NOT_REGULAR, "cannot upload symbolic link or special file %q", name)
+		return st, failure(pb.AttachmentDeviceError_CODE_NOT_REGULAR, "cannot upload symbolic link or special file %q", name)
 	}
 	return st, nil
 }
@@ -264,7 +292,7 @@ func (w *uploadWalk) directory(dir *os.File, prefix string) error {
 				continue
 			}
 			if w.entries > maxUploadEntries {
-				return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "too many entries under %q", w.plan.root)
+				return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "too many entries under %q", w.plan.root)
 			}
 			if len(path) > store.MaxLibraryPathBytes {
 				// Leave room for the limit and the final path components in the device diagnostic.
@@ -272,10 +300,10 @@ func (w *uploadWalk) directory(dir *os.File, prefix string) error {
 				for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
 					tail = tail[1:]
 				}
-				return failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "Library paths are limited to %d bytes. Path ending: %q", store.MaxLibraryPathBytes, tail)
+				return failure(pb.AttachmentDeviceError_CODE_INVALID_NAME, "Attachment paths are limited to %d bytes. Path ending: %q", store.MaxLibraryPathBytes, tail)
 			}
 			if store.CheckLibraryPath(path) != nil {
-				return failure(pb.LibraryDeviceError_CODE_INVALID_NAME, "Library names must be 1 to %d UTF-8 bytes without slashes or control characters. Invalid name %q in %q", store.MaxLibraryNameBytes, entry.Name(), path)
+				return failure(pb.AttachmentDeviceError_CODE_INVALID_NAME, "Attachment names must be 1 to %d UTF-8 bytes without slashes or control characters. Invalid name %q in %q", store.MaxLibraryNameBytes, entry.Name(), path)
 			}
 			if err := w.member(dir, entry.Name(), path); err != nil {
 				return err
@@ -294,8 +322,12 @@ func (w *uploadWalk) directory(dir *os.File, prefix string) error {
 
 func (w *uploadWalk) member(dir *os.File, name, path string) error {
 	if w.protected != nil && strings.EqualFold(name, ".circus") {
-		if info, err := os.Lstat(filepath.Join(w.plan.root, path)); err == nil && os.SameFile(info, w.protected) {
-			return nil
+		var st unix.Stat_t
+		if unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) == nil {
+			protected := identity(w.protected)
+			if protected.Inode == st.Ino && protected.Device == uint64(st.Dev) {
+				return nil
+			}
 		}
 	}
 	stat, err := statUpload(int(dir.Fd()), name)
@@ -307,7 +339,7 @@ func (w *uploadWalk) member(dir *os.File, name, path string) error {
 	}
 	w.dirs++
 	if w.dirs > maxUploadDirectories {
-		return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "too many directories under %q", w.plan.root)
+		return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "too many directories under %q", w.plan.root)
 	}
 	w.pending = append(w.pending, path)
 	return nil
@@ -326,7 +358,7 @@ func (p *uploadPlan) addDirectory(path string, id fileIdentity) {
 
 func (p *uploadPlan) addFile(path string, id fileIdentity) error {
 	if id.Size > store.MaxLibraryFileBytes || len(p.files) >= store.MaxLibraryFiles {
-		return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "Library file size or count limit exceeded at %q", filepath.Join(p.root, path))
+		return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "Attachment file size or count limit exceeded at %q", filepath.Join(p.root, path))
 	}
 	p.total += id.Size
 	p.files = append(p.files, uploadFile{Path: path, Stat: id})
@@ -334,7 +366,7 @@ func (p *uploadPlan) addFile(path string, id fileIdentity) error {
 }
 
 func changed(path string) error {
-	return failure(pb.LibraryDeviceError_CODE_CHANGED, "content changed since approval: %q", path)
+	return failure(pb.AttachmentDeviceError_CODE_CHANGED, "content changed since the scan: %q", path)
 }
 
 func (op *operation) upload() error {
@@ -346,7 +378,7 @@ func (op *operation) upload() error {
 	if plan.fingerprint != order.GetFingerprint() {
 		return changed(plan.root)
 	}
-	if err := op.expectOK(&pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_BeginUpload_{BeginUpload: &pb.LibraryTransferRequest_BeginUpload{
+	if err := op.expectOK(&pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_BeginUpload_{BeginUpload: &pb.AttachmentTransferRequest_BeginUpload{
 		Kind: plan.kind, FileCount: uint32(len(plan.files)), TotalBytes: plan.total}}}); err != nil {
 		return err
 	}
@@ -370,9 +402,9 @@ func (op *operation) upload() error {
 		}
 		return nil
 	}
-	r, err := op.requestChecked(&pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_CommitUpload_{CommitUpload: &pb.LibraryTransferRequest_CommitUpload{}}}, verify)
+	r, err := op.requestChecked(&pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_CommitUpload_{CommitUpload: &pb.AttachmentTransferRequest_CommitUpload{}}}, verify)
 	if err == nil && r.GetItem() == nil {
-		return failure(pb.LibraryDeviceError_CODE_CORRUPT, "missing committed Library item")
+		return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "missing committed attachment")
 	}
 	return err
 }
@@ -381,27 +413,30 @@ func changedSinceScan(ctx context.Context, path string, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if errors.Is(err, errOutsideUpload) {
+		return err
+	}
 	switch deviceError(err).GetCode() {
-	case pb.LibraryDeviceError_CODE_INVALID, pb.LibraryDeviceError_CODE_NOT_FOUND, pb.LibraryDeviceError_CODE_NOT_REGULAR, pb.LibraryDeviceError_CODE_INVALID_NAME, pb.LibraryDeviceError_CODE_TOO_LARGE:
+	case pb.AttachmentDeviceError_CODE_INVALID, pb.AttachmentDeviceError_CODE_NOT_FOUND, pb.AttachmentDeviceError_CODE_NOT_REGULAR, pb.AttachmentDeviceError_CODE_INVALID_NAME, pb.AttachmentDeviceError_CODE_TOO_LARGE:
 		return changed(path)
 	default:
 		return err
 	}
 }
 
-func (op *operation) expectOK(req *pb.LibraryTransferRequest) error {
+func (op *operation) expectOK(req *pb.AttachmentTransferRequest) error {
 	reply, err := op.request(req)
 	if err == nil && reply.GetOk() == nil {
-		return failure(pb.LibraryDeviceError_CODE_CORRUPT, "unexpected Library upload reply")
+		return failure(pb.AttachmentDeviceError_CODE_CORRUPT, "unexpected attachment upload reply")
 	}
 	return err
 }
 
 func (op *operation) declare(files []uploadFile) error {
-	batch := &pb.LibraryTransferRequest_DeclareFiles{}
-	req := &pb.LibraryTransferRequest{RequestId: ^uint64(0), TransferId: op.order.GetTransferId(),
-		Op: &pb.LibraryTransferRequest_DeclareFiles_{DeclareFiles: batch}}
-	m := &pb.DaemonUplink{Payload: &pb.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: req}}
+	batch := &pb.AttachmentTransferRequest_DeclareFiles{}
+	req := &pb.AttachmentTransferRequest{RequestId: ^uint64(0), TransferId: op.order.GetTransferId(),
+		Op: &pb.AttachmentTransferRequest_DeclareFiles_{DeclareFiles: batch}}
+	m := &pb.DaemonUplink{Payload: &pb.DaemonUplink_AttachmentTransferRequest{AttachmentTransferRequest: req}}
 	for len(files) != 0 {
 		batch.Files = batch.Files[:0]
 		req.RequestId = ^uint64(0)
@@ -413,7 +448,7 @@ func (op *operation) declare(files []uploadFile) error {
 			}
 		}
 		if len(batch.Files) == 0 {
-			return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "Library declaration does not fit on this link")
+			return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "Attachment declaration does not fit on this link")
 		}
 		if err := op.expectOK(req); err != nil {
 			return err
@@ -424,20 +459,25 @@ func (op *operation) declare(files []uploadFile) error {
 }
 
 func uploadIO(path string, err error) error {
-	return failure(pb.LibraryDeviceError_CODE_IO, "read upload file %q: %v", path, err)
+	return failure(pb.AttachmentDeviceError_CODE_IO, "read upload file %q: %v", path, err)
 }
 
 func uploadOpenError(path string, err error) error {
 	var e *transferError
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) ||
-		(errors.As(err, &e) && (e.code == pb.LibraryDeviceError_CODE_CHANGED || e.code == pb.LibraryDeviceError_CODE_NOT_REGULAR)) {
+		(errors.As(err, &e) && (e.code == pb.AttachmentDeviceError_CODE_CHANGED || e.code == pb.AttachmentDeviceError_CODE_NOT_REGULAR)) {
 		return changed(path)
 	}
 	return uploadIO(path, err)
 }
 
-func approvedFile(root string, file uploadFile) (*os.File, error) {
-	f, info, err := openUpload(unix.AT_FDCWD, root)
+func scannedFile(cwd, root string, file uploadFile) (*os.File, error) {
+	parent, name, err := uploadParent(cwd, root)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	f, info, err := openUpload(int(parent.Fd()), name)
 	if err != nil {
 		return nil, uploadOpenError(filepath.Join(root, file.Path), err)
 	}
@@ -457,14 +497,14 @@ func approvedFile(root string, file uploadFile) (*os.File, error) {
 }
 
 func (op *operation) sendFile(root string, file uploadFile) error {
-	f, err := approvedFile(root, file)
+	f, err := scannedFile(op.order.GetCwd(), root, file)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	n := min(wire.LibraryChunkBytes, op.frame-len(file.Path)-len(op.order.GetTransferId())-64)
 	if n <= 0 {
-		return failure(pb.LibraryDeviceError_CODE_TOO_LARGE, "Library chunk does not fit on this link")
+		return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "Attachment chunk does not fit on this link")
 	}
 	buffer := make([]byte, min(int64(n), file.Stat.Size))
 	for offset := int64(0); offset < file.Stat.Size; {
@@ -478,7 +518,7 @@ func (op *operation) sendFile(root string, file uploadFile) error {
 			}
 			return uploadIO(filepath.Join(root, file.Path), err)
 		}
-		if err := op.expectOK(&pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_WriteChunk_{WriteChunk: &pb.LibraryTransferRequest_WriteChunk{
+		if err := op.expectOK(&pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{
 			Path: file.Path, Offset: offset, Data: data}}}); err != nil {
 			return err
 		}
@@ -491,7 +531,7 @@ func (op *operation) sendFile(root string, file uploadFile) error {
 	if identity(info) != file.Stat {
 		return changed(filepath.Join(root, file.Path))
 	}
-	again, err := approvedFile(root, file)
+	again, err := scannedFile(op.order.GetCwd(), root, file)
 	if err != nil {
 		return err
 	}

@@ -47,7 +47,7 @@ func (l *Library) libraryLinkTx(ctx context.Context, f store.Fence, userID strin
 	})
 }
 
-func (l *Library) linkBeginUpload(ctx context.Context, f store.Fence, userID, id, name string, req *pb.LibraryTransferRequest_BeginUpload) (*linkUpload, error) {
+func (l *Library) linkBeginUpload(ctx context.Context, f store.Fence, userID, id, name, update string, req *pb.AttachmentTransferRequest_BeginUpload) (*linkUpload, error) {
 	count, size := req.GetFileCount(), req.GetTotalBytes()
 	isFile := req.GetKind() == pb.LibraryItem_KIND_FILE
 	if size < 0 || count == 0 || isFile && count != 1 || !isFile && req.GetKind() != pb.LibraryItem_KIND_FOLDER {
@@ -68,6 +68,7 @@ func (l *Library) linkBeginUpload(ctx context.Context, f store.Fence, userID, id
 		return nil, err
 	}
 	meta := linkUploadOwner(f, userID, id)
+	meta.AttachmentID = update
 	meta.Name, meta.Count, meta.Size, meta.File = name, int(count), size, isFile
 	u := &linkUpload{meta: meta, spool: spool, files: make(map[string]*linkUploadFile)}
 	if isFile {
@@ -134,7 +135,7 @@ func (u *linkUpload) conflicts(path string) bool {
 	return i < len(u.paths) && strings.HasPrefix(u.paths[i], prefix)
 }
 
-func (l *Library) linkWriteChunk(ctx context.Context, f store.Fence, u *linkUpload, req *pb.LibraryTransferRequest_WriteChunk) error {
+func (l *Library) linkWriteChunk(ctx context.Context, f store.Fence, u *linkUpload, req *pb.AttachmentTransferRequest_WriteChunk) error {
 	path, offset, data := req.GetPath(), req.GetOffset(), req.GetData()
 	if path != "" {
 		if err := checkLinkPath(path); err != nil {
@@ -207,7 +208,7 @@ func (l *Library) publishLinkUpload(ctx context.Context, f store.Fence, u *linkU
 			progress()
 		}
 	}
-	itemID, err := libraryID("lib_")
+	itemID, err := libraryID("att_")
 	if err != nil {
 		return nil, err
 	}

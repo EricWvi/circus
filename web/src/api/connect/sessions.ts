@@ -294,6 +294,7 @@ export function createConnectSessions(transport: Transport): SessionService {
         const res = await client.sendMessage({
           sessionId: req.sessionId,
           clientMsgId: req.clientMsgId,
+          attachmentIds: req.attachmentIds,
           text: req.text,
           priority: req.priority === "now" ? ProtoInputPriority.NOW : ProtoInputPriority.NORMAL,
           model: req.model,

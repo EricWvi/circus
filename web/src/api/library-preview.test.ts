@@ -113,7 +113,7 @@ describe("the mock Library's previews and sources", () => {
     expect(await read(library.preview({ itemId: item.itemId }))).toEqual({ kind: "text", text: "uploaded text", truncated: false })
   })
 
-  it("names the session an agent's upload came from, and none for the user's own", async () => {
+  it("names the session an item was saved from, and none for the user's own uploads", async () => {
     const { library } = setup()
     const { items } = await read(library.listItems({ pageSize: 100 }))
     const source = Object.fromEntries(items.map((i) => [i.itemId, i.sourceSessionId]))

@@ -38,7 +38,7 @@ func (o *ops) CreateLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUp
 		if err := tx.checkLibraryUploadQuota(ctx, u.UserID, u.Size, quota, now); err != nil {
 			return err
 		}
-		if err := tx.checkLibraryItemLimit(ctx, u.UserID); err != nil {
+		if err := tx.attachmentTarget(ctx, u.UserID, u.SessionID, u.AttachmentID == ""); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO library_uploads
@@ -92,16 +92,14 @@ func (o *ops) SetLibraryLinkUploadFile(ctx context.Context, u store.LibraryLinkU
 
 func (o *ops) CommitLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUpload, itemID string, now int64) (item store.LibraryItem, err error) {
 	err = o.unit(ctx, func(tx *ops) error {
-		var prior string
-		err := tx.q.QueryRow(ctx, `SELECT name, declared_size, file_count, COALESCE(u.item_id, '') FROM library_uploads u
-			WHERE `+linkUploadOwner+` AND (u.item_id IS NOT NULL OR `+activeLibraryUpload+`)`,
-			now, u.UserID, u.ID, u.SessionID, u.Epoch).Scan(&item.Name, &item.Size, &item.FileCount, &prior)
+		if err := tx.attachmentReceipt(ctx, u.UserID, u.ID, &item); !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		err := tx.q.QueryRow(ctx, `SELECT name, declared_size, file_count FROM library_uploads u
+			WHERE `+linkUploadOwner+` AND u.item_id IS NULL AND `+activeLibraryUpload,
+			now, u.UserID, u.ID, u.SessionID, u.Epoch).Scan(&item.Name, &item.Size, &item.FileCount)
 		if err != nil {
 			return mapErr(err)
-		}
-		if prior != "" {
-			item, err = tx.GetLibraryItem(ctx, u.UserID, prior)
-			return err
 		}
 		if itemID == "" {
 			return store.ErrNotFound
@@ -117,15 +115,12 @@ func (o *ops) CommitLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUp
 		if count != item.FileCount || complete != count || size != item.Size {
 			return invalid("incomplete Library upload")
 		}
-		if err := tx.checkLibraryItemLimit(ctx, u.UserID); err != nil {
-			return err
-		}
-		item.ID, item.UserID, item.SourceSessionID, item.CreatedAt = itemID, u.UserID, u.SessionID, now
+		item.ID, item.UserID, item.CreatedAt = itemID, u.UserID, now
 		item.Kind = store.LibraryFolder
 		if item.SHA256 != "" {
 			item.Kind = store.LibraryFile
 		}
-		return tx.publishLibraryUpload(ctx, u.ID, item)
+		return tx.publishAttachment(ctx, u.SessionID, u.ID, "model", u.AttachmentID, &item)
 	})
 	return item, err
 }

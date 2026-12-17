@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/library.proto.
  */
 export const file_circus_v1_library: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvbGlicmFyeS5wcm90bxIJY2lyY3VzLnYxIhgKFkdldFN0b3JhZ2VVc2FnZVJlcXVlc3QibwoXR2V0U3RvcmFnZVVzYWdlUmVzcG9uc2USEwoLcXVvdGFfYnl0ZXMYASABKAMSEgoKZmlsZV9ieXRlcxgCIAEoAxIVCg1zZXNzaW9uX2J5dGVzGAMgASgDEhQKDHVwbG9hZF9ieXRlcxgEIAEoAyL0AQoLTGlicmFyeUl0ZW0SDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRISCgpzaXplX2J5dGVzGAQgASgDEhIKCmZpbGVfY291bnQYBSABKA0SGgoSY3JlYXRlZF9hdF91bml4X21zGAYgASgDEhkKEXNvdXJjZV9zZXNzaW9uX2lkGAcgASgJIjwKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEg0KCUtJTkRfRklMRRABEg8KC0tJTkRfRk9MREVSEAIiQAoXTGlzdExpYnJhcnlJdGVtc1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkiWgoYTGlzdExpYnJhcnlJdGVtc1Jlc3BvbnNlEiUKBWl0ZW1zGAEgAygLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIoChVHZXRMaWJyYXJ5SXRlbVJlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCSI+ChZHZXRMaWJyYXJ5SXRlbVJlc3BvbnNlEiQKBGl0ZW0YASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iZQoYTGlzdEZvbGRlckVudHJpZXNSZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSEQoJZGlyZWN0b3J5GAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoDRISCgpwYWdlX3Rva2VuGAQgASgJInQKC0ZvbGRlckVudHJ5EgwKBG5hbWUYASABKAkSDAoEcGF0aBgCIAEoCRIRCglkaXJlY3RvcnkYAyABKAgSEgoKc2l6ZV9ieXRlcxgEIAEoAxISCgpmaWxlX2NvdW50GAUgASgNEg4KBnNoYTI1NhgGIAEoCSJdChlMaXN0Rm9sZGVyRW50cmllc1Jlc3BvbnNlEicKB2VudHJpZXMYASADKAsyFi5jaXJjdXMudjEuRm9sZGVyRW50cnkSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIjkKGFJlbmFtZUxpYnJhcnlJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEgwKBG5hbWUYAiABKAkiQQoZUmVuYW1lTGlicmFyeUl0ZW1SZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtIisKGERlbGV0ZUxpYnJhcnlJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJIhsKGURlbGV0ZUxpYnJhcnlJdGVtUmVzcG9uc2UijQEKGUNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QSDAoEbmFtZRgBIAEoCRI4CgVmaWxlcxgCIAMoCzIpLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXF1ZXN0LkZpbGUaKAoERmlsZRIMCgRwYXRoGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAMiSwoaQ3JlYXRlRm9sZGVyVXBsb2FkUmVzcG9uc2USEQoJdXBsb2FkX2lkGAEgASgJEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgCIAEoAyIuChlDb21taXRGb2xkZXJVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSJCChpDb21taXRGb2xkZXJVcGxvYWRSZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtIi0KGEFib3J0Rm9sZGVyVXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiGwoZQWJvcnRGb2xkZXJVcGxvYWRSZXNwb25zZSJCChlMaXN0U2Vzc2lvblN0b3JhZ2VSZXF1ZXN0EhEKCXBhZ2Vfc2l6ZRgBIAEoDRISCgpwYWdlX3Rva2VuGAIgASgJIooCCg5TZXNzaW9uU3RvcmFnZRISCgpzZXNzaW9uX2lkGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSDQoFdGl0bGUYAyABKAkSGAoQdHJhbnNjcmlwdF9ieXRlcxgEIAEoAxIgChhsYXN0X2FjdGl2aXR5X2F0X3VuaXhfbXMYBSABKAMSLgoFc3RhZ2UYBiABKA4yHy5jaXJjdXMudjEuU2Vzc2lvblN0b3JhZ2UuU3RhZ2UiVQoFU3RhZ2USFQoRU1RBR0VfVU5TUEVDSUZJRUQQABIQCgxTVEFHRV9BQ1RJVkUQARIQCgxTVEFHRV9QQUNLRUQQAhIRCg1TVEFHRV9DTEVBUkVEEAMiYgoaTGlzdFNlc3Npb25TdG9yYWdlUmVzcG9uc2USKwoIc2Vzc2lvbnMYASADKAsyGS5jaXJjdXMudjEuU2Vzc2lvblN0b3JhZ2USFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJMscHCg5MaWJyYXJ5U2VydmljZRJYCg9HZXRTdG9yYWdlVXNhZ2USIS5jaXJjdXMudjEuR2V0U3RvcmFnZVVzYWdlUmVxdWVzdBoiLmNpcmN1cy52MS5HZXRTdG9yYWdlVXNhZ2VSZXNwb25zZRJbChBMaXN0TGlicmFyeUl0ZW1zEiIuY2lyY3VzLnYxLkxpc3RMaWJyYXJ5SXRlbXNSZXF1ZXN0GiMuY2lyY3VzLnYxLkxpc3RMaWJyYXJ5SXRlbXNSZXNwb25zZRJVCg5HZXRMaWJyYXJ5SXRlbRIgLmNpcmN1cy52MS5HZXRMaWJyYXJ5SXRlbVJlcXVlc3QaIS5jaXJjdXMudjEuR2V0TGlicmFyeUl0ZW1SZXNwb25zZRJeChFMaXN0Rm9sZGVyRW50cmllcxIjLmNpcmN1cy52MS5MaXN0Rm9sZGVyRW50cmllc1JlcXVlc3QaJC5jaXJjdXMudjEuTGlzdEZvbGRlckVudHJpZXNSZXNwb25zZRJeChFSZW5hbWVMaWJyYXJ5SXRlbRIjLmNpcmN1cy52MS5SZW5hbWVMaWJyYXJ5SXRlbVJlcXVlc3QaJC5jaXJjdXMudjEuUmVuYW1lTGlicmFyeUl0ZW1SZXNwb25zZRJeChFEZWxldGVMaWJyYXJ5SXRlbRIjLmNpcmN1cy52MS5EZWxldGVMaWJyYXJ5SXRlbVJlcXVlc3QaJC5jaXJjdXMudjEuRGVsZXRlTGlicmFyeUl0ZW1SZXNwb25zZRJhChJDcmVhdGVGb2xkZXJVcGxvYWQSJC5jaXJjdXMudjEuQ3JlYXRlRm9sZGVyVXBsb2FkUmVxdWVzdBolLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXNwb25zZRJhChJDb21taXRGb2xkZXJVcGxvYWQSJC5jaXJjdXMudjEuQ29tbWl0Rm9sZGVyVXBsb2FkUmVxdWVzdBolLmNpcmN1cy52MS5Db21taXRGb2xkZXJVcGxvYWRSZXNwb25zZRJeChFBYm9ydEZvbGRlclVwbG9hZBIjLmNpcmN1cy52MS5BYm9ydEZvbGRlclVwbG9hZFJlcXVlc3QaJC5jaXJjdXMudjEuQWJvcnRGb2xkZXJVcGxvYWRSZXNwb25zZRJhChJMaXN0U2Vzc2lvblN0b3JhZ2USJC5jaXJjdXMudjEuTGlzdFNlc3Npb25TdG9yYWdlUmVxdWVzdBolLmNpcmN1cy52MS5MaXN0U2Vzc2lvblN0b3JhZ2VSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
+  fileDesc("ChdjaXJjdXMvdjEvbGlicmFyeS5wcm90bxIJY2lyY3VzLnYxIhgKFkdldFN0b3JhZ2VVc2FnZVJlcXVlc3QiiQEKF0dldFN0b3JhZ2VVc2FnZVJlc3BvbnNlEhMKC3F1b3RhX2J5dGVzGAEgASgDEhIKCmZpbGVfYnl0ZXMYAiABKAMSFQoNc2Vzc2lvbl9ieXRlcxgDIAEoAxIUCgx1cGxvYWRfYnl0ZXMYBCABKAMSGAoQYXR0YWNobWVudF9ieXRlcxgFIAEoAyL5AgoLTGlicmFyeUl0ZW0SDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRISCgpzaXplX2J5dGVzGAQgASgDEhIKCmZpbGVfY291bnQYBSABKA0SGgoSY3JlYXRlZF9hdF91bml4X21zGAYgASgDEhkKEXNvdXJjZV9zZXNzaW9uX2lkGAcgASgJEg4KBnNvdXJjZRgIIAEoCRIPCgd2ZXJzaW9uGAkgASgNEhYKDmxhdGVzdF92ZXJzaW9uGAogASgNEi4KCHZlcnNpb25zGAsgAygLMhwuY2lyY3VzLnYxLkF0dGFjaG1lbnRWZXJzaW9uEhoKEmNsZWFyZWRfYXRfdW5peF9tcxgMIAEoAyI8CgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABINCglLSU5EX0ZJTEUQARIPCgtLSU5EX0ZPTERFUhACIkAKF0xpc3RMaWJyYXJ5SXRlbXNSZXF1ZXN0EhEKCXBhZ2Vfc2l6ZRgBIAEoDRISCgpwYWdlX3Rva2VuGAIgASgJIloKGExpc3RMaWJyYXJ5SXRlbXNSZXNwb25zZRIlCgVpdGVtcxgBIAMoCzIWLmNpcmN1cy52MS5MaWJyYXJ5SXRlbRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiKAoVR2V0TGlicmFyeUl0ZW1SZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkiPgoWR2V0TGlicmFyeUl0ZW1SZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtIooBChhMaXN0Rm9sZGVyRW50cmllc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgFIAEoCRIPCgd2ZXJzaW9uGAYgASgNEg8KB2l0ZW1faWQYASABKAkSEQoJZGlyZWN0b3J5GAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoDRISCgpwYWdlX3Rva2VuGAQgASgJInQKC0ZvbGRlckVudHJ5EgwKBG5hbWUYASABKAkSDAoEcGF0aBgCIAEoCRIRCglkaXJlY3RvcnkYAyABKAgSEgoKc2l6ZV9ieXRlcxgEIAEoAxISCgpmaWxlX2NvdW50GAUgASgNEg4KBnNoYTI1NhgGIAEoCSJdChlMaXN0Rm9sZGVyRW50cmllc1Jlc3BvbnNlEicKB2VudHJpZXMYASADKAsyFi5jaXJjdXMudjEuRm9sZGVyRW50cnkSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIjkKGFJlbmFtZUxpYnJhcnlJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEgwKBG5hbWUYAiABKAkiQQoZUmVuYW1lTGlicmFyeUl0ZW1SZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtIisKGERlbGV0ZUxpYnJhcnlJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJIhsKGURlbGV0ZUxpYnJhcnlJdGVtUmVzcG9uc2UiywEKGUNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QSDAoEbmFtZRgBIAEoCRI4CgVmaWxlcxgCIAMoCzIpLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXF1ZXN0LkZpbGUSIgoVYXR0YWNobWVudF9zZXNzaW9uX2lkGAMgASgJSACIAQEaKAoERmlsZRIMCgRwYXRoGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKANCGAoWX2F0dGFjaG1lbnRfc2Vzc2lvbl9pZCJLChpDcmVhdGVGb2xkZXJVcGxvYWRSZXNwb25zZRIRCgl1cGxvYWRfaWQYASABKAkSGgoSZXhwaXJlc19hdF91bml4X21zGAIgASgDIi4KGUNvbW1pdEZvbGRlclVwbG9hZFJlcXVlc3QSEQoJdXBsb2FkX2lkGAEgASgJIkIKGkNvbW1pdEZvbGRlclVwbG9hZFJlc3BvbnNlEiQKBGl0ZW0YASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iLQoYQWJvcnRGb2xkZXJVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSIbChlBYm9ydEZvbGRlclVwbG9hZFJlc3BvbnNlIkIKGUxpc3RTZXNzaW9uU3RvcmFnZVJlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkipAIKDlNlc3Npb25TdG9yYWdlEhIKCnNlc3Npb25faWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRIYChB0cmFuc2NyaXB0X2J5dGVzGAQgASgDEiAKGGxhc3RfYWN0aXZpdHlfYXRfdW5peF9tcxgFIAEoAxIuCgVzdGFnZRgGIAEoDjIfLmNpcmN1cy52MS5TZXNzaW9uU3RvcmFnZS5TdGFnZRIYChBhdHRhY2htZW50X2J5dGVzGAcgASgDIlUKBVN0YWdlEhUKEVNUQUdFX1VOU1BFQ0lGSUVEEAASEAoMU1RBR0VfQUNUSVZFEAESEAoMU1RBR0VfUEFDS0VEEAISEQoNU1RBR0VfQ0xFQVJFRBADImIKGkxpc3RTZXNzaW9uU3RvcmFnZVJlc3BvbnNlEisKCHNlc3Npb25zGAEgAygLMhkuY2lyY3VzLnYxLlNlc3Npb25TdG9yYWdlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJoChFBdHRhY2htZW50VmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgNEhIKCnNpemVfYnl0ZXMYAiABKAMSGgoSY3JlYXRlZF9hdF91bml4X21zGAMgASgDEhIKCmZpbGVfY291bnQYBCABKA0iUwoWTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoDRISCgpwYWdlX3Rva2VuGAMgASgJIl8KF0xpc3RBdHRhY2htZW50c1Jlc3BvbnNlEisKC2F0dGFjaG1lbnRzGAEgAygLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJSChRHZXRBdHRhY2htZW50UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhUKDWF0dGFjaG1lbnRfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoDSJDChVHZXRBdHRhY2htZW50UmVzcG9uc2USKgoKYXR0YWNobWVudBgBIAEoCzIWLmNpcmN1cy52MS5MaWJyYXJ5SXRlbSJRChxDb3B5TGlicmFyeUF0dGFjaG1lbnRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDwoHaXRlbV9pZBgCIAEoCRIMCgRwYXRoGAMgASgJIksKHUNvcHlMaWJyYXJ5QXR0YWNobWVudFJlc3BvbnNlEioKCmF0dGFjaG1lbnQYASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iYQoVU2F2ZUF0dGFjaG1lbnRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFQoNYXR0YWNobWVudF9pZBgCIAEoCRIPCgd2ZXJzaW9uGAMgASgNEgwKBG5hbWUYBCABKAkiPgoWU2F2ZUF0dGFjaG1lbnRSZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtMrgKCg5MaWJyYXJ5U2VydmljZRJYCg9MaXN0QXR0YWNobWVudHMSIS5jaXJjdXMudjEuTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBoiLmNpcmN1cy52MS5MaXN0QXR0YWNobWVudHNSZXNwb25zZRJSCg1HZXRBdHRhY2htZW50Eh8uY2lyY3VzLnYxLkdldEF0dGFjaG1lbnRSZXF1ZXN0GiAuY2lyY3VzLnYxLkdldEF0dGFjaG1lbnRSZXNwb25zZRJqChVDb3B5TGlicmFyeUF0dGFjaG1lbnQSJy5jaXJjdXMudjEuQ29weUxpYnJhcnlBdHRhY2htZW50UmVxdWVzdBooLmNpcmN1cy52MS5Db3B5TGlicmFyeUF0dGFjaG1lbnRSZXNwb25zZRJVCg5TYXZlQXR0YWNobWVudBIgLmNpcmN1cy52MS5TYXZlQXR0YWNobWVudFJlcXVlc3QaIS5jaXJjdXMudjEuU2F2ZUF0dGFjaG1lbnRSZXNwb25zZRJYCg9HZXRTdG9yYWdlVXNhZ2USIS5jaXJjdXMudjEuR2V0U3RvcmFnZVVzYWdlUmVxdWVzdBoiLmNpcmN1cy52MS5HZXRTdG9yYWdlVXNhZ2VSZXNwb25zZRJbChBMaXN0TGlicmFyeUl0ZW1zEiIuY2lyY3VzLnYxLkxpc3RMaWJyYXJ5SXRlbXNSZXF1ZXN0GiMuY2lyY3VzLnYxLkxpc3RMaWJyYXJ5SXRlbXNSZXNwb25zZRJVCg5HZXRMaWJyYXJ5SXRlbRIgLmNpcmN1cy52MS5HZXRMaWJyYXJ5SXRlbVJlcXVlc3QaIS5jaXJjdXMudjEuR2V0TGlicmFyeUl0ZW1SZXNwb25zZRJeChFMaXN0Rm9sZGVyRW50cmllcxIjLmNpcmN1cy52MS5MaXN0Rm9sZGVyRW50cmllc1JlcXVlc3QaJC5jaXJjdXMudjEuTGlzdEZvbGRlckVudHJpZXNSZXNwb25zZRJeChFSZW5hbWVMaWJyYXJ5SXRlbRIjLmNpcmN1cy52MS5SZW5hbWVMaWJyYXJ5SXRlbVJlcXVlc3QaJC5jaXJjdXMudjEuUmVuYW1lTGlicmFyeUl0ZW1SZXNwb25zZRJeChFEZWxldGVMaWJyYXJ5SXRlbRIjLmNpcmN1cy52MS5EZWxldGVMaWJyYXJ5SXRlbVJlcXVlc3QaJC5jaXJjdXMudjEuRGVsZXRlTGlicmFyeUl0ZW1SZXNwb25zZRJhChJDcmVhdGVGb2xkZXJVcGxvYWQSJC5jaXJjdXMudjEuQ3JlYXRlRm9sZGVyVXBsb2FkUmVxdWVzdBolLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXNwb25zZRJhChJDb21taXRGb2xkZXJVcGxvYWQSJC5jaXJjdXMudjEuQ29tbWl0Rm9sZGVyVXBsb2FkUmVxdWVzdBolLmNpcmN1cy52MS5Db21taXRGb2xkZXJVcGxvYWRSZXNwb25zZRJeChFBYm9ydEZvbGRlclVwbG9hZBIjLmNpcmN1cy52MS5BYm9ydEZvbGRlclVwbG9hZFJlcXVlc3QaJC5jaXJjdXMudjEuQWJvcnRGb2xkZXJVcGxvYWRSZXNwb25zZRJhChJMaXN0U2Vzc2lvblN0b3JhZ2USJC5jaXJjdXMudjEuTGlzdFNlc3Npb25TdG9yYWdlUmVxdWVzdBolLmNpcmN1cy52MS5MaXN0U2Vzc2lvblN0b3JhZ2VSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * @generated from message circus.v1.GetStorageUsageRequest
@@ -54,6 +54,13 @@ export type GetStorageUsageResponse = Message<"circus.v1.GetStorageUsageResponse
    * @generated from field: int64 upload_bytes = 4;
    */
   uploadBytes: bigint;
+
+  /**
+   * Includes pending attachments and all live versions.
+   *
+   * @generated from field: int64 attachment_bytes = 5;
+   */
+  attachmentBytes: bigint;
 };
 
 /**
@@ -104,14 +111,41 @@ export type LibraryItem = Message<"circus.v1.LibraryItem"> & {
   createdAtUnixMs: bigint;
 
   /**
-   * The session whose agent uploaded the item (library_upload, through
-   * LibraryTransferRequest.CommitUpload on its device's link);
-   * empty for the user's own uploads. Kept when the session is
-   * deleted.
+   * Session of a saved attachment, retained after deletion. Empty for browser uploads.
    *
    * @generated from field: string source_session_id = 7;
    */
   sourceSessionId: string;
+
+  /**
+   * Attachment responses only. item_id starts with att_. Size, file count
+   * and version describe the selected version (latest by default).
+   *
+   * user or model
+   *
+   * @generated from field: string source = 8;
+   */
+  source: string;
+
+  /**
+   * @generated from field: uint32 version = 9;
+   */
+  version: number;
+
+  /**
+   * @generated from field: uint32 latest_version = 10;
+   */
+  latestVersion: number;
+
+  /**
+   * @generated from field: repeated circus.v1.AttachmentVersion versions = 11;
+   */
+  versions: AttachmentVersion[];
+
+  /**
+   * @generated from field: int64 cleared_at_unix_ms = 12;
+   */
+  clearedAtUnixMs: bigint;
 };
 
 /**
@@ -231,6 +265,18 @@ export const GetLibraryItemResponseSchema: GenMessage<GetLibraryItemResponse> = 
  * @generated from message circus.v1.ListFolderEntriesRequest
  */
 export type ListFolderEntriesRequest = Message<"circus.v1.ListFolderEntriesRequest"> & {
+  /**
+   * For att_ IDs supply the owning session and optionally a version.
+   *
+   * @generated from field: string session_id = 5;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: uint32 version = 6;
+   */
+  version: number;
+
   /**
    * @generated from field: string item_id = 1;
    */
@@ -429,6 +475,13 @@ export type CreateFolderUploadRequest = Message<"circus.v1.CreateFolderUploadReq
    * @generated from field: repeated circus.v1.CreateFolderUploadRequest.File files = 2;
    */
   files: CreateFolderUploadRequest_File[];
+
+  /**
+   * Omit for Library, set to "" for pending or a main session ID.
+   *
+   * @generated from field: optional string attachment_session_id = 3;
+   */
+  attachmentSessionId?: string | undefined;
 };
 
 /**
@@ -610,6 +663,11 @@ export type SessionStorage = Message<"circus.v1.SessionStorage"> & {
    * @generated from field: circus.v1.SessionStorage.Stage stage = 6;
    */
   stage: SessionStorage_Stage;
+
+  /**
+   * @generated from field: int64 attachment_bytes = 7;
+   */
+  attachmentBytes: bigint;
 };
 
 /**
@@ -679,6 +737,234 @@ export const ListSessionStorageResponseSchema: GenMessage<ListSessionStorageResp
   messageDesc(file_circus_v1_library, 22);
 
 /**
+ * @generated from message circus.v1.AttachmentVersion
+ */
+export type AttachmentVersion = Message<"circus.v1.AttachmentVersion"> & {
+  /**
+   * @generated from field: uint32 version = 1;
+   */
+  version: number;
+
+  /**
+   * @generated from field: int64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: int64 created_at_unix_ms = 3;
+   */
+  createdAtUnixMs: bigint;
+
+  /**
+   * @generated from field: uint32 file_count = 4;
+   */
+  fileCount: number;
+};
+
+/**
+ * Describes the message circus.v1.AttachmentVersion.
+ * Use `create(AttachmentVersionSchema)` to create a new message.
+ */
+export const AttachmentVersionSchema: GenMessage<AttachmentVersion> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 23);
+
+/**
+ * @generated from message circus.v1.ListAttachmentsRequest
+ */
+export type ListAttachmentsRequest = Message<"circus.v1.ListAttachmentsRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: uint32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 3;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message circus.v1.ListAttachmentsRequest.
+ * Use `create(ListAttachmentsRequestSchema)` to create a new message.
+ */
+export const ListAttachmentsRequestSchema: GenMessage<ListAttachmentsRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 24);
+
+/**
+ * @generated from message circus.v1.ListAttachmentsResponse
+ */
+export type ListAttachmentsResponse = Message<"circus.v1.ListAttachmentsResponse"> & {
+  /**
+   * @generated from field: repeated circus.v1.LibraryItem attachments = 1;
+   */
+  attachments: LibraryItem[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message circus.v1.ListAttachmentsResponse.
+ * Use `create(ListAttachmentsResponseSchema)` to create a new message.
+ */
+export const ListAttachmentsResponseSchema: GenMessage<ListAttachmentsResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 25);
+
+/**
+ * @generated from message circus.v1.GetAttachmentRequest
+ */
+export type GetAttachmentRequest = Message<"circus.v1.GetAttachmentRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string attachment_id = 2;
+   */
+  attachmentId: string;
+
+  /**
+   * Zero selects latest.
+   *
+   * @generated from field: uint32 version = 3;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message circus.v1.GetAttachmentRequest.
+ * Use `create(GetAttachmentRequestSchema)` to create a new message.
+ */
+export const GetAttachmentRequestSchema: GenMessage<GetAttachmentRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 26);
+
+/**
+ * @generated from message circus.v1.GetAttachmentResponse
+ */
+export type GetAttachmentResponse = Message<"circus.v1.GetAttachmentResponse"> & {
+  /**
+   * @generated from field: circus.v1.LibraryItem attachment = 1;
+   */
+  attachment?: LibraryItem | undefined;
+};
+
+/**
+ * Describes the message circus.v1.GetAttachmentResponse.
+ * Use `create(GetAttachmentResponseSchema)` to create a new message.
+ */
+export const GetAttachmentResponseSchema: GenMessage<GetAttachmentResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 27);
+
+/**
+ * @generated from message circus.v1.CopyLibraryAttachmentRequest
+ */
+export type CopyLibraryAttachmentRequest = Message<"circus.v1.CopyLibraryAttachmentRequest"> & {
+  /**
+   * Empty for pending.
+   *
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string item_id = 2;
+   */
+  itemId: string;
+
+  /**
+   * Optional file within a folder.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message circus.v1.CopyLibraryAttachmentRequest.
+ * Use `create(CopyLibraryAttachmentRequestSchema)` to create a new message.
+ */
+export const CopyLibraryAttachmentRequestSchema: GenMessage<CopyLibraryAttachmentRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 28);
+
+/**
+ * @generated from message circus.v1.CopyLibraryAttachmentResponse
+ */
+export type CopyLibraryAttachmentResponse = Message<"circus.v1.CopyLibraryAttachmentResponse"> & {
+  /**
+   * @generated from field: circus.v1.LibraryItem attachment = 1;
+   */
+  attachment?: LibraryItem | undefined;
+};
+
+/**
+ * Describes the message circus.v1.CopyLibraryAttachmentResponse.
+ * Use `create(CopyLibraryAttachmentResponseSchema)` to create a new message.
+ */
+export const CopyLibraryAttachmentResponseSchema: GenMessage<CopyLibraryAttachmentResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 29);
+
+/**
+ * @generated from message circus.v1.SaveAttachmentRequest
+ */
+export type SaveAttachmentRequest = Message<"circus.v1.SaveAttachmentRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string attachment_id = 2;
+   */
+  attachmentId: string;
+
+  /**
+   * Zero selects latest.
+   *
+   * @generated from field: uint32 version = 3;
+   */
+  version: number;
+
+  /**
+   * Empty keeps the attachment name.
+   *
+   * @generated from field: string name = 4;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message circus.v1.SaveAttachmentRequest.
+ * Use `create(SaveAttachmentRequestSchema)` to create a new message.
+ */
+export const SaveAttachmentRequestSchema: GenMessage<SaveAttachmentRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 30);
+
+/**
+ * @generated from message circus.v1.SaveAttachmentResponse
+ */
+export type SaveAttachmentResponse = Message<"circus.v1.SaveAttachmentResponse"> & {
+  /**
+   * @generated from field: circus.v1.LibraryItem item = 1;
+   */
+  item?: LibraryItem | undefined;
+};
+
+/**
+ * Describes the message circus.v1.SaveAttachmentResponse.
+ * Use `create(SaveAttachmentResponseSchema)` to create a new message.
+ */
+export const SaveAttachmentResponseSchema: GenMessage<SaveAttachmentResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_library, 31);
+
+/**
  * LibraryService is the signed-in browser user's Library: files and
  * folders they uploaded, and the storage their sessions use.
  *
@@ -704,7 +990,7 @@ export const ListSessionStorageResponseSchema: GenMessage<ListSessionStorageResp
  * file is allowed.
  *
  * Quota. A user's storage quota (default 20 GiB) covers the logical size
- * of their session transcripts (as before, the Web view excluded), the
+ * of their session transcripts (as before, the Web view excluded), the sizes of all live attachment versions (including pending uploads), the
  * sizes of their items (each item counts its full size, even when its
  * content is stored once for several items), and the declared sizes of
  * their uncommitted folder uploads. A write that would pass it is
@@ -763,16 +1049,52 @@ export const ListSessionStorageResponseSchema: GenMessage<ListSessionStorageResp
  * once (429 / RESOURCE_EXHAUSTED past them). An upload request whose body
  * stalls for 60 seconds is ended.
  *
- * Agents. The model's Library tools reach the user's Library only over the
- * links, never through these calls or endpoints: the worker lists and reads
- * small parts over its link (worker_link.proto LibraryRequest), and content
- * moves between the Library and the session's device over that daemon's
- * link (daemon_link.proto LibraryTransfer). Items an agent uploads record
- * the session in LibraryItem.source_session_id.
+ * Each user may have 100 pending attachments with 100000 folder entries
+ * in total, including zero-byte files. Both caps use TOO_MANY_ATTACHMENTS.
+ * Main sessions own attachments. Browser PUT /v1/sessions/{session}/attachments/files?name=...
+ * and PUT /v1/attachments/files?name=... (pending) both return 201 LibraryItem.
+ * Folder uploads use attachment_session_id and the usual manifest, PUT and commit.
+ * GET /v1/sessions/{session}/attachments/{attachment} supports the same file,
+ * /files, /zip and /preview forms as Library items. Optional v pins a version.
+ * Cleared content returns 410. Metadata retains all versions and the clear time.
+ * Only the session's worker may access its attachments over AttachmentRequest.
+ * Saving and picking each create an independent, fully charged copy.
  *
  * @generated from service circus.v1.LibraryService
  */
 export const LibraryService: GenService<{
+  /**
+   * @generated from rpc circus.v1.LibraryService.ListAttachments
+   */
+  listAttachments: {
+    methodKind: "unary";
+    input: typeof ListAttachmentsRequestSchema;
+    output: typeof ListAttachmentsResponseSchema;
+  },
+  /**
+   * @generated from rpc circus.v1.LibraryService.GetAttachment
+   */
+  getAttachment: {
+    methodKind: "unary";
+    input: typeof GetAttachmentRequestSchema;
+    output: typeof GetAttachmentResponseSchema;
+  },
+  /**
+   * @generated from rpc circus.v1.LibraryService.CopyLibraryAttachment
+   */
+  copyLibraryAttachment: {
+    methodKind: "unary";
+    input: typeof CopyLibraryAttachmentRequestSchema;
+    output: typeof CopyLibraryAttachmentResponseSchema;
+  },
+  /**
+   * @generated from rpc circus.v1.LibraryService.SaveAttachment
+   */
+  saveAttachment: {
+    methodKind: "unary";
+    input: typeof SaveAttachmentRequestSchema;
+    output: typeof SaveAttachmentResponseSchema;
+  },
   /**
    * @generated from rpc circus.v1.LibraryService.GetStorageUsage
    */
@@ -853,7 +1175,7 @@ export const LibraryService: GenService<{
     output: typeof AbortFolderUploadResponseSchema;
   },
   /**
-   * The user's sessions by transcript size, largest first (then
+   * The user's sessions by transcript plus attachment size, largest first (then
    * session_id descending).
    *
    * @generated from rpc circus.v1.LibraryService.ListSessionStorage

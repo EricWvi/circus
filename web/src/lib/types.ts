@@ -1,4 +1,4 @@
-import type { WorkspaceStatus } from "@/api/types"
+import type { MessageAttachment, WorkspaceStatus } from "@/api/types"
 
 // View-model types for the Web UI: what the session view renders. The
 // reducer in `session-events/` builds them from the control plane's raw
@@ -105,6 +105,12 @@ export type MessageDelivery = "sending" | "failed" | "accepted" | "delivered" | 
 export type SendFailure =
   /** Too many messages wait for delivery. */
   | "too_many"
+  /** The session has as many attachments as it may, or the message too many. */
+  | "too_many_attachments"
+  /** An attachment can't be sent: gone, cleared, or a pending one that expired. */
+  | "attachments_invalid"
+  /** The attachments' names and details make the message too large to record. */
+  | "attachments_too_long"
   /** The session is read-only: its history is full. */
   | "read_only"
   /** The server can't be reached. */
@@ -116,6 +122,10 @@ export type SendFailure =
 export interface UserMessageEvent extends EventBase {
   kind: "user_message"
   text: string
+  /** The attachments it carries, as they were when it was sent. */
+  attachments?: readonly MessageAttachment[]
+  /** Live: the worker is downloading its attachments to the device. */
+  transferring?: boolean
   /** The client's id of the message; retries reuse it. Empty for messages known only from the agent. */
   clientMsgId: string
   delivery: MessageDelivery

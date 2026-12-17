@@ -5,10 +5,10 @@
 ## Worker 链路操作
 
 每个 `SubmitCall`、`CallQuery`、`CancelCall`、`Attach`、`SessionRequest`、
-`ResumeLeases`、`ListDevices` 和 `LibraryRequest` 都会开启一个由 worker 信封的
+`ResumeLeases`、`ListDevices` 和 `AttachmentRequest` 都会开启一个由 worker 信封的
 `request_id` 命名的**操作**；`Unwatch` 命名一个打开的操作。
 在新的会话操作中，只有 Attach 是流；其余每个都恰好得到一个 SessionReply。
-LibraryRequest 得到一个 LibraryReply。SubmitCall 保留其现有的流。
+AttachmentRequest 得到一个 AttachmentReply。SubmitCall 保留其现有的流。
 `CancelCall` 和 `CallQuery` 也是 daemon 链路使用的消息，因此该 ID 只
 位于 worker 信封上。
 
@@ -24,7 +24,7 @@ LibraryRequest 得到一个 LibraryReply。SubmitCall 保留其现有的流。
 - 开启操作的业务上行带 `request_id = 0` 会关闭链路。ProviderReport、ModelsReport、CodexProviderReport 和 CodexAccountUpdate
   是单向的，携带 0；开启操作的载荷其 ID 命名了一个仍处于打开状态的
   操作时也是如此（服务器只能检测对打开 ID 的复用）。
-- 每个 `CallUpdate`、`SessionReply`、`LibraryReply` 和 `WorkerEvent` 都携带
+- 每个 `CallUpdate`、`SessionReply`、`AttachmentReply` 和 `WorkerEvent` 都携带
   其所应答操作的 `request_id`（同一调用上的两个操作会得到各自的
   更新）。WorkerEvent 使用 Attach 的 request_id。Hello、Welcome、Reject、
   Heartbeat、Fragment 和 CodexAccountCommand 帧携带 0。
@@ -38,7 +38,7 @@ LibraryRequest 得到一个 LibraryReply。SubmitCall 保留其现有的流。
 | `CancelCall{call_id}` | 在派发前取消；派发后则记录该意图（以 daemon 的结果为准）。意图按接收顺序记录，因此不会越过同一调用更早的 Submit。 | 恰好一个 `CallUpdate`：在意图被记录之后读取的调用状态（调用可能在此期间已完成）。`cancelled`：在派发前被取消。`dispatched` 或 `unknown`：意图已记录，由 daemon 的结果决定。终态结果（`result`、`lost` 等）：调用已经完成；若它已完成但当前无法读取其结果，则为带原因 `DEVICE_OFFLINE` 的 `unknown`。`rejected NOT_FOUND`：该用户没有此调用；`rejected INVALID`：ID 无效。 | 在该回复时（或 Unwatch 时）。无论哪种情况，意图都会保持记录。 |
 | `Attach` | 宣告 1..64 的会话容量、SDK/账号/check 元数据，以及 worker 所支持的每个 agent 的状态（`agents`，至多 16 个，每种一个）；每条连接至多一次，即使经过 Unwatch 也是如此。 | WorkerEvent 流：先是 AgentsWanted（用户对 worker 各 agent 的意愿，完整给出，每个都带用户的安装请求计数 `attempt`；每当它们变化时再次发送；worker 仅在 attempt 更大时重试 FAILED 安装），然后是 ProvidersWanted、Offer、Nudge、LeaseRevoked、ReleaseIdle 和 UpdateMachine（仅在其 Hello 列出了 `machine_update` 的连接上；见“机器更新”），并以仍为该 worker 挂起的所有 Offer 开始。提示（除 UpdateMachine 外的每个事件）是电平触发的，可能重复或合并，且不携带权威状态；UpdateMachine 是一次性命令，只发送一次且从不重复。账号仅被记录。 | Unwatch 或断开连接。 |
 | `SessionRequest{session_id, epoch, op}` | 某个[会话操作](leases.zh.md#操作)；类别为 Data，键为 `session/<session_id>`。 | 恰好一个 SessionReply：成功、Fenced 或 Rejected。 | 在该回复时（或 Unwatch 时）。 |
-| `LibraryRequest{session_id, epoch, op}` | 为持有租约的会话执行一个 Library 操作，键为 `library/<session_id>`。 | 恰好一个 LibraryReply。 | 在该回复或 Unwatch 时。 |
+| `AttachmentRequest{session_id, epoch, op}` | 为持有租约的会话执行一个附件操作，键为 `attachment/<session_id>`。 | 恰好一个 AttachmentReply。 | 在该回复或 Unwatch 时。 |
 | `ResumeLeases{leases}` | 在同一 worker boot 上、到期前重新附加至多 64 个 (session_id, epoch) 租约，并把每个租约重新绑定到此连接。 | 一个 SessionReply.resumed，每个请求的租约一个结果，成功时带保留的 epoch（以及 `read_only` 或 `deleting`），被 fence 时带当前 epoch。 | 在该回复时（或 Unwatch 时）。 |
 | `ListDevices{}` | 列出用户的设备。 | 一个 SessionReply.devices，至多 256 台设备，含 name、online、os、arch、hostname、last_seen_unix_ms。 | 在该回复时（或 Unwatch 时）。 |
 | `ReportAgents{agents}` | 替换 worker 报告的 agent 状态（规则同 `Attach.agents`）；每次变化时发送，安装进度至多每秒一次。只有当 worker 报告该会话的 agent 已按目标版本 INSTALLED 且用户仍然需要它时，会话才会被提供给该 worker。 | 一个 SessionReply：ok；字段规则不满足、boot 已被替换，或连接早于 worker 最近一次附加的连接（该连接上的迟到报告比那次 Attach 更旧）时为 `rejected INVALID`。被替换 boot 的 Attach 会关闭链路。 | 在该回复时（或 Unwatch 时）。 |
@@ -77,7 +77,7 @@ LibraryRequest 得到一个 LibraryReply。SubmitCall 保留其现有的流。
   `rejected OVERLOADED`：对该次提交是终态，不记录任何内容，
   之后可以再次提交相同的 `call_id`。
 - **每连接操作上限：64**（`workerlink.maxOperations`）。每个
-  打开的 Submit、Query、Cancel、Attach、SessionRequest、ResumeLeases、ListDevices 和 LibraryRequest
+  打开的 Submit、Query、Cancel、Attach、SessionRequest、ResumeLeases、ListDevices 和 AttachmentRequest
   都占用一个槽位。Attach 在其整个流期间占用一个槽位；即使
   `max_sessions = 64`，worker 在附加期间也只剩 63 个其他操作槽位。服务器在
   发送操作的最后一个回复*之前*释放槽位，因此客户端可以在该回复到达后立即
@@ -128,15 +128,17 @@ LibraryRequest 得到一个 LibraryReply。SubmitCall 保留其现有的流。
 - WorkerDownlink 的字段 11 和名称 `job_event` 为保留项；WorkerJobEvent
   已被移除。服务器在此链路上不发送 GoAway。
 
-## worker 链路上的 Library
+## worker 链路上的附件
 
 worker 在其已认证链路上，为 `session_id` 和 `epoch` 指定的会话使用
-`LibraryRequest`。控制面检查租约的 worker、boot 和连接，并使用会话的
+`AttachmentRequest`。控制面检查租约的 worker、boot 和连接，并使用会话的
 所有者处理所有元数据和配额。过期的 fence 返回带当前 epoch 的 `Fenced`。
 fence 匹配但正在删除的会话返回 `Rejected DELETING`。缺失的条目
 和路径（包括其他用户的）返回 `Rejected NOT_FOUND`。
 
-`ListItems` 和 `ListFolder` 按浏览器的条目和目录顺序分页。`GetItem`
+只有主会话能读写本会话的附件。agent 只使用 `PrepareDevice`。列表包含来源、各版本大小和时间、最新版本号和清理时间。`GetItem`、`ListFolder`、`ReadChunk` 和 `DownloadToDevice` 接受 `version`，零表示最新版本。读取时先确定版本，后续分块和设备副本都使用这一版本。已清理的附件仍可列出，读取返回 `INVALID`。`UploadFromDevice.attachment_id` 留空时新建，指定模型附件时追加版本。上传前后均校验扫描指纹，无需审批。
+
+`ListItems` 和 `ListFolder` 按本会话的附件和目录顺序分页。`GetItem`
 返回一个条目。`ReadChunk` 在某个字节偏移处读取文件或文件夹条目，并把其
 总大小和存储的 SHA-256 随字节一起返回。在 EOF 处或之后，它返回空分块。
 一页可能为适配其帧而提前结束。每次 worker 读取都会在请求内打开并释放
@@ -144,18 +146,18 @@ fence 匹配但正在删除的会话返回 `Rejected DELETING`。缺失的条目
 
 `DownloadToDevice` 和 `UploadFromDevice` 在会话的设备上启动传输。
 `ScanDeviceUpload` 和 `PrepareDevice` 是短操作，在同一设备完成检查后才应答。
-worker 在每个租约的第一次轮次之前发送一次 `PrepareDevice`。主会话传入 `Lease.setup_script`，即使为空也传，并等待安装或删除完成。agent 和后续 Library 重试都省略该字段。`Ok.workspace_error` 和 `Ok.setup_error` 分别报告目录和脚本的错误。只有 `Ok.setup_path` 非空时，worker 才在身份提示词里加入运行脚本的命令。
+worker 在每个租约的第一次轮次之前发送一次 `PrepareDevice`。主会话传入 `Lease.setup_script`，即使为空也传，并等待安装或删除完成。agent 和后续附件重试都省略该字段。`Ok.workspace_error` 和 `Ok.setup_error` 分别报告目录和脚本的错误。只有 `Ok.setup_path` 非空时，worker 才在身份提示词里加入运行脚本的命令。
 `CancelTransfer` 命名此连接上某次传输的 worker 请求 ID，即使该传输
 已经结束也返回 `Ok`。设备错误以 `device_failed` 返回。控制面的拒绝
 使用 `Rejected`。
 
-每个请求和回复都适配一帧。worker `ReadChunk` 对行内文本和图片每次回复
+每条消息的附件传输总时限为 120 秒，含重试。每个请求和回复都适配一帧。worker `ReadChunk` 对行内文本和图片每次回复
 至多携带 192 KiB。一条 worker 连接可以有四个短操作（包括设备检查和
 取消）和两个传输操作在进行中。这些类别有各自的槽位。槽位会一直
 占用，直到其回复被写出或链路关闭。处理器在读取循环之外工作，当任一类或
-接收预算已满时回复 `LIMIT`。有界的 Library 发送预留为普通会话
+接收预算已满时回复 `LIMIT`。有界的附件发送预留为普通会话
 和调用流量留出空间。在下行方向上，当两类都有可处理的工作时，调度器
-每八个普通业务帧插入一个 Library 帧。
+每八个普通业务帧插入一个附件帧。
 
 ## worker 链路上的 agent
 

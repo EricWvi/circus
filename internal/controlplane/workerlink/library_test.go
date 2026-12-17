@@ -66,7 +66,7 @@ func (s *slowLibraryReader) Read(p []byte) (int, error) {
 	}
 }
 
-func TestLibraryTransfersLeaveWorkerLinkResponsive(t *testing.T) {
+func TestAttachmentTransfersLeaveWorkerLinkResponsive(t *testing.T) {
 	const chunkBytes, chunks = 192 << 10, 4
 	const quick = 500 * time.Millisecond
 	local, err := objstore.OpenLocal(t.TempDir())
@@ -85,7 +85,7 @@ func TestLibraryTransfersLeaveWorkerLinkResponsive(t *testing.T) {
 			Now: time.Now, Logger: cfg.Logger, Quota: store.DefaultUserStorageQuota, StorageChanged: func(string) {}})
 		cfg.Library = lib.LinkLibrary
 		t.Cleanup(func() { must(t, lib.ReapLinkUploads(context.Background(), true)) })
-		for _, id := range []string{"lib_one", "lib_two"} {
+		for _, id := range []string{"att_one", "att_two"} {
 			raw := bytes.Repeat([]byte(id[len(id)-1:]), chunkBytes*chunks)
 			digest := fmt.Sprintf("%x", sha256.Sum256(raw))
 			key := store.LibraryObjectKey{UserID: "owner", SHA256: digest}
@@ -94,22 +94,23 @@ func TestLibraryTransfersLeaveWorkerLinkResponsive(t *testing.T) {
 			_, err := st.StageLibraryObject(t.Context(), store.LibraryObject{LibraryObjectKey: key, Size: int64(len(raw)),
 				StoredSize: int64(len(raw)), Encoding: store.LibraryRaw}, now)
 			must(t, err)
-			must(t, st.CreateLibraryFile(t.Context(), store.LibraryItem{ID: id, UserID: "owner", Name: id, SHA256: digest,
-				Kind: store.LibraryFile, Size: int64(len(raw)), FileCount: 1, CreatedAt: now}, store.DefaultUserStorageQuota))
+			_, err = st.CreateAttachmentFile(t.Context(), "s1", store.LibraryItem{ID: id, UserID: "owner", Name: id, SHA256: digest,
+				Kind: store.LibraryFile, Size: int64(len(raw)), FileCount: 1, CreatedAt: now}, store.DefaultUserStorageQuota)
+			must(t, err)
 		}
 	})
 	l.acquire(t)
 	ctx := wait.Ctx(t)
-	req := func(r *pb.LibraryRequest) (*pb.LibraryReply, error) {
+	req := func(r *pb.AttachmentRequest) (*pb.AttachmentReply, error) {
 		r.SessionId, r.Epoch = "s1", l.epoch
 		return l.c.Library(ctx, r)
 	}
 	var wg sync.WaitGroup
 	downloaded := make(chan error, 2)
-	for _, id := range []string{"lib_one", "lib_two"} {
+	for _, id := range []string{"att_one", "att_two"} {
 		wg.Go(func() {
 			for i := range chunks {
-				reply, err := req(&pb.LibraryRequest{Op: &pb.LibraryRequest_ReadChunk_{ReadChunk: &pb.LibraryRequest_ReadChunk{
+				reply, err := req(&pb.AttachmentRequest{Op: &pb.AttachmentRequest_ReadChunk_{ReadChunk: &pb.AttachmentRequest_ReadChunk{
 					ItemId: id, Offset: int64(i * chunkBytes), Length: chunkBytes,
 				}}})
 				if err != nil {
@@ -170,7 +171,7 @@ func TestLibraryLinkInFlightLimit(t *testing.T) {
 	started := make(chan struct{}, 4)
 	release := make(chan struct{})
 	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, _ *sqlite.DB) {
-		cfg.Library = func(ctx, _ context.Context, _ string, _ store.Fence, _ *pb.LibraryRequest, _ int) *pb.LibraryReply {
+		cfg.Library = func(ctx, _ context.Context, _ string, _ store.Fence, _ *pb.AttachmentRequest, _ int) *pb.AttachmentReply {
 			select {
 			case started <- struct{}{}:
 			case <-ctx.Done():
@@ -179,12 +180,12 @@ func TestLibraryLinkInFlightLimit(t *testing.T) {
 			case <-ctx.Done():
 			case <-release:
 			}
-			return &pb.LibraryReply{Result: &pb.LibraryReply_Ok_{Ok: &pb.LibraryReply_Ok{}}}
+			return &pb.AttachmentReply{Result: &pb.AttachmentReply_Ok_{Ok: &pb.AttachmentReply_Ok{}}}
 		}
 	})
 	l.acquire(t)
-	request := func() *pb.LibraryRequest {
-		return &pb.LibraryRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.LibraryRequest_ListItems_{ListItems: &pb.LibraryRequest_ListItems{}}}
+	request := func() *pb.AttachmentRequest {
+		return &pb.AttachmentRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.AttachmentRequest_ListItems_{ListItems: &pb.AttachmentRequest_ListItems{}}}
 	}
 	ctx := wait.Ctx(t)
 	outcomes := make(chan error, 4)
@@ -209,7 +210,7 @@ func TestLibraryLinkInFlightLimit(t *testing.T) {
 	defer cancel()
 	r, err := l.c.Library(quick, request())
 	must(t, err)
-	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || r.GetRejected().GetMessage() != "Too many requests in progress." {
+	if r.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_LIMIT || r.GetRejected().GetMessage() != "Too many requests in progress." {
 		t.Fatalf("fifth operation = %v", r)
 	}
 	// Unblock the four handlers before joining them.
@@ -252,9 +253,9 @@ func TestLibrarySlotsHoldUntilSocketWrite(t *testing.T) {
 		h = handler
 		workerlink.SetLibraryQueued(h, func(m *pb.WorkerDownlink) { queued <- m })
 	}, func(cfg *workerlink.Config, _ *sqlite.DB) {
-		cfg.Library = func(context.Context, context.Context, string, store.Fence, *pb.LibraryRequest, int) *pb.LibraryReply {
+		cfg.Library = func(context.Context, context.Context, string, store.Fence, *pb.AttachmentRequest, int) *pb.AttachmentReply {
 			calls.Add(1)
-			return &pb.LibraryReply{Result: &pb.LibraryReply_Chunk_{Chunk: &pb.LibraryReply_Chunk{Data: make([]byte, 192<<10)}}}
+			return &pb.AttachmentReply{Result: &pb.AttachmentReply_Chunk_{Chunk: &pb.AttachmentReply_Chunk{Data: make([]byte, 192<<10)}}}
 		}
 	})
 	client, server := wiretest.Pipe(wiretest.Options{BufferMessages: 1})
@@ -280,8 +281,8 @@ func TestLibrarySlotsHoldUntilSocketWrite(t *testing.T) {
 	must(t, wait.Recv(t, ready))
 	send := func(rid uint64) {
 		t.Helper()
-		data, err := proto.Marshal(&pb.WorkerUplink{RequestId: rid, Payload: &pb.WorkerUplink_Library{
-			Library: &pb.LibraryRequest{SessionId: "s1", Epoch: 1, Op: &pb.LibraryRequest_GetItem_{GetItem: &pb.LibraryRequest_GetItem{ItemId: "lib_a"}}},
+		data, err := proto.Marshal(&pb.WorkerUplink{RequestId: rid, Payload: &pb.WorkerUplink_Attachment{
+			Attachment: &pb.AttachmentRequest{SessionId: "s1", Epoch: 1, Op: &pb.AttachmentRequest_GetItem_{GetItem: &pb.AttachmentRequest_GetItem{ItemId: "att_a"}}},
 		}})
 		must(t, err)
 		must(t, client.WriteMessage(wait.Ctx(t), data))
@@ -291,12 +292,12 @@ func TestLibrarySlotsHoldUntilSocketWrite(t *testing.T) {
 	const requests = 20
 	for rid := uint64(1); rid <= requests; rid++ {
 		send(rid)
-		reply := wait.Recv(t, queued).GetLibraryReply()
+		reply := wait.Recv(t, queued).GetAttachmentReply()
 		if rid <= wire.LibraryOperations {
 			if len(reply.GetChunk().GetData()) != 192<<10 {
 				t.Fatalf("request %d did not send a chunk", rid)
 			}
-		} else if reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || reply.GetRejected().GetMessage() != "Too many requests in progress." {
+		} else if reply.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_LIMIT || reply.GetRejected().GetMessage() != "Too many requests in progress." {
 			t.Fatalf("request %d bypassed the occupied slots", rid)
 		}
 	}
@@ -312,7 +313,7 @@ func TestLibrarySlotsHoldUntilSocketWrite(t *testing.T) {
 	}
 	// A completed write returns its slot.
 	send(requests + 1)
-	reply := wait.Recv(t, queued).GetLibraryReply()
+	reply := wait.Recv(t, queued).GetAttachmentReply()
 	if len(reply.GetChunk().GetData()) != 192<<10 {
 		t.Fatalf("completed writes kept their slots: %v", reply)
 	}
@@ -326,9 +327,9 @@ func TestLibraryShortRequestRefusedWithoutStallingReceive(t *testing.T) {
 	}, func(cfg *workerlink.Config, _ *sqlite.DB) {
 		cfg.Wire.HeartbeatInterval = 40 * time.Millisecond
 		cfg.Wire.HeartbeatTimeout = 400 * time.Millisecond
-		cfg.Library = func(context.Context, context.Context, string, store.Fence, *pb.LibraryRequest, int) *pb.LibraryReply {
+		cfg.Library = func(context.Context, context.Context, string, store.Fence, *pb.AttachmentRequest, int) *pb.AttachmentReply {
 			calls.Add(1)
-			return &pb.LibraryReply{Result: &pb.LibraryReply_Ok_{Ok: &pb.LibraryReply_Ok{}}}
+			return &pb.AttachmentReply{Result: &pb.AttachmentReply_Ok_{Ok: &pb.AttachmentReply_Ok{}}}
 		}
 	})
 	l.acquire(t)
@@ -340,8 +341,8 @@ func TestLibraryShortRequestRefusedWithoutStallingReceive(t *testing.T) {
 		MaxMessageBytes: 1 << 20, MaxReceiveBytes: budget.Stats().Receive.Limit, DisableHeartbeat: true})
 	must(t, err)
 	defer filler.Close()
-	payload, err := proto.Marshal(&pb.WorkerDownlink{RequestId: 1, Payload: &pb.WorkerDownlink_LibraryReply{
-		LibraryReply: &pb.LibraryReply{Result: &pb.LibraryReply_Chunk_{Chunk: &pb.LibraryReply_Chunk{Data: make([]byte, 128<<10)}}},
+	payload, err := proto.Marshal(&pb.WorkerDownlink{RequestId: 1, Payload: &pb.WorkerDownlink_AttachmentReply{
+		AttachmentReply: &pb.AttachmentReply{Result: &pb.AttachmentReply_Chunk_{Chunk: &pb.AttachmentReply_Chunk{Data: make([]byte, 128<<10)}}},
 	}})
 	must(t, err)
 	ctx := wait.Ctx(t)
@@ -356,11 +357,11 @@ func TestLibraryShortRequestRefusedWithoutStallingReceive(t *testing.T) {
 
 	quick, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
-	reply, err := l.c.Library(quick, &pb.LibraryRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.LibraryRequest_ListItems_{
-		ListItems: &pb.LibraryRequest_ListItems{PageToken: string(bytes.Repeat([]byte("t"), 192<<10))},
+	reply, err := l.c.Library(quick, &pb.AttachmentRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.AttachmentRequest_ListItems_{
+		ListItems: &pb.AttachmentRequest_ListItems{PageToken: string(bytes.Repeat([]byte("t"), 192<<10))},
 	}})
 	must(t, err)
-	if reply.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || reply.GetRejected().GetMessage() != "Too many requests in progress." || calls.Load() != 0 {
+	if reply.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_LIMIT || reply.GetRejected().GetMessage() != "Too many requests in progress." || calls.Load() != 0 {
 		t.Fatalf("write under receive pressure = %v, storage calls = %d", reply, calls.Load())
 	}
 	published, err := l.c.Session(quick, wc.Publish("s1", l.epoch, 1))
@@ -372,14 +373,14 @@ func TestLibraryShortRequestRefusedWithoutStallingReceive(t *testing.T) {
 	wait.For(t, func() bool { return l.c.LinkStats().HeartbeatsRead >= before+3 })
 }
 
-func TestLibraryTransferSlotsAndLeaseCancellation(t *testing.T) {
+func TestAttachmentTransferSlotsAndLeaseCancellation(t *testing.T) {
 	type startedTransfer struct {
 		path string
 		ctx  context.Context
 	}
-	started := make(chan startedTransfer, wire.LibraryTransferOperations)
+	started := make(chan startedTransfer, wire.AttachmentTransferOperations)
 	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, _ *sqlite.DB) {
-		cfg.Library = func(ctx, _ context.Context, _ string, _ store.Fence, req *pb.LibraryRequest, _ int) *pb.LibraryReply {
+		cfg.Library = func(ctx, _ context.Context, _ string, _ store.Fence, req *pb.AttachmentRequest, _ int) *pb.AttachmentReply {
 			if download := req.GetDownloadToDevice(); download != nil {
 				select {
 				case started <- startedTransfer{download.GetPath(), ctx}:
@@ -387,16 +388,16 @@ func TestLibraryTransferSlotsAndLeaseCancellation(t *testing.T) {
 				}
 				<-ctx.Done()
 				if context.Cause(ctx) == gateway.ErrLibraryCanceled {
-					return &pb.LibraryReply{Result: &pb.LibraryReply_Rejected_{Rejected: &pb.LibraryReply_Rejected{Code: pb.LibraryReply_Rejected_CODE_CANCELED}}}
+					return &pb.AttachmentReply{Result: &pb.AttachmentReply_Rejected_{Rejected: &pb.AttachmentReply_Rejected{Code: pb.AttachmentReply_Rejected_CODE_CANCELED}}}
 				}
 			}
-			return &pb.LibraryReply{Result: &pb.LibraryReply_Ok_{Ok: &pb.LibraryReply_Ok{}}}
+			return &pb.AttachmentReply{Result: &pb.AttachmentReply_Ok_{Ok: &pb.AttachmentReply_Ok{}}}
 		}
 	})
 	l.acquire(t)
 	ctx := wait.Ctx(t)
-	download := func(path string) *pb.LibraryRequest {
-		return &pb.LibraryRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.LibraryRequest_DownloadToDevice_{DownloadToDevice: &pb.LibraryRequest_DownloadToDevice{Path: path}}}
+	download := func(path string) *pb.AttachmentRequest {
+		return &pb.AttachmentRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.AttachmentRequest_DownloadToDevice_{DownloadToDevice: &pb.AttachmentRequest_DownloadToDevice{Path: path}}}
 	}
 	var active []*wc.Stream
 	for _, name := range []string{"explicit", "lease"} {
@@ -411,12 +412,12 @@ func TestLibraryTransferSlotsAndLeaseCancellation(t *testing.T) {
 	}
 	r, err := l.c.Library(ctx, download("over-cap"))
 	must(t, err)
-	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_LIMIT || r.GetRejected().GetMessage() != "Too many requests in progress." {
+	if r.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_LIMIT || r.GetRejected().GetMessage() != "Too many requests in progress." {
 		t.Fatalf("third transfer = %v", r)
 	}
-	for _, check := range []*pb.LibraryRequest{
-		{Op: &pb.LibraryRequest_ScanDeviceUpload_{ScanDeviceUpload: &pb.LibraryRequest_ScanDeviceUpload{Path: "."}}},
-		{Op: &pb.LibraryRequest_PrepareDevice_{PrepareDevice: &pb.LibraryRequest_PrepareDevice{}}},
+	for _, check := range []*pb.AttachmentRequest{
+		{Op: &pb.AttachmentRequest_ScanDeviceUpload_{ScanDeviceUpload: &pb.AttachmentRequest_ScanDeviceUpload{Path: "."}}},
+		{Op: &pb.AttachmentRequest_PrepareDevice_{PrepareDevice: &pb.AttachmentRequest_PrepareDevice{}}},
 	} {
 		check.SessionId, check.Epoch = "s1", l.epoch
 		r, err := l.c.Library(ctx, check)
@@ -425,15 +426,15 @@ func TestLibraryTransferSlotsAndLeaseCancellation(t *testing.T) {
 			t.Fatalf("device check while transfers are full = %v", r)
 		}
 	}
-	r, err = l.c.Library(ctx, &pb.LibraryRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.LibraryRequest_CancelTransfer_{
-		CancelTransfer: &pb.LibraryRequest_CancelTransfer{RequestId: active[0].ID}}})
+	r, err = l.c.Library(ctx, &pb.AttachmentRequest{SessionId: "s1", Epoch: l.epoch, Op: &pb.AttachmentRequest_CancelTransfer_{
+		CancelTransfer: &pb.AttachmentRequest_CancelTransfer{RequestId: active[0].ID}}})
 	must(t, err)
 	if r.GetOk() == nil {
 		t.Fatalf("cancel while transfers are full = %v", r)
 	}
-	r, err = active[0].LibraryReply(ctx)
+	r, err = active[0].AttachmentReply(ctx)
 	must(t, err)
-	if r.GetRejected().GetCode() != pb.LibraryReply_Rejected_CODE_CANCELED {
+	if r.GetRejected().GetCode() != pb.AttachmentReply_Rejected_CODE_CANCELED {
 		t.Fatalf("explicitly canceled transfer = %v", r)
 	}
 	if requests["lease"].Err() != nil {

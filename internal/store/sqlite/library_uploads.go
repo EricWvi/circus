@@ -39,9 +39,19 @@ func (o *ops) CreateLibraryUpload(ctx context.Context, v store.LibraryUpload, qu
 		if err := tx.checkLibraryUploadQuota(ctx, v.UserID, total, quota, now); err != nil {
 			return err
 		}
-		if _, err := tx.exec(ctx, `INSERT INTO library_uploads (id, user_id, name, declared_size, file_count, expires_at, hard_expires_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, v.ID, v.UserID, v.Name, total, len(v.Files),
-			min(v.ExpiresAt, now+store.LibraryUploadIdle.Milliseconds()), v.ExpiresAt); err != nil {
+		if v.AttachmentSessionID != nil {
+			if *v.AttachmentSessionID == "" {
+				if err := tx.checkPendingAttachments(ctx, v.UserID, store.LibraryFolder, len(v.Files), now); err != nil {
+					return err
+				}
+			}
+			if err := tx.attachmentTarget(ctx, v.UserID, *v.AttachmentSessionID, true); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.exec(ctx, `INSERT INTO library_uploads (id, user_id, name, declared_size, file_count, expires_at, hard_expires_at, attachment_session_id)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, v.ID, v.UserID, v.Name, total, len(v.Files),
+			min(v.ExpiresAt, now+store.LibraryUploadIdle.Milliseconds()), v.ExpiresAt, v.AttachmentSessionID); err != nil {
 			return err
 		}
 		return tx.insertLibraryUploadFiles(ctx, v)
@@ -223,10 +233,14 @@ func (o *ops) CommitLibraryUpload(ctx context.Context, userID, id, itemID string
 	}
 	var refused error
 	err = o.unit(ctx, func(tx *ops) error {
+		if err := tx.attachmentReceipt(ctx, userID, id, &item); !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		var target *string
 		var committed string
-		err := tx.q.QueryRow(ctx, `SELECT name, declared_size, file_count, COALESCE(u.item_id, '') FROM library_uploads u
+		err := tx.q.QueryRow(ctx, `SELECT attachment_session_id, name, declared_size, file_count, COALESCE(u.item_id, '') FROM library_uploads u
 			WHERE u.user_id = ?2 AND u.id = ?3 AND (u.item_id IS NOT NULL OR `+activeLibraryUpload+`)`, now, userID, id).
-			Scan(&item.Name, &item.Size, &item.FileCount, &committed)
+			Scan(&target, &item.Name, &item.Size, &item.FileCount, &committed)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -243,6 +257,10 @@ func (o *ops) CommitLibraryUpload(ctx context.Context, userID, id, itemID string
 				return tx.touchLibraryUpload(ctx, id, now)
 			}
 			return err
+		}
+		if target != nil {
+			item.ID, item.UserID, item.Kind, item.CreatedAt = "att_"+strings.TrimPrefix(itemID, "lib_"), userID, store.LibraryFolder, now
+			return tx.publishAttachment(ctx, *target, id, "user", "", &item)
 		}
 		if err := tx.checkLibraryItemLimit(ctx, userID); err != nil {
 			if errors.Is(err, store.ErrLibraryItemLimit) {
@@ -307,7 +325,26 @@ func (o *ops) ExpireLibraryUpload(ctx context.Context, now int64) (user string, 
 	// manifests even when many uploads expire at once.
 	err = o.unit(ctx, func(tx *ops) error {
 		var id string
-		err := mapErr(tx.q.QueryRow(ctx, `SELECT u.user_id, u.id FROM library_uploads u WHERE u.item_id IS NULL AND u.link_session_id = ''
+		err := mapErr(tx.q.QueryRow(ctx, `SELECT user_id,id FROM session_attachments WHERE expires_at<=? ORDER BY expires_at LIMIT 1`, now).Scan(&user, &id))
+		if err == nil {
+			if err := tx.retireAttachment(ctx, id, user, "", now); err != nil {
+				return err
+			}
+			var key string
+			err := mapErr(tx.q.QueryRow(ctx, `SELECT id FROM attachment_versions WHERE attachment_id = ? AND purging = 1 LIMIT 1`, id).Scan(&key))
+			if err == nil {
+				return tx.purgeVersion(ctx, user, key, now)
+			}
+			if !isNotFound(err) {
+				return err
+			}
+			_, err = tx.exec(ctx, `DELETE FROM session_attachments WHERE id=?`, id)
+			return err
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		err = mapErr(tx.q.QueryRow(ctx, `SELECT u.user_id, u.id FROM library_uploads u WHERE u.item_id IS NULL AND u.link_session_id = ''
 			AND u.expires_at <= ?1 AND NOT `+activeLibraryUpload+` ORDER BY u.expires_at, u.id LIMIT 1`, now).Scan(&user, &id))
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
