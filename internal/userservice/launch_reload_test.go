@@ -89,21 +89,29 @@ func TestDetachedLaunchReloadSurvivesInstallProcessGroup(t *testing.T) {
 		t.Fatalf("install parent was not killed: %v", err)
 	}
 	f.response(t, "continue", "")
-	calls := filepath.Join(f.dir, "calls")
+	waitForLaunchTestContent(t, ctx, filepath.Join(f.dir, "calls"), "launchctl bootstrap "+launchDomain())
+	waitForLaunchTestFile(t, ctx, filepath.Join(f.dir, "loaded"))
+	// Fake launchctl creates loaded before it exits. Wait for the helper's
+	// final log write so it cannot recreate directories during TempDir cleanup.
+	log := filepath.Join(f.home, "Library", "Logs", "circus", "reload.log")
+	waitForLaunchTestContent(t, ctx, log, Daemon.label()+": loaded\n")
+	if _, err := os.Stat(filepath.Join(f.home, "Library", "LaunchAgents", Daemon.label()+".plist")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitForLaunchTestContent(t *testing.T, ctx context.Context, path, want string) {
+	t.Helper()
 	for {
-		data, err := os.ReadFile(calls)
-		if err == nil && strings.Contains(string(data), "launchctl bootstrap "+launchDomain()) {
-			break
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), want) {
+			return
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("detached bootstrap did not run: %s", data)
+			t.Fatalf("timed out waiting for %q in %s: got %q (read error: %v)", want, path, data, err)
 		case <-time.After(10 * time.Millisecond):
 		}
-	}
-	waitForLaunchTestFile(t, ctx, filepath.Join(f.dir, "loaded"))
-	if _, err := os.Stat(filepath.Join(f.home, "Library", "LaunchAgents", Daemon.label()+".plist")); err != nil {
-		t.Fatal(err)
 	}
 }
 
