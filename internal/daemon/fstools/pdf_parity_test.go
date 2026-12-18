@@ -50,7 +50,7 @@ func TestPDFArchE(t *testing.T) {
 
 // The native document cannot cross MCP. Check its wrapper and bytes before
 // comparing the replacement text and JPEGs. Poppler fonts vary by platform.
-func comparePDF(t *testing.T, name string, index int, input fixtureInput, raw json.RawMessage, result *pb.DeviceResult) {
+func comparePDF(t *testing.T, name string, input fixtureInput, raw json.RawMessage, result *pb.DeviceResult) {
 	t.Helper()
 	var blocks []struct {
 		Type, Text string
@@ -99,10 +99,15 @@ func comparePDF(t *testing.T, name string, index int, input fixtureInput, raw js
 	case "Read/read-pdf-size-20-0":
 		numbers = []int{1, 2, 3}
 	case "Read/read-pdf-pages":
-		numbers = [][]int{{1, 2, 3}, {2}, {1, 2}, {1, 3}, {2, 3}, {1, 2, 3}}[index]
+		numbers = map[string][]int{
+			"": {1, 2, 3}, "2": {2}, "1-2": {1, 2}, "01 - 1, 3": {1, 3}, "2-6": {2, 3}, "1-20": {1, 2, 3},
+		}[strings.TrimSpace(input.Pages)]
+		if numbers == nil {
+			t.Fatalf("missing page expectations for %q", input.Pages)
+		}
 	case "Read/read-pdf-count":
 		numbers = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
-		if index == 2 {
+		if input.Pages == "21" {
 			numbers = []int{21}
 		}
 	default:

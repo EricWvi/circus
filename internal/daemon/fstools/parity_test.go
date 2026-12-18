@@ -734,7 +734,7 @@ func TestNativeParity(t *testing.T) {
 					}
 					r := w.call(t, step.Tool, step.Input)
 					if strings.HasPrefix(name, "Read/read-pdf-") && bytes.HasPrefix(step.Result.Content, []byte("[")) {
-						comparePDF(t, name, i, step.Input, step.Result.Content, r)
+						comparePDF(t, name, step.Input, step.Result.Content, r)
 						continue
 					}
 					if r.Output.IsError != step.Result.IsError {

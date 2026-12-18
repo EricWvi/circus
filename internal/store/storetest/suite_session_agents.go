@@ -240,7 +240,7 @@ func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	mustEqual(t, "acquired before STARTED", getSession(t, s, started.ID).State, store.SessionIdle)
 	checkLimit := func() {
 		t.Helper()
-		mustIs(t, errOf(s.CreateSession(ctx, child("blocked"), store.DefaultMaxSessionsPerUser)), store.ErrLimit)
+		mustAgentLimit(t, errOf(s.CreateSession(ctx, child("blocked"), store.DefaultMaxSessionsPerUser)), "The main session has reached its limit of 8 busy agents.")
 		mustIs(t, errOf(s.SendAgentInput(ctx, idle, "main", newInput(idle.ID, 1), false)), store.ErrLimit)
 	}
 	checkLimit()

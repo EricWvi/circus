@@ -475,7 +475,7 @@ func testSessionCreate(t *testing.T, b Backend) {
 	// Sessions per user: exactly the cap is accepted, one more is not.
 	createSessionMax := func(id string) error { return errOf(s.CreateSession(ctx, newSession(id, f), 2)) }
 	must(t, createSessionMax("s2"))
-	mustIs(t, createSessionMax("s3"), store.ErrLimit)
+	mustAgentLimit(t, createSessionMax("s3"), "The user has reached the session limit of 2.")
 
 	// The pinned worker alone may take the lease.
 	_, err = s.AcquireLease(ctx, leaseReq("s1", "w1", "b1", "c1", t0))

@@ -54,6 +54,9 @@ The session's device is offline, disconnected or did not answer.
 The session or its lease is invalid.
 The attachment transfer was canceled.
 The session is being deleted.
+The attachment content was cleared.
+User attachments cannot be updated.
+The attachment version limit has been reached.
 The attachment or path was not found.
 The attachment service is temporarily unavailable.
 The user already has 4 uploads in progress.

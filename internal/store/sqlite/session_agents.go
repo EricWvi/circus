@@ -20,7 +20,7 @@ func (o *ops) checkAgentCapacity(ctx context.Context, parentID string) error {
 	n, err := o.count(ctx, `SELECT COUNT(*) FROM sessions s WHERE s.parent_session_id = ?
 		AND s.deleting = 0 AND (`+busyAgent+`)`, parentID)
 	if err == nil && n >= store.MaxBusyAgents {
-		return store.ErrLimit
+		return &store.LimitError{What: store.LimitBusyAgents, Max: store.MaxBusyAgents, Count: n}
 	}
 	return err
 }

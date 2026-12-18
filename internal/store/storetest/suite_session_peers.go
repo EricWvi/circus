@@ -124,7 +124,7 @@ func testPeerInputPersistence(t *testing.T, b Backend) {
 	}
 	mustEqual(t, "user delivered", batch[len(batch)-1].Kind, store.InputUser)
 	mustEqual(t, "user resets peer counter", getSession(t, s, "main").PeerTurnCount, 0)
-	mustIs(t, errOf(s.SubmitInput(ctx, peer("too-many", now))), store.ErrLimit)
+	mustAgentLimit(t, errOf(s.SubmitInput(ctx, peer("too-many", now))), "Session otter has reached its limit of 31 pending peer messages.")
 	mustEqual(t, "outstanding inputs still bound the retry", len(take(now+1)), store.MaxOpenInputs)
 }
 

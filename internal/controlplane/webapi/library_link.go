@@ -74,10 +74,12 @@ func (l *Library) libraryLinkError(ctx context.Context, err error) *pb.Attachmen
 	switch {
 	case errors.As(err, &fenced):
 		return &pb.AttachmentReply{Result: &pb.AttachmentReply_Fenced{Fenced: &pb.SessionReply_Fenced{Epoch: uint64(max(fenced.Epoch, 0))}}}
-	case errors.Is(err, store.ErrAttachmentCleared), errors.Is(err, store.ErrAttachmentImmutable):
-		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, err.Error())
+	case errors.Is(err, store.ErrAttachmentCleared):
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, tooltext.AttachmentCleared)
+	case errors.Is(err, store.ErrAttachmentImmutable):
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_INVALID, tooltext.AttachmentImmutable)
 	case errors.Is(err, store.ErrVersionLimit):
-		return libraryRejection(pb.AttachmentReply_Rejected_CODE_QUOTA, err.Error())
+		return libraryRejection(pb.AttachmentReply_Rejected_CODE_QUOTA, tooltext.VersionLimit)
 	case errors.Is(err, store.ErrDeleting):
 		return libraryRejection(pb.AttachmentReply_Rejected_CODE_DELETING, tooltext.LibraryDeleting)
 	case errors.Is(err, store.ErrNotFound):

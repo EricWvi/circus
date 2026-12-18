@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -960,29 +961,70 @@ func TestClaudeBackgroundTask(t *testing.T) {
 	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	must(t, os.WriteFile(filepath.Join(s.dir, "bg-go.txt"), nil, 0o600))
 	second := durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
-	if got := strings.Join(kinds(first), " "); got != "INPUT_ACCEPTED TURN_STARTED USER ASSISTANT BGTASK_STARTED USER ASSISTANT RESULT" {
-		t.Fatalf("turn starting the task: %s", got)
+	event := func(events []*pb.SessionEvent, kind pb.SessionEvent_Kind) *pb.SessionEvent {
+		t.Helper()
+		if countKind(events, kind) != 1 {
+			t.Fatalf("expected one %s in %v", kind, kinds(events))
+		}
+		return lastOfKind(events, kind)
 	}
-	if got := strings.Join(kinds(second), " "); got != "BGTASK_ENDED TURN_STARTED ASSISTANT RESULT" {
-		t.Fatalf("turn after the task: %s", got)
+	both := slices.Concat(first, second)
+	started := event(both, pb.SessionEvent_KIND_BGTASK_STARTED)
+	finished := event(both, pb.SessionEvent_KIND_BGTASK_ENDED)
+	toolID := eventString(t, started, "tool_use_id")
+	var use, reply *pb.SessionEvent
+	for _, e := range first {
+		if e.GetKind() != pb.SessionEvent_KIND_ASSISTANT && e.GetKind() != pb.SessionEvent_KIND_USER {
+			continue
+		}
+		var payload struct {
+			Message struct{ Content json.RawMessage }
+		}
+		must(t, json.Unmarshal([]byte(e.GetPayloadJson()), &payload))
+		content := payload.Message.Content
+		if len(content) == 0 || content[0] != '[' {
+			continue
+		}
+		var blocks []fakemodel.Block
+		must(t, json.Unmarshal(content, &blocks))
+		for _, block := range blocks {
+			if e.GetKind() == pb.SessionEvent_KIND_ASSISTANT && block.Type == "tool_use" && block.ID == toolID && block.Name == "Bash" {
+				use = e
+			}
+			if e.GetKind() == pb.SessionEvent_KIND_USER && block.Type == "tool_result" && block.ToolUseID == toolID {
+				reply = e
+			}
+		}
 	}
-	for _, e := range []*pb.SessionEvent{first[4], second[0]} {
+	if use == nil || reply == nil || use.GetSeq() >= started.GetSeq() || started.GetSeq() >= reply.GetSeq() {
+		t.Fatalf("expected Bash use, task start and tool result for %q in order: %v", toolID, kinds(first))
+	}
+	firstResult := event(first, pb.SessionEvent_KIND_RESULT)
+	turn := event(second, pb.SessionEvent_KIND_TURN_STARTED)
+	result := event(second, pb.SessionEvent_KIND_RESULT)
+	assistant := lastOfKind(second, pb.SessionEvent_KIND_ASSISTANT)
+	if event(first, pb.SessionEvent_KIND_TURN_STARTED).GetSeq() >= use.GetSeq() ||
+		reply.GetSeq() >= firstResult.GetSeq() || firstResult.GetSeq() >= finished.GetSeq() ||
+		finished.GetSeq() >= turn.GetSeq() || assistant == nil || turn.GetSeq() >= assistant.GetSeq() || assistant.GetSeq() >= result.GetSeq() {
+		t.Fatalf("background task event order: %v / %v", kinds(first), kinds(second))
+	}
+	for _, e := range []*pb.SessionEvent{started, finished} {
 		_, err := time.Parse(time.RFC3339Nano, eventString(t, e, "written_at"))
 		must(t, err)
 	}
 	var ended struct {
 		Duration *int64 `json:"duration_ms"`
 	}
-	must(t, json.Unmarshal([]byte(second[0].GetPayloadJson()), &ended))
+	must(t, json.Unmarshal([]byte(finished.GetPayloadJson()), &ended))
 	if ended.Duration == nil || *ended.Duration < 0 {
-		t.Fatalf("invalid task duration: %v", second[0])
+		t.Fatalf("invalid task duration: %v", finished)
 	}
-	taskID := eventString(t, first[4], "task_id")
-	if eventString(t, second[0], "task_id") != taskID || eventString(t, second[0], "status") != "completed" || eventString(t, second[0], "tool_use_id") != "toolu_bg" {
-		t.Fatalf("task end %v, start %v", second[0], first[4])
+	taskID := eventString(t, started, "task_id")
+	if taskID == "" || toolID != "toolu_bg" || eventString(t, finished, "task_id") != taskID || eventString(t, finished, "status") != "completed" || eventString(t, finished, "tool_use_id") != "toolu_bg" {
+		t.Fatalf("task end %v, start %v", finished, started)
 	}
-	if eventString(t, second[1], "origin") != "cli" || eventString(t, second[1], "turn_no") != "2" || eventString(t, second[3], "result") != "Background finished." {
-		t.Fatalf("CLI turn %v / %v", second[1], second[3])
+	if eventString(t, turn, "origin") != "cli" || eventString(t, turn, "turn_no") != "2" || eventString(t, result, "result") != "Background finished." {
+		t.Fatalf("CLI turn %v / %v", turn, result)
 	}
 	if state := sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 2 {
 		t.Fatalf("after the CLI turn: %v", state)

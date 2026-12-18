@@ -108,7 +108,7 @@ func (l *Library) linkDeclareFiles(ctx context.Context, f store.Fence, u *linkUp
 		return err
 	}
 	if size > u.meta.Size-u.declared {
-		return fmt.Errorf("%w: declarations exceed total_bytes", store.ErrInvalid)
+		return store.InvalidDeclarationSize
 	}
 	if err := l.libraryLinkTx(ctx, f, u.meta.UserID, func(ctx context.Context, tx store.Ops, now int64) error {
 		return tx.TouchLibraryLinkUpload(ctx, u.meta, specs, false, now)
@@ -144,7 +144,7 @@ func (l *Library) linkWriteChunk(ctx context.Context, f store.Fence, u *linkUplo
 	}
 	file := u.files[path]
 	if file == nil || offset != file.written || len(data) == 0 || len(data) > libraryChunkBytes || int64(len(data)) > file.size-file.written {
-		return fmt.Errorf("%w: undeclared path, wrong offset or chunk size", store.ErrInvalid)
+		return store.InvalidUploadChunk
 	}
 	if err := l.libraryLinkTx(ctx, f, u.meta.UserID, func(ctx context.Context, tx store.Ops, now int64) error {
 		return tx.TouchLibraryLinkUpload(ctx, u.meta, nil, false, now)

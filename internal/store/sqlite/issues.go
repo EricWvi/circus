@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
-	"fmt"
 	"maps"
-	"strconv"
 	"strings"
 
 	"github.com/EricWvi/circus/internal/store"
@@ -18,26 +16,22 @@ func issueKey(project string, number uint64) error {
 		return err
 	}
 	if number == 0 {
-		return invalid("issue number is required")
+		return store.InvalidIssueNumber
 	}
 	if number > store.MaxProjectIssues {
-		return fmt.Errorf("%w: issue #%d", store.ErrNotFound, number)
+		return &store.IssueNotFoundError{Number: number}
 	}
 	return nil
 }
 
-func issueLimit(rule string, limit int) error {
-	return fmt.Errorf("%w: at most %d %s", store.ErrLimit, limit, rule)
-}
-
 func issueNumbers(numbers []uint64) (map[uint64]bool, error) {
 	if len(numbers) > store.MaxIssueDependencies {
-		return nil, issueLimit("dependencies per list", store.MaxIssueDependencies)
+		return nil, &store.LimitError{What: store.LimitDependencyList, Max: store.MaxIssueDependencies}
 	}
 	set := make(map[uint64]bool, len(numbers))
 	for _, n := range numbers {
 		if n == 0 || set[n] {
-			return nil, invalid("dependency numbers must be distinct and nonzero")
+			return nil, store.InvalidDependencyNumbers
 		}
 		set[n] = true
 	}
@@ -51,7 +45,7 @@ func (o *ops) issueExists(ctx context.Context, project string, number uint64) er
 	var one int
 	err := mapErr(o.q.QueryRow(ctx, `SELECT 1 FROM issues WHERE project_id = ? AND number = ?`, project, number).Scan(&one))
 	if isNotFound(err) {
-		return fmt.Errorf("%w: issue #%d", store.ErrNotFound, number)
+		return &store.IssueNotFoundError{Number: number}
 	}
 	return err
 }
@@ -74,7 +68,7 @@ func (o *ops) CreateIssue(ctx context.Context, i store.Issue) (uint64, error) {
 		return 0, err
 	}
 	if !i.Type.Valid() || !i.Priority.Valid() {
-		return 0, invalid("type and priority must be recognized, nonzero values")
+		return 0, store.InvalidIssueTypePriority
 	}
 	if _, err := issueNumbers(i.Dependencies); err != nil {
 		return 0, err
@@ -90,7 +84,7 @@ func (o *ops) CreateIssue(ctx context.Context, i store.Issue) (uint64, error) {
 			return err
 		}
 		if number > store.MaxProjectIssues {
-			return issueLimit("issues per project", store.MaxProjectIssues)
+			return &store.LimitError{What: store.LimitProjectIssues, Max: store.MaxProjectIssues}
 		}
 		if err := tx.checkIssueParent(ctx, i.ProjectID, number, i.Parent); err != nil {
 			return err
@@ -100,7 +94,7 @@ func (o *ops) CreateIssue(ctx context.Context, i store.Issue) (uint64, error) {
 		}
 		for _, dep := range i.Dependencies {
 			if dep == number {
-				return issueCycle("dependency", []uint64{number, number})
+				return &store.IssueCycleError{Graph: "dependency", Path: []uint64{number, number}}
 			}
 			if err := tx.issueExists(ctx, i.ProjectID, dep); err != nil {
 				return err
@@ -127,20 +121,12 @@ func (o *ops) CreateIssue(ctx context.Context, i store.Issue) (uint64, error) {
 	return number, nil
 }
 
-func issueCycle(graph string, path []uint64) error {
-	parts := make([]string, len(path))
-	for i, n := range path {
-		parts[i] = "#" + strconv.FormatUint(n, 10)
-	}
-	return fmt.Errorf("%w: %s graph: %s", store.ErrIssueCycle, graph, strings.Join(parts, " -> "))
-}
-
 func (o *ops) checkIssueParent(ctx context.Context, project string, number, parent uint64) error {
 	if parent == 0 {
 		return nil
 	}
 	if parent == number {
-		return issueCycle("parent", []uint64{number, number})
+		return &store.IssueCycleError{Graph: "parent", Path: []uint64{number, number}}
 	}
 	if err := o.issueExists(ctx, project, parent); err != nil {
 		return err
@@ -162,7 +148,7 @@ func (o *ops) checkIssueParent(ctx context.Context, project string, number, pare
 		}
 		path = append(path, n)
 		if n == number {
-			return issueCycle("parent", path)
+			return &store.IssueCycleError{Graph: "parent", Path: path}
 		}
 	}
 	return mapErr(rows.Err())
@@ -218,7 +204,7 @@ func (o *ops) checkIssueDependencyCycles(ctx context.Context, project string, nu
 			for n := dep; n != 0; n = next[n] {
 				path = append(path, n)
 			}
-			return issueCycle("dependency", path)
+			return &store.IssueCycleError{Graph: "dependency", Path: path}
 		}
 	}
 	return nil
@@ -230,7 +216,7 @@ func (o *ops) checkIssueChildCapacity(ctx context.Context, project string, paren
 	}
 	n, err := o.count(ctx, `SELECT count(*) FROM issues WHERE project_id = ? AND parent = ?`, project, parent)
 	if err == nil && n >= store.MaxIssueChildren {
-		return issueLimit("direct children per issue", store.MaxIssueChildren)
+		return &store.LimitError{What: store.LimitIssueChildren, Max: store.MaxIssueChildren}
 	}
 	return err
 }
@@ -247,7 +233,7 @@ func checkIssuePatch(p store.IssuePatch) error {
 		}
 	}
 	if (p.Type != nil && !p.Type.Valid()) || (p.Priority != nil && !p.Priority.Valid()) {
-		return invalid("type and priority must be recognized, nonzero values")
+		return store.InvalidIssueTypePriority
 	}
 	adds, err := issueNumbers(p.AddDependencies)
 	if err != nil {
@@ -258,7 +244,7 @@ func checkIssuePatch(p store.IssuePatch) error {
 	}
 	for _, dep := range p.RemoveDependencies {
 		if adds[dep] {
-			return invalid("dependency add and remove lists must be disjoint")
+			return store.InvalidDependencyOverlap
 		}
 	}
 	return nil
@@ -322,7 +308,7 @@ func (o *ops) patchIssueDependencies(ctx context.Context, project string, number
 		}
 	}
 	if len(final) > store.MaxIssueDependencies {
-		return false, issueLimit("direct dependencies per issue", store.MaxIssueDependencies)
+		return false, &store.LimitError{What: store.LimitIssueDependencies, Max: store.MaxIssueDependencies}
 	}
 	if err := o.checkIssueDependencyCycles(ctx, project, number, adds); err != nil {
 		return false, err
@@ -405,14 +391,14 @@ func (o *ops) SetIssueClosed(ctx context.Context, project string, number uint64,
 			if err != nil {
 				return err
 			}
-			var open []string
+			var open []uint64
 			for _, child := range children {
 				if child.Open {
-					open = append(open, "#"+strconv.FormatUint(child.Number, 10))
+					open = append(open, child.Number)
 				}
 			}
 			if len(open) > 0 {
-				return fmt.Errorf("%w: close these direct children first: %s", store.ErrIssueChildrenOpen, strings.Join(open, ", "))
+				return &store.OpenChildrenError{Numbers: open}
 			}
 			if !issueHasSummary(i.Body) {
 				return store.ErrIssueSummaryMissing
@@ -479,7 +465,7 @@ func (o *ops) AddIssueComment(ctx context.Context, project string, number uint64
 			return err
 		}
 		if n >= store.MaxIssueComments {
-			return issueLimit("comments per issue", store.MaxIssueComments)
+			return &store.LimitError{What: store.LimitIssueComments, Max: store.MaxIssueComments}
 		}
 		seq, err := tx.nextIssueChange(ctx, project)
 		if err != nil {

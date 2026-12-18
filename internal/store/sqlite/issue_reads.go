@@ -42,7 +42,7 @@ func (o *ops) issueRow(ctx context.Context, project string, number uint64, body 
 	i, err := scanIssue(o.q.QueryRow(ctx, `SELECT `+columns+` FROM issues i WHERE i.project_id = ? AND i.number = ?`,
 		project, number), project, body)
 	if isNotFound(err) {
-		return i, fmt.Errorf("%w: issue #%d", store.ErrNotFound, number)
+		return i, &store.IssueNotFoundError{Number: number}
 	}
 	return i, err
 }
@@ -260,12 +260,12 @@ func (o *ops) GetIssueComments(ctx context.Context, project string, number uint6
 		return nil, err
 	}
 	if len(ids) < 1 || len(ids) > store.MaxIssueCommentRead {
-		return nil, invalid("give 1 to 50 distinct comment ids")
+		return nil, store.InvalidCommentCount
 	}
 	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		if !store.ValidIssueCommentID(id) || seen[id] {
-			return nil, invalid("comment ids must be distinct and each match [a-z2-7]{8}")
+			return nil, store.InvalidCommentIDs
 		}
 		seen[id] = true
 	}
@@ -278,7 +278,7 @@ func (o *ops) GetIssueComments(ctx context.Context, project string, number uint6
 			c, err := scanIssueComment(tx.q.QueryRow(ctx, `SELECT `+issueCommentColumns+`body FROM issue_comments
 				WHERE project_id = ? AND number = ? AND id = ? AND kind = 1`, project, number, id))
 			if isNotFound(err) {
-				return fmt.Errorf("%w: comment %s on issue #%d", store.ErrNotFound, id, number)
+				return &store.IssueNotFoundError{Number: number, CommentID: id}
 			}
 			if err != nil {
 				return err
@@ -475,7 +475,7 @@ func (o *ops) SearchIssues(ctx context.Context, project string, queries []string
 		return nil, err
 	}
 	if len(queries) < 1 || len(queries) > 8 {
-		return nil, invalid("give 1 to 8 search queries")
+		return nil, store.InvalidQueryCount
 	}
 	fold := cases.Fold()
 	seen := make(map[string]struct{}, len(queries))
@@ -484,11 +484,11 @@ func (o *ops) SearchIssues(ctx context.Context, project string, queries []string
 	var args []any
 	for i, query := range queries {
 		if len(query) == 0 || len(query) > 256 || !utf8.ValidString(query) {
-			return nil, invalid("search query must be valid UTF-8, 1 to 256 bytes")
+			return nil, store.InvalidSearchQuery
 		}
 		needle := fold.String(query)
 		if _, duplicate := seen[needle]; duplicate {
-			return nil, invalid("search queries must be distinct after case folding")
+			return nil, store.InvalidDuplicateQuery
 		}
 		seen[needle] = struct{}{}
 		needles = append(needles, []byte(needle))

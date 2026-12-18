@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 )
@@ -168,17 +167,17 @@ type IssueOps interface {
 
 func CheckIssueTitle(s string) error {
 	if len(s) == 0 || len(s) > 512 || !utf8.ValidString(s) || strings.ContainsAny(s, "\r\n\v\f\u0085\u2028\u2029") {
-		return fmt.Errorf("%w: title must be one line of valid UTF-8, 1 to 512 bytes", ErrInvalid)
+		return InvalidIssueTitle
 	}
 	return nil
 }
 
 func CheckIssueBody(s string, comment bool) error {
 	if !utf8.ValidString(s) || len(s) > MaxIssueBodyBytes {
-		return fmt.Errorf("%w: body must be valid UTF-8 and at most 256 KiB", ErrInvalid)
+		return InvalidIssueBody
 	}
 	if comment && s == "" {
-		return fmt.Errorf("%w: comment body must contain at least one byte", ErrInvalid)
+		return InvalidEmptyComment
 	}
 	return nil
 }

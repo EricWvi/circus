@@ -26,6 +26,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
@@ -435,3 +436,15 @@ func getCall(t testing.TB, ops store.Ops, id string) store.Call {
 }
 
 func label(parts ...any) string { return fmt.Sprint(parts...) }
+
+func mustAgentLimit(t testing.TB, err error, want string) {
+	t.Helper()
+	mustIs(t, err, store.ErrLimit)
+	mustEqual(t, "agent rejection", tooltext.AgentLimit("otter", err), want)
+}
+
+func mustIssueLimit(t testing.TB, err error, want string) {
+	t.Helper()
+	mustIs(t, err, store.ErrLimit)
+	mustEqual(t, "issue rejection", tooltext.IssueError(0, err), want)
+}

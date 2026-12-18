@@ -70,6 +70,9 @@ func TestRejections(t *testing.T) {
 		InvalidLease,
 		Canceled,
 		LibraryDeleting,
+		AttachmentCleared,
+		AttachmentImmutable,
+		VersionLimit,
 		LibraryMissing,
 		LibraryUnavailable,
 		fmt.Sprintf(Uploads, store.MaxLibraryUploads),
@@ -99,30 +102,26 @@ func TestRejections(t *testing.T) {
 		InvalidName("bad name"),
 		fmt.Sprintf(PeerThreadLost, "otter"),
 		LibraryPage,
+		AgentLimit("otter", &store.LimitError{What: store.LimitBusyAgents, Max: store.MaxBusyAgents}),
 		AgentLimit("otter", store.ErrLimit),
-		AgentLimit("otter", fmt.Errorf("%w: private diagnostic", store.ErrLimit)),
 		AgentLimit("otter", store.ErrModelQueueFull),
-		AgentLimit("otter", fmt.Errorf("%w: user %q has 25 sessions", store.ErrLimit, "private")),
-		AgentLimit("otter", fmt.Errorf("%w: 16 inputs not yet persisted", store.ErrLimit)),
-		AgentLimit("otter", fmt.Errorf("%w: otter has 31 unpersisted peer messages", store.ErrLimit)),
-		IssueError(12, fmt.Errorf("query: %w", fmt.Errorf("%w: issue #99", store.ErrNotFound))),
-		IssueError(12, fmt.Errorf("%w: comment abcdefgh on issue #12", store.ErrNotFound)),
-		IssueError(12, fmt.Errorf("%w: at most 64 dependencies per list", store.ErrLimit)),
-		IssueError(0, fmt.Errorf("%w: at most 64 dependencies per list", store.ErrLimit)),
-		IssueError(12, store.ErrIssueNotParticipant),
-		IssueError(12, fmt.Errorf("%w: parent graph: #12 -> #2 -> #12", store.ErrIssueCycle)),
-		IssueError(12, fmt.Errorf("%w: close these direct children first: #4, #5", store.ErrIssueChildrenOpen)),
-		IssueError(12, store.ErrIssueSummaryMissing),
+		AgentLimit("otter", &store.LimitError{What: store.LimitSessions, Max: 25}),
+		// This snapshot illustrates a queue size independent of the live capacity.
+		AgentLimit("otter", &store.LimitError{What: store.LimitPendingInputs, Count: 16}),
+		AgentLimit("otter", &store.LimitError{What: store.LimitPeerMessages, Max: store.MaxPeerNotes}),
 	}
-	for _, kind := range []error{store.ErrInvalid, store.ErrNotFound, store.ErrLimit, store.ErrIssueCycle, store.ErrIssueChildrenOpen} {
-		messages = append(messages, IssueError(12, fmt.Errorf("%w: private diagnostic", kind)))
-	}
-	for _, reason := range slices.Sorted(maps.Keys(invalidIssue)) {
-		messages = append(messages, IssueError(12, fmt.Errorf("%w: %s", store.ErrInvalid, reason)))
-	}
-	for _, reason := range slices.Sorted(maps.Keys(invalidLibrary)) {
-		messages = append(messages, LibraryInvalid(fmt.Errorf("%w: %s", store.ErrInvalid, reason)))
-	}
+	messages = append(messages, issueRejections(t)...)
+	messages = append(messages,
+		LibraryInvalid(fileError(nil)),
+		LibraryInvalid(fileError([]store.LibraryFileSpec{{Path: "a/b"}, {Path: "a"}})),
+		LibraryInvalid(store.InvalidDeclarationSize),
+		LibraryInvalid(fileError([]store.LibraryFileSpec{{Path: "a"}, {Path: "a"}})),
+		LibraryInvalid(fileError([]store.LibraryFileSpec{{Path: "a", Size: -1}})),
+		LibraryInvalid(store.CheckLibraryID("bad", "att_")),
+		LibraryInvalid(store.CheckLibraryName("/")),
+		LibraryInvalid(store.CheckLibraryPath("a/..")),
+		LibraryInvalid(store.InvalidUploadChunk),
+	)
 	for _, code := range slices.Sorted(maps.Keys(pb.RawFileResult_Failure_Code_name)) {
 		messages = append(messages, FileFailure("report.md", pb.RawFileResult_Failure_Code(code)))
 	}

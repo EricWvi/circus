@@ -40,7 +40,7 @@ func (o *ops) ChangeIssueOwner(ctx context.Context, project string, number uint6
 			return err
 		}
 		if len(changed) > store.MaxProjectIssues {
-			return issueLimit("issues in an ownership change", store.MaxProjectIssues)
+			return &store.LimitError{What: store.LimitOwnershipChange, Max: store.MaxProjectIssues}
 		}
 		if beforeRelease != nil {
 			if err := tx.UpdateIssue(ctx, project, number, *beforeRelease, now); err != nil {

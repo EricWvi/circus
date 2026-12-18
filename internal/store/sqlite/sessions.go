@@ -259,7 +259,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			return mapErr(err)
 		}
 		if n >= maxSessions {
-			return fmt.Errorf("%w: user %q has %d sessions", store.ErrLimit, s.UserID, n)
+			return &store.LimitError{What: store.LimitSessions, Max: maxSessions, Count: n}
 		}
 		name, err := reserveSessionName(ctx, tx.q, s.ProjectID, s.Name)
 		if err != nil {

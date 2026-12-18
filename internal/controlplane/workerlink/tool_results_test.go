@@ -129,7 +129,7 @@ func TestToolLinkRejections(t *testing.T) {
 	online = true
 	st.createErr = store.ErrSessionNameTaken
 	call(req, pb.AgentReply_Rejected_CODE_NAME_TAKEN, "The name otter is already taken in this project.")
-	st.createErr = fmt.Errorf("%w: user %q has 10000 sessions", store.ErrLimit, caller.UserID)
+	st.createErr = &store.LimitError{What: store.LimitSessions, Max: store.DefaultMaxSessionsPerUser}
 	call(req, limit, "The user has reached the session limit of 10000.")
 	st.createErr = nil
 	st.caller.StartDirectory = "relative"
@@ -148,9 +148,9 @@ func TestToolLinkRejections(t *testing.T) {
 		err  error
 		want string
 	}{
-		{store.ErrLimit, "The main session has reached its limit of 8 busy agents."},
+		{&store.LimitError{What: store.LimitBusyAgents, Max: store.MaxBusyAgents}, "The main session has reached its limit of 8 busy agents."},
 		{store.ErrModelQueueFull, "The last input slot for otter requires an available model."},
-		{fmt.Errorf("%w: 32 inputs not yet persisted", store.ErrLimit), "The input queue for otter is full with 32 pending inputs."},
+		{&store.LimitError{What: store.LimitPendingInputs, Count: store.MaxOpenInputs}, "The input queue for otter is full with 32 pending inputs."},
 		{fmt.Errorf("%w: unknown limit", store.ErrLimit), "The agent operation exceeds a limit."},
 	} {
 		st.sendErr = tc.err

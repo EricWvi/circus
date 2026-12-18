@@ -779,7 +779,9 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	reportModels(t, s, codex, "w1", "codex-model")
 	must(t, errOf(s.SetWorkerAgentProvider(ctx, sess.UserID, "w1", store.AgentCodex, codex.ID)))
 	last.Model = ptr("codex-model")
-	mustIs(t, errOf(s.SubmitInput(ctx, last)), store.ErrModelQueueFull)
+	_, blocked := s.SubmitInput(ctx, last)
+	mustIs(t, blocked, store.ErrModelQueueFull)
+	mustAgentLimit(t, blocked, "The last input slot for otter requires an available model.")
 
 	// A child with an offered model has the same ordinary queue capacity
 	// as a main session.
@@ -791,7 +793,7 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	for i := range store.MaxOpenInputs {
 		must(t, errOf(s.SubmitInput(ctx, newInput(child.ID, i+1))))
 	}
-	mustIs(t, errOf(s.SubmitInput(ctx, newInput(child.ID, store.MaxOpenInputs+1))), store.ErrLimit)
+	mustAgentLimit(t, errOf(s.SubmitInput(ctx, newInput(child.ID, store.MaxOpenInputs+1))), "The input queue for otter is full with 32 pending inputs.")
 
 	last.Model = ptr("model")
 	must(t, errOf(s.SubmitInput(ctx, last)))

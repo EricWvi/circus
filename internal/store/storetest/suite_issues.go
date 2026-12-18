@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/EricWvi/circus/internal/controlplane/tooltext"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -36,10 +37,13 @@ func testIssues(t *testing.T, b Backend) {
 	mustEqual(t, "first issue", root, 1)
 	_, err = makeIssue("missing parent", "", 99)
 	mustIs(t, err, store.ErrNotFound)
+	mustEqual(t, "missing parent", tooltext.IssueError(0, err), "The requested issue #99 was not found in this project.")
 	_, err = makeIssue("self parent", "", 2)
 	mustIs(t, err, store.ErrIssueCycle)
+	mustEqual(t, "self parent", tooltext.IssueError(0, err), "The change would create a cycle in the parent graph: #2 -> #2.")
 	_, err = makeIssue("self dependency", "", 0, 2)
 	mustIs(t, err, store.ErrIssueCycle)
+	mustEqual(t, "self dependency", tooltext.IssueError(0, err), "The change would create a cycle in the dependency graph: #2 -> #2.")
 	child, err := makeIssue("child", "\t \r\n\n## Summary\r\nfinished", root, root)
 	must(t, err)
 	mustEqual(t, "failed allocations roll back", child, 2)
@@ -218,7 +222,7 @@ func testIssueLimits(t *testing.T, b Backend) {
 		for ; children < store.MaxIssueChildren; children++ {
 			must(t, errOf(tx.CreateIssue(ctx, child)))
 		}
-		mustIs(t, errOf(tx.CreateIssue(ctx, child)), store.ErrLimit)
+		mustIssueLimit(t, errOf(tx.CreateIssue(ctx, child)), "The request exceeds the limit of 1000 direct children per issue.")
 		deps := make([]uint64, store.MaxIssueDependencies)
 		for j := range deps {
 			deps[j] = uint64(j + 1)
@@ -231,7 +235,7 @@ func testIssueLimits(t *testing.T, b Backend) {
 		must(t, err)
 		mustIs(t, tx.UpdateIssue(ctx, i.ProjectID, dependent, store.IssuePatch{Parent: &root}, t0), store.ErrLimit)
 		edge := uint64(store.MaxIssueDependencies + 1)
-		mustIs(t, tx.UpdateIssue(ctx, i.ProjectID, dependent, store.IssuePatch{AddDependencies: []uint64{edge}}, t0), store.ErrLimit)
+		mustIssueLimit(t, tx.UpdateIssue(ctx, i.ProjectID, dependent, store.IssuePatch{AddDependencies: []uint64{edge}}, t0), "The request exceeds the limit of 64 direct dependencies per issue.")
 		must(t, tx.UpdateIssue(ctx, i.ProjectID, dependent, store.IssuePatch{
 			AddDependencies: []uint64{edge}, RemoveDependencies: deps[:1],
 		}, t0))
@@ -253,7 +257,7 @@ func testIssueLimits(t *testing.T, b Backend) {
 		for ; comments < store.MaxIssueComments; comments++ {
 			must(t, errOf(tx.AddIssueComment(ctx, i.ProjectID, root, author, "comment", t0)))
 		}
-		mustIs(t, errOf(tx.AddIssueComment(ctx, i.ProjectID, root, author, "overflow", t0)), store.ErrLimit)
+		mustIssueLimit(t, errOf(tx.AddIssueComment(ctx, i.ProjectID, root, author, "overflow", t0)), "The request exceeds the limit of 2000 comments per issue.")
 		changed, err = tx.ChangeIssueOwner(ctx, i.ProjectID, root, owner, author, nil, t0+2)
 		must(t, err)
 		mustEqual(t, "owner change with full comment quota", changed, 1)
@@ -273,7 +277,7 @@ func testIssueLimits(t *testing.T, b Backend) {
 			must(t, err)
 			mustEqual(t, "monotonic number", got, number)
 		}
-		mustIs(t, errOf(tx.CreateIssue(ctx, i)), store.ErrLimit)
+		mustIssueLimit(t, errOf(tx.CreateIssue(ctx, i)), "The request exceeds the limit of 10000 issues per project.")
 		return nil
 	}))
 }

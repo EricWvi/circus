@@ -181,12 +181,24 @@ func TestLibraryLinkUploads(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("browser committed link upload: %v", err)
 	}
-	transferCode(t, upload.write(ctx, "a/x", 0, "xx"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+	{
+		reply := upload.write(ctx, "a/x", 0, "xx")
+		transferCode(t, reply, pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+		if got := reply.GetRejected().GetMessage(); got != "The upload contains an undeclared path, an incorrect offset or an invalid chunk size." {
+			t.Errorf("unexpected rejection: %q", got)
+		}
+	}
 	transferOK(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "a/x", SizeBytes: 2}))
 	transferCode(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 3},
 		&pb.CreateFolderUploadRequest_File{Path: "a"}), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	transferCode(t, upload.write(ctx, "z", 0, "z"), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
-	transferCode(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 4}), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+	{
+		reply := upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 4})
+		transferCode(t, reply, pb.AttachmentTransferReply_Rejected_CODE_INVALID)
+		if got := reply.GetRejected().GetMessage(); got != "The files exceed the declared upload size." {
+			t.Errorf("unexpected rejection: %q", got)
+		}
+	}
 	transferCode(t, upload.commit(ctx), pb.AttachmentTransferReply_Rejected_CODE_INVALID)
 	transferOK(t, upload.declare(ctx, &pb.CreateFolderUploadRequest_File{Path: "z", SizeBytes: 3},
 		&pb.CreateFolderUploadRequest_File{Path: "empty"}))
@@ -480,5 +492,23 @@ func TestAttachmentUploadsAndCopies(t *testing.T) {
 	data, _ = f.request(t, http.MethodGet, base+copied.Msg.GetAttachment().GetItemId(), nil, http.StatusOK)
 	if string(data) != "text" || copied.Msg.GetAttachment().GetName() != "test.txt" {
 		t.Fatalf("copied = %v", copied.Msg)
+	}
+}
+
+func TestAttachmentRejectionText(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code pb.AttachmentReply_Rejected_Code
+		want string
+	}{
+		{store.ErrAttachmentCleared, pb.AttachmentReply_Rejected_CODE_INVALID, "The attachment content was cleared."},
+		{store.ErrAttachmentImmutable, pb.AttachmentReply_Rejected_CODE_INVALID, "User attachments cannot be updated."},
+		{store.ErrVersionLimit, pb.AttachmentReply_Rejected_CODE_QUOTA, "The attachment version limit has been reached."},
+	} {
+		reply := new(Library).libraryLinkError(t.Context(), fmt.Errorf("private: %w", tc.err))
+		linkCode(t, reply, tc.code)
+		if got := reply.GetRejected().GetMessage(); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }

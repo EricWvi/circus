@@ -3,11 +3,14 @@ package fstools
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -61,29 +64,94 @@ func fakePDF(t *testing.T, renderer, extractor string) (string, *pb.DeviceCall) 
 	return dir, &pb.DeviceCall{Tool: &pb.DeviceCall_Read{Read: &pb.ReadRequest{Path: path, Cwd: dir, Pages: "1"}}}
 }
 
+// pdfDeadline lets the renderer signal when it is safe to expire the request.
+// readPDF derives doc.ctx from the caller and returns the caller's Err();
+// the derived context alone would report context.Canceled.
+type pdfDeadline struct{ context.Context }
+
+func (c pdfDeadline) Err() error { return context.Cause(c.Context) }
+
 func TestPDFTimeoutAndCleanup(t *testing.T) {
-	// A surviving grandchild would keep the pipe open and write the marker.
-	dir, call := fakePDF(t, `(/bin/sleep 0.6; echo survived > "$PATH/marker") &
-echo ready > "$PATH/started"
+	// The grandchild holds the status pipe open while blocked on release.
+	// A survivor reports itself before closing the pipe.
+	dir, call := fakePDF(t, `(
+  echo ready
+  read -r line < "$PATH/release"
+  echo survived
+) > "$PATH/status" &
 wait`, "")
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	if _, err := NewRead().Run(ctx, call); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("timeout: %v", err)
+	openFIFO := func(name string, flags int) *os.File {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := syscall.Mkfifo(path, 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(path, flags|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f
 	}
-	if _, err := os.Stat(filepath.Join(dir, "started")); err != nil {
+	release := openFIFO("release", os.O_RDWR)
+	status := openFIFO("status", os.O_RDONLY)
+	// Keep the read from seeing EOF before the renderer opens its writer.
+	keeper, err := os.OpenFile(status.Name(), os.O_WRONLY, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(650 * time.Millisecond)
-	if _, err := os.Stat(filepath.Join(dir, "marker")); !os.IsNotExist(err) {
-		t.Fatal("renderer child survived timeout")
+	// Darwin does not poll FIFOs opened with os.OpenFile. Block until ready.
+	if err := syscall.SetNonblock(int(status.Fd()), false); err != nil {
+		keeper.Close()
+		t.Fatal(err)
+	}
+	ctx, expire := context.WithCancelCause(t.Context())
+	defer expire(context.Canceled)
+	ready := make(chan error, 1)
+	go func() {
+		const signal = "ready\n"
+		var buf [len(signal)]byte
+		_, err := io.ReadFull(status, buf[:])
+		if err == nil && string(buf[:]) != signal {
+			err = errors.New("invalid renderer signal")
+		}
+		ready <- err
+		expire(context.DeadlineExceeded)
+	}()
+	_, err = NewRead().Run(pdfDeadline{ctx}, call)
+	keeper.Close()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout: %v", err)
+	}
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := release.WriteString("go\n"); err != nil {
+		t.Fatal(err)
+	}
+	if marker, err := io.ReadAll(status); err != nil || len(marker) != 0 {
+		t.Fatalf("renderer child survived timeout: %q, %v", marker, err)
 	}
 }
+
+const fakeJPEG = `while [ "$#" -gt 0 ]; do
+ case "$1" in
+ -jpeg) jpeg=yes ;;
+ -cropbox) crop=yes ;;
+ -r) dpi=$2 ;;
+ -f) first=$2 ;;
+ -l) last=$2 ;;
+ */page) prefix=$1 ;;
+ esac
+ shift
+done
+[ "$jpeg $crop $dpi $first $last" = "yes yes 100 1 1" ] && [ -n "$prefix" ] || exit 1
+printf '\377\330\377X' > "$prefix-$first.jpg"`
 
 func TestPDFBounds(t *testing.T) {
 	for _, n := range []string{"500001", "1600000"} {
 		t.Run(n, func(t *testing.T) {
-			_, call := fakePDF(t, `printf '\377\330\377X' > "${10}-1.jpg"`, "/usr/bin/head -c "+n+" /dev/zero")
+			_, call := fakePDF(t, fakeJPEG, "/usr/bin/head -c "+n+" /dev/zero")
 			got, err := NewRead().Run(t.Context(), call)
 			if err != nil {
 				t.Fatal(err)
@@ -101,8 +169,7 @@ func TestPDFBounds(t *testing.T) {
 }
 
 func TestPDFImagesOnly(t *testing.T) {
-	_, call := fakePDF(t, `[ "$1 $2 $3 $4 $5 $6 $7 $8" = "-jpeg -r 100 -cropbox -f 1 -l 1" ] || exit 1
-printf '\377\330\377X' > "${10}-1.jpg"`, "")
+	_, call := fakePDF(t, fakeJPEG, "")
 	r := NewRead()
 	got, err := r.Run(t.Context(), call)
 	if err != nil || got.Output.IsError || len(got.Output.Content) != 2 || got.Output.Content[1].GetImage() == nil {
@@ -128,15 +195,15 @@ func TestPDFDiagnostics(t *testing.T) {
 }
 
 func TestPDFRendererStatus(t *testing.T) {
-	const jpeg = `printf '\377\330\377X' > "${10}-1.jpg"`
+
 	const flood = `/usr/bin/head -c 131072 /dev/zero >&2
 `
 	for _, tc := range []struct{ name, script, want string }{
-		{"warnings", flood + jpeg, ""},
-		{"allocation", flood + "echo 'Out of memory' >&2\n" + jpeg, pdfMemory},
+		{"warnings", flood + fakeJPEG, ""},
+		{"allocation", flood + "echo 'Out of memory' >&2\n" + fakeJPEG, pdfMemory},
 		{"file limit", "kill -XFSZ $$", pdfImagesLarge},
 		{"unlinked snapshot", `for f in input-*.pdf; do [ ! -e "$f" ] || exit 1; done
-` + jpeg, ""},
+` + fakeJPEG, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, call := fakePDF(t, tc.script, "")
@@ -209,13 +276,19 @@ func TestPDFCopyCancellation(t *testing.T) {
 
 func TestPDFSlotCancellation(t *testing.T) {
 	_, call := fakePDF(t, "exit 1", "")
-	for range cap(pdfSlots) {
-		pdfSlots <- struct{}{}
-		defer func() { <-pdfSlots }()
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	if _, err := NewRead().Run(ctx, call); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected to time out waiting for a slot: %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		// A channel created inside the bubble lets virtual time advance while blocked.
+		original := pdfSlots
+		pdfSlots = make(chan struct{}, cap(original))
+		defer func() { pdfSlots = original }()
+		for range cap(pdfSlots) {
+			pdfSlots <- struct{}{}
+			defer func() { <-pdfSlots }()
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		if _, err := NewRead().Run(ctx, call); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected to time out waiting for a slot: %v", err)
+		}
+	})
 }

@@ -171,7 +171,7 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 		}
 	}
 	if open >= limit {
-		return fmt.Errorf("%w: %d inputs not yet persisted", store.ErrLimit, open)
+		return &store.LimitError{What: store.LimitPendingInputs, Max: limit, Count: open}
 	}
 	return nil
 }
@@ -289,7 +289,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 				return out, err
 			}
 			if n >= store.MaxPeerNotes {
-				return out, fmt.Errorf("%w: %s has %d unpersisted peer messages", store.ErrLimit, s.Name, n)
+				return out, &store.LimitError{What: store.LimitPeerMessages, Max: store.MaxPeerNotes, Count: n}
 			}
 		} else if !in.Deferred && in.Note != "agent_stopped" {
 			if err := o.checkInputCapacity(ctx, s, in); err != nil {

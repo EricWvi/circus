@@ -194,18 +194,18 @@ type LibraryOps interface {
 func CheckLibraryName(name string) error {
 	if name == "" || len(name) > MaxLibraryNameBytes || !utf8.ValidString(name) ||
 		strings.ContainsRune(name, '/') || strings.ContainsFunc(name, unicode.IsControl) {
-		return fmt.Errorf("%w: name must be 1–255 UTF-8 bytes without slashes or control characters", ErrInvalid)
+		return InvalidLibraryName
 	}
 	return nil
 }
 
 func CheckLibraryPath(path string) error {
 	if len(path) > MaxLibraryPathBytes {
-		return fmt.Errorf("%w: path exceeds 1024 bytes", ErrInvalid)
+		return InvalidLibraryPathLength
 	}
 	for segment := range strings.SplitSeq(path, "/") {
 		if CheckLibraryName(segment) != nil || segment == "." || segment == ".." {
-			return fmt.Errorf("%w: path must contain valid relative segments", ErrInvalid)
+			return InvalidLibrarySegment
 		}
 	}
 	return nil
@@ -216,6 +216,9 @@ func CheckLibraryID(id, prefix string) error {
 		strings.ContainsFunc(id[len(prefix):], func(r rune) bool {
 			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
 		}) {
+		if prefix == "att_" {
+			return InvalidAttachmentID
+		}
 		return fmt.Errorf("%w: invalid %s id", ErrInvalid, strings.TrimSuffix(prefix, "_"))
 	}
 	return nil
@@ -235,7 +238,7 @@ func (k LibraryObjectKey) Valid() bool {
 // regardless of input order or other paths sorted between the pair.
 func CheckLibraryFiles(files []LibraryFileSpec) (int64, int, error) {
 	if len(files) == 0 || len(files) > MaxLibraryFiles {
-		return 0, -1, fmt.Errorf("%w: a folder must contain 1–10000 files", ErrInvalid)
+		return 0, -1, InvalidFileCount
 	}
 	paths := make(map[string]struct{}, len(files))
 	var total int64
@@ -244,10 +247,10 @@ func CheckLibraryFiles(files []LibraryFileSpec) (int64, int, error) {
 			return 0, i, err
 		}
 		if f.Size < 0 || f.Size > MaxLibraryFileBytes {
-			return 0, i, fmt.Errorf("%w: file size must be between 0 and 2 GiB", ErrInvalid)
+			return 0, i, InvalidFileSize
 		}
 		if _, exists := paths[f.Path]; exists {
-			return 0, i, fmt.Errorf("%w: duplicate path", ErrInvalid)
+			return 0, i, InvalidDuplicatePath
 		}
 		paths[f.Path] = struct{}{}
 		total += f.Size
@@ -256,7 +259,7 @@ func CheckLibraryFiles(files []LibraryFileSpec) (int64, int, error) {
 		for j := 0; j < len(f.Path); j++ {
 			if f.Path[j] == '/' {
 				if _, exists := paths[f.Path[:j]]; exists {
-					return 0, i, fmt.Errorf("%w: a parent directory is declared as a file", ErrInvalid)
+					return 0, i, InvalidParentFile
 				}
 			}
 		}

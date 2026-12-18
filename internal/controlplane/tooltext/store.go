@@ -3,8 +3,6 @@ package tooltext
 import (
 	"errors"
 	"fmt"
-	"regexp"
-	"strings"
 
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -13,62 +11,25 @@ func InvalidName(name string) string {
 	return fmt.Sprintf("The session name %.48q is reserved or invalid. Names must be 1 to %d bytes of lowercase letters and digits separated by single hyphens.", name, store.MaxSessionNameBytes)
 }
 
-// Store errors have no structured fields for these counts and references.
-// Only recognize known detail formats. Never forward arbitrary wrapped text.
-var (
-	sessionCount = regexp.MustCompile(`^user ".+" has ([0-9]+) sessions$`)
-	inputCount   = regexp.MustCompile(`^([0-9]+) inputs not yet persisted$`)
-	peerCount    = regexp.MustCompile(`^[a-z0-9-]+ has ([0-9]+) unpersisted peer messages$`)
-	issueRef     = regexp.MustCompile(`^(comment [a-z2-7]{8} on )?issue #[0-9]+$`)
-	issueLimit   = regexp.MustCompile(`^at most [0-9]+ (dependencies per list|issues per project|direct children per issue|direct dependencies per issue|comments per issue|issues in an ownership change)$`)
-	cycle        = regexp.MustCompile(`^(parent|dependency) graph: #[0-9]+( -> #[0-9]+)+$`)
-	children     = regexp.MustCompile(`^#[0-9]+(, #[0-9]+)*$`)
-)
-
-func detail(err, kind error) string {
-	for ; err != nil; err = errors.Unwrap(err) {
-		if errors.Unwrap(err) == kind {
-			if s, ok := strings.CutPrefix(err.Error(), kind.Error()+": "); ok {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
+// Never forward arbitrary wrapped text to the model.
 func AgentLimit(name string, err error) string {
-	d := detail(err, store.ErrLimit)
 	if errors.Is(err, store.ErrModelQueueFull) {
 		return fmt.Sprintf("The last input slot for %s requires an available model.", name)
 	}
-	if m := sessionCount.FindStringSubmatch(d); m != nil {
-		return fmt.Sprintf("The user has reached the session limit of %s.", m[1])
-	}
-	if m := inputCount.FindStringSubmatch(d); m != nil {
-		return fmt.Sprintf("The input queue for %s is full with %s pending inputs.", name, m[1])
-	}
-	if peerCount.MatchString(d) {
-		return fmt.Sprintf("Session %s has reached its limit of %d pending peer messages.", name, store.MaxPeerNotes)
-	}
-	if d == "" {
-		return fmt.Sprintf("The main session has reached its limit of %d busy agents.", store.MaxBusyAgents)
+	var limit *store.LimitError
+	if errors.As(err, &limit) {
+		switch limit.What {
+		case store.LimitSessions:
+			return fmt.Sprintf("The user has reached the session limit of %d.", limit.Max)
+		case store.LimitPendingInputs:
+			return fmt.Sprintf("The input queue for %s is full with %d pending inputs.", name, limit.Count)
+		case store.LimitPeerMessages:
+			return fmt.Sprintf("Session %s has reached its limit of %d pending peer messages.", name, limit.Max)
+		case store.LimitBusyAgents:
+			return fmt.Sprintf("The main session has reached its limit of %d busy agents.", limit.Max)
+		}
 	}
 	return "The agent operation exceeds a limit."
-}
-
-var invalidIssue = map[string]string{
-	"title must be one line of valid UTF-8, 1 to 512 bytes":   "The issue title must be one line of valid UTF-8, 1 to 512 bytes.",
-	"body must be valid UTF-8 and at most 256 KiB":            "The body must be valid UTF-8 and at most 256 KiB.",
-	"comment body must contain at least one byte":             "The comment body must contain at least one byte.",
-	"issue number is required":                                "An issue number is required.",
-	"dependency numbers must be distinct and nonzero":         "Dependency numbers must be distinct and nonzero.",
-	"type and priority must be recognized, nonzero values":    "The issue type or priority is invalid.",
-	"dependency add and remove lists must be disjoint":        "The same dependency cannot be added and removed together.",
-	"give 1 to 50 distinct comment ids":                       "The request requires 1 to 50 distinct comment IDs.",
-	"comment ids must be distinct and each match [a-z2-7]{8}": "Comment IDs must be distinct and each match [a-z2-7]{8}.",
-	"give 1 to 8 search queries":                              "The request requires 1 to 8 search queries.",
-	"search query must be valid UTF-8, 1 to 256 bytes":        "Each search query must be valid UTF-8, 1 to 256 bytes.",
-	"search queries must be distinct after case folding":      "Search queries must be distinct when case is ignored.",
 }
 
 func IssueError(number uint64, err error) string {
@@ -78,28 +39,66 @@ func IssueError(number uint64, err error) string {
 	}
 	switch {
 	case errors.Is(err, store.ErrInvalid):
-		if msg := invalidIssue[detail(err, store.ErrInvalid)]; msg != "" {
-			return msg
+		var reason store.InvalidReason
+		if errors.As(err, &reason) {
+			switch reason {
+			case store.InvalidIssueTitle:
+				return "The issue title must be one line of valid UTF-8, 1 to 512 bytes."
+			case store.InvalidIssueBody:
+				return "The body must be valid UTF-8 and at most 256 KiB."
+			case store.InvalidEmptyComment:
+				return "The comment body must contain at least one byte."
+			case store.InvalidIssueNumber:
+				return "An issue number is required."
+			case store.InvalidDependencyNumbers:
+				return "Dependency numbers must be distinct and nonzero."
+			case store.InvalidIssueTypePriority:
+				return "The issue type or priority is invalid."
+			case store.InvalidDependencyOverlap:
+				return "The same dependency cannot be added and removed together."
+			case store.InvalidCommentCount:
+				return "The request requires 1 to 50 distinct comment IDs."
+			case store.InvalidCommentIDs:
+				return "Comment IDs must be distinct and each match [a-z2-7]{8}."
+			case store.InvalidQueryCount:
+				return "The request requires 1 to 8 search queries."
+			case store.InvalidSearchQuery:
+				return "Each search query must be valid UTF-8, 1 to 256 bytes."
+			case store.InvalidDuplicateQuery:
+				return "Search queries must be distinct when case is ignored."
+			}
 		}
 		return "The issue request is invalid."
 	case errors.Is(err, store.ErrNotFound):
-		if ref := detail(err, store.ErrNotFound); issueRef.MatchString(ref) {
-			return "The requested " + ref + " was not found in this project."
+		var ref *store.IssueNotFoundError
+		if errors.As(err, &ref) {
+			if ref.CommentID == "" {
+				return fmt.Sprintf("The requested issue #%d was not found in this project.", ref.Number)
+			}
+			if store.ValidIssueCommentID(ref.CommentID) {
+				return fmt.Sprintf("The requested comment %s on issue #%d was not found in this project.", ref.CommentID, ref.Number)
+			}
 		}
 		return "The requested issue or session was not found."
 	case errors.Is(err, store.ErrLimit):
-		if limit := detail(err, store.ErrLimit); issueLimit.MatchString(limit) {
-			request := "The request"
-			if number != 0 {
-				request = fmt.Sprintf("The request for issue #%d", number)
+		var limit *store.LimitError
+		if errors.As(err, &limit) {
+			switch limit.What {
+			case store.LimitDependencyList, store.LimitProjectIssues, store.LimitIssueChildren, store.LimitIssueDependencies, store.LimitIssueComments, store.LimitOwnershipChange:
+				request := "The request"
+				if number != 0 {
+					request = fmt.Sprintf("The request for issue #%d", number)
+				}
+				return fmt.Sprintf("%s exceeds the limit of %d %s.", request, limit.Max, limit.What)
 			}
-			return request + " exceeds the limit of " + strings.TrimPrefix(limit, "at most ") + "."
 		}
 		return "The request exceeds an issue limit."
 	case errors.Is(err, store.ErrIssueNotParticipant):
 		return fmt.Sprintf("The calling agent does not participate in issue #%d.", number)
 	case errors.Is(err, store.ErrIssueCycle):
-		if graph := detail(err, store.ErrIssueCycle); cycle.MatchString(graph) {
+		var cycle *store.IssueCycleError
+		if errors.As(err, &cycle) && (cycle.Graph == "parent" || cycle.Graph == "dependency") && len(cycle.Path) > 1 {
+			graph := cycle.Graph + " graph: " + store.FormatIssueNumbers(cycle.Path, " -> ")
 			if len(graph) > 12000 {
 				return subject + " would be part of an issue relation cycle."
 			}
@@ -107,8 +106,9 @@ func IssueError(number uint64, err error) string {
 		}
 		return "The change would create an issue relation cycle."
 	case errors.Is(err, store.ErrIssueChildrenOpen):
-		if list := strings.TrimPrefix(detail(err, store.ErrIssueChildrenOpen), "close these direct children first: "); children.MatchString(list) {
-			return subject + " has open direct children: " + list + "."
+		var children *store.OpenChildrenError
+		if errors.As(err, &children) && len(children.Numbers) > 0 {
+			return subject + " has open direct children: " + store.FormatIssueNumbers(children.Numbers, ", ") + "."
 		}
 		return subject + " has open direct children."
 	case errors.Is(err, store.ErrIssueSummaryMissing):
@@ -118,21 +118,31 @@ func IssueError(number uint64, err error) string {
 	}
 }
 
-var invalidLibrary = map[string]string{
-	"name must be 1–255 UTF-8 bytes without slashes or control characters": "An attachment name must contain 1 to 255 UTF-8 bytes without slashes or control characters.",
-	"path must contain valid relative segments":                            "The attachment path contains an invalid relative segment.",
-	"invalid att id":                              "The attachment ID is invalid.",
-	"a folder must contain 1–10000 files":         "An attachment folder must contain 1 to 10000 files.",
-	"file size must be between 0 and 2 GiB":       "An attachment file must be between 0 and 2 GiB.",
-	"duplicate path":                              "The upload contains a duplicate path.",
-	"a parent directory is declared as a file":    "The upload lists a parent directory as a file.",
-	"declarations exceed total_bytes":             "The files exceed the declared upload size.",
-	"undeclared path, wrong offset or chunk size": "The upload contains an undeclared path, an incorrect offset or an invalid chunk size.",
-}
-
 func LibraryInvalid(err error) string {
-	if msg := invalidLibrary[detail(err, store.ErrInvalid)]; msg != "" {
-		return msg
+	var reason store.InvalidReason
+	if errors.As(err, &reason) {
+		switch reason {
+		case store.InvalidLibraryName:
+			return "An attachment name must contain 1 to 255 UTF-8 bytes without slashes or control characters."
+		case store.InvalidLibrarySegment:
+			return "The attachment path contains an invalid relative segment."
+		case store.InvalidAttachmentID:
+			return "The attachment ID is invalid."
+		case store.InvalidFileCount:
+			return "An attachment folder must contain 1 to 10000 files."
+		case store.InvalidFileSize:
+			return "An attachment file must be between 0 and 2 GiB."
+		case store.InvalidDuplicatePath:
+			return "The upload contains a duplicate path."
+		case store.InvalidParentFile:
+			return "The upload lists a parent directory as a file."
+		case store.InvalidDeclarationSize:
+			return "The files exceed the declared upload size."
+		case store.InvalidUploadChunk:
+			return "The upload contains an undeclared path, an incorrect offset or an invalid chunk size."
+		case store.InvalidLibraryPathLength:
+			return fmt.Sprintf(LibraryPathLimit, store.MaxLibraryPathBytes)
+		}
 	}
 	return InvalidLibrary
 }
