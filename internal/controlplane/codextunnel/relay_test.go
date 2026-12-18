@@ -829,6 +829,14 @@ func TestCodexRelayDaemonReplacementAndIdleExpiry(t *testing.T) {
 		})
 		f.r.Close(f.worker.ep, &pb.CodexTunnelClose{TunnelId: f.open.TunnelId, Reason: pb.CodexTunnelClose_REASON_NO_LEASES})
 		f.assertClosed(pb.CodexTunnelClose_REASON_LEASE_ENDED)
+		// close queues both notices before setting the idle deadline under mu.
+		f.r.mu.Lock()
+		route := f.r.routes[f.open.TunnelId]
+		idle := route != nil && route.idle && route.deadline.Equal(f.clk.Now().Add(idleTime))
+		f.r.mu.Unlock()
+		if !idle {
+			t.Fatal("expected an idle route with a ten-minute deadline")
+		}
 		f.clk.Advance(10 * time.Minute)
 		f.r.sweep()
 		f.r.mu.Lock()

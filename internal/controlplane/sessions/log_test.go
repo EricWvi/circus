@@ -106,6 +106,9 @@ func TestSessionLogs(t *testing.T) {
 	call(t, c2, wc.Started("s1", epoch3, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
 	f.drop(c2, 0)
 	f.released()
+	// An outstanding evaluation can also expire the lease and defer its
+	// log until after the manual sweep returns. Drain it at the old time.
+	f.settle()
 	f.clk.Advance(sessions.LeaseLifetime + time.Second)
 	sessions.Expire(f.svc, t.Context())
 	logs.want(t, "lease ended", "session_id", "s1", "worker_id", w, "boot_id", boot, "epoch", kv(epoch3), "reason", "expired",

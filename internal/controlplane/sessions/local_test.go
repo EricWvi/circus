@@ -324,7 +324,9 @@ func TestLeaseGateRefusesUnmatchedWorker(t *testing.T) {
 	f.input("local", "1", store.InputNormal)
 	offers(t, ev, "local")
 
-	// The scheduler is not told, so the Offer stands.
+	// Drain the Attach rescan and input Wake before changing the hosts.
+	// Either can offer first and the other can withdraw that offer.
+	f.settle()
 	f.deviceHosts("hb-1", sessions.Host{ID: "clone", MachineID: f.device.MachineID, HostBootID: "hb-9"})
 	wantRejected(t, call(t, c, wc.Acquire("local", true)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 	if l := f.lease("local"); l.WorkerID != "" {

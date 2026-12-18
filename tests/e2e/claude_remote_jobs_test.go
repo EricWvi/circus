@@ -233,6 +233,9 @@ func TestClaudeRemoteRecovery(t *testing.T) {
 
 	sess.send("Start the interruptible device call.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	pid, start = remotePID(t, s.dir, "interrupt")
+	// The device can start before the worker reports this turn. Interrupt
+	// only targets a turn already open on the control plane.
+	sess.state(pb.Session_STATE_RUNNING, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	_, err = sess.api.Interrupt(sess.ctx, connect.NewRequest(&pb.InterruptRequest{SessionId: sess.id}))
 	must(t, err)
 	wait(t, eventWait, func() bool { return !processAlive(pid, start) })

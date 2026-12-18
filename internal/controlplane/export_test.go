@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/auth"
 )
 
@@ -57,3 +58,15 @@ func InstanceID(s *Server) string { return s.instanceID }
 
 // Authenticator returns the server's single authenticator.
 func Authenticator(s *Server) *auth.Authenticator { return s.authn }
+
+// DeviceResultHandler captures the current connection for a result already
+// received by the gateway but not yet processed by the router.
+func DeviceResultHandler(ctx context.Context, s *Server, id string) func(*pb.DeviceResult) error {
+	conn, ok, err := s.registry.Lookup(ctx, id)
+	if err != nil || !ok {
+		return nil
+	}
+	return func(result *pb.DeviceResult) error {
+		return s.router.OnDeviceResult(ctx, conn, result)
+	}
+}

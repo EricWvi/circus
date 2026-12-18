@@ -297,7 +297,10 @@ func TestExtensionAndExpiry(t *testing.T) {
 	sessions.Expire(f.svc, t.Context())
 	offerTo(t, ev2, "s1")
 	s := f.get("s1")
-	if f.bus.seq("s1") <= seq || s.LastTurnOutcome != store.TurnInterrupted || s.State != store.SessionQueued {
+	// A scheduler read can see the committed expiry and offer the session
+	// before the sweep publishes the interruption.
+	wait.For(t, func() bool { return f.bus.seq("s1") > seq })
+	if s.LastTurnOutcome != store.TurnInterrupted || s.State != store.SessionQueued {
 		t.Fatalf("after expiry %+v", s)
 	}
 	r := call(t, c2, wc.Acquire("s1", true))

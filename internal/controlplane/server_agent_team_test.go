@@ -364,12 +364,21 @@ func TestAgentCreateDeviceRevokedDuringCheck(t *testing.T) {
 	const name = "revoked-device"
 	pending := startAgentRequest(t, main, agentCreate(name, "unused"))
 	call := h.dispatch(t, name)
+	// Model a successful result already read by the gateway. Credential
+	// revalidation can close the socket as soon as the deletion commits.
+	deliver := controlplane.DeviceResultHandler(t.Context(), h.srv, h.box.Identity.ID)
+	if deliver == nil {
+		t.Fatal("missing daemon connection")
+	}
 	deleted, err := h.st.DeleteIdentity(t.Context(), store.KindDevice, h.box.Identity.ID, time.Now().UnixMilli())
 	checkAgentTest(t, err)
 	if !deleted {
 		t.Fatal("device was already deleted")
 	}
-	h.checked(t, call, readyAgent(name))
+	checkAgentTest(t, deliver(&pb.DeviceResult{
+		CallId: call.GetCallId(), Output: &pb.ToolOutput{},
+		Detail: &pb.DeviceResult_CheckDirectory{CheckDirectory: readyAgent(name)},
+	}))
 	if got := wait.Recv(t, pending); got.GetRejected().GetCode() != pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE {
 		t.Fatalf("creation after revocation: %v", got)
 	}

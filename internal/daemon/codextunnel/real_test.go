@@ -245,12 +245,13 @@ func TestPinnedCodexExecServer(t *testing.T) {
 	wait.For(t, func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		// The exec-server can emit closed before exited. Stage both for replay.
+		var closed, exited bool
 		for _, frame := range m.streams[id].send.window {
-			if bytes.Contains(frame.Data, []byte(`"method":"process/closed"`)) {
-				return true
-			}
+			closed = closed || bytes.Contains(frame.Data, []byte(`"method":"process/closed"`))
+			exited = exited || bytes.Contains(frame.Data, []byte(`"method":"process/exited"`))
 		}
-		return false
+		return closed && exited
 	})
 	clk.Advance(time.Minute)
 	next := newFakeLink()
@@ -259,7 +260,7 @@ func TestPinnedCodexExecServer(t *testing.T) {
 
 	var output bytes.Buffer
 	exited, closed := false, false
-	for !closed {
+	for !closed || !exited {
 		cursor++
 		frame, msg := receiveRPC(t, m, next, id, cursor)
 		if frame.Seq == lost.Seq && !bytes.Equal(frame.Data, lost.Data) {
@@ -272,7 +273,7 @@ func TestPinnedCodexExecServer(t *testing.T) {
 			output.Write(msg.Params.Chunk)
 		case msg.Method == "process/exited" && msg.Params.ProcessID == "tunnel-test" && !exited && msg.Params.ExitCode == 0:
 			exited = true
-		case msg.Method == "process/closed" && msg.Params.ProcessID == "tunnel-test":
+		case msg.Method == "process/closed" && msg.Params.ProcessID == "tunnel-test" && !closed:
 			closed = true
 		default:
 			t.Fatalf("unexpected message after cut: %s", frame.Data)
