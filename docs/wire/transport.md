@@ -443,7 +443,9 @@ closing; other senders MUST NOT send what the scan would reject.
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
 | fragment | F + 128 (`FrameOverhead`) |
-| everything else (hello, welcome, reject, heartbeat, go_away, cancel_call, call_query, device_query, unwatch, list_jobs, stop_session_jobs, job_event, attach, resume_leases, list_devices, report_agents, worker_event, update_machine, update_failed) | 64 KiB (`MaxMetadataBytes`) |
+| codex_tunnel_data | min(F, 192 KiB + 128) (`CodexTunnelDataEnvelope`) |
+| open_codex_tunnel and the other codex_tunnel_* payloads | min(F, 8 KiB) (`CodexTunnelControlBytes`) |
+| every payload not listed above | 64 KiB (`MaxMetadataBytes`) |
 
 Further size rules:
 - call_status, call_ack, call_update: envelope size minus the encoded size of

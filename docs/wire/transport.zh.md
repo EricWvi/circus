@@ -409,7 +409,9 @@ worker 链路的关闭和撤销会中止连接。
 | job_snapshot | 8 MiB（`MaxSnapshotBytes`） |
 | device_query_result | 4 MiB（`MaxDirectoryResultBytes`） |
 | fragment | F + 128（`FrameOverhead`） |
-| 其他所有（hello、welcome、reject、heartbeat、go_away、cancel_call、call_query、device_query、unwatch、list_jobs、stop_session_jobs、job_event、attach、resume_leases、list_devices、report_agents、worker_event、update_machine、update_failed） | 64 KiB（`MaxMetadataBytes`） |
+| codex_tunnel_data | min(F, 192 KiB + 128)（`CodexTunnelDataEnvelope`） |
+| open_codex_tunnel 及其他 codex_tunnel_* 载荷 | min(F, 8 KiB)（`CodexTunnelControlBytes`） |
+| 表中未列出的其他载荷 | 64 KiB（`MaxMetadataBytes`） |
 
 更多大小规则：
 - call_status、call_ack、call_update：信封大小减去所有内嵌
