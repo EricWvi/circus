@@ -44,20 +44,23 @@ circus 目前运行两种 agent 类型：Claude Code（通过 Claude Agent SDK�
 
 11. **circus 工具。** 仅为编排者挂载 agent 工具（`agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage`）。所有主会话都获得 `team`、`session_send` 和 `session_read`。仅在 `Lease.issues` 为真时挂载 issue 工具。该值来自主会话创建时项目的 Ledger 与 issue 开关，agent 继承主会话的值。选择一个挂载点（Claude：进程内 SDK MCP 服务器；Codex：worker 本地 HTTP MCP，`worker/src/codex/mcp.ts`），在只读会话中阻止变更型工具，只向主会话提供附件工具，上传无需审批。
     `worker/src/library/index.ts`、`worker/src/agent-tools.ts`、`worker/src/issue-tools.ts`。
-12. **项目上下文。** agent 读取哪些指令文件（CLAUDE.md、AGENTS.md）、circus 指令如何注入、环境更新、历史缺口通知和同级备注。
+12. **消息附件。** 用户消息交给 CLI 之前，先让设备按顺序把它的附件下载到会话起始目录下的 `.circus/attachments/<attachment id>/v<version>/<name>`，在每条消息的预算内内联小图像，附上列出名称、路径和失败的备注，在传输前后发出 `ATTACHMENT_TRANSFER`，并让 Stop 能取消传输。
+    调用 `LibraryTools.deliver`（`worker/src/library/index.ts`），用它的 `interrupt` 取消。Claude：`worker/src/runner/runner.ts` 中的 `#takeInputs` 和 `#checkInterrupt`。Codex：`worker/src/runner/codex.ts` 中的 `#content` 和 `#interruptTurn`。参见
+    [投递消息附件](../features/library-attachment.zh.md#投递消息附件)和[附件投递](../wire/turns.zh.md#附件投递)。
+13. **项目上下文。** agent 读取哪些指令文件（CLAUDE.md、AGENTS.md）、circus 指令如何注入、环境更新、历史缺口通知和同级备注。
     `worker/src/runner/project-context.ts`、`worker/src/runner/notes.ts`。
-13. **项目 memory**（`worker/src/runner/memory.ts`）和 **Ledger**
+14. **项目 memory**（`worker/src/runner/memory.ts`）和 **Ledger**
     （`worker/src/runner/ledger.ts`，快照路径在
     `internal/controlplane/sessions/snapshot_paths.go`）。
-14. **远程模式。** 在用户设备上运行 agent 的工具。
+15. **远程模式。** 在用户设备上运行 agent 的工具。
     Claude：circus 设备工具，`worker/src/runner/device.ts`。Codex：
     原生 `exec-server` 隧道，`worker/src/codex/tunnel.ts`、
     `internal/controlplane/codextunnel/`。
-15. **权限、批准、问题。** 该类型自己的权限模式，一对一（没有统一的 circus 集合）、批准和问题卡片、计划模式。Claude：`worker/src/runner/runner.ts` 中的 `canUseTool`、
+16. **权限、批准、问题。** 该类型自己的权限模式，一对一（没有统一的 circus 集合）、批准和问题卡片、计划模式。Claude：`worker/src/runner/runner.ts` 中的 `canUseTool`、
     `worker/src/runner/approvals.ts`、`web/src/lib/permission-mode.ts`。
     Codex 使用完全访问、ask 或 Guardian 自动审查。Ask 模式请求和原生 `request_user_input` 问题使用相同的异步批准和回答队列。参见
     [Codex 设置与批准](../wire/sessions.zh.md#codex-会话设置与审批)。
-16. **主会话与 agent 角色。** CreateSession 和 `agent_create`
+17. **主会话与 agent 角色。** CreateSession 和 `agent_create`
     从实时模型报告中选择类型
     （`internal/controlplane/webapi/agent_link.go`）。两种类型的编排者都可以创建任一类型的 agent。Agent 视图是只读的，主会话收到的 `agent_stopped` 是带提示语的[运行时通知](../features/notifications.zh.md)，正文用 `<agent-notification>` 标记。
     `session_read` 需要该类型的渲染器
@@ -65,17 +68,17 @@ circus 目前运行两种 agent 类型：Claude Code（通过 Claude Agent SDK�
 
 ## Web
 
-17. **渲染器。** 该类型的原生事件、工具卡片（包括 circus 工具卡片）、使用量、上下文环，以及作为备注的通知（压缩、重试、速率限制）。Claude：`web/src/components/session/tool-call.tsx`。
+18. **渲染器。** 该类型的原生事件、工具卡片（包括 circus 工具卡片）、使用量、上下文环，以及作为备注的通知（压缩、重试、速率限制）。Claude：`web/src/components/session/tool-call.tsx`。
     Codex：`web/src/components/session/codex-item.tsx`、
     `web/src/lib/session-events/codex.ts`。
-18. **提供方页面。** 提供方表单、登录 UI、按 worker 的模型、配额窗口。`web/src/components/model-providers/`。
-19. **编辑器。** 模型和 effort 选择器、该类型的权限选择器、快速切换、附件和图像（如果支持）。
+19. **提供方页面。** 提供方表单、登录 UI、按 worker 的模型、配额窗口。`web/src/components/model-providers/`。
+20. **编辑器。** 模型和 effort 选择器、该类型的权限选择器、快速切换、附件和图像（如果支持）。
 
 ## 测试与工具
 
-20. **测试替身。** Go fake worker 必须模拟该类型
+21. **测试替身。** Go fake worker 必须模拟该类型
     （`internal/testutil/fakeworker/`，e2e 测试依赖它）；Web mock
     需要种子数据和状态面板条目（`web/src/api/mock/`、
     `web/src/dev/states/`）；添加一个针对真实二进制或假模型 API 的集成测试（例如 `worker/test/codex-remote.test.ts`）。
-21. **文本与文档。** 英文和中文的 i18n、`docs/architecture.md`、
+22. **文本与文档。** 英文和中文的 i18n、`docs/architecture.md`、
     `docs/wire/`、该类型的 README。

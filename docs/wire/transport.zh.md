@@ -212,10 +212,15 @@ base/2。
 
 | 信封 | 载荷字段（编号） |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
-| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24（11 和 `job_event` 为保留项） |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, issue 24, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
+| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, issue_reply 16, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24（11 和 `job_event` 为保留项） |
+
+`raw_file`/`raw_file_result` 和 `scan_native_memory`/`scan_native_memory_result`
+是 daemon 链路的[直接文件指令](daemon-link.zh.md#daemon-链路上的直接文件指令)：
+一条指令对应一个结果，按请求 ID 匹配。`issue`/`issue_reply` 是 worker
+所持会话的一次 [issue 操作](worker-link.zh.md#worker-链路上的-issue)。
 
 两个 worker 信封还在 oneof 旁边带有 `uint64 request_id = 20`
 （[Worker 链路操作](worker-link.zh.md#worker-链路操作)）。在 hello、welcome、reject、heartbeat 和
@@ -250,12 +255,13 @@ daemon 链路服务器会忽略它们。`heartbeat` 和 `fragment` 属于传输�
 | job_event（daemon 上行） | Data | 整个 boot 共用一个键 |
 | session（worker 上行） | Data | `session/<session_id>` |
 | agent（worker 上行） | Data | `agent/<session_id>` |
+| issue（worker 上行） | Data | `issue/<session_id>` |
 | attachment（worker 上行） | Data | `attachment/<session_id>` |
 | attachment_transfer、cancel_attachment_transfer、attachment_transfer_request、attachment_transfer_result | Data | `attachment/<transfer_id>` |
 | attachment_transfer_reply | Data | 由请求解析得到的 `attachment/<transfer_id>` |
 | models_report、codex_provider_report、codex_account_update、codex_account_command | Data | 对有效 ID 为 `provider/<provider_id>` |
 | open_codex_tunnel、codex_tunnel_* | Tunnel | `codex_tunnel/<tunnel_id>` |
-| list_devices、report_agents、get_launch_env、session_reply、attachment_reply、agent_reply、worker_event、update_machine、update_failed、provider_report | Data | 无 |
+| list_devices、report_agents、get_launch_env、session_reply、attachment_reply、agent_reply、issue_reply、raw_file、raw_file_result、scan_native_memory、scan_native_memory_result、worker_event、update_machine、update_failed、provider_report | Data | 无 |
 | result、call_status、job_snapshot（以及 hello、welcome、reject） | Data | 无 |
 
 与类别无关，如果消息的序列化信封 ≤ F 字节，它就是**小**的（作为

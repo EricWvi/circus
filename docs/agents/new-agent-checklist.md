@@ -89,18 +89,30 @@ off, and only Claude has prompt-cache keepalive).
     `worker/src/codex/mcp.ts`), block mutating tools in read-only
     sessions and expose attachment tools only to main sessions. Uploads require no approval.
     `worker/src/library/index.ts`, `worker/src/agent-tools.ts`, `worker/src/issue-tools.ts`.
-12. **Project context.** Which instruction files the agent reads
+12. **Message attachments.** Before a user message reaches the CLI, have
+    the device download its attachments in order to
+    `.circus/attachments/<attachment id>/v<version>/<name>` under the
+    session's start directory, inline small images within the per-message
+    budget, append the note listing names, paths and failures, emit
+    `ATTACHMENT_TRANSFER` around the transfer, and let Stop cancel it.
+    Call `LibraryTools.deliver` (`worker/src/library/index.ts`) and cancel
+    with its `interrupt`. Claude: `#takeInputs` and `#checkInterrupt` in
+    `worker/src/runner/runner.ts`. Codex: `#content` and `#interruptTurn`
+    in `worker/src/runner/codex.ts`. See
+    [Delivering message attachments](../features/library-attachment.md#delivering-message-attachments)
+    and [Attachment delivery](../wire/turns.md#attachment-delivery).
+13. **Project context.** Which instruction files the agent reads
     (CLAUDE.md, AGENTS.md), how circus instructions are injected,
     environment updates, history-gap notices and peer notes.
     `worker/src/runner/project-context.ts`, `worker/src/runner/notes.ts`.
-13. **Project memory** (`worker/src/runner/memory.ts`) and **Ledger**
+14. **Project memory** (`worker/src/runner/memory.ts`) and **Ledger**
     (`worker/src/runner/ledger.ts`, snapshot paths in
     `internal/controlplane/sessions/snapshot_paths.go`).
-14. **Remote mode.** Running the agent's tools on the user's device.
+15. **Remote mode.** Running the agent's tools on the user's device.
     Claude: circus device tools, `worker/src/runner/device.ts`. Codex:
     native `exec-server` tunnel, `worker/src/codex/tunnel.ts`,
     `internal/controlplane/codextunnel/`.
-15. **Permissions, approvals, questions.** The kind's own permission modes,
+16. **Permissions, approvals, questions.** The kind's own permission modes,
     one to one (no unified circus set), approval and question cards, plan
     mode. Claude: `canUseTool` in `worker/src/runner/runner.ts`,
     `worker/src/runner/approvals.ts`, `web/src/lib/permission-mode.ts`.
@@ -108,7 +120,7 @@ off, and only Claude has prompt-cache keepalive).
     requests and native `request_user_input` questions use the same
     asynchronous approval and answer queues. See
     [Codex settings and approvals](../wire/sessions.md#codex-session-settings-and-approvals).
-16. **Main session and agent roles.** CreateSession and `agent_create`
+17. **Main session and agent roles.** CreateSession and `agent_create`
     pick the kind from a live model report
     (`internal/controlplane/webapi/agent_link.go`). Orchestrators of
     both kinds can create agents of either kind. Agent views are read-only,
@@ -119,22 +131,22 @@ off, and only Claude has prompt-cache keepalive).
 
 ## Web
 
-17. **Renderer.** The kind's native events, tool cards (including circus
+18. **Renderer.** The kind's native events, tool cards (including circus
     tool cards), usage, the context ring, and notices (compaction, retries,
     rate limits) as notes. Claude: `web/src/components/session/tool-call.tsx`.
     Codex: `web/src/components/session/codex-item.tsx`,
     `web/src/lib/session-events/codex.ts`.
-18. **Providers page.** Provider form, login UI, models per worker, quota
+19. **Providers page.** Provider form, login UI, models per worker, quota
     windows. `web/src/components/model-providers/`.
-19. **Composer.** Model and effort pickers, the kind's permission
+20. **Composer.** Model and effort pickers, the kind's permission
     selector, fast toggle, attachments and images if supported.
 
 ## Tests and tooling
 
-20. **Test doubles.** The Go fake worker must emulate the kind
+21. **Test doubles.** The Go fake worker must emulate the kind
     (`internal/testutil/fakeworker/`, e2e tests rely on it); the Web mock
     needs seed data and state panel entries (`web/src/api/mock/`,
     `web/src/dev/states/`); add an integration test against the real
     binary or a fake model API (for example `worker/test/codex-remote.test.ts`).
-21. **Text and docs.** i18n in English and Chinese, `docs/architecture.md`,
+22. **Text and docs.** i18n in English and Chinese, `docs/architecture.md`,
     `docs/wire/`, the kind's README.
