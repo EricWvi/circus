@@ -222,7 +222,7 @@ func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circu
 	if empty {
 		total = 0
 	}
-	start := max(uint64(1), uint64(r.GetOffset()))
+	start := max(uint64(1), r.GetOffset())
 	first := start - 1
 	var body string
 	switch {
@@ -321,11 +321,11 @@ func (v *streamingUTF8) finish() {
 // requested lines. ReadSlice fragments prevent an unrequested long line from
 // being accumulated. Selected payload is capped independently of file size.
 func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circusv1.ReadRequest, prefix []byte) (*circusv1.DeviceResult, error) {
-	start := max(uint64(1), uint64(r.GetOffset()))
+	start := max(uint64(1), r.GetOffset())
 	first := start - 1
 	limit := uint64(r.GetLimit())
 	selected := func(index uint64) bool {
-		return index >= first && (limit == 0 || index < first+limit)
+		return index >= first && (limit == 0 || index-first < limit)
 	}
 
 	hasher := sha256.New()

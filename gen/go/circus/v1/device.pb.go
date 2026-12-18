@@ -2262,7 +2262,7 @@ type ReadRequest struct {
 	// Path of the file to read.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// Starting line; absent starts at 1, while explicit zero also starts at 1.
-	Offset *uint32 `protobuf:"varint,2,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
+	Offset *uint64 `protobuf:"varint,2,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
 	// Maximum lines to return. Zero means no line-count limit. Text files over
 	// 256 KiB require allow_large or a positive limit, with or without offset. PDFs follow
 	// their own file size and page rules (see pages).
@@ -2330,7 +2330,7 @@ func (x *ReadRequest) GetPath() string {
 	return ""
 }
 
-func (x *ReadRequest) GetOffset() uint32 {
+func (x *ReadRequest) GetOffset() uint64 {
 	if x != nil && x.Offset != nil {
 		return *x.Offset
 	}
@@ -5293,7 +5293,7 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x06job_id\x18\a \x01(\tR\x05jobId\"\xcb\x01\n" +
 	"\vReadRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
-	"\x06offset\x18\x02 \x01(\rH\x00R\x06offset\x88\x01\x01\x12\x14\n" +
+	"\x06offset\x18\x02 \x01(\x04H\x00R\x06offset\x88\x01\x01\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\rR\x05limit\x12\x10\n" +
 	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12!\n" +
 	"\fallowed_root\x18\x05 \x01(\tR\vallowedRoot\x12\x14\n" +

@@ -698,6 +698,7 @@ func TestHappyPath(t *testing.T) {
 		{"", []string{"--cwd", h.dir, "bash", "printf cli-bash"}, "cli-bash"},
 		{"hello world\n", []string{"write", path}, ""},
 		{"", []string{"read", path, "--offset", "1", "--limit", "1"}, "hello world"},
+		{"", []string{"read", path, "--offset", "18446744073709551615", "--limit", "2"}, "provided offset (18446744073709551615)"},
 		{"", []string{"edit", path, "--old", "world", "--new", "circus"}, ""},
 		{"", []string{"read", path}, "hello circus"},
 	} {

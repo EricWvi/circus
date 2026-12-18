@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ReadResult_Kind as ReadKind } from "@circus/proto/circus/v1/device_pb";
 import { CallUpdate_Rejected_Code as Code, CallUpdateSchema, SessionStateSchema } from "@circus/proto/circus/v1/worker_link_pb";
@@ -87,7 +88,7 @@ test("Bash starts in the main thread's restored cwd, and only the main thread pe
     await f.invoke("read", { file_path: "a", offset: 0, limit: 2 }, { "claudecode/toolUseId": "toolu_subagent" });
     await f.invoke("read", { file_path: "a" });
     expect(f.deviceCall.mock.calls.slice(2).map(([r]) => r.call?.tool)).toMatchObject([
-      { case: "read", value: { path: "a", cwd: "/project/resumed/new", offset: 0, limit: 2 } },
+      { case: "read", value: { path: "a", cwd: "/project/resumed/new", offset: 0n, limit: 2 } },
       { case: "read", value: { path: "a", cwd: "/project/resumed/new" } },
     ]);
     const unboundedRead = f.deviceCall.mock.calls[3][0].call?.tool;
@@ -121,6 +122,36 @@ test.each([
   } finally { await f.client.close(); }
 });
 
+test("an invalid write stays invalid after a lexical allowance for the same ID", async () => {
+  const f = await fixture();
+  try {
+    const tool = "mcp__device__write";
+    const valid = { file_path: "a.txt", content: "updated" };
+    expect(f.mount.rejectInvalid("toolu_main", tool, { file_path: "a.txt" })).toBe(true);
+    expect(f.mount.allowLexically("toolu_main", tool, valid, "acceptEdits")).toBe(true);
+    expect(await f.invoke("write", valid)).toMatchObject({
+      isError: true, content: [{ text: expect.stringContaining("The required parameter `content` is missing") }],
+    });
+    expect(f.deviceCall).not.toHaveBeenCalled();
+  } finally { await f.client.close(); }
+});
+
+test.each(["lexical", "snapshot"])("a grant clears the %s root for this invocation", async (kind) => {
+  const f = await fixture();
+  try {
+    const args = { file_path: "a.txt" };
+    const id = "toolu_main";
+    const tool = "mcp__device__read";
+    const allowed = kind === "lexical" ? f.mount.allowLexically(id, tool, args, "default")
+      : f.mount.allowSnapshotRead(id, tool, args, ["/project/resumed"]);
+    expect(allowed).toBe(true);
+    f.mount.allowGrant(id);
+    f.respond(output("ok"));
+    await f.invoke("read", args);
+    expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read", value: { allowedRoot: "" } });
+  } finally { await f.client.close(); }
+});
+
 test("queues a seventeenth call until a pending call settles", async () => {
   const f = await fixture();
   const invoked = Promise.withResolvers<void>();
@@ -133,14 +164,21 @@ test("queues a seventeenth call until a pending call settles", async () => {
       await terminal[index]?.promise;
       return create(CallUpdateSchema, { callId: call!.callId, update: output("line") });
     });
-    const calls = Array.from({ length: 17 }, (_, id) => f.invoke("read", { file_path: `file-${id}` }));
+    f.mount.observe({ type: "assistant", parent_tool_use_id: null, message: { content: [
+      { type: "tool_use", id: "queued", name: "mcp__device__read", input: { file_path: "file-16" } },
+    ] } } as SDKMessage);
+    expect(f.mount.allowLexically("queued", "mcp__device__read", { file_path: "file-16" }, "default")).toBe(true);
+    const calls = Array.from({ length: 17 }, (_, id) => f.invoke("read", { file_path: `file-${id}` },
+      { "claudecode/toolUseId": id === 16 ? "queued" : `tool-${id}` }));
     await invoked.promise;
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(f.deviceCall).toHaveBeenCalledTimes(16);
+    f.mount.observe({ type: "result" } as SDKMessage);
     terminal[0].resolve();
     await calls[0];
     await calls[16];
     expect(f.deviceCall).toHaveBeenCalledTimes(17);
+    expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read", value: { allowedRoot: "/project" } });
     for (const call of terminal) call.resolve();
     await Promise.all(calls);
   } finally {
@@ -292,18 +330,17 @@ test.each(readdirSync(captures))("matches native validation in %s", async (file)
       expect(await f.invoke("read", step.input)).toEqual({
         isError: true, content: [{ type: "text", text: step.result.content.split("\n\n<system-reminder>")[0] }],
       });
-      const offset = Math.min(0xffffffff, Math.max(0, Number(step.input.offset ?? 0)));
+      const offset = BigInt(Math.max(0, Number(step.input.offset ?? 0)));
       expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read",
         value: { limit: 0, ...(step.input.offset === undefined ? {} : { offset }) } });
       return;
     }
     const expected = step.result.content.split("\n\n<system-reminder>")[0];
     if (file.startsWith("validation-numeric-existing-")) {
-      f.respond(output(Number(step.input.offset) < 0 ? "1\tok" :
-        "<system-reminder>Warning: the file exists but is shorter than the provided offset (4294967295). The file has 1 lines.</system-reminder>"));
+      f.respond(output(expected));
       expect(await f.invoke("read", step.input)).toEqual({ isError: false, content: [{ type: "text", text: expected }] });
       expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read",
-        value: { offset: Number(step.input.offset) < 0 ? 0 : 0xffffffff } });
+        value: { offset: BigInt(Math.max(0, Number(step.input.offset))) } });
       return;
     }
     if (file.startsWith("validation-numeric-timeout-")) {
@@ -325,28 +362,54 @@ test.each(readdirSync(captures))("matches native validation in %s", async (file)
 test.each([true, false])("device failures through MCP (agent %s)", async (agent) => {
   const f = await fixture(agent);
   const invoke = () => f.invoke("bash", { command: "true" });
+  const contact = agent ? "Report the device problem to your main session" : "Ask the user to check the device connection";
+  const checkState = "file or process state before retrying";
+  const uncertain = "may have run";
+  const didNotRun = "did not run";
+  async function check(name: string, ...facts: string[]) {
+    const response = await invoke();
+    expect(response, name).toEqual({ isError: true, content: [{ type: "text", text: expect.any(String) }] });
+    expect(response.content, name).not.toMatchObject([{ text: expect.stringContaining("INTERNAL") }]);
+    for (const fact of facts) expect(response.content, name).toMatchObject([{ text: expect.stringContaining(fact) }]);
+  }
   try {
-    const outcomes: Update[] = [
-      { case: "offline", value: {} }, { case: "cancelled", value: {} },
-      { case: "lost", value: { reason: "DAEMON_RESTARTED" } },
-      { case: "lost", value: { reason: "RESULT_UNAVAILABLE" } },
-      { case: "unknown", value: { reason: "DEVICE_OFFLINE" } },
-      { case: "result", value: {} }, { case: "accepted", value: {} },
-    ];
-    for (const code of Object.values(Code)) {
-      if (typeof code === "number") outcomes.push({ case: "rejected", value: { code, message: "INTERNAL" } });
-    }
-    for (const update of outcomes) {
+    const outcomes: Record<string, [Update, ...string[]]> = {
+      offline: [{ case: "offline", value: {} }, "offline", didNotRun, contact],
+      cancelled: [{ case: "cancelled", value: {} }, "cancelled before dispatch", didNotRun],
+      restarted: [{ case: "lost", value: { reason: "DAEMON_RESTARTED" } }, "service restarted", uncertain, checkState],
+      unavailable: [{ case: "lost", value: { reason: "RESULT_UNAVAILABLE" } }, "result is unavailable", uncertain, checkState],
+      unknown: [{ case: "unknown", value: { reason: "DEVICE_OFFLINE" } }, "offline", uncertain, checkState, contact],
+      empty: [{ case: "result", value: {} }, "no tool output", uncertain, checkState],
+      accepted: [{ case: "accepted", value: {} }, "unknown", uncertain, checkState],
+    };
+    for (const [name, [update, ...facts]] of Object.entries(outcomes)) {
       f.respond(update);
-      expect(await invoke()).toMatchSnapshot();
+      await check(name, ...facts);
     }
-    for (const error of [new RangeError(), new Error()]) {
-      f.deviceCall.mockRejectedValueOnce(error);
-      expect(await invoke()).toMatchSnapshot();
+    const rejections: Record<keyof typeof Code, string[]> = {
+      UNSPECIFIED: ["request was rejected", didNotRun],
+      INVALID: ["request was invalid", didNotRun, "Check the arguments"],
+      OVERLOADED: ["Too many requests", didNotRun, "Retry shortly"],
+      CALL_MISMATCH: ["conflicts with an earlier call", didNotRun, checkState],
+      UNKNOWN_DEVICE: ["device could not be found", didNotRun, contact],
+      STORE_UNAVAILABLE: ["could not be recorded", didNotRun, "Retry shortly"],
+      DEVICE_SHUTTING_DOWN: ["shutting down", didNotRun, "Retry shortly"],
+      NOT_FOUND: ["unknown", uncertain, checkState],
+      SESSION_FENCED: ["lease was lost", didNotRun, "resume"],
+      SESSION_READ_ONLY: ["read-only", didNotRun, "writable session"],
+      SESSION_DELETING: ["being deleted", didNotRun, "another session"],
+    };
+    for (const name of Object.keys(rejections) as (keyof typeof Code)[]) {
+      f.respond({ case: "rejected", value: { code: Code[name], message: "INTERNAL" } });
+      await check(name, ...rejections[name]);
     }
+    f.deviceCall.mockRejectedValueOnce(new RangeError());
+    await check("RangeError", "connection limit", uncertain, checkState);
+    f.deviceCall.mockRejectedValueOnce(new Error());
+    await check("link error", "lost contact", uncertain, checkState, contact);
     f.respond(output("done"));
     f.patch.mockRejectedValueOnce(new Error());
-    expect(await invoke()).toMatchSnapshot();
+    await check("patch failure", "could not save the tool state", uncertain, checkState);
   } finally { await f.client.close(); }
 });
 

@@ -36,7 +36,7 @@ type fixtureInput struct {
 	Old        string  `json:"old_string"`
 	New        string  `json:"new_string"`
 	ReplaceAll bool    `json:"replace_all"`
-	Offset     *uint32 `json:"offset"`
+	Offset     *uint64 `json:"offset"`
 	Pages      string  `json:"pages"`
 	Limit      uint32  `json:"limit"`
 }
@@ -609,6 +609,12 @@ func TestNativeParity(t *testing.T) {
 		paths, err := filepath.Glob(filepath.Join(root, tool, "*.json"))
 		if err != nil || (!external && len(paths) == 0) {
 			t.Fatalf("no %s fixtures: %v", tool, err)
+		}
+		// These native validation cases also exercise the daemon's offset text.
+		if tool == "Read" && !external {
+			for _, suffix := range []string{"max", "huge"} {
+				paths = append(paths, filepath.Join(root, "Validation", "validation-numeric-existing-"+suffix+".json"))
+			}
 		}
 		for _, path := range paths {
 			count++

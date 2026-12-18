@@ -278,19 +278,42 @@ test.skipIf(!binary || !existsSync(binary))("native remote Code Mode and cold re
   }
 });
 
-test.skipIf(!binary || !existsSync(binary))("a worker link cut and reattach preserves a running thirty-second command", { timeout: 55_000 }, async (t) => {
-  const h = await fixture(t);
+test.skipIf(!binary || !existsSync(binary)).for([true, false])("a worker link cut and reattach preserves a running command (tty %s)", { timeout: 15_000 }, async (tty, t) => {
+  const deadlines: NodeJS.Timeout[] = [];
+  const cleared = vi.spyOn(globalThis, "clearTimeout");
+  t.onTestFinished(() => { cleared.mockRestore(); });
+  const h = await fixture(t, (expire, ms) => {
+    const timer = setTimeout(expire, ms);
+    deadlines.push(timer);
+    return timer;
+  });
   const cwd = h.device("device");
   const session = h.session("agent", "device", cwd);
   const agent = await h.start(session, h.manager());
-  const cmd = "touch running; sleep 30; printf 'command-completed' > finished; cat finished";
-  // Force an initial yield so every platform exercises polling after the cut.
+  // The command can only print the marker after both suspension timers clear.
+  const finish = tty ? "read -r line" : "while [ ! -f resume ]; do sleep 0.05; done";
+  const waitForReattach = "while [ ! -f reattached ]; do sleep 0.05; done";
+  const cmd = "touch running; " + waitForReattach + "; echo reattached; " +
+    finish + " && printf 'command-completed' > finished; cat finished";
+  // Yield early to exercise the case where the first output precedes the marker.
   agent.input("long-turn", `
-    let result = await tools.exec_command(${JSON.stringify({ cmd, yield_time_ms: 1_000 })});
-    while (result.session_id !== undefined) {
-      text(JSON.stringify(result));
-      result = await tools.write_stdin({ session_id: result.session_id, chars: "", yield_time_ms: 5_000 });
+    let result = await tools.exec_command(${JSON.stringify({ cmd, tty, yield_time_ms: 250 })});
+    const poll = (chars = "") => tools.write_stdin({ session_id: result.session_id, chars, yield_time_ms: 1_000 });
+    // An empty write_stdin waits at least five seconds even if output arrives.
+    // Synchronize separately so a late marker does not cost a second full poll.
+    const initial = result.output;
+    if (result.session_id === undefined) throw new Error("Command exited before reattach");
+    if (!initial.includes("reattached")) {
+      const ready = await tools.exec_command(${JSON.stringify({ cmd: waitForReattach })});
+      if (ready.exit_code !== 0) throw new Error("Reattach was not confirmed");
     }
+    result = await poll();
+    if (result.session_id === undefined) throw new Error("Command exited during empty poll");
+    if (!(initial + result.output).includes("reattached")) throw new Error("Missing reattach marker");
+    text("running after empty poll");
+    if (${tty}) result = await poll("resume\\n");
+    else await tools.exec_command({ cmd: "touch resume" });
+    while (result.session_id !== undefined) result = await poll();
     text(JSON.stringify(result));
   `);
   await waitFor(() => existsSync(join(cwd, "running")), "command start", 10_000);
@@ -299,9 +322,16 @@ test.skipIf(!binary || !existsSync(binary))("a worker link cut and reattach pres
   await waitFor(() => h.peer.opens.length >= 2, "reattach");
   expect(h.peer.opens[1]).toMatchObject({ tunnelId: first.tunnelId, deviceId: first.deviceId, receivedSeq: expect.any(BigInt) });
   expect(h.peer.opens[1].receivedSeq).toBeGreaterThan(0n);
-  expect(await agent.report(1, 40_000)).toMatchObject({ outcome: TurnOutcome.COMPLETED, codexEnvironmentDisconnected: false });
+  expect(deadlines).toHaveLength(2);
+  await waitFor(() => deadlines.every((timer) => cleared.mock.calls.some(([handle]) => handle === timer)),
+    "both suspension timers cancelled");
+  expect(existsSync(join(cwd, "finished"))).toBe(false);
+  writeFileSync(join(cwd, "reattached"), "");
+  expect(await agent.report(1)).toMatchObject({ outcome: TurnOutcome.COMPLETED, codexEnvironmentDisconnected: false });
   expect(readFileSync(join(cwd, "finished"), "utf8")).toBe("command-completed");
-  expect(h.api.requests.some(({ input }) => input.some(({ output }) => JSON.stringify(output)?.includes("command-completed")))).toBe(true);
+  const outputs = h.api.requests.flatMap(({ input }) => input.map(({ output }) => JSON.stringify(output)));
+  expect(outputs.some((value) => value?.includes("running after empty poll"))).toBe(true);
+  expect(outputs.some((value) => value?.includes("command-completed"))).toBe(true);
 });
 
 test.skipIf(!binary || !existsSync(binary))("a long device outage interrupts once and preserves notes and input until the device returns", { timeout: 150_000 }, async (t) => {

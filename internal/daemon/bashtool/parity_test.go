@@ -45,7 +45,7 @@ type fixture struct {
 			Old        string  `json:"old_string"`
 			New        string  `json:"new_string"`
 			ReplaceAll bool    `json:"replace_all"`
-			Offset     *uint32 `json:"offset"`
+			Offset     *uint64 `json:"offset"`
 			Limit      uint32  `json:"limit"`
 		} `json:"input"`
 		Before *struct {

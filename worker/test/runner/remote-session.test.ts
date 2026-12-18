@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { ReadResult_Kind as ReadKind, JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
+import { ProjectContextResultSchema, ReadResult_Kind as ReadKind, JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { SessionEvent_Kind as Kind, TurnOrigin } from "@circus/proto/circus/v1/session_pb";
 import {
   CallOutcome, CallUpdate_Rejected_Code as CallCode, CallUpdateSchema, PatchSessionState_BackgroundTaskSchema, PatchSessionState_CwdSchema,
@@ -20,7 +20,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { RecoveryLink } from "../../src/runner/device.js";
 import { rejected, reply } from "./fake-link.js";
 import { Harness, hookText, waitFor } from "./harness.js";
-import { contextReply, seedSnapshot, withDeviceContext } from "./remote-fixtures.js";
+import { devicePrompt, deviceReminder, projectInstructions, projectReminder } from "../../src/prompts/device.js";
+import { contextReply, deviceEnvironment, seedSnapshot, withDeviceContext } from "./remote-fixtures.js";
 import type { Step } from "./replay.js";
 
 const temp = resolve(import.meta.dirname, "../../../.tmp");
@@ -235,26 +236,106 @@ test("only the first input of a new remote conversation carries the snapshot", a
   expect(h.query.pushed[1].message.content).toBe("Run the test.");
 });
 
+const ticketArgs = { file_path: "a.txt" };
+const ticketUse = (id: string, parent: string | null = null) => ({ t: "msg" as const, m: {
+  type: "assistant", parent_tool_use_id: parent,
+  message: { role: "assistant", content: [{ type: "tool_use", id, name: "mcp__device__read", input: ticketArgs }] },
+} });
+const ticketPermission = (id: string, agentID?: string): Step => ({
+  t: "canUse", tool: "mcp__device__read", input: ticketArgs, toolUseID: id, agentID,
+});
+const childRun = (run: string) => ({ task_id: "child", run_id: run, tool_use_id: "spawn-" + run });
+const childStarted = (run: string, background = true): Step => ({ t: "msg", m: {
+  type: "system", subtype: "task_started", task_type: "local_agent", is_backgrounded: background, ...childRun(run),
+} });
+
+async function ticketRoots(script: (dispatch: Step) => Step[], ids: string[]) {
+  const submit = vi.fn(async (call: SubmitCall) => result(call, { text: "ok" }));
+  const dispatch: Step = { t: "call", fn: async (q) => {
+    const client = await connect(q.options);
+    try {
+      for (const id of ids) {
+        await client.callTool({ name: "read", arguments: ticketArgs, _meta: { "claudecode/toolUseId": id } });
+      }
+    } finally { await client.close(); }
+  } };
+  let finished = false;
+  const steps: Step[] = [...script(dispatch), { t: "call", fn: () => { finished = true; } }];
+  const h = remote(steps, withDeviceContext({ deviceCall: submit }), (lease) => { lease.config!.permissionMode = "default"; });
+  input(h);
+  await h.start();
+  await waitFor(() => finished || !!h.query?.error, "ticket dispatch");
+  expect(h.query.error).toBeUndefined();
+  for (const permission of h.query.canUseResults) expect(permission.behavior).toBe("allow");
+  for (const hook of h.query.hookResults) expect(hook).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+  return submit.mock.calls.map(([r]) => {
+    const tool = r.call!.tool;
+    if (tool.case !== "read") throw new Error("Expected a Read call");
+    return tool.value.allowedRoot;
+  });
+}
+
+test("a result clears only tool uses seen before it, even when the next hook runs ahead of the loop", async () => {
+  const lag: Step = { t: "call", fn: async (q) => {
+    // Both messages are queued in SDK order, but the hook runs out of band.
+    q.hold();
+    q.emit({ type: "result", subtype: "success", user_message_uuid: q.pushed[0].uuid });
+    q.emit(ticketUse("next").m);
+    const hook = q.options.hooks!.PreToolUse![0].hooks[0];
+    q.hookResults.push(await hook({
+      hook_event_name: "PreToolUse", session_id: q.sessionId, transcript_path: "", cwd: q.options.cwd!,
+      tool_use_id: "next", tool_name: "mcp__device__read", tool_input: ticketArgs,
+    }, "next", { signal: new AbortController().signal }));
+    q.release();
+  } };
+  const roots = await ticketRoots((dispatch) => turn(0, [
+    ticketUse("unused"), ticketPermission("unused"), lag, dispatch,
+  ]), ["unused", "next"]);
+  expect(roots).toEqual(["", "/Users/demo/project"]);
+});
+
+test("a late notification clears only the old run's tickets when a task resumes", async () => {
+  const steps = turn(0, [
+    childStarted("a"), ticketUse("old", "spawn-a"), ticketPermission("old", "child"),
+    childStarted("b"), ticketUse("pending", "spawn-b"), ticketPermission("pending", "child"),
+    { t: "msg", m: { type: "system", subtype: "task_notification", status: "completed", ...childRun("a") } },
+    // A stale notification without a spawning ID must not match the resumed run.
+    { t: "msg", m: { type: "system", subtype: "task_notification", status: "completed", task_id: "child", run_id: "a" } },
+  ]);
+  expect(await ticketRoots((dispatch) => [...steps, dispatch], ["old", "pending", "pending"])).toEqual(["", "/Users/demo/project", ""]);
+});
+
+test("a background tool result releases its ticket before the task ends", async () => {
+  const steps = turn(0, [
+    childStarted("a"), ticketUse("done", "spawn-a"), ticketPermission("done", "child"),
+    ticketUse("pending", "spawn-a"), ticketPermission("pending", "child"),
+    { t: "msg", m: { type: "user", parent_tool_use_id: "spawn-a", message: {
+      role: "user", content: [{ type: "tool_result", tool_use_id: "done", content: "denied", is_error: true }],
+    } } },
+  ]);
+  expect(await ticketRoots((dispatch) => [...steps, dispatch], ["done", "pending"])).toEqual(["", "/Users/demo/project"]);
+});
+
+test("unused foreground subagent tickets end with the turn", async () => {
+  const steps = turn(0, [
+    childStarted("a", false), ticketUse("unused", "spawn-a"), ticketPermission("unused", "child"),
+  ]);
+  expect(await ticketRoots((dispatch) => [...steps, dispatch], ["unused"])).toEqual([""]);
+});
+
 test("uses the same ordered device append throughout a lease and across launches", async () => {
   let launches = 0;
-  const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [
+  const context = create(ProjectContextResultSchema, { environment: deviceEnvironment, files: [
     { path: "/Users/demo/.claude/CLAUDE.md", scope: Scope.USER, content: "Use concise replies.\n" },
     { path: "/Users/demo/.claude/private.md", scope: Scope.USER, error: "Permission denied" },
     { path: "/Users/demo/project/CLAUDE.md", scope: Scope.PROJECT, content: "Run project checks.", truncated: true },
-  ], undefined, "", ++launches === 1 ? undefined : {
+  ] });
+  const submit = vi.fn(async (call: SubmitCall) => contextReply(call, context.files, undefined, "", ++launches === 1 ? undefined : {
     currentBranch: "second-lease", mainBranch: "main", recentCommits: "abc init",
   }));
-  const append = `# Device
-File and shell tools normally run on the user's device, not on the computer running this conversation. The device's environment and git status are in "# Device environment" and "# gitStatus" at the start of the conversation. The "# Environment" and "# Environment update" sections describe the computer running this conversation: don't take a platform, shell or path for a tool call from it. "Today's date" is the date on that computer: convert it to the device's time zone, given in that context, before you use it. The difference is expected: do not run commands to verify which one applies. To see an image again, use Read on the path in "[Image: source: …]". Commands cannot reach that path. To process the image, use the original file on the device.`;
-  const project = `<system-reminder>
-Codebase instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
-
-Contents of /Users/demo/project/CLAUDE.md (project instructions, checked into the codebase):
-
-Run project checks.
-[This file was truncated.]
-
-</system-reminder>`;
+  const instructions = projectInstructions(context.files);
+  const project = projectReminder(instructions);
+  const reminder = deviceReminder("/Users/demo/project", context);
   const link = { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit };
   const h = remote(turn(0, [mirrorInput(0)]), link, (lease) => {
     lease.ledgerPath = "/Users/demo/ledger";
@@ -263,25 +344,17 @@ Run project checks.
   input(h);
   await h.start();
   await waitFor(() => ended(h).length === 1, "first lease finished its turn");
-  const reminder = `<system-reminder>
-As you answer the user's questions, you can use the following context:
-# Device environment
- - Primary working directory: /Users/demo/project
- - Is a git repository: false
- - Platform: darwin
- - Architecture: arm64
- - OS Version: Darwin 24.1.0
- - Hostname: device.local
- - Shell: zsh
-</system-reminder>`;
+  expect(project).toContain("Run project checks.");
+  expect(project).not.toContain("Use concise replies.");
+  expect(reminder).toContain("# Device environment");
   expect(h.query.pushed[0].message.content).toEqual([{ type: "text", text: project }, { type: "text", text: reminder }, { type: "text", text: "Run the test." }]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.USER).map(({ payload }) => payload)).toMatchObject([{ message: { content: "Run the test." } }]);
   const first = h.query.options.systemPrompt;
   expect(first).toMatchObject({ append: expect.stringContaining(h.link.lease.ledgerPath) });
   expect(first).toMatchObject({ append: expect.stringMatching(/Attachments[\s\S]*# Device/) });
-  expect((first as { append: string }).append.endsWith(append)).toBe(true);
+  expect((first as { append: string }).append.endsWith(devicePrompt)).toBe(true);
   expect(await hookText(h.query.options, "SubagentStart")).toEqual(
-    [append, reminder, project.slice("<system-reminder>\n".length, -"</system-reminder>".length)].join("\n\n"));
+    [devicePrompt, reminder, instructions].join("\n\n"));
   h.runner.shutdown();
   await h.done;
   h.link.lease.hasTranscript = true;

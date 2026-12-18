@@ -46,11 +46,22 @@ Arguments are checked before anything is sent to the device, and invalid
 ones get the native validation errors. Read accepts numeric strings for
 `offset` and `limit` and clamps negative ranges to zero. It rejects
 positive fractions and integers beyond the safe integer range.
+The worker sends the validated offset as an optional 64-bit unsigned
+integer in `ReadRequest.offset`. The daemon includes the full value in
+its warning when the offset is past the end of the file.
 
 A session whose [ledger snapshots](ledger.md#session-snapshots) are
 read-only refuses writes to them. A malformed Write or Edit still gets the
 validation error first, as it would natively. A valid one then goes through
 the read-only check.
+
+The worker keeps one ticket per tool use ID between the permission check
+and MCP dispatch. It consumes the ticket before waiting for a device
+slot. A `tool_result` clears any unused ticket for that call. At turn
+end, the worker clears only foreground calls whose `tool_use` blocks it
+has already processed. Permission hooks for the next turn can run ahead
+of the message loop. Background calls can span turns, so a task completion
+clears only calls seen in the matching run, even if the task has resumed.
 
 ### Images
 
@@ -73,7 +84,8 @@ the device. You can use Read, `grep` or `tail` on that path.
 For text on the device and copies saved on the worker, Read accepts up to
 256 KiB by default. Use `offset` and `limit` to select lines from larger files.
 `allow_large: true` skips the default size check. Range and MCP result
-limits still apply.
+limits still apply. The worker accepts saved files up to 20 MiB, the same
+upper bound the daemon uses for images.
 
 The worker reads only the current CLI session's `tool-results` files.
 It rejects paths that escape through symlinks or `..`. After a resume,

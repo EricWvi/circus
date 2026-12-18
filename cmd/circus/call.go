@@ -111,14 +111,13 @@ func callCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 			}
 			call.Tool = &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Command: pos[1], Cwd: *cwd}}
 		case "read":
-			if *offset > math.MaxUint32 || *limit > math.MaxUint32 {
-				return errors.New("offset and limit must fit uint32")
+			if *limit > math.MaxUint32 {
+				return errors.New("limit must fit uint32")
 			}
 			r := &circusv1.ReadRequest{Path: pos[1], Cwd: *cwd, Limit: uint32(*limit)}
 			fs.Visit(func(f *flag.Flag) {
 				if f.Name == "offset" {
-					v := uint32(*offset)
-					r.Offset = &v
+					r.Offset = offset
 				}
 			})
 			call.Tool = &circusv1.DeviceCall_Read{Read: r}

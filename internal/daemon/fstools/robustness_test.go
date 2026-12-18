@@ -66,7 +66,7 @@ func TestRangedUTF16LEReadStreamsDecodedText(t *testing.T) {
 	raw := textutil.Decoded{Encoding: textutil.EncodingUTF16LE}.Encode("first\r\nβ😀\n")
 	putFile(t, filepath.Join(cwd, "utf16.txt"), raw)
 	w := newWorker(t, cwd)
-	result := w.call(t, "Read", fixtureInput{Path: "utf16.txt", Offset: proto.Uint32(2), Limit: 1})
+	result := w.call(t, "Read", fixtureInput{Path: "utf16.txt", Offset: proto.Uint64(2), Limit: 1})
 	if result.Output.IsError {
 		t.Fatalf("ranged UTF-16LE Read failed: %v", result)
 	}

@@ -207,12 +207,16 @@ it("initializes once per process with an isolated home and performs ephemeral AP
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096", API_TIMEOUT_MS: "120000",
     CLAUDE_CODE_ENABLE_TASKS: "0", MCP_CONNECTION_NONBLOCKING: "1",
   });
-  expect(args).toEqual([
-    "app-server", "-c", "thread_unload_delay_secs=0",
-    "-c", "agents.enabled=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
-    "-c", "skills.include_instructions=false",
-    "-c", 'cli_auth_credentials_store="ephemeral"',
-  ]);
+  expect(args[0]).toBe("app-server");
+  const settings = [];
+  for (let i = 1; i < args.length; i += 2) {
+    expect(args[i]).toBe("-c");
+    settings.push(args[i + 1]);
+  }
+  expect(settings.sort()).toEqual([
+    "thread_unload_delay_secs=0", "agents.enabled=false", "features.multi_agent=false",
+    "features.multi_agent_v2=false", "skills.include_instructions=false", 'cli_auth_credentials_store="ephemeral"',
+  ].sort());
   expect(t.messages()).toEqual([
     { id: 1, method: "initialize", params: {
       clientInfo: { name: "circus", title: "Circus", version: "test" },

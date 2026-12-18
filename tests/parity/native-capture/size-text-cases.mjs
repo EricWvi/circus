@@ -9,6 +9,7 @@ export function sizeTextCase(size, multiline = false, name = `probe-${size}`) {
 
 // Exact total-file-byte boundary established by measure-size-text.mjs.
 export const sizeTextCases = [
+  sizeTextCase(1310720, false, 'mb-half-up'),
   sizeTextCase(10485759, false, 'boundary-real'),
   sizeTextCase(10485760, false, 'boundary-bounded'),
 ];

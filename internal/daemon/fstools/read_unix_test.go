@@ -195,7 +195,7 @@ func TestRangedReadLargeSparseFileStaysBounded(t *testing.T) {
 	started := time.Now()
 	result, err := fstools.NewRead().Run(ctx, &circusv1.DeviceCall{
 		Tool: &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{
-			Path: path, Cwd: cwd, Offset: proto.Uint32(1), Limit: 1,
+			Path: path, Cwd: cwd, Offset: proto.Uint64(1), Limit: 1,
 		}},
 	})
 	elapsed := time.Since(started)

@@ -121,7 +121,6 @@ function readSizeError(bytes: number): string {
 }
 
 function numberedText(text: string, input: Record<string, unknown>): string {
-  if (!text) return "<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>";
   const offset = Number(input.offset) || 1;
   const limit = Number(input.limit) || Infinity;
   const output: string[] = [];
@@ -142,8 +141,10 @@ function numberedText(text: string, input: Record<string, unknown>): string {
     if (end < 0) break;
     start = end + 1;
   }
+  // Native Read counts one line even in an empty file when checking the offset.
   if (!output.length) {
     return `<system-reminder>Warning: the file exists but is shorter than the provided offset (${offset}). The file has ${number} lines.</system-reminder>`;
   }
+  if (!text) return "<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>";
   return output.join("\n");
 }

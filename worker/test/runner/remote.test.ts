@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -13,7 +13,7 @@ import { SessionReply_IdentitySchema, CallUpdateSchema, GetSessionState_Section,
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { platformKey } from "../../src/agents/install.js";
 import { SessionPool } from "../../src/pool.js";
 import { CliProcesses } from "../../src/process.js";
@@ -136,13 +136,70 @@ test("only the active staging config and stable config can supply saved results"
   await expect(read(staged)).rejects.toThrow("The saved copy is gone.");
 });
 
-test("saved text uses native Read's full-file byte limit and override", async (t) => {
+function savedResults() {
   const root = scratch();
-  t.onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(claudeProjectDirectory(root, root), "abc", "tool-results");
   mkdirSync(dir, { recursive: true });
+  return { root, dir, results: new ToolResults(root, root, () => "abc") };
+}
+
+test.each([
+  "read-threshold-long-line-inline", "read-threshold-long-line-over", "read-size-half-up", "read-size-text-mb-half-up",
+  "read-size-text-probe-1399008", "read-size-text-probe-1399009", "read-size-text-boundary-real",
+  "read-empty", "read-offset-past-end", "read-empty-offset-past", "read-empty-offset-past-range",
+])("saved text matches native Read in %s", async (name) => {
+  const { root, dir, results } = savedResults();
+  const { setup, steps: [{ input, result }] } = JSON.parse(readFileSync(new URL(
+    `../../../tests/parity/fixtures/native/Read/${name}.json`, import.meta.url), "utf8"));
+  const path = input.file_path.replace("{{CWD}}/", "");
+  const file_path = join(dir, path);
+  const { generate } = setup;
+  writeFileSync(file_path, generate ? generate.byte.repeat(generate.size) : setup.files[path]);
+  const read = results.read({ ...input, file_path }, root, new AbortController().signal);
+  const expected = result.content.split("\n\n<system-reminder>")[0];
+  if (result.is_error) await expect(read).rejects.toEqual(new Error(expected));
+  else expect(await read).toEqual({ content: [{ type: "text", text: expected }] });
+});
+
+async function mountSavedResults(root: string, results: ToolResults) {
+  const calls: SubmitCall[] = [];
+  const device = new RemoteDevice({ deviceCall: recordFileCalls(calls) }, "session", 1n, "box", root, undefined, async () => {}, () => {});
+  const mount = device.mount(new AbortController().signal, () => undefined, (err) => { throw err; }, undefined, undefined, results);
+  const client = await connectDevice({ mcpServers: { device: mount.server } });
+  onTestFinished(async () => { mount.abandon(); await client.close(); });
+  return { mount, client, calls };
+}
+
+test("a local allowance cannot become a device read after a lexical check", async () => {
+  const { root, dir, results } = savedResults();
+  const { mount, client, calls } = await mountSavedResults(root, results);
+  const args = { file_path: "device.txt" };
+  expect(mount.allowToolResult("saved", deviceAliases.Read, { file_path: join(dir, "saved.txt") })).toBe(true);
+  expect(mount.allowLexically("saved", deviceAliases.Read, args, "default")).toBe(true);
+  expect(await client.callTool({ name: "read", arguments: args, _meta: { "claudecode/toolUseId": "saved" } }))
+    .toMatchObject({ isError: true, content: [{ text: expect.stringContaining("path changed") }] });
+  expect(calls).toEqual([]);
+});
+
+test("saved images share the daemon's inclusive image limit", async () => {
+  const { root, dir, results } = savedResults();
+  const file_path = join(dir, "image.png");
+  const { bytes, savedError } = JSON.parse(readFileSync(new URL(
+    "../../../tests/parity/fixtures/read-image-limit.json", import.meta.url), "utf8"));
+  const read = () => results.read({ file_path }, root, new AbortController().signal);
+  writeFileSync(file_path, Buffer.from("89504e470d0a1a0a", "hex"));
+  truncateSync(file_path, bytes);
+  const [block] = (await read()).content;
+  if (block.type !== "image") throw new Error("Expected an image at the limit");
+  expect(Buffer.byteLength(block.data, "base64")).toBe(bytes);
+  truncateSync(file_path, bytes + 1);
+  expect(await read()).toEqual({ isError: true, content: [{ type: "text", text: savedError }] });
+});
+
+test("saved text uses native Read's full-file byte limit and override", async () => {
+  const { root, dir, results } = savedResults();
   const file_path = join(dir, "output.txt");
-  const results = new ToolResults(root, root, () => "abc");
   const read = (args = {}) => results.read({ file_path, ...args }, root, new AbortController().signal);
   const text = "é".repeat(131072);
   writeFileSync(file_path, text);
@@ -156,11 +213,7 @@ test("saved text uses native Read's full-file byte limit and override", async (t
   expect(await read({ limit: 1 })).toMatchObject({ content: [{ text: "1\t" + text }] });
   expect(await read({ allow_large: true })).toMatchObject({ content: [{ text: "1\t" + text + "\n2" }] });
 
-  const calls: SubmitCall[] = [];
-  const device = new RemoteDevice({ deviceCall: recordFileCalls(calls) }, "session", 1n, "box", root, undefined, async () => {}, () => {});
-  const mount = device.mount(new AbortController().signal, () => undefined, (err) => { throw err; }, undefined, undefined, results);
-  const client = await connectDevice({ mcpServers: { device: mount.server } });
-  t.onTestFinished(async () => { mount.abandon(); await client.close(); });
+  const { client, calls } = await mountSavedResults(root, results);
   const invoke = () => client.callTool({ name: "read", arguments: { file_path, allow_large: true }, _meta: { "claudecode/toolUseId": "saved" } });
   const line = "x".repeat(499998);
   writeFileSync(file_path, line);
@@ -730,7 +783,8 @@ const notebookRead = JSON.parse(readFileSync(new URL(
   "../../../tests/parity/fixtures/native/Read/read-notebook-big-limit.json", import.meta.url), "utf8")).steps[0];
 const notebookText = notebookRead.result.content.slice(0, -1).map((b: { text: string }) => b.text) as string[];
 const pdfRead = JSON.parse(readFileSync(new URL(
-  "../../../tests/parity/fixtures/native/Read/read-pdf-pages.json", import.meta.url), "utf8")).steps[1];
+  "../../../tests/parity/fixtures/native/Read/read-pdf-pages.json", import.meta.url), "utf8")).steps
+  .find(({ input }: { input: { pages?: string } }) => input.pages === "2");
 const pdfImage = pdfRead.result.content[1];
 const invalidCalls = ["pdf-type", "numeric-fraction", "write-missing", "edit-type", "bash-unknown", "taskstop-missing"].map((name) => {
   const { tool, input, result } = JSON.parse(readFileSync(new URL(

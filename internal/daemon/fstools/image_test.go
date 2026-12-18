@@ -3,6 +3,7 @@ package fstools_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 
 func readImageFile(t *testing.T, read *fstools.Read, cwd, path string) *circusv1.DeviceResult {
 	t.Helper()
-	offset := uint32(999)
+	offset := uint64(999)
 	result, err := read.Run(t.Context(), &circusv1.DeviceCall{
 		Tool: &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{Path: path, Cwd: cwd, Offset: &offset, Limit: 1}},
 	})
@@ -99,7 +100,24 @@ func invalidImageError(dir, name, signature string) string {
 	return fmt.Sprintf("File has an image extension but its content is not a valid PNG/JPEG/GIF/WebP. Detected: %s. This usually means a download saved an error/login page instead of the image. Use `file \"%s\"` to confirm, or read it as text with Bash (e.g. `head -c 500`).", signature, filepath.Join(dir, name))
 }
 
+func imageLimitFixture(t *testing.T) (int, string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "tests/parity/fixtures/read-image-limit.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var limit struct {
+		Bytes       int
+		DaemonLimit string
+	}
+	if err := json.Unmarshal(data, &limit); err != nil {
+		t.Fatal(err)
+	}
+	return limit.Bytes, limit.DaemonLimit
+}
+
 func TestReadImageSizeLimits(t *testing.T) {
+	limit, label := imageLimitFixture(t)
 	dir := tempDir(t)
 	path := filepath.Join(dir, "image.png")
 	tests := []struct {
@@ -110,8 +128,8 @@ func TestReadImageSizeLimits(t *testing.T) {
 		wantLimit  string
 	}{
 		{"native limit before magic or link", "not image", 1 << 20, (128 << 20) + 1, "128MB"},
-		{"daemon cap before larger link", "\x89PNG", 63 << 20, (20 << 20) + 1, "20MB"},
-		{"daemon cap without a link", "\x89PNG", 0, (20 << 20) + 1, "20MB"},
+		{"daemon cap before larger link", "\x89PNG", 63 << 20, int64(limit) + 1, label},
+		{"daemon cap without a link", "\x89PNG", 0, int64(limit) + 1, label},
 		{"MB formatting", "\x89PNG", (2 << 20) + (64 << 10) + (512 << 10), (2 << 20) + (512 << 10) + 1, "2.5MB"},
 		{"KB formatting", "\x89PNG", 1 << 20, (1 << 20) - (64 << 10) + 1, "960KB"},
 		{"below reserve", "\x89PNG", 32 << 10, 8, "0KB"},
@@ -167,15 +185,15 @@ func TestReadImagePreallocatesItsFileSize(t *testing.T) {
 	dir := tempDir(t)
 	path := filepath.Join(dir, "image.png")
 	putFile(t, path, []byte("\x89PNG\r\n\x1a\n"))
-	const size = 20 << 20
-	if err := os.Truncate(path, size); err != nil {
+	size, _ := imageLimitFixture(t)
+	if err := os.Truncate(path, int64(size)); err != nil {
 		t.Fatal(err)
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	result := readImageFile(t, fstools.NewRead(), dir, filepath.Base(path))
 	runtime.ReadMemStats(&after)
-	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size+(2<<20) {
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > uint64(size)+(2<<20) {
 		t.Fatalf("image of %d bytes allocated %d bytes", size, allocated)
 	}
 	if result.GetOutput().GetIsError() || len(result.Output.Content[0].GetImage().GetData()) != size {

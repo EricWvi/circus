@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { createSdkMcpServer, type HookCallback, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, type HookCallback, type PreToolUseHookInput, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   BashRequestSchema, DeviceCallSchema, EditRequestSchema, ReadRequestSchema, TaskStopRequestSchema, WriteRequestSchema,
@@ -247,7 +247,7 @@ export class RemoteDevice {
   }
 
   mount(signal: AbortSignal, agentFor: (toolUseId: string) => string | undefined, onError: (error: unknown) => void,
-    foreground: (agentId: string) => boolean = (agentId) => !agentId,
+    foreground: (agentId: string, runId?: string) => boolean = (agentId) => !agentId,
     tasks?: {
       start: (bash: BashResult, toolUseId: string, callId: string, description: string) => Promise<void>;
       stop: (id: string, signal: AbortSignal, agentId: string) => Promise<CallToolResult | undefined>;
@@ -256,10 +256,56 @@ export class RemoteDevice {
     const abandoned = new AbortController();
     const lifetime = AbortSignal.any([signal, abandoned.signal]);
     const calls = new Set<{ agentId: string; user: AbortController }>();
-    // Carry the permission decision into MCP dispatch even if the cwd changes.
-    const lexicalAllows = new Map<string, { root: string; cwd?: string }>();
-    const invalid = new Map<string, string>();
-    const local = new Set<string>();
+    type Ticket =
+      | { kind: "lexical"; root: string }
+      | { kind: "snapshot"; root: string; cwd: string }
+      | { kind: "local" }
+      | { kind: "invalid"; message: string };
+    const tickets = new Map<string, Ticket>();
+    // Hooks can run ahead of the SDK message loop. Only the loop can assign
+    // a tool use to a turn or a particular run of a resumable subagent.
+    const turnUses = new Set<string>();
+    // Subagent blocks identify the spawning tool use. Notifications identify
+    // the run, and can arrive after another run of the same task has started.
+    const runs: { taskId: string; runId?: string; parent: string; uses: Set<string> }[] = [];
+    function finish(uses: Set<string>) {
+      for (const id of uses) tickets.delete(id);
+      uses.clear();
+    }
+    function observe(message: SDKMessage) {
+      if (message.type === "system" && message.subtype === "task_started" &&
+          message.task_type === "local_agent" && message.tool_use_id) {
+        runs.push({ taskId: message.task_id, runId: message.run_id, parent: message.tool_use_id, uses: new Set() });
+      } else if (message.type === "system" && message.subtype === "task_notification") {
+        const index = runs.findIndex(({ taskId, runId, parent }) => taskId === message.task_id &&
+          runId === message.run_id && (runId !== undefined || parent === message.tool_use_id));
+        if (index >= 0) finish(runs.splice(index, 1)[0].uses);
+      } else if (message.type === "result") {
+        finish(turnUses);
+        for (let i = runs.length - 1; i >= 0; i--) {
+          if (foreground(runs[i].taskId, runs[i].runId)) finish(runs.splice(i, 1)[0].uses);
+        }
+      } else if (message.type === "assistant" || message.type === "user") {
+        const content = message.message?.content;
+        if (!Array.isArray(content)) return;
+        const parent = message.parent_tool_use_id;
+        const uses = parent ? runs.findLast((r) => r.parent === parent)?.uses : turnUses;
+        for (const block of content) {
+          if (block.type === "tool_use" && nativeNames.has(block.name)) uses?.add(block.id);
+          if (block.type === "tool_result") {
+            tickets.delete(block.tool_use_id);
+            uses?.delete(block.tool_use_id);
+          }
+        }
+      }
+    }
+    // A second permission check must never turn a pinned error or local
+    // result into an allowance to call the device.
+    function remember(id: string, ticket: Ticket) {
+      const prior = tickets.get(id);
+      if (prior?.kind === "invalid" || (prior?.kind === "local" && ticket.kind !== "invalid")) return;
+      tickets.set(id, ticket);
+    }
     const definitions = deviceDefinitions(timeouts);
     const server = deviceServer(definitions);
     const inner = server.instance.server;
@@ -273,23 +319,22 @@ export class RemoteDevice {
       const metaAgentId = (extra._meta ?? params._meta)?.["claudecode/agentId"];
       const agentId = typeof metaAgentId === "string" ? metaAgentId : agentFor(toolUseId) ?? "";
       if (agentId && !/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return failure("Invalid device tool agent ID.");
-      const localOnly = local.delete(toolUseId);
-      const allowed = lexicalAllows.get(toolUseId);
-      lexicalAllows.delete(toolUseId);
+      // Take before the first await. Turn cleanup cannot affect queued calls.
+      const ticket = tickets.get(toolUseId);
+      tickets.delete(toolUseId);
+      if (ticket?.kind === "invalid") return failure(ticket.message);
       const active = { agentId, user: new AbortController() };
       calls.add(active);
       const callSignal = AbortSignal.any([lifetime, extra.signal, active.user.signal]);
       try {
-        const prior = invalid.get(toolUseId);
-        invalid.delete(toolUseId);
-        if (prior) return failure(prior);
         const tool = nativeDeviceTool("mcp__device__" + definition.name);
         const input = deviceArguments(tool, params.arguments ?? {});
         const issue = validationError(tool, definition.inputSchema, input);
         if (issue) return failure(issue);
-        const cwd = allowed?.cwd ?? this.#cwd;
+        const cwd = ticket?.kind === "snapshot" ? ticket.cwd : this.#cwd;
+        const root = ticket?.kind === "snapshot" || ticket?.kind === "lexical" ? ticket.root : "";
         const saved = results?.matches(tool, input, cwd);
-        if (localOnly && !saved) return failure("The saved tool result path changed before the call ran.");
+        if (ticket?.kind === "local" && !saved) return failure("The saved tool result path changed before the call ran.");
         if (saved && tool !== "Read") return failure(toolResultRefusal);
         if (definition.name === "task_stop" && tasks) {
           const id = (input.task_id ?? input.shell_id) as string;
@@ -305,7 +350,7 @@ export class RemoteDevice {
         try {
           callSignal.throwIfAborted();
           if (saved && results) return await results.read(input, cwd, callSignal);
-          const call = this.#build(definition.name, input, agentId, allowed?.root ?? "", cwd, timeouts);
+          const call = this.#build(definition.name, input, agentId, root, cwd, timeouts);
           return await this.#invoke(call, input, toolUseId, agentId, callSignal,
             { lifetime, user: active.user.signal }, onError, tasks?.start);
         } finally {
@@ -326,7 +371,7 @@ export class RemoteDevice {
         const name = nativeDeviceTool(tool);
         if (name === tool || !input || typeof input !== "object" ||
             !results?.matches(name, input as Record<string, unknown>, this.#cwd)) return false;
-        local.add(id);
+        remember(id, { kind: "local" });
         return true;
       },
       // Pin the error to this invocation so an invalid write cannot
@@ -337,7 +382,7 @@ export class RemoteDevice {
         if (!definition || !raw || typeof raw !== "object") return false;
         const issue = validationError(name, definition.inputSchema, deviceArguments(name, raw as Record<string, unknown>));
         if (!issue) return false;
-        invalid.set(id, issue);
+        remember(id, { kind: "invalid", message: issue });
         return true;
       },
       allowSnapshotRead: (toolUseId: string, tool: string, input: unknown, roots: readonly string[]): boolean => {
@@ -347,15 +392,19 @@ export class RemoteDevice {
         const target = posix.resolve(cwd, expandToolHome(path, this.home));
         const root = roots.find((root) => posix.isAbsolute(root) && inDirectory(root, target));
         if (!root) return false;
-        lexicalAllows.set(toolUseId, { root, cwd });
+        remember(toolUseId, { kind: "snapshot", root, cwd });
         return true;
       },
       allowLexically: (toolUseId: string, tool: string, input: unknown, mode: string): boolean => {
         if (!this.#autoAllows(tool, input, mode)) return false;
-        lexicalAllows.set(toolUseId, { root: this.startCwd });
+        remember(toolUseId, { kind: "lexical", root: this.startCwd });
         return true;
       },
-      allowGrant: (toolUseId: string) => lexicalAllows.delete(toolUseId),
+      allowGrant: (id: string) => {
+        const kind = tickets.get(id)?.kind;
+        if (kind === "lexical" || kind === "snapshot") tickets.delete(id);
+      },
+      observe,
       abandon: () => abandoned.abort(),
       interrupt: () => {
         for (const { agentId, user } of calls) {
@@ -377,10 +426,6 @@ export class RemoteDevice {
       result = update.update.case === "result" ? update.update.value : undefined;
       output = result ? contentOf(result) : failure(callFailureText(update, this.agent || !!agentId));
       const first = output.content[0];
-      if (first?.type === "text" && call.tool.case === "read" && Number(input.offset) > 0xffffffff) {
-        first.text = first.text.replace(/^<system-reminder>Warning: the file exists but is shorter than the provided offset \(4294967295\)/,
-          `<system-reminder>Warning: the file exists but is shorter than the provided offset (${input.offset})`);
-      }
       if (first?.type === "text" && result?.detail.case === "bash" && result.detail.value.timedOut &&
           typeof input.timeout === "number" && input.timeout < 1000 && input.timeout !== call.timeoutMs) {
         first.text = first.text.replace(/^(Exit code 143\nCommand timed out after )\d+ms/, (_, prefix) => `${prefix}${input.timeout}ms`);
@@ -437,7 +482,8 @@ export class RemoteDevice {
       case "read": return create(DeviceCallSchema, {
         ...base, tool: { case: "read", value: create(ReadRequestSchema, {
           path: file, cwd, allowedRoot, allowLarge: input.allow_large as boolean | undefined,
-          pages: input.pages as string | undefined, offset: uint32(input.offset, "offset"), limit: uint32(input.limit, "limit"),
+          pages: input.pages as string | undefined, limit: uint32(input.limit, "limit"),
+          offset: typeof input.offset === "number" ? BigInt(input.offset) : undefined,
         }) },
       });
       case "write": return create(DeviceCallSchema, {

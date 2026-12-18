@@ -1087,7 +1087,7 @@ export class SessionRunner {
     const results = this.#deviceTools && new ToolResults(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, () => conversation.currentSessionId);
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#core.signal]),
       (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#core.fatal(error),
-      (agentId) => this.#foregroundDeviceAgent(agentId), {
+      (agentId, runId) => this.#foregroundDeviceAgent(agentId, runId), {
         start: (bash, toolUseId, callId, description) => this.#remoteTasks!.startJob(bash, toolUseId, callId, description),
         stop: async (taskId, signal, agentId) => {
           const remote = this.#remoteTasks!;
@@ -1378,6 +1378,7 @@ export class SessionRunner {
   }
 
   async #onMessage(gen: Generation, message: SDKMessage & Record<string, unknown>): Promise<void> {
+    gen.device?.observe(message);
     this.#cache.message(message, gen.requestedModel);
     if (message.type === "system" && message.subtype === "status" && !gen.switchingMode &&
         message.permissionMode && message.permissionMode !== gen.mode) {
@@ -2724,12 +2725,12 @@ export class SessionRunner {
    * the message loop, so BGTASK_ENDED keeps its place before the turn the
    * CLI starts to tell the model.
    */
-  #foregroundDeviceAgent(agentId: string): boolean {
+  #foregroundDeviceAgent(agentId: string, runId?: string): boolean {
     if (!agentId) return true;
     // A foreground child of a background task is still background work
     // relative to the main thread. Preserve unknown agents as well.
     let task = this.#tasks.get(agentId);
-    if (task?.kind !== "local_agent") return false;
+    if (task?.kind !== "local_agent" || (runId && runId !== task.runId)) return false;
     while (task) {
       if (task.backgrounded) return false;
       task = task.parent;

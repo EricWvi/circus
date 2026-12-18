@@ -228,7 +228,7 @@ message ReadRequest {
   // Path of the file to read.
   string path = 1;
   // Starting line; absent starts at 1, while explicit zero also starts at 1.
-  optional uint32 offset = 2;
+  optional uint64 offset = 2;
   // Maximum lines to return. Zero means no line-count limit. Text files over
   // 256 KiB require allow_large or a positive limit, with or without offset. PDFs follow
   // their own file size and page rules (see pages).

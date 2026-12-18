@@ -22,7 +22,7 @@ func TestRelativePathsAndResultMetadata(t *testing.T) {
 	if r.Output.IsError || r.GetWrite() == nil || !r.GetWrite().Created || r.GetWrite().Sha256 != digest(content) {
 		t.Fatalf("write create metadata: %v", r)
 	}
-	r = w.call(t, "Read", fixtureInput{Path: path, Offset: proto.Uint32(2), Limit: 1})
+	r = w.call(t, "Read", fixtureInput{Path: path, Offset: proto.Uint64(2), Limit: 1})
 	info, err := os.Stat(filepath.Join(cwd, path))
 	if err != nil {
 		t.Fatal(err)

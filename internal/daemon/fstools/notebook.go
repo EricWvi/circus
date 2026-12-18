@@ -265,6 +265,12 @@ func readNotebookCell(ctx context.Context, dec *json.Decoder, index int, remaini
 	return c, err
 }
 
+func notebookRange(req *pb.ReadRequest) (uint64, uint64) {
+	// Bound the start before adding the limit, even for a maximum uint64 offset.
+	start := min(max(req.GetOffset(), 1)-1, notebookCellLimit)
+	return start, start + uint64(req.GetLimit())
+}
+
 // The language field may follow cells. Accumulate per-cell costs first,
 // then add the size of the single encoded language to each prefix sum.
 func parseNotebook(ctx context.Context, src io.Reader, req *pb.ReadRequest) ([]notebookCell, []int64, error) {
@@ -284,8 +290,7 @@ func parseNotebook(ctx context.Context, src io.Reader, req *pb.ReadRequest) ([]n
 	enc.SetEscapeHTML(false)
 	sizes := []int64{0}
 	remaining := notebookOutputLimit
-	start := int64(max(req.GetOffset(), 1) - 1)
-	end := start + int64(req.GetLimit())
+	start, end := notebookRange(req)
 	seen := false
 	err := notebookObject(dec, func(key string) error {
 		switch key {
@@ -328,7 +333,7 @@ func parseNotebook(ctx context.Context, src io.Reader, req *pb.ReadRequest) ([]n
 				sizes = append(sizes, sizes[i]+int64(buf.Len()))
 				// Keep at most the inline prefix and the requested page. Metadata
 				// can only increase the size once all fields have been read.
-				if sizes[i+1] > nativeReadSizeLimitBytes && (int64(i) < start || int64(i) >= end || sizes[i+1]-sizes[start] > nativeReadSizeLimitBytes) {
+				if sizes[i+1] > nativeReadSizeLimitBytes && (uint64(i) < start || uint64(i) >= end || sizes[i+1]-sizes[start] > nativeReadSizeLimitBytes) {
 					c = notebookCell{}
 				}
 				cells = append(cells, c)
@@ -392,8 +397,8 @@ func readNotebook(ctx context.Context, f *os.File, info os.FileInfo, req *pb.Rea
 	total := len(cells)
 	notice := ""
 	if size := 1 + sizes[total]; size > nativeReadSizeLimitBytes {
-		start := int64(max(req.GetOffset(), 1) - 1)
-		end := min(int64(len(cells)), start+int64(req.Limit))
+		start, end := notebookRange(req)
+		end = min(end, uint64(total))
 		prefix := "Notebook content (" + textutil.FormatSize(size) + ") exceeds maximum allowed size (256KB). "
 		if start >= end {
 			return output(prefix+fmt.Sprintf("It has %d cells. To read some of them, set offset to the first cell you want, counting from 1, and limit to how many cells.", len(cells))+notebookHelp, true), nil

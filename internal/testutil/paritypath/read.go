@@ -11,7 +11,7 @@ import (
 
 // FullRead models native context tracking for external fixture replays.
 // A positive limit must exceed the line count including a trailing empty line.
-func FullRead(t testing.TB, path string, offset, limit uint32) bool {
+func FullRead(t testing.TB, path string, offset uint64, limit uint32) bool {
 	t.Helper()
 	if offset > 1 || limit == 1 {
 		return false
