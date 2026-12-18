@@ -53,6 +53,9 @@ export const authEntries: Entry[] = [
         id: "missing",
         title: { en: "Empty fields", zh: "字段为空" },
         play: async (p) => {
+          // The mock fills in the seeded account; clear it first.
+          await p.type("textbox", p.t("auth.email"), "")
+          await p.fill(await p.field(p.t("auth.password")), "")
           await p.click("button", p.t("auth.signIn"))
           await p.findText(p.t("auth.enterEmailAndPassword"))
         },

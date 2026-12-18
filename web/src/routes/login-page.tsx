@@ -22,6 +22,14 @@ type LoginProblem =
   | { kind: "missing_fields" }
   | { kind: "failed"; error: unknown }
 
+// The mock fills in its seeded super user (src/api/mock/state.ts) to save
+// typing. VITE_CIRCUS_BACKEND is a constant in the bundle, so a server build
+// keeps only the empty branch and none of these strings.
+const MOCK_ACCOUNT =
+  import.meta.env.VITE_CIRCUS_BACKEND === "mock"
+    ? { email: "eric@example.com", password: "circus" }
+    : { email: "", password: "" }
+
 export function LoginPage() {
   const { t } = useTranslation()
   const auth = useAuth()
@@ -31,8 +39,8 @@ export function LoginPage() {
   const oidcLogin = useOidcLogin()
   const quietAutoFocus = useQuietAutoFocus()
   const redirectError = useRedirectErrorCode()
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
+  const [email, setEmail] = useState(MOCK_ACCOUNT.email)
+  const [password, setPassword] = useState(MOCK_ACCOUNT.password)
   const [problem, setProblem] = useState<LoginProblem | null>(() =>
     redirectError ? { kind: "redirect", code: redirectError } : null,
   )
