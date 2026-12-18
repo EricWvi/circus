@@ -339,14 +339,17 @@ describe("the add device dialog", () => {
   })
 
   describe("expiry", () => {
+    // Links that expire in minutes where the hour itself isn't the point: an
+    // hour of the page's polls would take far longer to run, and the
+    // countdown and the expiry are the same.
     it("counts down to the expiry, then offers a new link", async () => {
-      const { requested } = await renderPage({ issue: release() })
+      const { requested } = await renderPage({ issue: release("v0.3.0", 3 * MINUTE) })
       await openDialog()
       await generate()
-      expect(dialog().getByText(/expires in 1 hour\./)).toBeTruthy()
+      expect(dialog().getByText(/expires in 3 minutes\./)).toBeTruthy()
       await advance(MINUTE)
-      expect(dialog().getByText(/expires in 59 minutes\./)).toBeTruthy()
-      await advance(58 * MINUTE)
+      expect(dialog().getByText(/expires in 2 minutes\./)).toBeTruthy()
+      await advance(MINUTE)
       expect(dialog().getByText(/expires in 1 minute\./)).toBeTruthy()
 
       await advance(MINUTE)
@@ -363,14 +366,14 @@ describe("the add device dialog", () => {
     })
 
     it("keeps a development build's description and no platform after the link expires", async () => {
-      await renderPage({ issue: release("dev") })
+      await renderPage({ issue: release("dev", MINUTE) })
       await openDialog()
       // Before a link the server's build is unknown: the release's wording.
       expect(dialog().getByRole("combobox", { name: "Platform" })).toBeTruthy()
       await generate()
       const devDescription = "Run a command on the machine to join it to your account."
       expect(dialog().getByText(devDescription)).toBeTruthy()
-      await advanceTo(HOUR)
+      await advanceTo(MINUTE)
       expect(dialog().getByText("This link expired")).toBeTruthy()
       expect(dialog().getByText(devDescription)).toBeTruthy()
       expect(dialog().queryByText(/to install circus and join it/)).toBeNull()
@@ -378,6 +381,24 @@ describe("the add device dialog", () => {
     })
 
     it("changes the phrase when the time left crosses a whole minute", async () => {
+      // 2:40 left: "3 minutes" (minutes round up) until 2:00 is left.
+      await renderPage({ issue: release("v0.3.0", 3 * MINUTE - 20 * SECOND) })
+      await openDialog()
+      await generate()
+      expect(dialog().getByText(/expires in 3 minutes\./)).toBeTruthy()
+      await advanceTo(40 * SECOND - 1)
+      expect(dialog().getByText(/expires in 3 minutes\./)).toBeTruthy()
+      await advance(1)
+      expect(dialog().getByText(/expires in 2 minutes\./)).toBeTruthy()
+      await advanceTo(3 * MINUTE - 20 * SECOND - MINUTE)
+      expect(dialog().getByText(/expires in 1 minute\./)).toBeTruthy()
+      await advanceTo(3 * MINUTE - 20 * SECOND - 1)
+      expect(command()).not.toBeNull()
+      await advance(1)
+      expect(dialog().getByText("This link expired")).toBeTruthy()
+    })
+
+    it("says an hour until 59 minutes are left", async () => {
       // 59:40 left: "1 hour" (minutes round up) until 59:00 is left.
       await renderPage({ issue: release("v0.3.0", HOUR - 20 * SECOND) })
       await openDialog()
@@ -387,24 +408,20 @@ describe("the add device dialog", () => {
       expect(dialog().getByText(/expires in 1 hour\./)).toBeTruthy()
       await advance(1)
       expect(dialog().getByText(/expires in 59 minutes\./)).toBeTruthy()
-      await advanceTo(HOUR - 20 * SECOND - MINUTE)
-      expect(dialog().getByText(/expires in 1 minute\./)).toBeTruthy()
-      await advanceTo(HOUR - 20 * SECOND - 1)
-      expect(command()).not.toBeNull()
-      await advance(1)
-      expect(dialog().getByText("This link expired")).toBeTruthy()
     })
 
     it.each([
       ["the server's clock is ahead", 3 * HOUR],
       ["the browser's clock is ahead", -30 * MINUTE],
-    ])("lasts its hour on the server's clock when %s", async (_, skew) => {
-      await renderPage({ issue: release("v0.3.0", HOUR, skew), skew })
+    ])("lasts its time on the server's clock when %s", async (_, skew) => {
+      // The skew is longer than the link lasts: by the browser's clock it
+      // would be expired at once, or last hours.
+      await renderPage({ issue: release("v0.3.0", MINUTE, skew), skew })
       await openDialog()
       await generate()
       expect(command()).not.toBeNull()
-      expect(dialog().getByText(/expires in 1 hour\./)).toBeTruthy()
-      await advanceTo(HOUR - 1)
+      expect(dialog().getByText(/expires in 1 minute\./)).toBeTruthy()
+      await advanceTo(MINUTE - 1)
       expect(command()).not.toBeNull()
       await advance(1)
       expect(dialog().getByText("This link expired")).toBeTruthy()
@@ -640,18 +657,20 @@ describe("the add device dialog", () => {
     })
 
     it("stops offering the worker command once the link expires", async () => {
-      const { state } = await renderPage({ issue: release() })
+      // A link that expires in minutes: an hour of the page's polls would
+      // take far longer to run, and the expiry is the same.
+      const { state } = await renderPage({ issue: release("v0.3.0", 2 * MINUTE) })
       await openDialog()
       fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
       await generate()
-      await advanceTo(50 * MINUTE)
+      await advanceTo(MINUTE)
       state.devices.push(device("new-box"))
       await advance(DEVICES_LIVE_INTERVAL_MS)
       expect(screen.getByRole("dialog", { name: "new-box is connected" })).toBeTruthy()
       expect(command()).toContain("--role worker")
       expect(dialog().getByText(/a taken name: add --name with another one/)).toBeTruthy()
       // Past the deadline the command is gone: a new link is needed.
-      await advanceTo(HOUR + SECOND)
+      await advanceTo(2 * MINUTE + SECOND)
       expect(command()).toBeNull()
       expect(dialog().getByText(/then generate a link for Worker and run its command on the machine/)).toBeTruthy()
       expect(dialog().getByText("Waiting for the worker")).toBeTruthy()

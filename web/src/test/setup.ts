@@ -1,10 +1,11 @@
-import { afterEach } from "vitest"
+import { afterEach, beforeEach } from "vitest"
 
 import { initI18n } from "@/i18n/i18n"
 import { resetServerClock } from "@/lib/server-clock"
 import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
 import { sessionWatches } from "@/state/session-watch-cache"
 
+import { advanceEnded, followTest } from "./advance-guard"
 import { installFakeLocks } from "./locks"
 
 // Background slots come from a lock manager of this test file's own, not
@@ -35,3 +36,10 @@ if (typeof Response !== "undefined" && !("bytes" in Response.prototype)) {
     },
   })
 }
+
+// A test that times out in the middle of `advance` stops its fake clock,
+// and the next test starts once that advance has ended (advance-guard.ts).
+// Registered last, so it runs first of these, right after the test's own
+// cleanup.
+beforeEach(({ signal }) => followTest(signal))
+afterEach(advanceEnded)

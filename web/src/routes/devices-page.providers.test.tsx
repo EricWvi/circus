@@ -841,11 +841,16 @@ describe("an OAuth token provider", () => {
   })
 
   it("turns a window reset once its reset time passes, leaving the others", async () => {
-    await renderProviders()
-    await advance(2 * HOUR + 14 * MINUTE + 30_000)
+    // A 5-hour window that resets in minutes: hours of the page's polls
+    // would take far longer to run, and the reset is the same.
+    const state = seedState(NOW)
+    stored(state, "Claude Max").usage!.windows[0]!.resetsAtUnixMs = NOW + 2 * MINUTE
+    await renderProviders(state)
+    expect(windows("Claude Max")[0]![0]).toBe("5-hour41%Resets in 2 minutes")
+    await advance(2 * MINUTE + 30_000)
     expect(windows("Claude Max").map(([text]) => text)).toEqual([
       "5-hourReset",
-      `Weekly80% Near its limitResets ${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW + 2 * HOUR + 15 * MINUTE)}`,
+      `Weekly80% Near its limitResets ${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW + 3 * MINUTE)}`,
       "Weekly · OpusReset",
     ])
   })

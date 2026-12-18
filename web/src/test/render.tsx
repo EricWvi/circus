@@ -19,14 +19,21 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { LibraryUploadsProvider } from "@/state/library-uploads-provider"
 import { OutboxProvider } from "@/state/outbox-provider"
 
+import { guardAdvance } from "./advance-guard"
+
 /** Fast pacing for the mock's scripted replies. */
 export const testSessionTiming: MockSessionTiming = { stepMs: 100, chunkMs: 50 }
 
-/** Runs timers (and the promises they resolve) for `ms`, inside act. */
+/**
+ * Runs timers (and the promises they resolve) for `ms`, inside act. If the
+ * test times out meanwhile, the timers stop (advance-guard.ts).
+ */
 export async function advance(ms: number) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
+  await guardAdvance(() =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    }),
+  )
 }
 
 /**
