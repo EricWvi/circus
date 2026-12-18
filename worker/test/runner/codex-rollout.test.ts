@@ -129,6 +129,29 @@ test.for([10, 11, 12])("complete projection with migration %s must match the pin
   }
 });
 
+test("a cold resume can replace the rollout before Codex initializes the turn cache", async (t) => {
+  const root = await home(t);
+  using db = new DatabaseSync(join(root, "turn_metadata_1.sqlite"));
+  db.exec("PRAGMA journal_mode=WAL");
+  const signal = new AbortController().signal;
+  async function* pages() {
+    yield [create(TranscriptEntrySchema, { json: metadata })];
+  }
+  const restored = await restoreRollout(root, id, undefined, pages(), () => resetRolloutProjection(root, id, signal), signal);
+  expect(await readFile(restored!.path, "utf8")).toBe(metadata + "\n");
+  expect(db.prepare("SELECT name FROM sqlite_schema").all()).toEqual([]);
+});
+
+test.for(["PRAGMA user_version=1", "CREATE TABLE facts(payload BLOB)"])(
+  "a turn cache missing turns after initialization is rejected (%s)", async (sql, t) => {
+    const root = await home(t);
+    using db = new DatabaseSync(join(root, "turn_metadata_1.sqlite"));
+    db.exec(sql);
+    await expect(resetRolloutProjection(root, id, new AbortController().signal))
+      .rejects.toThrow("unsupported turn_metadata_1.sqlite schema");
+  },
+);
+
 test("turn metadata cleanup is scoped to one rollout even without a history database", async (t) => {
   const root = await home(t);
   using db = new DatabaseSync(join(root, "turn_metadata_1.sqlite"));

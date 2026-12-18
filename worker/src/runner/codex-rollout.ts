@@ -286,6 +286,10 @@ export async function resetRolloutProjection(sqliteHome: string, id: string, sig
   });
   // Mirror TurnChange::Deleted. The foreign key cascades from turns to facts.
   await resetDatabase(join(sqliteHome, "turn_metadata_1.sqlite"), signal, (db) => {
+    // Codex opens the cache before its first write transaction creates the
+    // schema and sets user_version. If we got the write lock first, it is empty.
+    if (db.prepare("PRAGMA user_version").get()?.user_version === 0 &&
+        !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) return;
     db.prepare("DELETE FROM turns WHERE rollout = ?").run(id);
   });
 }

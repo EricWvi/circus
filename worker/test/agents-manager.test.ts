@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind, AgentStatus_State, type AgentStatus } from "@circus/proto/circus/v1/agent_pb";
 import { WorkerEventSchema, WorkerEvent_AgentsWantedSchema } from "@circus/proto/circus/v1/worker_link_pb";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AgentsLock, AgentsLockBusy, processStart } from "../src/agents/lock.js";
 import { AgentManager, type AgentDefinition, type AgentManagerOptions } from "../src/agents/manager.js";
 import { HintQueue } from "../src/link/hints.js";
@@ -429,22 +429,31 @@ describe("two processes on one data directory", () => {
 });
 
 describe("reports", () => {
-  test("a report that fails while the link is up is sent again with backoff, with the latest state", async () => {
+  test("a report that fails while the link is up is sent again with backoff, with the latest state", async (t) => {
     installAt("9.9.9");
     const sent: AgentStatus[][] = [];
+    const uninstalled = Promise.withResolvers<void>();
     let failures = 2;
     const m = manager(goodPackage(), {
       report: async (agents) => {
+        if (agents[0].state === AgentStatus_State.NOT_INSTALLED) uninstalled.resolve();
         if (failures-- > 0) throw new Error("ReportAgents rejected (code STORE_UNAVAILABLE): store unavailable; retry");
         sent.push(agents);
       },
     });
     await m.start();
+    // Let the state change trigger the second attempt before any retry can fire.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    t.onTestFinished(() => { vi.useRealTimers(); });
     m.want(wanted());
-    await waitFor(() => sent.length >= 1, "a report after two failures");
+    await uninstalled.promise;
+    await vi.advanceTimersByTimeAsync(39);
+    expect(sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toHaveLength(1);
     expect(sent.at(-1)![0].state).toBe(AgentStatus_State.NOT_INSTALLED);
     const count = sent.length;
-    await new Promise((done) => setTimeout(done, 150));
+    await vi.advanceTimersByTimeAsync(150);
     expect(sent.length).toBe(count); // No more retries once it went through.
   });
 

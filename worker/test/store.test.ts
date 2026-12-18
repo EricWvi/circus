@@ -1,6 +1,6 @@
 import { InMemorySessionStore, type SessionKey, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { SessionReply_Rejected_Code as Code } from "@circus/proto/circus/v1/worker_link_pb";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { LinkLostError } from "../src/link/index.js";
 import { BudgetError, FencedError, RejectedError, Semaphore, SessionOps, ReleaseRequiredError } from "../src/runner/ops.js";
 import { BATCH_BYTES, MAX_QUEUED_BYTES, RetainedBudget, TranscriptLostError, TranscriptStore, WORKER_RETAINED_BYTES } from "../src/runner/store.js";
@@ -278,7 +278,7 @@ describe("TranscriptStore bounds", () => {
     expect(cost(wide)).toBeGreaterThan(2 * 3000);
   });
 
-  test("filling a session to its bound makes it unrepairable", async () => {
+  test("filling a session to its bound makes it unrepairable", async (t) => {
     const { link, store } = setup(5, 1 << 20);
     down(link);
     let refused = "";
@@ -292,7 +292,12 @@ describe("TranscriptStore bounds", () => {
     expect(refused).toMatch(/the session may hold/);
     expect(store.queuedBytes).toBeLessThanOrEqual(1 << 20);
     link.interceptors.length = 0;
+    // The short budget forces failed appends above. Model an immediate recovery
+    // so building the backlog batch cannot exhaust it before the loss check.
+    vi.useFakeTimers({ toFake: ["performance"] });
+    t.onTestFinished(() => { vi.useRealTimers(); });
     await expect(store.repair()).rejects.toBeInstanceOf(TranscriptLostError);
+    expect(store.queuedBytes).toBe(0);
   });
 
   test("the worker budget is shared by every session and returned when entries are acknowledged or dropped", async () => {
