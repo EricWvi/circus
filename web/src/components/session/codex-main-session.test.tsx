@@ -262,7 +262,6 @@ describe("a Codex session's questions", () => {
 
 describe("a Codex session's async questions", () => {
   /** The session header's state (its title names it). */
-  const headerState = () => document.querySelector<HTMLElement>('span[title="Running"], span[title="Needs an answer"]')?.title
   /** The pending cards, in transcript order. */
   const pendingCards = () => [...document.querySelectorAll<HTMLElement>('[data-question="pending"]')]
   const EARLIER = "Where should the eviction log go?"
@@ -283,7 +282,6 @@ describe("a Codex session's async questions", () => {
       expect(within(card).queryByText("Question 1")).toBeNull()
     }
     expect(document.querySelector('[data-question="superseded"]')).toBeNull()
-    expect(headerState()).toBe("Running")
     expect(screen.getByText("Working")).toBeTruthy()
     // Later events of the turn come after it.
     const after = screen.getByText(/rg -n 'CachePanel'/)
@@ -311,7 +309,6 @@ describe("a Codex session's async questions", () => {
     // The answer row closes the view, as a message given now.
     const answers = document.querySelectorAll("[data-question-answer]")
     expect(answers[answers.length - 1]!.textContent).toBe("Cache")
-    expect(headerState()).toBe("Running")
 
     fireEvent.click(within(earlier).getByRole("button", { name: "Dismiss" }))
     await advance(50)
@@ -329,7 +326,6 @@ describe("a Codex session's async questions", () => {
     for (const card of cards) {
       expect(card.querySelector("[data-question-note]")?.textContent).toBe("Your answer starts a new turn.")
     }
-    expect(headerState()).toBe("Needs an answer")
     expect(screen.queryByText("Working")).toBeNull()
   })
 

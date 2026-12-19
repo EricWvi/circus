@@ -373,7 +373,6 @@ describe("questions", () => {
     await renderSession("/p/circus/s/web-vite", { wrapClient: resolvedBy(resolved) })
     await type("Ask me a question first")
     await advance(5_000)
-    expect(screen.getByText("Needs an answer")).toBeTruthy()
     const form = within(card())
     const submit = form.getByRole("button", { name: "Send answers" })
     expect(submit).toHaveProperty("disabled", true)
@@ -479,9 +478,8 @@ describe("recorded questions", () => {
   const pendingAt = ask.findIndex((e) => e.kind === "approval_pending")
   const waiting = { serverState: "running", state: "awaiting_approval", pendingApprovalCount: 1, turnCount: 1 } as const
 
-  it("shows a pending question in the header, not Working under the card", async () => {
+  it("shows a pending question without Working under the card", async () => {
     await renderRecorded("ask", { upTo: pendingAt + 1, startMs: Date.now(), session: waiting })
-    expect(screen.getByText("Needs an answer")).toBeTruthy()
     expect(screen.queryByText("Working")).toBeNull()
     expect(screen.getByRole("radio", { name: /^Red/ })).toBeTruthy()
   })
@@ -573,26 +571,24 @@ describe("recorded questions", () => {
     expect(form.getByRole("button", { name: "Send answers" })).toHaveProperty("disabled", true)
   })
 
-  it("says it needs approval while a tool approval waits beside a question", async () => {
-    await renderBoth(Date.now())
-    expect(screen.getByText("Needs approval")).toBeTruthy()
-  })
-
-  it("still says it needs approval for a tool approval asked long ago: requests don't expire", async () => {
+  it("still offers a tool approval asked long ago: requests don't expire", async () => {
     await renderBoth(Date.now() - 3 * 24 * 60 * 60_000)
-    expect(screen.getByText("Needs approval")).toBeTruthy()
+    expect(screen.queryByText("This request is no longer waiting for you.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Deny" })).toHaveProperty("disabled", false)
   })
 
   it("keeps a tool approval just requested by the server's clock, this browser's running 20 minutes ahead", async () => {
     const skew = -20 * 60_000
     await renderBoth(Date.now() + skew, undefined, skew)
-    expect(screen.getByText("Needs approval")).toBeTruthy()
+    expect(screen.queryByText("This request is no longer waiting for you.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Deny" })).toHaveProperty("disabled", false)
   })
 
   it("keeps a tool approval waiting with this browser's clock running 20 minutes behind", async () => {
     const skew = 20 * 60_000
     await renderBoth(Date.now() + skew - 16 * 60_000, undefined, skew)
-    expect(screen.getByText("Needs approval")).toBeTruthy()
+    expect(screen.queryByText("This request is no longer waiting for you.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Deny" })).toHaveProperty("disabled", false)
   })
 })
 
@@ -811,7 +807,7 @@ describe("recorded fake worker sessions", () => {
     expect(screen.getByRole("button", { name: "Deny" })).toHaveProperty("disabled", true)
   })
 
-  it("shows a pending approval in the header, not Working under the card", async () => {
+  it("shows a pending approval without Working under the card", async () => {
     const events = fakeWorkerEvents("approve")
     const pendingAt = events.findIndex((e) => e.kind === "approval_pending")
     await renderRecorded("approve", {
@@ -819,7 +815,6 @@ describe("recorded fake worker sessions", () => {
       startMs: Date.now(),
       session: { serverState: "running", state: "awaiting_approval", pendingApprovalCount: 1, turnCount: 1 },
     })
-    expect(screen.getByText("Needs approval")).toBeTruthy()
     expect(screen.queryByText("Working")).toBeNull()
   })
 })
@@ -851,9 +846,8 @@ describe("a live turn", () => {
 })
 
 describe("a failed turn", () => {
-  it("marks the CLI's error and the turn's end as failed, says so in the header, and takes the next message", async () => {
+  it("marks the CLI's error and the turn's end as failed and takes the next message", async () => {
     await renderSession("/p/circus/s/web-vite")
-    expect(screen.getByText("Idle")).toBeTruthy()
     await type("check the key: 401")
     await advance(3_000)
     const failed = document.querySelector<HTMLElement>("[data-failed]")!
@@ -861,11 +855,9 @@ describe("a failed turn", () => {
     expect(document.querySelector("[data-turn-error]")?.textContent).toBe("The turn ended with an error")
     // The header's outcome and the stream agree: one line, not a second one from the header's side.
     expect(document.querySelectorAll("[data-turn-error]")).toHaveLength(1)
-    expect(screen.getByText("Turn failed")).toBeTruthy()
 
     await type("hello again")
     await advance(10_000)
-    expect(screen.getByText("Idle")).toBeTruthy()
     expect(document.querySelectorAll("[data-failed]")).toHaveLength(1)
   })
 
@@ -875,7 +867,6 @@ describe("a failed turn", () => {
       upTo: fakeWorkerEvents("interrupt").findIndex((e) => e.kind === "turn_stopped"),
       session: { serverState: "idle", state: "failed", turnCount: 1 },
     })
-    expect(screen.getByText("Turn failed")).toBeTruthy()
     expect([...document.querySelectorAll("[data-turn-error]")].map((e) => e.textContent)).toEqual([
       "The turn ended with an error",
     ])
@@ -894,7 +885,6 @@ describe("a failed turn", () => {
     await advance(3_000)
     await act(() => i18n.changeLanguage("zh-CN"))
     expect(document.querySelector("[data-turn-error]")?.textContent).toBe("这一轮因错误而结束")
-    expect(screen.getByText("上一轮失败")).toBeTruthy()
   })
 })
 
@@ -1481,7 +1471,6 @@ describe("a queued session", () => {
       addQueueDemo(state)
       state.sessions.find((s) => s.sessionId === "queue-model")!.lastTurnOutcome = outcome
       await renderSession("/p/toolbox/s/queue-model", { state })
-      expect(screen.getByText("Queued")).toBeTruthy()
       expect(notice()?.getAttribute("data-queue-reason")).toBe("model_unavailable")
       expect(screen.getByRole("button", { name: "Choose another and send a message" })).toBeTruthy()
     },

@@ -257,12 +257,11 @@ describe("a broken session", () => {
 })
 
 describe("a read-only session", () => {
-  it("can't go on: one line in place of the composer, a line in the conversation, Read-only in the header", async () => {
+  it("can't go on: one line in place of the composer, and a line in the conversation", async () => {
     await renderSession("/p/circus/s/quic-spike")
     expect(composer()).toBeNull()
     expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
     expect(screen.getByText("The session's history is full: it is read-only from here on")).toBeTruthy()
-    expect(screen.getAllByText("Read-only").length).toBeGreaterThan(0)
   })
 
   it("can't go on as soon as the stream says so, before the session is read again", async () => {
