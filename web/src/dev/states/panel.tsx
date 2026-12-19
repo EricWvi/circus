@@ -428,7 +428,6 @@ function SwitchesSection({ client }: { client: CircusClient }) {
         onChange={(slow) => updateSwitches({ slow })}
       />
       <FailPicker client={client} switches={switches} />
-      <p className="text-[11px] text-muted-foreground">{t("liveHint")}</p>
       <Choice<Switches["stream"]>
         label={t("stream")}
         value={switches.stream}
