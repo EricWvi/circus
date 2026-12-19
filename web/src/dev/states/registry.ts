@@ -48,8 +48,8 @@ export interface Entry extends Setup {
   id: string
   category: CategoryId
   title: Text
-  /** One line: what it shows. */
-  description: Text
+  /** Has a narrow-window layout: `task web:states -- --shots` also shoots it 390 px wide. */
+  narrow?: true
   /** The i18n keys it shows (the main ones), for search and coverage. */
   keys: string[]
   subStates?: SubState[]

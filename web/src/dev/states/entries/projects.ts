@@ -193,10 +193,7 @@ export const projectsEntries: Entry[] = [
     id: "projects.sessionList",
     category: "projects",
     title: { en: "Project session list", zh: "项目会话列表" },
-    description: {
-      en: "Session rows in every list state, selection, the row menu, renaming, bulk delete and the archived pages, also in a narrow window.",
-      zh: "各种列表状态的会话行、多选、行菜单、重命名、批量删除和归档分页，也包括窄窗口。",
-    },
+    narrow: true,
     presets: ["queue", "worker", "unread"],
     route: "/p/circus",
     keys: [
@@ -314,10 +311,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.newSession",
     category: "projects",
     title: { en: "New session area", zh: "新会话区域" },
-    description: {
-      en: "What sits above a project's composer: the location picker with its marks (or the only location's name), the orchestrator checkbox with its explanation, and the notices for no locations, an offline device and missing Claude Code.",
-      zh: "项目页输入框上方的内容：带标记的位置选择器（或唯一位置的名字）、编排者复选框及其说明，以及没有位置、设备离线、缺少 Claude Code 等提示。",
-    },
     // The location picker, whose device is offline.
     landmark: (p) => p.find("combobox", p.t("projects.location")).then(() => {}),
     route: "/p/toolbox",
@@ -477,10 +470,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.newProject",
     category: "projects",
     title: { en: "New project dialog", zh: "新建项目对话框" },
-    description: {
-      en: "The new project dialog: the preselected device, a name from the folder, the repository URL read from it, the shared-location note, validation, and a user without devices.",
-      zh: "新建项目对话框：预选的设备、从文件夹得出的名字、从文件夹读取的仓库 URL、共享位置说明、校验，以及没有设备的用户。",
-    },
     route: "/",
     play: async (p) => {
       await openNewProject(p)
@@ -577,10 +566,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.settings",
     category: "projects",
     title: { en: "Project settings", zh: "项目设置" },
-    description: {
-      en: "General fields, the setup script, the Ledger and issues switch, saving and deleting the project. Locations have their own entry.",
-      zh: "常规字段、启动脚本、Ledger 与 issue 开关、保存与删除项目。位置另见单独的条目。",
-    },
     route: "/p/circus/settings",
     keys: [
       "projects.settings",
@@ -693,10 +678,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.locations",
     category: "projects",
     title: { en: "Location editor", zh: "位置编辑器" },
-    description: {
-      en: "Location rows: an offline device, the default path, a shared location, duplicates, path errors, a removed device and the 16-location limit.",
-      zh: "位置行：离线设备、默认路径、共享位置、重复、路径错误、已移除的设备和 16 个位置的上限。",
-    },
     route: "/p/toolbox/settings",
     keys: [
       "projects.device",
@@ -789,10 +770,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.folderPicker",
     category: "projects",
     title: { en: "Folder picker", zh: "文件夹选择器" },
-    description: {
-      en: "Browsing a device's folders: repositories, links, hidden, empty and huge folders, and every path and request error.",
-      zh: "浏览设备上的文件夹：仓库、链接、隐藏文件夹、空文件夹和超大文件夹，以及各种路径和请求错误。",
-    },
     route: "/p/circus/settings",
     play: async (p) => {
       await openPicker(p)
@@ -995,10 +972,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.workspace",
     category: "projects",
     title: { en: "Default folder preparation", zh: "默认文件夹准备" },
-    description: {
-      en: "A session in a default location waits while its folder is created or cloned: the banner, badge and list mark per outcome, the status in settings, and deleting the folder with the project.",
-      zh: "在默认位置启动的会话要等文件夹创建或克隆完成：各种结局下的横幅、徽章和列表标记，设置页里的状态，以及随项目一起删除文件夹。",
-    },
     route: "/p/toolbox/settings",
     keys: [
       "workspace.creating",
@@ -1138,10 +1111,6 @@ export const projectsEntries: Entry[] = [
     id: "projects.folders",
     category: "projects",
     title: { en: "Every default folder state", zh: "默认文件夹的所有状态" },
-    description: {
-      en: "Two projects of default folders, one per device, with a session in each: every waiting, preparing and ready state, every failure reason, and what deleting the project says of each folder.",
-      zh: "两个使用默认文件夹的项目，每台设备一个文件夹，每个文件夹里有一个会话：各种等待、准备和就绪状态，各种失败原因，以及删除项目时对每个文件夹的说明。",
-    },
     presets: ["workspaces"],
     route: "/p/folders",
     // The base view: the sessions waiting for their folders.

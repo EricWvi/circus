@@ -22,10 +22,7 @@ export const shellEntries: Entry[] = [
     id: "shell.sidebar",
     category: "shell",
     title: { en: "Rail and project sidebar", zh: "导航轨与项目侧栏" },
-    description: {
-      en: "The rail, the project tree and session rows in every state, the 10-row limit, the empty tree, hiding and peeking, and a narrow window's layout.",
-      zh: "导航轨、项目树和各种状态的会话行，10 行上限、空的项目树、隐藏与悬停浮出，以及窄窗口的布局。",
-    },
+    narrow: true,
     presets: ["queue", "worker", "unread"],
     // The sidebar is not the page's main area: its project tree.
     landmark: (p) => p.find("button", p.tp("sidebar.collapseProject", { name: "circus" })).then(() => {}),
@@ -111,10 +108,6 @@ export const shellEntries: Entry[] = [
     id: "shell.userMenu",
     category: "shell",
     title: { en: "User menu", zh: "用户菜单" },
-    description: {
-      en: "The account menu on the rail: email, super user badge, theme, language, settings and sign out.",
-      zh: "导航轨底部的账号菜单：邮箱、超级用户标记、主题、语言、设置和登出。",
-    },
     route: "/",
     play: (p) => openUserMenu(p, "eric@example.com"),
     keys: [
@@ -152,10 +145,6 @@ export const shellEntries: Entry[] = [
     id: "shell.settings",
     category: "shell",
     title: { en: "Settings page", zh: "设置页" },
-    description: {
-      en: "Account name, developer mode, appearance, the code font and its size, and auto-archive.",
-      zh: "账号名字、开发者模式、外观、代码字体与字号，以及自动归档。",
-    },
     route: "/settings",
     keys: [
       "settings.title",

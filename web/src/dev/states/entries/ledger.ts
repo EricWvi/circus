@@ -15,10 +15,6 @@ export const ledgerEntries: Entry[] = [
     id: "ledger.tree",
     category: "ledger",
     title: { en: "Ledger tree", zh: "Ledger 决策树" },
-    description: {
-      en: "The Ledger page with nested folders, the filter, the view switch and the count; also an empty Ledger and a Ledger turned off.",
-      zh: "Ledger 页面：嵌套目录、筛选、视图切换和计数，以及空 Ledger 和未开启的 Ledger。",
-    },
     route: "/p/circus/ledger",
     // The view persists in this browser: start from the folders.
     play: async (p) => {
@@ -94,10 +90,6 @@ export const ledgerEntries: Entry[] = [
     id: "ledger.decision",
     category: "ledger",
     title: { en: "Decision", zh: "决策正文" },
-    description: {
-      en: "A decision's header, tabs and untrusted Markdown body with references, tables, code and links; stress bodies and the not-found states.",
-      zh: "决策的头部、标签页和不可信 Markdown 正文（引用、表格、代码、链接），以及压力正文和找不到的几种情况。",
-    },
     route: "/p/circus/ledger/D1",
     keys: [
       "ledger.updated",
@@ -142,10 +134,6 @@ export const ledgerEntries: Entry[] = [
     id: "ledger.history",
     category: "ledger",
     title: { en: "Decision history", zh: "决策历史" },
-    description: {
-      en: "Versions with what changed, authors from live, deleted or no sessions, code commits, paging and old versions.",
-      zh: "版本列表：变更内容，来自现有会话、已删除会话或非会话的作者，代码提交，分页和旧版本。",
-    },
     route: "/p/circus/ledger/D6?view=history",
     keys: [
       "ledger.historyTitle",

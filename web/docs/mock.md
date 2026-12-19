@@ -121,7 +121,7 @@ categories and the `Entry` type are in `src/dev/states/registry.ts`). An
 entry has:
 
 - `id`: `<category>.<name>`, also its code in the URL (`mockState`);
-- `category`, `title`, a one-line `description`, each sub-state's `title`:
+- `category`, `title`, each sub-state's `title`:
   text in English and Chinese, which the panel adds to i18n as its own
   `devStates` namespace (the panel's own text is in `src/dev/states/i18n.ts`;
   none of it is in the app's catalogs);
@@ -129,6 +129,8 @@ entry has:
 - `account`: `eric` (the default), `dev`, `signedOut` (the seeded server,
   nobody signed in) or `none` (an uninitialized server);
 - `route`: the path, with its query, it lands on;
+- `narrow` (optional): it has a narrow-window layout, so `--shots` also
+  takes it 390 px wide;
 - `play` (optional): what to do once the page renders, with the helpers of
   `src/dev/states/play.ts` (find, click, hover, type, send a message and wait
   for the turn to end, navigate, wait); name things with the app's text
@@ -198,8 +200,7 @@ task web:states -- --jobs 6         # fewer browser pages at once (default: the 
 
 `--shots` saves each scenario's page once it is done, in light and dark
 (`<entry>[.<sub-state>].<language>.<light|dark>.png`), and at 390 px wide
-(`….narrow.png`) for the entries whose English description mentions a
-narrow window. The browser gets the clipboard permissions the copying
+(`….narrow.png`) for the entries marked `narrow`. The browser gets the clipboard permissions the copying
 plays need.
 
 Playwright is not a dependency of the Web UI. The script takes the package

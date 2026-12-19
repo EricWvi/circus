@@ -64,10 +64,6 @@ export const memoryEntries: Entry[] = [
     id: "memory.page",
     category: "memory",
     title: { en: "Memory", zh: "项目记忆" },
-    description: {
-      en: "The file list with each front matter form and author kind, the changesets waiting for an integrator, and the history tab.",
-      zh: "文件列表（各种 front matter 和作者）、等待集成器合并的改动集，以及历史标签页。",
-    },
     route: "/p/circus/memory",
     keys: [
       "memory.title",
@@ -154,10 +150,6 @@ export const memoryEntries: Entry[] = [
     id: "memory.file",
     category: "memory",
     title: { en: "Memory file", zh: "记忆文件" },
-    description: {
-      en: "A file's header, front matter and untrusted body; the index's 200-line limit; old versions and missing files.",
-      zh: "单个文件：头部、front matter 和不可信正文；索引的 200 行上限；旧版本和找不到的文件。",
-    },
     route: "/p/circus/memory/MEMORY.md",
     keys: [
       "memory.backToList",
@@ -242,10 +234,6 @@ export const memoryEntries: Entry[] = [
     id: "memory.import",
     category: "memory",
     title: { en: "Import memory", zh: "从设备导入记忆" },
-    description: {
-      en: "The import dialog's steps and every outcome a device or the control plane can answer.",
-      zh: "导入对话框的每一步，以及设备和控制面可能给出的每种结果。",
-    },
     route: "/p/toolbox/memory",
     play: (p) => openImport(p),
     keys: [

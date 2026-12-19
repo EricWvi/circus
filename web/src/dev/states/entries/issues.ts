@@ -12,10 +12,6 @@ export const issuesEntries: Entry[] = [
     id: "issues.list",
     category: "issues",
     title: { en: "Issue list", zh: "Issue 列表" },
-    description: {
-      en: "The filters and rows with state, type, priority, sub-issue progress and each kind of owner; the empty and filtered-empty lists, and a project with the Ledger and issues off.",
-      zh: "筛选栏，以及带状态、类型、优先级、子 issue 进度和各种 owner 的行；空列表和筛选后为空的列表，以及关闭了 Ledger 与 issue 的项目。",
-    },
     presets: ["team"],
     route: "/p/circus/issues",
     keys: [
@@ -83,10 +79,6 @@ export const issuesEntries: Entry[] = [
     id: "issues.issue",
     category: "issues",
     title: { en: "Issue", zh: "Issue 详情" },
-    description: {
-      en: "An issue's header, body with references, relations, agents and a timeline with each kind of owner change.",
-      zh: "单个 issue：头部、带引用的正文、关联、agent，以及含各种 owner 变更的时间线。",
-    },
     presets: ["team"],
     route: "/p/circus/issues/1",
     keys: [

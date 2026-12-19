@@ -123,10 +123,6 @@ export const libraryEntries: Entry[] = [
     id: "library.files",
     category: "library",
     title: { en: "Library files", zh: "资料空间文件" },
-    description: {
-      en: "The usage bar at each level, item rows with kind, counts, sizes and source session, and the item menu with rename and delete.",
-      zh: "各档用量条；条目行（类型、文件数、大小、来源会话）；条目菜单、重命名和删除。",
-    },
     route: "/library",
     keys: [
       "library.title",
@@ -214,10 +210,6 @@ export const libraryEntries: Entry[] = [
     id: "library.uploads",
     category: "library",
     title: { en: "Uploads", zh: "上传" },
-    description: {
-      en: "The uploads panel with progress, waiting, each server failure, client rejections, folder uploads and the drop overlay.",
-      zh: "上传面板：进度、排队、各种服务器失败、客户端拒绝、文件夹上传和拖放遮罩。",
-    },
     route: "/library",
     // Seven files at once: one long upload, one failing part of the way,
     // three refusals and two waiting for a slot.
@@ -423,10 +415,6 @@ export const libraryEntries: Entry[] = [
     id: "library.folder",
     category: "library",
     title: { en: "Library folder", zh: "资料空间文件夹" },
-    description: {
-      en: "A folder's breadcrumb, directory tree, entries with download buttons and its menu; a missing folder and directory.",
-      zh: "文件夹页：面包屑、目录树、带下载按钮的条目和菜单；找不到的文件夹和目录。",
-    },
     route: "/library/items/lib_archive?dir=docs/design/diagrams",
     keys: [
       "library.folder.breadcrumb",
@@ -487,10 +475,6 @@ export const libraryEntries: Entry[] = [
     id: "library.sessions",
     category: "library",
     title: { en: "Session storage", zh: "会话存储" },
-    description: {
-      en: "Session transcripts and attachments counted against storage: size, stage and last activity; packed sessions and paging.",
-      zh: "计入存储的会话记录和附件：大小、阶段和最后活动时间；已打包的会话和分页。",
-    },
     route: "/library/sessions",
     keys: [
       "library.sessions.note",
@@ -539,10 +523,6 @@ export const libraryEntries: Entry[] = [
     id: "library.preview",
     category: "library",
     title: { en: "Library preview", zh: "资料空间预览" },
-    description: {
-      en: "Library chips in a reply (one deleted) and the side panel they open: Markdown, images, code, a cut log, a folder and a file without a preview.",
-      zh: "回复中的资料空间引用（含一个已删除的），以及它们打开的侧面板：Markdown、图片、代码、截断的日志、文件夹和无法预览的文件。",
-    },
     route: "/p/circus/s/web-vite",
     play: async (p) => {
       await open(p, "notes.md")
@@ -625,10 +605,6 @@ export const libraryEntries: Entry[] = [
     id: "library.attachments",
     category: "library",
     title: { en: "Session attachments", zh: "会话附件" },
-    description: {
-      en: "A session's attachments: chips in its messages and replies (a version, a file of a folder, a cleared one, one not of the session), the transfer to the device, the attachment list with sources and versions, the preview with its version menu, and saving to the Library.",
-      zh: "会话的附件：消息和回复中的附件卡片（指定版本、文件夹中的文件、已清理的、不属于本会话的）、传到设备的进度、带来源和版本的附件列表、带版本菜单的预览，以及存进资料空间。",
-    },
     presets: ["attachments"],
     route: ATTACHMENTS_ROUTE,
     play: openAttachments,

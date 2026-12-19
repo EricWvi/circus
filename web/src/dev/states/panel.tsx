@@ -24,7 +24,7 @@ import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
 import type { LanguagePreference } from "@/i18n/language"
 
 import { ENTRIES, entryById } from "./entries"
-import { categoryTitle, entryDescription, entryTitle, subStateTitle, tt as t } from "./i18n"
+import { categoryTitle, entryTitle, subStateTitle, tt as t } from "./i18n"
 import { CATEGORIES, type Entry } from "./registry"
 import { playStatus, scenarioUrl, subscribePlay, switchTo } from "./runner"
 import { panelState, SLOW_MS, subscribe, updatePanelState, updateSwitches, type Switches } from "./switches"
@@ -294,7 +294,6 @@ function EntryRow({
       </div>
       {expanded && (
         <div className="flex flex-col gap-1.5 pr-2 pb-2 pl-7 text-xs">
-          <p className="text-muted-foreground">{entryDescription(entry)}</p>
           {entry.subStates && entry.subStates.length > 0 && (
             <div className="flex flex-wrap gap-1" role="group" aria-label={t("subStates")}>
               <Chip active={current === null} onClick={() => onSwitch(null)}>

@@ -23,10 +23,6 @@ export const chatEntries: Entry[] = [
     id: "chat.messages",
     category: "chat",
     title: { en: "Messages and thinking", zh: "消息与思考" },
-    description: {
-      en: "User bubbles, assistant text, message actions, thinking, a narration summary and tool groups; usage and keepalive lines show with the developer mode switch.",
-      zh: "用户气泡、助手文本、消息操作、思考块、叙述摘要和工具组；用量和保活行在开启开发者模式开关时显示。",
-    },
     route: IDLE,
     keys: [
       "session.tool.group_other",
@@ -105,10 +101,6 @@ export const chatEntries: Entry[] = [
     id: "chat.tools",
     category: "chat",
     title: { en: "Tool cards", zh: "工具卡片" },
-    description: {
-      en: "Bash, Read (text and image), Edit, Write and a failed call as a remote session ran them, long output, an omitted image and a generic card with an image; sub-states show every native tool, single-call labels, a running call, one cut off and one without a result.",
-      zh: "远程会话里的 Bash、Read（文本和图片）、Edit、Write 和失败的调用，另有长输出、过大图片和带图片的通用卡；子状态展示全部原生工具、单个调用的标签、运行中的调用、被中断的调用和没有结果的调用。",
-    },
     presets: ["remote"],
     route: "/p/circus/s/remote-importer",
     keys: [
@@ -211,10 +203,6 @@ export const chatEntries: Entry[] = [
     id: "chat.approvals",
     category: "chat",
     title: { en: "Approval cards", zh: "审批卡片" },
-    description: {
-      en: "A pending Bash approval and what becomes of it. Decided, each stays its approval card in place and says how it ended: approved once for a retry, denied, or pushed out by newer requests.",
-      zh: "待审批的 Bash 请求及其结局。处理之后仍是原地的审批卡，并写明结果：已批准一次并重试、已拒绝，或被更新的请求挤出。",
-    },
     route: "/p/circus/s/fix-auth-refresh",
     keys: [
       "session.approval.title",
@@ -286,10 +274,6 @@ export const chatEntries: Entry[] = [
     id: "chat.questions",
     category: "chat",
     title: { en: "Question cards", zh: "问题卡片" },
-    description: {
-      en: "Claude's two questions (single choice with previews, multiple choice, your own answer) and every way they end.",
-      zh: "Claude 的两个提问（带预览的单选、多选、自填答案）及其各种结局。",
-    },
     route: IDLE,
     keys: [
       "session.question.title_other",
@@ -394,10 +378,6 @@ export const chatEntries: Entry[] = [
     id: "chat.turns",
     category: "chat",
     title: { en: "Turn boundaries", zh: "回合边界" },
-    description: {
-      en: "How turns end: a CLI error, read-only from a full history, a stop while text streams, an interruption with Retry and Continue, a broken turn and its history gap, Ledger rows.",
-      zh: "回合的各种结束方式：CLI 错误、历史已满转只读、流式输出时停止、可重试或继续的中断、损坏的回合和历史缺口、Ledger 行。",
-    },
     route: IDLE,
     keys: [
       "session.turnFailed",
@@ -469,10 +449,6 @@ export const chatEntries: Entry[] = [
     id: "chat.notices",
     category: "chat",
     title: { en: "SDK notices", zh: "SDK 通知" },
-    description: {
-      en: "The SDK notices: API retries, a manual compaction, the five-hour warning and limit, a refusal, a model switch and a decline; sub-states show each retry reason, the other limit windows, automatic compactions and refusals without names.",
-      zh: "SDK 通知：API 重试、手动压缩、5 小时额度警告和已达上限、拒答、换模型和拒绝；子状态展示每种重试原因、其他额度窗口、自动压缩和无名称的拒答。",
-    },
     route: IDLE,
     keys: [
       "session.compaction.doneManualTokens",
@@ -579,10 +555,6 @@ export const chatEntries: Entry[] = [
     id: "chat.markdown",
     category: "chat",
     title: { en: "Markdown and links", zh: "Markdown 与链接" },
-    description: {
-      en: "Every kind of Markdown in a reply (the `markdown` word: tables, long code, Mermaid, math, images, raw HTML, links, issue and decision refs), Library chips and long replies.",
-      zh: "回复里的各种 Markdown（`markdown` 魔法词：表格、长代码、Mermaid、公式、图片、原始 HTML、链接、issue 和决策引用）、资料空间 chip 和长回复。",
-    },
     route: IDLE,
     keys: [
       "markdown.copyCode",
@@ -664,10 +636,6 @@ export const chatEntries: Entry[] = [
     id: "chat.notes",
     category: "chat",
     title: { en: "Notes to Claude", zh: "写给 Claude 的 note" },
-    description: {
-      en: "Every note the worker and the control plane write for Claude: recovery, background tasks, device calls, Ledger and memory snapshots, an unknown kind, and agent and peer notes not in their usual shape.",
-      zh: "工作节点和控制面写给 Claude 的每种 note：恢复、后台任务、设备调用、Ledger 和记忆快照、未知种类，以及格式不符的 agent 和 peer note。",
-    },
     presets: ["notes"],
     route: "/p/circus/s/notes-demo",
     keys: [

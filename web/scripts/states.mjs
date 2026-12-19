@@ -59,8 +59,6 @@ const AFTER_MUTATION_MS = 1_500
 const HANGING_PASS_MS = 3_000
 const VIEWPORT = { width: 1280, height: 800 }
 const NARROW = { width: 390, height: 844 }
-/** An entry whose English description says this has a narrow layout worth a shot. */
-const NARROW_WORD = /\bnarrow\b/i
 const PLURAL = /_(zero|one|two|few|many|other)$/
 const SENTINEL = "__circus_states__"
 
@@ -203,7 +201,7 @@ async function scan(browser, baseUrl) {
       allowlist: COVERAGE_ALLOWLIST,
       entries: ENTRIES.map((e) => ({
         id: e.id,
-        description: e.description.en,
+        narrow: e.narrow === true,
         route: e.route,
         subStates: (e.subStates ?? []).map((s) => ({ id: s.id, route: s.route ?? e.route })),
       })),
@@ -218,7 +216,7 @@ async function scan(browser, baseUrl) {
       entry: e.id,
       sub: sub.id,
       page: sub.route,
-      narrow: NARROW_WORD.test(e.description),
+      narrow: e.narrow,
     })),
   )
 

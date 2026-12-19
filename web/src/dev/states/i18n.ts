@@ -130,13 +130,12 @@ const zh: Catalog = {
   playDone: "play 已完成",
 }
 
-/** Adds the panel's catalogs, with the titles and descriptions of `entries`, to the app's i18n. */
+/** Adds the panel's catalogs, with the titles of `entries`, to the app's i18n. */
 export function registerCatalogs(entries: readonly Entry[]) {
   const texts: Record<string, Text> = {}
   for (const c of CATEGORIES) texts[`category.${c.id}`] = c.title
   for (const e of entries) {
     texts[`entry.${e.id}.title`] = e.title
-    texts[`entry.${e.id}.description`] = e.description
     for (const s of e.subStates ?? []) texts[`entry.${e.id}.sub.${s.id}`] = s.title
   }
   const pick = (lang: keyof Text) => Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, v[lang]]))
@@ -150,6 +149,5 @@ export const tt = (key: string, options?: Record<string, unknown>): string =>
   i18n.t(key as never, { ns: NS, keySeparator: false, ...options } as never) as unknown as string
 
 export const entryTitle = (e: Entry) => tt(`entry.${e.id}.title`)
-export const entryDescription = (e: Entry) => tt(`entry.${e.id}.description`)
 export const subStateTitle = (e: Entry, id: string) => tt(`entry.${e.id}.sub.${id}`)
 export const categoryTitle = (id: string) => tt(`category.${id}`)

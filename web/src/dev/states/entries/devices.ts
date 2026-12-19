@@ -122,10 +122,6 @@ export const devicesEntries: Entry[] = [
     id: "devices.machines",
     category: "devices",
     title: { en: "Machine cards", zh: "机器卡片" },
-    description: {
-      en: "Every machine, role row, machine update and dial address state on one page, with user@host titles, two machines of the same title and a duplicated machine id.",
-      zh: "一页列出机器、角色行、机器更新和拨号地址的各种状态，含 user@host 标题、两台同名机器和重复的机器 ID。",
-    },
     presets: ["listen", "machines"],
     route: "/devices",
     keys: [
@@ -336,10 +332,6 @@ export const devicesEntries: Entry[] = [
     id: "devices.agents",
     category: "devices",
     title: { en: "Worker agents", zh: "工作节点的 agent" },
-    description: {
-      en: "Claude Code, Codex and opencode on each worker, in every install state, with the install, failure, uninstall and provider dialogs.",
-      zh: "每个工作节点上的 Claude Code、Codex 和 opencode：各种安装状态，以及安装、失败、卸载和提供方选择。",
-    },
     presets: ["agents"],
     route: "/devices",
     keys: [
@@ -525,10 +517,6 @@ export const devicesEntries: Entry[] = [
     id: "devices.add",
     category: "devices",
     title: { en: "Add device dialog", zh: "添加设备对话框" },
-    description: {
-      en: "Adding or rejoining a machine in both directions: links the device dials in with, and every pairing step and dial problem when the server connects.",
-      zh: "两个方向添加或重新加入机器：设备连接服务器时的链接，服务器连接设备时的每一步和每种拨号问题。",
-    },
     route: "/devices",
     play: async (p) => {
       await openAdd(p, "devices.addDevice")

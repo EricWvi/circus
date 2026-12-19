@@ -19,10 +19,6 @@ export const teamEntries: Entry[] = [
     id: "team.main",
     category: "team",
     title: { en: "Main session with agents", zh: "主会话与 agent" },
-    description: {
-      en: "brave-otter's conversation: the agent tool cards, the agent_stopped cards (finished, error, start failed, fast mode off), peer cards, sync notes and issue references.",
-      zh: "brave-otter 的对话：agent 工具卡、agent_stopped 卡（完成、出错、启动失败、fast 模式关闭）、peer 卡、同步 note 和 issue 引用。",
-    },
     presets: ["team"],
     route: "/p/circus/s/agent-team",
     keys: [
@@ -69,10 +65,6 @@ export const teamEntries: Entry[] = [
     id: "team.peers",
     category: "team",
     title: { en: "Main sessions talking", zh: "主会话之间的消息" },
-    description: {
-      en: "quiet-heron's side: the team lookup, a session_send refused by an archived session, sends that start turns and one held by the peer turn limit, a memory merge note and peer cards.",
-      zh: "quiet-heron 一侧：查看团队、发给已归档会话被拒、开启回合的发送和被 peer 回合上限扣住的一条、记忆合并 note 和 peer 卡。",
-    },
     presets: ["team"],
     route: "/p/circus/s/team-peer",
     keys: [
@@ -98,10 +90,6 @@ export const teamEntries: Entry[] = [
     id: "team.agentList",
     category: "team",
     title: { en: "Agent list", zh: "Agent 列表" },
-    description: {
-      en: "A main session's agent count and the list behind it: every agent state, a used-up quota with its reset, the provider of a running agent's lease, Codex marks, a lost thread, fast mode on and off; keen-lark's list has the broken and read-only agents and fast mode paused or not reported yet.",
-      zh: "主会话的 agent 计数及其列表：每种 agent 状态、额度用完及其重置时间、运行中 agent 租约的提供方、Codex 标记、线程丢失、fast 模式开和关；keen-lark 的列表里有已损坏和只读的 agent，以及 fast 模式暂停或尚未报告。",
-    },
     presets: ["team"],
     route: "/p/circus/s/agent-team",
     keys: [
@@ -146,10 +134,6 @@ export const teamEntries: Entry[] = [
     id: "team.agentPages",
     category: "team",
     title: { en: "Agent pages", zh: "Agent 页面" },
-    description: {
-      en: "An agent's own page, one agent per state: its badge and mark, the link to its main session, the notice in place of the composer, its conversation, its menu and a stop.",
-      zh: "agent 自己的页面，每种状态一个 agent：徽标与标记、主会话链接、取代输入框的提示、它的对话、它的菜单和停止。",
-    },
     presets: ["team"],
     route: "/p/circus/s/agent-docs-sweep",
     keys: [
@@ -206,10 +190,6 @@ export const teamEntries: Entry[] = [
     id: "team.codex",
     category: "team",
     title: { en: "Codex agent items", zh: "Codex agent 的条目" },
-    description: {
-      en: "thumb-cache's Codex turn with every item type the mock records; its usage line shows with the developer mode switch. thumb-resize's failed turn has the rarer items.",
-      zh: "thumb-cache 的 Codex 回合，含 mock 记录的每种条目；它的用量行在开启开发者模式开关时显示。thumb-resize 失败的回合里有较少见的条目。",
-    },
     presets: ["team"],
     route: "/p/circus/s/agent-thumb-cache",
     keys: [
@@ -269,10 +249,6 @@ export const teamEntries: Entry[] = [
     id: "team.calls",
     category: "team",
     title: { en: "Agent and session tool calls", zh: "Agent 与会话工具调用" },
-    description: {
-      en: "keen-lark's calls in every form: failed ones, an interrupting send, a stop, a numbered turn read, a call without a name, each session_send outcome, and a running turn whose calls wait for their results; before them, its agents' notes with unusual statuses and fast lines.",
-      zh: "keen-lark 各种形态的调用：失败的调用、打断式发送、停止、读取指定回合、缺少名字的调用、session_send 的每种结果，以及调用还在等结果的运行中回合；在这之前是它的 agent 发回的通知，带少见的状态和 fast 行。",
-    },
     presets: ["team"],
     route: "/p/circus/s/team-calls",
     keys: [
@@ -338,10 +314,6 @@ export const teamEntries: Entry[] = [
     id: "team.codexMain",
     category: "team",
     title: { en: "Codex main sessions", zh: "Codex 主会话" },
-    description: {
-      en: "Codex main sessions: swift-kestrel (ask mode) with approved, denied and pushed-out requests, each still its approval card, and one pending approval of each kind; amber-finch (auto-review mode) with the reviewer's verdicts on tool cards, on closed rows and as notes; bold-marten (full access) with circus's tool cards and Codex's questions, one without options; keen-osprey (full access, running with only async questions pending, so the sidebar shows it running) with Codex's async questions: one answered while its turn ran, and two pending at once, from a turn that ended and from the turn that still runs.",
-      zh: "Codex 主会话：swift-kestrel（需要批准模式）里有已批准、已拒绝和被挤出的请求，仍是各自的审批卡，以及每种类型各一个待批准请求；amber-finch（替我批准模式）里有审查者在工具卡片上、收起行上和作为提示的结论；bold-marten（完全访问模式）里有 circus 工具卡片和 Codex 的问题，其中一个没有选项；keen-osprey（完全访问模式，正在运行，只有异步提问待回答，所以侧边栏显示为运行中）里有 Codex 的异步提问：一个在一轮运行时已回答，两个同时等待回答，分别来自已结束的一轮和仍在运行的一轮。",
-    },
     presets: ["codexmain"],
     route: "/p/circus/s/codex-ask",
     keys: [

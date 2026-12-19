@@ -124,10 +124,7 @@ export const sessionEntries: Entry[] = [
     id: "session.status",
     category: "session",
     title: { en: "Session states", zh: "会话状态" },
-    description: {
-      en: "The header's status badge and the notice above the composer, one session per state, also in a narrow window.",
-      zh: "头部的状态徽标和输入框上方的提示，每种状态一个会话，也包括窄窗口。",
-    },
+    narrow: true,
     route: "/p/toolbox/s/golangci-v2",
     keys: [
       "status.idle",
@@ -249,10 +246,6 @@ export const sessionEntries: Entry[] = [
     id: "session.queued",
     category: "session",
     title: { en: "Queued sessions", zh: "排队中的会话" },
-    description: {
-      en: "Why a session waits for a worker, one sub-state per queue reason, each with its fix link; a used-up quota with when it resets.",
-      zh: "会话为什么在等工作节点，每种排队原因一个子状态，各带处理链接；额度用完时显示何时重置。",
-    },
     presets: ["queue"],
     landmark: "session.queue.provider_full",
     route: "/p/circus/s/queue-full",
@@ -342,10 +335,6 @@ export const sessionEntries: Entry[] = [
     id: "session.actions",
     category: "session",
     title: { en: "Session menu, rename and delete", zh: "会话菜单、重命名与删除" },
-    description: {
-      en: "The header's actions menu, the title editor's checks, the name chip, and every variant of the delete dialog.",
-      zh: "头部的操作菜单、标题编辑的校验、会话名 chip，以及删除对话框的各种变体。",
-    },
     route: "/p/toolbox/s/golangci-v2",
     play: openMenu,
     keys: [
@@ -452,10 +441,6 @@ export const sessionEntries: Entry[] = [
     id: "session.composer",
     category: "session",
     title: { en: "Composer and model panel", zh: "输入框与模型面板" },
-    description: {
-      en: "The composer ready and while a turn runs, its permission mode and fast mode (and the CLI's notices when it runs other settings than chosen), its Library attachments, and the model panel in local and remote mode, with a fallback model, and without models: nothing set up, workers offline or still reporting their models (a new session's and a leased one's), or none offered.",
-      zh: "输入框的就绪和运行中状态、权限模式和 fast 模式（以及 CLI 采用的设置与所选不同时的提示）、从资料空间附加的文件，以及模型面板在本机模式、远程模式、模型降级时的样子，还有没有模型的各种原因：没有设置好、工作节点离线或正在上报模型（新会话和持有租约的会话），或者没有提供任何模型。",
-    },
     route: "/p/toolbox/s/golangci-v2",
     keys: [
       "session.promptPlaceholder",
@@ -659,10 +644,6 @@ export const sessionEntries: Entry[] = [
     id: "session.context",
     category: "session",
     title: { en: "Context ring and keepalive", zh: "Context 环与缓存保活" },
-    description: {
-      en: "The context ring and its card, the prompt cache countdown, and the keepalive in each of its states; with the developer mode switch the conversation lists the keepalive attempts.",
-      zh: "Context 环及其卡片、提示缓存倒计时，以及保活的每种状态；打开开发者模式开关时，对话中列出每次保活尝试。",
-    },
     presets: ["cache"],
     route: "/p/circus/s/cache-counting",
     play: openContext,
@@ -816,10 +797,6 @@ export const sessionEntries: Entry[] = [
     id: "session.bgtasks",
     category: "session",
     title: { en: "Background tasks", zh: "后台任务" },
-    description: {
-      en: "Background Bash tasks in the conversation and behind the header's count: running, completed, failed, stopped and lost, their end rows, Stop, and their output.",
-      zh: "对话中和头部计数背后的后台 Bash 任务：运行中、完成、失败、停止和丢失，它们的结束行、停止按钮和输出。",
-    },
     route: "/p/circus/s/e2e-speedup",
     play: async (p) => {
       await p.click("button", p.t("session.bgtask.ended.lost", { description: LOST }))
@@ -915,10 +892,6 @@ export const sessionEntries: Entry[] = [
     id: "session.ledger",
     category: "session",
     title: { en: "Session Ledger drawer", zh: "会话 Ledger 抽屉" },
-    description: {
-      en: "The header's Ledger button in each state and the drawer: changes of every kind, problems, a diff, merging, waiting for an integrator, no changes, a failed snapshot.",
-      zh: "头部 Ledger 按钮的各种状态和抽屉：各类改动、问题、diff、合并、等待集成器、无改动、快照失败。",
-    },
     route: "/p/circus/s/web-vite",
     play: (p) => openLedger(p, 5),
     keys: [

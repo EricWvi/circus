@@ -20,10 +20,6 @@ export const authEntries: Entry[] = [
     id: "auth.login",
     category: "auth",
     title: { en: "Sign-in page", zh: "登录页" },
-    description: {
-      en: "The sign-in form with every error it shows, the OIDC button and the providers not offered yet.",
-      zh: "登录表单，包括它显示的各种错误、OIDC 按钮和尚未开放的登录方式。",
-    },
     account: "signedOut",
     route: "/login",
     keys: [
@@ -92,10 +88,6 @@ export const authEntries: Entry[] = [
     id: "auth.setup",
     category: "auth",
     title: { en: "First-run setup", zh: "初始化" },
-    description: {
-      en: "Creating the super user on an uninitialized server: the setup link's states, the form and its checks, and provider errors.",
-      zh: "在未初始化的服务器上创建超级用户：初始化链接的各种状态、表单及其校验、提供方错误。",
-    },
     account: "none",
     route: "/setup?token=dev-setup-token",
     keys: [

@@ -31,7 +31,6 @@ describe("states panel entries", () => {
     ...CATEGORIES.map((c): [string, Text] => [`category ${c.id}`, c.title]),
     ...ENTRIES.flatMap((e): [string, Text][] => [
       [`${e.id} title`, e.title],
-      [`${e.id} description`, e.description],
       ...(e.subStates ?? []).map((s): [string, Text] => [`${e.id}/${s.id}`, s.title]),
     ]),
   ]

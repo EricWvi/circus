@@ -148,10 +148,6 @@ export const providersEntries: Entry[] = [
     id: "providers.list",
     category: "providers",
     title: { en: "Providers", zh: "提供方列表" },
-    description: {
-      en: "Every kind of provider row, with usage windows (per-model ones with and without a model name, one past its reset), what each worker using it offers (a Codex catalog with efforts and tiers), unreadable secrets and the delete dialog's refusals.",
-      zh: "各种提供方行：用量窗口（按模型的窗口，有和没有模型名，以及一个已过重置时间的窗口）、每个使用它的工作节点提供的模型（含推理强度和服务档位的 Codex 目录）、无法读取的密钥，以及删除对话框的各种拒绝。",
-    },
     // Claude Max with per-model windows.
     presets: ["fable"],
     route: "/devices#providers",
@@ -289,10 +285,6 @@ export const providersEntries: Entry[] = [
     id: "providers.accounts",
     category: "providers",
     title: { en: "Accounts, usage and offered models", zh: "账号、用量和提供的模型" },
-    description: {
-      en: "Provider edge states: ChatGPT accounts that need a new login, have no email or an unknown state, two workers whose Claude Code versions offer different models with one subscription, a worker that offers one model, none, hasn't reported yet or has an outdated Claude Code, usage near and at its limits in every kind of window, and OAuth and Codex secrets that can't be read.",
-      zh: "提供方的边缘状态：需要重新登录、没有邮箱或状态未知的 ChatGPT 账号，Claude Code 版本不同、同一订阅提供不同模型的两个工作节点，只提供一个模型、不提供模型、还没上报或 Claude Code 版本过旧的工作节点，各种用量窗口接近或达到上限，以及无法读取的 OAuth 和 Codex 密钥。",
-    },
     presets: ["providers"],
     route: "/devices#providers",
     keys: [
@@ -368,10 +360,6 @@ export const providersEntries: Entry[] = [
     id: "providers.form",
     category: "providers",
     title: { en: "Provider form", zh: "提供方表单" },
-    description: {
-      en: "Adding and editing a provider: each agent and credential type, stored and unreadable secrets, variables and validation.",
-      zh: "添加和编辑提供方：每种 agent 和凭据类型、已存储和无法读取的密钥、环境变量和校验。",
-    },
     route: "/devices",
     play: async (p) => {
       await openNew(p)
@@ -614,10 +602,6 @@ export const providersEntries: Entry[] = [
     id: "providers.login",
     category: "providers",
     title: { en: "ChatGPT login", zh: "ChatGPT 登录" },
-    description: {
-      en: "The ChatGPT account row and the login and logout dialogs, from showing the code to success, cancellation and refusals.",
-      zh: "ChatGPT 账号行和登录、登出对话框：显示代码、成功、取消和各种拒绝。",
-    },
     route: "/devices#providers",
     keys: [
       "providers.account.logging_in",
