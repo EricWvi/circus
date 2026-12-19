@@ -22,7 +22,6 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { listStateLabel } from "@/lib/session-state"
-import { rollupState } from "@/lib/status"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
 import { buildTree, issuesPath, ledgerPath, memoryPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
@@ -144,7 +143,6 @@ function ProjectGroup({
   const { t } = useTranslation()
   const [open, setOpen] = useState(true)
   const { isMobile, setOpenMobile } = useSidebar()
-  const rollup = rollupState(sessions)
   // Collapsed, its name says when one of its sessions is unread.
   const unread = sessions.some((s) => s.unread)
 
@@ -165,11 +163,6 @@ function ProjectGroup({
             <span className={cn("flex-1 truncate", !open && unread && "font-semibold")} data-project-unread={(!open && unread) || undefined}>
               {project.name}
             </span>
-            {!open && rollup && (
-              <span className="flex items-center" title={t(`status.${rollup}`)}>
-                <StatusDot state={rollup} />
-              </span>
-            )}
           </Link>
         </SidebarMenuButton>
         {/*
