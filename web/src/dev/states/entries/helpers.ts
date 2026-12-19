@@ -16,3 +16,16 @@ export async function openAll(p: Play, name: RegExp) {
     if (el.getAttribute("aria-expanded") === "false") await p.clickOn(el, `open "${el.textContent}"`)
   }
 }
+
+const OPEN_ROW = 'a[data-sidebar="menu-sub-button"][aria-current="page"]'
+
+/** The open session's row in the sidebar. */
+export async function sidebarRow(p: Play): Promise<Element> {
+  await p.until("the open session's sidebar row", () => document.querySelector(OPEN_ROW) !== null)
+  return document.querySelector(OPEN_ROW)!
+}
+
+/** Waits until the open session's row in the sidebar shows `state` (a `status.*` key's suffix). */
+export async function sidebarState(p: Play, state: string) {
+  await p.find("img", p.t(`status.${state}`), { within: await sidebarRow(p), timeout: 20_000 })
+}

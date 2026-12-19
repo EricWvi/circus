@@ -11,7 +11,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCopy } from "@/hooks/use-copy"
 import type { AgentRowState } from "@/lib/agent-sessions"
 import type { SessionState } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
 import { COPY_DONE_MS, COPY_FAILED_MS } from "./message-actions"
 
@@ -61,28 +60,6 @@ const dots: Record<AgentRowState, SessionState> = {
 /** An agent's state as a dot, as the agent list shows it. */
 export function AgentStateDot({ state }: { state: AgentRowState }) {
   return <StatusDot state={dots[state]} label={false} />
-}
-
-/**
- * The agent list and page header use the same status. Narrow screens show
- * only its dot, its words for assistive technology and on hover.
- */
-export function AgentStateBadge({ state }: { state: AgentRowState }) {
-  const { t } = useTranslation()
-  const label = t(`session.agents.state.${state}`)
-  return (
-    <span
-      title={label}
-      data-agent-state={state}
-      className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 border px-1.5 text-xs whitespace-nowrap sm:px-2",
-        state === "broken" ? "border-destructive/40 text-destructive" : "text-muted-foreground",
-      )}
-    >
-      <AgentStateDot state={state} />
-      <span className="max-sm:sr-only">{label}</span>
-    </span>
-  )
 }
 
 /**

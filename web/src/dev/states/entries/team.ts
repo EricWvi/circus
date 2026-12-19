@@ -1,7 +1,7 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
 
-import { endsWithState, openAll } from "./helpers"
+import { endsWithState, openAll, sidebarState } from "./helpers"
 
 /** Every tool group's header, whatever its count. */
 const anyGroup = (p: Play) => p.tp("session.tool.group", {}, { exact: true })
@@ -446,7 +446,7 @@ export const teamEntries: Entry[] = [
           // an answer, and either answer starts the next turn.
           await p.click("button", p.t("session.stop"))
           await p.findText(p.t("session.question.asyncIdle"), { index: 1, timeout: 20_000 })
-          await p.findText(p.t("status.awaiting_answer"))
+          await sidebarState(p, "awaiting_answer")
           const first = await p.findText("Adding the log; where it goes is up to you.")
           first.scrollIntoView({ block: "start" })
         },

@@ -397,8 +397,6 @@ describe("an agent's page, besides its composer", () => {
 
   it("shows the scheduling reason after an agent fails to launch", async () => {
     await renderSession("/p/circus/s/agent-bench")
-    expect(document.querySelector("[data-agent-state]")?.getAttribute("data-agent-state")).toBe("queued")
-    expect(document.querySelector("[data-agent-state]")?.textContent).toBe("Queued")
     expect(screen.getByText(/No worker.s provider offers.*Sonnet 5.5/)).toBeTruthy()
   })
 
@@ -498,7 +496,6 @@ describe("Codex agents", () => {
     expect(document.querySelector('[data-session-read-only="codex_thread_lost"]')?.textContent).toBe(
       "Its worker lost this agent's Codex thread: it is read-only from here on",
     )
-    expect(document.querySelector("[data-agent-state]")?.getAttribute("data-agent-state")).toBe("read_only")
   })
 
   it("read in Chinese", async () => {

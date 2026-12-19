@@ -68,30 +68,6 @@ export function StatusDot({
 }
 
 /**
- * A session's state in its header. On narrow screens only its mark shows,
- * as the folder's badge does; its words stay for assistive technology and
- * on hover.
- */
-export function StatusBadge({ state }: { state: SessionState }) {
-  const { t } = useTranslation()
-  return (
-    <span
-      title={t(`status.${state}`)}
-      className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 border px-1.5 text-xs whitespace-nowrap sm:px-2",
-        state === "broken" || state === "failed"
-          ? "border-destructive/40 text-destructive"
-          : "text-muted-foreground",
-        (state === "awaiting_approval" || state === "awaiting_answer") && "border-foreground text-foreground",
-      )}
-    >
-      <StatusDot state={state} label={false} />
-      <span className="max-sm:sr-only">{t(`status.${state}`)}</span>
-    </span>
-  )
-}
-
-/**
  * Next to a session in a list while its folder isn't ready: a folder being
  * prepared (pending or preparing), or one that failed (the theme's
  * destructive color, like a broken session). Nothing otherwise, and

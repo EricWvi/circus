@@ -30,7 +30,7 @@ import {
   useStopBackgroundTask,
 } from "@/api/hooks"
 import type { MessageAttachment, Project, SessionDetails, WorkspaceStatus } from "@/api/types"
-import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState, SettingChangedEvent } from "@/lib/types"
+import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SettingChangedEvent } from "@/lib/types"
 import {
   Conversation,
   ConversationContent,
@@ -48,7 +48,7 @@ import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
-import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
+import { WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import {
@@ -93,7 +93,7 @@ import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
 import { AgentLinksContext, type AgentLinks } from "./agent-context"
 import { AgentIndicator } from "./agent-indicator"
-import { AgentComposerNotice, AgentMark, AgentStateBadge, SessionNameChip } from "./agent-session"
+import { AgentComposerNotice, AgentMark, SessionNameChip } from "./agent-session"
 import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
@@ -416,11 +416,6 @@ export function SessionView({
     (keepalives?.get(at) ?? []).map((attempt) => (
       <KeepaliveAttemptLine key={`keepalive:${attempt.seq}`} attempt={attempt} className={at < 0 ? undefined : "-mt-4"} />
     ))
-  // A pending approval or question is what the user has to act on, whatever
-  // runs; Codex's async question isn't while a turn runs, even when the
-  // session, read before the stream moved on, still counts a blocking one.
-  const state =
-    busy && session.state !== "awaiting_approval" ? "running" : waitingFor(session.state, events, lapsed, busy)
   const last = events.at(-1)
   const streamingText = last?.kind === "assistant_text" && last.streaming && last.text !== ""
   const lastIsTool =
@@ -435,16 +430,6 @@ export function SessionView({
   const waitsForFolder = workspaceBlocks(workspace) && !readOnly && !watch.gone
   // A CLI that compacts before its turn starts has the session already.
   const waiting = !busy && session.state === "queued" && !waitsForFolder && !transcript.activity
-  // Use the stream to distinguish an active turn from an idle agent.
-  const rowState = agentRowState(session)
-  const agentState =
-    rowState === "running" || rowState === "idle" || rowState === "queued"
-      ? busy
-        ? "running"
-        : rowState === "queued"
-          ? "queued"
-          : "idle"
-      : rowState
   const queueReason = currentQueueReason(
     { reason: session.queueReason, resetsAtUnixMs: session.queueResetsAtUnixMs },
     session.readSentAtMs,
@@ -669,11 +654,7 @@ export function SessionView({
             {session.name && <SessionNameChip name={session.name} />}
             {agent && <AgentMark codex={session.agent === "codex"} />}
             {session.archivedAtUnixMs > 0 && <ArchivedMark />}
-            {waitsForFolder && session.state !== "broken" ? (
-              <WorkspaceBadge workspace={workspace} />
-            ) : (
-              agent ? <AgentStateBadge state={agentState} /> : <StatusBadge state={state} />
-            )}
+            {waitsForFolder && session.state !== "broken" && <WorkspaceBadge workspace={workspace} />}
           </PageHeader>
 
           {ledger && (
@@ -998,27 +979,6 @@ function useWorkspaceAnnouncement(workspace: WorkspaceStatus | undefined, waits:
   if (!mounted || !workspace) return ""
   if (waits || (waited && workspace.state === "ready")) return workspaceEventText(workspace)
   return ""
-}
-
-/**
- * What a session waiting for the user waits for, as its view tells: an
- * answer when only questions wait (the server's count includes both). A
- * running turn whose only pending questions are Codex's async ones runs:
- * it asked without stopping.
- */
-function waitingFor(
-  state: SessionState,
-  events: readonly SessionEvent[],
-  lapsed: (approval: ApprovalRequest) => boolean,
-  busy: boolean,
-): SessionState {
-  if (state !== "awaiting_approval") return state
-  const tools = events.some(
-    (e) => e.kind === "tool_call" && e.status === "awaiting_approval" && !(e.approval && lapsed(e.approval)),
-  )
-  const pending = events.filter((e) => e.kind === "question" && e.status === "pending")
-  if (busy && !tools && pending.length > 0 && pending.every((e) => e.kind === "question" && e.async)) return "running"
-  return pending.length > 0 && !tools ? "awaiting_answer" : state
 }
 
 /** A failed answer or dismissal of a question, told apart from other actions. */

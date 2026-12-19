@@ -1,5 +1,6 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
+import { sidebarRow, sidebarState } from "./helpers"
 
 async function openMenu(p: Play) {
   await p.click("button", p.t("session.actions"))
@@ -126,6 +127,10 @@ export const sessionEntries: Entry[] = [
     title: { en: "Session states", zh: "会话状态" },
     narrow: true,
     route: "/p/toolbox/s/golangci-v2",
+    // The session's state shows in its sidebar row.
+    landmark: async (p) => {
+      await p.find("img", undefined, { within: await sidebarRow(p) })
+    },
     keys: [
       "status.idle",
       "status.running",
@@ -162,7 +167,7 @@ export const sessionEntries: Entry[] = [
         title: { en: "Running", zh: "运行中" },
         play: async (p) => {
           await p.submit("look around")
-          await p.findText(p.t("status.running"))
+          await sidebarState(p, "running")
         },
       },
       { id: "approval", title: { en: "Needs approval", zh: "等待审批" }, route: "/p/circus/s/fix-auth-refresh" },
@@ -171,7 +176,7 @@ export const sessionEntries: Entry[] = [
         title: { en: "Needs an answer", zh: "等待回答" },
         play: async (p) => {
           await p.submit("Ask me a question first")
-          await p.findText(p.t("status.awaiting_answer"), { timeout: 20_000 })
+          await p.findText(p.tp("session.question.title", {}, { count: 2 }), { timeout: 20_000 })
         },
       },
       {
@@ -184,7 +189,7 @@ export const sessionEntries: Entry[] = [
         title: { en: "Turn failed", zh: "回合失败" },
         play: async (p) => {
           await p.send("Fix the 401 from the API")
-          await p.findText(p.t("status.failed"))
+          await sidebarState(p, "failed")
         },
       },
       { id: "broken", title: { en: "Broken", zh: "已损坏" }, route: "/p/palace/s/libvips" },
@@ -198,7 +203,13 @@ export const sessionEntries: Entry[] = [
         },
       },
       { id: "read-only", title: { en: "Read-only", zh: "只读" }, route: "/p/circus/s/quic-spike" },
-      { id: "archived", title: { en: "Archived", zh: "已归档" }, presets: ["archived"], route: "/p/palace/s/archived-1" },
+      {
+        id: "archived",
+        title: { en: "Archived", zh: "已归档" },
+        presets: ["archived"],
+        route: "/p/palace/s/archived-1",
+        landmark: "session.archivedMark",
+      },
       {
         id: "worker-running",
         title: { en: "Worker lost during a turn", zh: "回合中工作节点断开" },
@@ -211,7 +222,7 @@ export const sessionEntries: Entry[] = [
         presets: ["worker"],
         route: "/p/palace/s/worker-gone-idle",
       },
-      { id: "gone", title: { en: "Session not found", zh: "会话不存在" }, route: "/p/circus/s/nope" },
+      { id: "gone", title: { en: "Session not found", zh: "会话不存在" }, route: "/p/circus/s/nope", landmark: "session.gone" },
       {
         id: "deleted",
         title: { en: "Deleted while open", zh: "打开时被删除" },
