@@ -203,8 +203,9 @@ export const zhCN = {
     projectsLoadFailed: "无法加载项目",
     noActiveSessions: "没有活动会话",
     allSessions: "全部会话",
-    expandProject: "展开 {{name}}",
-    collapseProject: "收起 {{name}}",
+    openProject: "打开 {{name}}",
+    projectPage: "项目主页",
+    resize: "调整侧栏宽度",
     sections: "模块",
     sessions: "首页",
     library: "资料空间",
@@ -1943,7 +1944,6 @@ export const zhCN = {
 
   ledger: {
     title: "Ledger",
-    ledgerOf: "{{name}} 的 Ledger",
     tree: "决策",
     filterLabel: "筛选决策",
     filterPlaceholder: "按编号或标题筛选",
@@ -1997,7 +1997,6 @@ export const zhCN = {
 
   memory: {
     title: "记忆",
-    memoryOf: "{{name}} 的记忆",
     views: "记忆视图",
     tabFiles: "文件",
     tabHistory: "历史",
@@ -2104,7 +2103,6 @@ export const zhCN = {
 
   issues: {
     title: "Issue",
-    issuesOf: "{{name}} 的 issue",
     offTitle: "这个项目没有启用 issue",
     offDescription: "在项目设置中开启 Ledger 与 issue 后即可用 issue 跟踪工作。",
     filters: "筛选 issue",

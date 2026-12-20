@@ -236,9 +236,10 @@ describe("the sidebar beside the rail", () => {
     async (path) => {
       await renderShell(path)
       const sidebar = sectionSidebar()!
-      expect(within(sidebar).getByRole("link", { name: "circus" }).getAttribute("href")).toBe("/p/circus")
+      expect(within(sidebar).getByRole("link", { name: "Open circus" }).getAttribute("href")).toBe("/p/circus")
       expect(within(sidebar).getByRole("button", { name: "Search" })).toBeTruthy()
-      expect(within(sidebar).getByRole("button", { name: "New project" })).toBeTruthy()
+      // In the Projects heading and under the projects.
+      expect(within(sidebar).getAllByRole("button", { name: "New project" })).toHaveLength(2)
       // The brand is at the top of the sidebar, with the button that hides it, and not in the rail.
       expect(within(sidebar).getByRole("link", { name: "Circus" }).getAttribute("href")).toBe("/")
       expect(within(sidebar).getByRole("button", { name: "Hide sidebar" })).toBeTruthy()
@@ -252,7 +253,7 @@ describe("the sidebar beside the rail", () => {
     await renderShell(path)
     expect(sectionSidebar()).toBeNull()
     expect(document.querySelector("[data-folder-tree]")).toBeNull()
-    expect(screen.queryByRole("link", { name: "circus" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Open circus" })).toBeNull()
     // Nothing to hide on a wide screen: the toggle is only for the phone's drawer.
     expect(toggle().className).toContain("md:hidden")
     expect(rail()).not.toBeNull()
@@ -512,7 +513,7 @@ describe("on a phone", () => {
     expect(router.state.location.search).toBe("?dir=docs")
     fireEvent.click(railItem("sessions", drawer()!))
     await advance(10)
-    fireEvent.click(within(drawer()!).getByRole("link", { name: "circus" }))
+    fireEvent.click(within(drawer()!).getByRole("link", { name: "Open circus" }))
     await advance(500)
     expect(router.state.location.pathname).toBe("/p/circus")
     expect(drawer()).toBeNull()

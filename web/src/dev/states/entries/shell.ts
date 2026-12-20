@@ -25,7 +25,7 @@ export const shellEntries: Entry[] = [
     narrow: true,
     presets: ["queue", "worker", "unread"],
     // The sidebar is not the page's main area: its project tree.
-    landmark: (p) => p.find("button", p.tp("sidebar.collapseProject", { name: "circus" })).then(() => {}),
+    landmark: (p) => p.find("button", "circus").then(() => {}),
     route: "/",
     keys: [
       "sidebar.sections",
@@ -36,14 +36,12 @@ export const shellEntries: Entry[] = [
       "sidebar.collapse",
       "sidebar.expand",
       "sidebar.projects",
-      "sidebar.collapseProject",
-      "sidebar.expandProject",
+      "sidebar.openProject",
+      "sidebar.projectPage",
+      "sidebar.resize",
       "sidebar.allSessions",
       "sidebar.noActiveSessions",
       "projects.newProject",
-      "issues.issuesOf",
-      "memory.memoryOf",
-      "ledger.ledgerOf",
       "sessionList.states.needsYou",
       "status.running",
       "status.queued",
@@ -57,19 +55,23 @@ export const shellEntries: Entry[] = [
       {
         id: "default",
         title: { en: "Project tree", zh: "项目树" },
-        // The row's Issues, Memory and Ledger links show while the row is hovered or holds focus.
+        // The row's link to the project's page shows while the row is hovered or holds focus.
         play: async (p) => {
-          const issues = await p.find("link", p.t("issues.issuesOf", { name: "circus" }))
-          await p.step("focus circus's row actions", async () => issues.focus())
+          const page = await p.find("link", p.t("sidebar.openProject", { name: "circus" }))
+          await p.step("focus circus's page link", async () => page.focus())
         },
       },
       {
         id: "collapsed",
         title: { en: "Collapsed projects", zh: "折叠的项目" },
         play: async (p) => {
-          await p.click("button", p.t("sidebar.collapseProject", { name: "circus" }))
-          await p.click("button", p.t("sidebar.collapseProject", { name: "palace" }))
-          await p.find("button", p.t("sidebar.expandProject", { name: "palace" }))
+          await p.click("button", "circus")
+          await p.click("button", "palace")
+          await p.until("palace folded", () =>
+            [...document.querySelectorAll("button")].some(
+              (b) => b.textContent === "palace" && b.getAttribute("aria-expanded") === "false",
+            ),
+          )
         },
       },
       {

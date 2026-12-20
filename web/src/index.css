@@ -368,3 +368,15 @@ html[data-scrollbar-dragging] * {
   mask-position: left center;
   mask-size: 8px 6px;
 }
+
+/* While the sidebar's edge is dragged: its width follows the pointer at once, nothing selects, one cursor. */
+html[data-sidebar-resizing] [data-slot="sidebar-gap"],
+html[data-sidebar-resizing] [data-slot="sidebar-container"] {
+  transition: none;
+}
+html[data-sidebar-resizing],
+html[data-sidebar-resizing] * {
+  cursor: col-resize !important;
+  -webkit-user-select: none;
+  user-select: none;
+}

@@ -279,7 +279,7 @@ export function ProjectSessions({
   return (
     <>
       {/* The heading stays at the top over its own list only, not over Archived. */}
-      <div className="flex flex-col gap-2">
+      <div className="group/list flex flex-col gap-2">
         <div className={headingRow(selection.list === "active")} data-list-heading="active">
           <h2
             // Focus goes here once the list in selection mode has nothing left to select.
@@ -302,7 +302,7 @@ export function ProjectSessions({
           setArchivedOpen(open)
           if (!open) setSelection((s) => (s.list === "archived" ? emptySelection() : s))
         }}
-        className="group/archived mt-4 flex flex-col gap-2"
+        className="group/archived group/list mt-4 flex flex-col gap-2"
       >
         <div className={headingRow(selection.list === "archived")} data-list-heading="archived">
           <CollapsibleTrigger asChild>
@@ -471,7 +471,12 @@ function ListActions({
         ref={toggle}
         variant={selecting ? "secondary" : "ghost"}
         size="sm"
-        className={cn(!selecting && "text-muted-foreground")}
+        // Outside selection mode it shows while the pointer is over its list
+        // (heading and rows) or it has focus, and always on touch screens.
+        className={cn(
+          !selecting &&
+            "text-muted-foreground opacity-0 group-hover/list:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+        )}
         // The two lists' Select buttons, told apart.
         aria-label={selecting ? undefined : t(archivedList ? "sessionList.selectArchived" : "sessionList.selectSessions")}
         data-select-toggle

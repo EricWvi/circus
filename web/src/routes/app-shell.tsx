@@ -8,6 +8,8 @@ import { NavDrawer } from "@/components/nav/nav-drawer"
 import { NavRail } from "@/components/nav/nav-rail"
 import { sectionOf, sidebarOf, type SectionSidebar } from "@/components/nav/sections"
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
+import { SidebarResizeHandle } from "@/components/nav/sidebar-resize"
+import { useSidebarWidth } from "@/components/nav/sidebar-width"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { NewProjectDialogProvider } from "@/components/projects/new-project-dialog"
 import { Sidebar, SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
@@ -22,6 +24,7 @@ import { OutboxProvider } from "@/state/outbox-provider"
 export function AppShell() {
   const { user } = useCurrentUser()
   const sidebar = useSectionSidebar()
+  const sidebarWidth = useSidebarWidth()
 
   // Keyed by user, so nothing of the previous user's messages or uploads survives.
   return (
@@ -30,12 +33,12 @@ export function AppShell() {
         <NoticeProvider>
           <SidebarProvider
             className="h-svh"
-            style={{ "--sidebar-width": "18rem", "--sidebar-left": "2.75rem" } as CSSProperties}
+            style={{ "--sidebar-width": `${sidebarWidth.width}px`, "--sidebar-left": `${RAIL_WIDTH}px` } as CSSProperties}
             // Where there is no sidebar, its toggle and shortcut leave the Sessions sidebar's state alone.
             desktopToggle={sidebar !== undefined}
           >
             <NewProjectDialogProvider>
-              <Navigation sidebar={sidebar}>
+              <Navigation sidebar={sidebar} width={sidebarWidth}>
                 <SidebarInset className="min-h-0 overflow-hidden outline-none">
                   <NoticeStrip />
                   <div className="min-h-0 flex-1">
@@ -65,7 +68,15 @@ function useSectionSidebar(): SectionSidebar | undefined {
 }
 
 /** The rail and the section's sidebar (or the phone's drawer holding both), before the page. */
-function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined; children: ReactNode }) {
+function Navigation({
+  sidebar,
+  width,
+  children,
+}: {
+  sidebar: SectionSidebar | undefined
+  width: ReturnType<typeof useSidebarWidth>
+  children: ReactNode
+}) {
   const { pathname, search } = useLocation()
   const [params] = useSearchParams()
   const { isMobile, open } = useSidebar()
@@ -93,9 +104,6 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
     <SessionsSidebar
       activeSessionId={sessionId}
       activeProjectId={projectHome ?? projectSettings ?? projectLedger ?? projectIssues ?? projectMemory}
-      ledgerProjectId={projectLedger}
-      issuesProjectId={projectIssues}
-      memoryProjectId={projectMemory}
     />
   )
   const folder = sidebar?.kind === "folder" && (
@@ -125,6 +133,7 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
           {sidebar && (
             <Sidebar collapsible="offcanvas" peek={peek.shown} onPointerEnter={peek.enter} onPointerLeave={peek.leave}>
               {sidebar.kind === "sessions" ? sessions : folder}
+              {open && <SidebarResizeHandle width={width.width} left={RAIL_WIDTH} onChange={width.change} />}
             </Sidebar>
           )}
         </>
@@ -133,6 +142,9 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
     </>
   )
 }
+
+/** The icon rail's width: where the sidebar beside it starts. */
+const RAIL_WIDTH = 44
 
 /** How long the pointer may be off both the icon and the sidebar before a peeking sidebar hides. */
 export const PEEK_HIDE_MS = 200

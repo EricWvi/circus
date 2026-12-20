@@ -16,7 +16,6 @@ export const issuesEntries: Entry[] = [
     route: "/p/circus/issues",
     keys: [
       "issues.title",
-      "issues.issuesOf",
       "issues.filters",
       "issues.stateLabel",
       "issues.state.open",

@@ -4,7 +4,6 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { addManySessionsDemo, seedState, type MockState } from "@/api/mock/state"
-import { queryKeys } from "@/api/query-client"
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NewProjectContext } from "@/components/projects/new-project-context"
 import { ThemeProvider } from "@/components/theme/theme-provider"
@@ -15,8 +14,8 @@ import { advance, renderWithBackend } from "@/test/render"
 async function renderSidebar(
   state: MockState = seedState(),
   activeSessionId?: string,
-  issuesProjectId?: string,
-  memoryProjectId?: string,
+  activeProjectId?: string,
+  newProject: () => void = () => {},
 ) {
   const router = createMemoryRouter(
     [
@@ -24,9 +23,9 @@ async function renderSidebar(
         path: "/",
         element: (
           <ThemeProvider>
-            <NewProjectContext.Provider value={() => {}}>
+            <NewProjectContext.Provider value={newProject}>
               <SidebarProvider>
-                <SessionsSidebar activeSessionId={activeSessionId} issuesProjectId={issuesProjectId} memoryProjectId={memoryProjectId} />
+                <SessionsSidebar activeSessionId={activeSessionId} activeProjectId={activeProjectId} />
               </SidebarProvider>
             </NewProjectContext.Provider>
           </ThemeProvider>
@@ -50,62 +49,50 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
-describe("a project's Ledger link", () => {
-  it("is there only for projects that keep a Ledger, and follows the switch", async () => {
-    const state = seedState()
-    state.projects.find((p) => p.projectId === "palace")!.ledgerAndIssues = false
-    const { backend, queryClient } = await renderSidebar(state)
-    expect(screen.getByRole("link", { name: "Ledger of circus" }).getAttribute("href")).toBe("/p/circus/ledger")
-    expect(screen.queryByRole("link", { name: "Ledger of palace" })).toBeNull()
-    expect(screen.getByRole("link", { name: "palace" })).toBeTruthy()
-
-    const update = backend.client.projects.updateProject({ projectId: "palace", ledgerAndIssues: true })
-    await advance(0)
-    await update
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
-    await advance(50)
-    expect(screen.getByRole("link", { name: "Ledger of palace" }).getAttribute("href")).toBe("/p/palace/ledger")
+describe("a project's row", () => {
+  it("folds the project's sessions open and shut, without leaving the page", async () => {
+    await renderSidebar()
+    const row = screen.getByRole("button", { name: "circus" })
+    expect(row.getAttribute("aria-expanded")).toBe("true")
+    expect(document.querySelector('a[href="/p/circus/s/e2e-speedup"]')).not.toBeNull()
+    fireEvent.click(row)
+    await advance(10)
+    expect(row.getAttribute("aria-expanded")).toBe("false")
+    expect(document.querySelector('a[href="/p/circus/s/e2e-speedup"]')).toBeNull()
+    fireEvent.click(row)
+    await advance(10)
+    expect(document.querySelector('a[href="/p/circus/s/e2e-speedup"]')).not.toBeNull()
   })
-})
 
-describe("a project's issues link", () => {
-  it("is there beside the Ledger's, marks the open one, and follows the Ledger and issues switch", async () => {
-    const state = seedState()
-    state.projects.find((p) => p.projectId === "palace")!.ledgerAndIssues = false
-    const { backend, queryClient } = await renderSidebar(state, undefined, "toolbox")
-    const circus = screen.getByRole("link", { name: "Issues of circus" })
-    expect(circus.getAttribute("href")).toBe("/p/circus/issues")
+  it("ends in one link to the project's page, marked while that project's page is open", async () => {
+    await renderSidebar(seedState(), undefined, "palace")
+    const circus = screen.getByRole("link", { name: "Open circus" })
+    expect(circus.getAttribute("href")).toBe("/p/circus")
+    expect(circus.getAttribute("title")).toBe("Project page")
     expect(circus.getAttribute("aria-current")).toBeNull()
-    expect(screen.getByRole("link", { name: "Issues of toolbox" }).getAttribute("aria-current")).toBe("page")
-    expect(screen.queryByRole("link", { name: "Issues of palace" })).toBeNull()
-
-    const update = backend.client.projects.updateProject({ projectId: "palace", ledgerAndIssues: true })
-    await advance(0)
-    await update
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
-    await advance(50)
-    expect(screen.getByRole("link", { name: "Issues of palace" }).getAttribute("href")).toBe("/p/palace/issues")
-  })
-})
-
-describe("a project's memory link", () => {
-  it("is there for every project, regardless of its Ledger, and marks the open one", async () => {
-    const state = seedState()
-    Object.assign(state.projects.find((p) => p.projectId === "palace")!, { ledgerAndIssues: false })
-    await renderSidebar(state, undefined, undefined, "palace")
-    const circus = screen.getByRole("link", { name: "Memory of circus" })
-    expect(circus.getAttribute("href")).toBe("/p/circus/memory")
-    expect(circus.getAttribute("aria-current")).toBeNull()
-    const palace = screen.getByRole("link", { name: "Memory of palace" })
-    expect(palace.getAttribute("href")).toBe("/p/palace/memory")
-    expect(palace.getAttribute("aria-current")).toBe("page")
-    expect(screen.getByRole("link", { name: "Memory of toolbox" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Open palace" }).getAttribute("aria-current")).toBe("page")
+    // The Ledger, issues and memory are reached from the project's page.
+    expect(screen.queryByRole("link", { name: "Ledger of circus" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Issues of circus" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Memory of circus" })).toBeNull()
   })
 
   it("is named in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await renderSidebar()
-    expect(screen.getByRole("link", { name: "circus 的记忆" }).getAttribute("title")).toBe("记忆")
+    expect(screen.getByRole("link", { name: "打开 circus" }).getAttribute("title")).toBe("项目主页")
+  })
+})
+
+describe("the Projects heading", () => {
+  it("has a button for a new project", async () => {
+    const newProject = vi.fn()
+    await renderSidebar(seedState(), undefined, undefined, newProject)
+    const buttons = screen.getAllByRole("button", { name: "New project" })
+    // The heading's, then the row under the projects.
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[0]!)
+    expect(newProject).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -173,19 +160,19 @@ describe("unread sessions and states in the sidebar", () => {
   const link = (sessionId: string, projectId = "circus") =>
     document.querySelector<HTMLAnchorElement>(`a[href="/p/${projectId}/s/${sessionId}"]`)!
   const title = (sessionId: string, projectId?: string) => link(sessionId, projectId).querySelector("span.truncate")!
-  const projectName = (projectId: string) => document.querySelector(`a[href="/p/${projectId}"] > span`)!
+  const projectName = (name: string) => screen.getByRole("button", { name }).querySelector("span")!
   const collapse = async (name: string) => {
-    fireEvent.click(screen.getByRole("button", { name: `Collapse ${name}` }))
+    fireEvent.click(screen.getByRole("button", { name }))
     await advance(10)
   }
 
-  it("shows an unread session's title bold with a small dot before its time, a read one as before", async () => {
+  it("shows an unread session's title bold with a small dot and no time, a read one as before", async () => {
     await renderSidebar()
     const e2e = link("e2e-speedup")
     expect(title("e2e-speedup").className).toContain("font-semibold")
     const dot = e2e.querySelector("[data-unread-dot]")!
     expect(dot.getAttribute("aria-label")).toBe("Unread")
-    expect(dot.nextElementSibling?.tagName).toBe("TIME")
+    expect(e2e.querySelector("time")).toBeNull()
     expect(title("web-vite").className).not.toContain("font-semibold")
     expect(link("web-vite").querySelector("[data-unread-dot]")).toBeNull()
   })
@@ -202,7 +189,7 @@ describe("unread sessions and states in the sidebar", () => {
     expect(projectName("toolbox").className).not.toContain("font-semibold")
   })
 
-  it("keeps only the state's dot, except that a session waiting for the user says so in place of its time", async () => {
+  it("keeps only the state's dot, except that a session waiting for the user says so, and shows no time", async () => {
     const state = seedState()
     state.sessions.find((s) => s.sessionId === "web-vite")!.state = "running"
     await renderSidebar(state)
@@ -212,7 +199,7 @@ describe("unread sessions and states in the sidebar", () => {
     // Unread too: the dot comes before the words.
     expect(waiting.querySelector("[data-unread-dot]")?.nextElementSibling?.hasAttribute("data-state-label")).toBe(true)
     const running = link("web-vite")
-    expect(running.querySelector("time")).not.toBeNull()
+    expect(running.querySelector("time")).toBeNull()
     expect(running.querySelector("[data-state-label]")).toBeNull()
     expect(running.textContent).not.toContain("Running")
   })

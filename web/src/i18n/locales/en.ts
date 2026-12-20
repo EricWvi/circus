@@ -200,8 +200,9 @@ export const en = {
     projectsLoadFailed: "Couldn't load projects",
     noActiveSessions: "No active sessions",
     allSessions: "All sessions",
-    expandProject: "Expand {{name}}",
-    collapseProject: "Collapse {{name}}",
+    openProject: "Open {{name}}",
+    projectPage: "Project page",
+    resize: "Resize sidebar",
     sections: "Sections",
     sessions: "Home",
     library: "Library",
@@ -2074,7 +2075,6 @@ export const en = {
 
   ledger: {
     title: "Ledger",
-    ledgerOf: "Ledger of {{name}}",
     tree: "Decisions",
     filterLabel: "Filter decisions",
     filterPlaceholder: "Number or title",
@@ -2129,7 +2129,6 @@ export const en = {
   // Read-only project memory files and history.
   memory: {
     title: "Memory",
-    memoryOf: "Memory of {{name}}",
     views: "Memory views",
     tabFiles: "Files",
     tabHistory: "History",
@@ -2238,7 +2237,6 @@ export const en = {
   // references with their preview.
   issues: {
     title: "Issues",
-    issuesOf: "Issues of {{name}}",
     offTitle: "Issues are off for this project",
     offDescription: "Turn on the Ledger and issues in the project settings to track work as issues.",
     filters: "Filter issues",

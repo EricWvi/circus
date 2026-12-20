@@ -22,7 +22,6 @@ export const ledgerEntries: Entry[] = [
     },
     keys: [
       "ledger.title",
-      "ledger.ledgerOf",
       "ledger.tree",
       "ledger.filterLabel",
       "ledger.filterPlaceholder",

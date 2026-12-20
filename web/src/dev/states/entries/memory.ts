@@ -67,7 +67,6 @@ export const memoryEntries: Entry[] = [
     route: "/p/circus/memory",
     keys: [
       "memory.title",
-      "memory.memoryOf",
       "memory.views",
       "memory.tabFiles",
       "memory.tabHistory",
