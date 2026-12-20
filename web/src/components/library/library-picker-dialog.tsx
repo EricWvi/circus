@@ -11,6 +11,7 @@ import type { LibraryItem } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -60,30 +61,32 @@ export function LibraryPickerDialog({
         if (!next) setPlace(null)
       }}
     >
-      <DialogContent className="flex max-h-[min(36rem,calc(100svh-2rem))] flex-col gap-3 sm:max-w-lg" data-library-picker>
+      <DialogContent className="max-h-[min(36rem,calc(100svh-2rem))] sm:max-w-lg" data-library-picker>
         <DialogHeader>
           <DialogTitle>{t("library.picker.title")}</DialogTitle>
           <DialogDescription>{t("library.picker.description")}</DialogDescription>
         </DialogHeader>
-        <div className="-mx-2 min-h-40 flex-1 overflow-y-auto px-2">
-          {open &&
-            (place === null ? (
-              <Items attached={attached} room={room} onPick={onPick} onOpenFolder={(folder) => setPlace({ folder, directory: "" })} />
-            ) : (
-              <Directory
-                place={place}
-                attached={attached}
-                room={room}
-                onPick={onPick}
-                onMove={setPlace}
-              />
-            ))}
-        </div>
-        {room === 0 && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t("session.attachments.limit", { max: MAX_ATTACHMENTS })}
-          </p>
-        )}
+        <DialogBody className="min-h-0 flex-1">
+          <div className="-mx-2 min-h-40 flex-1 overflow-y-auto px-2">
+            {open &&
+              (place === null ? (
+                <Items attached={attached} room={room} onPick={onPick} onOpenFolder={(folder) => setPlace({ folder, directory: "" })} />
+              ) : (
+                <Directory
+                  place={place}
+                  attached={attached}
+                  room={room}
+                  onPick={onPick}
+                  onMove={setPlace}
+                />
+              ))}
+          </div>
+          {room === 0 && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t("session.attachments.limit", { max: MAX_ATTACHMENTS })}
+            </p>
+          )}
+        </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
             <Button>{t("library.picker.done")}</Button>

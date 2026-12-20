@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -511,8 +512,10 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
                   <DialogTitle>{t("devices.agents.installTitle", { agent: name, worker: worker.name })}</DialogTitle>
                   <DialogDescription>{t("devices.agents.installBody", { agent: name, worker: worker.name })}</DialogDescription>
                 </DialogHeader>
-                {a.state === "unknown" && <Note>{t("devices.agents.unknownHint")}</Note>}
-                {!worker.online && <Note>{t("devices.agents.installOfflineHint", { agent: name, worker: worker.name })}</Note>}
+                <DialogBody>
+                  {a.state === "unknown" && <Note>{t("devices.agents.unknownHint")}</Note>}
+                  {!worker.online && <Note>{t("devices.agents.installOfflineHint", { agent: name, worker: worker.name })}</Note>}
+                </DialogBody>
                 {/* Install only while it still applies: the worker may have moved on meanwhile. */}
                 <DialogFooter>
                   <DialogClose asChild>
@@ -532,17 +535,19 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
                     {shownError(a) ? t("devices.agents.failedBody") : t("devices.agents.failedNoError")}
                   </DialogDescription>
                 </DialogHeader>
-                {shownError(a) && (
-                  <p className="max-h-40 overflow-auto border bg-muted/50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-destructive select-text">
-                    {shownError(a)}
-                  </p>
-                )}
-                {wish && (
-                  <Note>
-                    {worker.online && <Spinner className="size-3" aria-hidden />}
-                    {wishText(wish, worker.online)}
-                  </Note>
-                )}
+                <DialogBody>
+                  {shownError(a) && (
+                    <p className="max-h-40 overflow-auto border bg-muted/50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-destructive select-text">
+                      {shownError(a)}
+                    </p>
+                  )}
+                  {wish && (
+                    <Note>
+                      {worker.online && <Spinner className="size-3" aria-hidden />}
+                      {wishText(wish, worker.online)}
+                    </Note>
+                  )}
+                </DialogBody>
                 <DialogFooter>
                   {actions.includes("dismiss") && (
                     <Button variant="ghost" onClick={() => confirm("dismiss")}>

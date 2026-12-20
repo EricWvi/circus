@@ -10,6 +10,7 @@ import type { CodexLogin, ModelProvider, Worker } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -307,7 +308,7 @@ function LoginContent({
         <DialogTitle>{t("providers.login.title")}</DialogTitle>
         <DialogDescription>{t("providers.login.description", { name: provider.name, worker: workerName })}</DialogDescription>
       </DialogHeader>
-      <div className="flex min-h-24 flex-col justify-center gap-3" data-codex-login={step.kind}>
+      <DialogBody className="min-h-24 justify-center" data-codex-login={step.kind}>
         <LoginBody step={step} provider={provider} workerName={workerName} startError={login.startError} />
         {login.flow.phase === "attempt" && login.flow.reconnecting && (
           <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400" data-codex-login-reconnecting>
@@ -315,7 +316,7 @@ function LoginContent({
             {t("providers.login.reconnecting")}
           </p>
         )}
-      </div>
+      </DialogBody>
       <DialogFooter>
         {step.kind === "succeeded" ? (
           <Button onClick={onClose}>{t("providers.login.done")}</Button>
@@ -493,11 +494,13 @@ export function CodexLogoutDialog({
           <DialogTitle>{t("providers.logout.title")}</DialogTitle>
           <DialogDescription>{t("providers.logout.description", { name: provider.name, worker: workerName })}</DialogDescription>
         </DialogHeader>
-        {error !== null && (
-          <p role="alert" className="text-sm text-destructive" data-codex-logout-error={refusal ?? "error"}>
-            {refusal ? t(`providers.logout.refused.${refusal}`, { worker: workerName }) : errorMessage(error)}
-          </p>
-        )}
+        <DialogBody>
+          {error !== null && (
+            <p role="alert" className="text-sm text-destructive" data-codex-logout-error={refusal ?? "error"}>
+              {refusal ? t(`providers.logout.refused.${refusal}`, { worker: workerName }) : errorMessage(error)}
+            </p>
+          )}
+        </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline">{t("common.cancel")}</Button>

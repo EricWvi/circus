@@ -13,10 +13,12 @@ import { Button } from "@/components/ui/button"
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogForm,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -371,28 +373,30 @@ function DisplayNameField() {
               </Button>
             </DialogTrigger>
             <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
-              <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+              <DialogForm onSubmit={submit} noValidate>
                 <DialogHeader>
                   <DialogTitle>{t("settings.editDisplayName")}</DialogTitle>
                   <DialogDescription>{t("settings.displayNameDescription")}</DialogDescription>
                 </DialogHeader>
-                <Input
-                  id="settings-display-name"
-                  name="name"
-                  autoComplete="name"
-                  value={draft}
-                  aria-label={t("settings.displayName")}
-                  aria-invalid={problem !== null || undefined}
-                  onChange={(e) => {
-                    setDraft(e.target.value)
-                    setProblem(null)
-                  }}
-                />
-                {problem !== null && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {problem}
-                  </p>
-                )}
+                <DialogBody>
+                  <Input
+                    id="settings-display-name"
+                    name="name"
+                    autoComplete="name"
+                    value={draft}
+                    aria-label={t("settings.displayName")}
+                    aria-invalid={problem !== null || undefined}
+                    onChange={(e) => {
+                      setDraft(e.target.value)
+                      setProblem(null)
+                    }}
+                  />
+                  {problem !== null && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {problem}
+                    </p>
+                  )}
+                </DialogBody>
                 <DialogFooter>
                   <DialogClose asChild>
                     <Button type="button" variant="outline" disabled={pending}>
@@ -404,7 +408,7 @@ function DisplayNameField() {
                     {t("common.save")}
                   </Button>
                 </DialogFooter>
-              </form>
+              </DialogForm>
             </DialogContent>
           </Dialog>
         </>

@@ -12,7 +12,7 @@ import { useImportMemory, useMemoryFile, usePreviewMemoryImport } from "@/api/me
 import type { MemoryFile, MemoryImportFailure, MemoryImportPreview, Project, ProjectLocation } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Spinner } from "@/components/ui/spinner"
 import { MEMORY_INDEX, memoryEmptiness } from "@/lib/memory"
@@ -76,7 +76,7 @@ export function MemoryImport({
       </DisabledReason>
       {/* Escape, a click outside and the close button all ask to close: not while importing. */}
       <Dialog open={open} onOpenChange={(next) => (next || !busy) && setOpen(next)}>
-        <DialogContent className="gap-5 sm:max-w-2xl" showCloseButton={!busy} data-memory-import-dialog>
+        <DialogContent className="sm:max-w-2xl" showCloseButton={!busy} data-memory-import-dialog>
           {open && (
             <ImportFlow
               project={project}
@@ -298,7 +298,7 @@ function ImportFlow({
         <DialogTitle>{t("memory.import.title")}</DialogTitle>
         <DialogDescription>{step.kind === "choose" ? t("memory.import.chooseDescription") : t("memory.import.description")}</DialogDescription>
       </DialogHeader>
-      <div className="flex max-h-[60vh] min-w-0 flex-col gap-4 overflow-y-auto">{body}</div>
+      <DialogBody className="max-h-[60vh] overflow-y-auto">{body}</DialogBody>
       <DialogFooter>{footer}</DialogFooter>
     </>
   )

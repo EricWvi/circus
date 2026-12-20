@@ -723,15 +723,15 @@ function BulkDeleteDialog({
       title={t("sessionList.deleteTitle", { count })}
       body={
         <>
-          {t(count === 1 ? "sessionList.deleteBodyOne" : "sessionList.deleteBody")}
+          <p>{t(count === 1 ? "sessionList.deleteBodyOne" : "sessionList.deleteBody")}</p>
           {/* A list doesn't know which sessions have agents. */}
-          <span className="mt-2 block" data-delete-agents="unknown">
+          <p data-delete-agents="unknown">
             {t(count === 1 ? "session.delete.agentsUnknown" : "sessionList.deleteAgentsUnknown")}
-          </span>
+          </p>
           {running > 0 && (
-            <span className="mt-2 block" data-running-count={running}>
+            <p data-running-count={running}>
               {count === 1 ? t("sessionList.runningOne") : t("sessionList.running", { count: running })}
-            </span>
+            </p>
           )}
         </>
       }

@@ -6,6 +6,7 @@ import type { SessionLedgerStatus } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -95,11 +96,11 @@ export function DeleteSessionDialog({
       title={t(`session.delete.${discard ? "ledgerTitle" : running ? "runningTitle" : "title"}`)}
       body={
         <>
-          {t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}
+          <p>{t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}</p>
           {agents !== 0 && (
-            <span className="mt-2 block" data-delete-agents={agents ?? "unknown"}>
+            <p data-delete-agents={agents ?? "unknown"}>
               {agents === undefined ? t("session.delete.agentsUnknown") : t("session.delete.agents", { count: agents })}
-            </span>
+            </p>
           )}
         </>
       }
@@ -135,6 +136,7 @@ export function DeleteConfirmDialog({
   /** It warns that Ledger changes are discarded. */
   ledgerWarning?: boolean
   title: string
+  /** What goes: a line of text, or its paragraphs as `<p>`s. */
   body: ReactNode
   error?: unknown
   confirmLabel: string
@@ -156,11 +158,13 @@ export function DeleteConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{body}</DialogDescription>
         </DialogHeader>
-        {error !== null && error !== undefined && (
-          <p role="alert" className="text-sm text-destructive">
-            {describeError(error)}
-          </p>
-        )}
+        <DialogBody>
+          {error !== null && error !== undefined && (
+            <p role="alert" className="text-sm text-destructive">
+              {describeError(error)}
+            </p>
+          )}
+        </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={pending}>

@@ -7,9 +7,11 @@ import { DEFAULT_PATH_PREFIX } from "@/api/validation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogFooter,
+  DialogForm,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -48,7 +50,7 @@ export function NewProjectDialogProvider({ children }: { children: ReactNode }) 
     <NewProjectContext.Provider value={() => change(true)}>
       {children}
       <Dialog open={open} onOpenChange={change}>
-        <DialogContent ref={panel} className="gap-5 sm:max-w-xl" onCloseAutoFocus={focus.onCloseAutoFocus}>
+        <DialogContent ref={panel} className="sm:max-w-xl" onCloseAutoFocus={focus.onCloseAutoFocus}>
           <PickerFrameContext.Provider value={panel}>
             <NewProjectForm key={opening} onDone={() => change(false)} />
           </PickerFrameContext.Provider>
@@ -110,65 +112,62 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <form
-      onSubmit={submit}
-      onPointerDownCapture={remote.formPointerDown}
-      noValidate
-      className="flex flex-col gap-5"
-    >
+    <DialogForm onSubmit={submit} onPointerDownCapture={remote.formPointerDown} noValidate>
       <DialogHeader>
         <DialogTitle>{t("projects.newProject")}</DialogTitle>
       </DialogHeader>
-      <FieldSet className="gap-2">
-        <FieldLegend variant="label" className="mb-2">
-          {t("projects.locations")}
-        </FieldLegend>
-        <LocationEditor
-          rows={form.rows}
-          devices={devices.data}
-          errors={form.errors.rows}
+      <DialogBody>
+        <FieldSet className="gap-2">
+          <FieldLegend variant="label" className="mb-2">
+            {t("projects.locations")}
+          </FieldLegend>
+          <LocationEditor
+            rows={form.rows}
+            devices={devices.data}
+            errors={form.errors.rows}
+            busy={create.isPending}
+            defaultPath={DEFAULT_PATH_PREFIX + "…"}
+            defaultPathHint={t("projects.defaultPathHint", {
+              path: DEFAULT_PATH_PREFIX + t("projects.projectIdPlaceholder"),
+            })}
+            onChange={form.setRows}
+            onTouch={(key, field) => form.touch(`${key}.${field}`)}
+            onPathCommit={remote.pathCommitted}
+            otherProjects={others}
+            firstPathFocus={quietAutoFocus}
+          />
+        </FieldSet>
+        <RepoUrlField
+          id="new-project-repo-url"
+          value={form.repoUrl}
+          error={form.errors.repoUrl}
           busy={create.isPending}
-          defaultPath={DEFAULT_PATH_PREFIX + "…"}
-          defaultPathHint={t("projects.defaultPathHint", {
-            path: DEFAULT_PATH_PREFIX + t("projects.projectIdPlaceholder"),
-          })}
-          onChange={form.setRows}
-          onTouch={(key, field) => form.touch(`${key}.${field}`)}
-          onPathCommit={remote.pathCommitted}
-          otherProjects={others}
-          firstPathFocus={quietAutoFocus}
+          suggestion={remote.suggestion}
+          onChange={remote.editRepoUrl}
+          onBlur={() => {
+            if (form.repoUrl !== "") form.touch("repoUrl")
+          }}
+          onUseSuggestion={remote.applySuggested}
         />
-      </FieldSet>
-      <RepoUrlField
-        id="new-project-repo-url"
-        value={form.repoUrl}
-        error={form.errors.repoUrl}
-        busy={create.isPending}
-        suggestion={remote.suggestion}
-        onChange={remote.editRepoUrl}
-        onBlur={() => {
-          if (form.repoUrl !== "") form.touch("repoUrl")
-        }}
-        onUseSuggestion={remote.applySuggested}
-      />
-      <Field>
-        <FieldLabel htmlFor="new-project-name">{t("common.name")}</FieldLabel>
-        <Input
-          id="new-project-name"
-          autoComplete="off"
-          value={form.name}
-          aria-invalid={form.errors.name ? true : undefined}
-          onChange={(e) => form.setName(e.target.value)}
-          onFocus={form.nameEntered}
-          onBlur={form.nameLeft}
-        />
-        {form.errors.name && <FieldError>{form.errors.name}</FieldError>}
-      </Field>
-      {form.errors.form && (
-        <p role="alert" className="text-sm text-destructive">
-          {form.errors.form}
-        </p>
-      )}
+        <Field>
+          <FieldLabel htmlFor="new-project-name">{t("common.name")}</FieldLabel>
+          <Input
+            id="new-project-name"
+            autoComplete="off"
+            value={form.name}
+            aria-invalid={form.errors.name ? true : undefined}
+            onChange={(e) => form.setName(e.target.value)}
+            onFocus={form.nameEntered}
+            onBlur={form.nameLeft}
+          />
+          {form.errors.name && <FieldError>{form.errors.name}</FieldError>}
+        </Field>
+        {form.errors.form && (
+          <p role="alert" className="text-sm text-destructive">
+            {form.errors.form}
+          </p>
+        )}
+      </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline">
@@ -180,6 +179,6 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
           {t("common.create")}
         </Button>
       </DialogFooter>
-    </form>
+    </DialogForm>
   )
 }

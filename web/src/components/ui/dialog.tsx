@@ -6,6 +6,34 @@ import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
+/*
+ * A dialog's vertical spacing, all of it, set here and nowhere else:
+ *
+ *   padding              20px at the top and sides, 12px under the buttons
+ *   title → description  12px
+ *   paragraph → paragraph 8px, in a description
+ *   header → body        16px, and 16px between the body's blocks
+ *   → buttons            12px above the footer, from the header or the body
+ *
+ * Each part spaces itself from the part above it with its own margin, so a
+ * dialog lays out the same whether its parts sit in DialogContent or in a
+ * DialogForm, and a missing body leaves the header 12px above the buttons.
+ *
+ * A dialog is DialogHeader, then DialogBody with every block of content in
+ * it, then DialogFooter. Don't put gap-* or margins on DialogContent,
+ * DialogForm or between those parts: change the values here instead. Use
+ * DialogForm when the footer's submit button submits the form (Enter in a
+ * field too); a form around one field inside the body doesn't need it.
+ * A dialog taller than the window scrolls as a whole.
+ */
+const spacing = {
+  content: "px-5 pt-5 pb-3",
+  header: "gap-3",
+  paragraphs: "[&>p+p]:mt-2",
+  body: "mt-4 gap-4",
+  footer: "mt-3",
+}
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -61,7 +89,8 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover px-5 pt-5 pb-3 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          spacing.content,
           className
         )}
         {...props}
@@ -85,11 +114,41 @@ function DialogContent({
   )
 }
 
+/** The title, then the description. */
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-3", className)}
+      className={cn("flex flex-col", spacing.header, className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * Everything between the header and the footer, as a column of blocks.
+ * With nothing in it (a failure that isn't there) it takes no space.
+ */
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-body"
+      className={cn("flex min-w-0 flex-col empty:hidden", spacing.body, className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * A dialog whose parts are a form's: the form takes the dialog's place as
+ * the column the header, the body and the footer stand in, and adds no
+ * spacing of its own.
+ */
+function DialogForm({ className, ...props }: React.ComponentProps<"form">) {
+  return (
+    <form
+      data-slot="dialog-form"
+      className={cn("flex min-w-0 flex-col", className)}
       {...props}
     />
   )
@@ -108,7 +167,8 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mt-1 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        spacing.footer,
         className
       )}
       {...props}
@@ -139,28 +199,40 @@ function DialogTitle({
   )
 }
 
+/**
+ * What the dialog is about: a line of text, or several paragraphs as `<p>`s,
+ * which it spaces. With `asChild` it is its child instead (a list).
+ */
 function DialogDescription({
   className,
+  asChild = false,
+  children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
+      asChild
       className={cn(
         "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+        spacing.paragraphs,
         className
       )}
       {...props}
-    />
+    >
+      {asChild ? children : <div>{children}</div>}
+    </DialogPrimitive.Description>
   )
 }
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogForm,
   DialogHeader,
   DialogOverlay,
   DialogPortal,

@@ -6,10 +6,12 @@ import { checkSessionTitle, type Checked } from "@/api/validation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogForm,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -95,27 +97,29 @@ export function RenameDialog({
   return (
     <Dialog open={open} onOpenChange={openChange}>
       <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <DialogForm onSubmit={submit} noValidate>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <Input
-            value={draft}
-            aria-label={label}
-            aria-invalid={problem !== null || undefined}
-            placeholder={placeholder}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => {
-              setDraft(event.target.value)
-              setProblem(null)
-            }}
-          />
-          {problem !== null && (
-            <p role="alert" className="text-sm text-destructive select-text">
-              {problem}
-            </p>
-          )}
+          <DialogBody>
+            <Input
+              value={draft}
+              aria-label={label}
+              aria-invalid={problem !== null || undefined}
+              placeholder={placeholder}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                setProblem(null)
+              }}
+            />
+            {problem !== null && (
+              <p role="alert" className="text-sm text-destructive select-text">
+                {problem}
+              </p>
+            )}
+          </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={saving}>
@@ -127,7 +131,7 @@ export function RenameDialog({
               {t("common.save")}
             </Button>
           </DialogFooter>
-        </form>
+        </DialogForm>
       </DialogContent>
     </Dialog>
   )

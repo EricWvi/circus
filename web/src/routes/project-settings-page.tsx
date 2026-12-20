@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -657,54 +658,56 @@ function DeleteSection({ project }: { project: Project }) {
             <DialogTitle>{t("projects.deleteTitle", { name: project.name })}</DialogTitle>
             <DialogDescription>{t("projects.deleteAllData")}</DialogDescription>
           </DialogHeader>
-          {folders.length > 0 && devices.data === undefined && (
-            // Which folders can go depends on which devices are online.
-            <p role="status" className="flex items-center gap-2.5 text-muted-foreground">
-              {devices.isError ? (
-                t("projects.devicesUnknown")
-              ) : (
-                <>
-                  <Spinner aria-hidden />
-                  {t("projects.checkingDevices")}
-                </>
-              )}
-            </p>
-          )}
-          {(removable.length > 0 || staying.length > 0) && (
-            <div className="flex flex-col gap-2.5">
-              {removable.map((f) => (
-                <label key={f.device} className="flex cursor-default items-start gap-2.5">
-                  <Checkbox
-                    ref={(el) => {
-                      if (el) checkboxes.current.set(f.device, el)
-                      else checkboxes.current.delete(f.device)
-                    }}
-                    onFocus={() => (focused.current = f.device)}
-                    className="mt-0.5"
-                    checked={ticked.has(f.device)}
-                    disabled={remove.isPending}
-                    onCheckedChange={(checked) => tick(f.device, checked === true)}
-                  />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {t("projects.alsoDeleteFolder", { path: f.workspace.path, device: f.device })}
-                  </span>
-                </label>
-              ))}
-              {staying.map((f) => (
-                <p key={f.device} className="flex items-start gap-2.5 text-muted-foreground">
-                  <MonitorOffIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {t("projects.folderStaysOffline", { path: f.workspace.path, device: f.device })}
-                  </span>
-                </p>
-              ))}
-            </div>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <DialogBody>
+            {folders.length > 0 && devices.data === undefined && (
+              // Which folders can go depends on which devices are online.
+              <p role="status" className="flex items-center gap-2.5 text-muted-foreground">
+                {devices.isError ? (
+                  t("projects.devicesUnknown")
+                ) : (
+                  <>
+                    <Spinner aria-hidden />
+                    {t("projects.checkingDevices")}
+                  </>
+                )}
+              </p>
+            )}
+            {(removable.length > 0 || staying.length > 0) && (
+              <div className="flex flex-col gap-2.5">
+                {removable.map((f) => (
+                  <label key={f.device} className="flex cursor-default items-start gap-2.5">
+                    <Checkbox
+                      ref={(el) => {
+                        if (el) checkboxes.current.set(f.device, el)
+                        else checkboxes.current.delete(f.device)
+                      }}
+                      onFocus={() => (focused.current = f.device)}
+                      className="mt-0.5"
+                      checked={ticked.has(f.device)}
+                      disabled={remove.isPending}
+                      onCheckedChange={(checked) => tick(f.device, checked === true)}
+                    />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {t("projects.alsoDeleteFolder", { path: f.workspace.path, device: f.device })}
+                    </span>
+                  </label>
+                ))}
+                {staying.map((f) => (
+                  <p key={f.device} className="flex items-start gap-2.5 text-muted-foreground">
+                    <MonitorOffIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {t("projects.folderStaysOffline", { path: f.workspace.path, device: f.device })}
+                    </span>
+                  </p>
+                ))}
+              </div>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline">{t("common.cancel")}</Button>

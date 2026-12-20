@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -116,7 +117,7 @@ const CodePreviewDialog = ({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
         aria-describedby={undefined}
-        className="flex h-[calc(100dvh-2rem)] max-h-none flex-col gap-3 sm:max-w-[min(96rem,calc(100%-4rem))] sm:h-[calc(100dvh-4rem)]"
+        className="h-[calc(100dvh-2rem)] max-h-none sm:max-w-[min(96rem,calc(100%-4rem))] sm:h-[calc(100dvh-4rem)]"
         data-code-preview-dialog
         onCloseAutoFocus={onCloseAutoFocus}
         // With actions in its header (a running task's Stop), focus starts on
@@ -159,32 +160,34 @@ const CodePreviewDialog = ({
             </div>
           </div>
         </DialogHeader>
-        <section
-          aria-label={preview.title}
-          data-code-preview-body
-          // Conversation content enlarged: it selects, as it does in place,
-          // and is set at the content size (index.css), outside the
-          // conversation's own scope as the dialog is.
-          className="content-size min-h-0 flex-1 overflow-auto rounded-md border bg-background text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50"
-          // The keyboard scrolls the code once it has focus.
-          ref={setBox}
-          tabIndex={0}
-        >
-          {preview.code === "" && preview.placeholder !== undefined ? (
-            <p className="p-4 text-sm text-muted-foreground" data-code-preview-placeholder>
-              {preview.placeholder}
-            </p>
-          ) : (
-            <CodeBlockBody
-              // Unwrapped, the code's background spans its longest line.
-              className={wrap ? "min-h-full" : "min-h-full w-max min-w-full"}
-              showLineNumbers={preview.showLineNumbers}
-              tokenized={tokenized}
-              wrap={wrap}
-            />
-          )}
-        </section>
-        {preview.notes}
+        <DialogBody className="min-h-0 flex-1">
+          <section
+            aria-label={preview.title}
+            data-code-preview-body
+            // Conversation content enlarged: it selects, as it does in place,
+            // and is set at the content size (index.css), outside the
+            // conversation's own scope as the dialog is.
+            className="content-size min-h-0 flex-1 overflow-auto rounded-md border bg-background text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50"
+            // The keyboard scrolls the code once it has focus.
+            ref={setBox}
+            tabIndex={0}
+          >
+            {preview.code === "" && preview.placeholder !== undefined ? (
+              <p className="p-4 text-sm text-muted-foreground" data-code-preview-placeholder>
+                {preview.placeholder}
+              </p>
+            ) : (
+              <CodeBlockBody
+                // Unwrapped, the code's background spans its longest line.
+                className={wrap ? "min-h-full" : "min-h-full w-max min-w-full"}
+                showLineNumbers={preview.showLineNumbers}
+                tokenized={tokenized}
+                wrap={wrap}
+              />
+            )}
+          </section>
+          {preview.notes}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

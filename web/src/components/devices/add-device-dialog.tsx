@@ -41,6 +41,7 @@ import { InfoTip } from "@/components/info-tip"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -113,7 +114,7 @@ export const AddDeviceDialog = memo(function AddDeviceDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto *:min-w-0 sm:max-w-xl"
+        className="*:min-w-0 sm:max-w-xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <AddDevice rejoin={rejoin} initialRole={role} />
@@ -411,35 +412,37 @@ function DialAdd({ shared }: { shared: Shared }) {
   return (
     <>
       <AddHeader shared={shared} description={t(devBuild ? "devices.add.descriptionDev" : "devices.add.description")} />
-      <SharedFields
-        shared={shared}
-        locked={link !== undefined || busy}
-        directionLocked={link !== undefined || busy}
-        name={issued && link ? issued.name : name}
-        nameProblem={link ? null : nameProblem}
-        showPlatform={!devBuild}
-        onSubmit={() => void generate()}
-      />
-      {create.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {enrollLinkErrorMessage(create.error)}
-        </p>
-      )}
-      {link && issued && (
-        <LinkPanel
-          key={link.link}
-          link={link}
-          deadlineUnixMs={link.expiresUnixMs}
-          role={issued.role}
-          name={issued.name}
-          rejoinName={rejoin?.name}
-          platform={platform}
-          waiting={waitingFor}
-          listFailing={listFailing}
-          onExpired={expire}
+      <DialogBody>
+        <SharedFields
+          shared={shared}
+          locked={link !== undefined || busy}
+          directionLocked={link !== undefined || busy}
+          name={issued && link ? issued.name : name}
+          nameProblem={link ? null : nameProblem}
+          showPlatform={!devBuild}
+          onSubmit={() => void generate()}
         />
-      )}
-      {expired && !link && <Expired onGenerate={() => void generate()} busy={busy} blocked={nameProblem !== null} />}
+        {create.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {enrollLinkErrorMessage(create.error)}
+          </p>
+        )}
+        {link && issued && (
+          <LinkPanel
+            key={link.link}
+            link={link}
+            deadlineUnixMs={link.expiresUnixMs}
+            role={issued.role}
+            name={issued.name}
+            rejoinName={rejoin?.name}
+            platform={platform}
+            waiting={waitingFor}
+            listFailing={listFailing}
+            onExpired={expire}
+          />
+        )}
+        {expired && !link && <Expired onGenerate={() => void generate()} busy={busy} blocked={nameProblem !== null} />}
+      </DialogBody>
       <DialogFooter>
         {link || expired ? (
           <DialogClose asChild>
@@ -686,71 +689,73 @@ function ListenAdd({ shared }: { shared: Shared }) {
   return (
     <>
       <AddHeader shared={shared} description={t("devices.add.descriptionListen")} />
-      <SharedFields
-        shared={shared}
-        locked={anyPaired || busy}
-        directionLocked={anyPaired || busy}
-        // The name stays open while a role is left: a taken name is fixed there.
-        nameLocked={busy}
-        nameProblem={(submitted || name !== "" ? nameProblem : null) ?? (taken ? dialProblemMessage("name_taken") : null)}
-        showPlatform={devVersion === undefined}
-        onSubmit={run}
-      />
-      <ListenPorts
-        roles={listening}
-        values={ports}
-        problems={portProblems}
-        onChange={changePort}
-        localOnly={localOnly}
-        onLocalOnlyChange={setLocalOnly}
-        disabled={anyPaired || busy}
-      />
-      <Step number={1} title={t("devices.add.stepRun")}>
-        <ListenCommand
-          command={command}
-          devVersion={devVersion}
-          role={role}
-          rejoinName={rejoin?.name}
-          loading={version.isPending}
-          error={version.isError ? errorMessage(version.error) : undefined}
-          onRetry={() => void version.refetch()}
-        />
-      </Step>
-      <Step number={2} title={t("devices.add.stepConnect")}>
-        {listening.map((r) => {
-          const done = paired[r]
-          if (done) return <PairedRole key={r} role={r} result={done} />
-          return (
-            <AddressGroup
-              key={r}
-              role={r}
-              label={listening.length > 1 ? t(`devices.add.addresses.${r}`) : t("devices.add.address")}
-              draft={addresses[r]}
-              port={shownPort(r)}
-              problems={submitted ? addressProblems(r) : noAddressProblems}
-              problem={failed[r]}
-              onChange={changeAddress}
-              onPasteAddress={pasteAddress}
-              disabled={busy}
-              hostRef={hostRefs[r]}
-              portRef={portRefs[r]}
-            />
-          )
-        })}
-        <TokenField
-          inputRef={tokenRef}
-          value={token}
-          problem={(submitted ? tokenProblem : null) ?? (refused ? dialProblemMessage("rejected") : null)}
-          onChange={setToken}
+      <DialogBody>
+        <SharedFields
+          shared={shared}
+          locked={anyPaired || busy}
+          directionLocked={anyPaired || busy}
+          // The name stays open while a role is left: a taken name is fixed there.
+          nameLocked={busy}
+          nameProblem={(submitted || name !== "" ? nameProblem : null) ?? (taken ? dialProblemMessage("name_taken") : null)}
+          showPlatform={devVersion === undefined}
           onSubmit={run}
-          disabled={busy}
         />
-        {connect.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {connectErrorMessage(connect.error, rejoin)}
-          </p>
-        )}
-      </Step>
+        <ListenPorts
+          roles={listening}
+          values={ports}
+          problems={portProblems}
+          onChange={changePort}
+          localOnly={localOnly}
+          onLocalOnlyChange={setLocalOnly}
+          disabled={anyPaired || busy}
+        />
+        <Step number={1} title={t("devices.add.stepRun")}>
+          <ListenCommand
+            command={command}
+            devVersion={devVersion}
+            role={role}
+            rejoinName={rejoin?.name}
+            loading={version.isPending}
+            error={version.isError ? errorMessage(version.error) : undefined}
+            onRetry={() => void version.refetch()}
+          />
+        </Step>
+        <Step number={2} title={t("devices.add.stepConnect")}>
+          {listening.map((r) => {
+            const done = paired[r]
+            if (done) return <PairedRole key={r} role={r} result={done} />
+            return (
+              <AddressGroup
+                key={r}
+                role={r}
+                label={listening.length > 1 ? t(`devices.add.addresses.${r}`) : t("devices.add.address")}
+                draft={addresses[r]}
+                port={shownPort(r)}
+                problems={submitted ? addressProblems(r) : noAddressProblems}
+                problem={failed[r]}
+                onChange={changeAddress}
+                onPasteAddress={pasteAddress}
+                disabled={busy}
+                hostRef={hostRefs[r]}
+                portRef={portRefs[r]}
+              />
+            )
+          })}
+          <TokenField
+            inputRef={tokenRef}
+            value={token}
+            problem={(submitted ? tokenProblem : null) ?? (refused ? dialProblemMessage("rejected") : null)}
+            onChange={setToken}
+            onSubmit={run}
+            disabled={busy}
+          />
+          {connect.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {connectErrorMessage(connect.error, rejoin)}
+            </p>
+          )}
+        </Step>
+      </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline">
@@ -1168,29 +1173,31 @@ function Joined({
   if (givenHint !== undefined) hint = givenHint
   return (
     <>
-      <DialogHeader role="status" className="items-center gap-3 py-4 text-center">
+      <DialogHeader role="status" className="items-center py-4 text-center">
         <CircleCheckIcon className="size-8 text-foreground" strokeWidth={1.5} aria-hidden />
         <DialogTitle className="text-balance wrap-anywhere">{title}</DialogTitle>
         <DialogDescription>{hint}</DialogDescription>
       </DialogHeader>
-      {worker &&
-        (worker.joined !== undefined ? (
-          <div role="status" className="flex flex-col gap-1 text-center">
-            <p className="text-sm">{t("devices.add.workerJoinedToo", { name: worker.joined })}</p>
-            {workerNote && <p className="text-xs text-muted-foreground">{workerNote}</p>}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Spinner aria-hidden role={undefined} aria-label={undefined} className="size-3.5" />
-              {t("devices.add.workerPending")}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t(worker.command ? "devices.add.workerFailedHint" : "devices.add.workerFailedHintNoLink")}
-            </p>
-            {worker.command && <CommandBlock command={worker.command} />}
-          </div>
-        ))}
+      <DialogBody>
+        {worker &&
+          (worker.joined !== undefined ? (
+            <div role="status" className="flex flex-col gap-1 text-center">
+              <p className="text-sm">{t("devices.add.workerJoinedToo", { name: worker.joined })}</p>
+              {workerNote && <p className="text-xs text-muted-foreground">{workerNote}</p>}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Spinner aria-hidden role={undefined} aria-label={undefined} className="size-3.5" />
+                {t("devices.add.workerPending")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(worker.command ? "devices.add.workerFailedHint" : "devices.add.workerFailedHintNoLink")}
+              </p>
+              {worker.command && <CommandBlock command={worker.command} />}
+            </div>
+          ))}
+      </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
           <Button ref={closeRef} type="button">

@@ -7,6 +7,7 @@ import { useDeleteMachine } from "@/api/hooks"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -129,17 +130,19 @@ function DeleteMachine({
           </ul>
         </DialogDescription>
       </DialogHeader>
-      {target.online && (
-        <p className="flex items-start gap-2 border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>{t("devices.delete.online", { name })}</span>
-        </p>
-      )}
-      {failed && (
-        <p role="alert" className="text-sm text-destructive">
-          {t("devices.delete.failed", { error: errorMessage(remove.error) })}
-        </p>
-      )}
+      <DialogBody>
+        {target.online && (
+          <p className="flex items-start gap-2 border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>{t("devices.delete.online", { name })}</span>
+          </p>
+        )}
+        {failed && (
+          <p role="alert" className="text-sm text-destructive">
+            {t("devices.delete.failed", { error: errorMessage(remove.error) })}
+          </p>
+        )}
+      </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
           <Button variant="outline" disabled={pending}>

@@ -12,6 +12,7 @@ import type { LibraryItem } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -166,43 +167,45 @@ function SaveAttachmentForm({
           {latest > 1 ? t("attachments.save.descriptionVersion", { version: shown }) : t("attachments.save.description")}
         </DialogDescription>
       </DialogHeader>
-      {save.isSuccess && saved ? (
-        <p role="status" className="text-sm" data-saved={save.data.itemId}>
-          {saved}
-          {spaceAfter(saved)}
-          <Link
-            to={`${LIBRARY_PATH}?item=${encodeURIComponent(save.data.itemId)}`}
-            className="rounded-sm underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+      <DialogBody>
+        {save.isSuccess && saved ? (
+          <p role="status" className="text-sm" data-saved={save.data.itemId}>
+            {saved}
+            {spaceAfter(saved)}
+            <Link
+              to={`${LIBRARY_PATH}?item=${encodeURIComponent(save.data.itemId)}`}
+              className="rounded-sm underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              {t("library.panel.showInLibrary")}
+            </Link>
+          </p>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit()
+            }}
           >
-            {t("library.panel.showInLibrary")}
-          </Link>
-        </p>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          <Field>
-            <FieldLabel htmlFor={nameId}>{t("library.items.nameLabel")}</FieldLabel>
-            <Input
-              id={nameId}
-              autoComplete="off"
-              value={name}
-              disabled={pending}
-              aria-invalid={touched && !checked.ok}
-              onChange={(e) => setName(e.target.value)}
-            />
-            {touched && !checked.ok && <FieldError>{checked.problem}</FieldError>}
-          </Field>
-        </form>
-      )}
-      {save.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          <Failure error={save.error} />
-        </p>
-      )}
+            <Field>
+              <FieldLabel htmlFor={nameId}>{t("library.items.nameLabel")}</FieldLabel>
+              <Input
+                id={nameId}
+                autoComplete="off"
+                value={name}
+                disabled={pending}
+                aria-invalid={touched && !checked.ok}
+                onChange={(e) => setName(e.target.value)}
+              />
+              {touched && !checked.ok && <FieldError>{checked.problem}</FieldError>}
+            </Field>
+          </form>
+        )}
+        {save.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            <Failure error={save.error} />
+          </p>
+        )}
+      </DialogBody>
       <DialogFooter>
         {save.isSuccess ? (
           <DialogClose asChild>

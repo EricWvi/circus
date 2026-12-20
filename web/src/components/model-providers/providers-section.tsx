@@ -16,6 +16,7 @@ import { ProviderWorkers } from "@/components/model-providers/worker-models"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -153,7 +154,7 @@ export const ProvidersSection = memo(function ProvidersSection({
       <Dialog open={editing !== null} onOpenChange={(open) => !open && closeForm()}>
         <DialogContent
           // The form holds its height against this limit (ProviderForm).
-          className="max-h-(--provider-dialog-max) gap-5 overflow-y-auto [--provider-dialog-max:calc(100svh-2rem)] sm:max-w-xl"
+          className="max-h-(--provider-dialog-max) overflow-y-auto [--provider-dialog-max:calc(100svh-2rem)] sm:max-w-xl"
           onOpenAutoFocus={(event) => {
             // A new provider starts at its name, not at the agent choice
             // above it (the menu that opens the form keeps the name's own
@@ -346,11 +347,13 @@ function DeleteDialog({
           <DialogTitle>{t("providers.deleteTitle", { name: shown?.name ?? "" })}</DialogTitle>
           <DialogDescription>{shown && deleteDescription(shown, queryClient.getQueryData<Worker[]>(queryKeys.workers))}</DialogDescription>
         </DialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <DialogBody>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline">{t("common.cancel")}</Button>
