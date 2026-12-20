@@ -7,12 +7,22 @@ async function openUserMenu(p: Play, email: string) {
   await p.find("menu")
 }
 
+/** Opens the code font's list, under the button that shows the chosen font. */
+async function openFonts(p: Play) {
+  await p.step("open the code font list", async () => {
+    document.querySelector<HTMLElement>("[data-code-font-trigger]")?.click()
+  })
+  await p.find("combobox", p.t("settings.codeFont"))
+}
+
 /** Types into the code font's filter (cmdk's input, named by the Command's label). */
 async function typeFont(p: Play, text: string) {
+  await openFonts(p)
   await p.type("combobox", p.t("settings.codeFont"), text)
 }
 
 async function saveName(p: Play, name: string) {
+  await p.click("button", p.t("settings.editDisplayName"))
   await p.type("textbox", p.t("settings.displayName"), name)
   await p.click("button", p.t("common.save"))
 }
@@ -153,11 +163,14 @@ export const shellEntries: Entry[] = [
       "settings.account",
       "settings.displayName",
       "settings.displayNameDescription",
+      "settings.editDisplayName",
       "settings.developerMode",
       "settings.developerModeDescription",
       "settings.appearance",
       "settings.theme",
+      "settings.themeDescription",
       "settings.language",
+      "settings.languageDescription",
       "settings.codeFont",
       "settings.codeFontDescription",
       "settings.defaultFont",
@@ -167,9 +180,7 @@ export const shellEntries: Entry[] = [
       "settings.notFontName",
       "settings.fontMissing",
       "settings.codeFontSize",
-      "settings.smaller",
-      "settings.larger",
-      "settings.sizeRange",
+      "settings.codeFontSizeDescription",
       "settings.preview",
       "settings.reset",
       "settings.sessions",
@@ -186,9 +197,7 @@ export const shellEntries: Entry[] = [
         title: { en: "Account without a display name", zh: "没有显示名的账号" },
         presets: ["oldaccount"],
         play: async (p) => {
-          await p.until("the name from the email", () =>
-            p.all("textbox", p.t("settings.displayName")).some((el) => (el as HTMLInputElement).value === "eric"),
-          )
+          await p.until("the name from the email", () => document.querySelector("[data-display-name]")?.textContent === "eric")
         },
       },
       {
@@ -206,6 +215,11 @@ export const shellEntries: Entry[] = [
           await saveName(p, "x".repeat(65))
           await p.findText(p.tp("validation.displayNameTooLong"))
         },
+      },
+      {
+        id: "fontList",
+        title: { en: "Code font list", zh: "代码字体列表" },
+        play: openFonts,
       },
       {
         id: "fontGeneric",

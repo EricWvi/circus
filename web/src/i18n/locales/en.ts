@@ -530,6 +530,7 @@ export const en = {
     title: "Settings",
     account: "Account",
     displayName: "Name",
+    editDisplayName: "Edit name",
     displayNameDescription: "What your sessions and agents call you. Running sessions use the new name from their next start.",
     developerMode: "Developer mode",
     developerModeDescription:
@@ -537,7 +538,9 @@ export const en = {
     developerModeFailed: "Couldn't change developer mode. Try again.",
     appearance: "Appearance",
     theme: "Theme",
+    themeDescription: "Light, dark, or as your system is. Saved in this browser only.",
     language: "Language",
+    languageDescription: "The language of menus and controls. Saved in this browser only.",
     codeFont: "Code font",
     codeFontDescription:
       "For code blocks, inline code, tool input and output. Saved in this browser only.",
@@ -557,9 +560,7 @@ export const en = {
     fontsDenied: "Access to installed fonts was not allowed. Type a font name instead.",
     noMatchingFonts: "No installed font matches.",
     codeFontSize: "Code font size",
-    smaller: "Smaller",
-    larger: "Larger",
-    sizeRange: "{{min}}–{{max}} px",
+    codeFontSizeDescription: "For code in sessions, from {{min}} to {{max}} px. Saved in this browser only.",
     preview: "Preview",
     reset: "Reset code font",
     sessions: "Sessions",

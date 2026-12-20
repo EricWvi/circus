@@ -67,6 +67,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup()
+  // A popover's focus scope gives focus back a tick after it unmounts: let
+  // that happen here, not in the next test.
+  await new Promise((resolve) => setTimeout(resolve, 0))
   resetCodeFont()
   stop()
   setQuery(undefined)
@@ -111,6 +114,12 @@ const developerMode = () => screen.getByRole("switch", { name: "Developer mode" 
 const isOn = (el: HTMLElement) => el.getAttribute("aria-checked") === "true"
 
 const filter = () => screen.getByRole("combobox", { name: "Code font" })
+/** Opens the code font's list, under the button that shows the chosen font. */
+const openFonts = () => {
+  const trigger = document.querySelector<HTMLButtonElement>("[data-code-font-trigger]")!
+  fireEvent.click(trigger)
+  return trigger
+}
 const stored = () => JSON.parse(localStorage.getItem(CODE_FONT_STORAGE_KEY) ?? "null")
 const option = (name: string | RegExp) => screen.getByRole("option", { name })
 const checked = (el: HTMLElement) => el.getAttribute("data-checked") === "true"
@@ -139,44 +148,37 @@ describe("SettingsPage", () => {
     renderPage()
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "Appearance" })).toBeTruthy()
+    // The chosen font is on the button that opens the list.
+    const trigger = openFonts()
+    expect(trigger.textContent).toContain("Default (platform)")
     expect(checked(option("Default (platform)"))).toBe(true)
     const size = screen.getByLabelText("Code font size") as HTMLInputElement
     expect(size.value).toBe("14")
     const hint = document.getElementById(size.getAttribute("aria-describedby")!)
-    expect(hint?.textContent).toBe("10–24 px")
+    expect(hint?.textContent).toBe("For code in sessions, from 10 to 24 px. Saved in this browser only.")
   })
 
-  it("steps the size within the range and marks the limits", () => {
+  it("keeps a typed size within the range", () => {
     renderPage()
     const size = screen.getByLabelText("Code font size") as HTMLInputElement
-    const larger = screen.getByRole("button", { name: "Larger" })
-    const smaller = screen.getByRole("button", { name: "Smaller" })
-    fireEvent.click(larger)
-    expect(size.value).toBe("15")
+    fireEvent.change(size, { target: { value: "15" } })
     expect(stored()).toEqual({ family: null, size: 15 })
-
-    fireEvent.change(size, { target: { value: "24" } })
-    expect(larger.getAttribute("aria-disabled")).toBe("true")
-    fireEvent.click(larger)
-    expect(stored().size).toBe(24)
 
     fireEvent.change(size, { target: { value: "30" } })
     expect(size.getAttribute("aria-invalid")).toBe("true")
-    expect(stored().size).toBe(24)
+    expect(stored().size).toBe(15)
     fireEvent.blur(size)
-    expect(size.value).toBe("24")
+    expect(size.value).toBe("15")
     expect(size.hasAttribute("aria-invalid")).toBe(false)
 
     fireEvent.change(size, { target: { value: "10" } })
-    expect(smaller.getAttribute("aria-disabled")).toBe("true")
-    expect(larger.hasAttribute("aria-disabled")).toBe(false)
-    fireEvent.click(smaller)
     expect(stored().size).toBe(10)
   })
 
   it("takes a typed name without the font API, with a hint", () => {
     setQuery(undefined)
     renderPage()
+    openFonts()
     expect(screen.getByText(/can't list installed fonts/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Show installed fonts" })).toBeNull()
 
@@ -202,6 +204,7 @@ describe("SettingsPage", () => {
   it("lists installed fonts, monospace first, and filters them", async () => {
     setQuery(vi.fn(fontsResolve))
     renderPage()
+    openFonts()
     await showFonts()
     await waitFor(() => expect(screen.getByRole("group", { name: "Monospace" })).toBeTruthy())
     expect(document.activeElement).toBe(filter())
@@ -223,6 +226,7 @@ describe("SettingsPage", () => {
   it("moves the highlight to the default on reset", async () => {
     setQuery(vi.fn(fontsResolve))
     renderPage()
+    openFonts()
     await showFonts()
     await waitFor(() => expect(option("Hack")).toBeTruthy())
     fireEvent.click(option("Hack"))
@@ -237,6 +241,7 @@ describe("SettingsPage", () => {
     const query = vi.fn<Query>(() => Promise.resolve([]))
     setQuery(query)
     renderPage()
+    openFonts()
     const button = await showFonts("pointer")
     await waitFor(() => expect(screen.getByText(/was not allowed/)).toBeTruthy())
     // Still the same, mounted button, now offering to try again.
@@ -252,6 +257,7 @@ describe("SettingsPage", () => {
   it("doesn't let Enter on a generic family name fall through to Default", () => {
     setCodeFont({ family: "Hack", size: 14 })
     renderPage()
+    openFonts()
     typeFilter("monospace")
     expect(option(/Use “monospace”/).getAttribute("aria-disabled")).toBe("true")
     enter()
@@ -262,6 +268,7 @@ describe("SettingsPage", () => {
     const query = vi.fn<Query>(() => Promise.reject(new DOMException("no", "NotAllowedError")))
     setQuery(query)
     renderPage()
+    openFonts()
     await showFonts()
     await waitFor(() => expect(screen.getByText(/was not allowed/)).toBeTruthy())
     expect(document.activeElement).toBe(filter())
@@ -282,6 +289,7 @@ describe("SettingsPage", () => {
   it("shows a stored font that isn't listed as the current one", () => {
     setCodeFont({ family: `Bob's "Mono"`, size: 18 })
     renderPage()
+    openFonts()
     const row = option(/Bob's "Mono"/)
     expect(checked(row)).toBe(true)
     expect(row.textContent).toContain("Current")
@@ -422,22 +430,48 @@ describe("auto-archive", () => {
 
 describe("the display name", () => {
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name" })
+  const shown = () => document.querySelector("[data-display-name]")?.textContent
+  const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit name" }))
   const saveName = () => screen.getByRole("button", { name: "Save" })
+
+  it("shows the name with a pencil that turns it into a field", async () => {
+    renderPage()
+    await waitFor(() => expect(shown()).toBe("Eric"))
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull()
+    edit()
+    expect(field().value).toBe("Eric")
+    expect(document.activeElement).toBe(field())
+  })
 
   it("saves the trimmed name with Save, then shows what the server returned", async () => {
     renderPage()
-    await waitFor(() => expect(field().value).toBe("Eric"))
-    expect(saveName().hasAttribute("disabled")).toBe(true)
+    await waitFor(() => expect(shown()).toBe("Eric"))
+    edit()
     fireEvent.change(field(), { target: { value: "  Eric Wang " } })
     fireEvent.click(saveName())
     await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ displayName: "Eric Wang" }))
-    await waitFor(() => expect(field().value).toBe("Eric Wang"))
-    expect(saveName().hasAttribute("disabled")).toBe(true)
+    await waitFor(() => expect(shown()).toBe("Eric Wang"))
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull()
+  })
+
+  it("leaves the name as it was with Esc or Cancel", async () => {
+    renderPage()
+    await waitFor(() => expect(shown()).toBe("Eric"))
+    edit()
+    fireEvent.change(field(), { target: { value: "Someone" } })
+    fireEvent.keyDown(field(), { key: "Escape" })
+    expect(shown()).toBe("Eric")
+    edit()
+    fireEvent.change(field(), { target: { value: "Someone" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(shown()).toBe("Eric")
+    expect(auth.updateSettings).not.toHaveBeenCalled()
   })
 
   it("refuses an empty name before asking the server", async () => {
     renderPage()
-    await waitFor(() => expect(field().value).toBe("Eric"))
+    await waitFor(() => expect(shown()).toBe("Eric"))
+    edit()
     fireEvent.change(field(), { target: { value: "   " } })
     fireEvent.click(saveName())
     expect(screen.getByRole("alert").textContent).toBe("Enter your name.")
