@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 
-import { deselect, emptySelection, selectAll, selectedIn, toggleSelection, type Selection } from "./selection"
+import {
+  deselect,
+  emptySelection,
+  selectAll,
+  selectedIn,
+  startSelecting,
+  toggleSelection,
+  type Selection,
+} from "./selection"
 
 type List = "active" | "archived"
 const order = ["a", "b", "c", "d", "e"]
@@ -13,7 +21,18 @@ describe("a list selection", () => {
     expect(ids(s)).toEqual(["b", "d"])
     s = toggleSelection(s, "active", "b", order, false)
     expect(ids(s)).toEqual(["d"])
-    expect(toggleSelection(s, "active", "d", order, false)).toEqual(emptySelection())
+    // Nothing picked, but still in selection mode.
+    s = toggleSelection(s, "active", "d", order, false)
+    expect(s.list).toBe("active")
+    expect(ids(s)).toEqual([])
+  })
+
+  it("starts with nothing picked, and only leaves selection mode when emptied", () => {
+    const s = startSelecting<List>("archived")
+    expect(s.list).toBe("archived")
+    expect(ids(s)).toEqual([])
+    expect(selectedIn(s, "archived", order)).toEqual([])
+    expect(emptySelection<List>().list).toBeNull()
   })
 
   it("selects a range from the row toggled last with shift, either way", () => {
@@ -38,7 +57,9 @@ describe("a list selection", () => {
     let s = selectAll<List>("active", order)
     s = toggleSelection(s, "active", "a", ["a", "b"], false)
     expect(ids(s)).toEqual(["b"])
-    expect(deselect(selectAll<List>("active", order), ["a", "b", "c", "d", "e"])).toEqual(emptySelection())
+    const none = deselect(selectAll<List>("active", order), ["a", "b", "c", "d", "e"])
+    expect(none.list).toBe("active")
+    expect(ids(none)).toEqual([])
     expect(ids(deselect(selectAll<List>("active", order), ["a"]))).toEqual(["b", "c", "d", "e"])
   })
 })

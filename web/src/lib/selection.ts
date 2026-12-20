@@ -1,15 +1,26 @@
 /**
- * The sessions picked in one of a project page's lists. Picking in the
- * other list starts over there: the two lists never share a selection.
+ * Which of a project page's lists is in selection mode, and the sessions
+ * picked in it. One list at a time: starting in the other list starts over
+ * there. A list stays in selection mode with nothing picked until it is
+ * left (`emptySelection`).
  */
 export interface Selection<List extends string> {
+  /** The list in selection mode, if any. */
   list: List | null
   ids: ReadonlySet<string>
   /** The row a shift-click ranges from: the one toggled last. */
   anchor: string | null
 }
 
+/** No list in selection mode. */
 export const emptySelection = <List extends string>(): Selection<List> => ({ list: null, ids: new Set(), anchor: null })
+
+/** `list` in selection mode, nothing picked yet. */
+export const startSelecting = <List extends string>(list: List): Selection<List> => ({
+  list,
+  ids: new Set(),
+  anchor: null,
+})
 
 /**
  * Toggles `id` in `list`, whose rows are `order` (as shown). With `range`
@@ -32,12 +43,12 @@ export function toggleSelection<List extends string>(
     for (const x of order.slice(Math.min(from, to), Math.max(from, to) + 1)) ids.add(x)
   } else if (ids.has(id)) ids.delete(id)
   else ids.add(id)
-  return ids.size === 0 ? emptySelection() : { list, ids, anchor: id }
+  return { list, ids, anchor: id }
 }
 
 /** Every row of `list` selected. */
 export function selectAll<List extends string>(list: List, order: readonly string[]): Selection<List> {
-  return order.length === 0 ? emptySelection() : { list, ids: new Set(order), anchor: null }
+  return { list, ids: new Set(order), anchor: null }
 }
 
 /** The rows of `list` that are selected, in the order shown. */
@@ -49,10 +60,9 @@ export function selectedIn<List extends string>(
   return selection.list === list ? order.filter((id) => selection.ids.has(id)) : []
 }
 
-/** The selection without `removed`. */
+/** The selection without `removed`, in selection mode still. */
 export function deselect<List extends string>(selection: Selection<List>, removed: readonly string[]): Selection<List> {
   const gone = new Set(removed)
   const ids = new Set([...selection.ids].filter((id) => !gone.has(id)))
-  if (ids.size === 0) return emptySelection()
   return { ...selection, ids, anchor: selection.anchor !== null && gone.has(selection.anchor) ? null : selection.anchor }
 }

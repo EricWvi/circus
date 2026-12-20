@@ -49,12 +49,32 @@ const rowsOf = (name: "active" | "archived") =>
   Array.from(listOf(name)?.querySelectorAll<HTMLElement>("[data-session-row]") ?? [])
 const rowIds = (name: "active" | "archived") => rowsOf(name).map((r) => r.dataset.sessionRow!)
 const row = (sessionId: string) => document.querySelector<HTMLElement>(`[data-session-row="${sessionId}"]`)!
+const listOfRow = (sessionId: string) => row(sessionId).closest<HTMLElement>("[data-list]")!.dataset.list as "active" | "archived"
+const headingOf = (name: "active" | "archived") => document.querySelector<HTMLElement>(`[data-list-heading=${name}]`)!
+/** A row's toggle in selection mode (a link otherwise). */
 const checkbox = (sessionId: string) => within(row(sessionId)).getByRole("checkbox")
-const bar = () => document.querySelector<HTMLElement>("[data-selection-bar]")
+/** The selection's actions, in the heading of the list in selection mode. */
+const bar = () => document.querySelector<HTMLElement>("[data-selection-actions]")
 const barText = () => bar()?.querySelector("[aria-live]")?.textContent ?? null
+/** The state dot at the start of a row (a check in its place on a picked row). */
+const stateDot = (sessionId: string) => row(sessionId).querySelector('[data-row-mark="state"]')
+const selectedMark = (sessionId: string) => row(sessionId).querySelector('[data-row-mark="selected"]')
 
+async function startSelecting(name: "active" | "archived") {
+  const label = i18n.t(name === "active" ? "sessionList.selectSessions" : "sessionList.selectArchived")
+  fireEvent.click(within(headingOf(name)).getByRole("button", { name: label }))
+  await advance(0)
+}
+
+/** Toggles a row, putting its list in selection mode first if it isn't. */
 async function tick(sessionId: string, shift = false) {
+  if (!within(row(sessionId)).queryByRole("checkbox")) await startSelecting(listOfRow(sessionId))
   fireEvent.click(checkbox(sessionId), { shiftKey: shift })
+  await advance(0)
+}
+
+async function done() {
+  fireEvent.click(within(bar()!).getByRole("button", { name: "Done" }))
   await advance(0)
 }
 
@@ -63,11 +83,13 @@ async function openArchived() {
   await advance(50)
 }
 
+/** Right-clicks the row. */
 async function openRowMenu(sessionId: string) {
-  const trigger = within(row(sessionId)).getByRole("button", { name: /^Actions for / })
-  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" })
+  fireEvent.contextMenu(row(sessionId), { clientX: 40, clientY: 40 })
   await advance(10)
 }
+
+const menuItems = () => screen.getAllByRole("menuitem").map((i) => i.textContent)
 
 async function chooseInRowMenu(sessionId: string, item: string) {
   await openRowMenu(sessionId)
@@ -194,25 +216,198 @@ describe("the archived section", () => {
   })
 })
 
-describe("selecting sessions", () => {
-  it("shows every checkbox and the bar once one is ticked; the row's link still opens the session", async () => {
+describe("selection mode", () => {
+  it("starts from the heading's Select, where a click picks a row and opens nothing; Done leaves it", async () => {
     const { router } = await renderProject("circus")
-    const hidden = (id: string) => checkbox(id).className.split(" ").includes("opacity-0")
-    expect(rowIds("active").every(hidden)).toBe(true)
-    // Shown on hover and focus, and always on touch screens.
-    expect(checkbox("web-vite").className).toContain("group-hover/row:opacity-100")
-    expect(checkbox("web-vite").className).toContain("focus-visible:opacity-100")
-    expect(checkbox("web-vite").className).toContain("[@media(hover:none)]:opacity-100")
+    // Outside selection mode rows are links, with nothing to tick.
+    expect(within(listOf("active")!).queryAllByRole("checkbox")).toEqual([])
     expect(bar()).toBeNull()
+    const heading = headingOf("active")
+    expect(within(heading).getByRole("heading").textContent).toBe("Sessions")
+    expect(listOf("active")!.previousElementSibling).toBe(heading)
+
+    await startSelecting("active")
+    expect(barText()).toBe("0 selected")
+    // The heading holds the actions: nothing comes between it and the list.
+    expect(heading.contains(bar())).toBe(true)
+    expect(listOf("active")!.previousElementSibling).toBe(heading)
+    expect(within(heading).getByRole("heading").textContent).toBe("Sessions")
+    expect(within(bar()!).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Select all",
+      "Mark as read",
+      "Archive",
+      "Delete",
+      "Done",
+    ])
+    // Nothing picked yet: only Select all and Done do anything.
+    expect(
+      within(bar()!)
+        .getAllByRole("button")
+        .filter((b) => !b.hasAttribute("disabled"))
+        .map((b) => b.textContent),
+    ).toEqual(["Select all", "Done"])
+    expect(within(listOf("active")!).queryAllByRole("link")).toEqual([])
+
+    await tick("e2e-speedup")
+    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(barText()).toBe("1 selected")
+    expect(checkbox("e2e-speedup").getAttribute("aria-checked")).toBe("true")
+    expect(checkbox("web-vite").getAttribute("aria-checked")).toBe("false")
+    // A picked row shows a check in its state dot's place.
+    expect(selectedMark("e2e-speedup")).not.toBeNull()
+    expect(stateDot("e2e-speedup")).toBeNull()
+    expect(selectedMark("web-vite")).toBeNull()
+    expect(stateDot("web-vite")).not.toBeNull()
+    expect(row("e2e-speedup").hasAttribute("data-selected")).toBe(true)
+
+    // Unpicking the last one stays in selection mode.
+    await tick("e2e-speedup")
+    expect(barText()).toBe("0 selected")
+    expect(checkbox("e2e-speedup").getAttribute("aria-checked")).toBe("false")
 
     await tick("web-vite")
-    expect(barText()).toBe("1 selected")
-    expect(rowIds("active").some(hidden)).toBe(false)
-    expect(checkbox("web-vite").getAttribute("aria-checked")).toBe("true")
-
+    await done()
+    expect(bar()).toBeNull()
+    expect(row("web-vite").hasAttribute("data-selected")).toBe(false)
     fireEvent.click(within(row("e2e-speedup")).getByRole("link"))
     await advance(10)
     expect(router.state.location.pathname).toBe("/p/circus/s/e2e-speedup")
+  })
+
+  it("keeps focus on Select as it turns into Done, and back", async () => {
+    await renderProject("circus")
+    const toggle = within(headingOf("active")).getByRole("button", { name: "Select sessions" })
+    expect(toggle.textContent).toBe("Select")
+    toggle.focus()
+    fireEvent.click(toggle)
+    await advance(0)
+    expect(toggle.textContent).toBe("Done")
+    expect(document.activeElement).toBe(toggle)
+    fireEvent.click(toggle)
+    await advance(0)
+    expect(toggle.textContent).toBe("Select")
+    expect(document.activeElement).toBe(toggle)
+  })
+
+  it("leaves on Escape, clearing the selection, and gives focus to the row's link", async () => {
+    await renderProject("circus")
+    await tick("web-vite")
+    await tick("e2e-speedup")
+    checkbox("web-vite").focus()
+    fireEvent.keyDown(checkbox("web-vite"), { key: "Escape" })
+    await advance(0)
+    expect(bar()).toBeNull()
+    expect(document.activeElement).toBe(within(row("web-vite")).getByRole("link"))
+    // Back in selection mode, nothing is picked.
+    await startSelecting("active")
+    expect(barText()).toBe("0 selected")
+  })
+
+  it("leaves Escape to a menu or dialog that closes on it", async () => {
+    await renderProject("circus")
+    await tick("web-vite")
+    await openRowMenu("e2e-speedup")
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    await advance(10)
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(barText()).toBe("1 selected")
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Delete" }))
+    await advance(10)
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await advance(10)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(barText()).toBe("1 selected")
+  })
+
+  it("keeps selection mode on Escape in the composer", async () => {
+    await renderProject("circus")
+    await tick("web-vite")
+    const composer = within(screen.getByRole("region", { name: "New session" })).getByRole("textbox")
+    composer.focus()
+    fireEvent.keyDown(composer, { key: "Escape" })
+    await advance(0)
+    expect(barText()).toBe("1 selected")
+  })
+
+  it("moves focus to Done when the action it was on turns disabled", async () => {
+    await renderProject("circus")
+    await tick("fix-auth-refresh")
+    await tick("e2e-speedup")
+    const doneButton = within(bar()!).getByRole("button", { name: "Done" })
+    const markRead = within(bar()!).getByRole("button", { name: "Mark as read" })
+    markRead.focus()
+    fireEvent.click(markRead)
+    await advance(500)
+    expect(barText()).toBe("0 selected")
+    expect(markRead.hasAttribute("disabled")).toBe(true)
+    expect(document.activeElement).toBe(doneButton)
+
+    await tick("web-vite")
+    const archive = within(bar()!).getByRole("button", { name: "Archive" })
+    archive.focus()
+    fireEvent.click(archive)
+    await advance(500)
+    expect(rowIds("active")).not.toContain("web-vite")
+    expect(document.activeElement).toBe(doneButton)
+  })
+
+  it("gives focus to the heading on Done once the list has no rows left", async () => {
+    await renderProject("circus")
+    await startSelecting("active")
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Select all" }))
+    await advance(0)
+    const doneButton = within(bar()!).getByRole("button", { name: "Done" })
+    within(bar()!).getByRole("button", { name: "Archive" }).focus()
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Archive" }))
+    await advance(500)
+    expect(listOf("active")).toBeNull()
+    expect(document.activeElement).toBe(doneButton)
+    fireEvent.click(doneButton)
+    await advance(0)
+    expect(bar()).toBeNull()
+    // No Select to land on: the heading takes focus.
+    expect(within(headingOf("active")).queryByRole("button")).toBeNull()
+    expect(document.activeElement).toBe(within(headingOf("active")).getByRole("heading"))
+  })
+
+  it("gives focus back to the heading's Delete, or the right-clicked row, when the bulk delete is called off", async () => {
+    await renderProject("circus")
+    await tick("web-vite")
+    await tick("e2e-speedup")
+    const del = within(bar()!).getByRole("button", { name: "Delete" })
+    del.focus()
+    fireEvent.click(del)
+    await advance(10)
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await advance(10)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(del)
+
+    await openRowMenu("e2e-speedup")
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+    await advance(10)
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await advance(10)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(checkbox("e2e-speedup"))
+    expect(barText()).toBe("2 selected")
+  })
+
+  it("gives focus to Done after the bulk delete, with nothing left selected", async () => {
+    await renderProject("circus", {
+      wrapClient: withSessions((s) => ({ deleteSession: (req) => s.deleteSession({ ...req, discardLedgerChanges: true }) })),
+    })
+    await tick("e2e-speedup")
+    const del = within(bar()!).getByRole("button", { name: "Delete" })
+    del.focus()
+    fireEvent.click(del)
+    await advance(10)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete session" }))
+    await advance(500)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(rowIds("active")).not.toContain("e2e-speedup")
+    expect(document.activeElement).toBe(within(bar()!).getByRole("button", { name: "Done" }))
   })
 
   it("selects a range with shift, all loaded rows, or none", async () => {
@@ -232,45 +427,72 @@ describe("selecting sessions", () => {
     fireEvent.click(within(bar()!).getByRole("button", { name: "Select all" }))
     await advance(0)
     expect(barText()).toBe(`${ids.length} selected`)
-    fireEvent.click(within(bar()!).getByRole("button", { name: "Clear selection" }))
-    await advance(0)
+    await done()
     expect(bar()).toBeNull()
+    expect(document.querySelectorAll("[data-selected]")).toHaveLength(0)
   })
 
-  it("keeps the two lists' selections apart", async () => {
+  it("keeps the two lists apart, offers Select on Archived only while open, and leaves it as it closes", async () => {
     const state = seedState(NOW)
     addArchivedDemo(state, NOW)
     await renderProject("palace", { state })
+    expect(within(headingOf("archived")).queryByRole("button", { name: "Select archived sessions" })).toBeNull()
     await tick("libvips")
     await openArchived()
-    expect(document.querySelectorAll("[data-selection-bar]")).toHaveLength(1)
-    await tick("archived-1")
-    const bars = document.querySelectorAll("[data-selection-bar]")
+    expect(document.querySelectorAll("[data-selection-actions]")).toHaveLength(1)
+    await startSelecting("archived")
+    const bars = document.querySelectorAll("[data-selection-actions]")
     expect(bars).toHaveLength(1)
-    expect(listOf("archived")!.previousElementSibling).toBe(bars[0])
-    expect(checkbox("libvips").getAttribute("aria-checked")).toBe("false")
+    expect(headingOf("archived").contains(bars[0]!)).toBe(true)
+    // The trigger stays the trigger, beside the actions and not around them.
+    const trigger = within(headingOf("archived")).getByRole("button", { name: "Archived" })
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    expect(trigger.contains(bar())).toBe(false)
+    expect(within(bar()!).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Select all",
+      "Unarchive",
+      "Delete",
+      "Done",
+    ])
+    expect(listOf("archived")!.previousElementSibling).toBeNull()
+    // The active list has left selection mode.
+    expect(within(listOf("active")!).queryAllByRole("checkbox")).toEqual([])
+    await tick("archived-1")
     // Select all takes the archived rows read so far.
     fireEvent.click(within(bar()!).getByRole("button", { name: "Select all" }))
     await advance(0)
     expect(barText()).toBe("50 selected")
     await tick("palace-new")
     expect(barText()).toBe("1 selected")
-    expect(listOf("active")!.previousElementSibling).toBe(bar())
+    expect(headingOf("active").contains(bar())).toBe(true)
+
+    await tick("archived-1")
+    expect(headingOf("archived").contains(bar())).toBe(true)
+    fireEvent.click(trigger)
+    await advance(50)
+    expect(bar()).toBeNull()
+    await openArchived()
+    expect(bar()).toBeNull()
+    expect(within(listOf("archived")!).queryAllByRole("checkbox")).toEqual([])
+    expect(within(headingOf("archived")).getByRole("button", { name: "Select archived sessions" })).toBeTruthy()
+    // Each list's Select says which list it selects in.
+    expect(within(headingOf("active")).getByRole("button", { name: "Select sessions" }).textContent).toBe("Select")
   })
 
-  it("reaches the checkboxes with Tab and toggles them with Space", async () => {
+  it("makes each row a toggle reached with Tab, which Space and Enter press", async () => {
     await renderProject("circus")
+    await startSelecting("active")
     const box = checkbox("web-vite")
+    // A native button: the browser clicks it on Space and Enter.
     expect(box.tagName).toBe("BUTTON")
+    expect(box.getAttribute("type")).toBe("button")
     expect(box.tabIndex).toBe(0)
-    expect(box.hasAttribute("disabled")).toBe(false)
-    // In each row: the checkbox, then the link, then the row's menu.
-    const focusable = Array.from(row("web-vite").querySelectorAll<HTMLElement>("button, a"))
-    expect(focusable.map((e) => e.getAttribute("role") ?? e.tagName)).toEqual(["checkbox", "A", "BUTTON"])
-    // Space is left to the button, which the browser clicks on it (Enter isn't, as for any checkbox).
+    expect(box.getAttribute("aria-checked")).toBe("false")
+    // The row's only stop for Tab.
+    expect(Array.from(row("web-vite").querySelectorAll("button, a"))).toEqual([box])
     box.focus()
     expect(fireEvent.keyDown(box, { key: " ", code: "Space" })).toBe(true)
-    expect(fireEvent.keyDown(box, { key: "Enter", code: "Enter" })).toBe(false)
+    expect(fireEvent.keyDown(box, { key: "Enter", code: "Enter" })).toBe(true)
     fireEvent.click(box)
     await advance(0)
     expect(box.getAttribute("aria-checked")).toBe("true")
@@ -282,6 +504,79 @@ describe("selecting sessions", () => {
     await advance(0)
     expect(rowIds("active").indexOf("web-vite")).toBe(2)
     expect(barText()).toBe("2 selected")
+  })
+})
+
+describe("the right-click menu in selection mode", () => {
+  it("acts on every picked row from a picked row, without Rename", async () => {
+    const calls: { sessionIds: string[]; archived: boolean }[] = []
+    await renderProject("circus", {
+      wrapClient: withSessions((s) => ({
+        setSessionsArchived: (req) => (calls.push(req), s.setSessionsArchived(req)),
+      })),
+    })
+    await tick("web-vite")
+    await tick("e2e-speedup")
+    await openRowMenu("web-vite")
+    expect(within(screen.getByRole("menu")).getByText("2 selected")).toBeTruthy()
+    expect(menuItems()).toEqual(["Mark as read", "Archive", "Delete"])
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }))
+    await advance(500)
+    expect(calls).toEqual([{ sessionIds: ["e2e-speedup", "web-vite"], archived: true }])
+    expect(barText()).toBe("0 selected")
+    expect(rowIds("active")).not.toContain("web-vite")
+  })
+
+  it("asks once to delete the picked rows, through the bulk delete", async () => {
+    await renderProject("circus")
+    await tick("web-vite")
+    await tick("e2e-speedup")
+    await openRowMenu("e2e-speedup")
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+    await advance(10)
+    expect(within(screen.getByRole("dialog")).getByRole("heading").textContent).toBe("Delete 2 sessions?")
+  })
+
+  it("marks the picked rows read, and offers Unarchive alone in the archived list", async () => {
+    const marks: { sessionIds: string[]; read: boolean }[] = []
+    const state = seedState(NOW)
+    state.sessions.find((s) => s.sessionId === "quic-spike")!.archivedAtUnixMs = NOW - 1_000
+    await renderProject("circus", {
+      state,
+      wrapClient: withSessions((s) => ({ setSessionsRead: (req) => (marks.push(req), s.setSessionsRead(req)) })),
+    })
+    await tick("fix-auth-refresh")
+    await tick("e2e-speedup")
+    await openRowMenu("fix-auth-refresh")
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }))
+    await advance(500)
+    expect(marks).toEqual([{ sessionIds: ["fix-auth-refresh", "e2e-speedup"], read: true }])
+    expect(barText()).toBe("0 selected")
+
+    await openArchived()
+    await tick("quic-spike")
+    await openRowMenu("quic-spike")
+    expect(menuItems()).toEqual(["Unarchive", "Delete"])
+  })
+
+  it("acts on the one row from a row that isn't picked, or outside selection mode", async () => {
+    const calls: { sessionIds: string[]; archived: boolean }[] = []
+    await renderProject("circus", {
+      wrapClient: withSessions((s) => ({
+        setSessionsArchived: (req) => (calls.push(req), s.setSessionsArchived(req)),
+      })),
+    })
+    await tick("web-vite")
+    await openRowMenu("e2e-speedup")
+    expect(screen.queryByText("1 selected", { selector: "[role=menu] *" })).toBeNull()
+    expect(menuItems()).toEqual(["Rename", "Mark as read", "Archive", "Delete session"])
+    // The row the menu is for is marked while it is open.
+    expect(row("e2e-speedup").getAttribute("data-state")).toBe("open")
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }))
+    await advance(500)
+    expect(calls).toEqual([{ sessionIds: ["e2e-speedup"], archived: true }])
+    expect(barText()).toBe("1 selected")
+    expect(checkbox("web-vite").getAttribute("aria-checked")).toBe("true")
   })
 })
 
@@ -298,7 +593,8 @@ describe("archiving and unarchiving the selection", () => {
     fireEvent.click(within(bar()!).getByRole("button", { name: "Archive" }))
     await advance(50)
     expect(calls).toEqual([{ sessionIds: ["e2e-speedup", "web-vite"], archived: true }])
-    expect(bar()).toBeNull()
+    // Still in selection mode, with nothing picked.
+    expect(barText()).toBe("0 selected")
     expect(rowIds("active")).not.toContain("web-vite")
     expect(rowIds("active")).not.toContain("e2e-speedup")
 
@@ -308,7 +604,8 @@ describe("archiving and unarchiving the selection", () => {
     fireEvent.click(within(bar()!).getByRole("button", { name: "Unarchive" }))
     await advance(500)
     expect(calls[1]).toEqual({ sessionIds: ["web-vite"], archived: false })
-    expect(bar()).toBeNull()
+    expect(barText()).toBe("0 selected")
+    expect(headingOf("archived").contains(bar())).toBe(true)
     expect(rowIds("archived")).toEqual(["e2e-speedup"])
     expect(rowIds("active")).toContain("web-vite")
   })
@@ -324,7 +621,7 @@ describe("archiving and unarchiving the selection", () => {
     await advance(500)
     expect(rowIds("active")).toContain("web-vite")
     expect(checkbox("web-vite").getAttribute("aria-checked")).toBe("false")
-    expect(bar()).toBeNull()
+    expect(barText()).toBe("0 selected")
   })
 
   it("sends more than a thousand in chunks, one after another, and keeps those of a refused chunk selected", async () => {
@@ -413,7 +710,12 @@ describe("deleting the selection", () => {
     expect(within(dialog()).getByText("其中 2 个正在运行，会先被中断。")).toBeTruthy()
     fireEvent.click(within(dialog()).getByRole("button", { name: "取消" }))
     await advance(10)
-    fireEvent.click(within(bar()!).getByRole("button", { name: "取消选择" }))
+    fireEvent.click(within(bar()!).getByRole("button", { name: "完成" }))
+    await advance(0)
+    expect(bar()).toBeNull()
+    fireEvent.click(within(headingOf("active")).getByRole("button", { name: "选择会话" }))
+    await advance(0)
+    expect(barText()).toBe("已选 0 个")
     await tick("fix-auth-refresh")
     fireEvent.click(within(bar()!).getByRole("button", { name: "删除" }))
     await advance(10)
@@ -463,7 +765,7 @@ describe("deleting the selection", () => {
     expect(most).toBe(4)
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.queryByText(/were not deleted|was not deleted/)).toBeNull()
-    expect(bar()).toBeNull()
+    expect(barText()).toBe("0 selected")
     expect(listOf("active")).toBeNull()
     expect(screen.getByText("No sessions yet")).toBeTruthy()
   })
@@ -499,7 +801,7 @@ describe("deleting the selection", () => {
     ])
     expect(calls.slice(0, 3).every((c) => !c.discardLedgerChanges)).toBe(true)
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(bar()).toBeNull()
+    expect(barText()).toBe("0 selected")
     expect(rowIds("active")).toEqual(["e2e-speedup"])
   })
 
@@ -601,11 +903,11 @@ function SessionsOf({ project }: { project: Project }) {
   return <ProjectSessions project={project} sessions={sessions.data} failed={false} />
 }
 
-describe("a row's menu", () => {
+describe("a row's right-click menu", () => {
   it("renames, archives or deletes the row, and unarchives one that is archived", async () => {
     await renderProject("circus")
     await openRowMenu("web-vite")
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+    expect(menuItems()).toEqual([
       "Rename",
       "Mark as unread",
       "Archive",
@@ -616,7 +918,7 @@ describe("a row's menu", () => {
     expect(rowIds("active")).not.toContain("web-vite")
     await openArchived()
     await openRowMenu("web-vite")
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Rename", "Unarchive", "Delete session"])
+    expect(menuItems()).toEqual(["Rename", "Unarchive", "Delete session"])
     fireEvent.click(screen.getByRole("menuitem", { name: "Unarchive" }))
     await advance(500)
     expect(rowIds("active")).toContain("web-vite")
@@ -811,8 +1113,8 @@ describe("unread sessions and states in the list", () => {
     expect(title("e2e-speedup").className).not.toContain("font-semibold")
     expect(dot("e2e-speedup")).toBeNull()
     await openRowMenu("e2e-speedup")
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Rename", "Unarchive", "Delete session"])
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    expect(menuItems()).toEqual(["Rename", "Unarchive", "Delete session"])
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     await advance(10)
     await tick("e2e-speedup")
     expect(within(bar()!).queryByRole("button", { name: "Mark as read" })).toBeNull()
@@ -879,7 +1181,7 @@ describe("marking sessions read or unread", () => {
     expect(dot("web-vite")).not.toBeNull()
 
     await openRowMenu("web-vite")
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+    expect(menuItems()).toEqual([
       "Rename",
       "Mark as read",
       "Archive",
@@ -904,7 +1206,7 @@ describe("marking sessions read or unread", () => {
     await advance(50)
     // In the list's order, newest first.
     expect(marks).toEqual([{ sessionIds: ["fix-auth-refresh", "e2e-speedup"], read: true }])
-    expect(bar()).toBeNull()
+    expect(barText()).toBe("0 selected")
     expect(reads.lists).toBeGreaterThan(before)
     expect(dot("fix-auth-refresh")).toBeNull()
     expect(dot("e2e-speedup")).toBeNull()

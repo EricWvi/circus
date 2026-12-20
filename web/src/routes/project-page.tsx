@@ -204,7 +204,6 @@ function ProjectHome({ project }: { project: Project }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <section className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pt-6 pb-8">
-          <h2 className="px-2 text-xs font-medium text-muted-foreground">{t("projects.sessions")}</h2>
           <ProjectSessions project={project} sessions={sessions.data} failed={sessions.isError && !sessions.data} />
         </section>
       </div>

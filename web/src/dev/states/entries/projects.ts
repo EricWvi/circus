@@ -146,9 +146,12 @@ async function prepareFolder(p: Play, repoUrl: string, device: "devbox" | "eric-
   await startSession(p, "Prepare the folder")
 }
 
-const selectRow = (p: Play, title: string) => p.click("checkbox", p.t("sessionList.select", { title }))
+/** Picks a row in selection mode. */
+const selectRow = (p: Play, title: string) => p.click("checkbox", p.part(title))
 
+/** Puts the session list in selection mode and picks two rows. */
 const selection = async (p: Play) => {
+  await p.click("button", p.t("sessionList.selectSessions"))
   await selectRow(p, "Which Vite version does web use?")
   await selectRow(p, "Spike: QUIC transport for the worker link")
 }
@@ -186,7 +189,9 @@ async function saveAfterAnotherTab(p: Play) {
   await p.findText(p.t("projects.changedElsewhere"))
 }
 
-const rowMenu = (p: Play) => p.click("button", p.t("sessionList.rowActions", { title: "Fix flaky auth token refresh tests" }))
+/** Right-clicks a row outside selection mode (not the sidebar's link to the same session). */
+const contextMenu = async (p: Play) =>
+  p.rightClick("link", p.part("Fix flaky auth token refresh tests"), { within: await p.find("main") })
 
 export const projectsEntries: Entry[] = [
   {
@@ -208,14 +213,15 @@ export const projectsEntries: Entry[] = [
       "sessionList.states.needsYou",
       "sessionList.states.queued",
       "sessionList.unread",
-      "sessionList.select",
+      "sessionList.selectMode",
+      "sessionList.selectSessions",
       "sessionList.selected",
       "sessionList.selectAll",
-      "sessionList.clear",
+      "sessionList.done",
       "sessionList.markRead",
+      "sessionList.markUnread",
       "sessionList.archive",
       "sessionList.delete",
-      "sessionList.rowActions",
       "session.rename",
       "session.archive",
       "session.delete.menu",
@@ -237,25 +243,34 @@ export const projectsEntries: Entry[] = [
       { id: "rows", title: { en: "Rows", zh: "会话行" } },
       {
         id: "selection",
-        title: { en: "Selection bar", zh: "多选栏" },
+        title: { en: "Selection mode", zh: "多选模式" },
         play: async (p) => {
           await selection(p)
           await p.findText(p.t("sessionList.selected", { n: 2 }))
         },
       },
       {
-        id: "rowMenu",
-        title: { en: "Row menu", zh: "行菜单" },
+        id: "contextMenu",
+        title: { en: "Right-click menu", zh: "右键菜单" },
         play: async (p) => {
-          await rowMenu(p)
+          await contextMenu(p)
           await p.find("menuitem", p.t("session.rename"))
+        },
+      },
+      {
+        id: "selectionMenu",
+        title: { en: "Right-click on the selection", zh: "选中行的右键菜单" },
+        play: async (p) => {
+          await selection(p)
+          await p.rightClick("checkbox", p.part("Which Vite version does web use?"))
+          await p.find("menuitem", p.t("sessionList.markRead"))
         },
       },
       {
         id: "rename",
         title: { en: "Rename with an error", zh: "重命名出错" },
         play: async (p) => {
-          await rowMenu(p)
+          await contextMenu(p)
           await p.click("menuitem", p.t("session.rename"))
           const input = await p.type("textbox", p.t("session.titleLabel"), "")
           await p.press("Enter", input)

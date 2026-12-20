@@ -49,6 +49,8 @@ export interface Play {
   clickOn(element: Element, label: string): Promise<void>
   /** Clicks every such element there now, in document order; returns how many. */
   clickAll(role: ByRoleMatcher, name?: Name, options?: Omit<FindOptions, "index">): Promise<number>
+  /** Right-clicks it, opening its context menu. */
+  rightClick(role: ByRoleMatcher, name?: Name, options?: FindOptions): Promise<HTMLElement>
   /** Moves the pointer over it (tooltips, hover cards). */
   hover(role: ByRoleMatcher, name?: Name, options?: FindOptions): Promise<HTMLElement>
   /** Moves the pointer over the element whose own text is `text` (a label's explanation). */
@@ -150,6 +152,20 @@ export function createPlay(exclude: () => Element | null, onStep: (label: string
     el.focus({ preventScroll: true })
     for (const type of ["pointerup", "mouseup", "click"]) pointer(el, type)
     await sleep(150)
+  }
+
+  /** A right-click near the element's left, where a context menu opens. */
+  async function rightClickElement(el: HTMLElement) {
+    el.scrollIntoView({ block: "nearest" })
+    const box = el.getBoundingClientRect()
+    const at = { clientX: box.left + Math.min(box.width / 2, 160), clientY: box.top + box.height / 2 }
+    const init = { bubbles: true, cancelable: true, composed: true, button: 2, ...at }
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...init, buttons: 2, pointerId: 1, pointerType: "mouse", isPrimary: true }))
+    el.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 2 }))
+    el.dispatchEvent(new MouseEvent("contextmenu", { ...init, buttons: 2 }))
+    el.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }))
+    el.dispatchEvent(new MouseEvent("mouseup", { ...init, buttons: 0 }))
+    await sleep(200)
   }
 
   async function hoverElement(target: HTMLElement) {
@@ -270,6 +286,12 @@ export function createPlay(exclude: () => Element | null, onStep: (label: string
         const els = byRole(role, name, o)
         for (const el of els) await clickElement(el)
         return els.length
+      }),
+    rightClick: (role, name, o) =>
+      step(`right-click ${String(role)}${describe(name)}`, async () => {
+        const el = await find(role, name, o)
+        await rightClickElement(el)
+        return el
       }),
     hover: (role, name, o) =>
       step(`hover ${String(role)}${describe(name)}`, async () => {

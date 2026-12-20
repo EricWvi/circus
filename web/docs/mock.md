@@ -605,31 +605,34 @@ server, and so does deleting a session, in any state: it is gone at once
 ends as not found), and deleting it again fails with `not_found`.
 Deleting a project deletes its sessions the same way.
 
-Archiving works as on the server: from a project page's list (one row's
-menu, or several rows selected) or a session's menu, a session moves to
-the project's Archived section, which reads 50 at a time; sending it a
-message, or resolving one of its approvals, brings it back. Two switches
-add sessions for these lists, for that page load: `?mock=many` adds 14 to
-circus, more than the sidebar shows for one project (it shows ten and
-links to the rest), and `?mock=archived` adds 120 archived ones to palace,
-for paging the Archived section. `Which Vite version does web use?` and
+Archiving works as on the server: from a project page's list (a row's
+right-click menu, which acts on every selected row when the row is
+selected; or the heading's actions in selection mode) or a session's menu,
+a session moves to the project's Archived section, which reads 50 at a
+time; sending it a message, or resolving one of its approvals, brings it
+back. Two switches add sessions for these lists, for that page load:
+`?mock=many` adds 14 to circus, more than the sidebar shows for one
+project (it shows ten and links to the rest), and `?mock=archived` adds
+120 archived ones to palace, for paging the Archived section.
+`Which Vite version does web use?` and
 `Spike: QUIC transport for the worker link` hold Ledger changes that
 aren't merged, so deleting them, alone or with others, asks to discard
-those changes first; in a session started in the mock (in a project
-whose Ledger is on), a message containing "ledger" makes such changes.
+those changes first; in a session started in the mock (in a project whose
+Ledger is on), a message containing "ledger" makes such changes.
 
 Unread sessions work as on the server: a turn that ends (with any outcome)
 and a new approval or question make a session unread, and the user's own
 messages and answers don't; the session page marks the session read while
 it is visible. Lists show unread sessions in bold with a dot before the
-time, and a project page's row menu, its selection bar and a session's
-menu mark them read or unread (marking the open session unread goes to the
-project's page). Three demo sessions start unread, read up to the end of
-an earlier turn, so their page opens with the unread line above the first
-message after it: `Fix flaky auth token refresh tests` (above the approval
-card), `Migrate thumbnailer to libvips` (above the broken turn's error)
-and `Speed up the end-to-end suite` (above Claude's report of `go vet`,
-past the task's end row). Each page load starts them unread again.
+time, and a project page's right-click menu on a row, its list's selection
+mode and a session's menu mark them read or unread (marking the open
+session unread goes to the project's page). Three demo sessions start
+unread, read up to the end of an earlier turn, so their page opens with
+the unread line above the first message after it:
+`Fix flaky auth token refresh tests` (above the approval card),
+`Migrate thumbnailer to libvips` (above the broken turn's error) and
+`Speed up the end-to-end suite` (above Claude's report of `go vet`, past
+the task's end row). Each page load starts them unread again.
 `?mock=unread` adds `Write up the worker protocol` to circus, unread with
 four long replies below its line, so its page opens scrolled to the line
 rather than at the end. The mock keeps each user's auto-archive setting
