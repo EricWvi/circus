@@ -1,11 +1,9 @@
-// Which language the UI uses: a stored preference, or the browser's
+// Which language the UI uses: the user's preference, or the browser's
 // languages when the preference is "system".
 
 export const languages = ["en", "zh-CN"] as const
 export type Language = (typeof languages)[number]
 export type LanguagePreference = "system" | Language
-
-export const LANGUAGE_STORAGE_KEY = "circus-language"
 
 /** Each language's name in that language, as the switch shows it; never translated. */
 export const languageNames: Record<Language, string> = {
@@ -45,26 +43,4 @@ export function resolveLanguage(
   preferred: readonly string[],
 ): Language {
   return preference === "system" ? systemLanguage(preferred) : preference
-}
-
-/** The stored preference; "system" when there is none or storage is unavailable. */
-export function readPreference(storage?: Pick<Storage, "getItem">): LanguagePreference {
-  try {
-    const value = (storage ?? localStorage).getItem(LANGUAGE_STORAGE_KEY)
-    if (isPreference(value)) return value
-  } catch {
-    // Storage can be unavailable (private mode, blocked site data).
-  }
-  return "system"
-}
-
-export function writePreference(
-  preference: LanguagePreference,
-  storage?: Pick<Storage, "setItem">,
-): void {
-  try {
-    ;(storage ?? localStorage).setItem(LANGUAGE_STORAGE_KEY, preference)
-  } catch {
-    // Ignore; the choice still applies for this page load.
-  }
 }

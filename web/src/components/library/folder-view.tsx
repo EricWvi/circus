@@ -49,7 +49,7 @@ export function FolderView({ itemId, directory }: { itemId: string; directory: s
         <Breadcrumb item={folder} directory={directory} editor={editor} />
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-8">
+        <div className="mx-auto flex w-full max-w-190 flex-col gap-4 px-4 py-8">
           {gone ? (
             <Missing text={t("library.folder.notFound")} to={LIBRARY_PATH} action={t("library.folder.backToLibrary")} />
           ) : item.isError ? (

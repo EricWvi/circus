@@ -82,8 +82,8 @@ the panel still names the scenario last switched to.
 
 | Switch | Effect | URL parameter |
 | --- | --- | --- |
-| Theme | Light, dark or the system's, as the user menu sets it (the menu shows the new choice after a reload) | |
-| Language | English, Chinese or the browser's, as the user menu sets it | |
+| Theme | Light, dark or the system's for this tab, over the signed-in user's setting (also before sign-in); "User's" shows the user's | |
+| Language | English, Chinese or the browser's for this tab, over the signed-in user's setting (also before sign-in); "User's" shows the user's | |
 | Slow network | Every call but the sign-in ones (`auth.*`, so the app still renders) waits 3 seconds longer, or waits until the switch is turned off ("Hang", for skeletons and pending states; the held calls then carry on) | `mockSlow=3000`, `mockSlow=hang` |
 | API failure | The chosen calls fail with the chosen error code: any client method (`service.method`), a whole service (`service.*`), all queries (`get…`, `list…`, `watch…`, `preview…`, `whoAmI`) or all mutations (everything else); a target with a leading `-` spares the calls it names; a stream fails before its first event | `mockFail=<targets>:<code>`, targets comma-separated: `mockFail=queries:unavailable`, `mockFail=sessions.getSession,ledger.getLedger:not_found`, `mockFail=queries,-auth.*:internal` |
 | Session stream | Session event streams (WatchSession) stay up; drop four seconds after they open, fail the next three reconnects and then stay up ("Drops once"); or drop and never come back ("Stays down"), for the connection banner's countdown and Retry now and the "disconnected" reasons of disabled buttons. Applies on replay; the presets `streamdrop` and `streamdown` do the same for a scenario | `mockStream=flaky`, `mockStream=down` |
@@ -231,7 +231,11 @@ provider names it "Ada Admin", as a provider's `name` claim would), and
 the account settings change it, with the server's rules (trimmed, 1 to 64
 characters, no control characters). An account saved before display names
 existed is called by the part of its email before "@" (`?mock=oldaccount`
-makes the demo owner one). Projects, devices and
+makes the demo owner one). Each account keeps its appearance settings
+(theme, language, code font and size, interface and content sizes), with
+the server's defaults and rules; the settings page's sub-states
+`shell.settings/sizesLarge` and `sizesSmall` change the signed-in account's.
+Projects, devices and
 accounts persist in `localStorage`; sessions, workers, providers, ledgers,
 project memory and the Library live in the tab's memory.
 

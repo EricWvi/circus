@@ -10,9 +10,10 @@ export const UNREAD_LINE_ATTRIBUTE = "data-unread-line"
 
 /**
  * The conversation's gap between rows, set on its content: the unread line
- * sits in the middle of the gap above its message and takes no room.
+ * sits in the middle of the gap above its message and takes no room. In
+ * spacing units, so it follows the content size (index.css).
  */
-export const CONVERSATION_GAP = "[--conversation-gap:1.5rem] gap-(--conversation-gap)"
+export const CONVERSATION_GAP = "[--conversation-gap:--spacing(6)] gap-(--conversation-gap)"
 
 /**
  * Right before the first unread message: a grey wave across the column,

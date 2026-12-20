@@ -7,7 +7,7 @@ import { parsePeerNotification } from "@/lib/peer-sessions"
 
 import { SessionName } from "./agent-note"
 
-const messageClass = "max-h-[28rem] overflow-y-auto border-l-2 pl-3 break-words"
+const messageClass = "max-h-112 overflow-y-auto border-l-2 pl-3 break-words"
 
 const textHtml = textHtmlRehypePlugins as unknown as NonNullable<MessageResponseProps["rehypePlugins"]>
 

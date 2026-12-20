@@ -1,6 +1,6 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react"
 
-import type { Theme } from "./theme-context"
+import type { Theme } from "@/settings/appearance"
 
 /** The themes to choose from, in menu order, with their icons. */
 export const themeChoices: { value: Theme; icon: typeof SunIcon }[] = [
@@ -8,6 +8,3 @@ export const themeChoices: { value: Theme; icon: typeof SunIcon }[] = [
   { value: "dark", icon: MoonIcon },
   { value: "system", icon: MonitorIcon },
 ]
-
-export const isTheme = (value: string): value is Theme =>
-  themeChoices.some((t) => t.value === value)

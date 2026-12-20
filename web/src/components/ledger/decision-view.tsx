@@ -112,7 +112,7 @@ export function DecisionView({
     )
 
   return (
-    <article className="mx-auto flex w-full max-w-[820px] min-w-0 flex-col gap-4 px-4 py-6 md:px-8">
+    <article className="mx-auto flex w-full max-w-205 min-w-0 flex-col gap-4 px-4 py-6 md:px-8">
       <BackToList projectId={projectId} number={number} />
       <header className="flex min-w-0 flex-col gap-2">
         <h2 ref={heading} tabIndex={-1} className="flex min-w-0 items-baseline gap-2.5 text-xl font-medium outline-none select-text">

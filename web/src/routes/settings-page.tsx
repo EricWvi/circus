@@ -1,5 +1,6 @@
 import { ChevronDownIcon, PencilIcon } from "lucide-react"
-import { memo, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { cn } from "cn"
+import { memo, useCallback, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useCurrentUser, useUpdateSettings } from "@/api/hooks"
@@ -7,31 +8,32 @@ import { errorMessage } from "@/api/errors"
 import { AUTO_ARCHIVE_DAYS } from "@/api/types"
 import { checkDisplayName } from "@/api/validation"
 import { CodeBlock } from "@/components/ai-elements/code-block"
-import { isTheme, themeChoices } from "@/components/theme/theme-choices"
-import { useTheme } from "@/components/theme/theme-context"
+import { themeChoices } from "@/components/theme/theme-choices"
 import { Button } from "@/components/ui/button"
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SidebarTrigger } from "@/components/ui/sidebar"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { isPreference, languageNames, languagePreferences } from "@/i18n/language"
-import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
 import { lastInputWasKeyboard } from "@/lib/input-modality"
-import {
-  DEFAULT_CODE_FONT_STACK,
-  MAX_CODE_FONT_SIZE,
-  MIN_CODE_FONT_SIZE,
-  normalizeFamily,
-  resetCodeFont,
-  setCodeFontFamily,
-  setCodeFontSize,
-  useCodeFont,
-} from "@/settings/code-font"
+import { DEFAULT_APPEARANCE, isTextSize, isTheme, TEXT_SIZES, type TextSize } from "@/settings/appearance"
+import { useAppearance } from "@/settings/appearance-store"
+import { DEFAULT_CODE_FONT_STACK, MAX_CODE_FONT_SIZE, MIN_CODE_FONT_SIZE, normalizeFamily } from "@/settings/code-font"
 import {
   canListLocalFonts,
   canvasMeasure,
@@ -55,9 +57,8 @@ func fetchToken(ctx context.Context) (Token, error) {
 }`
 
 /**
- * The user's settings: developer mode, kept on the server for the account,
- * then how the app looks, kept in this browser, then how sessions are kept
- * (auto-archive), on the server.
+ * The user's settings: the account (name, developer mode), how the app looks
+ * (settings/appearance-store.ts), then how sessions are kept (auto-archive).
  */
 export function SettingsPage() {
   const { t } = useTranslation()
@@ -65,7 +66,7 @@ export function SettingsPage() {
     <div className="flex h-full min-h-0 flex-col">
       {/* No header bar: the page's title heads its content. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-10 px-4 py-8">
+        <div className="mx-auto flex w-full max-w-190 flex-col gap-10 px-4 py-8">
           <div className="flex items-center gap-2">
             {/* On a phone, the drawer's toggle stands before the title. */}
             <SidebarTrigger className="-ml-2 md:hidden" />
@@ -88,10 +89,11 @@ export function SettingsPage() {
             <div className="flex flex-col divide-y">
               <ThemeField />
               <LanguageField />
+              <SizeField id="settings-interface-size" setting="interfaceSize" />
+              <SizeField id="settings-content-size" setting="contentSize" />
               <CodeFontField />
               <CodeFontSizeField />
             </div>
-            <CodePreview />
           </section>
           <section aria-labelledby="settings-sessions" className="flex flex-col gap-6 pl-1">
             <h2 id="settings-sessions" className="text-lg font-semibold">
@@ -161,16 +163,40 @@ function SettingSelect({
   )
 }
 
+/**
+ * Under an appearance setting whose change the server didn't take: the
+ * setting shows as saved again, and the message stays until the next try.
+ */
+function SaveFailed() {
+  const { t } = useTranslation()
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {t("settings.appearanceFailed")}
+    </p>
+  )
+}
+
+// The appearance settings are saved on the server as soon as they are
+// chosen, like developer mode: the choice shows while it is saved, then the
+// user the server returned; a failure shows under the row until the next try.
+
 function ThemeField() {
   const { t } = useTranslation()
-  const { theme, setTheme } = useTheme()
+  const {
+    appearance: { theme },
+    update,
+    saving,
+    failed,
+  } = useAppearance()
   return (
     <SettingSelect
       id="settings-theme"
       label={t("settings.theme")}
       description={t("settings.themeDescription")}
+      busy={saving}
+      problem={failed && <SaveFailed />}
       value={theme}
-      onChange={(value) => isTheme(value) && setTheme(value)}
+      onChange={(value) => isTheme(value) && update({ theme: value })}
     >
       {themeChoices.map(({ value, icon: Icon }) => (
         <SelectItem key={value} value={value}>
@@ -184,19 +210,52 @@ function ThemeField() {
 
 function LanguageField() {
   const { t } = useTranslation()
-  const language = useLanguagePreference()
+  const {
+    appearance: { language },
+    update,
+    saving,
+    failed,
+  } = useAppearance()
   return (
     <SettingSelect
       id="settings-language"
       label={t("settings.language")}
       description={t("settings.languageDescription")}
+      busy={saving}
+      problem={failed && <SaveFailed />}
       value={language}
-      onChange={(value) => isPreference(value) && setLanguagePreference(value)}
+      onChange={(value) => isPreference(value) && update({ language: value })}
     >
       {languagePreferences.map((choice) => (
         // Language names are shown in their own language.
         <SelectItem key={choice} value={choice} lang={choice === "system" ? undefined : choice}>
           {choice === "system" ? t("userMenu.systemLanguage") : languageNames[choice]}
+        </SelectItem>
+      ))}
+    </SettingSelect>
+  )
+}
+
+/**
+ * The interface or the content size: Small, Medium or Large, each scaling
+ * everything in its part of the app in proportion (index.css).
+ */
+function SizeField({ id, setting }: { id: string; setting: "interfaceSize" | "contentSize" }) {
+  const { t } = useTranslation()
+  const { appearance, update, saving, failed } = useAppearance()
+  return (
+    <SettingSelect
+      id={id}
+      label={t(`settings.${setting}`)}
+      description={t(`settings.${setting}Description`)}
+      busy={saving}
+      problem={failed && <SaveFailed />}
+      value={appearance[setting]}
+      onChange={(value) => isTextSize(value) && update({ [setting]: value })}
+    >
+      {TEXT_SIZES.map((size: TextSize) => (
+        <SelectItem key={size} value={size}>
+          {t(`settings.sizes.${size}`)}
         </SelectItem>
       ))}
     </SettingSelect>
@@ -246,103 +305,109 @@ function SettingRow({
 
 /**
  * The user's display name, shown on the right of its row with a pencil
- * that turns it into a field: Enter or Save keeps the trimmed name, Esc or
- * Cancel leaves it as it was.
+ * that opens a dialog to change it: Save (or Enter) keeps the trimmed
+ * name, Cancel (or Esc) leaves it as it was. A refusal stays in the dialog
+ * until the next edit.
  */
 function DisplayNameField() {
   const { t } = useTranslation()
   const { user } = useCurrentUser()
   const change = useUpdateSettings()
   const saved = user?.displayName ?? ""
-  // The draft while the user edits; null while the name is only shown.
-  const [draft, setDraft] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
-  const edit = useRef<HTMLButtonElement>(null)
-  const editing = draft !== null
-  const checked = checkDisplayName(draft ?? saved)
-  const dirty = editing && (!checked.ok || checked.value !== saved)
-  const stop = () => {
-    setDraft(null)
-    setProblem(null)
-    // Back to the pencil once it is there again.
-    queueMicrotask(() => edit.current?.focus({ preventScroll: true }))
+  const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
+  const pending = change.isPending
+  const checked = checkDisplayName(draft)
+
+  const openChange = (next: boolean) => {
+    // Not while the name is being saved: the dialog waits for the answer.
+    if (!next && pending) return
+    onOpenChange(next)
+    if (next) {
+      setDraft(saved)
+      setProblem(null)
+    }
+    setOpen(next)
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (change.isPending) return
-    if (!dirty) return stop()
+    if (pending) return
     if (!checked.ok) return setProblem(checked.problem)
+    if (checked.value === saved) return openChange(false)
     setProblem(null)
     change.mutate(
       { displayName: checked.value },
       {
-        onSuccess: stop,
+        onSuccess: () => setOpen(false),
         onError: (error) => setProblem(errorMessage(error)),
       },
     )
   }
-  const control = editing ? (
-    <form onSubmit={submit} noValidate className="flex items-center gap-2 max-sm:w-full">
-      <Input
-        id="settings-display-name"
-        name="name"
-        autoComplete="name"
-        autoFocus
-        className="w-56 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
-        value={draft}
-        aria-label={t("settings.displayName")}
-        aria-invalid={problem !== null || undefined}
-        aria-describedby="settings-display-name-description"
-        onChange={(e) => {
-          setDraft(e.target.value)
-          setProblem(null)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !change.isPending) {
-            e.preventDefault()
-            stop()
-          }
-        }}
-      />
-      <Button type="submit" variant="outline" disabled={change.isPending}>
-        {t("common.save")}
-      </Button>
-      <Button type="button" variant="ghost" disabled={change.isPending} onClick={stop}>
-        {t("common.cancel")}
-      </Button>
-    </form>
-  ) : (
-    <>
-      <span className="max-w-60 truncate text-sm text-muted-foreground select-text" data-display-name>
-        {saved}
-      </span>
-      <Button
-        ref={edit}
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="text-muted-foreground"
-        aria-label={t("settings.editDisplayName")}
-        title={t("settings.editDisplayName")}
-        onClick={() => setDraft(saved)}
-      >
-        <PencilIcon />
-      </Button>
-    </>
-  )
+
   return (
     <SettingRow
       title={t("settings.displayName")}
       description={t("settings.displayNameDescription")}
       descriptionId="settings-display-name-description"
-      busy={change.isPending}
-      control={control}
-      problem={
-        problem !== null && (
-          <p role="alert" className="text-sm text-destructive">
-            {problem}
-          </p>
-        )
+      control={
+        <>
+          <span className="max-w-60 truncate text-sm text-muted-foreground select-text" data-display-name>
+            {saved}
+          </span>
+          <Dialog open={open} onOpenChange={openChange}>
+            <DialogTrigger asChild>
+              <Button
+                ref={triggerRef}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                aria-label={t("settings.editDisplayName")}
+                title={t("settings.editDisplayName")}
+              >
+                <PencilIcon />
+              </Button>
+            </DialogTrigger>
+            <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
+              <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+                <DialogHeader>
+                  <DialogTitle>{t("settings.editDisplayName")}</DialogTitle>
+                  <DialogDescription>{t("settings.displayNameDescription")}</DialogDescription>
+                </DialogHeader>
+                <Input
+                  id="settings-display-name"
+                  name="name"
+                  autoComplete="name"
+                  value={draft}
+                  aria-label={t("settings.displayName")}
+                  aria-invalid={problem !== null || undefined}
+                  onChange={(e) => {
+                    setDraft(e.target.value)
+                    setProblem(null)
+                  }}
+                />
+                {problem !== null && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {problem}
+                  </p>
+                )}
+                <DialogFooter>
+                  <DialogClose asChild>
+                    <Button type="button" variant="outline" disabled={pending}>
+                      {t("common.cancel")}
+                    </Button>
+                  </DialogClose>
+                  <Button type="submit" disabled={pending}>
+                    {pending && <Spinner aria-label={t("common.saving")} />}
+                    {t("common.save")}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
       }
     />
   )
@@ -445,13 +510,15 @@ const FontItem = memo(function FontItem({
   family,
   checked,
   hint,
+  onChoose,
 }: {
   family: string
   checked: boolean
   hint?: string
+  onChoose: (family: string | null) => void
 }) {
   return (
-    <CommandItem value={family} data-checked={checked} onSelect={() => setCodeFontFamily(family)}>
+    <CommandItem value={family} data-checked={checked} onSelect={() => onChoose(family)}>
       <span className="min-w-0 truncate" style={previewStyle(family)}>
         {family}
       </span>
@@ -464,24 +531,38 @@ const FontGroup = memo(function FontGroup({
   heading,
   families,
   chosen,
+  onChoose,
 }: {
   heading: string
   families: LocalFamily[]
   chosen: string | null
+  onChoose: (family: string | null) => void
 }) {
   if (families.length === 0) return null
   return (
     <CommandGroup heading={heading}>
       {families.map((f) => (
-        <FontItem key={f.family} family={f.family} checked={f.family === chosen} />
+        <FontItem key={f.family} family={f.family} checked={f.family === chosen} onChoose={onChoose} />
       ))}
     </CommandGroup>
   )
 })
 
+/**
+ * The code font, chosen from a list in a popover that also shows the
+ * preview and the reset (family and size) beside it. The choice follows the
+ * user to every device; where it isn't installed, code is set in the
+ * default stack, and the row says so.
+ */
 function CodeFontField() {
   const { t } = useTranslation()
-  const { family: chosen } = useCodeFont()
+  const {
+    appearance: { codeFontFamily: chosen },
+    update,
+    saving,
+    failed,
+  } = useAppearance()
+  const choose = useCallback((family: string | null) => update({ codeFontFamily: family }), [update])
   const [query, setQuery] = useState("")
   const [fonts, setFonts] = useState<FontsState>({ state: "idle" })
   const measure = useMemo(() => canvasMeasure(), [])
@@ -511,6 +592,11 @@ function CodeFontField() {
     return isFontAvailable(measure, typed) ? "installed" : "missing"
   }, [typed, measure])
   const chosenListed = chosen !== null && families.some((f) => f.family === chosen)
+  // Unknown without a canvas to measure with: then nothing is said.
+  const chosenMissing = useMemo(
+    () => chosen !== null && measure !== null && !isFontAvailable(measure, chosen),
+    [chosen, measure],
+  )
 
   // The row that shows the chosen font, as the list is rendered now.
   const chosenRow =
@@ -550,7 +636,7 @@ function CodeFontField() {
     <CommandItem
       value={DEFAULT_ITEM}
       data-checked={chosen === null}
-      onSelect={() => setCodeFontFamily(null)}
+      onSelect={() => choose(null)}
     >
       <span className="min-w-0 truncate" style={{ fontFamily: DEFAULT_CODE_FONT_STACK }}>
         {t("settings.defaultFont")}
@@ -562,7 +648,7 @@ function CodeFontField() {
       value={TYPED_ITEM}
       disabled={typedHint === "generic"}
       data-checked={chosen === typed}
-      onSelect={() => setCodeFontFamily(typed)}
+      onSelect={() => choose(typed)}
     >
       <span className="min-w-0 truncate" style={previewStyle(typed)}>
         {t("settings.useFont", { name: typed })}
@@ -607,12 +693,12 @@ function CodeFontField() {
           <CommandGroup>
             {defaultItem}
             {chosen !== null && !chosenListed && (
-              <FontItem family={chosen} checked hint={t("settings.current")} />
+              <FontItem family={chosen} checked hint={t("settings.current")} onChoose={choose} />
             )}
           </CommandGroup>
         )}
-        <FontGroup heading={t("settings.monospaceFonts")} families={monospace} chosen={chosen} />
-        <FontGroup heading={t("settings.otherFonts")} families={others} chosen={chosen} />
+        <FontGroup heading={t("settings.monospaceFonts")} families={monospace} chosen={chosen} onChoose={choose} />
+        <FontGroup heading={t("settings.otherFonts")} families={others} chosen={chosen} onChoose={choose} />
         {needle && (
           <CommandGroup>
             {typedItem}
@@ -631,6 +717,17 @@ function CodeFontField() {
       title={t("settings.codeFont")}
       description={t("settings.codeFontDescription")}
       descriptionId="settings-code-font-description"
+      busy={saving}
+      problem={
+        <>
+          {chosenMissing && (
+            <p className="text-sm text-muted-foreground" data-font-missing>
+              {t("settings.fontNotInstalled")}
+            </p>
+          )}
+          {failed && <SaveFailed />}
+        </>
+      }
       control={
         <Popover onOpenChange={onOpenChange}>
           <PopoverTrigger asChild>
@@ -653,19 +750,35 @@ function CodeFontField() {
               <ChevronDownIcon className="text-muted-foreground" />
             </Button>
           </PopoverTrigger>
+          {/* The list first, where focus goes on opening; the preview shows
+              to its left where there is room, under it where there isn't.
+              Never taller than the room on its side of the button (it
+              scrolls), so the filter and the list stay in view on a phone. */}
           <PopoverContent
             align="end"
-            className="flex w-80 flex-col p-0"
+            collisionPadding={POPOVER_MARGIN}
+            className="flex max-h-(--radix-popover-content-available-height) w-auto flex-col gap-0 overflow-y-auto p-0 lg:flex-row-reverse"
             onCloseAutoFocus={onCloseAutoFocus}
           >
-            {fontList}
-            <FontSourceNote supported={supported} fonts={fonts} onLoad={() => void load()} />
+            <div className="flex w-80 shrink-0 flex-col">
+              {fontList}
+              <FontSourceNote supported={supported} fonts={fonts} onLoad={() => void load()} />
+            </div>
+            <CodePreview
+              className="w-80 shrink-0 border-t lg:w-[34rem] lg:border-t-0 lg:border-r"
+              onReset={() =>
+                update({ codeFontFamily: DEFAULT_APPEARANCE.codeFontFamily, codeFontSize: DEFAULT_APPEARANCE.codeFontSize })
+              }
+            />
           </PopoverContent>
         </Popover>
       }
     />
   )
 }
+
+/** How close to the window's edges the code font's popovers come, in pixels. */
+const POPOVER_MARGIN = 8
 
 const Hint = ({ children }: { children: ReactNode }) => (
   <span className="ml-auto shrink-0 pl-2 font-sans text-xs text-muted-foreground">{children}</span>
@@ -706,6 +819,9 @@ function FontSourceNote({
   )
 }
 
+/** How long typing in the size box pauses before the size is saved. */
+export const SIZE_SAVE_DELAY_MS = 400
+
 const isSize = (text: string) => {
   const n = Number(text)
   return text.trim() !== "" && Number.isInteger(n) && n >= MIN_CODE_FONT_SIZE && n <= MAX_CODE_FONT_SIZE
@@ -714,17 +830,35 @@ const isSize = (text: string) => {
 /**
  * The code font size, typed (or stepped with the arrow keys) in a box
  * beside "px"; a number out of range shows as invalid and is kept only
- * once it is in range again.
+ * once it is in range again. It applies at once and is saved once typing
+ * pauses (or the box loses focus), so one edit is one request. While the
+ * box has focus, the preview floats under it (Esc hides it until the next
+ * change).
  */
 function CodeFontSizeField() {
   const { t } = useTranslation()
-  const { size } = useCodeFont()
+  const {
+    appearance: { codeFontSize: size },
+    update,
+    flush,
+    saving,
+    failed,
+  } = useAppearance()
   // What the box shows while someone types; null shows the setting.
   const [draft, setDraft] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
+  // A size the server didn't take: the box shows the saved one again.
+  const [shownFailure, setShownFailure] = useState(failed)
+  if (shownFailure !== failed) {
+    setShownFailure(failed)
+    if (failed) setDraft(null)
+  }
 
   const onType = (text: string) => {
     setDraft(text)
-    if (isSize(text)) setCodeFontSize(Number(text))
+    setPreviewing(true)
+    if (isSize(text)) update({ codeFontSize: Number(text) }, { debounceMs: SIZE_SAVE_DELAY_MS })
   }
 
   return (
@@ -732,40 +866,81 @@ function CodeFontSizeField() {
       title={<label htmlFor="settings-code-font-size">{t("settings.codeFontSize")}</label>}
       description={t("settings.codeFontSizeDescription", { min: MIN_CODE_FONT_SIZE, max: MAX_CODE_FONT_SIZE })}
       descriptionId="settings-code-font-size-description"
+      busy={saving}
+      problem={failed && <SaveFailed />}
       control={
-        <>
-          <Input
-            id="settings-code-font-size"
-            type="number"
-            inputMode="numeric"
-            min={MIN_CODE_FONT_SIZE}
-            max={MAX_CODE_FONT_SIZE}
-            step={1}
-            value={draft ?? String(size)}
-            aria-invalid={(draft !== null && !isSize(draft)) || undefined}
-            aria-describedby="settings-code-font-size-description"
-            onChange={(e) => onType(e.target.value)}
-            onBlur={() => setDraft(null)}
-            className="w-16 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          />
-          <span className="text-sm text-muted-foreground">px</span>
-        </>
+        <Popover open={previewing} onOpenChange={(open) => !open && setPreviewing(false)}>
+          <PopoverAnchor asChild>
+            <div ref={anchor} className="flex items-center gap-2">
+              <Input
+                id="settings-code-font-size"
+                type="number"
+                inputMode="numeric"
+                min={MIN_CODE_FONT_SIZE}
+                max={MAX_CODE_FONT_SIZE}
+                step={1}
+                value={draft ?? String(size)}
+                aria-invalid={(draft !== null && !isSize(draft)) || undefined}
+                aria-describedby="settings-code-font-size-description"
+                onChange={(e) => onType(e.target.value)}
+                onFocus={() => setPreviewing(true)}
+                onBlur={() => {
+                  flush()
+                  setDraft(null)
+                  setPreviewing(false)
+                }}
+                className="w-16 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+              <span className="text-sm text-muted-foreground">px</span>
+            </div>
+          </PopoverAnchor>
+          {/* Only to look at: focus stays in the box, and pressing it again
+              doesn't count as pressing outside. */}
+          <PopoverContent
+            role="group"
+            aria-label={t("settings.preview")}
+            align="end"
+            collisionPadding={POPOVER_MARGIN}
+            className="max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0"
+            data-code-preview-popover
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            onInteractOutside={(event) => {
+              if (anchor.current?.contains(event.target as Node)) event.preventDefault()
+            }}
+          >
+            <CodePreview className="w-[min(34rem,calc(100vw-2rem))]" />
+          </PopoverContent>
+        </Popover>
       }
     />
   )
 }
 
-function CodePreview() {
+/**
+ * The code font and size at work, on sample code as a conversation shows it
+ * (at the content size); with `onReset`, a button that sets both back.
+ */
+function CodePreview({ className, onReset }: { className?: string; onReset?: () => void }) {
   const { t } = useTranslation()
+  const { appearance } = useAppearance()
+  const changed =
+    appearance.codeFontFamily !== DEFAULT_APPEARANCE.codeFontFamily ||
+    appearance.codeFontSize !== DEFAULT_APPEARANCE.codeFontSize
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className={cn("flex min-w-0 flex-col gap-2 p-3", className)} data-code-preview>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{t("settings.preview")}</h3>
-        <Button type="button" variant="outline" size="sm" onClick={resetCodeFont}>
-          {t("settings.reset")}
-        </Button>
+        {onReset && (
+          <Button type="button" variant="outline" size="sm" disabled={!changed} onClick={onReset}>
+            {t("settings.reset")}
+          </Button>
+        )}
       </div>
-      <CodeBlock code={PREVIEW_CODE} language="go" />
+      {/* At the content size, as code in a conversation (index.css). */}
+      <div className="content-size">
+        <CodeBlock code={PREVIEW_CODE} language="go" />
+      </div>
     </div>
   )
 }

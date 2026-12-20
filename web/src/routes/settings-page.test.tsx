@@ -8,10 +8,10 @@ import { ClientContext } from "@/api/context"
 import { ApiError } from "@/api/errors"
 import { createQueryClient } from "@/api/query-client"
 import type { CircusClient, SettingsChange, User } from "@/api/types"
-import { ThemeProvider } from "@/components/theme/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
-import { CODE_FONT_STORAGE_KEY, resetCodeFont, setCodeFont, startCodeFont } from "@/settings/code-font"
+import { DEFAULT_APPEARANCE, type Appearance } from "@/settings/appearance"
+import { AppearanceEffect, startAppearance } from "@/settings/appearance-store"
 
 import { SettingsPage } from "./settings-page"
 
@@ -62,7 +62,7 @@ beforeEach(() => {
     }
     return context as unknown as CanvasRenderingContext2D
   } as unknown as typeof HTMLCanvasElement.prototype.getContext)
-  stop = startCodeFont()
+  stop = startAppearance()
 })
 
 afterEach(async () => {
@@ -70,8 +70,8 @@ afterEach(async () => {
   // A popover's focus scope gives focus back a tick after it unmounts: let
   // that happen here, not in the next test.
   await new Promise((resolve) => setTimeout(resolve, 0))
-  resetCodeFont()
   stop()
+  localStorage.clear()
   setQuery(undefined)
   vi.restoreAllMocks()
   await i18n.changeLanguage("en")
@@ -79,16 +79,27 @@ afterEach(async () => {
 
 /**
  * The server's side of the signed-in user: WhoAmI, and UpdateSettings,
- * which `updateSettings` answers (by default: the user, changed).
+ * which `updateSettings` answers (by default: the user, changed); `saved`
+ * is the user as the server has it now.
  */
-function fakeAuth(developerMode = false, autoArchiveDays = 14) {
-  let user: User = { userId: "u1", email: "eric@example.com", role: "super", developerMode, autoArchiveDays, displayName: "Eric" }
+function fakeAuth(developerMode = false, autoArchiveDays = 14, appearance: Partial<Appearance> = {}) {
+  let user: User = {
+    userId: "u1",
+    email: "eric@example.com",
+    role: "super",
+    developerMode,
+    autoArchiveDays,
+    displayName: "Eric",
+    ...DEFAULT_APPEARANCE,
+    ...appearance,
+  }
   const auth = {
     whoAmI: vi.fn(async () => ({ kind: "signed_in" as const, user })),
     updateSettings: vi.fn(async (change: SettingsChange): Promise<User> => {
       user = { ...user, ...change }
       return user
     }),
+    saved: () => user,
   }
   return auth
 }
@@ -100,11 +111,10 @@ const renderPage = () => {
   return render(
     <ClientContext.Provider value={client}>
       <QueryClientProvider client={createQueryClient()}>
-        <ThemeProvider>
-          <SidebarProvider>
-            <SettingsPage />
-          </SidebarProvider>
-        </ThemeProvider>
+        <AppearanceEffect />
+        <SidebarProvider>
+          <SettingsPage />
+        </SidebarProvider>
       </QueryClientProvider>
     </ClientContext.Provider>,
   )
@@ -120,7 +130,22 @@ const openFonts = () => {
   fireEvent.click(trigger)
   return trigger
 }
-const stored = () => JSON.parse(localStorage.getItem(CODE_FONT_STORAGE_KEY) ?? "null")
+/** The page, once the signed-in user (and so their appearance) is in. */
+async function renderSignedIn() {
+  const view = renderPage()
+  await waitFor(() => expect(document.querySelector("[data-display-name]")?.textContent).toBe("Eric"))
+  return view
+}
+/** The user as the server has it now. */
+const saved = () => auth.saved()
+/** The code font the server has now. */
+const stored = () => ({ family: saved().codeFontFamily, size: saved().codeFontSize })
+const select = (name: string) => screen.getByRole("combobox", { name })
+/** Picks `option` from the select named `name`. */
+async function choose(name: string, option: string) {
+  fireEvent.pointerDown(select(name), { button: 0, pointerType: "mouse" })
+  fireEvent.click(await screen.findByRole("option", { name: option }))
+}
 const option = (name: string | RegExp) => screen.getByRole("option", { name })
 const checked = (el: HTMLElement) => el.getAttribute("data-checked") === "true"
 const highlighted = () =>
@@ -144,40 +169,190 @@ async function showFonts(how: "keyboard" | "pointer" = "keyboard") {
 }
 
 describe("SettingsPage", () => {
-  it("shows the appearance settings with the defaults", () => {
-    renderPage()
+  it("shows the appearance settings with the defaults", async () => {
+    await renderSignedIn()
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "Appearance" })).toBeTruthy()
     // The chosen font is on the button that opens the list.
     const trigger = openFonts()
-    expect(trigger.textContent).toContain("Default (platform)")
-    expect(checked(option("Default (platform)"))).toBe(true)
+    expect(trigger.textContent).toContain("Default")
+    expect(checked(option("Default"))).toBe(true)
     const size = screen.getByLabelText("Code font size") as HTMLInputElement
     expect(size.value).toBe("14")
     const hint = document.getElementById(size.getAttribute("aria-describedby")!)
-    expect(hint?.textContent).toBe("For code in sessions, from 10 to 24 px. Saved in this browser only.")
+    expect(hint?.textContent).toBe("For code in sessions, from 10 to 24 px.")
   })
 
-  it("keeps a typed size within the range", () => {
-    renderPage()
+  it("says what a setting does, not where it is kept", async () => {
+    await renderSignedIn()
+    const description = (name: string) =>
+      document.getElementById(screen.getByRole("combobox", { name }).getAttribute("aria-describedby")!)?.textContent
+    expect(description("Theme")).toBe("Light, dark, or as your system is.")
+    expect(description("Language")).toBe("The language of menus and controls.")
+    expect(screen.queryByText(/Saved/)).toBeNull()
+  })
+
+  it("shows the user's appearance from the server, and nothing kept in the browser", async () => {
+    localStorage.setItem("circus-appearance", JSON.stringify({ theme: "light", codeFontSize: 20 }))
+    auth = fakeAuth(false, 14, { theme: "dark", interfaceSize: "large", codeFontSize: 18 })
+    await renderSignedIn()
+    await waitFor(() => expect(select("Theme").textContent).toContain("Dark"))
+    expect(select("Interface size").textContent).toBe("Large")
+    expect((screen.getByLabelText("Code font size") as HTMLInputElement).value).toBe("18")
+    expect(document.documentElement.classList.contains("dark")).toBe(true)
+    expect(document.documentElement.style.getPropertyValue("--interface-scale")).toBe("1.125")
+  })
+
+  it("saves a choice on the server, showing it meanwhile", async () => {
+    let answer!: (user: User) => void
+    auth.updateSettings.mockImplementationOnce(() => new Promise<User>((resolve) => (answer = resolve)))
+    await renderSignedIn()
+    await choose("Theme", "Dark")
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ theme: "dark" }))
+    expect(select("Theme").textContent).toContain("Dark")
+    expect(select("Theme").getAttribute("aria-busy")).toBe("true")
+    expect(document.documentElement.classList.contains("dark")).toBe(true)
+    await act(async () => answer({ ...saved(), theme: "dark" }))
+    await waitFor(() => expect(select("Theme").getAttribute("aria-busy")).toBeNull())
+    expect(select("Theme").textContent).toContain("Dark")
+  })
+
+  it("says so in the row when saving fails, goes back to the saved setting, and clears it on the next try", async () => {
+    auth.updateSettings.mockRejectedValueOnce(new ApiError("unavailable", "down"))
+    await renderSignedIn()
+    await choose("Language", "中文")
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe("Couldn't save this setting. Try again.")
+    expect(alert.closest(".py-4")?.contains(select("Language"))).toBe(true)
+    expect(select("Language").textContent).toBe("System")
+    expect(i18n.language).toBe("en")
+
+    await choose("Content size", "Large")
+    await waitFor(() => expect(saved().contentSize).toBe("large"))
+    // Another row's failure stays until that row is tried again.
+    expect(screen.getByRole("alert")).toBe(alert)
+    await choose("Language", "English")
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(saved().language).toBe("en")
+  })
+
+  it("shows the preview only while the code font is being chosen, with the reset beside it", async () => {
+    auth = fakeAuth(false, 14, { codeFontFamily: "Hack", codeFontSize: 18 })
+    await renderSignedIn()
+    expect(document.querySelector("[data-code-preview]")).toBeNull()
+    openFonts()
+    expect(screen.getByRole("dialog").querySelector("[data-code-preview]")?.textContent).toContain("func fetchToken")
+    const reset = () => screen.getByRole<HTMLButtonElement>("button", { name: "Reset code font" })
+    expect(reset().disabled).toBe(false)
+    // Family and size back to the defaults, in one request.
+    fireEvent.click(reset())
+    await waitFor(() => expect(stored()).toEqual({ family: null, size: 14 }))
+    expect(auth.updateSettings).toHaveBeenCalledExactlyOnceWith({ codeFontFamily: null, codeFontSize: 14 })
+    await waitFor(() => expect(reset().disabled).toBe(true))
+  })
+
+  it("floats the preview by the size box while it has focus, and keeps focus in the box", async () => {
+    await renderSignedIn()
+    const size = screen.getByLabelText<HTMLInputElement>("Code font size")
+    const preview = () => screen.queryByRole("group", { name: "Preview" })
+    expect(preview()).toBeNull()
+    act(() => size.focus())
+    await waitFor(() => expect(preview()?.textContent).toContain("func fetchToken"))
+    expect(document.activeElement).toBe(size)
+
+    fireEvent.change(size, { target: { value: "16" } })
+    // At once on the page, saved once typing pauses.
+    expect(document.documentElement.style.getPropertyValue("--code-font-base")).toBe("1rem")
+    await waitFor(() => expect(stored()?.size).toBe(16))
+    expect(preview()).toBeTruthy()
+    // Pressing the box again isn't pressing outside the preview.
+    fireEvent.pointerDown(size)
+    expect(preview()).toBeTruthy()
+
+    // Esc hides it until the next change.
+    fireEvent.keyDown(size, { key: "Escape" })
+    await waitFor(() => expect(preview()).toBeNull())
+    expect(document.activeElement).toBe(size)
+    fireEvent.change(size, { target: { value: "17" } })
+    await waitFor(() => expect(preview()).toBeTruthy())
+
+    act(() => size.blur())
+    await waitFor(() => expect(preview()).toBeNull())
+  })
+
+  it("sets the interface and content sizes, Medium at first", async () => {
+    await renderSignedIn()
+    const root = document.documentElement.style
+    expect(select("Interface size").textContent).toBe("Medium")
+    expect(select("Content size").textContent).toBe("Medium")
+    fireEvent.pointerDown(select("Interface size"), { button: 0, pointerType: "mouse" })
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Small", "Medium", "Large"])
+    fireEvent.click(screen.getByRole("option", { name: "Large" }))
+    await waitFor(() => expect(saved().interfaceSize).toBe("large"))
+    expect(root.getPropertyValue("--interface-scale")).toBe("1.125")
+
+    await choose("Content size", "Small")
+    await waitFor(() => expect(saved().contentSize).toBe("small"))
+    expect(root.getPropertyValue("--content-scale")).toBe("0.875")
+    expect(select("Content size").textContent).toBe("Small")
+
+    await choose("Interface size", "Medium")
+    await waitFor(() => expect(root.getPropertyValue("--interface-scale")).toBe(""))
+  })
+
+  it("saves a typed size once typing pauses, or on leaving the box, within the range", async () => {
+    await renderSignedIn()
     const size = screen.getByLabelText("Code font size") as HTMLInputElement
-    fireEvent.change(size, { target: { value: "15" } })
-    expect(stored()).toEqual({ family: null, size: 15 })
+    act(() => size.focus())
+    for (const value of ["1", "15", "16", "17"]) fireEvent.change(size, { target: { value } })
+    expect(auth.updateSettings).not.toHaveBeenCalled()
+    await waitFor(() => expect(stored()).toEqual({ family: null, size: 17 }))
+    // One edit, one request.
+    expect(auth.updateSettings).toHaveBeenCalledExactlyOnceWith({ codeFontSize: 17 })
 
     fireEvent.change(size, { target: { value: "30" } })
     expect(size.getAttribute("aria-invalid")).toBe("true")
-    expect(stored().size).toBe(15)
     fireEvent.blur(size)
-    expect(size.value).toBe("15")
+    expect(size.value).toBe("17")
     expect(size.hasAttribute("aria-invalid")).toBe(false)
 
+    // Leaving the box saves at once.
+    act(() => size.focus())
     fireEvent.change(size, { target: { value: "10" } })
-    expect(stored().size).toBe(10)
+    fireEvent.blur(size)
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledTimes(2))
+    expect(stored()?.size).toBe(10)
   })
 
-  it("takes a typed name without the font API, with a hint", () => {
+  it("goes back to the saved size when saving it fails", async () => {
+    auth.updateSettings.mockRejectedValueOnce(new ApiError("unavailable", "down"))
+    await renderSignedIn()
+    const size = screen.getByLabelText("Code font size") as HTMLInputElement
+    act(() => size.focus())
+    fireEvent.change(size, { target: { value: "20" } })
+    fireEvent.blur(size)
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't save this setting. Try again.")
+    expect(size.value).toBe("14")
+    expect(document.documentElement.style.getPropertyValue("--code-font-base")).toBe("")
+  })
+
+  it("names the chosen font, and says when it isn't installed here", async () => {
+    auth = fakeAuth(false, 14, { codeFontFamily: "Nope Mono" })
+    await renderSignedIn()
+    const trigger = document.querySelector<HTMLButtonElement>("[data-code-font-trigger]")!
+    await waitFor(() => expect(trigger.textContent).toContain("Nope Mono"))
+    expect(screen.getByText("Not installed here, using the default.")).toBeTruthy()
+
+    openFonts()
+    typeFilter("Hack")
+    enter()
+    await waitFor(() => expect(trigger.textContent).toContain("Hack"))
+    expect(screen.queryByText("Not installed here, using the default.")).toBeNull()
+  })
+
+  it("takes a typed name without the font API, with a hint", async () => {
     setQuery(undefined)
-    renderPage()
+    await renderSignedIn()
     openFonts()
     expect(screen.getByText(/can't list installed fonts/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Show installed fonts" })).toBeNull()
@@ -192,7 +367,7 @@ describe("SettingsPage", () => {
     typeFilter("Hack")
     expect(option(/Use “Hack”/).textContent).toContain("installed")
     enter()
-    expect(stored()).toEqual({ family: "Hack", size: 14 })
+    await waitFor(() => expect(stored()).toEqual({ family: "Hack", size: 14 }))
     expect(checked(option(/Use “Hack”/))).toBe(true)
     expect(highlighted()?.textContent).toContain("Use “Hack”")
 
@@ -203,7 +378,7 @@ describe("SettingsPage", () => {
 
   it("lists installed fonts, monospace first, and filters them", async () => {
     setQuery(vi.fn(fontsResolve))
-    renderPage()
+    await renderSignedIn()
     openFonts()
     await showFonts()
     await waitFor(() => expect(screen.getByRole("group", { name: "Monospace" })).toBeTruthy())
@@ -219,28 +394,28 @@ describe("SettingsPage", () => {
     expect(screen.queryByRole("option", { name: /Use “/ })).toBeNull()
     expect(highlighted()?.textContent).toBe("Fira Code")
     enter()
-    expect(stored()).toEqual({ family: "Fira Code", size: 14 })
+    await waitFor(() => expect(stored()).toEqual({ family: "Fira Code", size: 14 }))
     expect(checked(option("Fira Code"))).toBe(true)
   })
 
   it("moves the highlight to the default on reset", async () => {
     setQuery(vi.fn(fontsResolve))
-    renderPage()
+    await renderSignedIn()
     openFonts()
     await showFonts()
     await waitFor(() => expect(option("Hack")).toBeTruthy())
     fireEvent.click(option("Hack"))
-    expect(stored()?.family).toBe("Hack")
+    await waitFor(() => expect(stored()?.family).toBe("Hack"))
     fireEvent.click(screen.getByRole("button", { name: "Reset code font" }))
-    expect(stored()).toBeNull()
-    expect(checked(option("Default (platform)"))).toBe(true)
-    expect(highlighted()?.textContent).toBe("Default (platform)")
+    await waitFor(() => expect(stored()?.family).toBeNull())
+    await waitFor(() => expect(checked(option("Default"))).toBe(true))
+    expect(highlighted()?.textContent).toBe("Default")
   })
 
   it("leaves focus on the button after a click, so no ring appears in the filter", async () => {
     const query = vi.fn<Query>(() => Promise.resolve([]))
     setQuery(query)
-    renderPage()
+    await renderSignedIn()
     openFonts()
     const button = await showFonts("pointer")
     await waitFor(() => expect(screen.getByText(/was not allowed/)).toBeTruthy())
@@ -254,20 +429,21 @@ describe("SettingsPage", () => {
     expect(document.activeElement).not.toBe(filter())
   })
 
-  it("doesn't let Enter on a generic family name fall through to Default", () => {
-    setCodeFont({ family: "Hack", size: 14 })
-    renderPage()
+  it("doesn't let Enter on a generic family name fall through to Default", async () => {
+    auth = fakeAuth(false, 14, { codeFontFamily: "Hack" })
+    await renderSignedIn()
     openFonts()
     typeFilter("monospace")
     expect(option(/Use “monospace”/).getAttribute("aria-disabled")).toBe("true")
     enter()
-    expect(stored()).toEqual({ family: "Hack", size: 14 })
+    await act(async () => {})
+    expect(auth.updateSettings).not.toHaveBeenCalled()
   })
 
   it("offers to try again when access is denied, with focus in the filter", async () => {
     const query = vi.fn<Query>(() => Promise.reject(new DOMException("no", "NotAllowedError")))
     setQuery(query)
-    renderPage()
+    await renderSignedIn()
     openFonts()
     await showFonts()
     await waitFor(() => expect(screen.getByText(/was not allowed/)).toBeTruthy())
@@ -286,9 +462,9 @@ describe("SettingsPage", () => {
     expect(document.activeElement).toBe(filter())
   })
 
-  it("shows a stored font that isn't listed as the current one", () => {
-    setCodeFont({ family: `Bob's "Mono"`, size: 18 })
-    renderPage()
+  it("shows a saved font that isn't listed as the current one", async () => {
+    auth = fakeAuth(false, 14, { codeFontFamily: `Bob's "Mono"`, codeFontSize: 18 })
+    await renderSignedIn()
     openFonts()
     const row = option(/Bob's "Mono"/)
     expect(checked(row)).toBe(true)
@@ -300,7 +476,7 @@ describe("SettingsPage", () => {
     await i18n.changeLanguage("zh-CN")
     renderPage()
     await waitFor(() => expect(screen.getByRole("switch", { name: "开发者模式" })).toBeDefined())
-    for (const label of ["账户", "外观", "代码字体", "代码字号", "默认（随平台）", "会话"]) {
+    for (const label of ["账户", "外观", "代码字体", "代码字号", "界面字号", "内容字号", "默认", "会话"]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
     await waitFor(() => expect(screen.getByRole("combobox", { name: "自动归档" }).textContent).toBe("14 天"))
@@ -329,7 +505,7 @@ describe("developer mode", () => {
 
     // The server's answer decides, whatever was asked.
     await act(async () =>
-      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14, displayName: "Eric" }),
+      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14, displayName: "Eric", ...DEFAULT_APPEARANCE }),
     )
     await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
     expect(isOn(developerMode())).toBe(false)
@@ -368,22 +544,22 @@ describe("developer mode", () => {
 })
 
 describe("auto-archive", () => {
-  const select = () => screen.getByRole("combobox", { name: "Auto-archive" })
-  const choose = async (name: string) => {
-    fireEvent.pointerDown(select(), { button: 0, pointerType: "mouse" })
+  const archiveSelect = () => screen.getByRole("combobox", { name: "Auto-archive" })
+  const chooseDays = async (name: string) => {
+    fireEvent.pointerDown(archiveSelect(), { button: 0, pointerType: "mouse" })
     fireEvent.click(await screen.findByRole("option", { name }))
   }
 
   it("comes after the appearance settings, with the user's setting and what it does", async () => {
     renderPage()
-    await waitFor(() => expect(select().textContent).toBe("14 days"))
+    await waitFor(() => expect(archiveSelect().textContent).toBe("14 days"))
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
     expect(headings).toEqual(["Account", "Appearance", "Sessions"])
-    const described = document.getElementById(select().getAttribute("aria-describedby")!)
+    const described = document.getElementById(archiveSelect().getAttribute("aria-describedby")!)
     expect(described?.textContent).toBe(
       "Sessions with no activity for this long move to Archived. Sessions that are running, need you, are unread or are open stay.",
     )
-    fireEvent.pointerDown(select(), { button: 0, pointerType: "mouse" })
+    fireEvent.pointerDown(archiveSelect(), { button: 0, pointerType: "mouse" })
     const options = await screen.findAllByRole("option")
     expect(options.map((o) => o.textContent)).toEqual(["Off", "7 days", "14 days", "30 days", "90 days"])
   })
@@ -392,21 +568,21 @@ describe("auto-archive", () => {
     let answer!: (user: User) => void
     auth.updateSettings.mockImplementationOnce(() => new Promise<User>((resolve) => (answer = resolve)))
     renderPage()
-    await waitFor(() => expect(select().textContent).toBe("14 days"))
-    await choose("Off")
+    await waitFor(() => expect(archiveSelect().textContent).toBe("14 days"))
+    await chooseDays("Off")
     await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ autoArchiveDays: 0 }))
-    expect(select().textContent).toBe("Off")
-    expect(select().getAttribute("aria-busy")).toBe("true")
+    expect(archiveSelect().textContent).toBe("Off")
+    expect(archiveSelect().getAttribute("aria-busy")).toBe("true")
     await act(async () =>
-      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 0, displayName: "Eric" }),
+      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 0, displayName: "Eric", ...DEFAULT_APPEARANCE }),
     )
-    await waitFor(() => expect(select().getAttribute("aria-busy")).toBeNull())
-    expect(select().textContent).toBe("Off")
+    await waitFor(() => expect(archiveSelect().getAttribute("aria-busy")).toBeNull())
+    expect(archiveSelect().textContent).toBe("Off")
 
-    await choose("90 days")
+    await chooseDays("90 days")
     await waitFor(() => expect(auth.updateSettings).toHaveBeenLastCalledWith({ autoArchiveDays: 90 }))
-    await waitFor(() => expect(select().getAttribute("aria-busy")).toBeNull())
-    expect(select().textContent).toBe("90 days")
+    await waitFor(() => expect(archiveSelect().getAttribute("aria-busy")).toBeNull())
+    expect(archiveSelect().textContent).toBe("90 days")
     // Developer mode is left alone.
     expect(isOn(developerMode())).toBe(false)
     expect(screen.queryByRole("alert")).toBeNull()
@@ -416,14 +592,14 @@ describe("auto-archive", () => {
     auth = fakeAuth(false, 30)
     auth.updateSettings.mockRejectedValueOnce(new ApiError("unavailable", "down"))
     renderPage()
-    await waitFor(() => expect(select().textContent).toBe("30 days"))
-    await choose("7 days")
+    await waitFor(() => expect(archiveSelect().textContent).toBe("30 days"))
+    await chooseDays("7 days")
     const alert = await screen.findByRole("alert")
     expect(alert.textContent).toBe("Couldn't change auto-archive. Try again.")
-    expect(select().textContent).toBe("30 days")
+    expect(archiveSelect().textContent).toBe("30 days")
 
-    await choose("7 days")
-    await waitFor(() => expect(select().textContent).toBe("7 days"))
+    await chooseDays("7 days")
+    await waitFor(() => expect(archiveSelect().textContent).toBe("7 days"))
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
   })
 })
@@ -434,11 +610,12 @@ describe("the display name", () => {
   const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit name" }))
   const saveName = () => screen.getByRole("button", { name: "Save" })
 
-  it("shows the name with a pencil that turns it into a field", async () => {
+  it("shows the name with a pencil that opens a dialog to change it", async () => {
     renderPage()
     await waitFor(() => expect(shown()).toBe("Eric"))
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull()
     edit()
+    expect(screen.getByRole("dialog", { name: "Edit name" }).contains(field())).toBe(true)
     expect(field().value).toBe("Eric")
     expect(document.activeElement).toBe(field())
   })

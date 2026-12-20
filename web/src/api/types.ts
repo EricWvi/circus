@@ -9,10 +9,17 @@
 
 import type { ServerSessionState } from "@/lib/session-state"
 import type { SessionState } from "@/lib/types"
+import type { Appearance } from "@/settings/appearance"
 
 export type Role = "user" | "super"
 
-export interface User {
+/**
+ * A signed-in user. Its appearance settings (theme, language, code font and
+ * size, interface and content sizes; see `Appearance`) are kept on the
+ * server and follow the user to every browser; a code font family of null is
+ * the default stack.
+ */
+export interface User extends Appearance {
   userId: string
   /** Normalized: trimmed and lower case. The identity users sign in with. */
   email: string
@@ -38,8 +45,13 @@ export interface User {
 /** The values `User.autoArchiveDays` takes: 0 (off), 7, 14, 30 or 90; 14 by default. */
 export const AUTO_ARCHIVE_DAYS = [0, 7, 14, 30, 90] as const
 
-/** The user settings `AuthService.updateSettings` changes; at least one. */
-export interface SettingsChange {
+/**
+ * The user settings `AuthService.updateSettings` changes; at least one. The
+ * appearance settings as on `User`: a code font family of null restores the
+ * default; a size outside 10..24 or a family over 128 characters is
+ * `invalid_argument`.
+ */
+export interface SettingsChange extends Partial<Appearance> {
   developerMode?: boolean
   /** One of `AUTO_ARCHIVE_DAYS`, else `invalid_argument`. */
   autoArchiveDays?: number

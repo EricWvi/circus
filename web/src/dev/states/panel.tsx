@@ -20,42 +20,14 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
-import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
 import type { LanguagePreference } from "@/i18n/language"
+import type { Theme } from "@/settings/appearance"
 
 import { ENTRIES, entryById } from "./entries"
 import { categoryTitle, entryTitle, subStateTitle, tt as t } from "./i18n"
 import { CATEGORIES, type Entry } from "./registry"
 import { playStatus, scenarioUrl, subscribePlay, switchTo } from "./runner"
 import { panelState, SLOW_MS, subscribe, updatePanelState, updateSwitches, type Switches } from "./switches"
-
-const THEME_KEY = "circus-theme"
-type Theme = "light" | "dark" | "system"
-
-function readTheme(): Theme {
-  try {
-    const v = localStorage.getItem(THEME_KEY)
-    if (v === "light" || v === "dark") return v
-  } catch {
-    // Unavailable storage: the app follows the system.
-  }
-  return "system"
-}
-
-/**
- * Sets the app's theme as its own menu does (the stored choice and the
- * root's class). The app's menu shows the new choice after a reload.
- */
-function applyTheme(theme: Theme) {
-  try {
-    localStorage.setItem(THEME_KEY, theme)
-  } catch {
-    // It still applies to this page.
-  }
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-  document.documentElement.classList.toggle("dark", dark)
-  document.documentElement.style.colorScheme = dark ? "dark" : "light"
-}
 
 /** Whether the panel is hidden from automated browsers (`?states=show` shows it). */
 const hidden = () => navigator.webdriver && !panelState().forceShow
@@ -387,35 +359,33 @@ function replayAfter(change: Partial<Switches>) {
 
 function SwitchesSection({ client }: { client: CircusClient }) {
   const { switches } = usePanelState()
-  const [theme, setTheme] = useState(readTheme)
-  const language = useLanguagePreference()
   const [skew, setSkew] = useState(String(switches.clockSkewSeconds))
 
   return (
     <section className="flex flex-col gap-2 border-b px-3 py-3">
       <h3 className="text-xs font-medium text-muted-foreground">{t("switches")}</h3>
-      <Choice<Theme>
+      {/* For this tab only, over the signed-in user's settings (see index.tsx). */}
+      <Choice<Theme | null>
         label={t("theme")}
-        value={theme}
+        value={switches.theme}
         options={[
+          { value: null, label: t("themeUser") },
           { value: "light", label: t("themeLight") },
           { value: "dark", label: t("themeDark") },
           { value: "system", label: t("themeSystem") },
         ]}
-        onChange={(next) => {
-          applyTheme(next)
-          setTheme(next)
-        }}
+        onChange={(theme) => updateSwitches({ theme })}
       />
-      <Choice<LanguagePreference>
+      <Choice<LanguagePreference | null>
         label={t("language")}
-        value={language}
+        value={switches.language}
         options={[
+          { value: null, label: t("languageUser") },
           { value: "en", label: t("languageEn") },
           { value: "zh-CN", label: t("languageZh") },
           { value: "system", label: t("languageSystem") },
         ]}
-        onChange={setLanguagePreference}
+        onChange={(language) => updateSwitches({ language })}
       />
       <Choice<Switches["slow"]>
         label={t("slow")}

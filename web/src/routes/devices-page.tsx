@@ -147,7 +147,7 @@ export function DevicesPage() {
         <h1 className="min-w-0 truncate font-medium">{t("devices.title")}</h1>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-10 px-4 py-8">
+        <div className="mx-auto flex w-full max-w-190 flex-col gap-10 px-4 py-8">
           <MachinesSection onAdd={onAdd} onAction={onAction} />
           <ProvidersSection ref={providersRef} fallbackFocus={addTrigger} />
         </div>

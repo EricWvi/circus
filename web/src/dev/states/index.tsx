@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client"
 import type { MockFaults } from "@/api/mock/faults"
 import type { MockPresetName } from "@/api/mock/presets"
 import type { CircusClient } from "@/api/types"
+import { setAppearanceOverride } from "@/settings/appearance-store"
 
 import { ENTRIES, entryById } from "./entries"
 import { registerCatalogs } from "./i18n"
@@ -15,7 +16,7 @@ import { Panel } from "./panel"
 import { scenarioOf, type Account, type Scenario } from "./registry"
 import { installRecorder } from "./rendered"
 import { PANEL_ID, publishEntries, runPlay } from "./runner"
-import { currentFaults, panelState, takeSwitchParams, updatePanelState } from "./switches"
+import { currentFaults, panelState, subscribe, takeSwitchParams, updatePanelState } from "./switches"
 
 /** What the mock sets up on this page load. */
 export interface Startup {
@@ -76,6 +77,13 @@ export function takeStartup(url: URL): Startup {
 export function mountPanel({ client, presets }: { client: CircusClient; presets: ReadonlySet<string> }) {
   registerCatalogs(ENTRIES)
   publishEntries(ENTRIES)
+  // The theme and language switches hold for this tab, over the user's.
+  const override = () => {
+    const { theme, language } = panelState().switches
+    setAppearanceOverride({ theme: theme ?? undefined, language: language ?? undefined })
+  }
+  override()
+  subscribe(override)
   const container = document.createElement("div")
   container.id = PANEL_ID
   document.body.append(container)

@@ -54,7 +54,7 @@ flowchart LR
 | 服务器 | `circus server` | 用户、浏览器会话、机器身份和凭据哈希、项目、会话（租约、输入、transcript、视图事件、审批、授权）、调用元数据、提供方密钥（加密）、Library 对象、Ledger 和项目记忆仓库 |
 | 用户的机器 | `circus daemon` | 其凭据；内存中正在运行的调用和最近结果；后台任务；`~/circus/projects/` 下的工作区；`<cwd>/.circus/attachments/` 下的附件副本；`<work_root>/.circus/<session_name>/` 下的 Ledger 和记忆快照 |
 | 用户的机器 | worker 及其 agent | 其凭据；安装在 `<data>/agents/` 下的 agent；Claude Code CLI 和 Codex app-server，Codex rollout 和 ChatGPT 凭据存储在本地 |
-| 浏览器 | Web UI | 除 `localStorage` 中的少量偏好外，没有持久数据 |
+| 浏览器 | Web UI | 除 `localStorage` 中的少量界面偏好（例如侧栏宽度），以及供首屏使用的上次登录用户外观副本外，没有持久数据；用户的设置（包括外观）都在服务器上 |
 
 ### 本机模式
 

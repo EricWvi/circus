@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -8,6 +9,7 @@ import (
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/store"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/protobuf/proto"
 )
 
 func wantSettingsUser(t *testing.T, got, account *circusv1.User, enabled bool, days uint32) {
@@ -164,4 +166,83 @@ func TestUpdateSettingsAutoArchiveDays(t *testing.T) {
 	_, err := h.rpc.UpdateSettings(ctx, connect.NewRequest(&circusv1.UpdateSettingsRequest{AutoArchiveDays: new(uint32(15))}))
 	wantCode(t, err, connect.CodeInvalidArgument)
 	wantSettingsUser(t, who(t, h.rpc).GetUser(), account, false, 90)
+}
+
+func TestAppearanceSettings(t *testing.T) {
+	h := newWebHarness(t, nil)
+	want := h.setup(t)
+	if want.Theme != circusv1.Theme_THEME_SYSTEM || want.Language != circusv1.Language_LANGUAGE_SYSTEM ||
+		want.CodeFontFamily != "" || want.CodeFontSize != 14 ||
+		want.UiSize != circusv1.TextSize_TEXT_SIZE_MEDIUM || want.ContentSize != circusv1.TextSize_TEXT_SIZE_MEDIUM {
+		t.Fatalf("unexpected setup defaults: %v", want)
+	}
+	check := func(got *circusv1.User) {
+		t.Helper()
+		if !proto.Equal(got, want) {
+			t.Fatalf("user = %v, want %v", got, want)
+		}
+	}
+	check(who(t, h.rpc).GetUser())
+	second := circusv1connect.NewAuthServiceClient(h.browser(t), h.server.URL)
+	login, err := second.Login(t.Context(), connect.NewRequest(&circusv1.LoginRequest{
+		Email: want.Email, Password: "password-123",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(login.Msg.GetUser())
+	update := func(msg *circusv1.UpdateSettingsRequest) {
+		t.Helper()
+		res, err := h.rpc.UpdateSettings(t.Context(), connect.NewRequest(msg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(res.Msg.GetUser())
+		check(who(t, second).GetUser())
+	}
+	want.Theme = circusv1.Theme_THEME_DARK
+	update(&circusv1.UpdateSettingsRequest{Theme: new(want.Theme)})
+	want.Language = circusv1.Language_LANGUAGE_ZH_CN
+	update(&circusv1.UpdateSettingsRequest{Language: new(want.Language)})
+	want.CodeFontFamily = strings.Repeat("界", 128)
+	update(&circusv1.UpdateSettingsRequest{CodeFontFamily: new("  " + want.CodeFontFamily + "  ")})
+	want.CodeFontSize = 10
+	update(&circusv1.UpdateSettingsRequest{CodeFontSize: new(want.CodeFontSize)})
+	want.UiSize = circusv1.TextSize_TEXT_SIZE_LARGE
+	update(&circusv1.UpdateSettingsRequest{UiSize: new(want.UiSize)})
+	want.ContentSize = circusv1.TextSize_TEXT_SIZE_SMALL
+	update(&circusv1.UpdateSettingsRequest{ContentSize: new(want.ContentSize)})
+	want.CodeFontSize = 24
+	update(&circusv1.UpdateSettingsRequest{CodeFontSize: new(want.CodeFontSize)})
+	want.Theme = circusv1.Theme_THEME_LIGHT
+	update(&circusv1.UpdateSettingsRequest{Theme: new(want.Theme)})
+	want.Language = circusv1.Language_LANGUAGE_EN
+	update(&circusv1.UpdateSettingsRequest{Language: new(want.Language)})
+
+	for _, msg := range []*circusv1.UpdateSettingsRequest{
+		{Theme: new(circusv1.Theme_THEME_UNSPECIFIED)},
+		{Theme: new(circusv1.Theme(4))},
+		{Language: new(circusv1.Language_LANGUAGE_UNSPECIFIED)},
+		{Language: new(circusv1.Language(-1))},
+		{CodeFontFamily: new(strings.Repeat("界", 129))},
+		{CodeFontFamily: new("a\nb")},
+		{CodeFontFamily: new("a\u0080b")},
+		{CodeFontSize: new(uint32(0))},
+		{CodeFontSize: new(uint32(9))},
+		{CodeFontSize: new(uint32(25))},
+		{UiSize: new(circusv1.TextSize_TEXT_SIZE_UNSPECIFIED)},
+		{UiSize: new(circusv1.TextSize(4))},
+		{ContentSize: new(circusv1.TextSize_TEXT_SIZE_UNSPECIFIED)},
+		{ContentSize: new(circusv1.TextSize(-1))},
+	} {
+		msg.DeveloperMode = new(true)
+		_, err := h.rpc.UpdateSettings(t.Context(), connect.NewRequest(msg))
+		wantCode(t, err, connect.CodeInvalidArgument)
+		if msg.CodeFontFamily != nil {
+			wantField(t, err, "code_font_family")
+		}
+		check(who(t, second).GetUser())
+	}
+	want.CodeFontFamily = ""
+	update(&circusv1.UpdateSettingsRequest{CodeFontFamily: new("  ")})
 }

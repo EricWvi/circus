@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MockState } from "@/api/mock/state"
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NewProjectContext } from "@/components/projects/new-project-context"
-import { ThemeProvider } from "@/components/theme/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { ProjectPage } from "@/routes/project-page"
@@ -71,13 +70,11 @@ describe("sessions whose folder isn't ready", () => {
 
   it("are marked in the sidebar", async () => {
     await renderWithFolders(
-      <ThemeProvider>
-        <NewProjectContext.Provider value={() => {}}>
-          <SidebarProvider>
-            <SessionsSidebar />
-          </SidebarProvider>
-        </NewProjectContext.Provider>
-      </ThemeProvider>,
+      <NewProjectContext.Provider value={() => {}}>
+        <SidebarProvider>
+          <SessionsSidebar />
+        </SidebarProvider>
+      </NewProjectContext.Provider>,
     )
     expect(within(row("Preparing one")).getByRole("img", { name: "Preparing its folder" })).toBeTruthy()
     expect(within(row("Failed one")).getByRole("img", { name: "Couldn't prepare its folder" })).toBeTruthy()

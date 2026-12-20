@@ -21,6 +21,162 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type Theme int32
+
+const (
+	Theme_THEME_UNSPECIFIED Theme = 0
+	Theme_THEME_SYSTEM      Theme = 1
+	Theme_THEME_LIGHT       Theme = 2
+	Theme_THEME_DARK        Theme = 3
+)
+
+// Enum value maps for Theme.
+var (
+	Theme_name = map[int32]string{
+		0: "THEME_UNSPECIFIED",
+		1: "THEME_SYSTEM",
+		2: "THEME_LIGHT",
+		3: "THEME_DARK",
+	}
+	Theme_value = map[string]int32{
+		"THEME_UNSPECIFIED": 0,
+		"THEME_SYSTEM":      1,
+		"THEME_LIGHT":       2,
+		"THEME_DARK":        3,
+	}
+)
+
+func (x Theme) Enum() *Theme {
+	p := new(Theme)
+	*p = x
+	return p
+}
+
+func (x Theme) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Theme) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_auth_proto_enumTypes[0].Descriptor()
+}
+
+func (Theme) Type() protoreflect.EnumType {
+	return &file_circus_v1_auth_proto_enumTypes[0]
+}
+
+func (x Theme) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Theme.Descriptor instead.
+func (Theme) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_auth_proto_rawDescGZIP(), []int{0}
+}
+
+type Language int32
+
+const (
+	Language_LANGUAGE_UNSPECIFIED Language = 0
+	Language_LANGUAGE_SYSTEM      Language = 1
+	Language_LANGUAGE_EN          Language = 2
+	Language_LANGUAGE_ZH_CN       Language = 3
+)
+
+// Enum value maps for Language.
+var (
+	Language_name = map[int32]string{
+		0: "LANGUAGE_UNSPECIFIED",
+		1: "LANGUAGE_SYSTEM",
+		2: "LANGUAGE_EN",
+		3: "LANGUAGE_ZH_CN",
+	}
+	Language_value = map[string]int32{
+		"LANGUAGE_UNSPECIFIED": 0,
+		"LANGUAGE_SYSTEM":      1,
+		"LANGUAGE_EN":          2,
+		"LANGUAGE_ZH_CN":       3,
+	}
+)
+
+func (x Language) Enum() *Language {
+	p := new(Language)
+	*p = x
+	return p
+}
+
+func (x Language) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Language) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_auth_proto_enumTypes[1].Descriptor()
+}
+
+func (Language) Type() protoreflect.EnumType {
+	return &file_circus_v1_auth_proto_enumTypes[1]
+}
+
+func (x Language) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Language.Descriptor instead.
+func (Language) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_auth_proto_rawDescGZIP(), []int{1}
+}
+
+type TextSize int32
+
+const (
+	TextSize_TEXT_SIZE_UNSPECIFIED TextSize = 0
+	TextSize_TEXT_SIZE_SMALL       TextSize = 1
+	TextSize_TEXT_SIZE_MEDIUM      TextSize = 2
+	TextSize_TEXT_SIZE_LARGE       TextSize = 3
+)
+
+// Enum value maps for TextSize.
+var (
+	TextSize_name = map[int32]string{
+		0: "TEXT_SIZE_UNSPECIFIED",
+		1: "TEXT_SIZE_SMALL",
+		2: "TEXT_SIZE_MEDIUM",
+		3: "TEXT_SIZE_LARGE",
+	}
+	TextSize_value = map[string]int32{
+		"TEXT_SIZE_UNSPECIFIED": 0,
+		"TEXT_SIZE_SMALL":       1,
+		"TEXT_SIZE_MEDIUM":      2,
+		"TEXT_SIZE_LARGE":       3,
+	}
+)
+
+func (x TextSize) Enum() *TextSize {
+	p := new(TextSize)
+	*p = x
+	return p
+}
+
+func (x TextSize) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TextSize) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_auth_proto_enumTypes[2].Descriptor()
+}
+
+func (TextSize) Type() protoreflect.EnumType {
+	return &file_circus_v1_auth_proto_enumTypes[2]
+}
+
+func (x TextSize) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TextSize.Descriptor instead.
+func (TextSize) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_auth_proto_rawDescGZIP(), []int{2}
+}
+
 type User_Role int32
 
 const (
@@ -54,11 +210,11 @@ func (x User_Role) String() string {
 }
 
 func (User_Role) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_auth_proto_enumTypes[0].Descriptor()
+	return file_circus_v1_auth_proto_enumTypes[3].Descriptor()
 }
 
 func (User_Role) Type() protoreflect.EnumType {
-	return &file_circus_v1_auth_proto_enumTypes[0]
+	return &file_circus_v1_auth_proto_enumTypes[3]
 }
 
 func (x User_Role) Number() protoreflect.EnumNumber {
@@ -94,7 +250,26 @@ type User struct {
 	// the provider or the email is trimmed, has control characters removed
 	// and is cut to 64 code points; if nothing is left, "user". The user changes it
 	// with UpdateSettings.display_name.
-	DisplayName   string `protobuf:"bytes,6,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	DisplayName string `protobuf:"bytes,6,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// Appearance settings are stored on the server and follow the user across
+	// browsers. Enum fields always have concrete values.
+	// The Web color theme follows the system by default, or can be light or dark.
+	Theme Theme `protobuf:"varint,7,opt,name=theme,proto3,enum=circus.v1.Theme" json:"theme,omitempty"`
+	// The Web language follows the system by default, or can be English or
+	// Simplified Chinese.
+	Language Language `protobuf:"varint,8,opt,name=language,proto3,enum=circus.v1.Language" json:"language,omitempty"`
+	// Any code font family, trimmed, at most 128 Unicode code points and no
+	// control characters. Empty by default. The browser uses its default code
+	// font when this is empty or the font is unavailable on the device.
+	CodeFontFamily string `protobuf:"bytes,9,opt,name=code_font_family,json=codeFontFamily,proto3" json:"code_font_family,omitempty"`
+	// Code font size in pixels, 10 to 24 inclusive, 14 by default.
+	CodeFontSize uint32 `protobuf:"varint,10,opt,name=code_font_size,json=codeFontSize,proto3" json:"code_font_size,omitempty"`
+	// Proportional size of the Web interface (sidebar, lists, buttons and
+	// settings). Small, medium (default) or large. The Web chooses the scale.
+	UiSize TextSize `protobuf:"varint,11,opt,name=ui_size,json=uiSize,proto3,enum=circus.v1.TextSize" json:"ui_size,omitempty"`
+	// Proportional size of conversation content, independent of the interface.
+	// Small, medium (default) or large. The Web chooses the scale.
+	ContentSize   TextSize `protobuf:"varint,12,opt,name=content_size,json=contentSize,proto3,enum=circus.v1.TextSize" json:"content_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -169,6 +344,48 @@ func (x *User) GetDisplayName() string {
 		return x.DisplayName
 	}
 	return ""
+}
+
+func (x *User) GetTheme() Theme {
+	if x != nil {
+		return x.Theme
+	}
+	return Theme_THEME_UNSPECIFIED
+}
+
+func (x *User) GetLanguage() Language {
+	if x != nil {
+		return x.Language
+	}
+	return Language_LANGUAGE_UNSPECIFIED
+}
+
+func (x *User) GetCodeFontFamily() string {
+	if x != nil {
+		return x.CodeFontFamily
+	}
+	return ""
+}
+
+func (x *User) GetCodeFontSize() uint32 {
+	if x != nil {
+		return x.CodeFontSize
+	}
+	return 0
+}
+
+func (x *User) GetUiSize() TextSize {
+	if x != nil {
+		return x.UiSize
+	}
+	return TextSize_TEXT_SIZE_UNSPECIFIED
+}
+
+func (x *User) GetContentSize() TextSize {
+	if x != nil {
+		return x.ContentSize
+	}
+	return TextSize_TEXT_SIZE_UNSPECIFIED
 }
 
 type LoginMethods struct {
@@ -655,7 +872,20 @@ type UpdateSettingsRequest struct {
 	// User.display_name, same rules, else INVALID_ARGUMENT with field
 	// "display_name". Sessions running at the time keep the name they
 	// started with until their next lease.
-	DisplayName   *string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3,oneof" json:"display_name,omitempty"`
+	DisplayName *string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3,oneof" json:"display_name,omitempty"`
+	// As on User. Omitted fields stay unchanged. UNSPECIFIED and unknown enum
+	// values are INVALID_ARGUMENT.
+	Theme    *Theme    `protobuf:"varint,4,opt,name=theme,proto3,enum=circus.v1.Theme,oneof" json:"theme,omitempty"`
+	Language *Language `protobuf:"varint,5,opt,name=language,proto3,enum=circus.v1.Language,oneof" json:"language,omitempty"`
+	// Same rules as User.code_font_family, else INVALID_ARGUMENT with field
+	// "code_font_family". Send an empty string to restore the default.
+	CodeFontFamily *string `protobuf:"bytes,6,opt,name=code_font_family,json=codeFontFamily,proto3,oneof" json:"code_font_family,omitempty"`
+	// 10 to 24 inclusive, else INVALID_ARGUMENT.
+	CodeFontSize *uint32 `protobuf:"varint,7,opt,name=code_font_size,json=codeFontSize,proto3,oneof" json:"code_font_size,omitempty"`
+	// Scale the Web interface independently of conversation content.
+	UiSize *TextSize `protobuf:"varint,8,opt,name=ui_size,json=uiSize,proto3,enum=circus.v1.TextSize,oneof" json:"ui_size,omitempty"`
+	// Scale conversation content independently of the Web interface.
+	ContentSize   *TextSize `protobuf:"varint,9,opt,name=content_size,json=contentSize,proto3,enum=circus.v1.TextSize,oneof" json:"content_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -709,6 +939,48 @@ func (x *UpdateSettingsRequest) GetDisplayName() string {
 		return *x.DisplayName
 	}
 	return ""
+}
+
+func (x *UpdateSettingsRequest) GetTheme() Theme {
+	if x != nil && x.Theme != nil {
+		return *x.Theme
+	}
+	return Theme_THEME_UNSPECIFIED
+}
+
+func (x *UpdateSettingsRequest) GetLanguage() Language {
+	if x != nil && x.Language != nil {
+		return *x.Language
+	}
+	return Language_LANGUAGE_UNSPECIFIED
+}
+
+func (x *UpdateSettingsRequest) GetCodeFontFamily() string {
+	if x != nil && x.CodeFontFamily != nil {
+		return *x.CodeFontFamily
+	}
+	return ""
+}
+
+func (x *UpdateSettingsRequest) GetCodeFontSize() uint32 {
+	if x != nil && x.CodeFontSize != nil {
+		return *x.CodeFontSize
+	}
+	return 0
+}
+
+func (x *UpdateSettingsRequest) GetUiSize() TextSize {
+	if x != nil && x.UiSize != nil {
+		return *x.UiSize
+	}
+	return TextSize_TEXT_SIZE_UNSPECIFIED
+}
+
+func (x *UpdateSettingsRequest) GetContentSize() TextSize {
+	if x != nil && x.ContentSize != nil {
+		return *x.ContentSize
+	}
+	return TextSize_TEXT_SIZE_UNSPECIFIED
 }
 
 type UpdateSettingsResponse struct {
@@ -875,14 +1147,21 @@ var File_circus_v1_auth_proto protoreflect.FileDescriptor
 
 const file_circus_v1_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\x92\x02\n" +
+	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\xa1\x04\n" +
 	"\x04User\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12(\n" +
 	"\x04role\x18\x03 \x01(\x0e2\x14.circus.v1.User.RoleR\x04role\x12%\n" +
 	"\x0edeveloper_mode\x18\x04 \x01(\bR\rdeveloperMode\x12*\n" +
 	"\x11auto_archive_days\x18\x05 \x01(\rR\x0fautoArchiveDays\x12!\n" +
-	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\";\n" +
+	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\x12&\n" +
+	"\x05theme\x18\a \x01(\x0e2\x10.circus.v1.ThemeR\x05theme\x12/\n" +
+	"\blanguage\x18\b \x01(\x0e2\x13.circus.v1.LanguageR\blanguage\x12(\n" +
+	"\x10code_font_family\x18\t \x01(\tR\x0ecodeFontFamily\x12$\n" +
+	"\x0ecode_font_size\x18\n" +
+	" \x01(\rR\fcodeFontSize\x12,\n" +
+	"\aui_size\x18\v \x01(\x0e2\x13.circus.v1.TextSizeR\x06uiSize\x126\n" +
+	"\fcontent_size\x18\f \x01(\x0e2\x13.circus.v1.TextSizeR\vcontentSize\";\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tROLE_USER\x10\x01\x12\x0e\n" +
@@ -919,16 +1198,45 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\rLoginResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
-	"\x0eLogoutResponse\"\xd6\x01\n" +
+	"\x0eLogoutResponse\"\xdf\x04\n" +
 	"\x15UpdateSettingsRequest\x12*\n" +
 	"\x0edeveloper_mode\x18\x01 \x01(\bH\x00R\rdeveloperMode\x88\x01\x01\x12/\n" +
 	"\x11auto_archive_days\x18\x02 \x01(\rH\x01R\x0fautoArchiveDays\x88\x01\x01\x12&\n" +
-	"\fdisplay_name\x18\x03 \x01(\tH\x02R\vdisplayName\x88\x01\x01B\x11\n" +
+	"\fdisplay_name\x18\x03 \x01(\tH\x02R\vdisplayName\x88\x01\x01\x12+\n" +
+	"\x05theme\x18\x04 \x01(\x0e2\x10.circus.v1.ThemeH\x03R\x05theme\x88\x01\x01\x124\n" +
+	"\blanguage\x18\x05 \x01(\x0e2\x13.circus.v1.LanguageH\x04R\blanguage\x88\x01\x01\x12-\n" +
+	"\x10code_font_family\x18\x06 \x01(\tH\x05R\x0ecodeFontFamily\x88\x01\x01\x12)\n" +
+	"\x0ecode_font_size\x18\a \x01(\rH\x06R\fcodeFontSize\x88\x01\x01\x121\n" +
+	"\aui_size\x18\b \x01(\x0e2\x13.circus.v1.TextSizeH\aR\x06uiSize\x88\x01\x01\x12;\n" +
+	"\fcontent_size\x18\t \x01(\x0e2\x13.circus.v1.TextSizeH\bR\vcontentSize\x88\x01\x01B\x11\n" +
 	"\x0f_developer_modeB\x14\n" +
 	"\x12_auto_archive_daysB\x0f\n" +
-	"\r_display_name\"=\n" +
+	"\r_display_nameB\b\n" +
+	"\x06_themeB\v\n" +
+	"\t_languageB\x13\n" +
+	"\x11_code_font_familyB\x11\n" +
+	"\x0f_code_font_sizeB\n" +
+	"\n" +
+	"\b_ui_sizeB\x0f\n" +
+	"\r_content_size\"=\n" +
 	"\x16UpdateSettingsResponse\x12#\n" +
-	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user2\xda\x02\n" +
+	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user*Q\n" +
+	"\x05Theme\x12\x15\n" +
+	"\x11THEME_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fTHEME_SYSTEM\x10\x01\x12\x0f\n" +
+	"\vTHEME_LIGHT\x10\x02\x12\x0e\n" +
+	"\n" +
+	"THEME_DARK\x10\x03*^\n" +
+	"\bLanguage\x12\x18\n" +
+	"\x14LANGUAGE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fLANGUAGE_SYSTEM\x10\x01\x12\x0f\n" +
+	"\vLANGUAGE_EN\x10\x02\x12\x12\n" +
+	"\x0eLANGUAGE_ZH_CN\x10\x03*e\n" +
+	"\bTextSize\x12\x19\n" +
+	"\x15TEXT_SIZE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fTEXT_SIZE_SMALL\x10\x01\x12\x14\n" +
+	"\x10TEXT_SIZE_MEDIUM\x10\x02\x12\x13\n" +
+	"\x0fTEXT_SIZE_LARGE\x10\x032\xda\x02\n" +
 	"\vAuthService\x12=\n" +
 	"\x06WhoAmI\x12\x18.circus.v1.WhoAmIRequest\x1a\x19.circus.v1.WhoAmIResponse\x12:\n" +
 	"\x05Setup\x12\x17.circus.v1.SetupRequest\x1a\x18.circus.v1.SetupResponse\x12:\n" +
@@ -948,51 +1256,62 @@ func file_circus_v1_auth_proto_rawDescGZIP() []byte {
 	return file_circus_v1_auth_proto_rawDescData
 }
 
-var file_circus_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_circus_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_circus_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_circus_v1_auth_proto_goTypes = []any{
-	(User_Role)(0),                    // 0: circus.v1.User.Role
-	(*User)(nil),                      // 1: circus.v1.User
-	(*LoginMethods)(nil),              // 2: circus.v1.LoginMethods
-	(*WhoAmIRequest)(nil),             // 3: circus.v1.WhoAmIRequest
-	(*WhoAmIResponse)(nil),            // 4: circus.v1.WhoAmIResponse
-	(*SetupRequest)(nil),              // 5: circus.v1.SetupRequest
-	(*SetupResponse)(nil),             // 6: circus.v1.SetupResponse
-	(*LoginRequest)(nil),              // 7: circus.v1.LoginRequest
-	(*LoginResponse)(nil),             // 8: circus.v1.LoginResponse
-	(*LogoutRequest)(nil),             // 9: circus.v1.LogoutRequest
-	(*LogoutResponse)(nil),            // 10: circus.v1.LogoutResponse
-	(*UpdateSettingsRequest)(nil),     // 11: circus.v1.UpdateSettingsRequest
-	(*UpdateSettingsResponse)(nil),    // 12: circus.v1.UpdateSettingsResponse
-	(*LoginMethods_OidcMethod)(nil),   // 13: circus.v1.LoginMethods.OidcMethod
-	(*WhoAmIResponse_NeedsSetup)(nil), // 14: circus.v1.WhoAmIResponse.NeedsSetup
-	(*WhoAmIResponse_SignedOut)(nil),  // 15: circus.v1.WhoAmIResponse.SignedOut
+	(Theme)(0),                        // 0: circus.v1.Theme
+	(Language)(0),                     // 1: circus.v1.Language
+	(TextSize)(0),                     // 2: circus.v1.TextSize
+	(User_Role)(0),                    // 3: circus.v1.User.Role
+	(*User)(nil),                      // 4: circus.v1.User
+	(*LoginMethods)(nil),              // 5: circus.v1.LoginMethods
+	(*WhoAmIRequest)(nil),             // 6: circus.v1.WhoAmIRequest
+	(*WhoAmIResponse)(nil),            // 7: circus.v1.WhoAmIResponse
+	(*SetupRequest)(nil),              // 8: circus.v1.SetupRequest
+	(*SetupResponse)(nil),             // 9: circus.v1.SetupResponse
+	(*LoginRequest)(nil),              // 10: circus.v1.LoginRequest
+	(*LoginResponse)(nil),             // 11: circus.v1.LoginResponse
+	(*LogoutRequest)(nil),             // 12: circus.v1.LogoutRequest
+	(*LogoutResponse)(nil),            // 13: circus.v1.LogoutResponse
+	(*UpdateSettingsRequest)(nil),     // 14: circus.v1.UpdateSettingsRequest
+	(*UpdateSettingsResponse)(nil),    // 15: circus.v1.UpdateSettingsResponse
+	(*LoginMethods_OidcMethod)(nil),   // 16: circus.v1.LoginMethods.OidcMethod
+	(*WhoAmIResponse_NeedsSetup)(nil), // 17: circus.v1.WhoAmIResponse.NeedsSetup
+	(*WhoAmIResponse_SignedOut)(nil),  // 18: circus.v1.WhoAmIResponse.SignedOut
 }
 var file_circus_v1_auth_proto_depIdxs = []int32{
-	0,  // 0: circus.v1.User.role:type_name -> circus.v1.User.Role
-	13, // 1: circus.v1.LoginMethods.oidc:type_name -> circus.v1.LoginMethods.OidcMethod
-	14, // 2: circus.v1.WhoAmIResponse.needs_setup:type_name -> circus.v1.WhoAmIResponse.NeedsSetup
-	15, // 3: circus.v1.WhoAmIResponse.signed_out:type_name -> circus.v1.WhoAmIResponse.SignedOut
-	1,  // 4: circus.v1.WhoAmIResponse.user:type_name -> circus.v1.User
-	2,  // 5: circus.v1.WhoAmIResponse.methods:type_name -> circus.v1.LoginMethods
-	1,  // 6: circus.v1.SetupResponse.user:type_name -> circus.v1.User
-	1,  // 7: circus.v1.LoginResponse.user:type_name -> circus.v1.User
-	1,  // 8: circus.v1.UpdateSettingsResponse.user:type_name -> circus.v1.User
-	3,  // 9: circus.v1.AuthService.WhoAmI:input_type -> circus.v1.WhoAmIRequest
-	5,  // 10: circus.v1.AuthService.Setup:input_type -> circus.v1.SetupRequest
-	7,  // 11: circus.v1.AuthService.Login:input_type -> circus.v1.LoginRequest
-	9,  // 12: circus.v1.AuthService.Logout:input_type -> circus.v1.LogoutRequest
-	11, // 13: circus.v1.AuthService.UpdateSettings:input_type -> circus.v1.UpdateSettingsRequest
-	4,  // 14: circus.v1.AuthService.WhoAmI:output_type -> circus.v1.WhoAmIResponse
-	6,  // 15: circus.v1.AuthService.Setup:output_type -> circus.v1.SetupResponse
-	8,  // 16: circus.v1.AuthService.Login:output_type -> circus.v1.LoginResponse
-	10, // 17: circus.v1.AuthService.Logout:output_type -> circus.v1.LogoutResponse
-	12, // 18: circus.v1.AuthService.UpdateSettings:output_type -> circus.v1.UpdateSettingsResponse
-	14, // [14:19] is the sub-list for method output_type
-	9,  // [9:14] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	3,  // 0: circus.v1.User.role:type_name -> circus.v1.User.Role
+	0,  // 1: circus.v1.User.theme:type_name -> circus.v1.Theme
+	1,  // 2: circus.v1.User.language:type_name -> circus.v1.Language
+	2,  // 3: circus.v1.User.ui_size:type_name -> circus.v1.TextSize
+	2,  // 4: circus.v1.User.content_size:type_name -> circus.v1.TextSize
+	16, // 5: circus.v1.LoginMethods.oidc:type_name -> circus.v1.LoginMethods.OidcMethod
+	17, // 6: circus.v1.WhoAmIResponse.needs_setup:type_name -> circus.v1.WhoAmIResponse.NeedsSetup
+	18, // 7: circus.v1.WhoAmIResponse.signed_out:type_name -> circus.v1.WhoAmIResponse.SignedOut
+	4,  // 8: circus.v1.WhoAmIResponse.user:type_name -> circus.v1.User
+	5,  // 9: circus.v1.WhoAmIResponse.methods:type_name -> circus.v1.LoginMethods
+	4,  // 10: circus.v1.SetupResponse.user:type_name -> circus.v1.User
+	4,  // 11: circus.v1.LoginResponse.user:type_name -> circus.v1.User
+	0,  // 12: circus.v1.UpdateSettingsRequest.theme:type_name -> circus.v1.Theme
+	1,  // 13: circus.v1.UpdateSettingsRequest.language:type_name -> circus.v1.Language
+	2,  // 14: circus.v1.UpdateSettingsRequest.ui_size:type_name -> circus.v1.TextSize
+	2,  // 15: circus.v1.UpdateSettingsRequest.content_size:type_name -> circus.v1.TextSize
+	4,  // 16: circus.v1.UpdateSettingsResponse.user:type_name -> circus.v1.User
+	6,  // 17: circus.v1.AuthService.WhoAmI:input_type -> circus.v1.WhoAmIRequest
+	8,  // 18: circus.v1.AuthService.Setup:input_type -> circus.v1.SetupRequest
+	10, // 19: circus.v1.AuthService.Login:input_type -> circus.v1.LoginRequest
+	12, // 20: circus.v1.AuthService.Logout:input_type -> circus.v1.LogoutRequest
+	14, // 21: circus.v1.AuthService.UpdateSettings:input_type -> circus.v1.UpdateSettingsRequest
+	7,  // 22: circus.v1.AuthService.WhoAmI:output_type -> circus.v1.WhoAmIResponse
+	9,  // 23: circus.v1.AuthService.Setup:output_type -> circus.v1.SetupResponse
+	11, // 24: circus.v1.AuthService.Login:output_type -> circus.v1.LoginResponse
+	13, // 25: circus.v1.AuthService.Logout:output_type -> circus.v1.LogoutResponse
+	15, // 26: circus.v1.AuthService.UpdateSettings:output_type -> circus.v1.UpdateSettingsResponse
+	22, // [22:27] is the sub-list for method output_type
+	17, // [17:22] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_auth_proto_init() }
@@ -1011,7 +1330,7 @@ func file_circus_v1_auth_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_auth_proto_rawDesc), len(file_circus_v1_auth_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      4,
 			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,

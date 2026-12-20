@@ -78,7 +78,7 @@ dials the machine instead (`internal/controlplane/machinedial`,
 | Server | `circus server` | users, browser sessions, machine identities and credential hashes, projects, sessions (leases, inputs, transcripts, view events, approvals, grants), call metadata, provider secrets (encrypted), Library objects, Ledger and project memory repositories |
 | User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; attachment copies under `<cwd>/.circus/attachments/`; Ledger and memory snapshots under `<work_root>/.circus/<session_name>/` |
 | User's machine | worker and its agents | its credential; agents installed under `<data>/agents/`; Claude Code CLIs and Codex app-servers, with Codex rollouts and ChatGPT credentials stored locally |
-| Browser | Web UI | nothing durable but a few preferences in `localStorage` |
+| Browser | Web UI | nothing durable but a few view preferences in `localStorage` (such as the sidebar width) and a copy of the last user's appearance for the first paint; the user's settings, appearance included, are on the server |
 
 ### Local mode
 

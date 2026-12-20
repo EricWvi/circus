@@ -5,8 +5,14 @@
 import { FAULT_CODES, type FaultTarget, type MockFaults, type StreamFault } from "@/api/mock/faults"
 import { mockClockSkewMs } from "@/api/mock/clock"
 import type { ErrorCode } from "@/api/errors"
+import type { LanguagePreference } from "@/i18n/language"
+import type { Theme } from "@/settings/appearance"
 
 export interface Switches {
+  /** This tab's theme over the signed-in user's; null shows the user's. */
+  theme: Theme | null
+  /** This tab's language over the signed-in user's; null shows the user's. */
+  language: LanguagePreference | null
   /** Extra delay per call in milliseconds, or "hang". */
   slow: MockFaults["slow"]
   /** The calls that fail; empty for none. */
@@ -23,6 +29,8 @@ export interface Switches {
 }
 
 export const DEFAULT_SWITCHES: Switches = {
+  theme: null,
+  language: null,
   slow: 0,
   failTargets: [],
   failCode: "unavailable",

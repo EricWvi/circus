@@ -268,7 +268,11 @@ func protoUser(u store.User) *circusv1.User {
 	if u.Role == store.RoleSuper {
 		role = circusv1.User_ROLE_SUPER
 	}
-	return &circusv1.User{UserId: u.ID, Email: u.Email, Role: role, DeveloperMode: u.DeveloperMode, AutoArchiveDays: u.AutoArchiveDays, DisplayName: u.DisplayName}
+	return &circusv1.User{
+		UserId: u.ID, Email: u.Email, Role: role, DeveloperMode: u.DeveloperMode, AutoArchiveDays: u.AutoArchiveDays, DisplayName: u.DisplayName,
+		Theme: u.Theme, Language: u.Language, CodeFontFamily: u.CodeFontFamily,
+		CodeFontSize: u.CodeFontSize, UiSize: u.UISize, ContentSize: u.ContentSize,
+	}
 }
 
 func (s *WebService) WhoAmI(ctx context.Context, _ *connect.Request[circusv1.WhoAmIRequest]) (*connect.Response[circusv1.WhoAmIResponse], error) {
@@ -403,7 +407,7 @@ func (s *WebService) Setup(ctx context.Context, req *connect.Request[circusv1.Se
 		return nil, s.rpcError(ctx, err)
 	}
 	u := store.User{ID: id, Email: email, Role: store.RoleSuper, PasswordHash: string(hash), CreatedAt: s.now().UnixMilli(),
-		AutoArchiveDays: store.DefaultAutoArchiveDays, DisplayName: displayName}
+		DisplayName: displayName}
 	token, sess, err := s.newSession(u.ID)
 	if err != nil {
 		return nil, s.rpcError(ctx, err)
@@ -419,6 +423,12 @@ func (s *WebService) Setup(ctx context.Context, req *connect.Request[circusv1.Se
 		if err := tx.CreateSuperUser(ctx, u, nil); err != nil {
 			return err
 		}
+		// Return the same stored defaults as Login and WhoAmI.
+		created, err := tx.GetUser(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		u = created
 		return tx.CreateWebSession(ctx, sess)
 	})
 	if err != nil {

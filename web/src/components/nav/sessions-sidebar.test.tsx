@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { addManySessionsDemo, seedState, type MockState } from "@/api/mock/state"
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NewProjectContext } from "@/components/projects/new-project-context"
-import { ThemeProvider } from "@/components/theme/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { advance, renderWithBackend } from "@/test/render"
@@ -22,13 +21,11 @@ async function renderSidebar(
       {
         path: "/",
         element: (
-          <ThemeProvider>
-            <NewProjectContext.Provider value={newProject}>
-              <SidebarProvider>
-                <SessionsSidebar activeSessionId={activeSessionId} activeProjectId={activeProjectId} />
-              </SidebarProvider>
-            </NewProjectContext.Provider>
-          </ThemeProvider>
+          <NewProjectContext.Provider value={newProject}>
+            <SidebarProvider>
+              <SessionsSidebar activeSessionId={activeSessionId} activeProjectId={activeProjectId} />
+            </SidebarProvider>
+          </NewProjectContext.Provider>
         ),
       },
     ],

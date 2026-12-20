@@ -2,6 +2,9 @@ import { nanoid } from "nanoid"
 
 import { ApiError } from "@/api/errors"
 import { AUTO_ARCHIVE_DAYS } from "@/api/types"
+import { isPreference } from "@/i18n/language"
+import { DEFAULT_APPEARANCE, isTextSize, isTheme, type Appearance } from "@/settings/appearance"
+import { MAX_CODE_FONT_SIZE, MIN_CODE_FONT_SIZE, normalizeFamily } from "@/settings/code-font"
 import type {
   AgentKind,
   AuthState,
@@ -220,6 +223,46 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const invalid = (message: string, field?: string) =>
   new ApiError("invalid_argument", message, field)
 
+/**
+ * The appearance settings a change sets, checked as the server checks them
+ * (each enum known, a size of 10 to 24, a family trimmed, without control
+ * characters and at most 128 code points); an empty family is the default.
+ */
+function checkAppearanceChange(change: SettingsChange): Partial<Appearance> {
+  const out: Partial<Appearance> = {}
+  if (change.theme !== undefined) {
+    if (!isTheme(change.theme)) throw invalid("Unknown theme.", "theme")
+    out.theme = change.theme
+  }
+  if (change.language !== undefined) {
+    if (!isPreference(change.language)) throw invalid("Unknown language.", "language")
+    out.language = change.language
+  }
+  for (const [key, field] of [
+    ["interfaceSize", "ui_size"],
+    ["contentSize", "content_size"],
+  ] as const) {
+    const size = change[key]
+    if (size === undefined) continue
+    if (!isTextSize(size)) throw invalid(`Unknown ${field}.`, field)
+    out[key] = size
+  }
+  const family = change.codeFontFamily
+  if (family !== undefined) {
+    if (family === null || family === "") out.codeFontFamily = null
+    else if (normalizeFamily(family) !== family) throw invalid("Invalid code font family.", "code_font_family")
+    else out.codeFontFamily = family
+  }
+  const size = change.codeFontSize
+  if (size !== undefined) {
+    if (!Number.isInteger(size) || size < MIN_CODE_FONT_SIZE || size > MAX_CODE_FONT_SIZE) {
+      throw invalid("code_font_size must be 10 to 24.", "code_font_size")
+    }
+    out.codeFontSize = size
+  }
+  return out
+}
+
 /** The ids of a call on several sessions: 1 to 1000, distinct, none empty. */
 function checkSessionIds(sessionIds: readonly string[]) {
   if (sessionIds.length === 0 || sessionIds.length > 1000) {
@@ -421,13 +464,15 @@ export function createMockBackend({
   }
 
   const hasSuper = () => state.users.some((u) => u.role === "super")
-  const publicUser = ({ userId, email, role, developerMode, autoArchiveDays, displayName }: MockUser): User => ({
+  const publicUser = ({ userId, email, role, developerMode, autoArchiveDays, displayName, appearance }: MockUser): User => ({
     userId,
     email,
     role,
     developerMode: developerMode ?? false,
     autoArchiveDays: autoArchiveDays ?? DEFAULT_AUTO_ARCHIVE_DAYS,
     displayName: displayName ?? email.split("@")[0]!,
+    ...DEFAULT_APPEARANCE,
+    ...appearance,
   })
 
   function signIn(user: MockUser): User {
@@ -979,12 +1024,11 @@ export function createMockBackend({
         changed()
       }),
 
-      // Only what is set changes; at least one setting, and a known auto-archive value.
+      // Only what is set changes; at least one setting, each valid as the server checks it.
       updateSettings: call((change: SettingsChange): User => {
         const userId = currentUser()
-        if (change.developerMode === undefined && change.autoArchiveDays === undefined && change.displayName === undefined) {
-          throw invalid("Set at least one setting.")
-        }
+        if (Object.values(change).every((v) => v === undefined)) throw invalid("Set at least one setting.")
+        const appearance = checkAppearanceChange(change)
         const name = change.displayName === undefined ? null : checkDisplayName(change.displayName)
         if (name && !name.ok) throw invalid(name.problem, "display_name")
         const days = change.autoArchiveDays
@@ -995,6 +1039,7 @@ export function createMockBackend({
         if (change.developerMode !== undefined) user.developerMode = change.developerMode
         if (days !== undefined) user.autoArchiveDays = days
         if (name?.ok) user.displayName = name.value
+        if (Object.keys(appearance).length > 0) user.appearance = { ...user.appearance, ...appearance }
         changed()
         return publicUser(user)
       }),

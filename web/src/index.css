@@ -243,14 +243,62 @@
     }
 }
 /*
+ * The interface and content sizes (settings/appearance.ts sets
+ * --interface-scale and --content-scale on the root, unless Medium).
+ *
+ * The interface size is the root font size: every rem in the app (Tailwind's
+ * text sizes, spacing, icon sizes) scales with it, on top of the browser's
+ * own base size, so the hierarchy between them stays.
+ */
+:root {
+    --interface-scale: 1;
+    --content-scale: 1;
+}
+html {
+    font-size: calc(var(--interface-scale) * 100%);
+}
+/*
+ * The content size, inside a conversation's content (ConversationContent).
+ * A rem can't be rescaled for part of the page, so the theme's rem-based
+ * sizes are restated here in proportion: Tailwind's utilities read them
+ * through var(), so `text-sm`, `p-4` or `size-4` inside follow. The ratio
+ * divides the interface size back out of the rem, so content isn't scaled
+ * twice. These are Tailwind's own values (theme.css), which
+ * settings/appearance.test.ts checks. Container widths stay as they are: the
+ * conversation's column lines up with the composer under it.
+ */
+.content-size {
+    --content-ratio: calc(var(--content-scale) / var(--interface-scale));
+    --spacing: calc(0.25rem * var(--content-ratio));
+    --text-xs: calc(0.75rem * var(--content-ratio));
+    --text-sm: calc(0.875rem * var(--content-ratio));
+    --text-base: calc(1rem * var(--content-ratio));
+    --text-lg: calc(1.125rem * var(--content-ratio));
+    --text-xl: calc(1.25rem * var(--content-ratio));
+    --text-2xl: calc(1.5rem * var(--content-ratio));
+    --text-3xl: calc(1.875rem * var(--content-ratio));
+    --text-4xl: calc(2.25rem * var(--content-ratio));
+    --text-5xl: calc(3rem * var(--content-ratio));
+    --text-6xl: calc(3.75rem * var(--content-ratio));
+    --text-7xl: calc(4.5rem * var(--content-ratio));
+    --text-8xl: calc(6rem * var(--content-ratio));
+    --text-9xl: calc(8rem * var(--content-ratio));
+    --code-font-size: calc(var(--code-font-base) * var(--content-ratio));
+    /* Text without a size class of its own. */
+    font-size: var(--text-base);
+}
+/*
  * Code areas follow the code font settings (settings/code-font.ts sets
- * --code-font-family and, when changed, --code-font-size on the root).
+ * --code-font-family and, when changed, --code-font-base on the root; it
+ * is in rem, so it follows the interface size, and the content size inside
+ * a conversation's content, as above).
  * Unlayered, so it wins over the components' text-size utilities; the line
  * height keeps text-sm's ratio. Labels set in font-mono (file names,
  * language tags) keep their own size.
  */
 :root {
-    --code-font-size: 0.875rem;
+    --code-font-base: 0.875rem;
+    --code-font-size: var(--code-font-base);
 }
 pre,
 code,

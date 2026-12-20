@@ -5,16 +5,14 @@ import { startBackend } from "./api/backend"
 import { ApiProvider } from "./api/provider"
 import { createQueryClient } from "./api/query-client"
 import { App } from "./App"
-import { ThemeProvider } from "./components/theme/theme-provider"
-import { startI18n } from "./i18n/preference"
 import { installOverlayScrollbars } from "./lib/overlay-scrollbars"
 import { createAppRouter } from "./router"
-import { startCodeFont } from "./settings/code-font"
+import { startAppearance } from "./settings/appearance-store"
 import "./index.css"
 
-// The language and the code font are settled before anything renders.
-startI18n()
-startCodeFont()
+// The default appearance (the system's theme and language) holds from the
+// first render until the signed-in user's arrives (see App).
+startAppearance()
 // Thin overlay thumbs where scrollbars take width, as on Windows.
 installOverlayScrollbars()
 
@@ -28,11 +26,9 @@ void startBackend().then((backend) => {
 
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <ThemeProvider>
-        <ApiProvider client={backend.client} queryClient={queryClient}>
-          <App router={router} />
-        </ApiProvider>
-      </ThemeProvider>
+      <ApiProvider client={backend.client} queryClient={queryClient}>
+        <App router={router} />
+      </ApiProvider>
     </StrictMode>,
   )
 })

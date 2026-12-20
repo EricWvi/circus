@@ -21,6 +21,23 @@ async function typeFont(p: Play, text: string) {
   await p.type("combobox", p.t("settings.codeFont"), text)
 }
 
+/**
+ * Sets the interface and content sizes from their selects, with the
+ * keyboard: a synthetic click on an option lands where the trigger was
+ * pressed, which Radix takes for the opening press and ignores.
+ */
+async function chooseSizes(p: Play, size: "small" | "large") {
+  for (const setting of ["settings.interfaceSize", "settings.contentSize"]) {
+    const trigger = await p.find("combobox", p.t(setting))
+    trigger.focus()
+    await p.press("Enter", trigger)
+    const item = await p.find("option", p.t(`settings.sizes.${size}`))
+    item.focus()
+    await p.press("Enter", item)
+    await p.until(`${setting} to be ${size}`, () => trigger.textContent === p.t(`settings.sizes.${size}`))
+  }
+}
+
 async function saveName(p: Play, name: string) {
   await p.click("button", p.t("settings.editDisplayName"))
   await p.type("textbox", p.t("settings.displayName"), name)
@@ -171,6 +188,13 @@ export const shellEntries: Entry[] = [
       "settings.themeDescription",
       "settings.language",
       "settings.languageDescription",
+      "settings.interfaceSize",
+      "settings.interfaceSizeDescription",
+      "settings.contentSize",
+      "settings.contentSizeDescription",
+      "settings.sizes.small",
+      "settings.sizes.medium",
+      "settings.sizes.large",
       "settings.codeFont",
       "settings.codeFontDescription",
       "settings.defaultFont",
@@ -179,6 +203,8 @@ export const shellEntries: Entry[] = [
       "settings.useFont",
       "settings.notFontName",
       "settings.fontMissing",
+      "settings.fontNotInstalled",
+      "settings.appearanceFailed",
       "settings.codeFontSize",
       "settings.codeFontSizeDescription",
       "settings.preview",
@@ -218,8 +244,30 @@ export const shellEntries: Entry[] = [
       },
       {
         id: "fontList",
-        title: { en: "Code font list", zh: "代码字体列表" },
-        play: openFonts,
+        title: { en: "Code font list, with the preview", zh: "代码字体列表和预览" },
+        play: async (p) => {
+          await openFonts(p)
+          await p.findText(p.t("settings.preview"))
+        },
+      },
+      {
+        id: "sizePreview",
+        title: { en: "Code font size box focused, with the preview", zh: "代码字号框获得焦点，显示预览" },
+        play: async (p) => {
+          const box = await p.find("spinbutton", p.t("settings.codeFontSize"))
+          await p.step("focus the code font size box", async () => box.focus())
+          await p.find("group", p.t("settings.preview"))
+        },
+      },
+      {
+        id: "sizesLarge",
+        title: { en: "Interface and content sizes Large", zh: "界面和内容字号为大" },
+        play: (p) => chooseSizes(p, "large"),
+      },
+      {
+        id: "sizesSmall",
+        title: { en: "Interface and content sizes Small", zh: "界面和内容字号为小" },
+        play: (p) => chooseSizes(p, "small"),
       },
       {
         id: "fontGeneric",
@@ -235,6 +283,15 @@ export const shellEntries: Entry[] = [
         play: async (p) => {
           await typeFont(p, "Nope Mono")
           await p.findText(p.t("settings.fontMissing"))
+        },
+      },
+      {
+        id: "fontNotInstalled",
+        title: { en: "A font not installed here chosen", zh: "选了本机没有的字体" },
+        play: async (p) => {
+          await typeFont(p, "Nope Mono")
+          await p.press("Enter")
+          await p.findText(p.t("settings.fontNotInstalled"))
         },
       },
       {

@@ -9,7 +9,6 @@ import { ApiError } from "@/api/errors"
 import { seedState, type MockState } from "@/api/mock/state"
 import { queryKeys } from "@/api/query-client"
 import type { CircusClient, LibraryService } from "@/api/types"
-import { ThemeProvider } from "@/components/theme/theme-provider"
 import { i18n } from "@/i18n/i18n"
 import { formatSize } from "@/lib/library"
 import { advance, renderWithBackend } from "@/test/render"
@@ -59,9 +58,7 @@ async function renderLibrary(
     [
       {
         element: (
-          <ThemeProvider>
-            <AppShell />
-          </ThemeProvider>
+          <AppShell />
         ),
         children: [
           { path: "/library", element: <LibraryPage tab="files" /> },

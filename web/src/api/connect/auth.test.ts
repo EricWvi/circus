@@ -1,10 +1,11 @@
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire"
 import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@connectrpc/connect"
 import { createConnectTransport } from "@connectrpc/connect-web"
-import { AuthService, User_Role } from "@circus/proto/circus/v1/auth_pb"
+import { AuthService, Language, TextSize, Theme, User_Role } from "@circus/proto/circus/v1/auth_pb"
 import { describe, expect, it } from "vitest"
 
 import { ApiError, type ErrorCode } from "@/api/errors"
+import { DEFAULT_APPEARANCE } from "@/settings/appearance"
 
 import { createConnectAuth } from "./auth"
 import { badRequestFields, connectErrorBodiesOnly } from "./errors"
@@ -75,11 +76,53 @@ describe("whoAmI", () => {
 
     expect(await whoAmI(User_Role.SUPER)).toEqual({
       kind: "signed_in",
-      user: { userId: "u1", email: "a@example.com", role: "super", developerMode: false, autoArchiveDays: 0, displayName: "Ann" },
+      user: {
+        userId: "u1",
+        email: "a@example.com",
+        role: "super",
+        developerMode: false,
+        autoArchiveDays: 0,
+        displayName: "Ann",
+        // Unspecified appearance fields read as the defaults.
+        ...DEFAULT_APPEARANCE,
+      },
     })
     expect(await whoAmI(User_Role.USER)).toMatchObject({ user: { role: "user" } })
     // An unknown role gets the least privilege.
     expect(await whoAmI(User_Role.UNSPECIFIED)).toMatchObject({ user: { role: "user" } })
+  })
+
+  it("maps the appearance settings to plain values", async () => {
+    const state = await client({
+      whoAmI: () => ({
+        state: {
+          case: "user",
+          value: {
+            userId: "u1",
+            email: "a@example.com",
+            role: User_Role.USER,
+            displayName: "Ann",
+            theme: Theme.DARK,
+            language: Language.ZH_CN,
+            codeFontFamily: "JetBrains Mono",
+            codeFontSize: 16,
+            uiSize: TextSize.SMALL,
+            contentSize: TextSize.LARGE,
+          },
+        },
+        methods: { password: true },
+      }),
+    }).whoAmI()
+    expect(state).toMatchObject({
+      user: {
+        theme: "dark",
+        language: "zh-CN",
+        codeFontFamily: "JetBrains Mono",
+        codeFontSize: 16,
+        interfaceSize: "small",
+        contentSize: "large",
+      },
+    })
   })
 
   it("rejects a response without a state", async () => {
@@ -102,6 +145,11 @@ describe("updateSettings", () => {
             developerMode: req.developerMode ?? false,
             autoArchiveDays: req.autoArchiveDays ?? 14,
             displayName: req.displayName ?? "Ann",
+            theme: Theme.SYSTEM,
+            language: Language.SYSTEM,
+            codeFontSize: 14,
+            uiSize: TextSize.MEDIUM,
+            contentSize: TextSize.MEDIUM,
           },
         }
       },
@@ -113,6 +161,7 @@ describe("updateSettings", () => {
       developerMode: true,
       autoArchiveDays: 14,
       displayName: "Ann",
+      ...DEFAULT_APPEARANCE,
     })
     expect(await auth.updateSettings({ autoArchiveDays: 30 })).toMatchObject({ developerMode: false, autoArchiveDays: 30 })
     expect(await auth.updateSettings({ displayName: "Ann Lee" })).toMatchObject({ displayName: "Ann Lee" })
@@ -120,6 +169,33 @@ describe("updateSettings", () => {
       { developerMode: true, autoArchiveDays: undefined, displayName: undefined },
       { developerMode: undefined, autoArchiveDays: 30, displayName: undefined },
       { developerMode: undefined, autoArchiveDays: undefined, displayName: "Ann Lee" },
+    ])
+  })
+
+  it("sends the appearance settings as the proto's enums, a default family as the empty string", async () => {
+    const seen: unknown[] = []
+    const auth = client({
+      updateSettings: (req) => {
+        seen.push({
+          theme: req.theme,
+          language: req.language,
+          codeFontFamily: req.codeFontFamily,
+          codeFontSize: req.codeFontSize,
+          uiSize: req.uiSize,
+          contentSize: req.contentSize,
+          developerMode: req.developerMode,
+        })
+        return { user: { userId: "u1", email: "a@example.com", role: User_Role.USER, displayName: "Ann" } }
+      },
+    })
+    await auth.updateSettings({ theme: "light", language: "en", interfaceSize: "large", contentSize: "small" })
+    await auth.updateSettings({ codeFontFamily: null, codeFontSize: 18 })
+    await auth.updateSettings({ codeFontFamily: "Hack" })
+    const unset = { theme: undefined, language: undefined, codeFontFamily: undefined, codeFontSize: undefined, uiSize: undefined, contentSize: undefined, developerMode: undefined }
+    expect(seen).toEqual([
+      { ...unset, theme: Theme.LIGHT, language: Language.EN, uiSize: TextSize.LARGE, contentSize: TextSize.SMALL },
+      { ...unset, codeFontFamily: "", codeFontSize: 18 },
+      { ...unset, codeFontFamily: "Hack" },
     ])
   })
 
@@ -150,6 +226,7 @@ describe("setup and login", () => {
       developerMode: false,
       autoArchiveDays: 0,
       displayName: "Ada",
+      ...DEFAULT_APPEARANCE,
     })
     expect(await auth.login({ email: "dev@example.com", password: "secret12" })).toEqual({
       userId: "u2",
@@ -158,6 +235,7 @@ describe("setup and login", () => {
       developerMode: false,
       autoArchiveDays: 0,
       displayName: "",
+      ...DEFAULT_APPEARANCE,
     })
     expect(seen).toEqual([
       { token: "t", email: "admin@example.com", password: "password1", displayName: "Ada" },

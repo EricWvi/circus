@@ -6,6 +6,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 )
 
 // UserRole is the Web user's authority.
@@ -58,7 +60,8 @@ type WebAuthOps interface {
 	GetUserByEmail(context.Context, string) (User, error)
 	// DeveloperMode reports whether to collect developer-only data for a user, or ErrNotFound if absent.
 	DeveloperMode(ctx context.Context, userID string) (bool, error)
-	// UpdateSettings updates the supplied fields and returns the updated user, or ErrNotFound if absent.
+	// UpdateSettings atomically applies only supplied fields and returns the updated user.
+	// An empty or invalid update returns ErrInvalid. A missing user returns ErrNotFound.
 	UpdateSettings(ctx context.Context, userID string, settings UserSettings) (User, error)
 	// CreateUserIdentity binds an identity; ErrExists if already bound.
 	CreateUserIdentity(context.Context, UserIdentity) error
@@ -91,6 +94,65 @@ type UserSettings struct {
 	DisplayName     *string
 	DeveloperMode   *bool
 	AutoArchiveDays *uint32
+	Theme           *circusv1.Theme
+	Language        *circusv1.Language
+	CodeFontFamily  *string
+	CodeFontSize    *uint32
+	UISize          *circusv1.TextSize
+	ContentSize     *circusv1.TextSize
+}
+
+// CheckCodeFontFamily validates a trimmed font family. Empty selects the default.
+func CheckCodeFontFamily(name string) error {
+	if name != strings.TrimSpace(name) || !utf8.ValidString(name) ||
+		utf8.RuneCountInString(name) > 128 || strings.ContainsFunc(name, unicode.IsControl) {
+		return invalid("code font family must be trimmed and contain at most 128 Unicode code points and no control characters")
+	}
+	return nil
+}
+
+// Check validates the entire update before any settings are written.
+func (s UserSettings) Check() error {
+	if s == (UserSettings{}) {
+		return invalid("supply at least one setting")
+	}
+	if days := s.AutoArchiveDays; days != nil {
+		switch *days {
+		case 0, 7, 14, 30, 90:
+		default:
+			return invalid("auto_archive_days must be 0, 7, 14, 30 or 90")
+		}
+	}
+	if s.DisplayName != nil {
+		if err := CheckDisplayName(*s.DisplayName); err != nil {
+			return err
+		}
+	}
+	if v := s.Theme; v != nil && (*v < circusv1.Theme_THEME_SYSTEM || *v > circusv1.Theme_THEME_DARK) {
+		return invalid("invalid theme")
+	}
+	if v := s.Language; v != nil && (*v < circusv1.Language_LANGUAGE_SYSTEM || *v > circusv1.Language_LANGUAGE_ZH_CN) {
+		return invalid("invalid language")
+	}
+	if s.CodeFontFamily != nil {
+		if err := CheckCodeFontFamily(*s.CodeFontFamily); err != nil {
+			return err
+		}
+	}
+	if v := s.CodeFontSize; v != nil && (*v < 10 || *v > 24) {
+		return invalid("code_font_size must be between 10 and 24")
+	}
+	if !validTextSize(s.UISize) {
+		return invalid("invalid ui_size")
+	}
+	if !validTextSize(s.ContentSize) {
+		return invalid("invalid content_size")
+	}
+	return nil
+}
+
+func validTextSize(v *circusv1.TextSize) bool {
+	return v == nil || (*v >= circusv1.TextSize_TEXT_SIZE_SMALL && *v <= circusv1.TextSize_TEXT_SIZE_LARGE)
 }
 
 const maxDisplayNameRunes = 64

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/auth.proto.
  */
 export const file_circus_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxItABCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgSGQoRYXV0b19hcmNoaXZlX2RheXMYBSABKA0SFAoMZGlzcGxheV9uYW1lGAYgASgJIjsKBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg0KCVJPTEVfVVNFUhABEg4KClJPTEVfU1VQRVIQAiJ2CgxMb2dpbk1ldGhvZHMSEAoIcGFzc3dvcmQYASABKAgSMAoEb2lkYxgCIAEoCzIiLmNpcmN1cy52MS5Mb2dpbk1ldGhvZHMuT2lkY01ldGhvZBoiCgpPaWRjTWV0aG9kEhQKDGRpc3BsYXlfbmFtZRgBIAEoCSIPCg1XaG9BbUlSZXF1ZXN0IvcBCg5XaG9BbUlSZXNwb25zZRI7CgtuZWVkc19zZXR1cBgBIAEoCzIkLmNpcmN1cy52MS5XaG9BbUlSZXNwb25zZS5OZWVkc1NldHVwSAASOQoKc2lnbmVkX291dBgCIAEoCzIjLmNpcmN1cy52MS5XaG9BbUlSZXNwb25zZS5TaWduZWRPdXRIABIfCgR1c2VyGAMgASgLMg8uY2lyY3VzLnYxLlVzZXJIABIoCgdtZXRob2RzGAQgASgLMhcuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcxoMCgpOZWVkc1NldHVwGgsKCVNpZ25lZE91dEIHCgVzdGF0ZSJUCgxTZXR1cFJlcXVlc3QSDQoFdG9rZW4YASABKAkSDQoFZW1haWwYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkSFAoMZGlzcGxheV9uYW1lGAQgASgJIi4KDVNldHVwUmVzcG9uc2USHQoEdXNlchgBIAEoCzIPLmNpcmN1cy52MS5Vc2VyIi8KDExvZ2luUmVxdWVzdBINCgVlbWFpbBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIuCg1Mb2dpblJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIPCg1Mb2dvdXRSZXF1ZXN0IhAKDkxvZ291dFJlc3BvbnNlIqkBChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSGwoOZGV2ZWxvcGVyX21vZGUYASABKAhIAIgBARIeChFhdXRvX2FyY2hpdmVfZGF5cxgCIAEoDUgBiAEBEhkKDGRpc3BsYXlfbmFtZRgDIAEoCUgCiAEBQhEKD19kZXZlbG9wZXJfbW9kZUIUChJfYXV0b19hcmNoaXZlX2RheXNCDwoNX2Rpc3BsYXlfbmFtZSI3ChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlcjLaAgoLQXV0aFNlcnZpY2USPQoGV2hvQW1JEhguY2lyY3VzLnYxLldob0FtSVJlcXVlc3QaGS5jaXJjdXMudjEuV2hvQW1JUmVzcG9uc2USOgoFU2V0dXASFy5jaXJjdXMudjEuU2V0dXBSZXF1ZXN0GhguY2lyY3VzLnYxLlNldHVwUmVzcG9uc2USOgoFTG9naW4SFy5jaXJjdXMudjEuTG9naW5SZXF1ZXN0GhguY2lyY3VzLnYxLkxvZ2luUmVzcG9uc2USPQoGTG9nb3V0EhguY2lyY3VzLnYxLkxvZ291dFJlcXVlc3QaGS5jaXJjdXMudjEuTG9nb3V0UmVzcG9uc2USVQoOVXBkYXRlU2V0dGluZ3MSIC5jaXJjdXMudjEuVXBkYXRlU2V0dGluZ3NSZXF1ZXN0GiEuY2lyY3VzLnYxLlVwZGF0ZVNldHRpbmdzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxIpsDCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgSGQoRYXV0b19hcmNoaXZlX2RheXMYBSABKA0SFAoMZGlzcGxheV9uYW1lGAYgASgJEh8KBXRoZW1lGAcgASgOMhAuY2lyY3VzLnYxLlRoZW1lEiUKCGxhbmd1YWdlGAggASgOMhMuY2lyY3VzLnYxLkxhbmd1YWdlEhgKEGNvZGVfZm9udF9mYW1pbHkYCSABKAkSFgoOY29kZV9mb250X3NpemUYCiABKA0SJAoHdWlfc2l6ZRgLIAEoDjITLmNpcmN1cy52MS5UZXh0U2l6ZRIpCgxjb250ZW50X3NpemUYDCABKA4yEy5jaXJjdXMudjEuVGV4dFNpemUiOwoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9VU0VSEAESDgoKUk9MRV9TVVBFUhACInYKDExvZ2luTWV0aG9kcxIQCghwYXNzd29yZBgBIAEoCBIwCgRvaWRjGAIgASgLMiIuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcy5PaWRjTWV0aG9kGiIKCk9pZGNNZXRob2QSFAoMZGlzcGxheV9uYW1lGAEgASgJIg8KDVdob0FtSVJlcXVlc3Qi9wEKDldob0FtSVJlc3BvbnNlEjsKC25lZWRzX3NldHVwGAEgASgLMiQuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLk5lZWRzU2V0dXBIABI5CgpzaWduZWRfb3V0GAIgASgLMiMuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLlNpZ25lZE91dEgAEh8KBHVzZXIYAyABKAsyDy5jaXJjdXMudjEuVXNlckgAEigKB21ldGhvZHMYBCABKAsyFy5jaXJjdXMudjEuTG9naW5NZXRob2RzGgwKCk5lZWRzU2V0dXAaCwoJU2lnbmVkT3V0QgcKBXN0YXRlIlQKDFNldHVwUmVxdWVzdBINCgV0b2tlbhgBIAEoCRINCgVlbWFpbBgCIAEoCRIQCghwYXNzd29yZBgDIAEoCRIUCgxkaXNwbGF5X25hbWUYBCABKAkiLgoNU2V0dXBSZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIiLwoMTG9naW5SZXF1ZXN0Eg0KBWVtYWlsGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIi4KDUxvZ2luUmVzcG9uc2USHQoEdXNlchgBIAEoCzIPLmNpcmN1cy52MS5Vc2VyIg8KDUxvZ291dFJlcXVlc3QiEAoOTG9nb3V0UmVzcG9uc2Ui7gMKFVVwZGF0ZVNldHRpbmdzUmVxdWVzdBIbCg5kZXZlbG9wZXJfbW9kZRgBIAEoCEgAiAEBEh4KEWF1dG9fYXJjaGl2ZV9kYXlzGAIgASgNSAGIAQESGQoMZGlzcGxheV9uYW1lGAMgASgJSAKIAQESJAoFdGhlbWUYBCABKA4yEC5jaXJjdXMudjEuVGhlbWVIA4gBARIqCghsYW5ndWFnZRgFIAEoDjITLmNpcmN1cy52MS5MYW5ndWFnZUgEiAEBEh0KEGNvZGVfZm9udF9mYW1pbHkYBiABKAlIBYgBARIbCg5jb2RlX2ZvbnRfc2l6ZRgHIAEoDUgGiAEBEikKB3VpX3NpemUYCCABKA4yEy5jaXJjdXMudjEuVGV4dFNpemVIB4gBARIuCgxjb250ZW50X3NpemUYCSABKA4yEy5jaXJjdXMudjEuVGV4dFNpemVICIgBAUIRCg9fZGV2ZWxvcGVyX21vZGVCFAoSX2F1dG9fYXJjaGl2ZV9kYXlzQg8KDV9kaXNwbGF5X25hbWVCCAoGX3RoZW1lQgsKCV9sYW5ndWFnZUITChFfY29kZV9mb250X2ZhbWlseUIRCg9fY29kZV9mb250X3NpemVCCgoIX3VpX3NpemVCDwoNX2NvbnRlbnRfc2l6ZSI3ChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlcipRCgVUaGVtZRIVChFUSEVNRV9VTlNQRUNJRklFRBAAEhAKDFRIRU1FX1NZU1RFTRABEg8KC1RIRU1FX0xJR0hUEAISDgoKVEhFTUVfREFSSxADKl4KCExhbmd1YWdlEhgKFExBTkdVQUdFX1VOU1BFQ0lGSUVEEAASEwoPTEFOR1VBR0VfU1lTVEVNEAESDwoLTEFOR1VBR0VfRU4QAhISCg5MQU5HVUFHRV9aSF9DThADKmUKCFRleHRTaXplEhkKFVRFWFRfU0laRV9VTlNQRUNJRklFRBAAEhMKD1RFWFRfU0laRV9TTUFMTBABEhQKEFRFWFRfU0laRV9NRURJVU0QAhITCg9URVhUX1NJWkVfTEFSR0UQAzLaAgoLQXV0aFNlcnZpY2USPQoGV2hvQW1JEhguY2lyY3VzLnYxLldob0FtSVJlcXVlc3QaGS5jaXJjdXMudjEuV2hvQW1JUmVzcG9uc2USOgoFU2V0dXASFy5jaXJjdXMudjEuU2V0dXBSZXF1ZXN0GhguY2lyY3VzLnYxLlNldHVwUmVzcG9uc2USOgoFTG9naW4SFy5jaXJjdXMudjEuTG9naW5SZXF1ZXN0GhguY2lyY3VzLnYxLkxvZ2luUmVzcG9uc2USPQoGTG9nb3V0EhguY2lyY3VzLnYxLkxvZ291dFJlcXVlc3QaGS5jaXJjdXMudjEuTG9nb3V0UmVzcG9uc2USVQoOVXBkYXRlU2V0dGluZ3MSIC5jaXJjdXMudjEuVXBkYXRlU2V0dGluZ3NSZXF1ZXN0GiEuY2lyY3VzLnYxLlVwZGF0ZVNldHRpbmdzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * @generated from message circus.v1.User
@@ -65,6 +65,55 @@ export type User = Message<"circus.v1.User"> & {
    * @generated from field: string display_name = 6;
    */
   displayName: string;
+
+  /**
+   * Appearance settings are stored on the server and follow the user across
+   * browsers. Enum fields always have concrete values.
+   * The Web color theme follows the system by default, or can be light or dark.
+   *
+   * @generated from field: circus.v1.Theme theme = 7;
+   */
+  theme: Theme;
+
+  /**
+   * The Web language follows the system by default, or can be English or
+   * Simplified Chinese.
+   *
+   * @generated from field: circus.v1.Language language = 8;
+   */
+  language: Language;
+
+  /**
+   * Any code font family, trimmed, at most 128 Unicode code points and no
+   * control characters. Empty by default. The browser uses its default code
+   * font when this is empty or the font is unavailable on the device.
+   *
+   * @generated from field: string code_font_family = 9;
+   */
+  codeFontFamily: string;
+
+  /**
+   * Code font size in pixels, 10 to 24 inclusive, 14 by default.
+   *
+   * @generated from field: uint32 code_font_size = 10;
+   */
+  codeFontSize: number;
+
+  /**
+   * Proportional size of the Web interface (sidebar, lists, buttons and
+   * settings). Small, medium (default) or large. The Web chooses the scale.
+   *
+   * @generated from field: circus.v1.TextSize ui_size = 11;
+   */
+  uiSize: TextSize;
+
+  /**
+   * Proportional size of conversation content, independent of the interface.
+   * Small, medium (default) or large. The Web chooses the scale.
+   *
+   * @generated from field: circus.v1.TextSize content_size = 12;
+   */
+  contentSize: TextSize;
 };
 
 /**
@@ -359,6 +408,48 @@ export type UpdateSettingsRequest = Message<"circus.v1.UpdateSettingsRequest"> &
    * @generated from field: optional string display_name = 3;
    */
   displayName?: string | undefined;
+
+  /**
+   * As on User. Omitted fields stay unchanged. UNSPECIFIED and unknown enum
+   * values are INVALID_ARGUMENT.
+   *
+   * @generated from field: optional circus.v1.Theme theme = 4;
+   */
+  theme?: Theme | undefined;
+
+  /**
+   * @generated from field: optional circus.v1.Language language = 5;
+   */
+  language?: Language | undefined;
+
+  /**
+   * Same rules as User.code_font_family, else INVALID_ARGUMENT with field
+   * "code_font_family". Send an empty string to restore the default.
+   *
+   * @generated from field: optional string code_font_family = 6;
+   */
+  codeFontFamily?: string | undefined;
+
+  /**
+   * 10 to 24 inclusive, else INVALID_ARGUMENT.
+   *
+   * @generated from field: optional uint32 code_font_size = 7;
+   */
+  codeFontSize?: number | undefined;
+
+  /**
+   * Scale the Web interface independently of conversation content.
+   *
+   * @generated from field: optional circus.v1.TextSize ui_size = 8;
+   */
+  uiSize?: TextSize | undefined;
+
+  /**
+   * Scale conversation content independently of the Web interface.
+   *
+   * @generated from field: optional circus.v1.TextSize content_size = 9;
+   */
+  contentSize?: TextSize | undefined;
 };
 
 /**
@@ -384,6 +475,99 @@ export type UpdateSettingsResponse = Message<"circus.v1.UpdateSettingsResponse">
  */
 export const UpdateSettingsResponseSchema: GenMessage<UpdateSettingsResponse> = /*@__PURE__*/
   messageDesc(file_circus_v1_auth, 11);
+
+/**
+ * @generated from enum circus.v1.Theme
+ */
+export enum Theme {
+  /**
+   * @generated from enum value: THEME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: THEME_SYSTEM = 1;
+   */
+  SYSTEM = 1,
+
+  /**
+   * @generated from enum value: THEME_LIGHT = 2;
+   */
+  LIGHT = 2,
+
+  /**
+   * @generated from enum value: THEME_DARK = 3;
+   */
+  DARK = 3,
+}
+
+/**
+ * Describes the enum circus.v1.Theme.
+ */
+export const ThemeSchema: GenEnum<Theme> = /*@__PURE__*/
+  enumDesc(file_circus_v1_auth, 0);
+
+/**
+ * @generated from enum circus.v1.Language
+ */
+export enum Language {
+  /**
+   * @generated from enum value: LANGUAGE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: LANGUAGE_SYSTEM = 1;
+   */
+  SYSTEM = 1,
+
+  /**
+   * @generated from enum value: LANGUAGE_EN = 2;
+   */
+  EN = 2,
+
+  /**
+   * @generated from enum value: LANGUAGE_ZH_CN = 3;
+   */
+  ZH_CN = 3,
+}
+
+/**
+ * Describes the enum circus.v1.Language.
+ */
+export const LanguageSchema: GenEnum<Language> = /*@__PURE__*/
+  enumDesc(file_circus_v1_auth, 1);
+
+/**
+ * @generated from enum circus.v1.TextSize
+ */
+export enum TextSize {
+  /**
+   * @generated from enum value: TEXT_SIZE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: TEXT_SIZE_SMALL = 1;
+   */
+  SMALL = 1,
+
+  /**
+   * @generated from enum value: TEXT_SIZE_MEDIUM = 2;
+   */
+  MEDIUM = 2,
+
+  /**
+   * @generated from enum value: TEXT_SIZE_LARGE = 3;
+   */
+  LARGE = 3,
+}
+
+/**
+ * Describes the enum circus.v1.TextSize.
+ */
+export const TextSizeSchema: GenEnum<TextSize> = /*@__PURE__*/
+  enumDesc(file_circus_v1_auth, 2);
 
 /**
  * AuthService authenticates people using browser sessions.

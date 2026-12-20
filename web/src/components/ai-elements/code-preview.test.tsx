@@ -157,6 +157,8 @@ describe("the preview dialog", () => {
     // The line numbers stay.
     expect(pre.querySelector("code")?.className).toContain("[counter-reset:line]")
     expect(screen.getByRole("region", { name: "Output" }).contains(pre)).toBe(true)
+    // Portaled out of the conversation, it still takes the content size.
+    expect(screen.getByRole("region", { name: "Output" }).classList.contains("content-size")).toBe(true)
     const wrap = screen.getByRole("switch", { name: "Wrap lines" })
     expect(wrap.getAttribute("aria-checked")).toBe("false")
     expect(pre.className).not.toContain("whitespace-pre-wrap")

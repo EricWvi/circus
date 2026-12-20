@@ -3,6 +3,7 @@ package sqlite
 import (
 	"testing"
 
+	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -31,6 +32,10 @@ func TestDeveloperModeMigration(t *testing.T) {
 	u, err := db.GetSuperUser(ctx)
 	must(err)
 	want := store.User{ID: "u", Name: "admin", DisplayName: "admin", CreatedAt: 1, Email: "admin@example.com", Role: store.RoleSuper, PasswordHash: "old-hash", AutoArchiveDays: 14}
+	want.Theme = circusv1.Theme_THEME_SYSTEM
+	want.Language = circusv1.Language_LANGUAGE_SYSTEM
+	want.CodeFontSize = 14
+	want.UISize, want.ContentSize = circusv1.TextSize_TEXT_SIZE_MEDIUM, circusv1.TextSize_TEXT_SIZE_MEDIUM
 	if u != want {
 		t.Fatalf("migrated user = %+v, want %+v", u, want)
 	}

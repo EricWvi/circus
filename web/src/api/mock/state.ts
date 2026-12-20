@@ -14,6 +14,7 @@ import type {
   Worker,
   WorkerAgent,
 } from "@/api/types"
+import type { Appearance } from "@/settings/appearance"
 import {
   archivedSessions,
   manySessions,
@@ -65,6 +66,11 @@ export interface MockUser {
   autoArchiveDays?: number
   /** The part of the email before "@" when missing (a state saved before the field existed). */
   displayName?: string
+  /**
+   * The appearance settings the user changed; each missing one is the
+   * server's default (`DEFAULT_APPEARANCE`), as for the seeded users.
+   */
+  appearance?: Partial<Appearance>
 }
 
 /** Every user's auto-archive setting until they change it. */

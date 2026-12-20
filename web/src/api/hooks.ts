@@ -1499,16 +1499,23 @@ export function useLogout() {
   })
 }
 
+/** The key of every settings change, to find the ones in flight (`useMutationState`). */
+export const UPDATE_SETTINGS_KEY = ["update-settings"] as const
+
 /**
- * Changes the signed-in user's settings (developer mode, auto-archive).
- * The user the server returns replaces the cached one, so everything that
- * reads a setting follows it; a WhoAmI in flight may predate the change, so
- * it is dropped. Other tabs catch up when they next check who is signed in.
+ * Changes the signed-in user's settings (developer mode, auto-archive, name,
+ * appearance). The user the server returns replaces the cached one, so
+ * everything that reads a setting follows it; a WhoAmI in flight may predate
+ * the change, so it is dropped. Changes go to the server one after another,
+ * in the order made, so the last one made is the one kept. Other tabs catch
+ * up when they next check who is signed in.
  */
 export function useUpdateSettings() {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: UPDATE_SETTINGS_KEY,
+    scope: { id: UPDATE_SETTINGS_KEY[0] },
     mutationFn: (change: SettingsChange) => client.auth.updateSettings(change),
     onSuccess: async (user) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.auth }, { revert: false, silent: true })

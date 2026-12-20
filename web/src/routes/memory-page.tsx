@@ -375,7 +375,7 @@ function FileView({ projectId, path, at }: { projectId: string; path: string; at
 
   if (!validPath) {
     return (
-      <article className="mx-auto flex w-full max-w-[820px] min-w-0 flex-col gap-4 px-4 py-6 md:px-8">
+      <article className="mx-auto flex w-full max-w-205 min-w-0 flex-col gap-4 px-4 py-6 md:px-8">
         <BackToList projectId={projectId} />
         <InlineMessage title={t("memory.noSuchFile")}>
           <p className="max-w-sm text-sm text-muted-foreground">{t("memory.notFoundDescription")}</p>
@@ -422,7 +422,7 @@ function FileView({ projectId, path, at }: { projectId: string; path: string; at
   }
 
   return (
-    <article className="mx-auto flex w-full max-w-[820px] min-w-0 flex-col gap-4 px-4 py-6 md:px-8" data-memory-view={path}>
+    <article className="mx-auto flex w-full max-w-205 min-w-0 flex-col gap-4 px-4 py-6 md:px-8" data-memory-view={path}>
       <BackToList projectId={projectId} />
       <header className="flex min-w-0 flex-col gap-2">
         <h2 ref={heading} tabIndex={-1} className="flex min-w-0 flex-wrap items-center gap-2.5 text-xl font-medium outline-none">

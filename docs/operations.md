@@ -51,7 +51,9 @@ image).
 ## Sign-in and browser sessions
 
 Signed-in users can call
-`UpdateSettings` to change developer mode, auto-archive days, or both.
+`UpdateSettings` to change developer mode, auto-archive days, their name
+and their appearance settings (theme, language, code font and size,
+interface and content sizes), which follow them to every browser.
 Developer mode defaults to off. Auto-archive defaults to 14 days and
 accepts 0 (off), 7, 14, 30 or 90 days. Password hashes use bcrypt cost
 12. Session cookies are HttpOnly, SameSite=Lax and Secure unless `dev_insecure`

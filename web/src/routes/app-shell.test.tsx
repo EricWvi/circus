@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SEED_SUPER_EMAIL } from "@/api/mock/state"
 import type { CircusClient } from "@/api/types"
 import { PageHeader } from "@/components/page-header"
-import { ThemeProvider } from "@/components/theme/theme-provider"
 import { i18n } from "@/i18n/i18n"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -54,9 +53,7 @@ async function renderShell(
     [
       {
         element: (
-          <ThemeProvider>
-            <AppShell />
-          </ThemeProvider>
+          <AppShell />
         ),
         children: [
           { path: "/", element: page("Home") },

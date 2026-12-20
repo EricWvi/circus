@@ -1,5 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vitest"
 
+import { DEFAULT_APPEARANCE } from "@/settings/appearance"
+
 import { ApiError } from "./errors"
 import { reportIfUnauthenticated } from "./unauthenticated"
 import {
@@ -14,7 +16,7 @@ import {
 
 const signedIn = (userId: string): CachedAuth => ({
   kind: "signed_in",
-  user: { userId, email: `${userId}@example.com`, role: "user", developerMode: false, autoArchiveDays: 14, displayName: "Eric" },
+  user: { userId, email: `${userId}@example.com`, role: "user", developerMode: false, autoArchiveDays: 14, displayName: "Eric", ...DEFAULT_APPEARANCE },
 })
 
 describe("createQueryClient", () => {

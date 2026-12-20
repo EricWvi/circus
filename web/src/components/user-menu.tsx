@@ -1,12 +1,12 @@
 import { LanguagesIcon, LogOutIcon, SettingsIcon } from "lucide-react"
+import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
 
 import { useLogout } from "@/api/hooks"
 import type { User } from "@/api/types"
-import { isTheme, themeChoices } from "@/components/theme/theme-choices"
 import { useShowNotice } from "@/components/notice-context"
-import { useTheme } from "@/components/theme/theme-context"
+import { themeChoices } from "@/components/theme/theme-choices"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,21 +25,31 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { isPreference, languageNames, languagePreferences } from "@/i18n/language"
 import { i18n } from "@/i18n/i18n"
-import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
+import { isTheme } from "@/settings/appearance"
+import { useAppearance } from "@/settings/appearance-store"
 
 /**
  * The signed-in user's avatar at the bottom of the icon rail, opening
- * account options. A failed sign-out shows as a notice.
+ * account options. A failed sign-out shows as a notice, as does a theme or
+ * language the server didn't save (the menu then shows the saved one).
  */
 export function UserMenu({ user }: { user: User }) {
   const { t } = useTranslation()
-  const { theme, setTheme } = useTheme()
-  const language = useLanguagePreference()
+  const {
+    appearance: { theme, language },
+    update,
+    failed,
+  } = useAppearance()
   const logout = useLogout()
   const focus = useMenuFocus()
   const navigate = useNavigate()
   const { isMobile, setOpenMobile } = useSidebar()
   const showNotice = useShowNotice()
+
+  // Once per failure (`showNotice` is stable).
+  useEffect(() => {
+    if (failed) showNotice({ content: () => ({ title: i18n.t("settings.appearanceFailed"), lines: [] }) })
+  }, [failed, showNotice])
 
   return (
     <DropdownMenu>
@@ -79,7 +89,7 @@ export function UserMenu({ user }: { user: User }) {
         <DropdownMenuLabel>{t("userMenu.theme")}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={theme}
-          onValueChange={(value) => isTheme(value) && setTheme(value)}
+          onValueChange={(value) => isTheme(value) && update({ theme: value })}
         >
           {themeChoices.map(({ value, icon: Icon }) => (
             <DropdownMenuRadioItem key={value} value={value}>
@@ -100,7 +110,7 @@ export function UserMenu({ user }: { user: User }) {
           <DropdownMenuSubContent>
             <DropdownMenuRadioGroup
               value={language}
-              onValueChange={(value) => isPreference(value) && setLanguagePreference(value)}
+              onValueChange={(value) => isPreference(value) && update({ language: value })}
             >
               {languagePreferences.map((choice) => (
                 // Language names are shown in their own language.

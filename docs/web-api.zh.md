@@ -4,7 +4,7 @@
 
 ## 用户侧 API
 
-用户侧 Connect API 认证浏览器会话 cookie，使用与 ProjectService 相同的 Origin 规则。用于 CLI 的 Bearer 凭据稍后再说。AuthService.UpdateSettings 要求浏览器会话，并更新该用户上提供的字段。它接受可选的 `developer_mode`、`auto_archive_days` 和 `display_name`，并返回更新后的 User。空请求或超出 0、7、14、30 和 90 的天数值返回 INVALID_ARGUMENT。零禁用自动归档。新用户和现有用户默认 14 天。
+用户侧 Connect API 认证浏览器会话 cookie，使用与 ProjectService 相同的 Origin 规则。用于 CLI 的 Bearer 凭据稍后再说。AuthService.UpdateSettings 要求浏览器会话，并更新该用户上提供的字段。它接受可选的 `developer_mode`、`auto_archive_days`、`display_name` 和外观设置（`theme`、`language`、`code_font_family`、`code_font_size`、`ui_size`、`content_size`），并返回更新后的 User。空请求、超出 0、7、14、30 和 90 的天数值、未指定的枚举值、超出 10 到 24 的代码字号，或者未去掉首尾空白、含控制字符、超过 128 个码点的代码字体名，都返回 INVALID_ARGUMENT。零禁用自动归档。新用户和现有用户默认 14 天，主题和语言跟随系统，代码字体为默认字体、14 px，界面字号和内容字号为中。
 
 CreateSession 要求调用者的一个项目以及用户存储的模型报告中的一个模型。省略的 `location_index` 使用项目的 `last_used_location`。控制面从该位置填充 `config.device` 和 `config.cwd`，并要求请求中这两个字段为空。它决定 `config.local`，如果请求将其设为 true 则对该字段返回 INVALID_ARGUMENT。模型决定会话的 kind。提供的 `config.agent` 必须与其匹配。
 

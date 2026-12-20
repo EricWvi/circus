@@ -427,7 +427,7 @@ describe("the unread line", () => {
     // No height, pulled up by the conversation's gap; the wave out of the flow.
     expect(line()?.className).toContain("h-0")
     expect(line()?.className).toContain("mt-[calc(var(--conversation-gap)*-1)]")
-    expect(line()?.parentElement?.className).toContain("[--conversation-gap:1.5rem] gap-(--conversation-gap)")
+    expect(line()?.parentElement?.className).toContain("[--conversation-gap:--spacing(6)] gap-(--conversation-gap)")
     const wave = line()!.querySelector(".unread-wave")!
     expect(wave.className).toContain("absolute")
     expect(wave.getAttribute("aria-hidden")).toBe("true")

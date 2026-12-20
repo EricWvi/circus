@@ -24,7 +24,7 @@ circus server device|worker revoke --user <email> <name> [--config config.yaml]
 
 ## 登录与浏览器会话
 
-已登录用户可调用 `UpdateSettings` 更改开发者模式、自动归档天数或两者。开发者模式默认为关闭。自动归档默认为 14 天，接受 0（关闭）、7、14、30 或 90 天。密码哈希使用 bcrypt cost 12。会话 cookie 是 HttpOnly、SameSite=Lax 和 Secure，除非启用了 `dev_insecure`。空闲会话在 7 天后过期；所有会话在 30 天后过期。过期会话由定期清理删除。只存储会话 token 的 SHA-256。
+已登录用户可调用 `UpdateSettings` 更改开发者模式、自动归档天数、名字和外观设置（主题、语言、代码字体和字号、界面字号和内容字号），这些设置在每个浏览器里都一样。开发者模式默认为关闭。自动归档默认为 14 天，接受 0（关闭）、7、14、30 或 90 天。密码哈希使用 bcrypt cost 12。会话 cookie 是 HttpOnly、SameSite=Lax 和 Secure，除非启用了 `dev_insecure`。空闲会话在 7 天后过期；所有会话在 30 天后过期。过期会话由定期清理删除。只存储会话 token 的 SHA-256。
 
 失败的密码尝试在 bcrypt 之前同时预留一个 email/IP 桶和一个独立的 IP 桶。email/IP 桶在 10 分钟内失败 5 次后封锁 3 分钟。IP 桶允许 50 次失败（即使电子邮件改变），然后封锁 10 分钟。设置尝试按 IP 限制，规则与 email/IP 桶相同（5 次失败，然后 3 分钟）。四个密码比较并发运行；请求最多排队 3 秒或直到其上下文结束。队列超时返回 `RESOURCE_EXHAUSTED`。使用 `behind_proxy` 时，若 `X-Forwarded-For` 最右侧条目是有效 IP，限制器就使用它，否则回退到对端地址。代理必须追加或替换该头部。没有此头部的第一个请求会在每次服务器运行中记录一条警告。
 

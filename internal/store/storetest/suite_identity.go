@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -60,6 +61,10 @@ func testUsers(t *testing.T, b Backend) {
 	got, err := s.GetUser(ctx, "u1")
 	must(t, err)
 	u.AutoArchiveDays = 14
+	u.Theme = circusv1.Theme_THEME_SYSTEM
+	u.Language = circusv1.Language_LANGUAGE_SYSTEM
+	u.CodeFontSize = 14
+	u.UISize, u.ContentSize = circusv1.TextSize_TEXT_SIZE_MEDIUM, circusv1.TextSize_TEXT_SIZE_MEDIUM
 	u.DisplayName = "user"
 	mustEqual(t, "GetUser", got, u)
 

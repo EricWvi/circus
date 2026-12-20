@@ -117,8 +117,10 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
   sentence go through `<Trans>` with named tags.
 - Dates and relative times are formatted with `Intl` in the active language
   (`src/lib/time.ts`).
-- The language follows the browser until someone picks one in the user menu
-  (stored in `localStorage` as `circus-language`).
+- The language follows the browser until the user picks one in the user
+  menu or on `/settings`. It is one of the user's appearance settings, kept
+  on the server (see [Appearance](#appearance)); before sign-in the browser's
+  language is used.
 - `npm -w @circus/web run lint` rejects literal text in JSX and in these
   props: `placeholder`, `title`, `alt`, `label`, `aria-label`,
   `aria-description`, `aria-placeholder`, `aria-roledescription`,
@@ -140,10 +142,32 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
   Chinese UI font (PingFang SC / Hiragino Sans GB, Microsoft YaHei, Noto Sans
   CJK SC / Source Han Sans SC), named in the stacks in `src/index.css`.
 - Code (`font-mono`, `pre`, `code`) uses `--code-font-family` and
-  `--code-font-size`, which `src/settings/code-font.ts` sets on the root
-  element from the per-browser setting (`localStorage` key
-  `circus-code-font`) before the first render. The default is each
-  platform's own code font. People change both on `/settings`.
+  `--code-font-size` (from `--code-font-base`, which
+  `src/settings/code-font.ts` sets on the root element from the user's
+  code font settings). The default is each platform's own code font; a
+  chosen font not installed on a device falls back to it.
+
+## Appearance
+
+The theme, language, code font and size, interface size and content size
+are the user's settings on the server (`User` in `src/api/types.ts`,
+changed with `useUpdateSettings`), so they follow the user to every
+browser. Components read and change them only through `useAppearance()`
+in `src/settings/appearance-store.ts`; `AppearanceEffect` (in `App`)
+applies them to the page. The browser keeps a copy of the last signed-in
+user's appearance in `localStorage` (`circus.appearanceCache`), only to
+paint a reload in it while WhoAmI is on its way; the server's copy replaces
+it once known, and it is dropped on sign-out. Signed out, the page uses
+the defaults (the system's theme and language, Medium sizes, the default
+code font). A change shows at once, is sent in order with the others, and
+goes back if the server refuses it.
+
+- Interface size (Small, Medium, Large: 0.875, 1, 1.125) scales the root
+  font size, so every rem — text, spacing, icons — follows.
+- Content size scales a conversation's content (`.content-size` in
+  `src/index.css`, on `ConversationContent` and the enlarged code dialog)
+  by restating Tailwind's rem-based tokens there, divided by the interface
+  size so the two don't compound. Code in content follows it too.
 
 ## Generated protocol code
 

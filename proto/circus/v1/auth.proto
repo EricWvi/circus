@@ -19,6 +19,27 @@ service AuthService {
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
 }
 
+enum Theme {
+  THEME_UNSPECIFIED = 0;
+  THEME_SYSTEM = 1;
+  THEME_LIGHT = 2;
+  THEME_DARK = 3;
+}
+
+enum Language {
+  LANGUAGE_UNSPECIFIED = 0;
+  LANGUAGE_SYSTEM = 1;
+  LANGUAGE_EN = 2;
+  LANGUAGE_ZH_CN = 3;
+}
+
+enum TextSize {
+  TEXT_SIZE_UNSPECIFIED = 0;
+  TEXT_SIZE_SMALL = 1;
+  TEXT_SIZE_MEDIUM = 2;
+  TEXT_SIZE_LARGE = 3;
+}
+
 message User {
   enum Role {
     ROLE_UNSPECIFIED = 0;
@@ -48,6 +69,26 @@ message User {
   // and is cut to 64 code points; if nothing is left, "user". The user changes it
   // with UpdateSettings.display_name.
   string display_name = 6;
+
+  // Appearance settings are stored on the server and follow the user across
+  // browsers. Enum fields always have concrete values.
+  // The Web color theme follows the system by default, or can be light or dark.
+  Theme theme = 7;
+  // The Web language follows the system by default, or can be English or
+  // Simplified Chinese.
+  Language language = 8;
+  // Any code font family, trimmed, at most 128 Unicode code points and no
+  // control characters. Empty by default. The browser uses its default code
+  // font when this is empty or the font is unavailable on the device.
+  string code_font_family = 9;
+  // Code font size in pixels, 10 to 24 inclusive, 14 by default.
+  uint32 code_font_size = 10;
+  // Proportional size of the Web interface (sidebar, lists, buttons and
+  // settings). Small, medium (default) or large. The Web chooses the scale.
+  TextSize ui_size = 11;
+  // Proportional size of conversation content, independent of the interface.
+  // Small, medium (default) or large. The Web chooses the scale.
+  TextSize content_size = 12;
 }
 
 message LoginMethods {
@@ -98,6 +139,20 @@ message UpdateSettingsRequest {
   // "display_name". Sessions running at the time keep the name they
   // started with until their next lease.
   optional string display_name = 3;
+
+  // As on User. Omitted fields stay unchanged. UNSPECIFIED and unknown enum
+  // values are INVALID_ARGUMENT.
+  optional Theme theme = 4;
+  optional Language language = 5;
+  // Same rules as User.code_font_family, else INVALID_ARGUMENT with field
+  // "code_font_family". Send an empty string to restore the default.
+  optional string code_font_family = 6;
+  // 10 to 24 inclusive, else INVALID_ARGUMENT.
+  optional uint32 code_font_size = 7;
+  // Scale the Web interface independently of conversation content.
+  optional TextSize ui_size = 8;
+  // Scale conversation content independently of the Web interface.
+  optional TextSize content_size = 9;
 }
 message UpdateSettingsResponse {
   User user = 1;

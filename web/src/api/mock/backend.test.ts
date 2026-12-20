@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { ApiError, type ErrorCode } from "@/api/errors"
-import type { CircusClient, Effort } from "@/api/types"
+import type { CircusClient, Effort, SettingsChange } from "@/api/types"
+import type { LanguagePreference } from "@/i18n/language"
+import { DEFAULT_APPEARANCE, type TextSize, type Theme } from "@/settings/appearance"
 
 import { createMockBackend, LOGIN_FAILURE_WINDOW_MS, MAX_LOGIN_FAILURES } from "./backend"
 import { TEAM_MAIN_ID } from "./agent-team"
@@ -220,6 +222,50 @@ describe("auth", () => {
     for (const days of [0, 7, 14, 30, 90]) {
       expect(await client.auth.updateSettings({ autoArchiveDays: days })).toMatchObject({ autoArchiveDays: days })
     }
+  })
+})
+
+describe("appearance settings", () => {
+  it("are the server's defaults for the seeded users, and each user keeps their own", async () => {
+    const { client } = backend(seedState())
+    expect(await client.auth.login(eric)).toMatchObject(DEFAULT_APPEARANCE)
+    const change = {
+      theme: "dark",
+      language: "zh-CN",
+      codeFontFamily: "JetBrains Mono",
+      codeFontSize: 18,
+      interfaceSize: "large",
+      contentSize: "small",
+    } as const
+    expect(await client.auth.updateSettings(change)).toMatchObject({ ...change, developerMode: false })
+    // Only what is set changes; null restores the default family.
+    expect(await client.auth.updateSettings({ codeFontFamily: null })).toMatchObject({ ...change, codeFontFamily: null })
+    expect(await client.auth.login(dev)).toMatchObject(DEFAULT_APPEARANCE)
+    await client.auth.logout()
+    expect(await client.auth.login(eric)).toMatchObject({ ...change, codeFontFamily: null })
+  })
+
+  it("refuses what the server refuses, naming the field", async () => {
+    const client = await signedIn()
+    const bad: [SettingsChange, string][] = [
+      [{ codeFontSize: 9 }, "code_font_size"],
+      [{ codeFontSize: 25 }, "code_font_size"],
+      [{ codeFontSize: 14.5 }, "code_font_size"],
+      [{ codeFontFamily: " untrimmed " }, "code_font_family"],
+      [{ codeFontFamily: "a\nb" }, "code_font_family"],
+      [{ codeFontFamily: "a\u0080b" }, "code_font_family"],
+      [{ codeFontFamily: "界".repeat(129) }, "code_font_family"],
+      [{ theme: "blue" as Theme }, "theme"],
+      [{ language: "fr" as LanguagePreference }, "language"],
+      [{ interfaceSize: "huge" as TextSize }, "ui_size"],
+      [{ contentSize: "tiny" as TextSize }, "content_size"],
+    ]
+    for (const [change, field] of bad) expect(await fieldOf(client.auth.updateSettings(change))).toBe(field)
+    expect(await client.auth.whoAmI()).toMatchObject({ user: DEFAULT_APPEARANCE })
+    expect(await client.auth.updateSettings({ codeFontFamily: "界".repeat(128), codeFontSize: 10 })).toMatchObject({
+      codeFontFamily: "界".repeat(128),
+      codeFontSize: 10,
+    })
   })
 })
 

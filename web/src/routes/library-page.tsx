@@ -39,7 +39,7 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
         </PageHeader>
         {pickers.inputs}
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 py-8">
+          <div className="mx-auto flex w-full max-w-190 flex-col gap-8 px-4 py-8">
             <UsageBar />
             <div className="flex flex-col gap-4">
               <nav aria-label={t("library.nav")} data-library-tabs className="flex gap-4 border-b text-sm">

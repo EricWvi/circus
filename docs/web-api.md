@@ -8,9 +8,15 @@ The user-side Connect API authenticates a browser session cookie, with the
 same Origin rule as ProjectService. A Bearer credential for the CLI comes
 later. AuthService.UpdateSettings requires a browser session and updates the
 supplied fields on that user. It accepts optional `developer_mode`,
-`auto_archive_days` and `display_name` and returns the updated User. An empty request or a day
-value outside 0, 7, 14, 30 and 90 returns INVALID_ARGUMENT. Zero disables
-auto-archive. New and existing users default to 14 days.
+`auto_archive_days`, `display_name` and the appearance settings (`theme`,
+`language`, `code_font_family`, `code_font_size`, `ui_size`,
+`content_size`) and returns the updated User. An empty request, a day
+value outside 0, 7, 14, 30 and 90, an unspecified enum, a code font size
+outside 10 to 24 or a code font family that is untrimmed, has control
+characters or is longer than 128 code points returns INVALID_ARGUMENT. Zero
+disables auto-archive. New and existing users default to 14 days, the
+system's theme and language, the default code font at 14 px, and medium
+interface and content sizes.
 
 CreateSession requires a project of the caller and a model in the user's
 stored model reports. An omitted `location_index` uses the project's

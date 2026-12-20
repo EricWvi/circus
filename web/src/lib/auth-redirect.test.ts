@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { DEFAULT_APPEARANCE } from "@/settings/appearance"
+
 import { authRedirect, canonicalPath, safeNext } from "./auth-redirect"
 
 const at = (path: string) => {
@@ -9,7 +11,7 @@ const at = (path: string) => {
 const methods = { password: true }
 const signedIn = {
   kind: "signed_in",
-  user: { userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14, displayName: "Eric" },
+  user: { userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14, displayName: "Eric", ...DEFAULT_APPEARANCE },
 } as const
 
 describe("canonicalPath", () => {

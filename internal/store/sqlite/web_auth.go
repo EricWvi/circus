@@ -108,24 +108,18 @@ func (o *ops) UpdateSettings(ctx context.Context, userID string, settings store.
 	if err := store.CheckID("user id", userID); err != nil {
 		return store.User{}, err
 	}
-	if settings.DeveloperMode == nil && settings.AutoArchiveDays == nil && settings.DisplayName == nil {
-		return store.User{}, invalid("supply at least one setting")
-	}
-	if days := settings.AutoArchiveDays; days != nil {
-		switch *days {
-		case 0, 7, 14, 30, 90:
-		default:
-			return store.User{}, invalid("auto_archive_days must be 0, 7, 14, 30 or 90")
-		}
-	}
-	if settings.DisplayName != nil {
-		if err := store.CheckDisplayName(*settings.DisplayName); err != nil {
-			return store.User{}, err
-		}
+	if err := settings.Check(); err != nil {
+		return store.User{}, err
 	}
 	return scanUser(o.q.QueryRow(ctx, `UPDATE users SET developer_mode = coalesce(?, developer_mode),
-		auto_archive_days = coalesce(?, auto_archive_days), display_name = coalesce(?, display_name) WHERE id = ? RETURNING `+userCols,
-		settings.DeveloperMode, settings.AutoArchiveDays, settings.DisplayName, userID))
+  auto_archive_days = coalesce(?, auto_archive_days), display_name = coalesce(?, display_name),
+  theme = coalesce(?, theme), language = coalesce(?, language),
+  code_font_family = coalesce(?, code_font_family), code_font_size = coalesce(?, code_font_size),
+  ui_size = coalesce(?, ui_size), content_size = coalesce(?, content_size)
+  WHERE id = ? RETURNING `+userCols,
+		settings.DeveloperMode, settings.AutoArchiveDays, settings.DisplayName,
+		settings.Theme, settings.Language, settings.CodeFontFamily, settings.CodeFontSize,
+		settings.UISize, settings.ContentSize, userID))
 }
 
 func (o *ops) CreateUserIdentity(ctx context.Context, id store.UserIdentity) error {

@@ -1,19 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import {
   applyCodeFont,
   CJK_FALLBACK_STACK,
-  CODE_FONT_STORAGE_KEY,
   codeFontStack,
-  DEFAULT_CODE_FONT,
   DEFAULT_CODE_FONT_STACK,
-  parseCodeFont,
-  resetCodeFont,
-  setCodeFont,
-  setCodeFontFamily,
-  setCodeFontSize,
-  startCodeFont,
-  type CodeFontEnvironment,
+  normalizeFamily,
 } from "./code-font"
 
 function fakeStyle() {
@@ -29,61 +21,19 @@ function fakeStyle() {
   }
 }
 
-function environment({ stored, broken = false }: { stored?: string; broken?: boolean } = {}) {
-  const values = new Map<string, string>(stored ? [[CODE_FONT_STORAGE_KEY, stored]] : [])
-  const guard = () => {
-    if (broken) throw new DOMException("blocked", "SecurityError")
-  }
-  const style = fakeStyle()
-  const env = {
-    storage: {
-      getItem: (key: string) => (guard(), values.get(key) ?? null),
-      setItem: (key: string, value: string) => (guard(), void values.set(key, value)),
-      removeItem: (key: string) => (guard(), void values.delete(key)),
-    },
-    events: new EventTarget(),
-    style,
-  } satisfies CodeFontEnvironment
-  return { env, values, style: style.props }
-}
-
-const storageEvent = (key: string | null) => Object.assign(new Event("storage"), { key })
-
-let stop = () => {}
-afterEach(() => {
-  resetCodeFont()
-  stop()
-})
-
-describe("parseCodeFont", () => {
-  it("reads stored settings", () => {
-    expect(parseCodeFont('{"family":"JetBrains Mono","size":16}')).toEqual({
-      family: "JetBrains Mono",
-      size: 16,
-    })
+describe("normalizeFamily", () => {
+  it("trims a name and takes nothing usable as none", () => {
+    expect(normalizeFamily("  Fira Code ")).toBe("Fira Code")
+    for (const value of [42, null, "", "   ", "界".repeat(129)]) expect(normalizeFamily(value)).toBeNull()
   })
 
-  it("falls back to the defaults for anything unreadable", () => {
-    for (const raw of [null, "", "{", "null", "42", '"x"', "[]"]) {
-      expect(parseCodeFont(raw)).toEqual(DEFAULT_CODE_FONT)
-    }
-  })
-
-  it("repairs each field on its own", () => {
-    expect(parseCodeFont('{"family":"  Fira Code ","size":"big"}')).toEqual({
-      family: "Fira Code",
-      size: 14,
-    })
-    expect(parseCodeFont('{"family":42,"size":99}')).toEqual({ family: null, size: 24 })
-    expect(parseCodeFont('{"family":"","size":3}')).toEqual({ family: null, size: 10 })
-    expect(parseCodeFont('{"size":15.6}')).toEqual({ family: null, size: 16 })
+  it("takes up to 128 code points, as the server does", () => {
+    expect(normalizeFamily("界".repeat(128))).toBe("界".repeat(128))
   })
 
   it("keeps quotes and backslashes, drops only control characters", () => {
-    expect(parseCodeFont(JSON.stringify({ family: `Bob's "Mono"\\ X\n` })).family).toBe(
-      `Bob's "Mono"\\ X`,
-    )
-    expect(parseCodeFont(JSON.stringify({ family: "x".repeat(201) })).family).toBeNull()
+    expect(normalizeFamily("a\u0080b\u009f")).toBe("ab")
+    expect(normalizeFamily(`Bob's "Mono"\\ X\n`)).toBe(`Bob's "Mono"\\ X`)
   })
 })
 
@@ -124,69 +74,15 @@ describe("the default stack", () => {
 })
 
 describe("applyCodeFont", () => {
-  it("sets the family and leaves the default size to the stylesheet", () => {
+  it("sets the family, and the size in rem unless it is the default", () => {
     const style = fakeStyle()
-    style.setProperty("--code-font-size", "18px")
-    applyCodeFont(DEFAULT_CODE_FONT, style)
+    style.setProperty("--code-font-base", "1.125rem")
+    applyCodeFont({ family: null, size: 14 }, style)
     expect(style.props.get("--code-font-family")).toBe(DEFAULT_CODE_FONT_STACK)
-    expect(style.props.has("--code-font-size")).toBe(false)
+    expect(style.props.has("--code-font-base")).toBe(false)
 
     applyCodeFont({ family: "Hack", size: 18 }, style)
     expect(style.props.get("--code-font-family")).toBe(`"Hack", ${DEFAULT_CODE_FONT_STACK}`)
-    expect(style.props.get("--code-font-size")).toBe("18px")
-  })
-})
-
-describe("startCodeFont", () => {
-  it("applies the stored settings at start", () => {
-    const { env, style } = environment({ stored: '{"family":"Hack","size":12}' })
-    stop = startCodeFont(env)
-    expect(style.get("--code-font-family")).toBe(`"Hack", ${DEFAULT_CODE_FONT_STACK}`)
-    expect(style.get("--code-font-size")).toBe("12px")
-  })
-
-  it("uses the defaults when storage is broken, and still applies changes", () => {
-    const { env, style } = environment({ broken: true })
-    stop = startCodeFont(env)
-    expect(style.get("--code-font-family")).toBe(DEFAULT_CODE_FONT_STACK)
-    expect(() => setCodeFont({ family: "Hack", size: 16 })).not.toThrow()
-    expect(style.get("--code-font-size")).toBe("16px")
-  })
-
-  it("changes the family or the size alone", () => {
-    const { env } = environment()
-    stop = startCodeFont(env)
-    setCodeFontSize(18)
-    setCodeFontFamily(`Bob's "Mono"`)
-    setCodeFontSize(30)
-    expect(parseCodeFont(env.storage.getItem(CODE_FONT_STORAGE_KEY))).toEqual({
-      family: `Bob's "Mono"`,
-      size: 24,
-    })
-  })
-
-  it("stores changes, and clears the entry when back to the defaults", () => {
-    const { env, values } = environment()
-    stop = startCodeFont(env)
-    setCodeFont({ family: "Hack", size: 30 })
-    expect(JSON.parse(values.get(CODE_FONT_STORAGE_KEY)!)).toEqual({ family: "Hack", size: 24 })
-    resetCodeFont()
-    expect(values.has(CODE_FONT_STORAGE_KEY)).toBe(false)
-  })
-
-  it("follows a change made in another tab", () => {
-    const { env, values, style } = environment()
-    stop = startCodeFont(env)
-    values.set(CODE_FONT_STORAGE_KEY, '{"family":"Hack","size":20}')
-    env.events.dispatchEvent(storageEvent("something-else"))
-    expect(style.has("--code-font-size")).toBe(false)
-    env.events.dispatchEvent(storageEvent(CODE_FONT_STORAGE_KEY))
-    expect(style.get("--code-font-size")).toBe("20px")
-
-    // Another tab cleared the storage.
-    values.clear()
-    env.events.dispatchEvent(storageEvent(null))
-    expect(style.get("--code-font-family")).toBe(DEFAULT_CODE_FONT_STACK)
-    expect(style.has("--code-font-size")).toBe(false)
+    expect(style.props.get("--code-font-base")).toBe("1.125rem")
   })
 })

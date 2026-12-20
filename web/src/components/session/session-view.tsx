@@ -687,8 +687,15 @@ export function SessionView({
           <CodeScrollContext.Provider value={codeScroll}>
             <AlwaysShowMessageActions value={developerMode}>
               <Conversation className="min-h-0">
+                {/* content-size: the content size setting (index.css). The
+                    side padding is in rem, the composer's px-4 at any content
+                    size, so the column's edges line up with the composer's. */}
                 <ConversationContent
-                  className={cn(CONVERSATION_COLUMN, CONVERSATION_GAP, "mx-auto w-full max-w-3xl px-4 pt-6 pb-16")}
+                  className={cn(
+                    CONVERSATION_COLUMN,
+                    CONVERSATION_GAP,
+                    "content-size mx-auto w-full max-w-3xl px-[1rem] pt-6 pb-16",
+                  )}
                 >
                   {events.length === 0 ? (
                     // A session with turns is loading its history: blank, not "no messages".

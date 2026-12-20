@@ -422,7 +422,7 @@ function TeamToolBody({ event, preview }: { event: ToolCallEvent; preview: Previ
         <p className="text-xs text-muted-foreground">{t("session.tool.team.withArchived")}</p>
       )}
       <section
-        className="flex max-h-[32rem] min-w-0 flex-col gap-1 overflow-y-auto text-sm break-words"
+        className="flex max-h-128 min-w-0 flex-col gap-1 overflow-y-auto text-sm break-words"
         aria-label={t("session.tool.team.list")}
         data-team-list
       >

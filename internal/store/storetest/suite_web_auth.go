@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -212,6 +214,10 @@ func testUpdateSettings(t *testing.T, b Backend) {
 	user := store.User{ID: "user", Name: "Human", Email: "human@example.com", Role: store.RoleUser, CreatedAt: t0, AutoArchiveDays: 90}
 	must(t, s.CreateUser(ctx, user))
 	user.AutoArchiveDays = 14
+	user.Theme = circusv1.Theme_THEME_SYSTEM
+	user.Language = circusv1.Language_LANGUAGE_SYSTEM
+	user.CodeFontSize = 14
+	user.UISize, user.ContentSize = circusv1.TextSize_TEXT_SIZE_MEDIUM, circusv1.TextSize_TEXT_SIZE_MEDIUM
 	user.DisplayName = "human"
 	get := func() store.User {
 		t.Helper()
@@ -238,6 +244,50 @@ func testUpdateSettings(t *testing.T, b Backend) {
 	update(store.UserSettings{DeveloperMode: new(false)}, user)
 	user.DeveloperMode, user.AutoArchiveDays = true, 7
 	update(store.UserSettings{DeveloperMode: new(true), AutoArchiveDays: new(uint32(7))}, user)
+
+	user.Theme = circusv1.Theme_THEME_DARK
+	update(store.UserSettings{Theme: new(user.Theme)}, user)
+	user.Language = circusv1.Language_LANGUAGE_ZH_CN
+	update(store.UserSettings{Language: new(user.Language)}, user)
+	user.CodeFontFamily = strings.Repeat("界", 128)
+	update(store.UserSettings{CodeFontFamily: new(user.CodeFontFamily)}, user)
+	user.CodeFontSize = 10
+	update(store.UserSettings{CodeFontSize: new(user.CodeFontSize)}, user)
+	user.UISize = circusv1.TextSize_TEXT_SIZE_LARGE
+	update(store.UserSettings{UISize: new(user.UISize)}, user)
+	user.ContentSize = circusv1.TextSize_TEXT_SIZE_SMALL
+	update(store.UserSettings{ContentSize: new(user.ContentSize)}, user)
+	user.CodeFontSize = 24
+	update(store.UserSettings{CodeFontSize: new(user.CodeFontSize)}, user)
+	user.Theme = circusv1.Theme_THEME_LIGHT
+	update(store.UserSettings{Theme: new(user.Theme)}, user)
+	user.Language = circusv1.Language_LANGUAGE_EN
+	update(store.UserSettings{Language: new(user.Language)}, user)
+
+	for _, settings := range []store.UserSettings{
+		{Theme: new(circusv1.Theme_THEME_UNSPECIFIED)},
+		{Theme: new(circusv1.Theme(4))},
+		{Language: new(circusv1.Language_LANGUAGE_UNSPECIFIED)},
+		{Language: new(circusv1.Language(-1))},
+		{CodeFontFamily: new(strings.Repeat("界", 129))},
+		{CodeFontFamily: new("a\nb")},
+		{CodeFontFamily: new("a\u0080b")},
+		{CodeFontSize: new(uint32(0))},
+		{CodeFontSize: new(uint32(9))},
+		{CodeFontSize: new(uint32(25))},
+		{UISize: new(circusv1.TextSize_TEXT_SIZE_UNSPECIFIED)},
+		{UISize: new(circusv1.TextSize(4))},
+		{ContentSize: new(circusv1.TextSize_TEXT_SIZE_UNSPECIFIED)},
+		{ContentSize: new(circusv1.TextSize(-1))},
+		{CodeFontFamily: new(" untrimmed ")},
+		{CodeFontFamily: new("\xff")},
+	} {
+		settings.DeveloperMode = new(false)
+		mustIs(t, errOf(s.UpdateSettings(ctx, user.ID, settings)), store.ErrInvalid)
+		mustEqual(t, "invalid appearance update", get(), user)
+	}
+	user.CodeFontFamily = ""
+	update(store.UserSettings{CodeFontFamily: new("")}, user)
 
 	mustIs(t, errOf(s.UpdateSettings(ctx, user.ID, store.UserSettings{})), store.ErrInvalid)
 	mustIs(t, errOf(s.UpdateSettings(ctx, user.ID, store.UserSettings{

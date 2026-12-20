@@ -25,8 +25,19 @@ func (s *WebService) UpdateSettings(ctx context.Context, req *connect.Request[ci
 		}
 		displayName = &name
 	}
+	var codeFontFamily *string
+	if req.Msg.CodeFontFamily != nil {
+		family := strings.TrimSpace(*req.Msg.CodeFontFamily)
+		if err := store.CheckCodeFontFamily(family); err != nil {
+			return nil, fieldError(connect.CodeInvalidArgument, "code_font_family", err.Error())
+		}
+		codeFontFamily = &family
+	}
 	updated, err := s.st.UpdateSettings(ctx, u.ID, store.UserSettings{
 		DeveloperMode: req.Msg.DeveloperMode, AutoArchiveDays: req.Msg.AutoArchiveDays, DisplayName: displayName,
+		Theme: req.Msg.Theme, Language: req.Msg.Language,
+		CodeFontFamily: codeFontFamily, CodeFontSize: req.Msg.CodeFontSize,
+		UISize: req.Msg.UiSize, ContentSize: req.Msg.ContentSize,
 	})
 	if errors.Is(err, store.ErrInvalid) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)

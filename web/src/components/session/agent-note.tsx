@@ -86,7 +86,7 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
               aria-hidden
             />
           </CollapsibleTrigger>
-          <CollapsibleContent className="mt-2 max-h-[28rem] overflow-y-auto border-l-2 pl-3 break-words" data-agent-note-result>
+          <CollapsibleContent className="mt-2 max-h-112 overflow-y-auto border-l-2 pl-3 break-words" data-agent-note-result>
             <MessageResponse>{result}</MessageResponse>
           </CollapsibleContent>
         </Collapsible>

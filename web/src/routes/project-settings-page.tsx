@@ -96,7 +96,7 @@ export function ProjectSettingsPage() {
         <h1 className="shrink-0 font-medium">{t("projects.settings")}</h1>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-10 px-4 py-8">
+        <div className="mx-auto flex w-full max-w-190 flex-col gap-10 px-4 py-8">
           <ProjectForm
             key={project.projectId}
             project={project}
