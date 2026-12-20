@@ -272,7 +272,7 @@ function StatusLine({ status, deviceOffline }: { status: SessionLedgerStatus | u
         {line}
       </p>
       {status.errorDetail !== "" && (
-        <p className="font-mono text-xs break-all text-muted-foreground" data-slot="ledger-error-detail">
+        <p className="font-mono text-xs break-all text-muted-foreground select-text" data-slot="ledger-error-detail">
           {status.errorDetail}
         </p>
       )}
@@ -308,7 +308,7 @@ function Changes({ ledger, sessionId, projectId }: { ledger: SessionLedger; sess
   return (
     <section className="flex flex-col gap-3" aria-label={t("sessionLedger.changes")}>
       {problems.length > 0 && (
-        <ul className="flex flex-col gap-1" aria-label={t("sessionLedger.problems")} data-slot="ledger-problems">
+        <ul className="flex flex-col gap-1 select-text" aria-label={t("sessionLedger.problems")} data-slot="ledger-problems">
           {problems.map((p, i) => (
             <li key={i} className="flex items-start gap-1.5 text-sm text-destructive">
               <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -323,7 +323,7 @@ function Changes({ ledger, sessionId, projectId }: { ledger: SessionLedger; sess
         </ul>
       )}
       {warnings.length > 0 && (
-        <ul className="flex flex-col gap-1" aria-label={t("sessionLedger.warnings")} data-slot="ledger-warnings">
+        <ul className="flex flex-col gap-1 select-text" aria-label={t("sessionLedger.warnings")} data-slot="ledger-warnings">
           {warnings.map((p, i) => (
             <li key={i} className="flex items-start gap-1.5 text-sm text-muted-foreground">
               <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -422,8 +422,10 @@ function EntryRow({
       <div
         className="flex min-w-0 cursor-pointer items-start gap-2 px-2 py-2 hover:bg-muted/50"
         onClick={(event) => {
-          // A decision's link navigates; anywhere else opens the diff.
+          // A decision's link navigates; anywhere else opens the diff, unless
+          // the press selected some of the row's text.
           if ((event.target as Element).closest("a")) return
+          if (window.getSelection()?.isCollapsed === false) return
           onToggle()
         }}
       >
@@ -440,11 +442,11 @@ function EntryRow({
         >
           <ChevronRightIcon className={cn("size-4 transition-transform", expanded && "rotate-90")} aria-hidden />
         </button>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 select-text">
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
             {entry.number === "" ? (
               <>
-                <Badge variant="outline" className="shrink-0">
+                <Badge variant="outline" className="shrink-0 select-none">
                   {t("sessionLedger.fileBadge")}
                 </Badge>
                 <span className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">{entry.path}</span>
@@ -452,7 +454,7 @@ function EntryRow({
             ) : (
               <>
                 {entry.added && (
-                  <Badge variant="secondary" className="shrink-0">
+                  <Badge variant="secondary" className="shrink-0 select-none">
                     {t("sessionLedger.newBadge")}
                   </Badge>
                 )}
@@ -543,7 +545,7 @@ function MergeFooter({
         </DecisionRefArea>
       )}
       {merge.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive select-text">
           {mergeErrorMessage(merge.error)}
         </p>
       )}

@@ -42,7 +42,7 @@ export function WorkspaceLocationStatus({ workspace }: { workspace: WorkspaceSta
         className={workspace.state === "failed" ? "mt-px size-3 shrink-0 text-destructive" : "mt-px size-3 shrink-0"}
         aria-hidden
       />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere] select-text">{text}</span>
     </span>
   )
 }

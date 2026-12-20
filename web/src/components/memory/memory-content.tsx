@@ -77,7 +77,7 @@ export function MemoryContent({
   if (path !== MEMORY_INDEX) {
     return (
       <MemoryLinkContext.Provider value={target}>
-        <div className="flex min-w-0 flex-col gap-4" data-memory-content>
+        <div className="flex min-w-0 flex-col gap-4 select-text" data-memory-content>
           <MemoryMarkdown content={content} />
         </div>
       </MemoryLinkContext.Provider>
@@ -87,7 +87,7 @@ export function MemoryContent({
   const limitKey = partialLine ? "memory.indexPartialLine" : limit === "lines" ? "memory.indexLineLimit" : "memory.indexCharLimit"
   return (
     <MemoryLinkContext.Provider value={target}>
-      <div className="flex min-w-0 flex-col gap-4" data-memory-content>
+      <div className="flex min-w-0 flex-col gap-4 select-text" data-memory-content>
         <MemoryMarkdown content={loaded} />
         {rest !== null && limit !== null && (
           <>

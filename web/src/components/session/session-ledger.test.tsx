@@ -329,6 +329,22 @@ describe("the drawer", () => {
     expect(added.querySelector('[data-slot="ledger-diff"]')).toBeNull()
   })
 
+  it("leaves a row as it is when the press selected some of its text", async () => {
+    await renderSession("/p/palace/s/palace-new")
+    await openDrawer()
+    const added = row("D?a")
+    const toggle = within(added).getByRole("button", { name: /^Show the changes to / })
+    const title = within(added).getByText("Health checks over HTTP")
+    window.getSelection()!.selectAllChildren(title)
+    fireEvent.click(title)
+    await advance(10)
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    window.getSelection()!.removeAllRanges()
+    fireEvent.click(title)
+    await advance(20)
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+  })
+
   it("marks truncated sides and never renders markup from either", async () => {
     await renderSession("/p/circus/s/web-vite", {
       wrapClient: patch({

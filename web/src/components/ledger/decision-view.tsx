@@ -115,14 +115,14 @@ export function DecisionView({
     <article className="mx-auto flex w-full max-w-[820px] min-w-0 flex-col gap-4 px-4 py-6 md:px-8">
       <BackToList projectId={projectId} number={number} />
       <header className="flex min-w-0 flex-col gap-2">
-        <h2 ref={heading} tabIndex={-1} className="flex min-w-0 items-baseline gap-2.5 text-xl font-medium outline-none">
+        <h2 ref={heading} tabIndex={-1} className="flex min-w-0 items-baseline gap-2.5 text-xl font-medium outline-none select-text">
           <span className="shrink-0 font-mono text-lg text-muted-foreground">{ref}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
         </h2>
         <p className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1.5">
             <FolderIcon className="size-3.5 shrink-0" aria-hidden />
-            <span className="[overflow-wrap:anywhere]">{dir || t("ledger.rootDir")}</span>
+            <span className="[overflow-wrap:anywhere] select-text">{dir || t("ledger.rootDir")}</span>
           </span>
           {!at && (
             <time dateTime={new Date(updated).toISOString()} title={formatDateTime(updated)}>

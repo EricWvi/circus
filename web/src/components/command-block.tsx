@@ -26,7 +26,7 @@ export function CommandBlock({
 
   return (
     <div className={cn("flex min-w-0 items-start border bg-muted/50", className)}>
-      <pre className="min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono">
+      <pre className="min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono select-text">
         <code>{command}</code>
       </pre>
       <Button

@@ -119,7 +119,7 @@ function Loaded({ details, headingRef }: { details: IssueDetails; headingRef: Re
   return (
     <>
       <header className="flex min-w-0 flex-col gap-2.5">
-        <h2 ref={headingRef} tabIndex={-1} className="min-w-0 text-xl font-medium [overflow-wrap:anywhere] outline-none">
+        <h2 ref={headingRef} tabIndex={-1} className="min-w-0 text-xl font-medium [overflow-wrap:anywhere] outline-none select-text">
           {issue.title}{" "}
           <span className="font-mono text-lg font-normal whitespace-nowrap text-muted-foreground">#{issue.number}</span>
         </h2>
@@ -304,7 +304,7 @@ function CommentItem({ comment }: { comment: IssueComment }) {
   return (
     <li className="min-w-0 rounded-lg border" data-comment={comment.id}>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 border-b bg-muted/40 px-3 py-1.5 text-xs">
-        <span className="font-mono font-medium [overflow-wrap:anywhere]">{comment.authorSessionName}</span>
+        <span className="font-mono font-medium [overflow-wrap:anywhere] select-text">{comment.authorSessionName}</span>
         <span className="text-muted-foreground">
           <Moment unixMs={comment.createdAtUnixMs}>{(ago) => ago}</Moment>
         </span>

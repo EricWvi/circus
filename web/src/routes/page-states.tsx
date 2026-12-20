@@ -21,7 +21,7 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <BarePage>
       <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
-        <p className="text-sm text-muted-foreground">{t("errors.pageLoadFailed")}</p>
+        <p className="text-sm text-muted-foreground select-text">{t("errors.pageLoadFailed")}</p>
         <Button variant="outline" onClick={onRetry}>
           {t("common.tryAgain")}
         </Button>

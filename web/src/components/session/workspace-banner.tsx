@@ -92,7 +92,7 @@ export function WorkspaceBanner({
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
           <div className="flex min-w-0 flex-1 basis-64 items-start gap-2">
             {icon}
-            <p className={cn("min-w-0 text-pretty [overflow-wrap:anywhere]", preparing && "tabular-nums")}>
+            <p className={cn("min-w-0 text-pretty [overflow-wrap:anywhere] select-text", preparing && "tabular-nums")}>
               {text}
             </p>
           </div>

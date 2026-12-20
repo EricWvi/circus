@@ -319,7 +319,10 @@ export const ConversationContent = ({
   const hold = useHeldCard(scrollRef, contentRef, stopScroll, state);
   return (
     <StickToBottom.Content
-      className={cn("flex flex-col gap-8 p-4", className)}
+      // The conversation is what one copies from: its text selects, unlike
+      // the rest of the app's (see index.css). Its chrome (buttons, usage
+      // lines, message times) opts out again.
+      className={cn("flex select-text flex-col gap-8 p-4", className)}
       // Opening or closing a card keeps it where it is. Opening also stops
       // following the end, which would scroll the card up to keep the end in
       // view; closing keeps following, as nothing is added. Capture runs

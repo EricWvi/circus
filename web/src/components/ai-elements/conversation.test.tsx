@@ -134,6 +134,12 @@ describe("Conversation", () => {
     observers.length = 0
   })
 
+  it("lets its content's text be selected, which the rest of the app's isn't", () => {
+    render(<View />)
+    const content = screen.getByText("before").parentElement as HTMLElement
+    expect(content.classList.contains("select-text")).toBe(true)
+  })
+
   it("stops following the end when a card opens, so it pushes what follows down", () => {
     render(<View />)
     expect(screen.queryByRole("button", { name: "bottom" })).toBeNull()

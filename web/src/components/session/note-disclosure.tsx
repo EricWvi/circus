@@ -28,7 +28,7 @@ export function NoteText({ text, label, className }: { text: string; label: stri
       role={scrolls ? "region" : undefined}
       aria-label={scrolls ? label : undefined}
       className={cn(
-        "mt-2 max-h-64 overflow-y-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring/50",
+        "mt-2 max-h-64 overflow-y-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground outline-none select-text [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring/50",
         className,
       )}
     >

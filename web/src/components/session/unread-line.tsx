@@ -24,7 +24,7 @@ export const CONVERSATION_GAP = "[--conversation-gap:1.5rem] gap-(--conversation
 export function UnreadLine() {
   const { t } = useTranslation()
   return (
-    <div {...{ [UNREAD_LINE_ATTRIBUTE]: "" }} className="relative mt-[calc(var(--conversation-gap)*-1)] h-0">
+    <div {...{ [UNREAD_LINE_ATTRIBUTE]: "" }} className="relative mt-[calc(var(--conversation-gap)*-1)] h-0 select-none">
       <div aria-hidden className="unread-wave absolute inset-x-0 top-[calc(var(--conversation-gap)/2)] -translate-y-1/2" />
       <span className="sr-only">{t("session.unreadBelow")}</span>
     </div>

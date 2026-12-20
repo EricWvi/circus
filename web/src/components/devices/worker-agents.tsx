@@ -533,7 +533,7 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
                   </DialogDescription>
                 </DialogHeader>
                 {shownError(a) && (
-                  <p className="max-h-40 overflow-auto border bg-muted/50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-destructive">
+                  <p className="max-h-40 overflow-auto border bg-muted/50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-destructive select-text">
                     {shownError(a)}
                   </p>
                 )}

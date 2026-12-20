@@ -151,7 +151,7 @@ export const LedgerMarkdown = memo(function LedgerMarkdown({
             parseIncompleteMarkdown={false}
             className={cn(
               // Headings in a body stay below the decision's own title.
-              "size-full text-sm [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+              "size-full text-sm select-text [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
               contain,
               refStyles,
               className,

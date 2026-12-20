@@ -317,7 +317,7 @@ function MachineCard({
       <div className="flex min-w-0 flex-col gap-1.5 px-4 pt-3 pb-2 sm:flex-row sm:items-center sm:gap-3">
         <p className="flex min-w-0 flex-1 items-baseline gap-x-3">
           {/* As tall as the update button (h-6), so the row keeps its height as the button comes and goes. */}
-          <span id={nameId} className="truncate text-sm leading-6 font-medium">
+          <span id={nameId} className="truncate text-sm leading-6 font-medium select-text">
             {machine.name}
           </span>
           {platform && <span className="shrink-0 text-xs text-muted-foreground">{platform}</span>}
@@ -375,7 +375,7 @@ function DuplicateWarning() {
   return (
     <p className="flex items-start gap-2 px-4 pb-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon className="mt-1 size-3 shrink-0" aria-hidden />
-      <span className="min-w-0">
+      <span className="min-w-0 select-text">
         <Trans
           i18nKey="devices.duplicateMachine"
           values={{ command: NEW_MACHINE_ID, env: MACHINE_ID_ENV }}
@@ -467,13 +467,13 @@ function RoleHeader({
             )}
           </span>
           {!sameName(name, machine) && (
-            <span data-role-name className="min-w-0 truncate text-sm">
+            <span data-role-name className="min-w-0 truncate text-sm select-text">
               {name}
             </span>
           )}
         </span>
         {/* The version alone: the label says whose (daemon or worker). */}
-        {version && <span className="text-xs leading-5 whitespace-nowrap text-muted-foreground">{version}</span>}
+        {version && <span className="text-xs leading-5 whitespace-nowrap text-muted-foreground select-text">{version}</span>}
       </span>
       <span className={cn(firstLine, "justify-end")}>
         <LinkState device={role} lastSeen={lastSeen} />

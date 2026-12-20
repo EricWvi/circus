@@ -439,8 +439,8 @@ function Notice({
       className="flex flex-col items-center gap-3 px-4 py-8 text-center text-sm text-muted-foreground"
     >
       {tone === "error" && <CircleAlertIcon className="size-5 text-destructive" aria-hidden />}
-      <p className={cn("max-w-sm text-balance", tone === "error" && "text-foreground")}>{message}</p>
-      {hint && <p className="max-w-sm text-xs break-all">{hint}</p>}
+      <p className={cn("max-w-sm text-balance select-text", tone === "error" && "text-foreground")}>{message}</p>
+      {hint && <p className="max-w-sm text-xs break-all select-text">{hint}</p>}
       {children}
     </div>
   )

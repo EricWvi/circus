@@ -49,7 +49,9 @@ export function ConnectionBanner({
     banner = (
       <div className="flex shrink-0 items-center gap-2 border-b bg-muted/60 px-4 py-2 text-sm">
         <WifiOffIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span aria-hidden>{t("session.connection.offline")}</span>
+        <span aria-hidden className="select-text">
+          {t("session.connection.offline")}
+        </span>
       </div>
     )
   } else if (visible && connection.kind === "reconnecting") {
@@ -63,7 +65,7 @@ export function ConnectionBanner({
     banner = (
       <div className="flex shrink-0 items-center gap-3 border-b bg-muted/60 px-4 py-1.5 text-sm">
         <Spinner className="text-muted-foreground" aria-hidden />
-        <span className="min-w-0 flex-1" aria-hidden>
+        <span className="min-w-0 flex-1 select-text" aria-hidden>
           {t("session.connection.reconnectingNow")}
         </span>
         {/* The countdown changes every second; only the status is announced. */}

@@ -815,7 +815,7 @@ export function SessionView({
 
           <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
             {actionError !== null && (
-              <p role="alert" className="px-1 text-sm text-destructive">
+              <p role="alert" className="px-1 text-sm text-destructive select-text">
                 {actionErrorMessage(actionError)}
               </p>
             )}

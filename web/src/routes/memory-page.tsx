@@ -426,7 +426,7 @@ function FileView({ projectId, path, at }: { projectId: string; path: string; at
       <BackToList projectId={projectId} />
       <header className="flex min-w-0 flex-col gap-2">
         <h2 ref={heading} tabIndex={-1} className="flex min-w-0 flex-wrap items-center gap-2.5 text-xl font-medium outline-none">
-          <span className="min-w-0 font-mono text-lg [overflow-wrap:anywhere]">{path}</span>
+          <span className="min-w-0 font-mono text-lg [overflow-wrap:anywhere] select-text">{path}</span>
           {path === MEMORY_INDEX && <IndexBadge />}
           {entry?.type !== undefined && <TypeBadge type={entry.type} />}
         </h2>

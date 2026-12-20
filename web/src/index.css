@@ -213,9 +213,27 @@
   * {
     @apply border-border outline-ring/50;
     }
+  /*
+   * UI text doesn't select: a press or a drag over the app's chrome selects
+   * nothing. Content worth copying opens it again with `select-text` on its
+   * own container: the conversation (see ConversationContent), bodies and
+   * previews, paths, addresses, commands and error details.
+   */
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground select-none;
     letter-spacing: var(--tracking-normal);
+    }
+  /*
+   * Editable controls always select, whatever their container says: WebKit
+   * carries -webkit-user-select: none into them, and a field would neither
+   * select nor take typing.
+   */
+  input, textarea, [contenteditable]:not([contenteditable="false"]) {
+    @apply select-text;
+    }
+  /* A button's label stays out of a selection, inside selectable content too. */
+  button, [role="button"] {
+    @apply select-none;
     }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
@@ -295,7 +313,9 @@ html[data-scrollbar="thin"],
 html[data-scrollbar="thin"] * {
   scrollbar-width: none;
 }
-html[data-scrollbar-dragging] {
+html[data-scrollbar-dragging],
+html[data-scrollbar-dragging] * {
+  -webkit-user-select: none;
   user-select: none;
 }
 .overlay-scrollbar {

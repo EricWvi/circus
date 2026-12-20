@@ -162,7 +162,7 @@ function UsageLine({
               </div>
             ))}
           </dl>
-          {note && <p className="max-w-72 font-mono break-words">{note}</p>}
+          {note && <p className="max-w-72 font-mono break-words select-text">{note}</p>}
         </div>
       }
     >
@@ -170,7 +170,7 @@ function UsageLine({
         tabIndex={0}
         {...data}
         className={cn(
-          "w-fit max-w-full cursor-default rounded-sm text-xs text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          "w-fit max-w-full cursor-default rounded-sm text-xs select-none text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           className,
         )}
       >

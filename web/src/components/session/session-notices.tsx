@@ -33,7 +33,7 @@ export function ReadOnlyNotice({ onNewSession }: { onNewSession: () => void }) {
     >
       <p className="flex min-w-0 items-center gap-2">
         <LockIcon className="size-3.5 shrink-0" aria-hidden />
-        <span className="text-pretty">{t("session.readOnly.notice")}</span>
+        <span className="text-pretty select-text">{t("session.readOnly.notice")}</span>
       </p>
       <Button variant="outline" size="sm" className="ml-auto" onClick={onNewSession}>
         <PlusIcon aria-hidden />
@@ -46,7 +46,7 @@ export function ReadOnlyNotice({ onNewSession }: { onNewSession: () => void }) {
 /** Takes the composer's place once the session was deleted. */
 export function GoneNotice() {
   const { t } = useTranslation()
-  return <p className="py-3 text-center text-sm text-muted-foreground">{t("session.gone")}</p>
+  return <p className="py-3 text-center text-sm text-muted-foreground select-text">{t("session.gone")}</p>
 }
 
 /**
@@ -93,7 +93,7 @@ export function BrokenCard({
         <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
         <div className="flex flex-col gap-1">
           <h2 className="font-medium text-destructive">{t("session.broken.title")}</h2>
-          <p className="text-pretty text-muted-foreground">{t("session.broken.body")}</p>
+          <p className="text-pretty text-muted-foreground select-text">{t("session.broken.body")}</p>
         </div>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
@@ -179,7 +179,7 @@ export function WorkerDisconnectedNotice({
   return (
     <div role="status" data-worker-disconnected className="flex gap-2 border px-3 py-2 text-sm text-muted-foreground">
       <UnplugIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <p className="text-pretty">{workerDisconnectedText(disconnectedAtUnixMs, turnRunning, now)}</p>
+      <p className="text-pretty select-text">{workerDisconnectedText(disconnectedAtUnixMs, turnRunning, now)}</p>
     </div>
   )
 }

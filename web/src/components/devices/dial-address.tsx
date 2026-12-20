@@ -54,7 +54,7 @@ export function DialAddress({
       ) : (
         <p className="flex h-6 min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <span className="shrink-0">{t("devices.dial.address")}</span>
-          <span className="min-w-0 truncate font-mono text-foreground/80" title={listen.address}>
+          <span className="min-w-0 truncate font-mono text-foreground/80 select-text" title={listen.address}>
             {listen.address}
           </span>
           <Button
@@ -88,7 +88,7 @@ function DialProblemLine({ problem, detail }: Required<Pick<ListenState, "proble
         <span className="flex flex-col gap-1">
           <span>{dialProblemMessage(problem)}</span>
           {problem === "rejected" && <span>{t("devices.dial.rejectedHint")}</span>}
-          {detail && <span className="font-mono break-all opacity-80">{detail}</span>}
+          {detail && <span className="font-mono break-all opacity-80 select-text">{detail}</span>}
         </span>
       }
     >

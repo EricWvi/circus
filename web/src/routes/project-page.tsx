@@ -243,7 +243,7 @@ function ProjectHome({ project }: { project: Project }) {
                   />
                 </div>
               ) : (
-                <p className="flex h-8 min-w-0 items-center px-2 text-xs text-muted-foreground">
+                <p className="flex h-8 min-w-0 items-center px-2 text-xs text-muted-foreground select-text">
                   <LocationName location={project.locations[0]!} />
                 </p>
               )}
@@ -409,7 +409,7 @@ function startErrorMessage(error: unknown): string {
 function RepoUrl({ url }: { url: string }) {
   const className =
     "min-w-0 truncate rounded-sm font-mono text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-  const full = <span className="break-all font-mono">{url}</span>
+  const full = <span className="break-all font-mono select-text">{url}</span>
   if (/^https?:\/\//.test(url)) {
     return (
       <Tooltip>
@@ -424,7 +424,7 @@ function RepoUrl({ url }: { url: string }) {
   }
   return (
     <InfoTip content={full} contentClassName="max-w-md">
-      <span tabIndex={0} className={cn(className, "cursor-default")}>
+      <span tabIndex={0} className={cn(className, "cursor-default select-text")}>
         {url}
       </span>
     </InfoTip>

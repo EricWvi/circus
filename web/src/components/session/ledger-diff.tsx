@@ -105,7 +105,7 @@ export function DiffView({ diff, label }: { diff: SessionLedgerDiff; label: stri
       {unchanged ? (
         <p className="px-3 py-2 text-xs text-muted-foreground">{t("sessionLedger.diffNoChanges")}</p>
       ) : (
-        <div className="max-h-96 overflow-auto font-mono text-xs leading-5" role="table" aria-label={label}>
+        <div className="max-h-96 overflow-auto font-mono text-xs leading-5 select-text" role="table" aria-label={label}>
           <div role="rowgroup" className="w-max min-w-full">
             {lines.map((line, i) => (
               <DiffRow key={i} line={line} />
@@ -133,7 +133,7 @@ function DiffRow({ line }: { line: DiffLine }) {
   const { t } = useTranslation()
   if (line.kind === "skipped" || line.kind === "more") {
     return (
-      <div role="row" data-line={line.kind} className="bg-muted/50 px-3 text-muted-foreground">
+      <div role="row" data-line={line.kind} className="bg-muted/50 px-3 text-muted-foreground select-none">
         <span role="cell">
           {line.kind === "skipped"
             ? t("sessionLedger.diffSkipped", { count: line.count })

@@ -322,7 +322,7 @@ function DialProblemText({ id, problem, detail }: { id: string; problem: DialPro
   return (
     <div id={id} role="alert" className="flex flex-col gap-1">
       <p className="text-sm text-destructive">{dialProblemMessage(problem)}</p>
-      {detail && <p className="font-mono text-xs break-all text-muted-foreground">{detail}</p>}
+      {detail && <p className="font-mono text-xs break-all text-muted-foreground select-text">{detail}</p>}
     </div>
   )
 }

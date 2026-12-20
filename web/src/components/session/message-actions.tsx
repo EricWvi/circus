@@ -58,7 +58,7 @@ export function MessageActionsBar({ className, children }: { className?: string;
       data-message-actions
       data-always={always || undefined}
       className={cn(
-        "flex items-center gap-0.5 text-xs text-muted-foreground",
+        "flex items-center gap-0.5 text-xs text-muted-foreground select-none",
         MESSAGE_ACTIONS_VISIBILITY,
         className,
       )}

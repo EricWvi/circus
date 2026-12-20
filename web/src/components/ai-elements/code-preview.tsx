@@ -162,7 +162,8 @@ const CodePreviewDialog = ({
         <section
           aria-label={preview.title}
           data-code-preview-body
-          className="min-h-0 flex-1 overflow-auto rounded-md border bg-background text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          // Conversation content enlarged: it selects, as it does in place.
+          className="min-h-0 flex-1 overflow-auto rounded-md border bg-background text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50"
           // The keyboard scrolls the code once it has focus.
           ref={setBox}
           tabIndex={0}

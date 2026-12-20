@@ -423,7 +423,7 @@ function NoPreview({
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
+            <dd className="min-w-0 break-words select-text">{value}</dd>
           </div>
         ))}
       </dl>
@@ -505,7 +505,7 @@ function TextPreview({
         </div>
       )}
       {markdown && !source ? (
-        <div className="px-5 py-4" data-markdown-preview>
+        <div className="px-5 py-4 select-text" data-markdown-preview>
           <PreviewMarkdown>{text}</PreviewMarkdown>
         </div>
       ) : (
@@ -548,7 +548,7 @@ function CodePreview({ text, name }: { text: string; name: string }) {
   const language = text.length > HIGHLIGHT_MAX_CHARS ? PLAIN_TEXT : previewLanguage(name)
   const tokenized = usePreviewTokens(text, language)
   return (
-    <CodeBlockContainer language={language} className="rounded-none border-0" data-code-preview>
+    <CodeBlockContainer language={language} className="rounded-none border-0 select-text" data-code-preview>
       <CodeBlockBody tokenized={tokenized} showLineNumbers wrap className="min-h-full bg-transparent" />
     </CodeBlockContainer>
   )
