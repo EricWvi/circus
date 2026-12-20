@@ -1205,6 +1205,10 @@ export const en = {
     markUnread: "Mark as unread",
     titleLabel: "Session title",
     rename: "Rename",
+    renameDialog: {
+      title: "Rename session",
+      description: "The new title shows in the session list and at the top of the session.",
+    },
     archive: "Archive",
     unarchive: "Unarchive",
     archivedMark: "Archived",
@@ -1893,7 +1897,9 @@ export const en = {
       downloadNamed: "Download {{name}}",
       downloadZip: "Download as zip",
       delete: "Delete",
-      renameFailed: "Couldn't rename {{name}}",
+      renameFile: "Rename file",
+      renameFolder: "Rename folder",
+      renameDescription: "The new name shows in the Library, and on download.",
       deleteTitle: "Delete {{name}}?",
       deleteFileBody: "The file is deleted from the Library. This can't be undone.",
       deleteFolderBody_one: "The folder and its {{count}} file are deleted from the Library. This can't be undone.",
@@ -2001,7 +2007,6 @@ export const en = {
     archiveFailed_other: "Couldn't archive {{count}} sessions",
     unarchiveFailed_one: "Couldn't unarchive the session",
     unarchiveFailed_other: "Couldn't unarchive {{count}} sessions",
-    renameFailed: "Couldn't rename the session",
     deleteTitle_one: "Delete {{count}} session?",
     deleteTitle_other: "Delete {{count}} sessions?",
     deleteBody: "Their conversations and everything recorded for them are deleted. This can't be undone.",
@@ -2064,13 +2069,6 @@ export const en = {
     mark: {
       preparing: "Preparing its folder",
       failed: "Couldn't prepare its folder",
-    },
-    // The session's state in its header while it waits for its folder.
-    badge: {
-      waitingDevice: "Waiting for device",
-      waitingUpdate: "Needs update",
-      preparing: "Preparing folder",
-      failed: "Folder failed",
     },
     // Under a default location in the project settings.
     location: {

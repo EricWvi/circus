@@ -26,8 +26,7 @@ import {
 import type { Project, SessionSummary } from "@/api/types"
 import { useShowNotice } from "@/components/notice-context"
 import { DeleteConfirmDialog, DeleteSessionDialog } from "@/components/session/delete-session-dialog"
-import { TitleInput } from "@/components/session/title-editor"
-import { useTitleEditor } from "@/hooks/use-title-editor"
+import { RenameSessionDialog } from "@/components/rename-dialog"
 import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -207,12 +206,8 @@ export function ProjectSessions({
           }),
         })
       })
-  const renameRow = (sessionId: string, title: string) =>
-    rename.mutateAsync({ sessionId, title }).catch((error: unknown) => {
-      showNotice({
-        content: () => ({ title: i18n.t("sessionList.renameFailed"), lines: [{ text: errorMessage(error) }] }),
-      })
-    })
+  // A failure shows in the rename dialog, which stays open.
+  const renameRow = (sessionId: string, title: string) => rename.mutateAsync({ sessionId, title })
 
   /** A list's selection, and what can be done to it. */
   const selectionOf = (name: ListName, rows: SessionSummary[] | undefined) => {
@@ -523,13 +518,7 @@ function SessionRow({
     target.current = el
   }, [])
   const [confirming, setConfirming] = useState(false)
-  // Rename starts as the menu closes, and puts focus in the title's input.
-  const renaming = useRef(false)
-  const editor = useTitleEditor({
-    title: s.title,
-    save: onRename,
-    onDone: () => target.current?.focus({ preventScroll: true }),
-  })
+  const [renaming, setRenaming] = useState(false)
   const title = sessionTitle(s.title)
   const unread = s.unread && !archivedList
   const stateLabel = listStateLabel(s.state)
@@ -551,11 +540,7 @@ function SessionRow({
           <StatusDot state={s.state} />
         </span>
       )}
-      {editor.editing ? (
-        <TitleInput {...editor.inputProps} />
-      ) : (
-        <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{title}</span>
-      )}
+      <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{title}</span>
       <WorkspaceMark workspace={s.workspace} state={s.state} />
       {stateLabel && (
         <span
@@ -584,8 +569,8 @@ function SessionRow({
   return (
     <>
       <ContextMenu>
-        {/* A right-click (a long press on touch) opens the row's menu; not while its title is edited. */}
-        <ContextMenuTrigger asChild disabled={editor.editing} {...menuFocus.trigger}>
+        {/* A right-click (a long press on touch) opens the row's menu. */}
+        <ContextMenuTrigger asChild {...menuFocus.trigger}>
           <li
             data-session-row={s.sessionId}
             data-selected={selected || undefined}
@@ -594,10 +579,7 @@ function SessionRow({
               selected && "bg-foreground/5",
             )}
           >
-            {editor.editing ? (
-              // The title's input stands where the link was, so typing in it opens nothing.
-              <div className={rowClass}>{content}</div>
-            ) : selecting ? (
+            {selecting ? (
               <button
                 ref={setTarget}
                 type="button"
@@ -622,16 +604,6 @@ function SessionRow({
         <ContextMenuContent
           className="w-auto min-w-40"
           {...menuFocus.content}
-          onCloseAutoFocus={(event) => {
-            // The title's input takes focus once the menu has let go of it.
-            if (renaming.current) {
-              renaming.current = false
-              event.preventDefault()
-              editor.start()
-              return
-            }
-            menuFocus.content.onCloseAutoFocus(event)
-          }}
         >
           {bulk ? (
             <>
@@ -654,11 +626,7 @@ function SessionRow({
             </>
           ) : (
             <>
-              <ContextMenuItem
-                onSelect={() => {
-                  renaming.current = true
-                }}
-              >
+              <ContextMenuItem onSelect={() => setRenaming(true)}>
                 <PencilIcon />
                 {t("session.rename")}
               </ContextMenuItem>
@@ -681,6 +649,17 @@ function SessionRow({
           )}
         </ContextMenuContent>
       </ContextMenu>
+      <RenameSessionDialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        current={s.title}
+        save={onRename}
+        // The menu item that opened it is gone: focus goes back to the row, its ring only after the keyboard.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          target.current?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+        }}
+      />
       <DeleteSessionDialog
         open={confirming}
         onOpenChange={setConfirming}

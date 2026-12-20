@@ -223,6 +223,8 @@ export const projectsEntries: Entry[] = [
       "sessionList.archive",
       "sessionList.delete",
       "session.rename",
+      "session.renameDialog.title",
+      "session.renameDialog.description",
       "session.archive",
       "session.delete.menu",
       "session.titleLabel",
@@ -272,8 +274,8 @@ export const projectsEntries: Entry[] = [
         play: async (p) => {
           await contextMenu(p)
           await p.click("menuitem", p.t("session.rename"))
-          const input = await p.type("textbox", p.t("session.titleLabel"), "")
-          await p.press("Enter", input)
+          await p.type("textbox", p.t("session.titleLabel"), "")
+          await p.click("button", p.t("common.save"))
           await p.findText(p.t("validation.sessionTitleRequired"))
         },
       },
@@ -996,10 +998,6 @@ export const projectsEntries: Entry[] = [
       "workspace.event.created",
       "workspace.event.cloning",
       "workspace.event.cloned",
-      "workspace.badge.preparing",
-      "workspace.badge.waitingDevice",
-      "workspace.badge.waitingUpdate",
-      "workspace.badge.failed",
       "workspace.mark.preparing",
       "workspace.mark.failed",
       "workspace.waiting.deviceOffline",
@@ -1133,10 +1131,6 @@ export const projectsEntries: Entry[] = [
     keys: [
       "workspace.mark.preparing",
       "workspace.mark.failed",
-      "workspace.badge.preparing",
-      "workspace.badge.waitingDevice",
-      "workspace.badge.waitingUpdate",
-      "workspace.badge.failed",
       "workspace.waiting.retry",
       "workspace.waiting.deviceOffline",
       "workspace.waiting.daemonOutdated",

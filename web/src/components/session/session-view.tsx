@@ -48,7 +48,6 @@ import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
-import { WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import {
@@ -106,9 +105,8 @@ import type { DeleteSessionTarget } from "./delete-session-dialog"
 import { SessionMenu } from "./session-menu"
 import { CONVERSATION_GAP, ScrollToUnreadLine, UnreadLine } from "./unread-line"
 import { useReadMarking, type UnreadLine as UnreadLineFrom } from "./use-read-marking"
-import { useTitleEditor } from "@/hooks/use-title-editor"
 
-import { TitleInput } from "./title-editor"
+import { RenameSessionDialog } from "@/components/rename-dialog"
 import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
@@ -319,18 +317,8 @@ export function SessionView({
     setFlips(flipsLeft.flips)
   }
   const menuTrigger = useRef<HTMLDivElement>(null)
-  const titleEditor = useTitleEditor({
-    title: session.title,
-    save: (title) => {
-      setActionError(null)
-      return rename.mutateAsync({ sessionId, title }).catch((error: unknown) => {
-        setActionError(error)
-        throw error
-      })
-    },
-    // Back to the menu Rename came from.
-    onDone: () => menuTrigger.current?.querySelector("button")?.focus({ preventScroll: true }),
-  })
+  // The rename dialog, from the menu or a double-click on the title; a failure shows in it.
+  const [renaming, setRenaming] = useState(false)
 
   // Only a main session has a Ledger snapshot: an agent has no Ledger drawer or entry.
   const ledger = agent ? undefined : session.ledger
@@ -604,7 +592,7 @@ export function SessionView({
                     <SessionMenu
                       target={deleteTarget}
                       archived={session.archivedAtUnixMs > 0}
-                      onRename={titleEditor.start}
+                      onRename={() => setRenaming(true)}
                       {...(agent
                         ? {}
                         : {
@@ -641,21 +629,26 @@ export function SessionView({
                 </span>
               </>
             )}
-            {titleEditor.editing ? (
-              <TitleInput {...titleEditor.inputProps} className="max-w-xl font-medium" />
-            ) : (
-              <h1
-                className="min-w-0 truncate font-medium"
-                onDoubleClick={() => !watch.gone && titleEditor.start()}
-              >
-                {sessionTitle(session.title)}
-              </h1>
-            )}
+            <h1 className="min-w-0 truncate font-medium" onDoubleClick={() => !watch.gone && setRenaming(true)}>
+              {sessionTitle(session.title)}
+            </h1>
             {session.name && <SessionNameChip name={session.name} />}
             {agent && <AgentMark codex={session.agent === "codex"} />}
             {session.archivedAtUnixMs > 0 && <ArchivedMark />}
-            {waitsForFolder && session.state !== "broken" && <WorkspaceBadge workspace={workspace} />}
           </PageHeader>
+          <RenameSessionDialog
+            open={renaming}
+            onOpenChange={setRenaming}
+            current={session.title}
+            save={(title) => rename.mutateAsync({ sessionId, title })}
+            // Back to the session's menu, its ring only after the keyboard.
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              menuTrigger.current
+                ?.querySelector("button")
+                ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+            }}
+          />
 
           {ledger && (
             <SessionLedgerSheet

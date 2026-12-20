@@ -5,7 +5,6 @@ import { Link, useSearchParams } from "react-router"
 
 import { loadedItems, useLibraryItems, useSourceSession } from "@/api/library-hooks"
 import type { LibraryItem } from "@/api/types"
-import { TitleInput } from "@/components/session/title-editor"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -17,11 +16,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useMenuFocus } from "@/hooks/use-menu-focus"
-import { useRenameItem } from "@/hooks/use-rename-item"
 import type { UploadPickers } from "@/hooks/use-upload-pickers"
-import { useTitleEditor } from "@/hooks/use-title-editor"
 import { folderPath, formatSize } from "@/lib/library"
-import { checkItemName } from "@/lib/library-text"
 import { formatDateTime, formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
 import { sessionPath } from "@/lib/tree"
@@ -150,14 +146,6 @@ const reveal =
  */
 function ItemRow({ item, picked = false }: { item: LibraryItem; picked?: boolean }) {
   const { t } = useTranslation()
-  const rename = useRenameItem()
-  const link = useRef<HTMLAnchorElement>(null)
-  const editor = useTitleEditor({
-    title: item.name,
-    save: (name) => rename(item, name),
-    onDone: () => link.current?.focus({ preventScroll: true }),
-    check: checkItemName,
-  })
   const folder = item.kind === "folder"
   const Icon = folder ? FolderIcon : FileIcon
   const row = useRef<HTMLLIElement>(null)
@@ -172,17 +160,13 @@ function ItemRow({ item, picked = false }: { item: LibraryItem; picked?: boolean
       />
       {/* On a narrow screen the size and time go under the name. */}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
-        {editor.editing ? (
-          <TitleInput {...editor.inputProps} label={t("library.items.nameLabel")} placeholder={item.name} />
-        ) : (
-          <span className="flex min-w-0 flex-col gap-0.5 sm:flex-1">
-            <span className="min-w-0 truncate" title={item.name}>
-              {item.name}
-            </span>
-            {/* A folder's row is a link already: its folder page links the session. */}
-            {item.sourceSessionId !== "" && <SourceSession sessionId={item.sourceSessionId} linked={!folder} />}
+        <span className="flex min-w-0 flex-col gap-0.5 sm:flex-1">
+          <span className="min-w-0 truncate" title={item.name}>
+            {item.name}
           </span>
-        )}
+          {/* A folder's row is a link already: its folder page links the session. */}
+          {item.sourceSessionId !== "" && <SourceSession sessionId={item.sourceSessionId} linked={!folder} />}
+        </span>
         <span className="flex items-center gap-3 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           {folder && <span data-file-count>{t("library.items.fileCount", { count: item.fileCount })}</span>}
           <span className="sm:w-16 sm:text-right" data-size>
@@ -207,9 +191,8 @@ function ItemRow({ item, picked = false }: { item: LibraryItem; picked?: boolean
       data-picked={picked || undefined}
       className={cn("group/row flex items-center gap-1 rounded-md hover:bg-foreground/5", picked && "bg-foreground/5 ring-1 ring-foreground/20")}
     >
-      {folder && !editor.editing ? (
+      {folder ? (
         <Link
-          ref={link}
           to={folderPath(item.itemId)}
           className={cn(rowClass, "outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}
         >
@@ -218,7 +201,7 @@ function ItemRow({ item, picked = false }: { item: LibraryItem; picked?: boolean
       ) : (
         <div className={rowClass}>{content}</div>
       )}
-      <ItemMenu item={item} onRename={editor.start} className={reveal} />
+      <ItemMenu item={item} className={reveal} />
     </li>
   )
 }

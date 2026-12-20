@@ -619,20 +619,23 @@ describe("the item list", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
   })
 
-  it("renames an item in place", async () => {
+  it("renames an item in a dialog", async () => {
     const { calls } = await renderLibrary()
     await chooseInItemMenu("lib_notes", "Rename")
-    const input = within(itemRow("lib_notes")!).getByRole<HTMLInputElement>("textbox", { name: "Name" })
+    await advance(10)
+    const dialog = screen.getByRole("dialog", { name: "Rename file" })
+    const input = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Name" })
     expect(input.value).toBe("notes.md")
     fireEvent.change(input, { target: { value: "a/b" } })
-    fireEvent.keyDown(input, { key: "Enter" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await advance(10)
-    expect(within(itemRow("lib_notes")!).getByRole("alert").textContent).toBe("The name contains a slash.")
+    expect(within(dialog).getByRole("alert").textContent).toBe("The name contains a slash.")
     expect(calls.renameItem).toBeUndefined()
     fireEvent.change(input, { target: { value: "  plan.md " } })
-    fireEvent.keyDown(input, { key: "Enter" })
+    fireEvent.submit(input)
     await advance(100)
     expect(calls.renameItem).toBe(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(itemRow("lib_notes")!.textContent).toContain("plan.md")
   })
 
@@ -734,14 +737,14 @@ describe("a folder", () => {
     expect(entries()[0]).toEqual(["docs/design", true])
   })
 
-  it("renames from the header, in the breadcrumb, and goes back to the Library once deleted", async () => {
+  it("renames from the header in a dialog, and goes back to the Library once deleted", async () => {
     const { router } = await renderLibrary("/library/items/lib_mockups")
     await openMenu(screen.getByRole("button", { name: "Folder actions" }))
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
     await advance(10)
-    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" })
+    const input = within(screen.getByRole("dialog", { name: "Rename folder" })).getByRole<HTMLInputElement>("textbox", { name: "Name" })
     fireEvent.change(input, { target: { value: "mockups" } })
-    fireEvent.keyDown(input, { key: "Enter" })
+    fireEvent.submit(input)
     await advance(100)
     expect(crumbs()[1]!.text).toBe("mockups")
     await openMenu(screen.getByRole("button", { name: "Folder actions" }))

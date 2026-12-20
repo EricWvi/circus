@@ -960,9 +960,11 @@ describe("a deleted archived row", () => {
 })
 
 describe("renaming a row", () => {
-  const input = () => within(row("web-vite")).getByRole<HTMLInputElement>("textbox", { name: "Session title" })
+  const dialog = () => screen.getByRole("dialog", { name: "Rename session" })
+  const input = () => within(dialog()).getByRole<HTMLInputElement>("textbox", { name: "Session title" })
   const type = (value: string) => fireEvent.change(input(), { target: { value } })
-  const key = (k: string) => fireEvent.keyDown(input(), { key: k })
+  const save = () => fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }))
+  const link = () => within(row("web-vite")).getByRole("link")
 
   async function rename(wrapClient?: (client: CircusClient) => CircusClient) {
     const updates: { sessionId: string; title?: string }[] = []
@@ -973,117 +975,74 @@ describe("renaming a row", () => {
       },
     })
     await chooseInRowMenu("web-vite", "Rename")
+    await advance(10)
     return { ...result, updates }
   }
 
-  it("turns the title into an input in place of the link, and saves it trimmed on Enter", async () => {
+  it("opens a dialog with the title, and saves it trimmed", async () => {
     const { updates } = await rename()
     expect(input().value).toBe("Which Vite version does web use?")
     expect(document.activeElement).toBe(input())
-    expect(within(row("web-vite")).queryByRole("link")).toBeNull()
+    // The row keeps its link: nothing is edited in place.
+    expect(within(row("web-vite")).queryByRole("textbox")).toBeNull()
     type("  Vite version  ")
-    key("Enter")
+    save()
     await advance(500)
     expect(updates).toEqual([{ sessionId: "web-vite", title: "Vite version" }])
-    expect(within(row("web-vite")).getByRole("link").textContent).toContain("Vite version")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(link().textContent).toContain("Vite version")
   })
 
-  it("gives focus back to the row's link after Enter or Escape", async () => {
-    await rename()
+  it("saves on Enter and gives focus back to the row's link", async () => {
+    const { updates } = await rename()
     type("Kept by Enter")
-    key("Enter")
+    fireEvent.submit(input())
     await advance(500)
-    const link = () => within(row("web-vite")).getByRole("link")
-    expect(document.activeElement).toBe(link())
-    await chooseInRowMenu("web-vite", "Rename")
-    expect(document.activeElement).toBe(input())
-    key("Escape")
-    await advance(10)
+    expect(updates).toEqual([{ sessionId: "web-vite", title: "Kept by Enter" }])
     expect(document.activeElement).toBe(link())
   })
 
-  it("gives focus back to the link after a blur that left it nowhere, but not when it went elsewhere", async () => {
-    await rename()
-    type("Blurred away")
-    input().blur()
-    await advance(500)
-    expect(document.activeElement).toBe(within(row("web-vite")).getByRole("link"))
-    await chooseInRowMenu("web-vite", "Rename")
-    const elsewhere = within(row("e2e-speedup")).getByRole("link")
-    elsewhere.focus()
-    await advance(500)
-    expect(within(row("web-vite")).queryByRole("textbox")).toBeNull()
-    expect(document.activeElement).toBe(elsewhere)
-  })
-
-  it("leaves Escape and Enter to an input method while it composes", async () => {
-    const { updates } = await rename()
-    type("标题")
-    fireEvent.keyDown(input(), { key: "Escape", isComposing: true })
-    fireEvent.keyDown(input(), { key: "Escape", keyCode: 229 })
-    fireEvent.keyDown(input(), { key: "Enter", isComposing: true })
-    await advance(10)
-    expect(input().value).toBe("标题")
-    expect(updates).toEqual([])
-    key("Enter")
-    await advance(500)
-    expect(updates).toEqual([{ sessionId: "web-vite", title: "标题" }])
-  })
-
-  it("saves when the input loses focus", async () => {
-    const { updates } = await rename()
-    type("Blurred")
-    fireEvent.blur(input())
-    await advance(500)
-    expect(updates).toEqual([{ sessionId: "web-vite", title: "Blurred" }])
-  })
-
-  it("sends once when the input loses focus right after Enter", async () => {
-    const { updates } = await rename()
-    type("Once")
-    key("Enter")
-    fireEvent.blur(input())
-    await advance(500)
-    expect(updates).toEqual([{ sessionId: "web-vite", title: "Once" }])
-  })
-
-  it("gives up on Escape, and sends nothing for an unchanged title", async () => {
+  it("gives up on Cancel, and sends nothing for an unchanged title", async () => {
     const { updates } = await rename()
     type("Something else")
-    key("Escape")
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }))
     await advance(50)
-    expect(within(row("web-vite")).queryByRole("textbox")).toBeNull()
-    expect(within(row("web-vite")).getByRole("link").textContent).toContain("Which Vite version does web use?")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(link().textContent).toContain("Which Vite version does web use?")
     await chooseInRowMenu("web-vite", "Rename")
+    await advance(10)
+    // It starts again from the saved title.
+    expect(input().value).toBe("Which Vite version does web use?")
     type("  Which Vite version does web use?  ")
-    key("Enter")
+    save()
     await advance(50)
-    expect(within(row("web-vite")).queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(updates).toEqual([])
   })
 
   it("refuses an empty or too long title before calling, saying why", async () => {
     const { updates } = await rename()
     type("   ")
-    key("Enter")
+    save()
     await advance(10)
-    expect(within(row("web-vite")).getByRole("alert").textContent).toBe("Enter a title.")
+    expect(within(dialog()).getByRole("alert").textContent).toBe("Enter a title.")
     expect(input().getAttribute("aria-invalid")).toBe("true")
     type("x".repeat(201))
-    expect(within(row("web-vite")).queryByRole("alert")).toBeNull()
-    fireEvent.blur(input())
+    expect(within(dialog()).queryByRole("alert")).toBeNull()
+    save()
     await advance(10)
-    expect(within(row("web-vite")).getByRole("alert").textContent).toBe("Titles are at most 200 characters.")
+    expect(within(dialog()).getByRole("alert").textContent).toBe("Titles are at most 200 characters.")
     expect(updates).toEqual([])
   })
 
-  it("shows a failure as a notice", async () => {
+  it("shows a failure in the dialog and keeps it open", async () => {
     await rename(withSessions(() => ({ updateSession: () => Promise.reject(new ApiError("unavailable", "down")) })))
     type("New")
-    key("Enter")
+    save()
     await advance(50)
-    expect(screen.getByText("Couldn't rename the session")).toBeTruthy()
-    expect(within(row("web-vite")).getByRole("link").textContent).toContain("Which Vite version does web use?")
+    expect(within(dialog()).getByRole("alert").textContent).not.toBe("")
+    expect(input().value).toBe("New")
+    expect(row("web-vite").textContent).toContain("Which Vite version does web use?")
   })
 })
 

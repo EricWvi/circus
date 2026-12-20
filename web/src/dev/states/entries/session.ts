@@ -18,7 +18,7 @@ async function rename(p: Play, title: string) {
   await p.click("menuitem", p.t("session.rename"))
   const field = await p.find("textbox", p.t("session.titleLabel"))
   await p.fill(field, title)
-  await p.press("Enter", field)
+  await p.click("button", p.t("common.save"))
 }
 
 const openModels = async (p: Play) => {
@@ -351,6 +351,8 @@ export const sessionEntries: Entry[] = [
     keys: [
       "session.actions",
       "session.rename",
+      "session.renameDialog.title",
+      "session.renameDialog.description",
       "session.markUnread",
       "session.archive",
       "session.unarchive",

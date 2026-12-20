@@ -8,14 +8,10 @@ import { isApiError } from "@/api/errors"
 import { loadedEntries, useFolderEntries, useLibraryItem } from "@/api/library-hooks"
 import type { FolderEntry, LibraryItem } from "@/api/types"
 import { PageHeader } from "@/components/page-header"
-import { TitleInput } from "@/components/session/title-editor"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { useRenameItem } from "@/hooks/use-rename-item"
-import { useTitleEditor } from "@/hooks/use-title-editor"
 import { folderPath, formatSize, LIBRARY_PATH } from "@/lib/library"
-import { checkItemName } from "@/lib/library-text"
 import { cn } from "@/lib/utils"
 
 import { ItemMenu } from "./item-actions"
@@ -36,17 +32,10 @@ export function FolderView({ itemId, directory }: { itemId: string; directory: s
   const item = useLibraryItem(itemId)
   const folder = item.data?.kind === "folder" ? item.data : undefined
   const gone = isApiError(item.error, "not_found") || item.data?.kind === "file"
-  const rename = useRenameItem()
-  // The header menu's Rename puts the folder's name in the breadcrumb into an input.
-  const editor = useTitleEditor({
-    title: folder?.name ?? "",
-    save: (name) => (folder ? rename(folder, name) : Promise.resolve()),
-    check: checkItemName,
-  })
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PageHeader actions={folder && <FolderActions folder={folder} onRename={editor.start} />}>
-        <Breadcrumb item={folder} directory={directory} editor={editor} />
+      <PageHeader actions={folder && <FolderActions folder={folder} />}>
+        <Breadcrumb item={folder} directory={directory} />
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-190 flex-col gap-4 px-4 py-8">
@@ -72,11 +61,9 @@ export function FolderView({ itemId, directory }: { itemId: string; directory: s
 function Breadcrumb({
   item,
   directory,
-  editor,
 }: {
   item: LibraryItem | undefined
   directory: string
-  editor: ReturnType<typeof useTitleEditor>
 }) {
   const { t } = useTranslation()
   const segments = directory === "" ? [] : directory.split("/")
@@ -94,8 +81,6 @@ function Breadcrumb({
           {separator}
           {!item ? (
             <Skeleton className="h-3.5 w-24" />
-          ) : editor.editing ? (
-            <TitleInput {...editor.inputProps} label={t("library.items.nameLabel")} placeholder={item.name} className="max-w-72" />
           ) : atTop ? (
             <h1 className="min-w-0 truncate font-medium" aria-current="page" title={item.name}>
               {item.name}
@@ -138,7 +123,7 @@ function Breadcrumb({
 }
 
 /** The folder's header actions: Download as zip, and a menu with Rename and Delete. */
-function FolderActions({ folder, onRename }: { folder: LibraryItem; onRename: () => void }) {
+function FolderActions({ folder }: { folder: LibraryItem }) {
   const { t } = useTranslation()
   const client = useClient()
   const navigate = useNavigate()
@@ -153,7 +138,6 @@ function FolderActions({ folder, onRename }: { folder: LibraryItem; onRename: ()
       <ItemMenu
         item={folder}
         label={t("library.folder.actions")}
-        onRename={onRename}
         onDeleted={() => void navigate(LIBRARY_PATH, { replace: true })}
       />
     </div>

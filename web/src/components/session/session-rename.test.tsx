@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen } from "@testing-library/react"
+import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -11,7 +11,7 @@ import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
 import { advance, renderWithBackend } from "@/test/render"
 
-// The session page's header renames the session in place and marks an
+// The session page's header renames the session in a dialog and marks an
 // archived one; its menu archives and unarchives it.
 
 const NOW = Date.parse("2026-12-01T12:00:00Z")
@@ -65,6 +65,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cleanup()
+  // A closed dialog gives focus back in a timer; it mustn't land in the next test.
+  await vi.runOnlyPendingTimersAsync()
   vi.useRealTimers()
   await i18n.changeLanguage("en")
 })
@@ -130,72 +132,65 @@ describe("renaming from the session page", () => {
     })
     return { ...result, updates }
   }
+  const dialog = () => screen.getByRole("dialog")
+  const save = () => fireEvent.click(within(dialog()).getByRole("button", { name: i18n.t("common.save") }))
 
-  it("turns the title into an input from the menu, and saves it trimmed on Enter", async () => {
+  it("opens a dialog from the menu, and saves the title trimmed", async () => {
     const { updates } = await renderRename()
     await choose("Rename")
-    expect(heading()).toBeNull()
+    expect(within(dialog()).getByRole("heading").textContent).toBe("Rename session")
     expect(input().value).toBe("Bump golangci-lint to v2")
     expect(document.activeElement).toBe(input())
     fireEvent.change(input(), { target: { value: "  Lint upgrade  " } })
-    fireEvent.keyDown(input(), { key: "Enter" })
+    save()
     await advance(50)
     expect(updates).toEqual([{ sessionId: "golangci-v2", title: "Lint upgrade" }])
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(heading()?.textContent).toBe("Lint upgrade")
   })
 
-  it("gives focus back to the session's menu after Enter or Escape", async () => {
-    await renderRename()
-    const trigger = screen.getByRole("button", { name: i18n.t("session.actions") })
-    await choose("Rename")
-    fireEvent.change(input(), { target: { value: "Lint upgrade" } })
-    fireEvent.keyDown(input(), { key: "Enter" })
-    await advance(50)
-    expect(document.activeElement).toBe(trigger)
-    fireEvent.doubleClick(heading()!)
-    await advance(10)
-    expect(document.activeElement).toBe(input())
-    fireEvent.keyDown(input(), { key: "Escape" })
-    await advance(10)
-    expect(document.activeElement).toBe(trigger)
-  })
-
-  it("starts on a double-click of the title, gives up on Escape and saves on blur", async () => {
+  it("opens on a double-click of the title, saves on Enter, and gives up on Cancel", async () => {
     const { updates } = await renderRename()
+    const trigger = screen.getByRole("button", { name: i18n.t("session.actions") })
     fireEvent.doubleClick(heading()!)
     await advance(10)
     fireEvent.change(input(), { target: { value: "Not this" } })
-    fireEvent.keyDown(input(), { key: "Escape" })
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }))
     await advance(10)
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(heading()?.textContent).toBe("Bump golangci-lint to v2")
     expect(updates).toEqual([])
 
     fireEvent.doubleClick(heading()!)
     await advance(10)
-    fireEvent.change(input(), { target: { value: "Blurred" } })
-    fireEvent.blur(input())
+    // It starts again from the saved title.
+    expect(input().value).toBe("Bump golangci-lint to v2")
+    fireEvent.change(input(), { target: { value: "By Enter" } })
+    fireEvent.submit(input())
     await advance(50)
-    expect(updates).toEqual([{ sessionId: "golangci-v2", title: "Blurred" }])
-    expect(heading()?.textContent).toBe("Blurred")
+    expect(updates).toEqual([{ sessionId: "golangci-v2", title: "By Enter" }])
+    expect(heading()?.textContent).toBe("By Enter")
+    // Focus goes back to the session's menu.
+    expect(document.activeElement).toBe(trigger)
   })
 
   it("sends nothing for an unchanged title, and refuses an empty or too long one, saying why", async () => {
     const { updates } = await renderRename()
     await choose("Rename")
     fireEvent.change(input(), { target: { value: " Bump golangci-lint to v2 " } })
-    fireEvent.keyDown(input(), { key: "Enter" })
+    save()
     await advance(10)
-    expect(heading()?.textContent).toBe("Bump golangci-lint to v2")
+    expect(screen.queryByRole("dialog")).toBeNull()
 
     await choose("Rename")
     fireEvent.change(input(), { target: { value: "" } })
-    fireEvent.keyDown(input(), { key: "Enter" })
+    save()
     await advance(10)
-    expect(screen.getByRole("alert").textContent).toBe("Enter a title.")
+    expect(within(dialog()).getByRole("alert").textContent).toBe("Enter a title.")
     fireEvent.change(input(), { target: { value: "y".repeat(201) } })
-    fireEvent.keyDown(input(), { key: "Enter" })
+    save()
     await advance(10)
-    expect(screen.getByRole("alert").textContent).toBe("Titles are at most 200 characters.")
+    expect(within(dialog()).getByRole("alert").textContent).toBe("Titles are at most 200 characters.")
     expect(updates).toEqual([])
   })
 
@@ -203,19 +198,21 @@ describe("renaming from the session page", () => {
     await i18n.changeLanguage("zh-CN")
     await renderRename()
     await choose("重命名")
+    expect(within(dialog()).getByRole("heading").textContent).toBe("重命名会话")
     fireEvent.change(input(), { target: { value: "  " } })
-    fireEvent.keyDown(input(), { key: "Enter" })
+    save()
     await advance(10)
-    expect(screen.getByRole("alert").textContent).toBe("请输入标题。")
+    expect(within(dialog()).getByRole("alert").textContent).toBe("请输入标题。")
   })
 
-  it("shows a failure where the page's other actions fail, keeping the old title", async () => {
+  it("shows a failure in the dialog, keeping it open and the old title", async () => {
     await renderRename(withSessions(() => ({ updateSession: () => Promise.reject(new ApiError("unavailable", "down")) })))
     await choose("Rename")
     fireEvent.change(input(), { target: { value: "New" } })
-    fireEvent.keyDown(input(), { key: "Enter" })
+    save()
     await advance(50)
-    expect(screen.getByText("Can't reach the server. Try again.")).toBeTruthy()
-    expect(heading()?.textContent).toBe("Bump golangci-lint to v2")
+    expect(within(dialog()).getByRole("alert").textContent).toBe("Can't reach the server. Try again.")
+    expect(input().value).toBe("New")
+    expect(screen.getByRole("heading", { level: 1, hidden: true }).textContent).toBe("Bump golangci-lint to v2")
   })
 })

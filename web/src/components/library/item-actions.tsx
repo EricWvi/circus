@@ -1,10 +1,11 @@
 import { DownloadIcon, EllipsisIcon, FileArchiveIcon, PencilIcon, Trash2Icon } from "lucide-react"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useClient } from "@/api/context"
-import { useDeleteLibraryItem } from "@/api/library-hooks"
+import { useDeleteLibraryItem, useRenameLibraryItem } from "@/api/library-hooks"
 import type { LibraryItem } from "@/api/types"
+import { RenameDialog } from "@/components/rename-dialog"
 import { DeleteConfirmDialog } from "@/components/session/delete-session-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
-import { failureText } from "@/lib/library-text"
+import { checkItemName, failureText } from "@/lib/library-text"
 import { cn } from "@/lib/utils"
 
 /**
@@ -75,18 +76,16 @@ export function DeleteItemDialog({
 }
 
 /**
- * An item's actions: rename (in place, by `onRename`), download (a folder
- * as a zip) and delete, after confirming. `onDeleted` runs once it is gone.
+ * An item's actions: rename (in a dialog), download (a folder as a zip)
+ * and delete, after confirming. `onDeleted` runs once it is gone.
  */
 export function ItemMenu({
   item,
-  onRename,
   onDeleted,
   className,
   label,
 }: {
   item: LibraryItem
-  onRename: () => void
   onDeleted?: () => void
   className?: string
   /** The trigger's name; the item's actions by default. */
@@ -96,13 +95,17 @@ export function ItemMenu({
   const client = useClient()
   const menuFocus = useMenuFocus()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
+  const rename = useRenameLibraryItem()
   const [confirming, setConfirming] = useState(false)
-  // Rename starts as the menu closes, and puts focus in the name's input.
-  const renaming = useRef(false)
+  const [renaming, setRenaming] = useState(false)
   const folder = item.kind === "folder"
   const change = (open: boolean) => {
     onOpenChange(open)
     setConfirming(open)
+  }
+  const changeRenaming = (open: boolean) => {
+    onOpenChange(open)
+    setRenaming(open)
   }
   return (
     <>
@@ -122,21 +125,8 @@ export function ItemMenu({
           align="end"
           className="w-auto min-w-40"
           {...menuFocus.content}
-          onCloseAutoFocus={(event) => {
-            if (renaming.current) {
-              renaming.current = false
-              event.preventDefault()
-              onRename()
-              return
-            }
-            menuFocus.content.onCloseAutoFocus(event)
-          }}
         >
-          <DropdownMenuItem
-            onSelect={() => {
-              renaming.current = true
-            }}
-          >
+          <DropdownMenuItem onSelect={() => changeRenaming(true)}>
             <PencilIcon />
             {t("library.items.rename")}
           </DropdownMenuItem>
@@ -156,6 +146,19 @@ export function ItemMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <RenameDialog
+        open={renaming}
+        onOpenChange={changeRenaming}
+        current={item.name}
+        save={(name) => rename.mutateAsync({ itemId: item.itemId, name })}
+        onCloseAutoFocus={onCloseAutoFocus}
+        check={checkItemName}
+        failure={failureText}
+        title={t(folder ? "library.items.renameFolder" : "library.items.renameFile")}
+        description={t("library.items.renameDescription")}
+        label={t("library.items.nameLabel")}
+        placeholder={item.name}
+      />
       <DeleteItemDialog
         item={item}
         open={confirming}

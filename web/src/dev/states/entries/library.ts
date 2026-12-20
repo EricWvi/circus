@@ -85,7 +85,7 @@ async function itemAction(p: Play, name: string, action: string) {
 async function rename(p: Play, name: string) {
   await itemAction(p, "build.log", "library.items.rename")
   await p.type("textbox", p.t("library.items.nameLabel"), name)
-  await p.press("Enter")
+  await p.click("button", p.t("common.save"))
   await p.find("alert")
 }
 
@@ -151,6 +151,8 @@ export const libraryEntries: Entry[] = [
       "library.upload.folder",
       "library.folder.notFound",
       "library.items.rename",
+      "library.items.renameFile",
+      "library.items.renameDescription",
       "library.items.download",
       "library.items.downloadZip",
       "library.items.delete",
@@ -427,6 +429,7 @@ export const libraryEntries: Entry[] = [
       "library.items.download",
       "library.items.downloadZip",
       "library.items.rename",
+      "library.items.renameFolder",
       "library.items.delete",
       "library.items.deleteFolderBody_other",
       "library.folder.notFound",
@@ -445,6 +448,15 @@ export const libraryEntries: Entry[] = [
         play: async (p) => {
           await p.click("button", p.t("library.folder.actions"))
           await p.find("menu")
+        },
+      },
+      {
+        id: "rename",
+        title: { en: "Rename the folder", zh: "重命名文件夹" },
+        play: async (p) => {
+          await p.click("button", p.t("library.folder.actions"))
+          await p.click("menuitem", p.t("library.items.rename"))
+          await p.find("dialog", p.t("library.items.renameFolder"))
         },
       },
       {

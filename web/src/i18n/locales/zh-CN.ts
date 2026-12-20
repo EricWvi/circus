@@ -1157,6 +1157,10 @@ export const zhCN = {
     markUnread: "标为未读",
     titleLabel: "会话标题",
     rename: "重命名",
+    renameDialog: {
+      title: "重命名会话",
+      description: "新标题会显示在会话列表和会话页顶部。",
+    },
     archive: "归档",
     unarchive: "取消归档",
     archivedMark: "已归档",
@@ -1772,7 +1776,9 @@ export const zhCN = {
       downloadNamed: "下载 {{name}}",
       downloadZip: "下载为 zip",
       delete: "删除",
-      renameFailed: "无法重命名 {{name}}",
+      renameFile: "重命名文件",
+      renameFolder: "重命名文件夹",
+      renameDescription: "新名称会显示在资料库里，下载时也用它。",
       deleteTitle: "删除 {{name}}？",
       deleteFileBody: "这个文件会从资料空间删除，且无法恢复。",
       deleteFolderBody_one: "这个文件夹及其中的 {{count}} 个文件会从资料空间删除，且无法恢复。",
@@ -1877,7 +1883,6 @@ export const zhCN = {
     archiveFailed_other: "无法归档 {{count}} 个会话",
     unarchiveFailed_one: "无法取消归档这个会话",
     unarchiveFailed_other: "无法取消归档 {{count}} 个会话",
-    renameFailed: "无法重命名这个会话",
     deleteTitle_one: "删除 {{count}} 个会话？",
     deleteTitle_other: "删除 {{count}} 个会话？",
     deleteBody: "它们的对话及所有相关记录都会被删除，且无法恢复。",
@@ -1935,12 +1940,6 @@ export const zhCN = {
     },
     mark: {
       preparing: "正在准备工作目录",
-      failed: "工作目录准备失败",
-    },
-    badge: {
-      waitingDevice: "等待设备上线",
-      waitingUpdate: "需要更新",
-      preparing: "准备工作目录",
       failed: "工作目录准备失败",
     },
     location: {

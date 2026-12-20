@@ -1,5 +1,5 @@
 import { ArchiveIcon, ArchiveRestoreIcon, EllipsisIcon, MailIcon, PencilIcon, Trash2Icon } from "lucide-react"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
@@ -16,8 +16,8 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
 
 /**
- * The session header's actions: renaming the session (its title turns into
- * an input), marking it unread, archiving or unarchiving it, and deleting
+ * The session header's actions: renaming the session (in a dialog the caller
+ * shows), marking it unread, archiving or unarchiving it, and deleting
  * it, after confirming.
  */
 export function SessionMenu({
@@ -42,8 +42,6 @@ export function SessionMenu({
   const menuFocus = useMenuFocus()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const [confirming, setConfirming] = useState(false)
-  // Rename starts as the menu closes, and puts focus in the title's input.
-  const renaming = useRef(false)
   const change = (open: boolean) => {
     onOpenChange(open)
     setConfirming(open)
@@ -61,22 +59,8 @@ export function SessionMenu({
           align="end"
           className="w-auto min-w-44"
           {...menuFocus.content}
-          onCloseAutoFocus={(event) => {
-            // The title's input takes focus once the menu has let go of it.
-            if (renaming.current) {
-              renaming.current = false
-              event.preventDefault()
-              onRename()
-              return
-            }
-            menuFocus.content.onCloseAutoFocus(event)
-          }}
         >
-          <DropdownMenuItem
-            onSelect={() => {
-              renaming.current = true
-            }}
-          >
+          <DropdownMenuItem onSelect={onRename}>
             <PencilIcon />
             {t("session.rename")}
           </DropdownMenuItem>

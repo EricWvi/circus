@@ -65,7 +65,6 @@ const withSessions =
 
 /** The conversation, apart from the banner and the page header. */
 const log = () => within(screen.getByRole("log"))
-const badge = () => document.querySelector<HTMLElement>("[data-workspace-badge]")
 const announced = () => document.querySelector("[data-workspace-announcement]")?.textContent ?? ""
 const banner = () => document.querySelector<HTMLElement>("[data-workspace-state]")
 const composerNote = "Claude starts once the folder is ready. Your messages are kept until then."
@@ -158,8 +157,7 @@ describe("the workspace banner", () => {
     expect(banner()?.textContent).toBe("Preparing the folder will start shortly")
     expect(screen.getByText(composerNote)).toBeTruthy()
     expect(screen.getByRole("textbox")).toHaveProperty("disabled", false)
-    // The header says what the session waits for, not "Queued".
-    expect(badge()?.textContent).toBe("Preparing folder")
+    // The header doesn't say "Idle" while the folder is prepared.
     expect(screen.queryByText("Idle")).toBeNull()
 
     // Preparing: the elapsed time ticks; the conversation says nothing yet.
@@ -172,7 +170,6 @@ describe("the workspace banner", () => {
 
     await advance(1_000)
     expect(banner()).toBeNull()
-    expect(badge()).toBeNull()
     expect(screen.queryByText(composerNote)).toBeNull()
     expect(log().getByText(`Cloned https://example.com/fresh.git into ${READY}`)).toBeTruthy()
     expect(log().queryByText(/Cloning/)).toBeNull()
@@ -195,7 +192,6 @@ describe("the workspace banner", () => {
     expect(screen.getByText("Sent")).toBeTruthy()
     // Not "waiting for a worker": the folder is what it waits for.
     expect(screen.queryByText("Waiting for a worker to pick this up")).toBeNull()
-    expect(badge()?.textContent).toBe("Preparing folder")
     await advance(5_000)
     expect(screen.queryByText("Sent")).toBeNull()
     expect(log().getByText(`Created ${READY}`)).toBeTruthy()
@@ -219,18 +215,12 @@ describe("the workspace banner", () => {
     await openNewSession(state)
     await advance(1_000)
     expect(banner()?.textContent).toBe("Waiting for devbox to come online to prepare the folder")
-    // The badge says the same, in a word or two (only its icon on narrow screens).
-    expect(badge()?.dataset.workspaceBadge).toBe("waitingDevice")
-    expect(badge()?.textContent).toBe("Waiting for device")
-    expect(badge()?.getAttribute("title")).toBe("Waiting for device")
-    expect(within(badge()!).getByText("Waiting for device").className).toContain("max-sm:sr-only")
   })
 
   it("asks to update an outdated device", async () => {
     await openNewSession(withDefaultProject("https://example.com/outdated.git"))
     await advance(1_000)
     expect(banner()?.textContent).toBe("Update circus on devbox to prepare the folder")
-    expect(badge()?.textContent).toBe("Needs update")
   })
 
   it("explains a failure, shows the device's words on request, and retries", async () => {
@@ -248,8 +238,6 @@ describe("the workspace banner", () => {
     expect(failed.dataset.workspaceState).toBe("failed")
     expect(within(failed).getByText(`Couldn't prepare ${FOLDER}: git clone failed`)).toBeTruthy()
     expect(screen.getByText(composerNote)).toBeTruthy()
-    expect(badge()?.textContent).toBe("Folder failed")
-    expect(badge()?.className).toContain("text-destructive")
     // The banner says it; the conversation doesn't, yet.
     expect(log().queryByText(/Couldn't prepare/)).toBeNull()
 
@@ -292,7 +280,6 @@ describe("the workspace banner", () => {
     await act(() => router.navigate(`/p/fresh/s/${second.sessionId}`))
     await advance(100)
     expect(banner()).toBeNull()
-    expect(badge()).toBeNull()
     expect(screen.queryByText(composerNote)).toBeNull()
     expect(screen.getByText("No messages yet")).toBeTruthy()
   })
@@ -305,7 +292,6 @@ describe("the workspace banner", () => {
     await advance(5_000)
     expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
     expect(banner()).toBeNull()
-    expect(badge()).toBeNull()
     expect(screen.queryByText(composerNote)).toBeNull()
   })
 
@@ -417,7 +403,6 @@ describe("what the server streams", () => {
   it("speaks Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await openNewSession(withDefaultProject("https://example.com/fresh.git"))
-    expect(badge()?.textContent).toBe("准备工作目录")
     await advance(2_000)
     expect(banner()?.textContent).toBe(`正在把 https://example.com/fresh.git 克隆到 ${FOLDER}（1 秒）`)
     expect(screen.getByText("工作目录就绪后 Claude 才会开始，在此之前发送的消息会保留。")).toBeTruthy()
