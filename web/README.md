@@ -147,6 +147,12 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
   code font settings). The default is each platform's own code font; a
   chosen font not installed on a device falls back to it.
 
+## Design rules
+
+How each kind of interface should look, and which shared component gives
+it that look, is in [docs/design.md](docs/design.md) (dialogs so far).
+Spacing and sizes live in those components; a screen doesn't set its own.
+
 ## Appearance
 
 The theme, language, code font and size, interface size and content size
