@@ -1,5 +1,5 @@
 // Records every i18n key the app resolves, for the coverage scan
-// (`task web:states`, see docs/mock.md): an i18next post-processor added
+// (`task web:states`, see docs/mock/states-panel.md): an i18next post-processor added
 // from the mock's entry, so a server build has none of it. The key recorded
 // is the one i18next resolved, with its plural and context suffixes
 // (`sessionList.count_one`). The panel's own namespace and the keys plays

@@ -16,7 +16,7 @@
 // After each reply it
 // reports the context's usage and the prompt cache (`keepalive.ts`), and a
 // few words play what only the SDK's notices tell: compaction, API
-// retries, rate limits and refusals (see web/docs/mock.md, "Sessions").
+// retries, rate limits and refusals (see web/docs/mock/sessions.md, "Sessions").
 
 import { nanoid } from "nanoid"
 

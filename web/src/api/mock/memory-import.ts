@@ -1,7 +1,7 @@
 // The mock's native memory: what a device's daemon finds in Claude Code's
 // own memory directory for a location, and what importing it into a
 // project's (empty) memory would do. Words in the location's path pick
-// the outcome (docs/mock.md); any other path finds the demo native memory.
+// the outcome (docs/mock/project-features.md); any other path finds the demo native memory.
 
 import type { MemoryImportFailure, MemoryImportFailureCode, MemoryImportPreview, NativeMemorySkipReason } from "@/api/types"
 import { MEMORY_INDEX } from "@/lib/memory"
@@ -121,7 +121,7 @@ const nativeSkipped: MockNativeScan["skipped"] = [
 /**
  * Scans a location's native memory, `attempt` counting this location's
  * scans so far (from 0). The first word of the path that the table in
- * docs/mock.md names picks the outcome; `delayMs` is how long the device
+ * docs/mock/project-features.md names picks the outcome; `delayMs` is how long the device
  * takes to answer.
  */
 export function scanNativeMemory(

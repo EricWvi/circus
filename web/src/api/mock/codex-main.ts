@@ -222,7 +222,7 @@ const text = (r: Recorder, body: string, phase: "commentary" | "final_answer" = 
 
 /**
  * The steps of a Codex main session's turn for `input`. Words in the
- * message play Codex's corners (docs/mock.md): `danger` a risky command,
+ * message play Codex's corners (docs/mock/agents.md): `danger` a risky command,
  * which the session's permission mode decides (it runs, comes to the user
  * or to the reviewer); `approval command`, `approval files` and
  * `approval permissions` an approval of that kind whatever the mode; `review approved`, `review denied`, `review timeout`, `review

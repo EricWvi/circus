@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The states panel's coverage scan (`task web:states`, see docs/mock.md):
+// The states panel's coverage scan (`task web:states`, see docs/mock/states-panel.md):
 // starts the Vite dev server with the mock, plays every entry and sub-state
 // of the states panel in English and Chinese (and again under the global
 // switches: queries failing, mutations failing, developer mode), collects

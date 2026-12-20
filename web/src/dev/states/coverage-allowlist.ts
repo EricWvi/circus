@@ -1,5 +1,5 @@
 // The app's i18n keys the coverage scan (`task web:states`, see
-// docs/mock.md) accepts as never rendered by a scenario, with the reason.
+// docs/mock/states-panel.md) accepts as never rendered by a scenario, with the reason.
 // The scan fails on a key here that renders after all: then it belongs out.
 // Plural forms count as one key (`sessionList.count`, not `_one`).
 
