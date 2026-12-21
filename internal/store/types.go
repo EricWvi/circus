@@ -1029,8 +1029,7 @@ type Session struct {
 	// Model is the model the session's CLI starts with (ValidModel); it
 	// runs only on a worker whose provider offers it.
 	Model string
-	// Effort is the reasoning effort the CLI starts with: "" (the CLI's
-	// default) or one of Efforts.
+	// Effort is the concrete reasoning effort the CLI starts with.
 	Effort                  string
 	Fast                    bool   // mutable only for main sessions
 	PermissionMode          string // at most MaxIDBytes
@@ -1106,12 +1105,14 @@ func ValidClaudePermissionMode(mode string) bool {
 	return false
 }
 
-// Efforts are the reasoning efforts a session may choose besides "", the
-// CLI's default.
+// FallbackEffort starts Claude Code sessions and is the preferred Codex fallback.
+const FallbackEffort = "medium"
+
+// Efforts are the reasoning efforts Claude Code accepts.
 var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// ValidEffort reports whether e is "" or one of Efforts.
-func ValidEffort(e string) bool { return e == "" || slices.Contains(Efforts, e) }
+// ValidEffort reports whether e is one of Efforts.
+func ValidEffort(e string) bool { return slices.Contains(Efforts, e) }
 
 // SessionCreated is the current session and whether the call created it.
 type SessionCreated struct {

@@ -43,7 +43,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	}))
 	checkAgentTest(t, err)
 	_, err = h.st.SetWorkerProviderModels(ctx, w.Identity.ID, id, stored.UpdatedAt, "1",
-		[]store.OfferedModel{{ModelID: model, SupportedEfforts: []string{"ultra"}}}, time.Now().UnixMilli())
+		[]store.OfferedModel{{ModelID: model, SupportedEfforts: []string{"ultra"}, DefaultEffort: "ultra"}}, time.Now().UnixMilli())
 	checkAgentTest(t, err)
 
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
@@ -91,6 +91,9 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	checkAgentTest(t, err)
 	if got := mainSession.Msg.GetSession().GetConfig().GetAgent(); got != pb.AgentKind_AGENT_KIND_CODEX {
 		t.Fatalf("main session uses %s, want Codex", got)
+	}
+	if got := mainSession.Msg.GetSession().GetConfig().GetEffort(); got != "ultra" {
+		t.Fatalf("main effort = %q, want ultra", got)
 	}
 	filter := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{Agents: []pb.AgentKind{pb.AgentKind_AGENT_KIND_CODEX}}}}
 	if entries := agentRequest(t, main, filter).GetUsage().GetEntries(); len(entries) != 1 || entries[0].GetModelId() != model {

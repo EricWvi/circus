@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CODEX_ASK_ID, CODEX_ASYNC_ID, CODEX_CHAT_ID, CODEX_REVIEW_ID } from "@/api/mock/codex-main-demo"
-import { addCodexMainDemo, seedState, type MockState } from "@/api/mock/state"
+import { addCodexMainDemo, addSameNameModels, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -137,18 +137,37 @@ describe("a Codex session's composer", () => {
     expect(models.every((m) => m?.startsWith("gpt-"))).toBe(true)
     // One kind: no groups.
     expect(document.querySelector("[data-model-kind]")).toBeNull()
-    expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual(["default", "low", "medium", "high", "xhigh"])
-    // A model with fewer efforts: an effort it doesn't take falls back to the default.
+    expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual(["low", "medium", "high", "xhigh"])
+    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 Sol · High")
+    // A model with fewer efforts: an effort it doesn't take (High) falls back to its catalog's default.
     fireEvent.click(document.querySelector('[data-model="gpt-6.2-mini"]')!)
     await advance(0)
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
-      "default",
       "none",
       "minimal",
       "low",
       "medium",
     ])
-    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 mini")
+    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 mini · Low")
+  })
+
+  it("shows a model's id after its name only where another listed model has the same name", async () => {
+    const state = codexState()
+    addSameNameModels(state)
+    await renderSession(CODEX_ASK_ID, undefined, state)
+    fireEvent.click(screen.getByRole("button", { name: /^Model: / }))
+    await advance(0)
+    const item = (id: string) => document.querySelector<HTMLElement>(`[data-model="${id}"]`)!
+    // The two Astras: the name, then the id.
+    expect(item("gpt-6.2-astra").textContent).toBe("GPT-6.2 Astra gpt-6.2-astra")
+    expect(item("gpt-6.2-astra").querySelector("[data-model-id]")?.textContent).toBe("gpt-6.2-astra")
+    expect(item("gpt-6.2-astra-2026-11-20").querySelector("[data-model-id]")?.textContent).toBe("gpt-6.2-astra-2026-11-20")
+    // A name of its own: the name alone, the id on hover.
+    expect(item("gpt-6.2-sol").textContent).toBe("GPT-6.2 Sol")
+    expect(item("gpt-6.2-sol").querySelector("[data-model-id]")).toBeNull()
+    expect(item("gpt-6.2-sol").querySelector("[title]")?.getAttribute("title")).toBe("gpt-6.2-sol")
+    // Without a display name: the id.
+    expect(item("gpt-6.1-terra").textContent).toBe("gpt-6.1-terra")
   })
 
   it("shows the context without a compaction point, and nothing of the keepalive", async () => {

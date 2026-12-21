@@ -190,6 +190,9 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 	if s.CreatedAt == 0 {
 		return out, invalid("session needs a creation time")
 	}
+	if s.Effort == "" && s.Agent != store.AgentCodex {
+		s.Effort = store.FallbackEffort
+	}
 	if !store.ValidAgentEffort(s.Agent, s.Effort) {
 		return out, invalid("unknown effort %q", s.Effort)
 	}

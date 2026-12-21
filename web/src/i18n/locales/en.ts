@@ -967,14 +967,14 @@ export const en = {
       claude_code: "Claude Code",
       codex: "Codex",
     },
+    // The same English names in every language.
     efforts: {
-      default: "Default",
       none: "None",
       minimal: "Minimal",
       low: "Low",
       medium: "Medium",
       high: "High",
-      xhigh: "Extra high",
+      xhigh: "Extra High",
       max: "Max",
       ultra: "Ultra",
     },

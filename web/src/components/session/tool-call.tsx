@@ -5,7 +5,7 @@ import type { BundledLanguage } from "shiki"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { MessageResponse } from "@/components/ai-elements/message"
-import { useModelNames } from "@/hooks/use-models"
+import { useEffortName, useModelNames } from "@/hooks/use-models"
 import {
   Tool,
   ToolContent,
@@ -17,6 +17,7 @@ import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
 import { workingDirectoryChange } from "@/lib/session-events/tool-result"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
 import { agentToolOf } from "@/lib/agent-sessions"
+import { isKnownEffort } from "@/lib/models"
 import { peerSendOutcome, splitTeamResult, type PeerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolCallEvent, ToolImage } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -291,6 +292,7 @@ function AgentToolBody({ event, recorded, preview }: { event: ToolCallEvent; rec
 function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: PreviewOf }) {
   const { t } = useTranslation()
   const nameOf = useModelNames()
+  const effortName = useEffortName()
   const { input, output, error } = event
   const name = agentToolTarget(event)
   const tool = agentToolOf(event.tool)
@@ -300,7 +302,9 @@ function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: Prev
     .map((v) => str(v).trim())
     .find(Boolean) ?? ""
   const model = str(input.model)
-  const choice = [model && nameOf(model).name, str(input.effort)].filter(Boolean).join(" · ")
+  // An effort this client has no name for shows as it is.
+  const effort = str(input.effort)
+  const choice = [model && nameOf(model).name, isKnownEffort(effort) ? effortName(effort) : effort].filter(Boolean).join(" · ")
   return (
     <>
       {name && (

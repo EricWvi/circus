@@ -10339,12 +10339,12 @@ type SessionReply_Inputs_Input struct {
 	// at most 64 bytes.
 	Note string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
 	// KIND_USER only: the model and effort the message was sent with
-	// (SendMessageRequest.model/effort, already validated); each is set
-	// exactly when the SendMessage set it, and unset keeps the CLI's
-	// current one. An effort set to "" selects the CLI's default. Before
+	// (SendMessageRequest.model/effort, already validated). Unset fields
+	// keep the CLI's current values. The control plane resolves effort
+	// resets to a concrete level before delivery. Before
 	// pushing the input, the worker calls setModel when model differs
 	// from the value the CLI runs under, and applyFlagSettings with
-	// effortLevel = effort (null for "") when effort differs, then reports
+	// effortLevel = effort when effort differs, then reports
 	// the new model value as KIND_CONTEXT's selected_model. The CLI's own
 	// echo of a setModel (a user message with local command output) is
 	// not published. Never restarts the CLI.
@@ -11512,7 +11512,7 @@ type AgentRequest_Create struct {
 	// Required: a model id a provider of the user offers on a live worker
 	// (Provider.worker_models); it decides the agent's kind.
 	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
-	// SessionConfig.effort; "" for the CLI's default.
+	// Empty selects the starting effort described by SessionConfig.effort.
 	Effort string `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
 	// Required existing directory, absolute or relative to the main session's start.
 	Cwd string `protobuf:"bytes,9,opt,name=cwd,proto3" json:"cwd,omitempty"`
@@ -12865,7 +12865,7 @@ type AgentReply_Usage_Entry struct {
 	DisplayName string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// Codex: the efforts the picked provider's worker offers for the
 	// model (all offering ones' union when exhausted). Claude Code:
-	// empty, every SessionConfig.effort value is accepted.
+	// empty list, accepts all Claude Code levels in SessionConfig.effort.
 	Efforts []string `protobuf:"bytes,4,rep,name=efforts,proto3" json:"efforts,omitempty"`
 	// The usage windows of the provider the scheduler would pick now for
 	// a new agent of the calling main session with this model (no cache

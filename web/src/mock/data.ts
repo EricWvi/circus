@@ -52,7 +52,7 @@ export interface SeedSession {
   command?: string
   /** The session's model; claude-opus-5-5 when missing. */
   model?: string
-  /** The session's effort; the CLI's default when missing. */
+  /** The session's effort; the start effort (`medium`) when missing. */
   effort?: Effort
   /** The session holds a lease (it was taken by a worker and keeps it while idle). */
   leased?: boolean

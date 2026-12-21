@@ -42,6 +42,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=workersoffline` | Every worker offline, so none offers a model until it connects; `web-vite` holds a lease on `devbox`'s worker |
 | `?mock=modelsreporting` | Every worker online, none has reported its models yet; `web-vite` holds a lease on `devbox`'s worker |
 | `?mock=nooffers` | Every worker reported no model with its providers |
+| `?mock=samenames` | devbox's ChatGPT Pro catalog lists a dated snapshot of GPT-6.2 Astra under the same display name, so the model list shows both with their ids |
 | `?mock=fable` | Claude Max's per-model weekly windows: `model_claude_fable_5_2` (model match `claude-fable-5-2`) at 35 %, labelled with the model `cloud-runner` offers ("Fable 5.2"), and `model_` without a model match, labelled as one model's |
 | `?mock=fablereset` | As `fable`, with the Fable 5.2 window past its reset, so the providers list shows it reset |
 | `?mock=listen` | Adds `lab-nas`, an offline machine in listen mode ([Listen mode](#listen-mode)) |

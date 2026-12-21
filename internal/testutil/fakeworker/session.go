@@ -277,6 +277,9 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	selection := lease.GetConfig().GetModel()
 	s.model = selection
 	s.effort = lease.GetConfig().GetEffort()
+	if s.effort == "" {
+		return errors.New("missing session effort")
+	}
 	s.fast = lease.GetConfig().GetFast()
 	s.permissionMode = lease.GetConfig().GetPermissionMode()
 	s.usedTokens = 15000

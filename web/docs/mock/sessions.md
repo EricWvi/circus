@@ -44,7 +44,9 @@ then that turn starts with the note that the user stopped it; stopping a
 task that no longer runs fails with `not_found`. A message
 containing "401" fails its turn the way Claude Code does when the provider
 rejects the key: its own "Failed to authenticate" text and an error result. A new session needs a model
-some provider of the user offers, and takes an effort. Each message
+some provider of the user offers, and takes an effort; without one it gets
+the model's start effort, as on the server (Claude Code's `medium`, a Codex
+model's catalog default). Each message
 carries the composer's model and effort and they become the session's;
 the session's CLI switches in place, its replies and context reports
 naming the new model from the next reply on. While the session holds a

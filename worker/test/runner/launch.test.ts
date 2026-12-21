@@ -310,7 +310,17 @@ describe("launch environment", () => {
     await h.done;
   });
 
-  test.each(["", "extreme"])("an effort of %j passes none: the CLI's default", async (effort) => {
+  test.each(["", "extreme"])("refuses to start Claude Code with invalid effort %j", async (effort) => {
+    const h = new Harness([text()], { lease: lease => { lease.config!.effort = effort; } });
+    launches(h, [provider("k")]);
+    h.link.addInput({ inputId: ID1, text: "hello" });
+    await h.start();
+    expect(await h.done).toBe("failed");
+    expect(h.replay.instances).toHaveLength(0);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
+  });
+
+  test.each(["medium", "low"])("passes the resolved effort %j to the CLI", async (effort) => {
     const h = new Harness([text()], {
       deps: { env: inherited }, lease: (lease) => { lease.config!.model = "claude-sonnet-5-5"; lease.config!.effort = effort; },
     });
@@ -319,8 +329,8 @@ describe("launch environment", () => {
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
     expect(h.query.options.model).toBe("claude-sonnet-5-5");
-    expect(h.query.options).not.toHaveProperty("effort");
-    expect(h.log.lines.some((l) => l.message.startsWith("unknown effort level"))).toBe(effort !== "");
+    expect(h.query.options.effort).toBe(effort);
+    expect(h.log.lines.some((l) => l.message.startsWith("unknown effort level"))).toBe(false);
     h.runner.shutdown();
     await h.done;
   });

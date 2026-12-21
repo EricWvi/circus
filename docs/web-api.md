@@ -39,7 +39,13 @@ Code and `full-access` for Codex. Both kinds accept fast at creation.
 
 Use `UpdateSession` for `permission_mode` and `fast` as soon as they change.
 Agents reject either field with INVALID_ARGUMENT. SendMessage carries only
-model and effort selections. SessionConfig returns the choices alongside
+model and effort selections. Omitting both keeps the current settings.
+Selecting a model without an effort or sending an empty effort uses the
+same starting level as creation. Claude Code starts at `medium`. Codex
+uses the provider's supported model default, then `medium` if offered,
+then the first supported effort in catalog order. An empty list falls
+back to `medium`.
+SessionConfig returns the choices alongside
 optional `effective_permission_mode` and `effective_fast`. Show the choice
 while its effective field is absent. Refresh on ephemeral `KIND_SETTINGS`
 (`{}`). Durable `KIND_SETTING_CHANGED` records `setting`, `chosen`,
@@ -90,7 +96,8 @@ request. After the project's locations are reordered, an explicit retry
 must send the original index. An omitted index reuses that result even
 if last_used_location has changed. `config.model`, `config.effort`,
 `config.permission_mode`, `config.fast` and `orchestrator` must match their creation
-values. A supplied `config.agent` must match the stored kind. The
+values. An omitted effort reuses the original resolved level on retry.
+A supplied `config.agent` must match the stored kind. The
 request's `pinned_worker_id` must match as well. Omission and the empty
 string are equivalent for the requested pin. An empty mode compares equal to
 `auto` for Claude Code and to `full-access` for Codex. A matching retry

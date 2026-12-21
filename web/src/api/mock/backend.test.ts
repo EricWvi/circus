@@ -836,6 +836,16 @@ describe("model providers", () => {
     expect(await fieldOf(create("claude-opus-5-5", "huge" as Effort))).toBe("config.effort")
   })
 
+  it("start a session without an effort at the model's start effort, as the server fills it in", async () => {
+    const { client } = backend(asOwner(seedState()))
+    const create = (model: string) => client.sessions.createSession({ projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID(), model })
+    // Claude Code: medium.
+    expect((await create("claude-opus-5-5")).effort).toBe("medium")
+    // Codex: the model's catalog default (Astra's is high, mini's low).
+    expect(await create("gpt-6.2-astra")).toMatchObject({ agent: "codex", effort: "high" })
+    expect((await create("gpt-6.2-mini")).effort).toBe("low")
+  })
+
   it("change a session's model and effort with a message, in place, refusing a model its lease's provider lacks", async () => {
     const state = asOwner(seedState())
     const { client } = createMockBackend({ state, latency: () => 0, sessionTiming: { stepMs: 1, chunkMs: 1 } })

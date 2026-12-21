@@ -867,7 +867,7 @@ export interface SessionDetails extends SessionSummary {
   agent: AgentKind
   /** The model the CLI starts with: one of a provider's `models`. */
   model: string
-  /** The reasoning effort the CLI starts with; empty for the CLI's default. */
+  /** The reasoning effort the CLI starts with. */
   effort: Effort
   /**
    * Fast mode requested, the user's choice: a main session changes it with
@@ -1064,7 +1064,7 @@ export interface CreateSessionRequest {
   clientRequestId: string
   /** Required: a model id a worker offers with a provider (`ModelProvider.workerModels`). */
   model: string
-  /** Missing or empty: the CLI's default. */
+  /** Missing: the model's start effort (Claude Code `medium`, a Codex model its catalog's default). */
   effort?: Effort
   /**
    * The permission mode of the model's agent kind, at most 128 bytes;
@@ -1451,11 +1451,11 @@ export interface LibraryService {
 }
 
 /**
- * A session's reasoning effort: empty for the model's default, else a level
- * Claude Code knows (the CLI lowers one its model doesn't support), or one
- * only Codex models offer (`none`, `minimal`, `ultra`).
+ * A session's reasoning effort, never empty: a level Claude Code knows (the
+ * CLI lowers one its model doesn't support), or one only Codex models offer
+ * (`none`, `minimal`, `ultra`).
  */
-export type Effort = "" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
+export type Effort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
 
 /** How a provider's key is sent: as x-api-key, or as Authorization: Bearer. */
 export type ProviderScheme = "x_api_key" | "bearer"

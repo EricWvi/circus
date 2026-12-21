@@ -326,16 +326,16 @@ func TestInputSelection(t *testing.T) {
 	s := session{model: SonnetModel, effort: "high"}
 	s.totalUsage.Selection = SonnetModel
 	in := userInput("in-1", "hello")
-	model, clear := OpusModel, ""
+	model, medium := OpusModel, "medium"
 	in.Model = &model
 	s.selectInput(in)
 	if s.totalUsage.Selection != OpusModel || s.model != OpusModel || s.effort != "high" {
 		t.Fatalf("selected %s, actual %s, effort %s", s.totalUsage.Selection, s.model, s.effort)
 	}
 	in.Model = nil
-	in.Effort = &clear
+	in.Effort = &medium
 	s.selectInput(in)
-	if s.effort != "" || s.model != OpusModel {
-		t.Fatalf("after clear: %q, %q", s.model, s.effort)
+	if s.effort != medium || s.model != OpusModel {
+		t.Fatalf("after reset: %q, %q", s.model, s.effort)
 	}
 }

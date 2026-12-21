@@ -9,7 +9,7 @@ var codexEfforts = [...]string{"none", "minimal", "low", "medium", "high", "xhig
 
 func ValidAgentEffort(kind AgentKind, effort string) bool {
 	if kind == AgentCodex {
-		return effort == "" || slices.Contains(codexEfforts[:], effort)
+		return slices.Contains(codexEfforts[:], effort)
 	}
 	return ValidEffort(effort)
 }

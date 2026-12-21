@@ -554,3 +554,53 @@ func TestTurnGrantMigrationClosesReadOnlyToolApprovals(t *testing.T) {
 		t.Fatalf("events: %+v", page.Events)
 	}
 }
+
+func TestRequiredEffortMigration(t *testing.T) {
+	ctx := t.Context()
+	_, raw := migrationDB(t, 67)
+	d, err := migrateThrough(ctx, raw, 76)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(err)
+	must(d.CreateUser(ctx, store.User{ID: "user", Name: "user", CreatedAt: 1}))
+	must(d.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "d", UserID: "user", Name: "box", MachineID: "m", CreatedAt: 1}))
+	_, err = d.CreateProject(ctx, store.Project{ID: "p", UserID: "user", Name: "project", CreatedAt: 1, UpdatedAt: 1})
+	must(err)
+	_, err = raw.ExecContext(ctx, `INSERT INTO sessions (session_id,user_id,project_id,device_id,claude_session_id,created_at,updated_at,last_activity_at,state,agent,effort,initial_effort)
+ VALUES ('a','user','p','d','c1',1,1,1,'idle','claude_code','',''),
+ ('b','user','p','d','c2',1,1,1,'idle','codex','',''),
+ ('c','user','p','d','c3',1,1,1,'idle','codex','high','low');
+ INSERT INTO session_inputs (input_id,session_id,client_msg_id,kind,text,priority,state,created_at,effort,pending_effort)
+ VALUES ('i','a','i','user','text','normal','pending',1,'',''),
+ ('j','b','j','user','text','normal','pending',1,NULL,NULL)`)
+	must(err)
+	must(d.migrate(ctx))
+	for id, want := range map[string][2]string{"a": {"medium", "medium"}, "b": {"medium", "medium"}, "c": {"high", "low"}} {
+		sess, err := d.GetSession(ctx, id, 2)
+		must(err)
+		if got := [2]string{sess.Effort, sess.InitialEffort}; got != want {
+			t.Fatalf("%s efforts = %v, want %v", id, got, want)
+		}
+	}
+	var count int
+	must(raw.QueryRowContext(ctx, `SELECT count(*) FROM session_inputs WHERE
+ (input_id='i' AND effort='medium' AND pending_effort='medium') OR
+ (input_id='j' AND effort IS NULL AND pending_effort IS NULL)`).Scan(&count))
+	if count != 2 {
+		t.Fatal("unexpected migrated input selections")
+	}
+	for _, query := range []string{
+		`UPDATE sessions SET effort='' WHERE session_id='a'`,
+		`UPDATE sessions SET initial_effort='' WHERE session_id='b'`,
+		`UPDATE session_inputs SET effort='' WHERE input_id='j'`,
+		`UPDATE session_inputs SET pending_effort='' WHERE input_id='j'`,
+	} {
+		if _, err := raw.ExecContext(ctx, query); err == nil || !strings.Contains(err.Error(), "effort must not be empty") {
+			t.Errorf("%s: expected effort constraint, got %v", query, err)
+		}
+	}
+}

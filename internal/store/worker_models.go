@@ -79,13 +79,13 @@ func CheckOfferedModels(kind ProviderKind, models []OfferedModel) error {
 			}
 			continue
 		}
-		if m.IsDefault && hasDefault || !ValidAgentEffort(AgentCodex, m.DefaultEffort) {
+		if m.IsDefault && hasDefault || m.DefaultEffort != "" && !ValidAgentEffort(AgentCodex, m.DefaultEffort) {
 			return invalid("invalid default model or effort")
 		}
 		hasDefault = hasDefault || m.IsDefault
 		efforts := make(map[string]bool, len(codexEfforts))
 		for _, effort := range m.SupportedEfforts {
-			if effort == "" || !ValidAgentEffort(AgentCodex, effort) || efforts[effort] {
+			if !ValidAgentEffort(AgentCodex, effort) || efforts[effort] {
 				return invalid("invalid or duplicate Codex effort")
 			}
 			efforts[effort] = true

@@ -127,8 +127,8 @@ export function useModelSelection(): [ModelSelection, (next: ModelSelection) => 
   return [selection, set]
 }
 
-/** An effort's label; the CLI's default is "default". */
+/** An effort's label. */
 export function useEffortName() {
   const { t } = useTranslation()
-  return (effort: Effort) => t(`models.efforts.${effort === "" ? "default" : effort}`)
+  return (effort: Effort) => t(`models.efforts.${effort}`)
 }

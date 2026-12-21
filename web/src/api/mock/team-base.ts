@@ -43,7 +43,6 @@ export function blank(id: string, place: TeamPlace, at: number, fields: Partial<
     queue: [],
     turns: 0,
     model: "claude-opus-5-5",
-    effort: "",
     ...(place.local ? { local: true as const } : {}),
     ...fields,
   }

@@ -1109,7 +1109,7 @@ describe("the session's model and effort", () => {
       })),
     })
     expect(trigger().closest("form")).toBeTruthy()
-    expect(trigger().textContent).toBe("Opus 5.5")
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium")
     await open()
     // web-vite runs on devbox, whose worker uses the team proxy: its models only.
     expect(models()).toEqual(["proxy-fable-max", "claude-opus-5-5", "proxy-sonnet-medium", "proxy-haiku-small"])
@@ -1121,7 +1121,8 @@ describe("the session's model and effort", () => {
     // Nothing reaches the server, nor the choice for new sessions, until a message goes.
     await advance(1_000)
     expect(updates).toEqual([])
-    expect([session(state).model, session(state).effort]).toEqual(["claude-opus-5-5", ""])
+    // The seeded session has no effort of its own: the start effort.
+    expect([session(state).model, session(state).effort]).toEqual(["claude-opus-5-5", undefined])
     expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
 
     await close()
@@ -1153,7 +1154,7 @@ describe("the session's model and effort", () => {
     await advance(1_000)
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(models().length).toBe(4)
-    expect(trigger().textContent).toBe("proxy-fable-max")
+    expect(trigger().textContent).toBe("proxy-fable-max · Medium")
     // A message sent during the turn carries it.
     await close()
     fireEvent.change(composer(), { target: { value: "and the tests" } })
@@ -1202,7 +1203,7 @@ describe("the session's model and effort", () => {
     await close()
     await type("second")
     expect(sends.map(({ text, model, effort }) => [text, model, effort])).toEqual([
-      ["first", "proxy-fable-max", ""],
+      ["first", "proxy-fable-max", "medium"],
       ["second", "proxy-haiku-small", "max"],
     ])
     for (const answer of answers.splice(0)) act(answer)
@@ -1213,7 +1214,7 @@ describe("the session's model and effort", () => {
     await close()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     await advance(50)
-    expect(sends.at(-1)).toMatchObject({ text: "first", model: "proxy-fable-max", effort: "" })
+    expect(sends.at(-1)).toMatchObject({ text: "first", model: "proxy-fable-max", effort: "medium" })
     for (const answer of answers.splice(0)) act(answer)
     await advance(50)
   })
@@ -1232,6 +1233,55 @@ describe("the session's model and effort", () => {
     expect(trigger().textContent).toBe("proxy-sonnet-medium · High")
   })
 
+  it("keeps the effort for new sessions only when picked here, or when it is the stored choice already", async () => {
+    const stored = () => JSON.parse(window.localStorage.getItem("circus.modelSelection")!)
+    // Enter sends during a turn too, as the earlier message's turn runs on.
+    const send = async (text: string) => {
+      fireEvent.change(composer(), { target: { value: text } })
+      fireEvent.keyDown(composer(), { key: "Enter" })
+      await advance(0)
+    }
+    const state = seedState()
+    await renderSession("/p/circus/s/web-vite", { state })
+    // Sent at Claude Code's start effort, untouched: new sessions start at their model's own.
+    await send("Look around")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5" })
+    // Picked here: kept, also for the messages after.
+    await chooseEffort("high")
+    await close()
+    await send("and the tests")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
+    await send("and the docs")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
+    // After a reload the session's High is no pick here, but it is the stored choice: it stays.
+    cleanup()
+    resetModelSelections()
+    await renderSession("/p/circus/s/web-vite", { state })
+    await send("go on")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
+    // Sent untouched at another effort than the stored choice (Medium, set in another tab): no effort choice any more.
+    Object.assign(session(state), { effort: "medium" })
+    cleanup()
+    resetModelSelections()
+    await renderSession("/p/circus/s/web-vite", { state })
+    await send("once more")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5" })
+  })
+
+  it("sends the effort it shows: an effort the model doesn't take as its start effort", async () => {
+    const sends: SendReq[] = []
+    const state = seedState()
+    // Codex's Ultra, which no Claude model takes.
+    Object.assign(session(state), { effort: "ultra" })
+    await renderSession("/p/circus/s/web-vite", {
+      state,
+      wrapClient: withSessions((mock) => ({ sendMessage: (req) => (sends.push(req), mock.sendMessage(req)) })),
+    })
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium")
+    await type("Look around")
+    expect(sends.map((r) => r.effort)).toEqual(["medium"])
+  })
+
   it("keeps a choice not sent while the page goes elsewhere and back", async () => {
     const { router } = await renderSession("/p/circus/s/web-vite")
     await chooseModel("proxy-fable-max")
@@ -1241,7 +1291,7 @@ describe("the session's model and effort", () => {
     expect(screen.getByTestId("elsewhere")).toBeTruthy()
     await act(() => router.navigate("/p/circus/s/web-vite"))
     await advance(500)
-    expect(trigger().textContent).toBe("proxy-fable-max")
+    expect(trigger().textContent).toBe("proxy-fable-max · Medium")
   })
 
   it("lists only what the lease's worker offers with its provider while the session holds one, read again when it opens", async () => {
@@ -1359,7 +1409,7 @@ describe("the session's model and effort", () => {
     failing = false
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
     await advance(50)
-    expect(trigger().textContent).toBe("Opus 5.5")
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium")
   })
 
   it("says how to get models when none is offered", async () => {

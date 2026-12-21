@@ -11,7 +11,6 @@ import type {
   CircusClient,
   ConnectMachineRequest,
   Device,
-  Effort,
   EnrollRole,
   CreateSessionRequest,
   ListSessionsRequest,
@@ -717,8 +716,7 @@ export function createMockBackend({
   })
   for (const providerId of codexLoginsLeft) providers.leaveCodexLogin(providerId)
 
-  /** Refuses an effort the server doesn't know. */
-  /** Claude Code's efforts for its sessions, Codex's for Codex's. */
+  /** Refuses an effort the server doesn't know: Claude Code's efforts for its sessions, Codex's for Codex's. */
   const checkEffort = (effort: string, field: string, kind: AgentKind = "claude_code") => {
     if (!(kind === "codex" ? isKnownEffort(effort) : isEffort(effort))) throw invalid("Unknown effort.", field)
   }
@@ -910,7 +908,7 @@ export function createMockBackend({
       if (effort !== undefined) checkEffort(effort, "effort", s.agent)
       // The CLI switches to the model from its next response on, its own again.
       if (model !== undefined && model !== s.model) delete s.fallbackModel
-      Object.assign(s, { model: model ?? s.model, effort: effort ?? s.effort ?? "" })
+      Object.assign(s, { model: model ?? s.model, effort: effort ?? s.effort })
     },
     turnEnded(s, input) {
       providers.reportUsage(leaseProviderOf(s))
@@ -1331,11 +1329,12 @@ export function createMockBackend({
           throw invalid("permission mode is longer than 128 bytes", "config.permission_mode")
         }
         const model = req.model ?? ""
-        const effort = req.effort ?? ""
         const fast = req.fast === true
         const orchestrator = req.orchestrator === true
         // The model decides the session's agent kind, which checks the effort, the mode and fast mode.
         const kind = providers.kindOfModel(owner, model)
+        // An omitted effort is filled in as the server fills it: the model's start effort.
+        const effort = req.effort || providers.startEffort(owner, model, kind)
         checkEffort(effort, "config.effort", kind)
         if (kind === "codex" && permissionMode !== "" && !isCodexPermissionMode(permissionMode)) {
           throw invalid("Codex's permission modes are full-access, ask and auto-review.", "config.permission_mode")
@@ -1411,7 +1410,7 @@ export function createMockBackend({
           created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, fast, orchestrator },
           ...(workspace ? { workspace } : {}),
           model,
-          effort: effort as Effort,
+          effort,
           permissionMode,
           ...(kind === "codex" ? { agent: "codex" as const } : {}),
           ...(fast ? { fast: true as const } : {}),

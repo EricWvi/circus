@@ -399,8 +399,22 @@ describe("an agent_create card", () => {
     )
     await advance(50)
     expect(choice()).toContain("codex-probe")
-    expect(choice()).toContain("gpt-5.6-luna · low")
+    expect(choice()).toContain("gpt-5.6-luna · Low")
     expect(choice()).not.toContain("Anthropic")
+  })
+
+  it("names the effort as the model panel does, and one it doesn't know as it is", async () => {
+    await renderInView(
+      <ToolCall event={call("agent_create", { name: "deep", prompt: "Think.", model: "gpt-5.6-luna", effort: "xhigh" }, { output: "Agent deep created." })} />,
+    )
+    await advance(50)
+    expect(choice()).toContain("gpt-5.6-luna · Extra High")
+    cleanup()
+    await renderInView(
+      <ToolCall event={call("agent_create", { name: "warp", prompt: "Think.", model: "gpt-5.6-luna", effort: "warp" }, { output: "Agent warp created." })} />,
+    )
+    await advance(50)
+    expect(choice()).toContain("gpt-5.6-luna · warp")
   })
 })
 

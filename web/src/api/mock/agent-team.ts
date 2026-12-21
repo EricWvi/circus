@@ -192,7 +192,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
       orchestrator: false,
       agentInfo: agentInfoOf(agent, place.cwd, loadedAt - 4 * MINUTE),
       model: agent.model,
-      effort: agent.effort ?? "",
+      ...(agent.effort ? { effort: agent.effort } : {}),
       ...(agent.fast ? { fast: true as const } : {}),
       ...(agent.codex ? { agent: "codex" as const } : {}),
       // Codex runs with its own full access, no permission mode.
@@ -392,7 +392,7 @@ const MAIN_ACKS = [
  * arrived with the user's next message there.
  */
 function seedPeers(place: TeamPlace, loadedAt: number, m: Recorder, mainClock: () => number, syncMain: (at: number) => void): MockSession[] {
-  const lynx = blank(TEAM_LYNX_ID, place, loadedAt - 6 * DAY, { name: "old-lynx", model: "claude-sonnet-5-5", effort: "", archivedAtUnixMs: loadedAt - 4 * DAY })
+  const lynx = blank(TEAM_LYNX_ID, place, loadedAt - 6 * DAY, { name: "old-lynx", model: "claude-sonnet-5-5", archivedAtUnixMs: loadedAt - 4 * DAY })
   let lynxClock = lynx.createdAtUnixMs
   const l = new Recorder(lynx, () => (lynxClock += 2_000), undefined, () => "claude-sonnet-5-5")
   const lynxAsk = "Move the CI runners to the new machines."
@@ -408,7 +408,7 @@ function seedPeers(place: TeamPlace, loadedAt: number, m: Recorder, mainClock: (
   lynx.unread = false
   lynx.readSeq = lynx.events.at(-1)?.seq ?? 0
 
-  const peer = blank(TEAM_PEER_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_PEER_NAME, model: "claude-sonnet-5-5", effort: "" })
+  const peer = blank(TEAM_PEER_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_PEER_NAME, model: "claude-sonnet-5-5" })
   let own = peer.createdAtUnixMs
   const p = new Recorder(peer, () => (own += 2_000), undefined, () => "claude-sonnet-5-5")
 

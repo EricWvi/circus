@@ -198,7 +198,7 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
   contextOf(v, model, 38_200)
 
   // Full access: circus's tools and questions.
-  const chat = session(CODEX_CHAT_ID, "bold-marten", { permissionMode: "full-access", effort: "" })
+  const chat = session(CODEX_CHAT_ID, "bold-marten", { permissionMode: "full-access" })
   let chatClock = at
   const c = new Recorder(chat, () => (chatClock += 4_000), undefined, () => model)
   seededTurn(c, chat, "Get the approval docs updated and tell the team.", () => circusToolCalls(c, "bold-marten"))

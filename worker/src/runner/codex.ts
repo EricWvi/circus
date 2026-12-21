@@ -4,7 +4,7 @@ import { posix, resolve, win32 } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import {
-  FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState,
+  FastStateSchema, FastState_State, InputPriority, SessionConfigSchema, TurnOutcome, type FastState,
 } from "@circus/proto/circus/v1/session_pb";
 import {
   GetLaunchEnvSchema, PatchSessionStateSchema, ReleaseLease_Reason, ReportTurn_PersistedSchema, TranscriptRepairedSchema,
@@ -79,7 +79,7 @@ interface Thread extends CodexAppServer {
 
 interface TurnSettings {
   model: string;
-  effort: ReasoningEffort | null;
+  effort: ReasoningEffort;
   permissionMode: string;
   fast: boolean;
 }
@@ -233,11 +233,11 @@ export class CodexSessionRunner {
 
   constructor(lease: SessionReply_Lease, readonly sessionId: string, private readonly deps: CodexRunnerDeps) {
     this.epoch = lease.epoch;
-    const config = lease.config;
-    const device = config?.device ?? "";
-    const startDirectory = config?.cwd ?? "";
-    this.#deviceId = config?.local ? undefined : lease.deviceId;
-    this.#cwd = config?.local
+    const config = lease.config ?? create(SessionConfigSchema);
+    const device = config.device;
+    const startDirectory = config.cwd;
+    this.#deviceId = config.local ? undefined : lease.deviceId;
+    this.#cwd = config.local
       ? lease.state?.cwds.find((entry) => !entry.agentId)?.cwd ?? startDirectory
       : startDirectory;
     this.#threadId = lease.state?.codexThreadId ?? "";
@@ -260,8 +260,8 @@ export class CodexSessionRunner {
       keptBy: () => this.#busy() ? "Codex turn or inputs" : "",
     });
     this.#settings = {
-      model: config?.model ?? "", effort: (config?.effort || null) as ReasoningEffort | null,
-      permissionMode: this.#core.isAgent ? "full-access" : config?.permissionMode || "full-access", fast: config?.fast ?? false,
+      model: config.model, effort: config.effort as ReasoningEffort,
+      permissionMode: this.#core.isAgent ? "full-access" : config.permissionMode || "full-access", fast: config.fast,
     };
     this.#turns = new TurnReporter(this.#core.ops, this.#core.publisher);
     this.#mirror = new TranscriptMirror(this.#core.ops, {
@@ -308,6 +308,7 @@ export class CodexSessionRunner {
   }
 
   async #begin(lease: SessionReply_Lease, { state, recovery }: LeaseStart): Promise<void> {
+    if (!this.#settings.effort) throw new Error("missing Codex effort");
     if (!lease.config?.local) {
       if (!this.#deviceId || !this.deps.codexTunnels ||
           !(posix.isAbsolute(this.#cwd) || /^[a-z]:[\\/]|^\\\\[^\\]/i.test(this.#cwd))) {
@@ -495,7 +496,7 @@ export class CodexSessionRunner {
       this.#settings = {
         ...this.#settings,
         model: input.model ?? this.#settings.model,
-        effort: input.effort === undefined ? this.#settings.effort : (input.effort || null) as ReasoningEffort | null,
+        effort: (input.effort ?? this.#settings.effort) as ReasoningEffort,
       };
     }
   }
@@ -587,7 +588,7 @@ export class CodexSessionRunner {
     });
     thread.off.push(() => superseded[Symbol.dispose]());
     if (app.superseded.aborted) return;
-    const params = threadParams(this.#cwd, model, effort ?? "", this.#serviceTier(fast), permissionMode, this.#core.isAgent, this.#mount);
+    const params = threadParams(this.#cwd, model, effort, this.#serviceTier(fast), permissionMode, this.#core.isAgent, this.#mount);
     const environments = this.#environments();
     try {
       if (tunnel) {
@@ -890,11 +891,6 @@ export class CodexSessionRunner {
     const startParams: TurnStartParams = {
       threadId: thread.id!, clientUserMessageId: delivery.id, input: content,
       cwd: this.#cwd, model: settings.model, effort: settings.effort, summary: "auto", serviceTier,
-      // Null effort alone inherits the current setting. An empty instruction
-      // override prevents app-server from installing the Default mode template.
-      ...(!this.#core.isAgent && settings.effort === null ? {
-        collaborationMode: { mode: "default", settings: { model: settings.model, reasoning_effort: null, developer_instructions: "" } },
-      } : {}),
       ...permissions, sandboxPolicy,
       additionalContext: turn.additionalContext,
       environments: this.#environments(),

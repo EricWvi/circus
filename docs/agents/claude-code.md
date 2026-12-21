@@ -65,7 +65,7 @@ before it. In order:
   date.
 
 Other body fields that circus influences: `model`, `output_config.effort`
-(`medium` when circus sets no effort), and `safeguards`, which carries the
+(the session effort, initially `medium` unless specified), and `safeguards`, which carries the
 permission mode, cwd, `HOME` and the allow and deny rules (circus's
 `allowedTools` appear there with source `cliArg`).
 

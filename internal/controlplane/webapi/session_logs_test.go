@@ -116,7 +116,7 @@ func TestSessionLogs(t *testing.T) {
 	p, sess := sessionSetup(t, h, super, model)
 	id := sess.SessionId
 	logs.want(t, 1, "session created", "session_id", id, "user_id", h.owner.ID, "project_id", p.ProjectId, "device_id", "d1",
-		"pinned_worker_id", "", "local", "false", "effort", "")
+		"pinned_worker_id", "", "local", "false", "effort", "medium")
 
 	// Free-form settings never reach the log.
 	marked, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "marked", ProjectId: p.ProjectId,

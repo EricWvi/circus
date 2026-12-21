@@ -160,7 +160,8 @@ export function agentTools(call: AgentCaller, issues: boolean) {
         "The actual state appears in agent_list and in <fast> lines of agent notifications."),
       effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional()
         .describe("Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. " +
-          "Omit for the CLI default."),
+          "Omit for medium on Claude Code. Codex uses the supported catalog default, then medium if offered, " +
+          "then the first supported effort in catalog order. An empty list falls back to medium."),
       cwd: z.string().min(1).refine((value) => Buffer.byteLength(value) <= 4096 && !value.includes("\0"),
         "Use a path of up to 4096 UTF-8 bytes without NUL.")
         .describe("An existing directory, absolute or relative to your start directory."),

@@ -82,7 +82,11 @@ func leaseShutdownAgent(t *testing.T, db *sqlite.DB, f *relayFixture) store.Fenc
 		Credential: store.ProviderCredentialCodexAPIKey, Secrets: []byte("sealed"), CreatedAt: now, UpdatedAt: now})
 	must(t, err)
 	for _, p := range []store.Provider{claude, codex} {
-		_, err = db.SetWorkerProviderModels(ctx, worker.ID, p.ID, now, "test", []store.OfferedModel{{ModelID: "model"}}, now)
+		model := store.OfferedModel{ModelID: "model"}
+		if p.Kind == store.ProviderKindCodex {
+			model.SupportedEfforts = []string{"medium"}
+		}
+		_, err = db.SetWorkerProviderModels(ctx, worker.ID, p.ID, now, "test", []store.OfferedModel{model}, now)
 		must(t, err)
 	}
 	_, err = db.SetWorkerAgentProvider(ctx, worker.User, worker.ID, store.AgentClaudeCode, claude.ID)
@@ -94,7 +98,7 @@ func leaseShutdownAgent(t *testing.T, db *sqlite.DB, f *relayFixture) store.Fenc
 	_, err = db.CreateSession(ctx, parent, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	child := store.Session{ID: "child", Name: "child", ParentSessionID: parent.ID, UserID: worker.User, ProjectID: "project", ClaudeSessionID: "codex-child",
-		DeviceID: dev.ID, Agent: store.AgentCodex, Model: "model", CreatedAt: now, StartDirectory: "/work/child"}
+		DeviceID: dev.ID, Agent: store.AgentCodex, Model: "model", Effort: "medium", CreatedAt: now, StartDirectory: "/work/child"}
 	_, err = db.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 	must(t, err)
 	l := store.LeaseRequest{WorkerID: worker.ID, BootID: worker.Boot, ConnID: worker.Conn, Now: now, ExpiresAt: now + time.Minute.Milliseconds()}

@@ -127,7 +127,7 @@ const CPU_FOLLOW_REPLY = "Pooling the encoder halves its share: `transcript.Appe
  * for their results. Returns keen-lark and its agents.
  */
 export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[] {
-  const k = blank(TEAM_CALLS_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_CALLS_NAME, model: "claude-opus-5-5", effort: "" })
+  const k = blank(TEAM_CALLS_ID, place, loadedAt - 30 * MINUTE, { name: TEAM_CALLS_NAME, model: "claude-opus-5-5" })
   let clock = k.createdAtUnixMs
   const m = new Recorder(k, () => (clock += 2_000), undefined, () => "claude-opus-5-5")
   const mainClock = () => clock
@@ -203,7 +203,6 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
     orchestrator: false,
     agentInfo: agentInfoOf(agent, place.cwd),
     model: agent.model,
-    effort: "",
     ...(agent.fast !== undefined ? { fast: true as const } : {}),
     ...(agent.codex ? { agent: "codex" as const } : {}),
     permissionMode: agent.codex ? "" : "bypassPermissions",

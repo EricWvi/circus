@@ -195,8 +195,8 @@ func TestCreateSessionRepeatAtCap(t *testing.T) {
 			VALUES (1) UNION ALL SELECT n + 1 FROM seed WHERE n < ?5
 		)
 		INSERT INTO sessions (session_id, claude_session_id, client_request_id, user_id, project_id,
-			device_id, state, created_at, updated_at, last_activity_at)
-		SELECT 'seed-' || n, 'seed-' || n, 'seed-' || n, ?1, ?2, ?3, 'idle', ?4, ?4, ?4 FROM seed`,
+			device_id, state, created_at, updated_at, last_activity_at, effort, initial_effort)
+		SELECT 'seed-' || n, 'seed-' || n, 'seed-' || n, ?1, ?2, ?3, 'idle', ?4, ?4, ?4, 'medium', 'medium' FROM seed`,
 		h.owner.ID, p.GetProjectId(), device.ID, h.clock.Load(), limit-1); err != nil {
 		t.Fatal(err)
 	}

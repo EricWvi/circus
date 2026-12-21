@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -593,7 +594,7 @@ func (s *claudeStack) openPlaced(config *pb.SessionConfig, local bool) *sessionB
 	must(s.t, err)
 	session := res.Msg.GetSession()
 	if session.GetConfig().GetLocal() != local || session.GetPinnedWorkerId() != "" ||
-		session.GetConfig().GetModel() != config.GetModel() || session.GetConfig().GetEffort() != config.GetEffort() {
+		session.GetConfig().GetModel() != config.GetModel() || session.GetConfig().GetEffort() != cmp.Or(config.GetEffort(), "medium") {
 		s.t.Fatalf("session does not match expected placement (local %t) or model settings: %v", local, session)
 	}
 	return &sessionBrowser{t: s.t, ctx: s.ctx, api: s.api, id: session.GetSessionId()}

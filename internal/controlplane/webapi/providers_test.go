@@ -2,6 +2,7 @@ package webapi_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -702,7 +703,7 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	}
 	for _, effort := range append([]string{""}, store.Efforts...) {
 		s, err := create(&circusv1.SessionConfig{Model: "claude-opus-x", Effort: effort})
-		if err != nil || s.GetConfig().GetModel() != "claude-opus-x" || s.GetConfig().GetEffort() != effort {
+		if err != nil || s.GetConfig().GetModel() != "claude-opus-x" || s.GetConfig().GetEffort() != cmp.Or(effort, "medium") {
 			t.Fatalf("effort %q: %v, %v", effort, s, err)
 		}
 	}
@@ -749,7 +750,9 @@ func TestSendMessageSelection(t *testing.T) {
 	}{
 		{"select", proto.String("claude-opus-5-5"), proto.String("high"), "high"},
 		{"keep", nil, nil, "high"},
-		{"clear", nil, proto.String(""), ""},
+		{"reset", nil, proto.String(""), "medium"},
+		{"high", nil, proto.String("high"), "high"},
+		{"model", proto.String("claude-opus-5-5"), nil, "medium"},
 	} {
 		if err := send(tc.key, tc.model, tc.effort); err != nil {
 			t.Fatal(err)
@@ -771,7 +774,11 @@ func TestSendMessageSelection(t *testing.T) {
 				continue
 			}
 			found = true
-			if !reflect.DeepEqual(in.Model, tc.model) || !reflect.DeepEqual(in.Effort, tc.effort) {
+			wantSelection := tc.effort
+			if tc.model != nil || tc.effort != nil {
+				wantSelection = &tc.wantEffort
+			}
+			if !reflect.DeepEqual(in.Model, tc.model) || !reflect.DeepEqual(in.Effort, wantSelection) {
 				t.Fatalf("%s selection %+v", tc.key, in)
 			}
 		}

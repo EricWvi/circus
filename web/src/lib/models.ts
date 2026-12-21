@@ -14,36 +14,65 @@ export interface ModelChoice {
   effort: Effort
 }
 
-/** The efforts a (Claude Code) session can choose, the CLI's default first. */
-export const EFFORTS: readonly Effort[] = ["", "low", "medium", "high", "xhigh", "max"]
+/** The efforts a (Claude Code) session can choose. */
+export const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"]
 
 /** The efforts Codex knows, in its order. */
 export const CODEX_EFFORTS: readonly Effort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
 
-/** One of Claude Code's efforts (or its default). */
+/** One of Claude Code's efforts. */
 export const isEffort = (effort: string): effort is Effort => (EFFORTS as readonly string[]).includes(effort)
 
 /** Any effort this client has a name for, Claude Code's or Codex's. */
 export const isKnownEffort = (effort: string): effort is Effort =>
   isEffort(effort) || (CODEX_EFFORTS as readonly string[]).includes(effort)
 
-/** A session's effort as the server keeps it; one this client doesn't know reads as the default. */
-export const sessionEffort = (effort: string): Effort => (isKnownEffort(effort) ? effort : "")
+/**
+ * The effort every session starts with when none is chosen, Claude Code's
+ * always, and the one the server keeps for a session whose effort it
+ * doesn't know.
+ */
+export const START_EFFORT: Effort = "medium"
 
 /**
- * The efforts a session of `agent` running `model` can choose, the
- * default ("") first: Claude Code's; for Codex the efforts the model's
- * catalog entry lists (in Codex's order, those this client has a name
- * for), or every Codex effort while the model isn't offered.
+ * A session's effort as the server keeps it: never empty; one this client
+ * has no name for reads as the start effort.
+ */
+export const sessionEffort = (effort: string): Effort => (isKnownEffort(effort) ? effort : START_EFFORT)
+
+/** A model's efforts as its catalog entry gives them (Codex only). */
+type EffortCatalog = Pick<OfferedModel, "supportedEfforts" | "defaultEffort">
+
+/**
+ * The efforts a session of `agent` running `model` can choose: Claude
+ * Code's; for Codex the efforts the model's catalog entry lists (in Codex's
+ * order, those this client has a name for), or every Codex effort while
+ * the model isn't offered.
  */
 export function effortsFor(agent: AgentKind, model: Pick<OfferedModel, "supportedEfforts"> | undefined): readonly Effort[] {
   if (agent !== "codex") return EFFORTS
   const listed = model?.supportedEfforts.filter((e): e is Effort => (CODEX_EFFORTS as readonly string[]).includes(e)) ?? []
-  return ["", ...(listed.length > 0 ? CODEX_EFFORTS.filter((e) => listed.includes(e)) : CODEX_EFFORTS)]
+  return listed.length > 0 ? CODEX_EFFORTS.filter((e) => listed.includes(e)) : CODEX_EFFORTS
 }
 
-/** `effort` when the model takes it, else the default (a model of another kind, or with fewer efforts, was chosen). */
-export const keptEffort = (effort: Effort, efforts: readonly Effort[]): Effort => (efforts.includes(effort) ? effort : "")
+/**
+ * The effort a session of `agent` running `model` starts with while none
+ * is chosen: Claude Code's `medium`; a Codex model's catalog default when
+ * it is one of its efforts, else `medium`, else its first.
+ */
+export function startEffort(agent: AgentKind, model: EffortCatalog | undefined): Effort {
+  if (agent !== "codex") return START_EFFORT
+  const efforts = effortsFor(agent, model)
+  return efforts.find((e) => e === model?.defaultEffort) ?? (efforts.includes(START_EFFORT) ? START_EFFORT : efforts[0])
+}
+
+/**
+ * `effort` when a session of `agent` running `model` takes it, else (none
+ * chosen, or a model of another kind or with fewer efforts was chosen)
+ * the model's start effort.
+ */
+export const keptEffort = (effort: Effort | undefined, agent: AgentKind, model: EffortCatalog | undefined): Effort =>
+  effort !== undefined && effortsFor(agent, model).includes(effort) ? effort : startEffort(agent, model)
 
 /** How the UI names a model id. */
 export interface ModelName {
@@ -264,14 +293,15 @@ export interface ModelSelection {
   agent: AgentKind
   /** Empty while nothing was chosen. */
   model: string
-  effort: Effort
+  /** Missing while none was chosen: the model's start effort applies. */
+  effort?: Effort
 }
 
 const STORAGE_KEY = "circus.modelSelection"
 
-const EMPTY: ModelSelection = { agent: DEFAULT_AGENT, model: "", effort: "" }
+const EMPTY: ModelSelection = { agent: DEFAULT_AGENT, model: "" }
 
-/** The stored selection; the empty one when nothing (readable) is stored. */
+/** The stored selection; the empty one when nothing (readable) is stored. An effort it has no name for is left out. */
 export function loadSelection(): ModelSelection {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
@@ -282,7 +312,7 @@ export function loadSelection(): ModelSelection {
     return {
       agent: AGENT_KINDS.find((a) => a === agent) ?? DEFAULT_AGENT,
       model: typeof model === "string" ? model : "",
-      effort: typeof effort === "string" && isKnownEffort(effort) ? effort : "",
+      ...(typeof effort === "string" && isKnownEffort(effort) ? { effort } : {}),
     }
   } catch {
     return EMPTY

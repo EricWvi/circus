@@ -128,8 +128,13 @@ message SessionConfig {
   // this agent INSTALLED at the worker's target version and a provider of
   // the same kind.
   AgentKind agent = 6;
-  // Reasoning effort; empty uses the model's default. Claude Code accepts
-  // low, medium, high, xhigh or max and may lower an unsupported level.
+  // Reasoning effort, always concrete in stored and returned configs.
+  // On creation an empty value selects medium for Claude Code or the
+  // provider's supported default_effort for Codex. Otherwise Codex uses
+  // medium if supported, then the first supported effort in catalog order.
+  // An empty list of supported efforts falls back to medium.
+  // Claude Code accepts low, medium, high, xhigh or max and may lower
+  // an unsupported level.
   // Codex accepts none, minimal, low, medium, high, xhigh, max or ultra when
   // listed in the selected model's supported_efforts. Invalid effort is
   // INVALID_ARGUMENT ("config.effort") at CreateSession or Rejected INVALID
@@ -806,9 +811,10 @@ message SendMessageRequest {
   string text = 3;
   InputPriority priority = 4;
   // The model and effort this message is sent with (the composer's
-  // selection), with SessionConfig's rules; unset keeps the session's
-  // current values. They never interrupt or restart anything: the control
-  // plane stores them as SessionConfig.model/effort and on the input (and
+  // selection). Omitting both keeps the current values. An empty effort
+  // or a model without an effort selects SessionConfig's starting effort.
+  // Changes never interrupt or restart a turn. The control plane stores
+  // them as SessionConfig.model/effort and on the input (and
   // on the session's pending inputs no worker has taken yet, so a message
   // queued under an older selection follows the newer one), and
   // the worker switches the running CLI in place (setModel,

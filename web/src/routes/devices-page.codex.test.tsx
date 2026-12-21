@@ -245,7 +245,7 @@ describe("a Codex provider's row", () => {
     expect(pro.getByText("pro 套餐")).toBeTruthy()
     expect(row("OpenAI API").getByText("OpenAI API 密钥 ••••Vb7n")).toBeTruthy()
     fireEvent.click(pro.getByRole("button", { name: "查看 devbox 使用 ChatGPT Pro 时提供的模型" }))
-    expect(pro.getByRole("list", { name: "模型" }).textContent).toContain("中（默认）")
+    expect(pro.getByRole("list", { name: "模型" }).textContent).toContain("Medium（默认）")
   })
 })
 

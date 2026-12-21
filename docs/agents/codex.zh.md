@@ -23,7 +23,7 @@
 
 `functions.exec` 是 Codex 的 Code Mode 工具：模型编写 JavaScript，在 V8 隔离环境中运行。在其中，模型通过 `ALL_TOOLS` 查到可用的嵌套工具（包括延迟加载的工具），再通过 `tools` 调用。主会话用 `tools.message_user__request_user_input(...)` 同步提问。agent 没有任何提问工具，同步和异步的都没有。circus 的 MCP 工具也这样调用，例如 `tools.mcp__circus__agent_create(...)`，所以 circus 提示词里的名字和模型实际调用的一致。
 
-其他字段：`model`、`reasoning.effort`（circus 不设 effort 时由 Codex 自己选默认值，抓包里是 `low`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
+其他字段：`model`、`reasoning.effort`（会话的推理强度，抓包里是 `low`。未指定时控制面优先使用提供方上报且模型支持的默认档，其次是模型支持的 `medium`，再其次是目录中支持列表的第一档。列表为空时使用 `medium`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
 
 worker 将[运行时通知](../features/notifications.zh.md)放在用户消息里，每条用一个 `<system-reminder>` 包装。Codex 在 `turn/start` 或 `turn/steer` 里收到与 Claude 相同的后台事件提示语。Codex 没有对应的原生格式。
 

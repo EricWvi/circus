@@ -108,6 +108,14 @@ supplied kind disagrees. Agent creation returns `MODEL_UNAVAILABLE` and
 directs the caller to the usage tool. Explicit Codex reasoning effort
 must be listed for the selected model.
 
+The control plane resolves an empty or omitted effort before storing a
+session or agent. Claude Code starts at `medium`. Codex uses the model's
+`default_effort` from the leased or selected provider and worker. Without
+a placement, the first stored offering in catalog order applies. A missing
+default or one outside that report's `supported_efforts` selects `medium`
+if offered, otherwise the first effort in catalog order. An empty list
+falls back to `medium`.
+
 The usage tool accepts an optional list of agent kinds and returns one
 `AgentReply.Usage` entry per kind and model, up to 128. Entries follow
 agent kind, then first offering in provider ID and worker ID order. Each
@@ -210,7 +218,7 @@ until workers report again.
   provider's secrets cannot be decrypted, or it no longer offers the
   session's model) means start no CLI and release with `REASON_PROVIDER`.
 - **Model and effort.** The CLI starts with `SessionConfig.model` as its
-  model and, when set, `SessionConfig.effort` as its effort.
+  model and `SessionConfig.effort` as its effort.
 - **Model reports.** Claude Code probes when `ProvidersWanted` shows a
   different reported version from the installed CLI's. The worker gets
   the launch environment, starts a CLI with no prompt, calls
@@ -277,11 +285,12 @@ until workers report again.
   to check effort and the scheduler evaluates the latest model. Codex accepts
   its current model and effort even when the catalog changes. In the same transaction, each field
   present on a new user message updates the session config and the delivery
-  selections of earlier user inputs awaiting their first take. An omitted
-  field leaves that field on earlier inputs untouched. Taken inputs keep
+  selections of earlier user inputs awaiting their first take. A model without an
+  effort or an explicit empty effort selects the starting effort before
+  these updates. A message without either field keeps both values. Taken inputs keep
   their selections through redelivery. Retries compare the original request
-  and do not reapply selections. TakeInputs returns the delivery selections. An omitted field
-  keeps the running CLI's value and an explicit empty effort selects its default.
+  and do not reapply selections. TakeInputs returns the delivery selections. An omitted
+  delivery field keeps the running CLI's value.
   Selection changes preserve the lease and epoch. Creation retries compare the
   original model, effort, permission mode and fast setting. When an unleased queue has 31 open inputs, the
   next user message must select or retain a model offered by a provider

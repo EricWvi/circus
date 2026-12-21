@@ -174,10 +174,12 @@ func (s *providerStack) turn(sess *sessionBrowser, w *sessionWatch, text string)
 
 // checkRequests requires every record to have used want's endpoint with
 // exactly its credential headers, and every Messages request among them,
-// at least one, to have asked for want's model and, unless want.Effort is
-// empty (Claude Code's default), its effort.
+// at least one, to use the requested model and resolved session effort.
 func checkRequests(t *testing.T, records []frontRecord, want frontRecord) {
 	t.Helper()
+	if want.Effort == "" {
+		want.Effort = "medium"
+	}
 	messages := 0
 	for _, r := range records {
 		if r.Endpoint != want.Endpoint || r.APIKey != want.APIKey || r.Authorization != want.Authorization {
@@ -185,7 +187,7 @@ func checkRequests(t *testing.T, records []frontRecord, want frontRecord) {
 		}
 		if r.Path == "/v1/messages" {
 			messages++
-			if r.Model != want.Model || (want.Effort != "" && r.Effort != want.Effort) {
+			if r.Model != want.Model || r.Effort != want.Effort {
 				t.Errorf("request %+v, want model %q and effort %q", r, want.Model, want.Effort)
 			}
 		}

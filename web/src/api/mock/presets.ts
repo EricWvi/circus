@@ -33,6 +33,7 @@ import {
   addModelWindows,
   addQueueDemo,
   addRemoteDemo,
+  addSameNameModels,
   addTeamDemo,
   addUnreadDemo,
   addWorkerDemo,
@@ -69,6 +70,7 @@ export const MOCK_PRESETS = {
   workersoffline: { apply: takeWorkersOffline },
   modelsreporting: { apply: (state) => holdModelReports(state) },
   nooffers: { apply: (state) => offerNoModels(state) },
+  samenames: { apply: addSameNameModels },
   fable: { apply: (state, now) => addModelWindows(state, now) },
   fablereset: { apply: (state, now) => addModelWindows(state, now, { utilization: 0.97, resetsAtUnixMs: now - 2 * 3_600_000 }) },
   agents: {

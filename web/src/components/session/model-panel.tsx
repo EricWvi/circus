@@ -24,9 +24,18 @@ const SEGMENT =
   "h-7 min-w-0 bg-popover text-xs text-muted-foreground hover:text-foreground data-[state=checked]:bg-foreground/10 data-[state=checked]:text-foreground focus-visible:ring-inset"
 
 /**
+ * The columns of the effort row: one row of up to six, else two rows of
+ * four. Every button is as wide as the others, its name in full (on two
+ * lines where the button is too narrow for it).
+ */
+const EFFORT_COLUMNS = ["grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5", "grid-cols-6"]
+const EFFORTS_PER_ROW = 6
+const EFFORTS_PER_ROW_WRAPPED = 4
+
+/**
  * The model and effort of a session, in the composer's bottom left: a
- * quiet trigger with the agent's mark, the model and the effort (left out
- * while it is the default), opening one popover with the models and the
+ * quiet trigger with the agent's mark, the model and the effort ("Opus 5.5
+ * · Medium"), opening one popover with the models and the
  * efforts. A new session's models are of every agent kind (each model
  * carries its `agent`): a row of the kinds' marks above the list picks
  * whose models it shows, starting at the chosen model's kind; picking a
@@ -39,8 +48,11 @@ const SEGMENT =
  * and the popover says why (`reason`): what to set up, or that the workers
  * are offline or still reporting their models (then the kept model can't
  * be checked, and isn't marked as not offered). A model shows by the name its
- * worker gave it ("Opus 5.5"), its model id under it in the list and on
- * hover over the trigger; one without a name by its id. `runningOther` says the CLI runs
+ * worker gave it ("Opus 5.5"), its model id on hover; where several models
+ * in the list share a name, each shows its id after the name. One without a
+ * name shows by its id. The effort is always one of the
+ * model's: a session's effort it doesn't take shows as the model's start
+ * effort. `runningOther` says the CLI runs
  * another model than it was last switched to: the trigger keeps the
  * selection, with a small mark, and says it on hover.
  */
@@ -108,10 +120,18 @@ export function ModelPanel({
   const currentAgent = selected?.agent ?? agent
   const shownGroup =
     groups.find((g) => g.agent === viewed) ?? groups.find((g) => g.agent === currentAgent) ?? groups[0]
-  const efforts = effortsFor(currentAgent, models.find((m) => m.modelId === model))
-  const shownEffort = keptEffort(effort, efforts)
+  const offeredModel = models.find((m) => m.modelId === model)
+  const efforts = effortsFor(currentAgent, offeredModel)
+  const shownEffort = keptEffort(effort, currentAgent, offeredModel)
+  const columns = efforts.length > EFFORTS_PER_ROW ? EFFORTS_PER_ROW_WRAPPED : efforts.length
+  // The second row's empty cells, so the row's dividers don't show through them.
+  const fillers = (columns - (efforts.length % columns)) % columns
   const label = current?.name ?? t("models.noModels")
-  const summary = shownEffort === "" ? label : `${label} · ${effortName(shownEffort)}`
+  // Without a model there is no effort to name.
+  const summary = current ? `${label} · ${effortName(shownEffort)}` : label
+  // Names more than one listed model has: those show their ids as well.
+  const shownNames = shownGroup?.items.filter((m) => m.name.modelId).map((m) => m.name.name) ?? []
+  const shared = new Set(shownNames.filter((n, i) => shownNames.indexOf(n) !== i))
   // The workers may be back in a moment: what the session has can't be checked until then.
   const waiting = models.length === 0 && !providerGone && (reason === "offline" || reason === "reporting")
   // Why there are none, and how to get some: on Devices, where workers get Claude Code and a provider.
@@ -193,7 +213,8 @@ export function ModelPanel({
       <PopoverContent
         align="start"
         side="top"
-        className="w-[22rem] max-w-[calc(100vw-2rem)] gap-3 p-2"
+        // Wide enough for Claude Code's five efforts in one row; a name that doesn't fit wraps in its button.
+        className="w-[27rem] max-w-[calc(100vw-2rem)] gap-3 p-2"
         onCloseAutoFocus={onCloseAutoFocus}
         aria-label={t("models.label")}
       >
@@ -247,13 +268,25 @@ export function ModelPanel({
                       className="size-1.5 shrink-0 rounded-full bg-transparent group-data-[state=checked]:bg-foreground"
                     />
                     <span className="flex min-w-0 flex-1 flex-col" title={name.modelId}>
-                      <span className={cn("truncate", name.modelId ? "font-medium" : "font-mono")}>{name.name}</span>
+                      {name.modelId ? (
+                        <span className="truncate">
+                          <span className="font-medium">{name.name}</span>
+                          {shared.has(name.name) && (
+                            <>
+                              {" "}
+                              <span className="font-mono text-muted-foreground" data-model-id>
+                                {name.modelId}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="truncate font-mono">{name.name}</span>
+                      )}
                       {!offered && waiting ? (
                         <span className="text-muted-foreground">{t("models.uncheckedNow")}</span>
-                      ) : !offered ? (
-                        <span className="text-destructive">{t("models.unavailable")}</span>
                       ) : (
-                        name.modelId && <span className="truncate font-mono text-muted-foreground">{name.modelId}</span>
+                        !offered && <span className="text-destructive">{t("models.unavailable")}</span>
                       )}
                     </span>
                   </RadioGroupPrimitive.Item>
@@ -268,22 +301,26 @@ export function ModelPanel({
           <RadioGroupPrimitive.Root
             aria-labelledby={`${id}-effort`}
             orientation="horizontal"
-            value={shownEffort === "" ? "default" : shownEffort}
+            value={shownEffort}
             onValueChange={(v) => {
-              const next = efforts.find((e) => (e === "" ? "default" : e) === v)
+              const next = efforts.find((e) => e === v)
               if (next !== undefined) onEffortChange(next)
             }}
-            className="flex gap-px overflow-hidden rounded-md border bg-border"
+            className={cn("grid gap-px overflow-hidden rounded-md border bg-border", EFFORT_COLUMNS[columns - 1])}
+            data-effort-columns={columns}
           >
             {efforts.map((e) => (
               <RadioGroupPrimitive.Item
-                key={e === "" ? "default" : e}
-                value={e === "" ? "default" : e}
-                data-effort={e === "" ? "default" : e}
-                className={cn(SEGMENT, "flex-auto truncate px-1 data-[state=checked]:font-medium", ITEM_FOCUS)}
+                key={e}
+                value={e}
+                data-effort={e}
+                className={cn(SEGMENT, "h-auto min-h-7 px-1 py-1 leading-tight wrap-anywhere data-[state=checked]:font-medium", ITEM_FOCUS)}
               >
                 {effortName(e)}
               </RadioGroupPrimitive.Item>
+            ))}
+            {Array.from({ length: fillers }, (_, i) => (
+              <span key={i} aria-hidden className="bg-popover" />
             ))}
           </RadioGroupPrimitive.Root>
         </Section>

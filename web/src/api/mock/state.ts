@@ -514,6 +514,18 @@ export function offerNoModels(state: MockState) {
 }
 
 /**
+ * The ChatGPT Pro catalog lists a dated snapshot of GPT-6.2 Astra under
+ * the same display name (`?mock=samenames`), so two models share a name.
+ */
+export function addSameNameModels(state: MockState) {
+  const provider = state.providers.find((p) => p.providerId === MOCK_CODEX_CHATGPT_ID)
+  const astra = provider?.codexCatalog?.find((m) => m.modelId === "gpt-6.2-astra")
+  if (!provider?.codexCatalog || !astra) return
+  const at = provider.codexCatalog.indexOf(astra) + 1
+  provider.codexCatalog = provider.codexCatalog.toSpliced(at, 0, { ...astra, modelId: "gpt-6.2-astra-2026-11-20" })
+}
+
+/**
  * Adds the agents demo (`?mock=agents`): workers on machines of their own
  * (so no session is pinned to them) with Claude Code in every state: not
  * installed, downloading (with and without a known size), outdated,

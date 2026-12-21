@@ -18,6 +18,7 @@ import {
   runsOtherModel,
   saveSelection,
   sessionEffort,
+  startEffort,
 } from "./models"
 
 const agent = (fields: Partial<WorkerAgent> = {}): WorkerAgent => ({
@@ -218,25 +219,48 @@ describe("the models a session can choose", () => {
 })
 
 describe("the effort", () => {
-  it("reads a level this client doesn't know as the default", () => {
+  it("reads a level this client doesn't know as the start effort", () => {
     expect(sessionEffort("xhigh")).toBe("xhigh")
-    expect(sessionEffort("")).toBe("")
+    expect(sessionEffort("")).toBe("medium")
     // Codex's levels are known too.
     expect(sessionEffort("ultra")).toBe("ultra")
     expect(sessionEffort("minimal")).toBe("minimal")
-    expect(sessionEffort("turbo")).toBe("")
+    expect(sessionEffort("turbo")).toBe("medium")
   })
 })
 
 describe("the efforts of a kind and model", () => {
   it("are Claude Code's for Claude Code, and the Codex model's catalog's for Codex", () => {
-    expect(effortsFor("claude_code", undefined)).toEqual(["", "low", "medium", "high", "xhigh", "max"])
+    expect(effortsFor("claude_code", undefined)).toEqual(["low", "medium", "high", "xhigh", "max"])
     // In Codex's order, without one this client has no name for.
-    expect(effortsFor("codex", offered("gpt-x", "", { supportedEfforts: ["high", "low", "warp", "minimal"] }))).toEqual(["", "minimal", "low", "high"])
+    expect(effortsFor("codex", offered("gpt-x", "", { supportedEfforts: ["high", "low", "warp", "minimal"] }))).toEqual(["minimal", "low", "high"])
     // A model not offered (or with an empty list): every Codex effort.
-    expect(effortsFor("codex", undefined)).toEqual(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
-    expect(keptEffort("max", ["", "low", "high"])).toBe("")
-    expect(keptEffort("low", ["", "low", "high"])).toBe("low")
+    expect(effortsFor("codex", undefined)).toEqual(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
+  })
+})
+
+describe("the start effort", () => {
+  const codex = (supportedEfforts: string[], defaultEffort: string) => offered("gpt-x", "", { supportedEfforts, defaultEffort })
+
+  it("is medium for Claude Code, and a Codex model's catalog default", () => {
+    expect(startEffort("claude_code", undefined)).toBe("medium")
+    expect(startEffort("codex", codex(["low", "medium", "high"], "high"))).toBe("high")
+  })
+
+  it("is medium, else the first effort, when a Codex model's default isn't one of its efforts", () => {
+    expect(startEffort("codex", codex(["low", "medium", "high"], ""))).toBe("medium")
+    expect(startEffort("codex", codex(["low", "medium", "high"], "warp"))).toBe("medium")
+    expect(startEffort("codex", codex(["low", "high"], "xhigh"))).toBe("low")
+    // A model not offered: every Codex effort, medium among them.
+    expect(startEffort("codex", undefined)).toBe("medium")
+  })
+
+  it("replaces a chosen effort the model doesn't take, or none chosen", () => {
+    expect(keptEffort("low", "claude_code", undefined)).toBe("low")
+    expect(keptEffort("ultra", "claude_code", undefined)).toBe("medium")
+    expect(keptEffort(undefined, "codex", codex(["low", "high"], "high"))).toBe("high")
+    expect(keptEffort("max", "codex", codex(["low", "high"], "high"))).toBe("high")
+    expect(keptEffort("low", "codex", codex(["low", "high"], "high"))).toBe("low")
   })
 })
 
@@ -281,16 +305,19 @@ describe("the stored selection", () => {
   })
 
   it("round-trips through this browser's storage", () => {
-    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "" })
     saveSelection({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
     expect(loadSelection()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", effort: "high" })
   })
 
   it("drops what it can't read", () => {
     window.localStorage.setItem("circus.modelSelection", "{")
-    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "" })
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "opencode", model: 7, effort: "huge" }))
-    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "" })
+    // The default effort older pages kept: none chosen, the model's start effort applies.
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "claude-opus-5-5", effort: "" }))
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "claude-opus-5-5" })
   })
 
   it("keeps a Codex model's kind and effort", () => {
@@ -303,8 +330,8 @@ describe("the stored selection", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new Error("blocked")
     })
-    expect(() => saveSelection({ agent: "claude_code", model: "claude-opus-5-5", effort: "" })).not.toThrow()
-    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+    expect(() => saveSelection({ agent: "claude_code", model: "claude-opus-5-5", effort: "low" })).not.toThrow()
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "" })
   })
 
   it("falls back to the first model offered when the stored one isn't", () => {

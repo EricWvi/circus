@@ -130,7 +130,7 @@ export class FakeLink implements LinkPort {
       orchestrator: true, issues: true,
       claudeSessionId, hasTranscript: false, state: create(SessionStateSchema), recovery: create(RecoverySchema),
       config: create(SessionConfigSchema, {
-        local: true, device: "box", cwd, agent: AgentKind.CLAUDE_CODE, model: "claude-opus-5-5",
+        local: true, device: "box", cwd, agent: AgentKind.CLAUDE_CODE, model: "claude-opus-5-5", effort: "medium",
       }),
     });
   }

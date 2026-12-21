@@ -5,7 +5,7 @@ import { posix } from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { create } from "@bufbuild/protobuf";
 import {
-  type CanUseTool, type HookCallback, type HookJSONOutput, type Options, type PermissionMode, type PermissionResult, type Query,
+  type CanUseTool, type EffortLevel, type HookCallback, type HookJSONOutput, type Options, type PermissionMode, type PermissionResult, type Query,
   type SDKMessage, type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -1064,12 +1064,8 @@ export class SessionRunner {
       }
     }
     const model = this.#config?.model ?? "";
-    const effort = this.#config?.effort ?? "";
-    if (effort && !isEffortLevel(effort)) {
-      this.#log.warn("unknown effort level; starting Claude Code with its default effort", {
-        session_id: this.sessionId, effort: effort.slice(0, 32),
-      });
-    }
+    const launch = this.#launchOptions(executable, tools);
+    const effort = launch.effort;
     this.#log.info("starting Claude Code", {
       session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), variables: reply.env.length - plan.skipped.length,
       model: model.slice(0, 128), effort: effort.slice(0, 32),
@@ -1081,7 +1077,6 @@ export class SessionRunner {
       AbortSignal.any([libraryAbort.signal, this.#core.signal]), (signal) => this.#retryLibraryPreparation(signal));
     const readSnapshots = [this.#ledgerPath, reply.memoryPath].filter(Boolean);
     const writeSnapshots = [...new Set([...readSnapshots, this.#memoryPath].filter(Boolean))];
-    const launch = this.#launchOptions(executable, tools);
     const conversation = new ClaudeConversation(this.#store, !!this.#deviceTools);
     const results = this.#deviceTools && new ToolResults(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, () => conversation.currentSessionId);
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#core.signal]),
@@ -1178,7 +1173,7 @@ export class SessionRunner {
     const gen: Generation = {
       mode: launch.permissionMode, fast: this.#config?.fast ?? false,
       conversation,
-      query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
+      query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort, modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       usageModel: model, contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
       providerId: reply.providerId, providerUpdatedAtUnixMs: reply.providerUpdatedAtUnixMs,
     };
@@ -1196,9 +1191,10 @@ export class SessionRunner {
     return this.#deviceTools?.cwd ?? this.#localCwd ?? this.#cwd;
   }
 
-  #launchOptions(executable: string | undefined, tools?: string[]): LaunchOptions {
+  #launchOptions(executable: string | undefined, tools?: string[]): LaunchOptions & { effort: EffortLevel } {
     const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
-    const effort = this.#config?.effort ?? "";
+    const effort = this.#config?.effort;
+    if (!effort || !isEffortLevel(effort)) throw new Error("unknown effort");
     return {
       cwd: this.#deviceTools ? this.#privateDirectory!.cwd : this.#cwd || undefined,
       settingSources: [], strictMcpConfig: true,
@@ -1217,7 +1213,7 @@ export class SessionRunner {
       permissionMode: mode,
       allowDangerouslySkipPermissions: true,
       model: this.#config?.model ?? "",
-      ...(isEffortLevel(effort) ? { effort } : {}),
+      effort,
       disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL] : DISALLOWED_TOOLS,
       pathToClaudeCodeExecutable: executable,
       ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
@@ -2307,8 +2303,8 @@ export class SessionRunner {
       if (this.#config) this.#config.effort = effort;
       if (gen.setterPending || effort !== gen.effort) {
         await this.#switchSetting(gen, "effort", effort, () => {
-          if (effort !== "" && !isEffortLevel(effort)) throw new Error("unknown effort");
-          return gen.query.applyFlagSettings({ effortLevel: effort || null });
+          if (!isEffortLevel(effort)) throw new Error("unknown effort");
+          return gen.query.applyFlagSettings({ effortLevel: effort });
         });
       }
     }

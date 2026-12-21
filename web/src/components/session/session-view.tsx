@@ -49,7 +49,7 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { effortsFor, keptEffort, modelName, runsOtherModel, saveSelection } from "@/lib/models"
+import { keptEffort, loadSelection, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import {
   flipsAfter,
   settingChangedText,
@@ -336,12 +336,23 @@ export function SessionView({
       ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
   }
 
+  // What the composer shows and sends: an effort the model doesn't take is its start effort.
+  const choice = {
+    model: selection.model,
+    effort: keptEffort(selection.effort, session.agent, models?.find((m) => m.modelId === selection.model)),
+  }
+
   const send = (text: string, attachments: readonly MessageAttachment[]) => {
     setActionError(null)
-    // New sessions start with what was last sent.
-    if (selection.model !== "") saveSelection({ agent: session.agent, model: selection.model, effort: selection.effort })
+    // New sessions start with the model last sent. Its effort is a choice
+    // for them only when picked here, or when it is the stored choice
+    // already; else a new session starts at its model's start effort.
+    if (choice.model !== "") {
+      const kept = (selection.effortChosen === true && choice.effort === selection.effort) || loadSelection().effort === choice.effort
+      saveSelection({ agent: session.agent, model: choice.model, ...(kept ? { effort: choice.effort } : {}) })
+    }
     // The message shows in the conversation, failed or not; nothing to do here.
-    outbox.send(sessionId, text, { choice: selection, attachments }).catch(() => {})
+    outbox.send(sessionId, text, { choice, attachments }).catch(() => {})
   }
 
   // Approvals that can't be decided any more: the session is read-only, or
@@ -771,7 +782,7 @@ export function SessionView({
                           }
                           onRetrySend={(clientMsgId) => {
                             // A model the session's provider refused goes as the one chosen since.
-                            outbox.retry(clientMsgId, selection).catch(() => {})
+                            outbox.retry(clientMsgId, choice).catch(() => {})
                           }}
                           onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
                           onResolveQuestion={resolveQuestion}
@@ -860,7 +871,7 @@ export function SessionView({
                       <ModelPanel
                         agent={session.agent}
                         model={selection.model}
-                        effort={selection.effort}
+                        effort={choice.effort}
                         models={models}
                         // As sending: open during a turn too.
                         disabledReason={disconnected}
@@ -869,14 +880,12 @@ export function SessionView({
                         leased={session.leaseProviderId !== ""}
                         open={modelOpen}
                         onOpenChange={openModels}
-                        onModelChange={(model) =>
-                          // An effort the new model doesn't take (a Codex model's catalog) is the default.
-                          select({
-                            model,
-                            effort: keptEffort(selection.effort, effortsFor(session.agent, models.find((m) => m.modelId === model))),
-                          })
-                        }
-                        onEffortChange={(effort) => select({ effort })}
+                        onModelChange={(model) => {
+                          // An effort the new model doesn't take (a Codex model's catalog) gives way to its start effort, no longer a choice.
+                          const effort = keptEffort(selection.effort, session.agent, models.find((m) => m.modelId === model))
+                          select({ model, effort, effortChosen: selection.effortChosen === true && effort === selection.effort })
+                        }}
+                        onEffortChange={(effort) => select({ effort, effortChosen: true })}
                         runningOther={runningOther}
                       />
                     )

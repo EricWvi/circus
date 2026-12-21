@@ -59,8 +59,10 @@ tool, synchronous or asynchronous. circus's MCP tools are called the same
 way, for example `tools.mcp__circus__agent_create(...)`, so the names in
 circus's prompts match what the model calls.
 
-Other body fields: `model`, `reasoning.effort` (Codex picks its own default,
-`low` in the capture, when circus sets no effort), `store: false`,
+Other body fields: `model`, `reasoning.effort` (the session effort,
+`low` in the capture; the control plane uses the provider's supported
+model default, then `medium` if offered, then the first supported effort
+in catalog order, or `medium` for an empty list), `store: false`,
 `parallel_tool_calls: false` and `prompt_cache_key`. Metering data travels in
 HTTP headers (`originator: circus`, `x-codex-turn-metadata` with the sandbox
 mode, model and effort), not in the prompt.

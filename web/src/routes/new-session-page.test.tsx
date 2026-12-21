@@ -751,7 +751,8 @@ describe("the model of a new session", () => {
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
-    expect(trigger().textContent).toBe("Fable 5.2")
+    // Nothing chosen yet: Claude Code starts at Medium.
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
     await open()
     // eric-mbp's Anthropic, then what the other workers' providers add
     // (the team proxy's, on devbox), for a session in remote mode.
@@ -759,18 +760,20 @@ describe("the model of a new session", () => {
     await showKind("codex")
     expect(models()).toEqual(CODEX_MODELS)
     await showKind("claude_code")
-    // Models read by the name their worker gave them, the model id under it.
-    expect(document.querySelector('[data-model="claude-opus-5-5"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
+    // Models read by the name their worker gave them, the model id on hover.
+    expect(document.querySelector('[data-model="claude-opus-5-5"]')!.textContent).toBe("Opus 5.5")
     expect(document.querySelector('[data-model="claude-opus-5-5"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
     expect(trigger().title).toBe("claude-fable-5-2")
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.textContent)).toEqual([
-      "Default",
       "Low",
       "Medium",
       "High",
-      "Extra high",
+      "Extra High",
       "Max",
     ])
+    expect(document.querySelector("[data-effort][aria-checked=true]")?.getAttribute("data-effort")).toBe("medium")
+    // Five efforts: one row.
+    expect(document.querySelector("[data-effort-columns]")?.getAttribute("data-effort-columns")).toBe("5")
     fireEvent.click(document.querySelector('[data-model="claude-sonnet-5-5"]')!)
     await advance(0)
     await pick('[data-effort="high"]')
@@ -800,11 +803,11 @@ describe("the model of a new session", () => {
     fireEvent.click(kind("Codex"))
     await advance(0)
     expect(models()).toEqual(CODEX_MODELS)
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
 
     fireEvent.click(within(panel).getByRole("radio", { name: /GPT-6.2 Sol/ }))
     await advance(0)
-    expect(trigger().textContent).toBe("GPT-6.2 Sol")
+    expect(trigger().textContent).toBe("GPT-6.2 Sol · Medium")
 
     // Opened again, the panel shows the chosen model's kind.
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
@@ -825,17 +828,24 @@ describe("the model of a new session", () => {
     )
     await pick('[data-effort="max"]')
     await showKind("codex")
+    // Astra takes Max: the chosen effort stays. Its seven efforts are two rows of four.
+    await pick('[data-model="gpt-6.2-astra"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Astra · Max")
+    expect(document.querySelector("[data-effort-columns]")?.getAttribute("data-effort-columns")).toBe("4")
     await pick('[data-model="gpt-6.2-sol"]')
-    // The model's catalog efforts; Max isn't one of Sol's, so the effort is the default again.
+    // The model's catalog efforts; Max isn't one of Sol's, so it starts at its catalog's default.
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
-      "default",
       "low",
       "medium",
       "high",
       "xhigh",
     ])
-    expect(trigger().textContent).toBe("GPT-6.2 Sol")
-    expect(stored()).toEqual({ agent: "codex", model: "gpt-6.2-sol", effort: "" })
+    expect(trigger().textContent).toBe("GPT-6.2 Sol · Medium")
+    expect(stored()).toEqual({ agent: "codex", model: "gpt-6.2-sol" })
+    // None chosen now: Astra starts at its catalog's default.
+    await pick('[data-model="gpt-6.2-astra"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Astra · High")
+    await pick('[data-model="gpt-6.2-sol"]')
     await pick('[data-effort="xhigh"]')
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
@@ -878,6 +888,30 @@ describe("the model of a new session", () => {
     expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ fast: true })
   })
 
+  it("starts a Codex model at its catalog's default after a Claude Code session sent at Medium", async () => {
+    // What a send at Claude Code's start effort, untouched, stores: no effort choice.
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "claude-fable-5-2" }))
+    await renderProject("circus", onMbp())
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
+    await showKind("codex")
+    await pick('[data-model="gpt-6.2-astra"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Astra · High")
+  })
+
+  it("carries an effort picked by hand to the next model that takes it", async () => {
+    // A Claude Code session's composer picked Extra High.
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "claude-fable-5-2", effort: "xhigh" }))
+    await renderProject("circus", onMbp())
+    expect(trigger().textContent).toBe("Fable 5.2 · Extra High")
+    await showKind("codex")
+    await pick('[data-model="gpt-6.2-astra"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Astra · Extra High")
+    expect(stored()).toEqual({ agent: "codex", model: "gpt-6.2-astra", effort: "xhigh" })
+    // mini doesn't take it: its catalog's default.
+    await pick('[data-model="gpt-6.2-mini"]')
+    expect(trigger().textContent).toBe("GPT-6.2 mini · Low")
+  })
+
   it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "claude-opus-5-5", effort: "max" }))
     await renderProject("circus", onMbp())
@@ -891,7 +925,7 @@ describe("the model of a new session", () => {
     // Unreadable: nothing chosen yet.
     window.localStorage.setItem("circus.modelSelection", "{")
     await renderProject("circus", onMbp())
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
   })
 
   it("offers the models of every worker with Claude Code and a provider where no worker shares the location's machine", async () => {
@@ -910,7 +944,7 @@ describe("the model of a new session", () => {
     const state = seedState()
     state.projects.find((p) => p.projectId === "toolbox")!.lastUsedLocation = 0
     await renderProject("toolbox", state)
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
     await open()
     expect(models()).toEqual(CLAUDE_MODELS)
     await showKind("codex")
@@ -938,7 +972,7 @@ describe("the model of a new session", () => {
     // eric-mbp's worker connects: the lists are read again on the devices page's interval.
     state.workers.find((w) => w.name === "eric-mbp")!.online = true
     await advance(DEVICES_LIVE_INTERVAL_MS + 500)
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
     expect(screen.getByRole("button", { name: "Submit" }).hasAttribute("disabled")).toBe(false)
   })
 
@@ -955,7 +989,7 @@ describe("the model of a new session", () => {
     await advance(0)
     for (const w of state.workers) delete w.modelsUnreported
     await advance(DEVICES_LIVE_INTERVAL_MS + 500)
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
   })
 
   it("says the workers offer no model with their providers when they reported none", async () => {
@@ -1030,9 +1064,9 @@ describe("the model of a new session", () => {
     await pick('[data-effort="low"]')
     await start("Hello")
     expect(creates.map((c) => [c.model, c.effort])).toEqual([
-      ["claude-fable-5-2", ""],
-      ["claude-fable-5-2", ""],
-      ["claude-haiku-5-5", ""],
+      ["claude-fable-5-2", "medium"],
+      ["claude-fable-5-2", "medium"],
+      ["claude-haiku-5-5", "medium"],
       ["claude-haiku-5-5", "low"],
     ])
     expect(creates[1].clientRequestId).toBe(creates[0].clientRequestId)
@@ -1061,13 +1095,14 @@ describe("the model of a new session", () => {
     await advance(1_000)
     await open()
     expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-x", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
   })
 
   it("stores the model it fell back to when only the effort is chosen", async () => {
+    // The empty (default) effort older pages kept reads as none chosen.
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "claude-retired-1", effort: "" }))
     await renderProject("circus", onMbp())
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
     await pick('[data-effort="max"]')
     expect(stored()).toEqual({ agent: "claude_code", model: "claude-fable-5-2", effort: "max" })
   })
@@ -1111,7 +1146,7 @@ describe("the model of a new session", () => {
     failing = false
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
     await advance(50)
-    expect(trigger().textContent).toBe("Fable 5.2")
+    expect(trigger().textContent).toBe("Fable 5.2 · Medium")
     expect(submit.hasAttribute("disabled")).toBe(false)
   })
 })

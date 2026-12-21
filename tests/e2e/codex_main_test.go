@@ -168,10 +168,15 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 		name, model string
 		kind        pb.AgentKind
 	}{
-		{"codex-child", fakeworker.CodexModel, pb.AgentKind_AGENT_KIND_CODEX},
+		{"codex-child", fakeworker.CodexMiniModel, pb.AgentKind_AGENT_KIND_CODEX},
 		{"claude-child", providertest.Model, pb.AgentKind_AGENT_KIND_CLAUDE_CODE},
 	} {
 		request := codexCreate(tc.name, "/fake ask", tc.model, false)
+		request.GetCreate().Effort = ""
+		wantEffort := "medium"
+		if tc.kind == pb.AgentKind_AGENT_KIND_CODEX {
+			wantEffort = "low"
+		}
 		body, err := protojson.Marshal(request)
 		must(t, err)
 		session.send("/fake agent "+string(body), pb.InputPriority_INPUT_PRIORITY_NORMAL)
@@ -185,7 +190,7 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 		}
 		child := &sessionBrowser{t: t, ctx: session.ctx, api: api, id: id}
 		got := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-		if got.GetParentSessionId() != session.id || got.GetConfig().GetAgent() != tc.kind {
+		if got.GetParentSessionId() != session.id || got.GetConfig().GetAgent() != tc.kind || got.GetConfig().GetEffort() != wantEffort {
 			t.Fatalf("child %s = %v", tc.name, got)
 		}
 		events := durableUntil(t, child.watch(0), turnResult)

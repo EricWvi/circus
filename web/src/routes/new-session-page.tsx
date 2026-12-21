@@ -99,8 +99,8 @@ function NewSession({ project }: { project: Project }) {
   const model = effectiveModel(selection.model, models ?? [])
   const offeredModel = models?.find((m) => m.modelId === model)
   const agent: AgentKind = offeredModel?.agent ?? selection.agent
-  // An effort the model doesn't take (one of the other kind's) is the default.
-  const effort = keptEffort(selection.effort, effortsFor(agent, offeredModel))
+  // None chosen, or one the model doesn't take (one of the other kind's): the model's start effort.
+  const effort = keptEffort(selection.effort, agent, offeredModel)
   const permissionMode = agent === "codex" ? codexMode : claudeMode
   // Without a model nothing starts, whatever the reason (the server would
   // take one and queue the session, but there is none to send).
@@ -264,7 +264,9 @@ function NewSession({ project }: { project: Project }) {
                   onModelChange={(next) => {
                     const offered = models.find((m) => m.modelId === next)
                     const kind = offered?.agent ?? agent
-                    setSelection({ agent: kind, model: next, effort: keptEffort(effort, effortsFor(kind, offered)) })
+                    // The chosen effort stays while the new model takes it; else none is chosen, and its start effort applies.
+                    const kept = selection.effort !== undefined && effortsFor(kind, offered).includes(selection.effort)
+                    setSelection({ agent: kind, model: next, ...(kept ? { effort: selection.effort } : {}) })
                   }}
                   // A model the list fell back to is the one stored with the effort.
                   onEffortChange={(next) => setSelection({ agent, model, effort: next })}

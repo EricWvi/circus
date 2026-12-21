@@ -28,8 +28,8 @@ func TestAutoArchiveEligibility(t *testing.T) {
 		t.Helper()
 		_, err := raw.ExecContext(ctx, `INSERT INTO sessions
 			(session_id, user_id, project_id, device_id, claude_session_id, created_at, updated_at,
-			 last_activity_at, archived_at, unarchived_at, state, deleting, unread)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 last_activity_at, archived_at, unarchived_at, state, deleting, unread, effort, initial_effort)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'medium', 'medium')`,
 			id, owner, "p-"+owner, "d-"+owner, id, fixtureTime, fixtureTime, activity, archived, unarchived, state, deleting, unread)
 		requireOK(t, err)
 	}
@@ -139,8 +139,8 @@ func TestAutoArchiveBatches(t *testing.T) {
 	_, err := raw.ExecContext(ctx, `WITH RECURSIVE ids(i) AS (
 		VALUES (1) UNION ALL SELECT i + 1 FROM ids WHERE i < 1001
 	) INSERT INTO sessions (session_id, user_id, project_id, device_id, claude_session_id,
-		state, created_at, updated_at, last_activity_at)
-	SELECT 's-' || i, 'u', 'p', 'd', 's-' || i, 'idle', ?1, ?1, ?1 FROM ids`, fixtureTime)
+		state, created_at, updated_at, last_activity_at, effort, initial_effort)
+	SELECT 's-' || i, 'u', 'p', 'd', 's-' || i, 'idle', ?1, ?1, ?1, 'medium', 'medium' FROM ids`, fixtureTime)
 	requireOK(t, err)
 	rec := &archiveBatchRecorder{Store: st}
 	m.st = rec

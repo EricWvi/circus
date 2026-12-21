@@ -222,7 +222,7 @@ func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in 
 	if !p.OffersOn(s.LeaseWorkerID, model, "") {
 		return store.ErrModelNotOffered
 	}
-	if codex && effort != "" && !p.OffersOn(s.LeaseWorkerID, model, effort) {
+	if codex && !p.OffersOn(s.LeaseWorkerID, model, effort) {
 		return store.ErrEffortNotOffered
 	}
 	return nil

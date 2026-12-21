@@ -38,6 +38,7 @@ import type {
   SessionSummary,
 } from "@/api/types"
 import { ATTACHMENT_UPLOAD_TOOL } from "@/lib/attachment-refs"
+import { START_EFFORT } from "@/lib/models"
 import { isPermissionModeOf, sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 import { answerLine, CODEX_ASYNC_USER_INPUT, CODEX_USER_INPUT, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
@@ -155,7 +156,7 @@ export interface MockSession extends MockCacheFields {
   workspace?: MockWorkspace
   /** The session's model, a real model id; missing for claude-opus-5-5. */
   model?: string
-  /** The session's effort; missing for the CLI's default. */
+  /** The session's effort; missing for the start effort (`medium`), as the server fills an old empty one. */
   effort?: Effort
   /** Fast mode requested (`SessionDetails.fast`); fixed at creation for agents. */
   fast?: true
@@ -1305,7 +1306,7 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
     queue: [],
     turns: 0,
     model: seed.model ?? MOCK_DEFAULT_MODEL,
-    effort: seed.effort ?? "",
+    ...(seed.effort ? { effort: seed.effort } : {}),
     ...(local ? { local: true as const } : {}),
     ...(seed.leased ? { leased: true } : {}),
     ...(seed.workerDisconnectedSecondsAgo !== undefined
@@ -1674,7 +1675,7 @@ export const detailsOf = (s: MockSession, leaseOf?: LeaseOf): SessionDetails => 
   permissionMode: sessionPermissionMode(s.permissionMode ?? "", s.agent ?? "claude_code"),
   agent: s.agent ?? "claude_code",
   model: s.model ?? MOCK_DEFAULT_MODEL,
-  effort: s.effort ?? "",
+  effort: s.effort ?? START_EFFORT,
   fast: s.fast === true,
   effectiveFast: s.parentSessionId || s.settingsUnconfirmed?.fast ? undefined : s.fast === true,
   effectivePermissionMode:

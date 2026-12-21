@@ -4469,12 +4469,12 @@ export type SessionReply_Inputs_Input = Message<"circus.v1.SessionReply.Inputs.I
 
   /**
    * KIND_USER only: the model and effort the message was sent with
-   * (SendMessageRequest.model/effort, already validated); each is set
-   * exactly when the SendMessage set it, and unset keeps the CLI's
-   * current one. An effort set to "" selects the CLI's default. Before
+   * (SendMessageRequest.model/effort, already validated). Unset fields
+   * keep the CLI's current values. The control plane resolves effort
+   * resets to a concrete level before delivery. Before
    * pushing the input, the worker calls setModel when model differs
    * from the value the CLI runs under, and applyFlagSettings with
-   * effortLevel = effort (null for "") when effort differs, then reports
+   * effortLevel = effort when effort differs, then reports
    * the new model value as KIND_CONTEXT's selected_model. The CLI's own
    * echo of a setModel (a user message with local command output) is
    * not published. Never restarts the CLI.
@@ -5844,7 +5844,7 @@ export type AgentRequest_Create = Message<"circus.v1.AgentRequest.Create"> & {
   model: string;
 
   /**
-   * SessionConfig.effort; "" for the CLI's default.
+   * Empty selects the starting effort described by SessionConfig.effort.
    *
    * @generated from field: string effort = 5;
    */
@@ -6812,7 +6812,7 @@ export type AgentReply_Usage_Entry = Message<"circus.v1.AgentReply.Usage.Entry">
   /**
    * Codex: the efforts the picked provider's worker offers for the
    * model (all offering ones' union when exhausted). Claude Code:
-   * empty, every SessionConfig.effort value is accepted.
+   * empty list, accepts all Claude Code levels in SessionConfig.effort.
    *
    * @generated from field: repeated string efforts = 4;
    */

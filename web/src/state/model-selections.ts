@@ -2,17 +2,23 @@
 // in memory: choosing one changes nothing anywhere else. A message sent from the
 // composer carries the selection (see `outbox.ts`); until one is chosen
 // here, a session shows its own, the values of the last message sent with
-// them.
+// them. The selection marks an effort the user picked in the composer, the
+// one choice of effort new sessions keep.
 
 import { useSyncExternalStore } from "react"
 
 import type { SessionDetails } from "@/api/types"
 import type { ModelChoice } from "@/lib/models"
 
-const selections = new Map<string, ModelChoice>()
+/** A composer's selection: `effortChosen` while its effort is one the user picked here. */
+export interface ComposerChoice extends ModelChoice {
+  effortChosen?: boolean
+}
+
+const selections = new Map<string, ComposerChoice>()
 const listeners = new Map<string, Set<() => void>>()
 
-function choose(sessionId: string, base: ModelChoice, change: Partial<ModelChoice>) {
+function choose(sessionId: string, base: ComposerChoice, change: Partial<ComposerChoice>) {
   selections.set(sessionId, { ...base, ...change })
   for (const listener of listeners.get(sessionId) ?? []) listener()
 }
@@ -20,7 +26,7 @@ function choose(sessionId: string, base: ModelChoice, change: Partial<ModelChoic
 /** The session's selection, and a way to change it. */
 export function useModelSelectionOf(
   session: Pick<SessionDetails, "sessionId" | "model" | "effort">,
-): [ModelChoice, (change: Partial<ModelChoice>) => void] {
+): [ComposerChoice, (change: Partial<ComposerChoice>) => void] {
   const { sessionId } = session
   const chosen = useSyncExternalStore(
     (listener) => {

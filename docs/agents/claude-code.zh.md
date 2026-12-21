@@ -24,7 +24,7 @@ circus 能控制的是 CLI 从哪些输入加载：环境变量、`HOME` 和 `CL
 - **`messages[0]`**（user）：几个 `<system-reminder>` 块，分别是原生自动记忆（快照可写时的 `MEMORY.md`）、启用时的原生 Git 状态和署名规则，接着是项目指令、远程模式的设备块，最后是用户的原始输入。
 - **`messages[1]`**（role `system`，一条会话中系统消息）：环境（cwd、平台、模型）、延迟工具名、子 agent 类型、skills 列表（约 2.3k tokens）、权限模式说明和日期。
 
-body 里受 circus 影响的其他字段：`model`、`output_config.effort`（circus 没设 effort 时为 `medium`），以及 `safeguards`。`safeguards` 里有权限模式、cwd、`HOME` 和 allow、deny 规则（circus 的 `allowedTools` 在这里以来源 `cliArg` 出现）。
+body 里受 circus 影响的其他字段：`model`、`output_config.effort`（会话的推理强度，未指定时控制面填入 `medium`），以及 `safeguards`。`safeguards` 里有权限模式、cwd、`HOME` 和 allow、deny 规则（circus 的 `allowedTools` 在这里以来源 `cliArg` 出现）。
 
 worker 将[运行时通知](../features/notifications.zh.md)放在用户消息里，每条用一个 `<system-reminder>` 包装。Claude 可能在合成消息的包装外加一行 `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]`。
 

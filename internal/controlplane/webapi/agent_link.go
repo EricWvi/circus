@@ -298,10 +298,11 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 
 type reportedAgentModel struct {
 	sessions.AgentModel
-	displayName string
-	providerID  string
-	workerID    string
-	efforts     []string
+	displayName   string
+	providerID    string
+	workerID      string
+	efforts       []string
+	defaultEffort string
 }
 
 func liveAgentModels(ctx context.Context, tx store.Ops, onlineWorkers OnlineFunc, user string, now int64) ([]store.Provider, []reportedAgentModel, error) {
@@ -333,7 +334,7 @@ func agentModelReports(ps []store.Provider, online map[string]bool) []reportedAg
 				for _, model := range row.Models {
 					models = append(models, reportedAgentModel{
 						AgentModel: sessions.AgentModel{Kind: kind, Model: model.ModelID}, displayName: model.DisplayName,
-						providerID: p.ID, workerID: row.WorkerID, efforts: model.SupportedEfforts,
+						providerID: p.ID, workerID: row.WorkerID, efforts: model.SupportedEfforts, defaultEffort: model.DefaultEffort,
 					})
 				}
 			}
@@ -352,8 +353,28 @@ func modelKind(models []reportedAgentModel, model string) store.AgentKind {
 	return ""
 }
 
+// startEffort uses the lease or placement's own report. Without a placement
+// (e.g. offline creation), use the first stored offering in catalog order.
+func startEffort(models []reportedAgentModel, kind store.AgentKind, model, provider, worker string) string {
+	if kind == store.AgentCodex {
+		for _, m := range models {
+			if m.Kind != kind || m.Model != model || (provider != "" && m.providerID != provider) || (worker != "" && m.workerID != worker) {
+				continue
+			}
+			if slices.Contains(m.efforts, m.defaultEffort) {
+				return m.defaultEffort
+			}
+			if len(m.efforts) > 0 && !slices.Contains(m.efforts, store.FallbackEffort) {
+				return m.efforts[0]
+			}
+			break
+		}
+	}
+	return store.FallbackEffort
+}
+
 func modelEffortAvailable(models []reportedAgentModel, kind store.AgentKind, model, effort string) bool {
-	return store.ValidAgentEffort(kind, effort) && (kind != store.AgentCodex || effort == "" ||
+	return store.ValidAgentEffort(kind, effort) && (kind != store.AgentCodex ||
 		slices.ContainsFunc(models, func(m reportedAgentModel) bool {
 			return m.Kind == kind && m.Model == model && slices.Contains(m.efforts, effort)
 		}))
@@ -527,7 +548,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if kind == "" {
 			return agentRejection{pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE, fmt.Sprintf(tooltext.Model, create.GetModel())}
 		}
-		if !modelEffortAvailable(models, kind, create.GetModel(), effort) {
+		if effort != "" && !modelEffortAvailable(models, kind, create.GetModel(), effort) {
 			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.Effort, effort, create.GetModel())}
 		}
 		permissionMode := ""
@@ -544,10 +565,13 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if err != nil {
 			return err
 		}
+		if effort == "" {
+			effort = startEffort(models, kind, create.GetModel(), placements[0].ProviderID, placements[0].WorkerID)
+		}
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
 			ClaudeSessionID: claudeID, CreatedAt: now, DeviceID: parent.DeviceID, Agent: kind, Local: placements[0].Local,
-			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: permissionMode,
+			Model: create.GetModel(), Effort: effort, Fast: create.GetFast(), PermissionMode: permissionMode,
 			StartDirectory: path,
 		}, store.DefaultMaxSessionsPerUser)
 		if err != nil {

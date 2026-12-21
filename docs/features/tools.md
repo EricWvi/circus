@@ -1,5 +1,7 @@
 # circus MCP tools
 
+English | [中文](tools.zh.md)
+
 Generated from the tool definitions by `npm -w worker run tools:docs`. Do not edit by hand.
 
 The worker exposes attachment, collaboration, agent and issue tools through the circus MCP server.
@@ -90,7 +92,7 @@ Create a named background agent and give it its first task. Call usage to choose
 | `prompt` | string | Yes | First message to the agent. State its task and what to report back. |
 | `model` | string | Yes | A model id from usage. |
 | `fast` | boolean | No | Run the agent in fast mode for faster output, billed at a higher rate. Only Opus and Fable support it, and the provider's account must allow it. The actual state appears in agent_list and in `<fast>` lines of agent notifications. |
-| `effort` | `""`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | No | Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for the CLI default. |
+| `effort` | `""`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | No | Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for medium on Claude Code. Codex uses the supported catalog default, then medium if offered, then the first supported effort in catalog order. An empty list falls back to medium. |
 | `cwd` | string | Yes | An existing directory, absolute or relative to your start directory. |
 | `issue` | integer or string | No | Issue number, such as 12 or "#12". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it. |
 

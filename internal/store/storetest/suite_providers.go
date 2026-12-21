@@ -53,7 +53,11 @@ func reportModels(t testing.TB, ops store.Ops, p store.Provider, worker string, 
 	t.Helper()
 	var models []store.OfferedModel
 	for _, id := range ids {
-		models = append(models, store.OfferedModel{ModelID: id})
+		model := store.OfferedModel{ModelID: id}
+		if p.Kind == store.ProviderKindCodex {
+			model.SupportedEfforts = []string{"medium"}
+		}
+		models = append(models, model)
 	}
 	ok, err := ops.SetWorkerProviderModels(context.Background(), worker, p.ID, p.UpdatedAt, "fake", models, p.UpdatedAt)
 	must(t, err)
@@ -734,13 +738,15 @@ func testSessionModel(t *testing.T, b Backend) {
 
 	in := newInput("s1", 1)
 	in.Model, in.Effort = ptr("claude-opus-5-5"), ptr("")
+	mustIs(t, errOf(s.SubmitInput(ctx, in)), store.ErrInvalid)
+	in.Effort = ptr("medium")
 	a, err := s.SubmitInput(ctx, in)
 	must(t, err)
-	mustEqual(t, "selection", []string{a.Session.Model, a.Session.Effort}, []string{"claude-opus-5-5", ""})
+	mustEqual(t, "selection", []string{a.Session.Model, a.Session.Effort}, []string{"claude-opus-5-5", "medium"})
 	res, err = s.CreateSession(ctx, repeat, 10)
 	must(t, err)
 	mustEqual(t, "original request after selection", res.Created, false)
-	repeat.Model, repeat.Effort = "claude-opus-5-5", ""
+	repeat.Model, repeat.Effort = "claude-opus-5-5", "medium"
 	mustIs(t, errOf(s.CreateSession(ctx, repeat, 10)), store.ErrExists)
 	in.Effort = nil
 	mustIs(t, errOf(s.SubmitInput(ctx, in)), store.ErrExists)

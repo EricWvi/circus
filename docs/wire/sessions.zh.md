@@ -79,6 +79,11 @@ INVALID_ARGUMENT；当提供的类型不一致时，在 `config.agent` 上返回
 agent 创建返回 `MODEL_UNAVAILABLE`，并指引调用方使用 usage 工具。显式的 Codex 推理
 effort 必须为所选模型列出。
 
+创建主会话或 agent 时，如果没有指定 effort 或传入空字符串，控制面会在存储前补齐。
+Claude Code 使用 `medium`。Codex 取当前租约或调度预选的提供方和 worker 为该模型
+上报的 `default_effort`。没有预选结果时，按目录顺序取首条匹配记录。未上报默认档或
+默认档不在该记录的 `supported_efforts` 中时，优先使用模型支持的 `medium`，否则取列表中的第一档。列表为空时使用 `medium`。
+
 usage 工具接受一个可选的 agent 类型列表，并为每种类型和模型返回一个
 `AgentReply.Usage` 条目，最多 128 个。条目先按 agent 类型排序，再按提供方 ID 和 worker ID
 顺序中的首次提供排序。每个条目报告适用的配额窗口，对于 Codex 还报告调度器为使用主
@@ -142,7 +147,7 @@ worker 上报不同的 agent 版本或模型列表时重复。它列出已安装
   它返回租约提供方的变量。持有者先移除继承来的认证和端点变量，然后设置返回的变量。
   应答包含 secret，绝不记录日志或发布。`PROVIDER_UNAVAILABLE`（提供方的 secret 无法解密，
   或它不再提供该会话的模型）意味着不启动 CLI，并以 `REASON_PROVIDER` 释放。
-- **模型与 effort。** CLI 以 `SessionConfig.model` 作为其模型启动，并在已设置时以
+- **模型与 effort。** CLI 以 `SessionConfig.model` 作为其模型启动，并以
   `SessionConfig.effort` 作为其 effort。
 - **模型上报。** 当 `ProvidersWanted` 显示的已上报版本与已安装 CLI 的版本不同时，Claude
   Code 进行探测。worker 获取启动环境，以无提示方式启动一个 CLI，调用
@@ -184,9 +189,9 @@ worker 上报不同的 agent 版本或模型列表时重复。它列出已安装
   上返回 INVALID_ARGUMENT。没有租约时，Codex 使用已存储的模型上报来检查 effort，调度器
   评估最新的模型。即使目录发生变化，Codex 也接受其当前模型和 effort。在同一事务中，
   新用户消息上出现的每个字段都会更新会话配置，以及更早的、尚未被首次取走的用户输入的
-  投递选择。省略的字段不会改动更早输入上的该字段。已取走的输入在重新投递时保留其选择。
+  投递选择。只指定模型或显式传入空 effort 时，控制面先补齐起始档位。两个字段都省略时沿用当前设置。已取走的输入在重新投递时保留其选择。
   重试会比对原始请求，不会重新应用选择。TakeInputs 返回投递选择。省略的字段保留正在
-  运行的 CLI 的值，显式空的 effort 选择其默认值。选择变更保留租约和 epoch。创建重试
+  运行的 CLI 的值。选择变更保留租约和 epoch。创建重试
   比对原始模型、effort、权限模式和 fast 设置。当无租约的队列有 31 个未关闭输入时，下一条
   用户消息必须选择或保留一个由分配给某 worker 的提供方所提供的模型，而该 worker 受会话
   固定所允许。对于不可用的模型，审批输入和回答输入也保留最后一个普通槽位可用。当选择

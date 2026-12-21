@@ -435,7 +435,7 @@ func TestTakeInputsSelection(t *testing.T) {
 	if got := f.get("s1").Model; got != "m" {
 		t.Fatalf("rejected selection changed the session model to %q", got)
 	}
-	model, effort := "claude-opus-5-5", ""
+	model, effort := "claude-opus-5-5", "medium"
 	_, err = f.st.SubmitInput(t.Context(), store.Input{InputID: "select", ClientMsgID: "select", SessionID: "s1", Kind: store.InputUser,
 		Text: "select", Priority: store.InputNormal, CreatedAt: ms(f), Model: &model, Effort: &effort})
 	must(t, err)
@@ -445,7 +445,7 @@ func TestTakeInputsSelection(t *testing.T) {
 	}
 	for _, in := range inputs {
 		if in.GetInputId() == "select" {
-			if in.GetModel() != model || in.Effort == nil || *in.Effort != "" {
+			if in.GetModel() != model || in.Effort == nil || *in.Effort != effort {
 				t.Fatalf("missing selection: %v", in)
 			}
 		} else if in.Model != nil || in.Effort != nil {
@@ -471,7 +471,7 @@ func TestQueuedInputSelections(t *testing.T) {
 		}
 		return r
 	}
-	unavailable, offered, high, clear := "unavailable", "claude-opus-5-5", "high", ""
+	unavailable, offered, high, medium := "unavailable", "claude-opus-5-5", "high", "medium"
 	send("first", &unavailable, &high)
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
 	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "note", ClientMsgID: "note", SessionID: "s",
@@ -499,21 +499,21 @@ func TestQueuedInputSelections(t *testing.T) {
 		t.Fatalf("retry reapplied selection: %+v", r)
 	}
 
-	// A model-only update followed by an effort-only clear affects both
+	// A model-only update followed by an effort-only reset affects both
 	// fields of the fourth input while the first batch keeps its values.
 	send("fourth", nil, &high)
 	send("model-only", &offered, nil)
-	send("fifth", nil, &clear)
+	send("fifth", nil, &medium)
 	got = take()
 	if len(got) != 7 || got["first"].GetEffort() != high || got["second"].Effort != nil ||
-		got["fourth"].GetModel() != offered || got["fourth"].Effort == nil || *got["fourth"].Effort != "" ||
-		got["fifth"].Model != nil || got["fifth"].Effort == nil || *got["fifth"].Effort != "" {
+		got["fourth"].GetModel() != offered || got["fourth"].Effort == nil || *got["fourth"].Effort != medium ||
+		got["fifth"].Model != nil || got["fifth"].Effort == nil || *got["fifth"].Effort != medium {
 		t.Fatalf("second delivery: %v", got)
 	}
 
 	// Lease loss returns unpersisted inputs to pending for redelivery.
 	wantOk(t, call(t, c, wc.Release("s", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
-	send("sixth", nil, &clear)
+	send("sixth", nil, &medium)
 	offerTo(t, events, "s")
 	epoch = acquire(t, c, "s")
 	if got = take(); len(got) != 8 || got["first"].GetEffort() != high || got["second"].Effort != nil {

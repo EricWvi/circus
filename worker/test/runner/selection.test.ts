@@ -9,7 +9,7 @@ import { fixture } from "./replay.js";
 const echo = "<local-command-stdout>Set model to `opus (actual-opus)`</local-command-stdout>";
 const user = (content: string) => ({ type: "user", isReplay: true, message: { role: "user", content }, parent_tool_use_id: null });
 
-test("switches before each push, preserves missing selections and clears explicit default effort", async () => {
+test("switches before each push, preserves missing selections and applies a resolved effort reset", async () => {
   const calls: string[] = [];
   const push = PushQueue.prototype.push;
   const observe = vi.spyOn(PushQueue.prototype, "push").mockImplementation(function (this: PushQueue, message) {
@@ -36,7 +36,7 @@ test("switches before each push, preserves missing selections and clears explici
       q.context = () => ({ model: "actual", maxTokens: 100, totalTokens: 10, categories: [] });
     } },
   });
-  const selections = [{ model: "opus", effort: "high" }, {}, { model: "opus", effort: "high" }, { effort: "" }, {}];
+  const selections = [{ model: "opus", effort: "high" }, {}, { model: "opus", effort: "high" }, { effort: "medium" }, {}];
   for (const [i, selection] of selections.entries()) {
     h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "input " + i, ...selection });
   }
@@ -47,7 +47,7 @@ test("switches before each push, preserves missing selections and clears explici
     await waitFor(() => h.link.events.some(e => e.kind === Kind.CONTEXT), "context after switch");
     expect(calls).toEqual([
       "model opus", "begin effort high", "effort high", "input 0", "input 1", "input 2",
-      "begin effort null", "effort null", "input 3", "input 4",
+      "begin effort medium", "effort medium", "input 3", "input 4",
     ]);
     expect(h.link.events.filter(e => e.kind === Kind.USER && (e.payload.message as { content?: unknown })?.content === echo)).toHaveLength(1);
     expect(h.link.events.some(e => (e.payload.message as { content?: unknown })?.content === echo.replace("opus (actual-opus)", "sonnet"))).toBe(true);

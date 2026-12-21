@@ -552,6 +552,27 @@ export const sessionEntries: Entry[] = [
         play: openModels,
       },
       {
+        id: "codex-efforts",
+        title: { en: "Codex model with seven efforts, in two rows", zh: "七个推理强度的 Codex 模型，分两行" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-ask",
+        play: async (p) => {
+          await openModels(p)
+          await p.click("radio", "GPT-6.2 Astra")
+          await p.until("the efforts in two rows", () => document.querySelector("[data-effort-columns]")?.getAttribute("data-effort-columns") === "4")
+        },
+      },
+      {
+        id: "models-same-names",
+        title: { en: "Two models with one name, each with its id", zh: "两个模型同名，各带 ID" },
+        presets: ["codexmain", "samenames"],
+        route: "/p/circus/s/codex-ask",
+        play: async (p) => {
+          await openModels(p)
+          await p.until("both models with their ids", () => document.querySelectorAll("[data-model-id]").length === 2)
+        },
+      },
+      {
         id: "models-remote",
         title: { en: "Model panel, remote mode", zh: "模型面板（远程模式）" },
         presets: ["remote"],

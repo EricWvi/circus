@@ -22,7 +22,7 @@ export function threadParams(cwd: string, model: string, effort: string, service
   return {
     cwd, model, serviceTier, sandbox: "danger-full-access", ...permissionSettings(mode),
     config: {
-      ...(effort ? { model_reasoning_effort: effort } : {}),
+      model_reasoning_effort: effort,
       project_doc_fallback_filenames: ["CLAUDE.md"],
       // Active goals can start native turns outside the worker's input loop.
       "features.goals": false,

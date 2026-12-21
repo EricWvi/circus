@@ -123,7 +123,7 @@
           "type": "boolean"
         },
         "effort": {
-          "description": "Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for the CLI default.",
+          "description": "Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for medium on Claude Code. Codex uses the supported catalog default, then medium if offered, then the first supported effort in catalog order. An empty list falls back to medium.",
           "type": "string",
           "enum": [
             "",

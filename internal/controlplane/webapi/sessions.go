@@ -321,7 +321,12 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		old, err := tx.GetSessionByClientRequestID(ctx, p.ID, m.GetClientRequestId(), s.scheduler.Now().UnixMilli())
 		switch {
 		case err == nil:
-			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetEffort(), cfg.GetPermissionMode(), cfg.GetFast()) ||
+			// A retry must not depend on a subsequent catalog change.
+			effort := cfg.GetEffort()
+			if effort == "" {
+				effort = old.InitialEffort
+			}
+			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), effort, cfg.GetPermissionMode(), cfg.GetFast()) ||
 				old.Orchestrator != m.GetOrchestrator() ||
 				(cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(old.Agent)) {
 				return fieldError(connect.CodeAlreadyExists, "client_request_id", requestConflict)
@@ -364,7 +369,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			return invalidField("config.model", "no worker has reported this model")
 		case cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(agent):
 			return invalidField("config.agent", "the agent does not match the model")
-		case !modelEffortAvailable(models, agent, cfg.GetModel(), cfg.GetEffort()):
+		case cfg.GetEffort() != "" && !modelEffortAvailable(models, agent, cfg.GetModel(), cfg.GetEffort()):
 			return invalidField("config.effort", "effort is unavailable for this model")
 		case agent == store.AgentCodex && m.GetPinnedWorkerId() != "":
 			return invalidField("pinned_worker_id", "Codex sessions cannot pin a worker")
@@ -373,9 +378,9 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			return invalidField("config.permission_mode", problem)
 		}
 		pin := m.GetPinnedWorkerId()
-		var local bool
+		var placement sessions.SessionPlacement
 		if pin != "" {
-			local, err = pinnedWorkerLocal(ctx, tx, s.hostsOf(u.ID), pin, device)
+			placement.Local, err = pinnedWorkerLocal(ctx, tx, s.hostsOf(u.ID), pin, device)
 			if err != nil {
 				return err
 			}
@@ -385,7 +390,11 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			if err != nil {
 				return err
 			}
-			local = placements[0].Local
+			placement = placements[0]
+		}
+		effort := cfg.GetEffort()
+		if effort == "" {
+			effort = startEffort(models, agent, cfg.GetModel(), placement.ProviderID, placement.WorkerID)
 		}
 		id, err := newID()
 		if err != nil {
@@ -413,8 +422,8 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		sess := store.Session{
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
-			DeviceID: l.DeviceID, StartDirectory: cwd, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
-			PinnedWorkerID: pin, Local: local, Agent: agent, Fast: cfg.GetFast(), Orchestrator: m.GetOrchestrator(),
+			DeviceID: l.DeviceID, StartDirectory: cwd, Model: cfg.GetModel(), Effort: effort, PermissionMode: cfg.GetPermissionMode(),
+			PinnedWorkerID: pin, Local: placement.Local, Agent: agent, Fast: cfg.GetFast(), Orchestrator: m.GetOrchestrator(),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
 		res, err := tx.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
@@ -582,17 +591,24 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		if m.Model != nil {
 			model = *m.Model
 		}
-		if m.Effort != nil {
-			effort = *m.Effort
+		selection := m.Effort
+		// A plain message leaves settings alone. A model selection without an
+		// effort or an explicit reset selects the model's starting effort.
+		reset := (m.Model != nil || selection != nil) && m.GetEffort() == ""
+		if reset {
+			effort = store.FallbackEffort
+			selection = &effort
+		} else if selection != nil {
+			effort = *selection
 			if !store.ValidAgentEffort(sess.Agent, effort) {
 				return invalidField("effort", "invalid effort for this agent")
 			}
 		}
-		codexMain := sess.Agent == store.AgentCodex && sess.ParentSessionID == ""
-		checkKind := m.Model != nil && (!codexMain || model != sess.Model)
-		checkEffort := codexMain && sess.LeaseProviderID == "" && effort != "" && (model != sess.Model || effort != sess.Effort)
+		codex := sess.Agent == store.AgentCodex
+		checkKind := m.Model != nil && (!codex || model != sess.Model)
+		checkEffort := codex && sess.LeaseProviderID == "" && !reset && (model != sess.Model || effort != sess.Effort)
 		var unsupportedEffort bool
-		if checkKind || checkEffort {
+		if checkKind || checkEffort || (reset && codex) {
 			ps, err := tx.ListProviders(ctx, u.ID, now)
 			if err != nil {
 				return err
@@ -601,11 +617,23 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 			if kind := modelKind(models, model); checkKind && kind != "" && kind != sess.Agent {
 				return invalidField("model", "the model belongs to a different agent kind")
 			}
+			if reset && codex {
+				provider, worker := sess.LeaseProviderID, sess.LeaseWorkerID
+				if provider == "" {
+					placements, err := s.scheduler.PreviewSessionPlacements(ctx, tx, u.ID, sess.DeviceID, ps,
+						[]sessions.AgentModel{{Kind: sess.Agent, Model: model}}, now)
+					if err != nil {
+						return err
+					}
+					provider, worker = placements[0].ProviderID, placements[0].WorkerID
+				}
+				effort = startEffort(models, sess.Agent, model, provider, worker)
+			}
 			unsupportedEffort = checkEffort && !modelEffortAvailable(models, sess.Agent, model, effort)
 		}
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
-			AttachmentIDs: m.GetAttachmentIds(), Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
+			AttachmentIDs: m.GetAttachmentIds(), Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: selection,
 		})
 		if unsupportedEffort && res.Created {
 			return invalidField("effort", "effort is unavailable for this model")

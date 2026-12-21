@@ -31,16 +31,8 @@ const MEMORY_ENV = [
   "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE", "CLAUDE_CODE_REMOTE_MEMORY_DIR", MEMORY_INDEX, DISABLE_MEMORY,
 ];
 
-/** The SDK's effort levels; "" (the CLI's default) is not one. */
 const EFFORTS: ReadonlySet<string> = new Set<EffortLevel>(["low", "medium", "high", "xhigh", "max"]);
 
-/**
- * Whether SessionConfig.effort is a level the SDK takes. "" (the CLI's
- * default) is not, and neither is a level this worker's SDK does not know:
- * the control plane accepts only the SDK's levels, so an unknown one comes
- * from a newer control plane, and the CLI then starts with its default
- * rather than with an option the SDK may refuse.
- */
 export function isEffortLevel(effort: string): effort is EffortLevel {
   return EFFORTS.has(effort);
 }

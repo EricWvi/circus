@@ -166,6 +166,7 @@ test("the pool selects Codex and registers the new thread after its first rollou
     cwd: h.root, model: "visible", serviceTier: "priority", sandbox: "danger-full-access",
     approvalPolicy: "never", approvalsReviewer: "user",
     config: {
+      model_reasoning_effort: "high",
       project_doc_fallback_filenames: ["CLAUDE.md"],
       "mcp_servers.circus": {
         url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/), tool_timeout_sec: 3_900,
@@ -184,6 +185,17 @@ test("the pool selects Codex and registers the new thread after its first rollou
   await h.finish();
   await waitFor(() => h.ended.length === 1, "turn ended");
   expect(h.ended[0].fast).toMatchObject({ state: FastState_State.ON });
+});
+
+test("a missing Codex effort releases the lease with ERROR before starting the app-server", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.config!.effort = "";
+  h.input("first");
+  await h.start();
+  expect(await h.done).toBe("failed");
+  expect(h.link.released).toEqual([Release.ERROR]);
+  expect(h.acquire).not.toHaveBeenCalled();
+  expect(h.link.ops("takeInputs")).toEqual([]);
 });
 
 test("a leased launch refusal releases without acquiring the app-server", async (t) => {
@@ -1515,13 +1527,13 @@ test("live settings leave steers alone and a later update can clear fast", async
   ]);
   Object.assign(lease.config!, { permissionMode: "", fast: false });
   runner.nudge([Reason.SETTINGS], 0n);
-  h.link.addInput({ inputId: "clear", kind: InputKind.USER, text: "clear", effort: "" });
+  h.link.addInput({ inputId: "clear", kind: InputKind.USER, text: "clear", effort: "medium" });
   runner.nudge([Reason.INPUT], 0n);
   const cleared = await h.waitForMethod("turn/start", 3);
   expect(cleared).toMatchObject({
-    model: "next-model", effort: null, serviceTier: null, approvalPolicy: "never", approvalsReviewer: "user",
-    collaborationMode: { mode: "default", settings: { model: "next-model", reasoning_effort: null, developer_instructions: "" } },
+    model: "next-model", effort: "medium", serviceTier: null, approvalPolicy: "never", approvalsReviewer: "user",
   });
+  expect(cleared).not.toHaveProperty("collaborationMode");
   const { circus_004: approval, ...unchanged } = first.additionalContext;
   expect(approval.value).toContain("In Ask for approval or Auto-review mode");
   expect(cleared.additionalContext).toEqual(unchanged);

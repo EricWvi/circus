@@ -149,12 +149,12 @@ approval exists (`plan` is not an accepted permission mode either); the
 executable and the CLI launcher below; and the launch environment below.
 No alias or agent is set (`src/runner/runner.ts`, `#launchOptions` and the
 query options next to it). The CLI starts with `SessionConfig.model` and
-`SessionConfig.effort` (empty selects its default). Before pushing each user
+`SessionConfig.effort`. Before pushing each user
 input the worker awaits `setModel` and then `applyFlagSettings` for changed
 selections. Until the first TakeInputs, a pending user message follows any
 model or effort set by a later send. Its delivery selections are fixed at
-that first take, including across lease loss. An omitted field keeps its value. An explicit empty effort clears
-the setting with `effortLevel: null`. The new model applies from the next API
+that first take, including across lease loss. An omitted field keeps its value. The control plane resolves resets
+to a concrete effort before delivery. The new model applies from the next API
 request and effort from the next turn. The worker consumes the CLI's model
 command echo. After pushing a slash command the worker treats both settings
 as unknown and reapplies the next explicit choice for each field. Before
@@ -349,9 +349,8 @@ the session ends with ERROR.
 - The model: the real model ID in `SessionConfig.model` is passed to the
   CLI as is, so no `model` in a settings file chooses it.
 - The effort: `SessionConfig.effort` (`low`, `medium`, `high`, `xhigh` or
-  `max`) is passed as the SDK's `effort`; an empty one passes none and the
-  CLI uses its default. A level the SDK does not know (only a newer control
-  plane could send one) is logged and not passed either.
+  `max`) is always passed as the SDK's `effort`. An invalid level
+  prevents launch.
 - On every `rate_limit_event` with unified windows, `ProviderReport`
   carries those windows and the session's lease epoch. After each CLI
   start, `supportedModels()` answers independently of the first input.

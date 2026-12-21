@@ -80,7 +80,8 @@ describe("the Connect session client", () => {
       permissionMode: "auto",
       agent: "claude_code",
       model: "",
-      effort: "",
+      // No effort in the message: the start effort.
+      effort: "medium",
       fast: false,
       local: true,
       queueReason: "unspecified",
@@ -381,7 +382,8 @@ describe("the Connect session client", () => {
     const client = sessions({
       createSession: (req) => {
         created.push([req.config?.model, req.config?.effort, req.orchestrator])
-        const config = { device: "box", cwd: "", model: req.config?.model ?? "", effort: req.config?.effort ?? "" }
+        // The server fills in an omitted effort.
+        const config = { device: "box", cwd: "", model: req.config?.model ?? "", effort: req.config?.effort || "medium" }
         return { session: { ...protoSession, config } }
       },
     })
@@ -392,7 +394,7 @@ describe("the Connect session client", () => {
       model: "claude-opus-5-5",
       orchestrator: true,
     })
-    expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "claude-opus-5-5", ""])
+    expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "claude-opus-5-5", "medium"])
     await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "glm-5", effort: "xhigh", orchestrator: false })
     // Not asked: not an orchestrator, as on the server.
     await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k3", model: "glm-5" })
@@ -403,12 +405,12 @@ describe("the Connect session client", () => {
     ])
   })
 
-  it("reads an effort this client doesn't know as the default", async () => {
+  it("reads an effort this client doesn't know as the start effort", async () => {
     const client = sessions({
       // Codex's levels (ultra, minimal, ...) are known; this one isn't.
       getSession: () => ({ ...protoSession, config: { device: "box", cwd: "", model: "claude-opus-5-5", effort: "turbo" } }),
     })
-    expect((await client.getSession({ sessionId: "s1" })).effort).toBe("")
+    expect((await client.getSession({ sessionId: "s1" })).effort).toBe("medium")
   })
 
   it("sends the permission mode in the config, and reads a session's mode (auto when none)", async () => {
@@ -597,10 +599,10 @@ describe("the Connect session client", () => {
       inputId: "in-1",
       eventSeq: 7,
     })
-    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "claude-sonnet-5-5", effort: "" })
+    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "claude-sonnet-5-5", effort: "max" })
     expect(seen).toEqual([
       { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL, model: undefined, effort: undefined },
-      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "claude-sonnet-5-5", effort: "" },
+      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "claude-sonnet-5-5", effort: "max" },
     ])
   })
 

@@ -52,7 +52,7 @@ function markdown(text: string): string {
 
 function toolsPage(): string {
   const lines = [
-    "# circus MCP tools", "",
+    "# circus MCP tools", "", "English | [中文](tools.zh.md)", "",
     "Generated from the tool definitions by `npm -w worker run tools:docs`. Do not edit by hand.", "",
     "The worker exposes attachment, collaboration, agent and issue tools through the circus MCP server.",
     "Both CLIs defer loading the definitions. Claude Code lists tool names first and uses `ToolSearch`",

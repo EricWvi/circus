@@ -24,12 +24,11 @@ describe("start keys", () => {
     expect(sonnet).not.toBe(opus)
     const low = startKey("p1", 0, at, { ...config, model: "claude-sonnet-5-5", effort: "low" })
     expect(low).not.toBe(sonnet)
-    // The CLI's default effort is a choice of its own too.
-    expect(startKey("p1", 0, at, { ...config, model: "claude-sonnet-5-5", effort: "" })).not.toBe(low)
+    expect(startKey("p1", 0, at, { ...config, model: "claude-sonnet-5-5", effort: "max" })).not.toBe(low)
   })
 
   it("takes a new key when fast mode changed (a Codex session's)", () => {
-    const codex = { model: "gpt-6.2-sol", effort: "", permissionMode: "ask", fast: false, orchestrator: true } as const
+    const codex = { model: "gpt-6.2-sol", effort: "medium", permissionMode: "ask", fast: false, orchestrator: true } as const
     const slow = startKey("p1", 0, at, codex)
     expect(startKey("p1", 0, at, { ...codex, fast: true })).not.toBe(slow)
   })

@@ -177,7 +177,7 @@ func TestKeepaliveIdleClockDuringDisconnect(t *testing.T) {
 	done := make(chan struct{})
 	var serveErr error
 	go func() {
-		serveErr = s.serve(&pb.SessionReply_Lease{})
+		serveErr = s.serve(&pb.SessionReply_Lease{Config: &pb.SessionConfig{Effort: "medium"}})
 		close(done)
 	}()
 	t.Cleanup(func() {

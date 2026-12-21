@@ -27,11 +27,56 @@ func codexSessionProject(t *testing.T, h *harness, browser *client) string {
 		[]store.OfferedModel{
 			{ModelID: "codex-one", SupportedEfforts: []string{"minimal", "high"}, DefaultEffort: "high"},
 			{ModelID: "codex-two", SupportedEfforts: []string{"low"}, DefaultEffort: "low"},
+			{ModelID: "no-default", SupportedEfforts: []string{"low", "medium"}},
+			{ModelID: "no-medium", SupportedEfforts: []string{"high", "low"}},
+			{ModelID: "invalid-no-medium", SupportedEfforts: []string{"minimal", "low"}, DefaultEffort: "high"},
+			{ModelID: "no-efforts"},
+			{ModelID: "unsupported-default", SupportedEfforts: []string{"medium"}, DefaultEffort: "high"},
 		}, now); err != nil || !ok {
 		t.Fatalf("report Codex models: %v, %v", ok, err)
 	}
 	h.device(t, "d1", "box", "linux")
 	return browser.mustCreate(t, "Codex Project", loc("box", "/work")).ProjectId
+}
+
+func TestCodexStartingEffort(t *testing.T) {
+	h, browser := newHarness(t)
+	project := codexSessionProject(t, h, browser)
+	for model, want := range map[string]string{
+		"codex-one": "high", "no-default": "medium", "unsupported-default": "medium",
+		"no-medium": "high", "invalid-no-medium": "minimal", "no-efforts": "medium",
+	} {
+		req := &pb.CreateSessionRequest{ClientRequestId: model, ProjectId: project, Config: &pb.SessionConfig{Model: model}}
+		for range 2 {
+			got, err := browser.createSession(t, req)
+			if err != nil || got.GetConfig().GetEffort() != want {
+				t.Fatalf("%s: got %v, %v, want %s", model, got, err, want)
+			}
+		}
+	}
+}
+
+func TestCodexStartingEffortOnLease(t *testing.T) {
+	h, browser := newHarness(t)
+	project := codexSessionProject(t, h, browser)
+	session, err := browser.createSession(t, &pb.CreateSessionRequest{ClientRequestId: "leased", ProjectId: project, Config: &pb.SessionConfig{Model: "no-medium"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, now := session.GetSessionId(), h.clock.Load()
+	_, err = h.st.AcquireLease(t.Context(), store.LeaseRequest{SessionID: id, WorkerID: "codex-worker", BootID: "boot", ConnID: "conn", Now: now, ExpiresAt: now + 60_000, Fresh: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = browser.sessions.SendMessage(t.Context(), connect.NewRequest(&pb.SendMessageRequest{
+		SessionId: id, ClientMsgId: "switch", Text: "switch", Model: proto.String("invalid-no-medium"),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := browser.getSession(t, id).GetConfig().GetEffort(); got != "minimal" {
+		t.Fatalf("switched effort = %q, want minimal", got)
+	}
 }
 
 func TestCreateCodexMainSession(t *testing.T) {
@@ -131,7 +176,7 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	if err := update(proto.String("full-access"), proto.Bool(false)); err != nil {
 		t.Fatal(err)
 	}
-	if err := send("second", proto.String("codex-two"), proto.String("low")); err != nil {
+	if err := send("second", proto.String("codex-two"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := send("third", nil, nil); err != nil {
@@ -191,7 +236,7 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 
 	child := store.Session{ID: "codex-child", ProjectID: project, UserID: h.owner.ID, DeviceID: "d1",
 		ClaudeSessionID: "child-thread", ParentSessionID: id, Name: "codex-child", CreatedAt: now,
-		Agent: store.AgentCodex, Model: "codex-two", StartDirectory: "/work"}
+		Agent: store.AgentCodex, Model: "codex-two", Effort: "low", StartDirectory: "/work"}
 	if _, err := h.st.CreateSession(t.Context(), child, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +318,7 @@ func TestCodexSelectionWithReboundWorker(t *testing.T) {
 	if err != nil || lease.Lease.ProviderID != "codex" {
 		t.Fatalf("original lease = %v, %v", lease, err)
 	}
-	replacement, err := h.st.CreateProvider(ctx, store.Provider{ID: "codex-new", UserID: h.owner.ID, Name: "Codex new",
+	replacement, err := h.st.CreateProvider(ctx, store.Provider{ID: "another-codex", UserID: h.owner.ID, Name: "Codex new",
 		Kind: store.ProviderKindCodex, Credential: store.ProviderCredentialCodexAPIKey, Secrets: []byte("sealed"), CreatedAt: now, UpdatedAt: now})
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +327,7 @@ func TestCodexSelectionWithReboundWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ok, err := h.st.SetWorkerProviderModels(ctx, "codex-worker", replacement.ID, replacement.UpdatedAt, "test",
-		[]store.OfferedModel{{ModelID: "codex-one", SupportedEfforts: []string{"low"}}}, now); err != nil || !ok {
+		[]store.OfferedModel{{ModelID: "codex-one", SupportedEfforts: []string{"low"}, DefaultEffort: "low"}}, now); err != nil || !ok {
 		t.Fatalf("report replacement models: %v, %v", ok, err)
 	}
 	send := func(effort string) error {
@@ -299,5 +344,11 @@ func TestCodexSelectionWithReboundWorker(t *testing.T) {
 	wantField(t, send("low"), connect.CodeInvalidArgument, "effort")
 	if got := browser.getSession(t, id); got.GetLeaseProviderId() != "codex" || got.GetConfig().GetEffort() != "minimal" {
 		t.Fatalf("session after provider reassignment = %v", got)
+	}
+	_, err = browser.sessions.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{
+		SessionId: id, ClientMsgId: "reset", Text: "reset", Effort: proto.String(""),
+	}))
+	if err != nil || browser.getSession(t, id).GetConfig().GetEffort() != "high" {
+		t.Fatalf("expected the leased provider's default effort: %v", err)
 	}
 }

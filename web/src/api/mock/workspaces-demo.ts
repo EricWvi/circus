@@ -146,7 +146,6 @@ function sessionOf(project: string, f: DemoFolder, ws: MockWorkspace, taken: Set
     queue: [],
     turns: 0,
     model: "claude-opus-5-5",
-    effort: "",
     workspace: ws,
   }
   taken.add(session.name!)

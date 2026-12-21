@@ -24,6 +24,7 @@ import {
 import type {
   AgentKind,
   CodexLogin,
+  Effort,
   ModelProvider,
   ModelProviderInput,
   OfferedModel,
@@ -34,6 +35,7 @@ import type {
 } from "@/api/types"
 import { sameProjectName } from "@/api/validation"
 import { agentOf, credentialAgent, DEFAULT_AGENT, runsAgent } from "@/lib/agents"
+import { startEffort } from "@/lib/models"
 
 import { createMockCodexLogins, defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
 import type { MockSession } from "./sessions"
@@ -481,6 +483,23 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
             state.workers.some((w) => w.owner === owner && offersModel(w, p, model)),
         )
       return !offeredBy("claude_code") && offeredBy("codex") ? "codex" : "claude_code"
+    },
+    /**
+     * The effort the server fills in for a session of `kind` running
+     * `model` when none is given: Claude Code's `medium`; for Codex the
+     * catalog's default of the model as a worker offers it with one of the
+     * owner's Codex providers (`medium` when none offers it).
+     */
+    startEffort(owner: string, model: string, kind: AgentKind): Effort {
+      if (kind !== "codex") return startEffort(kind, undefined)
+      for (const p of state.providers) {
+        if (p.owner !== owner || credentialAgent(p.credential) !== "codex") continue
+        for (const w of state.workers) {
+          const offered = w.owner === owner ? workerOffers(w, p)?.models.find((m) => m.modelId === model) : undefined
+          if (offered) return startEffort(kind, offered)
+        }
+      }
+      return startEffort(kind, undefined)
     },
     /**
      * Whether a new session with `model`, run by `agent`, in a location on
