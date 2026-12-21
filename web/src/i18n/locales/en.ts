@@ -1007,25 +1007,23 @@ export const en = {
     modes: {
       auto: {
         name: "Auto",
-        description: "A classifier lets safe tool calls run; the rest come to you for approval.",
+        description: "Runs what it judges lower-risk, blocks the rest, rarely asks",
       },
       default: {
-        name: "Default",
-        description: "Reading runs freely; file edits and commands come to you for approval.",
+        name: "Manual",
+        description: "Asks before edits and most commands",
       },
       acceptEdits: {
         name: "Accept edits",
-        description:
-          "File edits in the working folder and common file-system commands, including deletions and redirections (such as mkdir, touch, mv, cp, rm and >), run without asking; other commands come to you for approval.",
+        description: "Edits and deletes project files without asking",
       },
       dontAsk: {
         name: "Don't ask",
-        description: "Only what your Claude Code settings allow runs; the rest comes to you for approval.",
+        description: "Runs only what your settings allow, asks about the rest",
       },
       bypassPermissions: {
         name: "Bypass permissions",
-        description:
-          "Tool calls run without asking; only deny rules and hooks in your Claude Code settings still stop them. Use it only where nothing can do harm.",
+        description: "Runs everything without asking; only deny rules and hooks stop it",
       },
     },
     // Codex's own modes. Files and the network are open in all of them;

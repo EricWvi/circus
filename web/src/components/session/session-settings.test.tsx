@@ -158,7 +158,7 @@ describe("a Claude Code main session's composer", () => {
     await advance(0)
     expect(alertText()).toBe(i18n.t("errors.unreachable"))
     expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
-    await chooseMode("Default")
+    await chooseMode("Manual")
     expect(alertText()).toBe(i18n.t("errors.unreachable"))
     expect(modePicker().textContent).toBe("Auto")
   })
@@ -252,7 +252,7 @@ describe("the CLI's notices", () => {
   it("show as rows of the conversation, in English and Chinese, and not on the error line", async () => {
     await renderSession(SETTINGS_DEMO_ID, { state: settingsState() })
     expect(notices()).toEqual([
-      "Permission mode is Default, not Auto as chosen",
+      "Permission mode is Manual, not Auto as chosen",
       "Permission mode is Accept edits, not Don't ask as chosen: Error: setPermissionMode timed out",
       "Fast mode is off, not on as chosen: extra_usage_disabled",
       "Fast mode is off, not on as chosen",
@@ -264,7 +264,7 @@ describe("the CLI's notices", () => {
     expect(modePicker().textContent).toBe("Accept edits")
     await act(() => i18n.changeLanguage("zh-CN"))
     expect(notices()).toEqual([
-      "权限模式现在是“默认”，而不是所选的“自动”",
+      "权限模式现在是“手动”，而不是所选的“自动”",
       "权限模式现在是“接受修改”，而不是所选的“不询问”：Error: setPermissionMode timed out",
       "Fast 模式现在是关闭的，而不是所选的开启：extra_usage_disabled",
       "Fast 模式现在是关闭的，而不是所选的开启",
@@ -338,8 +338,8 @@ describe("the CLI's notices", () => {
     expect(alertText()).toBeNull()
     // Switching the model (one the lease's provider offers), Claude Code leaves auto by itself.
     await message(client, "Now with the proxy's Sonnet", "proxy-sonnet-medium")
-    expect(notices().at(-1)).toBe("Permission mode is Default, not Auto as chosen")
-    expect(modePicker().textContent).toBe("Default")
+    expect(notices().at(-1)).toBe("Permission mode is Manual, not Auto as chosen")
+    expect(modePicker().textContent).toBe("Manual")
     expect(alertText()).toBeNull()
   })
 })

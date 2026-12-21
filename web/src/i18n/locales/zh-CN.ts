@@ -987,23 +987,23 @@ export const zhCN = {
     modes: {
       auto: {
         name: "自动",
-        description: "由分类器放行安全的工具调用，其余的交给你批准。",
+        description: "运行它判断为低风险的操作，拦下其余的，很少询问",
       },
       default: {
-        name: "默认",
-        description: "读取直接进行，修改文件和执行命令需要你批准。",
+        name: "手动",
+        description: "修改文件和大多数命令前先询问",
       },
       acceptEdits: {
         name: "接受修改",
-        description: "工作目录内的文件修改和常见的文件系统命令（包括删除和重定向，如 mkdir、touch、mv、cp、rm 和 >）无需询问，其他命令需要你批准。",
+        description: "修改和删除项目文件无需询问",
       },
       dontAsk: {
         name: "不询问",
-        description: "只运行 Claude Code 设置中允许的操作，其余的需要你批准。",
+        description: "只运行设置中允许的操作，其余的问你",
       },
       bypassPermissions: {
         name: "跳过权限检查",
-        description: "工具调用无需询问直接运行，只有 Claude Code 设置中的拒绝规则和 hook 仍会阻止。仅用于不会造成损害的环境。",
+        description: "全部直接运行，不询问；只有拒绝规则和 hook 会拦下",
       },
     },
     codexModes: {

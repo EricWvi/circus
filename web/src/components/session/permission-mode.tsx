@@ -1,4 +1,16 @@
-import { ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, ShieldOffIcon, ShieldUserIcon, ZapIcon } from "lucide-react"
+import {
+  CodeXmlIcon,
+  HandIcon,
+  LockIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
+  ShieldOffIcon,
+  ShieldUserIcon,
+  WandSparklesIcon,
+  ZapIcon,
+} from "lucide-react"
+import type { ComponentType, SVGProps } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { AgentKind } from "@/api/types"
@@ -8,18 +20,27 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { codexModeKey, isCodexPermissionMode, isPermissionMode, isPermissionModeOf, permissionModesOf } from "@/lib/permission-mode"
 import { cn } from "@/lib/utils"
 
+/** Claude Code's modes, each by what it lets run. */
+const claudeIcons: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
+  default: HandIcon,
+  acceptEdits: CodeXmlIcon,
+  auto: WandSparklesIcon,
+  dontAsk: LockIcon,
+  bypassPermissions: ShieldAlertIcon,
+}
+
 /**
- * A mode's shield. Bypassing every check of Claude Code is the one mode
- * worth a warning colour; Codex's full access is its default, marked by
- * an open shield only.
+ * A mode's icon. Bypassing every check of Claude Code is the one mode
+ * worth a warning colour. Codex's modes are shields: its full access is its
+ * default, marked by an open shield only.
  */
 function ModeIcon({ agent, mode, className }: { agent: AgentKind; mode: string; className?: string }) {
-  let Icon = ShieldIcon
+  let Icon: ComponentType<SVGProps<SVGSVGElement>> = ShieldIcon
   if (agent === "codex") {
     if (mode === "full-access") Icon = ShieldOffIcon
     else if (mode === "ask") Icon = ShieldUserIcon
     else if (mode === "auto-review") Icon = ShieldCheckIcon
-  } else if (mode === "bypassPermissions") Icon = ShieldAlertIcon
+  } else Icon = claudeIcons[mode] ?? ShieldIcon
   const warn = agent !== "codex" && mode === "bypassPermissions"
   return (
     <Icon

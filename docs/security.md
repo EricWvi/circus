@@ -161,8 +161,8 @@ machine-managed policy and the worker's explicit SDK options, including
 tool permissions, permission callbacks and hooks. Both local and remote
 sessions use `settingSources: []`. Deny rules, ask rules and hooks from
 user, project and local settings do not apply. In `auto`, Claude Code's own classifier decides which calls run
-without asking (the Web UI: "A classifier lets safe tool calls run; the
-rest come to you for approval"); the classifier is part of Claude Code, not
+without asking (the Web UI: "Runs what it judges lower-risk, blocks the
+rest, rarely asks"); the classifier is part of Claude Code, not
 circus. `bypassPermissions` runs every call that deny rules and hooks do
 not stop. Plan mode is not available: the worker removes the
 `EnterPlanMode` and `ExitPlanMode` tools and does not accept `plan` as a

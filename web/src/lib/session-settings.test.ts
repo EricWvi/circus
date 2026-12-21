@@ -69,12 +69,12 @@ describe("a setting_changed event", () => {
       event(3, { setting: "fast", chosen: true, effective: false, reason: "extra_usage_disabled" }),
       event(4, { setting: "fast", chosen: false, effective: true }),
     )
-    expect(settingChangedText(mode, "claude_code")).toBe("Permission mode is Default, not Auto as chosen")
+    expect(settingChangedText(mode, "claude_code")).toBe("Permission mode is Manual, not Auto as chosen")
     expect(settingChangedText(codex, "codex")).toBe("Permission mode is Full access, not Ask for approval as chosen: thread/settings failed")
     expect(settingChangedText(off, "claude_code")).toBe("Fast mode is off, not on as chosen: extra_usage_disabled")
     expect(settingChangedText(on, "codex")).toBe("Fast mode is on, not off as chosen")
     await i18n.changeLanguage("zh-CN")
-    expect(settingChangedText(mode, "claude_code")).toBe("权限模式现在是“默认”，而不是所选的“自动”")
+    expect(settingChangedText(mode, "claude_code")).toBe("权限模式现在是“手动”，而不是所选的“自动”")
     expect(settingChangedText(codex, "codex")).toBe("权限模式现在是“完全访问”，而不是所选的“需要批准”：thread/settings failed")
     expect(settingChangedText(off, "claude_code")).toBe("Fast 模式现在是关闭的，而不是所选的开启：extra_usage_disabled")
     expect(settingChangedText(on, "codex")).toBe("Fast 模式现在是开启的，而不是所选的关闭")

@@ -672,16 +672,13 @@ describe("the permission mode of a new session", () => {
     // Plan mode is not offered: the session could not leave it.
     expect(options.map((o) => o.querySelector(".font-medium")?.textContent)).toEqual([
       "Auto",
-      "Default",
+      "Manual",
       "Accept edits",
       "Don't ask",
       "Bypass permissions",
     ])
     const acceptEdits = screen.getByRole("option", { name: /^Accept edits/ }).textContent
-    expect(acceptEdits).toContain(
-      "common file-system commands, including deletions and redirections (such as mkdir, touch, mv, cp, rm and >), run without asking",
-    )
-    expect(acceptEdits).toContain("other commands come to you for approval")
+    expect(acceptEdits).toContain("Edits and deletes project files without asking")
     fireEvent.click(screen.getByRole("option", { name: /^Accept edits/ }))
     await advance(0)
     expect(picker().textContent).toBe("Accept edits")
