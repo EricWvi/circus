@@ -387,9 +387,9 @@ export const projectsEntries: Entry[] = [
         title: { en: "A Codex model: Codex's modes and fast mode", zh: "Codex 模型：Codex 的权限模式与 fast 模式" },
         route: "/p/circus/new",
         play: async (p) => {
-          // Both kinds' models, each under its kind; a Codex model links Codex's modes and the fast switch.
+          // Both kinds, one list at a time; a Codex model links Codex's modes and the fast switch.
           await p.click("button", p.tp("models.triggerLabel"))
-          await p.find("group", p.t("models.kinds.codex"))
+          await p.click("radio", p.t("models.kinds.codex"))
           await p.click("radio", p.part("GPT-6.2 Sol"))
           await p.press("Escape")
           await p.click("button", p.t("fastMode.label"))
@@ -405,8 +405,9 @@ export const projectsEntries: Entry[] = [
         route: "/p/circus/new",
         play: async (p) => {
           await p.click("button", p.tp("models.triggerLabel"))
+          await p.click("radio", p.t("models.kinds.codex"))
           await p.click("radio", p.part("GPT-6.2 Astra"))
-          await p.find("group", p.t("models.kinds.claude_code"))
+          await p.find("radio", p.t("models.kinds.claude_code"))
         },
       },
       {

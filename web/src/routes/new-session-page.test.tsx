@@ -728,6 +728,12 @@ describe("the model of a new session", () => {
     fireEvent.click(document.querySelector(selector)!)
     await advance(0)
   }
+  /** Lists one kind's models, from the row of kinds above the list. */
+  const showKind = async (kind: "claude_code" | "codex") => {
+    await open()
+    fireEvent.click(document.querySelector(`[role=radio][data-model-kind="${kind}"]`)!)
+    await advance(0)
+  }
   const start = async (text = "Hello") => {
     fireEvent.change(composer(), { target: { value: text } })
     fireEvent.click(screen.getByRole("button", { name: "Submit" }))
@@ -752,7 +758,10 @@ describe("the model of a new session", () => {
     await open()
     // eric-mbp's Anthropic, then what the other workers' providers add
     // (the team proxy's, on devbox), for a session in remote mode.
-    expect(models()).toEqual([...CLAUDE_MODELS, ...CODEX_MODELS])
+    expect(models()).toEqual(CLAUDE_MODELS)
+    await showKind("codex")
+    expect(models()).toEqual(CODEX_MODELS)
+    await showKind("claude_code")
     // Models read by the name their worker gave them, the model id under it.
     expect(document.querySelector('[data-model="claude-opus-5-5"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
     expect(document.querySelector('[data-model="claude-opus-5-5"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
@@ -776,16 +785,35 @@ describe("the model of a new session", () => {
     expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ model: "claude-sonnet-5-5", effort: "high" })
   })
 
-  it("lists Codex's models after Claude Code's, each under its kind: the model chosen decides the session's kind", async () => {
+  it("lists one kind's models at a time, picked by its mark: the model chosen decides the session's kind", async () => {
     await renderProject("circus", onMbp())
     await open()
     const panel = screen.getByRole("dialog", { name: "Model and effort" })
-    expect(within(panel).queryByRole("radiogroup", { name: "Agent" })).toBeNull()
-    const groups = within(panel).getAllByRole("group")
-    expect(groups.map((g) => g.getAttribute("data-model-kind"))).toEqual(["claude_code", "codex"])
-    expect(within(groups[0]!).getByText("Claude Code")).toBeTruthy()
-    expect(within(groups[1]!).getByText("Codex")).toBeTruthy()
-    expect(within(groups[1]!).getByRole("radio", { name: /GPT-6.2 Sol/ })).toBeTruthy()
+    const kinds = within(panel).getByRole("radiogroup", { name: "Agent" })
+    const kind = (name: string) => within(kinds).getByRole("radio", { name })
+    expect(within(kinds).getAllByRole("radio").map((k) => k.getAttribute("data-model-kind"))).toEqual(["claude_code", "codex"])
+    // Marks only: the names are for screen readers and on hover.
+    expect(kinds.textContent).toBe("")
+    expect(kind("Codex").getAttribute("title")).toBe("Codex")
+    // The chosen model's kind is shown first.
+    expect(kind("Claude Code").getAttribute("aria-checked")).toBe("true")
+    expect(models()).toEqual(CLAUDE_MODELS)
+
+    // Showing Codex's models chooses none of them.
+    fireEvent.click(kind("Codex"))
+    await advance(0)
+    expect(models()).toEqual(CODEX_MODELS)
+    expect(trigger().textContent).toBe("Fable 5.2")
+
+    fireEvent.click(within(panel).getByRole("radio", { name: /GPT-6.2 Sol/ }))
+    await advance(0)
+    expect(trigger().textContent).toBe("GPT-6.2 Sol")
+
+    // Opened again, the panel shows the chosen model's kind.
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    await open()
+    expect(within(screen.getByRole("radiogroup", { name: "Agent" })).getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true")
   })
 
   it("links a Codex model to Codex's modes, its efforts and the fast switch, and sends them without an agent", async () => {
@@ -799,6 +827,7 @@ describe("the model of a new session", () => {
       "Fast mode is off\nClaude Code answers faster, at a higher price.",
     )
     await pick('[data-effort="max"]')
+    await showKind("codex")
     await pick('[data-model="gpt-6.2-sol"]')
     // The model's catalog efforts; Max isn't one of Sol's, so the effort is the default again.
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
@@ -836,11 +865,13 @@ describe("the model of a new session", () => {
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
+    await showKind("codex")
     await pick('[data-model="gpt-6.2-sol"]')
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
     fireEvent.click(screen.getByRole("button", { name: "Fast mode" }))
     await advance(0)
+    await showKind("claude_code")
     await pick('[data-model="claude-opus-5-5"]')
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
@@ -872,7 +903,9 @@ describe("the model of a new session", () => {
     await renderProject("palace", state)
     await open()
     // Anthropic's (cloud-runner, eric-mbp), then the team proxy's (devbox), each once.
-    expect(models()).toEqual([...CLAUDE_MODELS, ...CODEX_MODELS])
+    expect(models()).toEqual(CLAUDE_MODELS)
+    await showKind("codex")
+    expect(models()).toEqual(CODEX_MODELS)
   })
 
   it("offers the other workers' models where the location's own worker has no provider", async () => {
@@ -882,7 +915,9 @@ describe("the model of a new session", () => {
     await renderProject("toolbox", state)
     expect(trigger().textContent).toBe("Fable 5.2")
     await open()
-    expect(models()).toEqual([...CLAUDE_MODELS, ...CODEX_MODELS])
+    expect(models()).toEqual(CLAUDE_MODELS)
+    await showKind("codex")
+    expect(models()).toEqual(CODEX_MODELS)
   })
 
   /** The reason the send button gives. */
@@ -1028,7 +1063,7 @@ describe("the model of a new session", () => {
     expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
     await advance(1_000)
     await open()
-    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-x", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small", ...CODEX_MODELS])
+    expect(models()).toEqual(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-x", "claude-haiku-5-5", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
     expect(trigger().textContent).toBe("Fable 5.2")
   })
 

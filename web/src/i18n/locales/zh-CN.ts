@@ -946,6 +946,7 @@ export const zhCN = {
     model: "模型",
     effort: "推理强度",
     unavailable: "当前没有提供方提供",
+    agent: "Agent",
     kinds: {
       claude_code: "Claude Code",
       codex: "Codex",

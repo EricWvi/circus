@@ -1,6 +1,6 @@
 import { TriangleAlertIcon } from "lucide-react"
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
-import { useId, type ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
@@ -15,14 +15,23 @@ import { cn } from "@/lib/utils"
 
 
 const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+/**
+ * A button of a segmented row (the agents, the efforts). The checked one is
+ * tinted with the foreground: the muted color is the popover's own in the
+ * dark theme, and would not show.
+ */
+const SEGMENT =
+  "h-7 min-w-0 bg-popover text-xs text-muted-foreground hover:text-foreground data-[state=checked]:bg-foreground/10 data-[state=checked]:text-foreground focus-visible:ring-inset"
 
 /**
  * The model and effort of a session, in the composer's bottom left: a
  * quiet trigger with the agent's mark, the model and the effort (left out
  * while it is the default), opening one popover with the models and the
- * efforts. A new session's models are of every agent kind, grouped under
- * their kind's name (each model carries its `agent`): the model chosen
- * decides the session's kind. A session's are those of its own kind
+ * efforts. A new session's models are of every agent kind (each model
+ * carries its `agent`): a row of the kinds' marks above the list picks
+ * whose models it shows, starting at the chosen model's kind; picking a
+ * kind changes nothing until one of its models is chosen, and the model
+ * chosen decides the session's kind. A session's are those of its own kind
  * (`agent`). The efforts are the chosen model's kind's: Claude Code's, or
  * those the Codex model's catalog lists. `models` is
  * what the session can choose from; `model` is kept and shown, marked as
@@ -92,9 +101,13 @@ export function ModelPanel({
     else all.push({ agent: m.agent, items: [m] })
     return all
   }, [])
+  // The kind whose models the list shows; the chosen model's until another is picked.
+  const [viewed, setViewed] = useState<AgentKind | null>(null)
   const selected = listed.find((m) => m.modelId === model)
   const current = none ? undefined : selected?.name
   const currentAgent = selected?.agent ?? agent
+  const shownGroup =
+    groups.find((g) => g.agent === viewed) ?? groups.find((g) => g.agent === currentAgent) ?? groups[0]
   const efforts = effortsFor(currentAgent, models.find((m) => m.modelId === model))
   const shownEffort = keptEffort(effort, efforts)
   const label = current?.name ?? t("models.noModels")
@@ -139,6 +152,7 @@ export function ModelPanel({
       // Never open while a change isn't allowed, even for a moment.
       open={open === undefined ? undefined : open && disabledReason === null}
       onOpenChange={(next) => {
+        if (next) setViewed(null)
         overlayOpenChange(next)
         onOpenChange?.(next)
       }}
@@ -187,14 +201,37 @@ export function ModelPanel({
           {listed.length === 0 ? (
             noModels
           ) : (
-            <RadioGroupPrimitive.Root
-              aria-labelledby={`${id}-model`}
-              value={model}
-              onValueChange={onModelChange}
-              className="flex max-h-60 flex-col overflow-y-auto"
-            >
-              {groups.map((group) => {
-                const items = group.items.map(({ modelId, offered, name }) => (
+            <>
+              {groups.length > 1 && (
+                <RadioGroupPrimitive.Root
+                  aria-label={t("models.agent")}
+                  orientation="horizontal"
+                  value={shownGroup!.agent}
+                  onValueChange={(v) => setViewed(v as AgentKind)}
+                  className="flex gap-px overflow-hidden rounded-md border bg-border"
+                >
+                  {groups.map((group) => (
+                    <RadioGroupPrimitive.Item
+                      key={group.agent}
+                      value={group.agent}
+                      data-model-kind={group.agent}
+                      aria-label={t(`models.kinds.${group.agent}`)}
+                      title={t(`models.kinds.${group.agent}`)}
+                      className={cn(SEGMENT, "flex flex-1 items-center justify-center", ITEM_FOCUS)}
+                    >
+                      <AgentMark agent={group.agent} className="size-3.5" />
+                    </RadioGroupPrimitive.Item>
+                  ))}
+                </RadioGroupPrimitive.Root>
+              )}
+              <RadioGroupPrimitive.Root
+                aria-labelledby={`${id}-model`}
+                value={model}
+                onValueChange={onModelChange}
+                className="flex max-h-60 flex-col overflow-y-auto"
+                data-model-kind-shown={shownGroup!.agent}
+              >
+                {shownGroup!.items.map(({ modelId, offered, name }) => (
                   <RadioGroupPrimitive.Item
                     key={modelId}
                     value={modelId}
@@ -220,28 +257,9 @@ export function ModelPanel({
                       )}
                     </span>
                   </RadioGroupPrimitive.Item>
-                ))
-                if (groups.length === 1) return items
-                return (
-                  <div
-                    key={group.agent}
-                    role="group"
-                    aria-labelledby={`${id}-kind-${group.agent}`}
-                    className="flex flex-col"
-                    data-model-kind={group.agent}
-                  >
-                    <p
-                      id={`${id}-kind-${group.agent}`}
-                      className="flex items-center gap-1.5 px-1.5 pt-1.5 pb-0.5 text-xs text-muted-foreground"
-                    >
-                      <AgentMark agent={group.agent} className="size-3" />
-                      {t(`models.kinds.${group.agent}`)}
-                    </p>
-                    {items}
-                  </div>
-                )
-              })}
-            </RadioGroupPrimitive.Root>
+                ))}
+              </RadioGroupPrimitive.Root>
+            </>
           )}
           {listed.length > 0 && models.length === 0 && noModels}
         </Section>
@@ -262,10 +280,7 @@ export function ModelPanel({
                 key={e === "" ? "default" : e}
                 value={e === "" ? "default" : e}
                 data-effort={e === "" ? "default" : e}
-                className={cn(
-                  "h-7 min-w-0 flex-auto truncate bg-popover px-1 text-xs text-muted-foreground hover:text-foreground data-[state=checked]:bg-muted data-[state=checked]:font-medium data-[state=checked]:text-foreground focus-visible:ring-inset",
-                  ITEM_FOCUS,
-                )}
+                className={cn(SEGMENT, "flex-auto truncate px-1 data-[state=checked]:font-medium", ITEM_FOCUS)}
               >
                 {effortName(e)}
               </RadioGroupPrimitive.Item>

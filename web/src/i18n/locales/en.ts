@@ -961,7 +961,8 @@ export const en = {
     model: "Model",
     effort: "Effort",
     unavailable: "Not offered now",
-    // The agent kinds the new session's models are grouped under.
+    // The row of agent kinds above a new session's models, picking whose are listed.
+    agent: "Agent",
     kinds: {
       claude_code: "Claude Code",
       codex: "Codex",
