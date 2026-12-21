@@ -8,6 +8,7 @@ import {
   effectiveModel,
   effortsFor,
   keptEffort,
+  keptSpeed,
   newSessionModels,
   newSessionNoModelsReason,
   eligibleWorkers,
@@ -18,6 +19,7 @@ import {
   runsOtherModel,
   saveSelection,
   sessionEffort,
+  speedsFor,
   startEffort,
 } from "./models"
 
@@ -48,7 +50,7 @@ const offered = (modelId: string, displayName = "", fields: Partial<OfferedModel
   displayName,
   supportedEfforts: [],
   defaultEffort: "",
-  serviceTiers: [],
+  supportedSpeeds: [],
   isDefault: false,
   ...fields,
 })
@@ -230,12 +232,42 @@ describe("the effort", () => {
 })
 
 describe("the efforts of a kind and model", () => {
-  it("are Claude Code's for Claude Code, and the Codex model's catalog's for Codex", () => {
-    expect(effortsFor("claude_code", undefined)).toEqual(["low", "medium", "high", "xhigh", "max"])
+  it("are those the model's worker reported, in its kind's order, without one the kind doesn't have", () => {
+    expect(effortsFor("claude_code", offered("claude-opus-5-5", "", { supportedEfforts: ["max", "low", "high"] }))).toEqual(["low", "high", "max"])
+    // Codex-only names aren't Claude Code's.
+    expect(effortsFor("claude_code", offered("claude-x", "", { supportedEfforts: ["minimal", "medium"] }))).toEqual(["medium"])
     // In Codex's order, without one this client has no name for.
     expect(effortsFor("codex", offered("gpt-x", "", { supportedEfforts: ["high", "low", "warp", "minimal"] }))).toEqual(["minimal", "low", "high"])
-    // A model not offered (or with an empty list): every Codex effort.
+  })
+
+  it("are none for a model that reported none, and every one of the kind's for a model not offered", () => {
+    expect(effortsFor("claude_code", offered("claude-haiku-5-5"))).toEqual([])
+    expect(effortsFor("codex", offered("gpt-x"))).toEqual([])
+    expect(effortsFor("claude_code", undefined)).toEqual(["low", "medium", "high", "xhigh", "max"])
     expect(effortsFor("codex", undefined)).toEqual(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
+  })
+})
+
+describe("the speeds of a kind and model", () => {
+  it("are Standard and those the model's worker reported, in order", () => {
+    expect(speedsFor("claude_code", offered("claude-opus-5-5", "", { supportedSpeeds: ["fast"] }))).toEqual(["standard", "fast"])
+    expect(speedsFor("codex", offered("gpt-x", "", { supportedSpeeds: ["ultrafast", "flex", "fast"] }))).toEqual(["standard", "fast", "ultrafast"])
+    expect(speedsFor("claude_code", offered("claude-sonnet-5-5"))).toEqual(["standard"])
+  })
+
+  it("are the kind's for a model not offered", () => {
+    expect(speedsFor("claude_code", undefined)).toEqual(["standard", "fast"])
+    expect(speedsFor("codex", undefined)).toEqual(["standard", "fast", "ultrafast"])
+  })
+
+  it("keep a chosen speed the model offers, else Standard", () => {
+    const astra = offered("gpt-6.2-astra", "", { supportedSpeeds: ["fast", "ultrafast"] })
+    const sol = offered("gpt-6.2-sol", "", { supportedSpeeds: ["fast"] })
+    expect(keptSpeed("ultrafast", "codex", astra)).toBe("ultrafast")
+    expect(keptSpeed("ultrafast", "codex", sol)).toBe("standard")
+    expect(keptSpeed("fast", "codex", sol)).toBe("fast")
+    expect(keptSpeed(undefined, "codex", astra)).toBe("standard")
+    expect(keptSpeed("ultrafast", "claude_code", undefined)).toBe("standard")
   })
 })
 
@@ -245,6 +277,11 @@ describe("the start effort", () => {
   it("is medium for Claude Code, and a Codex model's catalog default", () => {
     expect(startEffort("claude_code", undefined)).toBe("medium")
     expect(startEffort("codex", codex(["low", "medium", "high"], "high"))).toBe("high")
+  })
+
+  it("is a Claude model's first effort when it doesn't offer medium, and medium for one without efforts", () => {
+    expect(startEffort("claude_code", offered("claude-x", "", { supportedEfforts: ["high", "max"] }))).toBe("high")
+    expect(startEffort("claude_code", offered("claude-haiku-5-5"))).toBe("medium")
   })
 
   it("is medium, else the first effort, when a Codex model's default isn't one of its efforts", () => {
@@ -323,6 +360,13 @@ describe("the stored selection", () => {
   it("keeps a Codex model's kind and effort", () => {
     saveSelection({ agent: "codex", model: "gpt-6.2-sol", effort: "minimal" })
     expect(loadSelection()).toEqual({ agent: "codex", model: "gpt-6.2-sol", effort: "minimal" })
+  })
+
+  it("keeps a speed, and drops one it has no name for", () => {
+    saveSelection({ agent: "codex", model: "gpt-6.2-astra", speed: "ultrafast" })
+    expect(loadSelection()).toEqual({ agent: "codex", model: "gpt-6.2-astra", speed: "ultrafast" })
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "codex", model: "gpt-6.2-astra", speed: "flex" }))
+    expect(loadSelection()).toEqual({ agent: "codex", model: "gpt-6.2-astra" })
   })
 
   it("works without storage", () => {

@@ -131,29 +131,29 @@ func testAgentFast(t *testing.T, b Backend) {
 	ctx := t.Context()
 	createSession(t, s, f, "main")
 	main := newSession("fast-main", f)
-	main.Fast = true
+	main.Speed = "fast"
 	created, err := s.CreateSession(ctx, main, store.DefaultMaxSessionsPerUser)
 	must(t, err)
-	mustEqual(t, "initial main speed", created.Session.EffectiveFast, ptr(true))
-	create := func(name string, fast bool) store.Fence {
+	mustEqual(t, "initial main speed", created.Session.EffectiveSpeed, ptr("fast"))
+	create := func(name, fast string) store.Fence {
 		t.Helper()
 		child := newSession(name, f)
 		child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
 		child.StartDirectory = "/work"
-		child.Fast = fast
+		child.Speed = fast
 		created, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
 		must(t, err)
-		mustEqual(t, "created fast config", created.Session.Fast, fast)
-		mustEqual(t, "initial fast state", created.Session.AgentInfo.Fast, nil)
-		mustEqual(t, "stored fast config", getSession(t, s, child.ID).Fast, fast)
+		mustEqual(t, "created fast config", created.Session.Speed, fast)
+		mustEqual(t, "initial fast state", created.Session.AgentInfo.Speed, nil)
+		mustEqual(t, "stored fast config", getSession(t, s, child.ID).Speed, fast)
 		return acquire(t, s, child.ID, f.worker.ID, "b1", t0+1)
 	}
-	fast := create("fast-agent", true)
-	regular := create("regular-agent", false)
-	on := &store.FastState{State: store.FastOn}
-	off := &store.FastState{State: store.FastOff}
+	fast := create("fast-agent", "fast")
+	regular := create("regular-agent", "standard")
+	on := &store.FastState{State: "fast"}
+	off := &store.FastState{State: "standard"}
 	reason := "< &" + strings.Repeat("é", 30) + "!"
-	cooldown := &store.FastState{State: store.FastCooldown, Reason: reason}
+	cooldown := &store.FastState{State: "standard", Reason: reason}
 	turns := []struct {
 		fence    store.Fence
 		seq      int64
@@ -162,39 +162,39 @@ func testAgentFast(t *testing.T, b Backend) {
 		fastLine string
 	}{
 		{fast, 1, on, on, ""},
-		{fast, 2, off, off, "<fast>off</fast>\n"},
-		{fast, 3, cooldown, cooldown, "<fast>cooldown (" + reason + ")</fast>\n"},
+		{fast, 2, off, off, "<speed>standard</speed>\n"},
+		{fast, 3, cooldown, cooldown, "<speed>standard (" + reason + ")</speed>\n"},
 		{fast, 4, nil, cooldown, ""},
 		{regular, 1, off, nil, ""},
 		{regular, 2, &store.FastState{}, nil, ""},
 	}
 	for i, turn := range turns {
 		fence := at(turn.fence, t0+2+int64(i))
-		report(t, s, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnStarted, Fast: off})
+		report(t, s, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnStarted, Speed: off})
 		if i == 0 {
-			mustEqual(t, "STARTED ignores fast state", getSession(t, s, fence.SessionID).AgentInfo.Fast, nil)
+			mustEqual(t, "STARTED ignores fast state", getSession(t, s, fence.SessionID).AgentInfo.Speed, nil)
 			_, err := s.ReportTurn(ctx, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnEnded, Outcome: store.TurnCompleted,
-				At: fence.Now, Fast: &store.FastState{State: store.FastOff, Reason: "\xff"}})
+				At: fence.Now, Speed: &store.FastState{State: "standard", Reason: "\xff"}})
 			mustIs(t, err, store.ErrInvalid)
 		}
-		ended := report(t, s, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnEnded, Fast: turn.reported})
+		ended := report(t, s, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnEnded, Speed: turn.reported})
 		mustEqual(t, "note inserted", ended.AgentNoteInserted, true)
-		mustEqual(t, "state at end", ended.Session.AgentInfo.Fast, turn.stored)
+		mustEqual(t, "state at end", ended.Session.AgentInfo.Speed, turn.stored)
 		stored, err := s.GetAgentSession(ctx, "main", fence.SessionID, fence.Now)
 		must(t, err)
-		mustEqual(t, "stored fast state", stored.AgentInfo.Fast, turn.stored)
+		mustEqual(t, "stored fast state", stored.AgentInfo.Speed, turn.stored)
 	}
-	duplicate := report(t, s, at(fast, t0+9), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Fast: off})
+	duplicate := report(t, s, at(fast, t0+9), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Speed: off})
 	mustEqual(t, "duplicate", duplicate.Duplicate, true)
-	mustEqual(t, "duplicate preserves current fast state", duplicate.Session.AgentInfo.Fast, cooldown)
+	mustEqual(t, "duplicate preserves current fast state", duplicate.Session.AgentInfo.Speed, cooldown)
 
-	late := create("late-agent", true)
+	late := create("late-agent", "fast")
 	report(t, s, at(late, t0+10), store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
 	report(t, s, at(late, t0+11), store.TurnReport{LocalSeq: 2, Phase: store.TurnStarted})
-	report(t, s, at(late, t0+12), store.TurnReport{LocalSeq: 2, Phase: store.TurnEnded, Fast: on})
-	ended := report(t, s, at(late, t0+13), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Fast: off})
+	report(t, s, at(late, t0+12), store.TurnReport{LocalSeq: 2, Phase: store.TurnEnded, Speed: on})
+	ended := report(t, s, at(late, t0+13), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Speed: off})
 	mustEqual(t, "late ENDED preserves interrupted outcome", ended.Turn.Outcome, store.TurnInterrupted)
-	mustEqual(t, "late ENDED preserves current fast state", getSession(t, s, late.SessionID).AgentInfo.Fast, on)
+	mustEqual(t, "late ENDED preserves current fast state", getSession(t, s, late.SessionID).AgentInfo.Speed, on)
 	parent := acquire(t, s, "main", f.worker.ID, "b1", t0+14)
 	notes, err := s.TakeInputs(ctx, parent)
 	must(t, err)

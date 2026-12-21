@@ -45,7 +45,7 @@ export const teamEntries: Entry[] = [
       "session.agentNote.status.start_failed",
       "session.agentNote.showResult",
       "session.agentNote.showError",
-      "session.fastMode.offReason",
+      "session.agentSpeed.ranReason",
       "session.peerNote.from",
       "session.note.memorySynced",
       "session.note.ledgerSynced",
@@ -104,14 +104,13 @@ export const teamEntries: Entry[] = [
       "session.queue.quotaResetsIn",
       "session.agents.codexMark",
       "session.agents.threadLost",
-      "session.agents.fastMark",
       "session.agents.state.broken",
-      "session.fastMode.on",
-      "session.fastMode.offReason",
-      "session.fastMode.off",
-      "session.fastMode.cooldown",
-      "session.fastMode.cooldownReason",
-      "session.fastMode.unreported",
+      "models.speeds.fast",
+      "models.speeds.ultrafast",
+      "session.agentSpeed.runs",
+      "session.agentSpeed.slower",
+      "session.agentSpeed.slowerReason",
+      "session.agentSpeed.unreported",
       "models.efforts.high",
     ],
     play: async (p) => {
@@ -121,7 +120,7 @@ export const teamEntries: Entry[] = [
     subStates: [
       {
         id: "edges",
-        title: { en: "Broken, read-only and fast mode paused", zh: "已损坏、只读和 fast 模式暂停" },
+        title: { en: "Broken, read-only and slower than asked", zh: "已损坏、只读和速度低于所要求的" },
         route: "/p/circus/s/team-calls",
         play: async (p) => {
           await p.click("button", p.t("session.agents.count", { count: 5 }))
@@ -278,10 +277,8 @@ export const teamEntries: Entry[] = [
       "session.tool.error",
       "session.agentNote.status.interrupted",
       "session.agentNote.status.unknown",
-      "session.fastMode.cooldownReason",
-      "session.fastMode.off",
-      "session.fastMode.unknown",
-      "session.fastMode.unknownReason",
+      "session.agentSpeed.ran",
+      "session.agentSpeed.ranReason",
     ],
     play: async (p) => {
       await p.clickAll("button", anyGroup(p))

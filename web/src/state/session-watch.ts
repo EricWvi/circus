@@ -95,7 +95,7 @@ export const boundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEvent
 /**
  * Kinds whose live (ephemeral) events also count as boundaries: a ledger
  * snapshot's collection is announced live only, and so is a change of the
- * permission mode or fast mode, chosen or effective (`settings`).
+ * permission mode or speed, chosen or effective (`settings`).
  */
 export const liveBoundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>(["ledger", "settings"])
 

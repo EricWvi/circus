@@ -117,13 +117,16 @@
           "minLength": 1,
           "description": "A model id from usage."
         },
-        "fast": {
-          "default": false,
-          "description": "Run the agent in fast mode for faster output, billed at a higher rate. Only Opus and Fable support it, and the provider's account must allow it. The actual state appears in agent_list and in <fast> lines of agent notifications.",
-          "type": "boolean"
+        "speed": {
+          "description": "Optional higher-priced speed from usage. Omit for standard. Check agent_list or <speed> in a notification for the actual tier.",
+          "type": "string",
+          "enum": [
+            "fast",
+            "ultrafast"
+          ]
         },
         "effort": {
-          "description": "Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for medium on Claude Code. Codex uses the supported catalog default, then medium if offered, then the first supported effort in catalog order. An empty list falls back to medium.",
+          "description": "Reasoning effort. Choose a level listed by usage for the model. Omit to use the supported catalog default, then medium if offered, then the first supported effort in catalog order. An empty list falls back to medium.",
           "type": "string",
           "enum": [
             "",
@@ -229,7 +232,7 @@
   },
   {
     "name": "usage",
-    "description": "List available models, Codex reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. The scheduler picks providers.",
+    "description": "List available models, speeds, reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. The scheduler picks providers.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

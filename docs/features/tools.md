@@ -91,8 +91,8 @@ Create a named background agent and give it its first task. Call usage to choose
 | `name` | string | Yes | A project-wide unique name, up to 48 characters. Use lowercase letters, digits and single hyphens between words. |
 | `prompt` | string | Yes | First message to the agent. State its task and what to report back. |
 | `model` | string | Yes | A model id from usage. |
-| `fast` | boolean | No | Run the agent in fast mode for faster output, billed at a higher rate. Only Opus and Fable support it, and the provider's account must allow it. The actual state appears in agent_list and in `<fast>` lines of agent notifications. |
-| `effort` | `""`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | No | Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. Omit for medium on Claude Code. Codex uses the supported catalog default, then medium if offered, then the first supported effort in catalog order. An empty list falls back to medium. |
+| `speed` | `fast`, `ultrafast` | No | Optional higher-priced speed from usage. Omit for standard. Check agent_list or `<speed>` in a notification for the actual tier. |
+| `effort` | `""`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | No | Reasoning effort. Choose a level listed by usage for the model. Omit to use the supported catalog default, then medium if offered, then the first supported effort in catalog order. An empty list falls back to medium. |
 | `cwd` | string | Yes | An existing directory, absolute or relative to your start directory. |
 | `issue` | integer or string | No | Issue number, such as 12 or "#12". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it. |
 
@@ -130,7 +130,7 @@ No parameters.
 
 ### usage
 
-List available models, Codex reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. The scheduler picks providers.
+List available models, speeds, reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. The scheduler picks providers.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

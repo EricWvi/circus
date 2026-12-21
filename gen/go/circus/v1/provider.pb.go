@@ -349,7 +349,7 @@ type Provider struct {
 	// the current configuration is left out; so is a provider no live worker
 	// uses. Ordered by worker id. A session's SessionConfig.model is one of
 	// these model ids; a worker runs it with this provider only when its own
-	// entry lists the id (and, for Codex, the session's effort).
+	// entry offers the model and the session's effort and speed.
 	WorkerModels  []*WorkerModels `protobuf:"bytes,21,rep,name=worker_models,json=workerModels,proto3" json:"worker_models,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -641,17 +641,13 @@ type OfferedModel struct {
 	// model_id. Claude Code: the row's description up to " · " ("Opus 5.5"),
 	// else its displayName. Codex: model/list displayName.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// Codex only, empty for Claude Code (which takes any effort): distinct
-	// supportedReasoningEfforts in app-server order, from none, minimal, low,
-	// medium, high, xhigh, max, ultra.
+	// Distinct selectable effort levels in provider order.
 	SupportedEfforts []string `protobuf:"bytes,3,rep,name=supported_efforts,json=supportedEfforts,proto3" json:"supported_efforts,omitempty"`
 	// Codex only: defaultReasoningEffort, one of the same values; empty if
 	// unavailable.
 	DefaultEffort string `protobuf:"bytes,4,opt,name=default_effort,json=defaultEffort,proto3" json:"default_effort,omitempty"`
-	// Codex only: serviceTiers ids (for example "priority"), at most eight
-	// distinct values of 1 to 32 bytes each, without whitespace or control
-	// characters.
-	ServiceTiers []string `protobuf:"bytes,5,rep,name=service_tiers,json=serviceTiers,proto3" json:"service_tiers,omitempty"`
+	// Additional speeds after account filtering: fast, ultrafast.
+	SupportedSpeeds []string `protobuf:"bytes,5,rep,name=supported_speeds,json=supportedSpeeds,proto3" json:"supported_speeds,omitempty"`
 	// Codex only: model/list isDefault; at most one per WorkerModels.
 	IsDefault     bool `protobuf:"varint,6,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -716,9 +712,9 @@ func (x *OfferedModel) GetDefaultEffort() string {
 	return ""
 }
 
-func (x *OfferedModel) GetServiceTiers() []string {
+func (x *OfferedModel) GetSupportedSpeeds() []string {
 	if x != nil {
-		return x.ServiceTiers
+		return x.SupportedSpeeds
 	}
 	return nil
 }
@@ -2463,13 +2459,13 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_ALLOWED\x10\x01\x12\x1a\n" +
 	"\x16STATUS_ALLOWED_WARNING\x10\x02\x12\x13\n" +
-	"\x0fSTATUS_REJECTED\x10\x03\"\xe4\x01\n" +
+	"\x0fSTATUS_REJECTED\x10\x03\"\xea\x01\n" +
 	"\fOfferedModel\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12+\n" +
 	"\x11supported_efforts\x18\x03 \x03(\tR\x10supportedEfforts\x12%\n" +
-	"\x0edefault_effort\x18\x04 \x01(\tR\rdefaultEffort\x12#\n" +
-	"\rservice_tiers\x18\x05 \x03(\tR\fserviceTiers\x12\x1d\n" +
+	"\x0edefault_effort\x18\x04 \x01(\tR\rdefaultEffort\x12)\n" +
+	"\x10supported_speeds\x18\x05 \x03(\tR\x0fsupportedSpeeds\x12\x1d\n" +
 	"\n" +
 	"is_default\x18\x06 \x01(\bR\tisDefault\"\xb0\x01\n" +
 	"\fWorkerModels\x12\x1b\n" +

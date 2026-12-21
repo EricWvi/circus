@@ -494,7 +494,7 @@ Further size rules:
 | `IssueReply.BriefResult.unowned_issues` | 50 |
 | `AgentRequest.Usage.agents` | 65534 packed enums, subject to the envelope field budget; the handler rejects duplicates or unsupported kinds |
 | `AgentReply.Usage.entries` | 128 |
-| `AgentReply.Usage.Entry.windows`, `AgentReply.Usage.Entry.efforts` | 16 windows and 8 efforts per model |
+| `AgentReply.Usage.Entry.windows`, `AgentReply.Usage.Entry.efforts`, `AgentReply.Usage.Entry.speeds` | 16 windows, 8 efforts and 2 speeds per model |
 | `SessionReply.Inputs.Input.attachments` | 320 |
 | `LibraryItem.versions` | 8000 |
 | `AttachmentReply.Items.items`, `AttachmentReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
@@ -526,7 +526,7 @@ Further size rules:
 | `CodexTunnelOpen.artifacts` | 64 at the structural decoder, 4 at open validation |
 | `WorkerEvent.ProvidersWanted.providers` | 33 |
 | `ModelsReport.models` | 32, checked by the report handler |
-| `OfferedModel.supported_efforts`, `OfferedModel.service_tiers` | 8 each per model |
+| `OfferedModel.supported_efforts`, `OfferedModel.supported_speeds` | 8 efforts and 2 speeds per model |
 | `PrepareLedgerRequest.files`, `CollectLedgerRequest.known`, `CollectLedgerResult.changes`, `CollectLedgerResult.reverted`, `RebaseLedgerRequest.edits`, `RebaseLedgerRequest.known` | 4096 each (`MaxLedgerSnapshotFiles`) |
 | `CollectLedgerResult.problems` | 1024 |
 

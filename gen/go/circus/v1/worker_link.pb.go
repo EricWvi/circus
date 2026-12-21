@@ -794,7 +794,7 @@ const (
 	//	<agent-notification>
 	//	<name>NAME</name>
 	//	<status>completed|error|stopped|interrupted|start_failed</status>
-	//	<fast>FAST</fast>
+	//	<speed>SPEED</speed>
 	//	<result>RESULT</result>
 	//	</agent-notification>
 	//
@@ -804,11 +804,8 @@ const (
 	// the turn errors or the launch error, cut to 8 KiB at a UTF-8 boundary and
 	// then ending with "[truncated: N more bytes; session_read shows the
 	// whole turn]". Characters "<" and "&" in RESULT are kept as they
-	// are. The <fast> line is present only when the agent's
-	// SessionConfig.fast is on and this turn's ReportTurn.fast is OFF or
-	// COOLDOWN; FAST is "off" or "cooldown", followed by " (REASON)" when
-	// FastState.reason is not empty, for example
-	// "off (extra_usage_disabled)".
+	// are. The optional speed line gives the actual tier when it differs,
+	// followed by an optional reason, e.g. "standard (extra_usage_disabled)".
 	//
 	// peer_message: another main session sent a message with
 	// AgentRequest.SendPeer. Text, at most 257 KiB:
@@ -4055,15 +4052,8 @@ type ReportTurn struct {
 	// session becomes BROKEN until TranscriptRepaired. A CLI failure without
 	// mirror_error is ERROR without this flag.
 	TranscriptIncomplete bool `protobuf:"varint,7,opt,name=transcript_incomplete,json=transcriptIncomplete,proto3" json:"transcript_incomplete,omitempty"`
-	// ENDED only, and only for a session whose SessionConfig.fast is on: the
-	// Claude SDK result's fast_mode_state and fast_mode_disabled_reason (cut
-	// to 64 bytes at a UTF-8 boundary), unset if the result has no state.
-	// For Codex, ON when the turn's model catalog entry lists priority;
-	// otherwise OFF with reason "model_unsupported". Codex does not report
-	// which tier served the turn. The control plane stores AgentInfo.fast,
-	// and uses it in this turn's agent_stopped note. Ignored for other
-	// sessions.
-	Fast *FastState `protobuf:"bytes,8,opt,name=fast,proto3" json:"fast,omitempty"` // Agents only. Main sessions use ReportSettings.
+	// ENDED for agents requesting a nonstandard tier. Main sessions use ReportSettings.
+	Speed *FastState `protobuf:"bytes,8,opt,name=speed,proto3" json:"speed,omitempty"`
 	// True only on ENDED with INTERRUPTED for a remote Codex turn that
 	// lost its execution environment (see CodexTunnelOpen). Other uses are
 	// Rejected INVALID. Enqueue one codex_environment_disconnected note
@@ -4168,9 +4158,9 @@ func (x *ReportTurn) GetTranscriptIncomplete() bool {
 	return false
 }
 
-func (x *ReportTurn) GetFast() *FastState {
+func (x *ReportTurn) GetSpeed() *FastState {
 	if x != nil {
-		return x.Fast
+		return x.Speed
 	}
 	return nil
 }
@@ -4480,7 +4470,7 @@ type SessionState struct {
 	// A rollout missing from both stores ends the session
 	// (ReleaseLease.REASON_CODEX_THREAD_LOST).
 	CodexThreadId string `protobuf:"bytes,11,opt,name=codex_thread_id,json=codexThreadId,proto3" json:"codex_thread_id,omitempty"`
-	// SECTION_SETTINGS for main sessions. Only mode and fast fields are set.
+	// SECTION_SETTINGS for main sessions. Only mode and speed fields are set.
 	Settings      *SessionConfig `protobuf:"bytes,12,opt,name=settings,proto3" json:"settings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5259,7 +5249,7 @@ type ReportSettings struct {
 	// Types that are valid to be assigned to Setting:
 	//
 	//	*ReportSettings_PermissionMode
-	//	*ReportSettings_Fast_
+	//	*ReportSettings_Speed_
 	Setting       isReportSettings_Setting `protobuf_oneof:"setting"`
 	Reason        string                   `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5312,10 +5302,10 @@ func (x *ReportSettings) GetPermissionMode() *ReportSettings_Mode {
 	return nil
 }
 
-func (x *ReportSettings) GetFast() *ReportSettings_Fast {
+func (x *ReportSettings) GetSpeed() *ReportSettings_Speed {
 	if x != nil {
-		if x, ok := x.Setting.(*ReportSettings_Fast_); ok {
-			return x.Fast
+		if x, ok := x.Setting.(*ReportSettings_Speed_); ok {
+			return x.Speed
 		}
 	}
 	return nil
@@ -5336,13 +5326,13 @@ type ReportSettings_PermissionMode struct {
 	PermissionMode *ReportSettings_Mode `protobuf:"bytes,1,opt,name=permission_mode,json=permissionMode,proto3,oneof"`
 }
 
-type ReportSettings_Fast_ struct {
-	Fast *ReportSettings_Fast `protobuf:"bytes,2,opt,name=fast,proto3,oneof"`
+type ReportSettings_Speed_ struct {
+	Speed *ReportSettings_Speed `protobuf:"bytes,2,opt,name=speed,proto3,oneof"`
 }
 
 func (*ReportSettings_PermissionMode) isReportSettings_Setting() {}
 
-func (*ReportSettings_Fast_) isReportSettings_Setting() {}
+func (*ReportSettings_Speed_) isReportSettings_Setting() {}
 
 // ReportKeepalive ends one Keepalive attempt, answered Ok (also for an
 // unknown or already reported attempt_id). Sent only after the attempt's
@@ -9223,28 +9213,28 @@ func (x *ReportSettings_Mode) GetEffective() string {
 	return ""
 }
 
-type ReportSettings_Fast struct {
+type ReportSettings_Speed struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Applied       bool                   `protobuf:"varint,1,opt,name=applied,proto3" json:"applied,omitempty"`
-	Effective     bool                   `protobuf:"varint,2,opt,name=effective,proto3" json:"effective,omitempty"`
+	Applied       string                 `protobuf:"bytes,1,opt,name=applied,proto3" json:"applied,omitempty"`
+	Effective     string                 `protobuf:"bytes,2,opt,name=effective,proto3" json:"effective,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ReportSettings_Fast) Reset() {
-	*x = ReportSettings_Fast{}
+func (x *ReportSettings_Speed) Reset() {
+	*x = ReportSettings_Speed{}
 	mi := &file_circus_v1_worker_link_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReportSettings_Fast) String() string {
+func (x *ReportSettings_Speed) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReportSettings_Fast) ProtoMessage() {}
+func (*ReportSettings_Speed) ProtoMessage() {}
 
-func (x *ReportSettings_Fast) ProtoReflect() protoreflect.Message {
+func (x *ReportSettings_Speed) ProtoReflect() protoreflect.Message {
 	mi := &file_circus_v1_worker_link_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -9256,23 +9246,23 @@ func (x *ReportSettings_Fast) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReportSettings_Fast.ProtoReflect.Descriptor instead.
-func (*ReportSettings_Fast) Descriptor() ([]byte, []int) {
+// Deprecated: Use ReportSettings_Speed.ProtoReflect.Descriptor instead.
+func (*ReportSettings_Speed) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 1}
 }
 
-func (x *ReportSettings_Fast) GetApplied() bool {
+func (x *ReportSettings_Speed) GetApplied() string {
 	if x != nil {
 		return x.Applied
 	}
-	return false
+	return ""
 }
 
-func (x *ReportSettings_Fast) GetEffective() bool {
+func (x *ReportSettings_Speed) GetEffective() string {
 	if x != nil {
 		return x.Effective
 	}
-	return false
+	return ""
 }
 
 type ResumeLeases_Held struct {
@@ -11516,9 +11506,8 @@ type AgentRequest_Create struct {
 	Effort string `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
 	// Required existing directory, absolute or relative to the main session's start.
 	Cwd string `protobuf:"bytes,9,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	// Stored as the agent's immutable SessionConfig.fast. Fast support
-	// does not gate creation; see AgentInfo.fast and agent_stopped notes.
-	Fast bool `protobuf:"varint,7,opt,name=fast,proto3" json:"fast,omitempty"`
+	// Immutable speed, default standard.
+	Speed string `protobuf:"bytes,7,opt,name=speed,proto3" json:"speed,omitempty"`
 	// 0 means no issue. Otherwise the project must have Ledger and issues
 	// on, else Rejected NOT_ALLOWED ("Issues are off for this project.").
 	// The issue must exist in the project (open or closed), else Rejected
@@ -11594,11 +11583,11 @@ func (x *AgentRequest_Create) GetCwd() string {
 	return ""
 }
 
-func (x *AgentRequest_Create) GetFast() bool {
+func (x *AgentRequest_Create) GetSpeed() string {
 	if x != nil {
-		return x.Fast
+		return x.Speed
 	}
-	return false
+	return ""
 }
 
 func (x *AgentRequest_Create) GetIssueNumber() uint64 {
@@ -12509,10 +12498,8 @@ type AgentReply_Agents_Entry struct {
 	LastTurnOutcome      TurnOutcome `protobuf:"varint,10,opt,name=last_turn_outcome,json=lastTurnOutcome,proto3,enum=circus.v1.TurnOutcome" json:"last_turn_outcome,omitempty"`
 	CreatedAtUnixMs      int64       `protobuf:"varint,11,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
 	LastActivityAtUnixMs int64       `protobuf:"varint,12,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
-	// SessionConfig.fast. With it, agent_list shows "fast: STATE" from
-	// agent.fast ("on", "off", "cooldown", "unknown" while unset), with
-	// " (REASON)" when the reason is not empty.
-	Fast bool `protobuf:"varint,13,opt,name=fast,proto3" json:"fast,omitempty"`
+	// Requested tier. agent.speed holds the last observed tier.
+	Speed string `protobuf:"bytes,13,opt,name=speed,proto3" json:"speed,omitempty"`
 	// The agent's SessionConfig.agent, derived from its model.
 	AgentKind     AgentKind `protobuf:"varint,14,opt,name=agent_kind,json=agentKind,proto3,enum=circus.v1.AgentKind" json:"agent_kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -12633,11 +12620,11 @@ func (x *AgentReply_Agents_Entry) GetLastActivityAtUnixMs() int64 {
 	return 0
 }
 
-func (x *AgentReply_Agents_Entry) GetFast() bool {
+func (x *AgentReply_Agents_Entry) GetSpeed() string {
 	if x != nil {
-		return x.Fast
+		return x.Speed
 	}
-	return false
+	return ""
 }
 
 func (x *AgentReply_Agents_Entry) GetAgentKind() AgentKind {
@@ -12863,9 +12850,8 @@ type AgentReply_Usage_Entry struct {
 	ModelId string `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
 	// OfferedModel.display_name of the first offering it; may be empty.
 	DisplayName string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// Codex: the efforts the picked provider's worker offers for the
-	// model (all offering ones' union when exhausted). Claude Code:
-	// empty list, accepts all Claude Code levels in SessionConfig.effort.
+	// Available choices on the selected worker, union when exhausted.
+	Speeds  []string `protobuf:"bytes,8,rep,name=speeds,proto3" json:"speeds,omitempty"`
 	Efforts []string `protobuf:"bytes,4,rep,name=efforts,proto3" json:"efforts,omitempty"`
 	// The usage windows of the provider the scheduler would pick now for
 	// a new agent of the calling main session with this model (no cache
@@ -12932,6 +12918,13 @@ func (x *AgentReply_Usage_Entry) GetDisplayName() string {
 		return x.DisplayName
 	}
 	return ""
+}
+
+func (x *AgentReply_Usage_Entry) GetSpeeds() []string {
+	if x != nil {
+		return x.Speeds
+	}
+	return nil
 }
 
 func (x *AgentReply_Usage_Entry) GetEfforts() []string {
@@ -15044,7 +15037,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04json\x18\x02 \x01(\tR\x04json\"\f\n" +
 	"\n" +
-	"TakeInputs\"\x9e\x06\n" +
+	"TakeInputs\"\xa0\x06\n" +
 	"\n" +
 	"ReportTurn\x12\x1b\n" +
 	"\tlocal_seq\x18\x01 \x01(\x04R\blocalSeq\x121\n" +
@@ -15054,8 +15047,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"usage_json\x18\x05 \x01(\tR\tusageJson\x12=\n" +
 	"\tpersisted\x18\x06 \x01(\v2\x1f.circus.v1.ReportTurn.PersistedR\tpersisted\x123\n" +
-	"\x15transcript_incomplete\x18\a \x01(\bR\x14transcriptIncomplete\x12(\n" +
-	"\x04fast\x18\b \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12D\n" +
+	"\x15transcript_incomplete\x18\a \x01(\bR\x14transcriptIncomplete\x12*\n" +
+	"\x05speed\x18\b \x01(\v2\x14.circus.v1.FastStateR\x05speed\x12D\n" +
 	"\x1ecodex_environment_disconnected\x18\t \x01(\bR\x1ccodexEnvironmentDisconnected\x12,\n" +
 	"\x12deferred_input_ids\x18\n" +
 	" \x03(\tR\x10deferredInputIds\x12,\n" +
@@ -15197,17 +15190,17 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rprefix_stable\x18\x04 \x01(\bR\fprefixStable\x12\x1f\n" +
 	"\vprovider_id\x18\x05 \x01(\tR\n" +
 	"providerId\x12\x14\n" +
-	"\x05model\x18\x06 \x01(\tR\x05model\"\xb4\x02\n" +
+	"\x05model\x18\x06 \x01(\tR\x05model\"\xb8\x02\n" +
 	"\x0eReportSettings\x12I\n" +
-	"\x0fpermission_mode\x18\x01 \x01(\v2\x1e.circus.v1.ReportSettings.ModeH\x00R\x0epermissionMode\x124\n" +
-	"\x04fast\x18\x02 \x01(\v2\x1e.circus.v1.ReportSettings.FastH\x00R\x04fast\x12\x16\n" +
+	"\x0fpermission_mode\x18\x01 \x01(\v2\x1e.circus.v1.ReportSettings.ModeH\x00R\x0epermissionMode\x127\n" +
+	"\x05speed\x18\x02 \x01(\v2\x1f.circus.v1.ReportSettings.SpeedH\x00R\x05speed\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x1a>\n" +
 	"\x04Mode\x12\x18\n" +
 	"\aapplied\x18\x01 \x01(\tR\aapplied\x12\x1c\n" +
-	"\teffective\x18\x02 \x01(\tR\teffective\x1a>\n" +
-	"\x04Fast\x12\x18\n" +
-	"\aapplied\x18\x01 \x01(\bR\aapplied\x12\x1c\n" +
-	"\teffective\x18\x02 \x01(\bR\teffectiveB\t\n" +
+	"\teffective\x18\x02 \x01(\tR\teffective\x1a?\n" +
+	"\x05Speed\x12\x18\n" +
+	"\aapplied\x18\x01 \x01(\tR\aapplied\x12\x1c\n" +
+	"\teffective\x18\x02 \x01(\tR\teffectiveB\t\n" +
 	"\asetting\"\xe1\x03\n" +
 	"\x0fReportKeepalive\x12\x1d\n" +
 	"\n" +
@@ -15478,7 +15471,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
-	"\x06result\"\x8b\t\n" +
+	"\x06result\"\x8d\t\n" +
 	"\fAgentRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -15492,14 +15485,14 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05usage\x18\x0f \x01(\v2\x1d.circus.v1.AgentRequest.UsageH\x00R\x05usage\x122\n" +
 	"\x04list\x18\x10 \x01(\v2\x1c.circus.v1.AgentRequest.ListH\x00R\x04list\x122\n" +
 	"\x04team\x18\x11 \x01(\v2\x1c.circus.v1.AgentRequest.TeamH\x00R\x04team\x12?\n" +
-	"\tsend_peer\x18\x12 \x01(\v2 .circus.v1.AgentRequest.SendPeerH\x00R\bsendPeer\x1a\xca\x01\n" +
+	"\tsend_peer\x18\x12 \x01(\v2 .circus.v1.AgentRequest.SendPeerH\x00R\bsendPeer\x1a\xcc\x01\n" +
 	"\x06Create\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x05 \x01(\tR\x06effort\x12\x10\n" +
-	"\x03cwd\x18\t \x01(\tR\x03cwd\x12\x12\n" +
-	"\x04fast\x18\a \x01(\bR\x04fast\x12!\n" +
+	"\x03cwd\x18\t \x01(\tR\x03cwd\x12\x14\n" +
+	"\x05speed\x18\a \x01(\tR\x05speed\x12!\n" +
 	"\fissue_number\x18\b \x01(\x04R\vissueNumberJ\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\vprovider_idR\x04base\x1aL\n" +
 	"\x04Send\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
@@ -15522,7 +15515,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bSendPeer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04textB\x04\n" +
-	"\x02op\"\xc3\x1b\n" +
+	"\x02op\"\xdd\x1b\n" +
 	"\n" +
 	"AgentReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.AgentReply.OkH\x00R\x02ok\x128\n" +
@@ -15567,9 +15560,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04turn\x18\x01 \x01(\x04R\x04turn\x12\x14\n" +
 	"\x05turns\x18\x02 \x01(\x04R\x05turns\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12&\n" +
-	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\x1a\xfc\x04\n" +
+	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\x1a\xfe\x04\n" +
 	"\x06Agents\x12:\n" +
-	"\x06agents\x18\x01 \x03(\v2\".circus.v1.AgentReply.Agents.EntryR\x06agents\x1a\xb5\x04\n" +
+	"\x06agents\x18\x01 \x03(\v2\".circus.v1.AgentReply.Agents.EntryR\x06agents\x1a\xb7\x04\n" +
 	"\x05Entry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -15585,8 +15578,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x11last_turn_outcome\x18\n" +
 	" \x01(\x0e2\x16.circus.v1.TurnOutcomeR\x0flastTurnOutcome\x12+\n" +
 	"\x12created_at_unix_ms\x18\v \x01(\x03R\x0fcreatedAtUnixMs\x126\n" +
-	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x12\x12\n" +
-	"\x04fast\x18\r \x01(\bR\x04fast\x123\n" +
+	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x12\x14\n" +
+	"\x05speed\x18\r \x01(\tR\x05speed\x123\n" +
 	"\n" +
 	"agent_kind\x18\x0e \x01(\x0e2\x14.circus.v1.AgentKindR\tagentKind\x1a\xa5\x06\n" +
 	"\x04Team\x12<\n" +
@@ -15630,13 +15623,14 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x17HOLD_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aHOLD_REASON_EARLIER_INPUTS\x10\x01\x12\x1c\n" +
 	"\x18HOLD_REASON_TARGET_STATE\x10\x02\x12\x1f\n" +
-	"\x1bHOLD_REASON_PEER_TURN_LIMIT\x10\x03\x1a\xd6\x02\n" +
+	"\x1bHOLD_REASON_PEER_TURN_LIMIT\x10\x03\x1a\xee\x02\n" +
 	"\x05Usage\x12;\n" +
-	"\aentries\x18\x01 \x03(\v2!.circus.v1.AgentReply.Usage.EntryR\aentries\x1a\x8f\x02\n" +
+	"\aentries\x18\x01 \x03(\v2!.circus.v1.AgentReply.Usage.EntryR\aentries\x1a\xa7\x02\n" +
 	"\x05Entry\x12*\n" +
 	"\x05agent\x18\x01 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12!\n" +
-	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x18\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x16\n" +
+	"\x06speeds\x18\b \x03(\tR\x06speeds\x12\x18\n" +
 	"\aefforts\x18\x04 \x03(\tR\aefforts\x129\n" +
 	"\awindows\x18\x05 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x12\x1c\n" +
 	"\texhausted\x18\x06 \x01(\bR\texhausted\x12)\n" +
@@ -15951,7 +15945,7 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*SessionState_Grant)(nil),                  // 87: circus.v1.SessionState.Grant
 	(*PublishEvents_Event)(nil),                 // 88: circus.v1.PublishEvents.Event
 	(*ReportSettings_Mode)(nil),                 // 89: circus.v1.ReportSettings.Mode
-	(*ReportSettings_Fast)(nil),                 // 90: circus.v1.ReportSettings.Fast
+	(*ReportSettings_Speed)(nil),                // 90: circus.v1.ReportSettings.Speed
 	(*ResumeLeases_Held)(nil),                   // 91: circus.v1.ResumeLeases.Held
 	(*SessionReply_Ok)(nil),                     // 92: circus.v1.SessionReply.Ok
 	(*SessionReply_Fenced)(nil),                 // 93: circus.v1.SessionReply.Fenced
@@ -16180,7 +16174,7 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	194, // 91: circus.v1.ReportTurn.origin:type_name -> circus.v1.TurnOrigin
 	195, // 92: circus.v1.ReportTurn.outcome:type_name -> circus.v1.TurnOutcome
 	81,  // 93: circus.v1.ReportTurn.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	196, // 94: circus.v1.ReportTurn.fast:type_name -> circus.v1.FastState
+	196, // 94: circus.v1.ReportTurn.speed:type_name -> circus.v1.FastState
 	82,  // 95: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
 	83,  // 96: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
 	84,  // 97: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
@@ -16199,7 +16193,7 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	198, // 110: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
 	199, // 111: circus.v1.ReportCache.ttl:type_name -> circus.v1.CacheTtl
 	89,  // 112: circus.v1.ReportSettings.permission_mode:type_name -> circus.v1.ReportSettings.Mode
-	90,  // 113: circus.v1.ReportSettings.fast:type_name -> circus.v1.ReportSettings.Fast
+	90,  // 113: circus.v1.ReportSettings.speed:type_name -> circus.v1.ReportSettings.Speed
 	8,   // 114: circus.v1.ReportKeepalive.outcome:type_name -> circus.v1.ReportKeepalive.Outcome
 	91,  // 115: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
 	192, // 116: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
@@ -16471,7 +16465,7 @@ func file_circus_v1_worker_link_proto_init() {
 	file_circus_v1_worker_link_proto_msgTypes[22].OneofWrappers = []any{}
 	file_circus_v1_worker_link_proto_msgTypes[32].OneofWrappers = []any{
 		(*ReportSettings_PermissionMode)(nil),
-		(*ReportSettings_Fast_)(nil),
+		(*ReportSettings_Speed_)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[37].OneofWrappers = []any{
 		(*SessionReply_Ok_)(nil),

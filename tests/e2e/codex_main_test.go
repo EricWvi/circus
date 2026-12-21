@@ -35,7 +35,7 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 	initAgentRepo(t, stack.h.dir)
 	api, project := browserSessionAPI(t, stack.h)
 	session := openSessionWithConfig(t, api, project, &pb.SessionConfig{
-		Model: fakeworker.CodexModel, Effort: "low", PermissionMode: "ask", Fast: true,
+		Model: fakeworker.CodexModel, Effort: "low", PermissionMode: "ask", Speed: "fast",
 	})
 	watch := session.watch(0)
 	logOnFailure(t, watch)
@@ -124,20 +124,20 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 	}
 
 	_, err = api.UpdateSession(session.ctx, connect.NewRequest(&pb.UpdateSessionRequest{
-		SessionId: session.id, PermissionMode: proto.String("auto-review"), Fast: proto.Bool(false),
+		SessionId: session.id, PermissionMode: proto.String("auto-review"), Speed: proto.String("standard"),
 	}))
 	must(t, err)
 	testwait.For(t, func() bool {
 		current, err := api.GetSession(session.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: session.id}))
 		must(t, err)
 		cfg := current.Msg.GetConfig()
-		return cfg.GetEffectivePermissionMode() == "auto-review" && cfg.EffectiveFast != nil && !cfg.GetEffectiveFast()
+		return cfg.GetEffectivePermissionMode() == "auto-review" && cfg.EffectiveSpeed != nil && cfg.GetEffectiveSpeed() == "standard"
 	})
 	_, err = api.SendMessage(session.ctx, connect.NewRequest(&pb.SendMessageRequest{
 		SessionId: session.id, ClientMsgId: uuid.NewString(), Text: "/fake codex-settings", Effort: proto.String("high"),
 	}))
 	must(t, err)
-	if got := result(); got != fmt.Sprintf(`{"effort":"high","fast":false,"model":%q,"permission_mode":"auto-review"}`, fakeworker.CodexModel) {
+	if got := result(); got != fmt.Sprintf(`{"effort":"high","model":%q,"permission_mode":"auto-review","speed":"standard"}`, fakeworker.CodexModel) {
 		t.Fatalf("worker settings = %s", got)
 	}
 	var methods []string
@@ -171,7 +171,7 @@ func TestFakeWorkerCodexMainSession(t *testing.T) {
 		{"codex-child", fakeworker.CodexMiniModel, pb.AgentKind_AGENT_KIND_CODEX},
 		{"claude-child", providertest.Model, pb.AgentKind_AGENT_KIND_CLAUDE_CODE},
 	} {
-		request := codexCreate(tc.name, "/fake ask", tc.model, false)
+		request := codexCreate(tc.name, "/fake ask", tc.model, "standard")
 		request.GetCreate().Effort = ""
 		wantEffort := "medium"
 		if tc.kind == pb.AgentKind_AGENT_KIND_CODEX {
@@ -291,7 +291,7 @@ func TestSessionCreationPlacementForBothAgentKinds(t *testing.T) {
 			main := openSessionWithConfig(t, a.main.api, parent.GetProjectId(), &pb.SessionConfig{Model: kind.model})
 			check(main.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED))
 
-			child := a.create(codexCreate(name, "Verify creation placement", kind.model, false))
+			child := a.create(codexCreate(name, "Verify creation placement", kind.model, "standard"))
 			testwait.For(t, func() bool {
 				r, err := a.main.api.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: child.GetSessionId()}))
 				must(t, err)

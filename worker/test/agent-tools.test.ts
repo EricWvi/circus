@@ -2,7 +2,7 @@ import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { BinaryReader } from "@bufbuild/protobuf/wire";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { WelcomeSchema } from "@circus/proto/circus/v1/link_pb";
-import { FastState_State, QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
   AgentReply_PeerSent_Disposition as Disposition, AgentReply_Rejected_Code as Code,
   AgentReplySchema, AgentRequest_CreateSchema, AgentRequest_ListSchema, ReleaseLeaseSchema, WorkerUplinkSchema,
@@ -79,7 +79,7 @@ test("agent_create sends the chosen model, effort and cwd, and describes the wor
   ]);
 });
 
-test("agent_create exposes optional fast mode and only sends the wire field when enabled", async (t) => {
+test("agent_create exposes optional speed tiers and only sends the wire field when enabled", async (t) => {
   const shared = created({ path: "/project" });
   const { call, listTools, requests } = await fake(t, shared, shared, shared);
   const { tools } = await listTools();
@@ -87,13 +87,13 @@ test("agent_create exposes optional fast mode and only sends the wire field when
   expect(schema?.required).toEqual(["name", "prompt", "model", "cwd"]);
   expect(schema?.properties).not.toHaveProperty("provider");
   expect(schema?.properties?.model).toMatchObject({ description: "A model id from usage." });
-  expect(schema?.properties?.fast).toMatchObject({
-    type: "boolean", default: false,
-    description: expect.stringContaining("Only Opus and Fable support it, and the provider's account must allow it."),
+  expect(schema?.properties?.speed).toMatchObject({
+    type: "string", enum: ["fast", "ultrafast"],
+    description: expect.stringContaining("Omit for standard."),
   });
-  expect(await call("agent_create", { ...createArgs, fast: "true" })).toMatchObject({ isError: true });
+  expect(await call("agent_create", { ...createArgs, speed: "true" })).toMatchObject({ isError: true });
 
-  for (const args of [createArgs, { ...createArgs, fast: false }, { ...createArgs, fast: true }]) {
+  for (const args of [createArgs, { ...createArgs, speed: "ultrafast" }, { ...createArgs, speed: "fast" }]) {
     expect((await call("agent_create", args)).isError).toBeUndefined();
   }
   expect(requests.map((op) => {
@@ -105,8 +105,8 @@ test("agent_create exposes optional fast mode and only sends the wire field when
       fields.push(field);
       reader.skip(type, field);
     }
-    return [op.value.fast, fields.includes(7), fields.includes(3)];
-  })).toEqual([[false, false, false], [false, false, false], [true, true, false]]);
+    return [op.value.speed, fields.includes(7), fields.includes(3)];
+  })).toEqual([["", false, false], ["ultrafast", true, false], ["fast", true, false]]);
 });
 
 test("agent_create validates the issue number and the prompt including its issue introduction", async (t) => {
@@ -329,19 +329,19 @@ test("usage shows current usage as unknown at and after a window reset", async (
 
 test("agent_list shows the reported fast state and reason for agents that opted in", async (t) => {
   const { call } = await fake(t, { case: "agents", value: { agents: [
-    { name: "enabled", fast: true, agent: { fast: { state: FastState_State.ON } } },
-    { name: "disabled", fast: true, agent: { fast: { state: FastState_State.OFF, reason: "extra_usage_disabled" } } },
-    { name: "paused", fast: true, agent: { fast: { state: FastState_State.COOLDOWN } } },
-    { name: "pending", fast: true, agent: { path: "/project" } },
-    { name: "standard", agent: { fast: { state: FastState_State.OFF } } },
+    { name: "enabled", speed: "fast", agent: { speed: { state: "fast" } } },
+    { name: "disabled", speed: "fast", agent: { speed: { state: "standard", reason: "extra_usage_disabled" } } },
+    { name: "paused", speed: "fast", agent: { speed: { state: "standard", reason: "cooldown" } } },
+    { name: "pending", speed: "fast", agent: { path: "/project" } },
+    { name: "standard", agent: { speed: { state: "standard" } } },
   ].map((entry) => ({ agentKind: AgentKind.CLAUDE_CODE, state: Session_State.RUNNING, ...entry })) } });
   expect((await call("agent_list")).content).toEqual(content([
     "| Agent | Kind | State | Provider | Model | Effort | Turns | Last outcome | Directory |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    "| enabled | Claude Code | running, fast: on |  |  |  | 0 |  |  |",
-    "| disabled | Claude Code | running, fast: off (extra_usage_disabled) |  |  |  | 0 |  |  |",
-    "| paused | Claude Code | running, fast: cooldown |  |  |  | 0 |  |  |",
-    "| pending | Claude Code | running, fast: unknown |  |  |  | 0 |  | /project |",
+    "| enabled | Claude Code | running, speed: fast |  |  |  | 0 |  |  |",
+    "| disabled | Claude Code | running, speed: standard (extra_usage_disabled) |  |  |  | 0 |  |  |",
+    "| paused | Claude Code | running, speed: standard (cooldown) |  |  |  | 0 |  |  |",
+    "| pending | Claude Code | running, speed: fast (unconfirmed) |  |  |  | 0 |  | /project |",
     "| standard | Claude Code | running |  |  |  | 0 |  |  |",
   ].join("\n")));
 });

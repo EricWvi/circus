@@ -984,7 +984,7 @@ type Session struct {
 	AgentInfo                   AgentInfo
 	InitialModel, InitialEffort string // Immutable creation arguments for idempotent retries.
 	InitialPermissionMode       string
-	InitialFast                 bool
+	InitialSpeed                string
 	Workspace                   bool // the session uses a project default directory
 	WorkspaceBlocked            bool // computed from workspace, ledger snapshot, and transcript storage
 	StorageStage                StorageStage
@@ -1031,10 +1031,10 @@ type Session struct {
 	Model string
 	// Effort is the concrete reasoning effort the CLI starts with.
 	Effort                  string
-	Fast                    bool   // mutable only for main sessions
+	Speed                   string // mutable only for main sessions
 	PermissionMode          string // at most MaxIDBytes
 	EffectivePermissionMode *string
-	EffectiveFast           *bool
+	EffectiveSpeed          *string
 	// PinnedWorkerID, when set, limits a Claude Code session to one worker.
 	PinnedWorkerID string
 	// Local is set at creation. Local sessions run on the device's machine.
@@ -1086,14 +1086,14 @@ func (s Session) Refusal() error {
 // MatchesCreate reports whether the creation settings match. A nil index
 // accepts the location resolved for the original request.
 // An empty permission mode selects the kind's default.
-func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, permissionMode string, fast bool) bool {
+func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, permissionMode, speed string) bool {
 	if s.Agent == AgentCodex {
 		permissionMode = CanonicalCodexPermissionMode(permissionMode)
 	} else {
 		permissionMode = cmp.Or(permissionMode, "auto")
 	}
 	return (index == nil || *index == s.LocationIndex) && pinnedWorkerID == s.PinnedWorkerID &&
-		model == s.InitialModel && effort == s.InitialEffort && fast == s.InitialFast && permissionMode == s.InitialPermissionMode
+		model == s.InitialModel && effort == s.InitialEffort && DefaultSpeed(speed) == s.InitialSpeed && permissionMode == s.InitialPermissionMode
 }
 
 // ValidClaudePermissionMode accepts SDK modes supported by the worker.
@@ -1466,9 +1466,9 @@ const (
 
 // Input is one message for the session's CLI.
 type Input struct {
-	AttachmentIDs []string
-	Attachments   []LibraryItem
-	Model, Effort *string // User selections; nil keeps the current value.
+	AttachmentIDs        []string
+	Attachments          []LibraryItem
+	Model, Effort, Speed *string // User selections; nil keeps the current value.
 	// InputID (UUID, chosen by the control plane) is also the uuid of the
 	// user message the worker pushes, so the transcript proves delivery.
 	InputID     string
@@ -1581,7 +1581,7 @@ type CodexTunnelScope struct {
 }
 
 // TurnReport is one ReportTurn. Origin is read on STARTED (and on an ENDED
-// without STARTED); Outcome, Usage, Persisted, TranscriptIncomplete and Fast on
+// without STARTED); Outcome, Usage, Persisted, TranscriptIncomplete and Speed on
 // ENDED.
 type TurnReport struct {
 	// LocalSeq is the worker's turn counter within the epoch, from 1.
@@ -1595,7 +1595,7 @@ type TurnReport struct {
 	// TranscriptIncomplete reports that the SDK dropped a transcript batch
 	// of this turn (mirror_error): the session becomes broken.
 	TranscriptIncomplete bool
-	Fast                 *FastState
+	Speed                *FastState
 	// CodexEnvironmentDisconnected records loss during an interrupted remote turn.
 	CodexEnvironmentDisconnected bool
 	// DeferredInputIDs hold unmirrored Codex inputs or interrupted Claude attachment deliveries.

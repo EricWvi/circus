@@ -12,15 +12,15 @@ worker 通过 circus MCP 服务提供附件、协作、agent 和议题工具。C
 
 ## 创建 agent
 
-先调用 [`usage`](tools.md#usage) 查看可用模型、Codex 支持的推理强度和配额窗口，再用 [`agent_create`](tools.md#agent_create) 指定首个任务。每个主会话最多同时有八个忙碌的 agent。
+先调用 [`usage`](tools.md#usage) 查看可用模型、各模型支持的速度与推理强度和配额窗口，再用 [`agent_create`](tools.md#agent_create) 指定首个任务。每个主会话最多同时有八个忙碌的 agent。
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
 | `name` | 是 | 项目内唯一的名称，最多 48 个字符，使用小写字母、数字和单个连字符分隔的单词。 |
 | `prompt` | 是 | 首条消息，说明任务和需要汇报的内容。 |
 | `model` | 是 | `usage` 返回的模型 ID，决定 agent 类型。 |
-| `fast` | 否 | 请求快速模式。实际状态见 `agent_list` 和 agent 通知。 |
-| `effort` | 否 | 省略或留空时，控制面为 Claude Code 填入 `medium`，为 Codex 填入所选提供方上报的模型默认档。默认档缺失或模型不支持时，优先使用模型支持的 `medium`，否则取支持列表的第一档。列表为空时使用 `medium`。显式指定时，Claude Code 接受 `low`、`medium`、`high`、`xhigh`、`max`，Codex 接受 `usage` 列出的档位。 |
+| `speed` | 否 | 从 `usage` 列出的 `fast` 和 `ultrafast` 中选择，省略时使用 `standard`。实际档位见 `agent_list` 和通知中的 `<speed>`。 |
+| `effort` | 否 | 只能选择 `usage` 为该模型列出的推理强度。省略或留空时，优先采用模型支持的默认档，其次是支持的 `medium`，否则取第一档。列表为空时，内部使用 `medium` 作为默认值。 |
 | `cwd` | 是 | 已存在的目录，可用绝对路径或相对于会话起始目录的路径。 |
 | `issue` | 否 | 议题编号，如 `12` 或 `#12`。系统会登记参与者并在首条消息中注明议题。 |
 

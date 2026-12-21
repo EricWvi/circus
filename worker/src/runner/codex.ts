@@ -4,7 +4,7 @@ import { posix, resolve, win32 } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import {
-  FastStateSchema, FastState_State, InputPriority, SessionConfigSchema, TurnOutcome, type FastState,
+  FastStateSchema, InputPriority, SessionConfigSchema, TurnOutcome, type FastState,
 } from "@circus/proto/circus/v1/session_pb";
 import {
   GetLaunchEnvSchema, PatchSessionStateSchema, ReleaseLease_Reason, ReportTurn_PersistedSchema, TranscriptRepairedSchema,
@@ -81,20 +81,20 @@ interface TurnSettings {
   model: string;
   effort: ReasoningEffort;
   permissionMode: string;
-  fast: boolean;
+  speed: string;
 }
 
-type LiveSettings = Pick<TurnSettings, "permissionMode" | "fast">;
+type LiveSettings = Pick<TurnSettings, "permissionMode" | "speed">;
 type NativeSettings = Pick<ThreadStartResponse, "approvalPolicy" | "approvalsReviewer" | "serviceTier">;
 
 function sameSettings(a: LiveSettings, b: LiveSettings): boolean {
-  return a.permissionMode === b.permissionMode && a.fast === b.fast;
+  return a.permissionMode === b.permissionMode && a.speed === b.speed;
 }
 
 function liveSettings(native: NativeSettings): LiveSettings {
   const permissionMode = native.approvalPolicy === "never" ? "full-access"
     : native.approvalsReviewer === "auto_review" ? "auto-review" : "ask";
-  return { permissionMode, fast: native.serviceTier === "priority" };
+  return { permissionMode, speed: native.serviceTier === "priority" ? "fast" : native.serviceTier === "ultrafast" ? "ultrafast" : "standard" };
 }
 
 interface ContextUsage {
@@ -145,7 +145,7 @@ interface ActiveTurn {
   environmentDisconnected?: boolean;
   eventBacklog?: boolean;
   answer?: string;
-  fast?: FastState;
+  speed?: FastState;
   context?: ContextUsage;
 }
 
@@ -251,7 +251,7 @@ export class CodexSessionRunner {
         this.#remote?.release();
       },
       settings: async (config) => {
-        this.#settings = { ...this.#settings, permissionMode: config.permissionMode || "full-access", fast: config.fast };
+        this.#settings = { ...this.#settings, permissionMode: config.permissionMode || "full-access", speed: config.speed || "standard" };
         this.#settingsPending = true;
         if (this.#thread?.ready) await this.#updateSettings(this.#thread);
       },
@@ -261,7 +261,7 @@ export class CodexSessionRunner {
     });
     this.#settings = {
       model: config.model, effort: config.effort as ReasoningEffort,
-      permissionMode: this.#core.isAgent ? "full-access" : config.permissionMode || "full-access", fast: config.fast,
+      permissionMode: this.#core.isAgent ? "full-access" : config.permissionMode || "full-access", speed: config.speed || "standard",
     };
     this.#turns = new TurnReporter(this.#core.ops, this.#core.publisher);
     this.#mirror = new TranscriptMirror(this.#core.ops, {
@@ -572,7 +572,7 @@ export class CodexSessionRunner {
     signal.throwIfAborted();
     if (this.#usageClient !== app.client) this.#usage.reset();
     this.#usageClient = app.client;
-    const { model, effort, permissionMode, fast } = this.#settings;
+    const { model, effort, permissionMode, speed } = this.#settings;
     const thread: Thread = {
       ...app, tunnel, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set(), pendingSettings: [],
     };
@@ -588,7 +588,7 @@ export class CodexSessionRunner {
     });
     thread.off.push(() => superseded[Symbol.dispose]());
     if (app.superseded.aborted) return;
-    const params = threadParams(this.#cwd, model, effort, this.#serviceTier(fast), permissionMode, this.#core.isAgent, this.#mount);
+    const params = threadParams(this.#cwd, model, effort, this.#serviceTier(speed), permissionMode, this.#core.isAgent, this.#mount);
     const environments = this.#environments();
     try {
       if (tunnel) {
@@ -640,7 +640,7 @@ export class CodexSessionRunner {
       tunnel?.closed.throwIfAborted();
       signal.throwIfAborted();
       if (!this.#core.isAgent && this.#thread === thread) {
-        this.#reportSettings({ permissionMode, fast }, thread.currentSettings);
+        this.#reportSettings({ permissionMode, speed }, thread.currentSettings);
       }
       thread.ready = true;
       if (this.#settingsPending && this.#thread === thread) await this.#updateSettings(thread);
@@ -807,13 +807,13 @@ export class CodexSessionRunner {
   }
 
   #reportSettings(applied: LiveSettings, effective: LiveSettings, reason = ""): void {
-    this.#core.reportSetting(applied.permissionMode, effective.permissionMode, reason);
-    this.#core.reportSetting(applied.fast, effective.fast, reason);
+    this.#core.reportSetting("permissionMode", applied.permissionMode, effective.permissionMode, reason);
+    this.#core.reportSetting("speed", applied.speed, effective.speed, reason || (applied.speed !== effective.speed ? "service_tier_unavailable" : ""));
     if (this.#settings.permissionMode === applied.permissionMode && applied.permissionMode !== effective.permissionMode) {
       this.#settings = { ...this.#settings, permissionMode: effective.permissionMode };
     }
-    if (this.#settings.fast === applied.fast && applied.fast !== effective.fast) {
-      this.#settings = { ...this.#settings, fast: effective.fast };
+    if (this.#settings.speed === applied.speed && applied.speed !== effective.speed) {
+      this.#settings = { ...this.#settings, speed: effective.speed };
     }
   }
 
@@ -833,7 +833,7 @@ export class CodexSessionRunner {
     try {
       await thread.client.request("thread/settings/update", {
         threadId: thread.id!, ...permissionSettings(settings.permissionMode), sandboxPolicy,
-        environments: this.#environments(), serviceTier: this.#serviceTier(settings.fast),
+        environments: this.#environments(), serviceTier: this.#serviceTier(settings.speed),
       });
     } catch (error) {
       const index = thread.pendingSettings.indexOf(settings);
@@ -846,8 +846,8 @@ export class CodexSessionRunner {
   async #startTurn(thread: Thread, delivery: Delivery): Promise<void> {
     await this.#core.settingsReady();
     const settings = this.#settings;
-    const serviceTier = this.#serviceTier(settings.fast);
-    const fast = this.#core.isAgent && settings.fast ? await this.#fast(thread, settings.model) : undefined;
+    const serviceTier = this.#serviceTier(settings.speed);
+    const speed = this.#core.isAgent && settings.speed !== "standard" ? await this.#speed(thread, settings.model, settings.speed) : undefined;
     if (this.ending || this.#core.checkingRelease || this.#deferUnavailable(thread.tunnel?.unavailable) || this.#thread !== thread) {
       this.#notes.unshift(...delivery.notes);
       return;
@@ -855,7 +855,7 @@ export class CodexSessionRunner {
     const turn: ActiveTurn = {
       initial: delivery,
       additionalContext: codexAdditionalContext({ ...this.#prompt, permissionMode: settings.permissionMode }, this.#memoryContext),
-      report: this.#turns.next("input"), thread, fast, settings, startedAt: performance.now(), native: Promise.withResolvers(),
+      report: this.#turns.next("input"), thread, speed, settings, startedAt: performance.now(), native: Promise.withResolvers(),
       completed: Promise.withResolvers(), finished: Promise.withResolvers(), usage: new CodexTurnUsage(),
       deliveries: new Map([[delivery.id, delivery]]), completedItems: new Set(), fileChanges: new Map(), pendingApprovals: new Set(),
       errors: new Set(), early: [], earlyDeltaBytes: 0,
@@ -914,20 +914,22 @@ export class CodexSessionRunner {
     await Promise.race([start, turn.finished.promise]);
   }
 
-  #serviceTier(fast: boolean): "priority" | null | undefined {
-    // Null clears a previously requested priority tier. Omission inherits it.
-    return fast ? "priority" : this.#core.isAgent ? undefined : null;
+  #serviceTier(speed: string): string {
+    // Explicitly opt out of a model or account default on Standard.
+    return speed === "fast" ? "priority" : speed === "ultrafast" ? "ultrafast" : "default";
   }
 
-  async #fast(thread: Thread, model: string): Promise<FastState> {
+  async #speed(thread: Thread, model: string, requested: string): Promise<FastState> {
+    const actual = thread.currentSettings?.speed;
+    if (actual && actual !== requested) return create(FastStateSchema, { state: actual, reason: "service_tier_unavailable" });
     let supported = false;
     try {
       const { models } = await catalogFor(thread.client, this.#work.signal);
-      supported = models?.find(({ modelId }) => modelId === model)?.serviceTiers?.includes("priority") ?? false;
+      supported = models?.find(({ modelId }) => modelId === model)?.supportedSpeeds?.includes(requested) ?? false;
     } catch (error) {
       if (!thread.client.retired) this.deps.log.warn("Codex model catalog unavailable", { session_id: this.sessionId, error: String(error) });
     }
-    return create(FastStateSchema, supported ? { state: FastState_State.ON } : { state: FastState_State.OFF, reason: "model_unsupported" });
+    return create(FastStateSchema, supported ? { state: requested } : { state: "standard", reason: "model_unsupported" });
   }
 
   async #content(turn: ActiveTurn, delivery: Delivery): Promise<UserInput[]> {
@@ -1315,7 +1317,7 @@ export class CodexSessionRunner {
         for (const id of deferredInputIds) this.#inputs.forget(id);
       },
       details: () => ({
-        fast: turn.fast, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
+        speed: turn.speed, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
         deferredInputIds: incomplete ? [] : deferredInputIds,
         codexEnvironmentDisconnected: !incomplete && (turn.environmentDisconnected ?? false),
       }),

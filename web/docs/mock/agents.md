@@ -14,26 +14,28 @@ starting a turn with a short reply: completed, an error and a launch
 failure. Its agents, listed behind the header's agent count (which counts
 those not shut down):
 
-| Agent | State | Lease | Fast mode |
+| Agent | State | Lease | Speed |
 | --- | --- | --- | --- |
-| `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max | on |
+| `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max | Fast, runs at it |
 | `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | | |
 | `e2e-flaky` | queued with `quota_exhausted` (Fable 5.2), resetting 2 hours 13 minutes after the page load, when Claude Max's Fable 5.2 window, used up by the same preset, resets | | |
 | `bench-libvips` | queued with `model_unavailable` after a missing directory caused a `start_failed` notification | | |
-| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | | off, `extra_usage_disabled` |
-| `thumb-cache` | Codex: idle after one turn that holds every Codex item type (below) | (ChatGPT Pro with `?mock=codexlease`) | on |
-| `codex-migrate` | Codex: read-only after one turn, its worker having lost the Codex thread (`AgentInfo.codex_thread_lost`, reason `codex_thread_lost`) | | |
+| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | | Fast, runs at Standard (`extra_usage_disabled`) |
+| `thumb-cache` | Codex: idle after one turn that holds every Codex item type (below) | (ChatGPT Pro with `?mock=codexlease`) | Fast, runs at it |
+| `codex-migrate` | Codex: read-only after one turn, its worker having lost the Codex thread (`AgentInfo.codex_thread_lost`, reason `codex_thread_lost`) | | Ultra Fast, runs at it |
 
 Agents have no provider of their own: the list names the provider of an
 agent's current lease, and nothing while it holds none.
 
-The two created with fast mode (`fast` in their `agent_create` call,
-`SessionConfig.fast`) carry the fast mode their CLI reported
-(`AgentInfo.fast`), which their list rows mark beside the model; the
-`agent_list` call shows it too. `spike-quic`'s turn ran without it, so its
-`agent_stopped` note has the line `<fast>off (extra_usage_disabled)</fast>`.
-An agent's turn stopped from its page sends a note with that line too
-when the agent asked for fast mode and its last report is off or cooldown.
+The four created with a speed other than standard (`speed` in their
+`agent_create` call, `SessionConfig.speed`) carry the speed their CLI
+reported (`AgentInfo.speed`), which their list rows mark beside the model
+with the speed asked for (struck while it runs slower); the `agent_list`
+call shows it too. `spike-quic`'s turn ran at standard speed, so its
+`agent_stopped` note has the line
+`<speed>standard (extra_usage_disabled)</speed>`. An agent's turn stopped
+from its page sends a note with that line too when its last report is
+another speed than it asked for.
 
 `keen-lark` ([Main sessions](#main-sessions)) has agents in the states
 these don't show.
@@ -93,11 +95,13 @@ A new session's model picker lists Claude Code's models, then Codex's
 decides the session's kind, which the mock derives from the model as the
 server does (a model nobody offers runs Claude Code, and waits). A Codex
 model shows Codex's three permission modes (Full access, the default;
-Ask for approval; Approve for me) and the fast switch, as a Claude
-model shows Claude Code's; the mock refuses another kind's mode and an
-effort of the other kind. A Codex main session's composer lists only
-Codex models with each model's catalog efforts, and changes its mode and
-fast mode at once, as a Claude Code main session's does (see
+Ask for approval; Approve for me), as a Claude model shows Claude Code's,
+and the model panel the model's efforts and speeds (GPT-6.2 Astra has
+Ultra Fast as well as Fast; mini neither); the mock refuses another kind's
+mode, an effort of the other kind and a speed the model doesn't offer. A
+Codex main session's composer lists only Codex models with each model's
+catalog efforts, and changes its mode and speed at once, as a Claude Code
+main session's does (see
 [Sessions](sessions.md#sessions)); its context card
 has no compaction point and no keepalive, and turning keepalive on is
 refused. Its turns are recorded as a Codex worker records them
@@ -133,7 +137,7 @@ RESULT. Words in a message:
 
 `?mock=codexmain` adds four Codex main sessions to circus on devbox
 (`src/api/mock/codex-main-demo.ts`): `swift-kestrel` (`codex-ask`, Ask for
-approval, fast on) with an approved command and permissions, a denied
+approval, Fast) with an approved command and permissions, a denied
 file change whose item never came, a command newer requests pushed out,
 each still its approval card, and one pending approval of each kind
 (a command, a file change with its diff, permissions);
@@ -196,19 +200,19 @@ as text.
 `src/api/mock/team-edges.ts`), a third main session, with agents in the
 states `brave-otter`'s don't show:
 
-| Agent | State | Lease | Fast mode |
+| Agent | State | Lease | Speed |
 | --- | --- | --- | --- |
-| `migration-review` | broken: its turn's transcript couldn't be saved | | cooldown, `rate_limit` |
-| `log-scan` | read-only with a full history (reason `transcript_full`; its page says so) | | off, no reason |
-| `profile-cpu` | idle after two turns | | cooldown, no reason |
-| `profile-io` | running its second turn (its first was lost with its worker) | Claude Max | requested, not reported yet |
+| `migration-review` | broken: its turn's transcript couldn't be saved | | Fast, runs at Standard (`rate_limit`) |
+| `log-scan` | read-only with a full history (reason `transcript_full`; its page says so) | | Fast, runs at Standard, no reason |
+| `profile-cpu` | idle after two turns | | Fast, runs at Standard (`cooldown`, fast mode paused) |
+| `profile-io` | running its second turn (its first was lost with its worker) | Claude Max | Fast, not reported yet |
 | `thumb-resize` | Codex: idle after a failed turn ([Codex agents](#codex-agents)) | | |
 
 Their `agent_stopped` notes arrive in three notification turns, several
-notes to a turn: errors with the fast lines `cooldown (rate_limit)` and
-`off`, the status `interrupted`, and a status and fast states the control
+notes to a turn: errors with the speed lines `standard (rate_limit)` and
+`standard`, the status `interrupted`, and a status and speeds the control
 plane doesn't write (`paused`, `throttled (burst_limit)`, `throttled`),
-which the view reads as an unknown status and "fast mode not on". Then
+which the view reads as an unknown status and names as they are. Then
 it tidies up the team with the agent and session tool calls in the forms
 `brave-otter`'s don't use: calls that failed (`agent_create` with a taken
 name and without a name, `agent_send`, `agent_stop`, `agent_shutdown`, a

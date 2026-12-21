@@ -196,7 +196,7 @@ func seedAgentNotes(t testing.TB, s store.Store, parent string, at int64, first,
 			id := agentNoteID(name, 0)
 			fixtureExec(t, q, `INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, note, priority, state, text, created_at)
 				VALUES (?, ?, ?, 'note', 'agent_stopped', 'normal', 'pending', ?, ?)`,
-				id, parent, id, agentNotification(name, "start_failed", "failed", nil), at+int64(i))
+				id, parent, id, agentNotification(name, "start_failed", "failed", "standard", nil), at+int64(i))
 		}
 		return nil
 	})

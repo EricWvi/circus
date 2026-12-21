@@ -719,9 +719,7 @@ export const zhCN = {
       default: "默认",
       efforts: "推理强度：",
       defaultEffort: "{{effort}}（默认）",
-      tiers: "服务档位：",
-      fastTier: "{{tier}}（快速）",
-      noTiers: "仅标准档位",
+      speeds: "速度：",
       offline: "离线，连接后显示它提供的模型。",
       notReported: "还没有上报模型。",
       agentState: "{{agent}}：{{state}}",
@@ -935,10 +933,14 @@ export const zhCN = {
     },
   },
   models: {
-    label: "模型和推理强度",
+    label: "模型、推理强度和速度",
     triggerLabel: "模型：{{model}}。推理强度：{{effort}}。更改",
+    triggerLabelSpeed: "模型：{{model}}。推理强度：{{effort}}。速度：{{speed}}。更改",
+    triggerLabelModel: "模型：{{model}}。更改",
+    triggerLabelModelSpeed: "模型：{{model}}。速度：{{speed}}。更改",
     model: "模型",
     effort: "推理强度",
+    speed: "速度",
     unavailable: "当前没有提供方提供",
     agentNoModels: {
       noWorkers: "你还没有工作节点。<devices>去设备页添加</devices>",
@@ -963,6 +965,14 @@ export const zhCN = {
       max: "Max",
       ultra: "Ultra",
     },
+    speeds: {
+      standard: "Standard",
+      fast: "Fast",
+      ultrafast: "Ultra Fast",
+    },
+    speedNote: "回复更快，价格更高。",
+    speedNextTurnNote: "修改从下一轮开始生效。",
+    speedCacheNote: "Fast 与 Standard 使用各自的提示缓存：第一个 Fast 轮次会把已有对话按 Fast 价格重新写入缓存。",
     noModels: "无可用模型",
     noModelsHint: "能在这里运行会话的工作节点都没有装好 Claude Code 或 Codex 并选好提供方。请在<devices>设备</devices>页设置。",
     noModelsReason: "没有可用的模型。请先在设备页为工作节点装好 Claude Code 或 Codex 并选好提供方。",
@@ -1023,17 +1033,6 @@ export const zhCN = {
     },
   },
 
-  fastMode: {
-    name: "Fast",
-    label: "Fast 模式",
-    on: "Fast 模式已开启",
-    off: "Fast 模式已关闭",
-    description: "Codex 请求优先服务等级，回复更快。",
-    claudeDescription: "Claude Code 回复更快，价格更高。",
-    nextTurnNote: "修改从下一轮开始生效。",
-    cacheNote: "Fast 与标准速度使用各自的提示缓存：第一个 fast 回合会把已有对话按 fast 价格重新写入缓存。",
-  },
-
   session: {
     agents: {
       count_one: "{{count}} 个 agent",
@@ -1048,19 +1047,16 @@ export const zhCN = {
         broken: "已损坏",
         read_only: "只读",
       },
-      fastMark: "fast",
       codexMark: "Codex",
       threadLost: "它的 Codex 线程在 worker 上丢失了",
     },
-    fastMode: {
-      on: "Fast 模式已开启",
-      off: "Fast 模式已关闭",
-      offReason: "Fast 模式已关闭：{{reason}}",
-      cooldown: "Fast 模式因限流暂停",
-      cooldownReason: "Fast 模式因限流暂停：{{reason}}",
-      unknown: "Fast 模式未开启",
-      unknownReason: "Fast 模式未开启：{{reason}}",
-      unreported: "已要求 fast 模式，尚未报告实际状态",
+    agentSpeed: {
+      runs: "以 {{speed}} 运行",
+      slower: "以 {{speed}} 运行，而不是所要求的 {{asked}}",
+      slowerReason: "以 {{speed}} 运行，而不是所要求的 {{asked}}：{{reason}}",
+      unreported: "已要求 {{asked}}，尚未报告实际速度",
+      ran: "这一轮以 {{speed}} 运行",
+      ranReason: "这一轮以 {{speed}} 运行：{{reason}}",
     },
     agentNote: {
       status: {
@@ -1200,10 +1196,10 @@ export const zhCN = {
     settingChanged: {
       permissionMode: "权限模式现在是“{{effective}}”，而不是所选的“{{chosen}}”",
       permissionModeReason: "权限模式现在是“{{effective}}”，而不是所选的“{{chosen}}”：{{reason}}",
-      fastOff: "Fast 模式现在是关闭的，而不是所选的开启",
-      fastOffReason: "Fast 模式现在是关闭的，而不是所选的开启：{{reason}}",
-      fastOn: "Fast 模式现在是开启的，而不是所选的关闭",
-      fastOnReason: "Fast 模式现在是开启的，而不是所选的关闭：{{reason}}",
+      speed: "速度现在是 {{effective}}，而不是所选的 {{chosen}}",
+      speedReason: "速度现在是 {{effective}}，而不是所选的 {{chosen}}：{{reason}}",
+      effort: "推理强度现在是 {{effective}}，而不是所选的 {{chosen}}",
+      effortReason: "推理强度现在是 {{effective}}，而不是所选的 {{chosen}}：{{reason}}",
     },
     readOnly: {
       notice: "会话记录已满，不能继续。",

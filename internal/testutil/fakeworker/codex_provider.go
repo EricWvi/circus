@@ -22,7 +22,7 @@ const (
 
 var codexModels = []*pb.OfferedModel{
 	{ModelId: CodexModel, DisplayName: "Fake Codex", IsDefault: true,
-		SupportedEfforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", ServiceTiers: []string{"priority"}},
+		SupportedEfforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", SupportedSpeeds: []string{"fast", "ultrafast"}},
 	{ModelId: CodexMiniModel, DisplayName: "Fake Codex Mini",
 		SupportedEfforts: []string{"low", "medium"}, DefaultEffort: "low"},
 }

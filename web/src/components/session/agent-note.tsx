@@ -14,7 +14,7 @@ import { Link } from "react-router"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { AgentNotification, AgentStopStatus } from "@/lib/agent-sessions"
-import { fastModeText } from "@/lib/fast-mode"
+import { noteSpeedText } from "@/lib/agent-speed"
 import { cn } from "@/lib/utils"
 
 import { useSessionNamePath } from "./agent-context"
@@ -53,13 +53,13 @@ export function SessionName({ name, className }: { name: string; className?: str
 /**
  * An agent's agent_stopped note in its main session's view: a compact card
  * naming the agent (linked to its page) and how its turn ended, a quiet
- * line when the turn ran without the fast mode the agent asked for, and
+ * line when the turn ran at another speed than the agent asked for, and
  * its final reply collapsed below (Markdown).
  */
 export function AgentStoppedCard({ notification }: { notification: AgentNotification }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const { name, status, fast, result } = notification
+  const { name, status, speed, result } = notification
   const Icon = statusIcons[status]
   const failed = status === "error" || status === "start_failed"
   return (
@@ -71,10 +71,10 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
           {t(`session.agentNote.status.${status}`)}
         </span>
       </p>
-      {fast && (
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-agent-note-fast={fast.state}>
+      {speed && (
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-agent-note-speed={speed.speed}>
           <ZapOffIcon className="mt-px size-3 shrink-0" aria-hidden />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{fastModeText(t, fast.state, fast.reason)}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{noteSpeedText(t, speed)}</span>
         </p>
       )}
       {result !== "" && (

@@ -179,9 +179,16 @@ Claude Code reports the initialization reply's `current_permission_mode`,
 the response to `setPermissionMode` and subsequent `system/status` changes.
 The new mode applies to later permission checks in the running turn.
 Pending approvals stay open. The worker sends `applyFlagSettings` for
-fast and associates init and result observations with the choice for
+speed and associates init and result observations with the choice for
 that turn. After a fallback it writes the effective flag back to the CLI
 in input order. Both controls use the model switch timeout.
+
+Claude reports the model's SDK effort levels and offers fast only with
+`supportsFastMode`. Codex filters `model/list` against `configRequirements/read`
+on each refresh. Ultra Fast requires its own gate and, on servers without
+independent speed modes, the Fast gate. Standard, fast and ultrafast send
+`default`, `priority` and `ultrafast` respectively. A main-session mismatch
+uses ReportSettings. Agent turns carry the observed tier in ReportTurn.speed.
 
 Codex reports thread settings at start and resume. For a change it sends
 `thread/settings/update` immediately and matches the settings in

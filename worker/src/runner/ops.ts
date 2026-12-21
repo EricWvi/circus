@@ -237,7 +237,7 @@ export class SessionOps {
             await transient(false);
             continue;
           }
-          if (code === Code.READ_ONLY || code === Code.DELETING || code === Code.TRANSCRIPT_FULL || code === Code.STORAGE_FULL) {
+          if ((op.case === "takeInputs" && code === Code.PROVIDER_UNAVAILABLE) || code === Code.READ_ONLY || code === Code.DELETING || code === Code.TRANSCRIPT_FULL || code === Code.STORAGE_FULL) {
             throw new ReleaseRequiredError(code, message);
           }
           if (code === Code.BROKEN) throw new BrokenError(message);

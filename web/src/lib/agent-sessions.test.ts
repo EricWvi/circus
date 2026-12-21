@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { agentFastMark, agentRowState, agentToolOf, parseAgentNotification } from "./agent-sessions"
+import { agentRowState, agentSpeedMark, agentToolOf, parseAgentNotification } from "./agent-sessions"
 
 describe("parseAgentNotification", () => {
-  it("keeps the result when the fast line is malformed", () => {
-    for (const fast of ["<fast>off (a\nb)</fast>", "<fast>off (a</fast>b)</fast>"]) {
-      const note = parseAgentNotification(`<agent-notification>\n<name>x</name>\n<status>completed</status>\n${fast}\n<result>done</result>\n</agent-notification>`)
+  it("keeps the result when the speed line is malformed", () => {
+    for (const speed of ["<speed>standard (a\nb)</speed>", "<speed>standard (a</speed>b)</speed>"]) {
+      const note = parseAgentNotification(`<agent-notification>\n<name>x</name>\n<status>completed</status>\n${speed}\n<result>done</result>\n</agent-notification>`)
       expect(note?.result).toBe("done")
     }
   })
@@ -30,29 +30,28 @@ describe("parseAgentNotification", () => {
     expect(parseAgentNotification("<agent-notification>\n<name>a</name>\n<status>later</status>\n<result>r</result>\n</agent-notification>")?.status).toBe("unknown")
   })
 
-  const note = (fast: string) =>
-    `<agent-notification>\n<name>spike-quic</name>\n<status>completed</status>\n${fast}<result>It works.</result>\n</agent-notification>`
+  const note = (speed: string) =>
+    `<agent-notification>\n<name>spike-quic</name>\n<status>completed</status>\n${speed}<result>It works.</result>\n</agent-notification>`
 
-  it("reads the optional fast line: its state and reason, which may hold < and parentheses", () => {
-    expect(parseAgentNotification(note("<fast>off (extra_usage_disabled)</fast>\n"))).toEqual({
+  it("reads the optional speed line: its tier and reason, which may hold < and parentheses", () => {
+    expect(parseAgentNotification(note("<speed>standard (extra_usage_disabled)</speed>\n"))).toEqual({
       name: "spike-quic",
       status: "completed",
-      fast: { state: "off", reason: "extra_usage_disabled" },
+      speed: { speed: "standard", reason: "extra_usage_disabled" },
       result: "It works.",
     })
-    expect(parseAgentNotification(note("<fast>off</fast>\n"))?.fast).toEqual({ state: "off", reason: "" })
-    expect(parseAgentNotification(note("<fast>cooldown</fast>\n"))?.fast).toEqual({ state: "cooldown", reason: "" })
-    expect(parseAgentNotification(note("<fast>cooldown (rate_limit)</fast>\n"))?.fast).toEqual({ state: "cooldown", reason: "rate_limit" })
-    expect(parseAgentNotification(note("<fast>off (a <b> (c))</fast>\n"))?.fast).toEqual({ state: "off", reason: "a <b> (c)" })
+    expect(parseAgentNotification(note("<speed>standard</speed>\n"))?.speed).toEqual({ speed: "standard", reason: "" })
+    expect(parseAgentNotification(note("<speed>fast (cooldown)</speed>\n"))?.speed).toEqual({ speed: "fast", reason: "cooldown" })
+    expect(parseAgentNotification(note("<speed>standard (a <b> (c))</speed>\n"))?.speed).toEqual({ speed: "standard", reason: "a <b> (c)" })
   })
 
-  it("reads a note without the fast line as before, and a fast state it doesn't know as unknown", () => {
+  it("reads a note without the speed line as before, and keeps a tier it doesn't know as it is", () => {
     expect(parseAgentNotification(note(""))).toEqual({ name: "spike-quic", status: "completed", result: "It works." })
-    expect(parseAgentNotification(note(""))).not.toHaveProperty("fast")
-    expect(parseAgentNotification(note("<fast>slow (why)</fast>\n"))?.fast).toEqual({ state: "unknown", reason: "why" })
-    expect(parseAgentNotification(note("<fast>odd shape</fast>\n"))?.fast).toEqual({ state: "unknown", reason: "odd shape" })
-    // The fast line goes before the result: a result that only mentions it keeps it.
-    expect(parseAgentNotification(note("<result><fast>off</fast></result>\n"))?.fast).toBeUndefined()
+    expect(parseAgentNotification(note(""))).not.toHaveProperty("speed")
+    expect(parseAgentNotification(note("<speed>flex (why)</speed>\n"))?.speed).toEqual({ speed: "flex", reason: "why" })
+    expect(parseAgentNotification(note("<speed>odd shape</speed>\n"))?.speed).toEqual({ speed: "odd shape", reason: "" })
+    // The speed line goes before the result: a result that only mentions it keeps it.
+    expect(parseAgentNotification(note("<result><speed>standard</speed></result>\n"))?.speed).toBeUndefined()
   })
 
   it("refuses text of another shape", () => {
@@ -82,17 +81,22 @@ describe("agentRowState", () => {
   })
 })
 
-describe("agentFastMark", () => {
+describe("agentSpeedMark", () => {
   const info = { path: "", shutdownAtUnixMs: 0 }
-  it("marks only an agent created with fast mode: what its CLI reported, or not reported yet", () => {
-    expect(agentFastMark({ fast: false, agentInfo: info })).toBeNull()
-    expect(agentFastMark({ fast: false, agentInfo: { ...info, fast: { state: "on", reason: "" } } })).toBeNull()
-    expect(agentFastMark({ fast: true, agentInfo: info })).toEqual({ state: "unreported", reason: "" })
-    expect(agentFastMark({ fast: true, agentInfo: { ...info, fast: { state: "on", reason: "" } } })).toEqual({ state: "on", reason: "" })
-    expect(agentFastMark({ fast: true, agentInfo: { ...info, fast: { state: "off", reason: "extra_usage_disabled" } } })).toEqual({
-      state: "off",
+  it("marks only an agent created with a faster speed: what its CLI reported, or not reported yet", () => {
+    expect(agentSpeedMark({ speed: "standard", agentInfo: info })).toBeNull()
+    expect(agentSpeedMark({ speed: "standard", agentInfo: { ...info, speed: { state: "fast", reason: "" } } })).toBeNull()
+    expect(agentSpeedMark({ speed: "fast", agentInfo: info })).toEqual({ asked: "fast", actual: null, reason: "" })
+    expect(agentSpeedMark({ speed: "fast", agentInfo: { ...info, speed: { state: "fast", reason: "" } } })).toEqual({ asked: "fast", actual: "fast", reason: "" })
+    expect(agentSpeedMark({ speed: "fast", agentInfo: { ...info, speed: { state: "standard", reason: "extra_usage_disabled" } } })).toEqual({
+      asked: "fast",
+      actual: "standard",
       reason: "extra_usage_disabled",
     })
-    expect(agentFastMark({ fast: true, agentInfo: { ...info, fast: { state: "cooldown", reason: "" } } })).toEqual({ state: "cooldown", reason: "" })
+    expect(agentSpeedMark({ speed: "ultrafast", agentInfo: { ...info, speed: { state: "fast", reason: "cooldown" } } })).toEqual({
+      asked: "ultrafast",
+      actual: "fast",
+      reason: "cooldown",
+    })
   })
 })

@@ -34,7 +34,7 @@ const providers = [
         workerId: "w",
         agentVersion: "2.1.3",
         reportedAtUnixMs: 1,
-        models: [{ modelId: "claude-fable-5-2", displayName: "Fable 5.2", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false }],
+        models: [{ modelId: "claude-fable-5-2", displayName: "Fable 5.2", supportedEfforts: [], defaultEffort: "", supportedSpeeds: [], isDefault: false }],
       },
     ],
   },

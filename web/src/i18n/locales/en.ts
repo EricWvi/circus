@@ -730,9 +730,7 @@ export const en = {
       default: "Default",
       efforts: "Efforts: ",
       defaultEffort: "{{effort}} (default)",
-      tiers: "Service tiers: ",
-      fastTier: "{{tier}} (fast)",
-      noTiers: "Standard only",
+      speeds: "Speeds: ",
       offline: "Offline; its models show once it connects.",
       notReported: "Hasn't reported its models yet.",
       agentState: "{{agent}}: {{state}}",
@@ -949,10 +947,15 @@ export const en = {
     },
   },
   models: {
-    label: "Model and effort",
+    label: "Model, effort and speed",
+    // The trigger's label: what it shows, in words. A model without efforts names none; standard speed isn't named.
     triggerLabel: "Model: {{model}}. Effort: {{effort}}. Change",
+    triggerLabelSpeed: "Model: {{model}}. Effort: {{effort}}. Speed: {{speed}}. Change",
+    triggerLabelModel: "Model: {{model}}. Change",
+    triggerLabelModelSpeed: "Model: {{model}}. Speed: {{speed}}. Change",
     model: "Model",
     effort: "Effort",
+    speed: "Speed",
     unavailable: "Not offered now",
     // Why a new session has none of an agent kind's models, in the list's place.
     agentNoModels: {
@@ -980,6 +983,17 @@ export const en = {
       max: "Max",
       ultra: "Ultra",
     },
+    // The same English names in every language.
+    speeds: {
+      standard: "Standard",
+      fast: "Fast",
+      ultrafast: "Ultra Fast",
+    },
+    // The speed part's hover: what a faster speed is, and in a session when a change applies and, for Claude Code, what it costs.
+    speedNote: "Faster replies, at a higher price.",
+    speedNextTurnNote: "A change applies from the next turn.",
+    speedCacheNote:
+      "Fast and Standard keep separate prompt caches: the first Fast turn writes the conversation so far to the cache again, at the Fast price.",
     noModels: "No model",
     noModelsHint:
       "No worker that can run sessions here has Claude Code or Codex installed with a provider chosen. Set one up on <devices>Devices</devices>.",
@@ -1048,19 +1062,6 @@ export const en = {
     },
   },
 
-  // Fast mode, in a new session's options and a main session's composer.
-  fastMode: {
-    name: "Fast",
-    label: "Fast mode",
-    on: "Fast mode is on",
-    off: "Fast mode is off",
-    description: "Codex asks for the priority service tier, for faster replies.",
-    claudeDescription: "Claude Code answers faster, at a higher price.",
-    nextTurnNote: "A change applies from the next turn.",
-    cacheNote:
-      "Fast and standard speed keep separate prompt caches: the first fast turn writes the conversation so far to the cache again, at the fast price.",
-  },
-
   session: {
     // A main session's agents: the header's control and its list.
     agents: {
@@ -1076,25 +1077,22 @@ export const en = {
         broken: "Broken",
         read_only: "Read-only",
       },
-      // Beside the model of an agent that asked for fast mode; the mode's name.
-      fastMark: "fast",
       // Before a Codex agent's name, for assistive technology and on hover.
       codexMark: "Codex",
       // Why a Codex agent is read-only, under its row.
       threadLost: "Its Codex thread was lost on its worker",
     },
-    // An agent's fast mode: the list row marker's tooltip and the line of an
-    // agent_stopped note whose turn ran without it. {{reason}} is the CLI's
-    // own word (extra_usage_disabled, say), shown as it is.
-    fastMode: {
-      on: "Fast mode on",
-      off: "Fast mode off",
-      offReason: "Fast mode off: {{reason}}",
-      cooldown: "Fast mode paused after a rate limit",
-      cooldownReason: "Fast mode paused after a rate limit: {{reason}}",
-      unknown: "Fast mode not on",
-      unknownReason: "Fast mode not on: {{reason}}",
-      unreported: "Fast mode requested, not reported yet",
+    // An agent's speed: the list row marker's tooltip, and the line of an
+    // agent_stopped note whose turn ran at another speed than asked.
+    // {{speed}} and {{asked}} are speed names (Fast, say); {{reason}} is the
+    // CLI's own word (extra_usage_disabled, say), shown as it is.
+    agentSpeed: {
+      runs: "Runs at {{speed}}",
+      slower: "Runs at {{speed}}, not {{asked}} as asked",
+      slowerReason: "Runs at {{speed}}, not {{asked}} as asked: {{reason}}",
+      unreported: "{{asked}} asked for, not reported yet",
+      ran: "This turn ran at {{speed}}",
+      ranReason: "This turn ran at {{speed}}: {{reason}}",
     },
     // An agent's agent_stopped note in its main session's conversation.
     agentNote: {
@@ -1247,14 +1245,14 @@ export const en = {
     ledgerMergedNoNumbers: "Ledger changes merged.",
     ledgerDiscarded: "Ledger changes discarded: {{reason}}",
     ledgerDiscardedNoReason: "Ledger changes discarded.",
-    // The permission mode or fast mode runs other than chosen (the CLI refused or changed it): the conversation's line, and the action error line of the tab that changed it.
+    // The permission mode or speed runs other than chosen (the CLI refused or changed it): the conversation's line, and the action error line of the tab that changed it.
     settingChanged: {
       permissionMode: "Permission mode is {{effective}}, not {{chosen}} as chosen",
       permissionModeReason: "Permission mode is {{effective}}, not {{chosen}} as chosen: {{reason}}",
-      fastOff: "Fast mode is off, not on as chosen",
-      fastOffReason: "Fast mode is off, not on as chosen: {{reason}}",
-      fastOn: "Fast mode is on, not off as chosen",
-      fastOnReason: "Fast mode is on, not off as chosen: {{reason}}",
+      speed: "Speed is {{effective}}, not {{chosen}} as chosen",
+      speedReason: "Speed is {{effective}}, not {{chosen}} as chosen: {{reason}}",
+      effort: "Effort is {{effective}}, not {{chosen}} as chosen",
+      effortReason: "Effort is {{effective}}, not {{chosen}} as chosen: {{reason}}",
     },
     readOnly: {
       notice: "This session's history is full and it cannot continue.",

@@ -3,7 +3,6 @@ import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@co
 import {
   ApprovalKind,
   CacheTtl,
-  FastState_State,
   InputPriority,
   KeepaliveState,
   KeepaliveStopReason,
@@ -82,7 +81,7 @@ describe("the Connect session client", () => {
       model: "",
       // No effort in the message: the start effort.
       effort: "medium",
-      fast: false,
+      speed: "standard",
       local: true,
       queueReason: "unspecified",
       queueResetsAtUnixMs: 0,
@@ -109,11 +108,11 @@ describe("the Connect session client", () => {
       queueReason: QueueReason.QUOTA_EXHAUSTED,
       queueResetsAtUnixMs: 1_765_400_000_000n,
       leaseProviderId: "",
-      config: { device: "box", cwd: "/src/docs-sweep", model: "claude-sonnet-5-5", effort: "high", fast: true },
+      config: { device: "box", cwd: "/src/docs-sweep", model: "claude-sonnet-5-5", effort: "high", speed: "fast" },
       agent: {
         path: "/src/docs-sweep",
         shutdownAtUnixMs: 5_000n,
-        fast: { state: FastState_State.OFF, reason: "extra_usage_disabled" },
+        speed: { state: "standard", reason: "extra_usage_disabled" },
       },
     }
     const client = sessions({
@@ -127,7 +126,7 @@ describe("the Connect session client", () => {
     expect(listed).toMatchObject({
       model: "claude-sonnet-5-5",
       effort: "high",
-      fast: true,
+      speed: "fast",
       cwd: "/src/docs-sweep",
       name: "docs-sweep",
       parentSessionId: "main-1",
@@ -137,24 +136,24 @@ describe("the Connect session client", () => {
       agentInfo: {
         path: "/src/docs-sweep",
         shutdownAtUnixMs: 5_000,
-        fast: { state: "off", reason: "extra_usage_disabled" },
+        speed: { state: "standard", reason: "extra_usage_disabled" },
       },
     })
   })
 
-  it("reads an agent's fast mode, none reported or a state it doesn't know as not reported", async () => {
+  it("reads an agent's speed, none reported or a tier it doesn't know as not reported", async () => {
     const agentInfo = { path: "", shutdownAtUnixMs: 0n }
-    const listed = async (fast: { state: FastState_State; reason: string } | undefined) => {
-      const agent = { ...protoSession, parentSessionId: "main-1", config: { device: "box", cwd: "", fast: true }, agent: { ...agentInfo, fast } }
+    const listed = async (fast: { state: string; reason: string } | undefined) => {
+      const agent = { ...protoSession, parentSessionId: "main-1", config: { device: "box", cwd: "", speed: "fast" }, agent: { ...agentInfo, speed: fast } }
       const client = sessions({ listSessions: () => ({ sessions: [agent], nextPageToken: "" }) })
       return (await client.listAgents({ parentSessionId: "main-1" }))[0]!
     }
-    expect((await listed({ state: FastState_State.ON, reason: "" })).agentInfo?.fast).toEqual({ state: "on", reason: "" })
-    expect((await listed({ state: FastState_State.COOLDOWN, reason: "" })).agentInfo?.fast).toEqual({ state: "cooldown", reason: "" })
-    expect((await listed(undefined)).agentInfo).not.toHaveProperty("fast")
-    expect((await listed({ state: FastState_State.UNSPECIFIED, reason: "" })).agentInfo).not.toHaveProperty("fast")
-    expect((await listed({ state: 99 as FastState_State, reason: "x" })).agentInfo).not.toHaveProperty("fast")
-    expect((await listed(undefined)).fast).toBe(true)
+    expect((await listed({ state: "fast", reason: "" })).agentInfo?.speed).toEqual({ state: "fast", reason: "" })
+    expect((await listed({ state: "standard", reason: "cooldown" })).agentInfo?.speed).toEqual({ state: "standard", reason: "cooldown" })
+    expect((await listed(undefined)).agentInfo).not.toHaveProperty("speed")
+    expect((await listed({ state: "", reason: "" })).agentInfo).not.toHaveProperty("speed")
+    expect((await listed({ state: "unknown", reason: "x" })).agentInfo).not.toHaveProperty("speed")
+    expect((await listed(undefined)).speed).toBe("fast")
   })
 
   it("maps the keepalive switch and the cache, values it doesn't know as unspecified", async () => {
@@ -290,15 +289,15 @@ describe("the Connect session client", () => {
     expect(kinds).toEqual(["codex_review"])
   })
 
-  it("names the settings events, and reads the values in effect, an explicit false too", async () => {
+  it("names the settings events, and reads the values in effect, an explicit standard too", async () => {
     const client = sessions({
       async *watchSession() {
         yield { seq: 0n, tsUnixMs: 4n, kind: SessionEvent_Kind.SETTINGS, payloadJson: "{}", ephemeral: true }
-        yield { seq: 5n, tsUnixMs: 5n, kind: SessionEvent_Kind.SETTING_CHANGED, payloadJson: '{"setting":"fast","chosen":true,"effective":false}' }
+        yield { seq: 5n, tsUnixMs: 5n, kind: SessionEvent_Kind.SETTING_CHANGED, payloadJson: '{"setting":"speed","chosen":"fast","effective":"standard"}' }
       },
       getSession: () => ({
         ...protoSession,
-        config: { agent: AgentKind.CODEX, device: "box", permissionMode: "ask", effectivePermissionMode: "", fast: true, effectiveFast: false },
+        config: { agent: AgentKind.CODEX, device: "box", permissionMode: "ask", effectivePermissionMode: "", speed: "ultrafast", effectiveSpeed: "standard" },
       }),
     })
     const kinds: string[] = []
@@ -309,8 +308,8 @@ describe("the Connect session client", () => {
     expect(await client.getSession({ sessionId: "s1" })).toMatchObject({
       permissionMode: "ask",
       effectivePermissionMode: "full-access",
-      fast: true,
-      effectiveFast: false,
+      speed: "ultrafast",
+      effectiveSpeed: "standard",
     })
   })
 
@@ -433,11 +432,11 @@ describe("the Connect session client", () => {
     const configs: unknown[] = []
     const client = sessions({
       createSession: (req) => {
-        configs.push({ agent: req.config?.agent, model: req.config?.model, permissionMode: req.config?.permissionMode, fast: req.config?.fast })
+        configs.push({ agent: req.config?.agent, model: req.config?.model, permissionMode: req.config?.permissionMode, speed: req.config?.speed })
         return {
           session: {
             ...protoSession,
-            config: { device: "box", cwd: "", model: req.config?.model, agent: AgentKind.CODEX, fast: req.config?.fast, permissionMode: "" },
+            config: { device: "box", cwd: "", model: req.config?.model, agent: AgentKind.CODEX, speed: req.config?.speed, permissionMode: "" },
           },
         }
       },
@@ -448,12 +447,12 @@ describe("the Connect session client", () => {
       clientRequestId: "k1",
       model: "gpt-6.2-sol",
       permissionMode: "full-access",
-      fast: true,
+      speed: "fast",
     })
-    expect(configs).toEqual([{ agent: AgentKind.UNSPECIFIED, model: "gpt-6.2-sol", permissionMode: "full-access", fast: true }])
-    expect(created).toMatchObject({ agent: "codex", permissionMode: "full-access", fast: true })
+    expect(configs).toEqual([{ agent: AgentKind.UNSPECIFIED, model: "gpt-6.2-sol", permissionMode: "full-access", speed: "fast" }])
+    expect(created).toMatchObject({ agent: "codex", permissionMode: "full-access", speed: "fast" })
     await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "claude-opus-5-5" })
-    expect(configs[1]).toMatchObject({ fast: false, permissionMode: "" })
+    expect(configs[1]).toMatchObject({ speed: "standard", permissionMode: "" })
   })
 
   it("keeps a session running when only non-blocking questions are pending", async () => {
@@ -587,11 +586,11 @@ describe("the Connect session client", () => {
     ])
   })
 
-  it("sends a message with its id, text, priority, model and effort", async () => {
+  it("sends a message with its id, text, priority, model, effort and speed", async () => {
     const seen: unknown[] = []
     const client = sessions({
       sendMessage: (req) => {
-        seen.push({ clientMsgId: req.clientMsgId, text: req.text, priority: req.priority, model: req.model, effort: req.effort })
+        seen.push({ clientMsgId: req.clientMsgId, text: req.text, priority: req.priority, model: req.model, effort: req.effort, speed: req.speed })
         return { inputId: "in-1", eventSeq: 7n }
       },
     })
@@ -599,26 +598,26 @@ describe("the Connect session client", () => {
       inputId: "in-1",
       eventSeq: 7,
     })
-    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "claude-sonnet-5-5", effort: "max" })
+    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "claude-opus-5-5", effort: "max", speed: "fast" })
     expect(seen).toEqual([
-      { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL, model: undefined, effort: undefined },
-      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "claude-sonnet-5-5", effort: "max" },
+      { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL, model: undefined, effort: undefined, speed: undefined },
+      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "claude-opus-5-5", effort: "max", speed: "fast" },
     ])
   })
 
-  it("sends a Codex main session's permission mode and fast mode only when set", async () => {
+  it("sends a Codex main session's permission mode and speed only when set", async () => {
     const seen: unknown[] = []
     const client = sessions({
       updateSession: (req) => {
-        seen.push({ permissionMode: req.permissionMode, fast: req.fast })
-        return { ...protoSession, config: { agent: AgentKind.CODEX, device: "box", fast: req.fast, effectiveFast: req.fast } }
+        seen.push({ permissionMode: req.permissionMode, speed: req.speed })
+        return { ...protoSession, config: { agent: AgentKind.CODEX, device: "box", speed: req.speed, effectiveSpeed: req.speed } }
       },
     })
-    await client.updateSession({ sessionId: "s1", permissionMode: "auto-review", fast: false })
+    await client.updateSession({ sessionId: "s1", permissionMode: "auto-review", speed: "standard" })
     await client.updateSession({ sessionId: "s1", title: "new" })
     expect(seen).toEqual([
-      { permissionMode: "auto-review", fast: false },
-      { permissionMode: undefined, fast: undefined },
+      { permissionMode: "auto-review", speed: "standard" },
+      { permissionMode: undefined, speed: undefined },
     ])
   })
 

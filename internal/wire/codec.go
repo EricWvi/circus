@@ -169,7 +169,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 	return budget, nil
 }
 func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget) error {
-	var usageWindows, usageEfforts, modelEfforts, modelTiers int
+	var usageWindows, usageEfforts, usageSpeeds, modelEfforts, modelTiers int
 	var issueComments, issueDependencies, issueParticipants, issueKeywords int
 	var teamAgents, teamIssues int
 	b.nodes++
@@ -284,9 +284,11 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 						count = &usageWindows
 					case "circus.v1.AgentReply.Usage.Entry.efforts":
 						count = &usageEfforts
+					case "circus.v1.AgentReply.Usage.Entry.speeds":
+						count = &usageSpeeds
 					case "circus.v1.OfferedModel.supported_efforts":
 						count = &modelEfforts
-					case "circus.v1.OfferedModel.service_tiers":
+					case "circus.v1.OfferedModel.supported_speeds":
 						count = &modelTiers
 
 					}
@@ -356,7 +358,7 @@ func agentFieldLimit(field protoreflect.FullName) int {
 		return 48
 	case "circus.v1.AgentRequest.Create.model", "circus.v1.AgentRequest.Create.base":
 		return 256
-	case "circus.v1.AgentRequest.Create.effort":
+	case "circus.v1.AgentRequest.Create.effort", "circus.v1.AgentRequest.Create.speed":
 		return 16
 	case "circus.v1.AgentRequest.Read.page_token":
 		return 512

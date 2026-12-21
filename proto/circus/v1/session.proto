@@ -129,25 +129,23 @@ message SessionConfig {
   // the same kind.
   AgentKind agent = 6;
   // Reasoning effort, always concrete in stored and returned configs.
-  // On creation an empty value selects medium for Claude Code or the
-  // provider's supported default_effort for Codex. Otherwise Codex uses
+  // An empty value selects the provider's supported default_effort
+  // when available (Codex). Otherwise both agents use
   // medium if supported, then the first supported effort in catalog order.
   // An empty list of supported efforts falls back to medium.
-  // Claude Code accepts low, medium, high, xhigh or max and may lower
-  // an unsupported level.
+  // Claude Code offers a subset of low, medium, high, xhigh and max.
   // Codex accepts none, minimal, low, medium, high, xhigh, max or ultra when
   // listed in the selected model's supported_efforts. Invalid effort is
   // INVALID_ARGUMENT ("config.effort") at CreateSession or Rejected INVALID
   // at AgentRequest.Create. Main sessions use the last effort named by
   // SendMessage; an agent's effort is fixed at creation.
   string effort = 7;
-  // Requested fast mode. Changes take effect from the next turn for both
-  // kinds. Agent permission mode and fast are fixed at creation.
-  bool fast = 8;
+  // standard (default), fast or ultrafast. Fixed at creation for agents.
+  string speed = 8;
   // Output only, main sessions. Absent while awaiting confirmation. Without
   // a lease both equal the choices above. Empty modes use the same defaults.
   optional string effective_permission_mode = 9;
-  optional bool effective_fast = 10;
+  optional string effective_speed = 10;
 }
 
 // InputPriority controls input delivery even while a turn is running.
@@ -387,33 +385,17 @@ message AgentInfo {
   // the agent is READ_ONLY from then on.
   int64 shutdown_at_unix_ms = 7;
   reserved 8;
-  // The latest FastState carried by ReportTurn.fast. Claude Code reports
-  // the SDK result's state; for Codex this reflects model support for
-  // priority, since app-server does not report the served tier. Unset when
-  // SessionConfig.fast is off or until a turn reports a state.
-  FastState fast = 9;
+  // Last reported tier for an agent requesting nonstandard speed.
+  FastState speed = 9;
   // The Codex thread's rollout was absent from the worker and transcript
   // store. A REASON_CODEX_THREAD_LOST release made the agent READ_ONLY.
   bool codex_thread_lost = 10;
 }
 
-// FastState describes the latest report for an agent with fast requested.
+// Actual tier and optional diagnostic (at most 64 UTF-8 bytes).
 message FastState {
-  State state = 1;
-  // Why fast mode cannot serve, as the CLI names it (for example
-  // "extra_usage_disabled", "preference", "not_first_party"), at most 64
-  // bytes; empty when the CLI gave none (a model without fast mode reports
-  // OFF with no reason). Codex uses "model_unsupported" with OFF when its
-  // model does not list priority. Opaque: shown, never interpreted.
+  string state = 1;
   string reason = 2;
-  enum State {
-    STATE_UNSPECIFIED = 0;
-    STATE_ON = 1;
-    STATE_OFF = 2;
-    // Claude Code only: paused after a rate limit; requests run at standard
-    // speed meanwhile.
-    STATE_COOLDOWN = 3;
-  }
 }
 
 // SessionCache is what the control plane knows of a session's main-thread
@@ -744,8 +726,8 @@ message SessionEvent {
     // the tool card the review targets, matched by the params' target item
     // id; a review whose target card is not shown is shown as a note.
     KIND_CODEX_REVIEW = 31;
-    // Control plane only, durable. {"setting":"permission_mode"|"fast",
-    // "chosen":string|bool,"effective":string|bool,"reason"?:string}.
+    // Control plane only, durable. {"setting":"permission_mode"|"speed",
+    // "chosen":string,"effective":string,"reason"?:string}.
     // The effective value replaces the choice.
     KIND_SETTING_CHANGED = 32;
     // Control plane only, ephemeral. Refresh GetSession for current choices
@@ -764,7 +746,7 @@ message SessionEvent {
 message CreateSessionRequest {
   // config.device and config.cwd must be empty: the control
   // plane fills them from the project location. model is required;
-  // effort, fast and permission_mode may be set.
+  // effort, speed and permission_mode may be set.
   SessionConfig config = 1;
   optional string pinned_worker_id = 2;
   // Required: a project of the caller.
@@ -827,8 +809,11 @@ message SendMessageRequest {
   // FAILED_PRECONDITION (field "model").
   optional string model = 5;
   optional string effort = 6;
-  reserved 7, 8;
-  reserved "permission_mode", "fast";
+  // Change the live speed atomically with this input. Omission keeps the
+  // current tier unless switching to a model without it.
+  optional string speed = 8;
+  reserved 7;
+  reserved "permission_mode";
 }
 message SendMessageResponse {
   string input_id = 1;
@@ -884,7 +869,7 @@ message UpdateSessionRequest {
   // Pending approvals are unaffected. See SessionConfig for allowed modes.
   optional string permission_mode = 7;
   // From the next turn in both CLIs. Model and effort change with SendMessage.
-  optional bool fast = 8;
+  optional string speed = 8;
 }
 
 // What a pending approval asks the user for.

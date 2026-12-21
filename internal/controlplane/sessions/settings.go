@@ -14,13 +14,38 @@ func PublishSettings(bus Events, id string, now int64) {
 
 type settingNotice struct {
 	Setting   string `json:"setting"`
-	Chosen    any    `json:"chosen"`
-	Effective any    `json:"effective"`
+	Chosen    string `json:"chosen"`
+	Effective string `json:"effective"`
 	Reason    string `json:"reason,omitempty"`
 }
 
+func (c *Conn) recordModelFallback(ctx context.Context, tx store.Ops, before, after store.Session, now int64) (int64, error) {
+	var events []store.EventInput
+	for _, n := range []settingNotice{
+		{"speed", before.Speed, after.Speed, "model_unsupported"},
+		{"effort", before.Effort, after.Effort, "model_unsupported"},
+	} {
+		if n.Chosen == n.Effective {
+			continue
+		}
+		data, err := json.Marshal(n)
+		if err != nil {
+			return 0, err
+		}
+		events = append(events, store.EventInput{Kind: store.EventKindSettingChanged, At: now, Payload: data, Boundary: true})
+	}
+	if len(events) == 0 {
+		return 0, nil
+	}
+	res, err := tx.AppendEvents(ctx, before.ID, nil, events, c.s.cfg.MaxViewBytes)
+	if err != nil {
+		return 0, err
+	}
+	return res.Seqs[len(res.Seqs)-1], nil
+}
+
 func (c *Conn) reportSettings(ctx context.Context, f store.Fence, r *pb.ReportSettings) *pb.SessionReply {
-	if len(r.GetReason()) > 512 || r.GetPermissionMode() == nil && r.GetFast() == nil {
+	if len(r.GetReason()) > 512 || r.GetPermissionMode() == nil && r.GetSpeed() == nil {
 		return invalidReply("invalid settings report")
 	}
 	var seq int64
@@ -65,17 +90,20 @@ func (c *Conn) reportSettings(ctx context.Context, f store.Fence, r *pb.ReportSe
 			mode := s.PermissionMode
 			s.EffectivePermissionMode = &mode
 		} else {
-			fast := r.GetFast()
-			if fast.Applied != s.Fast {
+			fast := r.GetSpeed()
+			if !store.ValidSpeed(s.Agent, fast.Applied) || !store.ValidSpeed(s.Agent, fast.Effective) {
+				return store.ErrInvalid
+			}
+			if fast.Applied != s.Speed {
 				return nil
 			}
 			if fast.Applied != fast.Effective {
-				notice = settingNotice{"fast", fast.Applied, fast.Effective, r.Reason}
-				s.Fast = fast.Effective
-			} else if s.EffectiveFast != nil && *s.EffectiveFast == fast.Effective {
+				notice = settingNotice{"speed", fast.Applied, fast.Effective, r.Reason}
+				s.Speed = fast.Effective
+			} else if s.EffectiveSpeed != nil && *s.EffectiveSpeed == fast.Effective {
 				return nil
 			}
-			s.EffectiveFast = &fast.Effective
+			s.EffectiveSpeed = &fast.Effective
 		}
 		if err := tx.SaveSettings(ctx, s); err != nil {
 			return err

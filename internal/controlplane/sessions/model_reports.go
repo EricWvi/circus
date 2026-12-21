@@ -77,7 +77,7 @@ func (c *Conn) modelReportProviderKind(id string) store.ProviderKind {
 
 func equalOfferedModel(a, b store.OfferedModel) bool {
 	return a.ModelID == b.ModelID && a.DisplayName == b.DisplayName && a.DefaultEffort == b.DefaultEffort &&
-		a.IsDefault == b.IsDefault && slices.Equal(a.SupportedEfforts, b.SupportedEfforts) && slices.Equal(a.ServiceTiers, b.ServiceTiers)
+		a.IsDefault == b.IsDefault && slices.Equal(a.SupportedEfforts, b.SupportedEfforts) && slices.Equal(a.SupportedSpeeds, b.SupportedSpeeds)
 }
 
 func (c *Conn) applyModelsReport(ctx context.Context, providerID string, r pendingModelsReport) {

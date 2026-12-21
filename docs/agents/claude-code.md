@@ -302,3 +302,13 @@ Without them this network returns HTTP 403 `network_edge_blocked`. This
 sends the local main and agent first requests once each to the real API
 and writes `*.usage.json` with input, cache creation, cache read and their
 sum. Unset the variable to return to offline capture.
+
+## Speed and effort
+
+For each resolved `supportedModels()` row, `supportsFastMode` enables Fast.
+Standard leaves fast mode off. A live change uses `applyFlagSettings`.
+Fast and Standard have separate prompt caches. The worker reports the
+actual tier from init and result, including standard during cooldown.
+When `supportsEffort` is false the row offers no effort. Otherwise
+`supportedEffortLevels` supplies the choices. Only a missing list defaults
+to low, medium, high, xhigh and max.

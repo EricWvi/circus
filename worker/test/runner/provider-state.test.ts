@@ -129,6 +129,18 @@ describe("report builders", () => {
     ]);
   });
 
+  test("models: Claude reports each model's available controls", () => {
+    expect(modelsOf([
+      { value: "opus", resolvedModel: "a", supportsFastMode: true, supportedEffortLevels: ["medium", "high", "medium", "unknown"] },
+      { value: "sonnet", resolvedModel: "b", supportsEffort: false, supportedEffortLevels: ["low"] },
+      { value: "haiku", resolvedModel: "c", supportedEffortLevels: [] },
+    ])).toMatchObject([
+      { modelId: "a", supportedSpeeds: ["fast"], supportedEfforts: ["medium", "high"] },
+      { modelId: "b", supportedSpeeds: [], supportedEfforts: [] },
+      { modelId: "c", supportedEfforts: [] },
+    ]);
+  });
+
   test("models: invalid fields and malformed SDK answers", () => {
     expect(modelsOf([
       { value: "fable", displayName: "Fable", description: "Fable · no resolved model" },
@@ -136,8 +148,8 @@ describe("report builders", () => {
       { value: "sonnet", resolvedModel: "gw-sonnet", displayName: "Sonnet", description: `${"x".repeat(129)} · too long` },
       { value: "haiku", resolvedModel: "gw-haiku", displayName: "\u200b", description: "a\u200bb · invisible" },
     ])).toEqual([
-      { modelId: "gw-sonnet", displayName: "Sonnet" },
-      { modelId: "gw-haiku", displayName: "gw-haiku" },
+      { supportedEfforts: ["low","medium","high","xhigh","max"], supportedSpeeds: [], modelId: "gw-sonnet", displayName: "Sonnet" },
+      { supportedEfforts: ["low","medium","high","xhigh","max"], supportedSpeeds: [], modelId: "gw-haiku", displayName: "gw-haiku" },
     ]);
     expect(modelsOf([])).toEqual([]);
     for (const odd of [undefined, null, {}, "models"]) expect(modelsOf(odd)).toBeUndefined();
@@ -159,9 +171,9 @@ describe("report builders", () => {
       { value: "haiku", resolvedModel: "gw-opus" },
       { value: "fable", resolvedModel: "gw-fable[extended]", displayName: "Gateway Fable" },
     ])).toEqual([
-      { modelId: "gw-fable[extended]", displayName: "Gateway Fable" },
-      { modelId: "gw-opus[1m]", displayName: "Gateway Opus" },
-      { modelId: "gw-opus", displayName: "gw-opus" },
+      { supportedEfforts: ["low","medium","high","xhigh","max"], supportedSpeeds: [], modelId: "gw-fable[extended]", displayName: "Gateway Fable" },
+      { supportedEfforts: ["low","medium","high","xhigh","max"], supportedSpeeds: [], modelId: "gw-opus[1m]", displayName: "Gateway Opus" },
+      { supportedEfforts: ["low","medium","high","xhigh","max"], supportedSpeeds: [], modelId: "gw-opus", displayName: "gw-opus" },
     ]);
   });
 });

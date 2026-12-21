@@ -48,9 +48,9 @@ func TestCreateSessionAcceptsFast(t *testing.T) {
 	h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
 	s, err := super.createSession(t, &circusv1.CreateSessionRequest{
-		ProjectId: p.ProjectId, ClientRequestId: "fast", Config: &circusv1.SessionConfig{Fast: true},
+		ProjectId: p.ProjectId, ClientRequestId: "fast", Config: &circusv1.SessionConfig{Speed: "fast"},
 	})
-	if err != nil || !s.GetConfig().GetFast() || !s.GetConfig().GetEffectiveFast() {
+	if err != nil || s.GetConfig().GetSpeed() != "fast" || s.GetConfig().GetEffectiveSpeed() != "fast" {
 		t.Fatalf("fast session = %v, %v", s, err)
 	}
 }

@@ -172,7 +172,7 @@ export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
 }
 
 /**
- * The session's permission mode or fast mode runs other than the user
+ * The session's permission mode or speed runs other than the user
  * chose: the CLI refused a change or made one itself. One quiet line,
  * with the CLI's reason when it gave one.
  */
@@ -180,7 +180,7 @@ export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent
   // Rendered again when the language changes.
   useTranslation()
   let Icon = ShieldIcon
-  if (event.setting === "fast") Icon = event.effective ? ZapIcon : ZapOffIcon
+  if (event.setting === "speed") Icon = event.effective === "standard" ? ZapOffIcon : ZapIcon
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
       <Icon className="mt-px size-3 shrink-0" aria-hidden />

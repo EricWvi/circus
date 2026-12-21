@@ -21,9 +21,17 @@ async function rename(p: Play, title: string) {
   await p.click("button", p.t("common.save"))
 }
 
+// "Model: … Change" matches every form of the trigger's label.
 const openModels = async (p: Play) => {
-  await p.click("button", p.tp("models.triggerLabel"))
+  await p.click("button", p.tp("models.triggerLabelModel"))
   await p.find("dialog", p.t("models.label"))
+}
+
+/** Opens the model panel, picks `speed` in it and closes it. */
+async function pickSpeed(p: Play, speed: "fast" | "ultrafast") {
+  await openModels(p)
+  await p.click("radio", p.t(`models.speeds.${speed}`))
+  await p.press("Escape")
 }
 
 /** Opens the context ring's card. */
@@ -462,14 +470,19 @@ export const sessionEntries: Entry[] = [
       "permissionMode.chooseSession",
       "permissionMode.immediateNote",
       "permissionMode.modes.auto.name",
-      "fastMode.label",
-      "fastMode.claudeDescription",
-      "fastMode.cacheNote",
-      "session.settingChanged.fastOffReason",
+      "session.settingChanged.speedReason",
       "models.triggerLabel",
+      "models.triggerLabelSpeed",
+      "models.triggerLabelModel",
       "models.label",
       "models.model",
       "models.effort",
+      "models.speed",
+      "models.speeds.standard",
+      "models.speeds.fast",
+      "models.speedNote",
+      "models.speedNextTurnNote",
+      "models.speedCacheNote",
       "models.noModels",
       "models.noModelsHint",
       "models.leaseProviderGone",
@@ -507,12 +520,13 @@ export const sessionEntries: Entry[] = [
       { id: "models", title: { en: "Model panel, local mode", zh: "模型面板（本机模式）" }, play: openModels },
       {
         id: "codex",
-        title: { en: "Codex session: mode and fast mode", zh: "Codex 会话：权限模式与 fast 模式" },
+        title: { en: "Codex session: mode and speed", zh: "Codex 会话：权限模式与速度" },
         presets: ["codexmain"],
         route: "/p/circus/s/codex-chat",
         play: async (p) => {
           // Both are sent at once and apply from the next turn on.
-          await p.click("button", p.t("fastMode.label"))
+          await pickSpeed(p, "fast")
+          await p.find("button", p.tp("models.triggerLabelSpeed", { speed: p.t("models.speeds.fast") }))
           await p.click("combobox", p.t("permissionMode.chooseSession"))
           await p.find("option", p.part(p.t("permissionMode.codexModes.ask.name")))
           await p.findText(p.t("permissionMode.nextTurnNote"))
@@ -534,11 +548,15 @@ export const sessionEntries: Entry[] = [
         presets: ["settings"],
         route: "/p/circus/s/settings-demo",
         play: async (p) => {
-          // Claude Code refuses fast mode here, when the next turn starts it (the session holds no
+          // Claude Code refuses Fast here, when the next turn starts it (the session holds no
           // lease): the notice shows in the conversation and on the error line.
-          await p.click("button", p.t("fastMode.label"))
+          await pickSpeed(p, "fast")
           await p.submit("Go on")
-          const refused = p.t("session.settingChanged.fastOffReason", { reason: "extra_usage_disabled" })
+          const refused = p.t("session.settingChanged.speedReason", {
+            chosen: p.t("models.speeds.fast"),
+            effective: p.t("models.speeds.standard"),
+            reason: "extra_usage_disabled",
+          })
           await p.until("the refusal on the error line", () =>
             [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent === refused),
           )
@@ -553,13 +571,36 @@ export const sessionEntries: Entry[] = [
       },
       {
         id: "codex-efforts",
-        title: { en: "Codex model with seven efforts, in two rows", zh: "七个推理强度的 Codex 模型，分两行" },
+        title: { en: "Codex model with seven efforts in two rows, and Ultra Fast", zh: "七个推理强度分两行、带 Ultra Fast 的 Codex 模型" },
         presets: ["codexmain"],
         route: "/p/circus/s/codex-ask",
         play: async (p) => {
           await openModels(p)
           await p.click("radio", "GPT-6.2 Astra")
           await p.until("the efforts in two rows", () => document.querySelector("[data-effort-columns]")?.getAttribute("data-effort-columns") === "4")
+          // Picked for another model than the session's: it goes with the next message.
+          await p.click("radio", p.t("models.speeds.ultrafast"))
+          await p.find("button", p.tp("models.triggerLabelSpeed", { speed: p.t("models.speeds.ultrafast") }))
+        },
+      },
+      {
+        id: "models-no-fast",
+        title: { en: "Claude model without Fast", zh: "没有 Fast 的 Claude 模型" },
+        play: async (p) => {
+          // The team proxy's Sonnet, which its worker names by id.
+          await openModels(p)
+          await p.click("radio", "proxy-sonnet-medium")
+          await p.until("no speed part", () => document.querySelector("[data-speeds]") === null)
+        },
+      },
+      {
+        id: "models-no-efforts",
+        title: { en: "Claude model without efforts or Fast", zh: "没有推理强度和 Fast 的 Claude 模型" },
+        play: async (p) => {
+          await openModels(p)
+          await p.click("radio", "proxy-haiku-small")
+          await p.until("no effort part", () => document.querySelector("[data-effort-columns]") === null)
+          await p.find("button", p.tp("models.triggerLabelModel", { model: "proxy-haiku-small" }, { exact: true }))
         },
       },
       {
@@ -632,7 +673,7 @@ export const sessionEntries: Entry[] = [
         title: { en: "Running another model", zh: "正在运行另一个模型" },
         play: async (p) => {
           await p.send("fallback")
-          const trigger = await p.find("button", p.tp("models.triggerLabel"))
+          const trigger = await p.find("button", p.tp("models.triggerLabelModel"))
           await p.until("the running model's mark", () => trigger.hasAttribute("aria-describedby"))
         },
       },

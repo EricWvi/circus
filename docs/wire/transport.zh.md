@@ -458,7 +458,7 @@ worker 链路的关闭和撤销会中止连接。
 | `IssueReply.BriefResult.unowned_issues` | 50 |
 | `AgentRequest.Usage.agents` | 65534 个 packed 枚举，受信封字段预算约束；处理器拒绝重复项或不支持的种类 |
 | `AgentReply.Usage.entries` | 128 |
-| `AgentReply.Usage.Entry.windows`、`AgentReply.Usage.Entry.efforts` | 每个模型 16 个 windows 和 8 个 efforts |
+| `AgentReply.Usage.Entry.windows`、`AgentReply.Usage.Entry.efforts`、`AgentReply.Usage.Entry.speeds` | 每个模型 16 个 windows、8 个 efforts 和 2 个 speeds |
 | `SessionReply.Inputs.Input.attachments` | 320 |
 | `LibraryItem.versions` | 8000 |
 | `AttachmentReply.Items.items`、`AttachmentReply.Entries.entries`、`ListFolderEntriesResponse.entries` | 分别为 100、200 和 200 |
@@ -490,7 +490,7 @@ worker 链路的关闭和撤销会中止连接。
 | `CodexTunnelOpen.artifacts` | 结构性解码器 64，打开校验时 4 |
 | `WorkerEvent.ProvidersWanted.providers` | 33 |
 | `ModelsReport.models` | 32，由报告处理器检查 |
-| `OfferedModel.supported_efforts`、`OfferedModel.service_tiers` | 每个模型各 8 |
+| `OfferedModel.supported_efforts`、`OfferedModel.supported_speeds` | 每个模型最多 8 个推理强度和 2 个额外速度档 |
 | `PrepareLedgerRequest.files`、`CollectLedgerRequest.known`、`CollectLedgerResult.changes`、`CollectLedgerResult.reverted`、`RebaseLedgerRequest.edits`、`RebaseLedgerRequest.known` | 各 4096（`MaxLedgerSnapshotFiles`） |
 | `CollectLedgerResult.problems` | 1024 |
 

@@ -53,7 +53,7 @@ func reportModels(t testing.TB, ops store.Ops, p store.Provider, worker string, 
 	t.Helper()
 	var models []store.OfferedModel
 	for _, id := range ids {
-		model := store.OfferedModel{ModelID: id}
+		model := store.OfferedModel{ModelID: id, SupportedSpeeds: []string{"fast"}}
 		if p.Kind == store.ProviderKindCodex {
 			model.SupportedEfforts = []string{"medium"}
 		}
@@ -731,9 +731,9 @@ func testSessionModel(t *testing.T, b Backend) {
 	mustEqual(t, "repeat", []any{res.Created, res.Session.ID}, []any{false, "s1"})
 	got := getSession(t, s, "s1")
 	mustEqual(t, "matches", []bool{
-		got.MatchesCreate(nil, "", "model", "high", got.PermissionMode, got.Fast),
-		got.MatchesCreate(nil, "", "model", "", got.PermissionMode, got.Fast),
-		got.MatchesCreate(nil, "", "claude-opus-5-5", "high", got.PermissionMode, got.Fast),
+		got.MatchesCreate(nil, "", "model", "high", got.PermissionMode, got.Speed),
+		got.MatchesCreate(nil, "", "model", "", got.PermissionMode, got.Speed),
+		got.MatchesCreate(nil, "", "claude-opus-5-5", "high", got.PermissionMode, got.Speed),
 	}, []bool{true, false, false})
 
 	in := newInput("s1", 1)

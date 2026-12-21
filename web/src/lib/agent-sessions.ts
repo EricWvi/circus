@@ -6,7 +6,7 @@
 // send one a message (session_send) and read a session's turns
 // (session_read).
 
-import type { SessionDetails, SessionSummary } from "@/api/types"
+import type { SessionDetails, SessionSummary, Speed } from "@/api/types"
 
 /**
  * The circus MCP tools a main session runs agents and talks to other main
@@ -53,13 +53,13 @@ export type AgentStopStatus = "completed" | "error" | "stopped" | "interrupted" 
 const STATUSES: ReadonlySet<string> = new Set(["completed", "error", "stopped", "interrupted", "start_failed"])
 
 /**
- * The fast mode an agent asked for but its turn ran without, as its
- * agent_stopped note says: off, or paused after a rate limit (cooldown);
- * a state this client doesn't know reads as unknown.
+ * The speed an agent's turn ran at when it isn't the one the agent asked
+ * for, as its agent_stopped note says.
  */
-export interface AgentNoteFast {
-  state: "off" | "cooldown" | "unknown"
-  /** Why, as the CLI names it (`extra_usage_disabled`, say); opaque, may be empty. */
+export interface AgentNoteSpeed {
+  /** The tier as the note names it (`standard`, say); one this client doesn't know is shown as it is. */
+  speed: string
+  /** Why, as the CLI names it (`extra_usage_disabled`, `cooldown`, say); opaque, may be empty. */
   reason: string
 }
 
@@ -67,8 +67,8 @@ export interface AgentNoteFast {
 export interface AgentNotification {
   name: string
   status: AgentStopStatus
-  /** Only when the agent asked for fast mode and this turn ran without it. */
-  fast?: AgentNoteFast
+  /** Only when this turn ran at another speed than the agent asked for. */
+  speed?: AgentNoteSpeed
   /** The turn's final reply (Markdown), the error, or the setup's failure; may be empty. */
   result: string
 }
@@ -79,12 +79,12 @@ export interface AgentNotification {
  *   <agent-notification>
  *   <name>NAME</name>
  *   <status>STATUS</status>
- *   <fast>FAST</fast>
+ *   <speed>SPEED</speed>
  *   <result>RESULT</result>
  *   </agent-notification>
  *
- * The <fast> line is optional: FAST is "off" or "cooldown", followed by
- * " (REASON)" when there is one. RESULT keeps "<" and "&" as they are, so
+ * The <speed> line is optional: SPEED is the tier the turn ran at
+ * ("standard", say), followed by " (REASON)" when there is one. RESULT keeps "<" and "&" as they are, so
  * it runs to the last "</result>". Null for text of another shape.
  */
 export function parseAgentNotification(text: string): AgentNotification | null {
@@ -97,9 +97,9 @@ export function parseAgentNotification(text: string): AgentNotification | null {
   if (!status) return null
   rest = rest.slice(status[0].length).trimStart()
   // One line; the reason is opaque, so it may hold "<".
-  const fastLine = /^<fast>([^\n]*?)<\/fast>/.exec(rest)
-  if (fastLine) rest = rest.slice(fastLine[0].length).trimStart()
-  // A malformed fast line must not hide the result: skip to it.
+  const speedLine = /^<speed>([^\n]*?)<\/speed>/.exec(rest)
+  if (speedLine) rest = rest.slice(speedLine[0].length).trimStart()
+  // A malformed speed line must not hide the result: skip to it.
   if (!rest.startsWith("<result>")) {
     const at = rest.indexOf("<result>")
     if (at >= 0) rest = rest.slice(at)
@@ -114,19 +114,15 @@ export function parseAgentNotification(text: string): AgentNotification | null {
   return {
     name: name[1]!.trim(),
     status: STATUSES.has(value) ? (value as AgentStopStatus) : "unknown",
-    ...(fastLine ? { fast: parseFast(fastLine[1]!) } : {}),
+    ...(speedLine ? { speed: parseSpeed(speedLine[1]!) } : {}),
     result: result.trim(),
   }
 }
 
-/** "off", "cooldown", "off (extra_usage_disabled)": the state, then the reason in parentheses. */
-function parseFast(value: string): AgentNoteFast {
+/** "standard", "standard (extra_usage_disabled)": the tier, then the reason in parentheses; another shape all as the tier. */
+function parseSpeed(value: string): AgentNoteSpeed {
   const match = /^(\S*)(?:\s+\((.*)\))?$/.exec(value.trim())
-  const state = match?.[1] ?? ""
-  return {
-    state: state === "off" || state === "cooldown" ? state : "unknown",
-    reason: (match ? (match[2] ?? "") : value).trim(),
-  }
+  return match ? { speed: match[1]!, reason: (match[2] ?? "").trim() } : { speed: value.trim(), reason: "" }
 }
 
 /** What an agent's row says it does: the session's state, read for an agent. */
@@ -156,18 +152,20 @@ export function agentRowState(session: Pick<SessionSummary, "serverState" | "age
 }
 
 /**
- * An agent's fast mode as its list row marks it: what its CLI last
- * reported (on, off, cooldown), or `unreported` before its first turn
- * reported one. Null for an agent created without fast mode.
+ * An agent's speed as its list row marks it, for an agent that asked for
+ * one other than standard: the one asked for, and the one its CLI last
+ * reported running at (null before its first turn reported one). Null for
+ * an agent at standard speed.
  */
-export interface AgentFastMark {
-  state: "on" | "off" | "cooldown" | "unreported"
-  /** Why it isn't on, as the CLI names it; opaque, may be empty. */
+export interface AgentSpeedMark {
+  asked: Speed
+  actual: Speed | null
+  /** Why it runs slower than asked, as the CLI names it; opaque, may be empty. */
   reason: string
 }
 
-export function agentFastMark(agent: Pick<SessionDetails, "fast" | "agentInfo">): AgentFastMark | null {
-  if (!agent.fast) return null
-  const reported = agent.agentInfo?.fast
-  return reported ? { state: reported.state, reason: reported.reason } : { state: "unreported", reason: "" }
+export function agentSpeedMark(agent: Pick<SessionDetails, "speed" | "agentInfo">): AgentSpeedMark | null {
+  if (agent.speed === "standard") return null
+  const reported = agent.agentInfo?.speed
+  return { asked: agent.speed, actual: reported?.state ?? null, reason: reported?.reason ?? "" }
 }

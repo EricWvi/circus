@@ -49,15 +49,20 @@ const results = (n: number) => (events: RawSessionEvent[]) => events.filter((e) 
 const onDevbox = { projectId: "circus", locationIndex: 1 }
 
 describe("creating a Codex main session", () => {
-  it("takes the kind from the model, with Codex's default mode, its efforts and fast mode", async () => {
+  it("takes the kind from the model, with Codex's default mode, its efforts and its speeds", async () => {
     const { client } = mock()
-    const session = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol", effort: "minimal", fast: true })
-    expect(session).toMatchObject({ agent: "codex", model: "gpt-6.2-sol", effort: "minimal", permissionMode: "full-access", fast: true, local: true })
+    const session = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol", effort: "minimal", speed: "fast" })
+    expect(session).toMatchObject({ agent: "codex", model: "gpt-6.2-sol", effort: "minimal", permissionMode: "full-access", speed: "fast", local: true })
     const ask = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-astra", permissionMode: "ask" })
-    expect(ask).toMatchObject({ agent: "codex", permissionMode: "ask", fast: false })
+    expect(ask).toMatchObject({ agent: "codex", permissionMode: "ask", speed: "standard" })
+    await expectRefused(
+      client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol", speed: "ultrafast" }),
+      "invalid_argument",
+      "config.speed",
+    )
   })
 
-  it("refuses another kind's mode, and fast mode for Claude Code", async () => {
+  it("refuses another kind's mode and effort; Fast for a Claude model that offers it", async () => {
     const { client } = mock()
     const key = () => crypto.randomUUID()
     await expectRefused(
@@ -65,28 +70,40 @@ describe("creating a Codex main session", () => {
       "invalid_argument",
       "config.permission_mode",
     )
-    expect((await client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5", fast: true })).fast).toBe(true)
+    expect((await client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5", speed: "fast" })).speed).toBe("fast")
+    await expectRefused(client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-sonnet-5-5", speed: "fast" }), "invalid_argument", "config.speed")
     await expectRefused(client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5", effort: "minimal" }), "invalid_argument", "config.effort")
     const claude = await client.sessions.createSession({ ...onDevbox, clientRequestId: key(), model: "claude-opus-5-5" })
-    expect(claude).toMatchObject({ agent: "claude_code", permissionMode: "auto", fast: false })
+    expect(claude).toMatchObject({ agent: "claude_code", permissionMode: "auto", speed: "standard" })
   })
 })
 
 describe("a Codex main session's messages", () => {
-  it("update permission mode and fast independently of messages", async () => {
+  it("keeps Ultra Fast until the model lacks it", async () => {
+    const { client } = mock()
+    const { sessionId } = await client.sessions.createSession({
+      ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-astra", speed: "ultrafast",
+    })
+    expect(await client.sessions.getSession({ sessionId })).toMatchObject({ speed: "ultrafast" })
+    await client.sessions.sendMessage({ sessionId, clientMsgId: crypto.randomUUID(), text: "next", model: "gpt-6.2-mini" })
+    expect(await client.sessions.getSession({ sessionId })).toMatchObject({ speed: "standard" })
+    await expectRefused(client.sessions.updateSession({ sessionId, speed: "ultrafast" }), "invalid_argument", "speed")
+  })
+
+  it("update permission mode and speed independently of messages", async () => {
     const { client } = mock()
     const codex = await client.sessions.createSession({ ...onDevbox, clientRequestId: crypto.randomUUID(), model: "gpt-6.2-sol" })
-    await client.sessions.updateSession({ sessionId: codex.sessionId, permissionMode: "auto-review", fast: true })
-    expect(await client.sessions.getSession({ sessionId: codex.sessionId })).toMatchObject({ permissionMode: "auto-review", fast: true })
-    await client.sessions.updateSession({ sessionId: codex.sessionId, fast: false })
-    expect(await client.sessions.getSession({ sessionId: codex.sessionId })).toMatchObject({ permissionMode: "auto-review", fast: false })
+    await client.sessions.updateSession({ sessionId: codex.sessionId, permissionMode: "auto-review", speed: "fast" })
+    expect(await client.sessions.getSession({ sessionId: codex.sessionId })).toMatchObject({ permissionMode: "auto-review", speed: "fast" })
+    await client.sessions.updateSession({ sessionId: codex.sessionId, speed: "standard" })
+    expect(await client.sessions.getSession({ sessionId: codex.sessionId })).toMatchObject({ permissionMode: "auto-review", speed: "standard" })
     await expectRefused(
       client.sessions.updateSession({ sessionId: codex.sessionId, permissionMode: "bypassPermissions" }),
       "invalid_argument",
       "permission_mode",
     )
     await expectRefused(client.sessions.updateSession({ sessionId: "web-vite", permissionMode: "ask" }), "invalid_argument", "permission_mode")
-    expect((await client.sessions.updateSession({ sessionId: "web-vite", fast: true })).fast).toBe(true)
+    expect((await client.sessions.updateSession({ sessionId: "web-vite", speed: "fast" })).speed).toBe("fast")
     await expectRefused(client.sessions.updateSession({ sessionId: codex.sessionId, keepalive: true }), "failed_precondition", "keepalive")
   })
 

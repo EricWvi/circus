@@ -341,7 +341,7 @@ func TestSessionInputNoteMigration(t *testing.T) {
 	var got []store.Input
 	must(d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		rows, err := tx.(*ops).q.QueryContext(ctx, `SELECT input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
-			created_at, taken_at, persisted_at, event_seq, note, 0, '', NULL, NULL FROM session_inputs WHERE session_id = 's' ORDER BY created_at, input_id`)
+			created_at, taken_at, persisted_at, event_seq, note, 0, '', NULL, NULL, NULL FROM session_inputs WHERE session_id = 's' ORDER BY created_at, input_id`)
 		if err != nil {
 			return err
 		}
@@ -555,7 +555,7 @@ func TestTurnGrantMigrationClosesReadOnlyToolApprovals(t *testing.T) {
 	}
 }
 
-func TestRequiredEffortMigration(t *testing.T) {
+func TestRequiredEffortAndSpeedMigration(t *testing.T) {
 	ctx := t.Context()
 	_, raw := migrationDB(t, 67)
 	d, err := migrateThrough(ctx, raw, 76)
@@ -578,7 +578,19 @@ func TestRequiredEffortMigration(t *testing.T) {
  VALUES ('i','a','i','user','text','normal','pending',1,'',''),
  ('j','b','j','user','text','normal','pending',1,NULL,NULL)`)
 	must(err)
+	_, err = raw.ExecContext(ctx, `UPDATE sessions SET fast=1, effective_fast=0, agent_fast_state=3 WHERE session_id='a';
+ UPDATE sessions SET initial_fast=1, effective_fast=1, agent_fast_state=1 WHERE session_id='b'`)
+	must(err)
 	must(d.migrate(ctx))
+	var speeds int
+	must(raw.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE
+ (session_id='a' AND speed='fast' AND initial_speed='standard' AND effective_speed='standard' AND agent_speed='standard' AND agent_speed_reason='cooldown') OR
+ (session_id='b' AND speed='standard' AND initial_speed='fast' AND effective_speed='fast' AND agent_speed='fast') OR
+ (session_id='c' AND speed='standard' AND effective_speed IS NULL AND agent_speed IS NULL)`).Scan(&speeds))
+	if speeds != 3 {
+		t.Fatalf("unexpected migrated speeds: %d rows matched", speeds)
+	}
+
 	for id, want := range map[string][2]string{"a": {"medium", "medium"}, "b": {"medium", "medium"}, "c": {"high", "low"}} {
 		sess, err := d.GetSession(ctx, id, 2)
 		must(err)
@@ -602,5 +614,36 @@ func TestRequiredEffortMigration(t *testing.T) {
 		if _, err := raw.ExecContext(ctx, query); err == nil || !strings.Contains(err.Error(), "effort must not be empty") {
 			t.Errorf("%s: expected effort constraint, got %v", query, err)
 		}
+	}
+}
+
+func TestSpeedMigrationInvalidatesModelReports(t *testing.T) {
+	ctx := t.Context()
+	_, raw := migrationDB(t, 67)
+	d, err := migrateThrough(ctx, raw, 77)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(err)
+	must(d.CreateUser(ctx, store.User{ID: "u", Name: "user", CreatedAt: 1}))
+	must(d.CreateIdentity(ctx, store.Identity{ID: "w", Kind: store.KindWorker, UserID: "u", Name: "worker", MachineID: "m", CreatedAt: 1}))
+	p, err := d.CreateProvider(ctx, store.Provider{ID: "p", UserID: "u", Name: "Claude", Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialOAuth, Secrets: []byte("sealed"), CreatedAt: 1, UpdatedAt: 1})
+	must(err)
+	_, err = raw.ExecContext(ctx, `INSERT INTO worker_provider_models(worker_id,provider_id,provider_updated_at,agent_version,models_json,reported_at)
+ VALUES('w','p',?,'2.1.0','[{"model_id":"claude-opus-5-5","display_name":"Opus"}]',2)`, p.UpdatedAt)
+	must(err)
+	before, err := d.GetProvider(ctx, "u", "p", 2)
+	must(err)
+	if !before.OffersOn("w", "claude-opus-5-5", "") || before.WorkerModels[0].AgentVersion != "2.1.0" {
+		t.Fatal(before.WorkerModels)
+	}
+	must(d.migrate(ctx))
+	after, err := d.GetProvider(ctx, "u", "p", 3)
+	must(err)
+	if len(after.WorkerModels) != 0 {
+		t.Fatalf("stale model reports: %+v", after.WorkerModels)
 	}
 }

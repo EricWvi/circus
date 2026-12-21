@@ -47,6 +47,10 @@ type Requests = {
   "account/login/cancel": [CancelLoginAccountParams, CancelLoginAccountResponse];
   "account/logout": [undefined, LogoutAccountResponse];
   "account/rateLimits/read": [GetAccountRateLimitsParams, GetAccountRateLimitsResponse];
+  "configRequirements/read": [undefined, {
+    supportsIndependentSpeedModes?: boolean | null;
+    requirements: { featureRequirements?: Record<string, boolean> | null } | null;
+  }];
   "model/list": [ModelListParams, ModelListResponse];
   "environment/add": [{ environmentId: string; execServerUrl: string }, Record<string, never>];
   "environment/info": [{ environmentId: string }, { shell: { name: string; path: string }; cwd: string | null }];

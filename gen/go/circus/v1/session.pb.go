@@ -612,60 +612,6 @@ func (Session_State) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_session_proto_rawDescGZIP(), []int{1, 0}
 }
 
-type FastState_State int32
-
-const (
-	FastState_STATE_UNSPECIFIED FastState_State = 0
-	FastState_STATE_ON          FastState_State = 1
-	FastState_STATE_OFF         FastState_State = 2
-	// Claude Code only: paused after a rate limit; requests run at standard
-	// speed meanwhile.
-	FastState_STATE_COOLDOWN FastState_State = 3
-)
-
-// Enum value maps for FastState_State.
-var (
-	FastState_State_name = map[int32]string{
-		0: "STATE_UNSPECIFIED",
-		1: "STATE_ON",
-		2: "STATE_OFF",
-		3: "STATE_COOLDOWN",
-	}
-	FastState_State_value = map[string]int32{
-		"STATE_UNSPECIFIED": 0,
-		"STATE_ON":          1,
-		"STATE_OFF":         2,
-		"STATE_COOLDOWN":    3,
-	}
-)
-
-func (x FastState_State) Enum() *FastState_State {
-	p := new(FastState_State)
-	*p = x
-	return p
-}
-
-func (x FastState_State) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (FastState_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_session_proto_enumTypes[9].Descriptor()
-}
-
-func (FastState_State) Type() protoreflect.EnumType {
-	return &file_circus_v1_session_proto_enumTypes[9]
-}
-
-func (x FastState_State) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use FastState_State.Descriptor instead.
-func (FastState_State) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{3, 0}
-}
-
 // Shared with worker-published events. TURN_STARTED payload includes origin.
 // Kinds 7, 8, 9, 10, 15, 17, 18, 19, 20, 21 and 22 are recorded by the
 // control plane only: a worker event batch containing one of them is dropped as
@@ -850,8 +796,8 @@ const (
 	// the tool card the review targets, matched by the params' target item
 	// id; a review whose target card is not shown is shown as a note.
 	SessionEvent_KIND_CODEX_REVIEW SessionEvent_Kind = 31
-	// Control plane only, durable. {"setting":"permission_mode"|"fast",
-	// "chosen":string|bool,"effective":string|bool,"reason"?:string}.
+	// Control plane only, durable. {"setting":"permission_mode"|"speed",
+	// "chosen":string,"effective":string,"reason"?:string}.
 	// The effective value replaces the choice.
 	SessionEvent_KIND_SETTING_CHANGED SessionEvent_Kind = 32
 	// Control plane only, ephemeral. Refresh GetSession for current choices
@@ -950,11 +896,11 @@ func (x SessionEvent_Kind) String() string {
 }
 
 func (SessionEvent_Kind) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_session_proto_enumTypes[10].Descriptor()
+	return file_circus_v1_session_proto_enumTypes[9].Descriptor()
 }
 
 func (SessionEvent_Kind) Type() protoreflect.EnumType {
-	return &file_circus_v1_session_proto_enumTypes[10]
+	return &file_circus_v1_session_proto_enumTypes[9]
 }
 
 func (x SessionEvent_Kind) Number() protoreflect.EnumNumber {
@@ -1060,25 +1006,23 @@ type SessionConfig struct {
 	// the same kind.
 	Agent AgentKind `protobuf:"varint,6,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
 	// Reasoning effort, always concrete in stored and returned configs.
-	// On creation an empty value selects medium for Claude Code or the
-	// provider's supported default_effort for Codex. Otherwise Codex uses
+	// An empty value selects the provider's supported default_effort
+	// when available (Codex). Otherwise both agents use
 	// medium if supported, then the first supported effort in catalog order.
 	// An empty list of supported efforts falls back to medium.
-	// Claude Code accepts low, medium, high, xhigh or max and may lower
-	// an unsupported level.
+	// Claude Code offers a subset of low, medium, high, xhigh and max.
 	// Codex accepts none, minimal, low, medium, high, xhigh, max or ultra when
 	// listed in the selected model's supported_efforts. Invalid effort is
 	// INVALID_ARGUMENT ("config.effort") at CreateSession or Rejected INVALID
 	// at AgentRequest.Create. Main sessions use the last effort named by
 	// SendMessage; an agent's effort is fixed at creation.
 	Effort string `protobuf:"bytes,7,opt,name=effort,proto3" json:"effort,omitempty"`
-	// Requested fast mode. Changes take effect from the next turn for both
-	// kinds. Agent permission mode and fast are fixed at creation.
-	Fast bool `protobuf:"varint,8,opt,name=fast,proto3" json:"fast,omitempty"`
+	// standard (default), fast or ultrafast. Fixed at creation for agents.
+	Speed string `protobuf:"bytes,8,opt,name=speed,proto3" json:"speed,omitempty"`
 	// Output only, main sessions. Absent while awaiting confirmation. Without
 	// a lease both equal the choices above. Empty modes use the same defaults.
 	EffectivePermissionMode *string `protobuf:"bytes,9,opt,name=effective_permission_mode,json=effectivePermissionMode,proto3,oneof" json:"effective_permission_mode,omitempty"`
-	EffectiveFast           *bool   `protobuf:"varint,10,opt,name=effective_fast,json=effectiveFast,proto3,oneof" json:"effective_fast,omitempty"`
+	EffectiveSpeed          *string `protobuf:"bytes,10,opt,name=effective_speed,json=effectiveSpeed,proto3,oneof" json:"effective_speed,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -1162,11 +1106,11 @@ func (x *SessionConfig) GetEffort() string {
 	return ""
 }
 
-func (x *SessionConfig) GetFast() bool {
+func (x *SessionConfig) GetSpeed() string {
 	if x != nil {
-		return x.Fast
+		return x.Speed
 	}
-	return false
+	return ""
 }
 
 func (x *SessionConfig) GetEffectivePermissionMode() string {
@@ -1176,11 +1120,11 @@ func (x *SessionConfig) GetEffectivePermissionMode() string {
 	return ""
 }
 
-func (x *SessionConfig) GetEffectiveFast() bool {
-	if x != nil && x.EffectiveFast != nil {
-		return *x.EffectiveFast
+func (x *SessionConfig) GetEffectiveSpeed() string {
+	if x != nil && x.EffectiveSpeed != nil {
+		return *x.EffectiveSpeed
 	}
-	return false
+	return ""
 }
 
 // CLI alive means the session is neither archived nor deleted and holds its
@@ -1590,11 +1534,8 @@ type AgentInfo struct {
 	// Nonzero once the main session shut it down (AgentRequest.Shutdown):
 	// the agent is READ_ONLY from then on.
 	ShutdownAtUnixMs int64 `protobuf:"varint,7,opt,name=shutdown_at_unix_ms,json=shutdownAtUnixMs,proto3" json:"shutdown_at_unix_ms,omitempty"`
-	// The latest FastState carried by ReportTurn.fast. Claude Code reports
-	// the SDK result's state; for Codex this reflects model support for
-	// priority, since app-server does not report the served tier. Unset when
-	// SessionConfig.fast is off or until a turn reports a state.
-	Fast *FastState `protobuf:"bytes,9,opt,name=fast,proto3" json:"fast,omitempty"`
+	// Last reported tier for an agent requesting nonstandard speed.
+	Speed *FastState `protobuf:"bytes,9,opt,name=speed,proto3" json:"speed,omitempty"`
 	// The Codex thread's rollout was absent from the worker and transcript
 	// store. A REASON_CODEX_THREAD_LOST release made the agent READ_ONLY.
 	CodexThreadLost bool `protobuf:"varint,10,opt,name=codex_thread_lost,json=codexThreadLost,proto3" json:"codex_thread_lost,omitempty"`
@@ -1646,9 +1587,9 @@ func (x *AgentInfo) GetShutdownAtUnixMs() int64 {
 	return 0
 }
 
-func (x *AgentInfo) GetFast() *FastState {
+func (x *AgentInfo) GetSpeed() *FastState {
 	if x != nil {
-		return x.Fast
+		return x.Speed
 	}
 	return nil
 }
@@ -1660,16 +1601,11 @@ func (x *AgentInfo) GetCodexThreadLost() bool {
 	return false
 }
 
-// FastState describes the latest report for an agent with fast requested.
+// Actual tier and optional diagnostic (at most 64 UTF-8 bytes).
 type FastState struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	State FastState_State        `protobuf:"varint,1,opt,name=state,proto3,enum=circus.v1.FastState_State" json:"state,omitempty"`
-	// Why fast mode cannot serve, as the CLI names it (for example
-	// "extra_usage_disabled", "preference", "not_first_party"), at most 64
-	// bytes; empty when the CLI gave none (a model without fast mode reports
-	// OFF with no reason). Codex uses "model_unsupported" with OFF when its
-	// model does not list priority. Opaque: shown, never interpreted.
-	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         string                 `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1704,11 +1640,11 @@ func (*FastState) Descriptor() ([]byte, []int) {
 	return file_circus_v1_session_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *FastState) GetState() FastState_State {
+func (x *FastState) GetState() string {
 	if x != nil {
 		return x.State
 	}
-	return FastState_STATE_UNSPECIFIED
+	return ""
 }
 
 func (x *FastState) GetReason() string {
@@ -1936,7 +1872,7 @@ type CreateSessionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// config.device and config.cwd must be empty: the control
 	// plane fills them from the project location. model is required;
-	// effort, fast and permission_mode may be set.
+	// effort, speed and permission_mode may be set.
 	Config         *SessionConfig `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
 	PinnedWorkerId *string        `protobuf:"bytes,2,opt,name=pinned_worker_id,json=pinnedWorkerId,proto3,oneof" json:"pinned_worker_id,omitempty"`
 	// Required: a project of the caller.
@@ -2111,8 +2047,11 @@ type SendMessageRequest struct {
 	// change: while it holds a lease, a model the lease's provider does not
 	// offer on the lease's worker (Provider.worker_models) is refused with
 	// FAILED_PRECONDITION (field "model").
-	Model         *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort        *string `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Model  *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort *string `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	// Change the live speed atomically with this input. Omission keeps the
+	// current tier unless switching to a model without it.
+	Speed         *string `protobuf:"bytes,8,opt,name=speed,proto3,oneof" json:"speed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2192,6 +2131,13 @@ func (x *SendMessageRequest) GetModel() string {
 func (x *SendMessageRequest) GetEffort() string {
 	if x != nil && x.Effort != nil {
 		return *x.Effort
+	}
+	return ""
+}
+
+func (x *SendMessageRequest) GetSpeed() string {
+	if x != nil && x.Speed != nil {
+		return *x.Speed
 	}
 	return ""
 }
@@ -2503,7 +2449,7 @@ type UpdateSessionRequest struct {
 	// Pending approvals are unaffected. See SessionConfig for allowed modes.
 	PermissionMode *string `protobuf:"bytes,7,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
 	// From the next turn in both CLIs. Model and effort change with SendMessage.
-	Fast          *bool `protobuf:"varint,8,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
+	Speed         *string `protobuf:"bytes,8,opt,name=speed,proto3,oneof" json:"speed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2566,11 +2512,11 @@ func (x *UpdateSessionRequest) GetPermissionMode() string {
 	return ""
 }
 
-func (x *UpdateSessionRequest) GetFast() bool {
-	if x != nil && x.Fast != nil {
-		return *x.Fast
+func (x *UpdateSessionRequest) GetSpeed() string {
+	if x != nil && x.Speed != nil {
+		return *x.Speed
 	}
-	return false
+	return ""
 }
 
 // TOOL approval requests merge while pending by (session, tool, device,
@@ -3704,7 +3650,7 @@ var File_circus_v1_session_proto protoreflect.FileDescriptor
 
 const file_circus_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/session.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/ledger.proto\x1a\x19circus/v1/workspace.proto\"\x84\x03\n" +
+	"\x17circus/v1/session.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/ledger.proto\x1a\x19circus/v1/workspace.proto\"\x89\x03\n" +
 	"\rSessionConfig\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x14\n" +
@@ -3712,13 +3658,13 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\x12\x14\n" +
 	"\x05local\x18\x05 \x01(\bR\x05local\x12*\n" +
 	"\x05agent\x18\x06 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x16\n" +
-	"\x06effort\x18\a \x01(\tR\x06effort\x12\x12\n" +
-	"\x04fast\x18\b \x01(\bR\x04fast\x12?\n" +
-	"\x19effective_permission_mode\x18\t \x01(\tH\x00R\x17effectivePermissionMode\x88\x01\x01\x12*\n" +
-	"\x0eeffective_fast\x18\n" +
-	" \x01(\bH\x01R\reffectiveFast\x88\x01\x01B\x1c\n" +
-	"\x1a_effective_permission_modeB\x11\n" +
-	"\x0f_effective_fast\"\xc8\v\n" +
+	"\x06effort\x18\a \x01(\tR\x06effort\x12\x14\n" +
+	"\x05speed\x18\b \x01(\tR\x05speed\x12?\n" +
+	"\x19effective_permission_mode\x18\t \x01(\tH\x00R\x17effectivePermissionMode\x88\x01\x01\x12,\n" +
+	"\x0feffective_speed\x18\n" +
+	" \x01(\tH\x01R\x0eeffectiveSpeed\x88\x01\x01B\x1c\n" +
+	"\x1a_effective_permission_modeB\x12\n" +
+	"\x10_effective_speed\"\xc8\v\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -3760,21 +3706,16 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x10\n" +
 	"\fSTATE_BROKEN\x10\x05\x12\x13\n" +
-	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xf5\x01\n" +
+	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xf7\x01\n" +
 	"\tAgentInfo\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12-\n" +
-	"\x13shutdown_at_unix_ms\x18\a \x01(\x03R\x10shutdownAtUnixMs\x12(\n" +
-	"\x04fast\x18\t \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12*\n" +
+	"\x13shutdown_at_unix_ms\x18\a \x01(\x03R\x10shutdownAtUnixMs\x12*\n" +
+	"\x05speed\x18\t \x01(\v2\x14.circus.v1.FastStateR\x05speed\x12*\n" +
 	"\x11codex_thread_lost\x18\n" +
-	" \x01(\bR\x0fcodexThreadLostJ\x04\b\x01\x10\x02J\x04\b\x03\x10\aJ\x04\b\b\x10\tR\vprovider_idR\x06branchR\vbase_commitR\x10shared_directoryR\tpreparing\"\xa6\x01\n" +
-	"\tFastState\x120\n" +
-	"\x05state\x18\x01 \x01(\x0e2\x1a.circus.v1.FastState.StateR\x05state\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"O\n" +
-	"\x05State\x12\x15\n" +
-	"\x11STATE_UNSPECIFIED\x10\x00\x12\f\n" +
-	"\bSTATE_ON\x10\x01\x12\r\n" +
-	"\tSTATE_OFF\x10\x02\x12\x12\n" +
-	"\x0eSTATE_COOLDOWN\x10\x03\"\xfd\x02\n" +
+	" \x01(\bR\x0fcodexThreadLostJ\x04\b\x01\x10\x02J\x04\b\x03\x10\aJ\x04\b\b\x10\tR\vprovider_idR\x06branchR\vbase_commitR\x10shared_directoryR\tpreparing\"9\n" +
+	"\tFastState\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xfd\x02\n" +
 	"\fSessionCache\x12+\n" +
 	"\x12expires_at_unix_ms\x18\x01 \x01(\x03R\x0fexpiresAtUnixMs\x12%\n" +
 	"\x03ttl\x18\x02 \x01(\x0e2\x13.circus.v1.CacheTtlR\x03ttl\x12B\n" +
@@ -3843,7 +3784,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x11_pinned_worker_idB\x11\n" +
 	"\x0f_location_indexJ\x04\b\x06\x10\aR\vprovider_id\"E\n" +
 	"\x15CreateSessionResponse\x12,\n" +
-	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xb8\x02\n" +
+	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xd1\x02\n" +
 	"\x12SendMessageRequest\x12%\n" +
 	"\x0eattachment_ids\x18\t \x03(\tR\rattachmentIds\x12\x1d\n" +
 	"\n" +
@@ -3852,9 +3793,11 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x124\n" +
 	"\bpriority\x18\x04 \x01(\x0e2\x18.circus.v1.InputPriorityR\bpriority\x12\x19\n" +
 	"\x05model\x18\x05 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18\x06 \x01(\tH\x01R\x06effort\x88\x01\x01B\b\n" +
+	"\x06effort\x18\x06 \x01(\tH\x01R\x06effort\x88\x01\x01\x12\x19\n" +
+	"\x05speed\x18\b \x01(\tH\x02R\x05speed\x88\x01\x01B\b\n" +
 	"\x06_modelB\t\n" +
-	"\a_effortJ\x04\b\a\x10\bJ\x04\b\b\x10\tR\x0fpermission_modeR\x04fast\"M\n" +
+	"\a_effortB\b\n" +
+	"\x06_speedJ\x04\b\a\x10\bR\x0fpermission_mode\"M\n" +
 	"\x13SendMessageResponse\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12\x1b\n" +
 	"\tevent_seq\x18\x02 \x01(\x04R\beventSeq\"Q\n" +
@@ -3875,19 +3818,19 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"2\n" +
 	"\x11GetSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\x9d\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\xa0\x02\n" +
 	"\x14UpdateSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12!\n" +
 	"\tkeepalive\x18\x06 \x01(\bH\x01R\tkeepalive\x88\x01\x01\x12,\n" +
-	"\x0fpermission_mode\x18\a \x01(\tH\x02R\x0epermissionMode\x88\x01\x01\x12\x17\n" +
-	"\x04fast\x18\b \x01(\bH\x03R\x04fast\x88\x01\x01B\b\n" +
+	"\x0fpermission_mode\x18\a \x01(\tH\x02R\x0epermissionMode\x88\x01\x01\x12\x19\n" +
+	"\x05speed\x18\b \x01(\tH\x03R\x05speed\x88\x01\x01B\b\n" +
 	"\x06_titleB\f\n" +
 	"\n" +
 	"_keepaliveB\x12\n" +
-	"\x10_permission_modeB\a\n" +
-	"\x05_fastJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vprovider_idR\x05modelR\x06effort\"\xad\x03\n" +
+	"\x10_permission_modeB\b\n" +
+	"\x06_speedJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vprovider_idR\x05modelR\x06effort\"\xad\x03\n" +
 	"\x0fSessionApproval\x12\x1f\n" +
 	"\vapproval_id\x18\x01 \x01(\tR\n" +
 	"approvalId\x12\x1d\n" +
@@ -4036,7 +3979,7 @@ func file_circus_v1_session_proto_rawDescGZIP() []byte {
 	return file_circus_v1_session_proto_rawDescData
 }
 
-var file_circus_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
+var file_circus_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
 var file_circus_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_circus_v1_session_proto_goTypes = []any{
 	(InputPriority)(0),                  // 0: circus.v1.InputPriority
@@ -4048,106 +3991,104 @@ var file_circus_v1_session_proto_goTypes = []any{
 	(QueueReason)(0),                    // 6: circus.v1.QueueReason
 	(ApprovalKind)(0),                   // 7: circus.v1.ApprovalKind
 	(Session_State)(0),                  // 8: circus.v1.Session.State
-	(FastState_State)(0),                // 9: circus.v1.FastState.State
-	(SessionEvent_Kind)(0),              // 10: circus.v1.SessionEvent.Kind
-	(*SessionConfig)(nil),               // 11: circus.v1.SessionConfig
-	(*Session)(nil),                     // 12: circus.v1.Session
-	(*AgentInfo)(nil),                   // 13: circus.v1.AgentInfo
-	(*FastState)(nil),                   // 14: circus.v1.FastState
-	(*SessionCache)(nil),                // 15: circus.v1.SessionCache
-	(*SessionEvent)(nil),                // 16: circus.v1.SessionEvent
-	(*CreateSessionRequest)(nil),        // 17: circus.v1.CreateSessionRequest
-	(*CreateSessionResponse)(nil),       // 18: circus.v1.CreateSessionResponse
-	(*SendMessageRequest)(nil),          // 19: circus.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),         // 20: circus.v1.SendMessageResponse
-	(*WatchSessionRequest)(nil),         // 21: circus.v1.WatchSessionRequest
-	(*ListSessionsRequest)(nil),         // 22: circus.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),        // 23: circus.v1.ListSessionsResponse
-	(*GetSessionRequest)(nil),           // 24: circus.v1.GetSessionRequest
-	(*UpdateSessionRequest)(nil),        // 25: circus.v1.UpdateSessionRequest
-	(*SessionApproval)(nil),             // 26: circus.v1.SessionApproval
-	(*ListApprovalsRequest)(nil),        // 27: circus.v1.ListApprovalsRequest
-	(*ListApprovalsResponse)(nil),       // 28: circus.v1.ListApprovalsResponse
-	(*ResolveApprovalRequest)(nil),      // 29: circus.v1.ResolveApprovalRequest
-	(*QuestionAnswer)(nil),              // 30: circus.v1.QuestionAnswer
-	(*ResolveApprovalResponse)(nil),     // 31: circus.v1.ResolveApprovalResponse
-	(*InterruptRequest)(nil),            // 32: circus.v1.InterruptRequest
-	(*InterruptResponse)(nil),           // 33: circus.v1.InterruptResponse
-	(*StopBackgroundTaskRequest)(nil),   // 34: circus.v1.StopBackgroundTaskRequest
-	(*StopBackgroundTaskResponse)(nil),  // 35: circus.v1.StopBackgroundTaskResponse
-	(*DeleteSessionRequest)(nil),        // 36: circus.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),       // 37: circus.v1.DeleteSessionResponse
-	(*SetSessionsArchivedRequest)(nil),  // 38: circus.v1.SetSessionsArchivedRequest
-	(*SetSessionsArchivedResponse)(nil), // 39: circus.v1.SetSessionsArchivedResponse
-	(*SetSessionsReadRequest)(nil),      // 40: circus.v1.SetSessionsReadRequest
-	(*SetSessionsReadResponse)(nil),     // 41: circus.v1.SetSessionsReadResponse
-	(*RecoverSessionRequest)(nil),       // 42: circus.v1.RecoverSessionRequest
-	(*RecoverSessionResponse)(nil),      // 43: circus.v1.RecoverSessionResponse
-	(*RetryWorkspaceRequest)(nil),       // 44: circus.v1.RetryWorkspaceRequest
-	(*RetryWorkspaceResponse)(nil),      // 45: circus.v1.RetryWorkspaceResponse
-	(AgentKind)(0),                      // 46: circus.v1.AgentKind
-	(*WorkspaceStatus)(nil),             // 47: circus.v1.WorkspaceStatus
-	(*SessionLedgerStatus)(nil),         // 48: circus.v1.SessionLedgerStatus
+	(SessionEvent_Kind)(0),              // 9: circus.v1.SessionEvent.Kind
+	(*SessionConfig)(nil),               // 10: circus.v1.SessionConfig
+	(*Session)(nil),                     // 11: circus.v1.Session
+	(*AgentInfo)(nil),                   // 12: circus.v1.AgentInfo
+	(*FastState)(nil),                   // 13: circus.v1.FastState
+	(*SessionCache)(nil),                // 14: circus.v1.SessionCache
+	(*SessionEvent)(nil),                // 15: circus.v1.SessionEvent
+	(*CreateSessionRequest)(nil),        // 16: circus.v1.CreateSessionRequest
+	(*CreateSessionResponse)(nil),       // 17: circus.v1.CreateSessionResponse
+	(*SendMessageRequest)(nil),          // 18: circus.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),         // 19: circus.v1.SendMessageResponse
+	(*WatchSessionRequest)(nil),         // 20: circus.v1.WatchSessionRequest
+	(*ListSessionsRequest)(nil),         // 21: circus.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),        // 22: circus.v1.ListSessionsResponse
+	(*GetSessionRequest)(nil),           // 23: circus.v1.GetSessionRequest
+	(*UpdateSessionRequest)(nil),        // 24: circus.v1.UpdateSessionRequest
+	(*SessionApproval)(nil),             // 25: circus.v1.SessionApproval
+	(*ListApprovalsRequest)(nil),        // 26: circus.v1.ListApprovalsRequest
+	(*ListApprovalsResponse)(nil),       // 27: circus.v1.ListApprovalsResponse
+	(*ResolveApprovalRequest)(nil),      // 28: circus.v1.ResolveApprovalRequest
+	(*QuestionAnswer)(nil),              // 29: circus.v1.QuestionAnswer
+	(*ResolveApprovalResponse)(nil),     // 30: circus.v1.ResolveApprovalResponse
+	(*InterruptRequest)(nil),            // 31: circus.v1.InterruptRequest
+	(*InterruptResponse)(nil),           // 32: circus.v1.InterruptResponse
+	(*StopBackgroundTaskRequest)(nil),   // 33: circus.v1.StopBackgroundTaskRequest
+	(*StopBackgroundTaskResponse)(nil),  // 34: circus.v1.StopBackgroundTaskResponse
+	(*DeleteSessionRequest)(nil),        // 35: circus.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),       // 36: circus.v1.DeleteSessionResponse
+	(*SetSessionsArchivedRequest)(nil),  // 37: circus.v1.SetSessionsArchivedRequest
+	(*SetSessionsArchivedResponse)(nil), // 38: circus.v1.SetSessionsArchivedResponse
+	(*SetSessionsReadRequest)(nil),      // 39: circus.v1.SetSessionsReadRequest
+	(*SetSessionsReadResponse)(nil),     // 40: circus.v1.SetSessionsReadResponse
+	(*RecoverSessionRequest)(nil),       // 41: circus.v1.RecoverSessionRequest
+	(*RecoverSessionResponse)(nil),      // 42: circus.v1.RecoverSessionResponse
+	(*RetryWorkspaceRequest)(nil),       // 43: circus.v1.RetryWorkspaceRequest
+	(*RetryWorkspaceResponse)(nil),      // 44: circus.v1.RetryWorkspaceResponse
+	(AgentKind)(0),                      // 45: circus.v1.AgentKind
+	(*WorkspaceStatus)(nil),             // 46: circus.v1.WorkspaceStatus
+	(*SessionLedgerStatus)(nil),         // 47: circus.v1.SessionLedgerStatus
 }
 var file_circus_v1_session_proto_depIdxs = []int32{
-	46, // 0: circus.v1.SessionConfig.agent:type_name -> circus.v1.AgentKind
+	45, // 0: circus.v1.SessionConfig.agent:type_name -> circus.v1.AgentKind
 	8,  // 1: circus.v1.Session.state:type_name -> circus.v1.Session.State
 	2,  // 2: circus.v1.Session.last_turn_outcome:type_name -> circus.v1.TurnOutcome
-	11, // 3: circus.v1.Session.config:type_name -> circus.v1.SessionConfig
-	47, // 4: circus.v1.Session.workspace:type_name -> circus.v1.WorkspaceStatus
+	10, // 3: circus.v1.Session.config:type_name -> circus.v1.SessionConfig
+	46, // 4: circus.v1.Session.workspace:type_name -> circus.v1.WorkspaceStatus
 	6,  // 5: circus.v1.Session.queue_reason:type_name -> circus.v1.QueueReason
-	48, // 6: circus.v1.Session.ledger:type_name -> circus.v1.SessionLedgerStatus
-	15, // 7: circus.v1.Session.cache:type_name -> circus.v1.SessionCache
-	13, // 8: circus.v1.Session.agent:type_name -> circus.v1.AgentInfo
-	14, // 9: circus.v1.AgentInfo.fast:type_name -> circus.v1.FastState
-	9,  // 10: circus.v1.FastState.state:type_name -> circus.v1.FastState.State
-	3,  // 11: circus.v1.SessionCache.ttl:type_name -> circus.v1.CacheTtl
-	4,  // 12: circus.v1.SessionCache.keepalive_state:type_name -> circus.v1.KeepaliveState
-	5,  // 13: circus.v1.SessionCache.stop_reason:type_name -> circus.v1.KeepaliveStopReason
-	10, // 14: circus.v1.SessionEvent.kind:type_name -> circus.v1.SessionEvent.Kind
-	11, // 15: circus.v1.CreateSessionRequest.config:type_name -> circus.v1.SessionConfig
-	12, // 16: circus.v1.CreateSessionResponse.session:type_name -> circus.v1.Session
-	0,  // 17: circus.v1.SendMessageRequest.priority:type_name -> circus.v1.InputPriority
-	12, // 18: circus.v1.ListSessionsResponse.sessions:type_name -> circus.v1.Session
-	7,  // 19: circus.v1.SessionApproval.kind:type_name -> circus.v1.ApprovalKind
-	26, // 20: circus.v1.ListApprovalsResponse.approvals:type_name -> circus.v1.SessionApproval
-	30, // 21: circus.v1.ResolveApprovalRequest.answers:type_name -> circus.v1.QuestionAnswer
-	47, // 22: circus.v1.RetryWorkspaceResponse.workspace:type_name -> circus.v1.WorkspaceStatus
-	17, // 23: circus.v1.SessionService.CreateSession:input_type -> circus.v1.CreateSessionRequest
-	19, // 24: circus.v1.SessionService.SendMessage:input_type -> circus.v1.SendMessageRequest
-	21, // 25: circus.v1.SessionService.WatchSession:input_type -> circus.v1.WatchSessionRequest
-	22, // 26: circus.v1.SessionService.ListSessions:input_type -> circus.v1.ListSessionsRequest
-	24, // 27: circus.v1.SessionService.GetSession:input_type -> circus.v1.GetSessionRequest
-	25, // 28: circus.v1.SessionService.UpdateSession:input_type -> circus.v1.UpdateSessionRequest
-	27, // 29: circus.v1.SessionService.ListApprovals:input_type -> circus.v1.ListApprovalsRequest
-	29, // 30: circus.v1.SessionService.ResolveApproval:input_type -> circus.v1.ResolveApprovalRequest
-	32, // 31: circus.v1.SessionService.Interrupt:input_type -> circus.v1.InterruptRequest
-	34, // 32: circus.v1.SessionService.StopBackgroundTask:input_type -> circus.v1.StopBackgroundTaskRequest
-	36, // 33: circus.v1.SessionService.DeleteSession:input_type -> circus.v1.DeleteSessionRequest
-	38, // 34: circus.v1.SessionService.SetSessionsArchived:input_type -> circus.v1.SetSessionsArchivedRequest
-	40, // 35: circus.v1.SessionService.SetSessionsRead:input_type -> circus.v1.SetSessionsReadRequest
-	42, // 36: circus.v1.SessionService.RecoverSession:input_type -> circus.v1.RecoverSessionRequest
-	44, // 37: circus.v1.SessionService.RetryWorkspace:input_type -> circus.v1.RetryWorkspaceRequest
-	18, // 38: circus.v1.SessionService.CreateSession:output_type -> circus.v1.CreateSessionResponse
-	20, // 39: circus.v1.SessionService.SendMessage:output_type -> circus.v1.SendMessageResponse
-	16, // 40: circus.v1.SessionService.WatchSession:output_type -> circus.v1.SessionEvent
-	23, // 41: circus.v1.SessionService.ListSessions:output_type -> circus.v1.ListSessionsResponse
-	12, // 42: circus.v1.SessionService.GetSession:output_type -> circus.v1.Session
-	12, // 43: circus.v1.SessionService.UpdateSession:output_type -> circus.v1.Session
-	28, // 44: circus.v1.SessionService.ListApprovals:output_type -> circus.v1.ListApprovalsResponse
-	31, // 45: circus.v1.SessionService.ResolveApproval:output_type -> circus.v1.ResolveApprovalResponse
-	33, // 46: circus.v1.SessionService.Interrupt:output_type -> circus.v1.InterruptResponse
-	35, // 47: circus.v1.SessionService.StopBackgroundTask:output_type -> circus.v1.StopBackgroundTaskResponse
-	37, // 48: circus.v1.SessionService.DeleteSession:output_type -> circus.v1.DeleteSessionResponse
-	39, // 49: circus.v1.SessionService.SetSessionsArchived:output_type -> circus.v1.SetSessionsArchivedResponse
-	41, // 50: circus.v1.SessionService.SetSessionsRead:output_type -> circus.v1.SetSessionsReadResponse
-	43, // 51: circus.v1.SessionService.RecoverSession:output_type -> circus.v1.RecoverSessionResponse
-	45, // 52: circus.v1.SessionService.RetryWorkspace:output_type -> circus.v1.RetryWorkspaceResponse
-	38, // [38:53] is the sub-list for method output_type
-	23, // [23:38] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	47, // 6: circus.v1.Session.ledger:type_name -> circus.v1.SessionLedgerStatus
+	14, // 7: circus.v1.Session.cache:type_name -> circus.v1.SessionCache
+	12, // 8: circus.v1.Session.agent:type_name -> circus.v1.AgentInfo
+	13, // 9: circus.v1.AgentInfo.speed:type_name -> circus.v1.FastState
+	3,  // 10: circus.v1.SessionCache.ttl:type_name -> circus.v1.CacheTtl
+	4,  // 11: circus.v1.SessionCache.keepalive_state:type_name -> circus.v1.KeepaliveState
+	5,  // 12: circus.v1.SessionCache.stop_reason:type_name -> circus.v1.KeepaliveStopReason
+	9,  // 13: circus.v1.SessionEvent.kind:type_name -> circus.v1.SessionEvent.Kind
+	10, // 14: circus.v1.CreateSessionRequest.config:type_name -> circus.v1.SessionConfig
+	11, // 15: circus.v1.CreateSessionResponse.session:type_name -> circus.v1.Session
+	0,  // 16: circus.v1.SendMessageRequest.priority:type_name -> circus.v1.InputPriority
+	11, // 17: circus.v1.ListSessionsResponse.sessions:type_name -> circus.v1.Session
+	7,  // 18: circus.v1.SessionApproval.kind:type_name -> circus.v1.ApprovalKind
+	25, // 19: circus.v1.ListApprovalsResponse.approvals:type_name -> circus.v1.SessionApproval
+	29, // 20: circus.v1.ResolveApprovalRequest.answers:type_name -> circus.v1.QuestionAnswer
+	46, // 21: circus.v1.RetryWorkspaceResponse.workspace:type_name -> circus.v1.WorkspaceStatus
+	16, // 22: circus.v1.SessionService.CreateSession:input_type -> circus.v1.CreateSessionRequest
+	18, // 23: circus.v1.SessionService.SendMessage:input_type -> circus.v1.SendMessageRequest
+	20, // 24: circus.v1.SessionService.WatchSession:input_type -> circus.v1.WatchSessionRequest
+	21, // 25: circus.v1.SessionService.ListSessions:input_type -> circus.v1.ListSessionsRequest
+	23, // 26: circus.v1.SessionService.GetSession:input_type -> circus.v1.GetSessionRequest
+	24, // 27: circus.v1.SessionService.UpdateSession:input_type -> circus.v1.UpdateSessionRequest
+	26, // 28: circus.v1.SessionService.ListApprovals:input_type -> circus.v1.ListApprovalsRequest
+	28, // 29: circus.v1.SessionService.ResolveApproval:input_type -> circus.v1.ResolveApprovalRequest
+	31, // 30: circus.v1.SessionService.Interrupt:input_type -> circus.v1.InterruptRequest
+	33, // 31: circus.v1.SessionService.StopBackgroundTask:input_type -> circus.v1.StopBackgroundTaskRequest
+	35, // 32: circus.v1.SessionService.DeleteSession:input_type -> circus.v1.DeleteSessionRequest
+	37, // 33: circus.v1.SessionService.SetSessionsArchived:input_type -> circus.v1.SetSessionsArchivedRequest
+	39, // 34: circus.v1.SessionService.SetSessionsRead:input_type -> circus.v1.SetSessionsReadRequest
+	41, // 35: circus.v1.SessionService.RecoverSession:input_type -> circus.v1.RecoverSessionRequest
+	43, // 36: circus.v1.SessionService.RetryWorkspace:input_type -> circus.v1.RetryWorkspaceRequest
+	17, // 37: circus.v1.SessionService.CreateSession:output_type -> circus.v1.CreateSessionResponse
+	19, // 38: circus.v1.SessionService.SendMessage:output_type -> circus.v1.SendMessageResponse
+	15, // 39: circus.v1.SessionService.WatchSession:output_type -> circus.v1.SessionEvent
+	22, // 40: circus.v1.SessionService.ListSessions:output_type -> circus.v1.ListSessionsResponse
+	11, // 41: circus.v1.SessionService.GetSession:output_type -> circus.v1.Session
+	11, // 42: circus.v1.SessionService.UpdateSession:output_type -> circus.v1.Session
+	27, // 43: circus.v1.SessionService.ListApprovals:output_type -> circus.v1.ListApprovalsResponse
+	30, // 44: circus.v1.SessionService.ResolveApproval:output_type -> circus.v1.ResolveApprovalResponse
+	32, // 45: circus.v1.SessionService.Interrupt:output_type -> circus.v1.InterruptResponse
+	34, // 46: circus.v1.SessionService.StopBackgroundTask:output_type -> circus.v1.StopBackgroundTaskResponse
+	36, // 47: circus.v1.SessionService.DeleteSession:output_type -> circus.v1.DeleteSessionResponse
+	38, // 48: circus.v1.SessionService.SetSessionsArchived:output_type -> circus.v1.SetSessionsArchivedResponse
+	40, // 49: circus.v1.SessionService.SetSessionsRead:output_type -> circus.v1.SetSessionsReadResponse
+	42, // 50: circus.v1.SessionService.RecoverSession:output_type -> circus.v1.RecoverSessionResponse
+	44, // 51: circus.v1.SessionService.RetryWorkspace:output_type -> circus.v1.RetryWorkspaceResponse
+	37, // [37:52] is the sub-list for method output_type
+	22, // [22:37] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_session_proto_init() }
@@ -4167,7 +4108,7 @@ func file_circus_v1_session_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_session_proto_rawDesc), len(file_circus_v1_session_proto_rawDesc)),
-			NumEnums:      11,
+			NumEnums:      10,
 			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,

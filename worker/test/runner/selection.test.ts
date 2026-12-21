@@ -268,13 +268,13 @@ test("unanswered permission and fast controls report refusals and unblock the ne
   try {
     await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "first result");
     const before = h.link.ops("reportSettings").length;
-    Object.assign(h.link.lease.config!, { permissionMode: "auto", fast: true });
+    Object.assign(h.link.lease.config!, { permissionMode: "auto", speed: "fast" });
     h.link.addInput({ inputId: crypto.randomUUID(), text: "second" });
     h.runner.nudge([Reason.SETTINGS, Reason.INPUT], 0n);
     await waitFor(() => h.query.pushed.length === 2, "input after both deadlines");
     expect(h.link.ops("reportSettings").slice(before)).toMatchObject([
       { setting: { value: { applied: "auto", effective: "default" } }, reason: expect.stringContaining("timed out") },
-      { setting: { value: { applied: true, effective: false } }, reason: expect.stringContaining("timed out") },
+      { setting: { value: { applied: "fast", effective: "standard" } }, reason: expect.stringContaining("timed out") },
     ]);
   } finally { blocked.resolve(); h.runner.shutdown(); await h.done; }
 });
@@ -288,7 +288,7 @@ test.each(["init", "result"])("a fast fallback at %s clears the CLI opt-in befor
   }
   const calls: string[] = [];
   const h = new Harness([steps], {
-    lease: l => { l.config!.fast = true; },
+    lease: l => { l.config!.speed = "fast"; },
     replay: { onQuery: q => Object.assign(q, {
       applyFlagSettings: async ({ fastMode }: { fastMode: boolean }) => { calls.push("fast " + fastMode); },
       setModel: async (model: string) => { calls.push("model " + model); },
@@ -299,10 +299,36 @@ test.each(["init", "result"])("a fast fallback at %s clears the CLI opt-in befor
   try {
     await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "fallback");
     expect(h.link.ops("reportSettings").some(({ setting }) =>
-      setting.case === "fast" && setting.value.applied && !setting.value.effective)).toBe(true);
+      setting.case === "speed" && setting.value.applied === "fast" && setting.value.effective === "standard")).toBe(true);
     h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "second", model: "opus" });
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => h.query.pushed.length === 2, "input on a capable model");
     expect(calls).toEqual(["fast false", "model opus"]);
+  } finally { h.runner.shutdown(); await h.done; }
+});
+
+test("a main session keeps Fast through a cooldown", async () => {
+  const steps = fixture("text").steps;
+  for (const step of steps) {
+    if (step.t === "msg" && (step.m.subtype === "init" || step.m.type === "result")) {
+      step.m.fast_mode_state = "cooldown";
+      delete step.m.fast_mode_disabled_reason;
+    }
+  }
+  const flags: boolean[] = [];
+  const h = new Harness([steps], {
+    lease: l => { l.config!.speed = "fast"; },
+    replay: { onQuery: q => Object.assign(q, {
+      applyFlagSettings: async ({ fastMode }: { fastMode: boolean }) => { flags.push(fastMode); },
+    }) },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), text: "first" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "cooldown turn");
+    const reports = h.link.ops("reportSettings").filter(r => r.setting.case === "speed");
+    expect(reports.length).toBeGreaterThan(0);
+    for (const r of reports) expect(r.setting.value).toMatchObject({ applied: "fast", effective: "fast" });
+    expect(flags).toEqual([]);
   } finally { h.runner.shutdown(); await h.done; }
 });

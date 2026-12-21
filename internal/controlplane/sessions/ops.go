@@ -152,6 +152,8 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	e.reserved++
 	offered := e.offered == c
 	keepaliveOnly := offered && e.offerKeepalive
+	fallback := e.fallbackSelection
+	var noticeSeq int64
 	// The provider epoch the acquisition starts from, for a refusal: a
 	// provider event after it makes the refusal stale (refuse).
 	epoch0 := s.provEpoch
@@ -230,12 +232,25 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
-			if err == nil && sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess) {
+			if err == nil && sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess.Model) {
 				return store.ErrProviderUnavailable
 			}
 			if err == nil && !s.cfg.Secrets.Readable(p) {
 				unreadable = true
 				return nil
+			}
+			if err == nil && !keepaliveOnly {
+				if row, ok := p.ModelOn(c.workerID, sess.Model); ok && (!row.SupportsSpeed(sess.Speed) || !row.SupportsEffort(sess.Effort)) {
+					// An exact offer can become stale before acquisition. Re-evaluate
+					// before downgrading, without recording a refusal for the model.
+					if !own && fallback != selectionOf(sess) {
+						notOffered = true
+						return nil
+					}
+					if err := tx.ApplyModelFallback(ctx, sess, row); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if !keepaliveOnly && !own && sess.Refusal() == nil {
@@ -248,8 +263,15 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			}
 		}
 		res, err = tx.AcquireLease(ctx, req)
+		if err == nil && !res.Released && sess.ParentSessionID == "" {
+			noticeSeq, err = c.recordModelFallback(ctx, tx, sess, res.Session, now)
+		}
 		return err
 	})
+	if err == nil && noticeSeq != 0 {
+		s.cfg.Bus.Durable(id, uint64(noticeSeq))
+		PublishSettings(s.cfg.Bus, id, now)
+	}
 	if err == nil && res.Loss != nil {
 		// Released: a fresh acquisition by the holder of a read-only,
 		// deleting or broken session gave its own lease up. Otherwise the loss is the
@@ -561,8 +583,8 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 			return err
 		}
 		lease.Config = &circusv1.SessionConfig{Device: device, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
-			Local: sess.Local, Agent: AgentKindProto(sess.Agent), Fast: sess.Fast,
-			EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveFast: sess.EffectiveFast}
+			Local: sess.Local, Agent: AgentKindProto(sess.Agent), Speed: sess.Speed,
+			EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveSpeed: sess.EffectiveSpeed}
 		if lease.Config.Cwd, err = StartDirectory(ctx, tx, sess); err != nil {
 			return err
 		}
@@ -652,9 +674,9 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 			return err
 		case p.Kind != store.ProviderKind(sess.Agent):
 			unavailable = "the lease's provider does not match the session's agent"
-		case sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess):
+		case sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess.Model):
 			unavailable = "the Codex provider, model or effort is unavailable"
-		case !fork && !p.OffersOn(f.WorkerID, sess.Model, sess.Effort):
+		case !fork && !p.OffersSelectionOn(f.WorkerID, sess.Model, sess.Effort, sess.Speed):
 			unavailable = "the lease's provider does not offer the session's model"
 		}
 		if unavailable != "" {
@@ -843,9 +865,24 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 			}
 		}
 		inputs, err = tx.TakeInputs(ctx, f)
+		// A catalog can change while the CLI is idle. Roll back the take
+		// and release the lease so the scheduler can prefer an exact match or
+		// repair the selection before the next turn. Never interrupt a steer.
+		if err == nil && len(inputs) > 0 && sess.State != store.SessionRunning && lease.ProviderID != "" {
+			p, err := tx.GetProvider(ctx, sess.UserID, lease.ProviderID, f.Now)
+			if err != nil {
+				return err
+			}
+			if row, ok := p.ModelOn(f.WorkerID, sess.Model); ok && (!row.SupportsSpeed(sess.Speed) || !row.SupportsEffort(sess.Effort)) {
+				return store.ErrModelNotOffered
+			}
+		}
 		promoted = err == nil && len(inputs) != 0 && lease.KeepaliveOnly
 		return err
 	})
+	if errors.Is(err, store.ErrModelNotOffered) {
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the model settings changed; release the lease")
+	}
 	if errors.Is(err, store.ErrProviderFull) {
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL, "the lease's provider is at its session limit")
 	}
@@ -905,8 +942,8 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 		tr.Phase = store.TurnStarted
 	case circusv1.ReportTurn_PHASE_ENDED:
 		tr.Phase, tr.Outcome, tr.Usage, tr.TranscriptIncomplete = store.TurnEnded, turnOutcome(r.GetOutcome()), usage(r.GetUsageJson()), r.GetTranscriptIncomplete()
-		if fast := r.GetFast(); fast != nil {
-			tr.Fast = &store.FastState{State: store.FastMode(fast.GetState()), Reason: fast.GetReason()}
+		if fast := r.GetSpeed(); fast != nil {
+			tr.Speed = &store.FastState{State: fast.GetState(), Reason: fast.GetReason()}
 		}
 	default:
 		return invalidReply("phase must be STARTED or ENDED")
@@ -1066,7 +1103,7 @@ func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessi
 			return err
 		}
 		if settings && sess.ParentSessionID == "" {
-			st.Settings = &circusv1.SessionConfig{PermissionMode: sess.PermissionMode, Fast: sess.Fast, EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveFast: sess.EffectiveFast}
+			st.Settings = &circusv1.SessionConfig{PermissionMode: sess.PermissionMode, Speed: sess.Speed, EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveSpeed: sess.EffectiveSpeed}
 		}
 		if withCalls {
 			st.Calls, err = recoveryCalls(ctx, tx, d, f, rec)
@@ -1445,7 +1482,7 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 				// lost, so ask the holder to look, and to interrupt an
 				// open turn at or below the interrupt level.
 				s.addReasons(e, reasonInput|reasonJob|reasonKeepalive)
-				if sess.ParentSessionID == "" && (sess.EffectivePermissionMode == nil || sess.EffectiveFast == nil) {
+				if sess.ParentSessionID == "" && (sess.EffectivePermissionMode == nil || sess.EffectiveSpeed == nil) {
 					s.addReasons(e, reasonSettings)
 				}
 				if sess.State == store.SessionRunning && sess.InterruptTurnNo > 0 && sess.InterruptTurnNo >= sess.TurnCount {

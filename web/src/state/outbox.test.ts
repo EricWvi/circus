@@ -38,6 +38,20 @@ describe("the outbox", () => {
     expect(sent).toEqual(["s1"])
   })
 
+  it("tells what a message reached the server with, also when sent again", async () => {
+    const s = server()
+    const sent: { id: string; speed?: string }[] = []
+    const outbox = createOutbox(s, { onSent: (id, message) => sent.push({ id, speed: message.speed }) })
+    const first = outbox.send("s1", "a", { choice: { model: "gpt-6.2-astra", speed: "ultrafast" } })
+    s.calls[0].reject(new ApiError("unavailable", "down"))
+    await expect(first).rejects.toBeInstanceOf(ApiError)
+    expect(sent).toEqual([])
+    const again = outbox.retry(outbox.messages("s1")[0].clientMsgId)
+    s.calls[1].resolve()
+    await again
+    expect(sent).toEqual([{ id: "s1", speed: "ultrafast" }])
+  })
+
   it("times a message by the server's clock, which runs 10 minutes behind this browser's", () => {
     const behind = 10 * 60_000
     const at = Date.now()
@@ -113,6 +127,18 @@ describe("the outbox", () => {
     void outbox.retry(outbox.messages("s1")[0].clientMsgId, { model: "claude-sonnet-5-5", effort: "low" })
     expect(s.calls[2].req).toEqual({ ...s.calls[0].req, model: "claude-sonnet-5-5", effort: "low" })
     expect(outbox.messages("s1")[0]).toMatchObject({ model: "claude-sonnet-5-5", effort: "low", delivery: "sending" })
+  })
+
+  it("sends a message with its speed, and takes the whole choice made since when its model was refused", async () => {
+    const s = server()
+    const outbox = createOutbox(s)
+    const first = outbox.send("s1", "a", { choice: { model: "gpt-6.2-astra", effort: "high", speed: "ultrafast" } })
+    expect(s.calls[0].req).toMatchObject({ model: "gpt-6.2-astra", effort: "high", speed: "ultrafast" })
+    s.calls[0].reject(new ApiError("failed_precondition", "not offered", "model"))
+    await expect(first).rejects.toBeInstanceOf(ApiError)
+    // A model without efforts or a waiting speed: neither goes with it.
+    void outbox.retry(outbox.messages("s1")[0].clientMsgId, { model: "claude-haiku-5-5" })
+    expect(s.calls[1].req).toMatchObject({ model: "claude-haiku-5-5", effort: undefined, speed: undefined })
   })
 
   it("tells when a message, new or sent again, goes out", async () => {

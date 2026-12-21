@@ -679,7 +679,7 @@ export function useRenameSession() {
 }
 
 /**
- * Changes a main session's permission mode or fast mode at once
+ * Changes a main session's permission mode or speed at once
  * (UpdateSession), one change after another. Success only means the
  * choice was taken: the answer, the session as the change left it (its
  * value in effect unknown until the CLI reports it), goes to the session's

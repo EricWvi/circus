@@ -43,6 +43,12 @@ export async function readAccount(client: AppServerClient): Promise<Account> {
 export async function readCatalog(client: AppServerClient, signal: AbortSignal): Promise<Catalog> {
   const deadline = performance.now() + REQUEST_MS;
   const budget = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
+  budget.throwIfAborted();
+  const requirements = await whileConnected(client.request("configRequirements/read"), budget);
+  const features = requirements.requirements?.featureRequirements;
+  const fast = features?.fast_mode !== false;
+  // Older app-servers enforce both speeds through the shared Fast gate.
+  const ultra = features?.ultrafast_mode !== false && (requirements.supportsIndependentSpeedModes === true || fast);
   const models: OfferedModel[] = [];
   const ids = new Set<string>();
   const cursors = new Set<string>();
@@ -65,11 +71,10 @@ export async function readCatalog(client: AppServerClient, signal: AbortSignal):
       defaultSeen ||= isDefault;
       const supportedEfforts = new Set(model.supportedReasoningEfforts?.map(({ reasoningEffort }) => reasoningEffort)
         .filter((effort) => EFFORTS.has(effort)));
-      const tiers = new Set<string>();
-      for (const { id } of model.serviceTiers ?? []) {
-        if (tiers.size === 8) break;
-        if (typeof id === "string" && id !== "" && id.isWellFormed() && Buffer.byteLength(id) <= 32 && !/[\s\p{Cc}]/u.test(id)) tiers.add(id);
-      }
+      const tiers = new Set(model.serviceTiers?.map(({ id }) => id));
+      const supportedSpeeds: string[] = [];
+      if (fast && tiers.has("priority")) supportedSpeeds.push("fast");
+      if (ultra && tiers.has("ultrafast")) supportedSpeeds.push("ultrafast");
       const displayName = clipError(model.displayName ?? "", 128);
       models.push({
         modelId: model.model,
@@ -77,7 +82,7 @@ export async function readCatalog(client: AppServerClient, signal: AbortSignal):
         isDefault,
         supportedEfforts: [...supportedEfforts],
         defaultEffort: supportedEfforts.has(model.defaultReasoningEffort) ? model.defaultReasoningEffort : "",
-        serviceTiers: [...tiers],
+        supportedSpeeds,
       });
     }
     cursor = page.nextCursor;

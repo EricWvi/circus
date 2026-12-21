@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { create } from "@bufbuild/protobuf";
-import { FastStateSchema, FastState_State, SessionEvent_Kind as Kind, InputPriority, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { FastStateSchema, SessionEvent_Kind as Kind, InputPriority, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
   SessionReply_IdentitySchema, ReleaseLease_Reason, ReportTurn_Phase, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
@@ -45,12 +45,12 @@ describe("turns", () => {
 
   const longReason = "界".repeat(24);
   test.for([
-    { name: "on", state: "on", expected: { state: FastState_State.ON, reason: "" } },
+    { name: "on", state: "on", expected: { state: "fast", reason: "" } },
     { name: "off with a reason", state: "off", reason: "extra_usage_disabled",
-      expected: { state: FastState_State.OFF, reason: "extra_usage_disabled" } },
-    { name: "cooldown", state: "cooldown", expected: { state: FastState_State.COOLDOWN, reason: "" } },
+      expected: { state: "standard", reason: "extra_usage_disabled" } },
+    { name: "cooldown", state: "cooldown", expected: { state: "standard", reason: "cooldown" } },
     { name: "off with a long multibyte reason", state: "off", reason: longReason,
-      expected: { state: FastState_State.OFF, reason: "界".repeat(21) } },
+      expected: { state: "standard", reason: "界".repeat(21) } },
     { name: "missing state", reason: "extra_usage_disabled" },
     { name: "unknown state", state: "future" },
     { name: "state in a standard session", state: "off", reason: "sdk_opt_in_required", fast: false },
@@ -66,7 +66,7 @@ describe("turns", () => {
     }
     const h = new Harness([script], { lease: (lease) => {
       lease.identity = create(SessionReply_IdentitySchema, { parentSessionName: "main" });
-      lease.config!.fast = fast;
+      lease.config!.speed = fast ? "fast" : "standard";
     } });
     t.onTestFinished(async () => {
       h.runner?.shutdown();
@@ -76,8 +76,8 @@ describe("turns", () => {
     h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(started(h)[0].fast).toBeUndefined();
-    expect(ended(h)[0].fast).toEqual(expected ? create(FastStateSchema, expected) : undefined);
+    expect(started(h)[0].speed).toBeUndefined();
+    expect(ended(h)[0].speed).toEqual(expected ? create(FastStateSchema, expected) : undefined);
   });
 
   test("a turn's events are acknowledged before its ENDED and before the next STARTED", async () => {

@@ -1,7 +1,6 @@
 import { createClient, type Transport } from "@connectrpc/connect"
 import {
   ApprovalKind as ProtoApprovalKind,
-  FastState_State,
   CacheTtl as ProtoCacheTtl,
   KeepaliveState as ProtoKeepaliveState,
   KeepaliveStopReason as ProtoKeepaliveStopReason,
@@ -22,7 +21,6 @@ import type {
   AgentInfo,
   ApprovalKind,
   CacheTtl,
-  FastState,
   KeepaliveState,
   KeepaliveStopReason,
   ListSessionsRequest,
@@ -36,7 +34,7 @@ import type {
   SessionSummary,
 } from "@/api/types"
 import { DEFAULT_AGENT } from "@/lib/agents"
-import { sessionEffort } from "@/lib/models"
+import { isSpeed, sessionEffort } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 
@@ -119,19 +117,13 @@ const kinds = Object.fromEntries(
     .map(([name, value]) => [value, name.toLowerCase() as SessionEventKind]),
 ) as Record<number, SessionEventKind>
 
-/** A state this client doesn't know (or unspecified) reads as not reported. */
-const fastStates: Partial<Record<number, FastState["state"]>> = {
-  [FastState_State.ON]: "on",
-  [FastState_State.OFF]: "off",
-  [FastState_State.COOLDOWN]: "cooldown",
-}
-
+/** An agent's reported speed in a tier this client doesn't know reads as not reported. */
 function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
-  const fast = agent.fast && fastStates[agent.fast.state]
+  const actual = agent.speed
   return {
     path: agent.path,
     shutdownAtUnixMs: Number(agent.shutdownAtUnixMs),
-    ...(fast ? { fast: { state: fast, reason: agent.fast!.reason } } : {}),
+    ...(actual && isSpeed(actual.state) ? { speed: { state: actual.state, reason: actual.reason } } : {}),
     codexThreadLost: agent.codexThreadLost,
   }
 }
@@ -187,8 +179,9 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     agent,
     model: session.config.model,
     effort: sessionEffort(session.config.effort),
-    fast: session.config.fast,
-    effectiveFast: session.config.effectiveFast,
+    // A speed this client doesn't know reads as standard; one in effect, as unknown.
+    speed: isSpeed(session.config.speed) ? session.config.speed : "standard",
+    effectiveSpeed: session.config.effectiveSpeed !== undefined && isSpeed(session.config.effectiveSpeed) ? session.config.effectiveSpeed : undefined,
     effectivePermissionMode: session.config.effectivePermissionMode === undefined
       ? undefined : sessionPermissionMode(session.config.effectivePermissionMode, agent),
     local: session.config.local,
@@ -283,7 +276,7 @@ export function createConnectSessions(transport: Transport): SessionService {
             model: req.model,
             effort: req.effort ?? "",
             permissionMode: req.permissionMode ?? "",
-            fast: req.fast ?? false,
+            speed: req.speed ?? "standard",
           },
         })
         return toDetails(res.session, "CreateSession")
@@ -299,6 +292,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           priority: req.priority === "now" ? ProtoInputPriority.NOW : ProtoInputPriority.NORMAL,
           model: req.model,
           effort: req.effort,
+          speed: req.speed,
         })
         return { inputId: res.inputId, eventSeq: Number(res.eventSeq) }
       }),
@@ -334,7 +328,7 @@ export function createConnectSessions(transport: Transport): SessionService {
             title: req.title,
             keepalive: req.keepalive,
             permissionMode: req.permissionMode,
-            fast: req.fast,
+            speed: req.speed,
           }),
           "UpdateSession",
         ),

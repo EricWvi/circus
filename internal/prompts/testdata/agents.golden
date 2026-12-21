@@ -9,7 +9,7 @@
 <agent-notification>
 <name>reviewer</name>
 <status>failed</status>
-<fast>off</fast>
+<speed>standard</speed>
 <result>rate limited</result>
 </agent-notification>
 
@@ -17,7 +17,7 @@
 <agent-notification>
 <name>reviewer</name>
 <status>completed</status>
-<fast>cooldown (rate limit)</fast>
+<speed>standard (rate limit)</speed>
 <result>done</result>
 </agent-notification>
 

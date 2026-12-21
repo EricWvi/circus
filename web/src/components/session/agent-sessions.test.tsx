@@ -87,26 +87,27 @@ describe("a main session's agents", () => {
     expect(rowOf("docs-sweep").getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
   })
 
-  it("marks the agents created with fast mode beside their model, by what their CLI reported", async () => {
+  it("marks the agents created with a faster speed beside their model, by what their CLI reported", async () => {
     const { state } = await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
     fireEvent.click(indicator()!)
     await advance(50)
-    const fast = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-agent-fast]")
-    expect(fast("opus-12-review")?.dataset.agentFast).toBe("on")
-    expect(fast("spike-quic")?.dataset.agentFast).toBe("off")
-    expect(fast("spike-quic")?.textContent).toContain("Fast mode off: extra_usage_disabled")
-    // Beside the model: "Opus 5.5 [fast] · High · Claude Max".
-    expect(rowOf("opus-12-review").textContent).toMatch(/Opus 5\.5fast.*· High · Claude Max/)
-    for (const name of ["docs-sweep", "e2e-flaky", "bench-libvips"]) expect(fast(name)).toBeNull()
-    // An agent created with fast mode whose first turn hasn't reported it, then one paused after a rate limit.
+    const speed = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-agent-speed]")
+    expect(speed("opus-12-review")?.dataset.agentSpeed).toBe("on")
+    expect(speed("spike-quic")?.dataset.agentSpeed).toBe("slower")
+    expect(speed("spike-quic")?.textContent).toContain("Runs at Standard, not Fast as asked: extra_usage_disabled")
+    expect(speed("codex-migrate")?.textContent).toContain("Ultra Fast")
+    // Beside the model: "Opus 5.5 [Fast] · High · Claude Max".
+    expect(rowOf("opus-12-review").textContent).toMatch(/Opus 5\.5Fast.*· High · Claude Max/)
+    for (const name of ["docs-sweep", "e2e-flaky", "bench-libvips"]) expect(speed(name)).toBeNull()
+    // An agent created with Fast whose first turn hasn't reported its speed, then one paused after a rate limit.
     const docs = state.sessions.find((s) => s.sessionId === "agent-docs-sweep")!
-    docs.fast = true
+    docs.speed = "fast"
     await advance(5_000)
-    expect(fast("docs-sweep")?.dataset.agentFast).toBe("unreported")
-    expect(fast("docs-sweep")?.textContent).toContain("Fast mode requested, not reported yet")
-    docs.agentInfo = { ...docs.agentInfo!, fast: { state: "cooldown", reason: "" } }
+    expect(speed("docs-sweep")?.dataset.agentSpeed).toBe("unreported")
+    expect(speed("docs-sweep")?.textContent).toContain("Fast asked for, not reported yet")
+    docs.agentInfo = { ...docs.agentInfo!, speed: { state: "standard", reason: "cooldown" } }
     await advance(5_000)
-    expect(fast("docs-sweep")?.dataset.agentFast).toBe("cooldown")
+    expect(speed("docs-sweep")?.dataset.agentSpeed).toBe("slower")
   })
 
   it("is hidden for a session without agents", async () => {
@@ -153,12 +154,12 @@ describe("a main session's agents", () => {
     const failed = cards[6]!
     expect(within(failed).getByText("couldn't start")).toBeTruthy()
     expect(within(failed).getByRole("link", { name: "bench-libvips" }).getAttribute("href")).toBe("/p/circus/s/agent-bench")
-    // Only spike-quic's turn ran without the fast mode it asked for.
-    expect(cards.map((card) => card.querySelector<HTMLElement>("[data-agent-note-fast]")?.textContent ?? null)).toEqual([
+    // Only spike-quic's turn ran slower than it asked for.
+    expect(cards.map((card) => card.querySelector<HTMLElement>("[data-agent-note-speed]")?.textContent ?? null)).toEqual([
       null,
       null,
       null,
-      "Fast mode off: extra_usage_disabled",
+      "This turn ran at Standard: extra_usage_disabled",
       null,
       null,
       null,
@@ -428,8 +429,8 @@ describe("Codex agents", () => {
     for (const name of ["opus-12-review", "docs-sweep", "spike-quic"]) expect(kind(name)).toBeNull()
     // The marker names Codex for screen readers; the model comes from the provider's catalog.
     expect(rowOf("thumb-cache").querySelector("[data-agent-kind] .sr-only")?.textContent).toBe("Codex")
-    expect(rowOf("thumb-cache").textContent).toMatch(/GPT-6\.2 Solfast.*· High · ChatGPT Pro/)
-    expect(rowOf("codex-migrate").textContent).toContain("GPT-6.2 Astra")
+    expect(rowOf("thumb-cache").textContent).toMatch(/GPT-6\.2 SolFast.*· High · ChatGPT Pro/)
+    expect(rowOf("codex-migrate").textContent).toMatch(/GPT-6\.2 AstraUltra FastRuns at Ultra Fast/)
     expect(rowOf("codex-migrate").textContent).not.toContain("ChatGPT Pro")
   })
 

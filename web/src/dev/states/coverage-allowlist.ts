@@ -139,6 +139,11 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     keys: ["library.errors.tooManyAttachments"],
   },
   {
+    group: "gap",
+    reason: "A model with a faster speed but no efforts: the mock's Claude models without efforts (Haiku) have no Fast either.",
+    keys: ["models.triggerLabelModelSpeed"],
+  },
+  {
     group: "race",
     reason: "A session's worker gone before the server's clock is known: the clock comes with the first answer.",
     keys: ["session.worker.disconnectedRunningUntimed", "session.worker.disconnectedUntimed"],
@@ -305,9 +310,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     keys: [
       "models.agentNoModels.noWorkers",
       "models.agentNoModels.noProvider",
-      "models.agentNoModels.offline",
-      "models.agentNoModels.reporting",
-      "models.agentNoModels.none",
       "projects.replacedHint",
       "projects.replacedMark",
     ],

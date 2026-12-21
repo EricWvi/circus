@@ -6,7 +6,7 @@ afterEach(() => forgetAllStartKeys())
 
 describe("start keys", () => {
   const at = { device: "devbox", path: "/src/circus" }
-  const config = { model: "claude-opus-5-5", effort: "high", permissionMode: "acceptEdits", fast: false, orchestrator: true } as const
+  const config = { model: "claude-opus-5-5", effort: "high", permissionMode: "acceptEdits", speed: "standard", orchestrator: true } as const
 
   it("keeps the key for a start sent again with the same config", () => {
     const first = startKey("p1", 0, at, config)
@@ -27,10 +27,18 @@ describe("start keys", () => {
     expect(startKey("p1", 0, at, { ...config, model: "claude-sonnet-5-5", effort: "max" })).not.toBe(low)
   })
 
-  it("takes a new key when fast mode changed (a Codex session's)", () => {
-    const codex = { model: "gpt-6.2-sol", effort: "medium", permissionMode: "ask", fast: false, orchestrator: true } as const
-    const slow = startKey("p1", 0, at, codex)
-    expect(startKey("p1", 0, at, { ...codex, fast: true })).not.toBe(slow)
+  it("takes a new key when the speed changed", () => {
+    const codex = { model: "gpt-6.2-astra", effort: "medium", permissionMode: "ask", speed: "standard", orchestrator: true } as const
+    const standard = startKey("p1", 0, at, codex)
+    const fast = startKey("p1", 0, at, { ...codex, speed: "fast" })
+    expect(fast).not.toBe(standard)
+    expect(startKey("p1", 0, at, { ...codex, speed: "ultrafast" })).not.toBe(fast)
+  })
+
+  it("takes a new key when a model without efforts sends none", () => {
+    const haiku = { ...config, model: "claude-haiku-5-5" }
+    const high = startKey("p1", 0, at, haiku)
+    expect(startKey("p1", 0, at, { ...haiku, effort: undefined })).not.toBe(high)
   })
 
   it("takes a new key when the orchestrator choice changed", () => {

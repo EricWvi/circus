@@ -23,7 +23,7 @@ const model = (modelId: string, displayName: string): OfferedModel => ({
   displayName,
   supportedEfforts: [],
   defaultEffort: "",
-  serviceTiers: [],
+  supportedSpeeds: [],
   isDefault: false,
 })
 

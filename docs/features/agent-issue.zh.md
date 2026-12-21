@@ -70,7 +70,7 @@ Its status is `completed`, `stopped` (the user stopped it in the Web UI or you c
 Results over 8 KiB are truncated. Use `mcp__circus__session_read` for the whole turn.
 The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.
 Use `mcp__circus__usage` to choose a model, effort and how many agents to create, then `mcp__circus__agent_create` to start an agent with a task. The scheduler picks providers. Use `mcp__circus__agent_list` for agent kind and status.
-Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.
+Use `speed` with `mcp__circus__agent_create` to request a faster tier listed by usage. A `<speed>` line reports a fallback, for example to standard speed.
 Pass an existing directory as `cwd`. Agents may share a directory, so coordinate edits to avoid conflicts.
 To create a worktree, run one Bash command from the repository root: `git worktree add -b <branch> .circus/worktrees/<name> <base> && cd .circus/worktrees/<name> && bash '/device/project/.circus/worktree-setup.sh'`. For a slow setup script, run the command in a background Bash and wait for it to finish before starting the agent.
 Before removing a worktree, check the directories in `mcp__circus__agent_list` and make sure no agent is using it.

@@ -13,25 +13,28 @@ var ErrSessionNameTaken = errors.New("store: session name is already taken in th
 type AgentInfo struct {
 	Path            string
 	ShutdownAt      int64
-	Fast            *FastState
+	Speed           *FastState
 	CodexThreadLost bool
 }
 
-// FastMode is the mode reported by the CLI. Values match the wire enum.
-type FastMode int32
+const StandardSpeed = "standard"
 
-const (
-	FastUnspecified FastMode = iota
-	FastOn
-	FastOff
-	FastCooldown
-)
+func DefaultSpeed(speed string) string {
+	if speed == "" {
+		return StandardSpeed
+	}
+	return speed
+}
+
+func ValidSpeed(kind AgentKind, speed string) bool {
+	return speed == StandardSpeed || speed == "fast" || kind == AgentCodex && speed == "ultrafast"
+}
 
 const MaxFastReasonBytes = 64
 
 // FastState is the CLI's reported mode and opaque disabled reason.
 type FastState struct {
-	State  FastMode
+	State  string
 	Reason string
 }
 

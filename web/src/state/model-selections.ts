@@ -2,17 +2,24 @@
 // in memory: choosing one changes nothing anywhere else. A message sent from the
 // composer carries the selection (see `outbox.ts`); until one is chosen
 // here, a session shows its own, the values of the last message sent with
-// them. The selection marks an effort the user picked in the composer, the
-// one choice of effort new sessions keep.
+// them. The selection marks an effort and a speed the user picked in the
+// composer, the only choices of them new sessions keep. A speed picked
+// while another model than the session's is selected waits here for the
+// message that switches to it; the session's own speed is the session's.
 
 import { useSyncExternalStore } from "react"
 
-import type { SessionDetails } from "@/api/types"
+import type { SessionDetails, Speed } from "@/api/types"
 import type { ModelChoice } from "@/lib/models"
 
-/** A composer's selection: `effortChosen` while its effort is one the user picked here. */
+/**
+ * A composer's selection: `effortChosen` while its effort is one the user
+ * picked here; `speedChosen`, the speed the user last picked here; `speed`,
+ * a speed waiting for the next message.
+ */
 export interface ComposerChoice extends ModelChoice {
   effortChosen?: boolean
+  speedChosen?: Speed
 }
 
 const selections = new Map<string, ComposerChoice>()
@@ -42,6 +49,17 @@ export function useModelSelectionOf(
   )
   const selection = chosen ?? { model: session.model, effort: session.effort }
   return [selection, (change) => choose(sessionId, selection, change)]
+}
+
+/**
+ * Forgets the speed waiting for the next message once a message took it:
+ * the session's own speed shows from then on. A speed picked again since
+ * stays.
+ */
+export function forgetSentSpeed(sessionId: string, speed: Speed) {
+  const selection = selections.get(sessionId)
+  if (selection?.speed !== speed) return
+  choose(sessionId, selection, { speed: undefined })
 }
 
 /** Forgets every selection; for tests. */

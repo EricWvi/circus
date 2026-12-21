@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -208,7 +209,7 @@ func sessionConfig(ctx context.Context, names *deviceNames, sess store.Session) 
 		return nil, err
 	}
 	return &circusv1.SessionConfig{Device: device, Cwd: cwd, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
-		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Fast: sess.Fast, EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveFast: sess.EffectiveFast}, nil
+		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Speed: sess.Speed, EffectivePermissionMode: sess.EffectivePermissionMode, EffectiveSpeed: sess.EffectiveSpeed}, nil
 }
 
 // protoEvent converts a stored view event. Kinds are the proto names
@@ -326,7 +327,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			if effort == "" {
 				effort = old.InitialEffort
 			}
-			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), effort, cfg.GetPermissionMode(), cfg.GetFast()) ||
+			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), effort, cfg.GetPermissionMode(), cfg.GetSpeed()) ||
 				old.Orchestrator != m.GetOrchestrator() ||
 				(cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(old.Agent)) {
 				return fieldError(connect.CodeAlreadyExists, "client_request_id", requestConflict)
@@ -364,12 +365,15 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		}
 		models := agentModelReports(ps, nil)
 		agent := modelKind(models, cfg.GetModel())
+		models = assignedReports(models, m.GetPinnedWorkerId())
 		switch {
 		case agent == "":
 			return invalidField("config.model", "no worker has reported this model")
 		case cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(agent):
 			return invalidField("config.agent", "the agent does not match the model")
-		case cfg.GetEffort() != "" && !modelEffortAvailable(models, agent, cfg.GetModel(), cfg.GetEffort()):
+		case store.DefaultSpeed(cfg.GetSpeed()) != store.StandardSpeed && !offersSelection(models, agent, cfg.GetModel(), "", cfg.GetSpeed()):
+			return invalidField("config.speed", "speed is unavailable for this model")
+		case cfg.GetEffort() != "" && !offersSelection(models, agent, cfg.GetModel(), cfg.GetEffort(), cfg.GetSpeed()):
 			return invalidField("config.effort", "effort is unavailable for this model")
 		case agent == store.AgentCodex && m.GetPinnedWorkerId() != "":
 			return invalidField("pinned_worker_id", "Codex sessions cannot pin a worker")
@@ -386,7 +390,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			}
 		} else {
 			placements, err := s.scheduler.PreviewSessionPlacements(ctx, tx, u.ID, l.DeviceID, ps,
-				[]sessions.AgentModel{{Kind: agent, Model: cfg.GetModel(), Effort: cfg.GetEffort()}}, now)
+				[]sessions.AgentModel{{Kind: agent, Model: cfg.GetModel(), Effort: cfg.GetEffort(), Speed: cfg.GetSpeed()}}, now)
 			if err != nil {
 				return err
 			}
@@ -394,7 +398,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		}
 		effort := cfg.GetEffort()
 		if effort == "" {
-			effort = startEffort(models, agent, cfg.GetModel(), placement.ProviderID, placement.WorkerID)
+			effort = startEffort(models, agent, cfg.GetModel(), cfg.GetSpeed(), placement.ProviderID, placement.WorkerID)
 		}
 		id, err := newID()
 		if err != nil {
@@ -423,7 +427,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
 			DeviceID: l.DeviceID, StartDirectory: cwd, Model: cfg.GetModel(), Effort: effort, PermissionMode: cfg.GetPermissionMode(),
-			PinnedWorkerID: pin, Local: placement.Local, Agent: agent, Fast: cfg.GetFast(), Orchestrator: m.GetOrchestrator(),
+			PinnedWorkerID: pin, Local: placement.Local, Agent: agent, Speed: cfg.GetSpeed(), Orchestrator: m.GetOrchestrator(),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
 		res, err := tx.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
@@ -527,6 +531,31 @@ func storePriority(p circusv1.InputPriority) (store.InputPriority, bool) {
 	return "", false
 }
 
+func assignedReports(models []reportedAgentModel, pin string) []reportedAgentModel {
+	return slices.DeleteFunc(models, func(m reportedAgentModel) bool { return !m.assigned || pin != "" && m.workerID != pin })
+}
+
+// A live lease retains its provider even after assignment changes. Unleased
+// sessions use current assignments and the same locality rule as scheduling.
+func (s *Service) sessionReports(ctx context.Context, tx store.Ops, sess store.Session, models []reportedAgentModel) ([]reportedAgentModel, error) {
+	if sess.LeaseProviderID != "" {
+		return slices.DeleteFunc(models, func(m reportedAgentModel) bool {
+			return m.providerID != sess.LeaseProviderID || m.workerID != sess.LeaseWorkerID
+		}), nil
+	}
+	models = assignedReports(models, sess.PinnedWorkerID)
+	if !sess.Local {
+		return models, nil
+	}
+	device, err := tx.GetIdentity(ctx, store.KindDevice, sess.DeviceID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	d := sessions.Device{ID: sess.DeviceID, MachineID: device.MachineID}
+	hosts := s.hostsOf(sess.UserID)
+	return slices.DeleteFunc(models, func(m reportedAgentModel) bool { return !hosts.Local(m.workerID, d) }), nil
+}
+
 func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1.SendMessageRequest]) (*connect.Response[circusv1.SendMessageResponse], error) {
 	u, err := user(ctx)
 	if err != nil {
@@ -575,6 +604,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if len(body) > store.MaxEventPayloadBytes {
 		return nil, invalidField("text", "message is too long for the conversation view")
 	}
+	var speedChanged bool
 	var res store.InputSubmitted
 	var seq int64
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
@@ -606,9 +636,16 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		}
 		codex := sess.Agent == store.AgentCodex
 		checkKind := m.Model != nil && (!codex || model != sess.Model)
-		checkEffort := codex && sess.LeaseProviderID == "" && !reset && (model != sess.Model || effort != sess.Effort)
-		var unsupportedEffort bool
-		if checkKind || checkEffort || (reset && codex) {
+		checkEffort := sess.LeaseProviderID == "" && !reset && (model != sess.Model || effort != sess.Effort)
+		var unsupportedEffort, unsupportedSpeed bool
+		speed := sess.Speed
+		if m.Speed != nil {
+			speed = m.GetSpeed()
+			if !store.ValidSpeed(sess.Agent, speed) {
+				return invalidField("speed", "invalid speed")
+			}
+		}
+		if checkKind || checkEffort || reset || m.Speed != nil {
 			ps, err := tx.ListProviders(ctx, u.ID, now)
 			if err != nil {
 				return err
@@ -617,24 +654,42 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 			if kind := modelKind(models, model); checkKind && kind != "" && kind != sess.Agent {
 				return invalidField("model", "the model belongs to a different agent kind")
 			}
-			if reset && codex {
+			models, err = s.sessionReports(ctx, tx, sess, models)
+			if err != nil {
+				return err
+			}
+			requestedEffort := effort
+			if reset {
+				requestedEffort = ""
+			}
+			if speed != store.StandardSpeed && !offersSelection(models, sess.Agent, model, requestedEffort, speed) {
+				if m.Speed != nil {
+					unsupportedSpeed = true
+				} else if model != sess.Model {
+					speed = store.StandardSpeed
+				}
+			}
+			if reset {
 				provider, worker := sess.LeaseProviderID, sess.LeaseWorkerID
 				if provider == "" {
 					placements, err := s.scheduler.PreviewSessionPlacements(ctx, tx, u.ID, sess.DeviceID, ps,
-						[]sessions.AgentModel{{Kind: sess.Agent, Model: model}}, now)
+						[]sessions.AgentModel{{Kind: sess.Agent, Model: model, Speed: speed}}, now)
 					if err != nil {
 						return err
 					}
 					provider, worker = placements[0].ProviderID, placements[0].WorkerID
 				}
-				effort = startEffort(models, sess.Agent, model, provider, worker)
+				effort = startEffort(models, sess.Agent, model, speed, provider, worker)
 			}
-			unsupportedEffort = checkEffort && !modelEffortAvailable(models, sess.Agent, model, effort)
+			unsupportedEffort = checkEffort && !offersSelection(models, sess.Agent, model, effort, speed)
 		}
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
-			AttachmentIDs: m.GetAttachmentIds(), Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: selection,
+			AttachmentIDs: m.GetAttachmentIds(), Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: selection, Speed: m.Speed,
 		})
+		if unsupportedSpeed && res.Created {
+			return invalidField("speed", "speed is unavailable for this model")
+		}
 		if unsupportedEffort && res.Created {
 			return invalidField("effort", "effort is unavailable for this model")
 		}
@@ -646,6 +701,16 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 			return nil
 		}
 
+		speedChanged = sess.Speed != speed
+		if speedChanged {
+			sess.Speed, sess.EffectiveSpeed = speed, nil
+			if sess.LeaseWorkerID == "" {
+				sess.EffectiveSpeed = &sess.Speed
+			}
+			if err := tx.SaveSettings(ctx, sess); err != nil {
+				return err
+			}
+		}
 		if sess.ArchivedAt != 0 {
 			if err := tx.SetSessionsArchived(ctx, u.ID, []string{sess.ID}, false, now); err != nil {
 				return err
@@ -705,6 +770,10 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if res.Created {
 		s.bus.Durable(m.GetSessionId(), uint64(seq))
 		reasons := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_INPUT}
+		if speedChanged {
+			sessions.PublishSettings(s.bus, m.GetSessionId(), res.Session.LastActivityAt)
+			reasons = append(reasons, circusv1.WorkerEvent_Nudge_REASON_SETTINGS)
+		}
 		if priority == store.InputNow && res.Session.State == store.SessionRunning {
 			reasons = append(reasons, circusv1.WorkerEvent_Nudge_REASON_INTERRUPT)
 		}
@@ -932,7 +1001,7 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(m.GetSessionId()); err != nil {
 		return nil, err
 	}
-	if m.Title == nil && m.Keepalive == nil && m.PermissionMode == nil && m.Fast == nil {
+	if m.Title == nil && m.Keepalive == nil && m.PermissionMode == nil && m.Speed == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set at least one session field"))
 	}
 	var title string
@@ -992,18 +1061,29 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 				}
 			}
 		}
-		if m.Fast != nil {
+		if m.Speed != nil {
 			if after.ParentSessionID != "" {
-				return invalidField("fast", "agents cannot change fast mode")
+				return invalidField("speed", "agents cannot change speed")
 			}
-			if m.GetFast() != before.Fast {
-				after.Fast, after.EffectiveFast = m.GetFast(), nil
+			if m.GetSpeed() != before.Speed {
+				ps, err := tx.ListProviders(ctx, u.ID, now)
+				if err != nil {
+					return err
+				}
+				models, err := s.sessionReports(ctx, tx, after, agentModelReports(ps, nil))
+				if err != nil {
+					return err
+				}
+				if !store.ValidSpeed(after.Agent, m.GetSpeed()) || m.GetSpeed() != store.StandardSpeed && !offersSelection(models, after.Agent, after.Model, after.Effort, m.GetSpeed()) {
+					return invalidField("speed", "speed is unavailable for this model")
+				}
+				after.Speed, after.EffectiveSpeed = m.GetSpeed(), nil
 				if after.LeaseWorkerID == "" {
-					after.EffectiveFast = m.Fast
+					after.EffectiveSpeed = m.Speed
 				}
 			}
 		}
-		if before.PermissionMode != after.PermissionMode || before.Fast != after.Fast {
+		if before.PermissionMode != after.PermissionMode || before.Speed != after.Speed {
 			if err := tx.SaveSettings(ctx, after); err != nil {
 				return err
 			}
@@ -1015,10 +1095,12 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 		return nil, s.sessionError(ctx, "update session", err)
 	}
 	sessions.PublishCache(s.bus, s.waker, before, after, now)
-	if before.PermissionMode != after.PermissionMode || before.Fast != after.Fast {
+	if before.PermissionMode != after.PermissionMode || before.Speed != after.Speed {
 		sessions.PublishSettings(s.bus, after.ID, now)
 		if after.LeaseWorkerID != "" {
 			s.waker.Wake(after.ID, circusv1.WorkerEvent_Nudge_REASON_SETTINGS)
+		} else if before.Speed != after.Speed && after.State == store.SessionQueued {
+			s.waker.Wake(after.ID)
 		}
 	}
 	if m.Keepalive != nil && s.wakeKeepalive != nil {

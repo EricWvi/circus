@@ -1,8 +1,8 @@
 // The mock's agent team: a main session of circus that runs agents through
 // its circus MCP tools, with one agent in each state an agent can be in
 // (running, idle, queued until its quota resets, shut down); two
-// asked for fast mode, one running fast and one whose account's extra
-// usage is off, as its agent_stopped note says. Their transcripts hold the inputs their main session sent (with `sender`), and
+// asked for Fast, one running fast and one whose account's extra usage is
+// off, as its agent_stopped note says, and a Codex one at Ultra Fast. Their transcripts hold the inputs their main session sent (with `sender`), and
 // the main session's the agent tool calls and the agent_stopped notes that
 // came back. A second main session of the project works beside it, and a
 // third is archived: the two send each other messages (session_send), which
@@ -11,7 +11,7 @@
 
 import { nanoid } from "nanoid"
 
-import type { AgentInfo, FastState } from "@/api/types"
+import type { AgentInfo, AgentSpeed, Speed } from "@/api/types"
 
 import { blank, circusCall, TEAM_MAIN_ID, TEAM_MAIN_NAME, TEAM_PEER_ID, TEAM_PEER_NAME, agentDirectory, type TeamPlace } from "./team-base"
 import { seedTeamEdges } from "./team-edges"
@@ -54,8 +54,8 @@ interface TeamAgent {
   lease?: string
   model: string
   effort?: "high" | "medium"
-  /** Created with fast mode, and what its CLI last reported of it. */
-  fast?: FastState
+  /** Created with a speed other than standard, and what its CLI last reported of it. */
+  speed?: { asked: Exclude<Speed, "standard">; reported: AgentSpeed }
   /** The first message, which its main session gave it at creation. */
   prompt: string
   /** What it answered to its first message; none when it hasn't run yet. */
@@ -72,7 +72,7 @@ const AGENTS: TeamAgent[] = [
     lease: "provider-claude-max",
     model: "claude-opus-5-5",
     effort: "high",
-    fast: { state: "on", reason: "" },
+    speed: { asked: "fast", reported: { state: "fast", reason: "" } },
     prompt:
       "Review the lease handling in `internal/controlplane/lease.go` against docs/wire/leases.md. List every place where a worker that lost its lease could still change the session, with file and line, and propose a fix for each.",
   },
@@ -109,7 +109,7 @@ const AGENTS: TeamAgent[] = [
     state: "shut_down",
     model: "claude-opus-5-5",
     // The subscription's extra usage is off, so its turn ran at standard speed.
-    fast: { state: "off", reason: "extra_usage_disabled" },
+    speed: { asked: "fast", reported: { state: "standard", reason: "extra_usage_disabled" } },
     prompt: "Spike: can the worker link run over QUIC with the current framing? An hour at most; report what breaks.",
     reply:
       "It works with two changes:\n\n1. The framing assumes one ordered stream; QUIC needs **one stream per session** or a mux on top.\n2. Keepalives must move from TCP to QUIC's own `PING` frames.\n\nI'd not switch before v0.3: the gain is small for our workers, which mostly sit next to the control plane.",
@@ -121,7 +121,7 @@ const AGENTS: TeamAgent[] = [
     codex: true,
     model: "gpt-6.2-sol",
     effort: "high",
-    fast: { state: "on", reason: "" },
+    speed: { asked: "fast", reported: { state: "fast", reason: "" } },
     prompt:
       "The thumbnail cache in `internal/thumbs` grows without bound on long-running workers. Cap it by bytes with LRU eviction, add a test, and keep the public API as it is.",
     reply: CODEX_REPLY,
@@ -133,14 +133,15 @@ const AGENTS: TeamAgent[] = [
     codex: true,
     model: "gpt-6.2-astra",
     effort: "medium",
+    speed: { asked: "ultrafast", reported: { state: "ultrafast", reason: "" } },
     prompt: "Move the old `config.yaml` loader to the new config package and delete the old one.",
     reply: CODEX_THREAD_LOST_REPLY,
   },
 ]
 
-/** An agent_list line's fast part: "  fast: off (extra_usage_disabled)" for an agent created with fast mode. */
-const fastListed = (agent: TeamAgent) =>
-  agent.fast ? `  fast: ${agent.fast.state}${agent.fast.reason ? ` (${agent.fast.reason})` : ""}` : ""
+/** An agent_list line's speed part: "  speed: standard (extra_usage_disabled)" for an agent created with a speed other than standard. */
+const speedListed = (agent: TeamAgent) =>
+  agent.speed ? `  speed: ${agent.speed.reported.state}${agent.speed.reported.reason ? ` (${agent.speed.reported.reason})` : ""}` : ""
 
 /** The agents' session ids by name, for demo data that names them (the team's issues). */
 export const TEAM_AGENT_IDS: Readonly<Record<string, string>> = Object.fromEntries(AGENTS.map((a) => [a.name, a.id]))
@@ -150,7 +151,7 @@ function agentInfoOf(agent: TeamAgent, cwd: string, at: number): AgentInfo {
   return {
     path: agentDirectory(cwd, agent.name),
     shutdownAtUnixMs: agent.state === "shut_down" ? at : 0,
-    ...(agent.fast ? { fast: { ...agent.fast } } : {}),
+    ...(agent.speed ? { speed: { ...agent.speed.reported } } : {}),
     ...(agent.state === "thread_lost" ? { codexThreadLost: true } : {}),
   }
 }
@@ -166,10 +167,10 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   /** One of the main session's agent tool calls with its result. */
   const call = (tool: string, input: object, output: string | { error: string }) => circusCall(m, tool, input, output)
   /** A note from an agent at `at` (or later), which starts a turn of the main session, and its reply. */
-  const noteTurn = (at: number, name: string, status: string, text: string, reply: string, then?: () => void, fast?: FastState) => {
+  const noteTurn = (at: number, name: string, status: string, text: string, reply: string, then?: () => void, actual?: AgentSpeed) => {
     clock = Math.max(clock, at)
     m.turnStarted("notification")
-    m.durable("user", agentStoppedNote(name, status, text, fast))
+    m.durable("user", agentStoppedNote(name, status, text, actual))
     then?.()
     m.text(reply)
     m.durable("result", result(reply, undefined))
@@ -193,7 +194,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
       agentInfo: agentInfoOf(agent, place.cwd, loadedAt - 4 * MINUTE),
       model: agent.model,
       ...(agent.effort ? { effort: agent.effort } : {}),
-      ...(agent.fast ? { fast: true as const } : {}),
+      ...(agent.speed ? { speed: agent.speed.asked } : {}),
       ...(agent.codex ? { agent: "codex" as const } : {}),
       // Codex runs with its own full access, no permission mode.
       permissionMode: agent.codex ? "" : "bypassPermissions",
@@ -201,7 +202,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     })
     call(
       "agent_create",
-      { name: agent.name, cwd: agentDirectory(place.cwd, agent.name), prompt: agent.prompt, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
+      { name: agent.name, cwd: agentDirectory(place.cwd, agent.name), prompt: agent.prompt, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.speed ? { speed: agent.speed.asked } : {}) },
       `Agent ${agent.name} (${agent.id}) created in ${session.cwd}.`,
     )
     return { agent, session }
@@ -277,7 +278,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
         r.durable("result", result("", inputId, OVERLOADED))
         session.lastTurnOutcome = "error"
         noteTurn(own, agent.name, "error", OVERLOADED, "opus-12-review hit an overloaded API. I'll check where it got and send it back to work.", () => {
-          call("agent_list", {}, AGENTS.map((a) => `${a.name}  ${a.state === "shut_down" ? "shut down" : a.state}  ${a.model}${fastListed(a)}`).join("\n"))
+          call("agent_list", {}, AGENTS.map((a) => `${a.name}  ${a.state === "shut_down" ? "shut down" : a.state}  ${a.model}${speedListed(a)}`).join("\n"))
           call("session_read", { name: agent.name, turn: 0 }, `Session ${agent.name}, turn 1 of 1\n\n> ${agent.prompt.slice(0, 60)}…\nBash grep -n 'epoch' internal/controlplane/lease.go\nerror: ${OVERLOADED}`)
           call("agent_send", { name: agent.name, text: GO_ON }, `Sent to ${agent.name}; it starts a turn with it now.`)
         })
@@ -311,11 +312,11 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
           agent.name,
           "completed",
           agent.reply ?? "",
-          "spike-quic is done: QUIC works with two changes, not worth it before v0.3. It ran without fast mode, since extra usage is off for this account. I'm shutting it down.",
+          "spike-quic is done: QUIC works with two changes, not worth it before v0.3. It ran at standard speed, since extra usage is off for this account. I'm shutting it down.",
           () => {
             call("agent_shutdown", { name: agent.name }, `${agent.name} is shut down.`)
           },
-          agent.fast,
+          agent.speed?.reported,
         )
         own = Math.max(own, clock)
         r.durable("session_state", { state: "read_only", reason: "shutdown" })

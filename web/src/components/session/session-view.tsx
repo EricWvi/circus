@@ -29,7 +29,7 @@ import {
   useSetSessionsRead,
   useStopBackgroundTask,
 } from "@/api/hooks"
-import type { MessageAttachment, Project, SessionDetails, WorkspaceStatus } from "@/api/types"
+import type { MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SettingChangedEvent } from "@/lib/types"
 import {
   Conversation,
@@ -49,11 +49,11 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { keptEffort, loadSelection, modelName, runsOtherModel, saveSelection } from "@/lib/models"
+import { effortsFor, keptEffort, keptSpeed, loadSelection, modelName, runsOtherModel, saveSelection, speedsFor } from "@/lib/models"
 import {
   flipsAfter,
   settingChangedText,
-  shownFast,
+  shownSpeed,
   shownPermissionMode,
   withFlip,
   type SettingFlip,
@@ -110,7 +110,7 @@ import { RenameSessionDialog } from "@/components/rename-dialog"
 import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
-import { FastToggle, PermissionModePicker } from "./permission-mode"
+import { PermissionModePicker } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
@@ -243,7 +243,7 @@ export function SessionView({
     }
     setModelOpen(open)
   }
-  // The composer's model and effort, here only, sent with each message.
+  // The composer's model and effort, here only, sent with each message; a speed picked for another model, with the next.
   const [selection, select] = useModelSelectionOf(session)
   const [ledgerOpen, setLedgerOpen] = useState(false)
   // The drawer opens from the header's button, not a SheetTrigger: focus goes back to it.
@@ -266,9 +266,9 @@ export function SessionView({
     mutation.mutateAsync(req).catch(setActionError)
   }
 
-  // A main session's permission mode and fast mode change at once
+  // A main session's permission mode and speed change at once
   // (UpdateSession). While a change is on its way its control shows it;
-  // then the session's own (`shownPermissionMode`, `shownFast`). A change
+  // then the session's own (`shownPermissionMode`, `shownSpeed`). A change
   // made here waits for the CLI's answer: a refusal (`setting_changed`)
   // shows on the action error line too, not only in the conversation.
   const settings = useSessionSettings(sessionId)
@@ -276,14 +276,14 @@ export function SessionView({
   // control lets go of the change, but the query tells this view a moment
   // later, which would show the old value in between.
   const current = queryClient.getQueryData<SessionDetails>(queryKeys.session(sessionId)) ?? session
-  const [sending, setSending] = useState<{ permissionMode?: string; fast?: boolean }>({})
+  const [sending, setSending] = useState<{ permissionMode?: string; speed?: Speed }>({})
   const [flips, setFlips] = useState<readonly SettingFlip[]>([])
   // Each setting's latest change from here: an earlier one's answer no longer matters.
   const latestChange = useRef<Partial<Record<SettingFlip["setting"], object>>>({})
   const changeSetting = (change: SessionSettingsChange) => {
     setActionError(null)
-    const setting = "fast" in change ? "fast" : "permission_mode"
-    const chosen = "fast" in change ? change.fast : change.permissionMode
+    const setting = "speed" in change ? "speed" : "permission_mode"
+    const chosen = "speed" in change ? change.speed : change.permissionMode
     const afterSeq = transcript.lastSeq
     const atMs = serverNow()
     const token = {}
@@ -293,7 +293,7 @@ export function SessionView({
     // A later change of the same control replaces this one.
     const sent = () =>
       setSending((s) => {
-        const key = setting === "fast" ? "fast" : "permissionMode"
+        const key = setting === "speed" ? "speed" : "permissionMode"
         if (s[key] !== chosen) return s
         const rest = { ...s }
         delete rest[key]
@@ -336,23 +336,49 @@ export function SessionView({
       ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
   }
 
-  // What the composer shows and sends: an effort the model doesn't take is its start effort.
+  // What the composer shows and sends: an effort the model doesn't take is
+  // its start effort, and a model without efforts sends none; a speed it
+  // doesn't offer is standard. The session's speed changes at once
+  // (`changeSetting`); one picked while another model is selected goes
+  // with the next message, which switches to that model.
+  const selectedModel = models?.find((m) => m.modelId === selection.model)
+  const effort = keptEffort(selection.effort, session.agent, selectedModel)
+  const speed = keptSpeed(selection.speed ?? sending.speed ?? shownSpeed(current), session.agent, selectedModel)
   const choice = {
     model: selection.model,
-    effort: keptEffort(selection.effort, session.agent, models?.find((m) => m.modelId === selection.model)),
+    ...(effortsFor(session.agent, selectedModel).length > 0 ? { effort } : {}),
+    ...(selection.speed !== undefined ? { speed } : {}),
   }
 
   const send = (text: string, attachments: readonly MessageAttachment[]) => {
     setActionError(null)
-    // New sessions start with the model last sent. Its effort is a choice
-    // for them only when picked here, or when it is the stored choice
-    // already; else a new session starts at its model's start effort.
+    // New sessions start with the model last sent. Its effort and speed
+    // are choices for them only when picked here, or when they are the
+    // stored choices already; else a new session starts at its model's
+    // start effort and at standard speed.
     if (choice.model !== "") {
-      const kept = (selection.effortChosen === true && choice.effort === selection.effort) || loadSelection().effort === choice.effort
-      saveSelection({ agent: session.agent, model: choice.model, ...(kept ? { effort: choice.effort } : {}) })
+      const stored = loadSelection()
+      const effortStays = choice.effort !== undefined && ((selection.effortChosen === true && choice.effort === selection.effort) || stored.effort === choice.effort)
+      const speedStays = speed !== "standard" && (selection.speedChosen === speed || stored.speed === speed)
+      saveSelection({
+        agent: session.agent,
+        model: choice.model,
+        ...(effortStays ? { effort: choice.effort } : {}),
+        ...(speedStays ? { speed } : {}),
+      })
     }
-    // The message shows in the conversation, failed or not; nothing to do here.
+    // The message shows in the conversation, failed or not; nothing to do here. A speed
+    // it carries leaves the selection once the server took it (the outbox's `onSent`).
     outbox.send(sessionId, text, { choice, attachments }).catch(() => {})
+  }
+
+  // A speed picked for the session's own model changes the session's at
+  // once; one for another model waits for the message that switches to it.
+  const changeSpeed = (next: Speed) => {
+    if (selection.model === session.model) {
+      select({ speed: undefined, speedChosen: next })
+      changeSetting({ speed: next })
+    } else select({ speed: next, speedChosen: next })
   }
 
   // Approvals that can't be decided any more: the session is read-only, or
@@ -871,8 +897,10 @@ export function SessionView({
                       <ModelPanel
                         agent={session.agent}
                         model={selection.model}
-                        effort={choice.effort}
+                        effort={effort}
+                        speed={speed}
                         models={models}
+                        inSession
                         // As sending: open during a turn too.
                         disabledReason={disconnected}
                         providerGone={leaseProviderGone}
@@ -881,11 +909,20 @@ export function SessionView({
                         open={modelOpen}
                         onOpenChange={openModels}
                         onModelChange={(model) => {
-                          // An effort the new model doesn't take (a Codex model's catalog) gives way to its start effort, no longer a choice.
-                          const effort = keptEffort(selection.effort, session.agent, models.find((m) => m.modelId === model))
-                          select({ model, effort, effortChosen: selection.effortChosen === true && effort === selection.effort })
+                          // An effort the new model doesn't take gives way to its start effort, no longer a
+                          // choice; a speed waiting for the next message that it doesn't offer, to the session's.
+                          const offered = models.find((m) => m.modelId === model)
+                          const nextEffort = keptEffort(selection.effort, session.agent, offered)
+                          const speedWaits = selection.speed !== undefined && speedsFor(session.agent, offered).includes(selection.speed)
+                          select({
+                            model,
+                            effort: nextEffort,
+                            effortChosen: selection.effortChosen === true && nextEffort === selection.effort,
+                            speed: speedWaits ? selection.speed : undefined,
+                          })
                         }}
-                        onEffortChange={(effort) => select({ effort, effortChosen: true })}
+                        onEffortChange={(next) => select({ effort: next, effortChosen: true })}
+                        onSpeedChange={changeSpeed}
                         runningOther={runningOther}
                       />
                     )
@@ -907,23 +944,14 @@ export function SessionView({
                   )
                 }
                 actions={
-                  <>
-                    <PermissionModePicker
-                      agent={session.agent}
-                      value={sending.permissionMode ?? shownPermissionMode(current)}
-                      disabled={disconnected !== null}
-                      // Claude Code takes a new mode at its next permission check, Codex from its next turn.
-                      timing={session.agent === "codex" ? "next_turn" : "immediate"}
-                      onChange={(permissionMode) => changeSetting({ permissionMode })}
-                    />
-                    <FastToggle
-                      agent={session.agent}
-                      value={sending.fast ?? shownFast(current)}
-                      disabledReason={disconnected}
-                      inSession
-                      onChange={(fast) => changeSetting({ fast })}
-                    />
-                  </>
+                  <PermissionModePicker
+                    agent={session.agent}
+                    value={sending.permissionMode ?? shownPermissionMode(current)}
+                    disabled={disconnected !== null}
+                    // Claude Code takes a new mode at its next permission check, Codex from its next turn.
+                    timing={session.agent === "codex" ? "next_turn" : "immediate"}
+                    onChange={(permissionMode) => changeSetting({ permissionMode })}
+                  />
                 }
               />
             )}

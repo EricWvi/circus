@@ -3,7 +3,6 @@ package store
 import (
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -15,7 +14,7 @@ type OfferedModel struct {
 	DisplayName      string   `json:"display_name"`
 	SupportedEfforts []string `json:"supported_efforts,omitempty"`
 	DefaultEffort    string   `json:"default_effort,omitempty"`
-	ServiceTiers     []string `json:"service_tiers,omitempty"`
+	SupportedSpeeds  []string `json:"supported_speeds,omitempty"`
 	IsDefault        bool     `json:"is_default,omitempty"`
 }
 
@@ -27,21 +26,49 @@ type WorkerModels struct {
 	Models       []OfferedModel
 }
 
-// OffersOn reports whether the worker offers the model, including support
-// for an explicit Codex effort.
-func (p Provider) OffersOn(workerID, model, effort string) bool {
+// SupportsEffort accepts the internal default for models without an effort control.
+func (m OfferedModel) SupportsEffort(effort string) bool {
+	return effort == "" || slices.Contains(m.SupportedEfforts, effort) ||
+		len(m.SupportedEfforts) == 0 && effort == FallbackEffort
+}
+
+func (m OfferedModel) SupportsSpeed(speed string) bool {
+	return DefaultSpeed(speed) == StandardSpeed || slices.Contains(m.SupportedSpeeds, speed)
+}
+
+func (m OfferedModel) StartEffort() string {
+	if slices.Contains(m.SupportedEfforts, m.DefaultEffort) {
+		return m.DefaultEffort
+	}
+	if m.SupportsEffort(FallbackEffort) {
+		return FallbackEffort
+	}
+	return m.SupportedEfforts[0]
+}
+
+func (p Provider) ModelOn(workerID, model string) (OfferedModel, bool) {
 	for _, w := range p.WorkerModels {
 		if w.WorkerID != workerID {
 			continue
 		}
 		for _, m := range w.Models {
 			if m.ModelID == model {
-				return p.Kind != ProviderKindCodex || effort == "" || slices.Contains(m.SupportedEfforts, effort)
+				return m, true
 			}
 		}
-		return false
+		break
 	}
-	return false
+	return OfferedModel{}, false
+}
+
+func (p Provider) OffersOn(workerID, model, effort string) bool {
+	return p.OffersSelectionOn(workerID, model, effort, StandardSpeed)
+}
+
+// OffersSelectionOn requires both settings on the same worker and account.
+func (p Provider) OffersSelectionOn(workerID, model, effort, speed string) bool {
+	m, ok := p.ModelOn(workerID, model)
+	return ok && m.SupportsEffort(effort) && m.SupportsSpeed(speed)
 }
 
 // OffersAny reports whether any of the specified workers offers the model.
@@ -74,10 +101,9 @@ func CheckOfferedModels(kind ProviderKind, models []OfferedModel) error {
 			case "default", "fable", "opus", "sonnet", "haiku":
 				return invalid("model id is a Claude Code alias")
 			}
-			if m.IsDefault || m.DefaultEffort != "" || len(m.SupportedEfforts) != 0 || len(m.ServiceTiers) != 0 {
+			if m.IsDefault || m.DefaultEffort != "" {
 				return invalid("Claude Code models do not report Codex settings")
 			}
-			continue
 		}
 		if m.IsDefault && hasDefault || m.DefaultEffort != "" && !ValidAgentEffort(AgentCodex, m.DefaultEffort) {
 			return invalid("invalid default model or effort")
@@ -85,19 +111,15 @@ func CheckOfferedModels(kind ProviderKind, models []OfferedModel) error {
 		hasDefault = hasDefault || m.IsDefault
 		efforts := make(map[string]bool, len(codexEfforts))
 		for _, effort := range m.SupportedEfforts {
-			if !ValidAgentEffort(AgentCodex, effort) || efforts[effort] {
-				return invalid("invalid or duplicate Codex effort")
+			if !ValidAgentEffort(AgentKind(kind), effort) || efforts[effort] {
+				return invalid("invalid or duplicate effort")
 			}
 			efforts[effort] = true
 		}
-		if len(m.ServiceTiers) > 8 {
-			return invalid("at most eight Codex service tiers")
-		}
-		tiers := make(map[string]bool, len(m.ServiceTiers))
-		for _, tier := range m.ServiceTiers {
-			if len(tier) == 0 || len(tier) > 32 || tiers[tier] || !utf8.ValidString(tier) ||
-				strings.ContainsFunc(tier, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-				return invalid("invalid or duplicate Codex service tier")
+		tiers := make(map[string]bool)
+		for _, tier := range m.SupportedSpeeds {
+			if tier == StandardSpeed || !ValidSpeed(AgentKind(kind), tier) || tiers[tier] {
+				return invalid("invalid or duplicate speed")
 			}
 			tiers[tier] = true
 		}

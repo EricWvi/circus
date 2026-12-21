@@ -44,26 +44,31 @@ then that turn starts with the note that the user stopped it; stopping a
 task that no longer runs fails with `not_found`. A message
 containing "401" fails its turn the way Claude Code does when the provider
 rejects the key: its own "Failed to authenticate" text and an error result. A new session needs a model
-some provider of the user offers, and takes an effort; without one it gets
-the model's start effort, as on the server (Claude Code's `medium`, a Codex
-model's catalog default). Each message
-carries the composer's model and effort and they become the session's;
+some provider of the user offers, and takes an effort and a speed the
+model offers; without an effort it gets the model's start effort, as on
+the server (the model's default when it has one, such as a Codex model's
+catalog default, else `medium`, else its first). The demo's Claude models:
+Fable and Opus offer Fast, Sonnet doesn't, Haiku has neither efforts nor
+Fast. Each message
+carries the composer's model and effort and they become the session's
+(a speed picked for another model than the session's goes with the next
+message too); a model without the session's speed sets it to standard;
 the session's CLI switches in place, its replies and context reports
 naming the new model from the next reply on. While the session holds a
 lease, a model its provider doesn't offer is refused with
 `failed_precondition`, as on the server. A new session
-starts in the permission mode it was created with (`auto` when none), with
-fast mode when asked for; the mock accepts any of Claude Code's modes, as
+starts in the permission mode it was created with (`auto` when none), at
+the speed asked for; the mock accepts any of Claude Code's modes, as
 the control plane does. It is an orchestrator when the
 request says so (the new session page's checkbox, checked by default) and
 not otherwise, as on the server; a retry with the same key must ask the same,
 like the rest of the request. The mock's agents don't depend on it. A main
-session's composer changes its permission mode and fast mode at once
+session's composer changes its permission mode and speed at once
 (`UpdateSession`, for a Claude Code or a Codex main session alike; refused
 for an agent) and announces the change live (`settings`), as the control
 plane does. Without a lease the value in effect is the choice at once, and
 the CLI the next turn starts takes it; with one the value in effect stays
-unknown (`effective_permission_mode`, `effective_fast` unset) until the
+unknown (`effective_permission_mode`, `effective_speed` unset) until the
 "CLI" takes it a turn step later, which the mock announces again. Only in
 one tab: another tab learns of it when it reads the session again. Stopping the turn and continuing a broken session work as on the
 server, and so does deleting a session, in any state: it is gone at once
@@ -139,13 +144,13 @@ pushed out before anyone decided it.
 changes` to circus, a Claude Code main session with the notices the
 control plane records when the CLI runs other settings than chosen
 (`setting_changed`): the permission mode left after a model switch, a mode
-refused with the CLI's error, and fast mode off or on against the choice,
-with and without the CLI's reason. Its "CLI" refuses fast mode
+refused with the CLI's error, and a speed other than chosen, with and
+without the CLI's reason. Its "CLI" refuses any speed but Standard
 (`extra_usage_disabled`, as for an account whose extra usage is off):
-turning it on records one more notice, when the next turn starts a CLI
+choosing Fast records one more notice, when the next turn starts a CLI
 (the session holds no lease until then) or at once while it holds one,
-which the tab that turned it on also shows on the session's action error
-line, and the session's fast mode is off again. A message that switches its
+which the tab that chose it also shows on the session's action error
+line, and the session's speed is Standard again. A message that switches its
 model takes Claude Code out of auto mode (to `default`), recorded as the
 CLI's own change, which no tab shows on its error line once the turn after
 its own change has ended.

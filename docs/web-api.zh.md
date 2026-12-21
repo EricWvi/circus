@@ -10,9 +10,9 @@ CreateSession 要求调用者的一个项目以及用户存储的模型报告中
 
 `CreateSession.orchestrator` 为主会话启用 agent 管理工具和提示。该值在创建时固定，并通过 `Session.orchestrator` 返回。所有主会话都可使用 `team`、`session_send` 和 `session_read`。Agent 会话始终返回 `orchestrator=false`。
 
-未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 与会话设备同机时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。两种主会话都可以在创建时开启 fast。
+未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 与会话设备同机时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。两种主会话都接受 `config.speed`，默认为 `standard`。额外档位包括 `fast` 和 Codex 的 `ultrafast`。速度和推理强度必须同时符合某个可用 worker 对该模型上报的 `supported_speeds` 和 `supported_efforts`。
 
-修改 `permission_mode` 或 `fast` 时立即调用 `UpdateSession`。Agent 会话对任一字段返回 INVALID_ARGUMENT。SendMessage 仅携带模型和 effort 选择。两者都省略时保留当前设置。只指定模型或显式传入空 effort 时，使用与创建会话相同的起始档位。Claude Code 使用 `medium`，Codex 优先使用提供方上报且模型支持的默认档，其次是模型支持的 `medium`，再其次是目录中支持列表的第一档。列表为空时使用 `medium`。SessionConfig 返回用户选择和可选的 `effective_permission_mode`、`effective_fast`。生效值缺失时显示选择值。收到临时事件 `KIND_SETTINGS`（`{}`）时刷新。CLI 改写选择时，持久事件 `KIND_SETTING_CHANGED` 记录 `setting`、`chosen`、`effective` 和可选的 `reason`。
+修改 `permission_mode` 或 `speed` 时立即调用 `UpdateSession`。Agent 会话对任一字段返回 INVALID_ARGUMENT。SendMessage 可同时携带模型、推理强度和速度。三者都省略时保留当前设置。切换到不支持当前速度的模型时回到 Standard。只指定模型或显式传入空 effort 时，使用与创建会话相同的起始档位。Codex 优先使用模型支持的默认档。两种模型随后都优先使用支持的 `medium`，否则取支持列表中的第一档。列表为空时请省略 effort，服务端内部使用 `medium`。SessionConfig 返回用户选择和可选的 `effective_permission_mode`、`effective_speed`。生效值缺失时显示选择值。收到临时事件 `KIND_SETTINGS`（`{}`）时刷新。CLI 改写选择或目录不再支持原设置时，持久事件 `KIND_SETTING_CHANGED` 记录 `setting`、`chosen`、`effective` 和可选的 `reason`。
 
 本机模式和任何显式 pin 在创建时固定。带 config 的响应报告 `config.local`。`Session.pinned_worker_id` 对已 pin 的 Claude Code 会话包含显式 worker ID，对任一 kind 的未 pin 会话为空。
 
@@ -20,7 +20,7 @@ CreateSession 要求调用者的一个项目以及用户存储的模型报告中
 
 新会话要求调用者一个未吊销设备上的项目位置。缺少位置或设备不可用返回 FAILED_PRECONDITION 并带 `location_index` 字段违规。超出范围的 location_index 是 INVALID_ARGUMENT。服务器填充 `config.device` 和启动目录 `config.cwd`。默认位置在会话创建事务中确保其工作区。在 READY 之前，cwd 是占位符 `~/circus/projects/<project_id>`，调度器挂起会话。READY 在创建时提供其绝对 cwd。`Session.workspace` 在默认位置会话的创建、获取、列表和更新响应中填充。`Project.Location.workspace` 对具有工作区行的默认位置填充。显式的 `pinned_worker_id` 必须指名调用者的一个 worker。该位置在同一事务中成为项目的 last_used_location，但不移动项目的 updated_at。
 
-CreateSession 要求一个 1 到 128 字节的 client_request_id，在项目内唯一。使用相同键的重试返回当前会话，不再检查设备或会话上限，也不更改 last_used_location。显式的 location_index 必须与第一次请求解析出的索引匹配。项目的 locations 重新排序后，显式重试必须发送原始索引。省略的索引会复用该结果，即使 last_used_location 已改变。`config.model`、`config.effort`、`config.permission_mode`、`config.fast` 和 `orchestrator` 必须与它们的创建值匹配。重试时省略 effort 会沿用创建时解析出的档位。提供的 `config.agent` 必须与存储的 kind 匹配。请求的 `pinned_worker_id` 也必须匹配。对于请求的 pin，省略和空字符串是等价的。空模式对 Claude Code 等于 `auto`，对 Codex 等于 `full-access`。匹配的重试返回当前会话及其原始放置，即使 worker 或模型目录已改变。不同的设置返回 ALREADY_EXISTS 并带 `client_request_id` 字段违规。使用相同键的并发请求最多创建一个会话。删除会话会释放该键以供新的创建。
+CreateSession 要求一个 1 到 128 字节的 client_request_id，在项目内唯一。使用相同键的重试返回当前会话，不再检查设备或会话上限，也不更改 last_used_location。显式的 location_index 必须与第一次请求解析出的索引匹配。项目的 locations 重新排序后，显式重试必须发送原始索引。省略的索引会复用该结果，即使 last_used_location 已改变。`config.model`、`config.effort`、`config.permission_mode`、`config.speed` 和 `orchestrator` 必须与它们的创建值匹配。重试时省略 effort 会沿用创建时解析出的档位。提供的 `config.agent` 必须与存储的 kind 匹配。请求的 `pinned_worker_id` 也必须匹配。对于请求的 pin，省略和空字符串是等价的。空模式对 Claude Code 等于 `auto`，对 Codex 等于 `full-access`。匹配的重试返回当前会话及其原始放置，即使 worker 或模型目录已改变。不同的设置返回 ALREADY_EXISTS 并带 `client_request_id` 字段违规。使用相同键的并发请求最多创建一个会话。删除会话会释放该键以供新的创建。
 
 控制面在变更事务中自行记录这些持久视图事件，负载为 JSON：
 

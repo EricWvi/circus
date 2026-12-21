@@ -169,28 +169,28 @@ export function addNotesDemo(state: MockState, now: number) {
  * `settings-demo` in circus: a Claude Code main session where the CLI ran
  * other settings than the user chose, each notice the control plane
  * records then (KIND_SETTING_CHANGED): the permission mode Claude Code
- * left after a model switch, a mode it refused with its error, and fast
- * mode turned off or on against the choice, with and without the CLI's
- * reason. Claude Code refuses fast mode here (`fastRefusal`), as for an
- * account whose extra usage is off: turning it on records one more (at
- * once while the session holds a lease, else when its next turn starts
- * one); and it leaves auto mode when a message switches the model.
+ * left after a model switch, a mode it refused with its error, and a
+ * speed other than chosen, with and without the CLI's reason. Claude Code
+ * refuses Fast here (`speedRefusal`), as for an account whose extra usage
+ * is off: choosing it records one more (at once while the session holds a
+ * lease, else when its next turn starts one); and it leaves auto mode when
+ * a message switches the model.
  */
 export function addSettingsDemo(state: MockState, now: number) {
   const made = added(state, now, seed(SETTINGS_DEMO_ID, "Settings demo: the CLI's answers to settings changes", 15))
   if (!made) return
   const { session, r } = made
-  const changed = (setting: "permission_mode" | "fast", chosen: string | boolean, effective: string | boolean, reason?: string) =>
+  const changed = (setting: "permission_mode" | "speed", chosen: string, effective: string, reason?: string) =>
     r.durable("setting_changed", { setting, chosen, effective, ...(reason ? { reason } : {}) })
   turn(r, [], "Switch to Sonnet for the docs pass", "Done: the docs read the same as the code now.")
   changed("permission_mode", "auto", "default")
   changed("permission_mode", "dontAsk", "acceptEdits", "Error: setPermissionMode timed out")
-  changed("fast", true, false, "extra_usage_disabled")
-  changed("fast", true, false)
-  changed("fast", false, true, "fast mode stayed on after a model fallback")
-  changed("fast", false, true)
+  changed("speed", "fast", "standard", "extra_usage_disabled")
+  changed("speed", "fast", "standard")
+  changed("speed", "standard", "fast", "fast mode stayed on after a model fallback")
+  changed("speed", "ultrafast", "fast")
   session.permissionMode = "acceptEdits"
-  session.fastRefusal = "extra_usage_disabled"
+  session.speedRefusal = "extra_usage_disabled"
   session.leavesAutoOnModelSwitch = true
   session.state = "idle"
   session.lastTurnOutcome = "completed"

@@ -213,7 +213,7 @@ func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result
 	}
 	id := agentNoteID(agent.ID, turn)
 	submitted, err := o.submitInput(ctx, store.Input{InputID: id, ClientMsgID: id, SessionID: parent.ID, CreatedAt: at,
-		Kind: store.InputNote, Note: "agent_stopped", Text: agentNotification(agent.Name, status, result, fast),
+		Kind: store.InputNote, Note: "agent_stopped", Text: agentNotification(agent.Name, status, result, agent.Speed, fast),
 		Priority: store.InputNormal})
 	if err != nil || !submitted.Created {
 		return false, err
@@ -222,18 +222,11 @@ func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result
 }
 
 // agentNotification is the agent_stopped note of a turn or launch outcome.
-func agentNotification(name, status, result string, fast *store.FastState) string {
-	var mode, reason string
-	if fast != nil {
-		switch fast.State {
-		case store.FastOff:
-			mode = prompts.FastModeOff
-		case store.FastCooldown:
-			mode = prompts.FastModeCooldown
-		}
-		reason = fast.Reason
+func agentNotification(name, status, result, requested string, actual *store.FastState) string {
+	if actual != nil && actual.State != requested {
+		return prompts.AgentNotification(name, status, result, actual.State, actual.Reason)
 	}
-	return prompts.AgentNotification(name, status, result, mode, reason)
+	return prompts.AgentNotification(name, status, result, "", "")
 }
 
 func (o *ops) foldAgentNotes(ctx context.Context, parentID, newID string) error {
@@ -328,8 +321,8 @@ func (o *ops) noteAgentTurn(ctx context.Context, sessionID string, turn, at int6
 	var silentTurn int64
 	var result, problem string
 	err := o.q.QueryRow(ctx, `SELECT name, COALESCE(parent_session_id, ''), agent_silent_turn, agent_shutdown_at,
-		agent_turn_result, agent_turn_error FROM sessions WHERE session_id = ?`,
-		sessionID).Scan(&agent.Name, &agent.ParentSessionID, &silentTurn, &agent.AgentInfo.ShutdownAt, &result, &problem)
+		initial_speed, agent_turn_result, agent_turn_error FROM sessions WHERE session_id = ?`,
+		sessionID).Scan(&agent.Name, &agent.ParentSessionID, &silentTurn, &agent.AgentInfo.ShutdownAt, &agent.Speed, &result, &problem)
 	if err != nil || agent.ParentSessionID == "" ||
 		(silentTurn == turn && (outcome == store.TurnStopped || outcome == store.TurnInterrupted)) || agent.AgentInfo.ShutdownAt != 0 {
 		return false, mapErr(err)

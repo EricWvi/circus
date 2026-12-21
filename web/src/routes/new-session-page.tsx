@@ -10,7 +10,7 @@ import { queryKeys } from "@/api/query-client"
 import type { AgentKind, Device, Location, MessageAttachment, Project, ProjectLocation } from "@/api/types"
 import { PageSidebarToggle } from "@/components/page-title"
 import { ModelPanel, ModelsLoadFailed } from "@/components/session/model-panel"
-import { FastToggle, PermissionModePicker } from "@/components/session/permission-mode"
+import { PermissionModePicker } from "@/components/session/permission-mode"
 import { OrchestratorCheckbox } from "@/components/session/orchestrator-checkbox"
 import { SessionPrompt } from "@/components/session/session-prompt"
 import {
@@ -25,7 +25,7 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { i18n } from "@/i18n/i18n"
 import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/location-form"
 import { DEFAULT_CODEX_PERMISSION_MODE, DEFAULT_PERMISSION_MODE } from "@/lib/permission-mode"
-import { effectiveModel, effortsFor, keptEffort, type NoModelsReason } from "@/lib/models"
+import { effectiveModel, effortsFor, keptEffort, keptSpeed, speedsFor, type NoModelsReason } from "@/lib/models"
 import { newSessionLocation, newSessionPath, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
@@ -69,8 +69,6 @@ function NewSession({ project }: { project: Project }) {
   // Each kind's permission mode, kept apart: the model chosen decides which applies.
   const [claudeMode, setClaudeMode] = useState<string>(DEFAULT_PERMISSION_MODE)
   const [codexMode, setCodexMode] = useState<string>(DEFAULT_CODEX_PERMISSION_MODE)
-  // Fast mode, for either kind.
-  const [fast, setFast] = useState(false)
   // Not remembered: every visit starts an orchestrator unless unchecked.
   const [orchestrator, setOrchestrator] = useState(true)
   // The chosen location, remembered by value: the project can change under
@@ -88,10 +86,10 @@ function NewSession({ project }: { project: Project }) {
         : "projects.allRevokedNotice"
   // Kept as the error itself; its message is chosen at render time.
   const [error, setError] = useState<unknown>(null)
-  // The model and effort: the latest choice, in this browser. A model the
-  // location's workers no longer offer gives way to the first one they do.
-  // The models are of every agent kind; the chosen one's kind is the
-  // session's, and decides the permission modes shown and what fast mode means.
+  // The model, effort and speed: the latest choice, in this browser. A
+  // model the location's workers no longer offer gives way to the first one
+  // they do. The models are of every agent kind; the chosen one's kind is
+  // the session's, and decides the permission modes shown.
   const [selection, setSelection] = useModelSelection()
   const available = useNewSessionModels(project.locations.at(locationIndex)?.device ?? "")
   const models = available.models
@@ -100,6 +98,10 @@ function NewSession({ project }: { project: Project }) {
   const agent: AgentKind = offeredModel?.agent ?? selection.agent
   // None chosen, or one the model doesn't take (one of the other kind's): the model's start effort.
   const effort = keptEffort(selection.effort, agent, offeredModel)
+  // A model without efforts sends none: the server starts it at its own.
+  const sentEffort = effortsFor(agent, offeredModel).length > 0 ? effort : undefined
+  // None chosen, or one the model doesn't offer: standard.
+  const speed = keptSpeed(selection.speed, agent, offeredModel)
   const permissionMode = agent === "codex" ? codexMode : claudeMode
   // Without a model nothing starts, whatever the reason (the server would
   // take one and queue the session, but there is none to send).
@@ -131,7 +133,7 @@ function NewSession({ project }: { project: Project }) {
     inFlight.current = true
     setStarting(true)
     setError(null)
-    const config = { model, effort, permissionMode, fast, orchestrator }
+    const config = { model, effort: sentEffort, permissionMode, speed, orchestrator }
     try {
       const session = await createSession.mutateAsync({
         projectId: project.projectId,
@@ -139,9 +141,9 @@ function NewSession({ project }: { project: Project }) {
         clientRequestId: startKey(project.projectId, locationIndex, location, config),
         // The server derives the session's kind from the model.
         model,
-        effort,
+        ...(sentEffort ? { effort: sentEffort } : {}),
         permissionMode,
-        ...(config.fast ? { fast: true } : {}),
+        ...(speed !== "standard" ? { speed } : {}),
         orchestrator,
       })
       forgetStartKey(project.projectId)
@@ -253,6 +255,7 @@ function NewSession({ project }: { project: Project }) {
                   agent={agent}
                   model={model}
                   effort={effort}
+                  speed={speed}
                   models={models}
                   disabledReason={starting ? t("projects.creatingSession") : null}
                   reason={available.reason}
@@ -262,32 +265,35 @@ function NewSession({ project }: { project: Project }) {
                   onModelChange={(next) => {
                     const offered = models.find((m) => m.modelId === next)
                     const kind = offered?.agent ?? agent
-                    // The chosen effort stays while the new model takes it; else none is chosen, and its start effort applies.
-                    const kept = selection.effort !== undefined && effortsFor(kind, offered).includes(selection.effort)
-                    setSelection({ agent: kind, model: next, ...(kept ? { effort: selection.effort } : {}) })
+                    // The chosen effort and speed stay while the new model takes them; else none is chosen: its start effort, standard.
+                    const effortTaken = selection.effort !== undefined && effortsFor(kind, offered).includes(selection.effort)
+                    const speedTaken = selection.speed !== undefined && speedsFor(kind, offered).includes(selection.speed)
+                    setSelection({
+                      agent: kind,
+                      model: next,
+                      ...(effortTaken ? { effort: selection.effort } : {}),
+                      ...(speedTaken ? { speed: selection.speed } : {}),
+                    })
                   }}
-                  // A model the list fell back to is the one stored with the effort.
-                  onEffortChange={(next) => setSelection({ agent, model, effort: next })}
+                  // A model the list fell back to is the one stored with the effort or speed; the other stays a choice while it is one.
+                  onEffortChange={(next) =>
+                    setSelection({ agent, model, effort: next, ...(selection.speed === speed ? { speed } : {}) })
+                  }
+                  onSpeedChange={(next) =>
+                    setSelection({ agent, model, ...(selection.effort === effort ? { effort } : {}), speed: next })
+                  }
                 />
               )
             ))
           }
           actions={
             !noLocation && (
-              <>
-                <PermissionModePicker
-                  agent={agent}
-                  value={permissionMode}
-                  disabled={starting}
-                  onChange={agent === "codex" ? setCodexMode : setClaudeMode}
-                />
-                <FastToggle
-                  agent={agent}
-                  value={fast}
-                  disabledReason={starting ? t("projects.creatingSession") : null}
-                  onChange={setFast}
-                />
-              </>
+              <PermissionModePicker
+                agent={agent}
+                value={permissionMode}
+                disabled={starting}
+                onChange={agent === "codex" ? setCodexMode : setClaudeMode}
+              />
             )
           }
         />

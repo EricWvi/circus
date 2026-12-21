@@ -30,7 +30,7 @@ off, and only Claude has prompt-cache keepalive).
    `internal/controlplane/providers/`; Codex login:
    `worker/src/codex/login.ts`, `web/src/components/model-providers/codex-login.tsx`.
 3. **Model catalog.** Per worker and provider, the models offered with
-   their efforts and fast tier (`ModelsReport`). The scheduler, the lease
+   their supported efforts and speed tiers (`ModelsReport`). The scheduler, the lease
    gate and the model pickers use only these reports.
    Claude: `worker/src/runner/model-probe.ts`. Codex: `worker/src/codex/discovery.ts`.
 4. **Quota windows.** Usage windows, including per-model windows, for hard
@@ -138,8 +138,8 @@ off, and only Claude has prompt-cache keepalive).
     `web/src/lib/session-events/codex.ts`.
 19. **Providers page.** Provider form, login UI, models per worker, quota
     windows. `web/src/components/model-providers/`.
-20. **Composer.** Model and effort pickers, the kind's permission
-    selector, fast toggle, attachments and images if supported.
+20. **Composer.** Model, effort and speed pickers, the kind's permission
+    selector, attachments and images if supported.
 
 ## Tests and tooling
 

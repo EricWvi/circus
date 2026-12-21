@@ -13,6 +13,7 @@ import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
 import { messageAttachmentsOf } from "@/lib/attachment-refs"
 import { answerLine, ASK_USER_QUESTION, CODEX_ASYNC_USER_INPUT, parseAnswers, parseQuestions } from "@/lib/questions"
 import { serverNow } from "@/lib/server-clock"
+import { isEffort, isSpeed } from "@/lib/models"
 import { nativeToolName } from "@/lib/tool-names"
 
 import { settleEvents, type SettleReason } from "../settle"
@@ -1344,7 +1345,7 @@ class Builder {
   }
 
   /**
-   * A recorded notice that the session's permission mode or fast mode runs
+   * A recorded notice that the session's permission mode, speed or effort runs
    * other than chosen: one line. A setting or value this client doesn't
    * know shows nothing.
    */
@@ -1353,8 +1354,10 @@ class Builder {
     const base = { kind: "setting_changed" as const, id: `setting:${seq}`, at, seq, reason: str(p.reason) }
     if (p.setting === "permission_mode" && typeof p.chosen === "string" && typeof p.effective === "string") {
       this.add({ ...base, setting: "permission_mode", chosen: p.chosen, effective: p.effective })
-    } else if (p.setting === "fast" && typeof p.chosen === "boolean" && typeof p.effective === "boolean") {
-      this.add({ ...base, setting: "fast", chosen: p.chosen, effective: p.effective })
+    } else if (p.setting === "speed" && typeof p.chosen === "string" && isSpeed(p.chosen) && typeof p.effective === "string" && isSpeed(p.effective)) {
+      this.add({ ...base, setting: "speed", chosen: p.chosen, effective: p.effective })
+    } else if (p.setting === "effort" && typeof p.chosen === "string" && isEffort(p.chosen) && typeof p.effective === "string" && isEffort(p.effective)) {
+      this.add({ ...base, setting: "effort", chosen: p.chosen, effective: p.effective })
     }
   }
 

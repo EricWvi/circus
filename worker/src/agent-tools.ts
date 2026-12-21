@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
-import { FastState_State, QueueReason, Session_State, TurnOutcome, type FastState } from "@circus/proto/circus/v1/session_pb";
+import { QueueReason, Session_State, TurnOutcome, type FastState } from "@circus/proto/circus/v1/session_pb";
 import {
   AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as HoldReason,
   AgentReply_Rejected_Code as Code,
@@ -34,7 +34,7 @@ const descriptions = {
   team: "List the project's main sessions and their busy agents. Call before assigning work in a shared directory.",
   agent_list: "List your agents, newest first, including shut-down agents, as a table: name, kind (Claude Code or Codex), status, " +
     "provider, model, effort, turn count, last turn outcome and directory.",
-  usage: "List available models, Codex reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. " +
+  usage: "List available models, speeds, reasoning efforts and quota windows. Use this to choose a model, effort and how many agents to create. " +
     "The scheduler picks providers.",
 };
 
@@ -89,7 +89,7 @@ function agentNextStep(op: AgentOp, code: Code): string | undefined {
     case Code.INVALID:
       if (op.case === "sendPeer") return "Check the session name and message.";
       if (op.case === "create" && op.value.effort) {
-        return "Check the arguments. Omit effort for the default. Claude accepts low, medium, high, xhigh or max. For Codex, check usage for supported efforts.";
+        return "Check the arguments. Omit effort for the default. Check usage for supported efforts.";
       }
       if (op.case === "read" && op.value.pageToken) return "Check the name and use a page token from the same turn.";
       return "Check the tool arguments.";
@@ -155,18 +155,17 @@ export function agentTools(call: AgentCaller, issues: boolean) {
       name: sessionName.describe("A project-wide unique name, up to 48 characters. Use lowercase letters, digits and single hyphens between words."),
       prompt: message.describe("First message to the agent. State its task and what to report back."),
       model: z.string().min(1).describe("A model id from usage."),
-      fast: z.boolean().default(false).describe("Run the agent in fast mode for faster output, billed at a higher rate. " +
-        "Only Opus and Fable support it, and the provider's account must allow it. " +
-        "The actual state appears in agent_list and in <fast> lines of agent notifications."),
+      speed: z.enum(["fast", "ultrafast"]).optional().describe("Optional higher-priced speed from usage. Omit for standard. " +
+        "Check agent_list or <speed> in a notification for the actual tier."),
       effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional()
-        .describe("Reasoning effort. Claude Code models take low, medium, high, xhigh or max; Codex models take the efforts usage lists for them. " +
-          "Omit for medium on Claude Code. Codex uses the supported catalog default, then medium if offered, " +
+        .describe("Reasoning effort. Choose a level listed by usage for the model. " +
+          "Omit to use the supported catalog default, then medium if offered, " +
           "then the first supported effort in catalog order. An empty list falls back to medium."),
       cwd: z.string().min(1).refine((value) => Buffer.byteLength(value) <= 4096 && !value.includes("\0"),
         "Use a path of up to 4096 UTF-8 bytes without NUL.")
         .describe("An existing directory, absolute or relative to your start directory."),
       ...(issues ? { issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant and starts its first message with a line naming the issue, so the prompt need not repeat it.") } : {}),
-    }, async ({ name, prompt, model, fast, effort, cwd, issue }, signal) => {
+    }, async ({ name, prompt, model, speed, effort, cwd, issue }, signal) => {
       const number = typeof issue === "number" || typeof issue === "string" ? parseIssueNumber(issue) : 0n;
       const firstMessage = number
         ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
@@ -175,7 +174,7 @@ export function agentTools(call: AgentCaller, issues: boolean) {
         return failed("Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.");
       }
       return call(signal, { case: "create", value: create(AgentRequest_CreateSchema, {
-        name, prompt: firstMessage, model, fast, effort, cwd, issueNumber: number,
+        name, prompt: firstMessage, model, speed, effort, cwd, issueNumber: number,
       }) }, "created", ({ sessionId, agent }) => {
         if (!agent) throw new Error("The control plane did not return the agent's workspace.");
         const label = `Agent ${name} (${sessionId})`;
@@ -199,10 +198,10 @@ export function agentTools(call: AgentCaller, issues: boolean) {
       case: "list", value: create(AgentRequest_ListSchema),
     }, "agents", ({ agents }) => agents.length === 0 ? "No agents." : table(
       ["Agent", "Kind", "State", "Provider", "Model", "Effort", "Turns", "Last outcome", "Directory"],
-      agents.map(({ name, agentKind, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent, fast }) => {
+      agents.map(({ name, agentKind, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent, speed }) => {
         const status = agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason);
         return [
-          name, agentKinds[agentKind] ?? "", fast ? `${status}, ${renderFast(agent?.fast)}` : status,
+          name, agentKinds[agentKind] ?? "", speed && speed !== "standard" ? `${status}, ${renderSpeed(speed, agent?.speed)}` : status,
           providerName, model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
           agent?.path ?? "",
         ];
@@ -216,10 +215,11 @@ export function agentTools(call: AgentCaller, issues: boolean) {
     }, "usage", ({ entries }) => {
       if (entries.length === 0) return "No models.";
       const now = BigInt(Date.now());
-      return entries.map(({ agent, modelId, displayName, efforts, windows, exhausted, resetsAtUnixMs }) => {
+      return entries.map(({ agent, modelId, displayName, efforts, speeds, windows, exhausted, resetsAtUnixMs }) => {
         const fields = [agentKinds[agent] ?? "Unknown agent", modelId];
         if (displayName) fields.push(displayName);
-        if (agent === AgentKind.CODEX && efforts.length) fields.push(`efforts: ${efforts.join(", ")}`);
+        if (speeds.length) fields.push(`speeds: ${speeds.join(", ")}`);
+        if (efforts.length) fields.push(`efforts: ${efforts.join(", ")}`);
         if (exhausted) fields.push(`quota exhausted, resets ${quotaReset(resetsAtUnixMs, now)}`);
         if (windows.length) fields.push(...windows.map((window) => renderQuotaWindow(window, now)));
         else if (!exhausted) fields.push("no usage windows");
@@ -284,15 +284,8 @@ function sessionState(state: Session_State, reason: QueueReason): string {
   return state === Session_State.QUEUED && reason ? `queued (${label(QueueReason[reason])})` : label(Session_State[state]);
 }
 
-const fastLabels: Partial<Record<FastState_State, string>> = {
-  [FastState_State.ON]: "on",
-  [FastState_State.OFF]: "off",
-  [FastState_State.COOLDOWN]: "cooldown",
-};
-
-function renderFast(fast?: FastState): string {
-  const state = fast ? fastLabels[fast.state] : undefined;
-  return `fast: ${state ?? "unknown"}${fast?.reason ? ` (${fast.reason})` : ""}`;
+function renderSpeed(requested: string, actual?: FastState): string {
+  return `speed: ${actual?.state || requested}${actual?.reason ? ` (${actual.reason})` : ""}${actual ? "" : " (unconfirmed)"}`;
 }
 
 const relativeTime = new Intl.RelativeTimeFormat("en");

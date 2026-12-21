@@ -44,7 +44,7 @@ function model(model, fields = {}) {
   return {
     model, id: "internal-" + model, displayName: model, hidden: false, isDefault: true,
     supportedReasoningEfforts: ["ultra", "high", "high", "bad"].map((reasoningEffort) => ({ reasoningEffort })),
-    defaultReasoningEffort: "high", serviceTiers: [{ id: "priority" }, { id: "no spaces" }, { id: "priority" }],
+    defaultReasoningEffort: "high", serviceTiers: [{ id: "priority" }, { id: "ultrafast" }, { id: "flex" }, { id: "no spaces" }, { id: "priority" }],
     ...fields,
   };
 }
@@ -161,6 +161,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       rmSync(credentials, { force: true });
       notify("account/updated", { authMode: null, planType: null });
       result({});
+      break;
+    case "configRequirements/read":
+      result({
+        requirements: fixture?.startsWith("gate-") ? { featureRequirements: {
+          fast_mode: fixture === "gate-ultra-off", ultrafast_mode: fixture !== "gate-ultra-off",
+        } } : null,
+        supportsIndependentSpeedModes: fixture === "gate-independent",
+      });
       break;
     case "model/list":
       if (fixture === "exit-catalog") {

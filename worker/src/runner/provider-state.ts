@@ -112,7 +112,11 @@ export function modelsOf(models: unknown): OfferedModel[] | undefined {
     const displayName = [name, row.displayName, modelId].find(
       (name): name is string => validModelName(name) && name.trim() !== "",
     ) ?? "";
-    out.push({ modelId, displayName });
+    const levels = ["low", "medium", "high", "xhigh", "max"];
+    const offered = row.supportedEffortLevels;
+    const supportedEfforts = row.supportsEffort === false ? [] : Array.isArray(offered)
+      ? [...new Set(offered.filter((value): value is string => levels.includes(value)))] : levels;
+    out.push({ modelId, displayName, supportedEfforts, supportedSpeeds: row.supportsFastMode === true ? ["fast"] : [] });
   }
   return out;
 }

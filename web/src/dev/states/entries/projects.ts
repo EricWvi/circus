@@ -382,17 +382,16 @@ export const projectsEntries: Entry[] = [
       },
       {
         id: "codexModel",
-        title: { en: "A Codex model: Codex's modes and fast mode", zh: "Codex 模型：Codex 的权限模式与 fast 模式" },
+        title: { en: "A Codex model: Codex's modes and speed", zh: "Codex 模型：Codex 的权限模式与速度" },
         route: "/p/circus/new",
         play: async (p) => {
-          // Both kinds, one list at a time; a Codex model links Codex's modes and the fast switch.
-          await p.click("button", p.tp("models.triggerLabel"))
+          // Both kinds, one list at a time; a Codex model links Codex's modes and its speeds.
+          await p.click("button", p.tp("models.triggerLabelModel"))
           await p.click("radio", p.t("models.kinds.codex"))
           await p.click("radio", p.part("GPT-6.2 Sol"))
+          await p.click("radio", p.t("models.speeds.fast"))
           await p.press("Escape")
-          await p.click("button", p.t("fastMode.label"))
-          await p.click("button", p.t("fastMode.label"))
-          await p.click("button", p.t("fastMode.label"))
+          await p.find("button", p.tp("models.triggerLabelSpeed", { speed: p.t("models.speeds.fast") }))
           await p.click("combobox", p.t("permissionMode.choose"))
           await p.find("option", p.part(p.t("permissionMode.codexModes.autoReview.name")))
         },
@@ -402,7 +401,7 @@ export const projectsEntries: Entry[] = [
         title: { en: "Claude Code and Codex models", zh: "Claude Code 与 Codex 的模型" },
         route: "/p/circus/new",
         play: async (p) => {
-          await p.click("button", p.tp("models.triggerLabel"))
+          await p.click("button", p.tp("models.triggerLabelModel"))
           await p.click("radio", p.t("models.kinds.codex"))
           await p.click("radio", p.part("GPT-6.2 Astra"))
           await p.find("radio", p.t("models.kinds.claude_code"))
@@ -415,7 +414,7 @@ export const projectsEntries: Entry[] = [
         route: "/p/palace/new",
         play: async (p) => {
           await choose(p, p.t("projects.location"), p.part("palace-builder:/srv/palace"))
-          await p.click("button", p.tp("models.triggerLabel"))
+          await p.click("button", p.tp("models.triggerLabelModel"))
           await seeText(p, p.tp("models.agentNoModels.notInstalled", { agent: p.t("models.kinds.claude_code") }))
         },
       },

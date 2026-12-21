@@ -9,7 +9,7 @@ import {
   type SDKMessage, type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  ApprovalKind, FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState, type SessionConfig,
+  ApprovalKind, FastStateSchema, InputPriority, TurnOutcome, type FastState, type SessionConfig,
 } from "@circus/proto/circus/v1/session_pb";
 import type { ProjectContextResult } from "@circus/proto/circus/v1/device_pb";
 import {
@@ -181,8 +181,8 @@ interface Turn extends ReportedTurn {
 interface Generation {
   mode: string;
   switchingMode?: boolean;
-  fast: boolean;
-  turnFast?: boolean;
+  speed: string;
+  turnSpeed?: string;
   conversation: ClaudeConversation;
   libraryAbort: AbortController;
   library: LibraryTools;
@@ -601,14 +601,14 @@ export class SessionRunner {
     if (typeof mode !== "string" || !permissionModes.has(mode as PermissionMode) || this.#gen !== gen) return;
     gen.mode = mode;
     if (!this.#core.isAgent && this.#config && (this.#config.permissionMode || "auto") === applied) this.#config.permissionMode = mode;
-    this.#core.reportSetting(applied, mode, reason);
+    this.#core.reportSetting("permissionMode", applied, mode, reason);
   }
 
   async #applySettings(config: SessionConfig): Promise<void> {
     if (!this.#config) return;
     const mode = config.permissionMode || "auto";
     this.#config.permissionMode = mode;
-    this.#config.fast = config.fast;
+    this.#config.speed = config.speed;
     const gen = this.#gen;
     if (!gen) return;
     await this.#inInputOrder(gen, async () => {
@@ -623,13 +623,13 @@ export class SessionRunner {
           gen.switchingMode = false;
         }
       } else if (config.effectivePermissionMode === undefined) this.#observeMode(gen, mode);
-      if (gen.fast !== config.fast) {
+      if (gen.speed !== config.speed) {
         try {
-          await withTimeout(gen.query.applyFlagSettings({ fastMode: config.fast }), this.#abortGraceMs);
-          gen.fast = config.fast;
+          await withTimeout(gen.query.applyFlagSettings({ fastMode: config.speed === "fast" }), this.#abortGraceMs);
+          gen.speed = config.speed;
         } catch (error) {
-          this.#config!.fast = gen.fast;
-          this.#core.reportSetting(config.fast, gen.fast, clipUtf8(String(error), 512));
+          this.#config!.speed = gen.speed;
+          this.#core.reportSetting("speed", config.speed, gen.speed, clipUtf8(String(error), 512));
         }
       }
     });
@@ -1112,7 +1112,7 @@ export class SessionRunner {
     // for keepalive forks must not retain the lease's private file.
     // A settings nudge can arrive while the transcript is being prepared.
     launch.permissionMode = (this.#config?.permissionMode || "auto") as PermissionMode;
-    launch.settings = this.#config?.fast ? { fastMode: true } : undefined;
+    launch.settings = this.#config?.speed === "fast" ? { fastMode: true } : undefined;
     const main = withMemory(launch, plan.env, { path: reply.memoryPath, readOnly: this.#memoryReadOnly, index: index ?? "", onDevice: !!device });
     const dir = this.#privateDirectory.ownerDir;
     writeBoundaryContext(dir, projectReminder(this.#instructions), this.#deviceReminder);
@@ -1171,7 +1171,7 @@ export class SessionRunner {
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
-      mode: launch.permissionMode, fast: this.#config?.fast ?? false,
+      mode: launch.permissionMode, speed: this.#config?.speed || "standard",
       conversation,
       query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort, modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       usageModel: model, contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
@@ -1216,7 +1216,7 @@ export class SessionRunner {
       effort,
       disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL] : DISALLOWED_TOOLS,
       pathToClaudeCodeExecutable: executable,
-      ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
+      ...(this.#config?.speed === "fast" ? { settings: { fastMode: true } } : {}),
     };
   }
 
@@ -1377,24 +1377,25 @@ export class SessionRunner {
     }
     let fastAlignment: Promise<void> | undefined;
     if (!this.#core.isAgent && ((message.type === "system" && message.subtype === "init") || message.type === "result")) {
-      gen.turnFast ??= gen.fast;
+      gen.turnSpeed ??= gen.speed;
       // Fork the settings of the last real turn, even after an idle switch.
       if (message.type === "system" && this.#lastLaunch && !this.#quiet) {
         this.#lastLaunch.options.permissionMode = gen.mode as PermissionMode;
-        this.#lastLaunch.options.settings = gen.turnFast ? { fastMode: true } : undefined;
+        this.#lastLaunch.options.settings = gen.turnSpeed === "fast" ? { fastMode: true } : undefined;
       }
       const fast = fastState(message);
       if (fast && !this.#quiet) {
-        const enabled = fast.state !== FastState_State.OFF;
-        this.#core.reportSetting(gen.turnFast, enabled, fast.reason);
-        if (this.#config && enabled !== gen.fast && gen.turnFast === gen.fast && this.#config.fast === gen.fast) {
+        // A cooldown pauses billing but leaves the CLI opted in for later turns.
+        const enabled = message.fast_mode_state === "cooldown" ? gen.turnSpeed : fast.state;
+        this.#core.reportSetting("speed", gen.turnSpeed, enabled, fast.reason);
+        if (this.#config && enabled !== gen.speed && gen.turnSpeed === gen.speed && this.#config.speed === gen.speed) {
           // A model or provider fallback can leave the opt-in flag set.
           // Clear it before another model can silently resume fast billing.
-          gen.fast = this.#config.fast = enabled;
+          gen.speed = this.#config.speed = enabled;
           fastAlignment = this.#inInputOrder(gen, async () => {
-            if (this.#config?.fast !== enabled || gen.fast !== enabled) return;
+            if (this.#config?.speed !== enabled || gen.speed !== enabled) return;
             try {
-              await withTimeout(gen.query.applyFlagSettings({ fastMode: enabled }), this.#abortGraceMs);
+              await withTimeout(gen.query.applyFlagSettings({ fastMode: enabled === "fast" }), this.#abortGraceMs);
             } catch {
               this.#log.warn("Could not synchronize the CLI fast mode after a fallback.", { session_id: this.sessionId });
             }
@@ -1403,7 +1404,7 @@ export class SessionRunner {
       }
       if (message.type === "result") {
         if (fastAlignment) await fastAlignment;
-        gen.turnFast = undefined;
+        gen.turnSpeed = undefined;
       }
     }
     if (gen.modelEchoes.size && message.type === "user" && message.parent_tool_use_id === null
@@ -1827,7 +1828,7 @@ export class SessionRunner {
         deferredInputIds: outcome === TurnOutcome.STOPPED && !turn.incomplete && turn.transfer?.stopped
           ? [turn.transfer.inputId] : [],
         usageJson: result ? usageJson(result) : "",
-        fast: this.#core.isAgent && this.#config?.fast && result ? fastState(result) : undefined,
+        speed: this.#core.isAgent && this.#config?.speed === "fast" && result ? fastState(result) : undefined,
       }),
       onPersisted: (persisted) => this.#persisted(persisted),
     });
@@ -2405,7 +2406,7 @@ export class SessionRunner {
       this.#turn.userAbort = true;
       if (!this.#stopping && !this.#core.ending && !this.#repair) gen.device?.interrupt();
     }
-    if (!silent && !this.#turn) gen.turnFast ??= gen.fast;
+    if (!silent && !this.#turn) gen.turnSpeed ??= gen.speed;
     gen.prompt.push(message);
   }
 
@@ -2990,14 +2991,14 @@ function usageJson(result: Record<string, unknown>): string {
 }
 
 function fastState(result: Record<string, unknown>): FastState | undefined {
-  let state: FastState_State;
+  let state: string;
   switch (result.fast_mode_state) {
-    case "on": state = FastState_State.ON; break;
-    case "off": state = FastState_State.OFF; break;
-    case "cooldown": state = FastState_State.COOLDOWN; break;
+    case "on": state = "fast"; break;
+    case "off": state = "standard"; break;
+    case "cooldown": state = "standard"; break;
     default: return undefined;
   }
-  const reason = result.fast_mode_disabled_reason;
+  const reason = result.fast_mode_disabled_reason || (result.fast_mode_state === "cooldown" ? "cooldown" : "");
   return create(FastStateSchema, { state, reason: typeof reason === "string" ? clipUtf8(reason, 64) : "" });
 }
 

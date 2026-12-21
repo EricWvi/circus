@@ -257,3 +257,58 @@ func TestCreateSessionLocalRepeat(t *testing.T) {
 	_, err = super.createSession(t, unnamed)
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
 }
+
+func TestSelectionUsesOneEligibleReport(t *testing.T) {
+	h, b, scheduler := localPlacementHarness(t)
+	h.addSessionCatalog(t)
+	h.device(t, "d1", "box", "linux")
+	w := localWorker{id: "local", machine: "m-d1", connectedAt: 200, installed: true, provider: true}
+	h.addWorker(t, w)
+	attachPlacementWorker(t, scheduler, h.owner.ID, w)
+	p, err := h.st.GetProvider(t.Context(), h.owner.ID, "lease-provider", h.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := func(worker string, models ...store.OfferedModel) {
+		ok, err := h.st.SetWorkerProviderModels(t.Context(), worker, p.ID, p.UpdatedAt, "test", models, h.clock.Add(1))
+		if err != nil || !ok {
+			t.Fatalf("report = %v, %v", ok, err)
+		}
+	}
+	report("catalog-worker", store.OfferedModel{ModelID: "split", SupportedEfforts: []string{"max"}}, store.OfferedModel{ModelID: "next", SupportedSpeeds: []string{"fast"}, SupportedEfforts: []string{"max"}})
+	report("local", store.OfferedModel{ModelID: "split", SupportedSpeeds: []string{"fast"}, SupportedEfforts: []string{"low"}}, store.OfferedModel{ModelID: "next", SupportedEfforts: []string{"high"}}, store.OfferedModel{ModelID: "fixed"})
+	project := b.mustCreate(t, "selection", loc("box", "/work"))
+	create := func(model, speed, effort, pin string) (*circusv1.Session, error) {
+		req := &circusv1.CreateSessionRequest{ProjectId: project.ProjectId, ClientRequestId: uuid.NewString(), Config: &circusv1.SessionConfig{Model: model, Speed: speed, Effort: effort}}
+		if pin != "" {
+			req.PinnedWorkerId = &pin
+		}
+		return b.createSession(t, req)
+	}
+	_, err = create("split", "fast", "max", "")
+	wantField(t, err, connect.CodeInvalidArgument, "config.effort")
+	_, err = create("split", "fast", "", "catalog-worker")
+	wantField(t, err, connect.CodeInvalidArgument, "config.speed")
+	fixed, err := create("fixed", "", "medium", "")
+	if err != nil || fixed.GetConfig().Effort != "medium" {
+		t.Fatalf("fixed effort = %v, %v", fixed, err)
+	}
+	session, err := create("split", "fast", "", "")
+	if err != nil || !session.GetConfig().Local || session.Config.Effort != "low" {
+		t.Fatalf("start effort = %v, %v", session, err)
+	}
+	id := session.SessionId
+	send := func(effort *string) error {
+		_, err := b.sessions.SendMessage(t.Context(), connect.NewRequest(&circusv1.SendMessageRequest{SessionId: id, ClientMsgId: uuid.NewString(), Text: "next", Model: new("next"), Effort: effort}))
+		return err
+	}
+	wantField(t, send(new("max")), connect.CodeInvalidArgument, "effort")
+	if err := send(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.getSession(t, id).Config; got.Speed != "standard" || got.Effort != "high" {
+		t.Fatalf("local fallback = %v", got)
+	}
+	_, err = b.sessions.UpdateSession(t.Context(), connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Speed: new("fast")}))
+	wantField(t, err, connect.CodeInvalidArgument, "speed")
+}

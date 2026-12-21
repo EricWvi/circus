@@ -105,27 +105,32 @@ Agent creation uses reports from attached workers. If both kinds offer
 the model, Claude Code wins. CreateSession returns INVALID_ARGUMENT on
 `config.model` for an unavailable model and on `config.agent` when a
 supplied kind disagrees. Agent creation returns `MODEL_UNAVAILABLE` and
-directs the caller to the usage tool. Explicit Codex reasoning effort
-must be listed for the selected model.
+directs the caller to the usage tool. A single eligible model report must
+support both speed and effort.
 
 The control plane resolves an empty or omitted effort before storing a
-session or agent. Claude Code starts at `medium`. Codex uses the model's
-`default_effort` from the leased or selected provider and worker. Without
-a placement, the first stored offering in catalog order applies. A missing
-default or one outside that report's `supported_efforts` selects `medium`
-if offered, otherwise the first effort in catalog order. An empty list
-falls back to `medium`.
+session or agent. It uses the leased or selected worker and provider,
+or the first report in catalog order matching placement and speed.
+Codex prefers a supported `default_effort`. Both kinds then use `medium`
+if listed in `supported_efforts`, otherwise the first listed level.
+An empty list accepts the internal default `medium`.
+
+After catalog changes the scheduler prefers an exact match. If the model
+is still available but a setting is unsupported, lease acquisition resets
+that speed to Standard or that effort to the model's starting level.
+Main sessions receive `setting_changed` events. Agent notifications report
+a speed fallback on the `<speed>` line.
 
 The usage tool accepts an optional list of agent kinds and returns one
 `AgentReply.Usage` entry per kind and model, up to 128. Entries follow
 agent kind, then first offering in provider ID and worker ID order. Each
-entry reports the applying quota windows and, for Codex, efforts from
+entry reports the applying quota windows and the speeds and efforts from
 the worker the scheduler would pick for a new agent using the main
 session's device. The preview chooses local or remote placement
 like creation, skips capacity gates, and has no cache affinity or worker
 pin. If quota blocks all otherwise usable providers, the entry reports the
 earliest reset across local and remote candidates and that provider's
-applying windows, plus the union of offered Codex efforts. If the link's
+applying windows, plus the union of offered speeds and efforts. If the link's
 reply byte limit is reached, the reply ends with the last whole entry that
 fits. The scheduler selects the provider for each lease. The agent list
 shows the lease provider's name while the lease is live.
@@ -280,8 +285,8 @@ until workers report again.
   model of the session's kind and an effort.
   SendMessage checks changes against the live lease's provider and worker,
   including after the worker changes its provider assignment. A missing model
-  returns FAILED_PRECONDITION on `model`. An unsupported Codex effort returns
-  INVALID_ARGUMENT on `effort`. Without a lease, Codex uses stored model reports
+  returns FAILED_PRECONDITION on `model`. An unsupported effort returns
+  INVALID_ARGUMENT on `effort`. Without a lease, the server uses stored model reports
   to check effort and the scheduler evaluates the latest model. Codex accepts
   its current model and effort even when the catalog changes. In the same transaction, each field
   present on a new user message updates the session config and the delivery
@@ -292,7 +297,7 @@ until workers report again.
   and do not reapply selections. TakeInputs returns the delivery selections. An omitted
   delivery field keeps the running CLI's value.
   Selection changes preserve the lease and epoch. Creation retries compare the
-  original model, effort, permission mode and fast setting. When an unleased queue has 31 open inputs, the
+  original model, effort, permission mode and speed. When an unleased queue has 31 open inputs, the
   next user message must select or retain a model offered by a provider
   assigned to a worker permitted by the session pin. For an unavailable model,
   approval and answer inputs also leave the last ordinary slot available.
@@ -484,19 +489,24 @@ reviewer `user`. Ask uses `on-request` with reviewer `user`.
 Auto-review uses `on-request` with reviewer `auto_review` (Guardian).
 Codex agents use full access.
 
-Main sessions change permission mode and fast via UpdateSession.
+Main sessions change permission mode and speed via UpdateSession.
+The speed string defaults to `standard`. Each model reports additional
+`supported_speeds` and selectable `supported_efforts`. SendMessage may set
+speed with the input. Omission retains the current tier unless the new
+model lacks it, in which case the choice resets to standard. Explicit
+unavailable tiers are rejected. Speed follows live settings on redelivery.
 The holder reads SECTION_SETTINGS on a SETTINGS nudge. Claude Code applies
 `setPermissionMode` immediately and reports initialization, setter and
 status observations. It applies `fastMode` through `applyFlagSettings`
 and reports the next turn's init or result. Codex sends
 `thread/settings/update` immediately, reads `thread/settings/updated`,
 and snapshots the session's settings at the next turn. Fast requests
-service tier `priority`. Steers retain the running turn's settings.
+service tier `priority`, Ultra Fast requests `ultrafast` and Standard sends `default`. Steers retain the running turn's settings.
 
 ReportSettings pairs each observed value with the choice it applied.
 The control plane ignores stale pairs. A mismatch replaces the choice
 and records a durable notice. Without a lease the choice takes effect
-immediately. Agents retain their creation settings and use ReportTurn.fast.
+immediately. Agents retain their creation settings and use ReportTurn.speed.
 
 In ask mode the worker immediately declines Codex's approval request and
 records a TOOL approval. A user's approval queues a retry and adds a

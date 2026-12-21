@@ -138,9 +138,9 @@ func (s *fakeCodexStack) waitProvider(t *testing.T, id string, ready func(*pb.Pr
 	return provider
 }
 
-func codexCreate(name, prompt, model string, fast bool) *pb.AgentRequest {
+func codexCreate(name, prompt, model, speed string) *pb.AgentRequest {
 	return &pb.AgentRequest{Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-		Name: name, Cwd: ".", Prompt: prompt, Model: model, Effort: "low", Fast: fast,
+		Name: name, Cwd: ".", Prompt: prompt, Model: model, Effort: "low", Speed: speed,
 	}}}
 }
 
@@ -201,7 +201,7 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 		return child, watch
 	}
 	const name, prompt = "codex-agent", "Inspect the checkout"
-	child, watch := start(codexCreate(name, prompt, fakeworker.CodexModel, true))
+	child, watch := start(codexCreate(name, prompt, fakeworker.CodexModel, "ultrafast"))
 
 	events := durableUntil(t, watch, turnResult)
 	reply, failure, usage := codexResult(t, events[len(events)-1])
@@ -267,7 +267,7 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 	if agents := list.GetAgents().GetAgents(); len(agents) != 1 ||
 		agents[0].GetAgentKind() != pb.AgentKind_AGENT_KIND_CODEX ||
 		agents[0].GetModel() != fakeworker.CodexModel || agents[0].GetEffort() != "low" ||
-		!agents[0].GetFast() || agents[0].GetAgent().GetFast().GetState() != pb.FastState_STATE_ON {
+		agents[0].GetSpeed() != "ultrafast" || agents[0].GetAgent().GetSpeed().GetState() != "ultrafast" {
 		t.Fatalf("agent_list = %v", list)
 	}
 	read := a.call(&pb.AgentRequest{Op: &pb.AgentRequest_Read_{Read: &pb.AgentRequest_Read{Name: name, Turn: 1}}})
@@ -283,7 +283,7 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 	}
 
 	const failing = "codex-error"
-	bad, errorWatch := start(codexCreate(failing, "/fake codex-error", fakeworker.CodexMiniModel, true))
+	bad, errorWatch := start(codexCreate(failing, "/fake codex-error", fakeworker.CodexModel, "fast"))
 	events = durableUntil(t, errorWatch, turnResult)
 	if !slices.Contains(kinds(events), "CODEX_ERROR") {
 		t.Fatalf("failed Codex turn events = %v", kinds(events))
@@ -292,9 +292,9 @@ func TestFakeWorkerCodexAgentWithDaemon(t *testing.T) {
 	if reply != "" || failure != "scripted Codex error" {
 		t.Fatalf("failed Codex result = %q, error = %q", reply, failure)
 	}
-	a.note(failing, "error", "<fast>off (model_unsupported)</fast>\n<result>"+failure+"</result>")
-	fast := bad.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_ERROR).GetAgent().GetFast()
-	if fast.GetState() != pb.FastState_STATE_OFF || fast.GetReason() != "model_unsupported" {
+	a.note(failing, "error", "<speed>standard (model_unsupported)</speed>\n<result>"+failure+"</result>")
+	fast := bad.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_ERROR).GetAgent().GetSpeed()
+	if fast.GetState() != "standard" || fast.GetReason() != "model_unsupported" {
 		t.Fatalf("fast state for standard tier model = %v", fast)
 	}
 }
@@ -400,7 +400,7 @@ func TestFakeWorkerCodexChatGPTLogin(t *testing.T) {
 	completeLogin(start())
 
 	const name = "chatgpt-agent"
-	created := a.create(codexCreate(name, "Confirm the login", fakeworker.CodexModel, false))
+	created := a.create(codexCreate(name, "Confirm the login", fakeworker.CodexModel, "standard"))
 	a.note(name, "completed", "Confirm the login")
 	child := a.session(created.GetSessionId())
 	held := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -521,7 +521,7 @@ func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
 	a := s.open(t, dir, "")
 	const name = "remote-codex"
 	const prompt = "Run on the remote execution device"
-	created := a.create(codexCreate(name, prompt, fakeworker.CodexModel, false))
+	created := a.create(codexCreate(name, prompt, fakeworker.CodexModel, "standard"))
 	child := a.session(created.GetSessionId())
 	a.note(name, "completed", prompt)
 	ran := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -579,7 +579,7 @@ func TestFakeWorkerCodexMovesAfterQuotaExclusion(t *testing.T) {
 			initAgentRepo(t, dir)
 			a := s.open(t, dir, "")
 			const agent, firstPrompt, secondPrompt = "movable-codex", "Remember the first turn", "Continue on provider B"
-			created := a.create(codexCreate(agent, firstPrompt, fakeworker.CodexModel, false))
+			created := a.create(codexCreate(agent, firstPrompt, fakeworker.CodexModel, "standard"))
 			child := a.session(created.GetSessionId())
 			a.note(agent, "completed", firstPrompt)
 			before := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
@@ -700,7 +700,7 @@ func TestFakeWorkerCodexThreadLost(t *testing.T) {
 	initAgentRepo(t, dir)
 	a := s.open(t, dir, "")
 	const name, prompt = "lost-thread", "Remember the first turn"
-	created := a.create(codexCreate(name, prompt, fakeworker.CodexModel, false))
+	created := a.create(codexCreate(name, prompt, fakeworker.CodexModel, "standard"))
 	a.note(name, "completed", prompt)
 	child := a.session(created.GetSessionId())
 	child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)

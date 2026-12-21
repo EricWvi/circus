@@ -76,21 +76,23 @@ ID 顺序显示正在使用该提供方的已挂接 worker 的上报。CreateSes
 worker 的已存储上报。agent 创建使用来自已挂接 worker 的上报。如果两种类型都提供该
 模型，Claude Code 胜出。对于不可用的模型，CreateSession 在 `config.model` 上返回
 INVALID_ARGUMENT；当提供的类型不一致时，在 `config.agent` 上返回 INVALID_ARGUMENT。
-agent 创建返回 `MODEL_UNAVAILABLE`，并指引调用方使用 usage 工具。显式的 Codex 推理
-effort 必须为所选模型列出。
+agent 创建返回 `MODEL_UNAVAILABLE`，并指引调用方使用 usage 工具。速度和推理强度必须由符合放置条件的同一条模型记录同时支持。
 
 创建主会话或 agent 时，如果没有指定 effort 或传入空字符串，控制面会在存储前补齐。
-Claude Code 使用 `medium`。Codex 取当前租约或调度预选的提供方和 worker 为该模型
-上报的 `default_effort`。没有预选结果时，按目录顺序取首条匹配记录。未上报默认档或
-默认档不在该记录的 `supported_efforts` 中时，优先使用模型支持的 `medium`，否则取列表中的第一档。列表为空时使用 `medium`。
+优先使用租约或预选的提供方和 worker 上报的模型记录，没有预选时按目录顺序取首条符合速度和放置条件的记录。
+Codex 优先使用模型支持的 `default_effort`。Claude Code 和 Codex 随后都优先使用
+`supported_efforts` 中的 `medium`，否则取第一档。列表为空时使用内部默认值 `medium`。
+
+目录变更后，调度器优先匹配原有选择。模型仍可用但设置失效时，授予租约时将不支持的速度改为 Standard，
+将不支持的推理强度改为该模型的起始档位。主会话收到 `setting_changed`，agent 的速度回退写入通知中的 `<speed>` 行。
 
 usage 工具接受一个可选的 agent 类型列表，并为每种类型和模型返回一个
 `AgentReply.Usage` 条目，最多 128 个。条目先按 agent 类型排序，再按提供方 ID 和 worker ID
-顺序中的首次提供排序。每个条目报告适用的配额窗口，对于 Codex 还报告调度器为使用主
-会话的设备的新 agent 会选择的那个 worker 上的 effort。预览像创建时一样选择本机或
+顺序中的首次提供排序。每个条目报告适用的配额窗口，还报告调度器为使用主
+会话的设备的新 agent 会选择的那个 worker 上的速度和推理强度。预览像创建时一样选择本机或
 远程放置，跳过容量门控，并且没有缓存亲和性或 worker 固定。如果配额阻塞了所有其他
 方面可用的提供方，该条目报告本机与远程候选中最早的重置时间以及该提供方适用的窗口，
-外加所提供 Codex effort 的并集。如果达到链路的应答字节上限，应答以最后一个完整放得下
+外加所提供的速度和推理强度的并集。如果达到链路的应答字节上限，应答以最后一个完整放得下
 的条目结束。调度器为每个租约选择提供方。在租约存活期间，agent 列表显示该租约提供方
 的名称。
 
@@ -185,14 +187,14 @@ worker 上报不同的 agent 版本或模型列表时重复。它列出已安装
   `max_sessions` 不会撤销任何租约。为 worker 的 agent 选择另一个提供方不会影响已持有的
   租约。它从下一次获取起生效。每条用户消息可以选择该会话类型的一个模型和一个 effort。
   SendMessage 会针对活租约的提供方和 worker 检查变更，包括在 worker 更改其提供方分配之后。
-  缺失的模型在 `model` 上返回 FAILED_PRECONDITION。不受支持的 Codex effort 在 `effort`
-  上返回 INVALID_ARGUMENT。没有租约时，Codex 使用已存储的模型上报来检查 effort，调度器
+  缺失的模型在 `model` 上返回 FAILED_PRECONDITION。不受支持的 effort 在 `effort`
+  上返回 INVALID_ARGUMENT。没有租约时，控制面使用已存储的模型上报来检查 effort，调度器
   评估最新的模型。即使目录发生变化，Codex 也接受其当前模型和 effort。在同一事务中，
   新用户消息上出现的每个字段都会更新会话配置，以及更早的、尚未被首次取走的用户输入的
   投递选择。只指定模型或显式传入空 effort 时，控制面先补齐起始档位。两个字段都省略时沿用当前设置。已取走的输入在重新投递时保留其选择。
   重试会比对原始请求，不会重新应用选择。TakeInputs 返回投递选择。省略的字段保留正在
   运行的 CLI 的值。选择变更保留租约和 epoch。创建重试
-  比对原始模型、effort、权限模式和 fast 设置。当无租约的队列有 31 个未关闭输入时，下一条
+  比对原始模型、effort、权限模式和速度档位。当无租约的队列有 31 个未关闭输入时，下一条
   用户消息必须选择或保留一个由分配给某 worker 的提供方所提供的模型，而该 worker 受会话
   固定所允许。对于不可用的模型，审批输入和回答输入也保留最后一个普通槽位可用。当选择
   所提供模型的用户消息仍能填充保留槽位时，非延后的附注可以使用其八个溢出槽位。
@@ -322,9 +324,9 @@ Codex 主会话的权限模式接受 `full-access`（也是空默认值）、`as
 审查者为 `user`。ask 使用 `on-request`，审查者为 `user`。auto-review 使用 `on-request`，
 审查者为 `auto_review`（Guardian）。Codex agent 使用全访问。
 
-主会话通过 UpdateSession 更改权限模式和 fast。租约持有者收到 SETTINGS 提示后读取 SECTION_SETTINGS。Claude Code 立即调用 `setPermissionMode`，上报初始化、切换结果和状态消息中的权限模式。它通过 `applyFlagSettings` 设置 `fastMode`，并在下一轮根据 init 或 result 上报。Codex 立即发送 `thread/settings/update`，读取 `thread/settings/updated`，在下一轮开始时使用会话设置的快照。fast 请求 `priority` 层级。轮内追加消息沿用本轮设置。
+主会话通过 UpdateSession 更改权限模式和速度。默认速度为 `standard`。模型通过 `supported_speeds` 上报额外速度，通过 `supported_efforts` 上报可选推理强度。SendMessage 可同时设置速度，省略时保留原档位，切换到不支持该档位的模型时退回 standard。显式请求不可用档位会被拒绝。重新投递时沿用实时速度设置。租约持有者收到 SETTINGS 提示后读取 SECTION_SETTINGS。Claude Code 立即调用 `setPermissionMode`，上报初始化、切换结果和状态消息中的权限模式。它通过 `applyFlagSettings` 设置 `fastMode`，并在下一轮根据 init 或 result 上报。Codex 立即发送 `thread/settings/update`，读取 `thread/settings/updated`，在下一轮开始时使用会话设置的快照。Fast、Ultra Fast 和 Standard 分别请求 `priority`、`ultrafast` 和 `default`。轮内追加消息沿用本轮设置。
 
-ReportSettings 为每个观测值附上对应的选择值。控制面忽略过期上报。两者不一致时，控制面将选择改为实际值并记录持久通知。没有租约时选择立即生效。Agent 保留创建时的设置，使用 ReportTurn.fast。
+ReportSettings 为每个观测值附上对应的选择值。控制面忽略过期上报。两者不一致时，控制面将选择改为实际值并记录持久通知。没有租约时选择立即生效。Agent 保留创建时的设置，使用 ReportTurn.speed。
 
 在 ask 模式下，worker 立即拒绝 Codex 的审批请求，并记录一个 TOOL 审批。用户的批准会
 排队一次重试并添加一个一次性 grant。ConsumeGrant 优先使用回调的 approvalId，缺省时使用 itemId。两者不同时，RequestApproval 用 `codex_item_id` 另传原生条目 ID 供卡片关联。重试以相同的工具、设备

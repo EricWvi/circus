@@ -77,7 +77,7 @@ When an agent's turn ends, or the agent fails to start one, its main session get
 <agent-notification>
 <name>{name}</name>
 <status>{status}</status>
-<fast>{mode} ({reason})</fast>
+<speed>{tier} ({reason})</speed>
 <result>{result}</result>
 </agent-notification>
 ```
@@ -90,7 +90,7 @@ When an agent's turn ends, or the agent fails to start one, its main session get
 - `error`: the turn failed.
 - `start_failed`: the agent could not start a turn, for example because its directory is gone. The result holds the launch error. The agent still exists. Later launch attempts that fail stay quiet until the main session sends the agent new input or one of its turns starts.
 
-The `fast` line is optional. It appears only to report fast mode as `off` or `cooldown`, followed by the reason in parentheses. Without a reason there are no parentheses.
+When the actual speed differs from the requested tier, the optional `speed` line gives the actual tier and any reason in parentheses, for example `standard (extra_usage_disabled)`.
 
 A result longer than 8 KiB is cut at the last UTF-8 character boundary within that limit. The line below follows it and gives the number of bytes left out. `mcp__circus__session_read` shows the whole turn.
 

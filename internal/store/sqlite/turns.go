@@ -19,14 +19,14 @@ import (
 const inputFields = `input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
 	created_at, taken_at, persisted_at, event_seq, note, deferred, attachment_ids`
 
-const inputCols = inputFields + `, model, effort`
-const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort)`
+const inputCols = inputFields + `, model, effort, speed`
+const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort), speed`
 
 func scanInput(s scanner) (store.Input, error) {
 	var in store.Input
 	var kind, priority, state, ids string
 	err := s.Scan(&in.InputID, &in.SessionID, &in.ClientMsgID, &kind, nullStr{&in.Text}, &priority, &state,
-		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &ids, &in.Model, &in.Effort)
+		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &ids, &in.Model, &in.Effort, &in.Speed)
 	if ids != "" {
 		in.AttachmentIDs = strings.Split(ids, ",")
 	}
@@ -78,7 +78,7 @@ func checkInput(in store.Input) error {
 	if (in.Kind == store.InputNote) != (in.Note != "") || !validNote(in.Note) {
 		return invalid("a note input, and only a note input, names its category: 1..%d bytes of [a-z0-9_]", store.MaxInputNoteBytes)
 	}
-	if (in.Model != nil || in.Effort != nil) && in.Kind != store.InputUser {
+	if (in.Model != nil || in.Effort != nil || in.Speed != nil) && in.Kind != store.InputUser {
 		return invalid("only user inputs may change session settings")
 	}
 	if in.Model != nil && !store.ValidModel(*in.Model) {
@@ -201,7 +201,7 @@ var startsTurn = `(i.deferred = 0 AND CASE i.note
 
 func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in store.Input) error {
 	codex := s.Agent == store.AgentCodex
-	if s.LeaseProviderID == "" || (in.Model == nil && (!codex || in.Effort == nil)) {
+	if s.LeaseProviderID == "" || (in.Model == nil && in.Effort == nil) {
 		return nil
 	}
 	model, effort := s.Model, s.Effort
@@ -211,7 +211,7 @@ func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in 
 	if in.Effort != nil {
 		effort = *in.Effort
 	}
-	if codex && model == s.Model && effort == s.Effort {
+	if (codex || in.Model == nil) && model == s.Model && effort == s.Effort {
 		return nil
 	}
 	// A worker can change assignments while its lease still uses the old provider.
@@ -222,7 +222,7 @@ func (o *ops) checkLeaseInputSelection(ctx context.Context, s store.Session, in 
 	if !p.OffersOn(s.LeaseWorkerID, model, "") {
 		return store.ErrModelNotOffered
 	}
-	if codex && !p.OffersOn(s.LeaseWorkerID, model, effort) {
+	if !p.OffersOn(s.LeaseWorkerID, model, effort) {
 		return store.ErrEffortNotOffered
 	}
 	return nil
@@ -234,7 +234,7 @@ var inputByClientMsgSQL = fixedSQL(`SELECT ` + inputCols + ` FROM session_inputs
 
 // insertInputSQL inserts a pending input.
 var insertInputSQL = fixedSQL(`INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
-	state, created_at, note, deferred, attachment_ids, model, effort) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?)`)
+	state, created_at, note, deferred, attachment_ids, model, effort, speed) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`)
 
 // obsoleteKeepaliveSQL marks a session's keepalive attempt obsolete.
 var obsoleteKeepaliveSQL = fixedSQL(`UPDATE sessions SET keepalive_attempt_obsolete = 1
@@ -263,6 +263,9 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	if s.State == store.SessionReadOnly {
 		return out, store.ErrReadOnly
 	}
+	if in.Speed != nil && !store.ValidSpeed(s.Agent, *in.Speed) {
+		return out, invalid("invalid input speed")
+	}
 	if in.Effort != nil && !store.ValidAgentEffort(s.Agent, *in.Effort) {
 		return out, invalid("invalid input effort")
 	}
@@ -272,7 +275,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		// A persisted input no longer has its text to compare. After the
 		// first take, a stop or lease loss can change the delivery hold.
 		changedDeferral := old.Deferred != in.Deferred && (old.TakenAt == 0 || (s.Agent != store.AgentCodex && len(old.AttachmentIDs) == 0))
-		if !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
+		if !sameSelection(old.Speed, in.Speed) || !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
 			!slices.Equal(old.AttachmentIDs, in.AttachmentIDs) || old.Kind != in.Kind || old.Note != in.Note || changedDeferral || old.Priority != in.Priority ||
 			(old.State != store.InputPersisted && old.Text != in.Text) {
 			return out, fmt.Errorf("%w: client message %q was submitted with other content", store.ErrExists, in.ClientMsgID)
@@ -311,7 +314,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 			return out, err
 		}
 		if _, err := o.exec(ctx, insertInputSQL, in.InputID, in.SessionID, in.ClientMsgID,
-			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, strings.Join(in.AttachmentIDs, ","), in.Model, in.Effort); err != nil {
+			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, strings.Join(in.AttachmentIDs, ","), in.Model, in.Effort, in.Speed); err != nil {
 			return out, err
 		}
 		out.Created = true
@@ -812,21 +815,19 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		default:
 			// The first ENDED: of an open turn, or late for a turn its
 			// successor closed as interrupted, whose outcome and end time stay.
-			if s.ParentSessionID == "" || !s.Fast {
-				r.Fast = nil
+			if s.ParentSessionID == "" || s.InitialSpeed == store.StandardSpeed {
+				r.Speed = nil
+			} else if s.Speed == store.StandardSpeed {
+				// The lease already disabled the unsupported tier, so the worker
+				// running at standard speed has no opt-in state to report.
+				r.Speed = &store.FastState{State: store.StandardSpeed, Reason: "model_unsupported"}
 			}
-			if fast := r.Fast; fast != nil {
-				switch fast.State {
-				case store.FastOn, store.FastOff:
-				case store.FastCooldown:
-					if s.Agent == store.AgentCodex {
-						return invalid("fast.state COOLDOWN is for Claude Code")
-					}
-				default:
-					return invalid("fast.state must be ON, OFF, or COOLDOWN")
+			if fast := r.Speed; fast != nil {
+				if !store.ValidSpeed(s.Agent, fast.State) {
+					return invalid("invalid speed.state")
 				}
 				if len(fast.Reason) > store.MaxFastReasonBytes || !utf8.ValidString(fast.Reason) {
-					return invalid("fast.reason must be valid UTF-8 and at most %d bytes", store.MaxFastReasonBytes)
+					return invalid("speed.reason must be valid UTF-8 and at most %d bytes", store.MaxFastReasonBytes)
 				}
 			}
 			if t.EndedAt == 0 {
@@ -947,8 +948,8 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 // endTurn records the end of the reported turn, adds its usage to the
 // session and leaves running once no turn is open.
 func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport, noteInserted *bool) error {
-	if fast := r.Fast; fast != nil {
-		if _, err := o.exec(ctx, `UPDATE sessions SET agent_fast_state = ?, agent_fast_reason = ? WHERE session_id = ?`,
+	if fast := r.Speed; fast != nil {
+		if _, err := o.exec(ctx, `UPDATE sessions SET agent_speed = ?, agent_speed_reason = ? WHERE session_id = ?`,
 			fast.State, fast.Reason, f.SessionID); err != nil {
 			return err
 		}
@@ -967,7 +968,7 @@ func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport, no
 		f.SessionID, f.Epoch, r.LocalSeq).Scan(&turnNo); err != nil {
 		return mapErr(err)
 	}
-	inserted, err := o.noteAgentTurn(ctx, f.SessionID, turnNo, r.At, r.Outcome, r.Fast)
+	inserted, err := o.noteAgentTurn(ctx, f.SessionID, turnNo, r.At, r.Outcome, r.Speed)
 	if err != nil {
 		return err
 	}

@@ -69,8 +69,8 @@ type session struct {
 	interrupt, gap                          uint64
 	broken                                  bool
 	permissionMode                          string
-	fast                                    bool
-	fastMode                                pb.FastState_State // set by the first user prompt
+	speed                                   string
+	actualSpeed                             string // set by the first user prompt
 
 	// ledgerPath is the lease's ledger snapshot on the device,
 	// empty when the session has none.
@@ -280,7 +280,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	if s.effort == "" {
 		return errors.New("missing session effort")
 	}
-	s.fast = lease.GetConfig().GetFast()
+	s.speed = lease.GetConfig().GetSpeed()
 	s.permissionMode = lease.GetConfig().GetPermissionMode()
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDevice()
@@ -401,6 +401,9 @@ func (s *session) takeInputs() error {
 		return nil
 	}
 	r, err := s.request(wc.TakeInputs(s.id, s.epoch))
+	if rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE) {
+		return errProvider
+	}
 	if errors.Is(err, errStorageFull) && s.turnRunning {
 		s.storageFull = true
 		return nil
@@ -477,10 +480,10 @@ func (s *session) serviceHints(t *turn) error {
 			if !s.codex && cfg.PermissionMode != s.permissionMode {
 				s.notice("status", object{"status": nil, "permissionMode": cfg.PermissionMode}, true)
 			}
-			s.permissionMode, s.fast = cfg.PermissionMode, cfg.Fast
+			s.permissionMode, s.speed = cfg.PermissionMode, cfg.Speed
 			for _, report := range []*pb.ReportSettings{
 				{Setting: &pb.ReportSettings_PermissionMode{PermissionMode: &pb.ReportSettings_Mode{Applied: s.permissionMode, Effective: s.permissionMode}}},
-				{Setting: &pb.ReportSettings_Fast_{Fast: &pb.ReportSettings_Fast{Applied: s.fast, Effective: s.fast}}},
+				{Setting: &pb.ReportSettings_Speed_{Speed: &pb.ReportSettings_Speed{Applied: s.speed, Effective: s.speed}}},
 			} {
 				if _, err := s.request(wc.Op(s.id, s.epoch, report)); err != nil {
 					return err
@@ -841,10 +844,10 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	report := req.GetReportTurn()
 	report.TranscriptIncomplete = incomplete
 	report.UsageJson = jsonString(usage)
-	if s.isAgent && s.fast {
-		report.Fast = &pb.FastState{State: pb.FastState_STATE_ON}
-		if s.fastMode == pb.FastState_STATE_OFF {
-			report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "extra_usage_disabled"}
+	if s.isAgent && s.speed == "fast" {
+		report.Speed = &pb.FastState{State: "fast"}
+		if s.actualSpeed == "standard" {
+			report.Speed = &pb.FastState{State: "standard", Reason: "extra_usage_disabled"}
 		}
 	}
 	r, err := s.request(req)
@@ -979,7 +982,7 @@ func (s *session) loadSubpath(key string) error {
 					s.parent = e.GetUuid()
 				}
 				s.loadApprovalCommand(e.GetJson())
-				if s.fast && s.fastMode == pb.FastState_STATE_UNSPECIFIED {
+				if s.speed == "fast" && s.actualSpeed == "" {
 					s.loadFastPrompt(e.GetJson())
 				}
 			}
@@ -1053,10 +1056,10 @@ func (s *session) loadFastPrompt(raw string) {
 }
 
 func (s *session) rememberFastPrompt(text string) {
-	if s.fast && s.fastMode == pb.FastState_STATE_UNSPECIFIED {
-		s.fastMode = pb.FastState_STATE_ON
+	if s.speed == "fast" && s.actualSpeed == "" {
+		s.actualSpeed = "fast"
 		if strings.Contains(text, "[fake fast off]") {
-			s.fastMode = pb.FastState_STATE_OFF
+			s.actualSpeed = "standard"
 		}
 	}
 }

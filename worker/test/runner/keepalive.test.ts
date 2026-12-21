@@ -609,7 +609,7 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
   }
   const memoryPath = remote ? "/remote/project/.circus/main/memory" : join(root, ".circus/main/memory");
   h.link.lease.memoryPath = memoryPath;
-  h.link.lease.config!.fast = true;
+  h.link.lease.config!.speed = "fast";
   const provider = h.link.launchEnv();
   h.link.launchEnv = () => provider.result.case === "launchEnv"
     ? reply({ case: "launchEnv", value: { ...provider.result.value, memoryPath } }) : provider;

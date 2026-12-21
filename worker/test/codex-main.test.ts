@@ -142,16 +142,16 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
 
   const before = fake.ops("reportSettings").length;
   expect(fake.ops("reportSettings").map((r) => r.setting.value)).toMatchObject([
-    { applied: "full-access", effective: "full-access" }, { applied: false, effective: false },
+    { applied: "full-access", effective: "full-access" }, { applied: "standard", effective: "standard" },
   ]);
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => fake.ops("reportSettings").length === before + 2, "unchanged settings after a resend");
   expect(native.filter(({ method }) => method === "thread/settings/update")).toHaveLength(0);
-  Object.assign(fake.lease.config!, { permissionMode: "ask", fast: true });
+  Object.assign(fake.lease.config!, { permissionMode: "ask", speed: "fast" });
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => fake.ops("reportSettings").length === before + 4, "thread settings notification");
   expect(fake.ops("reportSettings").slice(before + 2).map((r) => r.setting.value)).toMatchObject([
-    { applied: "ask", effective: "ask" }, { applied: true, effective: true },
+    { applied: "ask", effective: "ask" }, { applied: "fast", effective: "fast" },
   ]);
   await turn("command", "Run the command");
   expect(existsSync(marker)).toBe(false);

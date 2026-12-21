@@ -71,13 +71,16 @@ export interface MockModelProvidersHost {
 
 const ALIASES = ["fable", "opus", "sonnet", "haiku"] as const
 
-/** A Claude model as its CLI lists it. */
+/**
+ * A Claude model as its CLI lists it: Fable and Opus with fast mode,
+ * Sonnet without, Haiku without efforts or fast mode.
+ */
 const claudeModel = (modelId: string, displayName: string): OfferedModel => ({
   modelId,
   displayName,
-  supportedEfforts: [],
+  supportedEfforts: modelId.includes("haiku") ? [] : ["low", "medium", "high", "xhigh", "max"],
+  supportedSpeeds: modelId.includes("fable") || modelId.includes("opus") ? ["fast"] : [],
   defaultEffort: "",
-  serviceTiers: [],
   isDefault: false,
 })
 
@@ -484,16 +487,28 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
         )
       return !offeredBy("claude_code") && offeredBy("codex") ? "codex" : "claude_code"
     },
+    /** Whether a worker of `owner` offers `model` at `speed` with one of the owner's providers; standard always. */
+    offersSpeed(owner: string, model: string, speed: string) {
+      return (
+        speed === "standard" ||
+        state.providers.some(
+          (p) =>
+            p.owner === owner &&
+            state.workers.some(
+              (w) => w.owner === owner && workerOffers(w, p)?.models.some((m) => m.modelId === model && m.supportedSpeeds.includes(speed)),
+            ),
+        )
+      )
+    },
     /**
      * The effort the server fills in for a session of `kind` running
-     * `model` when none is given: Claude Code's `medium`; for Codex the
-     * catalog's default of the model as a worker offers it with one of the
-     * owner's Codex providers (`medium` when none offers it).
+     * `model` when none is given: the model's start effort as a worker
+     * offers it with one of the owner's providers of that kind (`medium`
+     * when none offers it).
      */
     startEffort(owner: string, model: string, kind: AgentKind): Effort {
-      if (kind !== "codex") return startEffort(kind, undefined)
       for (const p of state.providers) {
-        if (p.owner !== owner || credentialAgent(p.credential) !== "codex") continue
+        if (p.owner !== owner || credentialAgent(p.credential) !== kind) continue
         for (const w of state.workers) {
           const offered = w.owner === owner ? workerOffers(w, p)?.models.find((m) => m.modelId === model) : undefined
           if (offered) return startEffort(kind, offered)

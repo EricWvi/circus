@@ -42,8 +42,8 @@ func testSessionLocal(t *testing.T, b Backend) {
 	must(t, errOf(s.CreateSession(ctx, requested, 8)))
 	stored = getSession(t, s, "requested")
 	mustEqual(t, "explicit pin", []any{stored.Local, stored.PinnedWorkerID}, []any{true, "w1"})
-	mustEqual(t, "matching pin", stored.MatchesCreate(nil, "w1", stored.Model, stored.Effort, stored.PermissionMode, stored.Fast), true)
-	mustEqual(t, "missing pin", stored.MatchesCreate(nil, "", stored.Model, stored.Effort, stored.PermissionMode, stored.Fast), false)
+	mustEqual(t, "matching pin", stored.MatchesCreate(nil, "w1", stored.Model, stored.Effort, stored.PermissionMode, stored.Speed), true)
+	mustEqual(t, "missing pin", stored.MatchesCreate(nil, "", stored.Model, stored.Effort, stored.PermissionMode, stored.Speed), false)
 
 	remote := newSession("remote", f)
 	must(t, errOf(s.CreateSession(ctx, remote, 8)))

@@ -18,7 +18,7 @@ import (
 func TestAgentCreateAcceptsFastThroughWorkerLink(t *testing.T) {
 	l := newSessionLink(t, clock.Real{}, nil, nil, func(cfg *workerlink.Config, _ *sqlite.DB) {
 		cfg.Agent = func(_ context.Context, _ context.Context, _ string, _ store.Fence, req *pb.AgentRequest, _ uint64, _ int) *pb.AgentReply {
-			if !req.GetCreate().GetFast() {
+			if req.GetCreate().GetSpeed() != "fast" {
 				t.Errorf("Create passed to the handler without fast: %v", req)
 			}
 			return &pb.AgentReply{Result: &pb.AgentReply_Created_{Created: &pb.AgentReply_Created{SessionId: "fast-agent"}}}
@@ -27,7 +27,7 @@ func TestAgentCreateAcceptsFastThroughWorkerLink(t *testing.T) {
 	l.acquire(t)
 	reply, err := l.c.Agent(wait.Ctx(t), &pb.AgentRequest{SessionId: "s1", Epoch: l.epoch,
 		Op: &pb.AgentRequest_Create_{Create: &pb.AgentRequest_Create{
-			Name: "fast-agent", Cwd: ".", Prompt: "hello", Model: providertest.Model, Fast: true,
+			Name: "fast-agent", Cwd: ".", Prompt: "hello", Model: providertest.Model, Speed: "fast",
 		}}})
 	must(t, err)
 	if reply.GetCreated().GetSessionId() != "fast-agent" {
@@ -45,7 +45,7 @@ func TestReportTurnFastValidation(t *testing.T) {
 	must(t, err)
 	created, err := l.st.CreateSession(ctx, store.Session{ID: "fast-agent", Name: "fast-agent", ParentSessionID: main.ID,
 		UserID: main.UserID, ProjectID: main.ProjectID, ClaudeSessionID: "agent-transcript", DeviceID: main.DeviceID,
-		Model: main.Model, CreatedAt: now, Fast: true, StartDirectory: "/work"}, 10)
+		Model: main.Model, CreatedAt: now, Speed: "fast", StartDirectory: "/work"}, 10)
 	must(t, err)
 	agent := created.Session
 	epoch := uint64(peerLease(t, l, agent.ID, now).Epoch)
@@ -55,12 +55,12 @@ func TestReportTurnFastValidation(t *testing.T) {
 		fast  *pb.FastState
 		field string
 	}{
-		{&pb.FastState{}, "fast.state"},
-		{&pb.FastState{State: 4}, "fast.state"},
-		{&pb.FastState{State: -1}, "fast.state"},
-		{&pb.FastState{State: pb.FastState_STATE_OFF, Reason: strings.Repeat("é", 33)}, "fast.reason"},
+		{&pb.FastState{}, "speed.state"},
+		{&pb.FastState{State: "ultrafast"}, "speed.state"},
+		{&pb.FastState{State: "invalid"}, "speed.state"},
+		{&pb.FastState{State: "standard", Reason: strings.Repeat("é", 33)}, "speed.reason"},
 	} {
-		end.GetReportTurn().Fast = tc.fast
+		end.GetReportTurn().Speed = tc.fast
 		reply, err := l.c.Session(wait.Ctx(t), end)
 		must(t, err)
 		if r := reply.GetRejected(); r.GetCode() != pb.SessionReply_Rejected_CODE_INVALID || !strings.Contains(r.GetMessage(), tc.field) {
@@ -69,18 +69,18 @@ func TestReportTurnFastValidation(t *testing.T) {
 	}
 	sess, err := l.st.GetSession(ctx, agent.ID, now)
 	must(t, err)
-	if sess.State != store.SessionRunning || sess.AgentInfo.Fast != nil {
-		t.Fatalf("session after invalid reports = %s, fast = %+v", sess.State, sess.AgentInfo.Fast)
+	if sess.State != store.SessionRunning || sess.AgentInfo.Speed != nil {
+		t.Fatalf("session after invalid reports = %s, fast = %+v", sess.State, sess.AgentInfo.Speed)
 	}
-	end.GetReportTurn().Fast = &pb.FastState{State: pb.FastState_STATE_ON}
+	end.GetReportTurn().Speed = &pb.FastState{State: "fast"}
 	if reply := peerSessionOp(t, l, end); reply.GetTurn().GetTurnNo() != started.GetTurn().GetTurnNo() || reply.GetTurn() == nil {
 		t.Fatalf("valid ReportTurn retry = %v", reply)
 	}
 	sess, err = l.st.GetSession(ctx, agent.ID, now)
 	must(t, err)
-	want := store.FastState{State: store.FastOn}
-	if sess.AgentInfo.Fast == nil || *sess.AgentInfo.Fast != want {
-		t.Fatalf("stored state after valid retry = %+v, want %+v", sess.AgentInfo.Fast, want)
+	want := store.FastState{State: "fast"}
+	if sess.AgentInfo.Speed == nil || *sess.AgentInfo.Speed != want {
+		t.Fatalf("stored state after valid retry = %+v, want %+v", sess.AgentInfo.Speed, want)
 	}
 }
 

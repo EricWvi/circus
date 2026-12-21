@@ -206,13 +206,9 @@ export class SessionCore {
   }
 
   // Preserve observation order even across reconnects and rapid switches.
-  reportSetting(applied: string, effective: string, reason?: string): void;
-  reportSetting(applied: boolean, effective: boolean, reason?: string): void;
-  reportSetting(applied: string | boolean, effective: string | boolean, reason = ""): void {
+  reportSetting(setting: "permissionMode" | "speed", applied: string, effective: string, reason = ""): void {
     if (this.isAgent || this.ending) return;
-    const value = create(ReportSettingsSchema, { reason, setting: typeof applied === "string"
-      ? { case: "permissionMode", value: { applied, effective: String(effective) } }
-      : { case: "fast", value: { applied, effective: Boolean(effective) } } });
+    const value = create(ReportSettingsSchema, { reason, setting: { case: setting, value: { applied, effective } } });
     this.#reports = this.#reports.then(async () => {
       if (!this.ending) await this.ops.call({ case: "reportSettings", value });
     }).catch((error: unknown) => this.fatal(error));

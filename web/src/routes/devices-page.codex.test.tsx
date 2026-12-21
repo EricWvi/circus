@@ -190,7 +190,7 @@ describe("a Codex provider's form", () => {
 })
 
 describe("a Codex provider's row", () => {
-  it("shows the ChatGPT account, the models with their efforts and tiers, and the usage", async () => {
+  it("shows the ChatGPT account, the models with their efforts and speeds, and the usage", async () => {
     await renderPage()
     const pro = row("ChatGPT Pro")
     expect(pro.getByText("ChatGPT login on devbox")).toBeTruthy()
@@ -213,8 +213,9 @@ describe("a Codex provider's row", () => {
     expect(sol.textContent).toContain("GPT-6.2 Sol")
     expect(sol.textContent).toContain("Default")
     expect(sol.textContent).toContain("Medium (default)")
-    expect(sol.textContent).toContain("priority (fast)")
-    expect(models.getAllByRole("listitem")[2].textContent).toContain("Standard only")
+    expect(sol.querySelector("[data-offered-model-speeds]")?.textContent).toBe("Speeds: Standard, Fast")
+    expect(models.getAllByRole("listitem")[1].querySelector("[data-offered-model-speeds]")?.textContent).toBe("Speeds: Standard, Fast, Ultra Fast")
+    expect(models.getAllByRole("listitem")[2].querySelector("[data-offered-model-speeds]")?.textContent).toBe("Speeds: Standard")
 
     const usage = pro.getByRole("list", { name: "Usage" })
     expect(usage.querySelector('[data-usage-window="five_hour"]')?.textContent).toContain("18%")

@@ -66,7 +66,7 @@ func (f *fixture) workerModels(p store.Provider, worker int, ids ...string) {
 	f.t.Helper()
 	var models []store.OfferedModel
 	for _, id := range ids {
-		models = append(models, store.OfferedModel{ModelID: id})
+		models = append(models, store.OfferedModel{ModelID: id, SupportedEfforts: store.Efforts})
 	}
 	ok, err := f.st.SetWorkerProviderModels(f.t.Context(), f.workers[worker].Identity.ID, p.ID, p.UpdatedAt, "fixture", models, max(ms(f), p.UpdatedAt))
 	must(f.t, err)

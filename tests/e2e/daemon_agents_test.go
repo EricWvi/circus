@@ -248,24 +248,24 @@ func TestFakeWorkerAgentFastWithDaemon(t *testing.T) {
 	a := s.open(t, dir, "")
 	const name = "fast-agent"
 	req := a.createRequest(name, "Check fast mode [fake fast off]")
-	req.GetCreate().Fast = true
+	req.GetCreate().Speed = "fast"
 	created := a.create(req)
-	a.note(name, "completed", "<status>completed</status>\n<fast>off (extra_usage_disabled)</fast>\n<result>")
+	a.note(name, "completed", "<status>completed</status>\n<speed>standard (extra_usage_disabled)</speed>\n<result>")
 
-	want := &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "extra_usage_disabled"}
+	want := &pb.FastState{State: "standard", Reason: "extra_usage_disabled"}
 	child := a.session(created.GetSessionId()).state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if !child.GetConfig().GetFast() || !proto.Equal(child.GetAgent().GetFast(), want) {
-		t.Fatalf("GetSession fast config = %t, state = %v, want true and %v", child.GetConfig().GetFast(), child.GetAgent().GetFast(), want)
+	if child.GetConfig().GetSpeed() != "fast" || !proto.Equal(child.GetAgent().GetSpeed(), want) {
+		t.Fatalf("GetSession speed config = %q, state = %v, want true and %v", child.GetConfig().GetSpeed(), child.GetAgent().GetSpeed(), want)
 	}
 	list, err := a.main.api.ListSessions(a.main.ctx, connect.NewRequest(&pb.ListSessionsRequest{ParentSessionId: a.main.id}))
 	must(t, err)
 	if rows := list.Msg.GetSessions(); len(rows) != 1 || rows[0].GetSessionId() != child.GetSessionId() ||
-		!rows[0].GetConfig().GetFast() || !proto.Equal(rows[0].GetAgent().GetFast(), want) {
+		rows[0].GetConfig().GetSpeed() != "fast" || !proto.Equal(rows[0].GetAgent().GetSpeed(), want) {
 		t.Fatalf("ListSessions = %v, want the fast agent with state %v", list.Msg, want)
 	}
 	listed := a.call(&pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}})
 	if rows := listed.GetAgents().GetAgents(); len(rows) != 1 || rows[0].GetName() != name ||
-		!rows[0].GetFast() || !proto.Equal(rows[0].GetAgent().GetFast(), want) {
+		rows[0].GetSpeed() != "fast" || !proto.Equal(rows[0].GetAgent().GetSpeed(), want) {
 		t.Fatalf("agent_list = %v, want the fast agent with state %v", listed, want)
 	}
 }

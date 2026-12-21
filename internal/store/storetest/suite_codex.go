@@ -126,7 +126,7 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	}
 
 	main := newSession("codex-main", f)
-	main.Agent, main.Local, main.Fast, main.PermissionMode = store.AgentCodex, true, true, "full-access"
+	main.Agent, main.Local, main.Speed, main.PermissionMode = store.AgentCodex, true, "fast", "full-access"
 	for _, change := range []func(*store.Session){
 		func(s *store.Session) { s.PinnedWorkerID = "w1" },
 		func(s *store.Session) { s.PermissionMode = "auto" },
@@ -138,8 +138,8 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	}
 	got, err := s.CreateSession(ctx, main, 8)
 	must(t, err)
-	mustEqual(t, "unpinned local Codex main", []any{got.Created, got.Session.Local, got.Session.PinnedWorkerID, got.Session.Fast, got.Session.PermissionMode},
-		[]any{true, true, "", true, ""})
+	mustEqual(t, "unpinned local Codex main", []any{got.Created, got.Session.Local, got.Session.PinnedWorkerID, got.Session.Speed, got.Session.PermissionMode},
+		[]any{true, true, "", "fast", ""})
 
 	child := newSession("codex-child", f)
 	child.Agent, child.ParentSessionID, child.Name, child.ClientRequestID = store.AgentCodex, main.ID, "child", ""
@@ -149,6 +149,10 @@ func testCodexMainSession(t *testing.T, b Backend) {
 	child.PermissionMode = ""
 	must(t, errOf(s.CreateSession(ctx, child, 8)))
 
+	// The effort is available, but this account does not offer the requested speed.
+	must(t, errOf(s.SetWorkerProviderModels(ctx, "w1", p.ID, p.UpdatedAt, "fake", []store.OfferedModel{{ModelID: main.Model, SupportedEfforts: []string{main.Effort}}}, t0)))
+	mustIs(t, errOf(s.AcquireLease(ctx, localLeaseReq(main.ID, "w1", "b1", "b1-c", t0))), store.ErrModelNotOffered)
+	reportModels(t, s, p, "w1", main.Model)
 	offMachine := store.LeaseRequest{SessionID: main.ID, WorkerID: "w2", BootID: "b2", ConnID: "c2", Now: t0, ExpiresAt: t0 + ttl}
 	mustIs(t, errOf(s.AcquireLease(ctx, offMachine)), store.ErrNotLocal)
 	r, err := s.AcquireLease(ctx, localLeaseReq(main.ID, "w1", "b1", "b1-c", t0))

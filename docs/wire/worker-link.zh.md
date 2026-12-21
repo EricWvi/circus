@@ -194,9 +194,8 @@ Claude Code 和 Codex 在启动时检查工作目录，远程会话通过项目�
 | 4 KiB | Create 的 cwd，必填 |
 
 agent 轮次结束时发布同一条笔记，但被 Shutdown 或带中断的 Send 停止的
-轮次除外。请求了 fast 时，如果 ENDED 以 OFF 或 COOLDOWN 结束该轮次，则会加入
-`<fast>FAST</fast>`。它位于 `<status>` 与 `<result>` 之间。`FAST` 为
-`off` 或 `cooldown`，原因非空时后接 ` (REASON)`。空闲的主会话会为该笔记
+轮次除外。实际档位与请求不同时，ENDED 会在 `<status>` 和 `<result>` 之间加入
+`<speed>standard (reason)</speed>`，填入实际上报的档位，没有原因时省略括号。空闲的主会话会为该笔记
 启动一个轮次。在轮次进行中，它作为普通输入接收该笔记。调度时和
 输入投递时的归档状态决定这些笔记是否被扣留。已归档的主会话会用
 下一个启动轮次的输入一并取走它们。取消归档也会使被扣留的笔记有资格

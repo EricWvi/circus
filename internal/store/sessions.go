@@ -236,7 +236,7 @@ type SessionOps interface {
 	// one transaction. The project must belong to the user (ErrNotFound
 	// otherwise). A session with the same (ProjectID, ClientRequestID)
 	// returns its current row with Created false when the resolved
-	// LocationIndex, PinnedWorkerID, Model, Effort, PermissionMode, Fast and
+	// LocationIndex, PinnedWorkerID, Model, Effort, PermissionMode, Speed and
 	// Orchestrator match the original request. Main sessions capture the
 	// project's LedgerAndIssues in Issues. An agent inherits its parent's
 	// Issues and cannot be an Orchestrator. Codex sessions have no pin. Codex agents use the
@@ -282,6 +282,9 @@ type SessionOps interface {
 	// MaxSessionTitleBytes. Character validation is the service's job.
 	// ErrNotFound if absent. It does not move LastActivityAt.
 	SetSessionTitle(ctx context.Context, sessionID, title string) error
+	// ApplyModelFallback repairs stale model settings and unpersisted delivery
+	// selections inside the transaction granting a new lease.
+	ApplyModelFallback(ctx context.Context, s Session, model OfferedModel) error
 	// SaveSettings writes choices and confirmations together inside a transaction.
 	SaveSettings(ctx context.Context, s Session) error
 	// SetSessionsArchived changes the archive status of 1..MaxSessionBatch
@@ -581,7 +584,7 @@ type SessionOps interface {
 	// its earlier user inputs awaiting their first take. Retries compare the
 	// originally submitted fields and leave delivery selections alone.
 	// With a live lease, an unavailable model is ErrModelNotOffered and an
-	// unavailable Codex effort for that model is ErrEffortNotOffered.
+	// unavailable effort for that model is ErrEffortNotOffered.
 	// Codex can keep its current model and effort even if the report changes.
 	// The result carries the session and its lease, so the caller nudges
 	// the holder or offers the session. A new user-kind input also sets an
@@ -642,12 +645,10 @@ type SessionOps interface {
 	// first ENDED of a turn still open sets its end time, outcome and
 	// usage, adds the usage to the session's totals, records the outcome as
 	// the session's last and moves running to idle once no turn is open.
-	// For a session with Fast enabled, an ENDED that closes the turn and
-	// carries Fast replaces the session's reported fast state. Its agent
-	// note includes FastOff and FastCooldown with their reason. A first
-	// ENDED with Fast must name FastOn, FastOff or FastCooldown and supply
-	// a valid UTF-8 reason of at most MaxFastReasonBytes, else ErrInvalid.
-	// Other sessions ignore Fast.
+	// For an agent requesting nonstandard speed, an ENDED that closes a
+	// turn replaces its reported tier when supplied. A mismatch is included
+	// in its note. The reason must be valid UTF-8 of at most MaxFastReasonBytes.
+	// Other sessions ignore Speed.
 	// STOPPED means the holder observed a user abort from Interrupt or NOW;
 	// the store does not infer it from an interrupt level or input priority.
 	// On the first STOPPED closure, DeferredInputIDs return to

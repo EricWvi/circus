@@ -339,7 +339,7 @@ describe("launch environment", () => {
     const memoryPath = "/device/.circus/main/memory";
     const h = new Harness([text()], { deps: { env: inherited }, lease: (lease) => {
       lease.hasTranscript = true;
-      lease.config!.fast = true;
+      lease.config!.speed = "fast";
     } });
     h.seedHistory();
     const queriesAt = launches(h, [{ ...provider("resume-key"), memoryPath }]);
@@ -488,7 +488,7 @@ describe("launch environment", () => {
       lease: (lease) => {
         lease.hasTranscript = true;
         lease.config!.local = false;
-        lease.config!.fast = true;
+        lease.config!.speed = "fast";
         lease.config!.cwd = "/device/project";
         lease.ledgerPath = ledger;
         lease.memoryPath = first;

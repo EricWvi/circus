@@ -160,7 +160,7 @@ export function toModelProvider(provider: ProtoProvider | undefined, rpc: string
         displayName: m.displayName,
         supportedEfforts: [...m.supportedEfforts],
         defaultEffort: m.defaultEffort,
-        serviceTiers: [...m.serviceTiers],
+        supportedSpeeds: [...m.supportedSpeeds],
         isDefault: m.isDefault,
       })),
     })),

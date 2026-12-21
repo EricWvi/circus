@@ -776,10 +776,11 @@ export interface AgentInfo {
   /** When its main session shut it down (it is read-only from then on); 0 while it isn't. */
   shutdownAtUnixMs: number
   /**
-   * The fast mode its CLI last reported, for an agent created with fast
-   * mode (`SessionDetails.fast`); unset until its first turn reports one.
+   * The speed its CLI last reported, for an agent created with a speed
+   * other than standard (`SessionDetails.speed`); unset until its first
+   * turn reports one.
    */
-  fast?: FastState
+  speed?: AgentSpeed
   /**
    * A Codex agent whose worker lost the stored thread's history: it is
    * read-only from then on, though its recorded events can still be read.
@@ -788,14 +789,16 @@ export interface AgentInfo {
 }
 
 /**
- * The CLI's fast mode as its last turn reported it: on, off, or paused
- * after a rate limit (`cooldown`, at standard speed meanwhile).
+ * The speed an agent's CLI ran its last turn at, as it reported it: the
+ * one asked for, or a slower one (standard while fast mode is off or
+ * paused after a rate limit).
  */
-export interface FastState {
-  state: "on" | "off" | "cooldown"
+export interface AgentSpeed {
+  state: Speed
   /**
-   * Why fast mode can't serve, as the CLI names it (`extra_usage_disabled`,
-   * say); empty when it gave none. Opaque: shown as it is.
+   * Why it runs slower than asked, as the CLI names it
+   * (`extra_usage_disabled`, `cooldown`, say); empty when it gave none.
+   * Opaque: shown as it is.
    */
   reason: string
 }
@@ -870,11 +873,11 @@ export interface SessionDetails extends SessionSummary {
   /** The reasoning effort the CLI starts with. */
   effort: Effort
   /**
-   * Fast mode requested, the user's choice: a main session changes it with
+   * The speed requested, the user's choice: a main session changes it with
    * `updateSession`, from its next turn; an agent's is fixed at creation.
-   * Whether an agent's CLI actually runs fast is `agentInfo.fast`.
+   * The speed an agent's CLI actually runs at is `agentInfo.speed`.
    */
-  fast: boolean
+  speed: Speed
   /**
    * A main session's permission mode in effect, as its CLI reported it
    * (named as `permissionMode` is); unset while
@@ -882,8 +885,8 @@ export interface SessionDetails extends SessionSummary {
    * it when set, else the choice (`lib/session-settings.ts`).
    */
   effectivePermissionMode?: string
-  /** A main session's fast mode in effect, as `effectivePermissionMode`; unset while unknown. */
-  effectiveFast?: boolean
+  /** A main session's speed in effect, as `effectivePermissionMode`; unset while unknown. */
+  effectiveSpeed?: Speed
   /**
    * Local mode, set when the session was created: the worker on the
    * device's machine offered its model, so only that worker runs it, with
@@ -988,7 +991,7 @@ export type SessionEventKind =
   /** Codex only, durable: an approval auto-review's progress, `{method, params}`. */
   | "codex_review"
   /**
-   * Durable: a main session's permission mode or fast mode runs other than
+   * Durable: a main session's permission mode or speed runs other than
    * chosen, `{setting, chosen, effective, reason?}`; the value in effect
    * became the choice.
    */
@@ -1072,8 +1075,8 @@ export interface CreateSessionRequest {
    * Codex: `full-access`).
    */
   permissionMode?: string
-  /** Fast mode, for either kind. */
-  fast?: boolean
+  /** Missing: standard. One the model doesn't offer is `invalid_argument` with field "config.speed". */
+  speed?: Speed
   /**
    * The session can create and manage agents; fixed once created. Missing
    * is false, as on the server.
@@ -1151,6 +1154,8 @@ export interface SessionService {
     priority?: InputPriority
     model?: string
     effort?: Effort
+    /** Missing keeps the session's (standard when `model` doesn't offer it); one `model` doesn't offer is `invalid_argument` with field "speed". */
+    speed?: Speed
   }): Promise<{ inputId: string; eventSeq: number }>
   /**
    * The session's durable events after `afterSeq`, then live events. Ends
@@ -1189,7 +1194,7 @@ export interface SessionService {
    * keepalive switch (`failed_precondition` for an archived session).
    * Turning the switch on inside the keepalive window starts an attempt at
    * once; on an expired cache it waits for the next real turn. A main
-   * session's permission mode and fast mode: the answer means the choice
+   * session's permission mode and speed: the answer means the choice
    * was taken; whether the CLI took it comes on the stream (`settings`,
    * `setting_changed`).
    */
@@ -1199,8 +1204,8 @@ export interface SessionService {
     keepalive?: boolean
     /** A main session's (`invalid_argument` with field "permission_mode" for an agent or a mode not of its kind). */
     permissionMode?: string
-    /** A main session's (`invalid_argument` with field "fast" for an agent); an explicit false turns it off. */
-    fast?: boolean
+    /** A main session's (`invalid_argument` with field "speed" for an agent or one its model doesn't offer). */
+    speed?: Speed
   }): Promise<SessionDetails>
   /**
    * Starts a failed workspace of the session over (it becomes pending);
@@ -1451,6 +1456,14 @@ export interface LibraryService {
 }
 
 /**
+ * How fast a session's model answers, at a price: `standard`, or one of
+ * the faster tiers a model offers (`OfferedModel.supportedSpeeds`). Claude
+ * Code's `fast` is its fast mode; Codex's `fast` and `ultrafast` are its
+ * service tiers.
+ */
+export type Speed = "standard" | "fast" | "ultrafast"
+
+/**
  * A session's reasoning effort, never empty: a level Claude Code knows (the
  * CLI lowers one its model doesn't support), or one only Codex models offer
  * (`none`, `minimal`, `ultra`).
@@ -1533,12 +1546,12 @@ export interface OfferedModel {
   modelId: string
   /** "Opus 5.5"; empty: the model id names it. */
   displayName: string
-  /** Codex only: the efforts it supports, in Codex's order ("none", "minimal", "low", ..., "ultra"). */
+  /** The efforts it supports, in its agent's order ("none", "minimal", "low", ..., "ultra"); empty: none to choose. */
   supportedEfforts: string[]
   /** Codex only: one of those; empty when unknown. */
   defaultEffort: string
-  /** Codex only: the service tiers it offers ("priority" is fast mode). */
-  serviceTiers: string[]
+  /** The speeds it offers besides standard ("fast", "ultrafast"); empty: standard only. */
+  supportedSpeeds: string[]
   /** Codex only: the catalog's default model. */
   isDefault: boolean
 }

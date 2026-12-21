@@ -90,6 +90,8 @@ type entry struct {
 	endBound       context.CancelFunc
 	offered        *Conn
 	offerKeepalive bool
+	// Only the selection for which no exact offer was available.
+	fallbackSelection AgentModel
 	// offeredAt is when the Offer was made (Unix ms).
 	offeredAt int64
 	reasons   reasonSet
@@ -662,6 +664,7 @@ func (s *Service) moveOffer(id string, e *entry, c *Conn, keepalive bool, cause 
 		}
 	}
 	e.offered, e.offerKeepalive = c, keepalive
+	e.fallbackSelection = AgentModel{}
 	if c != nil {
 		if !keepalive {
 			c.offers++
@@ -1392,7 +1395,7 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, ""
 	case sess.Agent == store.AgentCodex && (!slices.Contains(p.provider.WorkerIDs, worker) || !s.codexAccountAvailable(s.codexWorker(worker), p.provider)):
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, id
-	case !p.provider.OffersOn(worker, sess.Model, sess.Effort):
+	case !p.provider.OffersSelectionOn(worker, sess.Model, sess.Effort, sess.Speed):
 		return circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE, id
 	case p.unreadable:
 		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE, id
@@ -1603,6 +1606,27 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 		}
 	}
 	p := s.pick(sess, g, e, now)
+	var fallback AgentModel
+	if p.reason == circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE {
+		// Never downgrade to bypass capacity or quota. Try to preserve the
+		// effort first, then speed, before falling back on both settings.
+		fallback = selectionOf(sess)
+		for _, choice := range []struct{ effort, speed string }{
+			{sess.Effort, store.StandardSpeed},
+			{"", sess.Speed},
+			{"", store.StandardSpeed},
+		} {
+			if choice.effort == sess.Effort && choice.speed == sess.Speed {
+				continue
+			}
+			candidate := sess
+			candidate.Effort, candidate.Speed = choice.effort, choice.speed
+			p = s.pick(candidate, g, e, now)
+			if p.reason != circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE {
+				break
+			}
+		}
+	}
 	best := p.conn
 	if best == nil {
 		if e != nil {
@@ -1619,6 +1643,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
 	s.clearQueue(id, e)
 	s.setOffer(id, e, best, "offered")
+	e.fallbackSelection = fallback
 	e.offeredAt = now
 	best.queue(id, func(h *hint) { h.offer = true })
 }

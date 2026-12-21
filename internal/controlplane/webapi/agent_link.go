@@ -281,7 +281,7 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 			e := &pb.AgentReply_Agents_Entry{Name: row.Name, SessionId: row.ID, State: protoState(row.State), Model: row.Model,
 				Effort: row.Effort, Agent: sessions.ProtoAgentInfo(row), ProviderName: names[row.LeaseProviderID],
 				TurnCount: uint64(row.TurnCount), LastTurnOutcome: protoOutcome(row.LastTurnOutcome),
-				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt, Fast: row.Fast, AgentKind: sessions.AgentKindProto(row.Agent)}
+				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt, Speed: row.InitialSpeed, AgentKind: sessions.AgentKindProto(row.Agent)}
 			if row.State == store.SessionQueued {
 				e.QueueReason = a.cfg.Sessions.QueueReason(row.ID)
 			}
@@ -298,11 +298,9 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 
 type reportedAgentModel struct {
 	sessions.AgentModel
-	displayName   string
-	providerID    string
-	workerID      string
-	efforts       []string
-	defaultEffort string
+	store.OfferedModel
+	providerID, workerID string
+	assigned             bool
 }
 
 func liveAgentModels(ctx context.Context, tx store.Ops, onlineWorkers OnlineFunc, user string, now int64) ([]store.Provider, []reportedAgentModel, error) {
@@ -328,13 +326,14 @@ func agentModelReports(ps []store.Provider, online map[string]bool) []reportedAg
 				continue
 			}
 			for _, row := range p.WorkerModels {
-				if online != nil && (!online[row.WorkerID] || !slices.Contains(p.WorkerIDs, row.WorkerID)) {
+				assigned := slices.Contains(p.WorkerIDs, row.WorkerID)
+				if online != nil && (!online[row.WorkerID] || !assigned) {
 					continue
 				}
 				for _, model := range row.Models {
 					models = append(models, reportedAgentModel{
-						AgentModel: sessions.AgentModel{Kind: kind, Model: model.ModelID}, displayName: model.DisplayName,
-						providerID: p.ID, workerID: row.WorkerID, efforts: model.SupportedEfforts, defaultEffort: model.DefaultEffort,
+						AgentModel: sessions.AgentModel{Kind: kind, Model: model.ModelID}, OfferedModel: model,
+						providerID: p.ID, workerID: row.WorkerID, assigned: assigned,
 					})
 				}
 			}
@@ -353,31 +352,33 @@ func modelKind(models []reportedAgentModel, model string) store.AgentKind {
 	return ""
 }
 
-// startEffort uses the lease or placement's own report. Without a placement
-// (e.g. offline creation), use the first stored offering in catalog order.
-func startEffort(models []reportedAgentModel, kind store.AgentKind, model, provider, worker string) string {
-	if kind == store.AgentCodex {
-		for _, m := range models {
-			if m.Kind != kind || m.Model != model || (provider != "" && m.providerID != provider) || (worker != "" && m.workerID != worker) {
-				continue
-			}
-			if slices.Contains(m.efforts, m.defaultEffort) {
-				return m.defaultEffort
-			}
-			if len(m.efforts) > 0 && !slices.Contains(m.efforts, store.FallbackEffort) {
-				return m.efforts[0]
-			}
-			break
-		}
-	}
-	return store.FallbackEffort
+// Selection validation and defaulting must use a single worker's catalog row.
+func offersSelection(models []reportedAgentModel, kind store.AgentKind, model, effort, speed string) bool {
+	return slices.ContainsFunc(models, func(m reportedAgentModel) bool {
+		return m.Kind == kind && m.Model == model && m.SupportsEffort(effort) && m.SupportsSpeed(speed)
+	})
 }
 
-func modelEffortAvailable(models []reportedAgentModel, kind store.AgentKind, model, effort string) bool {
-	return store.ValidAgentEffort(kind, effort) && (kind != store.AgentCodex ||
-		slices.ContainsFunc(models, func(m reportedAgentModel) bool {
-			return m.Kind == kind && m.Model == model && slices.Contains(m.efforts, effort)
-		}))
+func startEffort(models []reportedAgentModel, kind store.AgentKind, model, speed, provider, worker string) string {
+	// Prefer the previewed placement. During offline creation or when the
+	// preview was outside a local session's candidates, use catalog order.
+	var first *store.OfferedModel
+	for i := range models {
+		m := &models[i]
+		if m.Kind != kind || m.Model != model || !m.SupportsSpeed(speed) {
+			continue
+		}
+		if first == nil {
+			first = &m.OfferedModel
+		}
+		if (provider == "" || m.providerID == provider) && (worker == "" || m.workerID == worker) {
+			return m.StartEffort()
+		}
+	}
+	if first != nil {
+		return first.StartEffort()
+	}
+	return store.FallbackEffort
 }
 
 func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent store.Session, req *pb.AgentRequest_Usage, now int64, rid uint64, limit int) (*pb.AgentReply, error) {
@@ -418,19 +419,23 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 		m := models[i]
 		offers := offerings[m]
 		entry := &pb.AgentReply_Usage_Entry{Agent: sessions.AgentKindProto(m.Kind), ModelId: m.Model,
-			DisplayName: offers[0].displayName, Exhausted: place.ResetsAt != 0, ResetsAtUnixMs: place.ResetsAt}
-		if m.Kind == store.AgentCodex {
-			for _, o := range offers {
-				if entry.Exhausted {
-					for _, effort := range o.efforts {
-						if !slices.Contains(entry.Efforts, effort) {
-							entry.Efforts = append(entry.Efforts, effort)
-						}
+			DisplayName: offers[0].DisplayName, Exhausted: place.ResetsAt != 0, ResetsAtUnixMs: place.ResetsAt}
+		for _, o := range offers {
+			if entry.Exhausted {
+				for _, speed := range o.SupportedSpeeds {
+					if !slices.Contains(entry.Speeds, speed) {
+						entry.Speeds = append(entry.Speeds, speed)
 					}
-				} else if o.providerID == place.ProviderID && o.workerID == place.WorkerID {
-					entry.Efforts = o.efforts
-					break
 				}
+				for _, effort := range o.SupportedEfforts {
+					if !slices.Contains(entry.Efforts, effort) {
+						entry.Efforts = append(entry.Efforts, effort)
+					}
+				}
+			} else if o.providerID == place.ProviderID && o.workerID == place.WorkerID {
+				entry.Efforts = o.SupportedEfforts
+				entry.Speeds = o.SupportedSpeeds
+				break
 			}
 		}
 		if u := usage[place.ProviderID]; u != nil {
@@ -544,11 +549,14 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			return err
 		}
 		kind := modelKind(models, create.GetModel())
-		effort := create.GetEffort()
 		if kind == "" {
 			return agentRejection{pb.AgentReply_Rejected_CODE_MODEL_UNAVAILABLE, fmt.Sprintf(tooltext.Model, create.GetModel())}
 		}
-		if effort != "" && !modelEffortAvailable(models, kind, create.GetModel(), effort) {
+		if !offersSelection(models, kind, create.GetModel(), "", create.GetSpeed()) {
+			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "Speed is unavailable for this model."}
+		}
+		effort := create.GetEffort()
+		if effort != "" && !offersSelection(models, kind, create.GetModel(), effort, create.GetSpeed()) {
 			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, fmt.Sprintf(tooltext.Effort, effort, create.GetModel())}
 		}
 		permissionMode := ""
@@ -561,17 +569,17 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			return err
 		}
 		placements, err := a.cfg.Sessions.PreviewSessionPlacements(ctx, tx, parent.UserID, parent.DeviceID, ps,
-			[]sessions.AgentModel{{Kind: kind, Model: create.GetModel(), Effort: effort}}, now)
+			[]sessions.AgentModel{{Kind: kind, Model: create.GetModel(), Effort: effort, Speed: create.GetSpeed()}}, now)
 		if err != nil {
 			return err
 		}
 		if effort == "" {
-			effort = startEffort(models, kind, create.GetModel(), placements[0].ProviderID, placements[0].WorkerID)
+			effort = startEffort(models, kind, create.GetModel(), create.GetSpeed(), placements[0].ProviderID, placements[0].WorkerID)
 		}
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
 			ClaudeSessionID: claudeID, CreatedAt: now, DeviceID: parent.DeviceID, Agent: kind, Local: placements[0].Local,
-			Model: create.GetModel(), Effort: effort, Fast: create.GetFast(), PermissionMode: permissionMode,
+			Model: create.GetModel(), Effort: effort, Speed: create.GetSpeed(), PermissionMode: permissionMode,
 			StartDirectory: path,
 		}, store.DefaultMaxSessionsPerUser)
 		if err != nil {

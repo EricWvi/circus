@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
-import { ApprovalKind, FastState_State, InputPriority, SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { ApprovalKind, InputPriority, SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
   AcquireLeaseSchema, AgentReplySchema, CallUpdateSchema, IssueReplySchema, AttachmentReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
   SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Reject,
@@ -131,7 +131,7 @@ class Harness {
   }
 }
 
-test("the pool selects Codex and registers the new thread after its first rollout append", async (t) => {
+test.for([["fast", "priority"], ["ultrafast", "ultrafast"]])("the pool selects Codex at %s and registers the new thread after its first rollout append", async ([speed, tier], t) => {
   const h = new Harness(t);
   const patchSeen = Promise.withResolvers<void>();
   const patchAck = Promise.withResolvers<void>();
@@ -147,7 +147,7 @@ test("the pool selects Codex and registers the new thread after its first rollou
     runner: { query, agentExecutable: () => undefined, codexProcesses: { acquire: h.acquire } },
   });
   t.onTestFinished(async () => { patchAck.resolve(); await pool.shutdown(1_000); });
-  h.link.lease.config!.fast = true;
+  h.link.lease.config!.speed = speed;
   h.link.lease.identity!.sessionName = "界".repeat(2_000);
   h.input("first");
   pool.hint(create(WorkerEventSchema, { event: { case: "offer", value: { sessionId: h.link.sessionId } } }));
@@ -163,7 +163,7 @@ test("the pool selects Codex and registers the new thread after its first rollou
   expect(query).not.toHaveBeenCalled();
   expect(h.messages("thread/resume")).toHaveLength(0);
   expect(h.messages("thread/start")[0].params).toMatchObject({
-    cwd: h.root, model: "visible", serviceTier: "priority", sandbox: "danger-full-access",
+    cwd: h.root, model: "visible", serviceTier: tier, sandbox: "danger-full-access",
     approvalPolicy: "never", approvalsReviewer: "user",
     config: {
       model_reasoning_effort: "high",
@@ -175,7 +175,7 @@ test("the pool selects Codex and registers the new thread after its first rollou
     },
   });
   expect(params).toMatchObject({
-    threadId: h.threadId, cwd: h.root, model: "visible", effort: "high", summary: "auto", serviceTier: "priority",
+    threadId: h.threadId, cwd: h.root, model: "visible", effort: "high", summary: "auto", serviceTier: tier,
     clientUserMessageId: "first", sandboxPolicy: { type: "dangerFullAccess" }, input: [{ type: "text", text: "first" }],
   });
   const sections = Object.values(params.additionalContext) as Array<{ kind: string; value: string }>;
@@ -184,7 +184,7 @@ test("the pool selects Codex and registers the new thread after its first rollou
   expect(sections.map(({ value }) => value).join(" ")).toMatch(/issue_comment/s);
   await h.finish();
   await waitFor(() => h.ended.length === 1, "turn ended");
-  expect(h.ended[0].fast).toMatchObject({ state: FastState_State.ON });
+  expect(h.ended[0].speed).toMatchObject({ state: speed });
 });
 
 test("a missing Codex effort releases the lease with ERROR before starting the app-server", async (t) => {
@@ -681,7 +681,7 @@ test.for([
   await h.finish({ status, error: outcome === TurnOutcome.ERROR ? failure : null });
   await waitFor(() => h.ended.length === 1, "ENDED");
   expect(h.ended[0].outcome).toBe(outcome);
-  expect(h.ended[0].fast).toBeUndefined();
+  expect(h.ended[0].speed).toBeUndefined();
   expect(h.link.persistedInputs).toEqual(new Set(["steer"]));
   expect(h.link.events.filter(({ kind }) => kind === Kind.CODEX_DELTA)).toMatchObject(
     deltas.map((payload) => ({ payload, ephemeral: true })),
@@ -703,7 +703,7 @@ test.for([
 test("resume usage differences include partial use, and an unsupported fast model reports OFF", async (t) => {
   const h = new Harness(t, "resume-usage", "resumed");
   h.link.lease.config!.model = "next";
-  h.link.lease.config!.fast = true;
+  h.link.lease.config!.speed = "fast";
   h.input("first");
   await h.start();
   await h.waitForMethod("turn/start");
@@ -721,7 +721,7 @@ test("resume usage differences include partial use, and an unsupported fast mode
   const usage = { input_tokens: 65, cache_read_input_tokens: 20, cache_creation_input_tokens: 15, output_tokens: 20 };
   expect(h.results[0].usage).toEqual(usage);
   expect(JSON.parse(h.ended[0].usageJson)).toEqual({ ...usage, duration_ms: 123 });
-  expect(h.ended[0].fast).toMatchObject({ state: FastState_State.OFF, reason: "model_unsupported" });
+  expect(h.ended[0].speed).toMatchObject({ state: "standard", reason: "model_unsupported" });
   expect(h.messages("thread/resume")[0].params.serviceTier).toBe("priority");
 });
 
@@ -1055,7 +1055,7 @@ test.for([
   ["model/list", "exit-catalog", "", true],
 ] as const)("retirement during %s releases the lease before the first turn", async ([method, mode, id, fast], t) => {
   const h = new Harness(t, mode, id);
-  h.link.lease.config!.fast = fast;
+  h.link.lease.config!.speed = fast ? "fast" : "standard";
   h.input("first");
   await h.start();
   expect(await h.done).toBe("failed");
@@ -1488,7 +1488,7 @@ test("live settings leave steers alone and a later update can clear fast", async
   h.input("first");
   const runner = await h.start();
   const first = await h.waitForMethod("turn/start");
-  expect(first).toMatchObject({ model: "visible", effort: "high", serviceTier: null, approvalPolicy: "on-request", approvalsReviewer: "user" });
+  expect(first).toMatchObject({ model: "visible", effort: "high", serviceTier: "default", approvalPolicy: "on-request", approvalsReviewer: "user" });
   expect(h.messages("thread/start")[0].params.config["features.default_mode_request_user_input"]).toBe(true);
   const prompt = JSON.stringify(first.additionalContext);
   expect(prompt).toContain("# Circus session");
@@ -1498,7 +1498,7 @@ test("live settings leave steers alone and a later update can clear fast", async
   expect(prompt).toContain("Read and edit the snapshot");
   h.link.addInput({ inputId: "steer", kind: InputKind.USER, text: "steer", model: "next-model",
     effort: "low" });
-  Object.assign(lease.config!, { permissionMode: "auto-review", fast: true });
+  Object.assign(lease.config!, { permissionMode: "auto-review", speed: "fast" });
   runner.nudge([Reason.SETTINGS], 0n);
   runner.nudge([Reason.INPUT], 0n);
   expect(await h.waitForMethod("turn/steer")).toEqual({
@@ -1520,18 +1520,18 @@ test("live settings leave steers alone and a later update can clear fast", async
   });
   await h.finish();
   await waitFor(() => h.ended.length === 2, "second turn ended");
-  expect(h.ended[1].fast).toBeUndefined();
+  expect(h.ended[1].speed).toBeUndefined();
   expect(h.link.ops("reportSettings").map((r) => r.setting.value)).toMatchObject([
-    { applied: "ask", effective: "ask" }, { applied: false, effective: false },
-    { applied: "auto-review", effective: "auto-review" }, { applied: true, effective: true },
+    { applied: "ask", effective: "ask" }, { applied: "standard", effective: "standard" },
+    { applied: "auto-review", effective: "auto-review" }, { applied: "fast", effective: "fast" },
   ]);
-  Object.assign(lease.config!, { permissionMode: "", fast: false });
+  Object.assign(lease.config!, { permissionMode: "", speed: "standard" });
   runner.nudge([Reason.SETTINGS], 0n);
   h.link.addInput({ inputId: "clear", kind: InputKind.USER, text: "clear", effort: "medium" });
   runner.nudge([Reason.INPUT], 0n);
   const cleared = await h.waitForMethod("turn/start", 3);
   expect(cleared).toMatchObject({
-    model: "next-model", effort: "medium", serviceTier: null, approvalPolicy: "never", approvalsReviewer: "user",
+    model: "next-model", effort: "medium", serviceTier: "default", approvalPolicy: "never", approvalsReviewer: "user",
   });
   expect(cleared).not.toHaveProperty("collaborationMode");
   const { circus_004: approval, ...unchanged } = first.additionalContext;
@@ -1979,30 +1979,30 @@ test.for(["", "resumed"])("Codex confirms initial and coalesced settings without
   const h = new Harness(t, undefined, id);
   const lease = h.link.lease;
   lease.identity!.parentSessionName = "";
-  Object.assign(lease.config!, { permissionMode: "ask", fast: true });
+  Object.assign(lease.config!, { permissionMode: "ask", speed: "fast" });
   h.input("first");
   const runner = await h.start();
   await h.waitForMethod("turn/start");
   const reports = () => h.link.ops("reportSettings").map((r) => r.setting.value);
-  const confirmed = [{ applied: "ask", effective: "ask" }, { applied: true, effective: true }];
+  const confirmed = [{ applied: "ask", effective: "ask" }, { applied: "fast", effective: "fast" }];
   await waitFor(() => reports().length === 2, "initial thread settings");
   expect(reports()).toMatchObject(confirmed);
   // A resend, then two changes that coalesce back to the current values.
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => reports().length === 4, "resend confirmation");
   expect(reports().slice(2)).toMatchObject(confirmed);
-  Object.assign(lease.config!, { permissionMode: "auto-review", fast: false });
+  Object.assign(lease.config!, { permissionMode: "auto-review", speed: "standard" });
   runner.nudge([Reason.SETTINGS], 0n);
-  Object.assign(lease.config!, { permissionMode: "ask", fast: true });
+  Object.assign(lease.config!, { permissionMode: "ask", speed: "fast" });
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => reports().length === 6, "coalesced confirmation");
   expect(reports().slice(4)).toMatchObject(confirmed);
   expect(h.messages("thread/settings/update")).toHaveLength(0);
-  Object.assign(lease.config!, { permissionMode: "full-access", fast: false });
+  Object.assign(lease.config!, { permissionMode: "full-access", speed: "standard" });
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => reports().length === 8, "following change");
   expect(reports().slice(6)).toMatchObject([
-    { applied: "full-access", effective: "full-access" }, { applied: false, effective: false },
+    { applied: "full-access", effective: "full-access" }, { applied: "standard", effective: "standard" },
   ]);
   expect(h.messages("thread/settings/update")).toHaveLength(1);
 });
@@ -2010,12 +2010,12 @@ test.for(["", "resumed"])("Codex confirms initial and coalesced settings without
 test("Codex reports the returned tier and uses it on the first turn", async (t) => {
   const h = new Harness(t, "standard-only");
   h.link.lease.identity!.parentSessionName = "";
-  h.link.lease.config!.fast = true;
+  h.link.lease.config!.speed = "fast";
   h.input("first");
   await h.start();
-  expect(await h.waitForMethod("turn/start")).toMatchObject({ serviceTier: null });
+  expect(await h.waitForMethod("turn/start")).toMatchObject({ serviceTier: "default" });
   expect(h.link.ops("reportSettings").map((r) => r.setting.value)).toMatchObject([
-    { applied: "full-access", effective: "full-access" }, { applied: true, effective: false },
+    { applied: "full-access", effective: "full-access" }, { applied: "fast", effective: "standard" },
   ]);
 });
 
@@ -2026,7 +2026,7 @@ test("Codex matches an update that supersedes an unannounced change by content",
   const runner = await h.start();
   await h.waitForMethod("turn/start");
   const change = (permissionMode: string, fast: boolean) => {
-    Object.assign(h.link.lease.config!, { permissionMode, fast });
+    Object.assign(h.link.lease.config!, { permissionMode, speed: fast ? "fast" : "standard" });
     runner.nudge([Reason.SETTINGS], 0n);
   };
   change("auto-review", true);
@@ -2035,12 +2035,12 @@ test("Codex matches an update that supersedes an unannounced change by content",
   const reports = () => h.link.ops("reportSettings").map((r) => r.setting.value);
   await waitFor(() => reports().length === 4, "superseding notification");
   expect(reports().slice(2)).toMatchObject([
-    { applied: "ask", effective: "ask" }, { applied: false, effective: false },
+    { applied: "ask", effective: "ask" }, { applied: "standard", effective: "standard" },
   ]);
   change("full-access", true);
   await waitFor(() => reports().length === 6, "next notification");
   expect(reports().slice(4)).toMatchObject([
-    { applied: "full-access", effective: "full-access" }, { applied: true, effective: true },
+    { applied: "full-access", effective: "full-access" }, { applied: "fast", effective: "fast" },
   ]);
 });
 
@@ -2050,23 +2050,23 @@ test("a refused Codex settings change preserves the thread, old settings and lat
   h.input("first");
   const runner = await h.start();
   await h.waitForMethod("turn/start");
-  Object.assign(h.link.lease.config!, { permissionMode: "auto-review", fast: true });
+  Object.assign(h.link.lease.config!, { permissionMode: "auto-review", speed: "fast" });
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => h.link.ops("reportSettings").length === 4, "refusal");
   expect(h.link.ops("reportSettings").slice(2)).toMatchObject([
     { setting: { value: { applied: "auto-review", effective: "full-access" } }, reason: expect.stringContaining("-32600") },
-    { setting: { value: { applied: true, effective: false } }, reason: expect.stringContaining("-32600") },
+    { setting: { value: { applied: "fast", effective: "standard" } }, reason: expect.stringContaining("-32600") },
   ]);
   await h.finish();
   await waitFor(() => h.ended.length === 1, "first completed");
   h.input("next");
-  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ approvalPolicy: "never", serviceTier: null });
+  expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ approvalPolicy: "never", serviceTier: "default" });
   expect(h.messages("thread/start")).toHaveLength(1);
-  Object.assign(h.link.lease.config!, { permissionMode: "ask", fast: true });
+  Object.assign(h.link.lease.config!, { permissionMode: "ask", speed: "fast" });
   runner.nudge([Reason.SETTINGS], 0n);
   await waitFor(() => h.link.ops("reportSettings").length === 6, "accepted retry");
   expect(h.link.ops("reportSettings").slice(4).map((r) => r.setting.value)).toMatchObject([
-    { applied: "ask", effective: "ask" }, { applied: true, effective: true },
+    { applied: "ask", effective: "ask" }, { applied: "fast", effective: "fast" },
   ]);
 });
 

@@ -35,7 +35,7 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   expect(section).toContain("cannot talk to the user");
   expect(section).toContain("<agent-notification>");
   expect(section.split("\n")).toContain(
-    "Use `fast` with `mcp__circus__agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
+    "Use `speed` with `mcp__circus__agent_create` to request a faster tier listed by usage. A `<speed>` line reports a fallback, for example to standard speed.",
   );
   expect(section).toContain("The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.");
   expect(section).toContain(".circus/worktrees/<name>");
@@ -109,7 +109,7 @@ test.for([
   const h = startHarness(t, {
     lease: (lease) => {
       lease.identity = create(SessionReply_IdentitySchema, { ...child, agent: worktree });
-      lease.config!.fast = fast;
+      lease.config!.speed = fast ? "fast" : "standard";
       lease.config!.effort = "high";
       lease.hasTranscript = resume;
     },

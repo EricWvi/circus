@@ -92,7 +92,7 @@ const contextOf = (r: Recorder, model: string, used: number) =>
 
 /**
  * The demo Codex main sessions of circus on devbox (`?mock=codexmain`):
- * `codex-ask` (ask mode, fast on) with an approved command, a denied file
+ * `codex-ask` (ask mode, Fast) with an approved command, a denied file
  * change, a command newer requests pushed out and one pending approval of
  * each kind (a command, a file change
  * with its diff, permissions); `codex-review` (auto-review
@@ -111,7 +111,7 @@ export function seedCodexMainDemo(place: TeamPlace, loadedAt: number): MockSessi
     blank(id, place, at, { name, model, effort: "high", agent: "codex", ...fields })
 
   // Ask mode: approvals of every kind.
-  const ask = session(CODEX_ASK_ID, "swift-kestrel", { permissionMode: "ask", fast: true })
+  const ask = session(CODEX_ASK_ID, "swift-kestrel", { permissionMode: "ask", speed: "fast" })
   let askClock = at
   const a = new Recorder(ask, () => (askClock += 4_000), undefined, () => model)
   seededTurn(a, ask, "Clear the thumbnail cache, then tighten its config.", () => {

@@ -81,8 +81,8 @@ No models.
 
 ## usage
 
-Claude Code · claude-example · 5-hour: 25%, resets 2026-12-16T01:05:00.000Z (in 1h 5m), allowed · 7-day: 50%, resets 2026-12-21T03:00:00.000Z (in 5d 3h), allowed · model example (model match "example"): reset at 2026-12-16T00:00:00.000Z (now), current usage unknown
-Codex · gpt-example · efforts: high · quota exhausted, resets 2026-12-16T00:08:00.000Z (in 8m) · primary (bucket "search", 60 min): reset at 2026-12-15T23:59:00.000Z (now), current usage unknown
+Claude Code · claude-example · speeds: fast · efforts: medium, high · 5-hour: 25%, resets 2026-12-16T01:05:00.000Z (in 1h 5m), allowed · 7-day: 50%, resets 2026-12-21T03:00:00.000Z (in 5d 3h), allowed · model example (model match "example"): reset at 2026-12-16T00:00:00.000Z (now), current usage unknown
+Codex · gpt-example · speeds: fast, ultrafast · efforts: high · quota exhausted, resets 2026-12-16T00:08:00.000Z (in 8m) · primary (bucket "search", 60 min): reset at 2026-12-15T23:59:00.000Z (now), current usage unknown
 Codex · other · no usage windows
 
 ## agent_create / UNSPECIFIED fallback / error
@@ -163,11 +163,11 @@ No connected worker offers model "example". Call usage to choose an available mo
 
 ## agent_create / INVALID / error
 
-Effort "ultra" is unavailable for model "claude-example". Check the arguments. Omit effort for the default. Claude accepts low, medium, high, xhigh or max. For Codex, check usage for supported efforts.
+Effort "ultra" is unavailable for model "claude-example". Check the arguments. Omit effort for the default. Check usage for supported efforts.
 
 ## agent_create / INVALID / error
 
-Effort "high" is unavailable for model "example". Check the arguments. Omit effort for the default. Claude accepts low, medium, high, xhigh or max. For Codex, check usage for supported efforts.
+Effort "high" is unavailable for model "example". Check the arguments. Omit effort for the default. Check usage for supported efforts.
 
 ## agent_create / INVALID / error
 

@@ -101,9 +101,9 @@ func (s *Service) codexAccountAvailable(c *Conn, p store.Provider) bool {
 		p.CodexWorkerID == c.workerID && p.CodexAccount.State == store.CodexLoggedIn && p.CodexAccountConnID == c.id && s.codexLogouts[p.ID] == nil)
 }
 
-func (c *Conn) codexLeaseAvailable(p store.Provider, sess store.Session) bool {
+func (c *Conn) codexLeaseAvailable(p store.Provider, model string) bool {
 	c.s.mu.Lock()
 	defer c.s.unlock()
-	return p.Kind == store.ProviderKindCodex && p.OffersOn(c.workerID, sess.Model, sess.Effort) &&
+	return p.Kind == store.ProviderKindCodex && p.OffersOn(c.workerID, model, "") &&
 		c.s.codexAccountAvailable(c, p)
 }

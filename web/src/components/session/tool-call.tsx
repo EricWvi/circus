@@ -17,6 +17,7 @@ import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
 import { workingDirectoryChange } from "@/lib/session-events/tool-result"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
 import { agentToolOf } from "@/lib/agent-sessions"
+import { speedLabel } from "@/lib/agent-speed"
 import { isKnownEffort } from "@/lib/models"
 import { peerSendOutcome, splitTeamResult, type PeerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolCallEvent, ToolImage } from "@/lib/types"
@@ -277,8 +278,8 @@ type PreviewOf = (
 
 /**
  * A call of the main session's agent tools: the agent it names (linked to
- * its page), the prompt or message it sent as Markdown, the model and
- * effort it chose, then the result Claude got; a session_read's
+ * its page), the prompt or message it sent as Markdown, the model,
+ * effort and speed it chose, then the result Claude got; a session_read's
  * turn as plain text. A team call lists the main
  * sessions, a session_send call says what became of the message.
  */
@@ -302,9 +303,16 @@ function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: Prev
     .map((v) => str(v).trim())
     .find(Boolean) ?? ""
   const model = str(input.model)
-  // An effort this client has no name for shows as it is.
+  // An effort or speed this client has no name for shows as it is; standard, as the trigger, not at all.
   const effort = str(input.effort)
-  const choice = [model && nameOf(model).name, isKnownEffort(effort) ? effortName(effort) : effort].filter(Boolean).join(" · ")
+  const speed = str(input.speed)
+  const choice = [
+    model && nameOf(model).name,
+    isKnownEffort(effort) ? effortName(effort) : effort,
+    speed !== "standard" && speedLabel(t, speed),
+  ]
+    .filter(Boolean)
+    .join(" · ")
   return (
     <>
       {name && (

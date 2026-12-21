@@ -8,13 +8,11 @@ import {
   ShieldOffIcon,
   ShieldUserIcon,
   WandSparklesIcon,
-  ZapIcon,
 } from "lucide-react"
 import type { ComponentType, SVGProps } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { AgentKind } from "@/api/types"
-import { DisabledReason } from "@/components/disabled-reason"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { codexModeKey, isCodexPermissionMode, isPermissionMode, isPermissionModeOf, permissionModesOf } from "@/lib/permission-mode"
@@ -135,60 +133,5 @@ export function PermissionModePicker({
         )}
       </SelectContent>
     </Select>
-  )
-}
-
-/**
- * Fast mode, beside the permission mode: a toggle that asks for faster
- * replies (Codex: the priority service tier; Claude Code: its fast mode).
- * A new session starts with it; a main session's composer sends a change
- * at once (`inSession`), which applies from the next turn and, for Claude
- * Code, as its hover says, costs a cache write.
- */
-export function FastToggle({
-  agent,
-  value,
-  disabledReason = null,
-  inSession = false,
-  onChange,
-}: {
-  agent: AgentKind
-  value: boolean
-  /** Why it can't be changed now; null when it can. */
-  disabledReason?: string | null
-  /** A running session's: a change applies from its next turn. */
-  inSession?: boolean
-  onChange: (fast: boolean) => void
-}) {
-  const { t } = useTranslation()
-  const details = [
-    t(value ? "fastMode.on" : "fastMode.off"),
-    t(agent === "codex" ? "fastMode.description" : "fastMode.claudeDescription"),
-    ...(inSession ? [t("fastMode.nextTurnNote")] : []),
-    // Separate caches for fast and standard speed are documented for Claude Code's fast mode only.
-    ...(inSession && agent !== "codex" ? [t("fastMode.cacheNote")] : []),
-  ].join("\n")
-  return (
-    <DisabledReason reason={disabledReason}>
-      <button
-        type="button"
-        aria-pressed={value}
-        aria-label={t("fastMode.label")}
-        title={details}
-        disabled={disabledReason !== null}
-        data-fast-toggle={value ? "on" : "off"}
-        onClick={() => onChange(!value)}
-        className={cn(
-          "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-muted/50",
-          value ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        <ZapIcon
-          className={cn("size-3.5 shrink-0", value && "fill-amber-400 text-amber-500 dark:text-amber-400")}
-          aria-hidden
-        />
-        <span>{t("fastMode.name")}</span>
-      </button>
-    </DisabledReason>
   )
 }

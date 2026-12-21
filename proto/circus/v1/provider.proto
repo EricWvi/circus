@@ -200,7 +200,7 @@ message Provider {
   // the current configuration is left out; so is a provider no live worker
   // uses. Ordered by worker id. A session's SessionConfig.model is one of
   // these model ids; a worker runs it with this provider only when its own
-  // entry lists the id (and, for Codex, the session's effort).
+  // entry offers the model and the session's effort and speed.
   repeated WorkerModels worker_models = 21;
   reserved 13, 16, 17, 20;
   reserved "models", "resolved_models", "resolved_at_unix_ms", "codex_catalog";
@@ -298,17 +298,13 @@ message OfferedModel {
   // model_id. Claude Code: the row's description up to " · " ("Opus 5.5"),
   // else its displayName. Codex: model/list displayName.
   string display_name = 2;
-  // Codex only, empty for Claude Code (which takes any effort): distinct
-  // supportedReasoningEfforts in app-server order, from none, minimal, low,
-  // medium, high, xhigh, max, ultra.
+  // Distinct selectable effort levels in provider order.
   repeated string supported_efforts = 3;
   // Codex only: defaultReasoningEffort, one of the same values; empty if
   // unavailable.
   string default_effort = 4;
-  // Codex only: serviceTiers ids (for example "priority"), at most eight
-  // distinct values of 1 to 32 bytes each, without whitespace or control
-  // characters.
-  repeated string service_tiers = 5;
+  // Additional speeds after account filtering: fast, ultrafast.
+  repeated string supported_speeds = 5;
   // Codex only: model/list isDefault; at most one per WorkerModels.
   bool is_default = 6;
 }

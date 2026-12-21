@@ -210,3 +210,17 @@ the worker's command line: a `model_provider` entry with the fake base URL and
 from the worker's code. A ChatGPT login cannot be used this way: the worker
 hands the ChatGPT tokens to the `CODEX_HOME` it manages, so `auth.json`
 cannot be copied in.
+
+## Speed and effort
+
+Each catalog refresh reads `configRequirements/read` once before paging
+through `model/list`. In `requirements.featureRequirements`, a false
+`fast_mode` excludes priority. A false `ultrafast_mode` excludes ultrafast.
+Unless `supportsIndependentSpeedModes` is true, disabling Fast also disables
+Ultra Fast. Missing requirements impose no restriction. Ignore flex and
+unknown tier IDs. Efforts come from `supportedReasoningEfforts`.
+
+Thread start, resume, settings changes and turn start send `default`,
+`priority` or `ultrafast` for Standard, Fast or Ultra Fast. An explicit
+default avoids inheriting a paid tier. App-server reports thread settings,
+not per-turn billing. Agent reports use those settings and catalog support.

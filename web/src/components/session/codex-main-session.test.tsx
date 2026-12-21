@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ApiError } from "@/api/errors"
 import { CODEX_ASK_ID, CODEX_ASYNC_ID, CODEX_CHAT_ID, CODEX_REVIEW_ID } from "@/api/mock/codex-main-demo"
 import { addCodexMainDemo, addSameNameModels, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, SessionService } from "@/api/types"
@@ -92,27 +93,37 @@ afterEach(async () => {
 })
 
 describe("a Codex session's composer", () => {
-  it("shows Codex's mode and fast mode, and sends changes immediately", async () => {
+  it("shows Codex's mode and speed, and sends changes immediately", async () => {
     const sends: SendReq[] = []
     const { state } = await renderSession(CODEX_ASK_ID, recording(sends))
     expect(composer().placeholder).toBe("Message Codex (Shift+Enter for a new line)")
     const mode = screen.getByRole("combobox", { name: "Permission mode of the session" })
     expect(mode.textContent).toBe("Ask for approval")
     expect(mode.getAttribute("title")).toContain("applies from the next turn")
-    const fast = screen.getByRole("button", { name: "Fast mode" })
-    expect(fast.getAttribute("aria-pressed")).toBe("true")
-    expect(fast.getAttribute("title")).toBe(
+    const trigger = screen.getByRole("button", { name: /^Model: / })
+    expect(trigger.textContent).toBe("GPT-6.2 Sol · High · Fast")
+    fireEvent.click(trigger)
+    await advance(0)
+    expect(screen.getByRole("radio", { name: "Fast" }).getAttribute("aria-checked")).toBe("true")
+    expect(document.querySelector("[data-speeds]")?.getAttribute("title")).toBe(
       // No cache note: separate caches are documented for Claude Code's fast mode only.
-      "Fast mode is on\nCodex asks for the priority service tier, for faster replies.\nA change applies from the next turn.",
+      "Faster replies, at a higher price.\nA change applies from the next turn.",
     )
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
 
     await send("Look around")
     // Unchanged, they aren't sent: another tab's change stays.
     expect(sends.at(-1)).toMatchObject({ model: "gpt-6.2-sol", effort: "high" })
     expect(sends.at(-1)).not.toHaveProperty("permissionMode")
-    expect(sends.at(-1)).not.toHaveProperty("fast")
+    expect(sends.at(-1)?.speed).toBeUndefined()
 
-    fireEvent.click(fast)
+    fireEvent.click(trigger)
+    await advance(0)
+    fireEvent.click(screen.getByRole("radio", { name: "Standard" }))
+    await advance(0)
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
     fireEvent.click(mode)
     await advance(0)
     expect(screen.getAllByRole("option").map((o) => o.getAttribute("data-permission-mode"))).toEqual(["full-access", "ask", "auto-review"])
@@ -120,12 +131,81 @@ describe("a Codex session's composer", () => {
     fireEvent.click(screen.getByRole("option", { name: /Approve for me/ }))
     await advance(100)
     expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)).toMatchObject({ permissionMode: "auto-review" })
-    expect(fast.getAttribute("aria-pressed")).toBe("false")
+    expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)?.speed).toBeUndefined()
+    expect(trigger.textContent).toBe("GPT-6.2 Sol · High")
     expect(mode.textContent).toBe("Approve for me")
     await advance(5_000)
     await send("Clean up: danger")
     expect(sends.at(-1)).not.toHaveProperty("permissionMode")
-    expect(sends.at(-1)).not.toHaveProperty("fast")
+    expect(sends.at(-1)?.speed).toBeUndefined()
+  })
+
+  it("sends a speed picked for another model with the message that switches to it", async () => {
+    const sends: SendReq[] = []
+    const { state } = await renderSession(CODEX_ASK_ID, recording(sends))
+    const trigger = screen.getByRole("button", { name: /^Model: / })
+    fireEvent.click(trigger)
+    await advance(0)
+    fireEvent.click(document.querySelector('[data-model="gpt-6.2-astra"]')!)
+    await advance(0)
+    // Sol's Fast is Astra's too, kept; Astra has Ultra Fast as well.
+    expect(trigger.textContent).toBe("GPT-6.2 Astra · High · Fast")
+    fireEvent.click(screen.getByRole("radio", { name: "Ultra Fast" }))
+    await advance(0)
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    // Sol has no Ultra Fast: the session keeps its Fast until the message.
+    expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)?.speed).toBe("fast")
+    expect(trigger.textContent).toBe("GPT-6.2 Astra · High · Ultra Fast")
+    await send("Go on with Astra")
+    expect(sends.at(-1)).toMatchObject({ model: "gpt-6.2-astra", effort: "high", speed: "ultrafast" })
+    expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)).toMatchObject({ model: "gpt-6.2-astra", speed: "ultrafast" })
+    expect(trigger.textContent).toBe("GPT-6.2 Astra · High · Ultra Fast")
+    // It went with that message only.
+    await advance(5_000)
+    await send("And again")
+    expect(sends.at(-1)?.speed).toBeUndefined()
+  })
+
+  it("forgets a speed picked for another model once a retry of the message carrying it is taken", async () => {
+    const sends: SendReq[] = []
+    // The first send fails as unreachable; the retry goes through.
+    const { state } = await renderSession(CODEX_ASK_ID, (client) => ({
+      ...client,
+      sessions: {
+        ...client.sessions,
+        sendMessage: (req) => {
+          sends.push(req)
+          return sends.length === 1 ? Promise.reject(new ApiError("unavailable", "down")) : client.sessions.sendMessage(req)
+        },
+      },
+    }))
+    const trigger = screen.getByRole("button", { name: /^Model: / })
+    fireEvent.click(trigger)
+    await advance(0)
+    fireEvent.click(document.querySelector('[data-model="gpt-6.2-astra"]')!)
+    await advance(0)
+    fireEvent.click(screen.getByRole("radio", { name: "Ultra Fast" }))
+    await advance(0)
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    await send("Go on with Astra")
+    await advance(50)
+    expect(sends.at(-1)).toMatchObject({ model: "gpt-6.2-astra", speed: "ultrafast" })
+    // Not taken: the speed still waits.
+    expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)?.speed).toBe("fast")
+    expect(trigger.textContent).toBe("GPT-6.2 Astra · High · Ultra Fast")
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await advance(50)
+    expect(sends).toHaveLength(2)
+    expect(sends[1]).toMatchObject({ clientMsgId: sends[0]!.clientMsgId, model: "gpt-6.2-astra", speed: "ultrafast" })
+    expect(state.sessions.find((s) => s.sessionId === CODEX_ASK_ID)).toMatchObject({ model: "gpt-6.2-astra", speed: "ultrafast" })
+    // Taken: the session's own speed shows, and the next message carries none.
+    await advance(5_000)
+    expect(trigger.textContent).toBe("GPT-6.2 Astra · High · Ultra Fast")
+    await send("And again")
+    expect(sends.at(-1)?.speed).toBeUndefined()
+    expect(sends.at(-1)?.text).toBe("And again")
   })
 
   it("offers only Codex's models, with the model's own efforts", async () => {
@@ -138,8 +218,9 @@ describe("a Codex session's composer", () => {
     // One kind: no groups.
     expect(document.querySelector("[data-model-kind]")).toBeNull()
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual(["low", "medium", "high", "xhigh"])
-    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 Sol · High")
-    // A model with fewer efforts: an effort it doesn't take (High) falls back to its catalog's default.
+    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 Sol · High · Fast")
+    // A model with fewer efforts: an effort it doesn't take (High) falls back to its catalog's default;
+    // one without Fast, to Standard.
     fireEvent.click(document.querySelector('[data-model="gpt-6.2-mini"]')!)
     await advance(0)
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
@@ -149,6 +230,7 @@ describe("a Codex session's composer", () => {
       "medium",
     ])
     expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("GPT-6.2 mini · Low")
+    expect(document.querySelector("[data-speeds]")).toBeNull()
   })
 
   it("shows a model's id after its name only where another listed model has the same name", async () => {

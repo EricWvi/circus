@@ -13,6 +13,11 @@ type AgentModel struct {
 	Kind   store.AgentKind
 	Model  string
 	Effort string
+	Speed  string
+}
+
+func selectionOf(s store.Session) AgentModel {
+	return AgentModel{Kind: s.Agent, Model: s.Model, Effort: s.Effort, Speed: s.Speed}
 }
 
 // SessionPlacement describes the chosen provider and worker, or the provider
@@ -41,7 +46,7 @@ func (s *Service) PreviewSessionPlacements(ctx context.Context, tx store.Ops, us
 	defer s.unlock()
 	for i, model := range models {
 		sess := store.Session{UserID: userID, DeviceID: deviceID,
-			Agent: model.Kind, Model: model.Model, Effort: model.Effort}
+			Agent: model.Kind, Model: model.Model, Effort: model.Effort, Speed: model.Speed}
 		out[i] = s.previewPlacement(sess, g.forModel(model.Model, now), hosts, device)
 	}
 	return out, nil

@@ -140,8 +140,8 @@ describe("model providers over Connect", () => {
                 agentVersion: "2.1.3",
                 reportedAtUnixMs: 6_000n,
                 models: [
-                  { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
-                  { modelId: "gpt-6.2-sol", displayName: "", supportedEfforts: ["low", "high"], defaultEffort: "low", serviceTiers: ["priority"], isDefault: true },
+                  { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", supportedSpeeds: [], isDefault: false },
+                  { modelId: "gpt-6.2-sol", displayName: "", supportedEfforts: ["low", "high"], defaultEffort: "low", supportedSpeeds: ["fast"], isDefault: true },
                 ],
               },
             ],
@@ -169,8 +169,8 @@ describe("model providers over Connect", () => {
           agentVersion: "2.1.3",
           reportedAtUnixMs: 6_000,
           models: [
-            { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
-            { modelId: "gpt-6.2-sol", displayName: "", supportedEfforts: ["low", "high"], defaultEffort: "low", serviceTiers: ["priority"], isDefault: true },
+            { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", supportedSpeeds: [], isDefault: false },
+            { modelId: "gpt-6.2-sol", displayName: "", supportedEfforts: ["low", "high"], defaultEffort: "low", supportedSpeeds: ["fast"], isDefault: true },
           ],
         },
       ],

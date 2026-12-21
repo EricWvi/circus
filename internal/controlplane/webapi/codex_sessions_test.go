@@ -25,8 +25,8 @@ func codexSessionProject(t *testing.T, h *harness, browser *client) string {
 	}
 	if ok, err := h.st.SetWorkerProviderModels(t.Context(), "codex-worker", p.ID, p.UpdatedAt, "test",
 		[]store.OfferedModel{
-			{ModelID: "codex-one", SupportedEfforts: []string{"minimal", "high"}, DefaultEffort: "high"},
-			{ModelID: "codex-two", SupportedEfforts: []string{"low"}, DefaultEffort: "low"},
+			{ModelID: "codex-one", SupportedSpeeds: []string{"fast", "ultrafast"}, SupportedEfforts: []string{"minimal", "high"}, DefaultEffort: "high"},
+			{ModelID: "codex-two", SupportedSpeeds: []string{"fast"}, SupportedEfforts: []string{"low"}, DefaultEffort: "low"},
 			{ModelID: "no-default", SupportedEfforts: []string{"low", "medium"}},
 			{ModelID: "no-medium", SupportedEfforts: []string{"high", "low"}},
 			{ModelID: "invalid-no-medium", SupportedEfforts: []string{"minimal", "low"}, DefaultEffort: "high"},
@@ -83,7 +83,7 @@ func TestCreateCodexMainSession(t *testing.T) {
 	h, browser := newHarness(t)
 	project := codexSessionProject(t, h, browser)
 	req := &pb.CreateSessionRequest{ClientRequestId: "key", ProjectId: project,
-		Config: &pb.SessionConfig{Model: "codex-one", Effort: "minimal", Fast: true, PermissionMode: "ask"}}
+		Config: &pb.SessionConfig{Model: "codex-one", Effort: "minimal", Speed: "fast", PermissionMode: "ask"}}
 	for _, tc := range []struct {
 		field  string
 		change func(*pb.CreateSessionRequest)
@@ -107,7 +107,7 @@ func TestCreateCodexMainSession(t *testing.T) {
 	}
 	cfg := first.GetConfig()
 	if cfg.GetAgent() != pb.AgentKind_AGENT_KIND_CODEX || cfg.GetModel() != "codex-one" || cfg.GetEffort() != "minimal" ||
-		!cfg.GetFast() || cfg.GetPermissionMode() != "ask" || first.GetPinnedWorkerId() != "" {
+		cfg.GetSpeed() != "fast" || cfg.GetPermissionMode() != "ask" || first.GetPinnedWorkerId() != "" {
 		t.Fatalf("created session %v", first)
 	}
 	req.Config.Agent = pb.AgentKind_AGENT_KIND_CODEX
@@ -120,7 +120,7 @@ func TestCreateCodexMainSession(t *testing.T) {
 	if err != nil || !proto.Equal(again, first) {
 		t.Fatalf("create replay after disconnect = %v, %v", again, err)
 	}
-	req.Config.Fast = false
+	req.Config.Speed = "standard"
 	_, err = browser.createSession(t, req)
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
 	h.setWorkerOnline("codex-worker", true)
@@ -150,14 +150,14 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	h, browser := newHarness(t)
 	project := codexSessionProject(t, h, browser)
 	create := &pb.CreateSessionRequest{ClientRequestId: "first", ProjectId: project,
-		Config: &pb.SessionConfig{Model: "codex-one", Effort: "high", Fast: true, PermissionMode: "ask"}}
+		Config: &pb.SessionConfig{Model: "codex-one", Effort: "high", Speed: "fast", PermissionMode: "ask"}}
 	first, err := browser.createSession(t, create)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := first.GetSessionId()
-	update := func(mode *string, fast *bool) error {
-		_, err := browser.sessions.UpdateSession(t.Context(), connect.NewRequest(&pb.UpdateSessionRequest{SessionId: id, PermissionMode: mode, Fast: fast}))
+	update := func(mode *string, fast *string) error {
+		_, err := browser.sessions.UpdateSession(t.Context(), connect.NewRequest(&pb.UpdateSessionRequest{SessionId: id, PermissionMode: mode, Speed: fast}))
 		return err
 	}
 	send := func(key string, model, effort *string) error {
@@ -173,9 +173,11 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	if err := send("first", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := update(proto.String("full-access"), proto.Bool(false)); err != nil {
+	h.waker.take()
+	if err := update(proto.String("full-access"), proto.String("standard")); err != nil {
 		t.Fatal(err)
 	}
+	wantCalls(t, "reschedule speed change", h.waker.take(), id+":")
 	if err := send("second", proto.String("codex-two"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -188,8 +190,8 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	wantField(t, send("first", proto.String("codex-two"), nil), connect.CodeAlreadyExists, "client_msg_id")
 
 	got, err := browser.createSession(t, create)
-	if err != nil || got.GetSessionId() != id || got.GetConfig().GetFast() || got.GetConfig().GetPermissionMode() != "" ||
-		got.Config.EffectiveFast == nil || *got.Config.EffectiveFast || got.Config.EffectivePermissionMode == nil || *got.Config.EffectivePermissionMode != "" ||
+	if err != nil || got.GetSessionId() != id || got.GetConfig().GetSpeed() != "standard" || got.GetConfig().GetPermissionMode() != "" ||
+		got.Config.EffectiveSpeed == nil || *got.Config.EffectiveSpeed != "standard" || got.Config.EffectivePermissionMode == nil || *got.Config.EffectivePermissionMode != "" ||
 		got.GetConfig().GetModel() != "codex-two" || got.GetConfig().GetEffort() != "low" {
 		t.Fatalf("replay after update = %v, %v", got, err)
 	}
@@ -217,7 +219,7 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 		t.Fatalf("omitted settings on %q = %+v", in.ClientMsgID, in)
 	}
 
-	if err := update(proto.String("auto-review"), proto.Bool(true)); err != nil {
+	if err := update(proto.String("auto-review"), proto.String("fast")); err != nil {
 		t.Fatal(err)
 	}
 	if err := send("fourth", nil, nil); err != nil {
@@ -230,7 +232,7 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	if in := replayed[0]; in.Model == nil || *in.Model != "codex-two" {
 		t.Fatalf("retake changed delivered selection: %+v", in)
 	}
-	if cfg := browser.getSession(t, id).Config; cfg.PermissionMode != "auto-review" || !cfg.Fast || cfg.EffectiveFast != nil || cfg.EffectivePermissionMode != nil {
+	if cfg := browser.getSession(t, id).Config; cfg.PermissionMode != "auto-review" || cfg.Speed != "fast" || cfg.EffectiveSpeed != nil || cfg.EffectivePermissionMode != nil {
 		t.Fatalf("pending settings = %v", cfg)
 	}
 
@@ -242,7 +244,7 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	}
 	id = child.ID
 	wantField(t, update(proto.String("ask"), nil), connect.CodeInvalidArgument, "permission_mode")
-	wantField(t, update(nil, proto.Bool(false)), connect.CodeInvalidArgument, "fast")
+	wantField(t, update(nil, proto.String("standard")), connect.CodeInvalidArgument, "speed")
 	wantCode(t, send("bad", nil, nil), connect.CodeFailedPrecondition)
 
 	claude := browser.mustSession(t, project)
@@ -251,10 +253,10 @@ func TestUpdateCodexMainSettings(t *testing.T) {
 	for _, bad := range []string{"plan", "ask", "unknown"} {
 		wantField(t, update(proto.String(bad), nil), connect.CodeInvalidArgument, "permission_mode")
 	}
-	if err := update(proto.String("acceptEdits"), proto.Bool(true)); err != nil {
+	if err := update(proto.String("acceptEdits"), proto.String("fast")); err != nil {
 		t.Fatal(err)
 	}
-	if cfg := browser.getSession(t, id).Config; cfg.GetEffectivePermissionMode() != "acceptEdits" || !cfg.GetEffectiveFast() {
+	if cfg := browser.getSession(t, id).Config; cfg.GetEffectivePermissionMode() != "acceptEdits" || cfg.GetEffectiveSpeed() != "fast" {
 		t.Fatalf("Claude settings = %v", cfg)
 	}
 }
@@ -350,5 +352,41 @@ func TestCodexSelectionWithReboundWorker(t *testing.T) {
 	}))
 	if err != nil || browser.getSession(t, id).GetConfig().GetEffort() != "high" {
 		t.Fatalf("expected the leased provider's default effort: %v", err)
+	}
+}
+
+func TestSpeedSelectionAndModelFallback(t *testing.T) {
+	h, b := newHarness(t)
+	project := codexSessionProject(t, h, b)
+	create := func(model, speed string) (*pb.Session, error) {
+		return b.createSession(t, &pb.CreateSessionRequest{ProjectId: project, ClientRequestId: model + speed, Config: &pb.SessionConfig{Model: model, Speed: speed}})
+	}
+	for _, model := range []string{"codex-two", testModel} {
+		_, err := create(model, "ultrafast")
+		wantField(t, err, connect.CodeInvalidArgument, "config.speed")
+	}
+	s, err := create("codex-one", "")
+	if err != nil || s.GetConfig().GetSpeed() != "standard" {
+		t.Fatalf("default speed: %v %v", s, err)
+	}
+	send := func(id, model string, speed *string) error {
+		_, err := b.sessions.SendMessage(t.Context(), connect.NewRequest(&pb.SendMessageRequest{SessionId: s.SessionId, ClientMsgId: id, Text: id, Model: &model, Speed: speed}))
+		return err
+	}
+	if err := send("one", "codex-one", proto.String("ultrafast")); err != nil {
+		t.Fatal(err)
+	}
+	wantField(t, send("bad", "codex-two", proto.String("ultrafast")), connect.CodeInvalidArgument, "speed")
+	if got := b.getSession(t, s.SessionId).Config.Speed; got != "ultrafast" {
+		t.Fatal(got)
+	}
+	if err := send("two", "codex-two", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := send("one", "codex-one", proto.String("ultrafast")); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := b.getSession(t, s.SessionId).Config; cfg.Speed != "standard" || cfg.GetEffectiveSpeed() != "standard" || cfg.Model != "codex-two" {
+		t.Fatal(cfg)
 	}
 }

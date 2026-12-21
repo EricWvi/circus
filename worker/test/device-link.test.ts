@@ -75,14 +75,14 @@ test.for([
   const read = link.session("session-1", 4n, { case: "getState", value: create(GetSessionStateSchema, { sections }) });
   const request = await peer.receive();
   expect(request.payload).toMatchObject({ case: "session", value: { op: { case: "getState", value: { sections } } } });
-  peer.send({ case: "sessionReply", value: { result: { case: "state", value: { state: { settings: { fast: false } } } } } }, request.requestId);
-  expect(await read).toMatchObject({ result: { case: "state", value: { state: { settings: { fast: false } } } } });
+  peer.send({ case: "sessionReply", value: { result: { case: "state", value: { state: { settings: { speed: "standard" } } } } } }, request.requestId);
+  expect(await read).toMatchObject({ result: { case: "state", value: { state: { settings: { speed: "standard" } } } } });
   const report = link.session("session-1", 4n, { case: "reportSettings", value: create(ReportSettingsSchema, {
-    setting: { case: "fast", value: { applied: false, effective: false } },
+    setting: { case: "speed", value: { applied: "standard", effective: "standard" } },
   }) });
   const frame = await peer.receive();
   expect(frame.payload).toMatchObject({ case: "session", value: { op: { case: "reportSettings", value: {
-    setting: { case: "fast", value: { applied: false, effective: false } },
+    setting: { case: "speed", value: { applied: "standard", effective: "standard" } },
   } } } });
   peer.send({ case: "sessionReply", value: { result: { case: "ok", value: {} } } }, frame.requestId);
   await report;

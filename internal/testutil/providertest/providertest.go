@@ -92,7 +92,7 @@ func Stored(ctx context.Context, t testing.TB, st store.Ops, box *providers.Box,
 		if _, err := st.SetWorkerAgentProvider(ctx, user, w, store.AgentClaudeCode, id); err != nil {
 			t.Fatalf("choose provider for worker %s: %v", w, err)
 		}
-		if ok, err := st.SetWorkerProviderModels(ctx, w, id, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: Model}}, now); err != nil || !ok {
+		if ok, err := st.SetWorkerProviderModels(ctx, w, id, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: Model, SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts}}, now); err != nil || !ok {
 			t.Fatalf("report models for worker %s: stored %v, error %v", w, ok, err)
 		}
 	}
@@ -117,7 +117,7 @@ func Report(ctx context.Context, t testing.TB, st store.Ops, user, worker, provi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := st.SetWorkerProviderModels(ctx, worker, provider, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: model}}, now); err != nil || !ok {
+	if ok, err := st.SetWorkerProviderModels(ctx, worker, provider, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: model, SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts}}, now); err != nil || !ok {
 		t.Fatalf("report models for worker %s: stored %v, error %v", worker, ok, err)
 	}
 }

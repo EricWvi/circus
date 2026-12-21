@@ -14,8 +14,8 @@ import { resetModelSelections } from "@/state/model-selections"
 import { resetToolCards } from "@/state/tool-cards"
 import { advance, renderWithBackend, testSessionTiming } from "@/test/render"
 
-// A main session's permission mode and fast mode in its composer: sent at
-// once (UpdateSession), shown as the server has them (the value in effect
+// A main session's permission mode and speed in its composer (the speed in
+// the model panel): sent at once (UpdateSession), shown as the server has them (the value in effect
 // once known, else the choice), and the CLI's notices when it runs other
 // settings than chosen, in the conversation and, in the tab that made the
 // change, on the action error line. An agent's are not shown.
@@ -51,10 +51,30 @@ const withSessions =
   (client: CircusClient): CircusClient => ({ ...client, sessions: { ...client.sessions, ...patch(client.sessions) } })
 
 const modePicker = () => screen.getByRole("combobox", { name: "Permission mode of the session" })
-const fastToggle = () => screen.getByRole("button", { name: "Fast mode" })
+const trigger = () => document.querySelector<HTMLElement>("[data-model-panel-trigger]")!
+/** The speed the model panel's trigger names; standard isn't named. */
+const shownSpeed = () => / · (Fast|Ultra Fast)$/.exec(trigger().textContent ?? "")?.[1] ?? "Standard"
 const alertText = () => document.querySelector("[role=alert]")?.textContent ?? null
 const notices = () => [...document.querySelectorAll("[data-setting-changed]")].map((n) => n.textContent)
 const mockSession = (state: MockState, id: string) => state.sessions.find((s) => s.sessionId === id)!
+
+async function openPanel() {
+  fireEvent.click(trigger())
+  await advance(0)
+}
+
+async function closePanel() {
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+  await advance(0)
+}
+
+/** Picks a speed in the model panel, which sends it at once. */
+async function pickSpeed(name: "Standard" | "Fast" | "Ultra Fast") {
+  await openPanel()
+  fireEvent.click(screen.getByRole("radio", { name }))
+  await advance(0)
+  await closePanel()
+}
 
 async function chooseMode(name: string) {
   fireEvent.click(modePicker())
@@ -76,7 +96,7 @@ afterEach(async () => {
 })
 
 describe("a Claude Code main session's composer", () => {
-  it("offers Claude Code's modes and fast mode, saying when a change applies, and sends neither with a message", async () => {
+  it("offers Claude Code's modes and the model's speeds, saying when a change applies, and sends neither with a message", async () => {
     const sends: SendReq[] = []
     await renderSession("web-vite", {
       wrapClient: withSessions((mock) => ({ sendMessage: (req) => (sends.push(req), mock.sendMessage(req)) })),
@@ -87,11 +107,17 @@ describe("a Claude Code main session's composer", () => {
     expect(mode.getAttribute("title")).toBe(
       "Permission mode\nA change applies at once, from Claude's next permission check, also during a running turn; approvals already waiting stay as they are.",
     )
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
-    expect(fastToggle().getAttribute("title")).toBe(
-      "Fast mode is off\nClaude Code answers faster, at a higher price.\nA change applies from the next turn.\n" +
-        "Fast and standard speed keep separate prompt caches: the first fast turn writes the conversation so far to the cache again, at the fast price.",
+    expect(shownSpeed()).toBe("Standard")
+    expect(shownSpeed()).toBe("Standard")
+    await openPanel()
+    const speeds = document.querySelector<HTMLElement>("[data-speeds]")!
+    expect(speeds.dataset.speeds).toBe("standard fast")
+    expect(speeds.getAttribute("title")).toBe(
+      "Faster replies, at a higher price.\nA change applies from the next turn.\n" +
+        "Fast and Standard keep separate prompt caches: the first Fast turn writes the conversation so far to the cache again, at the Fast price.",
     )
+    expect(screen.getByRole("radio", { name: "Standard" }).getAttribute("aria-checked")).toBe("true")
+    await closePanel()
     fireEvent.click(mode)
     await advance(0)
     // Plan mode is not offered.
@@ -111,7 +137,7 @@ describe("a Claude Code main session's composer", () => {
     await advance(0)
     expect(sends).toHaveLength(1)
     expect(sends[0]).not.toHaveProperty("permissionMode")
-    expect(sends[0]).not.toHaveProperty("fast")
+    expect(sends[0]?.speed).toBeUndefined()
   })
 
   it("sends a change at once, shows it while on its way, then follows the session", async () => {
@@ -138,14 +164,13 @@ describe("a Claude Code main session's composer", () => {
     expect(modePicker().textContent).toBe("Accept edits")
     expect(alertText()).toBeNull()
 
-    fireEvent.click(fastToggle())
-    await advance(0)
-    expect(updates.at(-1)).toEqual({ sessionId: "web-vite", fast: true })
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("true")
+    await pickSpeed("Fast")
+    expect(updates.at(-1)).toEqual({ sessionId: "web-vite", speed: "fast" })
+    expect(shownSpeed()).toBe("Fast")
     await act(async () => release())
     await advance(testSessionTiming.stepMs * 2)
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("true")
-    expect(mockSession(state, "web-vite")).toMatchObject({ fast: true, permissionMode: "acceptEdits" })
+    expect(shownSpeed()).toBe("Fast")
+    expect(mockSession(state, "web-vite")).toMatchObject({ speed: "fast", permissionMode: "acceptEdits" })
   })
 
   it("shows a failed change on the action error line, and the session's own value again", async () => {
@@ -154,29 +179,28 @@ describe("a Claude Code main session's composer", () => {
         updateSession: () => Promise.reject(new ApiError("unavailable", "down")),
       })),
     })
-    fireEvent.click(fastToggle())
-    await advance(0)
+    await pickSpeed("Fast")
     expect(alertText()).toBe(i18n.t("errors.unreachable"))
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(shownSpeed()).toBe("Standard")
     await chooseMode("Manual")
     expect(alertText()).toBe(i18n.t("errors.unreachable"))
     expect(modePicker().textContent).toBe("Auto")
   })
 
-  it("shows the value in effect when known, an explicit false too, and the choice otherwise", async () => {
-    let config: Partial<SessionDetails> = { permissionMode: "auto", effectivePermissionMode: "dontAsk", fast: true, effectiveFast: false }
+  it("shows the value in effect when known, an explicit standard too, and the choice otherwise", async () => {
+    let config: Partial<SessionDetails> = { permissionMode: "auto", effectivePermissionMode: "dontAsk", speed: "fast", effectiveSpeed: "standard" }
     await renderSession("web-vite", {
       wrapClient: withSessions((mock) => ({ getSession: async (req) => ({ ...(await mock.getSession(req)), ...config }) })),
     })
     expect(modePicker().textContent).toBe("Don't ask")
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(shownSpeed()).toBe("Standard")
     cleanup()
-    config = { permissionMode: "bypassPermissions", effectivePermissionMode: undefined, fast: true, effectiveFast: undefined }
+    config = { permissionMode: "bypassPermissions", effectivePermissionMode: undefined, speed: "fast", effectiveSpeed: undefined }
     await renderSession("web-vite", {
       wrapClient: withSessions((mock) => ({ getSession: async (req) => ({ ...(await mock.getSession(req)), ...config }) })),
     })
     expect(modePicker().textContent).toBe("Bypass permissions")
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("true")
+    expect(shownSpeed()).toBe("Fast")
   })
 
   it("reads the session again when the stream says its settings changed", async () => {
@@ -193,16 +217,15 @@ describe("a Claude Code main session's composer", () => {
         },
       })),
     })
-    fireEvent.click(fastToggle())
-    await advance(0)
+    await pickSpeed("Fast")
     // The answer left the value in effect unknown; the CLI takes it a step later.
-    expect(mockSession(state, "web-vite").settingsUnconfirmed).toEqual({ fast: true })
+    expect(mockSession(state, "web-vite").settingsUnconfirmed).toEqual({ speed: true })
     const before = reads.length
     await advance(testSessionTiming.stepMs + 50)
     expect(mockSession(state, "web-vite").settingsUnconfirmed).toBeUndefined()
     expect(reads.length).toBeGreaterThan(before)
-    expect(reads.at(-1)).toMatchObject({ fast: true, effectiveFast: true })
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("true")
+    expect(reads.at(-1)).toMatchObject({ speed: "fast", effectiveSpeed: "fast" })
+    expect(shownSpeed()).toBe("Fast")
   })
 
   it("keeps showing the latest of two quick changes while the first one's answer arrives", async () => {
@@ -217,21 +240,19 @@ describe("a Claude Code main session's composer", () => {
         },
       })),
     })
-    fireEvent.click(fastToggle())
-    await advance(0)
-    fireEvent.click(fastToggle())
-    await advance(0)
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
-    // The first answer (fast on) arrives; the second change is still on its way.
+    await pickSpeed("Fast")
+    await pickSpeed("Standard")
+    expect(shownSpeed()).toBe("Standard")
+    // The first answer (Fast) arrives; the second change is still on its way.
     await act(async () => releases[0]())
     await advance(0)
-    expect(mockSession(state, "web-vite").fast).toBe(true)
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(mockSession(state, "web-vite").speed).toBe("fast")
+    expect(shownSpeed()).toBe("Standard")
     await act(async () => releases[1]())
     await advance(0)
-    expect(updates.map((u) => u.fast)).toEqual([true, false])
-    expect(mockSession(state, "web-vite").fast).toBeUndefined()
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(updates.map((u) => u.speed)).toEqual(["fast", "standard"])
+    expect(mockSession(state, "web-vite").speed).toBeUndefined()
+    expect(shownSpeed()).toBe("Standard")
   })
 })
 
@@ -254,10 +275,10 @@ describe("the CLI's notices", () => {
     expect(notices()).toEqual([
       "Permission mode is Manual, not Auto as chosen",
       "Permission mode is Accept edits, not Don't ask as chosen: Error: setPermissionMode timed out",
-      "Fast mode is off, not on as chosen: extra_usage_disabled",
-      "Fast mode is off, not on as chosen",
-      "Fast mode is on, not off as chosen: fast mode stayed on after a model fallback",
-      "Fast mode is on, not off as chosen",
+      "Speed is Standard, not Fast as chosen: extra_usage_disabled",
+      "Speed is Standard, not Fast as chosen",
+      "Speed is Fast, not Standard as chosen: fast mode stayed on after a model fallback",
+      "Speed is Fast, not Ultra Fast as chosen",
     ])
     // Not changed in this tab: nothing on the error line.
     expect(alertText()).toBeNull()
@@ -266,41 +287,40 @@ describe("the CLI's notices", () => {
     expect(notices()).toEqual([
       "权限模式现在是“手动”，而不是所选的“自动”",
       "权限模式现在是“接受修改”，而不是所选的“不询问”：Error: setPermissionMode timed out",
-      "Fast 模式现在是关闭的，而不是所选的开启：extra_usage_disabled",
-      "Fast 模式现在是关闭的，而不是所选的开启",
-      "Fast 模式现在是开启的，而不是所选的关闭：fast mode stayed on after a model fallback",
-      "Fast 模式现在是开启的，而不是所选的关闭",
+      "速度现在是 Standard，而不是所选的 Fast：extra_usage_disabled",
+      "速度现在是 Standard，而不是所选的 Fast",
+      "速度现在是 Fast，而不是所选的 Standard：fast mode stayed on after a model fallback",
+      "速度现在是 Fast，而不是所选的 Ultra Fast",
     ])
   })
 
   it("show a refusal of a change made here on the error line too, and the control follows the session", async () => {
     await renderSession(SETTINGS_DEMO_ID, { state: settingsState({ leased: true }) })
-    fireEvent.click(fastToggle())
-    await advance(0)
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("true")
+    await pickSpeed("Fast")
+    expect(shownSpeed()).toBe("Fast")
     await advance(testSessionTiming.stepMs + 50)
     expect(notices()).toHaveLength(7)
-    expect(notices().at(-1)).toBe("Fast mode is off, not on as chosen: extra_usage_disabled")
-    expect(alertText()).toBe("Fast mode is off, not on as chosen: extra_usage_disabled")
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(notices().at(-1)).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
+    expect(alertText()).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
+    expect(shownSpeed()).toBe("Standard")
     await act(() => i18n.changeLanguage("zh-CN"))
-    expect(alertText()).toBe("Fast 模式现在是关闭的，而不是所选的开启：extra_usage_disabled")
+    expect(alertText()).toBe("速度现在是 Standard，而不是所选的 Fast：extra_usage_disabled")
   })
 
   it("show a refusal on the error line also when it comes with the next turn, the session holding no lease when changed", async () => {
     const { client, state } = await renderSession(SETTINGS_DEMO_ID, { state: settingsState() })
-    fireEvent.click(fastToggle())
+    await pickSpeed("Fast")
     await advance(testSessionTiming.stepMs * 2)
     // Without a lease the value in effect is the choice at once; no CLI has seen it yet.
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("true")
+    expect(shownSpeed()).toBe("Fast")
     expect(mockSession(state, SETTINGS_DEMO_ID).settingsUnconfirmed).toBeUndefined()
     expect(notices()).toHaveLength(6)
     expect(alertText()).toBeNull()
     // The next turn's CLI refuses it.
     await message(client, "Go on")
     expect(notices()).toHaveLength(7)
-    expect(alertText()).toBe("Fast mode is off, not on as chosen: extra_usage_disabled")
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(alertText()).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
+    expect(shownSpeed()).toBe("Standard")
   })
 
   it("don't show the refusal of a change on the error line once another change of it was made here", async () => {
@@ -310,22 +330,20 @@ describe("the CLI's notices", () => {
       wrapClient: withSessions((mock) => ({
         updateSession: async (req) => {
           // The second change waits until the test lets it go.
-          if (req.fast === false) await new Promise<void>((resolve) => releases.push(resolve))
+          if (req.speed === "standard") await new Promise<void>((resolve) => releases.push(resolve))
           return mock.updateSession(req)
         },
       })),
     })
-    fireEvent.click(fastToggle())
-    await advance(0)
-    fireEvent.click(fastToggle())
-    await advance(0)
+    await pickSpeed("Fast")
+    await pickSpeed("Standard")
     // Before the server has the second change, a turn's CLI refuses the first.
     await message(client, "Go on")
-    expect(notices().at(-1)).toBe("Fast mode is off, not on as chosen: extra_usage_disabled")
+    expect(notices().at(-1)).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
     expect(alertText()).toBeNull()
     await act(async () => releases[0]())
     await advance(0)
-    expect(fastToggle().getAttribute("aria-pressed")).toBe("false")
+    expect(shownSpeed()).toBe("Standard")
     expect(alertText()).toBeNull()
   })
 
@@ -345,11 +363,11 @@ describe("the CLI's notices", () => {
 })
 
 describe("an agent", () => {
-  it("has neither control: its permission mode and fast mode are fixed at creation", async () => {
+  it("has neither control: its permission mode and speed are fixed at creation", async () => {
     const state = seedState()
     addTeamDemo(state, Date.now())
     await renderSession("agent-opus-review", { state })
     expect(screen.queryByRole("combobox", { name: "Permission mode of the session" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Fast mode" })).toBeNull()
+    expect(document.querySelector("[data-model-panel-trigger]")).toBeNull()
   })
 })

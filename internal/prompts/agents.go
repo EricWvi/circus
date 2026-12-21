@@ -6,12 +6,6 @@ import (
 	"unicode/utf8"
 )
 
-// The fast mode an agent notification reports, when it is not on.
-const (
-	FastModeOff      = "off"
-	FastModeCooldown = "cooldown"
-)
-
 // AgentResult bounds an agent's result text before it is put in a
 // notification.
 func AgentResult(result string) string {
@@ -28,15 +22,14 @@ func AgentResult(result string) string {
 }
 
 // AgentNotification tells the main session how an agent's turn or setup
-// ended. fast is FastModeOff, FastModeCooldown or "" for none to report;
-// fastReason qualifies it.
-func AgentNotification(name, status, result, fast, fastReason string) string {
+// ended. Include speed and reason only when the actual tier differs.
+func AgentNotification(name, status, result, speed, speedReason string) string {
 	var line string
-	if fast != "" {
-		if fastReason != "" {
-			fast += " (" + fastReason + ")"
+	if speed != "" {
+		if speedReason != "" {
+			speed += " (" + speedReason + ")"
 		}
-		line = "<fast>" + fast + "</fast>\n"
+		line = "<speed>" + speed + "</speed>\n"
 	}
 	return fmt.Sprintf("<agent-notification>\n<name>%s</name>\n<status>%s</status>\n%s<result>%s</result>\n</agent-notification>", name, status, line, result)
 }

@@ -441,8 +441,8 @@ func ProtoAgentInfo(s store.Session) *circusv1.AgentInfo {
 	}
 	a := s.AgentInfo
 	out := &circusv1.AgentInfo{Path: a.Path, ShutdownAtUnixMs: a.ShutdownAt, CodexThreadLost: a.CodexThreadLost}
-	if a.Fast != nil {
-		out.Fast = &circusv1.FastState{State: circusv1.FastState_State(a.Fast.State), Reason: a.Fast.Reason}
+	if a.Speed != nil {
+		out.Speed = &circusv1.FastState{State: a.Speed.State, Reason: a.Speed.Reason}
 	}
 	return out
 }

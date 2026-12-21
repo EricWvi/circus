@@ -105,7 +105,7 @@ var (
 	ErrModelNotOffered = fmt.Errorf("%w: model not offered", ErrProviderUnavailable)
 )
 
-// ErrEffortNotOffered refuses a new input whose Codex effort is unavailable
+// ErrEffortNotOffered refuses a new input whose effort is unavailable
 // for its model on the held lease's worker and provider.
 var ErrEffortNotOffered = errors.New("store: effort not offered")
 

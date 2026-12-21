@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { agentFastMark, agentRowState, parseAgentNotification } from "@/lib/agent-sessions"
+import { agentRowState, agentSpeedMark, parseAgentNotification } from "@/lib/agent-sessions"
 import { peerSendOutcome } from "@/lib/peer-sessions"
 
 import { createMockBackend } from "./backend"
@@ -31,19 +31,20 @@ describe("the team's edge cases", () => {
     const byName = (name: string) => agents.find((a) => a.name === name)!
     expect(agentRowState(byName("migration-review"))).toBe("broken")
     expect(agentRowState(byName("log-scan"))).toBe("read_only")
-    expect(agentFastMark(byName("migration-review"))).toEqual({ state: "cooldown", reason: "rate_limit" })
-    expect(agentFastMark(byName("profile-cpu"))).toEqual({ state: "cooldown", reason: "" })
-    expect(agentFastMark(byName("log-scan"))).toEqual({ state: "off", reason: "" })
-    expect(agentFastMark(byName("profile-io"))).toEqual({ state: "unreported", reason: "" })
+    expect(agentSpeedMark(byName("migration-review"))).toEqual({ asked: "fast", actual: "standard", reason: "rate_limit" })
+    expect(agentSpeedMark(byName("profile-cpu"))).toEqual({ asked: "fast", actual: "standard", reason: "cooldown" })
+    expect(agentSpeedMark(byName("log-scan"))).toEqual({ asked: "fast", actual: "standard", reason: "" })
+    expect(agentSpeedMark(byName("profile-io"))).toEqual({ asked: "fast", actual: null, reason: "" })
     expect(byName("thumb-resize")).toMatchObject({ agent: "codex", state: "failed" })
   })
 
-  it("sends keen-lark notes with statuses and fast states the Web doesn't know", () => {
+  it("sends keen-lark notes with statuses and speeds the Web doesn't know", () => {
     const events = team().state.sessions.find((s) => s.sessionId === TEAM_CALLS_ID)!.events
     const parsed = notes(events, "agent_stopped").map(parseAgentNotification)
     expect(parsed).toContainEqual(expect.objectContaining({ name: "profile-io", status: "interrupted" }))
-    expect(parsed).toContainEqual(expect.objectContaining({ name: "profile-cpu", status: "unknown", fast: { state: "unknown", reason: "" } }))
-    expect(parsed).toContainEqual(expect.objectContaining({ fast: { state: "unknown", reason: "burst_limit" } }))
+    expect(parsed).toContainEqual(expect.objectContaining({ name: "profile-cpu", status: "unknown", speed: { speed: "throttled", reason: "" } }))
+    expect(parsed).toContainEqual(expect.objectContaining({ speed: { speed: "throttled", reason: "burst_limit" } }))
+    expect(parsed).toContainEqual(expect.objectContaining({ name: "migration-review", speed: { speed: "standard", reason: "rate_limit" } }))
   })
 
   it("gives keen-lark each session_send outcome and a running turn", () => {

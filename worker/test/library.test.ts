@@ -700,12 +700,12 @@ async function queuedTransfer(t: TestContext, first: "running" | "fallback" | "l
   h.link.addInput({ inputId, kind: InputKind.USER, text: "first", deferred: first === "silent",
     attachments: first === "silent" ? [item("att_first", "first", 0, 1, true)] : [] });
   h.link.addInput({ inputId: approvalId, kind: InputKind.USER, text: "second", attachments: [item("att_second", "second", 12)] });
-  if (fallback) h.link.lease.config!.fast = true;
+  if (fallback) h.link.lease.config!.speed = "fast";
   await h.start();
   if (fallback) {
     // Init has reported the fallback but cannot apply it until the download releases the input queue.
     await waitFor(() => h.link.ops("reportSettings").some(({ setting }) =>
-      setting.case === "fast" && setting.value.applied && !setting.value.effective), "fast mode fallback");
+      setting.case === "speed" && setting.value.applied === "fast" && setting.value.effective === "standard"), "fast mode fallback");
     expect(applyFlagSettings).not.toHaveBeenCalled();
   } else await ready.promise;
   return { h, signal: await started.promise, applyFlagSettings };

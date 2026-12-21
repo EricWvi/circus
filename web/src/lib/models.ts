@@ -3,18 +3,21 @@
 // it offer with their providers. The choice for new sessions is one global
 // selection kept in this browser.
 
-import type { AgentKind, Effort, ModelProvider, OfferedModel, Worker } from "@/api/types"
+import type { AgentKind, Effort, ModelProvider, OfferedModel, Speed, Worker } from "@/api/types"
 import { AGENT_KINDS, agentOf, DEFAULT_AGENT, localWorker, runsAgent } from "@/lib/agents"
 
 /**
- * A message carries the selected model and effort.
+ * A message carries the selected model and effort, and a speed when one
+ * goes with it (see `state/model-selections.ts`).
  */
 export interface ModelChoice {
   model: string
-  effort: Effort
+  /** Unset for a model without efforts: the server picks its start effort. */
+  effort?: Effort
+  speed?: Speed
 }
 
-/** The efforts a (Claude Code) session can choose. */
+/** The efforts Claude Code knows, in its order. */
 export const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"]
 
 /** The efforts Codex knows, in its order. */
@@ -40,30 +43,29 @@ export const START_EFFORT: Effort = "medium"
  */
 export const sessionEffort = (effort: string): Effort => (isKnownEffort(effort) ? effort : START_EFFORT)
 
-/** A model's efforts as its catalog entry gives them (Codex only). */
+/** A model's efforts as its worker reported them. */
 type EffortCatalog = Pick<OfferedModel, "supportedEfforts" | "defaultEffort">
 
 /**
- * The efforts a session of `agent` running `model` can choose: Claude
- * Code's; for Codex the efforts the model's catalog entry lists (in Codex's
- * order, those this client has a name for), or every Codex effort while
- * the model isn't offered.
+ * The efforts a session of `agent` running `model` can choose: those the
+ * model's worker reported (in the agent's order, those this client has a
+ * name for), none for a model that reported none; every effort of the
+ * agent while the model isn't offered.
  */
 export function effortsFor(agent: AgentKind, model: Pick<OfferedModel, "supportedEfforts"> | undefined): readonly Effort[] {
-  if (agent !== "codex") return EFFORTS
-  const listed = model?.supportedEfforts.filter((e): e is Effort => (CODEX_EFFORTS as readonly string[]).includes(e)) ?? []
-  return listed.length > 0 ? CODEX_EFFORTS.filter((e) => listed.includes(e)) : CODEX_EFFORTS
+  const known = agent === "codex" ? CODEX_EFFORTS : EFFORTS
+  return model ? known.filter((e) => model.supportedEfforts.includes(e)) : known
 }
 
 /**
  * The effort a session of `agent` running `model` starts with while none
- * is chosen: Claude Code's `medium`; a Codex model's catalog default when
- * it is one of its efforts, else `medium`, else its first.
+ * is chosen: the model's default when it is one of its efforts (Codex's
+ * catalog names one), else `medium`, else its first; `medium` for a model
+ * without efforts, which never sends one.
  */
 export function startEffort(agent: AgentKind, model: EffortCatalog | undefined): Effort {
-  if (agent !== "codex") return START_EFFORT
   const efforts = effortsFor(agent, model)
-  return efforts.find((e) => e === model?.defaultEffort) ?? (efforts.includes(START_EFFORT) ? START_EFFORT : efforts[0])
+  return efforts.find((e) => e === model?.defaultEffort) ?? (efforts.includes(START_EFFORT) ? START_EFFORT : (efforts[0] ?? START_EFFORT))
 }
 
 /**
@@ -73,6 +75,31 @@ export function startEffort(agent: AgentKind, model: EffortCatalog | undefined):
  */
 export const keptEffort = (effort: Effort | undefined, agent: AgentKind, model: EffortCatalog | undefined): Effort =>
   effort !== undefined && effortsFor(agent, model).includes(effort) ? effort : startEffort(agent, model)
+
+/** The speeds in their order, slowest first. */
+export const SPEEDS: readonly Speed[] = ["standard", "fast", "ultrafast"]
+
+/** Every speed an agent kind can offer: Claude Code's fast mode, Codex's two faster service tiers. */
+const AGENT_SPEEDS: Record<AgentKind, readonly Speed[]> = {
+  claude_code: ["standard", "fast"],
+  codex: SPEEDS,
+}
+
+/** A speed this client knows. */
+export const isSpeed = (speed: string): speed is Speed => (SPEEDS as readonly string[]).includes(speed)
+
+/**
+ * The speeds a session of `agent` running `model` can choose: standard,
+ * then those the model's worker reported (those this client knows); every
+ * speed of the agent while the model isn't offered.
+ */
+export function speedsFor(agent: AgentKind, model: Pick<OfferedModel, "supportedSpeeds"> | undefined): readonly Speed[] {
+  return model ? SPEEDS.filter((s) => s === "standard" || model.supportedSpeeds.includes(s)) : AGENT_SPEEDS[agent]
+}
+
+/** `speed` when a session of `agent` running `model` can run at it, else (none chosen, or a model without it) standard. */
+export const keptSpeed = (speed: Speed | undefined, agent: AgentKind, model: Pick<OfferedModel, "supportedSpeeds"> | undefined): Speed =>
+  speed !== undefined && speedsFor(agent, model).includes(speed) ? speed : "standard"
 
 /** How the UI names a model id. */
 export interface ModelName {
@@ -315,24 +342,27 @@ export interface ModelSelection {
   model: string
   /** Missing while none was chosen: the model's start effort applies. */
   effort?: Effort
+  /** Missing while none was chosen: standard. */
+  speed?: Speed
 }
 
 const STORAGE_KEY = "circus.modelSelection"
 
 const EMPTY: ModelSelection = { agent: DEFAULT_AGENT, model: "" }
 
-/** The stored selection; the empty one when nothing (readable) is stored. An effort it has no name for is left out. */
+/** The stored selection; the empty one when nothing (readable) is stored. An effort or speed it has no name for is left out. */
 export function loadSelection(): ModelSelection {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return EMPTY
     const value: unknown = JSON.parse(raw)
     if (typeof value !== "object" || value === null) return EMPTY
-    const { agent, model, effort } = value as Record<string, unknown>
+    const { agent, model, effort, speed } = value as Record<string, unknown>
     return {
       agent: AGENT_KINDS.find((a) => a === agent) ?? DEFAULT_AGENT,
       model: typeof model === "string" ? model : "",
       ...(typeof effort === "string" && isKnownEffort(effort) ? { effort } : {}),
+      ...(typeof speed === "string" && isSpeed(speed) ? { speed } : {}),
     }
   } catch {
     return EMPTY

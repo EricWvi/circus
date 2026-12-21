@@ -1,8 +1,8 @@
 // The agent team's edge cases (`?mock=team`): keen-lark, a main session of
 // the project, with agents in the states brave-otter's don't show (broken,
-// read-only with a full history, fast mode paused or never reported, a
-// Codex turn that failed), the notes they sent back (with statuses and
-// fast states the Web doesn't know), and its agent and session tool calls
+// read-only with a full history, a speed slower than asked or never
+// reported, a Codex turn that failed), the notes they sent back (with
+// statuses and speeds the Web doesn't know), and its agent and session tool calls
 // in every form: failed, running, and each outcome of session_send. Result
 // texts are the worker's (worker/src/agent-tools.ts); where the control
 // plane writes its own rejection message, the wording here is made up and
@@ -10,7 +10,7 @@
 
 import { nanoid } from "nanoid"
 
-import type { AgentInfo, FastState } from "@/api/types"
+import type { AgentInfo, AgentSpeed } from "@/api/types"
 
 import { blank, circusCall, agentDirectory, TEAM_PEER_NAME, type TeamPlace } from "./team-base"
 import { CODEX_TURN_ERROR, codexFailedTurn } from "./codex-team"
@@ -31,8 +31,8 @@ interface EdgeAgent {
   state: EdgeState
   codex?: true
   model: string
-  /** What its CLI last reported; `null`: created with fast mode, nothing reported yet. */
-  fast?: FastState | null
+  /** Created with Fast: what its CLI last reported; `null`: nothing reported yet. */
+  fast?: AgentSpeed | null
   prompt: string
 }
 
@@ -42,8 +42,8 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "migration-review",
     state: "broken",
     model: "claude-opus-5-5",
-    // Paused after a rate limit, with the CLI's reason.
-    fast: { state: "cooldown", reason: "rate_limit" },
+    // Standard after a rate limit, with the CLI's reason.
+    fast: { state: "standard", reason: "rate_limit" },
     prompt: "Review the config migration on `agent/codex-migrate` and list what callers still need.",
   },
   {
@@ -51,8 +51,8 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "log-scan",
     state: "history_full",
     model: "claude-sonnet-5-5",
-    // Off without a reason.
-    fast: { state: "off", reason: "" },
+    // Standard without a reason.
+    fast: { state: "standard", reason: "" },
     prompt: "Scan last week's worker logs for lease errors and quote every one.",
   },
   {
@@ -60,8 +60,8 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "profile-cpu",
     state: "idle",
     model: "claude-opus-5-5",
-    // Paused without a reason.
-    fast: { state: "cooldown", reason: "" },
+    // Fast mode paused: the reason the worker gives when the CLI names none.
+    fast: { state: "standard", reason: "cooldown" },
     prompt: "Profile the control plane's CPU under the end-to-end suite and name the three hottest paths.",
   },
   {
@@ -69,7 +69,7 @@ const EDGE_AGENTS: EdgeAgent[] = [
     name: "profile-io",
     state: "running",
     model: "claude-opus-5-5",
-    // Its first turn hasn't reported fast mode yet.
+    // Its first turn hasn't reported its speed yet.
     fast: null,
     prompt: "Profile the worker's disk I/O while it mirrors a long transcript.",
   },
@@ -84,17 +84,16 @@ const EDGE_AGENTS: EdgeAgent[] = [
 ]
 
 /**
- * An agent_stopped note with its fast line as given, so the line can hold
- * states this client doesn't know (the control plane writes only off and
- * cooldown); `fast` empty for none.
+ * An agent_stopped note with its speed line as given, so the line can hold
+ * tiers this client doesn't know; `speed` empty for none.
  */
-const agentNote = (name: string, status: string, fast: string, text: string) => ({
+const agentNote = (name: string, status: string, speed: string, text: string) => ({
   ...envelope("user", nanoid()),
   message: {
     role: "user",
     content: [
       textBlock(
-        `<agent-notification>\n<name>${name}</name>\n<status>${status}</status>\n${fast ? `<fast>${fast}</fast>\n` : ""}<result>${text}</result>\n</agent-notification>`,
+        `<agent-notification>\n<name>${name}</name>\n<status>${status}</status>\n${speed ? `<speed>${speed}</speed>\n` : ""}<result>${text}</result>\n</agent-notification>`,
       ),
     ],
   },
@@ -106,7 +105,7 @@ function agentInfoOf(agent: EdgeAgent, cwd: string): AgentInfo {
   return {
     path: agentDirectory(cwd, agent.name),
     shutdownAtUnixMs: 0,
-    ...(agent.fast ? { fast: { ...agent.fast } } : {}),
+    ...(agent.fast ? { speed: { ...agent.fast } } : {}),
   }
 }
 
@@ -141,7 +140,7 @@ export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[]
   for (const agent of EDGE_AGENTS) {
     call(
       "agent_create",
-      { name: agent.name, cwd: agentDirectory(place.cwd, agent.name), prompt: agent.prompt, model: agent.model, ...(agent.fast !== undefined ? { fast: true } : {}) },
+      { name: agent.name, cwd: agentDirectory(place.cwd, agent.name), prompt: agent.prompt, model: agent.model, ...(agent.fast !== undefined ? { speed: "fast" } : {}) },
       `Agent ${agent.name} (${agent.id}) created in ${agentDirectory(place.cwd, agent.name)}.`,
     )
   }
@@ -162,8 +161,8 @@ export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[]
   }
   notesTurn(
     [
-      agentNote("migration-review", "error", "cooldown (rate_limit)", `API Error: ${BROKEN_ERROR}`),
-      agentNote("log-scan", "error", "off", LOG_SCAN_FULL),
+      agentNote("migration-review", "error", "standard (rate_limit)", `API Error: ${BROKEN_ERROR}`),
+      agentNote("log-scan", "error", "standard", LOG_SCAN_FULL),
       agentNote("thumb-resize", "error", "", CODEX_TURN_ERROR),
     ],
     "migration-review broke on a transcript failure, log-scan filled its history, and thumb-resize's ChatGPT login expired. I'll pick those up later.",
@@ -171,7 +170,7 @@ export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[]
   notesTurn(
     [
       agentNote("profile-io", "interrupted", "", ""),
-      // A fast state this client doesn't know, with a reason.
+      // A speed this client doesn't know, with a reason.
       agentNote("profile-cpu", "completed", "throttled (burst_limit)", CPU_REPLY),
     ],
     "profile-io lost its worker, so I sent it back to work; profile-cpu found the hot paths.",
@@ -179,7 +178,7 @@ export function seedTeamEdges(place: TeamPlace, loadedAt: number): MockSession[]
   )
   notesTurn(
     [
-      // A status and a fast state this client doesn't know, without a reason.
+      // A status and a speed this client doesn't know, without a reason.
       agentNote("profile-cpu", "paused", "throttled", CPU_FOLLOW_REPLY),
     ],
     "profile-cpu's pooled encoder halves the cost.",
@@ -203,7 +202,7 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
     orchestrator: false,
     agentInfo: agentInfoOf(agent, place.cwd),
     model: agent.model,
-    ...(agent.fast !== undefined ? { fast: true as const } : {}),
+    ...(agent.fast !== undefined ? { speed: "fast" as const } : {}),
     ...(agent.codex ? { agent: "codex" as const } : {}),
     permissionMode: agent.codex ? "" : "bypassPermissions",
     cwd: agentDirectory(place.cwd, agent.name),

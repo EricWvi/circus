@@ -424,10 +424,10 @@ test("live Claude settings follow initialization, running checks, idle switches 
     });
     const { link } = h;
     const reports = () => link.ops("reportSettings");
-    const seen = (applied: string | boolean, effective: string | boolean) =>
+    const seen = (applied: string, effective: string) =>
       reports().find(({ setting: { value } }) => value?.applied === applied && value.effective === effective);
     const update = (permissionMode: string, fast: boolean) => {
-      Object.assign(link.lease.config!, { permissionMode, fast });
+      Object.assign(link.lease.config!, { permissionMode, speed: fast ? "fast" : "standard" });
       h!.runner.nudge([Reason.SETTINGS], 0n);
     };
     const ended = () => link.reports.filter((r) => r.phase === ReportTurn_Phase.ENDED).length;
@@ -441,14 +441,14 @@ test("live Claude settings follow initialization, running checks, idle switches 
     await waitFor(() => ended() === 1, "first turn");
     expect(existsSync(marker)).toBe(true);
     expect(link.approvals).toHaveLength(0);
-    expect(reports().some((r) => r.setting.value?.applied === true)).toBe(false);
+    expect(reports().some((r) => r.setting.value?.applied === "fast")).toBe(false);
     update("auto", true);
     await waitFor(() => !!seen("auto", "auto"), "idle change");
     link.addInput({ inputId: randomUUID(), text: "Next" });
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => ended() === 2, "fast turn");
-    expect(seen(true, true)).toBeDefined();
-    expect(link.reports.every((report) => report.fast === undefined)).toBe(true);
+    expect(seen("fast","fast")).toBeDefined();
+    expect(link.reports.every((report) => report.speed === undefined)).toBe(true);
     expect(requests.at(-1)).toMatchObject({ speed: "fast" });
     link.addInput({ inputId: randomUUID(), kind: InputKind.USER, text: "Switch", model: "claude-haiku-4-5" });
     h.runner.nudge([Reason.INPUT], 0n);
@@ -461,12 +461,12 @@ test("live Claude settings follow initialization, running checks, idle switches 
       setting: { value: { applied: "auto", effective: "default" } }, reason: expect.stringMatching(/auto/i),
     });
 
-    expect(seen(true, false)).toBeDefined();
+    expect(seen("fast","standard")).toBeDefined();
     link.addInput({ inputId: randomUUID(), kind: InputKind.USER, text: "Back", model: "opus" });
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => ended() === 4, "return to a fast-capable model");
     expect(requests.at(-1)).not.toHaveProperty("speed");
-    expect(seen(false, true)).toBeUndefined();
+    expect(seen("standard","fast")).toBeUndefined();
 
     const start = requests.length;
     const initial = reports().length;
@@ -476,8 +476,8 @@ test("live Claude settings follow initialization, running checks, idle switches 
     await waitFor(() => ended() === 5, "provider fallback");
     expect(requests[start]).toMatchObject({ speed: "fast" });
     expect(requests.at(-1)).not.toHaveProperty("speed");
-    expect(reports().slice(initial).filter(r => r.setting.case === "fast").map(r => r.setting.value)).toMatchObject([
-      { applied: true, effective: true }, { applied: true, effective: false },
+    expect(reports().slice(initial).filter(r => r.setting.case === "speed").map(r => r.setting.value)).toMatchObject([
+      { applied: "fast", effective: "fast" }, { applied: "fast", effective: "standard" },
     ]);
     const after = requests.length;
     link.addInput({ inputId: randomUUID(), text: "After fallback" });
@@ -485,7 +485,7 @@ test("live Claude settings follow initialization, running checks, idle switches 
     await waitFor(() => ended() === 6, "turn after fallback");
     expect(requests.length).toBeGreaterThan(after);
     for (const request of requests.slice(after)) expect(request).not.toHaveProperty("speed");
-    expect(seen(false, true)).toBeUndefined();
+    expect(seen("standard","fast")).toBeUndefined();
   } finally {
     hold.resolve();
     h?.runner?.shutdown();

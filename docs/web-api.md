@@ -35,21 +35,25 @@ Unpinned sessions use the shared [local mode](wire/sessions.md#local-mode) place
 rule. Claude Code accepts an explicit `pinned_worker_id` and selects local
 mode when the worker is local to the session's device. Codex rejects
 a nonempty worker pin. An empty permission mode selects `auto` for Claude
-Code and `full-access` for Codex. Both kinds accept fast at creation.
+Code and `full-access` for Codex. Both kinds accept `config.speed`, defaulting
+to `standard`. Additional tiers are `fast` and, on Codex, `ultrafast`.
+Use one eligible worker's model report for both `supported_speeds` and
+`supported_efforts`.
 
-Use `UpdateSession` for `permission_mode` and `fast` as soon as they change.
-Agents reject either field with INVALID_ARGUMENT. SendMessage carries only
-model and effort selections. Omitting both keeps the current settings.
+Use `UpdateSession` for `permission_mode` and `speed` as soon as they change.
+Agents reject either field with INVALID_ARGUMENT. SendMessage can carry
+model, effort and speed together. Omitting all three keeps the current
+settings. A model change resets an unavailable speed to Standard.
 Selecting a model without an effort or sending an empty effort uses the
-same starting level as creation. Claude Code starts at `medium`. Codex
-uses the provider's supported model default, then `medium` if offered,
-then the first supported effort in catalog order. An empty list falls
-back to `medium`.
-SessionConfig returns the choices alongside
-optional `effective_permission_mode` and `effective_fast`. Show the choice
+same starting level as creation. Codex prefers the model's supported
+default. Both kinds then use `medium` if offered, otherwise the first
+listed effort. Omit effort when the list is empty. The server uses
+`medium` internally.
+SessionConfig returns the choices alongside optional
+`effective_permission_mode` and `effective_speed`. Show the choice
 while its effective field is absent. Refresh on ephemeral `KIND_SETTINGS`
 (`{}`). Durable `KIND_SETTING_CHANGED` records `setting`, `chosen`,
-`effective` and an optional `reason` when the CLI overrides a choice.
+`effective` and an optional `reason` when the CLI overrides a choice or the catalog no longer supports it.
 
 Local mode and any explicit pin are fixed at creation. Responses with
 config report `config.local`. `Session.pinned_worker_id` contains the
@@ -95,7 +99,7 @@ An explicit location_index must match the index resolved for the first
 request. After the project's locations are reordered, an explicit retry
 must send the original index. An omitted index reuses that result even
 if last_used_location has changed. `config.model`, `config.effort`,
-`config.permission_mode`, `config.fast` and `orchestrator` must match their creation
+`config.permission_mode`, `config.speed` and `orchestrator` must match their creation
 values. An omitted effort reuses the original resolved level on retry.
 A supplied `config.agent` must match the stored kind. The
 request's `pinned_worker_id` must match as well. Omission and the empty

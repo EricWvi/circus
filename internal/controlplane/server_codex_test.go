@@ -43,7 +43,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	}))
 	checkAgentTest(t, err)
 	_, err = h.st.SetWorkerProviderModels(ctx, w.Identity.ID, id, stored.UpdatedAt, "1",
-		[]store.OfferedModel{{ModelID: model, SupportedEfforts: []string{"ultra"}, DefaultEffort: "ultra"}}, time.Now().UnixMilli())
+		[]store.OfferedModel{{ModelID: model, SupportedEfforts: []string{"ultra"}, DefaultEffort: "ultra", SupportedSpeeds: []string{"ultrafast"}}}, time.Now().UnixMilli())
 	checkAgentTest(t, err)
 
 	usage := &pb.AgentRequest{Op: &pb.AgentRequest_Usage_{Usage: &pb.AgentRequest_Usage{}}}
@@ -63,7 +63,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		h.checked(t, h.dispatch(t, name), readyAgent(name))
 		return wait.Recv(t, pending)
 	}
-	create.GetCreate().Model, create.GetCreate().Effort, create.GetCreate().Fast = model, "ultra", true
+	create.GetCreate().Model, create.GetCreate().Effort, create.GetCreate().Speed = model, "ultra", "ultrafast"
 	if entry := visible(usage); entry != nil {
 		t.Fatalf("offline Codex provider = %v, want no models", entry)
 	}
@@ -112,9 +112,9 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	}
 	session, err := h.st.GetSession(ctx, child, time.Now().UnixMilli())
 	checkAgentTest(t, err)
-	if session.Agent != store.AgentCodex || session.Local || session.PinnedWorkerID != "" || !session.Fast || session.PermissionMode != "" {
-		t.Fatalf("Codex session placement = %v, %t, %q, %t, %q",
-			session.Agent, session.Local, session.PinnedWorkerID, session.Fast, session.PermissionMode)
+	if session.Agent != store.AgentCodex || session.Local || session.PinnedWorkerID != "" || session.Speed != "ultrafast" || session.PermissionMode != "" {
+		t.Fatalf("Codex session placement = %v, %t, %q, %q, %q",
+			session.Agent, session.Local, session.PinnedWorkerID, session.Speed, session.PermissionMode)
 	}
 	list := agentRequest(t, main, &pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}}).GetAgents().GetAgents()
 	if len(list) != 1 || list[0].GetAgentKind() != pb.AgentKind_AGENT_KIND_CODEX {
@@ -410,7 +410,7 @@ func TestAgentUsagePerKindAndModelQuota(t *testing.T) {
 		t.Fatalf("wanted multiple models, got %v", entries)
 	}
 	for _, e := range entries {
-		if e.GetAgent() != kind || len(e.GetEfforts()) != 0 {
+		if e.GetAgent() != kind || !slices.Equal(e.GetEfforts(), store.Efforts) || !slices.Equal(e.GetSpeeds(), []string{"fast"}) {
 			t.Errorf("Claude Code entry = %v", e)
 		}
 		if e.GetModelId() == providertest.Model {

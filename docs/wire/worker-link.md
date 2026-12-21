@@ -238,10 +238,10 @@ can span multiple frames up to the negotiated message limit.
 | 4 KiB | Create cwd, required |
 
 Agent turns publish the same note when they end, except for turns stopped
-by Shutdown or by Send with interrupt. With fast requested, ENDED adds
-`<fast>FAST</fast>` if it closes the turn with OFF or COOLDOWN. It goes between
-`<status>` and `<result>`. `FAST` is `off` or `cooldown`, followed by
-` (REASON)` when the reason is nonempty. An idle main session starts a turn
+by Shutdown or by Send with interrupt. If the tier differs from
+the requested speed, ENDED adds `<speed>standard (reason)</speed>` between
+`<status>` and `<result>`, using the reported tier and omitting parentheses
+when there is no reason. An idle main session starts a turn
 for the note. During a turn it receives the note as a normal input. The
 archive state at scheduling and input delivery controls whether the notes
 are held. An archived main session takes them with the next input that

@@ -1070,12 +1070,12 @@ describe("notices above the composer", () => {
   })
 })
 
-describe("the session's model and effort", () => {
+describe("the session's model, effort and speed", () => {
   const trigger = () => screen.getByRole("button", { name: /^Model: / })
   const blockedReason = () => trigger().parentElement?.closest("[aria-label]")?.getAttribute("aria-label")
   async function open() {
-    // The panel stays open after a choice: the model and the effort are chosen together.
-    if (document.querySelector("[data-effort]")) return
+    // The panel stays open after a choice: the model, the effort and the speed are chosen together.
+    if (screen.queryByRole("dialog", { name: "Model, effort and speed" })) return
     fireEvent.click(trigger())
     await advance(0)
   }
@@ -1088,6 +1088,11 @@ describe("the session's model and effort", () => {
   async function chooseEffort(effort: string) {
     await open()
     fireEvent.click(document.querySelector(`[data-effort="${effort}"]`)!)
+    await advance(50)
+  }
+  async function chooseSpeed(speed: string) {
+    await open()
+    fireEvent.click(document.querySelector(`[data-speed="${speed}"]`)!)
     await advance(50)
   }
 
@@ -1198,13 +1203,13 @@ describe("the session's model and effort", () => {
     await chooseModel("proxy-fable-max")
     await close()
     await type("first")
-    await chooseModel("proxy-haiku-small")
+    await chooseModel("proxy-sonnet-medium")
     await chooseEffort("max")
     await close()
     await type("second")
     expect(sends.map(({ text, model, effort }) => [text, model, effort])).toEqual([
       ["first", "proxy-fable-max", "medium"],
-      ["second", "proxy-haiku-small", "max"],
+      ["second", "proxy-sonnet-medium", "max"],
     ])
     for (const answer of answers.splice(0)) act(answer)
     await advance(50)
@@ -1266,6 +1271,63 @@ describe("the session's model and effort", () => {
     await renderSession("/p/circus/s/web-vite", { state })
     await send("once more")
     expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5" })
+  })
+
+  it("keeps the speed for new sessions only when picked here, or when it is the stored choice already", async () => {
+    const stored = () => JSON.parse(window.localStorage.getItem("circus.modelSelection")!)
+    const send = async (text: string) => {
+      fireEvent.change(composer(), { target: { value: text } })
+      fireEvent.keyDown(composer(), { key: "Enter" })
+      await advance(0)
+    }
+    const state = seedState()
+    await renderSession("/p/circus/s/web-vite", { state })
+    // Picked here for the session's own model: the session's at once, and kept with the next message.
+    await chooseSpeed("fast")
+    await close()
+    expect(session(state).speed).toBe("fast")
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium · Fast")
+    await send("Look around")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", speed: "fast" })
+    // After a reload the session's Fast is no pick here, but it is the stored choice: it stays.
+    cleanup()
+    resetModelSelections()
+    await renderSession("/p/circus/s/web-vite", { state })
+    await send("go on")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5", speed: "fast" })
+    // Fast set in another tab, the stored choice Standard: no speed choice.
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "claude-opus-5-5" }))
+    cleanup()
+    resetModelSelections()
+    await renderSession("/p/circus/s/web-vite", { state })
+    await send("once more")
+    expect(stored()).toEqual({ agent: "claude_code", model: "claude-opus-5-5" })
+  })
+
+  it("falls back to Standard on a model without the session's speed, and the server with the message", async () => {
+    const sends: SendReq[] = []
+    const state = seedState()
+    Object.assign(session(state), { speed: "fast" })
+    await renderSession("/p/circus/s/web-vite", {
+      state,
+      wrapClient: withSessions((mock) => ({ sendMessage: (req) => (sends.push(req), mock.sendMessage(req)) })),
+    })
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium · Fast")
+    await chooseModel("proxy-sonnet-medium")
+    // No Fast for the proxy's Sonnet: no speed part, and Standard.
+    expect(document.querySelector("[data-speeds]")).toBeNull()
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · Medium")
+    // Back to Opus before sending: the session's Fast again.
+    await chooseModel("claude-opus-5-5")
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium · Fast")
+    // Haiku has no efforts either: the message carries none, and no speed.
+    await chooseModel("proxy-haiku-small")
+    expect(document.querySelector("[data-effort]")).toBeNull()
+    expect(trigger().textContent).toBe("proxy-haiku-small")
+    await close()
+    await type("Look around")
+    expect(sends.map(({ model, effort, speed }) => [model, effort, speed])).toEqual([["proxy-haiku-small", undefined, undefined]])
+    expect(session(state).speed).toBeUndefined()
   })
 
   it("sends the effort it shows: an effort the model doesn't take as its start effort", async () => {

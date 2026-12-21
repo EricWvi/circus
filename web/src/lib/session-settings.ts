@@ -1,19 +1,20 @@
-// A main session's permission mode and fast mode as its composer shows
+// A main session's permission mode and speed as its composer shows
 // them. The control plane keeps the user's choice of each and, once the
 // CLI has reported it, the value in effect; the view shows the value in
 // effect when known, else the choice, the same in every tab. When the two
 // differ, the control plane makes the value in effect the choice and
 // records why (a `setting_changed` event).
 
-import type { AgentKind, SessionDetails } from "@/api/types"
+import type { AgentKind, SessionDetails, Speed } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
+import { effortLabel, speedLabel } from "@/lib/agent-speed"
 import type { Transcript } from "@/lib/session-events/transcript"
 import type { SettingChangedEvent } from "@/lib/types"
 
 import { codexModeKey, isCodexPermissionMode, isPermissionMode, sessionPermissionMode } from "./permission-mode"
 
 /** A change of one setting from the composer, as UpdateSession takes it. */
-export type SessionSettingsChange = { permissionMode: string } | { fast: boolean }
+export type SessionSettingsChange = { permissionMode: string } | { speed: Speed }
 
 /** The session's permission mode as shown: the one in effect when known, else the choice; never empty. */
 export function shownPermissionMode(
@@ -22,9 +23,9 @@ export function shownPermissionMode(
   return sessionPermissionMode(session.effectivePermissionMode ?? session.permissionMode, session.agent)
 }
 
-/** The session's fast mode as shown: the one in effect when known (an explicit false too), else the choice. */
-export function shownFast(session: Pick<SessionDetails, "fast" | "effectiveFast">): boolean {
-  return session.effectiveFast ?? session.fast
+/** The session's speed as shown: the one in effect when known, else the choice. */
+export function shownSpeed(session: Pick<SessionDetails, "speed" | "effectiveSpeed">): Speed {
+  return session.effectiveSpeed ?? session.speed
 }
 
 /** A permission mode's name in the UI's language; one this client doesn't know as the server names it. */
@@ -45,10 +46,12 @@ export function settingChangedText(event: SettingChangedEvent, agent: AgentKind)
       ? i18n.t("session.settingChanged.permissionModeReason", { ...values, reason })
       : i18n.t("session.settingChanged.permissionMode", values)
   }
-  if (event.effective) {
-    return reason ? i18n.t("session.settingChanged.fastOnReason", { reason }) : i18n.t("session.settingChanged.fastOn")
+  if (event.setting === "effort") {
+    const values = { chosen: effortLabel(i18n.t, event.chosen), effective: effortLabel(i18n.t, event.effective) }
+    return reason ? i18n.t("session.settingChanged.effortReason", { ...values, reason }) : i18n.t("session.settingChanged.effort", values)
   }
-  return reason ? i18n.t("session.settingChanged.fastOffReason", { reason }) : i18n.t("session.settingChanged.fastOff")
+  const values = { chosen: speedLabel(i18n.t, event.chosen), effective: speedLabel(i18n.t, event.effective) }
+  return reason ? i18n.t("session.settingChanged.speedReason", { ...values, reason }) : i18n.t("session.settingChanged.speed", values)
 }
 
 /**
@@ -65,7 +68,7 @@ export const FLIP_CLOCK_SLACK_MS = 1_000
  * made. The wait ends with that answer, with another change of the same
  * setting, or once a turn that started after the server took the change
  * (`takenAtMs`) has ended: by then the CLI has had the change (Claude
- * Code's mode applies at once while it runs, fast mode and Codex's
+ * Code's mode applies at once while it runs, the speed and Codex's
  * settings from its next turn, and without a lease all of them only when
  * a turn starts one), so a later notice is a change the CLI made itself.
  * The value in effect doesn't end it: without a lease it equals the
@@ -73,7 +76,7 @@ export const FLIP_CLOCK_SLACK_MS = 1_000
  */
 export interface SettingFlip {
   setting: SettingChangedEvent["setting"]
-  chosen: string | boolean
+  chosen: string
   /** The view's last seq when the change was made. */
   afterSeq: number
   /** When the change was made, by the server's clock. */
@@ -84,11 +87,11 @@ export interface SettingFlip {
 
 /** The flip a `setting_changed` event answers, if any. */
 export function flipAnswered(flips: readonly SettingFlip[], event: SettingChangedEvent, agent: AgentKind): SettingFlip | undefined {
-  const same = (a: string | boolean, b: string | boolean) =>
-    typeof a === "string" && typeof b === "string" ? sessionPermissionMode(a, agent) === sessionPermissionMode(b, agent) : a === b
+  const same = (setting: SettingFlip["setting"], a: string, b: string) =>
+    setting === "permission_mode" ? sessionPermissionMode(a, agent) === sessionPermissionMode(b, agent) : a === b
   const at = Date.parse(event.at)
   return flips.find(
-    (f) => f.setting === event.setting && event.seq > f.afterSeq && at >= f.atMs - FLIP_CLOCK_SLACK_MS && same(f.chosen, event.chosen),
+    (f) => f.setting === event.setting && event.seq > f.afterSeq && at >= f.atMs - FLIP_CLOCK_SLACK_MS && same(f.setting, f.chosen, event.chosen),
   )
 }
 

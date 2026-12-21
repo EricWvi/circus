@@ -74,10 +74,7 @@ result，并携带结果 COMPLETED、INTERRUPTED、ERROR 或 STOPPED、不透明
 `persisted` 和 `transcript_incomplete`。来源描述是什么启动了该轮次：空闲时推送的输入、空闲
 时推送的通知，或 CLI 自身（例如子 agent 完成）。报告所有来源的轮次。
 
-对于启用了 `SessionConfig.fast` 的 agent，ENDED 可以携带 `ReportTurn.fast`，包含 CLI 的 fast
-状态和可选原因。状态必须是 ON、OFF 或 COOLDOWN，原因必须是至多 64 字节的有效 UTF-8。携带
-它的上报在关闭一个仍然打开的轮次时，会替换 `AgentInfo.fast`。迟到的上报、重复以及来自已
-禁用 fast 模式的会话的上报不会改动已存储的状态。
+对于请求 fast 或 ultrafast 的 agent，ENDED 可携带 `ReportTurn.speed`。FastState 写明实际档位和可选原因（最多 64 个 UTF-8 字节）。Claude 冷却期间使用 standard。只有首次关闭未结束轮次的上报会更新 `AgentInfo.speed`。迟到、重复或标准档会话的上报不会改变它。
 
 在发送某个轮次的 ReportTurn ENDED 之前，以及在发送其后续轮次的 STARTED 之前，worker MUST
 冲刷属于前一个轮次的每个已排队 PublishEvents 批次，并等待每个批次被确认（或按事件重试规则

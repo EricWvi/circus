@@ -993,15 +993,8 @@ message ReportTurn {
   // session becomes BROKEN until TranscriptRepaired. A CLI failure without
   // mirror_error is ERROR without this flag.
   bool transcript_incomplete = 7;
-  // ENDED only, and only for a session whose SessionConfig.fast is on: the
-  // Claude SDK result's fast_mode_state and fast_mode_disabled_reason (cut
-  // to 64 bytes at a UTF-8 boundary), unset if the result has no state.
-  // For Codex, ON when the turn's model catalog entry lists priority;
-  // otherwise OFF with reason "model_unsupported". Codex does not report
-  // which tier served the turn. The control plane stores AgentInfo.fast,
-  // and uses it in this turn's agent_stopped note. Ignored for other
-  // sessions.
-  FastState fast = 8; // Agents only. Main sessions use ReportSettings.
+  // ENDED for agents requesting a nonstandard tier. Main sessions use ReportSettings.
+  FastState speed = 8;
   // True only on ENDED with INTERRUPTED for a remote Codex turn that
   // lost its execution environment (see CodexTunnelOpen). Other uses are
   // Rejected INVALID. Enqueue one codex_environment_disconnected note
@@ -1174,7 +1167,7 @@ message SessionState {
   // A rollout missing from both stores ends the session
   // (ReleaseLease.REASON_CODEX_THREAD_LOST).
   string codex_thread_id = 11;
-  // SECTION_SETTINGS for main sessions. Only mode and fast fields are set.
+  // SECTION_SETTINGS for main sessions. Only mode and speed fields are set.
   SessionConfig settings = 12;
   message Job {
     JobKey key = 1;
@@ -1464,16 +1457,16 @@ message ReportCache {
 message ReportSettings {
   oneof setting {
     Mode permission_mode = 1;
-    Fast fast = 2;
+    Speed speed = 2;
   }
   string reason = 3;
   message Mode {
     string applied = 1;
     string effective = 2;
   }
-  message Fast {
-    bool applied = 1;
-    bool effective = 2;
+  message Speed {
+    string applied = 1;
+    string effective = 2;
   }
 }
 
@@ -1834,7 +1827,7 @@ message SessionReply {
         //   <agent-notification>
         //   <name>NAME</name>
         //   <status>completed|error|stopped|interrupted|start_failed</status>
-        //   <fast>FAST</fast>
+        //   <speed>SPEED</speed>
         //   <result>RESULT</result>
         //   </agent-notification>
         // status: the turn's TurnOutcome (stopped: interrupted by its main
@@ -1843,11 +1836,8 @@ message SessionReply {
         // the turn errors or the launch error, cut to 8 KiB at a UTF-8 boundary and
         // then ending with "[truncated: N more bytes; session_read shows the
         // whole turn]". Characters "<" and "&" in RESULT are kept as they
-        // are. The <fast> line is present only when the agent's
-        // SessionConfig.fast is on and this turn's ReportTurn.fast is OFF or
-        // COOLDOWN; FAST is "off" or "cooldown", followed by " (REASON)" when
-        // FastState.reason is not empty, for example
-        // "off (extra_usage_disabled)".
+        // are. The optional speed line gives the actual tier when it differs,
+        // followed by an optional reason, e.g. "standard (extra_usage_disabled)".
         //
         // peer_message: another main session sent a message with
         // AgentRequest.SendPeer. Text, at most 257 KiB:
@@ -2259,9 +2249,8 @@ message AgentRequest {
     reserved "base";
     // Required existing directory, absolute or relative to the main session's start.
     string cwd = 9;
-    // Stored as the agent's immutable SessionConfig.fast. Fast support
-    // does not gate creation; see AgentInfo.fast and agent_stopped notes.
-    bool fast = 7;
+    // Immutable speed, default standard.
+    string speed = 7;
     // 0 means no issue. Otherwise the project must have Ledger and issues
     // on, else Rejected NOT_ALLOWED ("Issues are off for this project.").
     // The issue must exist in the project (open or closed), else Rejected
@@ -2440,10 +2429,8 @@ message AgentReply {
       TurnOutcome last_turn_outcome = 10;
       int64 created_at_unix_ms = 11;
       int64 last_activity_at_unix_ms = 12;
-      // SessionConfig.fast. With it, agent_list shows "fast: STATE" from
-      // agent.fast ("on", "off", "cooldown", "unknown" while unset), with
-      // " (REASON)" when the reason is not empty.
-      bool fast = 13;
+      // Requested tier. agent.speed holds the last observed tier.
+      string speed = 13;
       // The agent's SessionConfig.agent, derived from its model.
       AgentKind agent_kind = 14;
     }
@@ -2535,9 +2522,8 @@ message AgentReply {
       string model_id = 2;
       // OfferedModel.display_name of the first offering it; may be empty.
       string display_name = 3;
-      // Codex: the efforts the picked provider's worker offers for the
-      // model (all offering ones' union when exhausted). Claude Code:
-      // empty list, accepts all Claude Code levels in SessionConfig.effort.
+      // Available choices on the selected worker, union when exhausted.
+      repeated string speeds = 8;
       repeated string efforts = 4;
       // The usage windows of the provider the scheduler would pick now for
       // a new agent of the calling main session with this model (no cache

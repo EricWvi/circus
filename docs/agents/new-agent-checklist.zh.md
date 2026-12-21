@@ -16,7 +16,7 @@ circus 目前运行两种 agent 类型：Claude Code（通过 Claude Agent SDK�
 2. **提供方类型与凭据。** 一个提供方类型、其凭据方案（API key、订阅登录）、控制面如何存储和传递它们，以及凭据更改会使什么失效（使用窗口、在更改之前启动的租约发出的报告）。只有一个进程可以刷新的订阅登录会将提供方绑定到一个 worker，并需要一个从 Web 启动、在该 worker 上运行的登录流程。
    `internal/controlplane/providers/`；Codex 登录：
    `worker/src/codex/login.ts`、`web/src/components/model-providers/codex-login.tsx`。
-3. **模型目录。** 按 worker 和提供方，提供其 effort 和快速层级的模型（`ModelsReport`）。调度器、租约门和模型选择器只使用这些报告。
+3. **模型目录。** 按 worker 和提供方上报各模型支持的推理强度和速度档位（`ModelsReport`）。调度器、租约门和模型选择器只使用这些报告。
    Claude：`worker/src/runner/model-probe.ts`。Codex：`worker/src/codex/discovery.ts`。
 4. **配额窗口。** 使用窗口，包括按模型窗口，用于硬性排除、配额排名和 `usage` 工具。
    Claude：`worker/src/runner/runner.ts` 中的 `rate_limit_event`。Codex：
@@ -72,7 +72,7 @@ circus 目前运行两种 agent 类型：Claude Code（通过 Claude Agent SDK�
     Codex：`web/src/components/session/codex-item.tsx`、
     `web/src/lib/session-events/codex.ts`。
 19. **提供方页面。** 提供方表单、登录 UI、按 worker 的模型、配额窗口。`web/src/components/model-providers/`。
-20. **编辑器。** 模型和 effort 选择器、该类型的权限选择器、快速切换、附件和图像（如果支持）。
+20. **编辑器。** 模型、推理强度和速度选择器、该类型的权限选择器、附件和图像（如果支持）。
 
 ## 测试与工具
 

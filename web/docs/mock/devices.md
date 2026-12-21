@@ -76,7 +76,7 @@ online workers report it not installed, and `eric-win` never reported it.
 Two Codex providers come with the demo: "ChatGPT Pro", a ChatGPT login
 bound to `devbox`'s worker, logged in as eric@example.com on the Pro plan,
 with the eight-model catalog `devbox` reports (GPT-6.2 Sol, the default,
-Astra and mini, with their efforts and service tiers, and five older models
+Astra and mini, with their efforts and speeds, and five older models
 known only by their ids, enough to wrap on the row) and Codex's five-hour
 and weekly windows; and "OpenAI API", an API key whose catalog holds two of
 those models. A new session lists Codex's models after Claude Code's, and

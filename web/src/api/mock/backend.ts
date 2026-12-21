@@ -897,6 +897,9 @@ export function createMockBackend({
       s.leaseWorkerId = worker.workerId
       return true
     },
+    checkSpeed(s, model, speed) {
+      if (!providers.offersSpeed(ownerOf(s) ?? "", model ?? s.model ?? "", speed)) throw invalid("Speed unavailable for model.", "speed")
+    },
     setModel(s, { model, effort }) {
       if (model !== undefined) {
         providers.checkModel(model, "model")
@@ -907,7 +910,11 @@ export function createMockBackend({
       }
       if (effort !== undefined) checkEffort(effort, "effort", s.agent)
       // The CLI switches to the model from its next response on, its own again.
-      if (model !== undefined && model !== s.model) delete s.fallbackModel
+      if (model !== undefined && model !== s.model) {
+        delete s.fallbackModel
+        // A speed the new model doesn't offer gives way to standard.
+        if (!providers.offersSpeed(ownerOf(s) ?? "", model, s.speed ?? "standard")) delete s.speed
+      }
       Object.assign(s, { model: model ?? s.model, effort: effort ?? s.effort })
     },
     turnEnded(s, input) {
@@ -1329,9 +1336,9 @@ export function createMockBackend({
           throw invalid("permission mode is longer than 128 bytes", "config.permission_mode")
         }
         const model = req.model ?? ""
-        const fast = req.fast === true
+        const speed = req.speed ?? "standard"
         const orchestrator = req.orchestrator === true
-        // The model decides the session's agent kind, which checks the effort, the mode and fast mode.
+        // The model decides the session's agent kind, which checks the effort and the mode; the model, the speed.
         const kind = providers.kindOfModel(owner, model)
         // An omitted effort is filled in as the server fills it: the model's start effort.
         const effort = req.effort || providers.startEffort(owner, model, kind)
@@ -1351,7 +1358,7 @@ export function createMockBackend({
             (earlier.created!.locationIndex !== req.locationIndex ||
               earlier.created!.model !== model ||
               earlier.created!.effort !== effort ||
-              earlier.created!.fast !== fast ||
+              earlier.created!.speed !== speed ||
               earlier.created!.orchestrator !== orchestrator ||
               sessionPermissionMode(earlier.created!.permissionMode, kind) !== sessionPermissionMode(permissionMode, kind))
           ) {
@@ -1365,6 +1372,7 @@ export function createMockBackend({
           return first
         }
         providers.checkModel(model, "config.model")
+        if (!providers.offersSpeed(owner, model, speed)) throw invalid("Speed unavailable for model.", "config.speed")
         const usable = (p: Project) => {
           const location = Number.isInteger(req.locationIndex) ? p.locations[req.locationIndex] : undefined
           return location && !location.deviceRevoked ? location : undefined
@@ -1407,13 +1415,13 @@ export function createMockBackend({
           approvals: [],
           queue: [],
           turns: 0,
-          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, fast, orchestrator },
+          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, speed, orchestrator },
           ...(workspace ? { workspace } : {}),
           model,
           effort,
           permissionMode,
           ...(kind === "codex" ? { agent: "codex" as const } : {}),
-          ...(fast ? { fast: true as const } : {}),
+          ...(speed !== "standard" ? { speed } : {}),
           // Set once, as the server sets SessionConfig.local.
           ...(providers.runsLocally(owner, location.device, model, kind) ? { local: true as const } : {}),
           // The Ledger snapshot and issue tools use the switch at creation.

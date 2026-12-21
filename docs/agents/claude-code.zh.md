@@ -121,3 +121,9 @@ worker 的 `KIND_CONTEXT` 事件里的 `used_tokens` 和这些数字一致。age
 在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。真实 runner 使用模拟 OAuth 凭据和本机模拟的 Messages API，覆盖本机主会话、只读记忆的 agent、使用模拟设备的远程主会话和本机与远程 keepalive。本机主会话和保活还有带干扰配置的场景，用于检查用户主目录、祖先目录和项目配置是否泄漏。本机与远程子代理场景让主线程启动一个 general-purpose 和一个 Explore 子代理，记录各自的第一个请求。子代理首条用户消息必须包含自己的提示，请求中不能有工具结果。它用 `bypassPermissions` 运行，因为 auto 模式的分类器会拒绝模拟的 Agent 调用。每个保活场景最后两条请求依次为 fork 请求和主进程的下一条请求。前缀检查去掉缓存标记和最后一条用户消息，逐字节比较原始工具、系统块和消息历史。另一次检查排除相同的内容后比较整个请求体。在 2.1.348 上，提示前缀检查通过，完整请求体在请求元数据上有差异（在 2.1.330 上有差异的是会话元数据和 `safeguards`）。
 
 要获取真实计数，将 OAuth 令牌设为环境变量 `CIRCUS_CAPTURE_CLAUDE_TOKEN`，并保留用户的代理变量（包括 `HTTPS_PROXY`）。缺少代理时，当前网络会返回 HTTP 403 `network_edge_blocked`。工具会向真实 API 各发送一次本机主会话和 agent 的首轮请求，将输入、缓存创建、缓存读取和三者之和写入 `*.usage.json`。取消设置令牌变量即可恢复离线采集。
+
+## 速度和推理强度
+
+worker 逐行读取 `supportedModels()`。只有 `supportsFastMode` 为真才提供 Fast，Standard 关闭快速模式。运行时通过 `applyFlagSettings` 切换。两档使用独立的提示缓存。worker 按 init 和 result 上报实际速度，冷却期间为 standard。
+
+`supportsEffort` 为假时没有可选推理强度，否则采用 `supportedEffortLevels`。只有字段缺失才回退到 low、medium、high、xhigh 和 max。

@@ -362,3 +362,7 @@ func (o *faultyOps) CodexTunnelAuthorities(ctx context.Context, scopes []store.C
 func (o *faultyOps) SaveSettings(ctx context.Context, s store.Session) error {
 	return o.write(ctx, func(x store.Ops) error { return x.SaveSettings(ctx, s) })
 }
+
+func (o *faultyOps) ApplyModelFallback(ctx context.Context, s store.Session, model store.OfferedModel) error {
+	return o.write(ctx, func(x store.Ops) error { return x.ApplyModelFallback(ctx, s, model) })
+}

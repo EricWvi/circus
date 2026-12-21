@@ -52,8 +52,8 @@ const max = provider({
       agentVersion: "2.1.3",
       reportedAtUnixMs: NOW - HOUR,
       models: [
-        { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
-        { modelId: "claude-fable-5-2", displayName: "Fable 5.2", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+        { modelId: "claude-opus-5-5", displayName: "Opus 5.5", supportedEfforts: [], defaultEffort: "", supportedSpeeds: [], isDefault: false },
+        { modelId: "claude-fable-5-2", displayName: "Fable 5.2", supportedEfforts: [], defaultEffort: "", supportedSpeeds: [], isDefault: false },
       ],
     },
   ],
@@ -113,7 +113,7 @@ describe("the context card", () => {
           agentVersion: "2.1.3",
           reportedAtUnixMs: NOW,
           models: [
-            { modelId: "claude-opus-5-5[1m]", displayName: "Opus 5.5 (1M context)", supportedEfforts: [], defaultEffort: "", serviceTiers: [], isDefault: false },
+            { modelId: "claude-opus-5-5[1m]", displayName: "Opus 5.5 (1M context)", supportedEfforts: [], defaultEffort: "", supportedSpeeds: [], isDefault: false },
           ],
         },
       ],

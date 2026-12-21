@@ -159,9 +159,9 @@ describe("release, idle and lease loss", () => {
     expect(h.replay.instances).toHaveLength(0);
   });
 
-  test("TakeInputs STORAGE_FULL releases the lease without consuming inputs", async () => {
+  test.each([Code.STORAGE_FULL, Code.PROVIDER_UNAVAILABLE])("TakeInputs refusal %s releases the lease without consuming inputs", async (code) => {
     const h = withInput(new Harness([steps("text")]));
-    h.link.interceptors.push((call) => call.op.case === "takeInputs" ? rejected(Code.STORAGE_FULL) : undefined);
+    h.link.interceptors.push((call) => call.op.case === "takeInputs" ? rejected(code) : undefined);
     await h.start();
     expect(await h.done).toBe("released");
     expect(h.replay.instances).toHaveLength(0);

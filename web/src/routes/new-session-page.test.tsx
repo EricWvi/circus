@@ -714,8 +714,8 @@ describe("the model of a new session", () => {
   type CreateReq = Parameters<CircusClient["sessions"]["createSession"]>[0]
   const trigger = () => screen.getByRole("button", { name: /^Model: / })
   const open = async () => {
-    // The panel stays open after a choice: the model and the effort are chosen together.
-    if (document.querySelector("[data-effort]")) return
+    // The panel stays open after a choice: the model, the effort and the speed are chosen together.
+    if (screen.queryByRole("dialog", { name: "Model, effort and speed" })) return
     fireEvent.click(trigger())
     await advance(0)
   }
@@ -788,7 +788,7 @@ describe("the model of a new session", () => {
   it("lists one kind's models at a time, picked by its mark: the model chosen decides the session's kind", async () => {
     await renderProject("circus", onMbp())
     await open()
-    const panel = screen.getByRole("dialog", { name: "Model and effort" })
+    const panel = screen.getByRole("dialog", { name: "Model, effort and speed" })
     const kinds = within(panel).getByRole("radiogroup", { name: "Agent" })
     const kind = (name: string) => within(kinds).getByRole("radio", { name })
     expect(within(kinds).getAllByRole("radio").map((k) => k.getAttribute("data-model-kind"))).toEqual(["claude_code", "codex"])
@@ -816,22 +816,23 @@ describe("the model of a new session", () => {
     expect(within(screen.getByRole("radiogroup", { name: "Agent" })).getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true")
   })
 
-  it("links a Codex model to Codex's modes, its efforts and the fast switch, and sends them without an agent", async () => {
+  it("links a Codex model to Codex's modes, its efforts and its speeds, and sends them without an agent", async () => {
     const creates: CreateReq[] = []
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
-    // A Claude model: Claude Code's modes, and the fast switch, with Claude Code's description.
+    // A Claude model: Claude Code's modes; Fable offers Fast. No session yet: nothing applies from a next turn.
     expect(document.querySelector("[data-permission-mode]")?.getAttribute("data-permission-agent")).toBe("claude_code")
-    expect(screen.getByRole("button", { name: "Fast mode" }).getAttribute("title")).toBe(
-      "Fast mode is off\nClaude Code answers faster, at a higher price.",
-    )
+    await open()
+    expect(document.querySelector<HTMLElement>("[data-speeds]")?.dataset.speeds).toBe("standard fast")
+    expect(document.querySelector("[data-speeds]")?.getAttribute("title")).toBe("Faster replies, at a higher price.")
     await pick('[data-effort="max"]')
     await showKind("codex")
-    // Astra takes Max: the chosen effort stays. Its seven efforts are two rows of four.
+    // Astra takes Max: the chosen effort stays. Its seven efforts are two rows of four; it has Ultra Fast too.
     await pick('[data-model="gpt-6.2-astra"]')
     expect(trigger().textContent).toBe("GPT-6.2 Astra · Max")
     expect(document.querySelector("[data-effort-columns]")?.getAttribute("data-effort-columns")).toBe("4")
+    expect([...document.querySelectorAll<HTMLElement>("[data-speed]")].map((e) => e.textContent)).toEqual(["Standard", "Fast", "Ultra Fast"])
     await pick('[data-model="gpt-6.2-sol"]')
     // The model's catalog efforts; Max isn't one of Sol's, so it starts at its catalog's default.
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.dataset.effort)).toEqual([
@@ -854,38 +855,54 @@ describe("the model of a new session", () => {
     expect(mode.dataset.permissionAgent).toBe("codex")
     expect(mode.dataset.permissionMode).toBe("full-access")
     expect(mode.textContent).toBe("Full access")
-    const fast = screen.getByRole("button", { name: "Fast mode" })
-    expect(fast.getAttribute("aria-pressed")).toBe("false")
-    fireEvent.click(fast)
-    await advance(0)
-    expect(fast.getAttribute("aria-pressed")).toBe("true")
+    await pick('[data-speed="fast"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Sol · Extra High · Fast")
+    expect(trigger().getAttribute("aria-label")).toBe("Model: GPT-6.2 Sol. Effort: Extra High. Speed: Fast. Change")
+    expect(stored()).toEqual({ agent: "codex", model: "gpt-6.2-sol", effort: "xhigh", speed: "fast" })
     await start()
     expect(creates).toHaveLength(1)
-    expect(creates[0]).toMatchObject({ model: "gpt-6.2-sol", effort: "xhigh", permissionMode: "full-access", fast: true })
+    expect(creates[0]).toMatchObject({ model: "gpt-6.2-sol", effort: "xhigh", permissionMode: "full-access", speed: "fast" })
     expect(creates[0]).not.toHaveProperty("agent")
     // The mock derives the kind from the model, as the server does.
-    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ agent: "codex", fast: true, permissionMode: "full-access" })
+    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ agent: "codex", speed: "fast", permissionMode: "full-access" })
   })
 
-  it("keeps fast mode across kinds, and starts a Claude Code session with it", async () => {
+  it("keeps the speed across models that offer it, falls back to Standard on one that doesn't, and starts a Claude Code session with it", async () => {
     const creates: CreateReq[] = []
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
     await showKind("codex")
+    await pick('[data-model="gpt-6.2-astra"]')
+    await pick('[data-speed="ultrafast"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Astra · High · Ultra Fast")
+    // Sol has no Ultra Fast: Standard, and the choice is gone.
     await pick('[data-model="gpt-6.2-sol"]')
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
-    await advance(0)
-    fireEvent.click(screen.getByRole("button", { name: "Fast mode" }))
-    await advance(0)
+    expect(trigger().textContent).toBe("GPT-6.2 Sol · Medium")
+    expect(stored()).toEqual({ agent: "codex", model: "gpt-6.2-sol" })
+    await pick('[data-model="gpt-6.2-astra"]')
+    expect(trigger().textContent).toBe("GPT-6.2 Astra · High")
+    // Fast is kept across kinds while the model offers it.
+    await pick('[data-model="gpt-6.2-sol"]')
+    await pick('[data-speed="fast"]')
     await showKind("claude_code")
     await pick('[data-model="claude-opus-5-5"]')
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium · Fast")
+    // Sonnet has none: no speed part; Haiku has no efforts either: neither part, and the trigger names the model only.
+    await pick('[data-model="claude-sonnet-5-5"]')
+    expect(document.querySelector("[data-speeds]")).toBeNull()
+    expect(trigger().textContent).toBe("Sonnet 5.5 · Medium")
+    await pick('[data-model="claude-haiku-5-5"]')
+    expect(document.querySelector("[data-effort]")).toBeNull()
+    expect(trigger().textContent).toBe("Haiku 5.5")
+    expect(trigger().getAttribute("aria-label")).toBe("Model: Haiku 5.5. Change")
+    await pick('[data-model="claude-opus-5-5"]')
+    await pick('[data-speed="fast"]')
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
-    expect(screen.getByRole("button", { name: "Fast mode" }).getAttribute("aria-pressed")).toBe("true")
     await start()
-    expect(creates[0]).toMatchObject({ model: "claude-opus-5-5", permissionMode: "auto", fast: true })
-    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ fast: true })
+    expect(creates[0]).toMatchObject({ model: "claude-opus-5-5", permissionMode: "auto", speed: "fast" })
+    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ speed: "fast" })
   })
 
   it("starts a Codex model at its catalog's default after a Claude Code session sent at Medium", async () => {
@@ -1047,7 +1064,7 @@ describe("the model of a new session", () => {
     expect(creates).toEqual([])
   })
 
-  it("uses a request key per model and effort, so a retry with another choice is a new start", async () => {
+  it("uses a request key per model, effort and speed, so a retry with another choice is a new start", async () => {
     const creates: CreateReq[] = []
     await renderProject("circus", onMbp(), (client) => ({
       ...client,
@@ -1061,18 +1078,26 @@ describe("the model of a new session", () => {
     }))
     await start("Hello")
     await start("Hello")
-    await pick('[data-model="claude-haiku-5-5"]')
+    await pick('[data-model="claude-sonnet-5-5"]')
     await start("Hello")
     await pick('[data-effort="low"]')
     await start("Hello")
-    expect(creates.map((c) => [c.model, c.effort])).toEqual([
-      ["claude-fable-5-2", "medium"],
-      ["claude-fable-5-2", "medium"],
-      ["claude-haiku-5-5", "medium"],
-      ["claude-haiku-5-5", "low"],
+    await pick('[data-model="claude-opus-5-5"]')
+    await pick('[data-speed="fast"]')
+    await start("Hello")
+    // Haiku has no efforts: none is sent, and the server starts it at its own.
+    await pick('[data-model="claude-haiku-5-5"]')
+    await start("Hello")
+    expect(creates.map((c) => [c.model, c.effort, c.speed])).toEqual([
+      ["claude-fable-5-2", "medium", undefined],
+      ["claude-fable-5-2", "medium", undefined],
+      ["claude-sonnet-5-5", "medium", undefined],
+      ["claude-sonnet-5-5", "low", undefined],
+      ["claude-opus-5-5", "low", "fast"],
+      ["claude-haiku-5-5", undefined, undefined],
     ])
     expect(creates[1].clientRequestId).toBe(creates[0].clientRequestId)
-    expect(new Set(creates.slice(1).map((c) => c.clientRequestId)).size).toBe(3)
+    expect(new Set(creates.slice(1).map((c) => c.clientRequestId)).size).toBe(5)
   })
 
   it("says when the server no longer offers the model, and reads the lists again", async () => {
@@ -1195,7 +1220,7 @@ describe("a new session without a worker that runs Claude Code", () => {
 
   /** Opens the model panel and shows `kind`'s part of it. */
   const panelFor = async (kind: "claude_code" | "codex") => {
-    if (!screen.queryByRole("dialog", { name: "Model and effort" })) {
+    if (!screen.queryByRole("dialog", { name: "Model, effort and speed" })) {
       fireEvent.click(document.querySelector("[data-model-panel-trigger]")!)
       await advance(0)
     }

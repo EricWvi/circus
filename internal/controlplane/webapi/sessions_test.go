@@ -128,7 +128,7 @@ func (h *harness) leaseProvider(t *testing.T, worker string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := h.st.SetWorkerProviderModels(ctx, worker, id, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: testModel}, {ModelID: "claude-opus-5-5"}}, h.clock.Load()); err != nil || !ok {
+	if ok, err := h.st.SetWorkerProviderModels(ctx, worker, id, p.UpdatedAt, "test", []store.OfferedModel{{ModelID: testModel, SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts}, {ModelID: "claude-opus-5-5", SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts}}, h.clock.Load()); err != nil || !ok {
 		t.Fatalf("report lease model: %v, %v", ok, err)
 	}
 	if _, err := h.st.SetWorkerAgentProvider(ctx, h.owner.ID, worker, store.AgentClaudeCode, id); err != nil {
@@ -429,9 +429,9 @@ func (h *harness) addSessionCatalog(t *testing.T, extra ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	models := []store.OfferedModel{{ModelID: testModel}, {ModelID: "claude-opus-5-5"}}
+	models := []store.OfferedModel{{ModelID: testModel, SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts}, {ModelID: "claude-opus-5-5", SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts}}
 	for _, model := range extra {
-		models = append(models, store.OfferedModel{ModelID: model})
+		models = append(models, store.OfferedModel{ModelID: model, SupportedSpeeds: []string{"fast"}, SupportedEfforts: store.Efforts})
 	}
 	if ok, err := h.st.SetWorkerProviderModels(t.Context(), worker, provider, p.UpdatedAt, "test", models, h.clock.Load()); err != nil || !ok {
 		t.Fatalf("report session models: %v, %v", ok, err)

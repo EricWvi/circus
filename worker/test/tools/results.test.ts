@@ -154,12 +154,12 @@ test("agent and collaboration results", async (t) => {
   await success("usage", {}, { case: "usage", value: {} }, "empty");
   const reset = (minutes: number) => BigInt(now + minutes * 60_000);
   await success("usage", {}, { case: "usage", value: { entries: [
-    { modelId: "claude-example", agent: AgentKind.CLAUDE_CODE, windows: [
+    { modelId: "claude-example", agent: AgentKind.CLAUDE_CODE, speeds: ["fast"], efforts: ["medium", "high"], windows: [
       { name: "five_hour", utilization: 0.25, resetsAtUnixMs: reset(65), status: 1 },
       { name: "seven_day", utilization: 0.5, resetsAtUnixMs: reset(7380), status: 1 },
       { name: "model_example", modelMatch: "example", modelScoped: true, resetsAtUnixMs: reset(0) },
     ] },
-    { modelId: prompt.model, agent: AgentKind.CODEX, exhausted: true, resetsAtUnixMs: reset(8), efforts: ["high"],
+    { modelId: prompt.model, agent: AgentKind.CODEX, exhausted: true, resetsAtUnixMs: reset(8), speeds: ["fast", "ultrafast"], efforts: ["high"],
       windows: [{ name: "primary", durationMinutes: 60, codexLimitId: "search", resetsAtUnixMs: reset(-1) }] },
     { modelId: "other", agent: AgentKind.CODEX },
   ] } });

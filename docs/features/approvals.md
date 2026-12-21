@@ -136,14 +136,16 @@ Approvals in circus are narrower than in the native CLIs:
 A main session saves both switches immediately, even when idle. Claude Code
 uses the new permission mode at the next tool check, including checks in
 the running turn. Pending approvals stay open. Codex uses the new mode
-from the next turn. Both CLIs apply fast mode from the next turn.
+from the next turn. Both CLIs apply speed changes from the next turn. Standard is
+always available. Models may also offer Fast and, on Codex, Ultra Fast.
+Changing to a model without the selected speed resets it to Standard.
 Agents keep the permission mode and speed they started with.
 
 If the CLI refuses a switch or changes mode itself, the session adopts
 the actual value and records a notice. For example, switching models
 can take Claude Code out of Auto.
 
-Fast and standard speeds use separate caches. The first time you enable
+Claude Code Fast and Standard use separate caches. The first time you enable
 fast mode, writing the existing conversation to its cache costs the fast
 rate. Entering or leaving Claude Code Auto changes beta headers and
 safeguards. Whether that affects the provider's cache is unknown.

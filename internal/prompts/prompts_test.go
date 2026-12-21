@@ -101,8 +101,8 @@ func TestAgentsGolden(t *testing.T) {
 	notification := AgentNotification("reviewer", "completed", "All tests pass.", "", "")
 	checkGolden(t, "agents", []sample{
 		{"AgentNotification", notification},
-		{"AgentNotification/fast off", AgentNotification("reviewer", "failed", "rate limited", FastModeOff, "")},
-		{"AgentNotification/fast cooldown", AgentNotification("reviewer", "completed", "done", FastModeCooldown, "rate limit")},
+		{"AgentNotification/fast off", AgentNotification("reviewer", "failed", "rate limited", "standard", "")},
+		{"AgentNotification/fast cooldown", AgentNotification("reviewer", "completed", "done", "standard", "rate limit")},
 		{"AgentResult", AgentResult("short result")},
 		{"AgentResult/truncated", AgentResult(strings.Repeat("x", 8<<10-1) + "éabc")[8<<10-8:]},
 		{"AgentDroppedLine", AgentDroppedLine(notification)},
@@ -210,7 +210,7 @@ func TestDiscardReasonQuoted(t *testing.T) {
 
 // TestAgentDroppedLine reads back the name and status of a notification.
 func TestAgentDroppedLine(t *testing.T) {
-	text := AgentNotification("a", "stopped", "r", FastModeOff, "why")
+	text := AgentNotification("a", "stopped", "r", "standard", "why")
 	if got := AgentDroppedLine(text); got != "a: stopped" {
 		t.Fatalf("line %q", got)
 	}

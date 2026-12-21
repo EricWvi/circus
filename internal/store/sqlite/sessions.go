@@ -63,8 +63,8 @@ const pendingApprovals = `SELECT COUNT(*) FROM session_approvals a WHERE a.sessi
 
 const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQuestionTool + `')`
 
-const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
-	effective_permission_mode, effective_fast, start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
+const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_shutdown_at, speed, agent_speed, agent_speed_reason,
+	effective_permission_mode, effective_speed, start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, attachment_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
@@ -77,18 +77,18 @@ const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, 
 		AND l.provider_id <> '' AND l.expires_at > ?1), ''),
 	COALESCE((SELECT COALESCE(l.provider_id, l.released_provider_id) FROM session_leases l WHERE l.session_id = sessions.session_id AND sessions.agent = 'codex'), ''),
 	COALESCE((SELECT COALESCE(l.holder_worker_id, l.released_worker_id) FROM session_leases l WHERE l.session_id = sessions.session_id AND sessions.agent = 'codex'), ''),
-	initial_model, initial_effort, initial_permission_mode, initial_fast, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
+	initial_model, initial_effort, initial_permission_mode, initial_speed, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
 	var state, outcome string
 	var truncated int64
-	var fastState sql.Null[store.FastMode]
-	var fastReason string
+	var speedState sql.Null[string]
+	var speedReason string
 	c, a := &x.Cache, &x.Cache.Attempt
 	aInfo := &x.AgentInfo
-	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
-		&x.EffectivePermissionMode, &x.EffectiveFast, &x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
+	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.ShutdownAt, &x.Speed, &speedState, nullStr{&speedReason},
+		&x.EffectivePermissionMode, &x.EffectiveSpeed, &x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
@@ -97,22 +97,22 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.Effort, &x.Agent, &x.WorkspaceBlocked,
 		&x.PendingApprovalCount, &x.PendingAsyncQuestionCount,
 		&x.LeaseProviderID, &x.LeaseWorkerID, &x.LastLeaseProviderID, &x.LastLeaseWorkerID,
-		&x.InitialModel, &x.InitialEffort, &x.InitialPermissionMode, &x.InitialFast, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
+		&x.InitialModel, &x.InitialEffort, &x.InitialPermissionMode, &x.InitialSpeed, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
 		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
 		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
 		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
 		&c.StartedAt, &c.Model, &c.Attempts, &c.RetryAt, &a.Deadline, &a.CancelPending)
 	if x.ParentSessionID != "" {
-		x.EffectivePermissionMode, x.EffectiveFast = nil, nil
+		x.EffectivePermissionMode, x.EffectiveSpeed = nil, nil
 	} else if x.LeaseWorkerID == "" {
-		mode, fast := x.PermissionMode, x.Fast
-		x.EffectivePermissionMode, x.EffectiveFast = &mode, &fast
+		mode, speed := x.PermissionMode, x.Speed
+		x.EffectivePermissionMode, x.EffectiveSpeed = &mode, &speed
 	}
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
-	if fastState.Valid {
-		aInfo.Fast = &store.FastState{State: fastState.V, Reason: fastReason}
+	if speedState.Valid {
+		aInfo.Speed = &store.FastState{State: speedState.V, Reason: speedReason}
 	}
 	return x, mapErr(err)
 }
@@ -152,7 +152,7 @@ func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, client
 var insertSessionSQL = fixedSQL(`INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
 	model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 	client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
-	name, parent_session_id, agent_path, start_directory, fast, initial_permission_mode, initial_fast, orchestrator, issues, effective_permission_mode, effective_fast)
+	name, parent_session_id, agent_path, start_directory, speed, initial_permission_mode, initial_speed, orchestrator, issues, effective_permission_mode, effective_speed)
 	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 
 func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions int) (store.SessionCreated, error) {
@@ -189,6 +189,10 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 	}
 	if s.CreatedAt == 0 {
 		return out, invalid("session needs a creation time")
+	}
+	s.Speed = store.DefaultSpeed(s.Speed)
+	if !store.ValidSpeed(s.Agent, s.Speed) {
+		return out, invalid("invalid speed")
 	}
 	if s.Effort == "" && s.Agent != store.AgentCodex {
 		s.Effort = store.FallbackEffort
@@ -243,7 +247,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			old, err := tx.GetSessionByClientRequestID(ctx, s.ProjectID, s.ClientRequestID, s.CreatedAt)
 			switch {
 			case err == nil:
-				if !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Fast) || old.Agent != s.Agent || old.Orchestrator != s.Orchestrator {
+				if !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Speed) || old.Agent != s.Agent || old.Orchestrator != s.Orchestrator {
 					return fmt.Errorf("%w: client request %q was used for a different session", store.ErrExists, s.ClientRequestID)
 				}
 				out.Session = old
@@ -276,7 +280,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.Path, s.StartDirectory, s.Fast, initialMode, s.Fast, s.Orchestrator, s.Issues, s.PermissionMode, s.Fast); err != nil {
+			name, nstr(s.ParentSessionID), s.AgentInfo.Path, s.StartDirectory, s.Speed, initialMode, s.Speed, s.Orchestrator, s.Issues, s.PermissionMode, s.Speed); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
@@ -343,13 +347,39 @@ func (o *ops) UserTranscriptBytes(ctx context.Context, userID string) (int64, er
 	return n, mapErr(err)
 }
 
-func (o *ops) SaveSettings(ctx context.Context, s store.Session) error {
-	if s.ParentSessionID != "" {
+func (o *ops) ApplyModelFallback(ctx context.Context, s store.Session, model store.OfferedModel) error {
+	if s.Model != model.ModelID {
 		return store.ErrInvalid
 	}
-	n, err := o.exec(ctx, `UPDATE sessions SET permission_mode = ?, fast = ?,
-  effective_permission_mode = ?, effective_fast = ? WHERE session_id = ? AND parent_session_id IS NULL`,
-		nstr(s.PermissionMode), s.Fast, s.EffectivePermissionMode, s.EffectiveFast, s.ID)
+	return o.unit(ctx, func(tx *ops) error {
+		if !model.SupportsSpeed(s.Speed) {
+			if _, err := tx.exec(ctx, `UPDATE sessions SET speed = 'standard', effective_speed = 'standard' WHERE session_id = ?`, s.ID); err != nil {
+				return err
+			}
+		}
+		if model.SupportsEffort(s.Effort) {
+			return nil
+		}
+		effort := model.StartEffort()
+		if _, err := tx.exec(ctx, `UPDATE sessions SET effort = ? WHERE session_id = ?`, effort, s.ID); err != nil {
+			return err
+		}
+		// Keep the original request for retries. Redelivery must not restore
+		// the obsolete effort over the repaired lease configuration.
+		_, err := tx.exec(ctx, `UPDATE session_inputs SET pending_effort = ?
+ WHERE session_id = ? AND kind = 'user' AND state <> 'persisted'
+ AND coalesce(pending_model, model, ?) = ?`, effort, s.ID, s.Model, s.Model)
+		return err
+	})
+}
+
+func (o *ops) SaveSettings(ctx context.Context, s store.Session) error {
+	if s.ParentSessionID != "" || !store.ValidSpeed(s.Agent, s.Speed) || s.EffectiveSpeed != nil && !store.ValidSpeed(s.Agent, *s.EffectiveSpeed) {
+		return store.ErrInvalid
+	}
+	n, err := o.exec(ctx, `UPDATE sessions SET permission_mode = ?, speed = ?,
+  effective_permission_mode = ?, effective_speed = ? WHERE session_id = ? AND parent_session_id IS NULL`,
+		nstr(s.PermissionMode), s.Speed, s.EffectivePermissionMode, s.EffectiveSpeed, s.ID)
 	if err == nil && n == 0 {
 		return store.ErrInvalid
 	}
@@ -989,7 +1019,7 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 		return loss, err
 	}
 	if _, err := o.exec(ctx, `UPDATE sessions SET effective_permission_mode = coalesce(permission_mode, ''),
-  effective_fast = fast WHERE session_id = ? AND parent_session_id IS NULL`, l.SessionID); err != nil {
+  effective_speed = speed WHERE session_id = ? AND parent_session_id IS NULL`, l.SessionID); err != nil {
 		return loss, err
 	}
 	n, err := o.interruptOpenTurns(ctx, l.SessionID, now, &loss.AgentNoteInserted, true)
@@ -1222,7 +1252,11 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	if r.KeepaliveOnly {
 		model = s.Cache.Model
 	}
-	if !p.OffersOn(r.WorkerID, model, s.Effort) {
+	speed := s.Speed
+	if r.KeepaliveOnly {
+		speed = store.StandardSpeed
+	}
+	if !p.OffersSelectionOn(r.WorkerID, model, s.Effort, speed) {
 		return "", 0, fmt.Errorf("%w: provider %q", store.ErrModelNotOffered, id)
 	}
 	if r.KeepaliveOnly {

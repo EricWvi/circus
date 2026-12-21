@@ -1,4 +1,4 @@
-import type { MessageAttachment, WorkspaceStatus } from "@/api/types"
+import type { Effort, MessageAttachment, Speed, WorkspaceStatus } from "@/api/types"
 
 // View-model types for the Web UI: what the session view renders. The
 // reducer in `session-events/` builds them from the control plane's raw
@@ -610,8 +610,8 @@ export interface CodexRetryEvent extends EventBase {
 }
 
 /**
- * The control plane's notice that a main session's permission mode or fast
- * mode runs other than the user chose (KIND_SETTING_CHANGED): the CLI
+ * The control plane's notice that a main session's permission mode,
+ * speed or effort runs other than the user chose (KIND_SETTING_CHANGED): the CLI
  * refused a switch, or changed it on its own. The effective value became
  * the session's choice.
  */
@@ -623,7 +623,8 @@ export type SettingChangedEvent = EventBase & {
   reason: string
 } & (
     | { setting: "permission_mode"; chosen: string; effective: string }
-    | { setting: "fast"; chosen: boolean; effective: boolean }
+    | { setting: "speed"; chosen: Speed; effective: Speed }
+    | { setting: "effort"; chosen: Effort; effective: Effort }
   )
 
 export type SessionEvent =

@@ -425,7 +425,7 @@ export const MOCK_CODEX_CATALOG: OfferedModel[] = [
     isDefault: true,
     supportedEfforts: ["low", "medium", "high", "xhigh"],
     defaultEffort: "medium",
-    serviceTiers: ["priority"],
+    supportedSpeeds: ["fast"],
   },
   {
     modelId: "gpt-6.2-astra",
@@ -433,7 +433,7 @@ export const MOCK_CODEX_CATALOG: OfferedModel[] = [
     isDefault: false,
     supportedEfforts: ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
     defaultEffort: "high",
-    serviceTiers: ["priority", "flex"],
+    supportedSpeeds: ["fast", "ultrafast"],
   },
   {
     modelId: "gpt-6.2-mini",
@@ -441,7 +441,7 @@ export const MOCK_CODEX_CATALOG: OfferedModel[] = [
     isDefault: false,
     supportedEfforts: ["none", "minimal", "low", "medium"],
     defaultEffort: "low",
-    serviceTiers: [],
+    supportedSpeeds: [],
   },
   // Older models, without display names, as a real catalog lists them.
   ...["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-luna"].map((modelId) => ({
@@ -450,7 +450,7 @@ export const MOCK_CODEX_CATALOG: OfferedModel[] = [
     isDefault: false,
     supportedEfforts: ["low", "medium", "high"],
     defaultEffort: "medium",
-    serviceTiers: ["priority"],
+    supportedSpeeds: ["fast"],
   })),
 ]
 

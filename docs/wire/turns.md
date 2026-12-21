@@ -105,12 +105,11 @@ describes what started the turn: input pushed while idle, a notification
 pushed while idle, or the CLI itself (for example subagent completion).
 Report turns of all origins.
 
-For an agent with `SessionConfig.fast` enabled, ENDED may carry
-`ReportTurn.fast` with the CLI's fast state and optional reason. The state
-must be ON, OFF or COOLDOWN, and the reason must be valid UTF-8 of at most
-64 bytes. A report carrying it replaces `AgentInfo.fast` when it closes a
-still-open turn. Late reports, repeats and reports from sessions with fast
-mode disabled leave the stored state alone.
+For an agent requesting fast or ultrafast, ENDED may carry `ReportTurn.speed`.
+Its FastState names the actual tier and an optional reason of up to 64 UTF-8
+bytes. Claude cooldown means standard speed. Only the first report closing
+an open turn updates `AgentInfo.speed`. Late, duplicate and standard-session
+reports leave it unchanged.
 
 Before sending a turn's ReportTurn ENDED, and before sending its successor's
 STARTED, the worker MUST flush every queued PublishEvents batch belonging

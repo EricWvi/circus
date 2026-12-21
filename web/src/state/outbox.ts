@@ -2,13 +2,13 @@
 // gets its own client message id, shows at once as "sending", and stays
 // here (failed, with a retry that reuses the id, the text and the
 // attachments, so the server can't take it twice) until the stream brings
-// its INPUT_ACCEPTED event. Each keeps the model and effort it was sent with.
+// its INPUT_ACCEPTED event. Each keeps the model, effort and speed it was sent with.
 // It lives above the pages, so a message sent from the new session page is
 // still there, failed or not, on the session page it leads to.
 
 import { isApiError } from "@/api/errors"
 import { TOO_MANY_ATTACHMENTS } from "@/api/library-http"
-import type { Effort, InputPriority, MessageAttachment, SessionService } from "@/api/types"
+import type { Effort, InputPriority, MessageAttachment, SessionService, Speed } from "@/api/types"
 import type { ModelChoice } from "@/lib/models"
 import { serverNow } from "@/lib/server-clock"
 import type { SendFailure } from "@/lib/types"
@@ -24,6 +24,7 @@ export interface OutboxMessage {
   /** What it is sent with; unset keeps the session's. */
   model?: string
   effort?: Effort
+  speed?: Speed
   /** ISO 8601; when it was first sent. */
   at: string
   /** `accepted` once SendMessage answered. */
@@ -33,15 +34,15 @@ export interface OutboxMessage {
 
 export interface Outbox {
   /**
-   * Sends a new message, with its attachments, and the model and effort
-   * `choice` names (the session's when unset). Resolves once the server
+   * Sends a new message, with its attachments, and the model, effort and
+   * speed `choice` names (the session's when unset). Resolves once the server
    * accepted it; rejects with the error otherwise, and the message stays as
    * failed.
    */
   send(sessionId: string, text: string, options?: SendOptions): Promise<void>
   /**
-   * Sends a failed message again, with the same id, text, model and
-   * effort; with `choice` instead when the model was refused (the one
+   * Sends a failed message again, with the same id, text, model, effort
+   * and speed; with `choice` instead when the model was refused (the one
    * chosen since).
    */
   retry(clientMsgId: string, choice?: ModelChoice): Promise<void>
@@ -93,8 +94,8 @@ export function createOutbox(
   }: {
     /** A message (new or sent again) is on its way to the session. */
     onSending?: (sessionId: string) => void
-    /** A message reached the server (the session's title and activity moved). */
-    onSent?: (sessionId: string) => void
+    /** A message, new or sent again, reached the server (the session's title and activity moved), with what it was sent with. */
+    onSent?: (sessionId: string, message: OutboxMessage) => void
     /** The clock a message's time is on: the server's, as the messages it accepted show theirs. */
     now?: () => number
   } = {},
@@ -128,7 +129,7 @@ export function createOutbox(
   }
 
   async function deliver(message: OutboxMessage) {
-    const { sessionId, clientMsgId, text, attachments, priority, model, effort } = message
+    const { sessionId, clientMsgId, text, attachments, priority, model, effort, speed } = message
     inFlight.add(clientMsgId)
     update(clientMsgId, { delivery: "sending", failure: undefined })
     onSending(sessionId)
@@ -141,11 +142,12 @@ export function createOutbox(
         priority,
         model,
         effort,
+        speed,
       })
       // eventSeq 0: the session's view is full, so the stream will never
       // show this message; it stays here, saying so.
       update(clientMsgId, { delivery: eventSeq === 0 ? "not_kept" : "accepted" })
-      onSent(sessionId)
+      onSent(sessionId, message)
     } catch (error) {
       update(clientMsgId, { delivery: "failed", failure: sendFailure(error) })
       throw error
@@ -174,7 +176,8 @@ export function createOutbox(
       const message = find(clientMsgId)
       if (!message || message.delivery !== "failed" || inFlight.has(clientMsgId)) return Promise.resolve()
       if (message.failure === "model_unavailable" && choice) {
-        update(clientMsgId, choice)
+        // All of the choice: an effort or speed it leaves out is the server's to pick.
+        update(clientMsgId, { model: choice.model, effort: choice.effort, speed: choice.speed })
         return deliver(find(clientMsgId)!)
       }
       return deliver(message)

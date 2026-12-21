@@ -99,7 +99,7 @@ func codexReport(t *testing.T, c *wc.Client, r *pb.CodexProviderReport) {
 func codexModels(effort string) []*pb.OfferedModel {
 	return []*pb.OfferedModel{{
 		ModelId: codexTestModel, IsDefault: true, SupportedEfforts: []string{effort}, DefaultEffort: effort,
-		ServiceTiers: []string{"priority"},
+		SupportedSpeeds: []string{"fast", "ultrafast"},
 	}}
 }
 
@@ -147,7 +147,7 @@ func (f *fixture) codexSessionInMode(id string, local bool) {
 	ctx := f.t.Context()
 	_, err := f.st.CreateSession(ctx, store.Session{
 		ID: id, Name: id, ParentSessionID: "parent", UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "unused-" + id,
-		DeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
+		DeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Speed: "fast",
 		Local: local, CreatedAt: ms(f), StartDirectory: "/work/codex",
 	}, store.DefaultMaxSessionsPerUser)
 	must(f.t, err)
@@ -211,7 +211,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	lease := reply.GetLease()
 	placed := f.get(s.ID)
 	if lease == nil || !lease.GetConfig().GetLocal() || lease.GetConfig().GetAgent() != pb.AgentKind_AGENT_KIND_CODEX ||
-		!lease.GetConfig().GetFast() || lease.GetClaudeSessionId() != "" || lease.GetHasTranscript() ||
+		lease.GetConfig().GetSpeed() != "fast" || lease.GetClaudeSessionId() != "" || lease.GetHasTranscript() ||
 		placed.LeaseWorkerID != localID || placed.PinnedWorkerID != "" {
 		t.Fatalf("first Codex lease = %v", reply)
 	}
@@ -892,7 +892,7 @@ func TestCodexThreadChangesProviderOnSameWorker(t *testing.T) {
 	ev := f.attachWith(c, codexAttach())
 	sendModels(t, c, first, codexModels("ultra"))
 	_, err := f.st.SetWorkerProviderModels(t.Context(), worker, second.ID, second.UpdatedAt, "fixture",
-		[]store.OfferedModel{{ModelID: codexTestModel, SupportedEfforts: []string{"ultra"}}}, ms(f))
+		[]store.OfferedModel{{ModelID: codexTestModel, SupportedSpeeds: []string{"fast"}, SupportedEfforts: []string{"ultra"}}}, ms(f))
 	must(t, err)
 	wait.For(t, func() bool { return f.stored(first.ID).OffersOn(worker, codexTestModel, "ultra") })
 	f.session("parent", 1)

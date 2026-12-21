@@ -395,8 +395,8 @@ it("discovers only after installation, follows every cursor, and reports configu
   expect(t.reports.some((report) => report.providerId === "api")).toBe(false);
   expect(api.models).toHaveLength(32);
   expect(api.models.slice(0, 2)).toMatchObject([
-    { modelId: "visible", displayName: "visible", isDefault: true, supportedEfforts: ["ultra", "high"], defaultEffort: "high", serviceTiers: ["priority"] },
-    { modelId: "next", displayName: "界".repeat(42), isDefault: false, defaultEffort: "", serviceTiers: Array.from({ length: 8 }, (_, i) => "tier-" + i) },
+    { modelId: "visible", displayName: "visible", isDefault: true, supportedEfforts: ["ultra", "high"], defaultEffort: "high", supportedSpeeds: ["fast","ultrafast"] },
+    { modelId: "next", displayName: "界".repeat(42), isDefault: false, defaultEffort: "", supportedSpeeds: [] },
   ]);
   expect(t.messages().filter(({ method }) => method === "model/list").map(({ params }) => params.cursor))
     .toEqual([null, "second", "last"]);
@@ -856,6 +856,22 @@ it("keeps NEEDS_LOGIN across discovery and reconnect until an account change", a
   }] });
   await waitFor(() => expect(t.reports.findLast((report) => report.account)?.account?.state).toBe(3));
   release();
+});
+
+it.each([
+  ["gate-shared", []],
+  ["gate-independent", ["ultrafast"]],
+  ["gate-ultra-off", ["fast"]],
+] as const)("filters model speeds for %s", async (mode, speeds) => {
+  const t = setup({ mode });
+  const { client, release } = await t.processes.acquire(t.launch);
+  try {
+    const { models } = await readCatalog(client, new AbortController().signal);
+    expect(models[0].supportedSpeeds).toEqual(speeds);
+    expect(t.messages().filter(({ method }) => method === "configRequirements/read")).toHaveLength(1);
+  } finally {
+    release();
+  }
 });
 
 it("rejects a model catalog that exceeds the page budget", async () => {

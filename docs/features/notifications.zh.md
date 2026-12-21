@@ -77,7 +77,7 @@ agent 的一轮结束后，或者 agent 没能开始新的一轮时，主会话�
 <agent-notification>
 <name>{name}</name>
 <status>{status}</status>
-<fast>{mode} ({reason})</fast>
+<speed>{tier} ({reason})</speed>
 <result>{result}</result>
 </agent-notification>
 ```
@@ -90,7 +90,7 @@ agent 的一轮结束后，或者 agent 没能开始新的一轮时，主会话�
 - `error`：这一轮出错。
 - `start_failed`：agent 没能开始这一轮，比如它的目录已经不在了。结果里是启动错误。agent 仍然存在。之后的启动尝试再失败也不会通知，直到主会话给它发了新输入，或者它开始了新的一轮。
 
-`fast` 行是可选的，只在需要报告快速模式为 `off` 或 `cooldown` 时出现，后面的括号里写原因。没有原因时不带括号。
+实际速度与请求档位不同时，通知会加上 `speed` 行，写明实际档位。如有原因，附在括号内，例如 `standard (extra_usage_disabled)`。
 
 结果超过 8 KiB 时，在限额内最后一个 UTF-8 字符边界处截断，后面另起一行，说明省略了多少字节。用 `mcp__circus__session_read` 可以看到整轮内容。
 

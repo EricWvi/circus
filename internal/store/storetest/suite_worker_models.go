@@ -34,12 +34,12 @@ func testWorkerProviderModels(t *testing.T, b Backend) {
 		{WorkerID: "w1", AgentVersion: "1", Models: claude[:1], ReportedAt: t0 + 6},
 		{WorkerID: "w2", AgentVersion: "2", Models: claude, ReportedAt: t0 + 5},
 	})
-	mustEqual(t, "Claude ignores effort and checks worker", []bool{
+	mustEqual(t, "Claude checks effort and checks worker", []bool{
 		got.OffersOn("w1", claude[0].ModelID, "max"), got.OffersOn("w1", claude[1].ModelID, ""),
 		got.OffersAny(claude[1].ModelID, []string{"w1"}), got.OffersAny(claude[1].ModelID, []string{"w1", "w2"}),
 		got.OffersOn("w2", claude[1].ModelID, ""), got.OffersOn("w2", claude[2].ModelID, ""),
 		got.OffersOn("w1", claude[2].ModelID, ""),
-	}, []bool{true, false, false, true, true, true, false})
+	}, []bool{false, false, false, true, true, true, false})
 
 	p.Name = "Renamed"
 	newConfig, err := s.UpdateProvider(ctx, "u1", p, &p.UpdatedAt)
@@ -70,7 +70,7 @@ func testWorkerProviderModels(t *testing.T, b Backend) {
 		Secrets: []byte("sealed"), CreatedAt: t0, UpdatedAt: t0})
 	p = codex
 	model := store.OfferedModel{ModelID: "gpt-6.2-sol", SupportedEfforts: []string{"none", "ultra"},
-		DefaultEffort: "none", ServiceTiers: []string{"priority"}, IsDefault: true}
+		DefaultEffort: "none", SupportedSpeeds: []string{"fast", "ultrafast"}, IsDefault: true}
 	set("w2", p.UpdatedAt, "0.1", []store.OfferedModel{model}, t0+7, true)
 	got = getProvider(t, s, "u1", p.ID, t0)
 	mustEqual(t, "Codex checks effort on its worker", []bool{
@@ -87,10 +87,12 @@ func testWorkerProviderModels(t *testing.T, b Backend) {
 		"invalid effort":   {{ModelID: "a", SupportedEfforts: []string{"nope"}}},
 		"duplicate effort": {{ModelID: "a", SupportedEfforts: []string{"low", "low"}}},
 		"invalid default":  {{ModelID: "a", DefaultEffort: "nope"}},
-		"duplicate tier":   {{ModelID: "a", ServiceTiers: []string{"x", "x"}}},
-		"invalid tier":     {{ModelID: "a", ServiceTiers: []string{"two words"}}},
-		"long tier":        {{ModelID: "a", ServiceTiers: []string{strings.Repeat("x", 33)}}},
-		"too many tiers":   {{ModelID: "a", ServiceTiers: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}},
+		"standard speed":   {{ModelID: "a", SupportedSpeeds: []string{"standard"}}},
+		"duplicate fast":   {{ModelID: "a", SupportedSpeeds: []string{"fast", "fast"}}},
+		"duplicate tier":   {{ModelID: "a", SupportedSpeeds: []string{"x", "x"}}},
+		"invalid tier":     {{ModelID: "a", SupportedSpeeds: []string{"two words"}}},
+		"long tier":        {{ModelID: "a", SupportedSpeeds: []string{strings.Repeat("x", 33)}}},
+		"too many tiers":   {{ModelID: "a", SupportedSpeeds: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mustIs(t, errOf(s.SetWorkerProviderModels(ctx, "w2", p.ID, p.UpdatedAt, "0.2", invalid, t0+8)), store.ErrInvalid)

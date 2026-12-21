@@ -214,7 +214,7 @@ func crashScript(f fixture) []crashStep {
 			return errOf(s.SetWorkerAgentProvider(ctx, "u1", "w1", store.AgentClaudeCode, "p1"))
 		}},
 		{"report worker models", 1, func(ctx context.Context, s store.Store) error {
-			return errOf(s.SetWorkerProviderModels(ctx, "w1", "p1", t0, "test", []store.OfferedModel{{ModelID: "model"}}, t0))
+			return errOf(s.SetWorkerProviderModels(ctx, "w1", "p1", t0, "test", []store.OfferedModel{{ModelID: "model", SupportedEfforts: store.Efforts}}, t0))
 		}},
 		{"session", 1, func(ctx context.Context, s store.Store) error {
 			sess := newSession("s1", f)

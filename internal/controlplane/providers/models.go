@@ -12,7 +12,7 @@ func StoreModels(models []*pb.OfferedModel) []store.OfferedModel {
 	for _, m := range models {
 		out = append(out, store.OfferedModel{
 			ModelID: m.GetModelId(), DisplayName: m.GetDisplayName(), SupportedEfforts: m.GetSupportedEfforts(),
-			DefaultEffort: m.GetDefaultEffort(), ServiceTiers: m.GetServiceTiers(), IsDefault: m.GetIsDefault(),
+			DefaultEffort: m.GetDefaultEffort(), SupportedSpeeds: m.GetSupportedSpeeds(), IsDefault: m.GetIsDefault(),
 		})
 	}
 	return out
@@ -21,7 +21,7 @@ func StoreModels(models []*pb.OfferedModel) []store.OfferedModel {
 func protoModel(m store.OfferedModel) *pb.OfferedModel {
 	return &pb.OfferedModel{
 		ModelId: m.ModelID, DisplayName: m.DisplayName, SupportedEfforts: m.SupportedEfforts,
-		DefaultEffort: m.DefaultEffort, ServiceTiers: m.ServiceTiers, IsDefault: m.IsDefault,
+		DefaultEffort: m.DefaultEffort, SupportedSpeeds: m.SupportedSpeeds, IsDefault: m.IsDefault,
 	}
 }
 

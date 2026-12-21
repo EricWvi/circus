@@ -117,7 +117,7 @@ func (s *session) appendCodexRolloutLine(line string) error {
 
 type codexTurnSettings struct {
 	model, effort, permissionMode string
-	fast                          bool
+	speed                         string
 }
 
 func (s *session) runCodexTurn() error {
@@ -129,7 +129,7 @@ func (s *session) runCodexTurn() error {
 	}
 	in := s.popInput(max(s.nowInput(), 0))
 	s.selectInput(in)
-	settings := codexTurnSettings{s.model, s.effort, s.permissionMode, s.fast}
+	settings := codexTurnSettings{s.model, s.effort, s.permissionMode, s.speed}
 
 	s.localSeq++
 	r, err := s.request(wc.Started(s.id, s.epoch, s.localSeq, pb.TurnOrigin_TURN_ORIGIN_INPUT))
@@ -195,7 +195,7 @@ func (s *session) runCodexTurn() error {
 				t.text, err = s.agentScriptReply(arg)
 			case command == "codex-settings":
 				t.text = jsonString(object{"model": settings.model, "effort": settings.effort,
-					"permission_mode": settings.permissionMode, "fast": settings.fast})
+					"permission_mode": settings.permissionMode, "speed": settings.speed})
 			default:
 				t.text = quote(in.GetText())
 			}
@@ -401,11 +401,11 @@ func (s *session) finishCodexTurn(t *turn, settings codexTurnSettings, outcome p
 	report.CodexEnvironmentDisconnected = s.codexDeviceID != "" && outcome == pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 	usage["duration_ms"] = duration
 	report.UsageJson = jsonString(usage)
-	if s.isAgent && settings.fast {
-		report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "model_unsupported"}
+	if s.isAgent && settings.speed != "standard" {
+		report.Speed = &pb.FastState{State: "standard", Reason: "model_unsupported"}
 		for _, model := range codexModels {
-			if model.GetModelId() == settings.model && slices.Contains(model.GetServiceTiers(), "priority") {
-				report.Fast = &pb.FastState{State: pb.FastState_STATE_ON}
+			if outcome != pb.TurnOutcome_TURN_OUTCOME_ERROR && model.GetModelId() == settings.model && slices.Contains(model.GetSupportedSpeeds(), settings.speed) {
+				report.Speed = &pb.FastState{State: settings.speed}
 				break
 			}
 		}

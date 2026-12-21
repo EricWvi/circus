@@ -6,6 +6,7 @@ import type { ModelProvider, OfferedModel, Worker, WorkerModels } from "@/api/ty
 import { DeviceStatusDot } from "@/components/status-dot"
 import { useEffortName } from "@/hooks/use-models"
 import { agentOf, shownState } from "@/lib/agents"
+import { speedLabel } from "@/lib/agent-speed"
 import { isKnownEffort } from "@/lib/models"
 import { cn } from "@/lib/utils"
 
@@ -21,7 +22,7 @@ const offeredName = (m: Pick<OfferedModel, "modelId" | "displayName">) => m.disp
  * Workers with different CLI versions may offer different models. A line
  * with models opens to one line per model with its id and, for Codex, the
  * catalog's default model, the efforts (the default one marked) and the
- * service tiers ("priority" is what fast mode asks for).
+ * speeds, standard first.
  */
 export function ProviderWorkers({
   provider,
@@ -131,14 +132,14 @@ function WorkerLine({
       </button>
       <ul id={listId} hidden={!open} className="ml-4 flex flex-col divide-y border" aria-label={t("providers.offers.label")}>
         {models.map((m) => (
-          <ModelLine key={m.modelId} model={m} codex={provider.agent === "codex"} />
+          <ModelLine key={m.modelId} model={m} />
         ))}
       </ul>
     </li>
   )
 }
 
-function ModelLine({ model: m, codex }: { model: OfferedModel; codex: boolean }) {
+function ModelLine({ model: m }: { model: OfferedModel }) {
   const { t } = useTranslation()
   const effortName = useEffortName()
   const effort = (e: string) => (isKnownEffort(e) ? effortName(e) : e)
@@ -164,16 +165,10 @@ function ModelLine({ model: m, codex }: { model: OfferedModel; codex: boolean })
           ))}
         </span>
       )}
-      {codex && (
-        <span>
-          {t("providers.offers.tiers")}
-          {m.serviceTiers.length === 0
-            ? t("providers.offers.noTiers")
-            : m.serviceTiers
-                .map((tier) => (tier === "priority" ? t("providers.offers.fastTier", { tier }) : tier))
-                .join(t("common.listSeparator"))}
-        </span>
-      )}
+      <span data-offered-model-speeds>
+        {t("providers.offers.speeds")}
+        {[t("models.speeds.standard"), ...m.supportedSpeeds.map((s) => speedLabel(t, s))].join(t("common.listSeparator"))}
+      </span>
     </li>
   )
 }

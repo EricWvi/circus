@@ -97,3 +97,9 @@ Codex 仍会扫描 `$HOME/.agents/skills` 等技能目录。关闭目录后，�
 在仓库根目录运行 `npm -w worker run capture`，参见[准备和比较步骤](sdk-upgrade.zh.md#采集模型请求)。检查本机主会话的 Full Access 和 Ask 两种模式、agent 以及只有 `CLAUDE.md` 的项目，确认请求中都没有 `<skills_instructions>`。
 
 在 worker 的 app-server 命令行后追加 `-c` 覆盖，让它连到假 Responses API：一个带假 base URL、`requires_openai_auth = false` 的 `model_provider`，用 API key 登录。其余部分（`thread/start` 的配置、circus MCP 挂载、`additionalContext`）都来自 worker 的代码。ChatGPT 登录不能这样测：worker 把 ChatGPT token 交给它管理的 `CODEX_HOME`，不能拷入 `auth.json`。
+
+## 速度和推理强度
+
+每次刷新目录时，先调用一次 `configRequirements/read`，再分页读取 `model/list`。在 `requirements.featureRequirements` 中，`fast_mode` 为假时排除 priority，`ultrafast_mode` 为假时排除 ultrafast。除非 `supportsIndependentSpeedModes` 为真，关闭 Fast 也会关闭 Ultra Fast。缺失的限制不生效。忽略 flex 和未知档位。推理强度取自 `supportedReasoningEfforts`。
+
+启动、恢复、更新线程以及开始轮次时，Standard、Fast、Ultra Fast 分别传 `default`、`priority`、`ultrafast`。显式指定 default 可避免继承付费档位。app-server 提供线程设置，无法确认每轮的实际计费。agent 按线程设置和目录能力上报。

@@ -40,7 +40,7 @@ func claudeModels(env *pb.SessionReply_LaunchEnv) []*pb.OfferedModel {
 			}
 		}
 		if id != "" && !seen[id] {
-			models = append(models, &pb.OfferedModel{ModelId: id, DisplayName: name})
+			models = append(models, &pb.OfferedModel{ModelId: id, DisplayName: name, SupportedSpeeds: []string{"fast"}, SupportedEfforts: []string{"low", "medium", "high", "xhigh", "max"}})
 			seen[id] = true
 		}
 	}
