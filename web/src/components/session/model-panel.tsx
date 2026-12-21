@@ -214,7 +214,7 @@ export function ModelPanel({
         align="start"
         side="top"
         // Wide enough for Claude Code's five efforts in one row; a name that doesn't fit wraps in its button.
-        className="w-[27rem] max-w-[calc(100vw-2rem)] gap-3 p-2"
+        className="w-[27rem] max-w-[calc(100vw-2rem)] gap-2 p-2"
         onCloseAutoFocus={onCloseAutoFocus}
         aria-label={t("models.label")}
       >
@@ -249,7 +249,7 @@ export function ModelPanel({
                 aria-labelledby={`${id}-model`}
                 value={model}
                 onValueChange={onModelChange}
-                className="flex max-h-60 flex-col overflow-y-auto"
+                className="flex h-60 flex-col overflow-y-auto"
                 data-model-kind-shown={shownGroup!.agent}
               >
                 {shownGroup!.items.map(({ modelId, offered, name }) => (
@@ -352,7 +352,7 @@ export function ModelsLoadFailed({ onRetry }: { onRetry: () => void }) {
 
 function Section({ title, id, children }: { title: string; id: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
       <p id={id} className="px-1.5 pt-0.5 text-xs font-medium text-muted-foreground">
         {title}
       </p>
