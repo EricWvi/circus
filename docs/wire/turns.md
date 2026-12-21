@@ -311,7 +311,7 @@ original call or a question adds no event. Pending requests have no timer.
 | `approval_id` | String from RequestApproval |
 | `kind` | `tool` for a denied tool call or `question` for a question to the user |
 | `tool`, `device`, `tool_use_id` | Strings identifying the tool use. A question names `AskUserQuestion` for Claude Code or `request_user_input` (synchronous) or `request_user_input_async` (non-blocking) for Codex. Questions and local Codex tool approvals have an empty `device` |
-| `display`, `reason` | Strings shown in the approval prompt; `reason` is empty when the permission mode gave none, and clients then say that the permission mode denied the tool. A question's `display` is its first question and its `reason` is empty |
+| `display`, `reason` | Strings shown in the approval prompt. If a tool request has no `reason`, the client says the tool needs the user's approval. A question's `display` is its first question and its `reason` is empty |
 | `input_json` | Question input in the agent kind's native shape, as specified by `SessionApproval.input_json` |
 
 **PERMISSION_DENIED**
@@ -326,8 +326,12 @@ original call or a question adds no event. Pending requests have no timer.
 | `message` | Rejection text carried in the error `tool_result` |
 | `written_at` | RFC 3339 time at which the CLI wrote the message |
 
-After a permission denial the worker surfaces the rejection and requests
-approval. The current turn can finish while approval is pending. An
+The worker publishes this event so the client can mark the call as denied.
+Neither the event nor an entry in `result.permission_denials` triggers an
+approval. The model receives Claude Code's original tool result.
+
+When `canUseTool` requests approval, the current turn can finish while
+the request is pending. An
 approved input joins an active turn or starts one while idle. It asks the
 model to retry with a new tool-use ID. The worker only permits that retry
 when ConsumeGrant returns `allowed`.
@@ -352,8 +356,12 @@ mode or an ask rule asks about reaches `canUseTool` instead of producing
 requests a TOOL approval as in [Operations](leases.md#operations) (the control plane records
 `APPROVAL_PENDING`), and denies the call,
 telling the model it was sent to the user and must not be retried until
-the user approves it. Classifier, `dontAsk` and rule denials still arrive
-as `permission_denied`. The model's `AskUserQuestion` on the main thread
+the user approves it. The worker forwards `permission_denied` only when
+the CLI emits it. The Auto classifier, `dontAsk` and some deny rules can
+produce this event. PreToolUse hook denials and path rules that block
+Read, Edit or Write do not.
+
+The model's `AskUserQuestion` on the main thread
 becomes a QUESTION approval: the worker denies the call, telling the model
 the questions were shown to the user and to end its turn without guessing
 the answers, which arrive as the next user message (`question_answer`). The

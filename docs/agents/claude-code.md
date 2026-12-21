@@ -103,8 +103,11 @@ newly loaded deferred tools or environment updates.
 
 Changing the system prompt mid-session would invalidate the cache from
 `system[2]` onward. circus delivers [approvals and questions](../features/approvals.md)
-through tool results and later user messages. Permission changes leave
-the system prompt intact.
+through tool results and later user messages. For tool approvals,
+`canUseTool` tells the model that the user has been asked. If Claude Code
+blocks the call before that callback, its rejection reaches the model
+unchanged and circus creates no approval. Permission changes leave the
+system prompt intact.
 
 ## What circus adds
 

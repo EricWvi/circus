@@ -999,7 +999,7 @@ export const zhCN = {
       },
       dontAsk: {
         name: "不询问",
-        description: "只运行设置中允许的操作，其余的问你",
+        description: "只运行设置中允许的操作，拦下其余的",
       },
       bypassPermissions: {
         name: "跳过权限检查",
@@ -1493,7 +1493,7 @@ export const zhCN = {
         expired: "会话已结束",
       },
       merged: "重复请求已合并到此审批。",
-      modeDenied: "权限模式拒绝了 {{tool}}",
+      needsApproval: "{{tool}} 需要你批准",
     },
     question: {
       title_one: "Claude 有一个问题",

@@ -17,7 +17,7 @@
 
 表格之外还有几种情况：
 
-- Claude Code 可能在权限回调运行前就拒绝调用。如果拒绝来自权限模式（例如 Auto 的分类器拦下了调用），circus 仍会发起审批。如果来自明确的拒绝规则或钩子，拒绝保持有效。
+- 如果 Claude Code 在调用 `canUseTool` 前就拦下了工具调用，circus 不会发起审批。模型收到 Claude Code 原本的工具结果。Auto 分类器、不询问模式、拒绝规则和钩子拦下的调用都按此处理。
 - 在 `dontAsk` 模式下，CLI 可能在 worker 看到之前就拒绝提问。
 - 主会话里的 Claude Code CLI 子代理（CLI 自带的子代理，不是 circus agent）也不能提问。
 

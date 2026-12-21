@@ -178,8 +178,7 @@ And these the corners of questions and approvals:
   Claude so and the turn ended (the card says it didn't reach you);
 - `question unshowable`: a question request whose questions can't be read:
   its card can only be dismissed;
-- `mode denied`: a Bash approval the permission mode asks for, with no
-  reason of its own.
+- `approval without reason` shows a Bash approval from `canUseTool` with no decision reason.
 
 These words in a message play what the session's storage does:
 

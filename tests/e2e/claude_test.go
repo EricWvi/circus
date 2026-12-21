@@ -480,14 +480,12 @@ func TestClaudeInterruptAndDelete(t *testing.T) {
 	log.check(t)
 }
 
-// TestClaudeApproval: auto mode's check flags a Bash command, the worker
-// asks for approval, and after the user approves the model's retry runs
-// once although the check flags it again (the PreToolUse hook allows the
-// approved call).
+// TestClaudeApproval switches to Auto while a canUseTool approval is pending.
+// The grant lets the retry run once even when the classifier flags it.
 func TestClaudeApproval(t *testing.T) {
 	var log scriptLog
 	const command = "printf 'ran\\n' >> approved.txt; echo approved"
-	const why = "Scripted approval required"
+	const why = "sent to the user for approval"
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		switch {
 		case r.Contains("still ready"):
@@ -498,7 +496,7 @@ func TestClaudeApproval(t *testing.T) {
 		case r.Contains("deny me"):
 			switch r.Assistants() {
 			case 0:
-				return &fakemodel.Response{ToolUses: []fakemodel.ToolUse{fakemodel.Bash("toolu_deny", "touch denied.txt")}, Flagged: map[string]string{"toolu_deny": why}}
+				return fakemodel.Tools(fakemodel.Bash("toolu_deny", "touch denied.txt"))
 			case 1:
 				return fakemodel.Text("I need approval to run this Bash command.")
 			}
@@ -508,7 +506,7 @@ func TestClaudeApproval(t *testing.T) {
 		}
 		switch r.Assistants() {
 		case 0:
-			return &fakemodel.Response{ToolUses: []fakemodel.ToolUse{fakemodel.Bash("toolu_denied", command)}, Flagged: map[string]string{"toolu_denied": why}}
+			return fakemodel.Tools(fakemodel.Bash("toolu_denied", command))
 		case 1:
 			if b, ok := r.ToolResult("toolu_denied"); !ok || !b.IsError || !strings.Contains(b.ResultText(), why) {
 				return log.fail("denial result %+v", b)
@@ -518,7 +516,12 @@ func TestClaudeApproval(t *testing.T) {
 			if !r.Contains("The user approved") {
 				return log.fail("approval input missing: %.500s", r.Last().Text())
 			}
-			return &fakemodel.Response{ToolUses: []fakemodel.ToolUse{fakemodel.Bash("toolu_retry", command)}, Flagged: map[string]string{"toolu_retry": why}}
+			if r.Safeguards == nil {
+				return log.fail("retry request lacks Auto safeguards")
+			}
+			retry := fakemodel.Tools(fakemodel.Bash("toolu_retry", command))
+			retry.Flagged = map[string]string{"toolu_retry": "Scripted unsafe command"}
+			return retry
 		case 3:
 			if b, ok := r.ToolResult("toolu_retry"); !ok || b.IsError || !strings.Contains(b.ResultText(), "approved") {
 				return log.fail("retry result %+v", b)
@@ -529,7 +532,7 @@ func TestClaudeApproval(t *testing.T) {
 	}
 	s := newClaudeStack(t, fakemodel.Options{Main: main})
 	s.startWorker()
-	sess := s.open("")
+	sess := s.open("default")
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
@@ -546,13 +549,22 @@ func TestClaudeApproval(t *testing.T) {
 		t.Fatalf("approval card %v", pending)
 	}
 	if _, err := os.Stat(filepath.Join(s.dir, "approved.txt")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the flagged command ran: %v", err)
+		t.Fatalf("the asked command ran: %v", err)
 	}
 	list, err := sess.api.ListApprovals(sess.ctx, connect.NewRequest(&pb.ListApprovalsRequest{SessionId: sess.id}))
 	must(t, err)
 	if len(list.Msg.GetApprovals()) != 1 || list.Msg.GetApprovals()[0].GetApprovalId() != eventString(t, pending, "approval_id") {
 		t.Fatalf("pending approvals %v", list.Msg)
 	}
+	_, err = sess.api.UpdateSession(sess.ctx, connect.NewRequest(&pb.UpdateSessionRequest{
+		SessionId: sess.id, PermissionMode: new("auto"),
+	}))
+	must(t, err)
+	testwait.For(t, func() bool {
+		current, err := sess.api.GetSession(sess.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: sess.id}))
+		must(t, err)
+		return current.Msg.GetConfig().GetEffectivePermissionMode() == "auto"
+	})
 	_, err = sess.api.ResolveApproval(sess.ctx, connect.NewRequest(&pb.ResolveApprovalRequest{ApprovalId: eventString(t, pending, "approval_id"), Approve: true}))
 	must(t, err)
 	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
@@ -566,7 +578,7 @@ func TestClaudeApproval(t *testing.T) {
 	compareWithFakeWorker(t, "approve", w)
 
 	// A denied approval: no retry, the session takes the next input.
-	sess = s.open("")
+	sess = s.open("default")
 	w = sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)

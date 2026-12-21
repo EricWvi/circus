@@ -13,14 +13,8 @@ import (
 
 const approvalReason = "Scripted Bash approval required"
 
-const denialText = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: " +
-	approvalReason + ". If you have other tasks that don't depend on this action, continue working on those. " +
-	"IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. " +
-	"You can still ask the user to approve it, and still stop work that they asked you to stop. " +
-	"When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. " +
-	"If you believe this capability is essential to complete the user's request, first try a safer method. " +
-	"Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. " +
-	"Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings."
+const approvalSent = "This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, " +
+	"then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged."
 
 func approvalKey(command string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(command))) }
 
@@ -42,34 +36,12 @@ func (s *session) rememberApproval(command string) {
 	s.longApprovals[approvalDisplay(command)] = command
 }
 
-func sdkPermissionDenied(sessionID, id, toolID string) sdkMessage {
-	return sdkMessage{pb.SessionEvent_KIND_PERMISSION_DENIED, object{
-		"type": "system", "subtype": "permission_denied", "uuid": id, "session_id": sessionID,
-		"tool_name": approvalTool, "tool_use_id": toolID, "decision_reason_type": "classifier",
-		"decision_reason": approvalReason, "message": denialText,
-	}}
-}
-
 // approvalTool is the tool name approvals carry: the SDK's, as the real
 // worker sends it.
 const approvalTool = "Bash"
 
-// sdkDenialResult is the tool_result Claude Code records for a call the
-// auto mode classifier blocked.
-func sdkDenialResult(sessionID, id, toolID string) sdkMessage {
-	return sdkToolResult(sessionID, id, toolID, denialText, true, "Error: "+denialText, object{
-		"id": toolID, "non_execution_kind": "automode-blocked",
-		"refused_by": "auto_mode", "remedy": object{"kind": "allow_rule", "tool": approvalTool},
-		"permission_decision": object{"decision": "reject", "reason_type": "classifier", "source": "config"},
-	})
-}
-
-// denyApproval denies a tool use the way the real worker reports it: the
-// permission denial, then the approval request (whose APPROVAL_PENDING the
-// control plane records, before Claude Code's tool_result that carries the
-// denial to the model), then that tool_result.
+// canUseTool requests approval before returning the denial to the model.
 func (s *session) denyApproval(t *turn, toolID, command string, input object) error {
-	s.events = append(s.events, sdkPermissionDenied(s.sdkID, uuid.NewString(), toolID).writtenAt(s.w.opts.Clock.Now()).event())
 	t.denials = append(t.denials, object{"tool_name": approvalTool, "tool_use_id": toolID, "tool_input": input})
 	if err := s.flush(); err != nil {
 		return err
@@ -86,7 +58,7 @@ func (s *session) denyApproval(t *turn, toolID, command string, input object) er
 	if r.GetApproval().GetApprovalId() == "" {
 		return fmt.Errorf("approval: %v", r)
 	}
-	if err := s.record(sdkDenialResult(s.sdkID, uuid.NewString(), toolID)); err != nil {
+	if err := s.record(sdkCallbackDenial(s.sdkID, uuid.NewString(), toolID, approvalSent)); err != nil {
 		return err
 	}
 	if err := s.flush(); err != nil {
@@ -132,10 +104,10 @@ const askInputJSON = `{"questions":[{"question":"Which color should the button b
 const questionAskedText = "Your questions were shown to the user. End your turn now, without guessing the answers: " +
 	"the user's answers will arrive as the next user message."
 
-// sdkQuestionDenied is the tool_result Claude Code records for a call
+// sdkCallbackDenial is the tool_result Claude Code records for a call
 // canUseTool denied.
-func sdkQuestionDenied(sessionID, id, toolID string) sdkMessage {
-	return sdkToolResult(sessionID, id, toolID, questionAskedText, true, "Error: "+questionAskedText, object{
+func sdkCallbackDenial(sessionID, id, toolID, message string) sdkMessage {
+	return sdkToolResult(sessionID, id, toolID, message, true, "Error: "+message, object{
 		"id": toolID, "non_execution_kind": "permission-rule",
 		"permission_decision": object{"decision": "reject", "source": "user_reject"},
 	})
@@ -167,7 +139,7 @@ func (s *session) ask(t *turn) error {
 		return fmt.Errorf("question approval: %v", r)
 	}
 	t.denials = append(t.denials, object{"tool_name": questionTool, "tool_use_id": u.id, "tool_input": input})
-	if err := s.record(sdkQuestionDenied(s.sdkID, uuid.NewString(), u.id)); err != nil {
+	if err := s.record(sdkCallbackDenial(s.sdkID, uuid.NewString(), u.id, questionAskedText)); err != nil {
 		return err
 	}
 	if err := s.flush(); err != nil {

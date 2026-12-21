@@ -23,10 +23,9 @@ circus process that runs the session's CLI.
 
 Some cases fall outside the table:
 
-- Claude Code can deny a call before the permission callback runs. If the
-  permission mode caused the denial (for example, the Auto classifier
-  refused the call), circus still creates an approval. A denial from an
-  explicit deny rule or a hook stands.
+- If Claude Code blocks a call before `canUseTool` runs, circus creates
+  no approval. The model receives Claude Code's original tool result.
+  This applies to the Auto classifier, Don't ask, deny rules and hooks.
 - In `dontAsk` mode, the CLI can refuse a question before the worker sees it.
 - A Claude Code CLI subagent (one of the CLI's own subagents, not a circus
   agent) inside a main session cannot ask questions either.

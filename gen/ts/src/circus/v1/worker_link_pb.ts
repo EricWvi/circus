@@ -3358,8 +3358,8 @@ export type RequestApproval = Message<"circus.v1.RequestApproval"> & {
   display: string;
 
   /**
-   * Empty when the permission mode gave no reason of its own; clients then
-   * say that the permission mode denied the tool.
+   * Empty when no reason was supplied. For a tool approval, clients then
+   * say that the tool needs the user's approval.
    *
    * @generated from field: string reason = 7;
    */

@@ -1080,29 +1080,13 @@
     }
   },
   {
-    "kind": "KIND_PERMISSION_DENIED",
-    "ephemeral": false,
-    "payload": {
-      "decision_reason": "Scripted Bash approval required",
-      "decision_reason_type": "classifier",
-      "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
-      "session_id": "018f0000-0000-7000-8000-000000000001",
-      "subtype": "permission_denied",
-      "tool_name": "Bash",
-      "tool_use_id": "toolu_fake",
-      "type": "system",
-      "uuid": "018f0000-0000-7000-8000-000000000003",
-      "written_at": "2026-01-02T03:04:05.006Z"
-    }
-  },
-  {
     "kind": "KIND_USER",
     "ephemeral": false,
     "payload": {
       "message": {
         "content": [
           {
-            "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+            "content": "This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
             "is_error": true,
             "tool_use_id": "toolu_fake",
             "type": "tool_result"
@@ -1115,20 +1099,14 @@
       "tool_result_meta": [
         {
           "id": "toolu_fake",
-          "non_execution_kind": "automode-blocked",
+          "non_execution_kind": "permission-rule",
           "permission_decision": {
             "decision": "reject",
-            "reason_type": "classifier",
-            "source": "config"
-          },
-          "refused_by": "auto_mode",
-          "remedy": {
-            "kind": "allow_rule",
-            "tool": "Bash"
+            "source": "user_reject"
           }
         }
       ],
-      "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+      "tool_use_result": "Error: This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
       "type": "user",
       "uuid": "018f0000-0000-7000-8000-000000000003"
     }

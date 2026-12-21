@@ -345,10 +345,10 @@ describe("mock sessions", () => {
       return e.ephemeral ? `${e.kind}:${p.event.type}` : e.kind
     }
     // The tool use streams, its durable block before its content_block_stop;
-    // then the denial, the approval card and the tool result telling the model.
+    // then the approval card and the tool result telling the model.
     const labels = events.map(label)
     const tool = labels.indexOf("assistant")
-    expect(labels.slice(tool - 3, tool + 7)).toEqual([
+    expect(labels.slice(tool - 3, tool + 6)).toEqual([
       "assistant:content_block_start",
       "assistant:content_block_delta",
       "assistant:content_block_delta",
@@ -356,20 +356,17 @@ describe("mock sessions", () => {
       "assistant:content_block_stop",
       "assistant:message_delta",
       "assistant:message_stop",
-      "permission_denied",
       "approval_pending",
       "user",
     ])
     const payload = (e: RawSessionEvent) => JSON.parse(e.payloadJson)
-    expect(payload(events[tool + 5])).toMatchObject({ tool: "Bash" })
-    expect(payload(events[tool + 6])).toMatchObject({
-      message: { content: [{ type: "tool_result", is_error: true, content: expect.any(String) }] },
+    expect(payload(events[tool + 4])).toMatchObject({ tool: "Bash" })
+    expect(payload(events[tool + 5])).toMatchObject({
+      message: { content: [{ type: "tool_result", is_error: true, content: expect.stringContaining("sent to the user for approval") }] },
       tool_use_result: expect.stringMatching(/^Error: /),
       tool_result_meta: [{
-        non_execution_kind: "automode-blocked",
-        permission_decision: { decision: "reject" },
-        refused_by: "auto_mode",
-        remedy: { kind: "allow_rule", tool: "Bash" },
+        non_execution_kind: "permission-rule",
+        permission_decision: { decision: "reject", source: "user_reject" },
       }],
       timestamp: expect.any(String),
     })

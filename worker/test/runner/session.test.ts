@@ -644,7 +644,7 @@ describe("release, idle and lease loss", () => {
   });
 
   test("a broken session is not released on request", async () => {
-    const h = withInput(new Harness([steps("denied")]));
+    const h = withInput(new Harness([askedBash()]));
     h.link.interceptors.push((call) => call.op.case === "requestApproval" ? rejected(Code.BROKEN, "broken") : undefined);
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
@@ -801,13 +801,19 @@ describe("recovery", () => {
   });
 });
 
+function askedBash(): Step[] {
+  return steps("denied").map((step) => step.t === "msg" && step.m.subtype === "permission_denied"
+    ? { t: "canUse", tool: "Bash", input: { command: "rm -rf /tmp/rec-denied" }, toolUseID: "toolu_rec_rm", decisionReason: "Approval required" }
+    : step);
+}
+
 describe("approvals", () => {
   const command = "rm -rf /tmp/rec-denied";
   const matchKey = createHash("sha256").update(command).digest("hex");
 
-  /** The denied fixture, then the retry turn the approval input starts, whose Bash call the hook allows. */
+  /** The callback request, then the retry turn the approval input starts, whose Bash call the hook allows. */
   function approvalScript(): Step[] {
-    const denied = steps("denied");
+    const denied = askedBash();
     const pick = (pred: (m: Record<string, unknown>) => boolean) =>
       structuredClone((denied.find((s) => s.t === "msg" && pred(s.m)) as { m: Record<string, unknown> }).m);
     const lifecycle = pick((m) => m.type === "command_lifecycle" && m.state === "started");
@@ -829,19 +835,19 @@ describe("approvals", () => {
     ];
   }
 
-  test("a denial requests approval; the grant's retry is allowed once by the hook", async () => {
+  test("canUseTool requests approval; the grant's retry is allowed once by the hook", async () => {
     const h = withInput(new Harness([approvalScript()]), INPUT1, "remove it");
     await h.start();
     await waitFor(() => ended(h).length === 1, "first turn");
     expect(h.link.approvals).toEqual([{
       approvalId: "approval-1", toolUseId: "toolu_rec_rm", agentId: "", tool: "Bash", device: "box", matchKey,
-      display: command, reason: "fake classifier: destructive command",
+      display: command, reason: "Approval required",
     }].map((a) => expect.objectContaining(a)));
-    // The control plane records APPROVAL_PENDING; the denial is published before the request.
+    // The control plane records APPROVAL_PENDING; the call is published before the request.
     expect(h.link.durable().some((e) => e.kind === Kind.APPROVAL_PENDING)).toBe(false);
     expect(h.link.indexOf((c) => c.op.case === "requestApproval")).toBeGreaterThan(h.link.indexOf((c) => c.op.case === "publishEvents" &&
-      (c.op.value as { events: Array<{ kind: Kind }> }).events.some((e) => e.kind === Kind.PERMISSION_DENIED)));
-    expect(h.link.durable().some((e) => e.kind === Kind.PERMISSION_DENIED && e.payload.tool_use_id === "toolu_rec_rm")).toBe(true);
+      (c.op.value as { events: Array<{ kind: Kind }> }).events.some((e) => e.kind === Kind.ASSISTANT)));
+    expect(h.link.durable().some((e) => e.kind === Kind.PERMISSION_DENIED)).toBe(false);
     // The first call found no grant.
     expect(h.query.hookResults[0]).toEqual({});
     expect(h.link.ops("consumeGrant")).toEqual([]);
@@ -1244,24 +1250,27 @@ describe("approval edge cases", () => {
   const matchKey = createHash("sha256").update(command).digest("hex");
   const denied = () => steps("denied");
 
-  test("result.permission_denials alone requests an approval", async () => {
+  test("result.permission_denials alone never requests an approval", async () => {
     const script = denied().filter((s) => !(s.t === "msg" && s.m.subtype === "permission_denied"));
     const h = withInput(new Harness([script]));
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.link.approvals).toMatchObject([{ toolUseId: "toolu_rec_rm", tool: "Bash", device: "box", matchKey }]);
+    expect(h.link.ops("requestApproval")).toEqual([]);
     h.runner.shutdown();
     await h.done;
   });
 
-  test("a denial by an explicit rule or a hook is not asked about", async () => {
-    for (const reason of ["rule", "hook"]) {
+  test("a direct denial is published without requesting approval", async () => {
+    for (const reason of ["classifier", "mode", "rule", "hook"]) {
       const script = denied().map((s) => s.t === "msg" && s.m.subtype === "permission_denied"
         ? { ...s, m: { ...s.m, decision_reason_type: reason } } : s);
       const h = withInput(new Harness([script]));
       await h.start();
       await waitFor(() => ended(h).length === 1, "ENDED");
-      expect(h.link.approvals).toEqual([]);
+      expect(h.link.durable().filter((e) => e.kind === Kind.PERMISSION_DENIED)).toMatchObject([
+        { payload: { tool_use_id: "toolu_rec_rm", decision_reason_type: reason } },
+      ]);
+      expect(h.link.ops("requestApproval")).toEqual([]);
       h.runner.shutdown();
       await h.done;
     }
@@ -1270,7 +1279,7 @@ describe("approval edge cases", () => {
   test("the hook allows only on ConsumeGrant allowed, and no grant is assumed before the user approves", async () => {
     const hook = (id: string): Step => ({ t: "hook", input: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: id } });
     // After the denial, an identical call before any approval: no ConsumeGrant at all.
-    const h = withInput(new Harness([[...denied(), hook("toolu_early"), ...inputStart(1), hook("toolu_refused")]], {
+    const h = withInput(new Harness([[...askedBash(), hook("toolu_early"), ...inputStart(1), hook("toolu_refused")]], {
       lease: (lease) => { lease.state!.grants = [{ tool: "Bash", device: "other-device", matchKey } as never]; },
     }));
     h.link.interceptors.push((call) => call.op.case === "consumeGrant" ? reply({ case: "grant", value: { allowed: false } }) : undefined);

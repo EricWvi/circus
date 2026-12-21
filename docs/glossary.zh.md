@@ -8,7 +8,7 @@
 
 **Agent 会话。** 编排者创建的具名子会话。它在主会话用 `agent_create` 的 `cwd` 指定的已有目录里工作，比如主会话自己的目录，或主会话建好的 worktree；多个 agent 可以共用一个目录。调度器在每次租约时为它选择提供方。主会话给它发消息，并在它的轮次结束或启动失败时收到 `agent_stopped` 备注。
 
-**批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。当会话的权限模式拒绝某个工具使用时，会创建一个 TOOL 批准；QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准没有时限（每个会话最多 32 个）。批准 TOOL 请求会创建一个*授权*和一条重试输入。拒绝时两者都不会创建。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
+**批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。TOOL 审批询问是否允许调用工具。在 Claude Code 中，worker 通过 `canUseTool` 发起审批。回调前被拦下的调用不会触发审批。QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准没有时限（每个会话最多 32 个）。批准 TOOL 请求会创建一个*授权*和一条重试输入。拒绝时两者都不会创建。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
 
 **Attach。** 打开 worker 提示流的 worker 链路操作：它公布容量（`max_sessions`）、SDK 版本和 agent 状态，每个连接最多一次。Offer、Nudge 和其他提示通过其流到达。Wire："Worker link operations"。
 

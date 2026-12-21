@@ -131,7 +131,7 @@ export function ApprovalCard({
     >
       <CodeBlock code={command} language="bash" />
       <span className="text-pretty text-muted-foreground">
-        {event.approval?.reason || t("session.approval.modeDenied", { tool: event.tool })}
+        {event.approval?.reason || t("session.approval.needsApproval", { tool: event.tool })}
       </span>
     </ApprovalFrame>
   )

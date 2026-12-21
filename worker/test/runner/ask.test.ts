@@ -12,7 +12,7 @@ import { inputStart, fixture, type ReplayQuery, type Step } from "./replay.js";
 
 // canUseTool: the worker never waits for the user. A question becomes a
 // QUESTION approval; any other call it is asked about becomes a TOOL
-// approval, as a permission_denied does; both are denied at once.
+// approval; both are denied at once.
 
 const INPUT1 = "00000000-0000-4000-8000-000000000001";
 const INPUT2 = "00000000-0000-4000-8000-000000000002";
@@ -33,7 +33,7 @@ const deniedWith = (toolUseId: string): Step[] =>
 
 /**
  * The denied fixture with the CLI asking canUseTool instead of reporting
- * permission_denied (as it does once canUseTool exists), after the hook,
+ * permission_denied, after the hook,
  * about the call its assistant message carries; denials replaces the
  * result's permission_denials.
  */

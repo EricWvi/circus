@@ -258,6 +258,15 @@ var webScenarios = []scenario{
 	{"approve", func(s *liveSession) {
 		s.send("/fake approve echo approved")
 		s.await(count(kindResult, 1))
+		s.call(func(ctx context.Context) error {
+			_, err := s.api.UpdateSession(ctx, connect.NewRequest(&pb.UpdateSessionRequest{
+				SessionId: s.id, PermissionMode: new("auto"),
+			}))
+			return err
+		})
+		s.awaitCondition("Auto mode applied", func() bool {
+			return s.session().GetConfig().GetEffectivePermissionMode() == "auto"
+		})
 		s.env.skew.Add(int64(11 * time.Minute))
 		s.resolve(true, nil)
 		s.await(count(kindResult, 2))
@@ -521,7 +530,11 @@ type liveSession struct {
 func (env *stack) record(t *testing.T, sc scenario) recording {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	created, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString(), Config: providertest.Config()}))
+	config := providertest.Config()
+	if sc.name == "approve" || sc.name == "deny" {
+		config.PermissionMode = "default"
+	}
+	created, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString(), Config: config}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -213,7 +213,7 @@ export const chatEntries: Entry[] = [
       "session.approval.outcome.denied",
       "session.approval.outcome.superseded",
       "session.readOnly.line",
-      "session.approval.modeDenied",
+      "session.approval.needsApproval",
     ],
     subStates: [
       {
@@ -254,12 +254,12 @@ export const chatEntries: Entry[] = [
         },
       },
       {
-        id: "modeDenied",
-        title: { en: "Asked by the permission mode", zh: "权限模式要求审批" },
+        id: "approvalWithoutReason",
+        title: { en: "Approval without a reason", zh: "未提供原因的审批" },
         route: IDLE,
         play: async (p) => {
-          await p.submit("mode denied")
-          await p.findText(p.t("session.approval.modeDenied", { tool: "Bash" }), { timeout: 20_000 })
+          await p.submit("approval without reason")
+          await p.findText(p.t("session.approval.needsApproval", { tool: "Bash" }), { timeout: 20_000 })
         },
       },
       {

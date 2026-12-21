@@ -102,41 +102,34 @@ export function approvalSubject(tool: string, input: unknown, cwd: string): Appr
   return { tool, matchKey, display: display(shown, matchKey) };
 }
 
-/** Why the permission mode denied a call, clipped; empty when it gave no reason (clients word that themselves). */
+/** The reason supplied to canUseTool, clipped; empty when it gave no reason (clients word that themselves). */
 export const approvalReason = (reason: string | undefined) => clipUtf8(reason ?? "", REASON_BYTES);
 
-export interface ToolUse {
-  tool: string;
-  input: unknown;
-  agentId: string;
-}
-
-/** Remembers the latest tool uses by id, so a denial can be matched to its input. */
+/** Maps recent tool uses to their calling agents for remote device tools. */
 export class ToolUses {
-  #uses = new Map<string, ToolUse>();
+  #uses = new Map<string, string>();
 
   constructor(readonly capacity = 512) {}
 
-  remember(toolUseId: string, use: ToolUse): void {
+  remember(toolUseId: string, agentId: string): void {
     if (!toolUseId) return;
     this.#uses.delete(toolUseId);
-    this.#uses.set(toolUseId, use);
+    this.#uses.set(toolUseId, agentId);
     if (this.#uses.size > this.capacity) this.#uses.delete(this.#uses.keys().next().value!);
   }
 
-  get(toolUseId: string): ToolUse | undefined {
+  get(toolUseId: string): string | undefined {
     return this.#uses.get(toolUseId);
   }
 }
 
-/** Collects tool_use blocks of an SDK assistant message. */
-export function toolUsesOf(message: Record<string, unknown>): Array<{ id: string; name: string; input: unknown }> {
+function toolUseIds(message: Record<string, unknown>): string[] {
   const content = (message.message as { content?: unknown } | undefined)?.content;
   if (!Array.isArray(content)) return [];
   return content.flatMap((block) => {
-    const b = block as { type?: unknown; id?: unknown; name?: unknown; input?: unknown };
+    const b = block as { type?: unknown; id?: unknown; name?: unknown };
     return b.type === "tool_use" && typeof b.id === "string" && typeof b.name === "string"
-      ? [{ id: b.id, name: b.name, input: b.input }] : [];
+      ? [b.id] : [];
   });
 }
 
@@ -171,7 +164,7 @@ export class PublishedToolUses {
   /** Records the tool uses of a main-thread assistant message the message loop has published. */
   published(message: Record<string, unknown>): void {
     if (message.type !== "assistant" || message.parent_tool_use_id) return;
-    for (const { id } of toolUsesOf(message)) {
+    for (const id of toolUseIds(message)) {
       this.#ids.delete(id);
       this.#ids.add(id);
       if (this.#ids.size > this.capacity) this.#ids.delete(this.#ids.values().next().value!);

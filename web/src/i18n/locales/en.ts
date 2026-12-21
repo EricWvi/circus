@@ -1019,7 +1019,7 @@ export const en = {
       },
       dontAsk: {
         name: "Don't ask",
-        description: "Runs only what your settings allow, asks about the rest",
+        description: "Runs only what your settings allow, blocks the rest",
       },
       bypassPermissions: {
         name: "Bypass permissions",
@@ -1561,8 +1561,7 @@ export const en = {
         expired: "Session closed",
       },
       merged: "Repeated requests share this approval.",
-      // An approval whose denial gave no reason of its own.
-      modeDenied: "The permission mode denied {{tool}}",
+      needsApproval: "{{tool}} needs your approval",
     },
     // The model's AskUserQuestion: questions the user answers here.
     question: {

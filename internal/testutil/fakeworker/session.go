@@ -471,6 +471,9 @@ func (s *session) serviceHints(t *turn) error {
 			return err
 		}
 		if cfg := r.GetState().GetState().GetSettings(); cfg != nil {
+			if !s.codex && cfg.PermissionMode != s.permissionMode {
+				s.notice("status", object{"status": nil, "permissionMode": cfg.PermissionMode}, true)
+			}
 			s.permissionMode, s.fast = cfg.PermissionMode, cfg.Fast
 			for _, report := range []*pb.ReportSettings{
 				{Setting: &pb.ReportSettings_PermissionMode{PermissionMode: &pb.ReportSettings_Mode{Applied: s.permissionMode, Effective: s.permissionMode}}},

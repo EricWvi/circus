@@ -20,9 +20,10 @@ its provider for each lease. Its main session sends its messages and
 receives `agent_stopped` notes when its turns end or it fails to start.
 
 **Approval.** A request for the user's decision, recorded by the control
-plane and shown in the Web UI. A TOOL approval is created when the
-session's permission mode denies a tool use; a QUESTION approval carries
-the model's `AskUserQuestion`. Pending approvals have no timer
+plane and shown in the Web UI. A TOOL approval asks whether a tool
+call may run. In Claude Code, the worker requests it through `canUseTool`.
+Calls blocked before this callback create no approval. A QUESTION approval
+carries the model's `AskUserQuestion`. Pending approvals have no timer
 (at most 32 per session). Approving a TOOL request creates one *grant*
 and one retry input. Denying it creates neither. Code: `RequestApproval` in
 `internal/controlplane/sessions`, `worker/src/runner/approvals.ts`; wire:

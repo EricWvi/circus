@@ -92,7 +92,7 @@ const RESULT = {
 export const SDK_MESSAGES = {
   "assistant": {
     view: { kind: Kind.ASSISTANT },
-    runner: "starts a turn if none runs; publishes main-thread context usage and remembers tool uses; authentication_failed starts the next input in a new query",
+    runner: "starts a turn if none runs; publishes main-thread context usage and tracks published tool uses; authentication_failed starts the next input in a new query",
   },
   "stream_event": { view: { kind: Kind.ASSISTANT, ephemeral: true }, runner: "starts a turn if none runs" },
   // sdkEvent marks the CLI's annotation of a user's interrupt as a user_interrupt note.
@@ -105,7 +105,7 @@ export const SDK_MESSAGES = {
   "result/error_max_turns": RESULT,
   "system/init": { runner: "starts a turn if none runs, unless it opens silent notes" },
   "command_lifecycle": { runner: "attributes pushed inputs to turns (queued, started, cancelled)" },
-  "system/permission_denied": { view: { kind: Kind.PERMISSION_DENIED }, runner: "may request an approval for the denied call" },
+  "system/permission_denied": { view: { kind: Kind.PERMISSION_DENIED } },
   "system/task_started": {
     view: { kind: Kind.BGTASK_STARTED, byRunner: true },
     runner: "tracks the task; a background one is published and recorded with the control plane",

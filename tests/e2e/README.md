@@ -242,12 +242,14 @@ CIRCUS_E2E_RECORD_REAL=.tmp/real-events.json go test -tags e2e ./tests/e2e/ -run
   Bash runs (the command's process is gone afterwards), each followed by a
   turn that completes; stop mid-turn releases the lease and ends the
   session's Claude Code.
-- TestClaudeApproval: auto mode's server-side check (`safeguards` answered
-  `flagged` by the fake) denies Bash, the approval card is resolved, and
-  the retried command runs exactly once although the check flags it again
-  (the worker's PreToolUse hook allows the approved call). A denied
-  approval is not retried and the session takes its next input (compared
-  with the fake worker's "deny").
+- `TestClaudeApproval` starts in `default`, where `canUseTool` requests
+  approval for Bash. The session switches to Auto before the user approves.
+  The fake classifier flags the retry, and the PreToolUse hook consumes the
+  grant so the command runs exactly once. A separate case checks that
+  declining the request causes no retry and the session takes its next input.
+- `TestClaudeAskModes` checks approval and denial through `canUseTool` in
+  `default` and `acceptEdits`. In `auto` and `dontAsk`, Claude Code blocks
+  the command directly and no approval is created.
 - TestClaudeWorkerKilled: SIGKILL of the worker mid-stream (input already
   in the stored transcript) and with another session idle: both guards
   exit and both CLI PIDs are verified reaped, the held stream is cut, no

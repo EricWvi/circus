@@ -219,7 +219,7 @@ Codex 保留 approvalId 作为消费授权的工具调用 ID。
 | `approval_id` | 来自 RequestApproval 的字符串 |
 | `kind` | 被拒绝的工具调用为 `tool`，向用户提出的问题为 `question` |
 | `tool`、`device`、`tool_use_id` | 标识该工具使用的字符串。问题对 Claude Code 命名为 `AskUserQuestion`，Codex 同步提问用 `request_user_input`，异步提问用 `request_user_input_async`。问题和本机 Codex 工具审批的 `device` 为空 |
-| `display`、`reason` | 审批提示中显示的字符串；权限模式未给出原因时 `reason` 为空，客户端此时会说明权限模式拒绝了该工具。问题的 `display` 是其第一个问题，其 `reason` 为空 |
+| `display`、`reason` | 审批提示中显示的字符串。工具请求的 `reason` 为空时，客户端提示该工具需要用户批准。问题的 `display` 是其第一个问题，其 `reason` 为空 |
 | `input_json` | 采用该 agent 类型原生形态的问题输入，由 `SessionApproval.input_json` 规定 |
 
 **PERMISSION_DENIED**
@@ -234,7 +234,9 @@ Codex 保留 approvalId 作为消费授权的工具调用 ID。
 | `message` | 错误 `tool_result` 中携带的拒绝文本 |
 | `written_at` | CLI 写出该消息的时间，RFC 3339 格式 |
 
-在一次权限拒绝之后，worker 会浮现该拒绝并请求审批。当前轮次可以在审批待处理期间完成。
+worker 发布此事件，客户端据此把调用标为已拒绝。该事件和 `result.permission_denials` 中的记录都不会触发审批。模型收到 Claude Code 原本的工具结果。
+
+如果 `canUseTool` 发起审批，当前轮次可以在等待审批期间结束。
 被批准的输入会加入活动轮次，或在空闲时启动一个。它要求模型以新的工具使用 ID 重试。只有当
 ConsumeGrant 返回 `allowed` 时，worker 才允许该重试。
 
@@ -250,7 +252,8 @@ worker 注册 `canUseTool`，并禁止 `EnterPlanMode` 和 `ExitPlanMode`（并�
 `plan`）。权限模式或某条 ask 规则要询问的调用会到达 `canUseTool`，而不是产生
 `permission_denied`：worker 发布它所持有的该调用内容，按[操作](leases.zh.md#操作)中的
 方式请求 TOOL 审批（控制面记录 `APPROVAL_PENDING`），并拒绝该调用，告知模型它已被发给
-用户，在用户批准之前不得重试。分类器、`dontAsk` 和规则拒绝仍以 `permission_denied` 到达。
+用户，在用户批准之前不得重试。worker 只转发 CLI 实际发出的 `permission_denied`。Auto 分类器、`dontAsk` 和部分拒绝规则可能触发该事件。PreToolUse 钩子拒绝调用，或路径规则拦下 Read、Edit、Write 时，CLI 不会发出该事件。
+
 主线程上模型的 `AskUserQuestion` 会变成 QUESTION 审批：worker 拒绝该调用，告知模型这些
 问题已展示给用户，并要求它结束轮次而不要猜测答案，答案会作为下一条用户消息
 （`question_answer`）到达。控制面在用户回答时写入该输入：

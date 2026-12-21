@@ -234,15 +234,6 @@
      "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
      "event": {
       "delta": {
-       "safeguard_results": [
-        {
-         "status": {
-          "tool_uses": {},
-          "type": "available"
-         },
-         "type": "dangerous_tool_use"
-        }
-       ],
        "stop_reason": "tool_use",
        "stop_sequence": null
       },
@@ -275,24 +266,6 @@
    },
    {
     "seq": 5,
-    "kind": "KIND_PERMISSION_DENIED",
-    "ephemeral": false,
-    "truncated": false,
-    "payload": {
-     "decision_reason": "Scripted Bash approval required",
-     "decision_reason_type": "classifier",
-     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "subtype": "permission_denied",
-     "tool_name": "Bash",
-     "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
-     "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000015",
-     "written_at": "<string>"
-    }
-   },
-   {
-    "seq": 6,
     "kind": "KIND_APPROVAL_PENDING",
     "ephemeral": false,
     "truncated": false,
@@ -307,7 +280,7 @@
     }
    },
    {
-    "seq": 7,
+    "seq": 6,
     "kind": "KIND_USER",
     "ephemeral": false,
     "truncated": false,
@@ -315,7 +288,7 @@
      "message": {
       "content": [
        {
-        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+        "content": "This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
         "is_error": true,
         "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
         "type": "tool_result"
@@ -329,22 +302,16 @@
      "tool_result_meta": [
       {
        "id": "toolu_00000000-0000-4000-8000-000000000007",
-       "non_execution_kind": "automode-blocked",
+       "non_execution_kind": "permission-rule",
        "permission_decision": {
         "decision": "reject",
-        "reason_type": "classifier",
-        "source": "config"
-       },
-       "refused_by": "auto_mode",
-       "remedy": {
-        "kind": "allow_rule",
-        "tool": "Bash"
+        "source": "user_reject"
        }
       }
      ],
-     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "tool_use_result": "Error: This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
      "type": "user",
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000016"
     }
    },
    {
@@ -503,7 +470,7 @@
     }
    },
    {
-    "seq": 8,
+    "seq": 7,
     "kind": "KIND_ASSISTANT",
     "ephemeral": false,
     "truncated": false,
@@ -562,15 +529,6 @@
      "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
      "event": {
       "delta": {
-       "safeguard_results": [
-        {
-         "status": {
-          "tool_uses": {},
-          "type": "available"
-         },
-         "type": "dangerous_tool_use"
-        }
-       ],
        "stop_reason": "end_turn",
        "stop_sequence": null
       },
@@ -602,7 +560,7 @@
     }
    },
    {
-    "seq": 9,
+    "seq": 8,
     "kind": "KIND_RESULT",
     "ephemeral": false,
     "truncated": false,
@@ -748,7 +706,7 @@
     }
    },
    {
-    "seq": 10,
+    "seq": 9,
     "kind": "KIND_CONTEXT",
     "ephemeral": false,
     "truncated": false,
@@ -761,7 +719,7 @@
     }
    },
    {
-    "seq": 11,
+    "seq": 10,
     "kind": "KIND_APPROVAL_RESOLVED",
     "ephemeral": false,
     "truncated": false,
@@ -1007,15 +965,6 @@
      "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
      "event": {
       "delta": {
-       "safeguard_results": [
-        {
-         "status": {
-          "tool_uses": {},
-          "type": "available"
-         },
-         "type": "dangerous_tool_use"
-        }
-       ],
        "stop_reason": "tool_use",
        "stop_sequence": null
       },
@@ -1048,29 +997,11 @@
    },
    {
     "seq": 5,
-    "kind": "KIND_PERMISSION_DENIED",
-    "ephemeral": false,
-    "truncated": false,
-    "payload": {
-     "decision_reason": "Scripted Bash approval required",
-     "decision_reason_type": "classifier",
-     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "subtype": "permission_denied",
-     "tool_name": "Bash",
-     "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
-     "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000015",
-     "written_at": "<string>"
-    }
-   },
-   {
-    "seq": 6,
     "kind": "KIND_APPROVAL_PENDING",
     "ephemeral": false,
     "truncated": false,
     "payload": {
-     "approval_id": "00000000-0000-4000-8000-000000000016",
+     "approval_id": "00000000-0000-4000-8000-000000000015",
      "device": "box",
      "display": "echo approved",
      "kind": "tool",
@@ -1080,7 +1011,7 @@
     }
    },
    {
-    "seq": 7,
+    "seq": 6,
     "kind": "KIND_USER",
     "ephemeral": false,
     "truncated": false,
@@ -1088,7 +1019,7 @@
      "message": {
       "content": [
        {
-        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+        "content": "This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
         "is_error": true,
         "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
         "type": "tool_result"
@@ -1102,22 +1033,16 @@
      "tool_result_meta": [
       {
        "id": "toolu_00000000-0000-4000-8000-000000000007",
-       "non_execution_kind": "automode-blocked",
+       "non_execution_kind": "permission-rule",
        "permission_decision": {
         "decision": "reject",
-        "reason_type": "classifier",
-        "source": "config"
-       },
-       "refused_by": "auto_mode",
-       "remedy": {
-        "kind": "allow_rule",
-        "tool": "Bash"
+        "source": "user_reject"
        }
       }
      ],
-     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "tool_use_result": "Error: This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
      "type": "user",
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000016"
     }
    },
    {
@@ -1133,7 +1058,7 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018",
+     "uuid": "00000000-0000-4000-8000-000000000017",
      "written_at": "<string>"
     }
    },
@@ -1143,11 +1068,11 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "message": {
        "content": [],
-       "id": "msg_00000000-0000-4000-8000-000000000019",
+       "id": "msg_00000000-0000-4000-8000-000000000018",
        "model": "claude-sonnet-4-6",
        "role": "assistant",
        "stop_reason": null,
@@ -1167,6 +1092,27 @@
      "thinking_display": "updates",
      "ttft_ms": 0,
      "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000019"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
+     "event": {
+      "content_block": {
+       "text": "",
+       "type": "text"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
      "uuid": "00000000-0000-4000-8000-000000000020"
     }
    },
@@ -1176,14 +1122,14 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
-      "content_block": {
-       "text": "",
-       "type": "text"
+      "delta": {
+       "text": "I need app",
+       "type": "text_delta"
       },
       "index": 0,
-      "type": "content_block_start"
+      "type": "content_block_delta"
      },
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
@@ -1197,10 +1143,10 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "delta": {
-       "text": "I need app",
+       "text": "roval to r",
        "type": "text_delta"
       },
       "index": 0,
@@ -1218,10 +1164,10 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "delta": {
-       "text": "roval to r",
+       "text": "un this Ba",
        "type": "text_delta"
       },
       "index": 0,
@@ -1239,10 +1185,10 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "delta": {
-       "text": "un this Ba",
+       "text": "sh command.",
        "type": "text_delta"
       },
       "index": 0,
@@ -1255,28 +1201,7 @@
     }
    },
    {
-    "seq": 0,
-    "kind": "KIND_ASSISTANT",
-    "ephemeral": true,
-    "truncated": false,
-    "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
-     "event": {
-      "delta": {
-       "text": "sh command.",
-       "type": "text_delta"
-      },
-      "index": 0,
-      "type": "content_block_delta"
-     },
-     "parent_tool_use_id": null,
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "type": "stream_event",
-     "uuid": "00000000-0000-4000-8000-000000000025"
-    }
-   },
-   {
-    "seq": 8,
+    "seq": 7,
     "kind": "KIND_ASSISTANT",
     "ephemeral": false,
     "truncated": false,
@@ -1289,7 +1214,7 @@
        }
       ],
       "context_management": null,
-      "id": "msg_00000000-0000-4000-8000-000000000019",
+      "id": "msg_00000000-0000-4000-8000-000000000018",
       "model": "claude-sonnet-4-6",
       "role": "assistant",
       "stop_reason": null,
@@ -1306,6 +1231,23 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "timestamp": "<string>",
      "type": "assistant",
+     "uuid": "00000000-0000-4000-8000-000000000025"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
+     "event": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
      "uuid": "00000000-0000-4000-8000-000000000026"
     }
    },
@@ -1315,10 +1257,16 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
-      "index": 0,
-      "type": "content_block_stop"
+      "delta": {
+       "stop_reason": "end_turn",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "output_tokens": 0
+      }
      },
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
@@ -1332,25 +1280,9 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
-      "delta": {
-       "safeguard_results": [
-        {
-         "status": {
-          "tool_uses": {},
-          "type": "available"
-         },
-         "type": "dangerous_tool_use"
-        }
-       ],
-       "stop_reason": "end_turn",
-       "stop_sequence": null
-      },
-      "type": "message_delta",
-      "usage": {
-       "output_tokens": 0
-      }
+      "type": "message_stop"
      },
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
@@ -1359,23 +1291,7 @@
     }
    },
    {
-    "seq": 0,
-    "kind": "KIND_ASSISTANT",
-    "ephemeral": true,
-    "truncated": false,
-    "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
-     "event": {
-      "type": "message_stop"
-     },
-     "parent_tool_use_id": null,
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "type": "stream_event",
-     "uuid": "00000000-0000-4000-8000-000000000029"
-    }
-   },
-   {
-    "seq": 9,
+    "seq": 8,
     "kind": "KIND_RESULT",
     "ephemeral": false,
     "truncated": false,
@@ -1383,7 +1299,7 @@
      "api_error_status": null,
      "begun_message_ids": [
       "msg_00000000-0000-4000-8000-000000000005",
-      "msg_00000000-0000-4000-8000-000000000019"
+      "msg_00000000-0000-4000-8000-000000000018"
      ],
      "duration_api_ms": 0,
      "duration_ms": 0,
@@ -1516,12 +1432,12 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000030",
+     "uuid": "00000000-0000-4000-8000-000000000029",
      "written_at": "<string>"
     }
    },
    {
-    "seq": 10,
+    "seq": 9,
     "kind": "KIND_CONTEXT",
     "ephemeral": false,
     "truncated": false,
@@ -1534,17 +1450,46 @@
     }
    },
    {
-    "seq": 11,
+    "seq": 0,
+    "kind": "KIND_SETTINGS",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {}
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_SETTINGS",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {}
+   },
+   {
+    "seq": 10,
     "kind": "KIND_APPROVAL_RESOLVED",
     "ephemeral": false,
     "truncated": false,
     "payload": {
-     "approval_id": "00000000-0000-4000-8000-000000000016",
+     "approval_id": "00000000-0000-4000-8000-000000000015",
      "state": "approved"
     }
    },
    {
-    "seq": 12,
+    "seq": 0,
+    "kind": "KIND_SDK_NOTICE",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "permissionMode": "auto",
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "status": null,
+     "subtype": "status",
+     "type": "system",
+     "uuid": "00000000-0000-4000-8000-000000000030",
+     "written_at": "<string>"
+    }
+   },
+   {
+    "seq": 11,
     "kind": "KIND_TURN_STARTED",
     "ephemeral": false,
     "truncated": false,
@@ -1554,7 +1499,7 @@
     }
    },
    {
-    "seq": 13,
+    "seq": 12,
     "kind": "KIND_USER",
     "ephemeral": false,
     "truncated": false,
@@ -1693,7 +1638,7 @@
     }
    },
    {
-    "seq": 14,
+    "seq": 13,
     "kind": "KIND_ASSISTANT",
     "ephemeral": false,
     "truncated": false,
@@ -1814,7 +1759,7 @@
     }
    },
    {
-    "seq": 15,
+    "seq": 14,
     "kind": "KIND_USER",
     "ephemeral": false,
     "truncated": false,
@@ -2010,7 +1955,7 @@
     }
    },
    {
-    "seq": 16,
+    "seq": 15,
     "kind": "KIND_ASSISTANT",
     "ephemeral": false,
     "truncated": false,
@@ -2122,7 +2067,7 @@
     }
    },
    {
-    "seq": 17,
+    "seq": 16,
     "kind": "KIND_RESULT",
     "ephemeral": false,
     "truncated": false,
@@ -2247,7 +2192,7 @@
     }
    },
    {
-    "seq": 18,
+    "seq": 17,
     "kind": "KIND_CONTEXT",
     "ephemeral": false,
     "truncated": false,
@@ -7818,15 +7763,6 @@
      "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
      "event": {
       "delta": {
-       "safeguard_results": [
-        {
-         "status": {
-          "tool_uses": {},
-          "type": "available"
-         },
-         "type": "dangerous_tool_use"
-        }
-       ],
        "stop_reason": "tool_use",
        "stop_sequence": null
       },
@@ -7859,29 +7795,11 @@
    },
    {
     "seq": 5,
-    "kind": "KIND_PERMISSION_DENIED",
-    "ephemeral": false,
-    "truncated": false,
-    "payload": {
-     "decision_reason": "Scripted Bash approval required",
-     "decision_reason_type": "classifier",
-     "message": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "subtype": "permission_denied",
-     "tool_name": "Bash",
-     "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
-     "type": "system",
-     "uuid": "00000000-0000-4000-8000-000000000015",
-     "written_at": "<string>"
-    }
-   },
-   {
-    "seq": 6,
     "kind": "KIND_APPROVAL_PENDING",
     "ephemeral": false,
     "truncated": false,
     "payload": {
-     "approval_id": "00000000-0000-4000-8000-000000000016",
+     "approval_id": "00000000-0000-4000-8000-000000000015",
      "device": "box",
      "display": "echo denied",
      "kind": "tool",
@@ -7891,7 +7809,7 @@
     }
    },
    {
-    "seq": 7,
+    "seq": 6,
     "kind": "KIND_USER",
     "ephemeral": false,
     "truncated": false,
@@ -7899,7 +7817,7 @@
      "message": {
       "content": [
        {
-        "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+        "content": "This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
         "is_error": true,
         "tool_use_id": "toolu_00000000-0000-4000-8000-000000000007",
         "type": "tool_result"
@@ -7913,22 +7831,16 @@
      "tool_result_meta": [
       {
        "id": "toolu_00000000-0000-4000-8000-000000000007",
-       "non_execution_kind": "automode-blocked",
+       "non_execution_kind": "permission-rule",
        "permission_decision": {
         "decision": "reject",
-        "reason_type": "classifier",
-        "source": "config"
-       },
-       "refused_by": "auto_mode",
-       "remedy": {
-        "kind": "allow_rule",
-        "tool": "Bash"
+        "source": "user_reject"
        }
       }
      ],
-     "tool_use_result": "Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: Scripted Bash approval required. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. You can still ask the user to approve it, and still stop work that they asked you to stop. When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+     "tool_use_result": "Error: This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged.",
      "type": "user",
-     "uuid": "00000000-0000-4000-8000-000000000017"
+     "uuid": "00000000-0000-4000-8000-000000000016"
     }
    },
    {
@@ -7944,7 +7856,7 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000018",
+     "uuid": "00000000-0000-4000-8000-000000000017",
      "written_at": "<string>"
     }
    },
@@ -7954,11 +7866,11 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "message": {
        "content": [],
-       "id": "msg_00000000-0000-4000-8000-000000000019",
+       "id": "msg_00000000-0000-4000-8000-000000000018",
        "model": "claude-sonnet-4-6",
        "role": "assistant",
        "stop_reason": null,
@@ -7978,6 +7890,27 @@
      "thinking_display": "updates",
      "ttft_ms": 0,
      "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000019"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
+     "event": {
+      "content_block": {
+       "text": "",
+       "type": "text"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
      "uuid": "00000000-0000-4000-8000-000000000020"
     }
    },
@@ -7987,14 +7920,14 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
-      "content_block": {
-       "text": "",
-       "type": "text"
+      "delta": {
+       "text": "I need app",
+       "type": "text_delta"
       },
       "index": 0,
-      "type": "content_block_start"
+      "type": "content_block_delta"
      },
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
@@ -8008,10 +7941,10 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "delta": {
-       "text": "I need app",
+       "text": "roval to r",
        "type": "text_delta"
       },
       "index": 0,
@@ -8029,10 +7962,10 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "delta": {
-       "text": "roval to r",
+       "text": "un this Ba",
        "type": "text_delta"
       },
       "index": 0,
@@ -8050,10 +7983,10 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
       "delta": {
-       "text": "un this Ba",
+       "text": "sh command.",
        "type": "text_delta"
       },
       "index": 0,
@@ -8066,28 +7999,7 @@
     }
    },
    {
-    "seq": 0,
-    "kind": "KIND_ASSISTANT",
-    "ephemeral": true,
-    "truncated": false,
-    "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
-     "event": {
-      "delta": {
-       "text": "sh command.",
-       "type": "text_delta"
-      },
-      "index": 0,
-      "type": "content_block_delta"
-     },
-     "parent_tool_use_id": null,
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "type": "stream_event",
-     "uuid": "00000000-0000-4000-8000-000000000025"
-    }
-   },
-   {
-    "seq": 8,
+    "seq": 7,
     "kind": "KIND_ASSISTANT",
     "ephemeral": false,
     "truncated": false,
@@ -8100,7 +8012,7 @@
        }
       ],
       "context_management": null,
-      "id": "msg_00000000-0000-4000-8000-000000000019",
+      "id": "msg_00000000-0000-4000-8000-000000000018",
       "model": "claude-sonnet-4-6",
       "role": "assistant",
       "stop_reason": null,
@@ -8117,6 +8029,23 @@
      "session_id": "00000000-0000-4000-8000-000000000003",
      "timestamp": "<string>",
      "type": "assistant",
+     "uuid": "00000000-0000-4000-8000-000000000025"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
+     "event": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
      "uuid": "00000000-0000-4000-8000-000000000026"
     }
    },
@@ -8126,10 +8055,16 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
-      "index": 0,
-      "type": "content_block_stop"
+      "delta": {
+       "stop_reason": "end_turn",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "output_tokens": 0
+      }
      },
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
@@ -8143,25 +8078,9 @@
     "ephemeral": true,
     "truncated": false,
     "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000018",
      "event": {
-      "delta": {
-       "safeguard_results": [
-        {
-         "status": {
-          "tool_uses": {},
-          "type": "available"
-         },
-         "type": "dangerous_tool_use"
-        }
-       ],
-       "stop_reason": "end_turn",
-       "stop_sequence": null
-      },
-      "type": "message_delta",
-      "usage": {
-       "output_tokens": 0
-      }
+      "type": "message_stop"
      },
      "parent_tool_use_id": null,
      "session_id": "00000000-0000-4000-8000-000000000003",
@@ -8170,23 +8089,7 @@
     }
    },
    {
-    "seq": 0,
-    "kind": "KIND_ASSISTANT",
-    "ephemeral": true,
-    "truncated": false,
-    "payload": {
-     "api_message_id": "msg_00000000-0000-4000-8000-000000000019",
-     "event": {
-      "type": "message_stop"
-     },
-     "parent_tool_use_id": null,
-     "session_id": "00000000-0000-4000-8000-000000000003",
-     "type": "stream_event",
-     "uuid": "00000000-0000-4000-8000-000000000029"
-    }
-   },
-   {
-    "seq": 9,
+    "seq": 8,
     "kind": "KIND_RESULT",
     "ephemeral": false,
     "truncated": false,
@@ -8194,7 +8097,7 @@
      "api_error_status": null,
      "begun_message_ids": [
       "msg_00000000-0000-4000-8000-000000000005",
-      "msg_00000000-0000-4000-8000-000000000019"
+      "msg_00000000-0000-4000-8000-000000000018"
      ],
      "duration_api_ms": 0,
      "duration_ms": 0,
@@ -8327,12 +8230,12 @@
      "user_message_uuids": [
       "00000000-0000-4000-8000-000000000001"
      ],
-     "uuid": "00000000-0000-4000-8000-000000000030",
+     "uuid": "00000000-0000-4000-8000-000000000029",
      "written_at": "<string>"
     }
    },
    {
-    "seq": 10,
+    "seq": 9,
     "kind": "KIND_CONTEXT",
     "ephemeral": false,
     "truncated": false,
@@ -8345,12 +8248,12 @@
     }
    },
    {
-    "seq": 11,
+    "seq": 10,
     "kind": "KIND_APPROVAL_RESOLVED",
     "ephemeral": false,
     "truncated": false,
     "payload": {
-     "approval_id": "00000000-0000-4000-8000-000000000016",
+     "approval_id": "00000000-0000-4000-8000-000000000015",
      "state": "denied"
     }
    }

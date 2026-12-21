@@ -329,14 +329,9 @@ const reportText = (version: number) =>
 /** How many steps moving a message's attachments to the device takes; "slow transfer" holds it a minute. */
 export const TRANSFER_STEPS = 5
 export const SLOW_TRANSFER_MS = 60_000
-const DENIAL = `Permission for this action was denied by the Claude Code auto mode classifier. Reason: ${APPROVAL_REASON}` +
-  ". If you have other tasks that don't depend on this action, continue working on those. " +
-  "IMPORTANT: If another way does not do what was denied, take it. But do not get the denied action itself done with a different tool, in smaller steps or with a script. " +
-  "You can still ask the user to approve it, and still stop work that they asked you to stop. " +
-  "When you ask, say plainly that auto mode blocked the action and why, and show exactly what it would do and where. " +
-  "If you believe this capability is essential to complete the user's request, first try a safer method. " +
-  "Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. " +
-  "Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings."
+const APPROVAL_SENT =
+  "This call was sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, " +
+  "then end your turn and tell the user what you are waiting for. If the user approves it, a later message will ask you to retry it unchanged."
 const INTERRUPTED_TOOL =
   "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). " +
   "STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. " +
@@ -618,16 +613,14 @@ const environmentUpdate = (to: string, from: string) =>
 /** A small screenshot-like PNG, 320×180, for a device Read of an image. */
 const SAMPLE_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAMAAADSOgUjAAAAFVBMVEX29O8mMkjoXUr0tEBUoHj////Izdf0+VByAAACAUlEQVR42u3cS24DIRBAwSTd5P5HjhSvsojy6RnTQL0Vq7FU1khgAy+vKvWCACBAgABVBnx79DmOR5/jfEQKIECAAAUQoHkgQAEECHAbQEmSJEmSTu/94r4+fawfQIAAAQIECBAgQIAAAQL8tvjaMoD39k+9ToYLAMb3Aaz5dRDsDhg/BbDmN12wNWD8LoA1v7mCjQEjVhDsO5GOWEKwLWDEGoIANwWMWESwKWDEKoIAtwSMWEawJWDEOoIAAQK8yO8ywfw5gDW/PwDO+DFhLmAuDxgxUzAB3s8HsOoHsOgHsOgHsMYHsOrXeyI9BTABlgATYAUwE2AFMAGWABNgCTABVgAzAVYAc0fA0d8PYNEPYI2vO+Bo79f8P5GnACbAEmBuDXj73pjMzQFHc7/DAfMAwNHbbwHA2/ZIZwKsAOazATc7J5IHAY7GfmsAXn5WLvMwwNHWbxXAS88L55GAo6ffQoAX3ZmQeS7gaOi3FuAo3xuTxwOO0s1FCfBp+/4AtjupNPneGIAAAQIECBAgQICTAE2kWwMeEECAAAECBAgQIECAAAH6etoFECBAgAABAgS4KeC9nwfQSgQgQIAAAQIECBAgwCNXIgCPfiUAAgQIECBAgABlKTe7t/8FECBAgAABAgQIECBAgAC3AzwngAABAgQIECBAgAABSpIkSU/tAzRxGA+ZrM9hAAAAAElFTkSuQmCC"
-const denialResult = (id: string) =>
-  toolResult(nanoid(), id, DENIAL, true, `Error: ${DENIAL}`, {
-    non_execution_kind: "automode-blocked",
-    refused_by: "auto_mode",
-    remedy: { kind: "allow_rule", tool: "Bash" },
-    permission_decision: { decision: "reject", reason_type: "classifier", source: "config" },
+const approvalResult = (id: string) =>
+  toolResult(nanoid(), id, APPROVAL_SENT, true, `Error: ${APPROVAL_SENT}`, {
+    non_execution_kind: "permission-rule",
+    permission_decision: { decision: "reject", source: "user_reject" },
   })
 const interruptedResult = (id: string) =>
   toolResult(nanoid(), id, INTERRUPTED_TOOL, true, "User rejected tool use", { non_execution_kind: "user-rejected", call_ended: "stopped_during_run" })
-const permissionDenied = (id: string) => ({
+const permissionDenied = (id: string, reason: string) => ({
   type: "system",
   subtype: "permission_denied",
   written_at: new Date().toISOString(),
@@ -636,8 +629,8 @@ const permissionDenied = (id: string) => ({
   tool_name: "Bash",
   tool_use_id: id,
   decision_reason_type: "classifier",
-  decision_reason: APPROVAL_REASON,
-  message: DENIAL,
+  decision_reason: reason,
+  message: "Permission to use Bash has been denied.",
 })
 /** The placeholder subagent statistics of a result. */
 const subagentStats = {
@@ -776,6 +769,7 @@ const WORD_PAYLOADS = {
   assistantMessage,
   compactSummary: () => COMPACT_SUMMARY,
   messageDelta,
+  approvalResult,
   permissionDenied,
   rateLimitEvent,
   samplePng: () => SAMPLE_PNG,
@@ -1252,22 +1246,17 @@ const MINUTE = 60_000
 /** A session's model when it names none. */
 export const MOCK_DEFAULT_MODEL = "claude-opus-5-5"
 
-/**
- * A seeded turn whose Bash call the auto mode classifier sends to the
- * user: the call, its denial, the request, the result that told Claude,
- * and Claude's reply. Returns the request, still pending.
- */
+/** A seeded Bash call sent to the user by canUseTool, still pending. */
 export function approvalTurn(r: Recorder, s: MockSession, text: string, command: string, at: number, reply: string): MockApproval {
   const inputId = r.input(text)
   r.turnStarted()
   r.durable("user", userMessage(inputId, text))
   const toolId = `toolu_${nanoid()}`
   r.response({ toolId, command }, inputId)
-  r.durable("permission_denied", permissionDenied(toolId))
   const approval: MockApproval = { approvalId: nanoid(), toolUseId: toolId, command, state: "pending", createdAtUnixMs: at }
   s.approvals.push(approval)
   r.durable("approval_pending", { approval_id: approval.approvalId, tool: "Bash", kind: "tool", device: s.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
-  r.durable("user", denialResult(toolId))
+  r.durable("user", approvalResult(toolId))
   r.text(reply)
   r.durable("result", { ...result(reply, inputId), ...bashRefusal(toolId, command) })
   s.state = "idle"
@@ -1526,11 +1515,10 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
       const toolId = `toolu_${nanoid()}`
       const command = "git push -u origin tidy-importer"
       r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name: DEVICE_BASH, input: { command } }, false, pushInput))
-      r.durable("permission_denied", { ...permissionDenied(toolId), tool_name: DEVICE_BASH })
       const approvalId = nanoid()
       session.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: clock, tool: DEVICE_BASH })
       r.durable("approval_pending", { approval_id: approvalId, tool: DEVICE_BASH, kind: "tool", device: seed.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
-      r.durable("user", denialResult(toolId))
+      r.durable("user", approvalResult(toolId))
       r.text("I need your approval to push the branch.")
       r.durable("result", { ...result("I need your approval to push the branch.", pushInput), ...bashRefusal(toolId, command, DEVICE_BASH) })
       session.state = "idle"
@@ -2445,13 +2433,12 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           streamToolUse(r, current()!, toolId, command)
         },
         () => {
-          // The denial, the approval card, then the tool result that tells the model.
-          r.durable("permission_denied", permissionDenied(toolId))
+          // The approval card, then the tool result that tells the model.
           if (!makeRoomForApproval(s, r)) return
           const approvalId = nanoid()
           s.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: host.now() })
           r.durable("approval_pending", { approval_id: approvalId, tool: "Bash", kind: "tool", device: s.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
-          r.durable("user", denialResult(toolId))
+          r.durable("user", approvalResult(toolId))
         },
         ...streamSteps(s, current, "I need your approval to push this branch."),
         finish("I need your approval to push this branch.", bashRefusal(toolId, command)),

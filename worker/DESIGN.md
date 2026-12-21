@@ -477,9 +477,9 @@ tasks of the closed CLI are reported lost to the model with the next input.
 
 ## Approvals
 
-A tool call the permission mode (or an ask rule) does not let run reaches
-the SDK's `canUseTool` callback (`#canUseTool` in `src/runner/runner.ts`).
-The worker never makes the CLI wait there:
+When Claude Code asks for permission, the SDK calls `canUseTool`
+(`#canUseTool` in `src/runner/runner.ts`). The callback never waits for
+the user.
 
 1. If a grant for the call's tool, device and match key exists (below),
    `ConsumeGrant` consumes it and the call is allowed.
@@ -491,13 +491,14 @@ The worker never makes the CLI wait there:
 4. Any other call gets a TOOL approval request (`RequestApproval`) and is
    denied, with a message telling the model that the user was asked.
 
-The callback records each denial it handled, so the `system/permission_denied`
-message or the `result.permission_denials` entry for the same call is not
-asked about again. Those two remain a fallback (`#denied`): a denial known
-only from them is asked about the same way, unless it came from an
-explicit deny rule or a hook, which decided on purpose. A PreToolUse hook
-also consumes a matching grant for every call and allows it, which covers a
-retry the permission mode would have let through anyway.
+Claude Code can block a call before the callback runs, for example in
+Auto or Don't ask mode. The worker publishes `system/permission_denied`
+for the conversation and leaves Claude Code's tool result unchanged.
+Neither that event nor `result.permission_denials` requests approval.
+
+The PreToolUse hook consumes a matching grant and allows the retry even
+if the CLI would skip the callback. If an ask rule still invokes the
+callback, it recognizes the same tool use without spending another grant.
 
 The device is the session's `device` (where local tools run), in
 RequestApproval, ConsumeGrant and when reading grants. The tool is the
@@ -516,9 +517,8 @@ The match key is the SHA-256 of:
 | Agent (Task) | `subagent_type`, verbatim |
 | Other MCP tools (`mcp__*`) and every other tool | canonical JSON of the whole input (object keys sorted at every level), so only an identical input matches |
 
-The reason is the permission mode's own, clipped to 1 KiB, or empty when
-it gave none (a denial known only from `result.permission_denials`, or
-one without a decision reason); clients word an empty reason themselves.
+The worker clips the callback's decision reason to 1 KiB. If it is
+missing, the client supplies the wording.
 A grant is known to the worker only once the control plane has it
 (`Lease.state.grants`, or a GetSessionState refresh when an approval input
 arrives), never at RequestApproval. A call is allowed on a grant only when

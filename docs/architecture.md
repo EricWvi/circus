@@ -175,9 +175,10 @@ sequenceDiagram
    resumes from the transcript the control plane holds.
 4. **Turn.** The worker takes the inputs (`TakeInputs`), pushes them to the
    CLI and reports the turn. Tool calls run locally (local mode) or as
-   device calls on the daemon link. A tool the permission mode denies
-   becomes an **approval** the user resolves in the Web UI; approving
-   creates a **grant** and an input that retries the call.
+   device calls on the daemon link. When Claude Code asks the worker for
+   permission through `canUseTool`, the worker can request **approval**
+   in the Web UI. Calls blocked before the callback create no approval.
+   Approving a call creates a **grant** and a retry input.
 5. **Results.** The worker mirrors every transcript entry
    (`AppendTranscript`) and publishes view events (`PublishEvents`), which
    the control plane stores and fans out to watchers. `ReportTurn ENDED`

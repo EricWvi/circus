@@ -1379,12 +1379,24 @@ describe("device tools (remote mode)", () => {
     expect(stop).toMatchObject({ tool: "TaskStop", status: "running" })
   })
 
+  it("keeps a mode denial visible without waiting for approval", () => {
+    const t = run([
+      started,
+      call(2, "t1", "Bash", { command: "git push" }),
+      event(3, "permission_denied", { type: "system", subtype: "permission_denied", tool_name: "mcp__device__bash", tool_use_id: "t1", decision_reason_type: "classifier" }),
+      result(4, "t1", "Permission denied", true),
+      event(5, "result", { type: "result", subtype: "success" }),
+    ])
+    expect(tools(t)).toEqual([expect.objectContaining({ tool: "Bash", status: "denied" })])
+    expect(tools(t)[0].approval).toBeUndefined()
+    expect(t.turnOpen).toBe(false)
+  })
+
   it("asks for an approval of the MCP name as for the native tool", () => {
     const t = run([
       started,
       call(2, "t1", "Bash", { command: "git push" }),
-      event(3, "permission_denied", { type: "system", subtype: "permission_denied", tool_name: "mcp__device__bash", tool_use_id: "t1" }),
-      event(4, "approval_pending", {
+      event(3, "approval_pending", {
         approval_id: "ap1",
         tool: "mcp__device__bash",
         kind: "tool",

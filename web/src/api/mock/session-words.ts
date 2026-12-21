@@ -87,7 +87,7 @@ export function sessionWord(c: WordContext): Step[] | null {
   if (has(/\bquestion one\b/i)) return asked(c, ONE_QUESTION)
   if (has(/\bquestion unsent\b/i)) return questionUnsent(c)
   if (has(/\bquestion unshowable\b/i)) return questionUnshowable(c)
-  if (has(/\bmode denied\b/i)) return modeDenied(c)
+  if (has(/\bapproval without reason\b/i)) return approvalWithoutReason(c)
   return null
 }
 
@@ -139,7 +139,7 @@ function allTools(c: WordContext): Step[] {
       r.durable("assistant", c.payloads.assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: denied, name: "Bash", input: { command: "rm -rf ~/.cache", description: "Clear the cache" } }))
     },
     () => {
-      r.durable("permission_denied", { ...c.payloads.permissionDenied(denied), decision_reason: "Deleting files outside the project is blocked" })
+      r.durable("permission_denied", c.payloads.permissionDenied(denied, "Deleting files outside the project is blocked"))
       r.durable("user", c.payloads.toolResult(nanoid(), denied, "Permission to use Bash has been denied.", true, "Error: Permission to use Bash has been denied.", {
         permission_decision: { decision: "reject", reason_type: "classifier", source: "config" },
       }))
@@ -554,8 +554,8 @@ function questionUnshowable(c: WordContext): Step[] {
   ]
 }
 
-/** A Bash approval the permission mode asks for, with no reason of its own. */
-function modeDenied(c: WordContext): Step[] {
+/** A canUseTool request without a decision reason. */
+function approvalWithoutReason(c: WordContext): Step[] {
   const r = c.r
   const toolId = `toolu_${nanoid()}`
   const command = "docker compose down -v"
@@ -565,14 +565,11 @@ function modeDenied(c: WordContext): Step[] {
       c.streamToolUse(toolId, { command, description: "Stop the stack and drop its volumes" }, "Bash")
     },
     () => {
-      r.durable("permission_denied", { ...c.payloads.permissionDenied(toolId), decision_reason_type: "mode", decision_reason: "" })
       if (!makeRoomForApproval(c.s, r)) return
       const approvalId = nanoid()
       c.s.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: c.now(), reason: "" })
       r.durable("approval_pending", { approval_id: approvalId, tool: "Bash", kind: "tool", device: c.s.device, tool_use_id: toolId, display: command, reason: "" })
-      r.durable("user", c.payloads.toolResult(nanoid(), toolId, "This command requires approval", true, "Error: This command requires approval", {
-        permission_decision: { decision: "reject", reason_type: "mode", source: "config" },
-      }))
+      r.durable("user", c.payloads.approvalResult(toolId))
     },
     ...c.stream("I need your approval to stop the stack."),
     c.finish("I need your approval to stop the stack."),

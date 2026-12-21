@@ -31,9 +31,9 @@ const show = (event: ToolCallEvent) =>
   )
 
 describe("ApprovalCard's reason", () => {
-  it("says the permission mode denied the tool when the denial gave no reason", () => {
+  it("asks for approval when no reason was supplied", () => {
     show(pending(""))
-    expect(screen.getByText("The permission mode denied Bash")).toBeTruthy()
+    expect(screen.getByText("Bash needs your approval")).toBeTruthy()
   })
 
   it("shows merged calls with just one pair of controls", () => {
@@ -46,18 +46,18 @@ describe("ApprovalCard's reason", () => {
   it("says it in Chinese too", async () => {
     await i18n.changeLanguage("zh-CN")
     show(pending(""))
-    expect(screen.getByText("权限模式拒绝了 Bash")).toBeTruthy()
+    expect(screen.getByText("Bash 需要你批准")).toBeTruthy()
   })
 
   it("shows a reason of its own as it is, in either language", async () => {
     show(pending("Scripted Bash approval required"))
     expect(screen.getByText("Scripted Bash approval required")).toBeTruthy()
-    expect(screen.queryByText(/permission mode/)).toBeNull()
+    expect(screen.queryByText("Bash needs your approval")).toBeNull()
     cleanup()
     await i18n.changeLanguage("zh-CN")
     show(pending("Scripted Bash approval required"))
     expect(screen.getByText("Scripted Bash approval required")).toBeTruthy()
-    expect(screen.queryByText(/权限模式/)).toBeNull()
+    expect(screen.queryByText("Bash 需要你批准")).toBeNull()
   })
 })
 

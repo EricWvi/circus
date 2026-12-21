@@ -29,6 +29,7 @@ func TestSDKMessages(t *testing.T) {
 	nameUserMessage(text.payload, inputID)
 	thinkingStart := partial(object{"type": "content_block_start", "index": 0, "content_block": object{"type": "thinking", "thinking": "", "signature": ""}})
 	thinkingStart.payload["thinking_display"] = thinkingDisplay
+	s := &session{}
 	messages := []sdkMessage{
 		sdkUser(sessionID, inputID, "hello", ""),
 		first,
@@ -39,8 +40,8 @@ func TestSDKMessages(t *testing.T) {
 		partial(object{"type": "content_block_start", "index": 0, "content_block": object{"type": "tool_use", "id": toolID, "name": "Bash", "input": object{}}}),
 		partial(inputDelta(0, `{"command":"echo hi"}`)),
 		partial(blockStop(0)),
-		partial(messageDelta("end_turn", 25, 3, 0)),
-		partial(messageDelta(nil, 25, 3, 0)),
+		partial(s.messageDelta("end_turn", 25, 3, 0)),
+		partial(s.messageDelta(nil, 25, 3, 0)),
 		partial(object{"type": "message_stop"}),
 		text,
 		withThinkingDuration(sdkAssistant(sessionID, eventID, "msg_fake", model, thinkingBlock()), 1200*time.Millisecond),
@@ -71,15 +72,13 @@ func TestSDKMessages(t *testing.T) {
 	applyAbortResult(interrupt, "", "")
 	applyAbortResult(interruptTool, abortedTools, "")
 	applyAbortResult(now, "", "You said:")
-	s := &session{}
 	tr := &turn{byModel: map[string]tokenCounts{model: {Input: 25, Output: 3}}, requests: 1, userMessageID: inputID, messageIDs: []string{"msg_aborted"}, firstInput: 25}
 	s.describeResult(now, tr)
 	resultUsage(now, tr, &usageTotals{}, 20)
 	messages = append(messages, aborted, abandoned,
 		sdkUser(sessionID, eventID, []object{{"type": "text", "text": "[Request interrupted by user]"}}, noteUserInterrupt),
 		sdkUser(sessionID, eventID, []object{{"type": "text", "text": "[Request interrupted by user for tool use]"}}, noteUserInterrupt),
-		interrupt, interruptTool, now, sdkPermissionDenied(sessionID, eventID, toolID),
-		sdkDenialResult(sessionID, eventID, toolID),
+		interrupt, interruptTool, now, sdkCallbackDenial(sessionID, eventID, toolID, approvalSent),
 		sdkTaskStarted(sessionID, eventID, "task-1", toolID, "Background", "local_bash", "0mx1vh5wk-b143e83d"),
 		sdkTaskNotification(sessionID, eventID, "task-1", toolID, "completed", "Background finished", "/tmp/task-1.output", "0mx1vh5wk-b143e83d"),
 		backgroundBash,
@@ -96,7 +95,7 @@ func TestSDKMessages(t *testing.T) {
 		if m.kind == pb.SessionEvent_KIND_BGTASK_ENDED {
 			m.payload["duration_ms"] = 1005
 		}
-		if m.kind == pb.SessionEvent_KIND_RESULT || m.kind == pb.SessionEvent_KIND_PERMISSION_DENIED ||
+		if m.kind == pb.SessionEvent_KIND_RESULT ||
 			m.kind == pb.SessionEvent_KIND_BGTASK_STARTED || m.kind == pb.SessionEvent_KIND_BGTASK_ENDED {
 			m = m.writtenAt(time.Date(2026, time.January, 2, 3, 4, 5, 6000000, time.UTC))
 		}

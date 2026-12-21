@@ -221,7 +221,7 @@ describe("device tools (remote mode)", () => {
       </TooltipProvider>,
     )
     expect(screen.getByText("Bash")).toBeTruthy()
-    expect(screen.getByText("The permission mode denied Bash")).toBeTruthy()
+    expect(screen.getByText("Bash needs your approval")).toBeTruthy()
     expect(screen.getByText("git push")).toBeTruthy()
   })
 })

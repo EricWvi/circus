@@ -247,23 +247,22 @@ func approvalOf(t *testing.T, events []*pb.SessionEvent, toolUseID string) strin
 	return ""
 }
 
-// TestClaudeAskModes exercises Bash approvals without settings files.
-// Default and acceptEdits ask through canUseTool. In auto, a flagged verdict
-// makes the CLI deny the call directly. The worker requests approval from
-// the permission_denied event. The grant allows the retry even when flagged
-// again. A denied approval never causes a retry.
+// Default and acceptEdits ask through canUseTool. Auto and dontAsk can
+// deny the same call before the callback, without asking the user.
 func TestClaudeAskModes(t *testing.T) {
-	for _, mode := range []string{"default", "acceptEdits", "auto"} {
+	for _, mode := range []string{"default", "acceptEdits", "auto", "dontAsk"} {
 		t.Run(mode, func(t *testing.T) { testAskMode(t, mode) })
 	}
 }
 
 func testAskMode(t *testing.T, mode string) {
 	var log scriptLog
-	const reason = "Scripted Bash approval required"
+	const reason = "Scripted unsafe command"
 	wantDenial := "sent to the user for approval. Do not retry it until approved. Continue with work that does not need it, then end your turn and tell the user what you are waiting for."
 	if mode == "auto" {
 		wantDenial = reason
+	} else if mode == "dontAsk" {
+		wantDenial = "Bash"
 	}
 	bash := func(r *fakemodel.Request, id, command string) *fakemodel.Response {
 		response := fakemodel.Tools(fakemodel.Bash(id, command))
@@ -304,6 +303,11 @@ func testAskMode(t *testing.T, mode string) {
 		case 1:
 			if b, ok := r.ToolResult("toolu_asked"); !ok || !b.IsError || !strings.Contains(b.ResultText(), wantDenial) {
 				return log.fail("asked result %+v", b)
+			} else if mode == "auto" || mode == "dontAsk" {
+				if strings.Contains(b.ResultText(), "sent to the user for approval") {
+					return log.fail("unexpected approval message: %s", b.ResultText())
+				}
+				return fakemodel.Text("The command was blocked.")
 			}
 			return fakemodel.Text("I need approval to run this Bash command.")
 		case 2:
@@ -329,16 +333,32 @@ func testAskMode(t *testing.T, mode string) {
 	events := durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
 	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	pending := lastOfKind(events, pb.SessionEvent_KIND_APPROVAL_PENDING)
+	if mode == "auto" || mode == "dontAsk" {
+		denied := lastOfKind(events, pb.SessionEvent_KIND_PERMISSION_DENIED)
+		wantType := "mode"
+		if mode == "auto" {
+			wantType = "classifier"
+		}
+		if denied == nil || eventString(t, denied, "tool_use_id") != "toolu_asked" ||
+			eventString(t, denied, "decision_reason_type") != wantType || pending != nil {
+			t.Fatalf("permission denial %v, approval card %v", denied, pending)
+		}
+		if mode == "auto" && eventString(t, denied, "decision_reason") != reason {
+			t.Fatalf("classifier reason: %v", denied)
+		}
+		if state := sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 1 || state.GetPendingApprovalCount() != 0 {
+			t.Fatalf("after mode denial: %v", state)
+		}
+		if _, err := os.Stat(filepath.Join(s.dir, "approved.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the blocked command ran: %v", err)
+		}
+		checkStream(t, w, true)
+		log.check(t)
+		return
+	}
 	if pending == nil || eventString(t, pending, "kind") != "tool" || eventString(t, pending, "display") != command ||
 		eventString(t, pending, "tool_use_id") != "toolu_asked" {
 		t.Fatalf("approval card %v", pending)
-	}
-	if mode == "auto" {
-		denied := lastOfKind(events, pb.SessionEvent_KIND_PERMISSION_DENIED)
-		if denied == nil || eventString(t, denied, "tool_use_id") != "toolu_asked" ||
-			eventString(t, denied, "decision_reason_type") != "classifier" || eventString(t, pending, "reason") != reason {
-			t.Fatalf("classifier denial %v, approval card %v", denied, pending)
-		}
 	}
 	if n := countKind(w.durable, pb.SessionEvent_KIND_APPROVAL_PENDING); n != 1 {
 		t.Fatalf("%d approval cards for one call", n)

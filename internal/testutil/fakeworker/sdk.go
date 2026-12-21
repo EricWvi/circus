@@ -212,11 +212,15 @@ func safeguardResults() []any {
 // messageDelta is the message_delta of a response that ended with
 // stopReason, or of one the user aborted (stopReason nil), which Claude
 // Code synthesizes in the API's full shape.
-func messageDelta(stopReason any, input, output, thinking int) object {
+func (s *session) messageDelta(stopReason any, input, output, thinking int) object {
 	if stopReason != nil {
+		delta := object{"stop_reason": stopReason, "stop_sequence": nil}
+		if s.permissionMode == "" || s.permissionMode == "auto" {
+			delta["safeguard_results"] = safeguardResults()
+		}
 		return object{
 			"type":  "message_delta",
-			"delta": object{"stop_reason": stopReason, "stop_sequence": nil, "safeguard_results": safeguardResults()},
+			"delta": delta,
 			"usage": object{"output_tokens": output},
 		}
 	}

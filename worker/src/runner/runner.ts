@@ -34,7 +34,7 @@ import type { Logger } from "../log.js";
 import { acquireRemoteDirectory, ensureStateDirectory, resumeDirectory, stateDirectory, type CliProcessesPort } from "../process.js";
 import {
   DISALLOWED_TOOLS, PublishedToolUses, QUESTION_INPUT_BYTES, QUESTION_TOOL, ToolUses, approvalReason, approvalSubject, clipUtf8, denials,
-  questionDisplay, toolUsesOf, type ApprovalSubject,
+  questionDisplay, type ApprovalSubject,
 } from "./approvals.js";
 import { ApprovalRpc } from "./approval-rpc.js";
 import { TASK_OUTPUT_BUDGET_MS, TASK_OUTPUT_INTERVAL_MS, TaskOutputPoller, readTaskOutput, type TaskOutput } from "./bgtasks.js";
@@ -343,7 +343,6 @@ export class SessionRunner {
   /** The query's login failed: replace the query when nothing of it is still needed. */
   #closeAfterAuth = false;
   #toolUses = new ToolUses();
-  #handledDenials = new Set<string>();
   // Hints only. Multiple retry inputs can have the same key.
   #grants = new Map<string, number>();
   /**
@@ -1086,7 +1085,7 @@ export class SessionRunner {
     const conversation = new ClaudeConversation(this.#store, !!this.#deviceTools);
     const results = this.#deviceTools && new ToolResults(plan.env.CLAUDE_CONFIG_DIR, launch.cwd!, () => conversation.currentSessionId);
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#core.signal]),
-      (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#core.fatal(error),
+      (toolUseId) => this.#toolUses.get(toolUseId), (error) => this.#core.fatal(error),
       (agentId, runId) => this.#foregroundDeviceAgent(agentId, runId), {
         start: (bash, toolUseId, callId, description) => this.#remoteTasks!.startJob(bash, toolUseId, callId, description),
         stop: async (taskId, signal, agentId) => {
@@ -1101,10 +1100,6 @@ export class SessionRunner {
           }
         },
       }, results, plan.env);
-    const readOnlyHook: HookCallback = (input, toolUseId, options) => {
-      if (isReadOnlyMutation(input)) this.#trackDenial(input.tool_use_id);
-      return denyReadOnlyMutation(input, toolUseId, options);
-    };
     const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal, device, readSnapshots, writeSnapshots);
     const canUseTool: CanUseTool = (tool, input, { toolUseID, agentID, decisionReason, signal }) =>
       this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
@@ -1156,9 +1151,9 @@ export class SessionRunner {
         SubagentStart: [{ hooks: contextHooks("SubagentStart", subagentContext) }],
         PreToolUse: [
           { hooks: [hook], onFailure: "block" },
-          ...(this.#core.mountsIssueTools ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-          ...(this.#core.mountsAgentTools ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-          ...(this.#core.mountsCollaboration ? [{ matcher: readOnlyCollaborationMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+          ...(this.#core.mountsIssueTools ? [{ matcher: readOnlyIssueMatcher, hooks: [denyReadOnlyMutation], onFailure: "block" as const }] : []),
+          ...(this.#core.mountsAgentTools ? [{ matcher: readOnlyAgentMatcher, hooks: [denyReadOnlyMutation], onFailure: "block" as const }] : []),
+          ...(this.#core.mountsCollaboration ? [{ matcher: readOnlyCollaborationMatcher, hooks: [denyReadOnlyMutation], onFailure: "block" as const }] : []),
         ],
       },
       // With canUseTool, a call the permission mode asks about reaches the
@@ -1519,12 +1514,6 @@ export class SessionRunner {
         // The query's login no longer works (an expired copied token): the
         // next input starts a new query, which copies the current login.
         if (message.error === "authentication_failed" && this.#turn) this.#turn.authFailed = true;
-        for (const use of toolUsesOf(message)) {
-          if (!this.#toolUses.get(use.id)) this.#toolUses.remember(use.id, { tool: use.name, input: use.input, agentId: "" });
-        }
-        break;
-      case "system/permission_denied":
-        await this.#denied(message);
         break;
       case "user":
         this.#noteTaskOutputFile(message);
@@ -1794,14 +1783,6 @@ export class SessionRunner {
         delivery.warned = true;
         this.#log.warn("an input was never attributed to a turn", { session_id: this.sessionId, input_id: delivery.inputId });
       }
-    }
-    for (const denial of Array.isArray(result.permission_denials) ? result.permission_denials as Array<Record<string, unknown>> : []) {
-      const toolUseId = typeof denial.tool_use_id === "string" ? denial.tool_use_id : "";
-      const tool = typeof denial.tool_name === "string" ? denial.tool_name : "";
-      if (!toolUseId || !tool || tool === QUESTION_TOOL || this.#handledDenials.has(toolUseId)) continue;
-      this.#trackDenial(toolUseId);
-      this.#toolUses.remember(toolUseId, { tool, input: denial.tool_input, agentId: this.#toolUses.get(toolUseId)?.agentId ?? "" });
-      await this.#requestApproval(toolUseId, tool, undefined);
     }
     const aborted = typeof result.terminal_reason === "string" && result.terminal_reason.startsWith("aborted");
     let outcome: TurnOutcome;
@@ -2464,11 +2445,6 @@ export class SessionRunner {
     this.#grants.set(key, (this.#grants.get(key) ?? 0) + 1);
   }
 
-  #trackDenial(toolUseId: string): void {
-    this.#handledDenials.add(toolUseId);
-    if (this.#handledDenials.size > MAX_TRACKED) this.#handledDenials.delete(this.#handledDenials.values().next().value!);
-  }
-
   async #refreshGrants(): Promise<void> {
     if (this.#broken) return;
     const grants = await this.#approvalRpc.readGrants();
@@ -2493,7 +2469,7 @@ export class SessionRunner {
     if (input.hook_event_name !== "PreToolUse") return {};
     const agentId = input.agent_id ?? "";
     if (!device && !agentId && input.cwd) this.#localCwd = input.cwd;
-    this.#toolUses.remember(input.tool_use_id, { tool: input.tool_name, input: input.tool_input, agentId });
+    this.#toolUses.remember(input.tool_use_id, agentId);
     // The session is ending (its CLI may still run while it closes, or
     // during a graceful end, which only an ending session starts): no tool
     // runs any more.
@@ -2526,7 +2502,6 @@ export class SessionRunner {
         }
       }
       if (reason) {
-        this.#trackDenial(input.tool_use_id);
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
       }
     }
@@ -2585,29 +2560,11 @@ export class SessionRunner {
     }
   }
 
-  async #denied(message: Record<string, unknown>): Promise<void> {
-    if (this.#core.isAgent) return;
-    const toolUseId = typeof message.tool_use_id === "string" ? message.tool_use_id : "";
-    const tool = typeof message.tool_name === "string" ? message.tool_name : "";
-    // A question is never a tool approval: canUseTool asks it, or it was refused.
-    if (!toolUseId || !tool || tool === QUESTION_TOOL || this.#handledDenials.has(toolUseId)) return;
-    this.#trackDenial(toolUseId);
-    // Explicit deny rules and hooks decided on purpose; only the permission
-    // mode (auto's classifier, dontAsk, ...) is asked about.
-    if (message.decision_reason_type === "rule" || message.decision_reason_type === "hook") return;
-    const reason = typeof message.decision_reason === "string" ? message.decision_reason : undefined;
-    await this.#requestApproval(toolUseId, tool, reason, typeof message.agent_id === "string" ? message.agent_id : undefined);
-  }
-
   /**
-   * The SDK's permission callback. Every call reaching it is denied, the
-   * worker never waits for the user: AskUserQuestion on the main thread
-   * becomes a question approval whose answers start the next turn; a
-   * subagent's is refused; any other call (one the permission mode or an
-   * ask rule asks about) gets the approval request #denied makes, tracked
-   * so that a permission_denied for the same call does not ask again. A
-   * call a grant allows (the user approved it) runs: an ask rule asks
-   * even after the hook allowed it.
+   * The SDK's permission callback never waits for the user. Unless allowed,
+   * a main-thread question becomes a question approval, a subagent's
+   * question is refused, and other calls request tool approval. An ask
+   * rule can reach this callback even after the hook allowed a grant.
    *
    * A main-thread call is asked about only once the message loop has
    * published the assistant message carrying its tool_use (see
@@ -2630,17 +2587,10 @@ export class SessionRunner {
       return { behavior: "allow", updatedInput: input };
     }
     if (this.#core.isAgent) return { behavior: "deny", message: "Agents cannot request user approval." };
-    // The turn's result lists this denial again (permission_denials): it
-    // is handled here, once.
-    const handled = this.#handledDenials.has(toolUseId);
-    this.#trackDenial(toolUseId);
     const question = tool === QUESTION_TOOL;
     if (question && agentId) return { behavior: "deny", message: denials.subagentQuestion };
     try {
-      if (!question) {
-        this.#toolUses.remember(toolUseId, { tool, input, agentId });
-        if (handled) return { behavior: "deny", message: denials.toolSent };
-      }
+      if (!question) this.#toolUses.remember(toolUseId, agentId);
       const waited = agentId ? "published" : await published.wait(toolUseId, signal);
       // Interrupted, or the query closed, before the call's message was published: nothing is asked.
       if (waited === "cancelled") return { behavior: "deny", message: question ? denials.questionFailed : denials.toolFailed };
@@ -2652,7 +2602,7 @@ export class SessionRunner {
       }
       if (this.#core.ending) return { behavior: "deny", message: denials.ending };
       if (question) return { behavior: "deny", message: await this.#askQuestion(toolUseId, input) };
-      const asked = await this.#requestApproval(toolUseId, tool, decisionReason, agentId);
+      const asked = subject && await this.#requestApproval(toolUseId, subject, decisionReason, agentId);
       return { behavior: "deny", message: asked ? denials.toolSent : denials.toolFailed };
     } catch (error) {
       // As for a failure in the message loop: fenced, release required or a worker failure.
@@ -2687,18 +2637,12 @@ export class SessionRunner {
   }
 
   /** Requests a tool approval; false when none was requested. */
-  async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string): Promise<boolean> {
-    if (this.#core.isAgent || this.#broken) return false;
-    const use = this.#toolUses.get(toolUseId);
-    const subject = use ? this.#approvalSubject(tool, use.input) : undefined;
-    if (!subject) {
-      this.#log.warn("denied tool use without a known input; no approval requested", { session_id: this.sessionId, tool: tool.slice(0, 256) });
-      return false;
-    }
+  async #requestApproval(toolUseId: string, subject: ApprovalSubject, reason: string | undefined, agentId: string): Promise<boolean> {
+    if (this.#broken) return false;
     const why = approvalReason(reason);
     try {
       await this.#approvalRpc.requestApproval({
-        toolUseId, agentId: agentId ?? use?.agentId ?? "", tool: subject.tool, device: this.#device,
+        toolUseId, agentId, tool: subject.tool, device: this.#device,
         matchKey: subject.matchKey, display: subject.display, reason: why,
       });
       return true;
@@ -2709,7 +2653,7 @@ export class SessionRunner {
       }
       if (!(error instanceof RejectedError)) throw error;
       this.#log.warn("RequestApproval rejected", { session_id: this.sessionId, error: error.message.slice(0, 512) });
-      this.#publisher.add(Kind.ERROR, errorPayload(`Asking for approval of ${tool} failed: ${error.message.slice(0, 512)}`));
+      this.#publisher.add(Kind.ERROR, errorPayload(`Asking for approval of ${subject.tool} failed: ${error.message.slice(0, 512)}`));
       return false;
     }
   }

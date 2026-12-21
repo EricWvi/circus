@@ -282,7 +282,7 @@ func (s *session) finishStream(t *turn, r *apiRequest, index, thinkingTokens int
 	}
 	tail := []*pb.PublishEvents_Event{
 		s.streamEvent(r, blockStop(index), false),
-		s.streamEvent(r, messageDelta(stopReason, r.input, outputTokens, thinkingTokens), false),
+		s.streamEvent(r, s.messageDelta(stopReason, r.input, outputTokens, thinkingTokens), false),
 	}
 	end := sdkPartial(s.sdkID, uuid.NewString(), r.id, object{"type": "message_stop"})
 	if aborted {

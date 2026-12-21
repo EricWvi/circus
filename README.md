@@ -39,9 +39,9 @@ changes between versions and no migration paths.
   streamed replies, thinking and tool calls; interrupting a turn; queued
   messages; background tasks you can watch and stop; unread markers,
   archiving and automatic archiving.
-- **Approvals and questions**: tool calls the permission mode denies, and
-  the agent's questions, wait for your answer in the Web UI; an approval
-  lets one matching retry of that call run.
+- **Approvals and questions**. Answer the model's questions and review
+  tool requests in the Web UI. Approval allows one matching retry.
+  Calls Claude Code blocks before asking for permission stay blocked.
 - **Devices and workers**: enroll a machine with `circus join` (it dials
   the server, or the server dials it in listen mode); run the daemon and
   the worker as per-user systemd or launchd services; install Claude Code

@@ -110,7 +110,7 @@ sequenceDiagram
 1. **输入。** `SessionService.SendMessage` 把消息记录为持久输入并唤醒调度器。浏览器用 `WatchSession` 跟踪会话，它在某个序号之后重放持久事件，然后流式发送实时事件。
 2. **调度。** 一个有待处理工作且没有活动租约的会话，会被**提供**（**Offer**）给一个已连接、有余量且符合条件的 worker。本机会话只会被提供给它设备本地的 worker。显式 pin 会把 Claude Code 主会话限制在一个 worker 上。worker 获取**租约**，租约携带一个新的 **epoch**。之后每一次会话操作都指名该 epoch，并通过**栅栏**检查。
 3. **启动。** 每次启动 CLI 之前，worker 会请求启动环境（`GetLaunchEnv`）：租约提供方的凭据和变量，它们会替换机器自身的任何凭据和变量。CLI 启动，或者从控制面持有的 transcript 恢复。
-4. **轮次。** worker 取走输入（`TakeInputs`），把它们推送给 CLI，并报告轮次。工具调用在本地运行（本机模式），或作为设备调用在 daemon 链路上运行。权限模式拒绝的工具会变成用户在 Web UI 中处理的**审批**；批准会创建一个**授权**（grant）和一个重试该调用的输入。
+4. **轮次。** worker 取走输入（`TakeInputs`），把它们推送给 CLI，并报告轮次。工具调用在本地运行（本机模式），或作为设备调用在 daemon 链路上运行。当 Claude Code 通过 `canUseTool` 询问 worker 是否允许调用工具时，worker 可以在 Web UI 中发起**审批**。回调前被拦下的调用不会触发审批。批准后会创建一个**授权**（grant）和一条重试输入。
 5. **结果。** worker 镜像每一条 transcript 条目（`AppendTranscript`）并发布视图事件（`PublishEvents`），控制面存储这些事件并分发给观察者。`ReportTurn ENDED` 结束轮次。
 6. **空闲。** 空闲会话默认将其租约（及其 CLI）保持最多一小时，然后 worker 释放它；下一个输入会启动一个新租约，从存储的 transcript 恢复 CLI。提示（**Nudge**、`ReleaseIdle`、`LeaseRevoked`）告诉持有者某些东西发生了变化；它们永远不会取代栅栏。
 

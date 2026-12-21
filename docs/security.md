@@ -170,11 +170,14 @@ mode. The worker always sets `allowDangerouslySkipPermissions` so the
 main session can enter bypass later. This flag alone grants no permissions.
 A change applies to subsequent checks, leaving pending approvals intact.
 
-When the permission mode does not let a tool call run, Claude Code asks
-the worker (the SDK's `canUseTool`), and the worker denies the call
-without waiting for the user and asks the control plane for an
-**approval**. Explicit deny rules and hooks decided on purpose and are not asked
-about. The user approves or denies in the Web UI. Approving creates one
+If the Auto classifier, `dontAsk`, a deny rule or a hook blocks a call
+before `canUseTool`, circus requests no approval. The model receives
+Claude Code's original tool result.
+
+When Claude Code asks the worker through `canUseTool` about a tool call
+that needs **approval**, the worker requests it from the control plane.
+It denies the call immediately and tells the model to wait for approval
+before retrying. The user approves or denies in the Web UI. Approving creates one
 **grant** and one input that retries the call. The worker lets a call run
 on a grant only when `ConsumeGrant` atomically consumes a matching grant in the turn
 that receives the retry. Pending requests have no timer. Each session
