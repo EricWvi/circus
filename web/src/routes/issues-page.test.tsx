@@ -465,7 +465,6 @@ describe("the issue texts", () => {
       ...readdirSync(path.join(src, "components/issues")).map((f) => path.join(src, "components/issues", f)),
       path.join(src, "routes/issues-page.tsx"),
       path.join(src, "components/nav/sessions-sidebar.tsx"),
-      path.join(src, "routes/project-page.tsx"),
     ].filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"))
     const keys = new Set<string>()
     for (const file of files) {

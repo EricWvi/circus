@@ -63,8 +63,13 @@ export const shellEntries: Entry[] = [
       "sidebar.collapse",
       "sidebar.expand",
       "sidebar.projects",
-      "sidebar.openProject",
-      "sidebar.projectPage",
+      "sidebar.projectActions",
+      "sidebar.projectMenu.manageSessions",
+      "sidebar.projectMenu.ledger",
+      "sidebar.projectMenu.issues",
+      "sidebar.projectMenu.memory",
+      "sidebar.projectMenu.settings",
+      "projects.newSession",
       "sidebar.resize",
       "sidebar.allSessions",
       "sidebar.noActiveSessions",
@@ -82,10 +87,27 @@ export const shellEntries: Entry[] = [
       {
         id: "default",
         title: { en: "Project tree", zh: "项目树" },
-        // The row's link to the project's page shows while the row is hovered or holds focus.
+        // The row's menu and new session link show while the row is hovered or holds focus.
         play: async (p) => {
-          const page = await p.find("link", p.t("sidebar.openProject", { name: "circus" }))
-          await p.step("focus circus's page link", async () => page.focus())
+          const menu = await p.find("button", p.t("sidebar.projectActions", { name: "circus" }))
+          await p.step("focus circus's menu", async () => menu.focus())
+        },
+      },
+      {
+        id: "projectMenu",
+        title: { en: "Project menu", zh: "项目菜单" },
+        play: async (p) => {
+          await p.click("button", p.t("sidebar.projectActions", { name: "circus" }))
+          await p.find("menuitem", p.t("sidebar.projectMenu.ledger"))
+        },
+      },
+      {
+        id: "projectMenuNoLedger",
+        title: { en: "Project menu without a Ledger", zh: "没开 Ledger 的项目菜单" },
+        presets: ["ledgeroff"],
+        play: async (p) => {
+          await p.click("button", p.t("sidebar.projectActions", { name: "toolbox" }))
+          await p.find("menuitem", p.t("sidebar.projectMenu.manageSessions"))
         },
       },
       {
@@ -123,7 +145,7 @@ export const shellEntries: Entry[] = [
         id: "longtext",
         title: { en: "Long names and old sessions", zh: "长名字与旧会话" },
         presets: ["longtext"],
-        route: "/p/long-project",
+        route: "/p/long-project/sessions",
       },
       {
         id: "empty",

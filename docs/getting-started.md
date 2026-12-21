@@ -249,7 +249,8 @@ from the Web UI you also need, for the same Web user:
 4. a project with a location on the device: **New project** in the
    sidebar.
 
-Sending a message from the project page creates a session and opens it.
+Sending a message from the project's new session page (the square pen
+beside the project in the sidebar) creates a session and opens it.
 Local sessions run their built-in tools on the worker's machine. Remote
 sessions reach the device over its daemon link. See
 [architecture.md](architecture.md#local-mode).

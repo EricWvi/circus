@@ -46,7 +46,7 @@ async function renderSession(
           </SidebarProvider>
         ),
       },
-      { path: "/p/:projectId", element: <p>project page</p> },
+      { path: "/p/:projectId/sessions", element: <p>sessions page</p> },
       { path: "/p/:projectId/ledger/:decision", element: <p>ledger page</p> },
     ],
     { initialEntries: [path] },
@@ -795,7 +795,7 @@ describe("deleting the session", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes and delete" }))
     await advance(50)
     expect(deletes).toEqual([{ sessionId: "quic-spike", discardLedgerChanges: true }])
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/sessions")
   })
 
   it("asks again when the server refuses for unmerged changes the page didn't know of", async () => {
@@ -831,7 +831,7 @@ describe("deleting the session", () => {
       { sessionId: "quic-spike", discardLedgerChanges: false },
       { sessionId: "quic-spike", discardLedgerChanges: true },
     ])
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/sessions")
   })
 
   it("warns in Chinese", async () => {
@@ -1222,7 +1222,7 @@ describe("deleting the session, continued", () => {
 
     act(() => release())
     await advance(50)
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/sessions")
     expect(state.sessions.some((s) => s.sessionId === "quic-spike")).toBe(false)
     // Gone from the sidebar's lists and the caches.
     const listed = queryClient.getQueryData<{ sessionId: string }[]>(queryKeys.sessions()) ?? []

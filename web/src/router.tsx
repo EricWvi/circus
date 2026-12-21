@@ -9,7 +9,8 @@ import { LedgerPage } from "@/routes/ledger-page"
 import { LibraryFolderPage, LibraryPage } from "@/routes/library-page"
 import { LoginPage } from "@/routes/login-page"
 import { MemoryPage } from "@/routes/memory-page"
-import { ProjectPage } from "@/routes/project-page"
+import { NewSessionPage, ProjectRedirect } from "@/routes/new-session-page"
+import { ProjectSessionsPage } from "@/routes/project-sessions-page"
 import { ProjectSettingsPage } from "@/routes/project-settings-page"
 import { RouteError } from "@/routes/route-error"
 import { SessionPage } from "@/routes/session-page"
@@ -28,7 +29,9 @@ export function createAppRouter() {
           element: <AppShell />,
           children: [
             { path: "/", element: <HomePage /> },
-            { path: "/p/:projectId", element: <ProjectPage /> },
+            { path: "/p/:projectId", element: <ProjectRedirect /> },
+            { path: "/p/:projectId/new", element: <NewSessionPage /> },
+            { path: "/p/:projectId/sessions", element: <ProjectSessionsPage /> },
             { path: "/p/:projectId/settings", element: <ProjectSettingsPage /> },
             { path: "/p/:projectId/ledger", element: <LedgerPage /> },
             { path: "/p/:projectId/ledger/:decision", element: <LedgerPage /> },

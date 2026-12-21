@@ -130,13 +130,35 @@ newest (highest number) first, with each one's directory after its title;
 the choice is kept in `localStorage` as `circus-ledger-view`.
 
 A project's Ledger and issues are one switch (`Project.ledgerAndIssues`,
-in the project settings). While it is off, the sidebar and the project page
-show neither the Ledger's entry nor the issues', and the Ledger and issues
-pages (any address under them) read nothing and say where to turn it on.
+in the project settings). While it is off, the project's menu in the
+sidebar has neither the Ledger's entry nor the issues', and the Ledger and
+issues pages (any address under them) read nothing and say where to turn
+it on.
+
+## Project pages
+
+A project has two pages of its own. `/p/:projectId/new`, the new session
+page, holds only the composer, at the bottom; `/p/:projectId` redirects
+there (keeping the navigation's state). `/p/:projectId/sessions`, the
+sessions page, lists all of its sessions, the archived ones under them,
+with selection mode and a row's right-click menu, and has no composer.
+Neither has a header bar (see [docs/design/pages.md](docs/design/pages.md)).
+
+A project's row in the sidebar ends in two icons, shown while the row is
+hovered or holds focus (always on touch screens; an open project is marked
+by its row, not by keeping them shown): an ellipsis opens the project's menu (its
+sessions page, Ledger and issues while it keeps them, memory and
+settings; beside its sessions, how many want the user, unread or waiting on
+an approval or an answer, and beside its issues, how many are open, counted
+from the first page of 50 as "50+" beyond it; neither shows at zero), and a
+square pen opens the new session page. Links back to the
+project (the project's name in a page's header, the Devices page, a
+session that is gone, a read-only session's New session) go to the new
+session page; deleting the open session goes to the sessions page.
 
 ## New session area
 
-Above the project page's composer sits the location: a picker with more
+Above the new session page's composer sits the location: a picker with more
 than one location, only its name with one (with the offline notice when
 its device is offline). Beside it, an "Orchestrator" checkbox, checked on
 every visit (never remembered), sets `CreateSession.orchestrator`. Its

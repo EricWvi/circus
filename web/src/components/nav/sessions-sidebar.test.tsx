@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen } from "@testing-library/react"
+import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { MockIssues } from "@/api/mock/issues"
 import { addManySessionsDemo, seedState, type MockState } from "@/api/mock/state"
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NewProjectContext } from "@/components/projects/new-project-context"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
+import { teamIssues } from "@/mock/issues"
 import { advance, renderWithBackend } from "@/test/render"
 
 async function renderSidebar(
@@ -15,15 +17,22 @@ async function renderSidebar(
   activeSessionId?: string,
   activeProjectId?: string,
   newProject: () => void = () => {},
+  newSessionOpen = false,
+  issues?: MockIssues,
 ) {
   const router = createMemoryRouter(
     [
       {
-        path: "/",
+        // The sidebar stays while its links go elsewhere.
+        path: "*",
         element: (
           <NewProjectContext.Provider value={newProject}>
             <SidebarProvider>
-              <SessionsSidebar activeSessionId={activeSessionId} activeProjectId={activeProjectId} />
+              <SessionsSidebar
+                activeSessionId={activeSessionId}
+                activeProjectId={activeProjectId}
+                newSessionOpen={newSessionOpen}
+              />
             </SidebarProvider>
           </NewProjectContext.Provider>
         ),
@@ -31,10 +40,43 @@ async function renderSidebar(
     ],
     { initialEntries: ["/"] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { state })
+  const result = await renderWithBackend(<RouterProvider router={router} />, { state, options: { issues } })
   await advance(50)
-  return result
+  return { ...result, router }
 }
+
+/** Opens a project's menu, from the ellipsis at the end of its row. */
+async function openProjectMenu(name: string) {
+  fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${name}` }), { button: 0, ctrlKey: false })
+  await advance(10)
+  return screen.getByRole("menu")
+}
+
+/** A mock backend call's result, letting the fake clock run while it waits. */
+async function settle<T>(call: Promise<T>): Promise<T> {
+  await advance(50)
+  return call
+}
+
+/** The menu's items, by label (without the counts beside some) and link. */
+const menuItems = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => [itemLabel(item), item.getAttribute("href")])
+
+const itemLabel = (item: HTMLElement) =>
+  [...item.childNodes]
+    .filter((n) => !(n instanceof HTMLElement && n.dataset.slot === "dropdown-menu-shortcut"))
+    .map((n) => n.textContent)
+    .join("")
+
+/** The counts beside the menu's items, by label. */
+const menuCounts = (menu: HTMLElement) =>
+  Object.fromEntries(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => [itemLabel(item), item.querySelector("[data-slot=dropdown-menu-shortcut]")?.textContent ?? null]),
+  )
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -61,23 +103,120 @@ describe("a project's row", () => {
     expect(document.querySelector('a[href="/p/circus/s/e2e-speedup"]')).not.toBeNull()
   })
 
-  it("ends in one link to the project's page, marked while that project's page is open", async () => {
+  it("ends in a menu of the project's pages and a link to its new session page", async () => {
+    await renderSidebar()
+    const menu = screen.getByRole("button", { name: "Actions for circus" })
+    expect(menu.getAttribute("title")).toBe("Actions for circus")
+    const newSession = within(menu.parentElement!).getByRole("link", { name: /^New session in / })
+    expect(newSession.getAttribute("href")).toBe("/p/circus/new")
+    expect(newSession.getAttribute("title")).toBe("New session")
+    expect(newSession.getAttribute("aria-current")).toBeNull()
+    // Shown while the row is hovered or focused, or the menu is open, on a wide screen.
+    expect(menu.parentElement!.className).toContain("md:opacity-0")
+    expect(menu.parentElement!.className).toContain("md:has-data-[state=open]:opacity-100")
+  })
+
+  it("opens a menu of the project's sessions, Ledger, issues, memory and settings", async () => {
+    const { router } = await renderSidebar()
+    const menu = await openProjectMenu("circus")
+    expect(menuItems(menu)).toEqual([
+      ["Manage sessions", "/p/circus/sessions"],
+      ["Ledger", "/p/circus/ledger"],
+      ["Issues", "/p/circus/issues"],
+      ["Project memory", "/p/circus/memory"],
+      ["Project settings", "/p/circus/settings"],
+    ])
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Manage sessions/ }))
+    await advance(10)
+    expect(router.state.location.pathname).toBe("/p/circus/sessions")
+    expect(screen.queryByRole("menu")).toBeNull()
+  })
+
+  it("counts the sessions that want the user and the open issues, leaving out zeros", async () => {
+    const { client } = await renderSidebar(seedState(), undefined, undefined, undefined, false, teamIssues(Date.now()))
+    const sessions = await settle(client.sessions.listSessions({ projectId: "circus" }))
+    const wanting = sessions.filter((s) => s.unread || s.state === "awaiting_approval" || s.state === "awaiting_answer")
+    const open = await settle(client.issues.listIssues({ projectId: "circus", state: "open", pageSize: 50, pageToken: "" }))
+    expect(wanting.length).toBeGreaterThan(0)
+    expect(open.issues.length).toBeGreaterThan(0)
+    const menu = await openProjectMenu("circus")
+    await advance(50)
+    expect(menuCounts(menu)).toEqual({
+      "Manage sessions": String(wanting.length),
+      Ledger: null,
+      Issues: `${open.issues.length}${open.nextPageToken ? "+" : ""}`,
+      "Project memory": null,
+      "Project settings": null,
+    })
+  })
+
+  it("shows no counts at zero", async () => {
+    // No issues; a project none of whose sessions want the user.
+    const { client, state } = await renderSidebar()
+    let quiet: string | undefined
+    for (const p of state.projects) {
+      const sessions = await settle(client.sessions.listSessions({ projectId: p.projectId }))
+      if (!sessions.some((s) => s.unread || s.state === "awaiting_approval" || s.state === "awaiting_answer")) {
+        quiet = p.name
+        break
+      }
+    }
+    expect(quiet).toBeDefined()
+    const menu = await openProjectMenu(quiet!)
+    await advance(50)
+    expect(Object.values(menuCounts(menu)).every((c) => c === null)).toBe(true)
+  })
+
+  it("leaves the Ledger and issues out of the menu while the project keeps none", async () => {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
+    await renderSidebar(state)
+    expect(menuItems(await openProjectMenu("circus"))).toEqual([
+      ["Manage sessions", "/p/circus/sessions"],
+      ["Project memory", "/p/circus/memory"],
+      ["Project settings", "/p/circus/settings"],
+    ])
+  })
+
+  it("opens the new session page from the square pen", async () => {
+    const { router } = await renderSidebar()
+    fireEvent.click(screen.getAllByRole("link", { name: /^New session in / })[0]!)
+    await advance(10)
+    expect(router.state.location.pathname).toBe("/p/circus/new")
+  })
+
+  it("hides its icons as usual while one of the project's pages is open, marking neither", async () => {
+    await renderSidebar(seedState(), undefined, "palace", undefined, true)
+    const palaceMenu = screen.getByRole("button", { name: "Actions for palace" })
+    expect(palaceMenu.parentElement!.className).toContain("md:opacity-0")
+    const palaceNew = within(palaceMenu.parentElement!).getByRole("link", { name: /^New session in / })
+    expect(palaceNew.getAttribute("aria-current")).toBe("page")
+    expect(palaceMenu.hasAttribute("data-active")).toBe(false)
+    expect(palaceNew.hasAttribute("data-active")).toBe(false)
+    expect(screen.getByRole("button", { name: "Actions for circus" }).parentElement!.className).toContain("md:opacity-0")
+    cleanup()
+
+    // Another of its pages (its sessions, settings, Ledger, issues or memory): still unmarked.
     await renderSidebar(seedState(), undefined, "palace")
-    const circus = screen.getByRole("link", { name: "Open circus" })
-    expect(circus.getAttribute("href")).toBe("/p/circus")
-    expect(circus.getAttribute("title")).toBe("Project page")
-    expect(circus.getAttribute("aria-current")).toBeNull()
-    expect(screen.getByRole("link", { name: "Open palace" }).getAttribute("aria-current")).toBe("page")
-    // The Ledger, issues and memory are reached from the project's page.
-    expect(screen.queryByRole("link", { name: "Ledger of circus" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Issues of circus" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Memory of circus" })).toBeNull()
+    const menu = screen.getByRole("button", { name: "Actions for palace" })
+    expect(menu.parentElement!.className).toContain("md:opacity-0")
+    expect(menu.hasAttribute("data-active")).toBe(false)
+    expect(within(menu.parentElement!).getByRole("link", { name: /^New session in / }).getAttribute("aria-current")).toBeNull()
   })
 
   it("is named in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await renderSidebar()
-    expect(screen.getByRole("link", { name: "打开 circus" }).getAttribute("title")).toBe("项目主页")
+    expect(screen.getAllByRole("link", { name: /^在 .+ 中新建会话$/ })[0]!.getAttribute("title")).toBe("新会话")
+    fireEvent.pointerDown(screen.getByRole("button", { name: "circus 的操作" }), { button: 0, ctrlKey: false })
+    await advance(10)
+    expect(menuItems(screen.getByRole("menu")).map(([label]) => label)).toEqual([
+      "管理会话",
+      "Ledger",
+      "Issues",
+      "项目记忆",
+      "项目设置",
+    ])
   })
 })
 
@@ -97,7 +236,7 @@ describe("a project's sessions in the sidebar", () => {
   const sessionLinks = (projectId: string) =>
     Array.from(document.querySelectorAll<HTMLAnchorElement>(`a[href^="/p/${projectId}/s/"]`), (a) => a.getAttribute("href"))
 
-  it("are at most ten, most recent first, then a link to the project's page with all of them", async () => {
+  it("are at most ten, most recent first, then a link to the project's sessions page with all of them", async () => {
     const state = seedState()
     addManySessionsDemo(state)
     // One more, archived: never in the sidebar.
@@ -109,7 +248,7 @@ describe("a project's sessions in the sidebar", () => {
     expect(circus.length).toBe(17)
     expect(sessionLinks("circus")).toEqual(circus.slice(0, 10).map((s) => `/p/circus/s/${s.sessionId}`))
     const all = screen.getByRole("link", { name: "All sessions" })
-    expect(all.getAttribute("href")).toBe("/p/circus")
+    expect(all.getAttribute("href")).toBe("/p/circus/sessions")
     // A project with fewer has no such row.
     expect(sessionLinks("palace")).toHaveLength(2)
     expect(screen.getAllByRole("link", { name: "All sessions" })).toHaveLength(1)
@@ -149,7 +288,7 @@ describe("a project's sessions in the sidebar", () => {
     const state = seedState()
     addManySessionsDemo(state)
     await renderSidebar(state)
-    expect(screen.getByRole("link", { name: "全部会话" }).getAttribute("href")).toBe("/p/circus")
+    expect(screen.getByRole("link", { name: "全部会话" }).getAttribute("href")).toBe("/p/circus/sessions")
   })
 })
 

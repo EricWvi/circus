@@ -20,7 +20,7 @@ follows sessions and renders the Ledger is in [DESIGN.md](DESIGN.md).
 | Path | What it holds |
 | --- | --- |
 | `src/main.tsx`, `src/App.tsx`, `src/router.tsx` | Entry point and routes |
-| `src/routes/` | One component per page: home, project, session, devices, Library, Ledger, issues, memory, settings, login and setup |
+| `src/routes/` | One component per page: home, a project's new session and all-sessions pages, session, devices, Library, Ledger, issues, memory, settings, login and setup |
 | `src/components/` | Page parts by area (`session`, `devices`, `library`, `ledger`, `memory`, `projects`, `model-providers`, ...); `ui` and `ai-elements` are vendored |
 | `src/api/` | The client interface (`types.ts`), the choice of backend (`backend.ts`), the server backend over Connect (`connect/`), the mock (`mock/`), Library HTTP transfers, validation ports and their fixtures |
 | `src/state/` | Session watches, the outbox, background stream slots, connection state, composer drafts and Library uploads |
@@ -150,7 +150,8 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
 ## Design rules
 
 How each kind of interface should look, and which shared component gives
-it that look, is in [docs/design.md](docs/design.md) (dialogs so far).
+it that look, is in [docs/design.md](docs/design.md) (dialogs and page
+titles so far).
 Spacing and sizes live in those components; a screen doesn't set its own.
 
 ## Appearance

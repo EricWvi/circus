@@ -1,5 +1,5 @@
 /**
- * Which of a project page's lists is in selection mode, and the sessions
+ * Which of a sessions page's lists is in selection mode, and the sessions
  * picked in it. One list at a time: starting in the other list starts over
  * there. A list stays in selection mode with nothing picked until it is
  * left (`emptySelection`).

@@ -9,7 +9,8 @@ import { queryKeys } from "@/api/query-client"
 import type { CircusClient, SessionSummary } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
-import { ProjectPage } from "@/routes/project-page"
+import { NewSessionPage } from "@/routes/new-session-page"
+import { ProjectSessionsPage } from "@/routes/project-sessions-page"
 import { SessionPage } from "@/routes/session-page"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -31,10 +32,18 @@ async function renderSession(
         ),
       },
       {
-        path: "/p/:projectId",
+        path: "/p/:projectId/new",
         element: (
           <SidebarProvider>
-            <ProjectPage />
+            <NewSessionPage />
+          </SidebarProvider>
+        ),
+      },
+      {
+        path: "/p/:projectId/sessions",
+        element: (
+          <SidebarProvider>
+            <ProjectSessionsPage />
           </SidebarProvider>
         ),
       },
@@ -160,7 +169,7 @@ describe("the delete dialog", () => {
 })
 
 describe("deleting a session", () => {
-  it("goes to the project at once and drops the session from the cached lists, running or not", async () => {
+  it("goes to the project's sessions page at once and drops the session from the cached lists, running or not", async () => {
     const state = withoutLedger("golangci-v2")
     const { router, queryClient, backend } = await renderSession("/p/toolbox/s/golangci-v2", { state })
     // The page runs a turn now; the sidebar's list is cached.
@@ -175,7 +184,7 @@ describe("deleting a session", () => {
     const dialog = await openDeleteDialog()
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete session" }))
     await advance(50)
-    expect(router.state.location.pathname).toBe("/p/toolbox")
+    expect(router.state.location.pathname).toBe("/p/toolbox/sessions")
     expect(state.sessions.some((s) => s.sessionId === "golangci-v2")).toBe(false)
     const listed = queryClient.getQueryData<SessionSummary[]>(queryKeys.sessions()) ?? []
     expect(listed.length).toBeGreaterThan(0)
@@ -205,7 +214,7 @@ describe("deleting a session", () => {
     expect(confirm.hasAttribute("disabled")).toBe(false)
     fireEvent.click(confirm)
     await advance(50)
-    expect(router.state.location.pathname).toBe("/p/toolbox")
+    expect(router.state.location.pathname).toBe("/p/toolbox/sessions")
     expect(state.sessions.some((s) => s.sessionId === "golangci-v2")).toBe(false)
   })
 
@@ -228,7 +237,7 @@ describe("deleting a session", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete session" }))
     await advance(50)
     expect(screen.queryByRole("alert")).toBeNull()
-    expect(router.state.location.pathname).toBe("/p/toolbox")
+    expect(router.state.location.pathname).toBe("/p/toolbox/sessions")
     expect(queryClient.getQueryData<{ sessionId: string }[]>(queryKeys.sessions())?.map((s) => s.sessionId)).toEqual(["web-vite"])
   })
 })
@@ -244,7 +253,7 @@ describe("a broken session", () => {
     expect(within(dialog).getByRole("heading").textContent).toBe("Delete this session?")
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete session" }))
     await advance(50)
-    expect(router.state.location.pathname).toBe("/p/palace")
+    expect(router.state.location.pathname).toBe("/p/palace/sessions")
     expect(state.sessions.some((s) => s.sessionId === "libvips")).toBe(false)
   })
 
@@ -300,7 +309,7 @@ describe("a read-only session", () => {
     const { router } = await renderSession("/p/circus/s/quic-spike", { state })
     fireEvent.click(screen.getByRole("button", { name: "New session" }))
     await advance(50)
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/new")
     const location = screen.getByRole("combobox", { name: "Location" })
     expect(location.textContent).toContain(`${session.device}:${session.cwd}`)
   })
@@ -314,7 +323,7 @@ describe("a read-only session", () => {
   })
 
   it("shows in the project's list like an idle session, read-only", async () => {
-    await renderSession("/p/circus")
+    await renderSession("/p/circus/sessions")
     const row = screen.getByText("Spike: QUIC transport for the worker link").closest("a")!
     const dot = within(row).getByRole("img", { name: "Read-only" })
     expect(dot.dataset.state).toBe("read_only")

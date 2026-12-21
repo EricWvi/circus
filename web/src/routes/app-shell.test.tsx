@@ -57,7 +57,8 @@ async function renderShell(
         ),
         children: [
           { path: "/", element: page("Home") },
-          { path: "/p/:projectId", element: page("Project") },
+          { path: "/p/:projectId/new", element: page("New session") },
+          { path: "/p/:projectId/sessions", element: page("All sessions") },
           { path: "/p/:projectId/settings", element: page("Project settings") },
           { path: "/p/:projectId/ledger", element: page("Ledger") },
           { path: "/p/:projectId/ledger/:decision", element: page("Ledger decision") },
@@ -112,7 +113,8 @@ afterEach(async () => {
 describe("the icon rail", () => {
   it.each([
     ["/", "sessions"],
-    ["/p/circus", "sessions"],
+    ["/p/circus/new", "sessions"],
+    ["/p/circus/sessions", "sessions"],
     ["/p/circus/settings", "sessions"],
     ["/p/circus/s/web-vite", "sessions"],
     ["/p/circus/ledger", "sessions"],
@@ -172,7 +174,7 @@ describe("the icon rail", () => {
   })
 
   it("brings the user back to the Sessions page they left", async () => {
-    const { router } = await renderShell("/p/circus")
+    const { router } = await renderShell("/p/circus/new")
     fireEvent.click(document.querySelector<HTMLElement>('[data-slot=sidebar] a[href="/p/circus/s/web-vite"]')!)
     await advance(50)
     fireEvent.click(railItem("library"))
@@ -188,7 +190,7 @@ describe("the icon rail", () => {
     ["deleted", (client: CircusClient) => client.sessions.deleteSession({ sessionId: "web-vite", discardLedgerChanges: true })],
     ["archived", (client: CircusClient) => client.sessions.setSessionsArchived({ sessionIds: ["web-vite"], archived: true })],
   ])("goes home instead when that session was %s since", async (_, change) => {
-    const { router, client } = await renderShell("/p/circus")
+    const { router, client } = await renderShell("/p/circus/new")
     fireEvent.click(document.querySelector<HTMLElement>('[data-slot=sidebar] a[href="/p/circus/s/web-vite"]')!)
     await advance(50)
     fireEvent.click(railItem("library"))
@@ -228,12 +230,12 @@ describe("the icon rail", () => {
 })
 
 describe("the sidebar beside the rail", () => {
-  it.each(["/", "/p/circus", "/p/circus/s/web-vite", "/p/circus/ledger", "/p/circus/settings"])(
+  it.each(["/", "/p/circus/new", "/p/circus/sessions", "/p/circus/s/web-vite", "/p/circus/ledger", "/p/circus/settings"])(
     "is the project tree on %s",
     async (path) => {
       await renderShell(path)
       const sidebar = sectionSidebar()!
-      expect(within(sidebar).getByRole("link", { name: "Open circus" }).getAttribute("href")).toBe("/p/circus")
+      expect(within(sidebar).getByRole("button", { name: "Actions for circus" })).toBeTruthy()
       expect(within(sidebar).getByRole("button", { name: "Search" })).toBeTruthy()
       // In the Projects heading and under the projects.
       expect(within(sidebar).getAllByRole("button", { name: "New project" })).toHaveLength(2)
@@ -246,11 +248,28 @@ describe("the sidebar beside the rail", () => {
     },
   )
 
+  it.each([
+    ["/p/circus/new", "new session"],
+    ["/p/circus/sessions", "menu"],
+    ["/p/circus/settings", "menu"],
+    ["/p/circus/ledger/D1", "menu"],
+    ["/p/circus/s/web-vite", null],
+  ])("marks circus's row on %s, and not its icons (%s)", async (path, marked) => {
+    await renderShell(path)
+    const sidebar = sectionSidebar()!
+    const menu = within(sidebar).getByRole("button", { name: "Actions for circus" })
+    const newSession = within(menu.parentElement!).getByRole("link", { name: /^New session in / })
+    expect(within(sidebar).getByRole("button", { name: "circus" }).getAttribute("data-active")).toBe(String(marked !== null))
+    expect(newSession.getAttribute("aria-current")).toBe(marked === "new session" ? "page" : null)
+    expect(menu.hasAttribute("data-active")).toBe(false)
+    expect(newSession.hasAttribute("data-active")).toBe(false)
+  })
+
   it.each(["/library", "/library/sessions", "/devices", "/settings"])("isn't there on %s", async (path) => {
     await renderShell(path)
     expect(sectionSidebar()).toBeNull()
     expect(document.querySelector("[data-folder-tree]")).toBeNull()
-    expect(screen.queryByRole("link", { name: "Open circus" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Actions for circus" })).toBeNull()
     // Nothing to hide on a wide screen: the toggle is only for the phone's drawer.
     expect(toggle().className).toContain("md:hidden")
     expect(rail()).not.toBeNull()
@@ -280,7 +299,7 @@ describe("the sidebar beside the rail", () => {
   })
 
   it("has no rows for the Library or Devices any more", async () => {
-    await renderShell("/p/circus")
+    await renderShell("/p/circus/new")
     expect(within(sectionSidebar()!).queryByRole("link", { name: /Library|Devices/ })).toBeNull()
     expect(document.querySelectorAll('a[href="/library"]')).toHaveLength(1)
     expect(document.querySelectorAll('a[href="/devices"]')).toHaveLength(1)
@@ -291,7 +310,7 @@ describe("the sidebar beside the rail", () => {
   const container = () => sectionSidebar()!.querySelector<HTMLElement>("[data-slot=sidebar-container]")!
 
   it("hides with its own button and the shortcut, keeping the rail", async () => {
-    await renderShell("/p/circus")
+    await renderShell("/p/circus/new")
     expect(sectionSidebar()!.dataset.state).toBe("expanded")
     fireEvent.click(hide())
     await advance(10)
@@ -307,7 +326,7 @@ describe("the sidebar beside the rail", () => {
   })
 
   it("shows over the page while hidden and the pointer is on its icon or on it", async () => {
-    await renderShell("/p/circus")
+    await renderShell("/p/circus/new")
     fireEvent.click(hide())
     await advance(10)
     expect(container().dataset.peek).toBeUndefined()
@@ -343,7 +362,7 @@ describe("the sidebar beside the rail", () => {
   })
 
   it("doesn't show over the page while open", async () => {
-    await renderShell("/p/circus")
+    await renderShell("/p/circus/new")
     fireEvent.pointerEnter(railItem("sessions"))
     await advance(10)
     expect(container().dataset.peek).toBeUndefined()
@@ -369,7 +388,7 @@ describe("the storage usage", () => {
   })
 
   it("isn't read outside the Library", async () => {
-    const { calls } = await renderShell("/p/circus")
+    const { calls } = await renderShell("/p/circus/new")
     await advance(60_000)
     expect(calls.getStorageUsage).toBeUndefined()
     expect(screen.queryByText(/GB/)).toBeNull()
@@ -510,9 +529,11 @@ describe("on a phone", () => {
     expect(router.state.location.search).toBe("?dir=docs")
     fireEvent.click(railItem("sessions", drawer()!))
     await advance(10)
-    fireEvent.click(within(drawer()!).getByRole("link", { name: "Open circus" }))
+    // The new session page, from the square pen at the end of circus's row.
+    const circusMenu = within(drawer()!).getByRole("button", { name: "Actions for circus" })
+    fireEvent.click(within(circusMenu.parentElement!).getByRole("link", { name: /^New session in / }))
     await advance(500)
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/new")
     expect(drawer()).toBeNull()
   })
 

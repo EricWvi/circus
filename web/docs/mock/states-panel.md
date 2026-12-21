@@ -17,9 +17,9 @@ the tab remembers (`?states=hide` hides it again).
 ### Entries and sub-states
 
 An entry is one showcase: a view that shows as many states of one kind of
-thing at once as it can, such as a project page with a session in each
-state, or the devices page with every machine and agent state. Mutually
-exclusive variants of one place (the steps of a dialog, the errors of the
+thing at once as it can, such as a project's sessions page with a session
+in each state, or the devices page with every machine and agent state.
+Mutually exclusive variants of one place (the steps of a dialog, the errors of the
 sign-in page) are the entry's sub-states. Loading and failure states have no
 entries: the global switches layer them over any entry.
 

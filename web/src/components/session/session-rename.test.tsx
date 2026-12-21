@@ -30,7 +30,6 @@ async function renderSession(
           </SidebarProvider>
         ),
       },
-      { path: "/p/:projectId", element: <h1>Project page</h1> },
     ],
     { initialEntries: [path] },
   )

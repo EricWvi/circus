@@ -735,7 +735,7 @@ export const libraryEntries: Entry[] = [
       {
         id: "pending",
         title: { en: "New session's attachments", zh: "新会话的附件" },
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: async (p) => {
           await attachFiles(p, [file("brief.md", 2_000)])
           await p.until("the attachment uploaded", () => document.querySelector("[data-attachment][data-state=ready]") !== null, 20_000)

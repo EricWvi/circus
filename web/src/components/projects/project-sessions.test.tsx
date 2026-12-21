@@ -9,7 +9,7 @@ import { addArchivedDemo, addManySessionsDemo, seedState, type MockState } from 
 import type { CircusClient, Project, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
-import { ProjectPage } from "@/routes/project-page"
+import { ProjectSessionsPage } from "@/routes/project-sessions-page"
 import { advance, renderWithBackend } from "@/test/render"
 
 import { ProjectSessions } from "./project-sessions"
@@ -23,16 +23,16 @@ async function renderProject(
   const router = createMemoryRouter(
     [
       {
-        path: "/p/:projectId",
+        path: "/p/:projectId/sessions",
         element: (
           <SidebarProvider>
-            <ProjectPage />
+            <ProjectSessionsPage />
           </SidebarProvider>
         ),
       },
       { path: "/p/:projectId/s/:sessionId", element: <h1>Session page</h1> },
     ],
-    { initialEntries: [`/p/${projectId}`] },
+    { initialEntries: [`/p/${projectId}/sessions`] },
   )
   const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
   await advance(50)
@@ -249,7 +249,7 @@ describe("selection mode", () => {
     expect(within(listOf("active")!).queryAllByRole("link")).toEqual([])
 
     await tick("e2e-speedup")
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/sessions")
     expect(barText()).toBe("1 selected")
     expect(checkbox("e2e-speedup").getAttribute("aria-checked")).toBe("true")
     expect(checkbox("web-vite").getAttribute("aria-checked")).toBe("false")
@@ -319,14 +319,16 @@ describe("selection mode", () => {
     expect(barText()).toBe("1 selected")
   })
 
-  it("keeps selection mode on Escape in the composer", async () => {
+  it("keeps selection mode on Escape in a text field elsewhere on the page", async () => {
     await renderProject("circus")
     await tick("web-vite")
-    const composer = within(screen.getByRole("region", { name: "New session" })).getByRole("textbox")
-    composer.focus()
-    fireEvent.keyDown(composer, { key: "Escape" })
+    // Such as the sidebar's search, beside the list.
+    const field = document.body.appendChild(document.createElement("textarea"))
+    field.focus()
+    fireEvent.keyDown(field, { key: "Escape" })
     await advance(0)
     expect(barText()).toBe("1 selected")
+    field.remove()
   })
 
   it("moves focus to Done when the action it was on turns disabled", async () => {
@@ -844,7 +846,7 @@ describe("deleting the selection", () => {
     expect(checkbox("fix-auth-refresh").getAttribute("aria-checked")).toBe("true")
   })
 
-  it("goes to the project when the session whose page shows is deleted", async () => {
+  it("goes to the project's sessions page when the session whose page shows is deleted", async () => {
     const gates: (() => void)[] = []
     // The lists stay while a session's page opens beside them.
     const router = createMemoryRouter(
@@ -853,12 +855,12 @@ describe("deleting the selection", () => {
           path: "/p/:projectId",
           element: <ListsBeside />,
           children: [
-            { index: true, element: <h1>Project page</h1> },
+            { path: "sessions", element: <h1>Sessions page</h1> },
             { path: "s/:sessionId", element: <h1>Session page</h1> },
           ],
         },
       ],
-      { initialEntries: ["/p/circus"] },
+      { initialEntries: ["/p/circus/sessions"] },
     )
     await renderWithBackend(<RouterProvider router={router} />, {
       state: seedState(NOW),
@@ -883,7 +885,7 @@ describe("deleting the selection", () => {
       gates.shift()!()
       await vi.advanceTimersByTimeAsync(50)
     })
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/sessions")
   })
 })
 

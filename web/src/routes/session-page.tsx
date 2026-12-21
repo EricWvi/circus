@@ -5,7 +5,7 @@ import { isApiError } from "@/api/errors"
 import { useProjects, useSession } from "@/api/hooks"
 import { SessionView } from "@/components/session/session-view"
 import { Button } from "@/components/ui/button"
-import { projectPath } from "@/lib/tree"
+import { newSessionPath } from "@/lib/tree"
 
 import { BarePage, LoadError } from "./page-states"
 
@@ -42,7 +42,7 @@ function SessionGone({ projectId }: { projectId: string }) {
       <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
         <p className="text-sm text-muted-foreground">{t("session.gone")}</p>
         <Button variant="outline" asChild>
-          <Link to={projectId ? projectPath(projectId) : "/"}>{t("session.backToProject")}</Link>
+          <Link to={projectId ? newSessionPath(projectId) : "/"}>{t("session.backToProject")}</Link>
         </Button>
       </div>
     </BarePage>

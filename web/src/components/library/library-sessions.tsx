@@ -33,7 +33,7 @@ const reveal =
 /**
  * The Sessions tab: the user's sessions by the storage their transcripts
  * and attachments use, largest first, a page at a time; each opens the session, and its
- * menu deletes it (as the project page does, Ledger step included).
+ * menu deletes it (as a project's sessions page does, Ledger step included).
  */
 export function LibrarySessions() {
   const { t } = useTranslation()

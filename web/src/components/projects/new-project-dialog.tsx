@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useQuietAutoFocus } from "@/hooks/use-quiet-autofocus"
 import { defaultDevice, newRow } from "@/lib/location-form"
+import { newSessionPath } from "@/lib/tree"
 
 import { busyClass } from "./busy"
 import { LocationEditor } from "./location-editor"
@@ -105,7 +106,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
     create.mutate(req, {
       onSuccess: (project) => {
         onDone()
-        void navigate(`/p/${encodeURIComponent(project.projectId)}`)
+        void navigate(newSessionPath(project.projectId))
       },
       onError: form.serverError,
     })

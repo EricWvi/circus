@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/errors"
 import { AUTO_ARCHIVE_DAYS } from "@/api/types"
 import { checkDisplayName } from "@/api/validation"
 import { CodeBlock } from "@/components/ai-elements/code-block"
+import { PageTitle } from "@/components/page-title"
 import { themeChoices } from "@/components/theme/theme-choices"
 import { Button } from "@/components/ui/button"
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -26,7 +27,6 @@ import {
 import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -69,11 +69,7 @@ export function SettingsPage() {
       {/* No header bar: the page's title heads its content. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-190 flex-col gap-10 px-4 py-8">
-          <div className="flex items-center gap-2">
-            {/* On a phone, the drawer's toggle stands before the title. */}
-            <SidebarTrigger className="-ml-2 md:hidden" />
-            <h1 className="min-w-0 truncate text-2xl font-semibold">{t("settings.title")}</h1>
-          </div>
+          <PageTitle title={t("settings.title")} />
           <section aria-labelledby="settings-account" className="flex flex-col gap-6 pl-1">
             <h2 id="settings-account" className="text-lg font-semibold">
               {t("settings.account")}

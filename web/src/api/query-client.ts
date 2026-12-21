@@ -61,6 +61,8 @@ export const queryKeys = {
   /** A page-by-page list (an infinite query) for one filter. */
   issueList: (projectId: string, filter: { state: string; type: string; priority: string }) =>
     ["issues", projectId, "list", filter.state, filter.type, filter.priority] as const,
+  /** The first page of open issues, counted in the project's menu. */
+  openIssueCount: (projectId: string) => ["issues", projectId, "open-count"] as const,
   issue: (projectId: string, number: number) => ["issues", projectId, "issue", number] as const,
   issueComments: (projectId: string, number: number) => ["issues", projectId, "comments", number] as const,
   /** Everything of the Library. */

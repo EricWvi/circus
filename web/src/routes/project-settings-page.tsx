@@ -47,7 +47,7 @@ import {
   rowsOf,
   type FormValues,
 } from "@/lib/location-form"
-import { projectPath } from "@/lib/tree"
+import { newSessionPath } from "@/lib/tree"
 import { showsDetail, workspaceReason } from "@/lib/workspace"
 
 import { BarePage, LoadError } from "./page-states"
@@ -86,7 +86,7 @@ export function ProjectSettingsPage() {
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader>
         <Link
-          to={projectPath(project.projectId)}
+          to={newSessionPath(project.projectId)}
           className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {project.name}

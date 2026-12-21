@@ -39,7 +39,7 @@ async function renderDevices(state: MockState, skew = 0) {
           </SidebarProvider>
         ),
       },
-      { path: "/p/:projectId", element: <h1>Project page</h1> },
+      { path: "/p/:projectId/new", element: <h1>New session page</h1> },
     ],
     { initialEntries: ["/devices"] },
   )
@@ -267,19 +267,19 @@ describe("the machine list", () => {
         .getAllByRole("link")
         .map((a) => [a.textContent, a.getAttribute("href")])
     expect(links("eric-mbp")).toEqual([
-      ["circus", "/p/circus"],
-      ["palace", "/p/palace"],
+      ["circus", "/p/circus/new"],
+      ["palace", "/p/palace/new"],
     ])
     expect(links("devbox")).toEqual([
-      ["circus", "/p/circus"],
-      ["toolbox", "/p/toolbox"],
+      ["circus", "/p/circus/new"],
+      ["toolbox", "/p/toolbox/new"],
     ])
     expect(deviceRow("devbox").contains(projectsOf("devbox"))).toBe(true)
     expect(projectsOf("spare")).toBeNull()
 
     fireEvent.click(within(projectsOf("eric-win")!).getByRole("link", { name: "toolbox" }))
     await advance(0)
-    expect(router.state.location.pathname).toBe("/p/toolbox")
+    expect(router.state.location.pathname).toBe("/p/toolbox/new")
   })
 
   it("leaves out locations on a revoked device of the same name", async () => {

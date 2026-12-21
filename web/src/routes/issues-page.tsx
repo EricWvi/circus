@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useServerClock } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { issuePath, parseIssueSegment, projectPath, projectSettingsPath } from "@/lib/tree"
+import { issuePath, newSessionPath, parseIssueSegment, projectSettingsPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { BarePage, LoadError } from "./page-states"
@@ -92,7 +92,7 @@ function IssuesFrame({ project, children }: { project: Project; children: ReactN
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader>
         <Link
-          to={projectPath(project.projectId)}
+          to={newSessionPath(project.projectId)}
           className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {project.name}

@@ -1,22 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { BookOpenIcon, BotOffIcon, BrainIcon, CircleDotIcon, FolderIcon, SettingsIcon, WifiOffIcon } from "lucide-react"
+import { BotOffIcon, FolderIcon, WifiOffIcon } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router"
 
 import { isApiError } from "@/api/errors"
-import { useCreateSession, useDevices, useProjects, useSessionList, useWorkers } from "@/api/hooks"
+import { useCreateSession, useDevices, useProjects, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { AgentKind, Device, Location, MessageAttachment, Project, ProjectLocation } from "@/api/types"
-import { InfoTip } from "@/components/info-tip"
-import { PageHeader } from "@/components/page-header"
-import { ProjectSessions } from "@/components/projects/project-sessions"
+import { PageSidebarToggle } from "@/components/page-title"
 import { ModelPanel, ModelsLoadFailed } from "@/components/session/model-panel"
 import { FastToggle, PermissionModePicker } from "@/components/session/permission-mode"
 import { OrchestratorCheckbox } from "@/components/session/orchestrator-checkbox"
 import { SessionPrompt } from "@/components/session/session-prompt"
-import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   Select,
   SelectContent,
@@ -31,7 +27,7 @@ import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/loca
 import { DEFAULT_CODEX_PERMISSION_MODE, DEFAULT_PERMISSION_MODE } from "@/lib/permission-mode"
 import { localWorker, runsAgent } from "@/lib/agents"
 import { effectiveModel, effortsFor, keptEffort, type NoModelsReason } from "@/lib/models"
-import { issuesPath, ledgerPath, memoryPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
+import { newSessionLocation, newSessionPath, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
 import { useOutbox } from "@/state/outbox-context"
@@ -39,8 +35,21 @@ import { forgetStartKey, startKey } from "@/state/start-keys"
 
 import { BarePage, LoadError } from "./page-states"
 
-/** A project's page: start a session in one of its locations, or open one. */
-export function ProjectPage() {
+/**
+ * A project's own address: it opens the new session page, keeping the
+ * navigation's state (a location chosen for the new session).
+ */
+export function ProjectRedirect() {
+  const { projectId = "" } = useParams()
+  const state: unknown = useLocation().state
+  return <Navigate to={newSessionPath(projectId)} state={state} replace />
+}
+
+/**
+ * A project's new session page: the composer that starts a session in one
+ * of its locations, at the bottom, and nothing above it yet.
+ */
+export function NewSessionPage() {
   const { projectId } = useParams()
   const projects = useProjects()
 
@@ -48,15 +57,14 @@ export function ProjectPage() {
   if (!projects.data) return <BarePage />
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project) return <Navigate to="/" replace />
-  return <ProjectHome key={project.projectId} project={project} />
+  return <NewSession key={project.projectId} project={project} />
 }
 
-function ProjectHome({ project }: { project: Project }) {
+function NewSession({ project }: { project: Project }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const devices = useDevices()
-  const sessions = useSessionList(project.projectId)
   const createSession = useCreateSession()
   const outbox = useOutbox()
   // Each kind's permission mode, kept apart: the model chosen decides which applies.
@@ -168,44 +176,11 @@ function ProjectHome({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PageHeader
-        actions={
-          <div className="flex items-center gap-1">
-            {project.ledgerAndIssues && (
-              <>
-                <Button variant="ghost" size="icon-sm" asChild>
-                  <Link to={ledgerPath(project.projectId)} aria-label={t("ledger.title")} title={t("ledger.title")}>
-                    <BookOpenIcon />
-                  </Link>
-                </Button>
-                <Button variant="ghost" size="icon-sm" asChild>
-                  <Link to={issuesPath(project.projectId)} aria-label={t("issues.title")} title={t("issues.title")}>
-                    <CircleDotIcon />
-                  </Link>
-                </Button>
-              </>
-            )}
-            <Button variant="ghost" size="icon-sm" asChild>
-              <Link to={memoryPath(project.projectId)} aria-label={t("memory.title")} title={t("memory.title")}>
-                <BrainIcon />
-              </Link>
-            </Button>
-            <Button variant="ghost" size="icon-sm" asChild>
-              <Link to={projectSettingsPath(project.projectId)} aria-label={t("projects.projectSettings")}>
-                <SettingsIcon />
-              </Link>
-            </Button>
-          </div>
-        }
-      >
-        <h1 className="max-w-[65%] min-w-0 shrink-0 truncate font-medium">{project.name}</h1>
-        {project.repoUrl && <RepoUrl url={project.repoUrl} />}
-      </PageHeader>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <section className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pt-6 pb-8">
-          <ProjectSessions project={project} sessions={sessions.data} failed={sessions.isError && !sessions.data} />
-        </section>
+      {/* No header bar, and nothing above the composer yet. */}
+      <div className="min-h-0 flex-1">
+        <div className="mx-auto w-full max-w-3xl px-4 pt-8">
+          <PageSidebarToggle />
+        </div>
       </div>
 
       {/* Where a session's composer sits, with the new session's options above it. */}
@@ -403,32 +378,6 @@ function startErrorMessage(error: unknown): string {
   // The key was used for another request; the page never does that.
   if (isApiError(error, "already_exists")) return i18n.t("projects.startConflict")
   return projectErrorMessage(error)
-}
-
-/** The repository URL, subtle and truncated; the full value on hover or focus. */
-function RepoUrl({ url }: { url: string }) {
-  const className =
-    "min-w-0 truncate rounded-sm font-mono text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-  const full = <span className="break-all font-mono select-text">{url}</span>
-  if (/^https?:\/\//.test(url)) {
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <a href={url} target="_blank" rel="noreferrer noopener" className={cn(className, "hover:text-foreground hover:underline")}>
-            {url}
-          </a>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-md">{full}</TooltipContent>
-      </Tooltip>
-    )
-  }
-  return (
-    <InfoTip content={full} contentClassName="max-w-md">
-      <span tabIndex={0} className={cn(className, "cursor-default select-text")}>
-        {url}
-      </span>
-    </InfoTip>
-  )
 }
 
 const locationKey = (l: Location) => `${l.device}\n${l.path}`

@@ -200,8 +200,15 @@ export const en = {
     projectsLoadFailed: "Couldn't load projects",
     noActiveSessions: "No active sessions",
     allSessions: "All sessions",
-    openProject: "Open {{name}}",
-    projectPage: "Project page",
+    projectActions: "Actions for {{name}}",
+    newSessionIn: "New session in {{name}}",
+    projectMenu: {
+      manageSessions: "Manage sessions",
+      ledger: "Ledger",
+      issues: "Issues",
+      memory: "Project memory",
+      settings: "Project settings",
+    },
     resize: "Resize sidebar",
     sections: "Sections",
     sessions: "Home",
@@ -643,6 +650,7 @@ export const en = {
       "The devices of this project's locations were removed, so sessions can't start. <settings>Add a location in settings</settings>",
     devicesNotReady: "Devices aren't available yet. Try again in a moment.",
     newSession: "New session",
+    allSessions: "All sessions",
     startPlaceholder: "Start a session (Shift+Enter for a new line)",
     creatingSession: "Creating session",
     location: "Location",
@@ -1755,7 +1763,7 @@ export const en = {
     },
   },
 
-  // A project page's session lists: selecting, and what is done to the selection or to a row.
+  // A sessions page's session lists: selecting, and what is done to the selection or to a row.
   // The Library: the user's uploaded files and folders, and the storage
   // their sessions use, under one quota. Sizes are 1024-based; "GB" and the
   // other units are the same in every language.

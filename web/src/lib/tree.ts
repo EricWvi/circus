@@ -19,12 +19,19 @@ export function sessionPath(session: Pick<SessionSummary, "sessionId" | "project
   return `/p/${encodeURIComponent(session.projectId)}/s/${encodeURIComponent(session.sessionId)}`
 }
 
-export const projectPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}`
+/** The root of a project's pages; it redirects to the new session page. */
+const projectRoot = (projectId: string) => `/p/${encodeURIComponent(projectId)}`
 
-export const projectSettingsPath = (projectId: string) => `${projectPath(projectId)}/settings`
+/** A project's new session page: the composer that starts a session in it. */
+export const newSessionPath = (projectId: string) => `${projectRoot(projectId)}/new`
+
+/** A project's sessions page: all of its sessions, archived ones too. */
+export const projectSessionsPath = (projectId: string) => `${projectRoot(projectId)}/sessions`
+
+export const projectSettingsPath = (projectId: string) => `${projectRoot(projectId)}/settings`
 
 /** A project's ledger page, with no decision selected. */
-export const ledgerPath = (projectId: string) => `${projectPath(projectId)}/ledger`
+export const ledgerPath = (projectId: string) => `${projectRoot(projectId)}/ledger`
 
 /**
  * A decision's page; `at` shows it as of that commit, `history` its
@@ -60,15 +67,15 @@ export function parseDecisionSegment(segment: string | undefined): number | null
 
 /** A project's memory page: its files, or (`history`) its commits. */
 export const memoryPath = (projectId: string, { history = false }: { history?: boolean } = {}) =>
-  `${projectPath(projectId)}/memory${history ? "?view=history" : ""}`
+  `${projectRoot(projectId)}/memory${history ? "?view=history" : ""}`
 
 /** A memory file's page; `at` shows it as of that commit. */
 export function memoryFilePath(projectId: string, path: string, { at }: { at?: string } = {}): string {
-  return `${projectPath(projectId)}/memory/${encodeURIComponent(path)}${at ? `?at=${encodeURIComponent(at)}` : ""}`
+  return `${projectRoot(projectId)}/memory/${encodeURIComponent(path)}${at ? `?at=${encodeURIComponent(at)}` : ""}`
 }
 
 /** A project's issue list; `search` keeps its filters ("?state=closed"). */
-export const issuesPath = (projectId: string, search = "") => `${projectPath(projectId)}/issues${search}`
+export const issuesPath = (projectId: string, search = "") => `${projectRoot(projectId)}/issues${search}`
 
 /** An issue's page. */
 export const issuePath = (projectId: string, number: number) => `${issuesPath(projectId)}/${number}`
@@ -89,8 +96,8 @@ export function parseIssueSegment(segment: string | undefined): number | null {
 }
 
 /**
- * The navigation state that opens a project's page with a location chosen
- * for a new session (by value: the project's locations may have moved).
+ * The navigation state that opens a project's new session page with a
+ * location chosen (by value: the project's locations may have moved).
  */
 export const newSessionState = (location: Location) => ({ newSessionAt: location })
 

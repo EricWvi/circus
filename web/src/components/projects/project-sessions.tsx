@@ -60,7 +60,7 @@ import { sessionTitle } from "@/lib/title"
 import { sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
-/** A project page's two session lists: the sessions that are not archived, and the archived ones. */
+/** A sessions page's two session lists: the sessions that are not archived, and the archived ones. */
 type ListName = "active" | "archived"
 
 /** What can be done to a list's selected rows at once. */

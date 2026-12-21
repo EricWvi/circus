@@ -12,3 +12,5 @@ page:
 
 - [Dialogs](design/dialogs.md): structure, spacing, forms, text, size and
   scrolling, exceptions, and how to check a dialog.
+- [Pages](design/pages.md): the title of a page without a header bar, its
+  subtitle, and the phone's sidebar toggle.

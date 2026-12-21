@@ -68,8 +68,8 @@ To run the real Node worker instead of the scripted one, see
 [worker/README.md](../../worker/README.md#run-from-source).
 
 Create a project with a location on `web-dev-device` and enter an existing
-absolute directory on that device. Send a message from the project page:
-it creates a session and opens it. The worker streams a Markdown reply
+absolute directory on that device. Send a message from the project's new
+session page: it creates a session and opens it. The worker streams a Markdown reply
 quoting your input. The following inputs exercise specific session
 behaviors.
 

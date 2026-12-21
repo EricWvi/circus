@@ -582,21 +582,21 @@ export const sessionEntries: Entry[] = [
         id: "new-offline",
         title: { en: "New session, workers offline", zh: "新会话，工作节点都离线" },
         presets: ["workersoffline"],
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: openModels,
       },
       {
         id: "new-reporting",
         title: { en: "New session, models being reported", zh: "新会话，正在上报模型" },
         presets: ["modelsreporting"],
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: openModels,
       },
       {
         id: "new-none-offered",
         title: { en: "New session, no model offered", zh: "新会话，没有提供任何模型" },
         presets: ["nooffers"],
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: openModels,
       },
       {
@@ -771,7 +771,7 @@ export const sessionEntries: Entry[] = [
       {
         id: "usage",
         title: { en: "Account usage in the card", zh: "卡片中的账号用量" },
-        route: "/p/palace",
+        route: "/p/palace/new",
         play: async (p) => {
           await p.click("combobox", p.t("projects.location"))
           // Radix Select picks an option on a real pointer's release or on Enter.

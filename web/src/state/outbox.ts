@@ -3,7 +3,7 @@
 // here (failed, with a retry that reuses the id, the text and the
 // attachments, so the server can't take it twice) until the stream brings
 // its INPUT_ACCEPTED event. Each keeps the model and effort it was sent with.
-// It lives above the pages, so a message sent from the project page is
+// It lives above the pages, so a message sent from the new session page is
 // still there, failed or not, on the session page it leads to.
 
 import { isApiError } from "@/api/errors"

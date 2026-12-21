@@ -53,8 +53,8 @@ lease, a model its provider doesn't offer is refused with
 starts in the permission mode it was created with (`auto` when none), with
 fast mode when asked for; the mock accepts any of Claude Code's modes, as
 the control plane does. It is an orchestrator when the
-request says so (the project page's checkbox, checked by default) and not
-otherwise, as on the server; a retry with the same key must ask the same,
+request says so (the new session page's checkbox, checked by default) and
+not otherwise, as on the server; a retry with the same key must ask the same,
 like the rest of the request. The mock's agents don't depend on it. A main
 session's composer changes its permission mode and fast mode at once
 (`UpdateSession`, for a Claude Code or a Codex main session alike; refused
@@ -69,7 +69,7 @@ server, and so does deleting a session, in any state: it is gone at once
 ends as not found), and deleting it again fails with `not_found`.
 Deleting a project deletes its sessions the same way.
 
-Archiving works as on the server: from a project page's list (a row's
+Archiving works as on the server: from a project's sessions page (a row's
 right-click menu, which acts on every selected row when the row is
 selected; or the heading's actions in selection mode) or a session's menu,
 a session moves to the project's Archived section, which reads 50 at a
@@ -88,11 +88,11 @@ Unread sessions work as on the server: a turn that ends (with any outcome)
 and a new approval or question make a session unread, and the user's own
 messages and answers don't; the session page marks the session read while
 it is visible. Lists show unread sessions in bold with a dot before the
-time, and a project page's right-click menu on a row, its list's selection
-mode and a session's menu mark them read or unread (marking the open
-session unread goes to the project's page). Three demo sessions start
-unread, read up to the end of an earlier turn, so their page opens with
-the unread line above the first message after it:
+time, and the sessions page's right-click menu on a row, its list's
+selection mode and a session's menu mark them read or unread (marking the
+open session unread goes to the project's new session page). Three demo
+sessions start unread, read up to the end of an earlier turn, so their page
+opens with the unread line above the first message after it:
 `Fix flaky auth token refresh tests` (above the approval card),
 `Migrate thumbnailer to libvips` (above the broken turn's error) and
 `Speed up the end-to-end suite` (above Claude's report of `go vet`, past

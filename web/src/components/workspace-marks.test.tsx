@@ -8,7 +8,7 @@ import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NewProjectContext } from "@/components/projects/new-project-context"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
-import { ProjectPage } from "@/routes/project-page"
+import { ProjectSessionsPage } from "@/routes/project-sessions-page"
 import { advance, renderWithBackend } from "@/test/render"
 import { withDefaultProject } from "@/test/workspace-state"
 
@@ -19,7 +19,7 @@ import { withDefaultProject } from "@/test/workspace-state"
  */
 async function renderWithFolders(ui: React.ReactNode) {
   const state: MockState = withDefaultProject("https://example.com/slow.git", ["devbox", "eric-mbp", "palace-builder"])
-  const router = createMemoryRouter([{ path: "/p/:projectId", element: ui }], { initialEntries: ["/p/fresh"] })
+  const router = createMemoryRouter([{ path: "/p/:projectId/sessions", element: ui }], { initialEntries: ["/p/fresh/sessions"] })
   const result = await renderWithBackend(<RouterProvider router={router} />, { state })
   const { client } = result.backend
   const start = async (locationIndex: number, title: string) => {
@@ -58,7 +58,7 @@ describe("sessions whose folder isn't ready", () => {
   it("are marked in the project's session list", async () => {
     await renderWithFolders(
       <SidebarProvider>
-        <ProjectPage />
+        <ProjectSessionsPage />
       </SidebarProvider>,
     )
     expect(within(row("Preparing one")).getByRole("img", { name: "Preparing its folder" })).toBeTruthy()
@@ -85,7 +85,7 @@ describe("sessions whose folder isn't ready", () => {
     await i18n.changeLanguage("zh-CN")
     await renderWithFolders(
       <SidebarProvider>
-        <ProjectPage />
+        <ProjectSessionsPage />
       </SidebarProvider>,
     )
     expect(within(row("Preparing one")).getByRole("img", { name: "正在准备工作目录" })).toBeTruthy()

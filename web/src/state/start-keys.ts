@@ -1,7 +1,7 @@
 // The request key of a session start, per project, until the start
 // succeeds. A start that failed and is sent again reuses the key, so the
 // server creates its session once even if the failed request got through;
-// the key outlives the project page, so this holds after leaving the page
+// the key outlives the new session page, so this holds after leaving the page
 // and coming back too. The server matches a retry by location index,
 // config (model, effort, permission mode and fast mode) and whether the
 // session is an orchestrator, so a start in another location, or in a

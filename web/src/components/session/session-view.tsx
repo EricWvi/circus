@@ -75,7 +75,7 @@ import { unreadLineRow } from "@/lib/unread-line"
 import { serverNow } from "@/lib/server-clock"
 import { approvalNoLongerPending, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
-import { newSessionState, projectPath, sessionPath } from "@/lib/tree"
+import { newSessionPath, newSessionState, sessionPath } from "@/lib/tree"
 import { interruptedTurnMessage, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
@@ -374,14 +374,14 @@ export function SessionView({
     setPin({ line: reading.line, seq: unreadAt.seq })
   }
   // Marked unread from its own page, the session would be read again at
-  // once: marking stops, and the page leaves for the project's.
+  // once: marking stops, and the page leaves for the project's new session page.
   const markUnread = () => {
     setActionError(null)
     // A mark read in flight lands first, or the server could take it after.
     reading
       .pause()
       .then(() => setRead.mutateAsync({ sessionIds: [sessionId], read: false }))
-      .then(() => void navigate(projectPath(project.projectId)))
+      .then(() => void navigate(newSessionPath(project.projectId)))
       .catch((error: unknown) => {
         reading.resume()
         setActionError(error)
@@ -533,9 +533,9 @@ export function SessionView({
     agents: agent ? 0 : agentList.data?.length,
   }
   // A new session in the same project, on the same device and in the same
-  // location: the project's page, with that location chosen.
+  // location: the project's new session page, with that location chosen.
   const newSessionHere = () =>
-    void navigate(projectPath(project.projectId), {
+    void navigate(newSessionPath(project.projectId), {
       state: newSessionState({ device: session.device, path: session.workspace ? "" : session.cwd }),
     })
 
@@ -607,7 +607,7 @@ export function SessionView({
             }
           >
             <Link
-              to={projectPath(project.projectId)}
+              to={newSessionPath(project.projectId)}
               className="hidden shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 @2xl:inline"
             >
               {project.name}

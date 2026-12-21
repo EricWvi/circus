@@ -105,7 +105,7 @@ async function openNewProject(p: Play, devices = true) {
   return dialog
 }
 
-/** Starts a session from the project page's composer and waits for its page. */
+/** Starts a session from the new session page's composer and waits for its page. */
 async function startSession(p: Play, message: string) {
   const send = await p.find("button", p.t("session.send"))
   const box = send.closest("form")?.querySelector("textarea")
@@ -133,7 +133,7 @@ async function browse(p: Play, path: string, enter = false) {
 
 /**
  * Makes toolbox's devbox location its default folder (and sets the
- * repository URL), then starts a session there from the project page.
+ * repository URL), then starts a session there from the new session page.
  */
 async function prepareFolder(p: Play, repoUrl: string, device: "devbox" | "eric-win" = "devbox") {
   await devicesReady(p)
@@ -141,7 +141,7 @@ async function prepareFolder(p: Play, repoUrl: string, device: "devbox" | "eric-
   if (repoUrl) await p.type("textbox", p.part(p.t("projects.repoUrl")), repoUrl)
   await p.click("button", p.t("common.save"))
   await p.findText(p.t("common.saved"))
-  await p.navigate("/p/toolbox")
+  await p.navigate("/p/toolbox/new")
   await choose(p, p.t("projects.location"), p.part(`${device}:`))
   await startSession(p, "Prepare the folder")
 }
@@ -166,7 +166,7 @@ const bulkDelete = async (p: Play) => {
 /** Opens the page of the default folders demo's session on `device` (`?mock=workspaces`). */
 const folderSession = (project: "folders" | "folder-failures", device: string) => `/p/${project}/s/${project}-${device}`
 
-/** Waits for a session row of the project page to carry its folder's mark (an icon, named by its label). */
+/** Waits for a session row of the sessions page to carry its folder's mark (an icon, named by its label). */
 async function seeFolderMark(p: Play, failed: boolean) {
   const main = await p.find("main")
   await p.find("img", p.t(failed ? "workspace.mark.failed" : "workspace.mark.preparing"), { within: main })
@@ -197,12 +197,14 @@ export const projectsEntries: Entry[] = [
   {
     id: "projects.sessionList",
     category: "projects",
-    title: { en: "Project session list", zh: "项目会话列表" },
+    title: { en: "All sessions page", zh: "全部会话页" },
     narrow: true,
     presets: ["queue", "worker", "unread"],
-    route: "/p/circus",
+    route: "/p/circus/sessions",
     keys: [
+      "projects.allSessions",
       "projects.sessions",
+      "projects.noSessions",
       "status.awaiting_approval",
       "status.read_only",
       "status.interrupted",
@@ -305,7 +307,7 @@ export const projectsEntries: Entry[] = [
         id: "archivedPages",
         title: { en: "Archived pages", zh: "归档分页" },
         presets: ["archived"],
-        route: "/p/palace",
+        route: "/p/palace/sessions",
         play: async (p) => {
           await p.click("button", p.t("projects.archived"))
           await p.click("button", p.t("projects.loadMore"))
@@ -314,23 +316,30 @@ export const projectsEntries: Entry[] = [
       {
         id: "toolbox",
         title: { en: "Interrupted and queued", zh: "中断与排队" },
-        route: "/p/toolbox",
+        route: "/p/toolbox/sessions",
       },
       {
         id: "longtext",
         title: { en: "Long names and old sessions", zh: "长名字与旧会话" },
         presets: ["longtext"],
-        route: "/p/long-project",
+        route: "/p/long-project/sessions",
+      },
+      {
+        id: "empty",
+        title: { en: "No sessions", zh: "没有会话" },
+        presets: ["longtext"],
+        route: "/p/empty-project/sessions",
+        play: (p) => p.findText(p.t("projects.noSessions")).then(() => {}),
       },
     ],
   },
   {
     id: "projects.newSession",
     category: "projects",
-    title: { en: "New session area", zh: "新会话区域" },
+    title: { en: "New session page", zh: "新对话页" },
     // The location picker, whose device is offline.
     landmark: (p) => p.find("combobox", p.t("projects.location")).then(() => {}),
-    route: "/p/toolbox",
+    route: "/p/toolbox/new",
     keys: [
       "projects.newSession",
       "projects.location",
@@ -342,7 +351,6 @@ export const projectsEntries: Entry[] = [
       "projects.startPlaceholder",
       "projects.noLocationsNotice",
       "projects.noUsableLocation",
-      "projects.noSessions",
       "projects.locationOfflineNotice",
       "projects.noAgentLocalNotice",
       "projects.noAgentLocalNamedNotice",
@@ -377,7 +385,7 @@ export const projectsEntries: Entry[] = [
       {
         id: "codexModel",
         title: { en: "A Codex model: Codex's modes and fast mode", zh: "Codex 模型：Codex 的权限模式与 fast 模式" },
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: async (p) => {
           // Both kinds' models, each under its kind; a Codex model links Codex's modes and the fast switch.
           await p.click("button", p.tp("models.triggerLabel"))
@@ -394,7 +402,7 @@ export const projectsEntries: Entry[] = [
       {
         id: "codexModels",
         title: { en: "Claude Code and Codex models", zh: "Claude Code 与 Codex 的模型" },
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: async (p) => {
           await p.click("button", p.tp("models.triggerLabel"))
           await p.click("radio", p.part("GPT-6.2 Astra"))
@@ -405,14 +413,14 @@ export const projectsEntries: Entry[] = [
         id: "noAgentLocal",
         title: { en: "No Claude Code on this machine", zh: "本机没有 Claude Code" },
         presets: ["localagentmissing"],
-        route: "/p/circus",
+        route: "/p/circus/new",
         play: (p) => seeText(p, p.tp("projects.noAgentLocalNotice")),
       },
       {
         id: "noAgentAny",
         title: { en: "No Claude Code on any worker", zh: "所有工作节点都没有 Claude Code" },
         presets: ["noagents"],
-        route: "/p/palace",
+        route: "/p/palace/new",
         play: async (p) => {
           await choose(p, p.t("projects.location"), p.part("palace-builder:/srv/palace"))
           await seeText(p, p.tp("projects.noAgentNotice"))
@@ -428,8 +436,6 @@ export const projectsEntries: Entry[] = [
           await p.type("textbox", p.t("common.name"), "Empty project", { within: dialog })
           await p.click("button", p.t("common.create"), { within: dialog })
           await seeText(p, p.tp("projects.noLocationsNotice"))
-          // The new project's empty list, which renders once its sessions have loaded.
-          await p.findText(p.t("projects.noSessions"))
         },
       },
       {
@@ -451,7 +457,7 @@ export const projectsEntries: Entry[] = [
         route: "/devices",
         play: async (p) => {
           await deleteDevice(p, "devbox")
-          await p.navigate("/p/toolbox")
+          await p.navigate("/p/toolbox/new")
           await p.click("combobox", p.t("projects.location"))
           await p.find("option", p.part(p.t("projects.deviceRemoved")))
         },
@@ -460,14 +466,14 @@ export const projectsEntries: Entry[] = [
         id: "noAgentNamed",
         title: { en: "No Claude Code, worker named apart", zh: "没有 Claude Code，工作节点另有名字" },
         presets: ["workspaces"],
-        route: "/p/folders",
+        route: "/p/folders/new",
         play: (p) => seeText(p, p.tp("projects.noAgentLocalNamedNotice", { device: "cloned-here", worker: "build-runner-7" })),
       },
       {
         id: "emptyProject",
         title: { en: "Seeded project without locations", zh: "预置的没有位置的项目" },
         presets: ["longtext"],
-        route: "/p/empty-project",
+        route: "/p/empty-project/new",
         play: (p) => seeText(p, p.tp("projects.noLocationsNotice")),
       },
       {
@@ -477,7 +483,7 @@ export const projectsEntries: Entry[] = [
         play: async (p) => {
           await deleteDevice(p, "palace-builder")
           await deleteDevice(p, "eric-mbp")
-          await p.navigate("/p/palace")
+          await p.navigate("/p/palace/new")
           await seeText(p, p.tp("projects.allRevokedNotice"))
         },
       },
@@ -1125,7 +1131,7 @@ export const projectsEntries: Entry[] = [
     category: "projects",
     title: { en: "Every default folder state", zh: "默认文件夹的所有状态" },
     presets: ["workspaces"],
-    route: "/p/folders",
+    route: "/p/folders/sessions",
     // The base view: the sessions waiting for their folders.
     play: (p) => seeFolderMark(p, false),
     keys: [
@@ -1185,7 +1191,7 @@ export const projectsEntries: Entry[] = [
       {
         id: "failedList",
         title: { en: "Sessions whose folder failed", zh: "文件夹准备失败的会话" },
-        route: "/p/folder-failures",
+        route: "/p/folder-failures/sessions",
         play: (p) => seeFolderMark(p, true),
       },
       { id: "retry", title: { en: "Starts shortly", zh: "即将开始" }, route: folderSession("folders", "fresh-box"), play: NO_PLAY, landmark: "workspace.waiting.retry" },

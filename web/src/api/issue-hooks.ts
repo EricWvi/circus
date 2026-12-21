@@ -32,6 +32,23 @@ export function useIssueList(projectId: string, filter: IssueFilter) {
   })
 }
 
+/**
+ * How many of a project's issues are open, counted from the first page: at
+ * most `ISSUE_PAGE_SIZE`, with `more` when there are others after it. Read
+ * only while `enabled` (the project's menu is open).
+ */
+export function useOpenIssueCount(projectId: string, { enabled }: { enabled: boolean }) {
+  const client = useClient()
+  return useQuery({
+    queryKey: queryKeys.openIssueCount(projectId),
+    queryFn: async () => {
+      const page = await client.issues.listIssues({ projectId, state: "open", pageSize: ISSUE_PAGE_SIZE, pageToken: "" })
+      return { count: page.issues.length, more: page.nextPageToken !== "" }
+    },
+    enabled,
+  })
+}
+
 /** One issue with its relations and participants (shared with references and their previews). */
 export function useIssue(projectId: string, number: number, { enabled = true }: { enabled?: boolean } = {}) {
   const client = useClient()

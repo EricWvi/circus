@@ -21,7 +21,7 @@ import { shortCommit } from "@/lib/ledger-tree"
 import { MEMORY_INDEX, validCommitId, validMemoryName } from "@/lib/memory"
 import { useServerClock } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { memoryFilePath, memoryPath, projectPath } from "@/lib/tree"
+import { memoryFilePath, memoryPath, newSessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { BarePage, LoadError } from "./page-states"
@@ -65,7 +65,7 @@ function MemoryHeader({ project }: { project: Project }) {
   return (
     <PageHeader>
       <Link
-        to={projectPath(project.projectId)}
+        to={newSessionPath(project.projectId)}
         className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         {project.name}

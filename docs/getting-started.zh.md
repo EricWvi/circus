@@ -157,7 +157,7 @@ EOF
 3. 一个模型提供方（API key 或 OAuth token），在 `/devices` 上添加并为该 worker 的 Claude Code 选择；
 4. 一个在设备上有位置的项目：侧边栏中的 **New project**。
 
-从项目页面发送消息会创建一个会话并打开它。本地会话在 worker 的机器上运行其内置工具。远程会话通过其 daemon 链路到达设备。参见 [architecture.zh.md](architecture.zh.md#本机模式)。
+在项目的新对话页（侧边栏项目旁的方形笔图标）发送消息会创建一个会话并打开它。本地会话在 worker 的机器上运行其内置工具。远程会话通过其 daemon 链路到达设备。参见 [architecture.zh.md](architecture.zh.md#本机模式)。
 
 ## 监听模式
 

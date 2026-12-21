@@ -5,15 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { DEVICES_LIVE_INTERVAL_MS } from "@/api/hooks"
-import { addQueueDemo, MOCK_CODEX_CATALOG, seedState, type MockState } from "@/api/mock/state"
+import { MOCK_CODEX_CATALOG, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { queryKeys } from "@/api/query-client"
+import { newSessionState } from "@/lib/tree"
 import { forgetAllStartKeys } from "@/state/start-keys"
 import { advance, renderWithBackend } from "@/test/render"
 
-import { ProjectPage } from "./project-page"
+import { NewSessionPage, ProjectRedirect } from "./new-session-page"
 import { SessionPage } from "./session-page"
 
 async function renderProject(
@@ -24,10 +25,10 @@ async function renderProject(
   const router = createMemoryRouter(
     [
       {
-        path: "/p/:projectId",
+        path: "/p/:projectId/new",
         element: (
           <SidebarProvider>
-            <ProjectPage />
+            <NewSessionPage />
           </SidebarProvider>
         ),
       },
@@ -42,7 +43,7 @@ async function renderProject(
       },
       { path: "*", element: null },
     ],
-    { initialEntries: [`/p/${projectId}`] },
+    { initialEntries: [`/p/${projectId}/new`] },
   )
   const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
   await advance(50)
@@ -73,31 +74,46 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
-describe("the Ledger link", () => {
-  it("is there while the project keeps a Ledger, and gone while it is off", async () => {
+describe("the page", () => {
+  it("is where a project's own address leads, keeping the location chosen for the new session", async () => {
+    const router = createMemoryRouter(
+      [
+        { path: "/p/:projectId", element: <ProjectRedirect /> },
+        {
+          path: "/p/:projectId/new",
+          element: (
+            <SidebarProvider>
+              <NewSessionPage />
+            </SidebarProvider>
+          ),
+        },
+      ],
+      { initialEntries: [{ pathname: "/p/circus", state: newSessionState({ device: "devbox", path: "/home/eric/src/circus" }) }] },
+    )
+    await renderWithBackend(<RouterProvider router={router} />, { state: seedState() })
+    await advance(50)
+    expect(router.state.location.pathname).toBe("/p/circus/new")
+    expect(router.state.historyAction).toBe("REPLACE")
+    expect(screen.getByRole("combobox", { name: "Location" }).textContent).toContain("devbox:/home/eric/src/circus")
+  })
+
+  it("has the composer, and no header bar, title or session list", async () => {
     await renderProject("circus", seedState())
-    expect(screen.getByRole("link", { name: "Ledger" }).getAttribute("href")).toBe("/p/circus/ledger")
-    cleanup()
-    await renderProject("circus", withCircus((p) => (p.ledgerAndIssues = false)))
+    expect(screen.getByRole("region", { name: "New session" })).toBeTruthy()
+    expect(composer()).toBeTruthy()
+    expect(screen.queryByRole("banner")).toBeNull()
+    expect(screen.queryByRole("heading")).toBeNull()
+    expect(document.querySelector("[data-list]")).toBeNull()
+    expect(screen.queryByText("Fix flaky auth token refresh tests")).toBeNull()
+    // The Ledger, issues, memory and settings are in the sidebar's project menu.
     expect(screen.queryByRole("link", { name: "Ledger" })).toBeNull()
-    expect(screen.getByRole("link", { name: "Project settings" })).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Project settings" })).toBeNull()
   })
-})
 
-describe("the issues link", () => {
-  it("is there while the project keeps the Ledger and issues, and gone while they are off", async () => {
+  it("has the drawer's toggle at its top, for a phone", async () => {
     await renderProject("circus", seedState())
-    expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/p/circus/issues")
-    cleanup()
-    await renderProject("circus", withCircus((p) => (p.ledgerAndIssues = false)))
-    expect(screen.queryByRole("link", { name: "Issues" })).toBeNull()
-  })
-})
-
-describe("the memory link", () => {
-  it("is there regardless of the project's Ledger", async () => {
-    await renderProject("circus", withCircus((p) => Object.assign(p, { ledgerAndIssues: false })))
-    expect(screen.getByRole("link", { name: "Memory" }).getAttribute("href")).toBe("/p/circus/memory")
+    const toggle = screen.getByRole("button", { name: "Toggle Sidebar" })
+    expect(toggle.parentElement!.className).toContain("md:hidden")
   })
 })
 
@@ -107,16 +123,11 @@ describe("a project without a usable location", () => {
       "circus",
       withCircus((p) => {
         p.locations = []
-        p.repoUrl = "git@github.com:owner/circus.git"
       }),
     )
     expect(composer().disabled).toBe(true)
     expect(composer().placeholder).toBe("Add a location in the project settings to start a session")
     expect(screen.getByText(/has no locations yet/)).toBeTruthy()
-    // A repository-only project shows where its code comes from; not a link.
-    const repo = screen.getByText("git@github.com:owner/circus.git")
-    expect(repo.closest("a")).toBeNull()
-
     fireEvent.click(screen.getByRole("link", { name: "Add one in settings" }))
     await advance(0)
     expect(router.state.location.pathname).toBe("/p/circus/settings")
@@ -127,16 +138,11 @@ describe("a project without a usable location", () => {
       "circus",
       withCircus((p) => {
         p.locations = [at("gone-1", "/a"), at("gone-2", "")]
-        p.repoUrl = "https://github.com/owner/circus.git"
       }),
     )
     expect(composer().disabled).toBe(true)
     expect(screen.getByText(/locations were removed/)).toBeTruthy()
     expect(screen.getByRole("link", { name: "Add a location in settings" })).toBeTruthy()
-    // An http(s) repository URL is a link.
-    expect(screen.getByRole("link", { name: "https://github.com/owner/circus.git" }).getAttribute("href")).toBe(
-      "https://github.com/owner/circus.git",
-    )
   })
 })
 
@@ -426,7 +432,7 @@ describe("a first message with attachments", () => {
 })
 
 describe("the unsent first message", () => {
-  it("comes back when the project's page is opened again, in that project only, and is gone once the session starts", async () => {
+  it("comes back when the new session page is opened again, in that project only, and is gone once the session starts", async () => {
     const state = seedState()
     await renderProject("circus", state)
     fireEvent.change(composer(), { target: { value: "Plan the release" } })
@@ -513,12 +519,12 @@ describe("starting a session again", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit" }))
     await advance(1000)
     expect(screen.getByRole("alert").textContent).toBe("Can't reach the server. Try again.")
-    expect(router.state.location.pathname).toBe("/p/circus")
+    expect(router.state.location.pathname).toBe("/p/circus/new")
 
     // The key outlives the page: leaving it and coming back still retries.
     await router.navigate("/p/circus/settings")
     await advance(0)
-    await router.navigate("/p/circus")
+    await router.navigate("/p/circus/new")
     await advance(100)
     loseResponse = false
     fireEvent.change(composer(), { target: { value: "Fix the flaky test" } })
@@ -531,8 +537,8 @@ describe("starting a session again", () => {
     expect(created).toHaveLength(1)
     expect(router.state.location.pathname).toBe(`/p/circus/s/${created[0].sessionId}`)
 
-    // Back on the project page once the session exists, the next first message is a new start.
-    await router.navigate("/p/circus")
+    // Back on the new session page once the session exists, the next first message is a new start.
+    await router.navigate("/p/circus/new")
     await advance(100)
     fireEvent.change(composer(), { target: { value: "Something else" } })
     fireEvent.click(screen.getByRole("button", { name: "Submit" }))
@@ -1075,35 +1081,6 @@ describe("the model of a new session", () => {
     await advance(50)
     expect(trigger().textContent).toBe("Fable 5.2")
     expect(submit.hasAttribute("disabled")).toBe(false)
-  })
-
-  it("shows why a session in the list waits", async () => {
-    const state = seedState()
-    addQueueDemo(state)
-    await renderProject("circus", state)
-    const dot = screen.getByText("Add a dark mode screenshot test").closest("a")!.querySelector("[title]")!
-    expect(dot.getAttribute("title")).toBe(
-      "Queued: The providers of the workers that can run this session run as many sessions as they allow. This one starts when one of them ends.",
-    )
-  })
-
-  it("says in the list when a session's used-up quota resets", async () => {
-    const state = seedState()
-    addQueueDemo(state)
-    await renderProject("circus", state)
-    const dot = screen.getByText("Draft the v0.3 release notes").closest("a")!.querySelector("[title]")!
-    expect(dot.getAttribute("title")).toBe(
-      "Queued: Every provider that can run this session's model has used up its quota. The earliest resets in 2 hours.",
-    )
-  })
-
-  it("shows why a session waits even when its last turn failed", async () => {
-    const state = seedState()
-    addQueueDemo(state)
-    state.sessions.find((s) => s.sessionId === "queue-full")!.lastTurnOutcome = "error"
-    await renderProject("circus", state)
-    const dot = screen.getByText("Add a dark mode screenshot test").closest("a")!.querySelector("[title]")!
-    expect(dot.getAttribute("title")).toMatch(/^Queued: The providers of the workers/)
   })
 })
 

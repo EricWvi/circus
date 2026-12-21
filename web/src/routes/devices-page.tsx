@@ -54,7 +54,7 @@ import { i18n } from "@/i18n/i18n"
 import { groupMachines, type Machine } from "@/lib/machines"
 import { serverTimeOf } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { projectPath } from "@/lib/tree"
+import { newSessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 /**
@@ -548,7 +548,7 @@ const DeviceRow = memo(function DeviceRow({
           {projects.map((p) => (
             <li key={p.projectId} className="min-w-0">
               <Link
-                to={projectPath(p.projectId)}
+                to={newSessionPath(p.projectId)}
                 className="flex h-6 min-w-0 items-center gap-1.5 border px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <FolderIcon className="size-3 shrink-0" aria-hidden />

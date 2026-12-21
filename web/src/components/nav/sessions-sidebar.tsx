@@ -1,13 +1,32 @@
-import { useState, type ReactNode } from "react"
+import { useState, type ComponentProps, type ReactNode } from "react"
+import { Slot } from "radix-ui"
 import { Link } from "react-router"
-import { ChevronRightIcon, LayoutDashboardIcon, PlusIcon } from "lucide-react"
+import {
+  ChevronRightIcon,
+  CircleDotIcon,
+  EllipsisIcon,
+  LightbulbIcon,
+  ListChecksIcon,
+  PlusIcon,
+  ScrollTextIcon,
+  Settings2Icon,
+  SquarePenIcon,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { useProjects, useSessionList } from "@/api/hooks"
-import type { SessionSummary } from "@/api/types"
+import { useOpenIssueCount } from "@/api/issue-hooks"
+import type { Project, SessionSummary } from "@/api/types"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
 import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   SidebarContent,
   SidebarGroup,
@@ -22,15 +41,26 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { listStateLabel } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
-import { buildTree, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
+import {
+  buildTree,
+  issuesPath,
+  ledgerPath,
+  memoryPath,
+  newSessionPath,
+  projectSessionsPath,
+  projectSettingsPath,
+  sessionPath,
+  type ProjectNode,
+} from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { SidebarTop } from "./sidebar-top"
 import { rowStates } from "./styles"
 
-/** The most sessions a project shows in the sidebar; its page lists them all. */
+/** The most sessions a project shows in the sidebar; its sessions page lists them all. */
 export const SIDEBAR_SESSIONS = 10
 
 /**
@@ -54,10 +84,13 @@ function shownSessions(sessions: SessionSummary[], activeSessionId: string | und
 export function SessionsSidebar({
   activeSessionId,
   activeProjectId,
+  newSessionOpen = false,
 }: {
   activeSessionId?: string
-  /** The project whose own page (home, settings, ledger, issues or memory) is open. */
+  /** The project whose own page (new session, sessions, settings, ledger, issues or memory) is open. */
   activeProjectId?: string
+  /** Whether that page is the project's new session page. */
+  newSessionOpen?: boolean
 }) {
   const { t } = useTranslation()
   const openNewProject = useOpenNewProject()
@@ -96,6 +129,7 @@ export function SessionsSidebar({
                 node={node}
                 activeSessionId={activeSessionId}
                 active={node.project.projectId === activeProjectId}
+                newSessionOpen={node.project.projectId === activeProjectId && newSessionOpen}
               />
             ))}
             {!tree && !loadFailed && (
@@ -131,10 +165,12 @@ function ProjectGroup({
   node: { project, sessions },
   activeSessionId,
   active,
+  newSessionOpen,
 }: {
   node: ProjectNode
   activeSessionId?: string
   active: boolean
+  newSessionOpen: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(true)
@@ -142,13 +178,15 @@ function ProjectGroup({
   // Collapsed, its name says when one of its sessions is unread.
   const unread = sessions.some((s) => s.unread)
 
-  // The row folds the project open or shut; the icon at its end opens the
-  // project's page, from which its sessions, Ledger, issues and memory go.
+  // The row folds the project open or shut; the icons at its end open the
+  // project's menu (its sessions, Ledger, issues, memory and settings) and
+  // its new session page.
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton isActive={active} className={cn("pr-8", rowStates)}>
+          {/* Room for the two icons at the end; the menu button's own padding makes room for one. */}
+          <SidebarMenuButton isActive={active} className={cn("pr-14 group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
             <ChevronRightIcon className="text-muted-foreground transition-transform group-data-[state=open]/collapsible:rotate-90" />
             <span className={cn("flex-1 truncate", !open && unread && "font-semibold")} data-project-unread={(!open && unread) || undefined}>
               {project.name}
@@ -156,23 +194,26 @@ function ProjectGroup({
           </SidebarMenuButton>
         </CollapsibleTrigger>
         {/*
-          The project's page, quietly: shown while the row is hovered or
-          focused (always on touch screens, and while one of its pages is open).
+          The project's actions, quietly: shown while the row is hovered or
+          focused or its menu is open (always on touch screens). Not kept shown
+          while one of its pages is open: the row itself marks that.
         */}
         <div
           className={cn(
-            "absolute top-1.5 right-1.5 flex items-center group-data-[collapsible=icon]:hidden",
-            !active &&
-              "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:focus-within:opacity-100 md:hover:opacity-100",
+            "absolute top-1.5 right-1.5 flex items-center gap-1 group-data-[collapsible=icon]:hidden",
+            "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:focus-within:opacity-100 md:hover:opacity-100 md:has-data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
           )}
         >
-          <ProjectAction
-            to={projectPath(project.projectId)}
-            label={t("sidebar.openProject", { name: project.name })}
-            title={t("sidebar.projectPage")}
-            active={active}
-          >
-            <LayoutDashboardIcon />
+          <ProjectMenu project={project} sessions={sessions} />
+          <ProjectAction asChild title={t("projects.newSession")}>
+            <Link
+              to={newSessionPath(project.projectId)}
+              aria-label={t("sidebar.newSessionIn", { name: project.name })}
+              aria-current={newSessionOpen ? "page" : undefined}
+              onClick={() => isMobile && setOpenMobile(false)}
+            >
+              <SquarePenIcon />
+            </Link>
           </ProjectAction>
         </div>
         <CollapsibleContent>
@@ -211,7 +252,7 @@ function ProjectGroup({
             {sessions.length > SIDEBAR_SESSIONS && (
               <SidebarMenuSubItem>
                 <SidebarMenuSubButton asChild className={`h-8 text-muted-foreground ${rowStates}`}>
-                  <Link to={projectPath(project.projectId)} onClick={() => isMobile && setOpenMobile(false)}>
+                  <Link to={projectSessionsPath(project.projectId)} onClick={() => isMobile && setOpenMobile(false)}>
                     <span className="min-w-0 flex-1 truncate">{t("sidebar.allSessions")}</span>
                   </Link>
                 </SidebarMenuSubButton>
@@ -224,36 +265,88 @@ function ProjectGroup({
   )
 }
 
-/** A small link at the end of a project's row, styled as a sidebar row action. */
-function ProjectAction({
-  to,
-  label,
-  title,
-  active,
-  children,
-}: {
-  to: string
-  label: string
-  title: string
-  active: boolean
-  children: ReactNode
-}) {
+/**
+ * The project's menu, from the ellipsis at the end of its row: its sessions
+ * page, its Ledger and issues (while it keeps them), its memory and its
+ * settings. Beside its sessions, how many of them want the user (unread,
+ * or waiting on an approval or an answer); beside its issues, how many are
+ * open, read while the menu is open. Neither is shown at zero.
+ */
+function ProjectMenu({ project, sessions }: { project: Project; sessions: SessionSummary[] }) {
+  const { t } = useTranslation()
   const { isMobile, setOpenMobile } = useSidebar()
+  const menuFocus = useMenuFocus()
+  const [open, setOpen] = useState(false)
+  const id = project.projectId
+  const wanting = sessions.filter((s) => s.unread || listStateLabel(s.state) === "needsYou").length
+  const openIssues = useOpenIssueCount(id, { enabled: open && project.ledgerAndIssues }).data
+  const items: { to: string; icon: ReactNode; label: string; count?: string }[] = [
+    {
+      to: projectSessionsPath(id),
+      icon: <ListChecksIcon />,
+      label: t("sidebar.projectMenu.manageSessions"),
+      count: wanting > 0 ? String(wanting) : undefined,
+    },
+    ...(project.ledgerAndIssues
+      ? [
+          { to: ledgerPath(id), icon: <ScrollTextIcon />, label: t("sidebar.projectMenu.ledger") },
+          {
+            to: issuesPath(id),
+            icon: <CircleDotIcon />,
+            label: t("sidebar.projectMenu.issues"),
+            count: openIssues && openIssues.count > 0 ? `${openIssues.count}${openIssues.more ? "+" : ""}` : undefined,
+          },
+        ]
+      : []),
+    { to: memoryPath(id), icon: <LightbulbIcon />, label: t("sidebar.projectMenu.memory") },
+    { to: projectSettingsPath(id), icon: <Settings2Icon />, label: t("sidebar.projectMenu.settings") },
+  ]
   return (
-    <Link
-      to={to}
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+        <ProjectAction
+          aria-label={t("sidebar.projectActions", { name: project.name })}
+          title={t("sidebar.projectActions", { name: project.name })}
+        >
+          <EllipsisIcon />
+        </ProjectAction>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-auto min-w-44" {...menuFocus.content}>
+        {items.map((item) => (
+          <DropdownMenuItem key={item.to} asChild>
+            <Link to={item.to} onClick={() => isMobile && setOpenMobile(false)}>
+              {item.icon}
+              {item.label}
+              {item.count && <DropdownMenuShortcut className="tracking-normal tabular-nums">{item.count}</DropdownMenuShortcut>}
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * A small button at the end of a project's row, styled as a sidebar row
+ * action; `asChild` makes its child (a link) the button. Neither icon is
+ * marked while its page is open: the row is.
+ */
+function ProjectAction({
+  asChild = false,
+  className,
+  ...props
+}: ComponentProps<"button"> & { asChild?: boolean }) {
+  const Comp = asChild ? Slot.Root : "button"
+  return (
+    <Comp
+      type={asChild ? undefined : "button"}
       data-sidebar="menu-action"
-      aria-label={label}
-      title={title}
-      aria-current={active ? "page" : undefined}
-      onClick={() => isMobile && setOpenMobile(false)}
       className={cn(
-        "relative flex aspect-square w-5 items-center justify-center rounded-md p-0 text-muted-foreground ring-sidebar-ring outline-hidden after:absolute after:-inset-1 hover:text-sidebar-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+        "relative flex aspect-square w-5 items-center justify-center rounded-md p-0 text-muted-foreground/60 ring-sidebar-ring outline-hidden after:absolute after:-inset-1 hover:text-muted-foreground data-[state=open]:text-muted-foreground focus-visible:ring-2 md:after:hidden [&_svg]:size-4 [&_svg]:shrink-0",
         rowStates,
-        active && "bg-sidebar-foreground/10 text-sidebar-foreground",
+        className,
       )}
-    >
-      {children}
-    </Link>
+      {...props}
+    />
   )
 }

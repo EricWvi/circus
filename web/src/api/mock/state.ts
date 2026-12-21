@@ -461,8 +461,8 @@ const uninstalled = (w: MockWorker) => {
 
 /**
  * Takes Claude Code off every worker, as reported (`?mock=noagents`): no
- * worker offers a model, so sessions can't start, and the project page
- * says so.
+ * worker offers a model, so sessions can't start, and the new session
+ * page says so.
  */
 export function removeAgents(state: MockState) {
   for (const w of state.workers) uninstalled(w)
@@ -471,7 +471,7 @@ export function removeAgents(state: MockState) {
 /**
  * Takes the agents off eric-mbp's worker only (`?mock=localagentmissing`):
  * new sessions in a location on eric-mbp run on another worker, and the
- * project page says so.
+ * new session page says so.
  */
 export function removeLocalAgents(state: MockState) {
   const mbp = state.workers.find((w) => w.workerId === "worker-eric-mbp")

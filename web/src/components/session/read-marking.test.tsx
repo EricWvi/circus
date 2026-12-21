@@ -27,6 +27,7 @@ async function renderSession(
     [
       { path: "/p/:projectId/s/:sessionId", element: <SidebarProvider><SessionPage /></SidebarProvider> },
       { path: "/p/:projectId", element: <Elsewhere /> },
+      { path: "/p/:projectId/new", element: <Elsewhere /> },
     ],
     { initialEntries: [path] },
   )
@@ -35,7 +36,7 @@ async function renderSession(
   return { ...result, router }
 }
 
-/** The project's page, standing in; it reads the projects, as the app's sidebar always does. */
+/** The project's new session page, standing in; it reads the projects, as the app's sidebar always does. */
 function Elsewhere() {
   useProjects()
   return <p data-testid="elsewhere" />
@@ -598,15 +599,16 @@ describe("scrolling to the unread line as the page opens", () => {
 })
 
 describe("marking the session unread from its page", () => {
-  it("marks it unread and goes to the project's page, so the page doesn't mark it read again", async () => {
+  it("marks it unread and goes to the project's new session page, so the page doesn't mark it read again", async () => {
     const state = seedState()
     const { marks, wrapClient } = recordMarks()
-    await renderSession("/p/circus/s/web-vite", { state, wrapClient })
+    const { router } = await renderSession("/p/circus/s/web-vite", { state, wrapClient })
     fireEvent.pointerDown(screen.getByRole("button", { name: "Session actions" }), { button: 0, pointerType: "mouse" })
     await advance(10)
     fireEvent.click(screen.getByRole("menuitem", { name: "Mark as unread" }))
     await advance(50)
     expect(screen.getByTestId("elsewhere")).toBeTruthy()
+    expect(router.state.location.pathname).toBe("/p/circus/new")
     await advance(10_000)
     expect(marks).toEqual(["unread web-vite"])
     const s = sessionOf(state, "web-vite")

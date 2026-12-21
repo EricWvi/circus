@@ -81,7 +81,8 @@ function Navigation({
   const [params] = useSearchParams()
   const { isMobile, open } = useSidebar()
   const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
-  const projectHome = useMatch("/p/:projectId")?.params.projectId
+  const projectNewSession = useMatch("/p/:projectId/new")?.params.projectId
+  const projectSessions = useMatch("/p/:projectId/sessions")?.params.projectId
   const projectSettings = useMatch("/p/:projectId/settings")?.params.projectId
   const projectLedger = useMatch("/p/:projectId/ledger/*")?.params.projectId
   const projectIssues = useMatch("/p/:projectId/issues/*")?.params.projectId
@@ -103,7 +104,10 @@ function Navigation({
   const sessions = (
     <SessionsSidebar
       activeSessionId={sessionId}
-      activeProjectId={projectHome ?? projectSettings ?? projectLedger ?? projectIssues ?? projectMemory}
+      activeProjectId={
+        projectNewSession ?? projectSessions ?? projectSettings ?? projectLedger ?? projectIssues ?? projectMemory
+      }
+      newSessionOpen={projectNewSession !== undefined}
     />
   )
   const folder = sidebar?.kind === "folder" && (

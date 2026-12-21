@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { decisionPath, parseDecisionSegment, projectPath, projectSettingsPath } from "@/lib/tree"
+import { decisionPath, newSessionPath, parseDecisionSegment, projectSettingsPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { BarePage, LoadError } from "./page-states"
@@ -45,7 +45,7 @@ function LedgerHeader({ project }: { project: Project }) {
   return (
     <PageHeader>
       <Link
-        to={projectPath(project.projectId)}
+        to={newSessionPath(project.projectId)}
         className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         {project.name}
