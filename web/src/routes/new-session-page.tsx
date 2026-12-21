@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { BotOffIcon, FolderIcon, WifiOffIcon } from "lucide-react"
+import { FolderIcon, WifiOffIcon } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router"
 
 import { isApiError } from "@/api/errors"
-import { useCreateSession, useDevices, useProjects, useWorkers } from "@/api/hooks"
+import { useCreateSession, useDevices, useProjects } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { AgentKind, Device, Location, MessageAttachment, Project, ProjectLocation } from "@/api/types"
 import { PageSidebarToggle } from "@/components/page-title"
@@ -25,7 +25,6 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { i18n } from "@/i18n/i18n"
 import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/location-form"
 import { DEFAULT_CODEX_PERMISSION_MODE, DEFAULT_PERMISSION_MODE } from "@/lib/permission-mode"
-import { localWorker, runsAgent } from "@/lib/agents"
 import { effectiveModel, effortsFor, keptEffort, type NoModelsReason } from "@/lib/models"
 import { newSessionLocation, newSessionPath, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
@@ -227,8 +226,6 @@ function NewSession({ project }: { project: Project }) {
             {project.locations.length === 1 && (
               <OfflineLocationNotice device={project.locations[0]!.device} devices={devices.data} />
             )}
-            {/* The notice names Claude Code: shown while a Claude model is chosen (or none is offered). */}
-            {agent === "claude_code" && <NoAgentNotice device={project.locations[locationIndex]!.device} />}
           </>
         )}
         {error !== null && (
@@ -259,6 +256,7 @@ function NewSession({ project }: { project: Project }) {
                   models={models}
                   disabledReason={starting ? t("projects.creatingSession") : null}
                   reason={available.reason}
+                  agentReasons={available.agentReasons}
                   // As on a session's page: what the workers offer may have changed since.
                   onOpenChange={(open) => open && available.refresh()}
                   onModelChange={(next) => {
@@ -321,50 +319,6 @@ const noModelsReasonKeys = {
   reporting: "models.reportingReason",
   none: "models.noneOfferedReason",
 } as const satisfies Record<NoModelsReason, string>
-
-/**
- * Says, before a session is created in a location on `device`, where
- * Claude Code is missing: the worker on the device's machine lacks it, so
- * new sessions here run on another worker that has it (the machine's
- * worker offers no model, so they aren't in local mode); or none of the
- * user's workers has it (or there is no worker), so sessions can't start
- * yet.
- */
-function NoAgentNotice({ device }: { device: string }) {
-  const workers = useWorkers()
-  if (!workers.data) return null
-  const pinned = localWorker(workers.data, device)
-  const anyHasIt = workers.data.some((w) => runsAgent(w))
-  if (pinned ? runsAgent(pinned) : anyHasIt) return null
-  // Worker and device are usually both named after the host: name the worker only when it differs.
-  const message =
-    pinned && anyHasIt
-      ? pinned.name === device
-        ? "projects.noAgentLocalNotice"
-        : "projects.noAgentLocalNamedNotice"
-      : workers.data.length === 0
-        ? "projects.noWorkersNotice"
-        : "projects.noAgentNotice"
-  return (
-    <p role="status" className="flex items-start gap-2 px-2 text-xs text-muted-foreground">
-      <BotOffIcon className="mt-px size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0">
-        <Trans
-          i18nKey={message}
-          values={pinned && anyHasIt ? { worker: pinned.name, device } : undefined}
-          components={{
-            devices: (
-              <Link
-                to="/devices"
-                className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
-              />
-            ),
-          }}
-        />
-      </span>
-    </p>
-  )
-}
 
 /** The server no longer has the chosen location (or the project changed under it). */
 const locationGone = (error: unknown) =>

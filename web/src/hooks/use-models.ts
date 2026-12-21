@@ -9,16 +9,19 @@ import {
   availableModels,
   loadSelection,
   modelName,
+  newSessionAgentReason,
   newSessionModels,
   newSessionNoModelsReason,
   noModelsReason,
   saveSelection,
+  type AgentNoModels,
   type ModelLease,
   type ModelOption,
   type ModelName,
   type ModelSelection,
   type NoModelsReason,
 } from "@/lib/models"
+import { AGENT_KINDS } from "@/lib/agents"
 
 /** What the models a location's sessions can choose are made of, as far as it has loaded. */
 export interface AvailableModels<M = OfferedModel> {
@@ -32,6 +35,8 @@ export interface AvailableModels<M = OfferedModel> {
   retry: () => void
   /** Reads the workers and the providers again, as a model picker does when it opens. */
   refresh: () => void
+  /** A new session's: why each agent kind offers none of its models, once loaded; a kind that offers some is left out. */
+  agentReasons?: Partial<Record<AgentKind, AgentNoModels>>
 }
 
 /**
@@ -60,10 +65,18 @@ export function useAvailableModels(
  * `useAvailableModels` polls.
  */
 export function useNewSessionModels(device: string): AvailableModels<ModelOption> {
-  return useModelsOf(
+  const available = useModelsOf(
     (workers, providers) => newSessionModels(workers, providers, device),
     (workers, providers) => newSessionNoModelsReason(workers, providers, device),
   )
+  const workers = useWorkers().data
+  const providers = useModelProviders().data
+  if (!workers || !providers || !available.models) return available
+  const agentReasons: Partial<Record<AgentKind, AgentNoModels>> = {}
+  for (const agent of AGENT_KINDS) {
+    if (!available.models.some((m) => m.agent === agent)) agentReasons[agent] = newSessionAgentReason(workers, providers, device, agent)
+  }
+  return { ...available, agentReasons }
 }
 
 function useModelsOf<M>(

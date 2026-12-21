@@ -633,12 +633,6 @@ export const zhCN = {
     noUsableLocation: "先在项目设置里添加位置，才能开始会话",
     noLocationsNotice: "这个项目还没有位置，暂时不能开始会话。<settings>去设置里添加</settings>",
     locationOfflineNotice: "{{device}} 已离线，这里的新会话会等它上线后再开始。",
-    noAgentNotice: "你的工作节点都没有安装 Claude Code，暂时不能开始会话。<devices>去设备页安装</devices>",
-    noAgentLocalNotice:
-      "{{device}} 所在机器上的工作节点没有安装 Claude Code，这里的新会话会在你的其他工作节点上运行。<devices>去设备页安装</devices>后可在这台机器上运行。",
-    noAgentLocalNamedNotice:
-      "{{device}} 所在机器上的工作节点（{{worker}}）没有安装 Claude Code，这里的新会话会在你的其他工作节点上运行。<devices>去设备页安装</devices>后可在这台机器上运行。",
-    noWorkersNotice: "你还没有工作节点，暂时不能开始会话。<devices>去设备页添加</devices>",
     allRevokedNotice: "这个项目所有位置的设备都已移除，不能开始会话。<settings>去设置里添加位置</settings>",
     devicesNotReady: "设备列表尚未加载，请稍后再试。",
     newSession: "新会话",
@@ -946,6 +940,14 @@ export const zhCN = {
     model: "模型",
     effort: "推理强度",
     unavailable: "当前没有提供方提供",
+    agentNoModels: {
+      noWorkers: "你还没有工作节点。<devices>去设备页添加</devices>",
+      notInstalled: "你的工作节点都没有安装 {{agent}}。<devices>去设备页安装</devices>",
+      noProvider: "{{agent}} 已安装，但还没有选提供方。<devices>去设备页选择</devices>",
+      offline: "装了 {{agent}} 的工作节点都离线了，有工作节点连接后会显示模型。",
+      reporting: "装了 {{agent}} 的工作节点正在上报模型，稍后就会显示。",
+      none: "装了 {{agent}} 的工作节点使用所选提供方时都不提供模型。<devices>去设备页检查提供方</devices>",
+    },
     agent: "Agent",
     kinds: {
       claude_code: "Claude Code",

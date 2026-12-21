@@ -303,7 +303,11 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     group: "gap",
     reason: "Project states the seed doesn't hold (no workers at all, a replaced location).",
     keys: [
-      "projects.noWorkersNotice",
+      "models.agentNoModels.noWorkers",
+      "models.agentNoModels.noProvider",
+      "models.agentNoModels.offline",
+      "models.agentNoModels.reporting",
+      "models.agentNoModels.none",
       "projects.replacedHint",
       "projects.replacedMark",
     ],

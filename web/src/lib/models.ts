@@ -287,6 +287,26 @@ export function newSessionNoModelsReason(
   return (["reporting", "offline", "none"] as const).find((r) => reasons.includes(r)) ?? "setup"
 }
 
+/**
+ * Why a new session in a location on `device` has none of `agent`'s
+ * models, finer than `NoModelsReason`'s "setup": no worker at all, none
+ * with the agent installed, or none with a provider chosen for it.
+ */
+export type AgentNoModels = "noWorkers" | "notInstalled" | "noProvider" | Exclude<NoModelsReason, "setup">
+
+export function newSessionAgentReason(
+  workers: readonly Pick<Worker, "workerId" | "localDevices" | "agents" | "online">[],
+  providers: readonly Pick<ModelProvider, "providerId" | "workerModels">[],
+  device: string,
+  agent: AgentKind,
+): AgentNoModels {
+  if (workers.length === 0) return "noWorkers"
+  const installed = workers.filter((w) => runsAgent(w, agent))
+  if (installed.length === 0) return "notInstalled"
+  const reason = noModelsReason(workers, providers, device, { agent })
+  return reason === "setup" ? "noProvider" : reason
+}
+
 /** What new sessions start with: the latest choice, kept in this browser. */
 export interface ModelSelection {
   /** The kind of `model` when it was chosen; the model's kind decides the session's. */

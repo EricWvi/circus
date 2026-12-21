@@ -639,13 +639,6 @@ export const en = {
     noUsableLocation: "Add a location in the project settings to start a session",
     noLocationsNotice: "This project has no locations yet, so sessions can't start. <settings>Add one in settings</settings>",
     locationOfflineNotice: "{{device}} is offline. A new session here waits until it is back online.",
-    noAgentNotice:
-      "None of your workers has Claude Code installed, so sessions can't start yet. <devices>Install it on Devices</devices>",
-    noAgentLocalNotice:
-      "The worker on the machine of {{device}} doesn't have Claude Code installed, so new sessions here run on another of your workers. <devices>Install it on Devices</devices> to run them on this machine.",
-    noAgentLocalNamedNotice:
-      "The worker on the machine of {{device}} ({{worker}}) doesn't have Claude Code installed, so new sessions here run on another of your workers. <devices>Install it on Devices</devices> to run them on this machine.",
-    noWorkersNotice: "You have no workers, so sessions can't start yet. <devices>Add one on Devices</devices>",
     allRevokedNotice:
       "The devices of this project's locations were removed, so sessions can't start. <settings>Add a location in settings</settings>",
     devicesNotReady: "Devices aren't available yet. Try again in a moment.",
@@ -961,6 +954,15 @@ export const en = {
     model: "Model",
     effort: "Effort",
     unavailable: "Not offered now",
+    // Why a new session has none of an agent kind's models, in the list's place.
+    agentNoModels: {
+      noWorkers: "You have no workers yet. <devices>Add one on Devices</devices>.",
+      notInstalled: "None of your workers has {{agent}} installed. <devices>Install it on Devices</devices>.",
+      noProvider: "{{agent}} is installed, but no provider is chosen for it. <devices>Choose one on Devices</devices>.",
+      offline: "The workers with {{agent}} are offline. Their models show once one connects.",
+      reporting: "The workers with {{agent}} are reporting their models. They show in a moment.",
+      none: "The workers with {{agent}} offer no models with their providers. <devices>Check the providers on Devices</devices>.",
+    },
     // The row of agent kinds above a new session's models, picking whose are listed.
     agent: "Agent",
     kinds: {

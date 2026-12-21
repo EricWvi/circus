@@ -963,7 +963,7 @@ describe("the model of a new session", () => {
     expect(sendBlocked()).toBe("No model to run it with until a worker that can run it connects.")
     await open()
     expect(document.querySelector("[data-no-models]")?.textContent).toBe(
-      "The workers that can run sessions here are offline. Their models show once one of them connects.",
+      "The workers with Claude Code are offline. Their models show once one connects.",
     )
     await start()
     expect(creates).toEqual([])
@@ -983,7 +983,7 @@ describe("the model of a new session", () => {
     expect(sendBlocked()).toBe("Wait a moment: the workers are reporting their models.")
     await open()
     expect(document.querySelector("[data-no-models]")?.textContent).toBe(
-      "The workers that can run sessions here are reporting their models. They show in a moment.",
+      "The workers with Claude Code are reporting their models. They show in a moment.",
     )
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
@@ -999,7 +999,7 @@ describe("the model of a new session", () => {
     expect(sendBlocked()).toBe("No model to run it with: the workers' providers offer none. Check them on Devices.")
     await open()
     expect(document.querySelector("[data-no-models]")?.textContent).toBe(
-      "The workers that can run sessions here offer no model with their providers. Check the providers on Devices.",
+      "The workers with Claude Code offer no models with their providers. Check the providers on Devices.",
     )
   })
 
@@ -1031,9 +1031,11 @@ describe("the model of a new session", () => {
     await open()
     const hint = document.querySelector("[data-no-models]")!
     expect(hint.textContent).toBe(
-      "No worker that can run sessions here has Claude Code or Codex installed with a provider chosen. Set one up on Devices.",
+      "Claude Code is installed, but no provider is chosen for it. Choose one on Devices.",
     )
-    expect(within(hint as HTMLElement).getByRole("link", { name: "Devices" }).getAttribute("href")).toBe("/devices")
+    expect(within(hint as HTMLElement).getByRole("link", { name: "Choose one on Devices" }).getAttribute("href")).toBe("/devices")
+    // No model: no effort to choose either.
+    expect(document.querySelector("[data-effort]")).toBeNull()
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
     const submit = screen.getByRole("button", { name: "Submit" })
@@ -1164,16 +1166,12 @@ describe("a new session without a worker that runs Claude Code", () => {
     }
   }
 
-  it("names the worker of the location's machine when that one lacks it, links to Devices, and still creates the session", async () => {
-    // circus starts on eric-mbp, whose machine has its own worker: the
-    // session is pinned to it, whatever the other workers have.
+  it("says nothing when the location's machine lacks it but another worker has it, and still creates the session", async () => {
+    // circus starts on eric-mbp, whose machine has its own worker.
     const state = seedState()
     notInstalled(state, "eric-mbp")
     const { router } = await renderProject("circus", state)
-    expect(notice()?.textContent).toBe(
-      "The worker on the machine of eric-mbp doesn't have Claude Code installed, so new sessions here run on another of your workers. Install it on Devices to run them on this machine.",
-    )
-    expect(within(notice()!).getByRole("link", { name: "Install it on Devices" }).getAttribute("href")).toBe("/devices")
+    expect(notice()).toBeNull()
 
     const before = new Set(state.sessions.map((s) => s.sessionId))
     fireEvent.change(composer(), { target: { value: "Start anyway" } })
@@ -1188,22 +1186,26 @@ describe("a new session without a worker that runs Claude Code", () => {
     expect(created[0].local).toBeUndefined()
   })
 
-  it("names the location's worker when its name differs from the device's", async () => {
-    const state = seedState()
-    notInstalled(state, "eric-mbp")
-    state.workers.find((w) => w.name === "eric-mbp")!.name = "mbp-runner"
-    await renderProject("circus", state)
-    expect(notice()?.textContent).toBe(
-      "The worker on the machine of eric-mbp (mbp-runner) doesn't have Claude Code installed, so new sessions here run on another of your workers. Install it on Devices to run them on this machine.",
-    )
-  })
-
   it("says nothing when the location's own worker has it, whatever the others have", async () => {
     const state = seedState()
     for (const name of ["cloud-runner", "devbox", "eric-win"]) notInstalled(state, name)
     await renderProject("circus", state)
     expect(notice()).toBeNull()
   })
+
+  /** Opens the model panel and shows `kind`'s part of it. */
+  const panelFor = async (kind: "claude_code" | "codex") => {
+    if (!screen.queryByRole("dialog", { name: "Model and effort" })) {
+      fireEvent.click(document.querySelector("[data-model-panel-trigger]")!)
+      await advance(0)
+    }
+    const row = screen.queryByRole("radiogroup", { name: "Agent" })
+    if (row) {
+      fireEvent.click(within(row).getByRole("radio", { name: kind === "codex" ? "Codex" : "Claude Code" }))
+      await advance(0)
+    }
+    return document.querySelector<HTMLElement>(`[data-no-models][data-model-kind-shown="${kind}"]`)
+  }
 
   it("looks at every worker for a device without one of its own", async () => {
     // palace-builder has no worker of its own: any may run its sessions.
@@ -1212,42 +1214,39 @@ describe("a new session without a worker that runs Claude Code", () => {
     for (const name of ["devbox", "eric-mbp", "eric-win"]) notInstalled(state, name)
     await renderProject("palace", state)
     expect(notice()).toBeNull()
+    expect(await panelFor("claude_code")).toBeNull()
 
     cleanup()
     notInstalled(state, "cloud-runner")
-    noCodex(state)
     await renderProject("palace", state)
-    expect(notice()?.textContent).toBe(
-      "None of your workers has Claude Code installed, so sessions can't start yet. Install it on Devices",
-    )
+    // Still nothing above the composer: the model panel says it, by kind.
+    expect(notice()).toBeNull()
+    const hint = (await panelFor("claude_code"))!
+    expect(hint.textContent).toBe("None of your workers has Claude Code installed. Install it on Devices.")
+    expect(within(hint).getByRole("link", { name: "Install it on Devices" }).getAttribute("href")).toBe("/devices")
+    // Codex still offers its models.
+    expect(await panelFor("codex")).toBeNull()
+    expect(document.querySelectorAll("[data-model]").length).toBeGreaterThan(0)
   })
 
-  it("says the user has no worker at all", async () => {
+  it("says in the model panel that the user has no worker at all, for each kind", async () => {
     const state = seedState()
     state.workers = []
     await renderProject("circus", state)
-    expect(notice()?.textContent).toBe(
-      "You have no workers, so sessions can't start yet. Add one on Devices",
-    )
-  })
-
-  it("says sessions can't start when the machine's worker lacks it and so do the others", async () => {
-    const state = seedState()
-    for (const name of ["cloud-runner", "devbox", "eric-mbp", "eric-win"]) notInstalled(state, name)
-    noCodex(state)
-    await renderProject("circus", state)
-    expect(notice()?.textContent).toBe(
-      "None of your workers has Claude Code installed, so sessions can't start yet. Install it on Devices",
-    )
+    expect(notice()).toBeNull()
+    expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("No model")
+    expect((await panelFor("claude_code"))!.textContent).toBe("You have no workers yet. Add one on Devices.")
+    expect((await panelFor("codex"))!.textContent).toBe("You have no workers yet. Add one on Devices.")
+    expect(document.querySelector("[data-effort]")).toBeNull()
   })
 
   it("reads in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     const state = seedState()
-    notInstalled(state, "eric-mbp")
+    for (const w of state.workers) notInstalled(state, w.name)
+    noCodex(state)
     await renderProject("circus", state)
-    expect(notice()?.textContent).toBe(
-      "eric-mbp 所在机器上的工作节点没有安装 Claude Code，这里的新会话会在你的其他工作节点上运行。去设备页安装后可在这台机器上运行。",
-    )
+    expect(notice()).toBeNull()
+    expect((await panelFor("claude_code"))!.textContent).toBe("你的工作节点都没有安装 Claude Code。去设备页安装")
   })
 })

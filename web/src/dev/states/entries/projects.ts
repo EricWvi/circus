@@ -352,9 +352,7 @@ export const projectsEntries: Entry[] = [
       "projects.noLocationsNotice",
       "projects.noUsableLocation",
       "projects.locationOfflineNotice",
-      "projects.noAgentLocalNotice",
-      "projects.noAgentLocalNamedNotice",
-      "projects.noAgentNotice",
+      "models.agentNoModels.notInstalled",
       "projects.allRevokedNotice",
     ],
     subStates: [
@@ -411,20 +409,14 @@ export const projectsEntries: Entry[] = [
         },
       },
       {
-        id: "noAgentLocal",
-        title: { en: "No Claude Code on this machine", zh: "本机没有 Claude Code" },
-        presets: ["localagentmissing"],
-        route: "/p/circus/new",
-        play: (p) => seeText(p, p.tp("projects.noAgentLocalNotice")),
-      },
-      {
         id: "noAgentAny",
         title: { en: "No Claude Code on any worker", zh: "所有工作节点都没有 Claude Code" },
         presets: ["noagents"],
         route: "/p/palace/new",
         play: async (p) => {
           await choose(p, p.t("projects.location"), p.part("palace-builder:/srv/palace"))
-          await seeText(p, p.tp("projects.noAgentNotice"))
+          await p.click("button", p.tp("models.triggerLabel"))
+          await seeText(p, p.tp("models.agentNoModels.notInstalled", { agent: p.t("models.kinds.claude_code") }))
         },
       },
       {
@@ -462,13 +454,6 @@ export const projectsEntries: Entry[] = [
           await p.click("combobox", p.t("projects.location"))
           await p.find("option", p.part(p.t("projects.deviceRemoved")))
         },
-      },
-      {
-        id: "noAgentNamed",
-        title: { en: "No Claude Code, worker named apart", zh: "没有 Claude Code，工作节点另有名字" },
-        presets: ["workspaces"],
-        route: "/p/folders/new",
-        play: (p) => seeText(p, p.tp("projects.noAgentLocalNamedNotice", { device: "cloned-here", worker: "build-runner-7" })),
       },
       {
         id: "emptyProject",
@@ -1180,7 +1165,6 @@ export const projectsEntries: Entry[] = [
       "time.elapsedSeconds",
       "time.elapsedMinutes",
       "time.elapsedHours",
-      "projects.noAgentLocalNamedNotice",
       "projects.alsoDeleteFolder",
       "projects.folderStaysOffline",
       "projects.deleted",

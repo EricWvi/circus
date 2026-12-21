@@ -10,7 +10,8 @@ import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useEffortName, useModelNames } from "@/hooks/use-models"
-import { effortsFor, keptEffort, type ModelName, type NoModelsReason } from "@/lib/models"
+import { AGENT_KINDS } from "@/lib/agents"
+import { effortsFor, keptEffort, type AgentNoModels, type ModelName, type NoModelsReason } from "@/lib/models"
 import { cn } from "@/lib/utils"
 
 
@@ -64,6 +65,7 @@ export function ModelPanel({
   disabledReason = null,
   providerGone = false,
   reason = "setup",
+  agentReasons,
   leased = false,
   runningOther,
   open,
@@ -83,6 +85,12 @@ export function ModelPanel({
   providerGone?: boolean
   /** Why `models` is empty; see `NoModelsReason`. */
   reason?: NoModelsReason
+  /**
+   * A new session's: why each agent kind without models has none. Given,
+   * every kind gets a mark in the row, and one without models says why in
+   * the list's place.
+   */
+  agentReasons?: Partial<Record<AgentKind, AgentNoModels>>
   /** The session holds a lease: its models are its lease's worker's. */
   leased?: boolean
   /** Set while the CLI runs another model than it was last switched to: what it runs, in a sentence. */
@@ -118,8 +126,14 @@ export function ModelPanel({
   const selected = listed.find((m) => m.modelId === model)
   const current = none ? undefined : selected?.name
   const currentAgent = selected?.agent ?? agent
-  const shownGroup =
-    groups.find((g) => g.agent === viewed) ?? groups.find((g) => g.agent === currentAgent) ?? groups[0]
+  // The kinds in the row: every kind for a new session, else those listed.
+  const kinds: AgentKind[] = agentReasons
+    ? AGENT_KINDS.filter((k) => groups.some((g) => g.agent === k) || agentReasons[k] !== undefined)
+    : groups.map((g) => g.agent)
+  const shownKind =
+    (viewed && kinds.includes(viewed) ? viewed : kinds.includes(currentAgent) ? currentAgent : kinds[0]) ?? currentAgent
+  const shownGroup = groups.find((g) => g.agent === shownKind)
+  const shownReason = shownGroup ? undefined : agentReasons?.[shownKind]
   const offeredModel = models.find((m) => m.modelId === model)
   const efforts = effortsFor(currentAgent, offeredModel)
   const shownEffort = keptEffort(effort, currentAgent, offeredModel)
@@ -214,45 +228,46 @@ export function ModelPanel({
         align="start"
         side="top"
         // Wide enough for Claude Code's five efforts in one row; a name that doesn't fit wraps in its button.
-        className="w-[27rem] max-w-[calc(100vw-2rem)] gap-2 p-2"
+        className="h-96 max-h-[var(--radix-popover-content-available-height)] w-[27rem] max-w-[calc(100vw-2rem)] gap-2 p-2"
         onCloseAutoFocus={onCloseAutoFocus}
         aria-label={t("models.label")}
       >
-        <Section title={t("models.model")} id={`${id}-model`}>
-          {listed.length === 0 ? (
-            noModels
-          ) : (
-            <>
-              {groups.length > 1 && (
+        <Section title={t("models.model")} id={`${id}-model`} grow>
+          {kinds.length > 1 && (
                 <RadioGroupPrimitive.Root
                   aria-label={t("models.agent")}
                   orientation="horizontal"
-                  value={shownGroup!.agent}
+                  value={shownKind}
                   onValueChange={(v) => setViewed(v as AgentKind)}
                   className="flex gap-px overflow-hidden rounded-md border bg-border"
                 >
-                  {groups.map((group) => (
+                  {kinds.map((kind) => (
                     <RadioGroupPrimitive.Item
-                      key={group.agent}
-                      value={group.agent}
-                      data-model-kind={group.agent}
-                      aria-label={t(`models.kinds.${group.agent}`)}
-                      title={t(`models.kinds.${group.agent}`)}
+                      key={kind}
+                      value={kind}
+                      data-model-kind={kind}
+                      aria-label={t(`models.kinds.${kind}`)}
+                      title={t(`models.kinds.${kind}`)}
                       className={cn(SEGMENT, "flex flex-1 items-center justify-center", ITEM_FOCUS)}
                     >
-                      <AgentMark agent={group.agent} className="size-3.5" />
+                      <AgentMark agent={kind} className="size-3.5" />
                     </RadioGroupPrimitive.Item>
                   ))}
                 </RadioGroupPrimitive.Root>
               )}
+              {shownReason ? (
+                <AgentNoModelsHint agent={shownKind} reason={shownReason} />
+              ) : listed.length === 0 ? (
+                noModels
+              ) : (
               <RadioGroupPrimitive.Root
                 aria-labelledby={`${id}-model`}
                 value={model}
                 onValueChange={onModelChange}
-                className="flex h-60 flex-col overflow-y-auto"
-                data-model-kind-shown={shownGroup!.agent}
+                className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+                data-model-kind-shown={shownKind}
               >
-                {shownGroup!.items.map(({ modelId, offered, name }) => (
+                {(shownGroup?.items ?? []).map(({ modelId, offered, name }) => (
                   <RadioGroupPrimitive.Item
                     key={modelId}
                     value={modelId}
@@ -292,11 +307,15 @@ export function ModelPanel({
                   </RadioGroupPrimitive.Item>
                 ))}
               </RadioGroupPrimitive.Root>
-            </>
-          )}
-          {listed.length > 0 && models.length === 0 && noModels}
+              )}
+          {!shownReason && listed.length > 0 && models.length === 0 && noModels}
         </Section>
 
+        {/*
+          Without a model there is no effort to choose. The panel keeps one
+          height: the models' part takes what the efforts leave.
+        */}
+        {current && (
         <Section title={t("models.effort")} id={`${id}-effort`}>
           <RadioGroupPrimitive.Root
             aria-labelledby={`${id}-effort`}
@@ -324,6 +343,7 @@ export function ModelPanel({
             ))}
           </RadioGroupPrimitive.Root>
         </Section>
+        )}
       </PopoverContent>
     </Popover>
   )
@@ -350,9 +370,38 @@ export function ModelsLoadFailed({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-function Section({ title, id, children }: { title: string; id: string; children: ReactNode }) {
+/**
+ * Why a new session has none of `agent`'s models, in the list's place,
+ * with the way to Devices where a step is missing there.
+ */
+function AgentNoModelsHint({ agent, reason }: { agent: AgentKind; reason: AgentNoModels }) {
+  const { t } = useTranslation()
   return (
-    <div className="flex flex-col gap-2">
+    <p
+      className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-muted-foreground"
+      data-no-models={reason}
+      data-model-kind-shown={agent}
+    >
+      <Trans
+        i18nKey={`models.agentNoModels.${reason}`}
+        values={{ agent: t(`models.kinds.${agent}`) }}
+        components={{
+          devices: (
+            <Link
+              to="/devices"
+              className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+            />
+          ),
+        }}
+      />
+    </p>
+  )
+}
+
+/** A titled part of the panel; `grow` takes the height the others leave. */
+function Section({ title, id, grow = false, children }: { title: string; id: string; grow?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn("flex flex-col gap-2", grow && "min-h-0 flex-1")}>
       <p id={id} className="px-1.5 pt-0.5 text-xs font-medium text-muted-foreground">
         {title}
       </p>

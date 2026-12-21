@@ -42,7 +42,6 @@ import {
   MOCK_CODEX_CHATGPT_ID,
   offerNoModels,
   removeAgents,
-  removeLocalAgents,
   takeWorkersOffline,
   type MockState,
 } from "./state"
@@ -66,7 +65,6 @@ export const MOCK_PRESETS = {
   queue: { apply: (state, now) => (addQueueDemo(state, now), addQueueEdges(state, now)) },
   worker: { apply: addWorkerDemo },
   noagents: { apply: (state) => removeAgents(state) },
-  localagentmissing: { apply: (state) => removeLocalAgents(state) },
   workersoffline: { apply: takeWorkersOffline },
   modelsreporting: { apply: (state) => holdModelReports(state) },
   nooffers: { apply: (state) => offerNoModels(state) },

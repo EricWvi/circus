@@ -468,16 +468,6 @@ export function removeAgents(state: MockState) {
   for (const w of state.workers) uninstalled(w)
 }
 
-/**
- * Takes the agents off eric-mbp's worker only (`?mock=localagentmissing`):
- * new sessions in a location on eric-mbp run on another worker, and the
- * new session page says so.
- */
-export function removeLocalAgents(state: MockState) {
-  const mbp = state.workers.find((w) => w.workerId === "worker-eric-mbp")
-  if (mbp) uninstalled(mbp)
-}
-
 /** web-vite (on devbox, in local mode) holds a lease with the team proxy on devbox's worker. */
 function leaseWebVite(state: MockState) {
   const s = state.sessions.find((x) => x.sessionId === "web-vite")

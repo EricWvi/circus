@@ -38,7 +38,6 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=worker` | Sessions whose worker lost its connection, one running a turn and one idle; the worker does not come back, so their leases end a minute later |
 | `?mock=agents` | Workers with Claude Code in every state an agent can be in, an online worker with wishes it hasn't acted on, a never-reported entry and a failure without an error ([Workers and agents](devices.md#workers-and-agents)) |
 | `?mock=noagents` | Takes Claude Code off every worker |
-| `?mock=localagentmissing` | Takes Claude Code off `eric-mbp`'s worker only: new sessions there run on another worker |
 | `?mock=workersoffline` | Every worker offline, so none offers a model until it connects; `web-vite` holds a lease on `devbox`'s worker |
 | `?mock=modelsreporting` | Every worker online, none has reported its models yet; `web-vite` holds a lease on `devbox`'s worker |
 | `?mock=nooffers` | Every worker reported no model with its providers |
