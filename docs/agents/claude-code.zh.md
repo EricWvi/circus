@@ -4,6 +4,8 @@
 
 这里记录我们对 Claude Code 的了解中，circus 持续支持它需要用到的部分。只收会影响三件事的事实：worker 怎样启动 CLI、什么内容进入模型的上下文、提示缓存能不能命中。一般性的 Claude Code 文档不放在这里。Codex 的对应笔记是 [codex.zh.md](codex.zh.md)。
 
+Opus 5.6 的安全分类器拦下请求时 CLI 怎么做（按 `switchModelsOnFlag` 回退到其他模型或直接拒绝），见 [claude-code-safeguards.zh.md](claude-code-safeguards.zh.md)。
+
 除非另有说明，下面的事实都是 2026-12-12 测得的：Claude Code 2.1.330（Agent SDK 0.3.330），由 worker 真实的 `SessionRunner` 启动，对着一个记录每个请求的假 Messages API。worker 现在固定使用 Claude Code 2.1.348（Agent SDK 0.3.348）。升级时重跑了请求抓取，提示前缀仍然一致，circus 注入的文字也没有变化，但这里的事实没有逐条重测（见 [0.3.348 升级记录](sdk-upgrades/claude-agent-sdk-0.3.348.md#model-requests)，英文）。
 
 ## 原则：控制加载环节，而不是内容
