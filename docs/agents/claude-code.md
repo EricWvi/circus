@@ -8,6 +8,10 @@ ends up in the model's context and whether the prompt cache holds belong
 here; general Claude Code documentation does not. The Codex counterpart is
 [codex.md](codex.md).
 
+What the CLI does when Opus 5.6's safety classifiers flag a request (model
+fallback or refusal, depending on `switchModelsOnFlag`) is in
+[claude-code-safeguards.md](claude-code-safeguards.md).
+
 Unless stated otherwise, the facts below were measured on 2026-12-12 with
 Claude Code 2.1.330 (Agent SDK 0.3.330), launched by the worker's real
 `SessionRunner` against a fake Messages API that recorded each request.
