@@ -15,6 +15,11 @@ page:
   scrolling, exceptions, and how to check a dialog.
 - [Pages](design/pages.md): the title of a page without a header bar, its
   subtitle, and the phone's sidebar toggle.
+- [Settings](design/settings.md): sections of settings, one per row, their
+  controls and failures, and the dialogs that save with the project's
+  version.
+- [Code](design/code.md): the code editor, its colors, languages and
+  keyboard, and how other places that show code reuse them.
 
 One rule holds for every kind: [nothing jumps](#nothing-jumps).
 

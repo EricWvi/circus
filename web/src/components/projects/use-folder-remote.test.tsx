@@ -352,14 +352,6 @@ describe("useFolderRemote suggestions belong to their row", () => {
     await answer(1, { url: PALACE })
     expect(result.current.remote.suggestion).toMatchObject({ kind: "filled", rowKey: "b", device: "eric-mbp" })
   })
-
-  it("a reset forgets the hint, the fill and the last reads", async () => {
-    const { result, asked, commit } = await hinted()
-    act(() => result.current.remote.reset())
-    expect(result.current.remote.suggestion).toBeNull()
-    commit("a", "blurred")
-    expect(asked).toHaveLength(2)
-  })
 })
 
 describe("useFolderRemote fills only the person's empty field", () => {

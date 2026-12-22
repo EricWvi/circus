@@ -21,7 +21,7 @@ the main thread's circus tools, except issue and agent writes. See
 
 | Page | What it covers |
 | --- | --- |
-| [agent-issue.md](agent-issue.md) | Agents, collaboration between main sessions and issues: the orchestrator flag, the Ledger and issues switch, tools, identity prompts |
+| [agent-issue.md](agent-issue.md) | Agents, collaboration between main sessions and issues: the orchestrator flag, the Ledger and Issues switch, tools, identity prompts |
 | [tools.md](tools.md) | Generated reference for circus MCP tools, session availability and parameters |
 | [notifications.md](notifications.md) | Runtime notifications, recipients, exact wording and background event warnings |
 | [approvals.md](approvals.md) | Approvals, questions, one-time grants, async replies and permission changes |

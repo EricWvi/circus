@@ -42,6 +42,8 @@ export const queryKeys = {
     ["session-ledger", sessionId, "diff", path, version] as const,
   directory: (device: string, path: string, includeHidden: boolean) =>
     ["directory", device, path, includeHidden] as const,
+  /** The git origin URL of a folder on a device. */
+  gitRemote: (device: string, path: string) => ["git-remote", device, path] as const,
   /** Everything of one project's ledger: the listing, decisions and histories. */
   ledgerAll: (projectId: string) => ["ledger", projectId] as const,
   ledger: (projectId: string) => ["ledger", projectId, "entries"] as const,

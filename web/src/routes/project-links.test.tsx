@@ -11,7 +11,6 @@ import { advance, renderWithBackend } from "@/test/render"
 import { IssuesPage } from "./issues-page"
 import { LedgerPage } from "./ledger-page"
 import { MemoryPage } from "./memory-page"
-import { ProjectSettingsPage } from "./project-settings-page"
 import { SessionPage } from "./session-page"
 
 /** Renders `page` at `path` (matched by `route`). */
@@ -41,7 +40,6 @@ describe("the project's name in a page's header", () => {
     ["the Ledger", "/p/:projectId/ledger", "/p/circus/ledger", LedgerPage],
     ["the issues", "/p/:projectId/issues", "/p/circus/issues", IssuesPage],
     ["the memory", "/p/:projectId/memory", "/p/circus/memory", MemoryPage],
-    ["the project's settings", "/p/:projectId/settings", "/p/circus/settings", ProjectSettingsPage],
     ["a session", "/p/:projectId/s/:sessionId", "/p/circus/s/web-vite", SessionPage],
   ])("leads from %s to the project's new session page", async (_, route, path, Page) => {
     await renderAt(route, path, <Page />)

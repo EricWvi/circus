@@ -3,6 +3,8 @@ import { fakeCommitId } from "@/mock/ledger"
 import type { Play } from "../play"
 import type { Entry, SubState } from "../registry"
 
+import { openLocations, saveAndClose } from "./project-settings"
+
 /**
  * Opens the import dialog of toolbox and chooses the location on `device`.
  * Its first choice depends on which devices are online, known only once
@@ -16,15 +18,19 @@ async function openImport(p: Play, device = "devbox") {
 }
 
 /**
- * Waits until toolbox's settings know the devices (the offline mark of
- * `eric-win`): saving before that only says they aren't available yet.
+ * Opens the locations in toolbox's settings and waits until the devices are
+ * known (the offline mark of `eric-win`): saving before that only says they
+ * aren't available yet.
  */
-const devicesKnown = (p: Play) => p.findText(p.t("common.offline"))
+async function openToolboxLocations(p: Play) {
+  const dialog = await openLocations(p)
+  await p.findText(p.t("common.offline"), { within: dialog })
+  return dialog
+}
 
-/** Saves the project's settings and goes to its memory page. */
-async function saveAndOpenMemory(p: Play) {
-  await p.click("button", p.t("common.save"))
-  await p.findText(p.t("common.saved"))
+/** Saves the locations in the project's settings and goes to its memory page. */
+async function saveAndOpenMemory(p: Play, dialog: Element) {
+  await saveAndClose(p, dialog)
   await p.navigate("/p/toolbox/memory")
 }
 
@@ -34,9 +40,9 @@ async function saveAndOpenMemory(p: Play) {
  * import from it. Starts on toolbox's settings.
  */
 async function previewFrom(p: Play, word: string) {
-  await devicesKnown(p)
+  const dialog = await openToolboxLocations(p)
   await p.type("textbox", p.t("projects.pathForLocation", { n: 2 }), `/home/eric/src/${word}/toolbox`)
-  await saveAndOpenMemory(p)
+  await saveAndOpenMemory(p, dialog)
   await openImport(p, `/src/${word}/`)
   await p.click("button", p.t("memory.import.preview"))
 }
@@ -107,10 +113,10 @@ export const memoryEntries: Entry[] = [
         title: { en: "No location to import from", zh: "没有可导入的位置" },
         route: "/p/toolbox/settings",
         play: async (p) => {
-          await devicesKnown(p)
+          const dialog = await openToolboxLocations(p)
           await p.click("button", p.t("projects.removeLocation", { n: 2 }))
           await p.click("button", p.t("projects.removeLocation", { n: 1 }))
-          await saveAndOpenMemory(p)
+          await saveAndOpenMemory(p, dialog)
           await p.findText(p.t("memory.import.noLocations"))
         },
       },

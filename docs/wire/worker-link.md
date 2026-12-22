@@ -251,7 +251,7 @@ into a summary. Each lease identifies the session and the user for the prompt,
 and an agent's lease also identifies its main session and workspace.
 `SessionReply.Lease.orchestrator` (14) is fixed at session creation and
 enables the agent tools and instructions. `SessionReply.Lease.issues` (15)
-captures the project's Ledger and issues switch at main session creation
+captures the project's Ledger and Issues switch at main session creation
 and enables the issue tools and instructions. Agents inherit `issues`
 from their main session and always have `orchestrator=false`.
 
@@ -269,7 +269,7 @@ note is taken for the first time.
 ## Issues on the worker link
 
 `IssueRequest` uses the calling session's lease fence and project.
-While the project's Ledger and issues switch is off, issue requests
+While the project's Ledger and Issues switch is off, issue requests
 receive `CODE_ISSUES_OFF` with `Issues are off for this project.` An
 `AgentRequest.Create` that supplies `issue_number` receives
 `CODE_NOT_ALLOWED` with the same message.

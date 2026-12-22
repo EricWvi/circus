@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next"
 
 import type { AgentKind, WorkspaceStatus } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
+import { CopyButton } from "@/components/copy-button"
 import { DisabledReason } from "@/components/disabled-reason"
 import { DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
 import { Button } from "@/components/ui/button"
@@ -45,7 +46,7 @@ import { workspaceEventText } from "@/lib/workspace"
 import { AgentStoppedCard } from "./agent-note"
 import { ApprovalCard } from "./approval-card"
 import { BgTaskEndRow } from "./bgtask"
-import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
+import { MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
 import { NoteDisclosure } from "./note-disclosure"
 import { PeerMessageCard } from "./peer-note"
 import { QuestionAnswerMessage, QuestionCard } from "./question-card"
@@ -406,7 +407,7 @@ export function EventItem({
           ) : (
             // The copy icon in line with the text's left edge.
             <MessageActionsBar className="-ml-1.5 gap-1.5">
-              <CopyTextButton text={event.text} />
+              <CopyButton text={event.text} />
               <MessageTime at={event.at} />
             </MessageActionsBar>
           )}

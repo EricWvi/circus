@@ -41,7 +41,7 @@ worker 在 `worker/src/prompts/` 中统一生成两种 CLI 的提示。每轮 `t
 
 每个主会话都收到协作说明和 `team`、`session_send`、`session_read` 工具。编排者还收到 agent 管理说明和 `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` 工具。Agent 会话没有这两组工具。agent 结束一轮时向主会话汇报，由主会话决定是否转告其他主会话。
 
-Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
+Issue 工具和身份段的 issue 说明取决于会话记录的 **Ledger 与 Issue** 开关值。提示词仅在有 Ledger 路径时要求在 Ledger 中记录决策。
 
 只有主会话在 Ask 和 Auto-review 模式下才会收到审批说明。它排在所有指令的最后，Full Access 省去这一条不会影响其他条目的编号。同步提问的工具结果会告诉模型结束这一轮，异步提问则允许模型继续工作。提示词原文见[审批与提问](../features/approvals.zh.md)。
 

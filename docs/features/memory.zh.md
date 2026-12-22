@@ -60,7 +60,7 @@ Memory 页面会标出同样的截断位置。
 
 - 列出文件及其可选的 front matter 字段；
 - 显示主线上一次次的发布（只沿一级父提交走，不展开合入的旁支），能找到时链接到发起的会话。会话删除后，`MemoryService` 仍保留会话 ID，名字返回空。历史的分页 token 固定了遍历的起点，翻页期间有新发布也不会错位；
-- **Ledger 与 issue** 关闭时仍然可用。
+- **Ledger 与 Issue** 关闭时仍然可用。
 
 `ListOpenMemoryChangesets` 向项目读者返回最多 64 个打开的 changeset，最新开启的在前，同时开启的按 changeset ID 排序。每行包括：
 

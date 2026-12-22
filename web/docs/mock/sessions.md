@@ -382,8 +382,8 @@ to load, and new sessions a random `<adjective>-<noun>`
 (`src/api/mock/names.ts`). The session header shows it.
 
 `circus` comes with a worktree setup script (project settings), which the
-mock keeps (at most 16 KiB, no NUL; saved with the form and its version
-guard, like the name) but never runs.
+mock keeps (at most 16 KiB, no NUL; its dialog saves it with the version
+guard, as the locations' dialog does) but never runs.
 
 ## Projects demos
 

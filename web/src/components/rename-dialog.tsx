@@ -21,7 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 type RenameDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The name it has now; the input starts with it. */
+  /** The name it has now; each opening starts the input with it. */
   current: string
   save: (name: string) => Promise<unknown>
   /** Where focus goes once it has closed (the menu item that opened it is gone). */
@@ -30,9 +30,11 @@ type RenameDialogProps = {
 
 /**
  * Renaming something in a dialog, like editing one's name in the settings:
- * the name is trimmed and checked before it is sent (`check`), an
- * unchanged one sends nothing and closes, and a refusal or a failed call
- * shows under the input (`failure` words it) with the dialog left open.
+ * the name is trimmed and checked before it is sent (`check`), one left as
+ * the dialog opened with it sends nothing and closes (even if the name was
+ * changed elsewhere meanwhile, which saving would undo), and a refusal or a
+ * failed call shows under the input (`failure` words it) with the dialog
+ * left open.
  * While the name is being saved the dialog can't be closed.
  */
 export function RenameDialog({
@@ -49,7 +51,7 @@ export function RenameDialog({
   placeholder,
 }: RenameDialogProps & {
   check: (raw: string) => Checked
-  failure?: (error: unknown) => string
+  failure?: (error: unknown, name: string) => string
   title: string
   description: string
   /** What the input names. */
@@ -58,6 +60,9 @@ export function RenameDialog({
 }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState(current)
+  // The name this opening started with; null once a save failed, which may
+  // have reached the server all the same: then only `current` tells.
+  const [opened, setOpened] = useState<string | null>(current)
   const [problem, setProblem] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   // Each opening starts from the current name, with no problem shown.
@@ -66,6 +71,7 @@ export function RenameDialog({
     setWasOpen(open)
     if (open) {
       setDraft(current)
+      setOpened(current)
       setProblem(null)
     }
   }
@@ -77,7 +83,8 @@ export function RenameDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (saving) return
-    if (draft.trim() === current) return onOpenChange(false)
+    const unchanged = opened ?? current
+    if (draft === unchanged || draft.trim() === unchanged) return onOpenChange(false)
     const checked = check(draft)
     if (!checked.ok) return setProblem(checked.problem)
     setProblem(null)
@@ -89,7 +96,8 @@ export function RenameDialog({
       },
       (error: unknown) => {
         setSaving(false)
-        setProblem(failure(error))
+        setOpened(null)
+        setProblem(failure(error, checked.value))
       },
     )
   }

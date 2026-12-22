@@ -371,7 +371,7 @@ moves it brings the copy up to date. Project memory uses the same machinery
 with a second kind of snapshot (see [memory.md](memory.md)); where this
 section says "either kind" or "of its kind", it covers both.
 
-### The Ledger and issues switch
+### The Ledger and Issues switch
 
 Whether a session gets the Ledger depends on the project's **Ledger and
 issues** switch (`ledger_and_issues`), which starts off for new projects.
@@ -388,7 +388,7 @@ issues** switch (`ledger_and_issues`), which starts off for new projects.
 
 ### Where the snapshot lives
 
-A main session created while **Ledger and issues** is on gets a copy at
+A main session created while **Ledger and Issues** is on gets a copy at
 `<work_root>/.circus/<session_name>/ledger/` on its device:
 
 - `work_root` is the session's absolute start directory;

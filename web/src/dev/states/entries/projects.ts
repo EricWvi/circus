@@ -3,6 +3,18 @@ import type { Entry } from "../registry"
 import { PANEL_ID } from "../runner"
 
 import { createElsewhere, editElsewhere } from "./other-tab"
+import { openDelete, openLocations, openRepoUrl, openScript, pressSave, saveAndClose } from "./project-settings"
+
+/** A setup script with every color a shell script can have. */
+const COLORFUL_SCRIPT = `#!/usr/bin/env bash
+# Environment, dependencies, then a first build.
+set -euo pipefail
+if [ -f "$CIRCUS_PROJECT_DIR/.env" ]; then
+  cp "$CIRCUS_PROJECT_DIR/.env" "$CIRCUS_WORKTREE/"
+fi
+export NODE_ENV=development PORT=3000
+npm ci --no-audit && npm run build
+echo 'ready'`
 
 /** The app's visible text, without the panel's. */
 function pageText(): string {
@@ -115,9 +127,11 @@ async function startSession(p: Play, message: string) {
   await p.until("the session page", () => /\/s\//.test(window.location.pathname), 15_000)
 }
 
-/** Opens the folder picker of devbox's location from /p/circus/settings. */
-async function openPicker(p: Play) {
+/** Opens the folder picker of devbox's location from /p/circus/settings, with `path` typed in first if given. */
+async function openPicker(p: Play, path?: string) {
+  await openLocations(p)
   await devicesReady(p)
+  if (path !== undefined) await p.type("textbox", location(p, "path", 2), path)
   await p.click("button", p.t("folders.browse", { device: "devbox" }))
   return p.find("dialog", p.t("folders.title", { device: "devbox" }))
 }
@@ -136,11 +150,15 @@ async function browse(p: Play, path: string, enter = false) {
  * repository URL), then starts a session there from the new session page.
  */
 async function prepareFolder(p: Play, repoUrl: string, device: "devbox" | "eric-win" = "devbox") {
+  const locations = await openLocations(p)
   await devicesReady(p)
   await p.type("textbox", location(p, "path", device === "devbox" ? 2 : 1), "")
-  if (repoUrl) await p.type("textbox", p.part(p.t("projects.repoUrl")), repoUrl)
-  await p.click("button", p.t("common.save"))
-  await p.findText(p.t("common.saved"))
+  await saveAndClose(p, locations)
+  if (repoUrl) {
+    const { dialog, field } = await openRepoUrl(p)
+    await p.fill(field, repoUrl)
+    await saveAndClose(p, dialog)
+  }
   await p.navigate("/p/toolbox/new")
   await choose(p, p.t("projects.location"), p.part(`${device}:`))
   await startSession(p, "Prepare the folder")
@@ -174,19 +192,17 @@ async function seeFolderMark(p: Play, failed: boolean) {
 
 /** Opens the delete dialog of the default folders demo's project `folders`, once the devices are known. */
 async function deleteFolders(p: Play) {
-  await p.click("button", p.t("projects.deleteProject"))
-  const dialog = await p.find("dialog", p.t("projects.deleteTitle", { name: "folders" }))
+  const dialog = await openDelete(p, "folders")
   await p.findText(p.tp("projects.folderStaysOffline", { device: "gone-dark" }), { within: dialog })
   return dialog
 }
 
-/** Edits the settings of circus (a new repository URL), then saves after another tab saved its own. */
-async function saveAfterAnotherTab(p: Play) {
-  await devicesReady(p)
-  await p.type("textbox", p.part(p.t("projects.repoUrl")), "https://github.com/eric/circus.git")
+/** Saves the edits in circus's settings `dialog` after another tab saved the project, which refuses them. */
+async function saveAfterAnotherTab(p: Play, dialog: Element) {
   await editElsewhere(p, "circus", "git@github.com:eric/circus.git")
-  await p.click("button", p.t("common.save"))
-  await p.findText(p.t("projects.changedElsewhere"))
+  await pressSave(p, dialog)
+  await p.findText(p.t("projects.changedElsewhere"), { within: dialog })
+  await p.find("button", p.t("projects.discardAndReload"), { within: dialog })
 }
 
 /** Right-clicks a row outside selection mode (not the sidebar's link to the same session). */
@@ -564,30 +580,51 @@ export const projectsEntries: Entry[] = [
     title: { en: "Project settings", zh: "项目设置" },
     route: "/p/circus/settings",
     keys: [
-      "projects.settings",
+      "projects.projectSettings",
       "projects.general",
       "common.name",
+      "projects.nameDescription",
+      "projects.renameProject",
       "projects.repoUrl",
+      "projects.repoUrlDescription",
+      "projects.notSet",
+      "projects.editRepoUrl",
+      "projects.repoUrlFolderUses",
+      "projects.repoUrlReadFrom",
+      "projects.useRepoUrl",
+      "projects.sessionSettings",
       "projects.locations",
+      "projects.locationsDescription",
+      "projects.locationsMore_other",
+      "projects.editLocations",
       "projects.setupScript.title",
+      "projects.setupScript.rowDescription",
+      "projects.setupScript.lines_one",
+      "projects.setupScript.lines_other",
+      "projects.setupScript.edit",
       "projects.setupScript.description",
       "projects.setupScript.variables",
+      "projects.setupScript.worktreeVariable",
+      "projects.setupScript.projectDirVariable",
+      "common.copyNamed",
+      "code.leaveHint",
       "projects.setupScript.size",
       "projects.setupScript.sizeOver",
       "projects.ledgerAndIssues",
       "projects.ledgerAndIssuesDescription",
       "common.save",
-      "common.saved",
+      "projects.archiveAndDelete",
+      "projects.archiveProject",
+      "projects.archiveDescription",
+      "projects.archive",
       "projects.deleteProject",
+      "projects.deleteDescription",
       "projects.deleteTitle",
       "projects.deleteAllData",
       "validation.projectNameTaken",
       "validation.repoUrlInvalid",
       "validation.setupScriptTooLong",
       "projects.changedElsewhere",
-      "projects.reload",
-      "projects.discardTitle",
-      "projects.discardDescription",
       "projects.discardAndReload",
     ],
     subStates: [
@@ -598,37 +635,91 @@ export const projectsEntries: Entry[] = [
         route: "/p/palace/settings",
       },
       {
-        id: "invalid",
-        title: { en: "Validation errors", zh: "校验错误" },
+        id: "rename",
+        title: { en: "Rename dialog with a taken name", zh: "重命名对话框，名字已被占用" },
         play: async (p) => {
-          await devicesReady(p)
-          await p.type("textbox", p.t("common.name"), "palace")
-          await p.type("textbox", p.part(p.t("projects.repoUrl")), "not-a-url")
-          await p.click("button", p.t("common.save"))
+          await p.click("button", p.t("projects.renameProject"))
+          const dialog = await p.find("dialog", p.t("projects.renameProject"))
+          await p.type("textbox", p.t("common.name"), "palace", { within: dialog })
+          await p.click("button", p.t("common.save"), { within: dialog })
+          await p.findText(p.tp("validation.projectNameTaken", { name: "palace" }))
+        },
+      },
+      {
+        id: "repoUrl",
+        title: { en: "Repository URL dialog with a folder's URL", zh: "仓库地址对话框，有文件夹的地址" },
+        play: async (p) => {
+          const { dialog } = await openRepoUrl(p)
+          await p.find("button", p.t("projects.useRepoUrl"), { within: dialog })
+        },
+      },
+      {
+        id: "repoUrlUsed",
+        title: { en: "Folder's URL used", zh: "已改用文件夹的地址" },
+        play: async (p) => {
+          const { dialog } = await openRepoUrl(p)
+          await p.click("button", p.t("projects.useRepoUrl"), { within: dialog })
+          await seeText(p, p.tp("projects.repoUrlReadFrom"))
+        },
+      },
+      {
+        id: "repoUrlInvalid",
+        title: { en: "Invalid repository URL", zh: "仓库地址无效" },
+        play: async (p) => {
+          const { dialog, field } = await openRepoUrl(p)
+          await p.fill(field, "not-a-url")
+          await pressSave(p, dialog)
           await p.findText(p.tp("validation.repoUrlInvalid"))
         },
       },
       {
-        id: "saved",
-        title: { en: "Saved", zh: "已保存" },
+        id: "locations",
+        title: { en: "Locations dialog", zh: "位置对话框" },
         play: async (p) => {
+          await openLocations(p)
           await devicesReady(p)
-          await p.type("textbox", p.part(p.t("projects.repoUrl")), "https://github.com/eric/circus.git")
-          await p.click("button", p.t("common.save"))
-          await p.findText(p.t("common.saved"))
+        },
+      },
+      {
+        id: "script",
+        title: { en: "Setup script dialog", zh: "初始化脚本对话框" },
+        play: async (p) => {
+          await openScript(p)
+        },
+      },
+      {
+        id: "scriptHighlighted",
+        title: { en: "Setup script dialog with every color", zh: "初始化脚本对话框，各种语法颜色" },
+        play: async (p) => {
+          const { field } = await openScript(p)
+          await p.fill(field, COLORFUL_SCRIPT)
+          await p.until("the script to be colored", () =>
+            ["comment", "keyword", "function", "constant", "string"].every((kind) => field.querySelector(`.code-${kind}`) !== null),
+          )
+        },
+      },
+      {
+        id: "saved",
+        title: { en: "Setup script saved", zh: "初始化脚本已保存" },
+        play: async (p) => {
+          const { dialog, field } = await openScript(p)
+          await p.fill(field, "npm ci")
+          await saveAndClose(p, dialog)
+          await p.findText(p.t("projects.setupScript.lines", { count: 1 }))
         },
       },
       {
         id: "scriptOver",
         title: { en: "Script over the limit", zh: "脚本超出上限" },
         play: async (p) => {
-          await devicesReady(p)
+          const { dialog, field } = await openScript(p)
           // First a NUL character, which a script can't hold either.
-          await p.type("textbox", p.t("projects.setupScript.title"), "echo \u0000")
-          await p.click("button", p.t("common.save"))
+          await p.fill(field, "echo \u0000")
+          await pressSave(p, dialog)
           await p.findText(p.t("validation.setupScriptNul"))
-          await p.type("textbox", p.t("projects.setupScript.title"), `echo ${"x".repeat(16_500)}`)
-          await p.click("button", p.t("common.save"))
+          await p.fill(field, `echo ${"x".repeat(16_500)}`)
+          await pressSave(p, dialog)
+          await p.findText(p.tp("validation.setupScriptTooLong"))
           await seeText(p, p.tp("projects.setupScript.sizeOver"))
         },
       },
@@ -636,36 +727,36 @@ export const projectsEntries: Entry[] = [
         id: "delete",
         title: { en: "Delete dialog", zh: "删除对话框" },
         play: async (p) => {
-          await p.click("button", p.t("projects.deleteProject"))
-          await p.find("dialog", p.t("projects.deleteTitle", { name: "circus" }))
+          await openDelete(p, "circus")
         },
       },
       {
         id: "changedElsewhere",
         title: { en: "Changed in another tab", zh: "在另一个标签页被修改" },
         play: async (p) => {
-          await saveAfterAnotherTab(p)
-          await p.hover("button", p.t("common.save"))
+          const { dialog, field } = await openScript(p)
+          await p.fill(field, "npm ci")
+          await saveAfterAnotherTab(p, dialog)
         },
       },
       {
-        id: "discard",
-        title: { en: "Discard and reload", zh: "放弃更改并重新加载" },
+        id: "discarded",
+        title: { en: "Edits discarded and reloaded", zh: "已放弃修改并重新载入" },
         play: async (p) => {
-          await saveAfterAnotherTab(p)
-          await p.click("button", p.t("projects.reload"))
-          await p.find("dialog", p.t("projects.discardTitle"))
+          const { dialog, field } = await openScript(p)
+          const saved = field.textContent
+          await p.fill(field, "npm ci")
+          await saveAfterAnotherTab(p, dialog)
+          await p.click("button", p.t("projects.discardAndReload"), { within: dialog })
+          await p.until("the saved script to be back", () => field.textContent === saved)
         },
       },
       {
         id: "followed",
-        title: { en: "Untouched form follows another tab", zh: "未改动的表单跟随另一个标签页" },
+        title: { en: "Follows another tab", zh: "跟随另一个标签页" },
         play: async (p) => {
-          await devicesReady(p)
           await editElsewhere(p, "circus", "git@github.com:eric/circus.git")
-          await p.until("the new URL", () =>
-            p.all("textbox", p.part(p.t("projects.repoUrl"))).some((el) => (el as HTMLInputElement).value === "git@github.com:eric/circus.git"),
-          )
+          await p.findText("git@github.com:eric/circus.git")
         },
       },
     ],
@@ -675,7 +766,13 @@ export const projectsEntries: Entry[] = [
     category: "projects",
     title: { en: "Location editor", zh: "位置编辑器" },
     route: "/p/toolbox/settings",
+    play: async (p) => {
+      await openLocations(p)
+      await devicesReady(p)
+    },
     keys: [
+      "projects.editLocations",
+      "projects.locationsDescription",
       "projects.device",
       "projects.deviceForLocation",
       "projects.pathForLocation",
@@ -695,12 +792,27 @@ export const projectsEntries: Entry[] = [
       "projects.removedMark",
       "validation.deviceRevoked",
       "projects.maxLocations",
+      "projects.changedElsewhere",
+      "projects.discardAndReload",
     ],
     subStates: [
+      {
+        id: "changedElsewhere",
+        title: { en: "Changed in another tab", zh: "在另一个标签页被修改" },
+        route: "/p/circus/settings",
+        play: async (p) => {
+          const dialog = await openLocations(p)
+          await devicesReady(p)
+          await p.type("textbox", location(p, "path", 2), "/home/eric/src/palace")
+          await saveAfterAnotherTab(p, dialog)
+        },
+      },
       {
         id: "offline",
         title: { en: "Offline device row", zh: "离线设备的行" },
         play: async (p) => {
+          await openLocations(p)
+          await devicesReady(p)
           await p.hover("button", p.t("folders.browse", { device: "eric-win" }))
           await p.findText(p.t("folders.deviceOffline", { device: "eric-win" }))
         },
@@ -709,6 +821,7 @@ export const projectsEntries: Entry[] = [
         id: "variety",
         title: { en: "Every row state at once", zh: "同时显示各种行状态" },
         play: async (p) => {
+          const dialog = await openLocations(p)
           await devicesReady(p)
           await p.type("textbox", location(p, "path", 2), "")
           await p.type("textbox", location(p, "path", 1), "relative")
@@ -718,7 +831,7 @@ export const projectsEntries: Entry[] = [
           await p.type("textbox", location(p, "path", 4), "/Users/eric/src/circus")
           await p.click("button", p.t("projects.addLocation"))
           await choose(p, location(p, "device", 5), p.part("devbox"))
-          await p.click("button", p.t("common.save"))
+          await pressSave(p, dialog)
           await p.findText(p.tp("validation.locationDuplicate"))
         },
       },
@@ -729,9 +842,10 @@ export const projectsEntries: Entry[] = [
         play: async (p) => {
           await deleteDevice(p, "devbox")
           await p.navigate("/p/toolbox/settings")
+          const dialog = await openLocations(p)
           // Saved locations aren't checked until one of them changes.
           await p.type("textbox", location(p, "path", 1), "C:\\src\\toolbox")
-          await p.click("button", p.t("common.save"))
+          await pressSave(p, dialog)
           await p.findText(p.tp("validation.deviceRevoked"))
         },
       },
@@ -741,6 +855,7 @@ export const projectsEntries: Entry[] = [
         presets: ["shared"],
         route: "/p/circus/settings",
         play: async (p) => {
+          await openLocations(p)
           await seeText(p, p.tp("projects.locationSharedTwo", { first: "circus-docs", second: "circus-web" }))
           await seeText(p, p.tp("projects.locationSharedMany", { more: 1 }))
         },
@@ -749,6 +864,7 @@ export const projectsEntries: Entry[] = [
         id: "max",
         title: { en: "16 locations", zh: "16 个位置" },
         play: async (p) => {
+          await openLocations(p)
           await devicesReady(p)
           for (let i = 0; i < 14; i++) await p.click("button", p.t("projects.addLocation"))
           // Focus moves to the reason's wrapper as the button turns
@@ -853,8 +969,7 @@ export const projectsEntries: Entry[] = [
         id: "startFailed",
         title: { en: "Start folder failed", zh: "起始文件夹打不开" },
         play: async (p) => {
-          await p.type("textbox", location(p, "path", 2), "/home/eric/nope")
-          await openPicker(p)
+          await openPicker(p, "/home/eric/nope")
           await p.findText(p.tp("folders.startFailed"))
         },
       },
@@ -1080,6 +1195,7 @@ export const projectsEntries: Entry[] = [
           await prepareFolder(p, "https://github.com/eric/toolbox.git")
           await seeText(p, p.tp("workspace.event.cloned"), 15_000)
           await p.navigate("/p/toolbox/settings")
+          await openLocations(p)
           await seeText(p, p.tp("workspace.location.ready"))
         },
       },
@@ -1090,8 +1206,7 @@ export const projectsEntries: Entry[] = [
           await prepareFolder(p, "https://example.com/remove-fails.git")
           await seeText(p, p.tp("workspace.event.cloned"), 15_000)
           await p.navigate("/p/toolbox/settings")
-          await p.click("button", p.t("projects.deleteProject"))
-          const dialog = await p.find("dialog", p.t("projects.deleteTitle", { name: "toolbox" }))
+          const dialog = await openDelete(p, "toolbox")
           await p.click("checkbox", p.tp("projects.alsoDeleteFolder", { device: "devbox" }), { within: dialog })
           await p.click("button", p.t("common.delete"), { within: dialog })
           await seeText(p, p.tp("projects.folderNotDeleted"))
@@ -1158,8 +1273,24 @@ export const projectsEntries: Entry[] = [
       "projects.folderKept",
     ],
     subStates: [
-      { id: "settings", title: { en: "Status of each folder", zh: "每个文件夹的状态" }, route: "/p/folders/settings", play: NO_PLAY, landmark: "workspace.location.ready" },
-      { id: "failures", title: { en: "Every failure reason", zh: "所有失败原因" }, route: "/p/folder-failures/settings", play: NO_PLAY, landmark: "workspace.location.failed" },
+      {
+        id: "settings",
+        title: { en: "Status of each folder", zh: "每个文件夹的状态" },
+        route: "/p/folders/settings",
+        play: async (p) => {
+          await openLocations(p)
+          await seeText(p, p.tp("workspace.location.ready"))
+        },
+      },
+      {
+        id: "failures",
+        title: { en: "Every failure reason", zh: "所有失败原因" },
+        route: "/p/folder-failures/settings",
+        play: async (p) => {
+          await openLocations(p)
+          await seeText(p, p.tp("workspace.location.failed"))
+        },
+      },
       {
         id: "failedList",
         title: { en: "Sessions whose folder failed", zh: "文件夹准备失败的会话" },

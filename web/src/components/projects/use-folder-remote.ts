@@ -13,15 +13,25 @@ export interface RemoteSuggestion {
    * URL, which the suggestion may replace.
    */
   kind: "filled" | "differs"
-  /**
-   * The row the folder belongs to. A hint lasts while the row keeps this
-   * device and path; a fill note while the field keeps the URL.
-   */
-  rowKey: string
   device: string
   /** The location's path, trimmed, as it was read. */
   path: string
   url: string
+}
+
+/**
+ * A suggestion and the row its folder belongs to. A hint lasts while the
+ * row keeps this device and path; a fill note while the field keeps the URL.
+ */
+interface RowSuggestion extends RemoteSuggestion {
+  rowKey: string
+}
+
+/** The URL a device read, if it read one and the field's own rules accept it. */
+export function usableRemote(remote: GitRemote): string | null {
+  if (remote.error !== undefined) return null
+  const url = checkRepoUrl(remote.url)
+  return url.ok && url.value !== "" ? url.value : null
 }
 
 /** How a location's path was settled: chosen in the folder picker, or typed and left. */
@@ -66,7 +76,7 @@ export function useFolderRemote({
   repoUrlId: string
 }) {
   const client = useClient()
-  const [suggestion, setSuggestion] = useState<RemoteSuggestion | null>(null)
+  const [suggestion, setSuggestion] = useState<RowSuggestion | null>(null)
   // By row key: the folder whose answer was last taken.
   const lastRead = useRef(new Map<string, string>())
   // Requests in flight by folder, and the rows waiting on each.
@@ -85,7 +95,7 @@ export function useFolderRemote({
     latest.current = { rows, repoUrl, setRepoUrl, busy }
   })
 
-  const answer = (next: Omit<RemoteSuggestion, "kind">, hintOnly: boolean) => {
+  const answer = (next: Omit<RowSuggestion, "kind">, hintOnly: boolean) => {
     const now = latest.current
     const current = now.repoUrl.trim()
     const own = ownFill.current !== null && now.repoUrl === ownFill.current
@@ -139,11 +149,10 @@ export function useFolderRemote({
           const row = latest.current.rows.find((r) => r.key === key)
           if (!row || row.device !== device || row.path.trim() !== asked) return
           lastRead.current.set(key, folder)
-          if (remote.error !== undefined || remote.url === "") return
-          const url = checkRepoUrl(remote.url)
-          if (!url.ok || url.value === "") return
+          const url = usableRemote(remote)
+          if (url === null) return
           answer(
-            { rowKey: key, device, path: asked, url: url.value },
+            { rowKey: key, device, path: asked, url },
             hintOnly || submits.current !== submitsAtSend,
           )
         },
@@ -210,12 +219,6 @@ export function useFolderRemote({
       submitPressed.current = true
       // Cleared once the press is over (after its click has submitted).
       watchPress(() => (submitPressed.current = false))
-    },
-    /** The form starts over (saved, reloaded): notes, hints and fills are forgotten. */
-    reset() {
-      setSuggestion(null)
-      ownFill.current = null
-      lastRead.current.clear()
     },
   }
 }

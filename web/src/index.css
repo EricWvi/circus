@@ -150,6 +150,20 @@
     --shadow-xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.00), 0px 8px 10px -1px hsl(0 0% 0% / 0.00);
     --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.00);
     --tracking-normal: 0em;
+    /*
+     * Code: what syntax coloring (components/code/highlight.ts) colors. The
+     * colors of GitHub's themes, as shiki's github-light and github-dark
+     * have them in conversations.
+     */
+    --code-foreground: #24292e;
+    --code-comment: #6a737d;
+    --code-keyword: #d73a49;
+    --code-string: #032f62;
+    --code-constant: #005cc5;
+    --code-function: #6f42c1;
+    --code-tag: #22863a;
+    --code-inserted: #22863a;
+    --code-deleted: #b31d28;
 }
 
 .dark {
@@ -207,6 +221,15 @@
     --shadow-lg: 0px 1px 0px 0px hsl(0 0% 0% / 0.00), 0px 4px 6px -1px hsl(0 0% 0% / 0.00);
     --shadow-xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.00), 0px 8px 10px -1px hsl(0 0% 0% / 0.00);
     --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.00);
+    --code-foreground: #e1e4e8;
+    --code-comment: #6a737d;
+    --code-keyword: #f97583;
+    --code-string: #9ecbff;
+    --code-constant: #79b8ff;
+    --code-function: #b392f0;
+    --code-tag: #85e89d;
+    --code-inserted: #85e89d;
+    --code-deleted: #fdaeb7;
 }
 
 @layer base {
@@ -307,6 +330,18 @@ samp,
   font-size: var(--code-font-size);
   line-height: calc(1.25 / 0.875);
 }
+/* The pieces of code, by the classes components/code/highlight.ts gives them. */
+.code-plain { color: var(--code-foreground); }
+.code-comment { color: var(--code-comment); }
+.code-keyword { color: var(--code-keyword); }
+.code-string { color: var(--code-string); }
+.code-constant { color: var(--code-constant); }
+.code-function { color: var(--code-function); }
+.code-tag { color: var(--code-tag); }
+.code-inserted { color: var(--code-inserted); }
+.code-deleted { color: var(--code-deleted); }
+.code-strong { font-weight: bold; }
+.code-emphasis { font-style: italic; }
 /*
  * Streamdown's line-number gutter is 24px wide, 16px from the code, in 13px
  * type, fixed. Keep exactly that at the default 14px code size and scale it

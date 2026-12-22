@@ -4,12 +4,13 @@ import { useTranslation } from "react-i18next"
 
 import type { MessageAttachment } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
+import { CopyButton } from "@/components/copy-button"
 import { MessageAttachmentChip } from "@/components/library/attachment-chip"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
+import { MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
 
 /**
  * A message the user sent: the bubble on the right (its text, then the
@@ -90,7 +91,7 @@ export function UserMessage({
           </TooltipTrigger>
           <TooltipContent>{t("session.messageActions.edit")}</TooltipContent>
         </Tooltip>
-        <CopyTextButton text={text} />
+        <CopyButton text={text} />
       </MessageActionsBar>
       <div
         data-user-message-footer
@@ -120,7 +121,7 @@ function SenderMessage({ text, at, footer, sender }: { text: string; at: string;
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <MessageActionsBar className="-ml-1.5 gap-1.5">
-          <CopyTextButton text={text} />
+          <CopyButton text={text} />
           <MessageTime at={at} />
         </MessageActionsBar>
         <div data-user-message-footer className="empty:hidden">

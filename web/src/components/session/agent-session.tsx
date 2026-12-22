@@ -8,11 +8,9 @@ import { AgentMark as AgentKindMark } from "@/components/model-providers/provide
 import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useCopy } from "@/hooks/use-copy"
+import { COPY_DONE_MS, COPY_FAILED_MS, useCopy } from "@/hooks/use-copy"
 import type { AgentRowState } from "@/lib/agent-sessions"
 import type { SessionState } from "@/lib/types"
-
-import { COPY_DONE_MS, COPY_FAILED_MS } from "./message-actions"
 
 /**
  * The session's name beside its title, small and quiet; pressing it copies
@@ -26,7 +24,7 @@ export function SessionNameChip({ name }: { name: string }) {
     state === "copied"
       ? t("session.name.copied")
       : state === "failed"
-        ? t("session.messageActions.copyFailed")
+        ? t("common.copyFailed")
         : t("session.name.copy")
   return (
     <Tooltip open={tipOpen || state !== "idle"} onOpenChange={setTipOpen}>

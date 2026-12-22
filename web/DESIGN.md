@@ -137,12 +137,25 @@ it on.
 
 ## Project pages
 
-A project has two pages of its own. `/p/:projectId/new`, the new session
+A project has two pages for its sessions. `/p/:projectId/new`, the new session
 page, holds only the composer, at the bottom; `/p/:projectId` redirects
 there (keeping the navigation's state). `/p/:projectId/sessions`, the
 sessions page, lists all of its sessions, the archived ones under them,
 with selection mode and a row's right-click menu, and has no composer.
 Neither has a header bar (see [docs/design/pages.md](docs/design/pages.md)).
+
+`/p/:projectId/settings`, the project's settings, looks like the user's
+(see [docs/design/settings.md](docs/design/settings.md)), and each part
+saves on its own, sending only its fields. The name and the repository URL
+are changed in dialogs that start from the current value and send no
+version: the last one saved stays. The dialog for the URL offers the git
+origin URL of the first saved location that has one, read from its device
+as the dialog opens; unsaved edits to the locations don't count. The Ledger
+and issues switch saves at once. The locations and the setup script, edited
+for longer, each have a dialog (`use-project-section.ts`) whose Save sends
+the version the edits began on. When the project was changed elsewhere
+since, the save is refused and the dialog offers to discard the edits and
+reload. A dialog without edits follows the project.
 
 A project's row in the sidebar ends in two icons, shown while the row is
 hovered or holds focus (always on touch screens; an open project is marked

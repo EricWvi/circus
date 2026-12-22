@@ -1,21 +1,12 @@
-import { CheckIcon, CopyIcon } from "lucide-react"
-import { createContext, useContext, useState, type ReactNode } from "react"
+import { createContext, useContext, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { InfoTip } from "@/components/info-tip"
-import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useCopy } from "@/hooks/use-copy"
 import { formatMessageTime, formatMessageTimeFull } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 // The small row of a message's actions and its time, for the user's
 // messages and the assistant's text alike.
-
-/** How long a copy button shows its check. */
-export const COPY_DONE_MS = 1500
-/** How long a copy button says a copy failed: long enough to read. */
-export const COPY_FAILED_MS = 3000
 
 /**
  * Goes on the conversation's column: a size container, whose width (not
@@ -65,47 +56,6 @@ export function MessageActionsBar({ className, children }: { className?: string;
     >
       {children}
     </div>
-  )
-}
-
-/**
- * Copies `text` as it is. Shows a check for a moment once copied; when the
- * clipboard refuses, its tooltip opens to say so. Either is also announced.
- */
-export function CopyTextButton({ text }: { text: string }) {
-  const { t } = useTranslation()
-  const { state, copy } = useCopy(COPY_DONE_MS, COPY_FAILED_MS)
-  // Radix closes a tooltip on press; a failed copy opens it again to say so.
-  const [tipOpen, setTipOpen] = useState(false)
-  const tip =
-    state === "copied"
-      ? t("session.messageActions.copied")
-      : state === "failed"
-        ? t("session.messageActions.copyFailed")
-        : t("session.messageActions.copy")
-  return (
-    <>
-      <Tooltip open={tipOpen || state === "failed"} onOpenChange={setTipOpen}>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("session.messageActions.copy")}
-            data-copy={state}
-            // Keeps the actions shown while the check or the error is up.
-            data-copy-busy={state !== "idle" || undefined}
-            onClick={() => void copy(text)}
-          >
-            {state === "copied" ? <CheckIcon /> : <CopyIcon />}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{tip}</TooltipContent>
-      </Tooltip>
-      <span className="sr-only" aria-live="polite">
-        {state === "idle" ? "" : tip}
-      </span>
-    </>
   )
 }
 

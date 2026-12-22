@@ -32,8 +32,8 @@ export const chatEntries: Entry[] = [
       "session.tool.output",
       "session.tool.enlarge",
       "session.messageActions.label",
-      "session.messageActions.copy",
-      "session.messageActions.copied",
+      "common.copy",
+      "common.copied",
       "session.messageActions.edit",
       "session.delivery.accepted",
       "session.delivery.tooMany",
@@ -55,7 +55,7 @@ export const chatEntries: Entry[] = [
         title: { en: "Copy and Edit", zh: "复制与编辑" },
         play: async (p) => {
           await p.hover("button", p.t("session.messageActions.edit"))
-          await p.click("button", p.t("session.messageActions.copy"))
+          await p.click("button", p.t("common.copy"))
         },
       },
       {

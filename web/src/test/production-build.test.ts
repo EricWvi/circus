@@ -4,7 +4,8 @@
 // module graph (no chunk holds a module of the mock, the demo data, the
 // panel or Testing Library), then the emitted text (no sentinel of the
 // mock's entry or the panel, no demo name). A mock build must have both,
-// or the checks would pass for nothing.
+// or the checks would pass for nothing. It also checks that CodeMirror waits
+// for the first code editor.
 
 import fs from "node:fs"
 import os from "node:os"
@@ -19,6 +20,9 @@ const DEMO_NAMES = ["brave-otter", "eric@example.com", "dev-setup-token"]
 /** Modules only the mock may bundle. */
 const MOCK_ONLY = ["/src/api/mock/", "/src/mock/", "/src/dev/", "/node_modules/@testing-library/"]
 
+/** The code editor's packages, which load with the first editor. */
+const EDITOR = ["/node_modules/@codemirror/", "/node_modules/@lezer/"]
+
 const dirs: string[] = []
 afterAll(() => {
   for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true })
@@ -29,6 +33,8 @@ interface Emitted {
   files: Map<string, string>
   /** The mock-only modules each chunk holds, by the chunk's name. */
   mockModules: Map<string, string[]>
+  /** The code editor's modules in any chunk, and in those the page loads at once. */
+  editorModules: { all: string[]; atOnce: string[] }
 }
 
 /** Builds the UI for `backend` (any VITE_CIRCUS_BACKEND value). */
@@ -36,6 +42,7 @@ async function emitted(backend: string): Promise<Emitted> {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), `circus-web-${backend}-`))
   dirs.push(outDir)
   const mockModules = new Map<string, string[]>()
+  const editorModules: Emitted["editorModules"] = { all: [], atOnce: [] }
   const graph: Plugin = {
     name: "mock-module-graph",
     generateBundle(_, bundle) {
@@ -43,6 +50,17 @@ async function emitted(backend: string): Promise<Emitted> {
         if (chunk.type !== "chunk") continue
         const ids = chunk.moduleIds.map((id) => id.split(path.sep).join("/")).filter((id) => MOCK_ONLY.some((dir) => id.includes(dir)))
         if (ids.length > 0) mockModules.set(chunk.fileName, ids)
+      }
+      const chunks = Object.values(bundle).filter((file) => file.type === "chunk")
+      // The entry, and whatever is imported from it other than by `import()`.
+      const atOnce = new Set(chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName))
+      for (const name of atOnce) {
+        for (const imported of chunks.find((chunk) => chunk.fileName === name)?.imports ?? []) atOnce.add(imported)
+      }
+      for (const chunk of chunks) {
+        const ids = chunk.moduleIds.map((id) => id.split(path.sep).join("/")).filter((id) => EDITOR.some((dir) => id.includes(dir)))
+        editorModules.all.push(...ids)
+        if (atOnce.has(chunk.fileName)) editorModules.atOnce.push(...ids)
       }
     },
   }
@@ -67,15 +85,17 @@ async function emitted(backend: string): Promise<Emitted> {
     const file = path.join(entry.parentPath, entry.name)
     files.set(path.relative(outDir, file), fs.readFileSync(file, "latin1"))
   }
-  return { files, mockModules }
+  return { files, mockModules, editorModules }
 }
 
 const containing = (files: Map<string, string>, needle: string) =>
   [...files].filter(([, text]) => text.includes(needle)).map(([name]) => name)
 
 describe("the production build", () => {
-  it("ships no mock, demo data or states panel", { timeout: 120_000 }, async () => {
-    const { files, mockModules } = await emitted("server")
+  it("ships no mock, demo data or states panel, and no code editor in what loads at once", { timeout: 120_000 }, async () => {
+    const { files, mockModules, editorModules } = await emitted("server")
+    expect(editorModules.all.length).toBeGreaterThan(0)
+    expect(editorModules.atOnce).toEqual([])
     expect(files.size).toBeGreaterThan(0)
     expect(Object.fromEntries(mockModules)).toEqual({})
     for (const needle of [...SENTINELS, ...DEMO_NAMES]) expect({ needle, files: containing(files, needle) }).toEqual({ needle, files: [] })

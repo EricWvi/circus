@@ -12,7 +12,7 @@ Two settings decide who gets what:
 - **Orchestrator** (per session, fixed at creation, on by default in the
   new-session box): only an orchestrator main session runs agents. Agents
   are never orchestrators.
-- **Ledger and issues** (per project, `Project.ledger_and_issues`): a
+- **Ledger and Issues** (per project, `Project.ledger_and_issues`): a
   session captures it at creation. On, the session gets a Ledger snapshot
   (see [ledger.md](ledger.md)) and the issue tools; off, neither. While the
   switch is off, the control plane refuses issue operations, also from
@@ -32,7 +32,7 @@ All tools come from the worker's `circus` MCP server (`worker/src/agent-tools.ts
 | --- | --- | --- |
 | Agents | `agent_create`, `agent_send`, `agent_stop`, `agent_shutdown`, `agent_list`, `usage` | Orchestrator main sessions |
 | Collaboration | `team`, `session_send`, `session_read` | Every main session |
-| Issues | Main sessions: `issue_create`, `issue_update`, `issue_close`, `issue_reopen`, `issue_brief`; agents: `issue_updates`; both: `issue_comment`, `issue_read`, `issue_comments`, `issue_search` | Sessions created while **Ledger and issues** was on; each role gets only its own tools |
+| Issues | Main sessions: `issue_create`, `issue_update`, `issue_close`, `issue_reopen`, `issue_brief`; agents: `issue_updates`; both: `issue_comment`, `issue_read`, `issue_comments`, `issue_search` | Sessions created while **Ledger and Issues** was on; each role gets only its own tools |
 
 Only main sessions can read session transcripts, message other main sessions
 or list the team. An agent ends its turn to report to its main session,

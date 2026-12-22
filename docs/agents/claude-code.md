@@ -124,7 +124,7 @@ tool group. An agent reports by ending its turn. Its main session decides
 whether to forward the result to another main session.
 
 Issue tools and identity instructions follow the session's
-captured **Ledger and issues** setting. The instruction to record decisions
+captured **Ledger and Issues** setting. The instruction to record decisions
 in the Ledger requires a Ledger path.
 
 Claude Code uses the mounted tool groups to build `allowedTools` and

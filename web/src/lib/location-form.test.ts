@@ -10,7 +10,6 @@ import {
   freeProjectName,
   hasEarlierDefault,
   isReplaced,
-  formChanged,
   hasErrors,
   locationsChanged,
   mapServerError,
@@ -20,6 +19,7 @@ import {
   projectsSharingLocation,
   repoNameOf,
   rowsOf,
+  sameLocations,
   shortDefaultPath,
   sortDevices,
   toLocations,
@@ -119,14 +119,6 @@ describe("validateForm", () => {
     expect(validateForm(form("w", rows, "https://h/o r"), devices, []).repoUrl).toMatch(/spaces/)
     expect(validateForm(form("w", rows, " git@github.com:o/r.git "), devices, []).repoUrl).toBeUndefined()
   })
-
-  it("leaves saved locations alone until they change", () => {
-    const saved = [loc("gone", "/x")]
-    const unchanged = form("w", [row("k", "gone", "/x")])
-    expect(validateForm(unchanged, devices, [], saved).rows).toEqual({})
-    const edited = form("w", [row("k", "gone", "/y")])
-    expect(validateForm(edited, devices, [], saved).rows.k.device).toMatch(/removed/)
-  })
 })
 
 describe("mapServerError", () => {
@@ -192,35 +184,44 @@ describe("mapServerError", () => {
   })
 })
 
-describe("formChanged, locationsChanged and toLocations", () => {
-  const saved = { name: "web", repoUrl: "", locations: [loc("box", "/a"), loc("mac", "")] }
+describe("locationsChanged, sameLocations, rowsOf and toLocations", () => {
+  const saved = [loc("box", "/a"), loc("mac", "")]
 
   it("ignores surrounding whitespace and what the server normalizes", () => {
-    expect(formChanged(saved, form(" web ", [row("k", "box", "/a "), row("l", "mac", " ")]))).toBe(false)
-    expect(formChanged(saved, form("web", [row("k", "box", "/a//"), row("l", "mac", "")]), devices)).toBe(false)
-    const win = { name: "w", repoUrl: "", locations: [loc("win", "C:\\src")] }
-    expect(formChanged(win, form("w", [row("k", "win", "c:/src/")]), devices)).toBe(false)
+    expect(locationsChanged(saved, [row("k", "box", "/a "), row("l", "mac", " ")])).toBe(false)
+    expect(locationsChanged(saved, [row("k", "box", "/a//"), row("l", "mac", "")], devices)).toBe(false)
+    expect(locationsChanged([loc("win", "C:\\src")], [row("k", "win", "c:/src/")], devices)).toBe(false)
     expect(toLocations([row("k", "box", " /a "), row("l", "mac", "  ")])).toEqual([
       { device: "box", path: "/a" },
       { device: "mac", path: "" },
     ])
   })
 
-  it("notices a renamed project, a new repository URL or changed locations", () => {
+  it("notices changed locations", () => {
     const rows = [row("k", "box", "/a"), row("l", "mac", "")]
-    expect(formChanged(saved, form("web2", rows))).toBe(true)
-    expect(formChanged(saved, form("web", rows, "git@h:x"))).toBe(true)
-    expect(locationsChanged(saved.locations, rows)).toBe(false)
-    expect(locationsChanged(saved.locations, [rows[0]])).toBe(true)
-    expect(locationsChanged(saved.locations, [rows[0], row("l", "mac", "/b")])).toBe(true)
-    expect(locationsChanged(saved.locations, [row("k", "mac", "/a"), rows[1]])).toBe(true)
+    expect(locationsChanged(saved, rows)).toBe(false)
+    expect(locationsChanged(saved, [rows[0]])).toBe(true)
+    expect(locationsChanged(saved, [rows[0], row("l", "mac", "/b")])).toBe(true)
+    expect(locationsChanged(saved, [row("k", "mac", "/a"), rows[1]])).toBe(true)
   })
 
-  it("starts rows from the saved locations", () => {
-    expect(rowsOf({ locations: saved.locations }).map((r) => ({ device: r.device, path: r.path }))).toEqual([
-      { device: "box", path: "/a" },
-      { device: "mac", path: "" },
+  it("compares two versions' locations, with whether their devices were removed", () => {
+    expect(sameLocations(saved, [loc("box", "/a"), loc("mac", "")])).toBe(true)
+    expect(sameLocations(saved, [saved[0]])).toBe(false)
+    expect(sameLocations(saved, [saved[1], saved[0]])).toBe(false)
+    expect(sameLocations(saved, [saved[0], loc("mac", "/b")])).toBe(false)
+    expect(sameLocations(saved, [saved[0], loc("mac", "", true)])).toBe(false)
+  })
+
+  it("starts rows from the saved locations, keeping the keys of rows on the same device", () => {
+    const rows = rowsOf({ locations: saved })
+    expect(rows).toEqual([
+      { key: expect.any(String), device: "box", path: "/a" },
+      { key: expect.any(String), device: "mac", path: "" },
     ])
+    const next = rowsOf({ locations: [loc("box", "/b"), loc("win", "")] }, rows)
+    expect(next[0]).toEqual({ key: rows[0].key, device: "box", path: "/b" })
+    expect(next[1].key).not.toBe(rows[1].key)
   })
 })
 

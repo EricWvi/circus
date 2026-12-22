@@ -4,8 +4,8 @@ Part of [Design rules](../design.md).
 
 ## Page title
 
-A page without a header bar (the settings page, a project's sessions page)
-starts its content column with its title, from
+A page without a header bar (the settings page, a project's settings and
+sessions pages) starts its content column with its title, from
 [src/components/page-title.tsx](../../src/components/page-title.tsx):
 
 ```tsx
@@ -25,8 +25,8 @@ starts its content column with its title, from
 - **Mobile sidebar toggle**: on a phone the drawer's toggle stands before
   the title; on a wide screen the sidebar has its own button and the toggle
   is hidden. `PageTitle` includes it: don't add another.
-- **Column**: the page's own (`max-w-3xl` for a list, the settings page's
-  wider one for its rows), with `px-4 py-8`, and `gap-10` between the title
+- **Column**: the page's own (`max-w-3xl` for a list, `max-w-190` for
+  [settings](settings.md)), with `px-4 py-8`, and `gap-10` between the title
   and the sections under it.
 
 A page with neither a header bar nor a title (a project's new session page)

@@ -1,4 +1,4 @@
-import { ChevronDownIcon, PencilIcon } from "lucide-react"
+import { ChevronDownIcon } from "lucide-react"
 import { cn } from "cn"
 import { memo, useCallback, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -9,6 +9,14 @@ import { AUTO_ARCHIVE_DAYS } from "@/api/types"
 import { checkDisplayName } from "@/api/validation"
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { PageTitle } from "@/components/page-title"
+import {
+  SettingEditButton,
+  SettingProblem,
+  SettingRow,
+  SettingRows,
+  SettingSection,
+  SettingValue,
+} from "@/components/setting-row"
 import { themeChoices } from "@/components/theme/theme-choices"
 import { Button } from "@/components/ui/button"
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -70,37 +78,27 @@ export function SettingsPage() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-190 flex-col gap-10 px-4 py-8">
           <PageTitle title={t("settings.title")} />
-          <section aria-labelledby="settings-account" className="flex flex-col gap-6 pl-1">
-            <h2 id="settings-account" className="text-lg font-semibold">
-              {t("settings.account")}
-            </h2>
-            {/* Rows, each setting's control on the right, a line between them. */}
-            <div className="flex flex-col divide-y">
+          <SettingSection id="settings-account" title={t("settings.account")}>
+            <SettingRows>
               <DisplayNameField />
               <DeveloperModeField />
-            </div>
-          </section>
-          <section aria-labelledby="settings-appearance" className="flex flex-col gap-6 pl-1">
-            <h2 id="settings-appearance" className="text-lg font-semibold">
-              {t("settings.appearance")}
-            </h2>
-            <div className="flex flex-col divide-y">
+            </SettingRows>
+          </SettingSection>
+          <SettingSection id="settings-appearance" title={t("settings.appearance")}>
+            <SettingRows>
               <ThemeField />
               <LanguageField />
               <SizeField id="settings-interface-size" setting="interfaceSize" />
               <SizeField id="settings-content-size" setting="contentSize" />
               <CodeFontField />
               <CodeFontSizeField />
-            </div>
-          </section>
-          <section aria-labelledby="settings-sessions" className="flex flex-col gap-6 pl-1">
-            <h2 id="settings-sessions" className="text-lg font-semibold">
-              {t("settings.sessions")}
-            </h2>
-            <div className="flex flex-col divide-y">
+            </SettingRows>
+          </SettingSection>
+          <SettingSection id="settings-sessions" title={t("settings.sessions")}>
+            <SettingRows>
               <AutoArchiveField />
-            </div>
-          </section>
+            </SettingRows>
+          </SettingSection>
         </div>
       </div>
     </div>
@@ -167,11 +165,7 @@ function SettingSelect({
  */
 function SaveFailed() {
   const { t } = useTranslation()
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {t("settings.appearanceFailed")}
-    </p>
-  )
+  return <SettingProblem>{t("settings.appearanceFailed")}</SettingProblem>
 }
 
 // The appearance settings are saved on the server as soon as they are
@@ -261,47 +255,6 @@ function SizeField({ id, setting }: { id: string; setting: "interfaceSize" | "co
 }
 
 /**
- * A setting as a row: its name and description on the left, its control
- * (and what it is set to) on the right; under it, a failure.
- */
-function SettingRow({
-  title,
-  description,
-  descriptionId,
-  busy = false,
-  control,
-  problem,
-}: {
-  title: ReactNode
-  description: ReactNode
-  descriptionId: string
-  busy?: boolean
-  control: ReactNode
-  problem?: ReactNode
-}) {
-  const { t } = useTranslation()
-  return (
-    // The first row sits under its heading like any other field.
-    <div className="flex flex-col gap-2 py-4 first:pt-0">
-      {/* Where the control has no room beside the text (a field being edited on a phone), it goes under it. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 sm:gap-x-16">
-        <div className="flex max-w-xl min-w-48 flex-1 flex-col gap-1">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            {title}
-            {busy && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
-          </div>
-          <p id={descriptionId} className="text-sm text-muted-foreground">
-            {description}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 max-sm:shrink">{control}</div>
-      </div>
-      {problem}
-    </div>
-  )
-}
-
-/**
  * The user's display name, shown on the right of its row with a pencil
  * that opens a dialog to change it: Save (or Enter) keeps the trimmed
  * name, Cancel (or Esc) leaves it as it was. A refusal stays in the dialog
@@ -351,22 +304,10 @@ function DisplayNameField() {
       descriptionId="settings-display-name-description"
       control={
         <>
-          <span className="max-w-60 truncate text-sm text-muted-foreground select-text" data-display-name>
-            {saved}
-          </span>
+          <SettingValue data-display-name>{saved}</SettingValue>
           <Dialog open={open} onOpenChange={openChange}>
             <DialogTrigger asChild>
-              <Button
-                ref={triggerRef}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground"
-                aria-label={t("settings.editDisplayName")}
-                title={t("settings.editDisplayName")}
-              >
-                <PencilIcon />
-              </Button>
+              <SettingEditButton ref={triggerRef} label={t("settings.editDisplayName")} />
             </DialogTrigger>
             <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
               <DialogForm onSubmit={submit} noValidate>
@@ -443,13 +384,7 @@ function DeveloperModeField() {
           }}
         />
       }
-      problem={
-        change.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("settings.developerModeFailed")}
-          </p>
-        )
-      }
+      problem={change.isError && <SettingProblem>{t("settings.developerModeFailed")}</SettingProblem>}
     />
   )
 }
@@ -476,13 +411,7 @@ function AutoArchiveField() {
       onChange={(value) => {
         if (!pending) change.mutate({ autoArchiveDays: Number(value) })
       }}
-      problem={
-        change.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("settings.autoArchiveFailed")}
-          </p>
-        )
-      }
+      problem={change.isError && <SettingProblem>{t("settings.autoArchiveFailed")}</SettingProblem>}
     >
       {AUTO_ARCHIVE_DAYS.map((n) => (
         <SelectItem key={n} value={String(n)}>

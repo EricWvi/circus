@@ -105,7 +105,7 @@ The **Memory** page at `/p/<project>/memory`:
   when available. `MemoryService` retains the session ID after the session
   is deleted, and returns an empty name. A history page token pins where
   the traversal starts, so new publications do not shift the pages;
-- remains available when **Ledger and issues** is off.
+- remains available when **Ledger and Issues** is off.
 
 `ListOpenMemoryChangesets` returns up to 64 open changesets to project
 readers, newest opened first, with ties ordered by changeset ID. Each row

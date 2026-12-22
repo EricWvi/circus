@@ -130,6 +130,11 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "race",
+    reason: "Reloading a project's settings with nothing left to discard: another tab's save, once this page hears of it, reloads fields without edits by itself.",
+    keys: ["projects.reload"],
+  },
+  {
+    group: "race",
     reason: "An attachment cleared while the panel shows it: the list and the chips open no attachment already cleared.",
     keys: ["attachments.clearedLong"],
   },
@@ -182,7 +187,7 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "session.attachments.folderRefused",
       "session.attachments.pastedImage",
       "session.attachments.unreadable",
-      "session.messageActions.copyFailed",
+      "common.copyFailed",
       "providers.login.codeCopied",
       "devices.copied",
     ],

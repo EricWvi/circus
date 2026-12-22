@@ -1,4 +1,4 @@
-// Form state and checks for editing a project's name, repository URL and
+// Form values and checks for a project's name, repository URL and
 // locations. Shared by the new-project dialog and project settings.
 
 import { nanoid } from "nanoid"
@@ -138,10 +138,17 @@ export function shortPath(path: string, keep: { head: number; tail: number } = {
   return `${chars.slice(0, keep.head).join("")}…${chars.slice(-keep.tail).join("")}`
 }
 
-/** The form's rows for a project's saved locations. */
-export const rowsOf = (project: { locations: readonly ProjectLocation[] }): LocationRow[] =>
-  project.locations.map((l) => ({
-    key: nanoid(),
+/**
+ * The form's rows for a project's saved locations. Replacing `current`
+ * rows, each takes over the key of the one in its place on the same device,
+ * so its fields stay mounted and keep the focus.
+ */
+export const rowsOf = (
+  project: { locations: readonly ProjectLocation[] },
+  current: readonly LocationRow[] = [],
+): LocationRow[] =>
+  project.locations.map((l, i) => ({
+    key: current[i]?.device === l.device ? current[i].key : nanoid(),
     device: l.device,
     path: l.path,
     ...(l.deviceRevoked ? { revoked: true } : {}),
@@ -306,22 +313,16 @@ export function validateRepoUrl(repoUrl: string): string | undefined {
   return checked.ok ? undefined : checked.problem
 }
 
-/**
- * Checks the whole form. With `savedLocations`, the rows are checked only
- * when they differ from those: unchanged locations aren't sent, so a row
- * whose device was revoked since doesn't block renaming the project.
- */
+/** Checks the whole form. */
 export function validateForm(
   form: FormValues,
   devices: readonly Device[],
   otherProjects: readonly { name: string }[],
-  savedLocations?: readonly SavedLocation[],
 ): FormErrors {
-  const checkRows = !savedLocations || locationsChanged(savedLocations, form.rows, devices)
   return {
     name: validateName(form.name, otherProjects),
     repoUrl: validateRepoUrl(form.repoUrl),
-    rows: checkRows ? validateRows(form.rows, devices) : {},
+    rows: validateRows(form.rows, devices),
   }
 }
 
@@ -413,18 +414,13 @@ export function locationsChanged(
   })
 }
 
-/** Whether the form differs from the saved project. */
-export function formChanged(
-  saved: { name: string; repoUrl: string; locations: readonly SavedLocation[] },
-  form: FormValues,
-  devices: readonly Device[] = [],
-): boolean {
-  return (
-    form.name.trim() !== saved.name ||
-    form.repoUrl.trim() !== saved.repoUrl ||
-    locationsChanged(saved.locations, form.rows, devices)
+/** Whether two versions of a project have the same locations, on the same devices. */
+export const sameLocations = (a: readonly SavedLocation[], b: readonly SavedLocation[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    (l, i) =>
+      l.device === b[i].device && l.path === b[i].path && (l.deviceRevoked === true) === (b[i].deviceRevoked === true),
   )
-}
 
 /**
  * The location a new session starts in: the chosen one if the project

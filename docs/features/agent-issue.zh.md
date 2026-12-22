@@ -7,7 +7,7 @@
 两个设置决定谁拿到什么：
 
 - **编排者**（按会话，建会话时定格，新建会话框里默认勾选）：只有编排者主会话能运行 agent。agent 永远不是编排者。
-- **Ledger 与 issue**（按项目，`Project.ledger_and_issues`）：会话在创建时定格。打开时会话拿到 Ledger 快照（见 [ledger.zh.md](ledger.zh.md)）和 issue 工具；关闭时两者都没有。开关关着时，控制面拒绝 issue 操作，开关打开时建的会话也一样；Web 隐藏 issue 页和 Ledger 页。数据保留。
+- **Ledger 与 Issue**（按项目，`Project.ledger_and_issues`）：会话在创建时定格。打开时会话拿到 Ledger 快照（见 [ledger.zh.md](ledger.zh.md)）和 issue 工具；关闭时两者都没有。开关关着时，控制面拒绝 issue 操作，开关打开时建的会话也一样；Web 隐藏 issue 页和 Ledger 页。数据保留。
 
 其余部分见：协议在 [wire/worker-link.zh.md，"worker 链路上的 agent"](../wire/worker-link.zh.md#worker-链路上的-agent)，worker 一侧在 [worker/DESIGN.md](../../worker/DESIGN.md)（英文）。
 
@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | agent | `agent_create`、`agent_send`、`agent_stop`、`agent_shutdown`、`agent_list`、`usage` | 编排者主会话 |
 | 协作 | `team`、`session_send`、`session_read` | 所有主会话 |
-| issue | 主会话：`issue_create`、`issue_update`、`issue_close`、`issue_reopen`、`issue_brief`；agent：`issue_updates`；两者都有：`issue_comment`、`issue_read`、`issue_comments`、`issue_search` | **Ledger 与 issue** 打开时建的会话；每种角色只挂自己能用的工具 |
+| issue | 主会话：`issue_create`、`issue_update`、`issue_close`、`issue_reopen`、`issue_brief`；agent：`issue_updates`；两者都有：`issue_comment`、`issue_read`、`issue_comments`、`issue_search` | **Ledger 与 Issue** 打开时建的会话；每种角色只挂自己能用的工具 |
 
 只有主会话能读取会话记录、给其他主会话发消息或列出团队成员。agent 结束一轮时把结果交给自己的主会话，由主会话决定是否转告。各工具的参数和可用范围见[工具参考](tools.md)（自动生成，仅英文）。
 

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
+/** How long a copy button shows its check. */
+export const COPY_DONE_MS = 1500
+/** How long a copy button says a copy failed: long enough to read. */
+export const COPY_FAILED_MS = 3000
+
 /** What the last copy did: nothing yet (or long enough ago), copied, or failed. */
 export type CopyState = "idle" | "copied" | "failed"
 

@@ -83,7 +83,7 @@ off, and only Claude has prompt-cache keepalive).
     `agent_stop`, `agent_shutdown`, `agent_list`, `usage`) only for
     orchestrators. Every main session gets `team`, `session_send` and
     `session_read`. Mount issue tools when `Lease.issues` is set, as
-    captured from the project's Ledger and issues switch at main session
+    captured from the project's Ledger and Issues switch at main session
     creation and inherited by agents. Pick a mount
     (Claude: in-process SDK MCP server; Codex: worker-local HTTP MCP,
     `worker/src/codex/mcp.ts`), block mutating tools in read-only

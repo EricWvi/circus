@@ -203,7 +203,7 @@ agent 轮次结束时发布同一条笔记，但被 Shutdown 或带中断的 Sen
 合并成摘要。每个租约都为提示词标识会话和用户，agent 的租约还会标识其
 主会话和工作区。`SessionReply.Lease.orchestrator`（14）在会话创建时
 固定，启用 agent 工具和说明。`SessionReply.Lease.issues`（15）记录
-主会话创建时项目的 Ledger 与 issue 开关值，启用 issue 工具和说明。
+主会话创建时项目的 Ledger 与 Issue 开关值，启用 issue 工具和说明。
 Agent 继承主会话的 `issues`，其 `orchestrator` 始终为 false。
 
 SendPeer 按该顺序拒绝正在删除、已归档或只读的目标，并允许每个目标
@@ -216,7 +216,7 @@ SendPeer 按该顺序拒绝正在删除、已归档或只读的目标，并允�
 
 ## worker 链路上的 issue
 
-`IssueRequest` 使用调用会话的租约 fence 和项目。项目的 Ledger 与 issue
+`IssueRequest` 使用调用会话的租约 fence 和项目。项目的 Ledger 与 Issue
 开关关闭期间，issue 请求返回 `CODE_ISSUES_OFF`，消息为
 `Issues are off for this project.`。此时带 `issue_number` 的
 `AgentRequest.Create` 返回 `CODE_NOT_ALLOWED`，消息相同。

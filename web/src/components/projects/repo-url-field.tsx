@@ -33,8 +33,8 @@ export function RepoUrlField({
   value,
   error,
   busy = false,
-  className,
   suggestion = null,
+  reserveNote = false,
   onChange,
   onBlur,
   onUseSuggestion,
@@ -44,10 +44,14 @@ export function RepoUrlField({
   error?: string
   /** Read-only while saving; keeps focus, unlike disabled. */
   busy?: boolean
-  className?: string
   suggestion?: RemoteSuggestion | null
+  /**
+   * Keeps the line under the field while there is no suggestion: where one
+   * coming and going would move the field (in a dialog, which is centered).
+   */
+  reserveNote?: boolean
   onChange: (value: string) => void
-  onBlur: () => void
+  onBlur?: () => void
   /** Puts a hinted URL into the field. */
   onUseSuggestion?: () => void
 }) {
@@ -55,7 +59,7 @@ export function RepoUrlField({
   const input = useRef<HTMLInputElement>(null)
   const noteId = `${id}-remote`
   return (
-    <Field className={className}>
+    <Field>
       <div className="flex items-center gap-1.5">
         <FieldLabel htmlFor={id}>
           {t("projects.repoUrl")}
@@ -104,12 +108,13 @@ export function RepoUrlField({
       />
       {error && <FieldError>{error}</FieldError>}
       {/* Sized by the field, never by its own text: a long line truncates
-          instead of widening the form. Empty, it takes no room: the margin
-          cancels the field's gap. */}
+          instead of widening the form. Empty, it takes no room (unless
+          reserved): the margin cancels the field's gap. */}
       <div
         className={cn(
           "flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground contain-inline-size",
-          !suggestion && "-mt-2",
+          // A line of text and the borders of the button in it.
+          reserveNote ? "min-h-[calc(1rem+2px)]" : !suggestion && "-mt-2",
         )}
       >
         {/* Always mounted, so screen readers announce the text as it changes. */}

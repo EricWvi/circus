@@ -209,9 +209,9 @@ changeset 的行随项目一起删除：在项目之后，以每批 64 行的事
 
 会话快照是会话自己的一份 ledger 副本：设备上的一个普通目录，模型用平常的工具读写它。每轮结束后，circus 把改动收集成 changeset；主线移动时，再把副本更新到最新。项目记忆用同一套机制，只是快照是另一种 kind（见 [memory.zh.md](memory.zh.md)）；本节说"任一 kind"或"该 kind"时，两种都适用。
 
-### Ledger 与 issue 开关
+### Ledger 与 Issue 开关
 
-会话有没有 Ledger，取决于项目的 **Ledger 与 issue** 开关（`ledger_and_issues`），新项目默认关闭。
+会话有没有 Ledger，取决于项目的 **Ledger 与 Issue** 开关（`ledger_and_issues`），新项目默认关闭。
 
 - 主会话在创建时记下开关的值，agent 继承主会话的值。
 - 开关打开时创建的会话获得 issue 工具和 issue 说明。
@@ -220,7 +220,7 @@ changeset 的行随项目一起删除：在项目之后，以每批 64 行的事
 
 ### 快照放在哪里
 
-**Ledger 与 issue** 打开时创建的主会话，会在设备上的 `<work_root>/.circus/<session_name>/ledger/` 得到一份副本：
+**Ledger 与 Issue** 打开时创建的主会话，会在设备上的 `<work_root>/.circus/<session_name>/ledger/` 得到一份副本：
 
 - `work_root` 是会话的绝对起始目录；
 - `session_name` 是会话不可变的名字。
@@ -402,7 +402,7 @@ The directory is read-only for this session. Start with `INDEX.md`. Put proposed
 The directory is read-only for this session. Put proposed Ledger decisions or memories in your reply or an issue comment for the main session.
 ```
 
-如果会话创建时 **Ledger 与 issue** 开关处于关闭状态，且会话只有只读记忆快照，写入拦截使用以下文案。
+如果会话创建时 **Ledger 与 Issue** 开关处于关闭状态，且会话只有只读记忆快照，写入拦截使用以下文案。
 
 ```
 The directory is read-only for this session. Put proposed memories in your reply for the main session.
