@@ -20,6 +20,8 @@ page:
   version.
 - [Code](design/code.md): the code editor, its colors, languages and
   keyboard, and how other places that show code reuse them.
+- [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
+  platform's scrollbars take room, when they show, and how to check them.
 
 One rule holds for every kind: [nothing jumps](#nothing-jumps).
 

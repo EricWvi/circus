@@ -388,9 +388,11 @@ samp,
 }
 /*
  * Thin overlay scrollbars where the platform's take width (see
- * lib/overlay-scrollbars.ts): every native scrollbar is hidden and a thumb
- * hangs inside the far edge of whichever box is moving. Thumbs never take the
- * pointer; the script catches presses over them. They sit above dialogs.
+ * lib/overlay-scrollbars.ts and docs/design/scrollbars.md): every native
+ * scrollbar is hidden and a thumb hangs inside the far edge of whichever box
+ * is moving. The script places its far side, which its thickness grows from,
+ * and catches presses over it: thumbs never take the pointer. They sit above
+ * dialogs. Its length follows the box at once; only the thickness moves.
  */
 html[data-scrollbar="thin"],
 html[data-scrollbar="thin"] * {
@@ -398,44 +400,50 @@ html[data-scrollbar="thin"] * {
 }
 html[data-scrollbar-dragging],
 html[data-scrollbar-dragging] * {
+  cursor: default !important;
   -webkit-user-select: none;
   user-select: none;
 }
 .overlay-scrollbar {
   position: fixed;
   z-index: 100;
-  border-radius: 4px;
+  border-radius: 0.25rem;
   background: var(--muted-foreground);
   opacity: 0;
   pointer-events: none;
-  transition:
-    opacity 0.3s,
-    width 0.15s,
-    height 0.15s;
 }
 .overlay-scrollbar[data-axis="vertical"] {
-  width: 6px;
-  translate: calc(-100% - 2px) 0;
+  width: 0.375rem;
+  translate: -100% 0;
+  /* The fade's length is also FADE_MS in the script. */
+  transition:
+    opacity 0.3s,
+    width 0.15s;
 }
 .overlay-scrollbar[data-axis="horizontal"] {
-  height: 6px;
-  translate: 0 calc(-100% - 2px);
+  height: 0.375rem;
+  translate: 0 -100%;
+  transition:
+    opacity 0.3s,
+    height 0.15s;
 }
 .overlay-scrollbar[data-visible] {
   opacity: 0.5;
-  transition-duration: 0.1s, 0.15s, 0.15s;
 }
-.overlay-scrollbar[data-visible][data-hover],
-.overlay-scrollbar[data-dragging] {
+.overlay-scrollbar[data-visible]:is([data-hover], [data-dragging]) {
   opacity: 0.7;
 }
-.overlay-scrollbar[data-axis="vertical"][data-hover],
-.overlay-scrollbar[data-axis="vertical"][data-dragging] {
-  width: 8px;
+.overlay-scrollbar[data-axis="vertical"]:is([data-hover], [data-dragging]) {
+  width: 0.5rem;
 }
-.overlay-scrollbar[data-axis="horizontal"][data-hover],
-.overlay-scrollbar[data-axis="horizontal"][data-dragging] {
-  height: 8px;
+.overlay-scrollbar[data-axis="horizontal"]:is([data-hover], [data-dragging]) {
+  height: 0.5rem;
+}
+/* Forced colors, as in Windows' contrast themes, would paint it like the page behind it. */
+@media (forced-colors: active) {
+  .overlay-scrollbar {
+    background: CanvasText;
+  }
 }
 /*
  * The session page's unread line (components/session/unread-line.tsx): a
