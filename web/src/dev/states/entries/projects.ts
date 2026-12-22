@@ -337,7 +337,7 @@ export const projectsEntries: Entry[] = [
     id: "projects.newSession",
     category: "projects",
     title: { en: "New session page", zh: "新对话页" },
-    // The location picker, whose device is offline.
+    // The location picker, whose chosen device is offline (the notice under it says so).
     landmark: (p) => p.find("combobox", p.t("projects.location")).then(() => {}),
     route: "/p/toolbox/new",
     keys: [
@@ -350,7 +350,7 @@ export const projectsEntries: Entry[] = [
       "projects.deviceRemoved",
       "projects.startPlaceholder",
       "projects.noLocationsNotice",
-      "projects.noUsableLocation",
+      "projects.locationMeaning",
       "projects.locationOfflineNotice",
       "models.agentNoModels.notInstalled",
       "projects.allRevokedNotice",
@@ -416,18 +416,6 @@ export const projectsEntries: Entry[] = [
           await choose(p, p.t("projects.location"), p.part("palace-builder:/srv/palace"))
           await p.click("button", p.tp("models.triggerLabelModel"))
           await seeText(p, p.tp("models.agentNoModels.notInstalled", { agent: p.t("models.kinds.claude_code") }))
-        },
-      },
-      {
-        id: "noLocations",
-        title: { en: "Project without locations", zh: "没有位置的项目" },
-        route: "/",
-        play: async (p) => {
-          const dialog = await openNewProject(p)
-          await p.click("button", p.t("projects.removeLocation", { n: 1 }), { within: dialog })
-          await p.type("textbox", p.t("common.name"), "Empty project", { within: dialog })
-          await p.click("button", p.t("common.create"), { within: dialog })
-          await seeText(p, p.tp("projects.noLocationsNotice"))
         },
       },
       {

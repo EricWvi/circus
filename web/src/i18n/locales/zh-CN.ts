@@ -630,7 +630,7 @@ export const zhCN = {
     discardDescription: "重新载入会用项目现在的内容替换你未保存的修改。",
     discardAndReload: "放弃并重新载入",
     limitReached: "已达到项目上限：最多 1000 个项目，名称、仓库地址和路径合计最多 4MiB。",
-    noUsableLocation: "先在项目设置里添加位置，才能开始会话",
+    locationMeaning: "位置是会话运行的设备和文件夹",
     noLocationsNotice: "这个项目还没有位置，暂时不能开始会话。<settings>去设置里添加</settings>",
     locationOfflineNotice: "{{device}} 已离线，这里的新会话会等它上线后再开始。",
     allRevokedNotice: "这个项目所有位置的设备都已移除，不能开始会话。<settings>去设置里添加位置</settings>",

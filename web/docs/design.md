@@ -1,11 +1,12 @@
 # Design rules
 
 The rules the Web UI follows so that the same kind of thing looks the same
-everywhere. Each kind of interface (a dialog, a page title, a list, a
-setting row) gets its look from a shared component, and the numbers live in
-that component, not in the places that use it. When a screen needs
-something the shared component doesn't give, change the component (and its
-page here), rather than adjusting one screen by hand.
+everywhere. Each kind of interface that has a page here (a dialog, a page
+title) gets its look from a shared component, and the numbers live in that
+component, not in the places that use it. When a screen needs something the
+shared component doesn't give, change the component (and its page here),
+rather than adjusting one screen by hand. A layout only one screen has may
+set its own spacing.
 
 These rules grow as the UI is reviewed. Each kind of interface has its own
 page:
@@ -14,3 +15,34 @@ page:
   scrolling, exceptions, and how to check a dialog.
 - [Pages](design/pages.md): the title of a page without a header bar, its
   subtitle, and the phone's sidebar toggle.
+
+One rule holds for every kind: [nothing jumps](#nothing-jumps).
+
+## Nothing jumps
+
+What the user is looking at or about to click must not move because of a
+change they didn't make to it: data finishing loading, a notice appearing,
+an error coming and going, a choice inside a panel switching what the panel
+lists. Seen so far: the model panel changing height as the agent or the
+model switched, and the new session page's location row moving down when an
+offline notice appeared under it.
+
+A change the user asked for is not a jump: expanding a section, opening a
+group of tool calls, a conversation growing as messages arrive. What lies
+below may move then.
+
+- **A panel or popover that switches between states keeps one size**
+  across them (the model panel). Give it a fixed height and let the part
+  whose content varies (a list) take what is left and scroll; don't leave a
+  blank reserve instead. Elsewhere, let content size itself: a fixed height
+  for no reason clips longer English, larger interface sizes and narrow
+  screens.
+- **Notes go on the side away from the control.** Above a row anchored to the
+  bottom of the page (the composer and the options over it), a notice goes
+  above the row, so the row stays where it is; below a row anchored to the
+  top, it goes below.
+- **Checking**: on a panel that switches between states, and on a row of
+  controls with a notice that comes and goes beside it, switch each state
+  and measure the controls' positions and the container's height with the
+  browser (`boundingBox()`) before and after. A single screenshot can't
+  show a jump.

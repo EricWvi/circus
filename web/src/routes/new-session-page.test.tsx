@@ -126,7 +126,7 @@ describe("a project without a usable location", () => {
       }),
     )
     expect(composer().disabled).toBe(true)
-    expect(composer().placeholder).toBe("Add a location in the project settings to start a session")
+    expect(composer().placeholder).toBe("A location is the device and folder where a session runs")
     expect(screen.getByText(/has no locations yet/)).toBeTruthy()
     fireEvent.click(screen.getByRole("link", { name: "Add one in settings" }))
     await advance(0)
@@ -194,6 +194,26 @@ describe("locations", () => {
     await advance(50)
     expect(screen.getByText("eric-win is offline. A new session here waits until it is back online.")).toBeTruthy()
     expect(composer().disabled).toBe(false)
+  })
+
+  it("says when the chosen one of several locations is offline, and marks it only in the list", async () => {
+    const state = withCircus((p) => {
+      p.locations = [at("eric-win", "C:/src/one"), at("devbox", "/srv/two")]
+      p.lastUsedLocation = 0
+    })
+    await renderProject("circus", state)
+    await advance(50)
+    const notice = "eric-win is offline. A new session here waits until it is back online."
+    const picker = screen.getByRole("combobox", { name: "Location" })
+    expect(screen.getByText(notice)).toBeTruthy()
+    expect(picker.textContent).toBe("eric-win:C:/src/one")
+
+    fireEvent.click(picker)
+    await advance(0)
+    expect(screen.getByRole("option", { name: /^eric-win/ }).textContent).toContain("offline")
+    fireEvent.click(screen.getByRole("option", { name: /^devbox/ }))
+    await advance(0)
+    expect(screen.queryByText(notice)).toBeNull()
   })
 })
 

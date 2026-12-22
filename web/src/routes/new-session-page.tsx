@@ -189,6 +189,12 @@ function NewSession({ project }: { project: Project }) {
         className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4"
         aria-label={t("projects.newSession")}
       >
+        {/* Notes stand above the location row, so the row stays put as they come and go. */}
+        {error !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            {startErrorMessage(error)}
+          </p>
+        )}
         {noLocation ? (
           <p className="px-2 text-sm text-muted-foreground">
             <Trans
@@ -205,6 +211,7 @@ function NewSession({ project }: { project: Project }) {
           </p>
         ) : (
           <>
+            <OfflineLocationNotice device={project.locations[locationIndex]!.device} devices={devices.data} />
             <div className="flex min-w-0 items-center gap-2">
               {/* A single location has nothing to choose: it is only named. */}
               {project.locations.length > 1 ? (
@@ -225,21 +232,13 @@ function NewSession({ project }: { project: Project }) {
               )}
               <OrchestratorCheckbox checked={orchestrator} disabled={starting} onCheckedChange={setOrchestrator} />
             </div>
-            {project.locations.length === 1 && (
-              <OfflineLocationNotice device={project.locations[0]!.device} devices={devices.data} />
-            )}
           </>
-        )}
-        {error !== null && (
-          <p role="alert" className="text-sm text-destructive">
-            {startErrorMessage(error)}
-          </p>
         )}
         <SessionPrompt
           placeholder={t("projects.startPlaceholder")}
           pending={starting}
           pendingLabel={t("projects.creatingSession")}
-          disabledReason={noLocation && t("projects.noUsableLocation")}
+          disabledReason={noLocation && t("projects.locationMeaning")}
           sendDisabledReason={modelBlocked}
           onSend={start}
           draftKey={projectDraftKey(project.projectId)}
@@ -303,9 +302,8 @@ function NewSession({ project }: { project: Project }) {
 }
 
 /**
- * Says that the device of a project's only location is offline: the
- * location is only named above the composer then, without the picker's
- * marks, so nothing else would. A new session there waits for it.
+ * Says that the device of the chosen location is offline: a new session
+ * there waits for it, and no other device takes it.
  */
 function OfflineLocationNotice({ device, devices }: { device: string; devices: Device[] | undefined }) {
   const { t } = useTranslation()
@@ -382,6 +380,8 @@ function LocationPicker({
   const offline = (device: string) => devices?.find((d) => d.name === device)?.online === false
   const current = project.locations[value]
 
+  // The list marks the offline ones; the chosen one, when offline, has the
+  // notice above the picker instead.
   const content = (l: ProjectLocation) => (
     <LocationName location={l}>
       {!l.deviceRevoked && offline(l.device) && <LocationMark text={t("common.offline")} />}
@@ -401,7 +401,7 @@ function LocationPicker({
         aria-label={t("projects.location")}
         className="max-w-full border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground dark:bg-transparent dark:hover:bg-muted/50"
       >
-        <SelectValue>{current && content(current)}</SelectValue>
+        <SelectValue>{current && <LocationName location={current} />}</SelectValue>
       </SelectTrigger>
       <SelectContent position="popper" align="start" onCloseAutoFocus={onCloseAutoFocus}>
         {project.locations.map((l, i) => (

@@ -636,7 +636,7 @@ export const en = {
     discardAndReload: "Discard and reload",
     limitReached:
       "You've reached the limit on projects: at most 1,000 projects, with 4 MiB of names, repository URLs and paths in all.",
-    noUsableLocation: "Add a location in the project settings to start a session",
+    locationMeaning: "A location is the device and folder where a session runs",
     noLocationsNotice: "This project has no locations yet, so sessions can't start. <settings>Add one in settings</settings>",
     locationOfflineNotice: "{{device}} is offline. A new session here waits until it is back online.",
     allRevokedNotice:
