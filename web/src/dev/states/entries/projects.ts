@@ -2,7 +2,7 @@ import { NO_PLAY, type Play } from "../play"
 import type { Entry } from "../registry"
 import { PANEL_ID } from "../runner"
 
-import { createElsewhere, editElsewhere } from "./other-tab"
+import { createElsewhere, editElsewhere, scriptElsewhere } from "./other-tab"
 import { openDelete, openLocations, openRepoUrl, openScript, pressSave, saveAndClose } from "./project-settings"
 
 /** A setup script with every color a shell script can have. */
@@ -15,6 +15,12 @@ fi
 export NODE_ENV=development PORT=3000
 npm ci --no-audit && npm run build
 echo 'ready'`
+
+/** A script another tab saves while the dialog is open. */
+const FOLLOWED_SCRIPT = `set -euo pipefail
+# Python dependencies, exactly as locked.
+uv sync --frozen
+cp "$CIRCUS_PROJECT_DIR/.env" "$CIRCUS_WORKTREE/" 2>/dev/null || true`
 
 /** The app's visible text, without the panel's. */
 function pageText(): string {
@@ -753,10 +759,12 @@ export const projectsEntries: Entry[] = [
       },
       {
         id: "followed",
-        title: { en: "Follows another tab", zh: "跟随另一个标签页" },
+        title: { en: "Script dialog follows another tab", zh: "脚本对话框跟随另一个标签页" },
         play: async (p) => {
-          await editElsewhere(p, "circus", "git@github.com:eric/circus.git")
-          await p.findText("git@github.com:eric/circus.git")
+          // Open and untouched, the dialog takes what another tab saves.
+          const { field } = await openScript(p)
+          await scriptElsewhere(p, "circus", FOLLOWED_SCRIPT)
+          await p.until("the script saved elsewhere to show", () => field.textContent?.includes("uv sync --frozen") === true)
         },
       },
     ],
@@ -947,6 +955,14 @@ export const projectsEntries: Entry[] = [
         play: async (p) => {
           await browse(p, "~/src/zzz")
           await p.findText(p.t("folders.noMatch", { filter: "zzz" }))
+        },
+      },
+      {
+        id: "openTyped",
+        title: { en: "A hidden folder typed", zh: "输入了隐藏文件夹" },
+        play: async (p) => {
+          await browse(p, "~/.cache")
+          await p.findText(p.tp("folders.openTyped"))
         },
       },
       {

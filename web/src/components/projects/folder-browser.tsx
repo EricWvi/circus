@@ -140,6 +140,11 @@ export function FolderBrowser({
     rows.push({ kind: "dir", path: joinPath(shown?.path ?? "", entry.name), entry })
   }
 
+  // The typed folder may still exist when the list can't show it: hidden
+  // while hidden folders are off, or past where a long listing stops. Then
+  // Enter, which opens what is typed, is worth a hint.
+  const unlisted = filter !== "" && ((!showHidden && filter.startsWith(".")) || shown?.truncated === true)
+
   // The highlight starts on the first folder (not "..") of each new list.
   const listKey = `${shown?.path}\n${filter}\n${showHidden}`
   const firstIndex = rows[0]?.kind === "up" && rows.length > 1 ? 1 : 0
@@ -313,7 +318,7 @@ export function FolderBrowser({
               ) : rows.every((r) => r.kind === "up") ? (
                 <Notice
                   message={filter === "" ? t("folders.empty") : t("folders.noMatch", { filter })}
-                  hint={filter === "" ? undefined : t("folders.openTyped", { path: input.trim() })}
+                  hint={unlisted ? t("folders.openTyped", { path: input.trim() }) : undefined}
                 />
               ) : null}
             </>

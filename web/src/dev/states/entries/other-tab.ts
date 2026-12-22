@@ -37,6 +37,14 @@ export const editElsewhere = (p: Play, projectId: string, repoUrl: string) =>
     project.updatedAtUnixMs = Math.max(Date.now(), project.updatedAtUnixMs + 1)
   })
 
+/** Another tab saves the project's settings with a new setup script (a new version of it). */
+export const scriptElsewhere = (p: Play, projectId: string, setupScript: string) =>
+  inAnotherTab(p, `save ${projectId}'s setup script`, (state) => {
+    const project = projectOf(state, projectId)
+    project.setupScript = setupScript
+    project.updatedAtUnixMs = Math.max(Date.now(), project.updatedAtUnixMs + 1)
+  })
+
 /** Another tab deletes the project. */
 export const deleteElsewhere = (p: Play, projectId: string) =>
   inAnotherTab(p, `delete ${projectId}`, (state) => {

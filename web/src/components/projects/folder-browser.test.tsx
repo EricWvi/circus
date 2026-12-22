@@ -102,6 +102,22 @@ describe("FolderBrowser", () => {
     await type("/home/eric/zzz")
     expect(options()).toEqual([])
     expect(screen.getByText("No folders match “zzz”.")).toBeTruthy()
+    // The listing is whole: there is nothing to open by name.
+    expect(screen.queryByText(/Press Enter to open/)).toBeNull()
+  })
+
+  it("offers to open a typed folder only where the list may not show it", async () => {
+    await renderBrowser()
+    // Hidden folders aren't listed.
+    await type("/home/eric/.nothing")
+    expect(screen.getByText("Press Enter to open /home/eric/.nothing.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show hidden folders" }))
+    await advance(10)
+    expect(screen.getByText("No folders match “.nothing”.")).toBeTruthy()
+    expect(screen.queryByText(/Press Enter to open/)).toBeNull()
+    // A listing that stops short.
+    await type("/home/eric/many-folders/zzz")
+    expect(screen.getByText("Press Enter to open /home/eric/many-folders/zzz.")).toBeTruthy()
   })
 
   it("navigates on a trailing separator and with ~", async () => {
