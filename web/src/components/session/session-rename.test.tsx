@@ -148,11 +148,10 @@ describe("renaming from the session page", () => {
     expect(heading()?.textContent).toBe("Lint upgrade")
   })
 
-  it("opens on a double-click of the title, saves on Enter, and gives up on Cancel", async () => {
+  it("gives up on Cancel, starts again from the saved title, and saves on Enter", async () => {
     const { updates } = await renderRename()
     const trigger = screen.getByRole("button", { name: i18n.t("session.actions") })
-    fireEvent.doubleClick(heading()!)
-    await advance(10)
+    await choose("Rename")
     fireEvent.change(input(), { target: { value: "Not this" } })
     fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }))
     await advance(10)
@@ -160,8 +159,7 @@ describe("renaming from the session page", () => {
     expect(heading()?.textContent).toBe("Bump golangci-lint to v2")
     expect(updates).toEqual([])
 
-    fireEvent.doubleClick(heading()!)
-    await advance(10)
+    await choose("Rename")
     // It starts again from the saved title.
     expect(input().value).toBe("Bump golangci-lint to v2")
     fireEvent.change(input(), { target: { value: "By Enter" } })

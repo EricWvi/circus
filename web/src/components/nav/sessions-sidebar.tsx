@@ -1,6 +1,6 @@
-import { useState, type ComponentProps, type ReactNode } from "react"
+import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { Slot } from "radix-ui"
-import { Link } from "react-router"
+import { Link, useNavigate } from "react-router"
 import {
   ChevronRightIcon,
   CircleDotIcon,
@@ -14,10 +14,21 @@ import {
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import { useProjects, useSessionList } from "@/api/hooks"
+import { errorMessage } from "@/api/errors"
+import {
+  ArchiveStopped,
+  useProjects,
+  useRenameSession,
+  useSessionList,
+  useSetSessionsArchived,
+  useSetSessionsRead,
+} from "@/api/hooks"
 import { useOpenIssueCount } from "@/api/issue-hooks"
 import type { Project, SessionSummary } from "@/api/types"
+import { useShowNotice } from "@/components/notice-context"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
+import { RenameSessionDialog } from "@/components/rename-dialog"
+import { SessionMenu } from "@/components/session/session-menu"
 import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -41,7 +52,11 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { runsNow } from "@/hooks/use-bulk-delete"
 import { useMenuFocus } from "@/hooks/use-menu-focus"
+import { useSessionDelete } from "@/hooks/use-session-delete"
+import { i18n } from "@/i18n/i18n"
+import { lastInputWasKeyboard } from "@/lib/input-modality"
 import { listStateLabel } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import {
@@ -222,11 +237,12 @@ function ProjectGroup({
               <li className="px-2 py-1 text-xs text-muted-foreground">{t("sidebar.noActiveSessions")}</li>
             )}
             {shownSessions(sessions, activeSessionId).map((session) => (
-              <SidebarMenuSubItem key={session.sessionId}>
+              <SidebarMenuSubItem key={session.sessionId} className="group/session relative">
                 <SidebarMenuSubButton
                   asChild
                   isActive={session.sessionId === activeSessionId}
-                  className={`h-8 ${rowStates}`}
+                  // Room for the row's menu button only while it shows.
+                  className={`h-8 ${rowStates} ${SESSION_MENU_ROOM}`}
                 >
                   <Link
                     to={sessionPath(session)}
@@ -247,6 +263,7 @@ function ProjectGroup({
                     )}
                   </Link>
                 </SidebarMenuSubButton>
+                <SessionRowMenu session={session} project={project} open={session.sessionId === activeSessionId} />
               </SidebarMenuSubItem>
             ))}
             {sessions.length > SIDEBAR_SESSIONS && (
@@ -323,6 +340,78 @@ function ProjectMenu({ project, sessions }: { project: Project; sessions: Sessio
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** While a session's row is hovered, focused by keyboard or its menu is open (always on touch screens). */
+const SESSION_MENU_ROOM =
+  "group-hover/session:pr-7 group-has-focus-visible/session:pr-7 group-has-data-[state=open]/session:pr-7 [@media(hover:none)]:pr-7"
+const SESSION_MENU_SHOWN =
+  "md:opacity-0 md:group-hover/session:opacity-100 md:group-has-focus-visible/session:opacity-100 md:has-data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+
+/**
+ * A session's menu, from the ellipsis at the end of its row: the same as
+ * its title's on its page. The button lies over the row's end and takes no
+ * room while it isn't shown.
+ */
+function SessionRowMenu({ session, project, open }: { session: SessionSummary; project: Project; open: boolean }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const showNotice = useShowNotice()
+  const rename = useRenameSession()
+  const setArchived = useSetSessionsArchived()
+  const setRead = useSetSessionsRead()
+  const remove = useSessionDelete(project.projectId)
+  const [renaming, setRenaming] = useState(false)
+  const trigger = useRef<HTMLDivElement>(null)
+  const { sessionId } = session
+  const title = sessionTitle(session.title)
+  const failed = (titleKey: "sessionList.archiveFailed" | "sessionList.markReadFailed" | "sessionList.markUnreadFailed") => (error: unknown) =>
+    showNotice({
+      content: () => ({
+        title: i18n.t(titleKey, { count: 1 }),
+        lines: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
+      }),
+    })
+  return (
+    <div ref={trigger} className={cn("absolute top-1.5 right-1.5 flex", SESSION_MENU_SHOWN)}>
+      <SessionMenu
+        trigger={
+          <ProjectAction
+            aria-label={t("sidebar.sessionActions", { name: title })}
+            title={t("sidebar.sessionActions", { name: title })}
+          >
+            <EllipsisIcon />
+          </ProjectAction>
+        }
+        target={{ sessionId, ledger: session.ledger, running: runsNow(session), remove }}
+        archived={false}
+        onRename={() => setRenaming(true)}
+        onArchive={() => void setArchived.mutateAsync({ sessionIds: [sessionId], archived: true }).catch(failed("sessionList.archiveFailed"))}
+        unread={session.unread}
+        onMarkUnread={() => {
+          const read = session.unread
+          // Its open page would read it again at once: leave the page first, as its own menu does.
+          if (!read && open) void navigate(newSessionPath(project.projectId))
+          void setRead
+            .mutateAsync({ sessionIds: [sessionId], read })
+            .catch(failed(read ? "sessionList.markReadFailed" : "sessionList.markUnreadFailed"))
+        }}
+      />
+      <RenameSessionDialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        current={session.title}
+        save={(next) => rename.mutateAsync({ sessionId, title: next })}
+        // The menu item that opened it is gone: focus goes back to the row's button, its ring only after the keyboard.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          trigger.current
+            ?.querySelector("button")
+            ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+        }}
+      />
+    </div>
   )
 }
 

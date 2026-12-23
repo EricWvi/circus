@@ -1,8 +1,7 @@
-import { ArchiveIcon, ArchiveRestoreIcon, EllipsisIcon, MailIcon, PencilIcon, Trash2Icon } from "lucide-react"
-import { useState } from "react"
+import { ArchiveIcon, ArchiveRestoreIcon, MailCheckIcon, MailIcon, PencilIcon, Trash2Icon } from "lucide-react"
+import { useState, type ReactElement } from "react"
 import { useTranslation } from "react-i18next"
 
-import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,18 +15,23 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
 
 /**
- * The session header's actions: renaming the session (in a dialog the caller
+ * A session's menu, from its title on its page and from its row in the
+ * sidebar: renaming the session (in a dialog the caller
  * shows), marking it unread, archiving or unarchiving it, and deleting
  * it, after confirming.
  */
 export function SessionMenu({
+  trigger,
   target,
   archived,
   onRename,
   onArchive,
   archiveHint,
   onMarkUnread,
+  unread = false,
 }: {
+  /** The button that opens the menu. */
+  trigger: ReactElement
   target: DeleteSessionTarget
   archived: boolean
   onRename: () => void
@@ -35,8 +39,10 @@ export function SessionMenu({
   onArchive?: (archive: boolean) => void
   /** Under Archive: what archiving also does (a main session's agents' turns stop). */
   archiveHint?: string
-  /** Unset for an agent, which is never unread. */
+  /** Marks it unread, or read when it is `unread`. Unset for an agent, which is never unread. */
   onMarkUnread?: () => void
+  /** It is unread, where that can be (a list): the menu then marks it read. */
+  unread?: boolean
 }) {
   const { t } = useTranslation()
   const menuFocus = useMenuFocus()
@@ -50,13 +56,11 @@ export function SessionMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild {...menuFocus.trigger}>
-          <Button ref={triggerRef} variant="ghost" size="icon-sm" aria-label={t("session.actions")}>
-            <EllipsisIcon />
-          </Button>
+        <DropdownMenuTrigger asChild ref={triggerRef} {...menuFocus.trigger}>
+          {trigger}
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          align="end"
+          align="start"
           className="w-auto min-w-44"
           {...menuFocus.content}
         >
@@ -66,8 +70,8 @@ export function SessionMenu({
           </DropdownMenuItem>
           {onMarkUnread && (
             <DropdownMenuItem onSelect={onMarkUnread}>
-              <MailIcon />
-              {t("session.markUnread")}
+              {unread ? <MailCheckIcon /> : <MailIcon />}
+              {t(unread ? "sessionList.markRead" : "session.markUnread")}
             </DropdownMenuItem>
           )}
           {onArchive && (

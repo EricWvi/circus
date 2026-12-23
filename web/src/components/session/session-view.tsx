@@ -1,4 +1,4 @@
-import { ArchiveIcon, FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
+import { ArchiveIcon, ChevronDownIcon, FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -317,7 +317,7 @@ export function SessionView({
     setFlips(flipsLeft.flips)
   }
   const menuTrigger = useRef<HTMLDivElement>(null)
-  // The rename dialog, from the menu or a double-click on the title; a failure shows in it.
+  // The rename dialog, from the menu; a failure shows in it.
   const [renaming, setRenaming] = useState(false)
 
   // Only a main session has a Ledger snapshot: an agent has no Ledger drawer or entry.
@@ -608,8 +608,9 @@ export function SessionView({
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
         {/* Attachments and Library references in the messages and the composer open beside the conversation. */}
         <LibraryPanelLayout sessionId={agent ? null : sessionId}>
-        <div className="flex h-full min-h-0 flex-col">
+        <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
+            floating
             actions={
               <>
                 <BgTaskIndicator tasks={listed} />
@@ -623,22 +624,6 @@ export function SessionView({
                   <span className="flex shrink-0 @4xl:hidden">
                     <OfflineMark device={session.device} />
                   </span>
-                )}
-                {!watch.gone && (
-                  <div ref={menuTrigger} className="flex shrink-0">
-                    <SessionMenu
-                      target={deleteTarget}
-                      archived={session.archivedAtUnixMs > 0}
-                      onRename={() => setRenaming(true)}
-                      {...(agent
-                        ? {}
-                        : {
-                            onArchive: (archive: boolean) => act(setArchived, { sessionIds: [sessionId], archived: archive }),
-                            archiveHint: agents.length > 0 ? t("session.agents.archiveHint") : undefined,
-                            onMarkUnread: markUnread,
-                          })}
-                    />
-                  </div>
                 )}
               </>
             }
@@ -666,9 +651,41 @@ export function SessionView({
                 </span>
               </>
             )}
-            <h1 className="min-w-0 truncate font-medium" onDoubleClick={() => !watch.gone && setRenaming(true)}>
-              {sessionTitle(session.title)}
-            </h1>
+            {/* The title is the session's menu, as its trigger covers it. */}
+            <div
+              ref={menuTrigger}
+              className={cn(
+                "relative -ml-1.5 flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1",
+                !watch.gone && "hover:bg-accent has-data-[state=open]:bg-accent",
+              )}
+            >
+              <h1 className="min-w-0 truncate font-medium">{sessionTitle(session.title)}</h1>
+              {!watch.gone && (
+                <>
+                  <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  <SessionMenu
+                    // Over the whole of the title: a press anywhere on it opens the menu.
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label={t("session.actions")}
+                        className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      />
+                    }
+                    target={deleteTarget}
+                    archived={session.archivedAtUnixMs > 0}
+                    onRename={() => setRenaming(true)}
+                    {...(agent
+                      ? {}
+                      : {
+                          onArchive: (archive: boolean) => act(setArchived, { sessionIds: [sessionId], archived: archive }),
+                          archiveHint: agents.length > 0 ? t("session.agents.archiveHint") : undefined,
+                          onMarkUnread: markUnread,
+                        })}
+                  />
+                </>
+              )}
+            </div>
             {session.name && <SessionNameChip name={session.name} />}
             {agent && <AgentMark codex={session.agent === "codex"} />}
             {session.archivedAtUnixMs > 0 && <ArchivedMark />}
@@ -698,21 +715,24 @@ export function SessionView({
               deviceOffline={deviceOffline}
             />
           )}
-          <ConnectionBanner connection={connection} noticed={watch.lossNoticed} onRetryNow={watch.retryNow} />
-          <span aria-live="polite" className="sr-only" data-workspace-announcement>
-            {announcement}
-          </span>
-          {waitsForFolder && (
-            <WorkspaceBanner
-              workspace={workspace}
-              retryDisabledReason={disconnected}
-              retrying={retryWorkspace.isPending}
-              onRetry={() => {
-                setActionError(null)
-                retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
-              }}
-            />
-          )}
+          {/* Banners stand under the title row; without one the conversation starts under it and scrolls behind. */}
+          <div className="shrink-0 has-[>div]:pt-12" data-session-banners>
+            <ConnectionBanner connection={connection} noticed={watch.lossNoticed} onRetryNow={watch.retryNow} />
+            <span aria-live="polite" className="sr-only" data-workspace-announcement>
+              {announcement}
+            </span>
+            {waitsForFolder && (
+              <WorkspaceBanner
+                workspace={workspace}
+                retryDisabledReason={disconnected}
+                retrying={retryWorkspace.isPending}
+                onRetry={() => {
+                  setActionError(null)
+                  retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
+                }}
+              />
+            )}
+          </div>
 
           <CodeScrollContext.Provider value={codeScroll}>
             <AlwaysShowMessageActions value={developerMode}>
@@ -724,7 +744,7 @@ export function SessionView({
                   className={cn(
                     CONVERSATION_COLUMN,
                     CONVERSATION_GAP,
-                    "content-size mx-auto w-full max-w-3xl px-[1rem] pt-6 pb-16",
+                    "content-size mx-auto w-full max-w-3xl px-[1rem] pt-18 pb-16 [[data-session-banners]:has(>div)~*_&]:pt-6",
                   )}
                 >
                   {events.length === 0 ? (

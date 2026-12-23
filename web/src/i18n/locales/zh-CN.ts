@@ -211,6 +211,7 @@ export const zhCN = {
     noActiveSessions: "没有活动会话",
     allSessions: "全部会话",
     projectActions: "{{name}} 的操作",
+    sessionActions: "{{name}} 的操作",
     newSessionIn: "在 {{name}} 中新建会话",
     projectMenu: {
       manageSessions: "管理会话",

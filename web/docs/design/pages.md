@@ -32,3 +32,26 @@ sessions pages) starts its content column with its title, from
 A page with neither a header bar nor a title (a project's new session page)
 puts `PageSidebarToggle` at the top of the same column instead, so the
 toggle is where it would be beside a title.
+
+## A session's page
+
+A session's page has no bar either, but its title and buttons must stay in
+reach however far the conversation is scrolled, so they are a row lying over
+the top of the conversation (`PageHeader` with `floating`): 48px high, no
+border, solid behind its text and fading out over the 36px under it, with the
+conversation scrolling behind. The conversation starts 72px down, clear of
+the fade.
+
+- **Title**: the session's, after its project's name. It is the session's
+  menu (rename, mark as unread, archive, delete): a chevron follows it, and
+  a press anywhere on it opens the menu. There is no other menu button.
+- **Buttons** (background tasks, agents, Ledger, attachments, the device)
+  stay at the row's right end.
+- **Phone**: the sidebar's toggle stands before the title, without a
+  separator.
+
+The same menu opens from the ellipsis at the end of the session's row in the
+sidebar. That button lies over the row's end and shows while the row is
+pointed at, focused by keyboard or its menu is open (always on a touch
+screen); the row leaves room for it only then, so a title has the whole row
+otherwise.

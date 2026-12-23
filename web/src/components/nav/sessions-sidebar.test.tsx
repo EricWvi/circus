@@ -347,3 +347,65 @@ describe("unread sessions and states in the sidebar", () => {
     expect(link("e2e-speedup").querySelector("[data-unread-dot]")?.getAttribute("aria-label")).toBe("未读")
   })
 })
+
+describe("a session's row menu in the sidebar", () => {
+  const link = (sessionId: string) => document.querySelector<HTMLAnchorElement>(`a[href="/p/circus/s/${sessionId}"]`)
+  const openMenu = async (title: string) => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${title}` }), { button: 0, ctrlKey: false })
+    await advance(10)
+    return screen.getByRole("menu")
+  }
+  const items = (menu: HTMLElement) => within(menu).getAllByRole("menuitem").map((item) => item.textContent)
+  const choose = async (title: string, item: string) => {
+    fireEvent.click(within(await openMenu(title)).getByRole("menuitem", { name: item }))
+    await advance(50)
+  }
+
+  it("lists what the session's title does on its page, marking an unread one read", async () => {
+    await renderSidebar()
+    // Unread, then read.
+    expect(items(await openMenu("Speed up the end-to-end suite"))).toEqual(["Rename", "Mark as read", "Archive", "Delete session"])
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    await advance(10)
+    expect(items(await openMenu("Which Vite version does web use?"))).toEqual([
+      "Rename",
+      "Mark as unread",
+      "Archive",
+      "Delete session",
+    ])
+  })
+
+  it("takes no room in the row until it shows", async () => {
+    await renderSidebar()
+    const button = screen.getByRole("button", { name: "Actions for Speed up the end-to-end suite" })
+    // Over the row's end, not in its line.
+    expect(button.parentElement!.className).toContain("absolute")
+    expect(link("e2e-speedup")!.contains(button)).toBe(false)
+  })
+
+  it("marks a session read, renames it in a dialog and archives it", async () => {
+    const { state } = await renderSidebar()
+    const session = (id: string) => state.sessions.find((s) => s.sessionId === id)!
+    await choose("Speed up the end-to-end suite", "Mark as read")
+    expect(link("e2e-speedup")!.querySelector("[data-unread-dot]")).toBeNull()
+
+    await choose("Speed up the end-to-end suite", "Rename")
+    const input = within(screen.getByRole("dialog")).getByRole<HTMLInputElement>("textbox")
+    expect(input.value).toBe("Speed up the end-to-end suite")
+    fireEvent.change(input, { target: { value: "Faster e2e" } })
+    fireEvent.submit(input)
+    await advance(50)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(link("e2e-speedup")!.textContent).toContain("Faster e2e")
+
+    await choose("Faster e2e", "Archive")
+    expect(link("e2e-speedup")).toBeNull()
+    expect(session("e2e-speedup").archivedAtUnixMs).toBeGreaterThan(0)
+  })
+
+  it("is named in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSidebar()
+    expect(screen.getByRole("button", { name: "Speed up the end-to-end suite 的操作" })).toBeTruthy()
+  })
+})

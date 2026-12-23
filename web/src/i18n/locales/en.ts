@@ -209,6 +209,7 @@ export const en = {
     noActiveSessions: "No active sessions",
     allSessions: "All sessions",
     projectActions: "Actions for {{name}}",
+    sessionActions: "Actions for {{name}}",
     newSessionIn: "New session in {{name}}",
     projectMenu: {
       manageSessions: "Manage sessions",
