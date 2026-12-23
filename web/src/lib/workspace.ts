@@ -11,6 +11,7 @@ import type {
   WorkspaceWaiting,
 } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
+import type { SessionState } from "@/lib/types"
 
 const STATES = new Set<WorkspaceState>(["pending", "preparing", "ready", "failed"])
 const WAITINGS = new Set<WorkspaceWaiting>(["device_offline", "daemon_outdated", "retry"])
@@ -196,4 +197,20 @@ export function formatElapsed(fromMs: number, now: number): string {
   if (h > 0) return i18n.t("time.elapsedHours", { h, m })
   if (m > 0) return i18n.t("time.elapsedMinutes", { m, s })
   return i18n.t("time.elapsedSeconds", { s })
+}
+
+/**
+ * What stands for a session's state in a list while its folder isn't ready
+ * (pending, preparing or failed), as an i18n key: the folder's mark is
+ * labelled with it, and a list that names states in words shows it. Null
+ * when the session shows its own state: the folder is ready, there is none,
+ * or the session is read-only and waits for nothing.
+ */
+export function folderMarkKey(
+  workspace: WorkspaceStatus | undefined,
+  state: SessionState,
+): "workspace.mark.failed" | "workspace.mark.preparing" | null {
+  if (!workspace || state === "read_only") return null
+  if (workspace.state === "failed") return "workspace.mark.failed"
+  return workspace.state === "pending" || workspace.state === "preparing" ? "workspace.mark.preparing" : null
 }

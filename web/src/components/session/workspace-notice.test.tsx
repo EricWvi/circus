@@ -217,7 +217,6 @@ describe("the workspace notice", () => {
     expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (2s)`)
     expect(screen.getByRole("log").contains(banner())).toBe(true)
     expect(log().getAllByText(/Cloning/)).toHaveLength(1)
-    expect(screen.getByText("No messages yet")).toBeTruthy()
 
     await advance(1_000)
     expect(banner()).toBeNull()
@@ -251,12 +250,10 @@ describe("the workspace notice", () => {
     await openNewSession(withDefaultProject("https://example.com/offline.git"))
     await advance(1_000)
     expect(banner()?.textContent).toBe("Waiting for devbox to come online to prepare the folder")
-    expect(screen.getByText("No messages yet")).toBeTruthy()
     await advance(6_000)
     expect(banner()?.textContent).toBe("Preparing the folder will start shortly")
     await advance(1_000)
     expect(banner()?.dataset.workspaceState).toBe("preparing")
-    expect(screen.getByText("No messages yet")).toBeTruthy()
   })
 
   it("waits for an offline device, saying so once", async () => {
@@ -330,7 +327,6 @@ describe("the workspace notice", () => {
     await act(() => router.navigate(`/p/fresh/s/${second.sessionId}`))
     await advance(100)
     expect(banner()).toBeNull()
-    expect(screen.getByText("No messages yet")).toBeTruthy()
   })
 
   it("shows nothing for a read-only session whose folder failed", async () => {

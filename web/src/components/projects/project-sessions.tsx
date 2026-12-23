@@ -27,7 +27,7 @@ import type { Project, SessionSummary } from "@/api/types"
 import { useShowNotice } from "@/components/notice-context"
 import { DeleteConfirmDialog, DeleteSessionDialog } from "@/components/session/delete-session-dialog"
 import { RenameSessionDialog } from "@/components/rename-dialog"
-import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
+import { SessionMark, UnreadDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -59,6 +59,7 @@ import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
 import { sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
+import { folderMarkKey } from "@/lib/workspace"
 
 /** A sessions page's two session lists: the sessions that are not archived, and the archived ones. */
 type ListName = "active" | "archived"
@@ -522,6 +523,7 @@ function SessionRow({
   const title = sessionTitle(s.title)
   const unread = s.unread && !archivedList
   const stateLabel = listStateLabel(s.state)
+  const folderKey = folderMarkKey(s.workspace, s.state)
   /** The state, and why a queued session waits. */
   const stateTitle = () => {
     const state = t(`status.${s.state}`)
@@ -536,13 +538,17 @@ function SessionRow({
           <CheckIcon className="size-3.5 shrink-0 text-foreground" aria-hidden />
         </span>
       ) : (
-        <span className="flex w-3 justify-center" title={stateTitle()} data-row-mark="state">
-          <StatusDot state={s.state} />
+        <span className="flex w-3 justify-center" title={folderKey ? undefined : stateTitle()} data-row-mark="state">
+          <SessionMark state={s.state} workspace={s.workspace} />
         </span>
       )}
       <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{title}</span>
-      <WorkspaceMark workspace={s.workspace} state={s.state} />
-      {stateLabel && (
+      {folderKey ? (
+        // The folder's mark stands for the state, so its words do too.
+        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground" data-state-label="folder">
+          {t(folderKey)}
+        </span>
+      ) : stateLabel && (
         <span
           className={cn(
             "shrink-0 text-xs whitespace-nowrap",

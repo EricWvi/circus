@@ -985,16 +985,14 @@ describe("an empty view", () => {
     }),
   }))
 
-  it("is blank while a session with turns loads its history", async () => {
+  it("is blank, while a session loads its history and in one without turns", async () => {
     await renderSession("/p/toolbox/s/golangci-v2", { wrapClient: silent })
-    expect(screen.queryByText("No messages yet")).toBeNull()
-  })
-
-  it("says there are no messages in a session without turns", async () => {
+    expect(screen.getByRole("log").textContent).toBe("")
+    cleanup()
     const state = seedState()
     state.sessions.find((s) => s.sessionId === "golangci-v2")!.turns = 0
     await renderSession("/p/toolbox/s/golangci-v2", { state, wrapClient: silent })
-    expect(screen.getByText("No messages yet")).toBeTruthy()
+    expect(screen.getByRole("log").textContent).toBe("")
   })
 })
 
@@ -1023,7 +1021,6 @@ describe("coming back to a session", () => {
 
     await act(() => router.navigate("/p/circus/s/web-vite"))
     expect(bubbles()).toBe(before)
-    expect(screen.queryByText("No messages yet")).toBeNull()
     await advance(50)
     expect(afterSeqs).toHaveLength(2)
     expect(afterSeqs[1]).toBeGreaterThan(0)

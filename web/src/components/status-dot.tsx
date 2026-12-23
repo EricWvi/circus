@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import type { WorkspaceStatus } from "@/api/types"
 import type { SessionState } from "@/lib/types"
+import { folderMarkKey } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 
 // The mono theme is greyscale, so states differ by shape, fill and motion.
@@ -68,12 +69,33 @@ export function StatusDot({
 }
 
 /**
- * Next to a session in a list while its folder isn't ready: a folder being
- * prepared (pending or preparing), or one that failed (the theme's
- * destructive color, like a broken session). Nothing otherwise, and
- * nothing for a read-only session, which waits for nothing.
+ * Before a session in a list: its state, or while its folder isn't ready
+ * the folder's mark in the same place. A session doesn't run until its
+ * folder is ready, so its own state (idle or queued) says less than the
+ * folder's then.
  */
-export function WorkspaceMark({
+export function SessionMark({
+  state,
+  workspace,
+}: {
+  state: SessionState
+  workspace: WorkspaceStatus | undefined
+}) {
+  return folderMarkKey(workspace, state) ? (
+    <WorkspaceMark workspace={workspace} state={state} />
+  ) : (
+    <StatusDot state={state} />
+  )
+}
+
+/**
+ * In place of a session's state dot while its folder isn't ready: a folder
+ * being prepared (pending or preparing), or one that failed (the theme's
+ * destructive color, like a broken session). Nothing otherwise. It takes
+ * the dot's room, and its icon reaches a little past it on each side, so
+ * the title beside it stays where it is when the dot takes over.
+ */
+function WorkspaceMark({
   workspace,
   state,
   className,
@@ -83,10 +105,10 @@ export function WorkspaceMark({
   className?: string
 }) {
   const { t } = useTranslation()
-  if (!workspace || state === "read_only") return null
+  const key = folderMarkKey(workspace, state)
+  if (!workspace || !key) return null
   const failed = workspace.state === "failed"
-  if (!failed && workspace.state !== "pending" && workspace.state !== "preparing") return null
-  const label = t(failed ? "workspace.mark.failed" : "workspace.mark.preparing")
+  const label = t(key)
   const Icon = failed ? FolderXIcon : FolderSyncIcon
   return (
     <span
@@ -95,12 +117,12 @@ export function WorkspaceMark({
       title={label}
       data-workspace={workspace.state}
       className={cn(
-        "inline-flex shrink-0 items-center",
+        "inline-flex size-2.5 shrink-0 items-center justify-center",
         failed ? "text-destructive" : "text-muted-foreground",
         className,
       )}
     >
-      <Icon className="size-3.5" aria-hidden />
+      <Icon className="size-3.5 shrink-0" aria-hidden />
     </span>
   )
 }

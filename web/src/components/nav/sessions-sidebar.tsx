@@ -29,7 +29,7 @@ import { useShowNotice } from "@/components/notice-context"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
 import { RenameSessionDialog } from "@/components/rename-dialog"
 import { SessionMenu } from "@/components/session/session-menu"
-import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
+import { SessionMark, UnreadDot } from "@/components/status-dot"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
@@ -249,11 +249,10 @@ function ProjectGroup({
                     onClick={() => isMobile && setOpenMobile(false)}
                     aria-current={session.sessionId === activeSessionId ? "page" : undefined}
                   >
-                    <StatusDot state={session.state} />
+                    <SessionMark state={session.state} workspace={session.workspace} />
                     <span className={cn("min-w-0 flex-1 truncate", session.unread && "font-semibold")}>
                       {sessionTitle(session.title)}
                     </span>
-                    <WorkspaceMark workspace={session.workspace} state={session.state} />
                     {session.unread && <UnreadDot />}
                     {/* Only the dot tells a state here, but one that waits for the user says so in words. */}
                     {listStateLabel(session.state) === "needsYou" && (

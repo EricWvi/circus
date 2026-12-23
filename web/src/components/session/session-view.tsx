@@ -1,4 +1,4 @@
-import { ArchiveIcon, ChevronDownIcon, FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
+import { ArchiveIcon, ChevronDownIcon, FileWarningIcon, HourglassIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -34,7 +34,6 @@ import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SettingChangedEven
 import {
   Conversation,
   ConversationContent,
-  ConversationEmptyState,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation"
 import { IssueProjectContext } from "@/components/issues/issue-context"
@@ -737,17 +736,7 @@ export function SessionView({
                     "content-size mx-auto w-full max-w-3xl px-[1rem] pt-18 pb-16",
                   )}
                 >
-                  {events.length === 0 ? (
-                    // A session with turns is loading its history: blank, not "no messages".
-                    session.turnCount === 0 && (
-                      <ConversationEmptyState
-                        className="min-h-[50vh]"
-                        icon={<MessageSquareDashedIcon className="size-8" />}
-                        title={t("session.noMessages")}
-                        description={t("session.noMessagesHint", { device: session.device })}
-                      />
-                    )
-                  ) : (
+                  {events.length === 0 ? null : (
                     rows.flatMap((row, index) => {
                       // Each request's line right under the row it ends in,
                       // as rows of their own: the row's element stays as it is.

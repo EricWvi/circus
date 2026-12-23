@@ -1545,8 +1545,6 @@ export const en = {
       confirm: "Continue",
       composerDisabled: "This session's history is incomplete. Continue without the missing part first, or delete the session.",
     },
-    noMessages: "No messages yet",
-    noMessagesHint: "Send a prompt to start working on {{device}}.",
     working: "Working",
     scrollToLatest: "Scroll to the latest message",
     promptPlaceholder: "Message Claude (Shift+Enter for a new line)",

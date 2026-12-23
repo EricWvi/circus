@@ -43,6 +43,10 @@ async function renderWithFolders(ui: React.ReactNode) {
 }
 
 const row = (title: string) => screen.getByText(title).closest("a")!
+/** The session's own state dot in its row, if it shows. */
+const stateOf = (title: string) => row(title).querySelector("[data-state]")
+/** What the row says of the session's state in words. */
+const wordsOf = (title: string) => row(title).querySelector("[data-state-label]")?.textContent ?? ""
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -66,6 +70,14 @@ describe("sessions whose folder isn't ready", () => {
     expect(failed.className).toContain("text-destructive")
     expect(within(row("Ready one")).queryByRole("img", { name: /folder/ })).toBeNull()
     expect(within(row("Read-only one")).queryByRole("img", { name: /folder/ })).toBeNull()
+    // The mark stands where the state's dot does, and the row says the mark's words, not the session's state.
+    expect(stateOf("Preparing one")).toBeNull()
+    expect(stateOf("Failed one")).toBeNull()
+    expect(stateOf("Ready one")).not.toBeNull()
+    expect(stateOf("Read-only one")).not.toBeNull()
+    expect(wordsOf("Preparing one")).toBe("Preparing its folder")
+    expect(wordsOf("Failed one")).toBe("Couldn't prepare its folder")
+    expect(wordsOf("Ready one")).not.toMatch(/folder/)
   })
 
   it("are marked in the sidebar", async () => {
@@ -79,6 +91,14 @@ describe("sessions whose folder isn't ready", () => {
     expect(within(row("Preparing one")).getByRole("img", { name: "Preparing its folder" })).toBeTruthy()
     expect(within(row("Failed one")).getByRole("img", { name: "Couldn't prepare its folder" })).toBeTruthy()
     expect(within(row("Ready one")).queryByRole("img", { name: /folder/ })).toBeNull()
+    // In place of the state's dot, before the title.
+    expect(stateOf("Preparing one")).toBeNull()
+    expect(stateOf("Failed one")).toBeNull()
+    expect(stateOf("Ready one")).not.toBeNull()
+    const failed = row("Failed one")
+    expect(failed.querySelector("[data-workspace]")!.compareDocumentPosition(screen.getByText("Failed one"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
   })
 
   it("are marked in Chinese", async () => {
@@ -90,5 +110,6 @@ describe("sessions whose folder isn't ready", () => {
     )
     expect(within(row("Preparing one")).getByRole("img", { name: "正在准备工作目录" })).toBeTruthy()
     expect(within(row("Failed one")).getByRole("img", { name: "工作目录准备失败" })).toBeTruthy()
+    expect(wordsOf("Failed one")).toBe("工作目录准备失败")
   })
 })

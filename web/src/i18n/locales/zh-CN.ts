@@ -1474,8 +1474,6 @@ export const zhCN = {
       confirm: "继续",
       composerDisabled: "这个会话的历史不完整，请先忽略缺失继续，或者删除会话。",
     },
-    noMessages: "还没有消息",
-    noMessagesHint: "发送提示词，开始在 {{device}} 上工作。",
     working: "处理中",
     scrollToLatest: "滚动到最新消息",
     promptPlaceholder: "给 Claude 发消息（Shift+Enter 换行）",
