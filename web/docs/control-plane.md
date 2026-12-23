@@ -1,5 +1,7 @@
 # Running the Web UI against the control plane
 
+English | [中文](control-plane.zh.md)
+
 How to run the Web UI in server mode against a local control plane, with
 the scripted worker and a device daemon. Back to [README.md](../README.md).
 

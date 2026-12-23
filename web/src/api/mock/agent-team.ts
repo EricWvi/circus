@@ -7,7 +7,7 @@
 // came back. A second main session of the project works beside it, and a
 // third is archived: the two send each other messages (session_send), which
 // arrive as peer_message notes, the last one held by the peer turn limit
-// until its user's next message (see web/docs/mock/agents.md, "Main sessions").
+// until its user's next message (see web/docs/mock/agent-sessions.md, "Main sessions").
 
 import { nanoid } from "nanoid"
 

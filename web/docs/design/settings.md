@@ -1,5 +1,7 @@
 # Settings
 
+English | [中文](settings.zh.md)
+
 Part of [Design rules](../design.md).
 
 The user's settings (`/settings`) and a project's (`/p/:projectId/settings`)

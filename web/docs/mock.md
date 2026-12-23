@@ -1,5 +1,7 @@
 # The Web UI's API mock
 
+English | [中文](mock.zh.md)
+
 By default (`VITE_CIRCUS_BACKEND=mock`, see
 [README.md](../README.md#backends)) the Web UI runs against an in-browser
 mock of the control plane (`src/api/mock/`, demo data in `src/mock/`). It
@@ -19,5 +21,5 @@ specific behavior.
 - [Demo accounts and storage, URL parameters, Folder picker, Listen mode](mock/setup.md)
 - [Workers and agents](mock/devices.md)
 - [Sessions, Projects demos](mock/sessions.md)
-- [Agents, Codex main sessions, Main sessions](mock/agents.md)
+- [Agents, Codex main sessions, Main sessions](mock/agent-sessions.md)
 - [Issues, Remote mode, Ledgers, Memory, Library, Session attachments](mock/project-features.md)

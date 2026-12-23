@@ -1,5 +1,7 @@
 # Design rules
 
+English | [中文](design.zh.md)
+
 The rules the Web UI follows so that the same kind of thing looks the same
 everywhere. Each kind of interface that has a page here (a dialog, a page
 title) gets its look from a shared component, and the numbers live in that

@@ -1,5 +1,7 @@
 # Workers and agents
 
+English | [中文](devices.zh.md)
+
 Part of [The Web UI's API mock](../mock.md).
 
 ## Workers and agents
@@ -80,7 +82,7 @@ Astra and mini, with their efforts and speeds, and five older models
 known only by their ids, enough to wrap on the row) and Codex's five-hour
 and weekly windows; and "OpenAI API", an API key whose catalog holds two of
 those models. A new session lists Codex's models after Claude Code's, and
-one of them makes a Codex main session ([Codex main sessions](agents.md#codex-main-sessions)).
+one of them makes a Codex main session ([Codex main sessions](agent-sessions.md#codex-main-sessions)).
 
 A new Codex provider's API key gets its catalog at once, which every
 worker that uses it reports. A new ChatGPT provider must be bound to a worker that reports

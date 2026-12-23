@@ -1,5 +1,7 @@
 # The states panel
 
+English | [中文](states-panel.zh.md)
+
 Part of [The Web UI's API mock](../mock.md).
 
 ## The states panel

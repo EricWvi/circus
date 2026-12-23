@@ -1,5 +1,7 @@
 # Issues, Remote mode, Ledgers, Memory, Library and Session attachments
 
+English | [中文](project-features.zh.md)
+
 Part of [The Web UI's API mock](../mock.md).
 
 ## Issues

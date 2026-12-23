@@ -1,5 +1,7 @@
 # Dialogs
 
+English | [中文](dialogs.zh.md)
+
 Part of [Design rules](../design.md).
 
 The components are in

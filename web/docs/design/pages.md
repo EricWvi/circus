@@ -1,5 +1,7 @@
 # Pages
 
+English | [中文](pages.zh.md)
+
 Part of [Design rules](../design.md).
 
 ## Page title

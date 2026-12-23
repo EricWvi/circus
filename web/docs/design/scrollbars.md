@@ -1,5 +1,7 @@
 # Scrollbars
 
+English | [中文](scrollbars.zh.md)
+
 Part of [Design rules](../design.md).
 
 Classic scrollbars (Windows, most Linux desktops, macOS set to always show

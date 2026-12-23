@@ -1,3 +1,3 @@
 - Put temporary files under `.tmp` in the working directory at each level, for example cloned source code.
 - Put the dependencies scripts need under `.tmp` as well, for example a Python venv.
-- Documents under `docs/` come in two versions, English (`name.md`) and Chinese (`name.zh.md`). When you add or change a document, update both versions. Right under its title, each version links to the other: `English | [中文](name.zh.md)` in the English file, `[English](name.md) | 中文` in the Chinese one.
+- Documents under `docs/` and `web/docs/` come in two versions, English (`name.md`) and Chinese (`name.zh.md`). When you add or change a document, update both versions. Right under its title, each version links to the other: `English | [中文](name.zh.md)` in the English file, `[English](name.md) | 中文` in the Chinese one.

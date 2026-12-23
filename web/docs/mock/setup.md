@@ -1,5 +1,7 @@
 # Demo accounts and storage, URL parameters, Folder picker and Listen mode
 
+English | [中文](setup.zh.md)
+
 Part of [The Web UI's API mock](../mock.md).
 
 ## Demo accounts and storage
@@ -52,8 +54,8 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](sessions.md#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state, edge states included ([Sessions](sessions.md#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](project-features.md#remote-mode)) |
-| `?mock=codexmain` | Codex main sessions in circus on devbox: approvals of every kind, auto-reviews, questions and circus's tool cards ([Codex main sessions](agents.md#codex-main-sessions)) |
-| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, a third with tool calls in every form, their issues with different owners, and Claude Max's per-model windows (as `fable`) with Fable 5.2's used up, which `e2e-flaky` waits for ([Agents](agents.md#agents), [Main sessions](agents.md#main-sessions), [Issues](project-features.md#issues)) |
+| `?mock=codexmain` | Codex main sessions in circus on devbox: approvals of every kind, auto-reviews, questions and circus's tool cards ([Codex main sessions](agent-sessions.md#codex-main-sessions)) |
+| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, a third with tool calls in every form, their issues with different owners, and Claude Max's per-model windows (as `fable`) with Fable 5.2's used up, which `e2e-flaky` waits for ([Agents](agent-sessions.md#agents), [Main sessions](agent-sessions.md#main-sessions), [Issues](project-features.md#issues)) |
 | `?mock=codexlogin` | "ChatGPT Pro" left logging in, as a page closed during its login leaves it ([Codex providers](devices.md#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlogin-fail` | Logins fail once their code is entered, the bound worker having dropped out ([Codex providers](devices.md#codex-providers-and-the-chatgpt-login)) |
 | `?mock=codexlogin-short`, `?mock=codexlogin-expire` | Nobody enters a login's code, which lasts 65 or 6 seconds: its last minute's countdown, or its expiry ([Codex providers](devices.md#codex-providers-and-the-chatgpt-login)) |

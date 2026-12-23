@@ -1,5 +1,7 @@
 # Agents, Codex main sessions and Main sessions
 
+English | [中文](agent-sessions.zh.md)
+
 Part of [The Web UI's API mock](../mock.md).
 
 ## Agents

@@ -1,5 +1,7 @@
 # Code
 
+English | [中文](code.zh.md)
+
 Part of [Design rules](../design.md).
 
 CodeMirror 6 is the one component for code in the Web UI. It is the editor
