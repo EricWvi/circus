@@ -174,15 +174,16 @@ describe("previews", () => {
     await renderPanel()
     await openRef("thumbnail.py")
     const code = panel()!.querySelector<HTMLElement>("[data-code-preview]")!
-    expect(code.dataset.language).toBe("py")
+    expect(code.dataset.language).toBe("python")
     expect(code.textContent).toContain("def thumbnail(path: str, width: int) -> bytes:")
-    // Shiki loads on the real clock.
+    // The highlighter loads on the real clock.
     vi.useRealTimers()
-    await waitFor(() => expect(code.querySelector("span[style*='color: #']")).not.toBeNull(), { timeout: 10_000 })
+    await waitFor(() => expect([...code.querySelectorAll(".code-keyword")].map((piece) => piece.textContent)).toContain("def"), { timeout: 10_000 })
+    expect(code.textContent).toContain("def thumbnail(path: str, width: int) -> bytes:")
   })
 
   it("never shows one file's text for another of the same length that differs only in the middle", async () => {
-    // Alike in length and at both ends, as the shared token cache keys them.
+    // Alike in length and at both ends, as the shared cache once keyed them.
     const pad = (word: string) => `${`// ${word} `.repeat(30)}\n`
     const text = (port: number) => `${pad("header")}export const port = ${port}\n${pad("footer")}`
     const texts: Record<string, string> = { "src/api/auth.ts": text(8080), "src/api/hooks.ts": text(9090) }
@@ -193,13 +194,13 @@ describe("previews", () => {
     // Highlighted, on the real clock, so a cache would hold it.
     vi.useRealTimers()
     const code = () => panel()!.querySelector<HTMLElement>("[data-code-preview]")!
-    await waitFor(() => expect(code().querySelector("span[style*='color: #']")).not.toBeNull(), { timeout: 10_000 })
+    await waitFor(() => expect(code().querySelector(".code-keyword")).not.toBeNull(), { timeout: 10_000 })
     expect(code().textContent).toContain("port = 8080")
 
     fireEvent.click(chip("hooks.ts"))
     await waitFor(() => expect(heading()).toBe("hooks.ts"))
     await waitFor(() => expect(code().textContent).toContain("port = 9090"))
-    await waitFor(() => expect(code().querySelector("span[style*='color: #']")).not.toBeNull(), { timeout: 10_000 })
+    await waitFor(() => expect(code().querySelector(".code-keyword")).not.toBeNull(), { timeout: 10_000 })
     expect(code().textContent).toContain("port = 9090")
     expect(code().textContent).not.toContain("8080")
   })
@@ -238,7 +239,7 @@ describe("previews", () => {
     fireEvent.click(within(panel()!).getByRole("button", { name: "Source" }))
     expect(panel()!.querySelector("[data-markdown-preview]")).toBeNull()
     const source = panel()!.querySelector<HTMLElement>("[data-code-preview]")!
-    expect(source.dataset.language).toBe("md")
+    expect(source.dataset.language).toBe("markdown")
     expect(source.textContent).toContain("# Thumbnailer migration notes")
     expect(source.textContent).toContain("<script>window.circusMarkdownScript = true</script>")
   })

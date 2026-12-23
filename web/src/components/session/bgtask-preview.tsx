@@ -20,7 +20,7 @@ export function liveTaskPreview(preview: CodePreview, tasks: BgTasks, t: TFuncti
     ...preview,
     title: taskName(task),
     code: task.output ? shownOutput(task.output.text) : "",
-    language: "log",
+    language: "text",
     showLineNumbers: false,
     followTail: running,
     placeholder: running ? t("session.bgtask.waitingForOutput") : t("session.bgtask.noOutput"),

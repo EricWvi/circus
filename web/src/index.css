@@ -8,7 +8,6 @@
 
 /* Tailwind classes used inside the markdown renderer. */
 @source "../../node_modules/streamdown/dist/*.js";
-@source "../../node_modules/@streamdown/code/dist/*.js";
 
 @custom-variant dark (&:is(.dark *));
 /*
@@ -152,8 +151,7 @@
     --tracking-normal: 0em;
     /*
      * Code: what syntax coloring (components/code/highlight.ts) colors. The
-     * colors of GitHub's themes, as shiki's github-light and github-dark
-     * have them in conversations.
+     * colors of GitHub's light and dark themes.
      */
     --code-foreground: #24292e;
     --code-comment: #6a737d;
@@ -325,8 +323,7 @@ html {
 }
 pre,
 code,
-samp,
-[data-streamdown="code-block-body"] {
+samp {
   font-size: var(--code-font-size);
   line-height: calc(1.25 / 0.875);
 }
@@ -342,16 +339,6 @@ samp,
 .code-deleted { color: var(--code-deleted); }
 .code-strong { font-weight: bold; }
 .code-emphasis { font-style: italic; }
-/*
- * Streamdown's line-number gutter is 24px wide, 16px from the code, in 13px
- * type, fixed. Keep exactly that at the default 14px code size and scale it
- * with the code size from there.
- */
-[data-streamdown="code-block-body"] [class*="counter(line)"]::before {
-  font-size: calc(var(--code-font-size) * 13 / 14);
-  width: calc(var(--code-font-size) * 24 / 14);
-  margin-right: calc(var(--code-font-size) * 16 / 14);
-}
 /*
  * A scroll box's edges fade where content is hidden past them (see
  * components/ai-elements/scroll-fade.tsx). A mask rather than a coloured

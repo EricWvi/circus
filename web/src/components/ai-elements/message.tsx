@@ -20,13 +20,14 @@ import { useStreamdownTranslations } from "@/i18n/streamdown";
 import { messageRehypePlugins } from "@/lib/message-markdown";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import type { UIMessage } from "ai";
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 import { memo, useContext } from "react";
 import { Streamdown } from "streamdown";
+
+import { codeComponentsWithDiagrams } from "./markdown-code";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -113,10 +114,11 @@ export const MessageAction = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
-const streamdownPlugins = { cjk, code, math, mermaid };
+const streamdownPlugins = { cjk, math, mermaid };
 // Library references show as chips; other circus links as text; "#12"
 // links to an issue of the session's project (`IssueProjectContext`).
 const messageComponents = {
+  ...codeComponentsWithDiagrams,
   a: MessageLink,
   [ISSUE_REF_TAG]: IssueRefElement,
 } as unknown as NonNullable<MessageResponseProps["components"]>;

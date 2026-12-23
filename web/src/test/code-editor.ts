@@ -6,6 +6,8 @@
 import { EditorView } from "@codemirror/view"
 import { act } from "@testing-library/react"
 
+import { loadLanguage } from "@/components/code/languages"
+
 /**
  * Makes happy-dom announce the selection as browsers do: only when it is
  * another one, and later, in a task. By itself it does at once whenever the
@@ -37,7 +39,7 @@ export function announceSelectionAsBrowsersDo() {
  */
 export async function preloadCodeEditor() {
   announceSelectionAsBrowsersDo()
-  await Promise.all([import("@/components/code/code-editor-view"), import("@/components/code/languages/shell")])
+  await Promise.all([import("@/components/code/code-editor-view"), loadLanguage("shell")])
 }
 
 export function editorView(element: HTMLElement): EditorView {

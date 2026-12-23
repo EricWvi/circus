@@ -18,8 +18,9 @@ page:
 - [Settings](design/settings.md): sections of settings, one per row, their
   controls and failures, and the dialogs that save with the project's
   version.
-- [Code](design/code.md): the code editor, its colors, languages and
-  keyboard, and how other places that show code reuse them.
+- [Code](design/code.md): the code editor and code blocks (fences in
+  Markdown among them), their colors and languages, the editor's keyboard,
+  and how code loads and is colored without moving anything.
 - [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
   platform's scrollbars take room, when they show, and how to check them.
 

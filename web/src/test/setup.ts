@@ -27,16 +27,6 @@ afterEach(() => {
   if (typeof localStorage !== "undefined") localStorage.removeItem(DRAFTS_STORAGE_KEY)
 })
 
-// happy-dom's fetch Response lacks bytes(), which Shiki uses to load its
-// inlined WebAssembly when a test renders highlighted code.
-if (typeof Response !== "undefined" && !("bytes" in Response.prototype)) {
-  Object.defineProperty(Response.prototype, "bytes", {
-    async value(this: Response) {
-      return new Uint8Array(await this.arrayBuffer())
-    },
-  })
-}
-
 // A test that times out in the middle of `advance` stops its fake clock,
 // and the next test starts once that advance has ended (advance-guard.ts).
 // Registered last, so it runs first of these, right after the test's own

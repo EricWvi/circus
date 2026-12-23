@@ -1,5 +1,6 @@
 import { createContext, type ReactNode } from "react";
-import type { BundledLanguage } from "shiki";
+
+import type { CodeLanguage } from "@/components/code/languages";
 
 /** A code block to show on its own, large, in the preview dialog. */
 export interface CodePreview {
@@ -14,7 +15,7 @@ export interface CodePreview {
   /** The title is no path: one too long is cut at its end, not its start. */
   plainTitle?: boolean;
   code: string;
-  language: BundledLanguage;
+  language: CodeLanguage;
   showLineNumbers: boolean;
   /**
    * What takes focus when the preview closes and the block's enlarge

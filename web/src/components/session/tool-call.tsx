@@ -1,9 +1,9 @@
 import { BanIcon, CircleHelpIcon, HourglassIcon, SendIcon } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import type { BundledLanguage } from "shiki"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
+import { fileLanguage } from "@/components/code/languages"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { useEffortName, useModelNames } from "@/hooks/use-models"
 import {
@@ -31,23 +31,6 @@ import { SessionName } from "./agent-note"
 import { PeerMarkdown } from "./peer-note"
 import { agentToolLabel, agentToolTarget, toolCallSummary } from "./tool-labels"
 import { toToolPartState } from "./tool-state"
-
-const languageByExtension: Record<string, BundledLanguage> = {
-  go: "go",
-  json: "json",
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  md: "markdown",
-  sh: "bash",
-  yaml: "yaml",
-  yml: "yaml",
-}
-
-function languageFor(path: string): BundledLanguage {
-  const ext = path.split(".").pop() ?? ""
-  return languageByExtension[ext] ?? "log"
-}
 
 /** Strip `cat -n` style line-number prefixes, as returned by the Read tool. */
 function stripLineNumbers(text: string): string {
@@ -188,7 +171,7 @@ function Body({
               <Section label={t("session.tool.output")} action={<StopTaskButton task={task} />}>
                 <CodeBlock
                   code={output}
-                  language="log"
+                  language="text"
                   capHeight
                   scrollLabel={t("session.tool.output")}
                   preview={preview("output", t("session.tool.output"))}
@@ -222,7 +205,7 @@ function Body({
             <Section label={t("session.tool.output")}>
               <CodeBlock
                 code={output}
-                language="log"
+                language="text"
                 capHeight
                 scrollLabel={t("session.tool.output")}
                 preview={preview("output", t("session.tool.output"))}
@@ -241,7 +224,7 @@ function Body({
           {output !== undefined && !(event.images?.length && output === "") && (
             <CodeBlock
               code={stripLineNumbers(output)}
-              language={languageFor(str(input.file_path))}
+              language={fileLanguage(str(input.file_path))}
               showLineNumbers
               capHeight
               scrollLabel={str(input.file_path)}
@@ -336,7 +319,7 @@ function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: Prev
         <Section label={t("session.tool.result")}>
           <CodeBlock
             code={output}
-            language="log"
+            language="text"
             plain
             capHeight
             scrollLabel={t("session.tool.result")}

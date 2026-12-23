@@ -557,9 +557,12 @@ export const chatEntries: Entry[] = [
     title: { en: "Markdown and links", zh: "Markdown 与链接" },
     route: IDLE,
     keys: [
-      "markdown.copyCode",
+      "code.copy",
+      "code.blockNamed",
+      "code.untitled",
+      "session.tool.enlarge",
+      "session.tool.wrapLines",
       "markdown.imageNotAvailable",
-      "markdown.downloadFile",
       "markdown.copyTable",
       "markdown.downloadTable",
       "markdown.mermaidAriaLabel",
@@ -610,6 +613,22 @@ export const chatEntries: Entry[] = [
           await p.send(MARKDOWN)
           await p.click("button", p.t("markdown.viewFullscreen"), { timeout: 20_000 })
           await p.find("button", p.t("markdown.exitFullscreen"))
+        },
+      },
+      {
+        id: "codeFences",
+        title: { en: "Code fences", zh: "代码块" },
+        play: async (p) => {
+          await p.send("code fences")
+        },
+      },
+      {
+        id: "fencePreview",
+        title: { en: "A fence enlarged", zh: "放大查看代码块" },
+        play: async (p) => {
+          await p.send(MARKDOWN)
+          await p.click("button", p.t("session.tool.enlarge", { title: "go" }))
+          await p.find("dialog", "go")
         },
       },
       {

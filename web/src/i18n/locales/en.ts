@@ -29,6 +29,12 @@ export const en = {
   // The code editor.
   code: {
     leaveHint: "Tab indents. To leave the editor, press Escape, then Tab.",
+    // A code block in Markdown: its scroll box, and its copy button.
+    block: "Code block",
+    blockNamed: "{{language}} code block",
+    copy: "Copy code",
+    // The title of a fence's preview when it names no language.
+    untitled: "Code",
   },
 
   // Compact relative times; longer spans show a date.
@@ -2455,7 +2461,6 @@ export const en = {
   markdown: {
     close: "Close",
     copied: "Copied",
-    copyCode: "Copy Code",
     copyLink: "Copy link",
     copyTable: "Copy table",
     copyTableAsCsv: "Copy table as CSV",
@@ -2465,7 +2470,6 @@ export const en = {
     downloadDiagramAsMmd: "Download diagram as MMD",
     downloadDiagramAsPng: "Download diagram as PNG",
     downloadDiagramAsSvg: "Download diagram as SVG",
-    downloadFile: "Download file",
     downloadImage: "Download image",
     downloadTable: "Download table",
     downloadTableAsCsv: "Download table as CSV",

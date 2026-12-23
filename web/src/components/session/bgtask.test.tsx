@@ -452,7 +452,7 @@ describe("the header's background task indicator", () => {
   })
 
   it("follows the output's end only while the task runs", () => {
-    const opened = { id: "bgtask-output:b1", title: "", code: "", language: "log" as const, showLineNumbers: false }
+    const opened = { id: "bgtask-output:b1", title: "", code: "", language: "text" as const, showLineNumbers: false }
     expect(liveTaskPreview(opened, tasksOf(bgTask()), i18n.t).followTail).toBe(true)
     expect(liveTaskPreview(opened, tasksOf(bgTask({ status: "completed", exitCode: 0 })), i18n.t).followTail).toBe(false)
     // Another preview as it is.

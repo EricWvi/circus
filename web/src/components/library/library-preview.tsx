@@ -20,13 +20,14 @@ import {
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import type { BundledLanguage } from "shiki"
 
 import { useClient } from "@/api/context"
 import { isApiError } from "@/api/errors"
 import { loadedEntries, useAttachment, useFolderEntries, useLibraryItem } from "@/api/library-hooks"
 import type { ContentSource, LibraryDownload, LibraryPreview } from "@/api/types"
-import { CodeBlockBody, CodeBlockContainer, createRawTokens, highlightUncached } from "@/components/ai-elements/code-block"
+import { CodeBlockBody, CodeBlockContainer } from "@/components/ai-elements/code-block"
+import { fileLanguage } from "@/components/code/languages"
+import { HIGHLIGHT_MAX_CHARS, useCodeLines } from "@/components/code/use-code-lines"
 import { Button } from "@/components/ui/button"
 import { SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -41,7 +42,6 @@ import {
   type LibraryRef,
 } from "@/lib/library-refs"
 import { isAttachmentCleared } from "@/lib/library-text"
-import { HIGHLIGHT_MAX_CHARS, previewLanguage } from "@/lib/preview-language"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -515,41 +515,17 @@ function TextPreview({
   )
 }
 
-const PLAIN_TEXT = "text" as BundledLanguage
-
 /**
- * A file's text as tokens: plain at once, highlighted once Shiki has them.
- * Never through the shared token cache, which keys by length and both
- * ends: two files alike there would show each other's text, and every
- * preview would stay in memory. Past `HIGHLIGHT_MAX_CHARS`, plain only.
+ * A file's text, colored by its name's language once that has loaded. Not
+ * through the shared cache: a preview is seldom shown again as it is, and
+ * would stay in memory. Past `HIGHLIGHT_MAX_CHARS`, plain only.
  */
-function usePreviewTokens(text: string, language: BundledLanguage) {
-  const plain = useMemo(() => createRawTokens(text), [text])
-  const highlight = text.length <= HIGHLIGHT_MAX_CHARS && language !== PLAIN_TEXT
-  const [highlighted, setHighlighted] = useState<{ text: string; language: string; tokens: ReturnType<typeof createRawTokens> } | null>(null)
-  useEffect(() => {
-    if (!highlight) return
-    let current = true
-    highlightUncached(text, language).then(
-      (tokens) => current && setHighlighted({ text, language, tokens }),
-      () => {
-        // Plain text stays.
-      },
-    )
-    return () => {
-      current = false
-    }
-  }, [text, language, highlight])
-  // Tokens of other text never show.
-  return highlighted && highlighted.text === text && highlighted.language === language ? highlighted.tokens : plain
-}
-
 function CodePreview({ text, name }: { text: string; name: string }) {
-  const language = text.length > HIGHLIGHT_MAX_CHARS ? PLAIN_TEXT : previewLanguage(name)
-  const tokenized = usePreviewTokens(text, language)
+  const language = fileLanguage(name)
+  const lines = useCodeLines(text, language, { cache: false })
   return (
     <CodeBlockContainer language={language} className="rounded-none border-0 select-text" data-code-preview>
-      <CodeBlockBody tokenized={tokenized} showLineNumbers wrap className="min-h-full bg-transparent" />
+      <CodeBlockBody lines={lines} showLineNumbers wrap className="min-h-full bg-transparent" />
     </CodeBlockContainer>
   )
 }

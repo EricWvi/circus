@@ -5,7 +5,8 @@
 // panel or Testing Library), then the emitted text (no sentinel of the
 // mock's entry or the panel, no demo name). A mock build must have both,
 // or the checks would pass for nothing. It also checks that CodeMirror waits
-// for the first code editor.
+// for the first code editor or code block, and that shiki is gone: code is
+// colored by CodeMirror's parsers.
 
 import fs from "node:fs"
 import os from "node:os"
@@ -20,8 +21,11 @@ const DEMO_NAMES = ["brave-otter", "eric@example.com", "dev-setup-token"]
 /** Modules only the mock may bundle. */
 const MOCK_ONLY = ["/src/api/mock/", "/src/mock/", "/src/dev/", "/node_modules/@testing-library/"]
 
-/** The code editor's packages, which load with the first editor. */
+/** The code editor's packages, which load with the first editor or code block. */
 const EDITOR = ["/node_modules/@codemirror/", "/node_modules/@lezer/"]
+
+/** shiki, its grammars and themes, and Streamdown's plugin that used it. */
+const SHIKI = ["/node_modules/shiki/", "/node_modules/@shikijs/", "/node_modules/@streamdown/code/"]
 
 const dirs: string[] = []
 afterAll(() => {
@@ -35,6 +39,8 @@ interface Emitted {
   mockModules: Map<string, string[]>
   /** The code editor's modules in any chunk, and in those the page loads at once. */
   editorModules: { all: string[]; atOnce: string[] }
+  /** shiki's modules in any chunk. */
+  shikiModules: string[]
 }
 
 /** Builds the UI for `backend` (any VITE_CIRCUS_BACKEND value). */
@@ -43,6 +49,7 @@ async function emitted(backend: string): Promise<Emitted> {
   dirs.push(outDir)
   const mockModules = new Map<string, string[]>()
   const editorModules: Emitted["editorModules"] = { all: [], atOnce: [] }
+  const shikiModules: string[] = []
   const graph: Plugin = {
     name: "mock-module-graph",
     generateBundle(_, bundle) {
@@ -61,6 +68,7 @@ async function emitted(backend: string): Promise<Emitted> {
         const ids = chunk.moduleIds.map((id) => id.split(path.sep).join("/")).filter((id) => EDITOR.some((dir) => id.includes(dir)))
         editorModules.all.push(...ids)
         if (atOnce.has(chunk.fileName)) editorModules.atOnce.push(...ids)
+        shikiModules.push(...chunk.moduleIds.map((id) => id.split(path.sep).join("/")).filter((id) => SHIKI.some((dir) => id.includes(dir))))
       }
     },
   }
@@ -85,17 +93,21 @@ async function emitted(backend: string): Promise<Emitted> {
     const file = path.join(entry.parentPath, entry.name)
     files.set(path.relative(outDir, file), fs.readFileSync(file, "latin1"))
   }
-  return { files, mockModules, editorModules }
+  return { files, mockModules, editorModules, shikiModules }
 }
 
 const containing = (files: Map<string, string>, needle: string) =>
   [...files].filter(([, text]) => text.includes(needle)).map(([name]) => name)
 
 describe("the production build", () => {
-  it("ships no mock, demo data or states panel, and no code editor in what loads at once", { timeout: 120_000 }, async () => {
-    const { files, mockModules, editorModules } = await emitted("server")
+  it("ships no mock, demo data or states panel, no code editor in what loads at once, and no shiki", { timeout: 120_000 }, async () => {
+    const { files, mockModules, editorModules, shikiModules } = await emitted("server")
     expect(editorModules.all.length).toBeGreaterThan(0)
     expect(editorModules.atOnce).toEqual([])
+    // The highlighter and the grammars come with CodeMirror.
+    expect(editorModules.all.some((id) => id.includes("/node_modules/@codemirror/lang-javascript/"))).toBe(true)
+    expect(shikiModules).toEqual([])
+    expect([...files.keys()].filter((name) => name.endsWith(".wasm"))).toEqual([])
     expect(files.size).toBeGreaterThan(0)
     expect(Object.fromEntries(mockModules)).toEqual({})
     for (const needle of [...SENTINELS, ...DEMO_NAMES]) expect({ needle, files: containing(files, needle) }).toEqual({ needle, files: [] })

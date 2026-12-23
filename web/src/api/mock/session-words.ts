@@ -71,6 +71,7 @@ export function sessionWord(c: WordContext): Step[] | null {
   if (has(/\btool cut off\b/i)) return toolCutOff(c)
   if (has(/\btool no result\b/i)) return toolNoResult(c)
   if (has(/\bmarkdown\b/i)) return [c.start, ...c.stream(markdownShowcase(c)), c.finish("Here is the Markdown showcase.")]
+  if (has(/\bcode fences\b/i)) return [c.start, ...c.stream(codeFences), c.finish("Those are the code fences.")]
   if (has(/\bthink\b/i)) return thinkLong(c)
   if (has(/\bdelete me\b/i)) return deleteMe(c)
   const retry = /\bretry (429|500|other)\b/i.exec(text)
@@ -285,6 +286,69 @@ const markdownShowcase = (c: WordContext) => [
   "Issues #1 and #99 (which doesn't exist), `#12` in code, a decision link [D4](circus://ledger/D4) and a Library chip [notes.md](circus://library/lib_notes).",
   "",
   "[^1]: The footnote's text.",
+].join("\n")
+
+/** Code fences in the languages replies use most, one unknown and one without a language. */
+const codeFences = [
+  "Fences in several languages, with `inline code` between them.",
+  "",
+  "```ts",
+  "// Backs off from one second, doubling.",
+  "export async function reconnect(attempt: number): Promise<void> {",
+  "  const delay = Math.min(1000 * 2 ** attempt, 30_000)",
+  "  await new Promise((resolve) => setTimeout(resolve, delay))",
+  "}",
+  "```",
+  "",
+  "```python",
+  "@dataclass",
+  "class Lease:",
+  '    """A worker holds a session."""',
+  "    worker: str",
+  "    expires_at: float = 0.0",
+  "",
+  "    def expired(self, now: float) -> bool:",
+  "        return now >= self.expires_at  # inclusive",
+  "```",
+  "",
+  "```bash",
+  "#!/usr/bin/env bash",
+  'set -euo pipefail',
+  'for f in "$@"; do git diff --stat -- "$f"; done',
+  "```",
+  "",
+  "```json",
+  '{ "name": "circus", "port": 8080, "debug": false, "tags": ["web", null] }',
+  "```",
+  "",
+  "```diff",
+  "--- a/lease.go",
+  "+++ b/lease.go",
+  "@@ -1,2 +1,2 @@",
+  "-const ttl = 30 * time.Second",
+  "+const ttl = 45 * time.Second",
+  "```",
+  "",
+  "```rs",
+  "fn main() {",
+  '    let name = "circus";',
+  '    println!("hello, {name}");',
+  "}",
+  "```",
+  "",
+  "```yaml",
+  "server:",
+  "  port: 8080 # the default",
+  "  tls: true",
+  "```",
+  "",
+  "```hcl",
+  'resource "aws_s3_bucket" "logs" {}',
+  "```",
+  "",
+  "```",
+  "No language: plain text.",
+  "```",
 ].join("\n")
 
 /** Thinking that streams, then its block with the time Claude Code measured. */

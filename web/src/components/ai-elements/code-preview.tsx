@@ -13,7 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-import { CodeBlockBody, useFollowTail, useTokenizedCode } from "./code-block";
+import { useCodeLines } from "@/components/code/use-code-lines";
+
+import { CodeBlockBody, useFollowTail } from "./code-block";
 import {
   type CodePreview,
   CodePreviewContext,
@@ -107,7 +109,11 @@ const CodePreviewDialog = ({
   onCloseAutoFocus: (event: Event) => void;
 }) => {
   const { t } = useTranslation();
-  const tokenized = useTokenizedCode(preview.code, preview.language, preview.plain === true);
+  // Code still coming in (a fence streaming) isn't cached at each step.
+  const lines = useCodeLines(preview.code, preview.language, {
+    plain: preview.plain === true,
+    cache: preview.followTail !== true,
+  });
   // Off at first: long lines scroll sideways, as the code is.
   const [wrap, setWrap] = useState(false);
   const wrapId = useId();
@@ -181,7 +187,7 @@ const CodePreviewDialog = ({
                 // Unwrapped, the code's background spans its longest line.
                 className={wrap ? "min-h-full" : "min-h-full w-max min-w-full"}
                 showLineNumbers={preview.showLineNumbers}
-                tokenized={tokenized}
+                lines={lines}
                 wrap={wrap}
               />
             )}

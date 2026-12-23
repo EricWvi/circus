@@ -212,7 +212,7 @@ function CommandBody({
           )}
           <CodeBlock
             code={output}
-            language="log"
+            language="text"
             capHeight
             plain={streaming}
             followTail={streaming}

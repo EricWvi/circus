@@ -294,7 +294,7 @@ describe("the preview dialog", () => {
   })
 })
 
-const opened: CodePreview = { id: "task:1", title: "Output", code: "a\nb", language: "log", showLineNumbers: false }
+const opened: CodePreview = { id: "task:1", title: "Output", code: "a\nb", language: "text", showLineNumbers: false }
 
 /** Opens `preview` from outside a code block, as a background task's list does. */
 function Opener({ preview }: { preview: CodePreview }) {

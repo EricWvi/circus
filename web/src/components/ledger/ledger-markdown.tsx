@@ -6,7 +6,6 @@
 // project (see `issues/issue-ref.tsx`); footnotes link within the body.
 // Issue bodies and comments render with it too.
 
-import { code } from "@streamdown/code"
 import { cjk } from "@streamdown/cjk"
 import { ImageIcon } from "lucide-react"
 import { memo, useContext, useMemo, type ComponentProps, type ReactNode } from "react"
@@ -14,6 +13,7 @@ import { useTranslation } from "react-i18next"
 import { Streamdown, type Components } from "streamdown"
 
 import { useProjects } from "@/api/hooks"
+import { codeComponents } from "@/components/ai-elements/markdown-code"
 import { IssueProjectContext, IssueRefResolverContext } from "@/components/issues/issue-context"
 import { IssueRefElement } from "@/components/issues/issue-ref"
 import { useIssueRefs } from "@/components/issues/use-issue-refs"
@@ -94,13 +94,14 @@ function DecisionRefTag(props: Record<string, unknown> & { children?: ReactNode 
 
 // The custom tags get whatever properties the plugin set, hence the cast.
 const components = {
+  ...codeComponents,
   a: SafeLink,
   [DECISION_REF_TAG]: DecisionRefTag,
   [ISSUE_REF_TAG]: IssueRefElement,
   [IMAGE_LINK_TAG]: ImageLink,
 } as unknown as Components
 
-const plugins = { cjk, code }
+const plugins = { cjk }
 
 type PluggableList = NonNullable<ComponentProps<typeof Streamdown>["rehypePlugins"]>
 

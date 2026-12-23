@@ -175,6 +175,9 @@ These words in a message play the cards of Claude Code's own tools
   lists, a quote, a table, a long code block, a Mermaid diagram, math, an
   image and a missing one, raw HTML, issue references, a decision link
   (shown as text) and a Library chip;
+- `code fences`: a reply with code fences in TypeScript, Python, Bash,
+  JSON, a diff, Rust (as `rs`), YAML, a language the app doesn't color
+  (`hcl`) and none, with inline code;
 - `delete me`: a short reply, then the session is deleted three seconds
   later, as DeleteSession does, while its page is open.
 

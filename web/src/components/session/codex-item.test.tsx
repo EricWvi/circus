@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { tokensCache } from "@/components/ai-elements/code-block"
+import { linesCache } from "@/components/code/use-code-lines"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { i18n } from "@/i18n/i18n"
 import type { CodexItem, CodexItemEvent, SessionEvent } from "@/lib/types"
@@ -80,7 +80,7 @@ describe("a Codex command card", () => {
   it("streams its output as plain text, redrawn once a frame and never highlighted or cached", async () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] })
     try {
-      const cached = tokensCache.size
+      const cached = linesCache.size
       const streaming = (output: string, outputCut = false) =>
         event(command({ command: "", cwd: "", exitCode: null, durationMs: null, output, ...(outputCut ? { outputCut } : {}) }), {
           status: "in_progress",
@@ -100,7 +100,7 @@ describe("a Codex command card", () => {
       expect(document.querySelector("[data-codex-output-cut]")?.textContent).toBe(
         "Earlier output left out: only its last 64 KiB shows while the command runs.",
       )
-      expect(tokensCache.size).toBe(cached)
+      expect(linesCache.size).toBe(cached)
     } finally {
       vi.useRealTimers()
     }

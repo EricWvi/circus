@@ -33,6 +33,10 @@ export const zhCN = {
 
   code: {
     leaveHint: "Tab 键用于缩进。要离开编辑器，请先按 Esc，再按 Tab。",
+    block: "代码块",
+    blockNamed: "{{language}} 代码块",
+    copy: "复制代码",
+    untitled: "代码",
   },
 
   time: {
@@ -2314,7 +2318,6 @@ export const zhCN = {
   markdown: {
     close: "关闭",
     copied: "已复制",
-    copyCode: "复制代码",
     copyLink: "复制链接",
     copyTable: "复制表格",
     copyTableAsCsv: "以 CSV 格式复制表格",
@@ -2324,7 +2327,6 @@ export const zhCN = {
     downloadDiagramAsMmd: "以 MMD 格式下载图表",
     downloadDiagramAsPng: "以 PNG 格式下载图表",
     downloadDiagramAsSvg: "以 SVG 格式下载图表",
-    downloadFile: "下载文件",
     downloadImage: "下载图片",
     downloadTable: "下载表格",
     downloadTableAsCsv: "以 CSV 格式下载表格",

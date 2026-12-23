@@ -55,7 +55,7 @@ export function useOpenTaskPreview(): ((task: BgTask, returnFocus: () => HTMLEle
       title: taskName(task),
       plainTitle: true,
       code: "",
-      language: "log",
+      language: "text",
       showLineNumbers: false,
       focusFallback: returnFocus,
     })

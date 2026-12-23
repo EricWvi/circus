@@ -59,7 +59,7 @@ function ApprovalBody({ event }: { event: ToolCallEvent }) {
           : ""
       return (
         <Section label={t("session.tool.parameters")}>
-          <CodeBlock code={args || display} language={args ? "json" : "log"} plain={!args} />
+          <CodeBlock code={args || display} language={args ? "json" : "text"} plain={!args} />
         </Section>
       )
     }
