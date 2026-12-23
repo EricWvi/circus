@@ -113,7 +113,7 @@ import { ModelPanel, ModelsLoadFailed } from "./model-panel"
 import { PermissionModePicker } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
-import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
+import { WorkspaceComposerNote, WorkspaceNotice } from "./workspace-notice"
 
 export function SessionView({
   project,
@@ -136,7 +136,12 @@ export function SessionView({
   const mainSession = useSession(session.parentSessionId, { enabled: agent, poll: false }).data
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
-  const events = useMemo(() => withOutbox(transcript.events, outboxMessages), [transcript.events, outboxMessages])
+  const developerMode = useCurrentUser().user?.developerMode ?? false
+  const events = useMemo(() => {
+    const all = withOutbox(transcript.events, outboxMessages)
+    // How the folder was made ready is a detail for developer mode; a failure stays for everyone.
+    return developerMode ? all : all.filter((e) => !(e.kind === "workspace" && e.status.state === "ready"))
+  }, [transcript.events, outboxMessages, developerMode])
   // Messages the stream shows now leave the outbox (also once a send that
   // the stream answered first has finished).
   useEffect(() => {
@@ -425,7 +430,6 @@ export function SessionView({
       })
   }
   // Developer mode: message times always, and each API request's cache use.
-  const developerMode = useCurrentUser().user?.developerMode ?? false
   const lines = useMemo(() => (developerMode ? requestLines(rows) : null), [developerMode, rows])
   // And each keepalive attempt, after the row it followed.
   const keepalives = useMemo(
@@ -715,24 +719,10 @@ export function SessionView({
               deviceOffline={deviceOffline}
             />
           )}
-          {/* Banners stand under the title row; without one the conversation starts under it and scrolls behind. */}
-          <div className="shrink-0 has-[>div]:pt-12" data-session-banners>
-            <ConnectionBanner connection={connection} noticed={watch.lossNoticed} onRetryNow={watch.retryNow} />
-            <span aria-live="polite" className="sr-only" data-workspace-announcement>
-              {announcement}
-            </span>
-            {waitsForFolder && (
-              <WorkspaceBanner
-                workspace={workspace}
-                retryDisabledReason={disconnected}
-                retrying={retryWorkspace.isPending}
-                onRetry={() => {
-                  setActionError(null)
-                  retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
-                }}
-              />
-            )}
-          </div>
+          <ConnectionBanner connection={connection} noticed={watch.lossNoticed} />
+          <span aria-live="polite" className="sr-only" data-workspace-announcement>
+            {announcement}
+          </span>
 
           <CodeScrollContext.Provider value={codeScroll}>
             <AlwaysShowMessageActions value={developerMode}>
@@ -744,7 +734,7 @@ export function SessionView({
                   className={cn(
                     CONVERSATION_COLUMN,
                     CONVERSATION_GAP,
-                    "content-size mx-auto w-full max-w-3xl px-[1rem] pt-18 pb-16 [[data-session-banners]:has(>div)~*_&]:pt-6",
+                    "content-size mx-auto w-full max-w-3xl px-[1rem] pt-18 pb-16",
                   )}
                 >
                   {events.length === 0 ? (
@@ -849,6 +839,19 @@ export function SessionView({
                         <Shimmer>{t("session.working")}</Shimmer>
                       </div>
                     )
+                  )}
+                  {/* In the conversation, at its end: the line recording the outcome takes its place. */}
+                  {waitsForFolder && (
+                    <WorkspaceNotice
+                      workspace={workspace}
+                      detailed={developerMode}
+                      retryDisabledReason={disconnected}
+                      retrying={retryWorkspace.isPending}
+                      onRetry={() => {
+                        setActionError(null)
+                        retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
+                      }}
+                    />
                   )}
                   {waiting && (
                     <QueueNotice

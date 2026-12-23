@@ -28,16 +28,20 @@ import { NoteText } from "./note-disclosure"
  * Says why the session hasn't started working while its folder isn't
  * ready: what it waits for, the preparation under way (with the time it
  * has taken so far), or why it failed, with the device's own words and a
- * way to try again.
+ * way to try again. It stands at the end of the conversation, where the
+ * line recording the outcome takes its place: nothing above it moves.
  */
-export function WorkspaceBanner({
+export function WorkspaceNotice({
   workspace,
+  detailed = false,
   retryDisabledReason,
   retrying,
   onRetry,
   serverNow = estimatedServerNow,
 }: {
   workspace: WorkspaceStatus
+  /** Developer mode: preparing names the repository and the path, with the time taken so far. */
+  detailed?: boolean
   /**
    * The server's clock, which the attempt's start is on; read when the
    * time it took is shown (tests set it). The session page announces the
@@ -52,16 +56,20 @@ export function WorkspaceBanner({
 }) {
   const { t } = useTranslation()
   const preparing = workspace.state === "preparing"
-  const now = useSeconds(preparing, serverNow)
+  const now = useSeconds(preparing && detailed, serverNow)
   const { path, repoUrl: repo, device } = workspace
 
-  let icon = <FolderClockIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+  let icon = <FolderClockIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
   let text: string
   switch (workspace.state) {
     case "preparing": {
-      const elapsed = formatElapsed(workspace.attemptStartedAtUnixMs || workspace.updatedAtUnixMs, now)
-      text = repo === "" ? t("workspace.creating", { path, elapsed }) : t("workspace.cloning", { repo, path, elapsed })
-      icon = <Spinner className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      if (detailed) {
+        const elapsed = formatElapsed(workspace.attemptStartedAtUnixMs || workspace.updatedAtUnixMs, now)
+        text = repo === "" ? t("workspace.creating", { path, elapsed }) : t("workspace.cloning", { repo, path, elapsed })
+      } else {
+        text = t(repo === "" ? "workspace.location.creating" : "workspace.location.cloning")
+      }
+      icon = <Spinner className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       break
     }
     case "failed":
@@ -69,14 +77,14 @@ export function WorkspaceBanner({
         path,
         reason: workspaceReason(workspace.error, { device, detail: workspace.errorDetail }),
       })
-      icon = <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+      icon = <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />
       break
     default:
       text = waitingText(workspace)
       if (workspace.waiting === "device_offline") {
-        icon = <MonitorOffIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        icon = <MonitorOffIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       } else if (workspace.waiting === "daemon_outdated") {
-        icon = <CircleArrowUpIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        icon = <CircleArrowUpIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       }
   }
 
@@ -86,7 +94,11 @@ export function WorkspaceBanner({
   return (
     <Collapsible asChild>
       <div
-        className="group/ws flex shrink-0 flex-col border-b bg-muted/60 px-4 py-2 text-sm"
+        // Waiting or preparing: a quiet line, as the other waits at the conversation's end. Failed: a card, with what to do.
+        className={cn(
+          "group/ws flex flex-col text-sm",
+          failed ? "gap-2 rounded-md border px-3 py-2.5" : "text-muted-foreground",
+        )}
         data-workspace-state={workspace.state}
       >
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
@@ -112,7 +124,7 @@ export function WorkspaceBanner({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 shrink-0 bg-background aria-disabled:opacity-50"
+                  className="h-7 shrink-0 aria-disabled:opacity-50"
                   disabled={retryDisabledReason !== null}
                   aria-disabled={retrying || undefined}
                   onClick={() => {
@@ -128,7 +140,7 @@ export function WorkspaceBanner({
         </div>
         {detail !== null && (
           <CollapsibleContent className="data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 outline-none data-[state=closed]:animate-out data-[state=open]:animate-in">
-            <NoteText text={detail} label={t("workspace.details")} className="mb-0.5 bg-background/80" />
+            <NoteText text={detail} label={t("workspace.details")} />
           </CollapsibleContent>
         )}
       </div>

@@ -55,3 +55,20 @@ sidebar. That button lies over the row's end and shows while the row is
 pointed at, focused by keyboard or its menu is open (always on a touch
 screen); the row leaves room for it only then, so a title has the whole row
 otherwise.
+
+What stands between the title row and the composer is the conversation
+alone; nothing is put in line above it, so nothing pushes it:
+
+- **The connection's notice** ("Reconnecting", "Offline") is a small box
+  under the title row, centered, lying over the conversation
+  ([connection-banner.tsx](../../src/components/session/connection-banner.tsx)).
+  It has no countdown and no button: the page retries by itself, every ten
+  seconds at most.
+- **The folder's notice**, while the session's default folder isn't ready,
+  is the last item of the conversation
+  ([workspace-notice.tsx](../../src/components/session/workspace-notice.tsx)):
+  a quiet line while it waits or prepares ("Cloning the repository"), a card
+  with the reason, the device's words and Retry once it failed. With
+  developer mode the line names the repository and the path with the time
+  taken, and a line recording how the folder was made ready stays in the
+  conversation. A failure a retry superseded stays as a line for everyone.

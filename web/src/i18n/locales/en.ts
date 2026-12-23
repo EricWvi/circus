@@ -1526,8 +1526,6 @@ export const en = {
     },
     connection: {
       reconnectingNow: "Reconnecting",
-      retryNow: "Retry now",
-      retryIn: "Retrying in {{seconds}}s",
       offline: "You're offline",
       disconnected: "Disconnected from the server. Wait until it reconnects.",
     },
@@ -2091,8 +2089,8 @@ export const en = {
       timeout: "cloning took longer than 2 hours",
       interrupted: "the device restarted repeatedly while preparing",
       deviceRevoked: "the device was removed",
-      refused: "it isn't a folder circus can delete",
-      busy: "the folder is being prepared",
+      refused: "circus didn't create this folder",
+      busy: "another preparation of it is still under way",
       other: "something went wrong on the device; see its log",
     },
     // Next to a session in lists.

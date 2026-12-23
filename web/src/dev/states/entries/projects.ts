@@ -35,6 +35,13 @@ function seeText(p: Play, pattern: RegExp, timeout?: number) {
   return p.until(`text ${pattern}`, () => pattern.test(pageText()), timeout)
 }
 
+/** Waits for the folder's notice while it prepares: a few words, or with developer mode the repository, path and time. */
+function seePreparing(p: Play, cloning: boolean) {
+  const brief = p.t(cloning ? "workspace.location.cloning" : "workspace.location.creating")
+  const detailed = p.tp(cloning ? "workspace.cloning" : "workspace.creating")
+  return p.until("the folder being prepared", () => pageText().includes(brief) || detailed.test(pageText()))
+}
+
 const location = (p: Play, kind: "device" | "path", n: number) =>
   p.t(kind === "device" ? "projects.deviceForLocation" : "projects.pathForLocation", { n })
 
@@ -1129,7 +1136,7 @@ export const projectsEntries: Entry[] = [
     // The base view: a folder being created (no repository URL).
     play: async (p) => {
       await prepareFolder(p, "")
-      await seeText(p, p.tp("workspace.creating"))
+      await seePreparing(p, false)
     },
     subStates: [
       {
@@ -1137,7 +1144,7 @@ export const projectsEntries: Entry[] = [
         title: { en: "Cloning", zh: "克隆中" },
         play: async (p) => {
           await prepareFolder(p, "https://github.com/eric/toolbox.git")
-          await seeText(p, p.tp("workspace.cloning"))
+          await seePreparing(p, true)
         },
       },
       {
@@ -1145,7 +1152,7 @@ export const projectsEntries: Entry[] = [
         title: { en: "Slow clone", zh: "克隆缓慢" },
         play: async (p) => {
           await prepareFolder(p, "https://example.com/slow.git")
-          await seeText(p, p.tp("workspace.cloning"))
+          await seePreparing(p, true)
         },
       },
       {

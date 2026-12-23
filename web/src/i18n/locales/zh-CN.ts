@@ -1457,8 +1457,6 @@ export const zhCN = {
     },
     connection: {
       reconnectingNow: "正在重新连接",
-      retryNow: "立即重试",
-      retryIn: "{{seconds}} 秒后重试",
       offline: "你已离线",
       disconnected: "已与服务器断开连接，请等待重新连接。",
     },
@@ -1963,8 +1961,8 @@ export const zhCN = {
       timeout: "克隆超过 2 小时",
       interrupted: "准备期间设备多次重启",
       deviceRevoked: "设备已被移除",
-      refused: "它不是 circus 可以删除的工作目录",
-      busy: "工作目录正在准备中",
+      refused: "这个文件夹不是 circus 创建的",
+      busy: "它的另一次准备还没有结束",
       other: "设备上出错了，请查看其日志",
     },
     mark: {

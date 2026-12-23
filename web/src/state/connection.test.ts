@@ -34,9 +34,9 @@ let c: ConnectionController
 afterEach(() => c?.dispose())
 
 describe("retryDelayMs", () => {
-  it("backs off 1, 2, 4, 8… seconds, capped at 30", () => {
+  it("backs off 1, 2, 4, 8 seconds, capped at 10", () => {
     expect([1, 2, 3, 4, 5, 6, 7, 10].map(retryDelayMs)).toEqual([
-      1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000,
+      1_000, 2_000, 4_000, 8_000, 10_000, 10_000, 10_000, 10_000,
     ])
   })
 })
@@ -63,16 +63,16 @@ describe("connection core", () => {
     expect(c.get()).toEqual({ kind: "connected" })
   })
 
-  it("caps the wait at 30 seconds", async () => {
+  it("caps the wait at 10 seconds", async () => {
     const a = manualAttempts()
     c = createConnectionController({ attempt: a.attempt })
     c.lost()
-    for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000]) {
+    for (const delay of [1_000, 2_000, 4_000, 8_000, 10_000, 10_000]) {
       vi.advanceTimersByTime(delay)
       a.resolve(false)
       await flush()
     }
-    expect(c.get()).toMatchObject({ attempt: 7, nextRetryAt: Date.now() + 30_000 })
+    expect(c.get()).toMatchObject({ attempt: 7, nextRetryAt: Date.now() + 10_000 })
   })
 
   it("keeps the schedule after a failed manual retry and ignores retries while one runs", async () => {

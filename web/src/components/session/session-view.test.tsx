@@ -690,7 +690,7 @@ describe("the stream", () => {
       })),
     })
     await advance(2_500)
-    expect(screen.getByRole("button", { name: "Retry now" })).toBeTruthy()
+    expect(document.querySelector("[data-connection]")?.textContent).toBe("Reconnecting")
     expect(screen.getByRole("status").textContent).toBe("Reconnecting")
   })
 

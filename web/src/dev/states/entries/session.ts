@@ -165,8 +165,6 @@ export const sessionEntries: Entry[] = [
       "session.gone",
       "session.backToProject",
       "session.connection.reconnectingNow",
-      "session.connection.retryIn",
-      "session.connection.retryNow",
       "session.connection.disconnected",
     ],
     subStates: [
@@ -245,7 +243,6 @@ export const sessionEntries: Entry[] = [
         presets: ["streamdrop"],
         play: async (p) => {
           await p.findText(p.t("session.connection.reconnectingNow"), { timeout: 20_000 })
-          await p.find("button", p.t("session.connection.retryNow"))
         },
       },
       {

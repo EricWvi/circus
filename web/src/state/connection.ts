@@ -27,11 +27,11 @@ export type Connection =
   | { kind: "offline"; lostAt: number }
 
 export const FIRST_RETRY_MS = 1_000
-export const MAX_RETRY_MS = 30_000
+export const MAX_RETRY_MS = 10_000
 /** How long the connection has to be lost before the UI says so. */
 export const LOST_NOTICE_MS = 2_000
 
-/** Wait before reconnect attempt `attempt` (1-based): 1, 2, 4, 8… s, at most 30 s. */
+/** Wait before reconnect attempt `attempt` (1-based): 1, 2, 4, 8 s, then every 10 s: the view offers no way to retry by hand, so the wait stays short. */
 export function retryDelayMs(attempt: number): number {
   return Math.min(FIRST_RETRY_MS * 2 ** (attempt - 1), MAX_RETRY_MS)
 }

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { MockState } from "@/api/mock/state"
+import { SEED_OWNER_ID, type MockState } from "@/api/mock/state"
 import { ApiError } from "@/api/errors"
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService, WorkspaceStatus } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -22,13 +22,17 @@ async function openNewSession(
     wrapClient,
     locationIndex = 0,
     skew = 0,
+    developerMode = true,
   }: {
     wrapClient?: (client: CircusClient) => CircusClient
     locationIndex?: number
     /** How far the mock server's clock is ahead of this browser's. */
     skew?: number
+    /** The owner's developer mode: on, the notice names the repository and path with the time taken, and the outcome stays as a line. */
+    developerMode?: boolean
   } = {},
 ) {
+  state.users.find((u) => u.userId === SEED_OWNER_ID)!.developerMode = developerMode
   const page = (
     <SidebarProvider>
       <SessionPage />
@@ -63,9 +67,10 @@ const withSessions =
   (patch: (sessions: SessionService) => Partial<SessionService>) =>
   (client: CircusClient): CircusClient => ({ ...client, sessions: { ...client.sessions, ...patch(client.sessions) } })
 
-/** The conversation, apart from the banner and the page header. */
+/** The conversation, with the notice at its end. */
 const log = () => within(screen.getByRole("log"))
 const announced = () => document.querySelector("[data-workspace-announcement]")?.textContent ?? ""
+/** The notice, while the folder isn't ready. */
 const banner = () => document.querySelector<HTMLElement>("[data-workspace-state]")
 const composerNote = "Claude starts once the folder is ready. Your messages are kept until then."
 
@@ -150,7 +155,54 @@ async function openScripted(
   })
 }
 
-describe("the workspace banner", () => {
+describe("the workspace notice without developer mode", () => {
+  const open = (repo: string) => openNewSession(withDefaultProject(repo), { developerMode: false })
+
+  it("says only that it clones, without the repository, the path or the time, and leaves no line once ready", async () => {
+    await open("https://example.com/fresh.git")
+    await advance(1_000)
+    expect(banner()?.textContent).toBe("Cloning the repository")
+    await advance(2_000)
+    expect(banner()?.textContent).toBe("Cloning the repository")
+    await advance(1_000)
+    expect(banner()).toBeNull()
+    expect(log().queryByText(/Cloned|Cloning/)).toBeNull()
+    expect(log().queryByText(new RegExp(READY))).toBeNull()
+  })
+
+  it("says only that it creates the folder", async () => {
+    await open("")
+    await advance(1_000)
+    expect(banner()?.textContent).toBe("Creating the folder")
+    await advance(2_500)
+    expect(banner()).toBeNull()
+    expect(log().queryByText(/Created/)).toBeNull()
+  })
+
+  it("still explains a failure and keeps it as a line after a retry", async () => {
+    await open("https://example.com/clone-fails.git")
+    await advance(3_500)
+    const failed = banner()!
+    expect(within(failed).getByText(`Couldn't prepare ${FOLDER}: git clone failed`)).toBeTruthy()
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }))
+    await advance(10)
+    expect(log().getByText(`Couldn't prepare ${FOLDER}: git clone failed`)).toBeTruthy()
+    await advance(3_500)
+    expect(banner()).toBeNull()
+    expect(log().getByText(`Couldn't prepare ${FOLDER}: git clone failed`)).toBeTruthy()
+    expect(log().queryByText(/Cloned/)).toBeNull()
+  })
+
+  it("speaks Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await open("https://example.com/fresh.git")
+    await advance(2_000)
+    expect(banner()?.textContent).toBe("正在克隆仓库")
+  })
+})
+
+// In developer mode (the default of openNewSession here), the notice and the conversation say it all.
+describe("the workspace notice", () => {
   it("follows a clone from pending to ready, with the time it takes, and keeps only the outcome", async () => {
     await openNewSession(withDefaultProject("https://example.com/fresh.git"))
     expect(banner()?.dataset.workspaceState).toBe("pending")
@@ -160,12 +212,13 @@ describe("the workspace banner", () => {
     // The header doesn't say "Idle" while the folder is prepared.
     expect(screen.queryByText("Idle")).toBeNull()
 
-    // Preparing: the elapsed time ticks; the conversation says nothing yet.
+    // Preparing: the elapsed time ticks. The notice is the conversation's only line about it.
     await advance(1_000)
     expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (0s)`)
     await advance(2_000)
     expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (2s)`)
-    expect(log().queryByText(/Cloning/)).toBeNull()
+    expect(screen.getByRole("log").contains(banner())).toBe(true)
+    expect(log().getAllByText(/Cloning/)).toHaveLength(1)
     expect(screen.getByText("No messages yet")).toBeTruthy()
 
     await advance(1_000)
@@ -238,8 +291,9 @@ describe("the workspace banner", () => {
     expect(failed.dataset.workspaceState).toBe("failed")
     expect(within(failed).getByText(`Couldn't prepare ${FOLDER}: git clone failed`)).toBeTruthy()
     expect(screen.getByText(composerNote)).toBeTruthy()
-    // The banner says it; the conversation doesn't, yet.
-    expect(log().queryByText(/Couldn't prepare/)).toBeNull()
+    // The notice says it, in the conversation; no recorded line beside it, yet.
+    expect(screen.getByRole("log").contains(failed)).toBe(true)
+    expect(log().getAllByText(/Couldn't prepare/)).toHaveLength(1)
 
     const details = within(failed).getByRole("button", { name: "Details" })
     expect(details.getAttribute("aria-expanded")).toBe("false")
@@ -352,7 +406,7 @@ describe("what the server streams", () => {
     stream.push(wsEvent(2, now + 1, { state: "failed", error: "permission_denied" }))
     await advance(10)
     expect(banner()?.textContent).toContain(`Couldn't prepare ${FOLDER}: permission denied`)
-    expect(log().queryByText(/Couldn't prepare/)).toBeNull()
+    expect(log().getAllByText(/Couldn't prepare/)).toHaveLength(1)
     // Retried elsewhere: recorded as pending, then a live wait.
     stream.push(wsEvent(3, now + 2, { state: "pending", waiting: "retry" }))
     stream.push(wsEvent(0, now + 3, { state: "pending", waiting: "daemon_outdated" }))
