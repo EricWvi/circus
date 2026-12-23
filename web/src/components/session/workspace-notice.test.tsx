@@ -72,7 +72,6 @@ const log = () => within(screen.getByRole("log"))
 const announced = () => document.querySelector("[data-workspace-announcement]")?.textContent ?? ""
 /** The notice, while the folder isn't ready. */
 const banner = () => document.querySelector<HTMLElement>("[data-workspace-state]")
-const composerNote = "Claude starts once the folder is ready. Your messages are kept until then."
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -207,7 +206,6 @@ describe("the workspace notice", () => {
     await openNewSession(withDefaultProject("https://example.com/fresh.git"))
     expect(banner()?.dataset.workspaceState).toBe("pending")
     expect(banner()?.textContent).toBe("Preparing the folder will start shortly")
-    expect(screen.getByText(composerNote)).toBeTruthy()
     expect(screen.getByRole("textbox")).toHaveProperty("disabled", false)
     // The header doesn't say "Idle" while the folder is prepared.
     expect(screen.queryByText("Idle")).toBeNull()
@@ -223,7 +221,6 @@ describe("the workspace notice", () => {
 
     await advance(1_000)
     expect(banner()).toBeNull()
-    expect(screen.queryByText(composerNote)).toBeNull()
     expect(log().getByText(`Cloned https://example.com/fresh.git into ${READY}`)).toBeTruthy()
     expect(log().queryByText(/Cloning/)).toBeNull()
   })
@@ -290,7 +287,6 @@ describe("the workspace notice", () => {
     const failed = banner()!
     expect(failed.dataset.workspaceState).toBe("failed")
     expect(within(failed).getByText(`Couldn't prepare ${FOLDER}: git clone failed`)).toBeTruthy()
-    expect(screen.getByText(composerNote)).toBeTruthy()
     // The notice says it, in the conversation; no recorded line beside it, yet.
     expect(screen.getByRole("log").contains(failed)).toBe(true)
     expect(log().getAllByText(/Couldn't prepare/)).toHaveLength(1)
@@ -334,7 +330,6 @@ describe("the workspace notice", () => {
     await act(() => router.navigate(`/p/fresh/s/${second.sessionId}`))
     await advance(100)
     expect(banner()).toBeNull()
-    expect(screen.queryByText(composerNote)).toBeNull()
     expect(screen.getByText("No messages yet")).toBeTruthy()
   })
 
@@ -346,7 +341,6 @@ describe("the workspace notice", () => {
     await advance(5_000)
     expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
     expect(banner()).toBeNull()
-    expect(screen.queryByText(composerNote)).toBeNull()
   })
 
   it("announces each state, and that the folder is ready", async () => {
@@ -459,6 +453,5 @@ describe("what the server streams", () => {
     await openNewSession(withDefaultProject("https://example.com/fresh.git"))
     await advance(2_000)
     expect(banner()?.textContent).toBe(`正在把 https://example.com/fresh.git 克隆到 ${FOLDER}（1 秒）`)
-    expect(screen.getByText("工作目录就绪后 Claude 才会开始，在此之前发送的消息会保留。")).toBeTruthy()
   })
 })

@@ -1,6 +1,7 @@
 import { NO_PLAY, type Play } from "../play"
 import type { Entry } from "../registry"
 import { PANEL_ID } from "../runner"
+import { panelState } from "../switches"
 
 import { createElsewhere, editElsewhere, scriptElsewhere } from "./other-tab"
 import { openDelete, openLocations, openRepoUrl, openScript, pressSave, saveAndClose } from "./project-settings"
@@ -41,6 +42,18 @@ function seePreparing(p: Play, cloning: boolean) {
   const detailed = p.tp(cloning ? "workspace.cloning" : "workspace.creating")
   return p.until("the folder being prepared", () => pageText().includes(brief) || detailed.test(pageText()))
 }
+
+/**
+ * Waits for a session whose folder is ready: with developer mode the line
+ * recording how it was made ready, otherwise the conversation without any
+ * line about the folder.
+ */
+const seeReadyFolder = (key: string) => (p: Play) =>
+  p.until(`the ready folder (${key})`, () =>
+    panelState().switches.developerMode
+      ? p.tp(key).test(pageText())
+      : document.querySelector('[role="log"]') !== null && document.querySelector("[data-workspace-state]") === null,
+  )
 
 const location = (p: Play, kind: "device" | "path", n: number) =>
   p.t(kind === "device" ? "projects.deviceForLocation" : "projects.pathForLocation", { n })
@@ -1110,7 +1123,6 @@ export const projectsEntries: Entry[] = [
     keys: [
       "workspace.creating",
       "workspace.cloning",
-      "workspace.composerNote",
       "workspace.event.creating",
       "workspace.event.created",
       "workspace.event.cloning",
@@ -1127,7 +1139,6 @@ export const projectsEntries: Entry[] = [
       "workspace.reason.remoteMismatch",
       "workspace.reason.cloneFailed",
       "workspace.reason.noSpace",
-      "workspace.location.ready",
       "projects.alsoDeleteFolder",
       "projects.deleted",
       "projects.folderNotDeleted",
@@ -1212,17 +1223,6 @@ export const projectsEntries: Entry[] = [
         },
       },
       {
-        id: "settingsStatus",
-        title: { en: "Status in settings", zh: "设置页的状态" },
-        play: async (p) => {
-          await prepareFolder(p, "https://github.com/eric/toolbox.git")
-          await seeText(p, p.tp("workspace.event.cloned"), 15_000)
-          await p.navigate("/p/toolbox/settings")
-          await openLocations(p)
-          await seeText(p, p.tp("workspace.location.ready"))
-        },
-      },
-      {
         id: "deleteFails",
         title: { en: "Folder not deleted", zh: "文件夹未能删除" },
         play: async (p) => {
@@ -1256,7 +1256,6 @@ export const projectsEntries: Entry[] = [
       "workspace.failed",
       "workspace.details",
       "workspace.retry",
-      "workspace.composerNote",
       "workspace.event.creating",
       "workspace.event.cloning",
       "workspace.event.created",
@@ -1264,13 +1263,8 @@ export const projectsEntries: Entry[] = [
       "workspace.event.usedRepository",
       "workspace.event.usedEmpty",
       "workspace.event.ready",
-      "workspace.location.ready",
       "workspace.location.creating",
       "workspace.location.cloning",
-      "workspace.location.deviceOffline",
-      "workspace.location.daemonOutdated",
-      "workspace.location.retry",
-      "workspace.location.failed",
       "workspace.reason.notEmpty",
       "workspace.reason.remoteMismatch",
       "workspace.reason.remoteMismatchUnknown",
@@ -1297,24 +1291,6 @@ export const projectsEntries: Entry[] = [
     ],
     subStates: [
       {
-        id: "settings",
-        title: { en: "Status of each folder", zh: "每个文件夹的状态" },
-        route: "/p/folders/settings",
-        play: async (p) => {
-          await openLocations(p)
-          await seeText(p, p.tp("workspace.location.ready"))
-        },
-      },
-      {
-        id: "failures",
-        title: { en: "Every failure reason", zh: "所有失败原因" },
-        route: "/p/folder-failures/settings",
-        play: async (p) => {
-          await openLocations(p)
-          await seeText(p, p.tp("workspace.location.failed"))
-        },
-      },
-      {
         id: "failedList",
         title: { en: "Sessions whose folder failed", zh: "文件夹准备失败的会话" },
         route: "/p/folder-failures/sessions",
@@ -1323,22 +1299,22 @@ export const projectsEntries: Entry[] = [
       { id: "retry", title: { en: "Starts shortly", zh: "即将开始" }, route: folderSession("folders", "fresh-box"), play: NO_PLAY, landmark: "workspace.waiting.retry" },
       { id: "waitingDevice", title: { en: "Waiting for the device", zh: "等待设备上线" }, route: folderSession("folders", "sleepy-nuc"), play: NO_PLAY, landmark: "workspace.waiting.deviceOffline" },
       { id: "outdated", title: { en: "Waiting for an update", zh: "等待更新" }, route: folderSession("folders", "old-daemon"), play: NO_PLAY, landmark: "workspace.waiting.daemonOutdated" },
-      { id: "creating", title: { en: "Creating", zh: "创建中" }, route: folderSession("folders", "blank-box"), play: NO_PLAY, landmark: "workspace.creating" },
-      { id: "hours", title: { en: "Cloning for over an hour", zh: "克隆超过一小时" }, route: folderSession("folders", "slow-link"), play: NO_PLAY, landmark: "workspace.cloning" },
+      { id: "creating", title: { en: "Creating", zh: "创建中" }, route: folderSession("folders", "blank-box"), play: NO_PLAY, landmark: (p) => seePreparing(p, false) },
+      { id: "hours", title: { en: "Cloning for over an hour", zh: "克隆超过一小时" }, route: folderSession("folders", "slow-link"), play: NO_PLAY, landmark: (p) => seePreparing(p, true) },
       {
         id: "usedRepository",
         title: { en: "Existing repository used", zh: "使用已有仓库" },
         route: folderSession("folders", "had-repo"),
         play: NO_PLAY,
-        landmark: "workspace.event.usedRepository",
+        landmark: seeReadyFolder("workspace.event.usedRepository"),
       },
-      { id: "usedEmpty", title: { en: "Empty folder used", zh: "使用空文件夹" }, route: folderSession("folders", "had-empty"), play: NO_PLAY, landmark: "workspace.event.usedEmpty" },
+      { id: "usedEmpty", title: { en: "Empty folder used", zh: "使用空文件夹" }, route: folderSession("folders", "had-empty"), play: NO_PLAY, landmark: seeReadyFolder("workspace.event.usedEmpty") },
       {
         id: "readyUnknown",
         title: { en: "Ready, no action recorded", zh: "就绪但没有记录操作" },
         route: folderSession("folders", "old-ready"),
         play: NO_PLAY,
-        landmark: "workspace.event.ready",
+        landmark: seeReadyFolder("workspace.event.ready"),
       },
       {
         id: "failedDetails",

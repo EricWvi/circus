@@ -147,9 +147,3 @@ export function WorkspaceNotice({
     </Collapsible>
   )
 }
-
-/** One line under the composer while the folder isn't ready. */
-export function WorkspaceComposerNote() {
-  const { t } = useTranslation()
-  return <p className="px-1 text-xs text-pretty text-muted-foreground">{t("workspace.composerNote")}</p>
-}

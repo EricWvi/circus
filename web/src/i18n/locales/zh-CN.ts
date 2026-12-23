@@ -1941,7 +1941,6 @@ export const zhCN = {
     failed: "无法准备 {{path}}：{{reason}}",
     details: "详情",
     retry: "重试",
-    composerNote: "工作目录就绪后 Claude 才会开始，在此之前发送的消息会保留。",
     event: {
       cloning: "正在把 {{repo}} 克隆到 {{path}}",
       creating: "正在新建 {{path}}",
@@ -1974,13 +1973,8 @@ export const zhCN = {
       failed: "工作目录准备失败",
     },
     location: {
-      ready: "已就绪：{{path}}",
       creating: "正在新建工作目录",
       cloning: "正在克隆仓库",
-      deviceOffline: "等待 {{device}} 上线",
-      daemonOutdated: "请更新 {{device}} 上的 circus，以便准备工作目录",
-      retry: "即将开始准备",
-      failed: "无法准备工作目录：{{reason}}",
     },
   },
 

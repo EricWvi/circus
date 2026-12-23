@@ -2070,7 +2070,6 @@ export const en = {
     failed: "Couldn't prepare {{path}}: {{reason}}",
     details: "Details",
     retry: "Retry",
-    composerNote: "Claude starts once the folder is ready. Your messages are kept until then.",
     // One line in the conversation for each recorded change.
     event: {
       cloning: "Cloning {{repo}} into {{path}}",
@@ -2106,13 +2105,8 @@ export const en = {
     },
     // Under a default location in the project settings.
     location: {
-      ready: "Ready at {{path}}",
       creating: "Creating the folder",
       cloning: "Cloning the repository",
-      deviceOffline: "Waiting for {{device}} to come online",
-      daemonOutdated: "Update circus on {{device}} to prepare the folder",
-      retry: "Preparing starts shortly",
-      failed: "Couldn't prepare the folder: {{reason}}",
     },
   },
 

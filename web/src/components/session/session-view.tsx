@@ -113,7 +113,7 @@ import { ModelPanel, ModelsLoadFailed } from "./model-panel"
 import { PermissionModePicker } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
-import { WorkspaceComposerNote, WorkspaceNotice } from "./workspace-notice"
+import { WorkspaceNotice } from "./workspace-notice"
 
 export function SessionView({
   project,
@@ -978,7 +978,6 @@ export function SessionView({
                 }
               />
             )}
-            {waitsForFolder && <WorkspaceComposerNote />}
           </div>
         </div>
         </LibraryPanelLayout>

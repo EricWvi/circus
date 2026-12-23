@@ -62,10 +62,6 @@ import { showsDetail, workspaceReason } from "@/lib/workspace"
 
 import { BarePage, LoadError } from "./page-states"
 
-/** The default folders the project has on its devices, by device name. */
-const workspacesOf = (project: Project) =>
-  new Map(project.locations.flatMap((l) => (l.path === "" && l.workspace ? [[l.device, l.workspace] as const] : [])))
-
 /** The directory default locations resolve to, as the server says when it has. */
 const defaultDirectory = (project: Project) =>
   project.locations.find((l) => l.path === "")?.effectivePath || defaultPath(project.projectId)
@@ -352,7 +348,6 @@ function LocationsDialog({
         defaultPathHint={t("projects.defaultPathHint", { path: directory })}
         onChange={form.setRows}
         onTouch={(key, field) => form.touch(`${key}.${field}`)}
-        workspaces={workspacesOf(project)}
         otherProjects={otherProjects}
       />
     </ProjectSectionDialog>

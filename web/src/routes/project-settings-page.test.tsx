@@ -1201,51 +1201,17 @@ describe("default folders", () => {
     return result
   }
 
-  /** The line under the default location on `device`. */
-  const statusOf = (device: string) => {
-    const select = screen
-      .getAllByRole("combobox", { name: /^Device for location/ })
-      .find((c) => c.textContent?.startsWith(device))!
-    return select.closest("li")!.querySelector<HTMLElement>("[data-workspace]")
-  }
-
-  it("shows each folder's state, and its absolute path once ready", async () => {
+  it("names each folder's absolute path on the page's row once ready, and puts no line under a location", async () => {
     const { state } = await renderFresh("https://example.com/fresh.git", ["devbox", "eric-mbp", "eric-win"])
-    // Sessions just started: pending everywhere.
-    expect(statusOf("devbox")?.textContent).toBe("Preparing starts shortly")
-    // While folders only wait, the projects are read again once a minute; the open dialog follows.
+    // While folders only wait, the projects are read again once a minute.
     await advance(PROJECTS_WAITING_INTERVAL_MS)
-    expect(statusOf("eric-win")?.textContent).toBe("Waiting for eric-win to come online")
-    const devbox = statusOf("devbox")!
-    expect(devbox.textContent).toBe("Ready at /home/eric/circus/projects/fresh")
-    expect(statusOf("eric-mbp")?.textContent).toBe("Ready at /Users/eric/circus/projects/fresh")
-    // The path field describes it.
-    expect(document.getElementById(pathField(1).getAttribute("aria-describedby")!)?.textContent).toBe(devbox.textContent)
     expect(state.sessions.length).toBeGreaterThan(0)
-    // The page's row says where the first one is now, too.
+    // Neither a folder being prepared nor a ready one is described under its location.
+    expect(pathField(1).getAttribute("aria-describedby")).toBeNull()
+    expect(openedDialog().queryByText(/Ready at|Waiting for|Preparing/)).toBeNull()
+    // The page's row says where the first one is now.
     await press(openedDialog().getByRole("button", { name: "Cancel" }))
     expect(valueOf("Edit locations").textContent).toBe("devbox:/home/eric/circus/projects/fresh and 2 more")
-  })
-
-  it("says what a folder is waiting for or why it failed", async () => {
-    const { queryClient } = await renderFresh("https://example.com/slow.git", ["devbox", "eric-mbp", "palace-builder"], (state) => {
-      const ws = (device: string) => state.sessions.find((s) => s.projectId === "fresh" && s.device === device)!.workspace!
-      Object.assign(ws("eric-mbp"), { state: "failed", error: "git_unavailable" })
-      Object.assign(ws("palace-builder"), { waiting: "daemon_outdated" })
-    })
-    expect(statusOf("eric-mbp")?.textContent).toBe("Couldn't prepare the folder: git is not installed on eric-mbp")
-    expect(statusOf("palace-builder")?.textContent).toBe("Update circus on palace-builder to prepare the folder")
-    await advance(1_000)
-    act(() => void queryClient.invalidateQueries({ queryKey: queryKeys.projects }))
-    await advance(10)
-    expect(statusOf("devbox")?.textContent).toBe("Cloning the repository")
-  })
-
-  it("leaves a location without a folder as it was", async () => {
-    await renderSettings("circus")
-    await openLocations()
-    expect(pathField(1).value).toBe("/Users/eric/src/circus")
-    expect(document.querySelector("[data-workspace]")).toBeNull()
   })
 })
 

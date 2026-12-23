@@ -2,7 +2,7 @@ import { InfoIcon, PlusIcon, XIcon } from "lucide-react"
 import { useId, useRef, useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
 
-import type { Device, ProjectLocation, WorkspaceStatus } from "@/api/types"
+import type { Device, ProjectLocation } from "@/api/types"
 import { MAX_LOCATIONS } from "@/api/validation"
 import { DisabledReason } from "@/components/disabled-reason"
 import { InfoTip } from "@/components/info-tip"
@@ -36,7 +36,6 @@ import {
 
 import { busyClass } from "./busy"
 import { FolderPickerField } from "./folder-picker"
-import { WorkspaceLocationStatus } from "./workspace-status"
 import type { PathCommit } from "./use-folder-remote"
 
 /**
@@ -57,7 +56,6 @@ export function LocationEditor({
   onChange,
   onTouch,
   onPathCommit,
-  workspaces,
   otherProjects,
   firstPathFocus,
 }: {
@@ -86,11 +84,6 @@ export function LocationEditor({
     how: PathCommit,
     leavingToSubmit?: boolean,
   ) => void
-  /**
-   * The default directory's state by device name, on a line under a row
-   * that uses it there.
-   */
-  workspaces?: ReadonlyMap<string, WorkspaceStatus>
   /**
    * The user's other projects: a row with an explicit path one of them
    * also uses says so on a line under it.
@@ -146,18 +139,13 @@ export function LocationEditor({
             const explicit = hasEarlierDefault(rows, i)
             const isDefault = row.path === "" && !explicit
             const replaced = isReplaced(row, sorted)
-            // A default directory is the project's own, so only it has a
-            // workspace and only an explicit path can be shared.
-            const workspace = isDefault && !rowErrors.path ? workspaces?.get(row.device) : undefined
+            // A default directory is the project's own, so only an explicit
+            // path can be shared.
             const sharedWith =
               rowErrors.path || !otherProjects
                 ? []
                 : projectsSharingLocation(row.device, row.path, device?.os, otherProjects)
-            const note = workspace ? (
-              <WorkspaceLocationStatus workspace={workspace} />
-            ) : sharedWith.length > 0 ? (
-              <SharedLocationNote names={sharedWith} />
-            ) : null
+            const note = sharedWith.length > 0 ? <SharedLocationNote names={sharedWith} /> : null
             const noteId = noteIdPrefix + row.key
             const focusProps = i === 0 ? firstPathFocus : undefined
             return (
