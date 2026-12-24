@@ -258,10 +258,13 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[circus
 		unpause := s.workspaces.PauseProject(id)
 		defer unpause()
 	}
+	var project store.Project
 	var ids []string
 	held := make(map[string]bool)
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := tx.GetProject(ctx, u.ID, id); err != nil {
+		var err error
+		project, err = tx.GetProject(ctx, u.ID, id)
+		if err != nil {
 			return err
 		}
 		if err := s.visitProjectSessions(ctx, tx, id, func(sess store.Session) error {
@@ -304,6 +307,9 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[circus
 				Device: name, Outcome: circusv1.WorkspaceRemoval_OUTCOME_KEPT,
 			})
 		}
+	}
+	if err := s.notifyFoldersLeft(ctx, project, out.WorkspaceRemovals); err != nil {
+		s.logger.WarnContext(ctx, "record project folders left", "project_id", id, "error", err)
 	}
 	return connect.NewResponse(out), nil
 }

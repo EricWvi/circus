@@ -151,7 +151,7 @@ type Config struct {
 	WatchWriteTimeout time.Duration
 }
 
-// Service implements ProjectService, MachineService, SessionService,
+// Service implements ProjectService, NotificationService, MachineService, SessionService,
 // ProviderService and LedgerService, and serves LedgerChangesetService.
 type Service struct {
 	revokeTunnelIdentity func(store.PrincipalKind, string)
@@ -192,11 +192,12 @@ type Service struct {
 }
 
 var (
-	_ circusv1connect.ProjectServiceHandler  = (*Service)(nil)
-	_ circusv1connect.MachineServiceHandler  = (*Service)(nil)
-	_ circusv1connect.SessionServiceHandler  = (*Service)(nil)
-	_ circusv1connect.LedgerServiceHandler   = (*Service)(nil)
-	_ circusv1connect.ProviderServiceHandler = (*Service)(nil)
+	_ circusv1connect.NotificationServiceHandler = (*Service)(nil)
+	_ circusv1connect.ProjectServiceHandler      = (*Service)(nil)
+	_ circusv1connect.MachineServiceHandler      = (*Service)(nil)
+	_ circusv1connect.SessionServiceHandler      = (*Service)(nil)
+	_ circusv1connect.LedgerServiceHandler       = (*Service)(nil)
+	_ circusv1connect.ProviderServiceHandler     = (*Service)(nil)
 )
 
 // New returns the services. Store, Interceptor, Online, Bus and Waker
@@ -255,6 +256,10 @@ func New(cfg Config) (*Service, error) {
 func (s *Service) Register(mux *http.ServeMux) {
 	path, h := circusv1connect.NewProjectServiceHandler(s, connect.WithReadMaxBytes(maxProjectRequestBytes),
 		connect.WithSendMaxBytes(maxProjectResponseBytes), connect.WithInterceptors(s.interceptor))
+	mux.Handle(path, h)
+	// Up to 32 removals per notification, including JSON escaping of paths and error details.
+	path, h = circusv1connect.NewNotificationServiceHandler(s, connect.WithReadMaxBytes(4<<10),
+		connect.WithSendMaxBytes(store.MaxNotifications*32*maxWorkspaceJSONBytes), connect.WithInterceptors(s.interceptor))
 	mux.Handle(path, h)
 	path, h = circusv1connect.NewMachineServiceHandler(s, connect.WithReadMaxBytes(maxMachineRequestBytes),
 		connect.WithSendMaxBytes(maxMachineResponseBytes), connect.WithInterceptors(s.interceptor))

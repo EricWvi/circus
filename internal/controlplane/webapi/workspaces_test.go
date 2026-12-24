@@ -316,6 +316,7 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 			stoppedBeforeRemoval, sess.SessionId, previous.SessionId)
 	}
 	results := got.res.Msg.GetWorkspaceRemovals()
+	checkFoldersLeft(t, browser, p, results)
 	if len(results) != len(names) {
 		t.Fatalf("removals = %v", results)
 	}
@@ -390,6 +391,7 @@ func TestDeleteProjectWorkspaceTimeout(t *testing.T) {
 	got := wait.Recv(t, deleted)
 	workspaceCheck(t, got.err)
 	results := got.res.Msg.GetWorkspaceRemovals()
+	checkFoldersLeft(t, browser, p, results)
 	if len(results) != 1 || results[0].GetOutcome() != pb.WorkspaceRemoval_OUTCOME_KEPT || results[0].GetPath() != w.Path {
 		t.Fatalf("timed-out removal = %v", results)
 	}

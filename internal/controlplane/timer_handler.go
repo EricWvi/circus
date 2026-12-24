@@ -70,6 +70,9 @@ func (s *Server) handleTimer(ctx context.Context, claim store.Timer) error {
 				return err
 			}
 			purged = n
+			if err := tx.PurgeNotifications(ctx, now.UnixMilli()); err != nil {
+				return err
+			}
 			webPurged, err = tx.PurgeWebSessions(ctx, now.UnixMilli())
 			if err != nil {
 				return err

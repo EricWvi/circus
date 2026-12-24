@@ -240,3 +240,28 @@ func TestColdStorageTimerSeed(t *testing.T) {
 	must(st.SetTimer(ctx, timers.ColdStorage, coldStorageSubject, now.Add(time.Minute).UnixMilli()))
 	dueAt(now)
 }
+
+func TestPeriodicCleanupPurgesNotifications(t *testing.T) {
+	s, st := purgeTestServer(t, new(bytes.Buffer))
+	ctx := t.Context()
+	u := createMachineTestUser(t, st)
+	now := time.Now().Add(time.Hour)
+	s.now = func() time.Time { return now }
+	cutoff := now.Add(-30 * 24 * time.Hour).UnixMilli()
+	for _, at := range []int64{cutoff - 1, cutoff} {
+		if err := st.AppendNotification(ctx, u.ID, at, []byte("payload")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claims, err := st.ClaimDueTimers(ctx, now.UnixMilli(), "cleanup", 10000, 1)
+	if err != nil || len(claims) != 1 {
+		t.Fatalf("claims %v %v", claims, err)
+	}
+	if err := s.handleTimer(ctx, claims[0]); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := st.ListNotifications(ctx, u.ID, cutoff)
+	if err != nil || len(rows) != 1 || rows[0].CreatedAt != cutoff {
+		t.Fatalf("after cleanup %v %v", rows, err)
+	}
+}

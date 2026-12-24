@@ -11,8 +11,9 @@
 //     durations (the timer lease) are int64 milliseconds; the store has no
 //     clock. Zero means "not set" and is usually stored as NULL.
 //   - IDs are opaque strings chosen by the caller (UUIDv7 for rows the control
-//     plane creates, daemon-chosen ids for calls and jobs). The only value the
-//     store generates is a timer claim token.
+//     plane creates, daemon-chosen ids for calls and jobs). Notification IDs are
+//     the exception. The store generates UUIDv7 IDs under the write lock so
+//     they follow commit order. The store also generates timer claim tokens.
 //   - Token columns hold SHA-256 hashes; plaintext tokens never reach the
 //     store.
 //   - Errors are this package's Err* sentinels (ErrNotFound, ErrExists,

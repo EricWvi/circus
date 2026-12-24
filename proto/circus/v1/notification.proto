@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package circus.v1;
+
+import "circus/v1/project.proto";
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// NotificationService is the signed-in user's notifications: things that
+// happened where the page they were on didn't show it. A notification holds
+// a kind and its parameters, never a sentence: clients word it in their
+// language.
+service NotificationService {
+  // The user's notifications, newest first (at most 100).
+  rpc ListNotifications(ListNotificationsRequest) returns (ListNotificationsResponse);
+  // Moves the user's seen mark forward to a notification. It never moves back.
+  rpc MarkNotificationsSeen(MarkNotificationsSeenRequest) returns (MarkNotificationsSeenResponse);
+  // Removes one notification. Removing one that is gone succeeds.
+  rpc DismissNotification(DismissNotificationRequest) returns (DismissNotificationResponse);
+  // Removes every notification up to and including one, so that one which
+  // arrived after the client last listed is not removed unseen.
+  rpc DismissAllNotifications(DismissAllNotificationsRequest) returns (DismissAllNotificationsResponse);
+}
+
+message Notification {
+  // Time-ordered: a later notification has a greater id (string order).
+  string notification_id = 1;
+  int64 created_at_unix_ms = 2;
+  // The project it is about, when there is one. The project may be gone.
+  string project_id = 3;
+  oneof content {
+    ProjectFoldersLeft project_folders_left = 10;
+  }
+}
+
+// ProjectFoldersLeft: a project was deleted and the default directory on
+// some devices was not deleted with it.
+message ProjectFoldersLeft {
+  string project_name = 1;
+  // Only the devices whose directory was kept or failed to be deleted.
+  repeated WorkspaceRemoval removals = 2;
+}
+
+message ListNotificationsRequest {}
+message ListNotificationsResponse {
+  repeated Notification notifications = 1;
+  // The id the user has seen through; empty when none. Notifications with
+  // a greater id are new to the user.
+  string seen_through = 2;
+}
+message MarkNotificationsSeenRequest {
+  string through = 1;
+}
+message MarkNotificationsSeenResponse {}
+message DismissNotificationRequest {
+  string notification_id = 1;
+}
+message DismissNotificationResponse {}
+message DismissAllNotificationsRequest {
+  string through = 1;
+}
+message DismissAllNotificationsResponse {}

@@ -102,3 +102,18 @@ GET 使用 `/v1/sessions/{session}/attachments/{attachment}`，文件夹成员�
 文件夹上传在一小时空闲后过期，从创建起有 24 小时硬限制。进行中的文件 PUT 会阻止空闲过期，并在其开始和结束时续订空闲截止时间。对活动上传的提交尝试也会续订它。初始空闲截止时间出现在 `expires_at_unix_ms` 中。下载限制为每个用户八个、总计 64 个。停滞 60 秒的上传读取和下载写入会结束传输。
 
 Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因为 `STORAGE_FULL`、`TOO_MANY_UPLOADS`、`TOO_MANY_ITEMS`、`DISK_FULL`，或对于可重试的服务器争用为 `LEDGER_BUSY`。HTTP 传输使用 `Circus-Error-Reason`，状态 413（`STORAGE_FULL` 或 `FILE_TOO_LARGE`）、429（`TOO_MANY_UPLOADS` 或 `TOO_MANY_DOWNLOADS`）、409（`TOO_MANY_ITEMS`）或 507（`DISK_FULL`）。
+
+## 通知
+
+`NotificationService` 与 `ProjectService` 使用相同的浏览器会话和 Origin 检查。每次调用只作用于当前登录用户。该用户的所有浏览器共享通知列表和已读标记。ID 大于已读标记的通知是新通知。通知包含类型和参数，客户端据此用用户的语言显示内容。
+
+- `ListNotifications` 按 ID 降序返回最多 100 条通知和用户的 `seen_through`（初始为空）。`created_at_unix_ms` 是以毫秒为单位的 Unix 时间戳。ID 按字符串比较。
+- `MarkNotificationsSeen` 仅在 `through` 大于当前已读标记时将标记推进到该 ID。ID 中的时间戳晚于服务器当前时间时返回 `INVALID_ARGUMENT`。
+- `DismissNotification` 删除 `notification_id` 指定的通知，通知已不存在时也成功。
+- `DismissAllNotifications` 删除 ID 小于或等于 `through` 的通知。调用时传入上次列表中最新的 ID。
+
+两个接受 `through` 的调用都只把它用作边界。即使对应的通知已被删除、已过期、因超过 100 条上限被淘汰，或属于另一位用户，边界仍然有效。删除通知不会改变已读标记。三个写操作都要求使用带连字符、符合 RFC 4122 变体的规范小写 UUIDv7。无效 ID 会返回 `INVALID_ARGUMENT`。
+
+用户删除项目并要求移除默认目录时，如果有目录被保留或移除失败，`DeleteProject` 会在返回前尝试写入一条 `ProjectFoldersLeft` 通知。通知包含已删除项目的 ID 和名称，以及结果为 `KEPT` 或 `FAILED` 的设备记录。写入失败时，服务器记录错误，不重试。调用仍然成功并返回全部移除结果。如果所有目录都已移除，或用户没有要求移除目录，就不会产生通知。
+
+每次写入只保留该用户最新的 100 条通知。列表不显示超过 30 天的通知。控制面每 10 分钟清理注册令牌和 Web 会话时，一并删除过期通知。

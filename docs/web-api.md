@@ -414,3 +414,39 @@ Library resource refusals include `google.rpc.ErrorInfo` with domain
 transfers use `Circus-Error-Reason` with 413 (`STORAGE_FULL` or
 `FILE_TOO_LARGE`), 429 (`TOO_MANY_UPLOADS` or `TOO_MANY_DOWNLOADS`),
 409 (`TOO_MANY_ITEMS`) or 507 (`DISK_FULL`).
+
+## Notifications
+
+`NotificationService` uses the same browser session and Origin checks as
+`ProjectService`. Each call applies only to the signed-in user. All browsers
+share the user's list and seen mark. Notifications with IDs greater than
+the mark are new. Each notification carries a kind and its parameters so
+the client can display it in the user's language.
+
+- `ListNotifications` returns up to 100 notifications in descending ID order
+  and the user's `seen_through` ID (empty initially). `created_at_unix_ms` is Unix
+  time in milliseconds. IDs compare as strings.
+- `MarkNotificationsSeen` advances the mark to `through` only if it is greater
+  than the current mark. A timestamp later than the server's current time
+  returns `INVALID_ARGUMENT`.
+- `DismissNotification` removes `notification_id` and succeeds if already gone.
+- `DismissAllNotifications` removes IDs up to and including `through`. Pass
+  the newest ID from the last list.
+
+Both calls that take `through` use it as a bound even if the notification
+has been dismissed, has expired, was evicted to keep the newest 100, or
+belongs to another user. Dismissing notifications leaves the mark unchanged.
+All three writes require a canonical lowercase UUIDv7 with hyphens and the
+RFC 4122 variant. An invalid ID returns `INVALID_ARGUMENT`.
+
+When a user deletes a project and requests removal of default directories,
+`DeleteProject` attempts to save one `ProjectFoldersLeft` notification before
+returning if any directory was kept or removal failed. It includes the
+deleted project's ID and name and only the `KEPT` and `FAILED` results.
+If the write fails, the server logs the error without retrying. The call
+still succeeds and returns all removal results. If all directories were
+removed or no removal was requested, there is no notification.
+
+Each write keeps the newest 100 notifications for that user. The list excludes
+notifications older than 30 days. The control plane deletes expired rows
+during the ten-minute cleanup of enrollment tokens and Web sessions.

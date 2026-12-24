@@ -59,6 +59,7 @@ type Ops interface {
 	SessionLedgerOps
 	// ProjectOps holds the project operations (projects.go).
 	ProjectOps
+	NotificationOps
 	// ProviderOps holds the provider operations (providers.go).
 	ProviderOps
 	// AgentOps holds the worker agent operations (agents.go).
