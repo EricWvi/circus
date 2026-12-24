@@ -122,7 +122,7 @@ describe("a session_send card", () => {
   const failedSend = (error: string) => call("session_send", { name: "old-lynx", message: "hi" }, { status: "error", error })
 
   it("names the target (linked), the message, and a message that joins the running turn", async () => {
-    await renderInView(<ToolCall event={send({ output: "Accepted; at acceptance it would join the running turn." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={send({ output: "Accepted; at acceptance it would join the running turn." })} />)
     expect(header()).toContain("Sent a message to quiet-heron")
     const to = screen.getByText("To").parentElement!
     expect(within(to).getByRole("link", { name: "quiet-heron" }).getAttribute("href")).toBe(`/p/circus/s/${TEAM_PEER_ID}`)
@@ -134,11 +134,11 @@ describe("a session_send card", () => {
   })
 
   it("says a message starts a turn, and plainly accepted", async () => {
-    await renderInView(<ToolCall event={send({ output: "Accepted; at acceptance it would start a turn." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={send({ output: "Accepted; at acceptance it would start a turn." })} />)
     expect(outcome()?.dataset.peerSend).toBe("starts_turn")
     expect(outcome()?.textContent).toBe("Accepted: it starts a turn")
     cleanup()
-    await renderInView(<ToolCall event={send({ output: "Accepted." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={send({ output: "Accepted." })} />)
     expect(outcome()?.dataset.peerSend).toBe("sent")
     expect(outcome()?.textContent).toBe("Accepted")
   })
@@ -151,7 +151,7 @@ describe("a session_send card", () => {
       unknown: ["reason unavailable", "Held"],
     } as const
     for (const [reason, [line, text]] of Object.entries(reasons)) {
-      await renderInView(<ToolCall event={send({ output: `Accepted; at acceptance it was held: ${line}.` })} />)
+      await renderInView(<ToolCall agent="claude_code" event={send({ output: `Accepted; at acceptance it was held: ${line}.` })} />)
       expect(outcome()?.dataset.peerSend).toBe("held")
       expect(outcome()?.dataset.peerHold).toBe(reason)
       expect(outcome()?.textContent).toBe(text)
@@ -160,7 +160,7 @@ describe("a session_send card", () => {
   })
 
   it("says a refused message was refused, with the reason it got", async () => {
-    await renderInView(<ToolCall event={failedSend("No message was sent. old-lynx is archived.")} />)
+    await renderInView(<ToolCall agent="claude_code" event={failedSend("No message was sent. old-lynx is archived.")} />)
     expect(header()).toContain("Couldn't send a message to old-lynx")
     expect(outcome()?.dataset.peerSend).toBe("refused")
     expect(outcome()?.textContent).toBe("Refused: no message was sent")
@@ -174,7 +174,7 @@ describe("a session_send card", () => {
       "Stopped waiting for the request. The message may already have been delivered. Resend only if needed.",
       "The connection closed before a reply arrived. The message may already have been delivered. Resend only if needed.",
     ]) {
-      await renderInView(<ToolCall event={failedSend(error)} />)
+      await renderInView(<ToolCall agent="claude_code" event={failedSend(error)} />)
       expect(header()).toContain("Sent a message to old-lynx, delivery unknown")
       expect(outcome()?.dataset.peerSend).toBe("delivery_unknown")
       expect(outcome()?.textContent).toBe(en.session.tool.peerSend.delivery_unknown)
@@ -189,7 +189,7 @@ describe("a session_send card", () => {
       { status: "interrupted", interruption: "cut_off" },
       { status: "interrupted", interruption: "stopped_by_user" },
     ] as const) {
-      await renderInView(<ToolCall event={send({ ...result, output: undefined })} />)
+      await renderInView(<ToolCall agent="claude_code" event={send({ ...result, output: undefined })} />)
       expect(header()).toContain("Sent a message to quiet-heron, delivery unknown")
       expect(header()).not.toContain("Couldn't")
       expect(outcome()?.dataset.peerSend).toBe("delivery_unknown")
@@ -199,30 +199,30 @@ describe("a session_send card", () => {
 
   it("shows raw HTML in the message as text", async () => {
     await renderInView(
-      <ToolCall event={call("session_send", { name: "quiet-heron", message: "Use Promise<void> in <config>; ends with </message>." }, { output: "Accepted." })} />,
+      <ToolCall agent="claude_code" event={call("session_send", { name: "quiet-heron", message: "Use Promise<void> in <config>; ends with </message>." }, { output: "Accepted." })} />,
     )
     expect(document.body.textContent).toContain("Use Promise<void> in <config>; ends with </message>.")
     expect(document.querySelector("config")).toBeNull()
   })
 
   it("says nothing of a result of another shape, or while it runs", async () => {
-    await renderInView(<ToolCall event={send({ output: "Message sent to quiet-heron." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={send({ output: "Message sent to quiet-heron." })} />)
     expect(outcome()).toBeNull()
     expect(document.body.textContent).toContain("Message sent to quiet-heron.")
     cleanup()
-    await renderInView(<ToolCall event={send({ status: "running", output: undefined })} />)
+    await renderInView(<ToolCall agent="claude_code" event={send({ status: "running", output: undefined })} />)
     expect(header()).toContain("Sending a message to quiet-heron")
     expect(outcome()).toBeNull()
   })
 
   it("speaks Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
-    await renderInView(<ToolCall event={send({ output: "Accepted; at acceptance it was held: peer turn limit reached, awaiting the user's next message." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={send({ output: "Accepted; at acceptance it was held: peer turn limit reached, awaiting the user's next message." })} />)
     expect(header()).toContain("给 quiet-heron 发了消息")
     expect(screen.getByText("发给")).toBeTruthy()
     expect(outcome()?.textContent).toBe(zhCN.session.tool.peerSend.held.peer_turn_limit)
     cleanup()
-    await renderInView(<ToolCall event={failedSend("Stopped waiting for the request. The message may already have been delivered. Resend only if needed.")} />)
+    await renderInView(<ToolCall agent="claude_code" event={failedSend("Stopped waiting for the request. The message may already have been delivered. Resend only if needed.")} />)
     expect(header()).toContain("给 old-lynx 发了消息，送达情况未知")
     expect(outcome()?.textContent).toBe("送达情况未知：没有等到答复，消息可能已经送达")
   })
@@ -250,7 +250,7 @@ describe("a team card", () => {
   ].join("\n")
 
   it("renders the worker's Markdown, each session's heading linked and this session marked", async () => {
-    await renderInView(<ToolCall event={call("team", { include_archived: true }, { output: team })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("team", { include_archived: true }, { output: team })} />)
     expect(header()).toContain("Looked up the main sessions")
     const list = screen.getByRole("region", { name: "Main sessions" })
     const headings = [...list.querySelectorAll<HTMLElement>("[data-team-entry]")]
@@ -275,7 +275,7 @@ describe("a team card", () => {
 
   it("shows raw HTML in a team result as text, and lists with their bullets", async () => {
     const output = ['### quiet-heron', 'Start directory: "/home/<config>/x" · State: Promise<void>', "Busy agents:", "- a · running", "- b · idle"].join("\n")
-    await renderInView(<ToolCall event={call("team", {}, { output })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("team", {}, { output })} />)
     const text = document.querySelector("[data-team-text]")!
     expect(text.textContent).toContain('Start directory: "/home/<config>/x" · State: Promise<void>')
     expect(text.querySelector("config")).toBeNull()
@@ -286,14 +286,14 @@ describe("a team card", () => {
   })
 
   it("renders a result of another shape as Markdown", async () => {
-    await renderInView(<ToolCall event={call("team", {}, { output: "No main sessions." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("team", {}, { output: "No main sessions." })} />)
     expect(document.querySelector("[data-team-entry]")).toBeNull()
     expect(document.querySelector("[data-team-text]")?.textContent).toBe("No main sessions.")
   })
 
   it("speaks Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
-    await renderInView(<ToolCall event={call("team", {}, { output: team })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("team", {}, { output: team })} />)
     expect(header()).toContain("查看了主会话")
     expect(document.querySelector("[data-team-caller]")?.textContent).toBe("本会话")
   })
@@ -301,12 +301,12 @@ describe("a team card", () => {
 
 describe("a session_read card", () => {
   it("names the session it read, an agent or a main session, linked", async () => {
-    await renderInView(<ToolCall event={call("session_read", { name: "docs-sweep", turn: 2 }, { output: "Turn 2 of 2" })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("session_read", { name: "docs-sweep", turn: 2 }, { output: "Turn 2 of 2" })} />)
     expect(header()).toContain("Read turn 2 of docs-sweep")
     const session = screen.getByText("Session").parentElement!
     expect(within(session).getByRole("link", { name: "docs-sweep" }).getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
     cleanup()
-    await renderInView(<ToolCall event={call("session_read", { name: "quiet-heron" }, { output: "Turn 3 of 3" })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("session_read", { name: "quiet-heron" }, { output: "Turn 3 of 3" })} />)
     expect(header()).toContain("Read the last turn of quiet-heron")
     expect(within(screen.getByText("Session").parentElement!).getByRole("link").getAttribute("href")).toBe(`/p/circus/s/${TEAM_PEER_ID}`)
   })
@@ -361,7 +361,7 @@ describe("a session_read card", () => {
       "[completed]",
       "",
     ].join("\n")
-    await renderInView(<ToolCall event={recordedRead("codex-probe", text)} />)
+    await renderInView(<ToolCall agent="claude_code" event={recordedRead("codex-probe", text)} />)
     expect(header()).toContain("Read the last turn of codex-probe")
     expect(screen.getByText("Session").parentElement!.textContent).toContain("codex-probe")
     // Every line as it came (an empty line shows as one), not highlighted as JSON.
@@ -371,19 +371,19 @@ describe("a session_read card", () => {
 
   it("shows a Claude agent's turn the same way", async () => {
     const text = "Session docs-sweep, turn 2 of 2\n\nUser: Commit them on your branch with one commit per page.\nBash git log --oneline -4\nDone: four commits on `agent/docs-sweep`."
-    await renderInView(<ToolCall event={recordedRead("docs-sweep", text)} />)
+    await renderInView(<ToolCall agent="claude_code" event={recordedRead("docs-sweep", text)} />)
     expect(header()).toContain("Read the last turn of docs-sweep")
     expect(shownLines()).toEqual(text.split("\n").map((line) => line || "\n"))
   })
 
   it("shows a failed read's error", async () => {
-    await renderInView(<ToolCall event={call("session_read", { name: "brave-otter" }, { status: "error", error: "brave-otter's CLI is alive. Use session_send to ask it." })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("session_read", { name: "brave-otter" }, { status: "error", error: "brave-otter's CLI is alive. Use session_send to ask it." })} />)
     expect(document.querySelector("[data-session-read-result]")).toBeNull()
     expect(screen.getByText("brave-otter's CLI is alive. Use session_send to ask it.")).toBeTruthy()
   })
 
   it("no longer knows agent_read", async () => {
-    await renderInView(<ToolCall event={call("agent_read", { name: "docs-sweep" }, { output: "x" })} />)
+    await renderInView(<ToolCall agent="claude_code" event={call("agent_read", { name: "docs-sweep" }, { output: "x" })} />)
     expect(header()).toContain("mcp__circus__agent_read")
   })
 })
@@ -394,6 +394,7 @@ describe("an agent_create card", () => {
   it("names the model and effort it chose, and no provider: agents have none of their own", async () => {
     await renderInView(
       <ToolCall
+        agent="claude_code"
         event={call("agent_create", { name: "codex-probe", prompt: "Read README.md.", model: "gpt-5.6-luna", effort: "low" }, { output: "Agent codex-probe created." })}
       />,
     )
@@ -405,13 +406,13 @@ describe("an agent_create card", () => {
 
   it("names the effort as the model panel does, and one it doesn't know as it is", async () => {
     await renderInView(
-      <ToolCall event={call("agent_create", { name: "deep", prompt: "Think.", model: "gpt-5.6-luna", effort: "xhigh" }, { output: "Agent deep created." })} />,
+      <ToolCall agent="claude_code" event={call("agent_create", { name: "deep", prompt: "Think.", model: "gpt-5.6-luna", effort: "xhigh" }, { output: "Agent deep created." })} />,
     )
     await advance(50)
     expect(choice()).toContain("gpt-5.6-luna · Extra High")
     cleanup()
     await renderInView(
-      <ToolCall event={call("agent_create", { name: "warp", prompt: "Think.", model: "gpt-5.6-luna", effort: "warp" }, { output: "Agent warp created." })} />,
+      <ToolCall agent="claude_code" event={call("agent_create", { name: "warp", prompt: "Think.", model: "gpt-5.6-luna", effort: "warp" }, { output: "Agent warp created." })} />,
     )
     await advance(50)
     expect(choice()).toContain("gpt-5.6-luna · warp")

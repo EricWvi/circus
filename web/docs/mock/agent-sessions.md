@@ -135,7 +135,12 @@ RESULT. Words in a message:
   `async question text`: only the one without suggestions;
 - `circus tools`: calls of circus's own tools (usage, agent_create,
   agent_send, agent_list, team, session_send, issue_create and a failed
-  attachment_read), drawn on the cards a Claude Code session has for them.
+  attachment_read), drawn on the cards a Claude Code session has for them;
+- `worker lost`: the start of a reply streams (`KIND_CODEX_DELTA`), then
+  the worker is lost: the turn ends interrupted, as the control plane
+  records it, and what streamed stays, unsaved; the next turn's lease
+  delivers a `previous_turn_interrupted` note first, as a Codex worker
+  publishes it.
 
 `?mock=codexmain` adds four Codex main sessions to circus on devbox
 (`src/api/mock/codex-main-demo.ts`): `swift-kestrel` (`codex-ask`, Ask for

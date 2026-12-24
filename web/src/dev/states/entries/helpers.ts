@@ -1,6 +1,14 @@
 // Helpers shared by entries of several categories.
 
+import type { AgentKind } from "@/api/types"
+
 import type { Play } from "../play"
+
+/** The `{{agent}}` of a sentence about a session's agent, for a session of `agent`. */
+export const agentNamed = (p: Play, agent: AgentKind) => ({ agent: p.t(`agentNames.${agent}`) })
+
+/** The `{{product}}` of a sentence about a session's agent as a program, for a session of `agent`. */
+export const productNamed = (p: Play, agent: AgentKind) => ({ product: p.t(`devices.agents.names.${agent}`) })
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 

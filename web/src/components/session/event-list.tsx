@@ -38,6 +38,7 @@ import type {
   SettingChangedEvent,
   UserMessageEvent,
 } from "@/lib/types"
+import { agentName } from "@/lib/agent-name"
 import { settingChangedText } from "@/lib/session-settings"
 import { parseAgentNotification } from "@/lib/agent-sessions"
 import { cn } from "@/lib/utils"
@@ -143,19 +144,20 @@ const memoryNoteKeys = {
 } as const satisfies Partial<Record<NoteKind, string>>
 
 /**
- * What the worker told Claude: one quiet row, collapsed, that opens to the
- * exact text Claude was sent. A note without text is just the row.
+ * What the worker or control plane told the session's agent: one quiet
+ * row, collapsed, that opens to the exact text the agent was sent. A note
+ * without text is just the row.
  */
-function NoteRow({ event }: { event: NoteEvent }) {
+function NoteRow({ event, agent }: { event: NoteEvent; agent: AgentKind }) {
   const { t } = useTranslation()
   // An agent's turn ended: a card of its own, unless its text isn't the note's shape.
-  const agent = event.noteKind === "agent_stopped" ? parseAgentNotification(event.text) : null
-  if (agent) return <AgentStoppedCard notification={agent} />
+  const stopped = event.noteKind === "agent_stopped" ? parseAgentNotification(event.text) : null
+  if (stopped) return <AgentStoppedCard notification={stopped} />
   // Another main session's message: a card of its own, its text as it is when it isn't the note's shape.
   if (event.noteKind === "peer_message") return <PeerMessageCard text={event.text} />
   // The collector's notes about memory use the Ledger's kinds but say memory.
   const key = (event.memory && memoryNoteKeys[event.noteKind as keyof typeof memoryNoteKeys]) || noteKeys[event.noteKind]
-  return <NoteDisclosure label={t(key)} text={event.text} />
+  return <NoteDisclosure label={t(key, { agent: agentName(agent) })} text={event.text} />
 }
 
 /** A recorded change of the session's folder: one quiet line in the conversation. */
@@ -297,6 +299,7 @@ function Delivery({ event, onRetry }: { event: UserMessageEvent; onRetry: () => 
 
 export function EventItem({
   event,
+  agent,
   projectId,
   deviceName,
   actionsDisabledReason = null,
@@ -311,6 +314,8 @@ export function EventItem({
   onResolveQuestion,
 }: {
   event: SessionEvent
+  /** The agent that runs the session: the sentences about it name it. */
+  agent: AgentKind
   /** Whether a tool card or thinking block is open; its own default when unset. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -373,7 +378,7 @@ export function EventItem({
             </Message>
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <CircleSlashIcon className="size-3 shrink-0" aria-hidden />
-              {t("session.unsaved")}
+              {t("session.unsaved", { agent: agentName(agent) })}
             </p>
           </div>
         )
@@ -433,7 +438,7 @@ export function EventItem({
       return (
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <span className="h-0 flex-1 border-t border-dashed" aria-hidden />
-          <span className="max-w-[80%] text-center text-pretty">{t("session.historyGap")}</span>
+          <span className="max-w-[80%] text-center text-pretty">{t("session.historyGap", { agent: agentName(agent) })}</span>
           <span className="h-0 flex-1 border-t border-dashed" aria-hidden />
         </div>
       )
@@ -442,13 +447,13 @@ export function EventItem({
     case "turn_error":
       return <TurnErrorRow message={event.message} />
     case "note":
-      return <NoteRow event={event} />
+      return <NoteRow event={event} agent={agent} />
     case "workspace":
       return <WorkspaceRow workspace={event.status} />
     case "ledger":
       return <LedgerRow event={event} projectId={projectId} />
     case "setting_changed":
-      return <SettingChangedRow event={event} agent="claude_code" />
+      return <SettingChangedRow event={event} agent={agent} />
     case "truncated":
       return (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -469,13 +474,14 @@ export function EventItem({
           />
         )
       }
-      return <ToolCall event={event} open={open} onOpenChange={onOpenChange} onPreview={onPreview} />
+      return <ToolCall event={event} agent={agent} open={open} onOpenChange={onOpenChange} onPreview={onPreview} />
     }
     case "question": {
       const approvalId = event.approvalId ?? ""
       return (
         <QuestionCard
           event={event}
+          agent={agent}
           disabledReason={questionDisabledReason(event)}
           onAnswer={(answers) => onResolveQuestion(approvalId, answers)}
           onDismiss={() => onResolveQuestion(approvalId, null)}

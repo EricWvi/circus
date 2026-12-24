@@ -90,7 +90,7 @@ const settle = () =>
 
 describe("the card of a call that started a background task", () => {
   it("shows the Bash result as its output, with the task's status and Stop, and nothing the task wrote", () => {
-    withTasks(view(tasksOf(bgTask())), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask())), <ToolCall agent="claude_code" event={call()} />)
     expect(header().textContent).toContain("Running in background")
     expect(outputText()).toBe(RESULT)
     expect(screen.queryByText(/A-1/)).toBeNull()
@@ -101,14 +101,14 @@ describe("the card of a call that started a background task", () => {
   it("shows the working directory a device bash moved to under its output", () => {
     withTasks(
       view(tasksOf(bgTask())),
-      <ToolCall event={call({ environmentUpdate: "- Primary working directory: /u/x/web (was /u/x)" })} />,
+      <ToolCall agent="claude_code" event={call({ environmentUpdate: "- Primary working directory: /u/x/web (was /u/x)" })} />,
     )
     expect(outputText()).toBe(RESULT)
     expect(document.querySelector("[data-environment-update]")?.textContent).toBe("Working directory is now /u/x/web")
   })
 
   it("shows no output while the result hasn't come, nor that it waits for one, but keeps Stop", () => {
-    withTasks(view(tasksOf(bgTask({ output: null }))), <ToolCall event={call({ status: "running", output: undefined })} />)
+    withTasks(view(tasksOf(bgTask({ output: null }))), <ToolCall agent="claude_code" event={call({ status: "running", output: undefined })} />)
     expect(document.querySelector('[data-code-block="tool:toolu_1:output"]')).toBeNull()
     expect(screen.queryByText("Waiting for output")).toBeNull()
     expect(screen.queryByText("No output")).toBeNull()
@@ -116,7 +116,7 @@ describe("the card of a call that started a background task", () => {
   })
 
   it("keeps showing the result after the task ended", () => {
-    withTasks(view(tasksOf(bgTask({ status: "completed", exitCode: 0, output: null }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "completed", exitCode: 0, output: null }))), <ToolCall agent="claude_code" event={call()} />)
     expect(outputText()).toBe(RESULT)
     expect(screen.queryByText("No output")).toBeNull()
   })
@@ -131,28 +131,28 @@ describe("the card of a call that started a background task", () => {
       [{ status: "lost" }, "Lost"],
     ]
     for (const [extra, text] of cases) {
-      withTasks(view(tasksOf(bgTask(extra))), <ToolCall event={call()} />)
+      withTasks(view(tasksOf(bgTask(extra))), <ToolCall agent="claude_code" event={call()} />)
       expect(within(header()).getAllByText(text).length).toBeGreaterThan(0)
       expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull()
       cleanup()
     }
-    withTasks(view(tasksOf(bgTask({ status: "lost" }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "lost" }))), <ToolCall agent="claude_code" event={call()} />)
     expect(screen.getByText(/process running this session stopped before the task finished/)).toBeTruthy()
     cleanup()
     await i18n.changeLanguage("zh-CN")
-    withTasks(view(tasksOf(bgTask({ status: "failed", exitCode: 2 }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "failed", exitCode: 2 }))), <ToolCall agent="claude_code" event={call()} />)
     expect(screen.getByText("失败，退出码 2")).toBeTruthy()
   })
 
   it("stops a running task, waits while the stop is on its way, and offers none once the server says it no longer runs", () => {
     const onStop = vi.fn()
-    withTasks(view(tasksOf(bgTask()), { onStop }), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask()), { onStop }), <ToolCall agent="claude_code" event={call()} />)
     fireEvent.click(screen.getByRole("button", { name: "Stop background task Run the end-to-end suite" }))
     expect(onStop).toHaveBeenCalledWith("b1")
     cleanup()
     // Pending, it stays focusable (keyboard focus isn't dropped) and does nothing.
     const pendingStop = vi.fn()
-    withTasks(view(tasksOf(bgTask()), { stopping: new Set(["b1"]), onStop: pendingStop }), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask()), { stopping: new Set(["b1"]), onStop: pendingStop }), <ToolCall agent="claude_code" event={call()} />)
     const stopping = screen.getByRole("button", { name: "Stopping" }) as HTMLButtonElement
     expect(stopping.disabled).toBe(false)
     expect(stopping.getAttribute("aria-disabled")).toBe("true")
@@ -163,30 +163,30 @@ describe("the card of a call that started a background task", () => {
     cleanup()
     // The server said it doesn't run: no Stop while it shows that output, Stop again once it writes more.
     const task = bgTask()
-    withTasks(view(tasksOf(task), { notRunning: new Map([["b1", task.output]]) }), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(task), { notRunning: new Map([["b1", task.output]]) }), <ToolCall agent="claude_code" event={call()} />)
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull()
     cleanup()
     withTasks(
       view(tasksOf(bgTask({ output: { text: "more\n", totalBytes: 5, truncated: false } })), { notRunning: new Map([["b1", task.output]]) }),
-      <ToolCall event={call()} />,
+      <ToolCall agent="claude_code" event={call()} />,
     )
     expect(screen.getByRole("button", { name: /^Stop background task/ })).toBeTruthy()
     cleanup()
-    withTasks(view(tasksOf(bgTask()), { stopDisabledReason: "Disconnected" }), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask()), { stopDisabledReason: "Disconnected" }), <ToolCall agent="claude_code" event={call()} />)
     expect(screen.getByRole("button", { name: /Stop background task/ }).getAttribute("aria-disabled")).toBe("true")
   })
 
   it("shows a Bash call as before without its task, or without the session's tasks", () => {
-    withTasks(view(tasksOf()), <ToolCall event={call()} />)
+    withTasks(view(tasksOf()), <ToolCall agent="claude_code" event={call()} />)
     expect(header().textContent).toContain("Completed")
     expect(screen.getByText(RESULT)).toBeTruthy()
     cleanup()
-    render(<ToolCall event={call()} />)
+    render(<ToolCall agent="claude_code" event={call()} />)
     expect(screen.getByText(RESULT)).toBeTruthy()
   })
 
   it("says a task ended with its session, short on a narrow screen, and why", async () => {
-    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: true }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: true }))), <ToolCall agent="claude_code" event={call()} />)
     const badge = document.querySelector("[data-bgtask-status]")!
     expect(badge.getAttribute("data-bgtask-status")).toBe("with_session")
     expect(within(header()).getByText("Ended with the session")).toBeTruthy()
@@ -195,18 +195,18 @@ describe("the card of a call that started a background task", () => {
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull()
     cleanup()
     // Closed as the session became read-only, before its end came: the plain stopped status.
-    withTasks(view(tasksOf(bgTask({ status: "stopped", closedBySession: true }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "stopped", closedBySession: true }))), <ToolCall agent="claude_code" event={call()} />)
     expect(within(header()).getAllByText("Stopped").length).toBeGreaterThan(0)
     expect(screen.queryByText(/released the session/)).toBeNull()
     cleanup()
     await i18n.changeLanguage("zh-CN")
-    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: true }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: true }))), <ToolCall agent="claude_code" event={call()} />)
     expect(screen.getByText("随会话结束")).toBeTruthy()
     expect(screen.getByText("工作节点释放会话时关闭了 Claude Code，任务随之停止。")).toBeTruthy()
   })
 
   it("draws the running dot without animation", () => {
-    withTasks(view(tasksOf(bgTask())), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask())), <ToolCall agent="claude_code" event={call()} />)
     const badge = document.querySelector('[data-bgtask-status="running"]')!
     expect(badge.querySelector("span[aria-hidden]")).toBeTruthy()
     expect(badge.querySelector('[class*="animate-"]')).toBeNull()
@@ -219,6 +219,7 @@ describe("a tool group with a running background task", () => {
       view(tasks),
       <ToolGroup
         id="tools:tool:toolu_1"
+        agent="claude_code"
         items={[call(), call({ id: "tool:toolu_2", backgroundTaskId: undefined, input: { command: "ls" } })]}
         toolCalls={2}
         open={false}
@@ -494,7 +495,7 @@ describe("the header's background task indicator", () => {
   })
 
   it("moves focus from a Stop that goes away to the card's toggle, the task in the list, or the preview's output", async () => {
-    const card = (task: BgTask) => tree(view(tasksOf(task)), <ToolCall event={call()} />)
+    const card = (task: BgTask) => tree(view(tasksOf(task)), <ToolCall agent="claude_code" event={call()} />)
     const { rerender } = render(card(bgTask()))
     screen.getByRole("button", { name: /^Stop background task/ }).focus()
     rerender(card(bgTask({ status: "stopped" })))
@@ -522,7 +523,7 @@ describe("the header's background task indicator", () => {
   it("moves no focus to the card when the user had left its Stop before the task ended", async () => {
     const card = (task: BgTask) => (
       <BgTaskContext.Provider value={view(tasksOf(task))}>
-        <ToolCall event={call()} />
+        <ToolCall agent="claude_code" event={call()} />
         <p>conversation text</p>
       </BgTaskContext.Provider>
     )

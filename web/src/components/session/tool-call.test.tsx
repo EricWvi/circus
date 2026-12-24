@@ -35,7 +35,7 @@ const header = () => screen.getByRole("button", { name: /sleep 20/ })
 
 describe("ToolCall that was interrupted", () => {
   it("reads as interrupted and shows no error", () => {
-    render(<ToolCall event={interrupted("stopped_by_user")} />)
+    render(<ToolCall agent="claude_code" event={interrupted("stopped_by_user")} />)
     expect(header().textContent).toContain("Interrupted")
     expect(header().textContent).not.toContain("Error")
     expect(screen.queryByText("Error")).toBeNull()
@@ -46,7 +46,7 @@ describe("ToolCall that was interrupted", () => {
   })
 
   it("says the user stopped it, shows the command, and keeps what Claude was told behind a disclosure", () => {
-    render(<ToolCall event={interrupted("stopped_by_user")} />)
+    render(<ToolCall agent="claude_code" event={interrupted("stopped_by_user")} />)
     expect(screen.getByText("You stopped this call. It may have run in part.")).toBeTruthy()
     expect(screen.getByText("Command")).toBeTruthy()
     expect(screen.queryByText("Error")).toBeNull()
@@ -58,20 +58,20 @@ describe("ToolCall that was interrupted", () => {
   })
 
   it("says a cut-off call was interrupted before it finished, with nothing to disclose", () => {
-    render(<ToolCall event={interrupted("cut_off")} />)
+    render(<ToolCall agent="claude_code" event={interrupted("cut_off")} />)
     expect(screen.getByText("Interrupted before the tool finished. It may have run in part.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Told Claude: the call was stopped" })).toBeNull()
   })
 
   it("says the same in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
-    render(<ToolCall event={interrupted("stopped_by_user")} />)
+    render(<ToolCall agent="claude_code" event={interrupted("stopped_by_user")} />)
     expect(header().textContent).toContain("已中断")
     expect(screen.getByText("你停止了这次调用，可能已部分执行。")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "已告知 Claude：调用已被停止" }))
     expect(screen.getByText(agentText)).toBeTruthy()
     cleanup()
-    render(<ToolCall event={interrupted("cut_off")} />)
+    render(<ToolCall agent="claude_code" event={interrupted("cut_off")} />)
     expect(screen.getByText("工具结束前被中断，可能已部分执行。")).toBeTruthy()
   })
 })
@@ -87,14 +87,14 @@ describe("ToolCall title", () => {
   })
 
   it("shows a Bash call's description, and the command in the body", () => {
-    render(<ToolCall event={bash({ command: "ls -la", description: "List all files" })} />)
+    render(<ToolCall agent="claude_code" event={bash({ command: "ls -la", description: "List all files" })} />)
     const title = screen.getByRole("button", { name: /List all files/ })
     expect(title.textContent).not.toContain("ls -la")
     expect(screen.getByText("ls -la")).toBeTruthy()
   })
 
   it("falls back to the command without a description", () => {
-    render(<ToolCall event={bash({ command: "ls -la", description: "  " })} />)
+    render(<ToolCall agent="claude_code" event={bash({ command: "ls -la", description: "  " })} />)
     expect(screen.getByRole("button", { name: /ls -la/ })).toBeTruthy()
   })
 })
@@ -110,7 +110,7 @@ describe("ToolCall Read", () => {
       output: "1\t- first\n2\t- second\n3",
       status: "completed",
     }
-    const { container } = render(<ToolCall event={event} />)
+    const { container } = render(<ToolCall agent="claude_code" event={event} />)
     const code = container.querySelector("pre")?.textContent ?? ""
     expect(code).toContain("- first")
     expect(code).not.toMatch(/\d\s*- first/)
@@ -160,7 +160,7 @@ describe("device tools (remote mode)", () => {
 
   it("shows a device bash as Bash, by either name, with the working directory change under the output", () => {
     for (const name of ["mcp__device__bash", "Bash"]) {
-      const { container } = render(<ToolCall event={cd(name)} />)
+      const { container } = render(<ToolCall agent="claude_code" event={cd(name)} />)
       expect(screen.getByRole("button", { name: /^Bash\s+List the web folder/ })).toBeTruthy()
       expect(screen.getByText("Command")).toBeTruthy()
       const output = container.querySelectorAll("pre")[1]?.textContent ?? ""
@@ -173,7 +173,7 @@ describe("device tools (remote mode)", () => {
 
   it("says the working directory change in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
-    const { container } = render(<ToolCall event={cd("mcp__device__bash")} />)
+    const { container } = render(<ToolCall agent="claude_code" event={cd("mcp__device__bash")} />)
     expect(container.querySelector("[data-environment-update]")?.textContent).toBe("工作目录已切换到 /u/x/web")
   })
 
@@ -182,7 +182,7 @@ describe("device tools (remote mode)", () => {
       { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
       { type: "text", text: "[Image: source: /home/circus/.claude/projects/p/s/tool-results/mcp-device-blob-1.png]" },
     ])
-    const { container } = render(<ToolCall event={call} />)
+    const { container } = render(<ToolCall agent="claude_code" event={call} />)
     expect(screen.getByRole("button", { name: /^Read\s+\/u\/x\/shot\.png/ })).toBeTruthy()
     const img = screen.getByRole("img", { name: "shot.png" })
     expect(img.getAttribute("src")).toBe("data:image/png;base64,AAAA")
@@ -192,7 +192,7 @@ describe("device tools (remote mode)", () => {
 
   it("shows a device read of a text file as Read's numbered code", () => {
     const call = callOf("Read", { file_path: "/u/x/a.go" }, [{ type: "text", text: "     1\tpackage a\n     2\t" }])
-    const { container } = render(<ToolCall event={call} />)
+    const { container } = render(<ToolCall agent="claude_code" event={call} />)
     const code = container.querySelector("pre")?.textContent ?? ""
     expect(code).toContain("package a")
     expect(code).not.toMatch(/1\s*package a/)
@@ -202,7 +202,7 @@ describe("device tools (remote mode)", () => {
     const call = callOf("mcp__device__edit", { file_path: "/u/x/a.go", old_string: "old line", new_string: "new line" }, [
       { type: "text", text: "The file /u/x/a.go has been updated successfully." },
     ])
-    const { container } = render(<ToolCall event={call} />)
+    const { container } = render(<ToolCall agent="claude_code" event={call} />)
     expect(screen.getByRole("button", { name: /^Edit\s+\/u\/x\/a\.go/ })).toBeTruthy()
     expect(container.querySelector("pre")?.textContent).toContain("-old line")
   })
@@ -239,7 +239,7 @@ describe("ToolCall images", () => {
 
   it("says an image the worker left out of the event is too large to preview, on a completed card", async () => {
     const event = card("Read", { file_path: "/u/x/dashboard-4k.png" }, { output: "", images: [{ mediaType: "image/png", omittedBytes: 1843200 }] })
-    const { container } = render(<ToolCall event={event} />)
+    const { container } = render(<ToolCall agent="claude_code" event={event} />)
     expect(screen.getByRole("button", { name: /^Read\s+\/u\/x\/dashboard-4k\.png/ }).textContent).toContain("Completed")
     expect(container.querySelector("[data-image-omitted]")?.textContent).toBe("Image too large to preview")
     expect(container.querySelector("img")).toBeNull()
@@ -247,7 +247,7 @@ describe("ToolCall images", () => {
     expect(container.textContent).not.toContain("without a result")
     cleanup()
     await i18n.changeLanguage("zh-CN")
-    const zh = render(<ToolCall event={event} />)
+    const zh = render(<ToolCall agent="claude_code" event={event} />)
     expect(zh.container.querySelector("[data-image-omitted]")?.textContent).toBe("图片过大，无法预览")
   })
 
@@ -263,18 +263,18 @@ describe("ToolCall images", () => {
         ],
       },
     )
-    const { container } = render(<ToolCall event={event} />)
+    const { container } = render(<ToolCall agent="claude_code" event={event} />)
     expect(container.textContent).toContain("Attachment copy is available")
     expect(screen.getByRole("img", { name: "Image" }).getAttribute("src")).toBe("data:image/png;base64,AAAA")
     expect(container.querySelector("[data-image-omitted]")).toBeTruthy()
   })
 
   it("draws a Bash or Edit call's images too", () => {
-    const bash = render(<ToolCall event={card("Bash", { command: "shot" }, { output: "saved", images: [{ mediaType: "image/png", data: "AAAA" }] })} />)
+    const bash = render(<ToolCall agent="claude_code" event={card("Bash", { command: "shot" }, { output: "saved", images: [{ mediaType: "image/png", data: "AAAA" }] })} />)
     expect(bash.container.querySelector("img")).toBeTruthy()
     cleanup()
     const edit = render(
-      <ToolCall event={card("Edit", { file_path: "/a", old_string: "a", new_string: "b" }, { output: "ok", images: [{ mediaType: "image/png", data: "AAAA" }] })} />,
+      <ToolCall agent="claude_code" event={card("Edit", { file_path: "/a", old_string: "a", new_string: "b" }, { output: "ok", images: [{ mediaType: "image/png", data: "AAAA" }] })} />,
     )
     expect(edit.container.querySelector("img")).toBeTruthy()
   })
@@ -293,7 +293,7 @@ describe("ToolCall known only from its approval", () => {
   })
 
   it.each(["Read", "Edit", "Write"])("shows what the approval asked on a %s card, never an empty body or diff", (tool) => {
-    const { container } = render(<ToolCall event={known(tool)} />)
+    const { container } = render(<ToolCall agent="claude_code" event={known(tool)} />)
     expect(container.textContent).toContain("/u/x/import.go: replace 4,000 lines")
     expect(container.textContent).toContain("Parameters")
     expect(container.querySelector('[data-language="diff"]')).toBeNull()
@@ -301,7 +301,7 @@ describe("ToolCall known only from its approval", () => {
   })
 
   it("keeps a Bash card's command, which is what the approval shows", () => {
-    const { container } = render(<ToolCall event={known("Bash")} />)
+    const { container } = render(<ToolCall agent="claude_code" event={known("Bash")} />)
     expect(screen.getByText("Command")).toBeTruthy()
     expect(container.textContent).not.toContain("Parameters")
   })

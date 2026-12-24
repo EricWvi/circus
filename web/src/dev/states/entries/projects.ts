@@ -254,6 +254,8 @@ export const projectsEntries: Entry[] = [
       "status.broken",
       "session.queue.stateWithReason",
       "session.queue.quota_exhaustedUnnamed",
+      "session.queue.no_providerUnnamed",
+      "session.queue.agent_not_installedUnnamed",
       "sessionList.states.running",
       "sessionList.states.needsYou",
       "sessionList.states.queued",
@@ -288,6 +290,29 @@ export const projectsEntries: Entry[] = [
     ],
     subStates: [
       { id: "rows", title: { en: "Rows", zh: "会话行" } },
+      {
+        id: "noProvider",
+        title: { en: "Queued for a provider: the row's hover", zh: "等提供方的排队会话：行的悬停文字" },
+        route: "/p/palace/sessions",
+        play: async (p) => {
+          // A row's summary doesn't say which agent runs it: the reason names none.
+          const text = p.t("session.queue.stateWithReason", { state: p.t("status.queued"), reason: p.t("session.queue.no_providerUnnamed") })
+          await p.until("the row's hover text", () => document.querySelector(`[title="${CSS.escape(text)}"]`) !== null)
+        },
+      },
+      {
+        id: "agentMissing",
+        title: { en: "Queued for its agent: the row's hover", zh: "等 agent 安装的排队会话：行的悬停文字" },
+        presets: ["noagents"],
+        route: "/p/toolbox/s/golangci-v2",
+        play: async (p) => {
+          await p.submit("Bump it")
+          await p.findText(p.tp("session.queue.agent_not_installed"))
+          await p.navigate("/p/toolbox/sessions")
+          const text = p.t("session.queue.stateWithReason", { state: p.t("status.queued"), reason: p.t("session.queue.agent_not_installedUnnamed") })
+          await p.until("the row's hover text", () => document.querySelector(`[title="${CSS.escape(text)}"]`) !== null)
+        },
+      },
       {
         id: "selection",
         title: { en: "Selection mode", zh: "多选模式" },

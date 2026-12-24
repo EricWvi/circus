@@ -36,6 +36,7 @@ const item = (event: SessionEvent) => (
   <EventItem
     key={event.id}
     event={event}
+    agent="claude_code"
     projectId="p1"
     deviceName="laptop"
     onRetrySend={() => {}}

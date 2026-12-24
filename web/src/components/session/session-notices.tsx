@@ -2,6 +2,7 @@ import { LockIcon, PlusIcon, TriangleAlertIcon, UnplugIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import type { AgentKind } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
+import { agentName } from "@/lib/agent-name"
 
 import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
 
@@ -52,11 +54,14 @@ export function GoneNotice() {
  * (after confirming), or delete the session (the session menu's dialog).
  */
 export function BrokenCard({
+  agent,
   disabledReason,
   deleteTarget,
   onContinueWithout,
   onContinued,
 }: {
+  /** The agent that runs the session: the sentences about it name it. */
+  agent: AgentKind
   /** Why the actions can't be used right now; null when they can. */
   disabledReason: string | null
   deleteTarget: DeleteSessionTarget
@@ -123,7 +128,7 @@ export function BrokenCard({
         >
           <DialogHeader>
             <DialogTitle>{t("session.broken.confirmTitle")}</DialogTitle>
-            <DialogDescription>{t("session.broken.confirmBody")}</DialogDescription>
+            <DialogDescription>{t("session.broken.confirmBody", { agent: agentName(agent) })}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild>

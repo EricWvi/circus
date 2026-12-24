@@ -704,10 +704,8 @@ export const PromptInputTextarea = ({
   onChange,
   onKeyDown,
   className,
-  placeholder,
   ...props
 }: PromptInputTextareaProps) => {
-  const { t } = useTranslation();
   const controller = useOptionalPromptInputController();
   const attachments = usePromptInputAttachments();
   const [isComposing, setIsComposing] = useState(false);
@@ -809,7 +807,6 @@ export const PromptInputTextarea = ({
       onCompositionStart={handleCompositionStart}
       onKeyDown={handleKeyDown}
       onPaste={handlePaste}
-      placeholder={placeholder ?? t("session.promptPlaceholder")}
       {...props}
       {...controlledProps}
     />

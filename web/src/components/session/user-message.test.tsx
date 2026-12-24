@@ -136,6 +136,7 @@ describe("EventItem user messages", () => {
       <TooltipProvider>
         <EventItem
           event={event}
+          agent="claude_code"
           projectId="p1"
           deviceName="laptop"
           onRetrySend={() => {}}

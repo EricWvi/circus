@@ -220,6 +220,22 @@ export function askQuestions(
 const text = (r: Recorder, body: string, phase: "commentary" | "final_answer" = "final_answer") =>
   item(r, { type: "agentMessage", phase, text: body })
 
+/** The worker's note about a turn its lost worker cut off (worker/src/runner/notes.ts). */
+const PREVIOUS_TURN_INTERRUPTED =
+  "The previous turn was interrupted before it finished: the process running this session stopped. " +
+  "Its last actions may be incomplete; check their effects before relying on them, and do not resume them unless asked."
+
+/** A note as a Codex worker publishes the ones it delivers with a turn's input: a synthetic user message with its kind. */
+const noteEvent = (s: MockSession, kind: string, body: string) => ({
+  type: "user",
+  session_id: s.sessionId,
+  uuid: nanoid(),
+  parent_tool_use_id: null,
+  message: { role: "user", content: [{ type: "text", text: body }] },
+  isSynthetic: true,
+  circus_note: kind,
+})
+
 /**
  * The steps of a Codex main session's turn for `input`. Words in the
  * message play Codex's corners (docs/mock/agent-sessions.md): `danger` a risky command,
@@ -230,7 +246,10 @@ const text = (r: Recorder, body: string, phase: "commentary" | "final_answer" = 
  * questions, `question text` one without options; `async question`
  * Codex's async questions, asked while the turn goes on (`async question
  * text`: only the one without options); `circus tools` calls of circus's
- * own tools. Anything else reads the repository and answers.
+ * own tools; `worker lost` streams the start of a reply and loses its
+ * worker, so the turn ends interrupted with the streamed text unsaved, and
+ * the next turn tells Codex so first. Anything else reads the repository
+ * and answers.
  */
 export function codexMainSteps(t: CodexMainTurn): Step[] {
   const { s, r, input } = t
@@ -238,6 +257,11 @@ export function codexMainSteps(t: CodexMainTurn): Step[] {
   const words = input.text.toLowerCase()
   const start: Step = () => {
     r.turnStarted()
+    // A new lease delivers its recovery note with the turn's input.
+    if (s.previousTurnInterrupted) {
+      delete s.previousTurnInterrupted
+      r.durable("user", noteEvent(s, "previous_turn_interrupted", PREVIOUS_TURN_INTERRUPTED))
+    }
   }
   const context: Step = () => t.reportContext(false, 900)
   const wait = (steps: number): Step => () => t.stepMs * steps
@@ -418,6 +442,27 @@ export function codexMainSteps(t: CodexMainTurn): Step[] {
       () => void askQuestions(t, questions),
       () => void text(r, reply),
       t.finish(reply),
+    ]
+  }
+
+  if (/\bworker lost\b/.test(words)) {
+    const itemId = `item_${nanoid(10)}`
+    const delta =
+      (chunk: string): Step =>
+      () =>
+        r.ephemeral("codex_delta", { method: "item/agentMessage/delta", params: { itemId, delta: chunk } })
+    return [
+      start,
+      delta("Reading the thumbnail cache's config first, "),
+      delta("then I'll tighten its limits."),
+      wait(2),
+      () => {
+        // As the control plane records a lease lost while the turn ran.
+        r.durable("turn_interrupted", { turn_no: String(s.turns), outcome: "interrupted" })
+        s.state = "idle"
+        s.lastTurnOutcome = "interrupted"
+        s.previousTurnInterrupted = true
+      },
     ]
   }
 

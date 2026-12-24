@@ -13,7 +13,9 @@ import { CodeBlock } from "@/components/ai-elements/code-block"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { getStatusBadge, Tool, ToolContent, ToolHeader, ToolOutput, type ToolState } from "@/components/ai-elements/tool"
 import { Badge } from "@/components/ui/badge"
+import type { AgentKind } from "@/api/types"
 import { useFrameValue } from "@/hooks/use-frame-value"
+import { agentName } from "@/lib/agent-name"
 import { circusToolCall, diffStat, fileChangeDiff } from "@/lib/session-events/codex"
 import type {
   CodexFileChange,
@@ -72,12 +74,15 @@ const statusNotes = {
  */
 export function CodexItemCard({
   event,
+  agent,
   open,
   onOpenChange,
   onPreview,
   collapsible = true,
 }: {
   event: CodexItemEvent
+  /** The agent that runs the session: the sentences about it name it. */
+  agent: AgentKind
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onPreview?: () => void
@@ -91,7 +96,7 @@ export function CodexItemCard({
   const circus = circusToolCall(event)
   if (circus) {
     return (
-      <ToolCall event={circus} open={open} onOpenChange={onOpenChange} onPreview={onPreview} collapsible={collapsible} />
+      <ToolCall event={circus} agent={agent} open={open} onOpenChange={onOpenChange} onPreview={onPreview} collapsible={collapsible} />
     )
   }
   const preview = (part: string, title: string) => ({
@@ -110,7 +115,14 @@ export function CodexItemCard({
       body = <CommandBody item={item} streaming={event.streaming === true} preview={preview} />
       break
     case "fileChange":
-      body = <FileChangeBody changes={item.changes} failed={event.status === "failed"} />
+      body = (
+        <>
+          {event.status === "failed" && (
+            <p className="text-xs text-destructive">{t("session.codex.fileChange.failed", { agent: agentName(agent) })}</p>
+          )}
+          <FileChangeBody changes={item.changes} />
+        </>
+      )
       break
     case "mcpToolCall":
       body = <McpBody item={item} preview={preview} />
@@ -146,7 +158,7 @@ export function CodexItemCard({
         }
       />
       <ToolContent className="space-y-3 border-t p-3">
-        {note && <p className="text-xs text-muted-foreground">{t(note)}</p>}
+        {note && <p className="text-xs text-muted-foreground">{t(note, { agent: agentName(agent) })}</p>}
         {event.review && <ReviewLine review={event.review} />}
         {event.truncated && (
           <p className="text-xs text-muted-foreground" data-codex-truncated>
@@ -232,11 +244,10 @@ const kindKeys = {
 } as const satisfies Record<CodexFileChange["kind"], string>
 
 /** A file change: each file with what happened to it and its diff. */
-export function FileChangeBody({ changes, failed }: { changes: readonly CodexFileChange[]; failed: boolean }) {
+export function FileChangeBody({ changes }: { changes: readonly CodexFileChange[] }) {
   const { t } = useTranslation()
   return (
     <>
-      {failed && <p className="text-xs text-destructive">{t("session.codex.fileChange.failed")}</p>}
       <ul className="flex flex-col gap-3">
         {changes.map((change, i) => {
           const diff = fileChangeDiff(change)
@@ -327,13 +338,15 @@ function PlanBlock({ text }: { text: string }) {
 }
 
 /** Codex hit an error and retries: a quiet line with its message. */
-export function CodexRetryRow({ event }: { event: CodexRetryEvent }) {
+export function CodexRetryRow({ event, agent }: { event: CodexRetryEvent; agent: AgentKind }) {
   const { t } = useTranslation()
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-codex-retry>
       <RotateCwIcon className="mt-px size-3 shrink-0" aria-hidden />
       <span className="min-w-0 break-words whitespace-pre-wrap">
-        {event.message ? t("session.codex.retrying", { message: event.message }) : t("session.codex.retryingNoMessage")}
+        {event.message
+          ? t("session.codex.retrying", { message: event.message, agent: agentName(agent) })
+          : t("session.codex.retryingNoMessage", { agent: agentName(agent) })}
       </span>
     </p>
   )
@@ -401,12 +414,12 @@ const actionKeys = {
  * stands and what it looked at, its risk and reasoning below. A review of
  * an item that is shown is on the item's card instead.
  */
-export function CodexReviewNote({ event }: { event: CodexReviewEvent }) {
+export function CodexReviewNote({ event, agent }: { event: CodexReviewEvent; agent: AgentKind }) {
   const { t } = useTranslation()
   const { review } = event
   // Only an action of a known type has a text (see `readCodexReview`).
   const key = actionKeys[review.actionType as keyof typeof actionKeys]
-  const what = key && review.action ? t(key, { action: review.action }) : t("session.codex.review.noAction")
+  const what = key && review.action ? t(key, { action: review.action }) : t("session.codex.review.noAction", { agent: agentName(agent) })
   return (
     <div className="flex flex-col gap-1.5 rounded-md border px-3 py-2" data-codex-review-note={review.status}>
       <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs">

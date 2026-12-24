@@ -1,6 +1,6 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
-import { sidebarRow, sidebarState } from "./helpers"
+import { productNamed, sidebarRow, sidebarState } from "./helpers"
 
 async function openMenu(p: Play) {
   await p.click("button", p.t("session.actions"))
@@ -323,7 +323,7 @@ export const sessionEntries: Entry[] = [
         route: "/p/toolbox/s/golangci-v2",
         play: async (p) => {
           await p.submit("Bump it")
-          await p.findText(p.t("session.queue.agent_not_installed"))
+          await p.findText(p.t("session.queue.agent_not_installed", productNamed(p, "claude_code")))
         },
       },
       {
@@ -954,7 +954,7 @@ export const sessionEntries: Entry[] = [
         play: async (p) => {
           await p.send("history full")
           await openTaskGroup(p)
-          await p.findText(p.t("session.bgtask.withSessionReleased"))
+          await p.findText(p.t("session.bgtask.withSessionReleased", productNamed(p, "claude_code")))
         },
       },
     ],

@@ -1,7 +1,7 @@
 import { NO_PLAY, type Play } from "../play"
 import type { Entry } from "../registry"
 
-import { endsWithState, openAll } from "./helpers"
+import { agentNamed, endsWithState, openAll } from "./helpers"
 
 // The session for magic words: idle on devbox, one exchange, nothing pending.
 const IDLE = "/p/toolbox/s/golangci-v2"
@@ -119,7 +119,7 @@ export const chatEntries: Entry[] = [
       "session.tool.wrapLines",
       "session.tool.states.interrupted",
       "session.tool.stoppedByUser",
-      "session.tool.toldClaude",
+      "session.tool.toldAgent",
       "session.turnStopped",
       "session.tool.states.denied",
       "session.tool.single.read",
@@ -194,7 +194,7 @@ export const chatEntries: Entry[] = [
         route: "/p/palace/s/palace-new",
         play: async (p) => {
           await p.click("button", p.part("go test ./..."))
-          await p.click("button", p.t("session.tool.toldClaude"))
+          await p.click("button", p.t("session.tool.toldAgent", agentNamed(p, "claude_code")))
         },
       },
     ],
@@ -293,7 +293,7 @@ export const chatEntries: Entry[] = [
       "session.question.otherTooLong",
       "session.question.title_one",
       "session.question.notSent",
-      "session.question.toldClaude",
+      "session.question.toldAgent",
       "session.question.unshowable",
     ],
     play: async (p) => {
@@ -344,7 +344,7 @@ export const chatEntries: Entry[] = [
         title: { en: "One question", zh: "只有一个问题" },
         play: async (p) => {
           await p.submit("question one")
-          await p.findText(p.t("session.question.title", { count: 1 }), { timeout: 20_000 })
+          await p.findText(p.t("session.question.title", { count: 1, ...agentNamed(p, "claude_code") }), { timeout: 20_000 })
         },
       },
       {
@@ -352,7 +352,7 @@ export const chatEntries: Entry[] = [
         title: { en: "Didn't reach you", zh: "未送达" },
         play: async (p) => {
           await p.send("question unsent")
-          await p.click("button", p.t("session.question.toldClaude"))
+          await p.click("button", p.t("session.question.toldAgent", agentNamed(p, "claude_code")))
         },
       },
       {
@@ -420,7 +420,7 @@ export const chatEntries: Entry[] = [
         play: async (p) => {
           await p.click("button", p.t("session.broken.continueWithout"))
           await p.click("button", p.t("session.broken.confirm"), { within: await p.find("dialog", p.t("session.broken.confirmTitle")) })
-          await p.findText(p.t("session.historyGap"))
+          await p.findText(p.t("session.historyGap", agentNamed(p, "claude_code")))
         },
       },
       {
@@ -654,7 +654,7 @@ export const chatEntries: Entry[] = [
   {
     id: "chat.notes",
     category: "chat",
-    title: { en: "Notes to Claude", zh: "写给 Claude 的 note" },
+    title: { en: "Notes to the agent", zh: "写给 agent 的 note" },
     presets: ["notes"],
     route: "/p/circus/s/notes-demo",
     keys: [
@@ -675,8 +675,23 @@ export const chatEntries: Entry[] = [
       "session.peerNote.fromUnknown",
     ],
     play: async (p) => {
-      await p.click("button", p.t("session.note.historyMissing"))
-      await p.click("button", p.t("session.note.ledgerProblems"))
+      await p.click("button", p.t("session.note.historyMissing", agentNamed(p, "claude_code")))
+      await p.click("button", p.t("session.note.ledgerProblems", agentNamed(p, "claude_code")))
     },
+    subStates: [
+      {
+        id: "codex",
+        title: { en: "A Codex session's note and unsaved text", zh: "Codex 会话的 note 与未保存的文字" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          // The worker is lost while the reply streams; the next turn tells Codex so first.
+          await p.submit("Tighten the cache: worker lost")
+          await p.findText(p.t("session.unsaved", agentNamed(p, "codex")), { timeout: 20_000 })
+          await p.send("Go on", { timeout: 30_000 })
+          await p.click("button", p.t("session.note.previousTurnInterrupted", agentNamed(p, "codex")))
+        },
+      },
+    ],
   },
 ]

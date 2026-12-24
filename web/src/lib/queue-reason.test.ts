@@ -49,39 +49,54 @@ describe("queue reasons", () => {
   })
 
   it("read as one sentence each, naming the model it can't find", () => {
-    expect(queueReasonText("provider_full", "opus")).toBe(
+    expect(queueReasonText("provider_full", "claude_code", "opus")).toBe(
       "The providers of the workers that can run this session run as many sessions as they allow. This one starts when one of them ends.",
     )
-    expect(queueReasonText("agent_not_installed", "opus")).toBe(
+    expect(queueReasonText("agent_not_installed", "claude_code", "opus")).toBe(
       "No online worker that can run this session has Claude Code installed.",
     )
-    expect(queueReasonText("no_provider", "opus")).toBe(
+    expect(queueReasonText("no_provider", "claude_code", "opus")).toBe(
       "No online worker that can run this session has a provider chosen for Claude Code.",
     )
-    expect(queueReasonText("model_unavailable", "glm-5")).toBe(
+    expect(queueReasonText("model_unavailable", "claude_code", "glm-5")).toBe(
       "No worker's provider offers glm-5.",
     )
-    expect(queueReasonText("model_unavailable")).toBe(
+    expect(queueReasonText("model_unavailable", "claude_code")).toBe(
       "No provider of the workers that can run this session offers its model.",
     )
-    expect(queueReasonText("provider_secrets_unreadable", "opus")).toBe(
+    expect(queueReasonText("provider_secrets_unreadable", "claude_code", "opus")).toBe(
       "The key or token and the variable values of the provider that would run this session can't be read. Enter them again.",
     )
-    expect(queueReasonText("worker_offline", "opus")).toBe("The worker that runs this session is offline.")
-    expect(queueReasonText("unspecified", "opus")).toBe("Waiting for a worker to pick this up")
+    expect(queueReasonText("worker_offline", "claude_code", "opus")).toBe("The worker that runs this session is offline.")
+    expect(queueReasonText("unspecified", "claude_code", "opus")).toBe("Waiting for a worker to pick this up")
+  })
+
+  it("name the product of the session's agent that is missing, or none where the agent isn't known", async () => {
+    expect(queueReasonText("agent_not_installed", "codex")).toBe("No online worker that can run this session has Codex installed.")
+    expect(queueReasonText("no_provider", "codex")).toBe("No online worker that can run this session has a provider chosen for Codex.")
+    expect(queueReasonText("agent_not_installed", null)).toBe("No online worker that can run this session has its agent installed.")
+    expect(queueReasonText("no_provider", null)).toBe("No online worker that can run this session has a provider chosen for its agent.")
+    await i18n.changeLanguage("zh-CN")
+    try {
+      expect(queueReasonText("agent_not_installed", "codex")).toBe("能运行此会话的在线工作节点都没有安装 Codex。")
+      expect(queueReasonText("no_provider", "claude_code")).toBe("能运行此会话的在线工作节点都没有为 Claude Code 选提供方。")
+      expect(queueReasonText("no_provider", null)).toBe("能运行此会话的在线工作节点都没有为它的 agent 选提供方。")
+    } finally {
+      await i18n.changeLanguage("en")
+    }
   })
 
   it("say when storage or the workers are full, in either language; storage opens the Library", async () => {
     expect(queueStateFromPayload({ queue_reason: "storage_full" }).reason).toBe("storage_full")
     expect(queueStateFromPayload({ queue_reason: "workers_full" }).reason).toBe("workers_full")
-    expect(queueReasonText("storage_full")).toBe("Storage is full. Delete files or sessions you no longer need to continue.")
-    expect(queueReasonText("workers_full", "opus")).toBe("All workers are busy. It starts when a session finishes.")
+    expect(queueReasonText("storage_full", "claude_code")).toBe("Storage is full. Delete files or sessions you no longer need to continue.")
+    expect(queueReasonText("workers_full", "claude_code", "opus")).toBe("All workers are busy. It starts when a session finishes.")
     expect(queueReasonFix("storage_full")).toBe("library")
     expect(queueReasonFix("workers_full")).toBeNull()
     await i18n.changeLanguage("zh-CN")
     try {
-      expect(queueReasonText("storage_full")).toBe("存储空间已满，删除不需要的文件或会话后才能继续。")
-      expect(queueReasonText("workers_full")).toBe("工作节点已满，有会话结束后开始。")
+      expect(queueReasonText("storage_full", "claude_code")).toBe("存储空间已满，删除不需要的文件或会话后才能继续。")
+      expect(queueReasonText("workers_full", "claude_code")).toBe("工作节点已满，有会话结束后开始。")
     } finally {
       await i18n.changeLanguage("en")
     }
@@ -89,11 +104,11 @@ describe("queue reasons", () => {
 
   it("say when a session's history is being restored, in either language", async () => {
     expect(queueStateFromPayload({ queue_reason: "restoring" }).reason).toBe("restoring")
-    expect(queueReasonText("restoring")).toBe("Restoring this session's history. It starts shortly.")
+    expect(queueReasonText("restoring", "claude_code")).toBe("Restoring this session's history. It starts shortly.")
     expect(queueReasonFix("restoring")).toBeNull()
     await i18n.changeLanguage("zh-CN")
     try {
-      expect(queueReasonText("restoring")).toBe("正在取回历史记录，稍后开始。")
+      expect(queueReasonText("restoring", "claude_code")).toBe("正在取回历史记录，稍后开始。")
     } finally {
       await i18n.changeLanguage("en")
     }
@@ -103,10 +118,10 @@ describe("queue reasons", () => {
     const t = applyEvents(emptyTranscript, [queueEvent(1, "device_offline")])
     const { reason } = currentQueueReason({ reason: "unspecified", resetsAtUnixMs: 0 }, 0, t.queue)
     expect(reason).toBe("device_offline")
-    expect(queueReasonText(reason)).toBe("Device offline")
+    expect(queueReasonText(reason, "claude_code")).toBe("Device offline")
     await i18n.changeLanguage("zh-CN")
     try {
-      expect(queueReasonText(reason)).toBe("设备离线")
+      expect(queueReasonText(reason, "claude_code")).toBe("设备离线")
     } finally {
       await i18n.changeLanguage("en")
     }
@@ -119,15 +134,15 @@ describe("queue reasons", () => {
     expect(t.queue).toEqual({ reason: "quota_exhausted", resetsAtUnixMs: resets, receivedAtMs: 1 })
     const live = currentQueueReason({ reason: "worker_offline", resetsAtUnixMs: 0 }, 0, t.queue)
     expect(live).toEqual({ reason: "quota_exhausted", resetsAtUnixMs: resets })
-    expect(queueReasonText(live.reason, "Fable 5.2", live.resetsAtUnixMs, now)).toBe(
+    expect(queueReasonText(live.reason, "claude_code", "Fable 5.2", live.resetsAtUnixMs, now)).toBe(
       "Every provider that can run Fable 5.2 has used up its quota. The earliest resets in 2 hours.",
     )
-    expect(queueReasonText(live.reason, undefined, live.resetsAtUnixMs, now)).toBe(
+    expect(queueReasonText(live.reason, "claude_code", undefined, live.resetsAtUnixMs, now)).toBe(
       "Every provider that can run this session's model has used up its quota. The earliest resets in 2 hours.",
     )
     // Within the hour, in minutes; without a reset time, only the first sentence.
-    expect(queueReasonText("quota_exhausted", "Fable 5.2", now + 25 * 60_000, now)).toContain("resets in 25 minutes.")
-    expect(queueReasonText("quota_exhausted", "Fable 5.2", 0, now)).toBe("Every provider that can run Fable 5.2 has used up its quota.")
+    expect(queueReasonText("quota_exhausted", "claude_code", "Fable 5.2", now + 25 * 60_000, now)).toContain("resets in 25 minutes.")
+    expect(queueReasonText("quota_exhausted", "claude_code", "Fable 5.2", 0, now)).toBe("Every provider that can run Fable 5.2 has used up its quota.")
     // The absolute time on hover; none for another reason or without a time.
     expect(queueResetsTitle(live)).toBe(`Earliest reset: ${formatDateTime(resets)}`)
     expect(queueResetsTitle({ reason: "quota_exhausted", resetsAtUnixMs: 0 })).toBeUndefined()
@@ -141,7 +156,7 @@ describe("queue reasons", () => {
     })
     await i18n.changeLanguage("zh-CN")
     try {
-      expect(queueReasonText(live.reason, "Fable 5.2", live.resetsAtUnixMs, now)).toBe("能运行 Fable 5.2 的提供方都已用完额度。最早 2 小时后重置。")
+      expect(queueReasonText(live.reason, "claude_code", "Fable 5.2", live.resetsAtUnixMs, now)).toBe("能运行 Fable 5.2 的提供方都已用完额度。最早 2 小时后重置。")
       expect(queueResetsTitle(live)).toBe(`最早重置时间：${formatDateTime(resets)}`)
     } finally {
       await i18n.changeLanguage("en")

@@ -8,6 +8,14 @@ export const en = {
     name: "Circus",
   },
 
+  // The short name a session's agent goes by in the sentences that talk
+  // to or about it, as their {{agent}}: one per agent kind, never written
+  // into a sentence itself.
+  agentNames: {
+    claude_code: "Claude",
+    codex: "Codex",
+  },
+
   common: {
     cancel: "Cancel",
     close: "Close",
@@ -1198,7 +1206,7 @@ export const en = {
         },
         movedTo: "Moved to {{path}}",
         noDiff: "No changes to show.",
-        failed: "Codex couldn't apply this change.",
+        failed: "{{agent}} couldn't apply this change.",
       },
       webSearch: {
         search: "Searched the web for {{query}}",
@@ -1209,12 +1217,12 @@ export const en = {
       plan: "Plan",
       // {{type}} is Codex's own item type, as it names it.
       unknown: "Codex item: {{type}}",
-      declined: "Codex declined this.",
+      declined: "{{agent}} declined this.",
       interrupted: "The turn ended before this finished.",
       truncated: "This item was too large to keep: only what streamed before it shows.",
       // {{message}} is Codex's own, not translated.
-      retrying: "Codex hit an error and is retrying: {{message}}",
-      retryingNoMessage: "Codex hit an error and is retrying.",
+      retrying: "{{agent}} hit an error and is retrying: {{message}}",
+      retryingNoMessage: "{{agent}} hit an error and is retrying.",
       // Codex's reviewer (auto-review mode) on what Codex would have asked about.
       review: {
         status: {
@@ -1238,16 +1246,16 @@ export const en = {
         networkAccess: "Network access to {{action}}",
         mcpToolCall: "An MCP tool call: {{action}}",
         requestPermissions: "More permissions: {{action}}",
-        noAction: "An action Codex wanted to take",
+        noAction: "An action {{agent}} wanted to take",
       },
       // A Codex approval (ask mode): the worker declined the request and
       // Codex waits for the user; an approval lets it run once on retry.
       approval: {
         command: "Run this command on {{device}}?",
         fileChange: "Change these files on {{device}}?",
-        permissions: "Give Codex these permissions on {{device}}?",
-        noReason: "Codex asks about this one in Ask for approval mode.",
-        retryNote: "Codex stopped and waits for you. If you approve, it retries and this runs once.",
+        permissions: "Give {{agent}} these permissions on {{device}}?",
+        noReason: "{{agent}} asks about this one in Ask for approval mode.",
+        retryNote: "{{agent}} stopped and waits for you. If you approve, it retries and this runs once.",
         files: "Files",
         permissionsLabel: "Permissions",
       },
@@ -1326,8 +1334,12 @@ export const en = {
         "The key or token and the variable values of the provider that would run this session can't be read. Enter them again.",
       worker_offline: "The worker that runs this session is offline.",
       device_offline: "Device offline",
-      agent_not_installed: "No online worker that can run this session has Claude Code installed.",
-      no_provider: "No online worker that can run this session has a provider chosen for Claude Code.",
+      // {{product}} is the session's agent by its product name (Claude Code, Codex);
+      // the Unnamed forms where the agent isn't known (a session list's row).
+      agent_not_installed: "No online worker that can run this session has {{product}} installed.",
+      agent_not_installedUnnamed: "No online worker that can run this session has its agent installed.",
+      no_provider: "No online worker that can run this session has a provider chosen for {{product}}.",
+      no_providerUnnamed: "No online worker that can run this session has a provider chosen for its agent.",
       model_unavailable: "No worker's provider offers {{model}}.",
       model_unavailableUnnamed: "No provider of the workers that can run this session offers its model.",
       storage_full: "Storage is full. Delete files or sessions you no longer need to continue.",
@@ -1413,30 +1425,30 @@ export const en = {
       transferring: "Transferring attachments to the device…",
     },
     turnStopped: "You stopped this turn",
-    unsaved: "Not saved — Claude doesn't remember this part",
+    unsaved: "Not saved — {{agent}} doesn't remember this part",
     turnInterrupted: "Turn interrupted",
     retry: "Retry",
     continue: "Continue",
     continuePrompt: "Continue",
-    historyGap: "History gap — Claude doesn't remember part of the conversation above",
+    historyGap: "History gap — {{agent}} doesn't remember part of the conversation above",
     note: {
-      previousTurnInterrupted: "Told Claude: the previous turn was interrupted",
-      recoveredCall: "Told Claude: what happened to an interrupted tool call",
-      callNotice: "Told Claude: a tool call finished",
-      agentStopped: "Told Claude: an agent ended its turn",
-      peerMessage: "Told Claude: a message from another main session",
-      lostBgtask: "Told Claude: a background task was lost",
-      bgtaskStopped: "Told Claude: you stopped a background task",
-      historyMissing: "Told Claude: part of the history is missing",
-      ledgerProblems: "Told Claude: problems in its ledger changes",
-      ledgerMerged: "Told Claude: its ledger changes were merged",
-      ledgerDiscarded: "Told Claude: its ledger changes were discarded",
-      ledgerSynced: "Told Claude: its ledger was synced with the main line",
-      memorySynced: "Told Claude: its memory was synced with the main line",
-      memoryProblems: "Told Claude: problems in its memory changes",
-      memoryMerged: "Told Claude: its memory changes were merged",
-      memoryDiscarded: "Told Claude: its memory changes were discarded",
-      other: "Sent Claude a note",
+      previousTurnInterrupted: "Told {{agent}}: the previous turn was interrupted",
+      recoveredCall: "Told {{agent}}: what happened to an interrupted tool call",
+      callNotice: "Told {{agent}}: a tool call finished",
+      agentStopped: "Told {{agent}}: an agent ended its turn",
+      peerMessage: "Told {{agent}}: a message from another main session",
+      lostBgtask: "Told {{agent}}: a background task was lost",
+      bgtaskStopped: "Told {{agent}}: you stopped a background task",
+      historyMissing: "Told {{agent}}: part of the history is missing",
+      ledgerProblems: "Told {{agent}}: problems in its ledger changes",
+      ledgerMerged: "Told {{agent}}: its ledger changes were merged",
+      ledgerDiscarded: "Told {{agent}}: its ledger changes were discarded",
+      ledgerSynced: "Told {{agent}}: its ledger was synced with the main line",
+      memorySynced: "Told {{agent}}: its memory was synced with the main line",
+      memoryProblems: "Told {{agent}}: problems in its memory changes",
+      memoryMerged: "Told {{agent}}: its memory changes were merged",
+      memoryDiscarded: "Told {{agent}}: its memory changes were discarded",
+      other: "Sent {{agent}} a note",
     },
     // The composer's context ring and the card it opens.
     context: {
@@ -1554,14 +1566,13 @@ export const en = {
       continueWithout: "Continue without it",
       deleteSession: "Delete session",
       confirmTitle: "Continue without the missing part?",
-      confirmBody: "Claude will not remember the last part of the conversation.",
+      confirmBody: "{{agent}} will not remember the last part of the conversation.",
       confirm: "Continue",
       composerDisabled: "This session's history is incomplete. Continue without the missing part first, or delete the session.",
     },
     working: "Working",
     scrollToLatest: "Scroll to the latest message",
-    promptPlaceholder: "Message Claude (Shift+Enter for a new line)",
-    codexPromptPlaceholder: "Message Codex (Shift+Enter for a new line)",
+    promptPlaceholder: "Message {{agent}} (Shift+Enter for a new line)",
     uploadFiles: "Upload files",
     // Files attached to a message: uploaded to the Library, or chosen there.
     attachments: {
@@ -1604,10 +1615,8 @@ export const en = {
     },
     // The model's AskUserQuestion: questions the user answers here.
     question: {
-      title_one: "Claude has a question",
-      title_other: "Claude has {{count}} questions",
-      codexTitle_one: "Codex has a question",
-      codexTitle_other: "Codex has {{count}} questions",
+      title_one: "{{agent}} has a question",
+      title_other: "{{agent}} has {{count}} questions",
       // A question without options: only the user's own answer.
       answerPlaceholder: "Your answer",
       chooseAny: "Choose any",
@@ -1620,7 +1629,7 @@ export const en = {
       notReady: "The questions haven't reached you yet.",
       unshowable: "These questions couldn't be shown here. You can dismiss them.",
       // Codex's async question: it didn't end the turn, and where the answer goes.
-      asyncRunning: "Codex keeps working. Your answer reaches it in this turn.",
+      asyncRunning: "{{agent}} keeps working. Your answer reaches it in this turn.",
       asyncIdle: "Your answer starts a new turn.",
       otherFor: "Your own answer to: {{question}}",
       otherTooLong: "Your own answer is too long (at most 4 KiB).",
@@ -1633,7 +1642,7 @@ export const en = {
       // Answering or dismissing a question the server no longer waits on.
       noLongerPending: "This question no longer waits for an answer.",
       notSent: "Didn't reach you",
-      toldClaude: "Told Claude",
+      toldAgent: "Told {{agent}}",
       // The user's answer message, for assistive technology.
       yourAnswer: "Your answer",
     },
@@ -1651,7 +1660,7 @@ export const en = {
       error: "Error",
       stoppedByUser: "You stopped this call. It may have run in part.",
       cutOff: "Interrupted before the tool finished. It may have run in part.",
-      toldClaude: "Told Claude: the call was stopped",
+      toldAgent: "Told {{agent}}: the call was stopped",
       noResult: "The turn ended without a result for this call.",
       // Under a command's output: the shell moved to another folder.
       workingDirectory: "Working directory is now {{path}}",
@@ -1739,7 +1748,7 @@ export const en = {
         interrupted: "Interrupted",
       },
     },
-    // Background Bash tasks: a Bash call Claude ran with run_in_background.
+    // Background Bash tasks: a Bash call the agent ran with run_in_background.
     bgtask: {
       // The status on the card of the call that started the task.
       states: {
@@ -1750,7 +1759,7 @@ export const en = {
         failedExit: "Failed, exit code {{code}}",
         stopped: "Stopped",
         lost: "Lost",
-        // The worker closed Claude Code as it released the session.
+        // The worker closed the agent's CLI as it released the session.
         withSession: "Ended with the session",
       },
       // The same, short, on a narrow screen.
@@ -1764,8 +1773,8 @@ export const en = {
         withSession: "Ended",
       },
       // Under the card of a task that was taken along when its worker
-      // released the session and closed Claude Code.
-      withSessionReleased: "Claude Code was closed as its worker released the session, so the task stopped.",
+      // released the session and closed the agent's CLI ({{product}}: Claude Code, say).
+      withSessionReleased: "{{product}} was closed as its worker released the session, so the task stopped.",
       // Kept from before the stream reconnected; the worker sends output only when it changes.
       stale: "May be out of date: nothing new since reconnecting",
       stop: "Stop",
@@ -1784,11 +1793,11 @@ export const en = {
       listTitle: "Background tasks",
       elapsed: "Running for {{elapsed}}",
       showOutput: "Show the output of {{description}}",
-      // Under what Claude was told of a task's end.
+      // Under what the agent was told of a task's end.
       viewOutput: "View output",
       // A tool group holding a call whose task still runs.
       groupBadge: "Running in background",
-      // One row where the task's end was recorded; it opens to what Claude was told.
+      // One row where the task's end was recorded; it opens to what the agent was told.
       ended: {
         completed: "Background task “{{description}}” completed",
         completedExit: "Background task “{{description}}” completed (exit code {{code}})",

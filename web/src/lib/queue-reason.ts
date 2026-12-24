@@ -2,8 +2,9 @@
 // quota_exhausted), from GetSession and from the ephemeral KIND_QUEUE
 // events of its stream.
 
-import type { QueueReason } from "@/api/types"
+import type { AgentKind, QueueReason } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
+import { agentProductName } from "@/lib/agent-name"
 import { formatDateTime, formatTimeUntil } from "@/lib/time"
 
 const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
@@ -81,17 +82,28 @@ export const joinSentences = (first: string, second: string) => (/[。！？]$/.
 /**
  * What the session waits for, as one sentence (two for `quota_exhausted`
  * with a reset time: when the earliest window resets, relative to `now`,
- * the server's clock). `model` is the session's model's name; undefined
- * where it isn't known (a session list).
+ * the server's clock). `agent` is the session's agent kind, whose product
+ * a missing agent or provider names; null where it isn't known (a session
+ * list's row, whose summary doesn't carry it). `model` is the session's
+ * model's name; undefined where it isn't known (a session list).
  */
-export function queueReasonText(reason: QueueReason, model?: string, resetsAtUnixMs = 0, now?: number): string {
+export function queueReasonText(
+  reason: QueueReason,
+  agent: AgentKind | null,
+  model?: string,
+  resetsAtUnixMs = 0,
+  now?: number,
+): string {
   switch (reason) {
+    case "agent_not_installed":
+    case "no_provider":
+      return agent === null
+        ? i18n.t(`session.queue.${reason}Unnamed`)
+        : i18n.t(`session.queue.${reason}`, { product: agentProductName(agent) })
     case "provider_full":
     case "provider_secrets_unreadable":
     case "worker_offline":
     case "device_offline":
-    case "agent_not_installed":
-    case "no_provider":
     case "storage_full":
     case "workers_full":
     case "restoring":

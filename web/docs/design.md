@@ -29,7 +29,7 @@ page:
 - [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
   platform's scrollbars take room, when they show, and how to check them.
 
-Two rules hold for every kind: [nothing jumps](#nothing-jumps), and [a box that stands out](#a-box-that-stands-out) takes one border color.
+Three rules hold for every kind: [nothing jumps](#nothing-jumps), [a box that stands out](#a-box-that-stands-out) takes one border color, and [no sentence names a specific agent](#no-sentence-names-a-specific-agent).
 
 ## Nothing jumps
 
@@ -74,3 +74,30 @@ A card that waits for the user is drawn two pixels thick: the border plus
 `ring-1 ring-emphasis`, a ring of the same color outside it. The ring takes
 no room, so the card and what is under it don't move when it is answered.
 The chosen one of a set, and a chip, keep the one-pixel border.
+
+## No sentence names a specific agent
+
+A session runs Claude Code or Codex, and the texts that talk to its agent
+or about it ("Told Claude: the previous turn was interrupted", "Codex has a
+question", the composer's placeholder) say whichever one runs it. No text
+in the catalogs has an agent's name written in: it takes the name as
+`{{agent}}`, in English and Chinese, and the code fills it in with
+`agentName(kind)` (`src/lib/agent-name.ts`) from the session's agent kind.
+The short names ("Claude", "Codex") are in one place, `agentNames` in the
+catalogs. A sentence about the agent as a program a worker installs and
+runs ("No online worker … has Codex installed", a CLI closed with its
+session) takes the product's name as `{{product}}` instead, filled with
+`agentProductName(kind)` from `devices.agents.names`. Where a view doesn't
+know the kind (a session list's row: its summary doesn't carry it), the
+text has a form without a name (`…Unnamed`), chosen explicitly. This holds for texts only one agent's sessions reach today too:
+a feature of one agent may come to the other. There are no twin texts per
+agent that differ only by the name.
+
+The components that show such a text take the session's kind as a required
+`agent` prop, passed down from the session view; none falls back to Claude
+Code. Texts about a product rather than the session's agent keep its name:
+installing Claude Code or Codex, providers and their logins, an agent's
+own settings (its permission modes), a Codex thread. `src/i18n/agent-names.test.ts`
+fails on a new text that writes a name in; add a key to its list only for
+such a product text.
+

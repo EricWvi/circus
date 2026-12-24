@@ -163,6 +163,12 @@ export interface MockSession extends MockCacheFields {
   speed?: Speed
   /** The agent that runs it; missing for Claude Code. */
   agent?: "codex"
+  /**
+   * Its last turn was interrupted when its worker was lost: the next
+   * turn's lease tells the agent so first (a `previous_turn_interrupted`
+   * note). Set by a Codex main session's `worker lost`.
+   */
+  previousTurnInterrupted?: true
   /** The provider the lease counts toward, from when it was taken; missing without a lease. */
   leaseProviderId?: string
   /** The worker holding the lease, from when it was taken; missing without a lease. */

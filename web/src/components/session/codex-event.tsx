@@ -19,13 +19,13 @@ export function CodexEventItem(props: EventItemProps) {
   const actionsBlocked = props.actionsDisabledReason ?? null
   switch (event.kind) {
     case "codex_item":
-      return <CodexItemCard event={event} open={props.open} onOpenChange={props.onOpenChange} onPreview={props.onPreview} />
+      return <CodexItemCard event={event} agent={props.agent} open={props.open} onOpenChange={props.onOpenChange} onPreview={props.onPreview} />
     case "codex_retry":
-      return <CodexRetryRow event={event} />
+      return <CodexRetryRow event={event} agent={props.agent} />
     case "codex_review":
-      return <CodexReviewNote event={event} />
+      return <CodexReviewNote event={event} agent={props.agent} />
     case "setting_changed":
-      return <SettingChangedRow event={event} agent="codex" />
+      return <SettingChangedRow event={event} agent={props.agent} />
     case "tool_call": {
       const approval = event.approval
       if (!approval) break
@@ -34,6 +34,7 @@ export function CodexEventItem(props: EventItemProps) {
       return (
         <CodexApprovalCard
           event={event}
+          agent={props.agent}
           deviceName={props.deviceName}
           disabledReason={blocked}
           onDecide={(d) => props.onDecide(approval.approvalId, d === "approved")}
@@ -45,7 +46,7 @@ export function CodexEventItem(props: EventItemProps) {
       return (
         <QuestionCard
           event={event}
-          agent="codex"
+          agent={props.agent}
           disabledReason={props.questionDisabledReason ? props.questionDisabledReason(event) : actionsBlocked}
           turnRunning={props.turnRunning}
           onAnswer={(answers) => props.onResolveQuestion(approvalId, answers)}

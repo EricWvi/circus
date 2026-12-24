@@ -20,6 +20,8 @@ import { agentToolOf } from "@/lib/agent-sessions"
 import { speedLabel } from "@/lib/agent-speed"
 import { isKnownEffort } from "@/lib/models"
 import { peerSendOutcome, splitTeamResult, type PeerSendOutcome } from "@/lib/peer-sessions"
+import type { AgentKind } from "@/api/types"
+import { agentName, agentProductName } from "@/lib/agent-name"
 import type { ToolCallEvent, ToolImage } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -122,11 +124,13 @@ const knownFromApproval = (event: ToolCallEvent) =>
 
 function Body({
   event,
+  agent,
   recorded,
   task,
   onPreview,
 }: {
   event: ToolCallEvent
+  agent: AgentKind
   /** The call as recorded, before the client's own wording of its error. */
   recorded: ToolCallEvent
   task?: BgTask
@@ -186,7 +190,7 @@ function Body({
             <EnvironmentUpdate text={event.environmentUpdate} />
             {task.status === "lost" && <p className="text-xs text-muted-foreground">{t("session.bgtask.lost")}</p>}
             {task.withSession && (
-              <p className="text-xs text-muted-foreground">{t("session.bgtask.withSessionReleased")}</p>
+              <p className="text-xs text-muted-foreground">{t("session.bgtask.withSessionReleased", { product: agentProductName(agent) })}</p>
             )}
             {errorBlock}
           </>
@@ -465,12 +469,15 @@ const interruptionKeys = {
  */
 export function ToolCall({
   event,
+  agent,
   open,
   onOpenChange,
   collapsible = true,
   onPreview,
 }: {
   event: ToolCallEvent
+  /** The agent that runs the session: the sentences about it name it. */
+  agent: AgentKind
   open?: boolean
   onOpenChange?: (open: boolean) => void
   collapsible?: boolean
@@ -509,12 +516,13 @@ export function ToolCall({
             // other error text comes from the agent and is shown as it is.
             event.error === NO_RESULT_TOOL_ERROR ? { ...event, error: t("session.tool.noResult") } : event
           }
+          agent={agent}
           recorded={event}
           task={task}
           onPreview={onPreview}
         />
         {interruption === "stopped_by_user" && event.agentText && (
-          <NoteDisclosure label={t("session.tool.toldClaude")} text={event.agentText} />
+          <NoteDisclosure label={t("session.tool.toldAgent", { agent: agentName(agent) })} text={event.agentText} />
         )}
       </ToolContent>
     </Tool>

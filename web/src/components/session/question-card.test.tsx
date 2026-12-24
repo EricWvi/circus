@@ -50,7 +50,7 @@ function show(event: QuestionEvent, disabledReason: string | null = null) {
   const onDismiss = vi.fn()
   render(
     <TooltipProvider>
-      <QuestionCard event={event} disabledReason={disabledReason} onAnswer={onAnswer} onDismiss={onDismiss} />
+      <QuestionCard event={event} agent="claude_code" disabledReason={disabledReason} onAnswer={onAnswer} onDismiss={onDismiss} />
     </TooltipProvider>,
   )
   return { onAnswer, onDismiss }

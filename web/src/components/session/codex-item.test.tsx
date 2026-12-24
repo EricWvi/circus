@@ -52,7 +52,7 @@ describe("a Codex command card", () => {
   it("shows the command, where and how it ended, and its output capped with Enlarge like a Bash card", () => {
     render(
       <CodePreviewProvider>
-        <CodexItemCard event={event(command(), { status: "failed" })} />
+        <CodexItemCard agent="codex" event={event(command(), { status: "failed" })} />
       </CodePreviewProvider>,
     )
     expect(card().dataset.codexItem).toBe("commandExecution")
@@ -68,10 +68,10 @@ describe("a Codex command card", () => {
   })
 
   it("reads a zero exit as done, and streams output before the command is known", () => {
-    render(<CodexItemCard event={event(command({ exitCode: 0 }))} />)
+    render(<CodexItemCard agent="codex" event={event(command({ exitCode: 0 }))} />)
     expect(screen.getByText("Completed")).toBeTruthy()
     cleanup()
-    render(<CodexItemCard event={event(command({ command: "", cwd: "", exitCode: null, durationMs: null, output: "x" }), { status: "in_progress", streaming: true })} />)
+    render(<CodexItemCard agent="codex" event={event(command({ command: "", cwd: "", exitCode: null, durationMs: null, output: "x" }), { status: "in_progress", streaming: true })} />)
     expect(screen.getByText("Running a command")).toBeTruthy()
     expect(screen.getByText("Running")).toBeTruthy()
     expect(document.querySelector("[data-codex-command-facts]")).toBeNull()
@@ -87,9 +87,9 @@ describe("a Codex command card", () => {
           streaming: true,
         })
       const shown = () => document.querySelector('[class*="max-h-[calc(var(--code-font-size)"] pre')?.textContent
-      const { rerender } = render(<CodexItemCard event={streaming("one\n")} />)
+      const { rerender } = render(<CodexItemCard agent="codex" event={streaming("one\n")} />)
       expect(shown()).toContain("one")
-      for (let i = 0; i < 50; i++) rerender(<CodexItemCard event={streaming(`one\n${"two\n".repeat(i)}three ${i}`, true)} />)
+      for (let i = 0; i < 50; i++) rerender(<CodexItemCard agent="codex" event={streaming(`one\n${"two\n".repeat(i)}three ${i}`, true)} />)
       // Not before the next frame, then the latest.
       expect(shown()).not.toContain("three")
       await act(async () => {
@@ -109,6 +109,7 @@ describe("a Codex command card", () => {
   it("says when its item was too large to keep, with what streamed", () => {
     render(
       <CodexItemCard
+        agent="codex"
         event={event(command({ command: "", cwd: "", exitCode: null, durationMs: null, output: "building" }), { truncated: true })}
       />,
     )
@@ -119,7 +120,7 @@ describe("a Codex command card", () => {
   })
 
   it("says the turn ended under a command it interrupted", () => {
-    render(<CodexItemCard event={event(command({ exitCode: null }), { status: "interrupted" })} />)
+    render(<CodexItemCard agent="codex" event={event(command({ exitCode: null }), { status: "interrupted" })} />)
     expect(screen.getByText("The turn ended before this finished.")).toBeTruthy()
   })
 })
@@ -128,6 +129,7 @@ describe("a Codex file change card", () => {
   it("lists each file with what happened to it, its line counts and its diff", () => {
     render(
       <CodexItemCard
+        agent="codex"
         event={event({
           type: "fileChange",
           changes: [
@@ -149,7 +151,7 @@ describe("a Codex file change card", () => {
   })
 
   it("names a single file in its title, and says when the change failed", () => {
-    render(<CodexItemCard event={event({ type: "fileChange", changes: [{ path: "a.go", kind: "update", movePath: "", diff: "" }] }, { status: "failed" })} />)
+    render(<CodexItemCard agent="codex" event={event({ type: "fileChange", changes: [{ path: "a.go", kind: "update", movePath: "", diff: "" }] }, { status: "failed" })} />)
     expect(screen.getByText("Changed a.go")).toBeTruthy()
     expect(screen.getByText("Codex couldn't apply this change.")).toBeTruthy()
   })
@@ -159,6 +161,7 @@ describe("other Codex items", () => {
   it("shows an MCP call's arguments and its result, or its error", () => {
     render(
       <CodexItemCard
+        agent="codex"
         event={event({ type: "mcpToolCall", server: "github", tool: "get_issue", arguments: { issue: 6 }, result: "#6 body", error: null, durationMs: 9 })}
       />,
     )
@@ -168,6 +171,7 @@ describe("other Codex items", () => {
     cleanup()
     render(
       <CodexItemCard
+        agent="codex"
         event={event({ type: "mcpToolCall", server: "github", tool: "x", arguments: {}, result: null, error: "not available", durationMs: null }, { status: "failed" })}
       />,
     )
@@ -177,19 +181,19 @@ describe("other Codex items", () => {
   })
 
   it("shows a web search and a plan as they are, not as cards", () => {
-    render(<CodexItemCard event={event({ type: "webSearch", query: "lru in go", action: null })} />)
+    render(<CodexItemCard agent="codex" event={event({ type: "webSearch", query: "lru in go", action: null })} />)
     expect(card().textContent).toBe("Searched the web for lru in go")
     cleanup()
-    render(<CodexItemCard event={event({ type: "webSearch", query: "", action: { type: "findInPage", url: "https://go.dev", pattern: "List" } })} />)
+    render(<CodexItemCard agent="codex" event={event({ type: "webSearch", query: "", action: { type: "findInPage", url: "https://go.dev", pattern: "List" } })} />)
     expect(card().textContent).toBe("Looked for List in https://go.dev")
     cleanup()
-    render(<CodexItemCard event={event({ type: "plan", text: "1. Read\n2. Fix" })} />)
+    render(<CodexItemCard agent="codex" event={event({ type: "plan", text: "1. Read\n2. Fix" })} />)
     expect(card().dataset.codexItem).toBe("plan")
     expect(card().querySelectorAll("li")).toHaveLength(2)
   })
 
   it("shows an item type it doesn't know as a closed card with its type, opening to its JSON", () => {
-    render(<CodexItemCard event={event({ type: "unknown", itemType: "imageView", json: '{\n  "type": "imageView"\n}' })} />)
+    render(<CodexItemCard agent="codex" event={event({ type: "unknown", itemType: "imageView", json: '{\n  "type": "imageView"\n}' })} />)
     expect(screen.getByText("Codex item: imageView")).toBeTruthy()
     expect(card().dataset.state).toBe("closed")
     fireEvent.click(screen.getByRole("button", { name: /Codex item: imageView/ }))
@@ -205,7 +209,7 @@ describe("other Codex items", () => {
 
   it("speaks Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
-    render(<CodexItemCard event={event({ type: "fileChange", changes: [{ path: "a.go", kind: "add", movePath: "", diff: "x" }, { path: "b.go", kind: "delete", movePath: "", diff: "y" }] })} />)
+    render(<CodexItemCard agent="codex" event={event({ type: "fileChange", changes: [{ path: "a.go", kind: "add", movePath: "", diff: "x" }, { path: "b.go", kind: "delete", movePath: "", diff: "y" }] })} />)
     expect(screen.getByText("修改了 2 个文件")).toBeTruthy()
     expect(screen.getByText("新增")).toBeTruthy()
   })
@@ -213,6 +217,7 @@ describe("other Codex items", () => {
 
 describe("the Codex renderer", () => {
   const props = {
+    agent: "codex" as const,
     projectId: "circus",
     deviceName: "devbox",
     onRetrySend: () => {},

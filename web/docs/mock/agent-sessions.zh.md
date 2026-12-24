@@ -39,7 +39,8 @@ agent 没有自己的提供方：列表里写的是 agent 当前租约所用的�
 - `review approved`、`review denied`、`review timeout`、`review aborted`、`review network`：一次自动审查，先以备注的形式进行片刻，然后在条目的卡片上给出结论（网络审查不针对任何条目，所以一直是备注）；
 - `question`：Codex 的两个问题（一个带“其他”选项，一个不带）；`question text`：一个没有选项、只能用文字回答的问题；
 - `async question`：Codex 的异步问题（request_user_input_async，一个带建议答案，一个不带），在轮次进行中提出，和 worker 为那条不写入 transcript 的 agentMessage 注册问题的方式一样；它们不会顶替其他问题，其他问题也不会顶替它们，所以可以同时有好几个在等待，各自单独回答或关闭；在轮次进行中给出的回答会送达这一轮（回复会说明这一点），轮次结束后给出的回答会开始下一轮；`async question text`：只提出不带建议答案的那个；
-- `circus tools`：调用 circus 自己的工具（usage、agent_create、agent_send、agent_list、team、session_send、issue_create，以及一次失败的 attachment_read），显示在 Claude Code 会话里对应的卡片上。
+- `circus tools`：调用 circus 自己的工具（usage、agent_create、agent_send、agent_list、team、session_send、issue_create，以及一次失败的 attachment_read），显示在 Claude Code 会话里对应的卡片上；
+- `worker lost`：回复的开头以流式传来（`KIND_CODEX_DELTA`），随后 worker 丢失：这一轮像控制面记录的那样以中断结束，已传来的文字留下，标为未保存；下一轮的租约先送达一条 `previous_turn_interrupted` 备注，和 Codex worker 发布的一样。
 
 `?mock=codexmain` 往 circus 项目里添加四个位于 devbox 上的 Codex 主会话（`src/api/mock/codex-main-demo.ts`）：`swift-kestrel`（`codex-ask`，需要批准，Fast）包含一条已批准的命令和一项已批准的权限、一个条目始终没到达的已拒绝文件改动、一条被更新的请求挤掉的命令（它们都仍以审批卡片的形式留着），以及每种类型各一个待处理的审批（一条命令、一个带 diff 的文件改动、一项权限）；`amber-finch`（`codex-review`，替我批准）包含审查者对命令的结论（批准、以高风险和严重风险拒绝、超时、已停止）、一次网络审查，以及几次没有对应卡片的审查（文件改动、MCP 工具、权限、未知类型的操作、来自更新版本 Codex 的状态），后者以备注显示；`bold-marten`（`codex-chat`，完全访问）包含 circus 的工具卡片、一个已回答的提问，以及一个待回答的提问，其中有一个没有选项的问题；`keen-osprey`（`codex-async`，完全访问）包含 Codex 的异步问题：一对在轮次进行中已回答，另有两个同时在等待，一个来自已结束的轮次，一个来自仍在进行的轮次。只有异步问题在等待时，会话显示为运行中（侧栏里也是）；点停止会结束这一轮，之后会话需要一个回答，回答后开始下一轮。
 

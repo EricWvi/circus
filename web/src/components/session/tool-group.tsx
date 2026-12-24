@@ -1,6 +1,7 @@
 import { ChevronDownIcon, WrenchIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
+import type { AgentKind } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { taskOf } from "@/lib/session-events/bgtasks"
@@ -28,6 +29,7 @@ import { singleCallLabel } from "./tool-labels"
  */
 export function ToolGroup({
   id,
+  agent,
   items,
   toolCalls,
   open,
@@ -36,6 +38,8 @@ export function ToolGroup({
   onItemOpenChange,
 }: {
   id: string
+  /** The agent that runs the session: the sentences about it name it. */
+  agent: AgentKind
   items: readonly ToolGroupItem[]
   toolCalls: number
   open: boolean
@@ -97,21 +101,23 @@ export function ToolGroup({
             />
           ) : item.kind === "codex_item" ? (
             single ? (
-              <CodexItemCard key={item.id} event={item} collapsible={false} />
+              <CodexItemCard key={item.id} event={item} agent={agent} collapsible={false} />
             ) : (
               <CodexItemCard
                 key={item.id}
                 event={item}
+                agent={agent}
                 open={itemOpen(item)}
                 onOpenChange={(next) => onItemOpenChange(item, next)}
               />
             )
           ) : single ? (
-            <ToolCall key={item.id} event={item} collapsible={false} />
+            <ToolCall key={item.id} event={item} agent={agent} collapsible={false} />
           ) : (
             <ToolCall
               key={item.id}
               event={item}
+              agent={agent}
               open={itemOpen(item)}
               onOpenChange={(next) => onItemOpenChange(item, next)}
             />

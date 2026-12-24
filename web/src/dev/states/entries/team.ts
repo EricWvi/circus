@@ -1,7 +1,7 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
 
-import { endsWithState, openAll, sidebarState } from "./helpers"
+import { agentNamed, endsWithState, openAll, sidebarState } from "./helpers"
 
 /** Every tool group's header, whatever its count. */
 const anyGroup = (p: Play) => p.tp("session.tool.group", {}, { exact: true })
@@ -231,7 +231,7 @@ export const teamEntries: Entry[] = [
           await p.clickAll("button", anyGroup(p))
           await openAll(p, endsWithState(p, "completed", "error"))
           await p.click("button", p.part("rm -rf internal/thumbs/testdata/large"))
-          await p.findText(p.t("session.codex.declined"))
+          await p.findText(p.t("session.codex.declined", agentNamed(p, "codex")))
         },
       },
       {
@@ -341,14 +341,14 @@ export const teamEntries: Entry[] = [
       "session.codex.review.mcpToolCall",
       "session.codex.review.requestPermissions",
       "session.codex.review.noAction",
-      "session.question.codexTitle_other",
+      "session.question.title_other",
       "session.question.answerPlaceholder",
       "session.question.asyncRunning",
       "session.question.asyncIdle",
     ],
     play: async (p) => {
       // The pending approvals, after the decided ones.
-      const pending = await p.findText(p.t("session.codex.approval.retryNote"))
+      const pending = await p.findText(p.t("session.codex.approval.retryNote", agentNamed(p, "codex")))
       pending.scrollIntoView({ block: "start" })
     },
     subStates: [
@@ -369,7 +369,7 @@ export const teamEntries: Entry[] = [
         play: async (p) => {
           await p.clickAll("button", anyGroup(p))
           await openAll(p, reviewed(p))
-          await p.findText(p.t("session.codex.review.noAction"))
+          await p.findText(p.t("session.codex.review.noAction", agentNamed(p, "codex")))
         },
       },
       {
@@ -408,7 +408,7 @@ export const teamEntries: Entry[] = [
         title: { en: "Codex's questions", zh: "Codex 的问题" },
         route: "/p/circus/s/codex-chat",
         play: async (p) => {
-          const card = await p.findText(p.t("session.question.codexTitle", { count: 2 }), { index: 1 })
+          const card = await p.findText(p.t("session.question.title", { count: 2, ...agentNamed(p, "codex") }), { index: 1 })
           card.scrollIntoView({ block: "center" })
         },
       },
@@ -418,7 +418,7 @@ export const teamEntries: Entry[] = [
         route: "/p/circus/s/codex-async",
         play: async (p) => {
           // Both cards say the answer reaches the running turn.
-          await p.findText(p.t("session.question.asyncRunning"), { index: 1 })
+          await p.findText(p.t("session.question.asyncRunning", agentNamed(p, "codex")), { index: 1 })
           const first = await p.findText("Adding the log; where it goes is up to you.")
           first.scrollIntoView({ block: "start" })
         },

@@ -41,7 +41,7 @@ async function renderComposer({
           <>
             {/* The Library page's panel, which a composer's uploads stay out of. */}
             <UploadsPanel />
-            <SessionPrompt onSend={onSend} busy={busy} onStop={() => {}} draftKey={DRAFT} attachTo={attachTo} />
+            <SessionPrompt placeholder="Message" onSend={onSend} busy={busy} onStop={() => {}} draftKey={DRAFT} attachTo={attachTo} />
           </>
         ),
       },
@@ -283,7 +283,7 @@ describe("attaching files to a message", () => {
     const stop = vi.fn()
     const send = vi.fn()
     const router = createMemoryRouter([
-      { path: "/", element: <SessionPrompt onSend={send} busy onStop={stop} draftKey={DRAFT} attachTo={SESSION} /> },
+      { path: "/", element: <SessionPrompt placeholder="Message" onSend={send} busy onStop={stop} draftKey={DRAFT} attachTo={SESSION} /> },
     ])
     await renderWithBackend(<RouterProvider router={router} />, {
       options: { uploadTiming: { tickMs: 100, bytesPerSecond: 1000, minMs: 500 } },

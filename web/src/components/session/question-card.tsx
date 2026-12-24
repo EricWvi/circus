@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { agentName } from "@/lib/agent-name"
 import { answered, answerLine, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
 import type { AgentKind } from "@/api/types"
 import type { Question, QuestionAnswer, QuestionAnswerEvent, QuestionEvent } from "@/lib/types"
@@ -55,15 +56,15 @@ const CHECKED = "data-[state=checked]:border-primary data-[state=checked]:bg-pri
  */
 export function QuestionCard({
   event,
-  agent = "claude_code",
+  agent,
   disabledReason = null,
   turnRunning = false,
   onAnswer,
   onDismiss,
 }: {
   event: QuestionEvent
-  /** Who asks: its name heads the card. */
-  agent?: AgentKind
+  /** The agent that runs the session and asks: its name heads the card. */
+  agent: AgentKind
   /** Why the question can't be answered or dismissed right now; null when it can. */
   disabledReason?: string | null
   /** A turn of the session runs: an async question's answer reaches it. */
@@ -90,10 +91,7 @@ export function QuestionCard({
 /** The card's heading, by who asks. */
 function useTitle(agent: AgentKind) {
   const { t } = useTranslation()
-  return (count: number) =>
-    agent === "codex"
-      ? t("session.question.codexTitle", { count: Math.max(count, 1) })
-      : t("session.question.title", { count: Math.max(count, 1) })
+  return (count: number) => t("session.question.title", { count: Math.max(count, 1), agent: agentName(agent) })
 }
 
 function Title({ text, children }: { text: string; children?: ReactNode }) {
@@ -140,7 +138,7 @@ function QuestionForm({
   const note = asked
     ? t("session.question.notReady")
     : event.async
-      ? t(turnRunning ? "session.question.asyncRunning" : "session.question.asyncIdle")
+      ? t(turnRunning ? "session.question.asyncRunning" : "session.question.asyncIdle", { agent: agentName(agent) })
       : null
 
   return (
@@ -419,14 +417,14 @@ function QuestionSummary({
         </ul>
       )}
       {status === "not_sent" && event.agentText && (
-        <NoteDisclosure label={t("session.question.toldClaude")} text={event.agentText} />
+        <NoteDisclosure label={t("session.question.toldAgent", { agent: agentName(agent) })} text={event.agentText} />
       )}
     </section>
   )
 }
 
 /**
- * The message that took the user's answers to Claude: the answers, one per
+ * The message that took the user's answers to the agent: the answers, one per
  * line in the questions' order, as the user's own message.
  */
 export function QuestionAnswerMessage({ event }: { event: QuestionAnswerEvent }) {

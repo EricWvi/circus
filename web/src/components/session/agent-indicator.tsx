@@ -92,7 +92,7 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                       title={queueResetsTitle({ reason: agent.queueReason, resetsAtUnixMs: agent.queueResetsAtUnixMs })}
                       data-agent-item-queue={agent.queueReason}
                     >
-                      {queueReasonText(agent.queueReason, model || undefined, agent.queueResetsAtUnixMs)}
+                      {queueReasonText(agent.queueReason, agent.agent, model || undefined, agent.queueResetsAtUnixMs)}
                     </span>
                   )}
                   {threadLost && (

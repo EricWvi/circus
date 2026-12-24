@@ -42,7 +42,8 @@ export function SessionPrompt({
   pending?: boolean
   /** The submit button's label while pending; "Sending…" by default. */
   pendingLabel?: string
-  placeholder?: string
+  /** What the empty input says: whom the message goes to. */
+  placeholder: string
   /**
    * Why nothing can be sent or stopped right now (e.g. disconnected); typing
    * still works. Null when sending works.

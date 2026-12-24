@@ -29,7 +29,7 @@ import {
   useSetSessionsRead,
   useStopBackgroundTask,
 } from "@/api/hooks"
-import type { MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus } from "@/api/types"
+import type { AgentKind, MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SettingChangedEvent } from "@/lib/types"
 import {
   Conversation,
@@ -47,6 +47,7 @@ import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
+import { agentName } from "@/lib/agent-name"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, keptSpeed, loadSelection, modelName, runsOtherModel, saveSelection, speedsFor } from "@/lib/models"
 import {
@@ -586,6 +587,7 @@ export function SessionView({
   if (session.state === "broken" && !watch.gone) {
     notice = (
       <BrokenCard
+        agent={session.agent}
         disabledReason={disconnected}
         deleteTarget={deleteTarget}
         onContinueWithout={() => act(recover, { sessionId })}
@@ -757,6 +759,7 @@ export function SessionView({
                           <ToolGroup
                             key={row.id}
                             id={row.id}
+                            agent={session.agent}
                             items={row.items}
                             toolCalls={row.toolCalls}
                             open={groupOpen(cards, row)}
@@ -777,6 +780,7 @@ export function SessionView({
                         <Item
                           key={event.id}
                           event={event}
+                          agent={session.agent}
                           open={card ? itemOpen(cards, event, live) : undefined}
                           onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
                           onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
@@ -842,6 +846,7 @@ export function SessionView({
                   {waiting && (
                     <QueueNotice
                       queue={queueReason}
+                      agent={session.agent}
                       model={session.model}
                       onChooseModel={disconnected === null ? () => openModels(true) : undefined}
                     />
@@ -889,8 +894,7 @@ export function SessionView({
               <ReadOnlyNotice onNewSession={newSessionHere} />
             ) : (
               <SessionPrompt
-                // A Codex session's composer names Codex; Claude Code's is the composer's own.
-                placeholder={session.agent === "codex" ? t("session.codexPromptPlaceholder") : undefined}
+                placeholder={t("session.promptPlaceholder", { agent: agentName(session.agent) })}
                 busy={busy}
                 sendDisabledReason={disconnected}
                 // An upload needs the server too.
@@ -1107,10 +1111,13 @@ function KeepBottomOnShrink() {
  */
 function QueueNotice({
   queue,
+  agent,
   model,
   onChooseModel,
 }: {
   queue: QueueState
+  /** The session's agent kind: a missing agent or provider names its product. */
+  agent: AgentKind
   model: string
   onChooseModel?: () => void
 }) {
@@ -1122,7 +1129,7 @@ function QueueNotice({
   const action = "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
   const fix = queueReasonFix(reason)
   const name = nameOf(model)
-  const text = queueReasonText(reason, name.name, queue.resetsAtUnixMs, now)
+  const text = queueReasonText(reason, agent, name.name, queue.resetsAtUnixMs, now)
   const choose = reason === "model_unavailable" && onChooseModel !== undefined
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">

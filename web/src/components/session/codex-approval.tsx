@@ -2,6 +2,8 @@ import { ShieldAlertIcon } from "lucide-react"
 import { Trans, useTranslation } from "react-i18next"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
+import type { AgentKind } from "@/api/types"
+import { agentName } from "@/lib/agent-name"
 import type { ToolCallEvent } from "@/lib/types"
 
 import { ApprovalFrame } from "./approval-card"
@@ -34,7 +36,7 @@ function ApprovalBody({ event }: { event: ToolCallEvent }) {
       )
     }
     case "fileChange":
-      if (item?.type === "fileChange" && item.changes.length > 0) return <FileChangeBody changes={item.changes} failed={false} />
+      if (item?.type === "fileChange" && item.changes.length > 0) return <FileChangeBody changes={item.changes} />
       return (
         <Section label={t("session.codex.approval.files")}>
           <ul className="flex flex-col gap-1 font-mono text-xs break-all" data-codex-approval-files>
@@ -67,7 +69,7 @@ function ApprovalBody({ event }: { event: ToolCallEvent }) {
 }
 
 /** The approval's question, by its tool. */
-function ApprovalTitle({ event, deviceName }: { event: ToolCallEvent; deviceName: string }) {
+function ApprovalTitle({ event, agent, deviceName }: { event: ToolCallEvent; agent: AgentKind; deviceName: string }) {
   const tool = { tool: <span className="font-semibold" /> }
   switch (event.tool) {
     case "commandExecution":
@@ -75,7 +77,7 @@ function ApprovalTitle({ event, deviceName }: { event: ToolCallEvent; deviceName
     case "fileChange":
       return <Trans i18nKey="session.codex.approval.fileChange" values={{ device: deviceName }} />
     case "permissions":
-      return <Trans i18nKey="session.codex.approval.permissions" values={{ device: deviceName }} />
+      return <Trans i18nKey="session.codex.approval.permissions" values={{ device: deviceName, agent: agentName(agent) }} />
   }
   // A tool Codex's approvals don't name: asked as any other tool.
   return <Trans i18nKey="session.approval.title" values={{ tool: event.tool, device: deviceName }} components={tool} />
@@ -84,11 +86,14 @@ function ApprovalTitle({ event, deviceName }: { event: ToolCallEvent; deviceName
 /** A Codex approval, waiting for the user or decided: what it covers, why, and Approve or Deny, or how it ended. */
 export function CodexApprovalCard({
   event,
+  agent,
   deviceName,
   disabledReason = null,
   onDecide,
 }: {
   event: ToolCallEvent
+  /** The agent that runs the session: the sentences about it name it. */
+  agent: AgentKind
   deviceName: string
   /** Why the decision can't be made right now; null when it can. */
   disabledReason?: string | null
@@ -99,15 +104,15 @@ export function CodexApprovalCard({
     <ApprovalFrame
       event={event}
       icon={ShieldAlertIcon}
-      heading={<ApprovalTitle event={event} deviceName={deviceName} />}
-      pendingNote={<span className="text-xs text-pretty text-muted-foreground">{t("session.codex.approval.retryNote")}</span>}
+      heading={<ApprovalTitle event={event} agent={agent} deviceName={deviceName} />}
+      pendingNote={<span className="text-xs text-pretty text-muted-foreground">{t("session.codex.approval.retryNote", { agent: agentName(agent) })}</span>}
       disabledReason={disabledReason}
       onDecide={onDecide}
       data-codex-approval={event.tool}
     >
       <ApprovalBody event={event} />
       <span className="text-pretty text-muted-foreground">
-        {event.approval?.reason || t("session.codex.approval.noReason")}
+        {event.approval?.reason || t("session.codex.approval.noReason", { agent: agentName(agent) })}
       </span>
     </ApprovalFrame>
   )

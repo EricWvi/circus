@@ -37,6 +37,7 @@ function Group({ items }: { items: ToolGroupItem[] }) {
   return (
     <ToolGroup
       id={id}
+      agent="claude_code"
       items={items}
       toolCalls={items.filter((i) => i.kind !== "reasoning").length}
       open={groupOpen(cards, group)}
