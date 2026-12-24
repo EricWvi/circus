@@ -647,7 +647,11 @@ test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a p
     for (;;) {
       const request = await peer.receive();
       const { payload, requestId } = request;
-      if (payload.case === "session") {
+      if (payload.case === "heartbeat") {
+        // Use the worker's tick to send the peer's heartbeat while the CLI starts.
+        // A quiet downlink otherwise expires before a slow preset query finishes.
+        peer.send({ case: "heartbeat", value: { seq: payload.value.seq, sentUnixMs: BigInt(Date.now()) } });
+      } else if (payload.case === "session") {
         const { sessionId, epoch, op } = payload.value;
         if (op.case === undefined) throw new Error("missing session operation");
         if (op.case === "acquireLease" || op.case === "releaseLease" || op.case === "getLaunchEnv") mark(op.case);
