@@ -106,3 +106,11 @@ export function listStateLabel(state: SessionState): "running" | "needsYou" | "q
       return null
   }
 }
+
+/**
+ * Whether an unread session's mark is the unread dot: only where the state
+ * itself says nothing that asks for attention (idle, or read-only, which
+ * looks the same). Every other state keeps its own mark, and the title's
+ * weight alone says the session is unread.
+ */
+export const unreadTakesMark = (state: SessionState) => state === "idle" || state === "read_only"

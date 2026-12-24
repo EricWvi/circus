@@ -308,6 +308,9 @@ describe("unread sessions and states in the sidebar", () => {
     expect(title("e2e-speedup").className).toContain("font-semibold")
     const dot = e2e.querySelector("[data-unread-dot]")!
     expect(dot.getAttribute("aria-label")).toBe("Unread")
+    // Idle and unread: the dot stands in the state's place, before the title, and no idle ring shows.
+    expect(dot.compareDocumentPosition(title("e2e-speedup")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(e2e.querySelector('[role="img"][data-state]')).toBeNull()
     expect(e2e.querySelector("time")).toBeNull()
     expect(title("web-vite").className).not.toContain("font-semibold")
     expect(link("web-vite").querySelector("[data-unread-dot]")).toBeNull()
@@ -325,15 +328,17 @@ describe("unread sessions and states in the sidebar", () => {
     expect(projectName("toolbox").className).not.toContain("font-semibold")
   })
 
-  it("keeps only the state's dot, except that a session waiting for the user says so, and shows no time", async () => {
+  it("keeps only the state's mark: no words for any state, and no time", async () => {
     const state = seedState()
     state.sessions.find((s) => s.sessionId === "web-vite")!.state = "running"
     await renderSidebar(state)
     const waiting = link("fix-auth-refresh")
     expect(waiting.querySelector("time")).toBeNull()
-    expect(waiting.querySelector("[data-state-label]")?.textContent).toBe("Needs you")
-    // Unread too: the dot comes before the words.
-    expect(waiting.querySelector("[data-unread-dot]")?.nextElementSibling?.hasAttribute("data-state-label")).toBe(true)
+    expect(waiting.querySelector("[data-state-label]")).toBeNull()
+    expect(waiting.textContent).not.toContain("Needs you")
+    // Unread too, but waiting for the user matters more: its own mark, no unread dot.
+    expect(waiting.querySelector("[data-unread-dot]")).toBeNull()
+    expect(waiting.querySelector('[data-state="awaiting_approval"]')).not.toBeNull()
     const running = link("web-vite")
     expect(running.querySelector("time")).toBeNull()
     expect(running.querySelector("[data-state-label]")).toBeNull()
@@ -343,7 +348,7 @@ describe("unread sessions and states in the sidebar", () => {
   it("says it in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await renderSidebar()
-    expect(link("fix-auth-refresh").querySelector("[data-state-label]")?.textContent).toBe("等你操作")
+    expect(link("fix-auth-refresh").textContent).not.toContain("等你操作")
     expect(link("e2e-speedup").querySelector("[data-unread-dot]")?.getAttribute("aria-label")).toBe("未读")
   })
 })

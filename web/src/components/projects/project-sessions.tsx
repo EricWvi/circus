@@ -27,7 +27,7 @@ import type { Project, SessionSummary } from "@/api/types"
 import { useShowNotice } from "@/components/notice-context"
 import { DeleteConfirmDialog, DeleteSessionDialog } from "@/components/session/delete-session-dialog"
 import { RenameSessionDialog } from "@/components/rename-dialog"
-import { SessionMark, UnreadDot } from "@/components/status-dot"
+import { SessionMark } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -522,7 +522,11 @@ function SessionRow({
   const [renaming, setRenaming] = useState(false)
   const title = sessionTitle(s.title)
   const unread = s.unread && !archivedList
-  const stateLabel = listStateLabel(s.state)
+  // Every state but idle is said in words: what runs, waits for the user or waits to run in the list's
+  // own words, the others by their name.
+  const listLabel = listStateLabel(s.state)
+  const stateLabel = listLabel ?? (s.state === "idle" ? null : s.state)
+  const stateText = listLabel ? t(`sessionList.states.${listLabel}`) : s.state === "idle" ? null : t(`status.${s.state}`)
   const folderKey = folderMarkKey(s.workspace, s.state)
   /** The state, and why a queued session waits. */
   const stateTitle = () => {
@@ -537,10 +541,12 @@ function SessionRow({
       {selected ? (
         <span className="flex w-3 justify-center" data-row-mark="selected">
           <CheckIcon className="size-3.5 shrink-0 text-foreground" aria-hidden />
+          {/* The check stands where the mark was: unread is still said, and the title's weight shows it. */}
+          {unread && <span className="sr-only" data-unread>{t("sessionList.unread")}</span>}
         </span>
       ) : (
         <span className="flex w-3 justify-center" title={folderKey ? undefined : stateTitle()} data-row-mark="state">
-          <SessionMark state={s.state} workspace={s.workspace} />
+          <SessionMark state={s.state} workspace={s.workspace} unread={unread} />
         </span>
       )}
       <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{title}</span>
@@ -558,10 +564,9 @@ function SessionRow({
           title={stateTitle()}
           data-state-label={stateLabel}
         >
-          {t(`sessionList.states.${stateLabel}`)}
+          {stateText}
         </span>
       )}
-      {unread && <UnreadDot />}
       <time
         dateTime={new Date(s.lastActivityAtUnixMs).toISOString()}
         className="w-14 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"

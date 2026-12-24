@@ -29,7 +29,7 @@ import { useShowNotice } from "@/components/notice-context"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
 import { RenameSessionDialog } from "@/components/rename-dialog"
 import { SessionMenu } from "@/components/session/session-menu"
-import { SessionMark, UnreadDot } from "@/components/status-dot"
+import { SessionMark } from "@/components/status-dot"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
@@ -249,17 +249,11 @@ function ProjectGroup({
                     onClick={() => isMobile && setOpenMobile(false)}
                     aria-current={session.sessionId === activeSessionId ? "page" : undefined}
                   >
-                    <SessionMark state={session.state} workspace={session.workspace} />
+                    <SessionMark state={session.state} workspace={session.workspace} unread={session.unread} />
                     <span className={cn("min-w-0 flex-1 truncate", session.unread && "font-semibold")}>
                       {sessionTitle(session.title)}
                     </span>
-                    {session.unread && <UnreadDot />}
-                    {/* Only the dot tells a state here, but one that waits for the user says so in words. */}
-                    {listStateLabel(session.state) === "needsYou" && (
-                      <span className="shrink-0 text-xs" data-state-label="needsYou">
-                        {t("sessionList.states.needsYou")}
-                      </span>
-                    )}
+                    {/* Only the mark tells a state here; the sessions page says it in words. */}
                   </Link>
                 </SidebarMenuSubButton>
                 <SessionRowMenu session={session} project={project} open={session.sessionId === activeSessionId} />

@@ -1053,16 +1053,23 @@ describe("unread sessions and states in the list", () => {
   const dot = (sessionId: string) => row(sessionId).querySelector("[data-unread-dot]")
   const label = (sessionId: string) => row(sessionId).querySelector<HTMLElement>("[data-state-label]")
 
-  it("shows an unread session's title bold with a small dot before its time, a read one as before", async () => {
+  it("shows an unread session's title bold, with the unread dot in the state's place only when it is idle", async () => {
     await renderProject("circus")
-    for (const id of ["fix-auth-refresh", "e2e-speedup"]) {
-      expect(title(id).className).toContain("font-semibold")
-      expect(dot(id)?.getAttribute("aria-label")).toBe("Unread")
-      // Right before the time.
-      expect(dot(id)?.nextElementSibling?.tagName).toBe("TIME")
-    }
+    for (const id of ["fix-auth-refresh", "e2e-speedup"]) expect(title(id).className).toContain("font-semibold")
+    // Idle and unread: the dot is the row's mark, before the title.
+    const idle = dot("e2e-speedup")!
+    expect(idle.getAttribute("aria-label")).toBe("Unread")
+    expect(idle.closest('[data-row-mark="state"]')).not.toBeNull()
+    expect(row("e2e-speedup").querySelector('[role="img"][data-state]')).toBeNull()
+    // Waiting for the user matters more: its own mark, and unread only said to a screen reader.
+    expect(dot("fix-auth-refresh")).toBeNull()
+    expect(row("fix-auth-refresh").querySelector('[data-state="awaiting_approval"]')).not.toBeNull()
+    expect(row("fix-auth-refresh").querySelector("[data-unread]")?.textContent).toBe("Unread")
     expect(title("web-vite").className).not.toContain("font-semibold")
     expect(dot("web-vite")).toBeNull()
+    expect(row("web-vite").querySelector("[data-unread]")).toBeNull()
+    // An idle session is the only kind with no words for its state.
+    expect(label("web-vite")).toBeNull()
   })
 
   it("doesn't show or change unread in the archived list", async () => {
@@ -1081,7 +1088,7 @@ describe("unread sessions and states in the list", () => {
     expect(within(bar()!).queryByRole("button", { name: "Mark as read" })).toBeNull()
   })
 
-  it("names running, waiting and queued sessions left of the time, the queue reason on hover, and no other state", async () => {
+  it("names every session that isn't idle left of the time, with the queue reason on hover", async () => {
     const state = seedState(NOW)
     const set = (id: string, change: Partial<MockState["sessions"][number]>) =>
       Object.assign(state.sessions.find((s) => s.sessionId === id)!, change)
@@ -1096,11 +1103,12 @@ describe("unread sessions and states in the list", () => {
     expect(label("e2e-speedup")?.textContent).toBe("Queued")
     expect(label("e2e-speedup")?.title).toMatch(/^Queued: /)
     expect(label("e2e-speedup")?.className).toContain("text-xs")
-    // Left of the time (and of an unread dot).
+    // Left of the time.
     expect(label("web-vite")?.nextElementSibling?.tagName).toBe("TIME")
-    expect(label("fix-auth-refresh")?.nextElementSibling?.hasAttribute("data-unread-dot")).toBe(true)
-    // Read-only and idle sessions get none.
-    expect(label("quic-spike")).toBeNull()
+    expect(label("fix-auth-refresh")?.nextElementSibling?.tagName).toBe("TIME")
+    // The other states by their name; only an idle session gets none.
+    expect(label("quic-spike")?.textContent).toBe("Read-only")
+    expect(label("quic-spike")?.className).toContain("text-muted-foreground")
   })
 
   it("names them in Chinese", async () => {
@@ -1116,7 +1124,8 @@ describe("unread sessions and states in the list", () => {
 })
 
 describe("marking sessions read or unread", () => {
-  const dot = (sessionId: string) => row(sessionId).querySelector("[data-unread-dot]")
+  // Unread shows as the dot where the session is idle, else it is only said to a screen reader.
+  const dot = (sessionId: string) => row(sessionId).querySelector("[data-unread-dot], [data-unread]")
 
   /** Records the marks and counts the reads of the session lists after them. */
   function recorded() {

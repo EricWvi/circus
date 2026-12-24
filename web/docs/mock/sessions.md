@@ -96,8 +96,9 @@ Ledger is on), a message containing "ledger" makes such changes.
 Unread sessions work as on the server: a turn that ends (with any outcome)
 and a new approval or question make a session unread, and the user's own
 messages and answers don't; the session page marks the session read while
-it is visible. Lists show unread sessions in bold with a dot before the
-time, and the sessions page's right-click menu on a row, its list's
+it is visible. Lists show unread sessions in bold; one that is only idle shows a
+small solid dot in its state's place, and any other state keeps its own
+mark. The sessions page's right-click menu on a row, its list's
 selection mode and a session's menu mark them read or unread (marking the
 open session unread goes to the project's new session page). Three demo
 sessions start unread, read up to the end of an earlier turn, so their page

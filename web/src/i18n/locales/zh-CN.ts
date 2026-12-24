@@ -198,8 +198,8 @@ export const zhCN = {
 
   status: {
     running: "运行中",
-    awaiting_approval: "待批准",
-    awaiting_answer: "待回答",
+    awaiting_approval: "等你操作",
+    awaiting_answer: "等你操作",
     queued: "排队中",
     idle: "空闲",
     interrupted: "已中断",

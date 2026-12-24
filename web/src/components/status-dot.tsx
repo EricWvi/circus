@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import type { WorkspaceStatus } from "@/api/types"
 import type { SessionState } from "@/lib/types"
+import { unreadTakesMark } from "@/lib/session-state"
 import { folderMarkKey } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 
@@ -69,22 +70,42 @@ export function StatusDot({
 }
 
 /**
- * Before a session in a list: its state, or while its folder isn't ready
- * the folder's mark in the same place. A session doesn't run until its
- * folder is ready, so its own state (idle or queued) says less than the
- * folder's then.
+ * Before a session in a list, one mark, by what matters most: while its
+ * folder isn't ready the folder's mark (a session doesn't run until its
+ * folder is ready, so its own state says less than the folder's then);
+ * else its state; an unread session that is only idle shows the unread dot
+ * in the state's place instead of the idle ring.
  */
 export function SessionMark({
   state,
   workspace,
+  unread = false,
 }: {
   state: SessionState
   workspace: WorkspaceStatus | undefined
+  unread?: boolean
 }) {
-  return folderMarkKey(workspace, state) ? (
-    <WorkspaceMark workspace={workspace} state={state} />
-  ) : (
-    <StatusDot state={state} />
+  const { t } = useTranslation()
+  if (folderMarkKey(workspace, state)) {
+    return (
+      <>
+        <WorkspaceMark workspace={workspace} state={state} />
+        {unread && <span className="sr-only" data-unread>{t("sessionList.unread")}</span>}
+      </>
+    )
+  }
+  if (unread && unreadTakesMark(state)) {
+    return (
+      <span className="inline-flex size-2.5 shrink-0 items-center justify-center" data-state={state}>
+        <UnreadDot />
+      </span>
+    )
+  }
+  return (
+    <>
+      <StatusDot state={state} />
+      {unread && <span className="sr-only" data-unread>{t("sessionList.unread")}</span>}
+    </>
   )
 }
 
@@ -152,9 +173,8 @@ export function DeviceStatusDot({ online, className }: { online: boolean; classN
 }
 
 /**
- * Before a list row's time while the session is unread: a small solid dot,
- * smaller than the state's and on the other side of the row, so the two
- * don't read as one.
+ * An unread session's mark where its state is only idle: a small solid dot
+ * in the state dot's place, smaller than a state's.
  */
 export function UnreadDot({ className }: { className?: string }) {
   const { t } = useTranslation()

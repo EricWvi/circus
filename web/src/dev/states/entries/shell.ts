@@ -101,7 +101,6 @@ export const shellEntries: Entry[] = [
       "sidebar.allSessions",
       "sidebar.noActiveSessions",
       "projects.newProject",
-      "sessionList.states.needsYou",
       "status.running",
       "status.queued",
       "status.read_only",

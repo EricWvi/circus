@@ -201,8 +201,9 @@ export const en = {
 
   status: {
     running: "Running",
-    awaiting_approval: "Needs approval",
-    awaiting_answer: "Needs an answer",
+    // A list can't tell a pending approval from a pending question, so both are named alike.
+    awaiting_approval: "Needs you",
+    awaiting_answer: "Needs you",
     queued: "Queued",
     idle: "Idle",
     interrupted: "Interrupted",
