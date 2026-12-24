@@ -30,8 +30,10 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * The notices, as strips at the top of the page area, above the page: they
- * push it down rather than cover any of it.
+ * The notices, as small boxes centered under the page's title row: they
+ * float over the page and take no room, so nothing moves when one comes or
+ * goes. While a session's page shows its connection box in the same place,
+ * they stand under it.
  */
 export function NoticeStrip() {
   const { list, dismiss } = useNoticeList()
@@ -49,7 +51,11 @@ export function NoticeStrip() {
   }
   return (
     // Stays mounted, so screen readers announce what is added to it.
-    <div ref={strip} aria-live="polite" className="flex shrink-0 flex-col">
+    <div
+      ref={strip}
+      aria-live="polite"
+      className="pointer-events-none absolute inset-x-2 top-12 z-20 flex flex-col items-center transition-[top] duration-200 ease-out motion-reduce:transition-none [main:has([data-connection])_&]:top-[5.625rem]"
+    >
       {list.map((notice) => (
         <NoticeRow key={notice.id} notice={notice} onClose={() => close(notice.id)} />
       ))}
@@ -66,6 +72,7 @@ const reducedMotion = () =>
 function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => void }) {
   const { t } = useTranslation()
   const { title, lines } = notice.content()
+  const [first, ...rest] = lines
   const [seen, setSeen] = useState(false)
   // While the pointer is on it or focus in it, it doesn't go by itself.
   const [hovered, setHovered] = useState(false)
@@ -84,7 +91,7 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
     }
   }, [seen])
 
-  // It folds away rather than vanish, so the page below slides up.
+  // It folds away rather than vanish, so the notices under it slide up.
   const latestClose = useRef(onClose)
   useEffect(() => {
     latestClose.current = onClose
@@ -106,7 +113,7 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
   return (
     <div
       className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+        "pointer-events-auto grid max-w-full transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
         folding ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]",
       )}
       onPointerEnter={() => setHovered(true)}
@@ -116,37 +123,42 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false)
       }}
     >
-      <section
-        aria-label={title}
-        className="flex min-h-0 gap-2 overflow-hidden border-b bg-muted/60 py-2 pr-2 pl-4 text-sm"
-      >
-        <TriangleAlertIcon
-          className="mt-0.5 size-4 shrink-0 text-destructive"
-          aria-hidden
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="font-medium">{title}</h2>
-          {lines.map((line, i) => (
-            <div key={i} className="flex flex-col gap-1">
-              <p className="text-pretty text-muted-foreground [overflow-wrap:anywhere]">{line.text}</p>
-              {line.detail && (
-                <p className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-                  {line.detail}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="-my-0.5 shrink-0"
-          aria-label={t("common.close")}
-          onClick={() => setFolding(true)}
+      {/* The padding is the room between notices, and for the shadow: it folds away with the notice. */}
+      <div className="min-h-0 overflow-hidden p-1">
+        <section
+          aria-label={title}
+          className="flex max-w-3xl items-start gap-2 rounded-md border bg-background py-1.5 pr-1.5 pl-3 text-sm shadow-sm"
         >
-          <XIcon />
-        </Button>
-      </section>
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+          {/* The title and what happened share a line when they fit; more lines follow under it. */}
+          <div className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+            <div className="text-pretty">
+              <h2 className="inline font-medium">{title}</h2>
+              {first && <p className="ml-2 inline text-muted-foreground">{first.text}</p>}
+            </div>
+            {first?.detail && <NoticeDetail text={first.detail} />}
+            {rest.map((line, i) => (
+              <div key={i} className="flex flex-col gap-1">
+                <p className="text-pretty text-muted-foreground">{line.text}</p>
+                {line.detail && <NoticeDetail text={line.detail} />}
+              </div>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="-my-px size-6 shrink-0"
+            aria-label={t("common.close")}
+            onClick={() => setFolding(true)}
+          >
+            <XIcon />
+          </Button>
+        </section>
+      </div>
     </div>
   )
+}
+
+function NoticeDetail({ text }: { text: string }) {
+  return <p className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">{text}</p>
 }

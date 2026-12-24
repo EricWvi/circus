@@ -33,8 +33,8 @@ describe("the home page", () => {
     const { container } = await renderWithBackend(<RouterProvider router={router} />)
     await advance(100)
     expect(router.state.location.pathname).toBe("/")
-    // Only the header with the phone's drawer button.
-    expect(container.querySelector("header")).not.toBeNull()
+    // No header bar: only the phone's drawer button.
+    expect(container.querySelector("header")).toBeNull()
     expect(container.textContent).toBe("Toggle Sidebar")
   })
 })

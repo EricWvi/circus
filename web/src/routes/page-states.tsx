@@ -2,15 +2,15 @@ import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { PageSidebarToggle } from "@/components/page-title"
 
-/** A main-area page with only the sidebar trigger in its header. */
+/** A main-area page with no header bar: only the drawer's toggle, on a phone, where a title's would be. */
 export function BarePage({ children }: { children?: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center border-b px-3">
-        <SidebarTrigger className="md:hidden" />
-      </header>
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-8">
+        <PageSidebarToggle />
+      </div>
       {children}
     </div>
   )

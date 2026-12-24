@@ -31,9 +31,24 @@ sessions pages) starts its content column with its title, from
   [settings](settings.md)), with `px-4 py-8`, and `gap-10` between the title
   and the sections under it.
 
-A page with neither a header bar nor a title (a project's new session page)
-puts `PageSidebarToggle` at the top of the same column instead, so the
-toggle is where it would be beside a title.
+A page with neither a header bar nor a title (a project's new session page,
+the home page, a page that is still loading or failed to load) puts
+`PageSidebarToggle` at the top of the same column instead, so the toggle is
+where it would be beside a title.
+
+## Notices
+
+A notice tells of something that happened where the page the user is on now
+didn't show it (what became of a deleted project's folders, a failed bulk
+action). `NoticeStrip` ([notices.tsx](../../src/components/notices.tsx))
+shows them as small boxes centered under the title row: rounded like the
+system's other controls, with a border and a light shadow, as wide as their
+text (48rem at most, the page's width on a phone), the title and what
+happened on one line when they fit. They float over the page and take no
+room, so nothing moves when one comes or goes. While a session's page shows
+its connection notice in the same place, they stand under it.
+A notice stays until the user has done something, then goes after a
+while; its button closes it at once.
 
 ## A session's page
 

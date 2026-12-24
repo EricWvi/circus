@@ -1465,18 +1465,15 @@ describe("deleting a project with default folders", () => {
     expect(region()).toBeNull()
   })
 
-  it("puts the notice above the page, not over it", async () => {
+  it("floats the notice over the page, so it takes no room", async () => {
     await renderDeletable("https://example.com/remove-fails.git")
     fireEvent.click(within(await openDelete()).getAllByRole("checkbox")[0])
     await advance(0)
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
     await advance(50)
     const notice = screen.getByRole("region", { name: "fresh was deleted" })
-    // In the flow of the page, before it; nothing positions it on top.
-    expect(notice.compareDocumentPosition(screen.getByRole("heading", { name: "Home" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    for (let el: HTMLElement | null = notice; el; el = el.parentElement) {
-      expect(el.className).not.toMatch(/\b(fixed|absolute)\b/)
-    }
+    // Out of the flow of the page: it comes and goes without moving the page.
+    expect(notice.closest("[aria-live]")!.className).toMatch(/\babsolute\b/)
   })
 
   it("speaks Chinese", async () => {
