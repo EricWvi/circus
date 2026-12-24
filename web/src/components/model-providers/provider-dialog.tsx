@@ -521,7 +521,7 @@ function CredentialChoice<C extends ClaudeCredential | CodexCredential>({
               "outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-hidden",
               "disabled:cursor-not-allowed disabled:opacity-50",
               credential === value
-                ? "border-foreground/60 bg-muted/60 text-foreground forced-colors:border-[Highlight]"
+                ? "border-emphasis bg-muted/60 text-foreground forced-colors:border-[Highlight]"
                 : "text-muted-foreground enabled:hover:border-muted-foreground enabled:hover:text-foreground focus-visible:text-foreground",
             )}
           >

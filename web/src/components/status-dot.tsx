@@ -14,7 +14,7 @@ function Glyph({ state }: { state: SessionState }) {
     case "running":
       return (
         <>
-          <span className="absolute inset-0 animate-ping rounded-full bg-foreground/40 motion-reduce:animate-none" />
+          <span className="absolute inset-0 animate-ping rounded-full [animation-duration:1.5s] bg-foreground/40 motion-reduce:animate-none" />
           <span className="relative size-2 rounded-full bg-foreground" />
         </>
       )

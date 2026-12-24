@@ -29,7 +29,7 @@ page:
 - [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
   platform's scrollbars take room, when they show, and how to check them.
 
-One rule holds for every kind: [nothing jumps](#nothing-jumps).
+Two rules hold for every kind: [nothing jumps](#nothing-jumps), and [a box that stands out](#a-box-that-stands-out) takes one border color.
 
 ## Nothing jumps
 
@@ -59,3 +59,18 @@ below may move then.
   and measure the controls' positions and the container's height with the
   browser (`boundingBox()`) before and after. A single screenshot can't
   show a jump.
+
+## A box that stands out
+
+A box that must stand out from its neighbours (a card that waits for the
+user, such as a pending approval or a question that holds the turn; the
+chosen one of a set of boxes; a chip whose popup is open) takes the
+`border-emphasis` color: the text color at 30%, in both themes. Don't give a
+box the full text color as its border (`border-foreground`): it glares, in
+light and in dark. What happened to a card afterwards (approved, denied,
+answered) goes back to the ordinary border.
+
+A card that waits for the user is drawn two pixels thick: the border plus
+`ring-1 ring-emphasis`, a ring of the same color outside it. The ring takes
+no room, so the card and what is under it don't move when it is answered.
+The chosen one of a set, and a chip, keep the one-pixel border.

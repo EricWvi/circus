@@ -60,7 +60,7 @@ export function ApprovalFrame({
       data-approval={decision ?? "pending"}
       className={cn(
         "flex flex-col gap-3 rounded-lg border px-3 py-3 text-sm text-card-foreground",
-        outcome ? "py-2.5" : "border-foreground bg-card",
+        outcome ? "py-2.5" : "border-emphasis bg-card ring-1 ring-emphasis",
       )}
       {...data}
       {...{ [TOOL_CALL_ATTRIBUTE]: event.id }}

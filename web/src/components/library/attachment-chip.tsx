@@ -102,7 +102,7 @@ function AttachmentChip({
       className={cn(
         chipClass,
         "cursor-pointer outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
-        showing && "border-foreground/40 bg-muted",
+        showing && "border-emphasis bg-muted",
       )}
       data-attachment-ref
       aria-label={t("library.ref.open", { name })}

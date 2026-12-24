@@ -151,7 +151,7 @@ function QuestionForm({
       className={cn(
         "rounded-lg border bg-card px-3 py-3 text-sm text-card-foreground",
         // The turn goes on: no stronger than the turn's other cards.
-        !event.async && "border-foreground",
+        !event.async && "border-emphasis ring-1 ring-emphasis",
       )}
     >
       {/* Enter in a field sends the answers, as long as Submit could. */}
@@ -236,7 +236,7 @@ function QuestionFields({
     )
 
   const row =
-    "flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 transition-colors hover:bg-muted/50 has-[[data-state=checked]]:border-foreground/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+    "flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 transition-colors hover:bg-muted/50 has-[[data-state=checked]]:border-emphasis has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
   const optionText = (label: string, description: string) => (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="font-medium [overflow-wrap:anywhere]">{label}</span>

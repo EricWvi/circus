@@ -43,6 +43,9 @@
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
+    /* The border of a box that stands out from its neighbours: one that waits
+       for the user (an approval, a question) or is the chosen one of a set. */
+    --color-emphasis: color-mix(in oklab, var(--foreground) 30%, transparent);
     --color-destructive: var(--destructive);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);

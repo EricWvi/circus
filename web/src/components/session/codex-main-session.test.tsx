@@ -376,7 +376,7 @@ describe("a Codex session's async questions", () => {
     for (const card of cards) {
       expect(card.dataset.questionAsync).toBe("true")
       // As strong as the turn's other cards, not the card a session waits on.
-      expect(card.className).not.toContain("border-foreground")
+      expect(card.className).not.toContain("border-emphasis")
       expect(within(card).getByText("Codex has a question")).toBeTruthy()
       expect(card.querySelector("[data-question-note]")?.textContent).toBe("Codex keeps working. Your answer reaches it in this turn.")
       // The worker's "Question 1" isn't the model's words.
