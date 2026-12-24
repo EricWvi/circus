@@ -988,11 +988,6 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 			return
 		}
 	}
-	// Re-raising rs here gives it a newer generation than the Wake's, so
-	// an operation that started between the Wake and now no longer clears
-	// it: at worst a spurious reason, re-sent with every Nudge, resume or
-	// lease reply until the holder's next TakeInputs (which finds nothing
-	// and clears it), never a lost one.
 	s.mu.Lock()
 	defer s.unlock()
 	// The reads above ran without s.mu: an AcquireLease or ResumeLeases may
@@ -1011,8 +1006,12 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 	// Each session is read again at most MaxStaleRetries times in a row;
 	// past that it waits for the next fallback pass, so churn elsewhere
 	// cannot keep it re-reading, and a stale read is never acted on.
+	// A changed provider snapshot invalidates both a wait and an Offer.
+	// Check before unbind: it advances both generations for a lease loss
+	// already reflected in this read.
 	cur := s.entries[id]
-	if (cur != nil && (cur.holder.epoch > st.Lease.Epoch || cur.changedAt > gen)) || cur != prev ||
+	if (g.providers != nil && g.epoch != s.provEpoch) ||
+		(cur != nil && (cur.holder.epoch > st.Lease.Epoch || cur.changedAt > gen)) || cur != prev ||
 		(prev == nil && cur == nil && st.Lease.Live(now) && s.losses != losses) {
 		s.retryStale(id, rs, st.Session.InterruptTurnNo)
 		return
@@ -1040,6 +1039,11 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		if st.Session.State == store.SessionReadOnly || st.Session.Deleting {
 			rs |= reasonRelease
 		}
+		// Re-raising rs here gives it a newer generation than the Wake's, so
+		// an operation that started between the Wake and now no longer clears
+		// it: at worst a spurious reason, re-sent with every Nudge, resume or
+		// lease reply until the holder's next TakeInputs (which finds nothing
+		// and clears it), never a lost one.
 		s.addReasons(e, rs)
 		s.nudge(id, e)
 		if st.Session.State == store.SessionIdle && rs == 0 {
@@ -1063,13 +1067,13 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 			if e != nil {
 				s.setOffer(id, e, nil, "device_offline")
 			}
-			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE, 0, nil, nil, g)
+			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE, 0, nil, nil)
 			return
 		case cold:
 			if e != nil {
 				s.setOffer(id, e, nil, "restoring")
 			}
-			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, 0, nil, nil, g)
+			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, 0, nil, nil)
 			return
 		case g.storageFull || !st.Session.WorkspaceBlocked:
 			s.offer(id, st.Session, g)
@@ -1129,6 +1133,11 @@ func (s *Service) requeue(id string, rs reasonSet, interrupt int64) {
 	if s.queueWake(id, rs) {
 		return
 	}
+	// A queued session may have no holder to nudge and no worker with
+	// capacity for a rescan. Keep its retry for the fallback as well.
+	if _, ok := s.parked[id]; ok || len(s.parked) < MaxWakeQueue {
+		s.parked[id] |= rs | reasonSet(1)
+	}
 	if e := s.entries[id]; e != nil {
 		if e.holder != (holder{}) && interrupt > e.interrupt {
 			e.interrupt = interrupt
@@ -1150,8 +1159,8 @@ type gate struct {
 	device Device
 	// providers are the user's providers by id.
 	providers map[string]provFacts
-	// epoch is provEpoch before the read: a provider lease that ended or a
-	// provider change since then may have made the read stale.
+	// When providers is non-nil, epoch must still match provEpoch before
+	// applying the evaluation. A mismatch retries the entire read.
 	epoch uint64
 }
 
@@ -1525,12 +1534,11 @@ func prefersConnection(c, best *Conn, id, bestID string, a affinity, g gate) boo
 	return load < bestLoad || load == bestLoad && c.seq > best.seq
 }
 
-// queued records what a session waits for behind gate g. A worker
+// queued records what a session waits for. A worker
 // capacity wait stays tracked even with an unspecified reason, so reclaim
 // can clear or publish WORKERS_FULL after it has checked the idle leases.
-// A provider event that raced the gate read queues another evaluation.
 // s.mu held.
-func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.QueueReason, resetsAt int64, full []string, workers []*Conn, g gate) {
+func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.QueueReason, resetsAt int64, full []string, workers []*Conn) {
 	if r == 0 && len(workers) == 0 {
 		if e != nil {
 			s.clearQueue(id, e)
@@ -1556,12 +1564,6 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 		s.setQueue(id, e, r, resetsAt, full)
 	}
 	e.derivedAt = s.nowMs()
-	// Only a reason derived from the providers read can be stale for a
-	// provider event (WORKER_OFFLINE and AGENT_NOT_INSTALLED come from
-	// state under s.mu).
-	if g.epoch != s.provEpoch && reasonRank[r] >= reasonRank[circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER] {
-		s.queueWake(id, 0)
-	}
 	if len(full) != 0 || len(workers) != 0 {
 		s.wantReclaim(e.user)
 	}
@@ -1632,7 +1634,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 		if e != nil {
 			s.setOffer(id, e, nil, "no_worker")
 		}
-		s.queued(id, e, sess, p.reason, p.resetsAt, p.full, p.workers, g)
+		s.queued(id, e, sess, p.reason, p.resetsAt, p.full, p.workers)
 		return
 	}
 	if e == nil {
@@ -1793,9 +1795,10 @@ func (s *Service) fallback(ctx context.Context) {
 			}
 		}
 		for id, rs := range s.parked {
-			s.requeue(id, rs&allReasons, 0)
+			if s.queueWake(id, rs&allReasons) {
+				delete(s.parked, id)
+			}
 		}
-		clear(s.parked)
 		for _, c := range s.conns {
 			if c.attached {
 				s.rescan[c.userID] = struct{}{}

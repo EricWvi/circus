@@ -174,9 +174,13 @@ until workers report again.
   future. A provider reopens once all its blocking windows reset. The
   earliest such provider reset appears as `Session.queue_resets_at_unix_ms`
   and as the decimal string `resets_at_unix_ms` in the quota queue event.
-  Changes to either the reason or the reset time produce an event. The
-  scheduler checks elapsed resets in its fallback scan, about every
-  30 seconds. If every eligible worker already holds its Attach
+  Changes to either the reason or the reset time produce an event.
+  If the scheduler detects that its provider snapshot is stale, it
+  discards the evaluation without changing the reason or reset time or
+  making an Offer. It evaluates the session again from scratch. Repeated
+  changes or a full wake queue can defer the retry to a fallback scan.
+  The scan runs about every 30 seconds and also checks for elapsed resets.
+  If every eligible worker already holds its Attach
   `max_sessions`, the reason is `workers_full` while there is no idle lease
   to ask back and no relevant request outstanding. A provider change or a
   worker's new provider choice re-evaluates the user's queued sessions. After a

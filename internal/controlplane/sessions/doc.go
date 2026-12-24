@@ -217,9 +217,12 @@
 // that provider; ProvidersChanged (a provider created, updated or
 // deleted), new usage reports and a worker's new provider choice (applyAgents) evaluate
 // every queued session of the user, read from the store, and rescan the
-// user. A provider counter (provEpoch) moves with each, so an evaluation
-// whose provider read raced one is repeated. These changes leave held
-// leases intact.
+// user. If the provider counter (provEpoch) changes between starting a
+// provider read and applying it, the scheduler discards the evaluation
+// before changing the wait or making an Offer. As for stale lease reads,
+// each retry reads the time, session, lease and applicable providers anew.
+// After MaxStaleRetries immediate retries, or if the Wake queue is full,
+// the fallback can retry the session. These changes leave held leases intact.
 //
 // Reclaim asks for idle leases when a provider is full or when every
 // eligible attached connection already holds its Attach max_sessions.

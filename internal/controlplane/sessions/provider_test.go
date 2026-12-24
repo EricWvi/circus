@@ -175,6 +175,65 @@ func TestNoProviderUntilChosen(t *testing.T) {
 	acquire(t, c0, "s")
 }
 
+// The rejected Acquire schedules a read between creating the provider and
+// reporting its models. By the time the worker chooses it, m is available.
+func TestProviderReadRacingChoice(t *testing.T) {
+	box := newBox(t, testKey)
+	ps := newPauseStore()
+	f := newBareFixture(t, withSecrets(box), withPause(ps))
+	sessions.DisableFallback(f.svc)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 8)
+	codexDiscovery(t, ev) // Drain the initial ProvidersWanted read before pausing ListProviders.
+	f.session("s", -1)
+	f.input("s", "1", store.InputNormal)
+	f.settle()
+	wantEvents(t, f.queueEvents("s"), "no_provider")
+
+	p := f.storeProvider(box, "prov", 0)
+	ps.pauseProvider()
+	wantRejected(t, call(t, c, wc.Acquire("s", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
+	wait.Recv(t, ps.entered)
+	f.workerModels(p, 0, "m")
+	f.use(p.ID, 0)
+	ps.resume <- struct{}{}
+
+	offerTo(t, ev, "s")
+	f.settle()
+	wantEvents(t, f.queueEvents("s"), "no_provider", "unspecified")
+}
+
+// An unrelated user's changes invalidate the read without waking s. Even
+// with no Wake slots, the retry must publish the current reason on its own.
+func TestProviderReadRacingChangesWithFullWakeQueue(t *testing.T) {
+	ps := newPauseStore()
+	f := newBareFixture(t, withPause(ps))
+	sessions.DisableUpkeep(f.svc)
+	codexDiscovery(t, f.attach(f.dial(0, "b0"), 8))
+	f.session("s", -1)
+	f.settle()
+
+	ps.pauseProvider()
+	f.input("s", "1", store.InputNormal)
+	wait.Recv(t, ps.entered)
+	sessions.FillWakes(f.svc, sessions.MaxWakeQueue)
+	f.svc.ProvidersChanged("other")
+	ps.resume <- struct{}{}
+	f.settle()
+	wantEvents(t, f.queueEvents("s"))
+	if !sessions.Parked(f.svc, "s") {
+		t.Fatal("lost the retry when the Wake queue was full")
+	}
+
+	ps.pauseProvider()
+	sessions.Fallback(f.svc, t.Context())
+	wait.Recv(t, ps.entered)
+	f.svc.ProvidersChanged("other")
+	ps.resume <- struct{}{}
+	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER)
+	wantEvents(t, f.queueEvents("s"), "no_provider")
+}
+
 // TestOffersOnlyWhereTheModelIsOffered: a session goes only to workers
 // whose provider offers its model; one pinned to a worker whose provider
 // does not waits with MODEL_UNAVAILABLE until its model changes to one
@@ -291,6 +350,9 @@ func TestAcquireRefusesWithoutProvider(t *testing.T) {
 	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
+	// An attach rescan can offer s before the input Wake runs. Drain both
+	// so neither can withdraw the Offer after the provider changes.
+	f.settle()
 	// Behind the Offer's back (no ProvidersChanged).
 	p = otherModels(p)
 	p.UpdatedAt = ms(f)
@@ -516,10 +578,8 @@ func TestLaunchEnvDeletedProvider(t *testing.T) {
 	wantRejected(t, call(t, c0, wc.LaunchEnv("s", epoch)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
 }
 
-// TestProviderReadRacingRelease: an evaluation reads the provider full,
-// and the lease that filled it ends before the evaluation records
-// PROVIDER_FULL (so the release woke nobody); the provider counter makes
-// the evaluation run again, and the session is offered.
+// A release can precede registration of the waiter. Discard the stale
+// evaluation and offer from a fresh read without announcing PROVIDER_FULL.
 func TestProviderReadRacingRelease(t *testing.T) {
 	box := newBox(t, testKey)
 	ps := newPauseStore()
@@ -541,6 +601,7 @@ func TestProviderReadRacingRelease(t *testing.T) {
 	wantOk(t, call(t, c0, wc.Release("a", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
 	ps.resume <- struct{}{}
 	offerTo(t, ev0, "b")
+	wantEvents(t, f.queueEvents("b"))
 }
 
 // TestProvidersChangedScansUntracked: ProvidersChanged evaluates every

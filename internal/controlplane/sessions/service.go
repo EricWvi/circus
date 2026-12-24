@@ -227,8 +227,8 @@ type Service struct {
 	// let an evaluation tell that its store read is older than them.
 	leaseGen, losses uint64
 	// staleReads counts each session's stale reads in a row (retryStale);
-	// parked holds sessions that reached MaxStaleRetries, with their
-	// reasons, until the next fallback pass.
+	// parked holds retries that reached MaxStaleRetries or found the Wake
+	// queue full, with their reasons, until fallback can queue them.
 	staleReads map[string]int
 	parked     map[string]reasonSet
 	// agents is each worker's agents as last read from the store (one
