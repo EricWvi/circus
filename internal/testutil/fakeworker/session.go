@@ -477,7 +477,8 @@ func (s *session) serviceHints(t *turn) error {
 			return err
 		}
 		if cfg := r.GetState().GetState().GetSettings(); cfg != nil {
-			if !s.codex && cfg.PermissionMode != s.permissionMode {
+			modeChanged := !s.codex && cfg.PermissionMode != s.permissionMode
+			if modeChanged {
 				s.notice("status", object{"status": nil, "permissionMode": cfg.PermissionMode}, true)
 			}
 			s.permissionMode, s.speed = cfg.PermissionMode, cfg.Speed
@@ -486,6 +487,12 @@ func (s *session) serviceHints(t *turn) error {
 				{Setting: &pb.ReportSettings_Speed_{Speed: &pb.ReportSettings_Speed{Applied: s.speed, Effective: s.speed}}},
 			} {
 				if _, err := s.request(wc.Op(s.id, s.epoch, report)); err != nil {
+					return err
+				}
+			}
+			// An idle session may have no next turn to publish the notice.
+			if modeChanged {
+				if err := s.flush(); err != nil {
 					return err
 				}
 			}

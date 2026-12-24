@@ -267,6 +267,9 @@ var webScenarios = []scenario{
 		s.awaitCondition("Auto mode applied", func() bool {
 			return s.session().GetConfig().GetEffectivePermissionMode() == "auto"
 		})
+		s.await(func(events []*pb.SessionEvent) bool {
+			return slices.ContainsFunc(events, fakeworker.IsAutoModeNotice)
+		})
 		s.env.skew.Add(int64(11 * time.Minute))
 		s.resolve(true, nil)
 		s.await(count(kindResult, 2))

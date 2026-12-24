@@ -21,6 +21,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakemodel"
+	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 )
 
@@ -565,6 +566,8 @@ func TestClaudeApproval(t *testing.T) {
 		must(t, err)
 		return current.Msg.GetConfig().GetEffectivePermissionMode() == "auto"
 	})
+	// The CLI streams its status separately from the settings reply.
+	w.within(eventWait, func() { w.until(fakeworker.IsAutoModeNotice) })
 	_, err = sess.api.ResolveApproval(sess.ctx, connect.NewRequest(&pb.ResolveApprovalRequest{ApprovalId: eventString(t, pending, "approval_id"), Approve: true}))
 	must(t, err)
 	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })

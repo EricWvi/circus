@@ -1,10 +1,22 @@
 package fakeworker
 
 import (
+	"encoding/json"
 	"time"
 
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
 )
+
+// IsAutoModeNotice identifies the CLI status both approval scenarios wait for.
+func IsAutoModeNotice(e *pb.SessionEvent) bool {
+	if e.GetKind() != pb.SessionEvent_KIND_SDK_NOTICE || !e.GetEphemeral() {
+		return false
+	}
+	var notice struct{ Type, Subtype, PermissionMode string }
+	return json.Unmarshal([]byte(e.GetPayloadJson()), &notice) == nil &&
+		notice.Type == "system" && notice.Subtype == "status" && notice.PermissionMode == "auto"
+}
 
 // RecordingClock advances script delays synchronously from a fixed time.
 // Long-lived timers remain armed until the simulated clock reaches them.

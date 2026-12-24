@@ -1464,16 +1464,6 @@
     "payload": {}
    },
    {
-    "seq": 10,
-    "kind": "KIND_APPROVAL_RESOLVED",
-    "ephemeral": false,
-    "truncated": false,
-    "payload": {
-     "approval_id": "00000000-0000-4000-8000-000000000015",
-     "state": "approved"
-    }
-   },
-   {
     "seq": 0,
     "kind": "KIND_SDK_NOTICE",
     "ephemeral": true,
@@ -1486,6 +1476,16 @@
      "type": "system",
      "uuid": "00000000-0000-4000-8000-000000000030",
      "written_at": "<string>"
+    }
+   },
+   {
+    "seq": 10,
+    "kind": "KIND_APPROVAL_RESOLVED",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "approval_id": "00000000-0000-4000-8000-000000000015",
+     "state": "approved"
     }
    },
    {
