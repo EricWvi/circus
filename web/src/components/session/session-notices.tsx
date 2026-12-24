@@ -14,9 +14,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
-import { useSeconds } from "@/hooks/use-seconds"
-import { serverClockKnown, serverNow, useServerClock } from "@/lib/server-clock"
-import { workerDisconnectedText } from "@/lib/worker-link"
 
 import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
 
@@ -157,29 +154,15 @@ export function BrokenCard({
 
 /**
  * The worker holding the session lost its connection to the server. Its
- * lease lasts 40 to 60 seconds more, so it can come back and carry on;
- * with a turn running, the turn is interrupted if it doesn't. The time is
- * the server's (`serverNow`); until a response has told its clock, the
- * notice says no time rather than one this browser's clock may get wrong.
+ * lease lasts 40 to 60 seconds more, so it can come back and carry on; the
+ * notice says the same with a turn running or not.
  */
-export function WorkerDisconnectedNotice({
-  disconnectedAtUnixMs,
-  turnRunning,
-}: {
-  disconnectedAtUnixMs: number
-  turnRunning: boolean
-}) {
-  // Subscribes the notice to language changes.
-  useTranslation()
-  // Re-renders every 15 seconds, and when the server's clock becomes known
-  // or moves; each render reads the clock as it is then.
-  useServerClock()
-  useSeconds(true, serverNow, 15_000)
-  const now = serverClockKnown() ? serverNow() : null
+export function WorkerDisconnectedNotice() {
+  const { t } = useTranslation()
   return (
     <div role="status" data-worker-disconnected className="flex gap-2 border px-3 py-2 text-sm text-muted-foreground">
       <UnplugIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <p className="text-pretty select-text">{workerDisconnectedText(disconnectedAtUnixMs, turnRunning, now)}</p>
+      <p className="text-pretty select-text">{t("session.worker.disconnected")}</p>
     </div>
   )
 }

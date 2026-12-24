@@ -160,7 +160,6 @@ export const sessionEntries: Entry[] = [
       "session.broken.confirmBody",
       "session.readOnly.notice",
       "session.readOnly.newSession",
-      "session.worker.disconnectedRunning",
       "session.worker.disconnected",
       "session.gone",
       "session.backToProject",

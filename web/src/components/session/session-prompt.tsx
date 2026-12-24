@@ -26,6 +26,7 @@ export function SessionPrompt({
   pendingLabel,
   placeholder,
   sendDisabledReason = null,
+  attachDisabledReason = null,
   disabledReason = null,
   onSend,
   onStop,
@@ -47,6 +48,13 @@ export function SessionPrompt({
    * still works. Null when sending works.
    */
   sendDisabledReason?: string | null
+  /**
+   * Why no file can be added right now (e.g. disconnected: an upload needs
+   * the server): the attach button, dropping and pasting files. What is
+   * attached already stays, and typing still works. Null when files can be
+   * added.
+   */
+  attachDisabledReason?: string | null
   /** Why the whole composer is disabled, typing included. Null when it isn't. */
   disabledReason?: string | null
   /**
@@ -83,6 +91,7 @@ export function SessionPrompt({
   // While a turn runs, the button stops it: attachments that aren't ready
   // only keep Enter from sending.
   const blocked = disabledReason ?? sendDisabledReason ?? (busy ? null : attachBlocked)
+  const noFilesReason = disabledReason ?? attachDisabledReason
   const handleSubmit = async ({ text }: PromptInputMessage) => {
     const trimmed = text.trim()
     if (pending || blocked || attachBlocked || (!trimmed && attachments.length === 0)) throw new Error("nothing to send")
@@ -103,7 +112,7 @@ export function SessionPrompt({
   // with another draft.
   return (
     <PromptInputProvider key={draftKey} initialInput={draft.initial}>
-      <div className="relative" {...(files && disabledReason === null ? files.dropTarget : {})} data-composer>
+      <div className="relative" {...(files && noFilesReason === null ? files.dropTarget : {})} data-composer>
       <PromptInput onSubmit={handleSubmit}>
         {files && (files.views.length > 0 || files.note !== null) && (
           <PromptInputHeader className="p-0">
@@ -115,7 +124,7 @@ export function SessionPrompt({
             placeholder={disabledReason ?? placeholder}
             title={disabledReason ?? undefined}
             disabled={disabledReason !== null}
-            onPaste={files?.onPaste ?? textOnlyPaste}
+            onPaste={(noFilesReason === null && files?.onPaste) || textOnlyPaste}
             onChange={(e) => draft.change(e.currentTarget.value)}
             // One line when empty, growing with the text. The footer's row
             // already spaces the last line from the button; the sides line
@@ -126,7 +135,7 @@ export function SessionPrompt({
         </PromptInputBody>
         <PromptInputFooter>
           <PromptInputTools className="min-w-0 flex-wrap">
-            {files && <AttachMenu files={files} disabledReason={disabledReason} />}
+            {files && <AttachMenu files={files} disabledReason={noFilesReason} />}
             {tools}
             {context}
           </PromptInputTools>

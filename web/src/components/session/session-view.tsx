@@ -594,10 +594,7 @@ export function SessionView({
     )
   } else if (!readOnly && !watch.gone && workerDisconnectedAt > 0) {
     notice = (
-      <WorkerDisconnectedNotice
-        disconnectedAtUnixMs={workerDisconnectedAt}
-        turnRunning={busy}
-      />
+      <WorkerDisconnectedNotice />
     )
   }
 
@@ -896,6 +893,8 @@ export function SessionView({
                 placeholder={session.agent === "codex" ? t("session.codexPromptPlaceholder") : undefined}
                 busy={busy}
                 sendDisabledReason={disconnected}
+                // An upload needs the server too.
+                attachDisabledReason={disconnected}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
                 draftKey={sessionDraftKey(sessionId)}

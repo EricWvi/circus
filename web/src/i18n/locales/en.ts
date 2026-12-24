@@ -1317,12 +1317,7 @@ export const en = {
     backToProject: "Back to the project",
     queued: "Waiting for a worker to pick this up",
     worker: {
-      disconnectedRunning:
-        "The worker disconnected {{ago}}. If it doesn't reconnect within a minute, this turn will be interrupted.",
-      disconnected: "The worker disconnected {{ago}}; waiting for it to reconnect.",
-      disconnectedRunningUntimed:
-        "The worker disconnected. If it doesn't reconnect within a minute, this turn will be interrupted.",
-      disconnectedUntimed: "The worker disconnected; waiting for it to reconnect.",
+      disconnected: "The worker disconnected. Waiting for it to reconnect.",
     },
     queue: {
       provider_full:

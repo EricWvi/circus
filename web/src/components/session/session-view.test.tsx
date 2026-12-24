@@ -10,7 +10,7 @@ import { addQueueDemo, addWorkerDemo, seedState, type MockState } from "@/api/mo
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
-import { observeServerTime, serverNow } from "@/lib/server-clock"
+import { serverNow } from "@/lib/server-clock"
 import { formatDateTime } from "@/lib/time"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
@@ -1450,6 +1450,20 @@ describe("the session's model, effort and speed", () => {
     expect(blockedReason()).toBe("Disconnected from the server. Wait until it reconnects.")
   })
 
+  it("takes no new files while disconnected from the server, and typing still works", async () => {
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions(() => ({
+        watchSession: () => failingStream(new ApiError("unavailable", "down")),
+      })),
+    })
+    const attach = () => screen.getByRole("button", { name: "Attach files" })
+    expect(attach().hasAttribute("disabled")).toBe(false)
+    await advance(2_500)
+    // An upload needs the server, like the other controls here.
+    expect(attach().hasAttribute("disabled")).toBe(true)
+    expect(document.querySelector("textarea")!.hasAttribute("disabled")).toBe(false)
+  })
+
   it("says so when the workers can't be read, and reads them again", async () => {
     let failing = true
     await renderSession("/p/circus/s/web-vite", {
@@ -1757,9 +1771,9 @@ describe("a queued session", () => {
 
 describe("a disconnected worker", () => {
   const notice = () => document.querySelector("[data-worker-disconnected]")
-  const running =
-    "The worker disconnected just now. If it doesn't reconnect within a minute, this turn will be interrupted."
-  const idle = "The worker disconnected just now; waiting for it to reconnect."
+  // The same sentence with a turn running or not.
+  const idle = "The worker disconnected. Waiting for it to reconnect."
+  const running = idle
   const workerEvent = (at: number): RawSessionEvent => ({
     seq: 0,
     tsUnixMs: Date.now(),
@@ -1783,10 +1797,10 @@ describe("a disconnected worker", () => {
     const state = seedState()
     addWorkerDemo(state)
     await renderSession("/p/circus/s/worker-gone-running", { state })
-    expect(notice()?.textContent).toBe("工作节点连接已断开（刚刚）。1 分钟内未重连，本轮将中断。")
+    expect(notice()?.textContent).toBe("工作节点断开了连接，正在等它重连。")
     cleanup()
     await renderSession("/p/palace/s/worker-gone-idle", { state })
-    expect(notice()?.textContent).toBe("工作节点连接已断开（刚刚），等待重连。")
+    expect(notice()?.textContent).toBe("工作节点断开了连接，正在等它重连。")
   })
 
   it("waits for an idle session's worker to reconnect, the time moving on", async () => {
@@ -1800,7 +1814,8 @@ describe("a disconnected worker", () => {
     await advance(10)
     expect(notice()?.textContent).toBe(idle)
     await advance(15_000)
-    expect(notice()?.textContent).toBe("The worker disconnected 1m ago; waiting for it to reconnect.")
+    // It tells no time, so it reads the same as time passes.
+    expect(notice()?.textContent).toBe(idle)
   })
 
   it("goes once the lease ends, the running turn interrupted", async () => {
@@ -1849,7 +1864,7 @@ describe("a disconnected worker", () => {
     expect(notice()?.textContent).toBe(running)
     fireEvent.click(screen.getByRole("button", { name: "Stop" }))
     await advance(500)
-    expect(notice()?.textContent).toBe("The worker disconnected just now; waiting for it to reconnect.")
+    expect(notice()?.textContent).toBe(idle)
     expect(state.sessions.find((s) => s.sessionId === "worker-gone-running")!.state).toBe("idle")
   })
 
@@ -2014,36 +2029,6 @@ describe("a disconnected worker", () => {
     expect(control.connections).toBe(2)
     // Well before the next poll (every five seconds).
     expect(notice()).toBeNull()
-  })
-
-  describe("with this browser's clock ten minutes ahead of the server's", () => {
-    const skew = -10 * 60_000 // the server's time is this browser's plus skew
-
-    it("tells the time by the server's clock", async () => {
-      const state = seedState()
-      const { control, watchSession } = scriptedStream()
-      await renderSession(`/p/toolbox/s/${sid}`, { state, skew, wrapClient: withSessions(() => ({ watchSession })) })
-      act(() => control.push(workerEvent(Date.now() + skew - 5_000)))
-      await advance(10)
-      expect(notice()?.textContent).toBe(idle)
-    })
-
-    it("says no time until a response told the server's clock, then the right one", async () => {
-      const state = seedState()
-      const at = Date.now() + skew - 5_000
-      await renderSession(`/p/toolbox/s/${sid}`, {
-        state,
-        serverTime: false,
-        wrapClient: withSessions((mock) => ({
-          getSession: async (req) => ({ ...(await mock.getSession(req)), workerDisconnectedAtUnixMs: at }),
-        })),
-      })
-      expect(notice()?.textContent).toBe("The worker disconnected; waiting for it to reconnect.")
-      act(() => observeServerTime(Date.now() + skew, Date.now() - 20, Date.now()))
-      expect(notice()?.textContent).toBe(idle)
-      await advance(15_000)
-      expect(notice()?.textContent).toBe(idle)
-    })
   })
 
   it("shows over device offline", async () => {

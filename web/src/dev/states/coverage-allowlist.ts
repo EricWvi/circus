@@ -146,11 +146,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     reason: "A model with a faster speed but no efforts: the mock's Claude models without efforts (Haiku) have no Fast either.",
     keys: ["models.triggerLabelModelSpeed"],
   },
-  {
-    group: "race",
-    reason: "A session's worker gone before the server's clock is known: the clock comes with the first answer.",
-    keys: ["session.worker.disconnectedRunningUntimed", "session.worker.disconnectedUntimed"],
-  },
   // Values the server doesn't send.
   {
     group: "enum",

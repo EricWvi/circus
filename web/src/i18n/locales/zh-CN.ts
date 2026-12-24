@@ -1256,10 +1256,7 @@ export const zhCN = {
     backToProject: "返回项目",
     queued: "正在等待工作节点接手",
     worker: {
-      disconnectedRunning: "工作节点连接已断开（{{ago}}）。1 分钟内未重连，本轮将中断。",
-      disconnected: "工作节点连接已断开（{{ago}}），等待重连。",
-      disconnectedRunningUntimed: "工作节点连接已断开。1 分钟内未重连，本轮将中断。",
-      disconnectedUntimed: "工作节点连接已断开，等待重连。",
+      disconnected: "工作节点断开了连接，正在等它重连。",
     },
     queue: {
       provider_full: "能运行此会话的工作节点所用提供方的会话数都已达上限，其中有会话结束后此会话才会开始。",

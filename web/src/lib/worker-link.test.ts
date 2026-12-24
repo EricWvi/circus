@@ -4,7 +4,7 @@ import type { RawSessionEvent } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 
 import { applyEvents, emptyTranscript } from "./session-events/transcript"
-import { currentWorkerDisconnectedAt, workerDisconnectedAtFromPayload, workerDisconnectedText } from "./worker-link"
+import { currentWorkerDisconnectedAt, workerDisconnectedAtFromPayload } from "./worker-link"
 
 const workerEvent = (receivedAtMs: number, at: string): RawSessionEvent => ({
   seq: 0,
@@ -47,28 +47,5 @@ describe("worker disconnects", () => {
     expect(currentWorkerDisconnectedAt(0, 5, { disconnectedAtUnixMs: 2_000, receivedAtMs: 9 })).toBe(2_000)
     expect(currentWorkerDisconnectedAt(0, 10, { disconnectedAtUnixMs: 2_000, receivedAtMs: 9 })).toBe(0)
     expect(currentWorkerDisconnectedAt(0, undefined, { disconnectedAtUnixMs: 2_000, receivedAtMs: 9 })).toBe(2_000)
-  })
-
-  it("read as one sentence, warning about a running turn", async () => {
-    const now = 10 * 60_000
-    expect(workerDisconnectedText(now - 20_000, true, now)).toBe(
-      "The worker disconnected just now. If it doesn't reconnect within a minute, this turn will be interrupted.",
-    )
-    expect(workerDisconnectedText(now - 3 * 60_000, false, now)).toBe(
-      "The worker disconnected 3m ago; waiting for it to reconnect.",
-    )
-    await i18n.changeLanguage("zh-CN")
-    expect(workerDisconnectedText(now - 20_000, true, now)).toBe(
-      "工作节点连接已断开（刚刚）。1 分钟内未重连，本轮将中断。",
-    )
-    expect(workerDisconnectedText(now - 3 * 60_000, false, now)).toBe("工作节点连接已断开（3 分钟前），等待重连。")
-    // Before the stream told the server's clock: no time.
-    expect(workerDisconnectedText(now, true, null)).toBe("工作节点连接已断开。1 分钟内未重连，本轮将中断。")
-    expect(workerDisconnectedText(now, false, null)).toBe("工作节点连接已断开，等待重连。")
-    await i18n.changeLanguage("en")
-    expect(workerDisconnectedText(now, true, null)).toBe(
-      "The worker disconnected. If it doesn't reconnect within a minute, this turn will be interrupted.",
-    )
-    expect(workerDisconnectedText(now, false, null)).toBe("The worker disconnected; waiting for it to reconnect.")
   })
 })

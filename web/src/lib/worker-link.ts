@@ -4,8 +4,6 @@
 // connection by 40 to 60 seconds, so the worker can reconnect and keep its
 // turn; if it doesn't, the lease expires and a running turn is interrupted.
 
-import { i18n } from "@/i18n/i18n"
-import { formatTimeAgo } from "@/lib/time"
 
 /**
  * When the worker's last connection closed (the server's clock), as a
@@ -37,17 +35,4 @@ export function currentWorkerDisconnectedAt(
   live: LiveWorkerLink | null,
 ): number {
   return live && live.receivedAtMs >= (readSentAtMs ?? 0) ? live.disconnectedAtUnixMs : fetched
-}
-
-/**
- * What the disconnect means for the session, as one sentence: with a turn
- * running, that it is interrupted unless the worker is back soon. `now` is
- * the server's clock; null while it isn't known, which leaves the time out.
- */
-export function workerDisconnectedText(disconnectedAtUnixMs: number, turnRunning: boolean, now: number | null): string {
-  if (now === null) {
-    return i18n.t(turnRunning ? "session.worker.disconnectedRunningUntimed" : "session.worker.disconnectedUntimed")
-  }
-  const ago = formatTimeAgo(disconnectedAtUnixMs, now)
-  return i18n.t(turnRunning ? "session.worker.disconnectedRunning" : "session.worker.disconnected", { ago })
 }
