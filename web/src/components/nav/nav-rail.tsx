@@ -4,12 +4,14 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { useCurrentUser } from "@/api/hooks"
+import { NotificationBell } from "@/components/notification-center"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { UserMenu } from "@/components/user-menu"
 import { LIBRARY_PATH } from "@/lib/library"
 import { cn } from "@/lib/utils"
 
 import { SECTIONS, type Section } from "./sections"
+import { railItem as item } from "./styles"
 
 const ICONS: Record<Section, LucideIcon> = {
   sessions: TentIcon,
@@ -35,13 +37,10 @@ export interface RailPeek {
   leave: () => void
 }
 
-const item =
-  "relative flex h-10 w-full items-center justify-center text-muted-foreground outline-hidden ring-sidebar-ring ring-inset hover:text-sidebar-foreground focus-visible:ring-2 aria-[current=page]:text-sidebar-foreground [&_svg]:size-5"
-
 /**
  * The narrow column of icons at the far left: one icon per section, the
- * open one marked by a bar on its left edge, and the user's avatar at the
- * bottom. Each icon names its section in a tooltip. The brand is in the
+ * open one marked by a bar on its left edge, and at the bottom the
+ * notifications' bell over the user's avatar. Each icon names its section in a tooltip. The brand is in the
  * sidebar beside it, not here.
  */
 export function NavRail({
@@ -130,7 +129,10 @@ export function NavRail({
           })}
         </ul>
       </nav>
-      <div className="mt-auto pb-1">{user && <UserMenu user={user} />}</div>
+      <div className="mt-auto pb-1">
+        <NotificationBell drawer={drawer && { close: drawer.close }} />
+        {user && <UserMenu user={user} />}
+      </div>
     </div>
   )
 }

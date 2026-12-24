@@ -18,6 +18,7 @@ import type {
   LoginMethods,
   MemoryImportFailure,
   ModelProviderInput,
+  NotificationContent,
   Project,
   ProviderVersion,
   QueueReason,
@@ -78,6 +79,7 @@ import { createMockEnroll, defaultEnrollBehavior, type MockEnrollBehavior } from
 import { defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
 import { createMockListen } from "./listen"
 import { sessionName } from "./names"
+import { createMockNotifications } from "./notifications"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
 import { createMockModelProviders, runsSessions, workerProvider } from "./model-providers"
 import {
@@ -196,6 +198,11 @@ export interface MockBackendOptions {
   uploadTiming?: MockUploadTiming
   /** How long enrollment links last and what their machines do with them (by default: an hour, nothing). */
   enrollBehavior?: MockEnrollBehavior
+  /**
+   * A notification written this long after the mock starts, for whoever is
+   * signed in then, as if something happened elsewhere (`?mock=notifylater`).
+   */
+  laterNotification?: { afterMs: number; projectId: string; content: NotificationContent }
   /** Every user's storage quota (default 20 GiB). */
   quotaBytes?: number
   /** How full the demo owner's storage starts (default as seeded). */
@@ -299,6 +306,7 @@ export function createMockBackend({
   maxItems,
   manyItems = false,
   attachmentsDemo = false,
+  laterNotification,
 }: MockBackendOptions): MockBackend {
   const methods = (): LoginMethods =>
     oidc ? structuredClone(MOCK_LOGIN_METHODS) : { password: MOCK_LOGIN_METHODS.password }
@@ -678,6 +686,13 @@ export function createMockBackend({
     s.state === "read_only"
       ? MOCK_TRANSCRIPT_CAP_BYTES
       : seededTranscriptBytes(s.sessionId) + s.events.reduce((n, e) => n + e.payloadJson.length + 64, 0)
+  const notifications = createMockNotifications({ state, now, changed: () => changed() })
+  if (laterNotification) {
+    setTimeout(() => {
+      if (state.cookie) notifications.add(state.cookie, laterNotification.projectId, laterNotification.content)
+    }, laterNotification.afterMs)
+  }
+
   const library = createMockLibrary({
     host: {
       now,
@@ -1184,6 +1199,15 @@ export function createMockBackend({
         workspaces.forget(project.projectId)
         ledgers.delete(project.projectId)
         memories.delete(project.projectId)
+        // The folders left behind are told of later, wherever the user is by then.
+        const left = workspaceRemovals.filter((r) => r.outcome === "kept" || r.outcome === "failed")
+        if (left.length > 0) {
+          notifications.add(owner, project.projectId, {
+            kind: "project_folders_left",
+            projectName: project.name,
+            removals: left,
+          })
+        }
         changed()
         return { workspaceRemovals }
       }),
@@ -1472,6 +1496,15 @@ export function createMockBackend({
     },
 
     library: library.service,
+
+    notifications: {
+      listNotifications: call(() => notifications.list(currentUser())),
+      markNotificationsSeen: call(({ through }: { through: string }) => notifications.markSeen(currentUser(), through)),
+      dismissNotification: call(({ notificationId }: { notificationId: string }) =>
+        notifications.dismiss(currentUser(), notificationId),
+      ),
+      dismissAllNotifications: call(({ through }: { through: string }) => notifications.dismissAll(currentUser(), through)),
+    },
 
     ledger: {
       getLedger: call(({ projectId }: { projectId: string }) =>

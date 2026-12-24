@@ -188,8 +188,8 @@ export function ProjectSessions({
         const count = sessionIds.length - changed.length
         showNotice({
           content: () => ({
-            title: i18n.t(toArchive ? "sessionList.archiveFailed" : "sessionList.unarchiveFailed", { count }),
-            lines: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
+            text: i18n.t(toArchive ? "sessionList.archiveFailed" : "sessionList.unarchiveFailed", { count }),
+            details: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
           }),
         })
       })
@@ -200,10 +200,10 @@ export function ProjectSessions({
       .catch((error: unknown) => {
         showNotice({
           content: () => ({
-            title: read
+            text: read
               ? i18n.t("sessionList.markReadFailed", { count: sessionIds.length })
               : i18n.t("sessionList.markUnreadFailed"),
-            lines: [{ text: errorMessage(error) }],
+            details: [{ text: errorMessage(error) }],
           }),
         })
       })

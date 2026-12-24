@@ -56,8 +56,8 @@ export function useUploadDropped() {
     if (skipped.length === 0) return
     showNotice({
       content: () => ({
-        title: i18n.t("library.upload.skipped", { count: skipped.length }),
-        lines: [
+        text: i18n.t("library.upload.skipped", { count: skipped.length }),
+        details: [
           ...skipped.slice(0, SHOWN_SKIPPED).map((text) => ({ text })),
           ...(skipped.length > SHOWN_SKIPPED
             ? [{ text: i18n.t("library.upload.skippedMore", { count: skipped.length - SHOWN_SKIPPED }) }]
@@ -90,7 +90,7 @@ export function useUploadPickers(): UploadPickers & { inputs: React.ReactNode } 
     if (picked.length === 0) {
       // A folder without files: the picker hands over nothing at all.
       if (asFolder) {
-        showNotice({ content: () => ({ title: i18n.t("library.upload.emptyFolder"), lines: [] }) })
+        showNotice({ content: () => ({ text: i18n.t("library.upload.emptyFolder") }) })
       }
       return
     }

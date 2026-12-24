@@ -11,6 +11,6 @@
 - [状态面板](mock/states-panel.zh.md)
 - [演示账号与存储、URL 参数、文件夹选择器、监听模式](mock/setup.zh.md)
 - [worker 与 agent](mock/devices.zh.md)
-- [会话、项目演示](mock/sessions.zh.md)
+- [会话、项目演示、通知](mock/sessions.zh.md)
 - [agent、Codex 主会话、主会话](mock/agent-sessions.zh.md)
 - [issue、远程模式、Ledger、记忆、资料空间、会话附件](mock/project-features.zh.md)

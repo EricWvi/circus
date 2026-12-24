@@ -1,6 +1,8 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
 
+import { pick } from "./library"
+
 /** Opens the user menu of `email` on the rail. */
 async function openUserMenu(p: Play, email: string) {
   await p.click("button", email)
@@ -43,6 +45,31 @@ async function saveName(p: Play, name: string) {
   await p.type("textbox", p.t("settings.displayName"), name)
   await p.click("button", p.t("common.save"))
 }
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** The bell, named with or without its dot. */
+const bellName = (p: Play) => new RegExp(`^(${escape(p.t("notifications.bell"))}|${escape(p.t("notifications.bellUnseen"))})$`)
+
+/**
+ * Opens the notification center from the rail's bell; on a narrow window
+ * the bell is in the drawer, opened first.
+ */
+async function openCenter(p: Play): Promise<HTMLElement> {
+  if (!p.has("button", bellName(p))) await p.click("button", p.t("sidebar.toggle"))
+  await p.click("button", bellName(p))
+  return p.find("dialog", p.t("notifications.title"))
+}
+
+/** Raises a local notice on the Library page: a folder without files was chosen. */
+async function raiseEmptyFolder(p: Play) {
+  await p.find("list", p.t("library.tabs.files"))
+  await pick(p, "folder", [])
+  await p.find("region", p.t("library.upload.emptyFolder"))
+}
+
+/** Waits for the notification written after the page loaded (`notifylater`) to float. */
+const floatLater = (p: Play) => p.find("region", p.tp("notifications.projectFoldersLeft", { name: "scratch" }), { timeout: 15_000 })
 
 export const shellEntries: Entry[] = [
   {
@@ -321,6 +348,101 @@ export const shellEntries: Entry[] = [
         title: { en: "Size out of range", zh: "字号超出范围" },
         play: async (p) => {
           await p.type("spinbutton", p.t("settings.codeFontSize"), "99")
+        },
+      },
+    ],
+  },
+  {
+    id: "shell.notifications",
+    category: "shell",
+    title: { en: "Notifications", zh: "通知" },
+    narrow: true,
+    route: "/",
+    // The base view: the center with nothing in it.
+    play: async (p) => {
+      const center = await openCenter(p)
+      await p.findText(p.t("notifications.empty"), { within: center })
+    },
+    keys: [
+      "notifications.title",
+      "notifications.bell",
+      "notifications.bellUnseen",
+      "notifications.empty",
+      "notifications.clearAll",
+      "notifications.clear",
+      "notifications.showDetails",
+      "notifications.hideDetails",
+      "notifications.details",
+      "notifications.projectFolderLeft",
+      "notifications.projectFoldersLeft",
+      "library.upload.emptyFolder",
+      "projects.folderKept",
+      "projects.folderNotDeleted",
+    ],
+    subStates: [
+      {
+        id: "local",
+        title: { en: "One notice of this page", zh: "一条本页的提示" },
+        route: "/library",
+        play: async (p) => {
+          await raiseEmptyFolder(p)
+          const center = await openCenter(p)
+          await p.findText(p.t("library.upload.emptyFolder"), { within: center })
+        },
+      },
+      {
+        id: "details",
+        title: { en: "Several, with details", zh: "多条，展开详情" },
+        presets: ["notifications"],
+        play: async (p) => {
+          const center = await openCenter(p)
+          await p.clickAll("button", p.t("notifications.showDetails"), { within: center })
+          await p.findText(p.tp("projects.folderNotDeleted", { device: "palace-builder" }), { within: center })
+        },
+      },
+      {
+        id: "unseen",
+        title: { en: "Unseen: the bell's dot", zh: "未读：铃铛上的圆点" },
+        presets: ["notifications"],
+        // On a narrow window the bell is in the drawer.
+        play: async (p) => {
+          if (!p.has("button", bellName(p))) await p.click("button", p.t("sidebar.toggle"))
+          await p.find("button", p.t("notifications.bellUnseen"))
+        },
+      },
+      {
+        id: "floating",
+        title: { en: "Floating, with Details", zh: "漂浮提示，带详情" },
+        presets: ["notifylater"],
+        play: async (p) => {
+          const notice = await floatLater(p)
+          await p.find("button", p.t("notifications.details"), { within: notice })
+        },
+      },
+      {
+        id: "floatingPlain",
+        title: { en: "Floating, one sentence only", zh: "漂浮提示，只有一句话" },
+        route: "/library",
+        play: raiseEmptyFolder,
+      },
+      {
+        id: "connection",
+        title: { en: "Floating under the connection box", zh: "漂浮在连接提示下方" },
+        presets: ["streamdown", "notifylater"],
+        route: "/p/circus/s/fix-auth-refresh",
+        play: async (p) => {
+          await p.findText(p.t("session.connection.reconnectingNow"), { timeout: 20_000 })
+          await floatLater(p)
+        },
+      },
+      {
+        id: "phone",
+        title: { en: "On a phone (open in a narrow window)", zh: "手机上（在窄窗口中打开）" },
+        presets: ["notifications"],
+        play: async (p) => {
+          const center = await openCenter(p)
+          await p.click("button", p.t("notifications.showDetails"), { within: center })
+          await p.find("button", p.t("notifications.hideDetails"), { within: center })
         },
       },
     ],

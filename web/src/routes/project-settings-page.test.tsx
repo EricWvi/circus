@@ -10,7 +10,6 @@ import type { CircusClient, ProjectService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { PROJECTS_WAITING_INTERVAL_MS } from "@/api/hooks"
-import { NOTICE_FOLD_MS, NOTICE_VISIBLE_MS } from "@/components/notices"
 import { COPY_DONE_MS } from "@/hooks/use-copy"
 import { editEditor, editorReadOnly, editorText, preloadCodeEditor } from "@/test/code-editor"
 import { advance, renderWithBackend } from "@/test/render"
@@ -1245,7 +1244,7 @@ describe("deleting a project with default folders", () => {
       ],
       { initialEntries: ["/p/fresh/settings"] },
     )
-    const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
+    const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient, bell: true })
     const { client } = result.backend
     for (const [locationIndex, device] of devices.entries()) {
       if (device === "palace-builder") continue
@@ -1299,7 +1298,7 @@ describe("deleting a project with default folders", () => {
     expect(requests).toEqual([{ projectId: "fresh", removeWorkspacesOn: ["eric-mbp"] }])
     expect(router.state.location.pathname).toBe("/")
     // Everything was removed: nothing to report.
-    expect(screen.queryByRole("region", { name: "fresh was deleted" })).toBeNull()
+    expect(document.querySelector("[data-notice]")).toBeNull()
   })
 
   it("says a ready folder on a device that is offline now stays there", async () => {
@@ -1383,97 +1382,53 @@ describe("deleting a project with default folders", () => {
     expect(requests).toEqual([{ projectId: "fresh", removeWorkspacesOn: [] }])
   })
 
-  it("reports folders that couldn't be deleted or were kept", async () => {
-    await renderDeletable("https://example.com/remove-fails.git", (client) => ({
+  it("tells of folders left behind once the server lists its notification, with each device's details", async () => {
+    let state: MockState | undefined
+    const result = await renderDeletable("https://example.com/remove-fails.git", (client) => ({
       ...client,
       projects: {
         ...client.projects,
-        deleteProject: async (req) => {
-          const res = await client.projects.deleteProject(req)
-          // eric-mbp went offline meanwhile.
-          return {
-            workspaceRemovals: res.workspaceRemovals.map((r) =>
-              r.device === "eric-mbp" ? { ...r, outcome: "kept" as const, error: "unspecified" as const } : r,
-            ),
-          }
+        deleteProject: (req) => {
+          // eric-mbp goes offline meanwhile: its folder is kept.
+          state!.devices.find((d) => d.name === "eric-mbp")!.online = false
+          return client.projects.deleteProject(req)
         },
       },
     }))
+    state = result.state
     const dialog = within(await openDelete())
     for (const box of dialog.getAllByRole("checkbox")) fireEvent.click(box)
     await advance(0)
     fireEvent.click(dialog.getByRole("button", { name: "Delete" }))
     await advance(50)
     expect(screen.getByRole("heading", { name: "Home" })).toBeTruthy()
-    const notice = within(screen.getByRole("region", { name: "fresh was deleted" }))
+    // One sentence floats, listed right after the deletion returned.
+    const notice = screen.getByRole("region", { name: "fresh was deleted, but not its folders on 2 devices" })
+    // The sentence, then its Details.
+    expect(notice.textContent).toBe("fresh was deleted, but not its folders on 2 devicesDetails")
+    fireEvent.click(within(notice).getByRole("button", { name: "Details" }))
+    await advance(0)
+    // The center opens with its row expanded; it no longer floats.
+    const center = screen.getByRole("dialog", { name: "Notifications" })
+    expect(screen.queryByRole("region", { name: /fresh was deleted/ })).toBeNull()
+    const details = within(center.querySelector<HTMLElement>("[data-notification-details]")!)
+    expect(details.getByText("Couldn't delete /home/eric/circus/projects/fresh on devbox: permission denied")).toBeTruthy()
     expect(
-      notice.getByText("Couldn't delete /home/eric/circus/projects/fresh on devbox: permission denied"),
-    ).toBeTruthy()
-    expect(
-      notice.getByText(
+      details.getByText(
         "Kept /Users/eric/circus/projects/fresh on eric-mbp: the device was offline, out of date, had no ready folder or didn't answer in time.",
       ),
     ).toBeTruthy()
     // The device's own words, in the code font.
-    expect(notice.getByText(/Permission denied$/).className).toContain("font-mono")
-    fireEvent.click(notice.getByRole("button", { name: "Close" }))
-    await advance(NOTICE_FOLD_MS)
-    expect(screen.queryByRole("region", { name: "fresh was deleted" })).toBeNull()
+    expect(details.getByText(/Permission denied$/).className).toContain("font-mono")
   })
 
-  it("keeps a failure until the user has done something, then lets it go by itself", async () => {
-    await renderDeletable("https://example.com/remove-fails.git")
-    const dialog = within(await openDelete())
-    fireEvent.click(dialog.getAllByRole("checkbox")[0])
-    await advance(0)
-    fireEvent.click(dialog.getByRole("button", { name: "Delete" }))
-    await advance(50)
-    const region = () => screen.queryByRole("region", { name: "fresh was deleted" })
-    // The click on Delete came before it: not seen yet.
-    await advance(60_000)
-    expect(region()).not.toBeNull()
-    fireEvent.pointerDown(document.body)
-    await advance(NOTICE_VISIBLE_MS - 100)
-    expect(region()).not.toBeNull()
-    await advance(100)
-    // It folds away.
-    await advance(NOTICE_FOLD_MS)
-    expect(region()).toBeNull()
-  })
-
-  it("doesn't go by itself while the pointer is on it or focus in it", async () => {
+  it("names the device when one folder was left behind", async () => {
     await renderDeletable("https://example.com/remove-fails.git")
     fireEvent.click(within(await openDelete()).getAllByRole("checkbox")[0])
     await advance(0)
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
     await advance(50)
-    const region = () => screen.queryByRole("region", { name: "fresh was deleted" })
-    const box = region()!.parentElement!
-    fireEvent.pointerDown(document.body)
-    fireEvent.pointerEnter(box)
-    await advance(NOTICE_VISIBLE_MS * 3)
-    expect(region()).not.toBeNull()
-    fireEvent.pointerLeave(box)
-    const close = within(region()!).getByRole("button", { name: "Close" })
-    act(() => close.focus())
-    await advance(NOTICE_VISIBLE_MS * 3)
-    expect(region()).not.toBeNull()
-    // Counted again once it lets go.
-    act(() => close.blur())
-    await advance(NOTICE_VISIBLE_MS)
-    await advance(NOTICE_FOLD_MS)
-    expect(region()).toBeNull()
-  })
-
-  it("floats the notice over the page, so it takes no room", async () => {
-    await renderDeletable("https://example.com/remove-fails.git")
-    fireEvent.click(within(await openDelete()).getAllByRole("checkbox")[0])
-    await advance(0)
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
-    await advance(50)
-    const notice = screen.getByRole("region", { name: "fresh was deleted" })
-    // Out of the flow of the page: it comes and goes without moving the page.
-    expect(notice.closest("[aria-live]")!.className).toMatch(/\babsolute\b/)
+    expect(screen.getByRole("region", { name: "fresh was deleted, but not its folder on devbox" })).toBeTruthy()
   })
 
   it("speaks Chinese", async () => {

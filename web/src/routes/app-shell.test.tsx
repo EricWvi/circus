@@ -133,7 +133,7 @@ describe("the icon rail", () => {
     expect(currentSections()).toEqual({ current: [], marked: [] })
   })
 
-  it("has the sections in order and the user's avatar, each reachable by keyboard, and no brand", async () => {
+  it("has the sections in order, then the notifications' bell over the user's avatar, each reachable by keyboard, and no brand", async () => {
     await renderShell("/devices")
     const reachable = Array.from(rail().querySelectorAll<HTMLElement>("a[href], button")).filter(
       (e) => e.tabIndex >= 0 && !e.hasAttribute("disabled"),
@@ -142,6 +142,7 @@ describe("the icon rail", () => {
       "Home",
       "Library",
       "Devices",
+      "Notifications",
       SEED_SUPER_EMAIL,
     ])
     expect(reachable.slice(0, 3).map((e) => e.getAttribute("href"))).toEqual(["/", "/library", "/devices"])
@@ -225,7 +226,7 @@ describe("the icon rail", () => {
     await advance(10)
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }))
     await advance(100)
-    expect(screen.getByText("Couldn't sign out. Try again.")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Couldn't sign out; try again" })).toBeTruthy()
   })
 })
 
@@ -560,6 +561,22 @@ describe("on a phone", () => {
     await advance(500)
     expect(router.state.location.pathname).toBe("/library")
     expect(drawer()).toBeNull()
+  })
+
+  it("opens the notification center from the drawer's bell as a sheet, and gives focus back to the sidebar's toggle", async () => {
+    await renderShell("/devices")
+    await open()
+    fireEvent.click(within(drawer()!).getByRole("button", { name: "Notifications" }))
+    await advance(10)
+    expect(drawer()).toBeNull()
+    const sheet = screen.getByRole("dialog", { name: "Notifications" })
+    // Focus is on the panel, not on Clear all.
+    expect(document.activeElement).toBe(sheet.querySelector("[data-notification-panel]"))
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(500)
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
+    // Its opener is gone with the drawer.
+    expect(document.activeElement).toBe(toggle())
   })
 
   it("starts from the page's section each time it opens", async () => {

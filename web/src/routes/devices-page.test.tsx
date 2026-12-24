@@ -760,8 +760,7 @@ describe("the integrator switch", () => {
     expect(rolesOf(machineCard("devbox"))).toEqual(["Device devbox"])
     expect(isOn("cloud-runner")).toBe(true)
     expect(workers().queryByRole("alert")).toBeNull()
-    expect(screen.getByText("Worker devbox no longer exists")).toBeTruthy()
-    expect(screen.getByText("Its Integrator setting wasn't changed.")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Worker devbox no longer exists, so its Integrator setting wasn't changed" })).toBeTruthy()
   })
 
   it("keeps a change in flight when the page is left and opened again", async () => {

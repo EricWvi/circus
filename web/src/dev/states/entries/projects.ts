@@ -3,6 +3,7 @@ import type { Entry } from "../registry"
 import { PANEL_ID } from "../runner"
 import { panelState } from "../switches"
 
+import { noticeDetails } from "./helpers"
 import { createElsewhere, editElsewhere, scriptElsewhere } from "./other-tab"
 import { openDelete, openLocations, openRepoUrl, openScript, pressSave, saveAndClose } from "./project-settings"
 
@@ -1140,7 +1141,8 @@ export const projectsEntries: Entry[] = [
       "workspace.reason.cloneFailed",
       "workspace.reason.noSpace",
       "projects.alsoDeleteFolder",
-      "projects.deleted",
+      "notifications.projectFolderLeft",
+      "notifications.details",
       "projects.folderNotDeleted",
       "time.elapsedSeconds",
     ],
@@ -1232,7 +1234,8 @@ export const projectsEntries: Entry[] = [
           const dialog = await openDelete(p, "toolbox")
           await p.click("checkbox", p.tp("projects.alsoDeleteFolder", { device: "devbox" }), { within: dialog })
           await p.click("button", p.t("common.delete"), { within: dialog })
-          await seeText(p, p.tp("projects.folderNotDeleted"))
+          const center = await noticeDetails(p, p.tp("notifications.projectFolderLeft", { device: "devbox" }))
+          await p.findText(p.tp("projects.folderNotDeleted", { device: "devbox" }), { within: center })
         },
       },
     ],
@@ -1286,7 +1289,7 @@ export const projectsEntries: Entry[] = [
       "time.elapsedHours",
       "projects.alsoDeleteFolder",
       "projects.folderStaysOffline",
-      "projects.deleted",
+      "notifications.projectFolderLeft",
       "projects.folderKept",
     ],
     subStates: [
@@ -1350,7 +1353,8 @@ export const projectsEntries: Entry[] = [
           await p.click("checkbox", p.tp("projects.alsoDeleteFolder", { device: "flaky-link" }), { within: dialog })
           await p.click("checkbox", p.tp("projects.alsoDeleteFolder", { device: "cloned-here" }), { within: dialog })
           await p.click("button", p.t("common.delete"), { within: dialog })
-          await seeText(p, p.tp("projects.folderKept", { device: "flaky-link" }))
+          const center = await noticeDetails(p, p.tp("notifications.projectFolderLeft", { device: "flaky-link" }))
+          await p.findText(p.tp("projects.folderKept", { device: "flaky-link" }), { within: center })
         },
       },
     ],

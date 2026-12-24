@@ -1226,6 +1226,7 @@ export interface CircusClient {
   issues: IssueService
   modelProviders: ModelProviderService
   library: LibraryService
+  notifications: NotificationService
 }
 
 /** The user's storage quota and what uses it, in bytes. */
@@ -2256,4 +2257,51 @@ export interface MemoryService {
     expectedFingerprint: string
     expectedHeadCommit: string
   }): Promise<{ commit: string } | { failure: MemoryImportFailure }>
+}
+
+/**
+ * A project was deleted and its default folder on some devices was not
+ * deleted with it.
+ */
+export interface ProjectFoldersLeft {
+  kind: "project_folders_left"
+  projectName: string
+  /** Only the devices whose folder was kept or failed to be deleted. */
+  removals: WorkspaceRemoval[]
+}
+
+/** What a notification is about: a kind and its parameters, never a sentence. */
+export type NotificationContent =
+  | ProjectFoldersLeft
+  /** A kind this client doesn't know (from a newer server). */
+  | { kind: "unknown" }
+
+/**
+ * Something that happened where the page the user was on didn't show it,
+ * kept on the server for the user (at most 100, none older than 30 days).
+ */
+export interface Notification {
+  /** Time-ordered: a later notification has a greater id (string order). */
+  notificationId: string
+  createdAtUnixMs: number
+  /** The project it is about, when there is one; it may be gone. */
+  projectId: string
+  content: NotificationContent
+}
+
+export interface NotificationList {
+  /** Newest first. */
+  notifications: Notification[]
+  /** The id the user has seen through; empty when none. Greater ids are new to the user. */
+  seenThrough: string
+}
+
+export interface NotificationService {
+  listNotifications(): Promise<NotificationList>
+  /** Moves the seen mark forward to `through`; it never moves back. */
+  markNotificationsSeen(req: { through: string }): Promise<void>
+  /** Removes one; removing one that is gone succeeds. */
+  dismissNotification(req: { notificationId: string }): Promise<void>
+  /** Removes every notification up to and including `through`, so a later one isn't removed unseen. */
+  dismissAllNotifications(req: { through: string }): Promise<void>
 }

@@ -469,9 +469,14 @@ describe("dropping on the page", () => {
       directoryEntry("notes", [[fileEntry(file("a.md", 10)), fileEntry(file("secret.md", 10), { fails: true })]]),
     ])
     await advance(50)
-    expect(screen.getByText("Skipped 2 files that couldn't be read")).toBeTruthy()
-    expect(screen.getByText("locked.txt")).toBeTruthy()
-    expect(screen.getByText("notes/secret.md")).toBeTruthy()
+    const notice = screen.getByRole("region", { name: "Skipped 2 files that couldn't be read" })
+    // Their names are the notice's details, in the notification center.
+    fireEvent.click(within(notice).getByRole("button", { name: "Details" }))
+    await advance(0)
+    const center = within(screen.getByRole("dialog", { name: "Notifications" }))
+    expect(center.getByText("locked.txt")).toBeTruthy()
+    expect(center.getByText("notes/secret.md")).toBeTruthy()
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(2000)
     expect(itemNames()[0]).toBe("notes")
     expect(itemRow(document.querySelector("[data-item-row]")!.getAttribute("data-item-row")!)!.textContent).toContain(
@@ -527,7 +532,7 @@ describe("the folder picker", () => {
     const { calls } = await renderLibrary()
     pick("folder", [])
     await advance(10)
-    expect(screen.getByText("The chosen folder has no files.")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "The chosen folder has no files" })).toBeTruthy()
     expect(calls.createFolderUpload).toBeUndefined()
   })
 })

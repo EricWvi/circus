@@ -17,8 +17,8 @@ makes the demo owner one). Each account keeps its appearance settings
 (theme, language, code font and size, interface and content sizes), with
 the server's defaults and rules; the settings page's sub-states
 `shell.settings/sizesLarge` and `sizesSmall` change the signed-in account's.
-Projects, devices and
-accounts persist in `localStorage`; sessions, workers, providers, ledgers,
+Projects, devices,
+accounts and notifications persist in `localStorage`; sessions, workers, providers, ledgers,
 project memory and the Library live in the tab's memory.
 
 ## URL parameters
@@ -82,6 +82,8 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=itemsfull` | The Library at its item limit ([Library](project-features.md#library)) |
 | `?mock=attachments` | `Benchmark the thumbnails` in circus, whose messages carry attachments and whose replies link them: the model's report in three versions, a folder, and an attachment cleared since ([Session attachments](project-features.md#session-attachments)) |
 | `?mock=oldaccount` | The demo owner without a display name, as an account saved before they existed ([Demo accounts and storage](#demo-accounts-and-storage)) |
+| `?mock=notifications` | Three notifications of deleted projects' folders left behind for the demo owner, the newest not seen yet ([Notifications](sessions.md#notifications)) |
+| `?mock=notifylater` | A notification arrives 1.5 seconds after the page loads, which the page floats ([Notifications](sessions.md#notifications)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read at load and kept for the tab like the states panel's other switches; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times and countdowns can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
 
 The demo owner's machines also show each state of a machine update

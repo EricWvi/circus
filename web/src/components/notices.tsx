@@ -1,83 +1,214 @@
+import { useQuery } from "@tanstack/react-query"
 import { TriangleAlertIcon, XIcon } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useClient } from "@/api/context"
+import { SESSIONS_LIVE_INTERVAL_MS } from "@/api/hooks"
+import { queryKeys } from "@/api/query-client"
 import { Button } from "@/components/ui/button"
+import { notificationContent } from "@/lib/notifications"
+import { serverNow } from "@/lib/server-clock"
 import { cn } from "@/lib/utils"
+import {
+  initialNotices,
+  localKey,
+  newestListed,
+  noticesReducer,
+  seenThrough,
+  serverKey,
+  shownNotifications,
+} from "@/state/notices"
 
-import { NoticeContext, useNoticeList, type Notice, type ShownNotice } from "./notice-context"
+import { NoticeContext, useNotices, type Notice, type NoticeEntry, type Notices } from "./notice-context"
 
-/** At most this many notices stay; older ones make way. */
-const MAX_NOTICES = 3
-/** How long a notice stays once it has been seen. */
+/** How long a floating notice stays once it has been seen. */
 export const NOTICE_VISIBLE_MS = 10_000
+/** How often the server's notifications are listed: as often as the session lists. */
+export const NOTIFICATIONS_POLL_MS = SESSIONS_LIVE_INTERVAL_MS
 
 /**
- * Keeps notices that outlive the page that raised them (such as what
- * happened to a deleted project's folders, after leaving its settings).
- * `NoticeStrip` shows them.
+ * Keeps the notification center for a signed-in page: the server's
+ * notifications (listed every few seconds, their seen mark and clearing on
+ * the server, so every device agrees) and the notices raised in this
+ * browser (in this page's memory). A notice floats under the title row
+ * (`NoticeStrip`) when it is raised, or when a server notification arrives
+ * that is newer than the seen mark; on the page's first list nothing
+ * floats, the bell's dot alone tells of what is new.
  */
 export function NoticeProvider({ children }: { children: ReactNode }) {
-  const [list, setList] = useState<ShownNotice[]>([])
-  const next = useRef(0)
-  const show = useCallback((notice: Notice) => {
-    const id = ++next.current
-    setList((l) => [...l, { ...notice, id }].slice(-MAX_NOTICES))
-  }, [])
-  const dismiss = useCallback((id: number) => setList((l) => l.filter((n) => n.id !== id)), [])
-  const value = useMemo(() => ({ show, list, dismiss }), [show, list, dismiss])
+  const client = useClient()
+  const [state, dispatch] = useReducer(noticesReducer, initialNotices)
+  const list = useQuery({
+    queryKey: queryKeys.notifications,
+    queryFn: () => client.notifications.listNotifications(),
+    refetchInterval: NOTIFICATIONS_POLL_MS,
+  })
+  const data = list.data
+
+  useEffect(() => {
+    if (data) dispatch({ type: "listed", list: data })
+  }, [data])
+
+  // While the center is open, what arrives in it is seen: the server's mark follows.
+  const newest = newestListed(data)
+  const marked = useRef("")
+  const open = state.center.open
+  useEffect(() => {
+    if (!open || newest === "" || newest <= (data?.seenThrough ?? "") || newest <= marked.current) return
+    marked.current = newest
+    // If it fails, this page still counts it seen; the server's mark moves next time.
+    client.notifications.markNotificationsSeen({ through: newest }).catch(() => {
+      if (marked.current === newest) marked.current = ""
+    })
+  }, [open, newest, data?.seenThrough, client])
+
+  const entries = useMemo((): NoticeEntry[] => {
+    const seen = seenThrough(state, data)
+    const server = shownNotifications(state, data).map(
+      (n): NoticeEntry => ({
+        key: serverKey(n.notificationId),
+        createdAtUnixMs: n.createdAtUnixMs,
+        unseen: n.notificationId > seen,
+        content: () => notificationContent(n)!,
+      }),
+    )
+    // Newest first, as the server's are, so notices raised at the same moment keep their order.
+    const local = [...state.locals].reverse().map(
+      (l): NoticeEntry => ({
+        key: localKey(l.seq),
+        createdAtUnixMs: l.createdAtUnixMs,
+        unseen: l.seq > state.localSeen,
+        content: l.content,
+      }),
+    )
+    return [...server, ...local].sort((a, b) => b.createdAtUnixMs - a.createdAtUnixMs)
+  }, [state, data])
+
+  const latest = useRef({ data, clearedThrough: state.clearedThrough })
+  useEffect(() => {
+    latest.current = { data, clearedThrough: state.clearedThrough }
+  })
+
+  const show = useCallback((notice: Notice) => dispatch({ type: "show", notice, at: serverNow() }), [])
+  const unfloat = useCallback((key: string) => dispatch({ type: "unfloat", key }), [])
+  const clear = useCallback(
+    (key: string) => {
+      dispatch({ type: "clear", key })
+      if (!key.startsWith("server:")) return
+      const notificationId = key.slice("server:".length)
+      // It comes back if the server didn't take it.
+      client.notifications
+        .dismissNotification({ notificationId })
+        .catch(() => dispatch({ type: "unclear", notificationId }))
+    },
+    [client],
+  )
+  const clearAll = useCallback(() => {
+    // Through the newest listed, so one that arrived since stays.
+    const through = newestListed(latest.current.data)
+    const previous = latest.current.clearedThrough
+    dispatch({ type: "clearAll", through })
+    if (through === "") return
+    client.notifications
+      .dismissAllNotifications({ through })
+      .catch(() => dispatch({ type: "unclearAll", through, previous }))
+  }, [client])
+  const openCenter = useCallback(
+    (expand?: string) => dispatch({ type: "open", expanded: expand ?? null, through: newestListed(latest.current.data) }),
+    [],
+  )
+  const closeCenter = useCallback(() => dispatch({ type: "close" }), [])
+
+  const value = useMemo((): Notices => {
+    const byKey = new Map(entries.map((e) => [e.key, e]))
+    return {
+      show,
+      entries,
+      floating: state.floating.flatMap((k) => byKey.get(k) ?? []),
+      unseen: entries.some((e) => e.unseen),
+      unfloat,
+      clear,
+      clearAll,
+      // Until the first list succeeds; later failures keep the last list.
+      loadFailed: data === undefined && list.isError,
+      center: state.center,
+      openCenter,
+      closeCenter,
+    }
+  }, [entries, state.floating, data, list.isError, state.center, show, unfloat, clear, clearAll, openCenter, closeCenter])
   return <NoticeContext.Provider value={value}>{children}</NoticeContext.Provider>
 }
 
 /**
- * The notices, as small boxes centered under the page's title row: they
- * float over the page and take no room, so nothing moves when one comes or
- * goes. While a session's page shows its connection box in the same place,
- * they stand under it.
+ * The floating notices, each one sentence in a small box centered under
+ * the page's title row: they float over the page and take no room, so
+ * nothing moves when one comes or goes. While a session's page shows its
+ * connection box in the same place, they stand under it.
  */
 export function NoticeStrip() {
-  const { list, dismiss } = useNoticeList()
-  const strip = useRef<HTMLDivElement>(null)
-  const close = (id: number) => {
-    // Focus doesn't drop to the document when its button goes: it goes to
-    // the page, which is focusable only until it lets go of focus.
-    const main = strip.current?.closest("main")
-    if (main && strip.current?.contains(document.activeElement)) {
-      main.tabIndex = -1
-      main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true })
-      main.focus({ preventScroll: true })
-    }
-    dismiss(id)
-  }
+  const { floating, unfloat, clear, openCenter } = useNotices()
   return (
     // Stays mounted, so screen readers announce what is added to it.
     <div
-      ref={strip}
       aria-live="polite"
+      data-notice-strip
       className="pointer-events-none absolute inset-x-2 top-12 z-20 flex flex-col items-center transition-[top] duration-200 ease-out motion-reduce:transition-none [main:has([data-connection])_&]:top-[5.625rem]"
     >
-      {list.map((notice) => (
-        <NoticeRow key={notice.id} notice={notice} onClose={() => close(notice.id)} />
+      {floating.map((entry) => (
+        <NoticeRow
+          key={entry.key}
+          entry={entry}
+          onGone={() => unfloat(entry.key)}
+          onClose={() => clear(entry.key)}
+          onDetails={() => openCenter(entry.key)}
+        />
       ))}
     </div>
   )
 }
 
-/** How long a closing notice takes to fold away. */
+/** How long a floating notice takes to fold away. */
 export const NOTICE_FOLD_MS = 200
+
+/**
+ * Focus doesn't drop to the document when the element holding it goes: it
+ * goes to the page, which is focusable only until it lets go of focus.
+ */
+function handFocusToPage(leaving: Element) {
+  const main = leaving.closest("main")
+  if (!main || !leaving.contains(document.activeElement)) return
+  main.tabIndex = -1
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true })
+  main.focus({ preventScroll: true })
+}
 
 const reducedMotion = () =>
   typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => void }) {
+/**
+ * A floating notice. It stays until the user has done something after it
+ * appeared (and so has had it in view), then goes after a while, staying in
+ * the notification center; its close button clears it at once.
+ */
+function NoticeRow({
+  entry,
+  onGone,
+  onClose,
+  onDetails,
+}: {
+  entry: NoticeEntry
+  onGone: () => void
+  onClose: () => void
+  onDetails: () => void
+}) {
   const { t } = useTranslation()
-  const { title, lines } = notice.content()
-  const [first, ...rest] = lines
+  const { text, details } = entry.content()
   const [seen, setSeen] = useState(false)
   // While the pointer is on it or focus in it, it doesn't go by itself.
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
-  const [folding, setFolding] = useState(false)
+  const [folding, setFolding] = useState<"gone" | "closed" | null>(null)
 
   // It counts as seen once the user does anything after it appeared.
   useEffect(() => {
@@ -91,14 +222,28 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
     }
   }, [seen])
 
+  // However it goes (closed, gone by itself, cleared on another device, the
+  // center opened), focus in it goes to the page first: this runs before
+  // its elements leave the document.
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = box.current
+    return () => {
+      if (element) handFocusToPage(element)
+    }
+  }, [])
+
   // It folds away rather than vanish, so the notices under it slide up.
-  const latestClose = useRef(onClose)
+  const latest = useRef({ onGone, onClose })
   useEffect(() => {
-    latestClose.current = onClose
+    latest.current = { onGone, onClose }
   })
   useEffect(() => {
     if (!folding) return
-    const timer = window.setTimeout(() => latestClose.current(), reducedMotion() ? 0 : NOTICE_FOLD_MS)
+    const timer = window.setTimeout(
+      () => (folding === "closed" ? latest.current.onClose() : latest.current.onGone()),
+      reducedMotion() ? 0 : NOTICE_FOLD_MS,
+    )
     return () => window.clearTimeout(timer)
   }, [folding])
 
@@ -106,12 +251,13 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
   const paused = hovered || focused
   useEffect(() => {
     if (!seen || paused || folding) return
-    const timer = window.setTimeout(() => setFolding(true), NOTICE_VISIBLE_MS)
+    const timer = window.setTimeout(() => setFolding("gone"), NOTICE_VISIBLE_MS)
     return () => window.clearTimeout(timer)
   }, [seen, paused, folding])
 
   return (
     <div
+      ref={box}
       className={cn(
         "pointer-events-auto grid max-w-full transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
         folding ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]",
@@ -126,30 +272,23 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
       {/* The padding is the room between notices, and for the shadow: it folds away with the notice. */}
       <div className="min-h-0 overflow-hidden p-1">
         <section
-          aria-label={title}
-          className="flex max-w-3xl items-start gap-2 rounded-md border bg-background py-1.5 pr-1.5 pl-3 text-sm shadow-sm"
+          aria-label={text}
+          data-notice={entry.key}
+          className="flex items-start gap-2 rounded-md border bg-background py-1.5 pr-1.5 pl-3 text-sm shadow-sm"
         >
           <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-          {/* The title and what happened share a line when they fit; more lines follow under it. */}
-          <div className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
-            <div className="text-pretty">
-              <h2 className="inline font-medium">{title}</h2>
-              {first && <p className="ml-2 inline text-muted-foreground">{first.text}</p>}
-            </div>
-            {first?.detail && <NoticeDetail text={first.detail} />}
-            {rest.map((line, i) => (
-              <div key={i} className="flex flex-col gap-1">
-                <p className="text-pretty text-muted-foreground">{line.text}</p>
-                {line.detail && <NoticeDetail text={line.detail} />}
-              </div>
-            ))}
-          </div>
+          <p className="min-w-0 text-pretty [overflow-wrap:anywhere]">{text}</p>
+          {details && details.length > 0 && (
+            <Button variant="link" size="xs" className="-my-px h-6 shrink-0 px-1" onClick={onDetails}>
+              {t("notifications.details")}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
             className="-my-px size-6 shrink-0"
             aria-label={t("common.close")}
-            onClick={() => setFolding(true)}
+            onClick={() => setFolding("closed")}
           >
             <XIcon />
           </Button>
@@ -157,8 +296,4 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
       </div>
     </div>
   )
-}
-
-function NoticeDetail({ text }: { text: string }) {
-  return <p className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">{text}</p>
 }

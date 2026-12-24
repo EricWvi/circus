@@ -78,7 +78,7 @@
 
 `?mock=queue` 还添加一些会话，它们等待的原因是 mock 的调度器自己永远不会给出的，会一直保持，直到被放行：`Update the Windows terminal profile`（toolbox，在离线的 `eric-win` 上以远程模式运行：`device_offline`）、`Revisit the old quota spike`（circus：`restoring`，历史正从冷存储恢复）和 `Draft the v0.3 release notes`（circus，以远程模式使用 Fable 5.2：`quota_exhausted`，在页面加载 2 小时 13 分钟后解除，届时 Claude Max 的 Fable 5.2 窗口（`model_claude_fable_5_2`，被同一个 preset 用完）重置；mock 本身不判断用量）。它还添加 `Lease demo: its provider was deleted`，一个空闲会话，其租约指向一个已不在列表中的提供方，所以它的模型面板会说明这一点。（服务器不允许删除仍被租约使用的提供方；这个场景用来表示 Web 读到这种租约的情况。）
 
-在项目默认位置（空路径）启动的会话，会在设备上等待那个工作目录（`src/api/mock/workspaces.ts`，和会话一样只存在于本标签页的内存中）：先是等待中，一秒后变为准备中，再过几秒就绪（已克隆；没有仓库 URL 时为已新建）；之后会话的消息才会得到回复。项目的仓库 URL 可以选择其他结果：包含 `offline` 的 URL 先等设备几秒，`outdated` 一直等待 circus 更新，`slow` 克隆半分钟（几秒后转入后台），而 `not-empty`、`mismatch`、`clone-fails` 和 `no-space` 会让第一次尝试以相应原因失败（之后点“重试”会成功）。使用 `remove-fails` 时，随项目一起删除工作目录会失败。离线设备（`eric-win`）会一直等到它上线；在线的 Windows 设备以不支持失败。名称包含 `flaky` 的设备，在项目删除请求到达时掉线，所以它的工作目录被保留（删除通知会说明这一点）。
+在项目默认位置（空路径）启动的会话，会在设备上等待那个工作目录（`src/api/mock/workspaces.ts`，和会话一样只存在于本标签页的内存中）：先是等待中，一秒后变为准备中，再过几秒就绪（已克隆；没有仓库 URL 时为已新建）；之后会话的消息才会得到回复。项目的仓库 URL 可以选择其他结果：包含 `offline` 的 URL 先等设备几秒，`outdated` 一直等待 circus 更新，`slow` 克隆半分钟（几秒后转入后台），而 `not-empty`、`mismatch`、`clone-fails` 和 `no-space` 会让第一次尝试以相应原因失败（之后点“重试”会成功）。使用 `remove-fails` 时，随项目一起删除工作目录会失败。离线设备（`eric-win`）会一直等到它上线；在线的 Windows 设备以不支持失败。名称包含 `flaky` 的设备，在项目删除请求到达时掉线，所以它的工作目录被保留（删除写入的通知会说明这一点）。
 
 ### 默认工作目录演示
 
@@ -93,3 +93,7 @@
 ## 项目演示
 
 `?mock=shared`（`src/api/mock/projects-demo.ts`）添加 `circus-docs`、`circus-web` 和 `circus-site`，它们使用 circus 的目录：circus 在 devbox 上的目录被其中两个共用，在 eric-mbp 上的目录被三个共用，所以 circus 的设置里，一个位置上列出两个项目，另一个位置上显示“另 1 个”。`?mock=longtext` 添加 `Photo archive migration: thumbnails, backups and the new gallery`（64 个字符，项目名称允许的最大长度），它带有很长的仓库 URL 和文件夹路径，以及一些会话：有的标题在长度上限处被截断（其中一个没有空格），有的分别是 9 天、40 天（它的工具结果已在资料空间的“会话”标签页中清除）和 400 天前的（显示为日期）；还添加一个没有空格的 64 字符名称的项目；以及 `empty-project`，既没有会话也没有位置。两者添加的项目都会和其他项目一样保留下来。
+
+## 通知
+
+mock 把每个用户的通知保存在持久化状态里（`src/api/mock/notifications.ts`），和服务器一样：每个用户最多 100 条，不保留 30 天以前的，最新的在前，并带有用户的已读标记（只会前移）；移除一条已不存在的通知也算成功，全部移除只到给出的 id 为止。它的 `DeleteProject` 和服务器一样，在某台设备上的工作目录被保留或删除失败时（使用 `remove-fails`、名称含 `flaky` 的设备，或删除到达时已离线的设备）写入一条 `ProjectFoldersLeft`，只列出这些设备。`?mock=notifications`（`src/api/mock/notifications-demo.ts`）给演示所有者三条：3 分钟前删除的 `old-site`，工作目录留在三台设备上（一台保留，一台删除失败并带有设备的原话，一台被拒绝），尚未读，所以铃铛带圆点；5 小时前的 `sandbox` 和 3 天前的 `prototype`，各留在一台设备上，已读。`?mock=notifylater` 在页面加载 1.5 秒后再写一条（`scratch`，工作目录留在两台设备上），写给那时登录的用户，如同在别处删除了一个项目：页面列出它之后会把它漂浮出来。

@@ -255,8 +255,7 @@ export const zhCN = {
     integrator: "合入者",
     integratorHint: "可以合入落后于 main 的 Ledger 改动集，并丢弃不是它开的改动集。",
     integratorFailed: "无法更改合入者设置，请重试。",
-    integratorWorkerGone: "工作节点 {{name}} 已不存在",
-    integratorWorkerGoneHint: "它的合入者设置没有更改。",
+    integratorWorkerGone: "工作节点 {{name}} 已不存在，合入者设置没有更改",
     actionsDevice: "设备 {{name}} 的操作",
     actionsWorker: "工作节点 {{name}} 的操作",
     rejoinAction: "重新加入",
@@ -306,9 +305,8 @@ export const zhCN = {
       announceFailed: "{{name}} 更新失败",
       retry: "重试",
       retryLabel: "重新将 {{name}} 更新到 {{version}}",
-      deviceGone: "设备 {{name}} 已不存在",
-      workerGone: "工作节点 {{name}} 已不存在",
-      goneHint: "它所在的机器没有更新。",
+      deviceGone: "设备 {{name}} 已不存在，它所在的机器没有更新",
+      workerGone: "工作节点 {{name}} 已不存在，它所在的机器没有更新",
       notOffered: "{{name}} 没有可用的更新",
       notOfferedHint: "它已是最新版本，或者没有以已安装服务的方式在线运行。",
       startFailed: "无法更新 {{name}}",
@@ -374,7 +372,7 @@ export const zhCN = {
       neverReported: "这个工作节点还没有报告它的 agent。等它连接后再试。",
       holdsSession: "这个工作节点上有运行 {{agent}} 的会话。等该会话不再在这里运行后再卸载。",
       unsupported: "这个工作节点不支持 {{agent}}。",
-      workerGoneHint: "它的 agent 没有更改。",
+      workerGone: "工作节点 {{name}} 已不存在，它的 agent 没有更改",
       provider: {
         button: "提供方",
         buttonLabel: "选择 {{worker}} 上 {{agent}} 的提供方",
@@ -527,6 +525,22 @@ export const zhCN = {
     },
   },
 
+  notifications: {
+    title: "通知",
+    description: "在你没看着的地方发生的问题和结果，最新的在前。",
+    bell: "通知",
+    bellUnseen: "通知，有新通知",
+    clearAll: "全部清除",
+    clear: "清除这条通知",
+    empty: "没有通知",
+    loadFailed: "无法加载通知",
+    showDetails: "显示详情",
+    hideDetails: "隐藏详情",
+    details: "详情",
+    projectFolderLeft: "已删除 {{name}}，但没有删除 {{device}} 上的工作目录",
+    projectFoldersLeft: "已删除 {{name}}，但没有删除 {{count}} 台设备上的工作目录",
+  },
+
   userMenu: {
     superUser: "超级用户",
     theme: "主题",
@@ -539,7 +553,7 @@ export const zhCN = {
     systemLanguage: "跟随系统",
     settings: "设置",
     signOut: "退出登录",
-    signOutFailed: "退出登录失败，请重试。",
+    signOutFailed: "退出登录失败，请重试",
   },
 
   settings: {
@@ -595,6 +609,7 @@ export const zhCN = {
     autoArchiveDescription: "超过这么久没有活动的会话会移到已归档。正在运行、等你操作、未读或正开着的会话不会被归档。",
     autoArchiveFailed: "无法更改自动归档，请重试。",
     appearanceFailed: "无法保存这项设置，请重试。",
+    appearanceNotSaved: "无法保存外观设置，请重试",
   },
 
   projects: {
@@ -698,7 +713,6 @@ export const zhCN = {
     checkingDevices: "正在检查哪些设备在线",
     devicesUnknown: "无法检查哪些设备在线，默认工作目录会保留在设备上。",
     folderStaysOffline: "{{device}} 离线，工作目录 {{path}} 会保留在该设备上。",
-    deleted: "已删除 {{name}}",
     folderNotDeleted: "无法删除 {{device}} 上的工作目录 {{path}}：{{reason}}",
     folderKept: "保留了 {{device}} 上的工作目录 {{path}}：设备离线、版本过旧、工作目录未就绪或没有及时响应。",
   },
@@ -1731,7 +1745,7 @@ export const zhCN = {
       folder: "上传文件夹",
       drop: "松开即可把文件或文件夹上传到资料空间",
       readFailed: "无法读取拖入的内容",
-      emptyFolder: "所选文件夹里没有文件。",
+      emptyFolder: "所选文件夹里没有文件",
       skipped_one: "跳过了 {{count}} 个无法读取的文件",
       skipped_other: "跳过了 {{count}} 个无法读取的文件",
       skippedMore_one: "还有 {{count}} 个。",

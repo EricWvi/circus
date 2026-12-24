@@ -10,12 +10,11 @@ import {
   useProjects,
   useUpdateProject,
 } from "@/api/hooks"
-import type { Project, ProjectLocation, WorkspaceRemoval } from "@/api/types"
+import type { Project, ProjectLocation } from "@/api/types"
 import { checkSetupScript, defaultPath, MAX_SETUP_SCRIPT_BYTES } from "@/api/validation"
 import { CodeEditor } from "@/components/code/code-editor"
 import { focusEditorOnOpen } from "@/components/code/editable"
 import { CopyButton } from "@/components/copy-button"
-import { useShowNotice, type NoticeLine } from "@/components/notice-context"
 import { PageTitle } from "@/components/page-title"
 import { LocationEditor } from "@/components/projects/location-editor"
 import { ProjectSectionDialog } from "@/components/projects/project-section-dialog"
@@ -47,7 +46,6 @@ import { Field } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
-import { i18n } from "@/i18n/i18n"
 import { lastInputWasKeyboard } from "@/lib/input-modality"
 import {
   locationDirectory,
@@ -58,7 +56,6 @@ import {
   sameLocations,
   validateName,
 } from "@/lib/location-form"
-import { showsDetail, workspaceReason } from "@/lib/workspace"
 
 import { BarePage, LoadError } from "./page-states"
 
@@ -550,23 +547,10 @@ function ArchiveRow() {
   )
 }
 
-/** What happened to a folder the deletion was asked to remove, when it wasn't removed. */
-function removalLine(projectId: string, r: WorkspaceRemoval): NoticeLine | null {
-  const path = r.path || defaultPath(projectId)
-  if (r.outcome === "kept") return { text: i18n.t("projects.folderKept", { path, device: r.device }) }
-  if (r.outcome !== "failed") return null
-  const reason = workspaceReason(r.error, { device: r.device, detail: r.errorDetail })
-  return {
-    text: i18n.t("projects.folderNotDeleted", { path, device: r.device, reason }),
-    ...(showsDetail(r) ? { detail: r.errorDetail } : {}),
-  }
-}
-
 function DeleteRow({ project }: { project: Project }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const remove = useDeleteProject()
-  const showNotice = useShowNotice()
   const [open, setOpen] = useState(false)
   // Devices whose folder is to be deleted too; none until ticked.
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
@@ -633,21 +617,8 @@ function DeleteRow({ project }: { project: Project }) {
         projectId: project.projectId,
         removeWorkspacesOn: removable.map((f) => f.device).filter((d) => ticked.has(d)),
       },
-      {
-        onSuccess: ({ workspaceRemovals }) => {
-          if (workspaceRemovals.some((r) => removalLine(project.projectId, r) !== null)) {
-            const name = project.name
-            showNotice({
-              // Made when shown, in the language of the moment.
-              content: () => ({
-                title: i18n.t("projects.deleted", { name }),
-                lines: workspaceRemovals.flatMap((r) => removalLine(project.projectId, r) ?? []),
-              }),
-            })
-          }
-          void navigate("/", { replace: true })
-        },
-      },
+      // What became of folders left behind, the server tells as a notification.
+      { onSuccess: () => void navigate("/", { replace: true }) },
     )
 
   const error = remove.error && projectErrorMessage(remove.error)

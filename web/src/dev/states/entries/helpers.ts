@@ -29,3 +29,14 @@ export async function sidebarRow(p: Play): Promise<Element> {
 export async function sidebarState(p: Play, state: string) {
   await p.find("img", p.t(`status.${state}`), { within: await sidebarRow(p), timeout: 20_000 })
 }
+
+/**
+ * Waits for the floating notice whose sentence matches and clicks its
+ * Details, which opens the notification center with its row expanded;
+ * returns the center.
+ */
+export async function noticeDetails(p: Play, sentence: RegExp, timeout = 15_000): Promise<HTMLElement> {
+  const notice = await p.find("region", sentence, { timeout })
+  await p.click("button", p.t("notifications.details"), { within: notice })
+  return p.find("dialog", p.t("notifications.title"))
+}

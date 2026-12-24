@@ -368,8 +368,8 @@ function SessionRowMenu({ session, project, open }: { session: SessionSummary; p
   const failed = (titleKey: "sessionList.archiveFailed" | "sessionList.markReadFailed" | "sessionList.markUnreadFailed") => (error: unknown) =>
     showNotice({
       content: () => ({
-        title: i18n.t(titleKey, { count: 1 }),
-        lines: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
+        text: i18n.t(titleKey, { count: 1 }),
+        details: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
       }),
     })
   return (

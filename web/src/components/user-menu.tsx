@@ -48,7 +48,7 @@ export function UserMenu({ user }: { user: User }) {
 
   // Once per failure (`showNotice` is stable).
   useEffect(() => {
-    if (failed) showNotice({ content: () => ({ title: i18n.t("settings.appearanceFailed"), lines: [] }) })
+    if (failed) showNotice({ content: () => ({ text: i18n.t("settings.appearanceNotSaved") }) })
   }, [failed, showNotice])
 
   return (
@@ -139,7 +139,7 @@ export function UserMenu({ user }: { user: User }) {
           onSelect={() =>
             logout.mutate(undefined, {
               onError: () =>
-                showNotice({ content: () => ({ title: i18n.t("userMenu.signOutFailed"), lines: [] }) }),
+                showNotice({ content: () => ({ text: i18n.t("userMenu.signOutFailed") }) }),
             })
           }
         >

@@ -960,12 +960,7 @@ export function useSetWorkerAgent({ workerId, name }: Pick<Worker, "workerId" | 
     onError: (error) => {
       if (!isApiError(error, "not_found")) return
       void queryClient.invalidateQueries({ queryKey: queryKeys.workers })
-      showNotice({
-        content: () => ({
-          title: i18n.t("devices.integratorWorkerGone", { name }),
-          lines: [{ text: i18n.t("devices.agents.workerGoneHint") }],
-        }),
-      })
+      showNotice({ content: () => ({ text: i18n.t("devices.agents.workerGone", { name }) }) })
     },
   })
 }
@@ -1030,18 +1025,17 @@ export function useUpdateMachine(target: MachineUpdateTarget) {
       showNotice({
         content: () => {
           if (gone) {
-            const title = target.kind === "device" ? "devices.update.deviceGone" : "devices.update.workerGone"
-            return { title: i18n.t(title, { name }), lines: [{ text: i18n.t("devices.update.goneHint") }] }
+            return { text: i18n.t(target.kind === "device" ? "devices.update.deviceGone" : "devices.update.workerGone", { name }) }
           }
           if (notOffered) {
             // The server says why (already at the latest release, a
             // development build, not online as the installed service).
             return {
-              title: i18n.t("devices.update.notOffered", { name: machine }),
-              lines: [{ text: serverMessage(error) || i18n.t("devices.update.notOfferedHint") }],
+              text: i18n.t("devices.update.notOffered", { name: machine }),
+              details: [{ text: serverMessage(error) || i18n.t("devices.update.notOfferedHint") }],
             }
           }
-          return { title: i18n.t("devices.update.startFailed", { name: machine }), lines: [{ text: detail }] }
+          return { text: i18n.t("devices.update.startFailed", { name: machine }), details: [{ code: detail }] }
         },
       })
     },
@@ -1095,12 +1089,7 @@ export function useSetWorkerGrant({ workerId, name }: Pick<Worker, "workerId" | 
       if (!isApiError(error, "not_found")) return
       // The list catches up and the row goes; the notice says why.
       void queryClient.invalidateQueries({ queryKey: queryKeys.workers })
-      showNotice({
-        content: () => ({
-          title: i18n.t("devices.integratorWorkerGone", { name }),
-          lines: [{ text: i18n.t("devices.integratorWorkerGoneHint") }],
-        }),
-      })
+      showNotice({ content: () => ({ text: i18n.t("devices.integratorWorkerGone", { name }) }) })
     },
   })
 }
@@ -1613,6 +1602,8 @@ export function useDeleteProject() {
       // Its sessions' transcripts no longer count toward the storage quota.
       void queryClient.invalidateQueries({ queryKey: queryKeys.storageUsage })
       void queryClient.invalidateQueries({ queryKey: queryKeys.sessionStorage })
+      // The server tells of folders left behind as a notification: list it now.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
     },
   })
 }

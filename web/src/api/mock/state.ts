@@ -33,6 +33,7 @@ import { fakeCommitId } from "@/mock/ledger"
 import { QUOTA_RESET_IN, seedAgentTeam } from "./agent-team"
 import { seedCodexMainDemo } from "./codex-main-demo"
 import { sessionName } from "./names"
+import type { MockNotification } from "./notifications"
 import { seedSession, type MockSession } from "./sessions"
 
 /** The setup token of a fresh mock server, as printed in its "terminal". */
@@ -71,6 +72,8 @@ export interface MockUser {
    * server's default (`DEFAULT_APPEARANCE`), as for the seeded users.
    */
   appearance?: Partial<Appearance>
+  /** The notification id the user has seen through; none seen when missing. */
+  notificationsSeenThrough?: string
 }
 
 /** Every user's auto-archive setting until they change it. */
@@ -205,6 +208,8 @@ export interface MockState {
   providers: MockProvider[]
   /** In this tab's memory only, like the sessions. */
   workers: MockWorker[]
+  /** Every user's notifications (see `notifications.ts`). */
+  notifications: MockNotification[]
 }
 
 /** An uninitialized server: no users, no data. */
@@ -218,6 +223,7 @@ export function freshState(): MockState {
     devices: [],
     providers: [],
     workers: [],
+    notifications: [],
   }
 }
 
@@ -280,6 +286,7 @@ export function seedState(now: number = Date.now()): MockState {
     devices,
     providers: seedProviders(now),
     workers: seedWorkers(now),
+    notifications: [],
   }
   state.sessions = seedSessions(state, now)
   return state
@@ -941,7 +948,8 @@ export function isMockState(v: unknown): v is MockState {
     isNullableString(v.cookie) &&
     Array.isArray(v.users) &&
     Array.isArray(v.projects) &&
-    Array.isArray(v.devices)
+    Array.isArray(v.devices) &&
+    Array.isArray(v.notifications)
   )
 }
 

@@ -10,6 +10,7 @@ import { sectionOf, sidebarOf, type SectionSidebar } from "@/components/nav/sect
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { SidebarResizeHandle } from "@/components/nav/sidebar-resize"
 import { useSidebarWidth } from "@/components/nav/sidebar-width"
+import { NotificationSheet } from "@/components/notification-center"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { NewProjectDialogProvider } from "@/components/projects/new-project-dialog"
 import { Sidebar, SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
@@ -117,11 +118,14 @@ function Navigation({
   return (
     <>
       {isMobile ? (
-        <NavDrawer
-          current={section}
-          sessionsTo={sessionsTo}
-          panels={{ sessions, library: folder || undefined }}
-        />
+        <>
+          <NavDrawer
+            current={section}
+            sessionsTo={sessionsTo}
+            panels={{ sessions, library: folder || undefined }}
+          />
+          <NotificationSheet />
+        </>
       ) : (
         <>
           <NavRail

@@ -17,6 +17,9 @@ page:
   scrolling, exceptions, and how to check a dialog.
 - [Pages](design/pages.md): the title of a page without a header bar, its
   subtitle, and the phone's sidebar toggle.
+- [Notifications](design/notifications.md): the one-sentence floating
+  notice, the bell and the notification center, what floats and stays, and
+  how to write a notice.
 - [Settings](design/settings.md): sections of settings, one per row, their
   controls and failures, and the dialogs that save with the project's
   version.

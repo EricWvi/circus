@@ -20,6 +20,6 @@ specific behavior.
 - [The states panel](mock/states-panel.md)
 - [Demo accounts and storage, URL parameters, Folder picker, Listen mode](mock/setup.md)
 - [Workers and agents](mock/devices.md)
-- [Sessions, Projects demos](mock/sessions.md)
+- [Sessions, Projects demos, Notifications](mock/sessions.md)
 - [Agents, Codex main sessions, Main sessions](mock/agent-sessions.md)
 - [Issues, Remote mode, Ledgers, Memory, Library, Session attachments](mock/project-features.md)

@@ -14,6 +14,7 @@ import type { MockSessionTiming } from "@/api/mock/sessions"
 import { SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
 import { createQueryClient, followUnauthenticated } from "@/api/query-client"
 import type { CircusClient } from "@/api/types"
+import { NotificationBell } from "@/components/notification-center"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { LibraryUploadsProvider } from "@/state/library-uploads-provider"
@@ -42,7 +43,8 @@ export async function advance(ms: number) {
  * `wrapClient` stands between the pages and the mock, to make calls fail;
  * `options` sets more of the mock's options. Every call of the mock tells
  * the server's clock (its `now`), as the server's responses do, unless
- * `serverTime` is false.
+ * `serverTime` is false. With `bell`, the rail's notification bell (and the
+ * center it opens) renders before `ui`.
  */
 export async function renderWithBackend(
   ui: ReactNode,
@@ -51,11 +53,13 @@ export async function renderWithBackend(
     wrapClient = (client) => client,
     options = {},
     serverTime = true,
+    bell = false,
   }: {
     state?: MockState
     wrapClient?: (client: CircusClient) => CircusClient
     options?: Partial<Omit<MockBackendOptions, "state">>
     serverTime?: boolean
+    bell?: boolean
   } = {},
 ) {
   // Signed in as the demo data's owner (the mock's cookie), without a call
@@ -74,6 +78,7 @@ export async function renderWithBackend(
             <LibraryUploadsProvider>
               <NoticeProvider>
                 <NoticeStrip />
+                {bell && <NotificationBell />}
                 {children}
               </NoticeProvider>
             </LibraryUploadsProvider>

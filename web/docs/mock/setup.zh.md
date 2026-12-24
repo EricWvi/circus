@@ -6,7 +6,7 @@
 
 ## 演示账号与存储
 
-演示账号是 `eric@example.com`（超级用户，显示名为“Eric”）和 `dev@example.com`（“Dev”），密码都是 `circus`。初始设置时会询问超级用户的名字（通过 mock 的 OIDC 提供方完成设置时，名字是“Ada Admin”，相当于提供方的 `name` claim），之后可以在账号设置里修改，规则与服务器相同（去掉首尾空白，1 到 64 个字符，不含控制字符）。在有显示名这个功能之前保存的账号，以邮箱“@”前面的部分称呼（`?mock=oldaccount` 会把演示所有者变成这样的账号）。每个账号各自保存外观设置（主题、语言、代码字体和字号、界面大小和内容大小），默认值和规则与服务器一致；设置页的子状态 `shell.settings/sizesLarge` 和 `sizesSmall` 会修改当前登录账号的这些设置。项目、设备和账号持久化在 `localStorage` 中；会话、worker、提供方、Ledger、项目记忆和资料空间只存在于当前标签页的内存里。
+演示账号是 `eric@example.com`（超级用户，显示名为“Eric”）和 `dev@example.com`（“Dev”），密码都是 `circus`。初始设置时会询问超级用户的名字（通过 mock 的 OIDC 提供方完成设置时，名字是“Ada Admin”，相当于提供方的 `name` claim），之后可以在账号设置里修改，规则与服务器相同（去掉首尾空白，1 到 64 个字符，不含控制字符）。在有显示名这个功能之前保存的账号，以邮箱“@”前面的部分称呼（`?mock=oldaccount` 会把演示所有者变成这样的账号）。每个账号各自保存外观设置（主题、语言、代码字体和字号、界面大小和内容大小），默认值和规则与服务器一致；设置页的子状态 `shell.settings/sizesLarge` 和 `sizesSmall` 会修改当前登录账号的这些设置。项目、设备、账号和通知持久化在 `localStorage` 中；会话、worker、提供方、Ledger、项目记忆和资料空间只存在于当前标签页的内存里。
 
 ## URL 参数
 
@@ -63,6 +63,8 @@
 | `?mock=itemsfull` | 资料空间达到条目上限（[资料空间](project-features.zh.md#资料空间)） |
 | `?mock=attachments` | circus 中的 `Benchmark the thumbnails`，消息带有附件，回复中链接了附件：模型的报告（三个版本）、一个文件夹，以及一个后来已被清除的附件（[会话附件](project-features.zh.md#会话附件)） |
 | `?mock=oldaccount` | 没有显示名的演示所有者，如同在有显示名功能之前保存的账号（[演示账号与存储](#演示账号与存储)） |
+| `?mock=notifications` | 演示所有者的三条通知，说明被删除项目的工作目录留在了设备上，最新的一条尚未读（[通知](sessions.zh.md#通知)） |
+| `?mock=notifylater` | 页面加载 1.5 秒后到来一条通知，页面会把它漂浮出来（[通知](sessions.zh.md#通知)） |
 | `?mockClockSkew=<seconds>` | 让 mock 服务器的时钟比这个浏览器快这么多秒（负数为慢），在加载时读取，并和状态面板的其他开关一样按标签页保留；mock 的时间戳和每次调用报告的服务器时间（对应真实服务器的 `Circus-Server-Time` 头）都取自这个时钟，所以可以在浏览器时钟不准的情况下检查相对时间和倒计时。可与 `?mock=` 组合。之前加载时保存的时间，仍按当时的时钟计。 |
 
 演示所有者的机器还呈现机器更新的每种状态（可更新、更新中、失败；`src/api/mock/machine-updates.ts`）。只要 palace-builder 的版本还落后，它的更新就在页面打开期间一直进行，下次加载时重新开始。从卡片发起的更新 12 秒后完成；加上 `?mock=updatefail` 时则在 4 秒后以命令失败告终，且没有输出，卡片上只显示“更新失败”。

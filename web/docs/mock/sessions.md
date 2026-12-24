@@ -347,8 +347,8 @@ the first attempt that way (Retry then succeeds). With `remove-fails`,
 deleting the folder along with the project fails. An offline device
 (`eric-win`) waits until it is online; a Windows device that is online
 fails as unsupported. A device whose name contains `flaky` drops offline as
-a project's deletion reaches it, so its folder is kept (the deletion's
-notice says so).
+a project's deletion reaches it, so its folder is kept (the notification
+the deletion writes says so).
 
 ### Default folders demo
 
@@ -403,4 +403,23 @@ titles are cut at their limit (one without spaces) or are 9, 40 (its tool
 results cleared on the Library's Sessions tab) and 400 days old (shown as
 dates); a 64-character name without spaces; and `empty-project`, with
 neither sessions nor locations. Both keep the projects they add, like any.
+
+## Notifications
+
+The mock keeps each user's notifications (`src/api/mock/notifications.ts`)
+in the stored state, as the server keeps them: at most 100 per user, none
+older than 30 days, newest first, with the user's seen mark (which only
+moves forward); dismissing one that is gone succeeds, and dismissing all
+goes through the id given. Its `DeleteProject` writes one
+`ProjectFoldersLeft` as the server does, when a device's folder was kept or
+failed to be deleted (with `remove-fails`, a `flaky` device, or a device
+offline by the time the deletion reaches it), naming only those devices.
+`?mock=notifications` (`src/api/mock/notifications-demo.ts`) gives the demo
+owner three: `old-site` deleted 3 minutes ago with folders left on three
+devices (one kept, one failed with the device's words, one refused), not
+seen yet, so the bell has its dot; `sandbox` and `prototype`, 5 hours and 3
+days ago, one device each, seen. `?mock=notifylater` writes one more
+(`scratch`, folders left on two devices) 1.5 seconds after the page loads,
+for whoever is signed in then, as if a project were deleted elsewhere: the
+page floats it once it lists it.
 

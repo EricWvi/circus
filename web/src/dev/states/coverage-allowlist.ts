@@ -115,10 +115,8 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "devices.agents.provider.boundError",
       "devices.update.deviceGone",
       "devices.update.workerGone",
-      "devices.update.goneHint",
       "devices.integratorWorkerGone",
-      "devices.integratorWorkerGoneHint",
-      "devices.agents.workerGoneHint",
+      "devices.agents.workerGone",
       "devices.add.rejoinGone",
       "devices.add.rejoinOnline",
     ],
@@ -198,6 +196,11 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     reason: "The screen-reader title of a narrow window's navigation drawer, open only on a narrow window.",
     keys: ["sidebar.title", "sidebar.description"],
   },
+  {
+    group: "aria",
+    reason: "The screen-reader description of the notification center's sheet, open only on a narrow window.",
+    keys: ["notifications.description"],
+  },
   // While a call is in flight.
   {
     group: "pending",
@@ -212,8 +215,9 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   // The failure switch, by hand.
   {
     group: "switch",
-    reason: "The failure of an action no play does: turn API failure on and do it (archive, rename, mark read, settings toggles, sign out, cancel a login).",
+    reason: "The failure of an action no play does: turn API failure on and do it (archive, rename, mark read, settings toggles, the user menu's theme, sign out, cancel a login).",
     keys: [
+      "settings.appearanceNotSaved",
       "sessionList.archiveFailed",
       "sessionList.unarchiveFailed",
       "sessionList.markReadFailed",

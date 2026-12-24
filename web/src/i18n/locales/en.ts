@@ -255,8 +255,7 @@ export const en = {
     integrator: "Integrator",
     integratorHint: "Can merge ledger changesets that fall behind main, and discard changesets it did not open.",
     integratorFailed: "Couldn't change Integrator. Try again.",
-    integratorWorkerGone: "Worker {{name}} no longer exists",
-    integratorWorkerGoneHint: "Its Integrator setting wasn't changed.",
+    integratorWorkerGone: "Worker {{name}} no longer exists, so its Integrator setting wasn't changed",
     actionsDevice: "Actions for device {{name}}",
     actionsWorker: "Actions for worker {{name}}",
     rejoinAction: "Rejoin",
@@ -306,9 +305,8 @@ export const en = {
       announceFailed: "Updating {{name}} failed",
       retry: "Retry",
       retryLabel: "Retry updating {{name}} to {{version}}",
-      deviceGone: "Device {{name}} no longer exists",
-      workerGone: "Worker {{name}} no longer exists",
-      goneHint: "Its machine wasn't updated.",
+      deviceGone: "Device {{name}} no longer exists, so its machine wasn't updated",
+      workerGone: "Worker {{name}} no longer exists, so its machine wasn't updated",
       notOffered: "No update for {{name}}",
       notOfferedHint: "It is already at the latest release, or not online as the installed service.",
       startFailed: "Couldn't update {{name}}",
@@ -375,7 +373,7 @@ export const en = {
       neverReported: "This worker hasn't reported its agents yet. Try again once it has connected.",
       holdsSession: "A session that runs {{agent}} is on this worker. Uninstall it once that session no longer runs there.",
       unsupported: "This worker doesn't support {{agent}}.",
-      workerGoneHint: "Its agents weren't changed.",
+      workerGone: "Worker {{name}} no longer exists, so its agents weren't changed",
       provider: {
         button: "Provider",
         buttonLabel: "Choose the provider of {{agent}} on {{worker}}",
@@ -533,6 +531,25 @@ export const en = {
     },
   },
 
+  // The notification center behind the rail's bell, and the floating notices.
+  notifications: {
+    title: "Notifications",
+    description: "Problems and results from where you weren't looking, newest first.",
+    bell: "Notifications",
+    bellUnseen: "Notifications, some new",
+    clearAll: "Clear all",
+    clear: "Clear notification",
+    empty: "No notifications",
+    // In place of "No notifications" while the server's have never been listed.
+    loadFailed: "Couldn't load notifications",
+    showDetails: "Show details",
+    hideDetails: "Hide details",
+    // A floating notice's button: opens the center with its details.
+    details: "Details",
+    projectFolderLeft: "{{name}} was deleted, but not its folder on {{device}}",
+    projectFoldersLeft: "{{name}} was deleted, but not its folders on {{count}} devices",
+  },
+
   userMenu: {
     superUser: "Super user",
     theme: "Theme",
@@ -545,7 +562,7 @@ export const en = {
     systemLanguage: "System",
     settings: "Settings",
     signOut: "Sign out",
-    signOutFailed: "Couldn't sign out. Try again.",
+    signOutFailed: "Couldn't sign out; try again",
   },
 
   settings: {
@@ -603,6 +620,8 @@ export const en = {
       "Sessions with no activity for this long move to Archived. Sessions that are running, need you, are unread or are open stay.",
     autoArchiveFailed: "Couldn't change auto-archive. Try again.",
     appearanceFailed: "Couldn't save this setting. Try again.",
+    // A floating notice: the user menu's theme change wasn't saved.
+    appearanceNotSaved: "Couldn't save your appearance setting; try again",
   },
 
   projects: {
@@ -710,7 +729,6 @@ export const en = {
     checkingDevices: "Checking which devices are online",
     devicesUnknown: "Couldn't check which devices are online, so the default folders stay on them.",
     folderStaysOffline: "{{device}} is offline, so {{path}} stays on it.",
-    deleted: "{{name}} was deleted",
     folderNotDeleted: "Couldn't delete {{path}} on {{device}}: {{reason}}",
     folderKept:
       "Kept {{path}} on {{device}}: the device was offline, out of date, had no ready folder or didn't answer in time.",
@@ -1855,7 +1873,7 @@ export const en = {
       folder: "Upload folder",
       drop: "Drop files or folders to upload them to the Library",
       readFailed: "Couldn't read what was dropped",
-      emptyFolder: "The chosen folder has no files.",
+      emptyFolder: "The chosen folder has no files",
       skipped_one: "Skipped {{count}} file that couldn't be read",
       skipped_other: "Skipped {{count}} files that couldn't be read",
       skippedMore_one: "And {{count}} more.",

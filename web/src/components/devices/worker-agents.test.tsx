@@ -748,8 +748,7 @@ describe("a worker's agents", () => {
     fireEvent.click((await openChip("spare-box")).getByRole("button", { name: "Install" }))
     await advance(10)
     expect(agents("spare-box").queryByRole("alert")).toBeNull()
-    expect(screen.getByText("Worker spare-box no longer exists")).toBeTruthy()
-    expect(screen.getByText("Its agents weren't changed.")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Worker spare-box no longer exists, so its agents weren't changed" })).toBeTruthy()
   })
 
   it.each([

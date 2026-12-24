@@ -137,7 +137,7 @@ function DropZone({ children }: { children: ReactNode }) {
         const dropped = takeDropped(event.dataTransfer)
         if (pathname !== LIBRARY_PATH) void navigate(LIBRARY_PATH)
         uploadDropped(dropped).catch(() =>
-          showNotice({ content: () => ({ title: i18n.t("library.upload.readFailed"), lines: [] }) }),
+          showNotice({ content: () => ({ text: i18n.t("library.upload.readFailed") }) }),
         )
       }}
     >

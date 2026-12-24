@@ -19,6 +19,7 @@ import {
   unansweredCodexLogins,
 } from "./devices-demo"
 import { addLedgerStatesDemo } from "./ledger-states"
+import { addNotificationsDemo, laterNotification } from "./notifications-demo"
 import { seededItemCount } from "./library"
 import { addLongTextDemo, addSharedDemo, turnLedgerOff } from "./projects-demo"
 import { addCacheEdges, addQueueEdges } from "./session-edges"
@@ -120,6 +121,8 @@ export const MOCK_PRESETS = {
   itemsfull: { options: () => ({ maxItems: seededItemCount() }) },
   attachments: { apply: addAttachmentsDemo, options: () => ({ attachmentsDemo: true }) },
   oldaccount: { apply: forgetDisplayName },
+  notifications: { apply: addNotificationsDemo },
+  notifylater: { options: laterNotification },
 } satisfies Record<string, MockPreset>
 
 export type MockPresetName = keyof typeof MOCK_PRESETS

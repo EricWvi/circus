@@ -49,6 +49,7 @@ async function renderDevices({
   )
   const result = await renderWithBackend(<RouterProvider router={router} />, {
     state,
+    bell: true,
     options: { updatesDemo, updateTiming },
     wrapClient: (client) =>
       machines ? { ...client, machines: { ...client.machines, ...machines(client.machines) } } : client,
@@ -464,8 +465,11 @@ describe("machine updates", () => {
     })
     fireEvent.click(updateButton(card("erics-mbp.local")))
     await advance(10)
-    expect(screen.getByText("No update for erics-mbp.local")).toBeTruthy()
-    expect(screen.getByText("already at the latest release v0.2.0")).toBeTruthy()
+    const notice = screen.getByRole("region", { name: "No update for erics-mbp.local" })
+    // The server's reason is its details.
+    fireEvent.click(within(notice).getByRole("button", { name: "Details" }))
+    await advance(0)
+    expect(within(screen.getByRole("dialog", { name: "Notifications" })).getByText("already at the latest release v0.2.0")).toBeTruthy()
   })
 
   it("say when the role it was asked through is gone", async () => {
@@ -475,10 +479,10 @@ describe("machine updates", () => {
     })
     fireEvent.click(updateButton(card("cloud-runner")))
     await advance(10)
-    expect(screen.getByText("Worker cloud-runner no longer exists")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Worker cloud-runner no longer exists, so its machine wasn't updated" })).toBeTruthy()
     fireEvent.click(updateButton(card("erics-mbp.local")))
     await advance(10)
-    expect(screen.getByText("Device eric-mbp no longer exists")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Device eric-mbp no longer exists, so its machine wasn't updated" })).toBeTruthy()
   })
 
   it("read in Chinese", async () => {

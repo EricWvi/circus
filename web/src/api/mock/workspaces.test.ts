@@ -184,6 +184,14 @@ describe("mock workspaces", () => {
       expect.objectContaining({ device: "eric-mbp", outcome: "kept", path: "/Users/eric/circus/projects/fresh" }),
       expect.objectContaining({ device: "palace-builder", outcome: "kept", path: "~/circus/projects/fresh" }),
     ])
+     // The server tells of them later, as a notification of the user's.
+    const { notifications } = await client.notifications.listNotifications()
+    expect(notifications).toEqual([
+      expect.objectContaining({
+        projectId: "fresh",
+        content: { kind: "project_folders_left", projectName: "fresh", removals: workspaceRemovals },
+      }),
+    ])
   })
 
   it("removes a ready folder", async () => {
@@ -195,5 +203,7 @@ describe("mock workspaces", () => {
         { device: "devbox", outcome: "removed", path: "/home/eric/circus/projects/fresh", error: "unspecified", errorDetail: "" },
       ],
     })
+    // Nothing left behind: nothing to tell.
+    expect((await client.notifications.listNotifications()).notifications).toEqual([])
   })
 })

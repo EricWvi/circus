@@ -20,6 +20,8 @@ export const queryKeys = {
   devices: ["devices"] as const,
   workers: ["workers"] as const,
   serverVersion: ["server-version"] as const,
+  /** The user's server notifications and seen mark. */
+  notifications: ["notifications"] as const,
   modelProviders: ["model-providers"] as const,
   sessions: (projectId?: string) => ["sessions", projectId ?? "all"] as const,
   allSessions: ["sessions"] as const,

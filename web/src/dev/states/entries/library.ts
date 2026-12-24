@@ -1,6 +1,8 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
 
+import { noticeDetails } from "./helpers"
+
 const MIB = 1024 * 1024
 
 /** A file of `size` real bytes (the mock times an upload from its body). */
@@ -19,7 +21,7 @@ function folderFile(path: string, size = 64): File {
  * is replaced by the list itself, so properties set on the files (a
  * folder file's path, a faked size) reach the page.
  */
-async function pick(p: Play, which: "files" | "folder", files: File[]) {
+export async function pick(p: Play, which: "files" | "folder", files: File[]) {
   await p.step(`pick ${files.length} file(s) in the ${which} picker`, async () => {
     const input = document.querySelector<HTMLInputElement>(`input[type=file][data-upload-input="${which}"]`)
     if (!input) throw new Error(`no ${which} picker`)
@@ -389,8 +391,10 @@ export const libraryEntries: Entry[] = [
             droppedDirectory("huge-dir", Array.from({ length: 10_001 }, (_, i) => droppedFile(`f-${i}.txt`))),
             ...Array.from({ length: 7 }, (_, i) => droppedFile(`locked-${i + 1}.pdf`, true)),
           ])
-          await p.findText(p.tp("library.upload.skipped", {}, { count: 7 }))
           await p.until("two rejected uploads", () => p.all("alert").length >= 2)
+          // The files skipped are named in the notice's details.
+          const center = await noticeDetails(p, p.tp("library.upload.skipped", {}, { count: 7 }))
+          await p.findText(p.tp("library.upload.skippedMore", {}, { count: 2 }), { within: center })
         },
       },
       {

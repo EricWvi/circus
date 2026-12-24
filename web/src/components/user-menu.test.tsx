@@ -70,6 +70,6 @@ describe("UserMenu", () => {
     })
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }))
     await advance(10)
-    expect(screen.getByText("Couldn't save this setting. Try again.")).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Couldn't save your appearance setting; try again" })).toBeTruthy()
   })
 })
