@@ -121,7 +121,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "" {
 					t.Errorf("unexpected ordering key for %s: %q", f.FullName(), key)
 				}
-			case "dispatch_call", "submit_call", "cancel_call", "call_query", "call_update":
+			case "dispatch_call", "submit_call", "cancel_call", "call_query", "call_update", "call_output", "call_output_wanted":
 				if key != "call/"+callID {
 					t.Errorf("call ordering key for %s: %q, want %q", f.FullName(), key, "call/"+callID)
 				}

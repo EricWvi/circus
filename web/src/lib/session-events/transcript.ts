@@ -66,6 +66,7 @@ import { keepaliveAttemptOf, type KeepaliveAttempt } from "./keepalives"
 import { codexTurnUsageOf, type CodexTurnUsage } from "./codex-usage"
 import { isNarration } from "./narration"
 import { toolResultContent } from "./tool-result"
+import { readToolOutput, sameToolOutput } from "./tool-output"
 
 export interface Transcript {
   /** The highest durable seq applied; the next stream starts after it. */
@@ -293,6 +294,12 @@ export const emptyTranscript: Transcript = {
 export const messageEventId = (clientMsgId: string) => `msg:${clientMsgId}`
 
 const toolEventId = (toolUseId: string) => `tool:${toolUseId}`
+
+/** The call without the output it wrote live. */
+function withoutLiveOutput(event: ToolCallEvent): ToolCallEvent {
+  const { liveOutput: _, ...rest } = event
+  return rest
+}
 
 /**
  * The input a Codex approval's card shows from the item it was for: an MCP
@@ -874,6 +881,8 @@ class Builder {
         return this.linkTask(str(p.task_id))
       case "bgtask_ended":
         return this.taskEnded(p, at)
+      case "tool_output":
+        return this.toolOutput(p)
       case "context": {
         // Recorded or live, the latest one received counts.
         const context = contextFromPayload(p)
@@ -1131,6 +1140,25 @@ class Builder {
     this.activity = null
     this.internal.compaction = null
     this.internal.hideSynthetic = false
+    // A call that never got its result keeps none of what it wrote live.
+    for (const id of this.internal.order) {
+      const e = this.get(id)!
+      if (e.kind === "tool_call" && e.liveOutput) this.put(withoutLiveOutput(e))
+    }
+  }
+
+  /**
+   * A KIND_TOOL_OUTPUT (live only): what a running Bash call wrote so far
+   * replaces what came before. One for a call this view doesn't know, or
+   * whose result came, changes nothing.
+   */
+  private toolOutput(p: Json) {
+    const read = readToolOutput(p)
+    if (!read) return
+    const event = this.get(toolEventId(read.toolUseId))
+    if (event?.kind !== "tool_call" || event.tool !== "Bash" || event.status !== "running") return
+    if (event.backgroundTaskId || sameToolOutput(event.liveOutput, read.output)) return
+    this.put({ ...event, liveOutput: read.output })
   }
 
   /**
@@ -1671,7 +1699,8 @@ class Builder {
     if (this.internal.denied.has(id)) return
     const text = contentText(block.content)
     const call: ToolCallEvent = {
-      ...event,
+      // The result takes the place of what the command wrote live.
+      ...withoutLiveOutput(event),
       interruption: undefined,
       agentText: undefined,
       images: undefined,

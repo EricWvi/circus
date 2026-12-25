@@ -268,6 +268,18 @@ it is done. Until the new end is colored, the lines before it keep their
 colors and the new text shows plain. A line that comes out the same keeps
 its pieces, so React redraws only the lines that changed.
 
+### A command's output
+
+A command's output on a tool card, a Codex command's or a Claude Code Bash
+call's, is a `CommandOutput` (`components/session/command-output.tsx`): a
+capped block under the Output heading. While the command runs, the block
+is `plain` and follows its end (`followTail`), redrawn at most once a
+frame: Codex's output as it streams in, and for Bash the last 8 KiB the
+worker publishes live, with "Showing the end of the output" above it once
+its beginning is left out. When the command ends, its output (Bash: its
+result) takes the place of the live text in the same block, which is then
+colored: the card doesn't collapse and the conversation doesn't move.
+
 ### Fences in Markdown
 
 Streamdown's `code` component is ours (`components/ai-elements/markdown-code.tsx`):

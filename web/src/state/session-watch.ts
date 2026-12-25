@@ -60,8 +60,8 @@ export interface SessionWatch {
   retryNow(): void
   /**
    * Whether a page shows the session (it does when the watch is created).
-   * Not shown, what was streaming live is dropped, and live text and
-   * thinking are ignored until it is shown again.
+   * Not shown, what was streaming live is dropped, and live text,
+   * thinking and commands' output are ignored until it is shown again.
    */
   setShown(shown: boolean): void
   /** The browser's own network state. */
@@ -240,9 +240,10 @@ export function createSessionWatch({
     // The browser's own clock: arrivals are ordered against when reads
     // of the session were sent (`readSentAtMs`), also the browser's.
     const now = Date.now()
-    // In the background, text and thinking streaming live are left out:
-    // the durable events bring them.
-    if (!shown && event.seq === 0 && event.kind === "assistant") return
+    // In the background, text and thinking streaming live are left out
+    // (the durable events bring them), and so is what running commands
+    // write (their next output, once shown again, replaces it).
+    if (!shown && event.seq === 0 && (event.kind === "assistant" || event.kind === "tool_output")) return
     // Queue reasons, worker disconnect times and the cache are weighed
     // against reads of the session by when they arrived (see
     // `SessionDetails.readSentAtMs`).

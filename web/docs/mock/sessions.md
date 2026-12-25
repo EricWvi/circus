@@ -28,7 +28,9 @@ message made of Markdown shows as rendered Markdown (the `markdown` word
 below shows every kind at once). A message
 containing "approve" asks for approval to run its Bash call instead, and
 runs it once approved. A message containing "run the tests" runs a Bash
-call whose output is long enough to scroll in its card. A message
+call whose output is long enough to scroll in its card; while it runs, its
+output so far is published live (`tool_output`) three times, as the
+worker does for a foreground command, before its result. A message
 containing "look around" makes several calls (Bash and Read, some lines
 too wide for their card) with thinking between them, in two groups once
 the turn ends; the text before its last call comes as a narration summary
@@ -168,6 +170,13 @@ These words in a message play the cards of Claude Code's own tools
   Edit, Write, NotebookEdit, Grep and an image Read, each alone between
   texts, so its group shows the call's own label;
 - `tool running`: a Bash call that runs for ten minutes (until stopped);
+- `tool output`: a Bash call (`npm run build`) that writes a line at a
+  time, published live (`tool_output`) as it runs, then runs on for ten
+  minutes (until stopped);
+- `tool output long`: the same with a test run that writes far more than
+  the 8 KiB published, so only its end shows (`truncated`);
+- `tool output done`: the build writes, then its result takes the place
+  of its live output while the turn runs on for ten minutes;
 - `tool cut off`: the worker is lost while a Bash call runs: the turn
   ends interrupted and the call shows as cut off;
 - `tool no result`: the turn's result comes while a call has none (it was

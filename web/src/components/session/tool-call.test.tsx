@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 
 import type { RawSessionEvent, SessionEventKind } from "@/api/types"
@@ -306,3 +306,66 @@ describe("ToolCall known only from its approval", () => {
     expect(container.textContent).not.toContain("Parameters")
   })
 })
+
+describe("ToolCall of a Bash command still running", () => {
+  const bash = (patch: Partial<ToolCallEvent> = {}): ToolCallEvent => ({
+    kind: "tool_call",
+    id: "tool:toolu_live",
+    at: "2026-11-23T12:00:00Z",
+    tool: "Bash",
+    input: { command: "npm run build" },
+    status: "running",
+    ...patch,
+  })
+  const live = (text: string, truncated = false) => ({ liveOutput: { text, totalBytes: text.length, truncated } })
+  const box = () => document.querySelector('[class*="max-h-[calc(var(--code-font-size)"]')
+  const shown = () => box()?.querySelector("pre")?.textContent ?? ""
+
+  it("shows no output while none came, as before", () => {
+    render(<ToolCall agent="claude_code" event={bash()} />)
+    expect(screen.getByText("Command")).toBeTruthy()
+    expect(screen.queryByText("Output")).toBeNull()
+  })
+
+  it("shows what the command wrote so far where the result will be, capped, as plain text", async () => {
+    const { rerender } = render(<ToolCall agent="claude_code" event={bash(live("vite building\n"))} />)
+    expect(screen.getByText("Output")).toBeTruthy()
+    expect(shown()).toContain("vite building")
+    expect(document.querySelector("[data-output-cut]")).toBeNull()
+    rerender(<ToolCall agent="claude_code" event={bash(live("transforming\n", true))} />)
+    // The next frame draws it.
+    await act(waitFrame)
+    expect(shown()).toContain("transforming")
+    expect(shown()).not.toContain("vite building")
+    expect(document.querySelector("[data-output-cut]")?.textContent).toBe("Showing the end of the output")
+  })
+
+  it("says its beginning isn't shown in Chinese too", async () => {
+    await i18n.changeLanguage("zh-CN")
+    render(<ToolCall agent="claude_code" event={bash(live("x\n", true))} />)
+    expect(document.querySelector("[data-output-cut]")?.textContent).toBe("只显示输出的末尾")
+  })
+
+  it("puts the result in the live output's place, in the same box", () => {
+    const { rerender } = render(<ToolCall agent="claude_code" event={bash(live("one\n", true))} />)
+    const before = box()
+    expect(before).not.toBeNull()
+    rerender(<ToolCall agent="claude_code" event={bash({ status: "completed", output: "one\ntwo" })} />)
+    // Not remounted: the card neither collapses nor loses its place.
+    expect(box()).toBe(before)
+    expect(shown()).toContain("two")
+    expect(document.querySelector("[data-output-cut]")).toBeNull()
+    expect(screen.getAllByText("Output")).toHaveLength(1)
+  })
+
+  it("stays collapsed when output arrives for a closed card, and shows it once opened", () => {
+    const { rerender } = render(<ToolCall agent="claude_code" event={bash()} open={false} onOpenChange={() => {}} />)
+    rerender(<ToolCall agent="claude_code" event={bash(live("building\n"))} open={false} onOpenChange={() => {}} />)
+    expect(screen.getByRole("button", { name: /npm run build/ }).getAttribute("aria-expanded")).toBe("false")
+    expect(box()).toBeNull()
+    rerender(<ToolCall agent="claude_code" event={bash(live("building\n"))} open onOpenChange={() => {}} />)
+    expect(shown()).toContain("building")
+  })
+})
+
+const waitFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(() => resolve(), 0)))

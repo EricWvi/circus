@@ -196,6 +196,7 @@ func (p *poolHooks) OnDisconnected(_ context.Context, c Connection) error {
 	p.m.mu.Unlock()
 	return nil
 }
+func (p *poolHooks) OnCallOutput(Connection, *circusv1.CallOutput)                  {}
 func (p *poolHooks) OnCallAck(context.Context, Connection, *circusv1.CallAck) error { return nil }
 func (p *poolHooks) OnCallStatus(context.Context, Connection, *circusv1.CallStatus) error {
 	return nil

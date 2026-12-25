@@ -83,6 +83,7 @@ export const FLUSH_INTERVAL_MS = 100;
 interface Queued {
   event: PublishEvents_Event;
   bytes: number;
+  flushed?: PromiseWithResolvers<void>;
 }
 
 /**
@@ -136,15 +137,17 @@ export class EventPublisher {
 
   /** Resolves when every event added so far is acknowledged (or consumed as INVALID). */
   async flush(): Promise<void> {
-    for (;;) {
-      if (this.#failed !== undefined) throw this.#failed;
-      if (this.#queue.length === 0 && !this.#pumping) return;
-      if (this.#timer) {
-        clearTimeout(this.#timer);
-        this.#timer = undefined;
-      }
-      await this.#pump();
+    if (this.#failed !== undefined) throw this.#failed;
+    // The queue includes the batch in flight. Later arrivals cannot extend this wait.
+    const tail = this.#queue.at(-1);
+    if (!tail) return;
+    tail.flushed ??= Promise.withResolvers<void>();
+    if (this.#timer) {
+      clearTimeout(this.#timer);
+      this.#timer = undefined;
     }
+    this.#pump();
+    return tail.flushed.promise;
   }
 
   /** Resolves once the queue is below the high-water mark. */
@@ -194,6 +197,7 @@ export class EventPublisher {
       } catch (error) {
         if (!(error instanceof RejectedError)) {
           this.#failed = error;
+          for (const item of this.#queue) item.flushed?.reject(error);
           for (const wake of this.#drained.splice(0)) wake();
           this.onFatal(error);
           return;
@@ -204,6 +208,7 @@ export class EventPublisher {
       }
       this.#seq++;
       this.#queue.splice(0, count);
+      for (const item of batch) item.flushed?.resolve();
       this.#bytes -= size;
       if (this.#bytes < HIGH_WATER_BYTES) for (const wake of this.#drained.splice(0)) wake();
     }

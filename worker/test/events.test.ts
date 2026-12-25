@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import { SessionReply_Rejected_Code as Code } from "@circus/proto/circus/v1/worker_link_pb";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { ApprovalRpc } from "../src/runner/approval-rpc.js";
+import type { SessionCore } from "../src/runner/session-core.js";
 import {
   EventPublisher, MAX_BATCH_EVENTS, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload, lostTaskPayload,
   turnStartedPayload, userMessagePayload,
@@ -113,6 +115,34 @@ describe("EventPublisher", () => {
     expect(batches.map((b) => b.events.length)).toEqual([MAX_BATCH_EVENTS, MAX_BATCH_EVENTS, 300 - 2 * MAX_BATCH_EVENTS]);
     expect(batches.map((b) => b.batchSeq)).toEqual([1n, 2n, 3n]);
     expect(link.events.map((e) => e.payload.i)).toEqual([...Array(300).keys()]);
+  });
+
+  test("approval waits for its tool use while continuous previews outpace acknowledgements", async () => {
+    vi.useFakeTimers();
+    const { link, publisher } = setup();
+    const rpc = new ApprovalRpc({ publisher, ops: publisher.ops } as SessionCore, "device");
+    link.interceptors.push(async ({ op }) => {
+      if (op.case === "publishEvents") await new Promise(resolve => setTimeout(resolve, 600));
+      return undefined;
+    });
+    let total = 0;
+    const previews = setInterval(() => publisher.add(Kind.TOOL_OUTPUT, { total_bytes: String(++total) }, true), 500);
+    try {
+      publisher.add(Kind.ASSISTANT, { id: "tool" });
+      const approval = rpc.requestApproval({ toolUseId: "tool" });
+      await vi.advanceTimersByTimeAsync(599);
+      expect(link.approvals).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(link.events.map(e => e.kind)).toEqual([Kind.ASSISTANT]);
+      expect(link.approvals).toHaveLength(1);
+      await approval;
+      await vi.advanceTimersByTimeAsync(5400);
+      expect(link.events.filter(e => e.kind === Kind.TOOL_OUTPUT).length).toBeGreaterThan(1);
+    } finally {
+      clearInterval(previews);
+      publisher.close();
+      vi.useRealTimers();
+    }
   });
 
   test("sends queued events after about 100 ms without a flush", async () => {

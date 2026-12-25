@@ -14,7 +14,6 @@ import { MessageResponse } from "@/components/ai-elements/message"
 import { getStatusBadge, Tool, ToolContent, ToolHeader, ToolOutput, type ToolState } from "@/components/ai-elements/tool"
 import { Badge } from "@/components/ui/badge"
 import type { AgentKind } from "@/api/types"
-import { useFrameValue } from "@/hooks/use-frame-value"
 import { agentName } from "@/lib/agent-name"
 import { circusToolCall, diffStat, fileChangeDiff } from "@/lib/session-events/codex"
 import type {
@@ -29,8 +28,10 @@ import type {
 import { cn } from "@/lib/utils"
 
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
-import { Section, ToolCall } from "./tool-call"
+import { CommandOutput } from "./command-output"
+import { ToolCall } from "./tool-call"
 import { codexItemTitle } from "./tool-labels"
+import { Section } from "./tool-section"
 
 // The cards of Codex's own items (commands, file changes, MCP calls, web
 // searches, plans, items without a card of their own), the errors Codex
@@ -178,10 +179,9 @@ type PreviewOf = (
 
 /**
  * A command: what ran and where, how it ended (exit code and time), and
- * its output, capped like the Bash card's and enlarged on request. Its
- * output streams in before the command itself is known: only its tail, as
- * plain text redrawn at most once a frame; the durable item's whole output
- * is highlighted once it arrives.
+ * its output (`CommandOutput`, as on the Bash card). Its output streams in
+ * before the command itself is known: only its tail; the durable item's
+ * whole output takes its place.
  */
 function CommandBody({
   item,
@@ -194,7 +194,6 @@ function CommandBody({
 }) {
   const { t } = useTranslation()
   const failed = item.exitCode !== null && item.exitCode !== 0
-  const output = useFrameValue(item.output, streaming)
   return (
     <>
       {item.command && (
@@ -215,23 +214,13 @@ function CommandBody({
           )}
         </p>
       )}
-      {output !== "" && (
-        <Section label={t("session.tool.output")}>
-          {item.outputCut && (
-            <p className="text-xs text-muted-foreground" data-codex-output-cut>
-              {t("session.codex.command.outputCut")}
-            </p>
-          )}
-          <CodeBlock
-            code={output}
-            language="text"
-            capHeight
-            plain={streaming}
-            followTail={streaming}
-            scrollLabel={t("session.tool.output")}
-            preview={preview("output", t("session.tool.output"))}
-          />
-        </Section>
+      {item.output !== "" && (
+        <CommandOutput
+          output={item.output}
+          live={streaming}
+          cutNote={item.outputCut ? t("session.codex.command.outputCut") : undefined}
+          preview={preview("output", t("session.tool.output"))}
+        />
       )}
     </>
   )

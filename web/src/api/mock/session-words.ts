@@ -68,6 +68,8 @@ export function sessionWord(c: WordContext): Step[] | null {
   const has = (word: RegExp) => word.test(text)
   if (has(/\ball tools\b/i)) return allTools(c)
   if (has(/\btool running\b/i)) return toolRunning(c)
+  const output = /\btool output(?: (long|done))?\b/i.exec(text)
+  if (output) return toolOutput(c, (output[1]?.toLowerCase() ?? "running") as "running" | "long" | "done")
   if (has(/\btool cut off\b/i)) return toolCutOff(c)
   if (has(/\btool no result\b/i)) return toolNoResult(c)
   if (has(/\bmarkdown\b/i)) return [c.start, ...c.stream(markdownShowcase(c)), c.finish("Here is the Markdown showcase.")]
@@ -179,6 +181,64 @@ function toolRunning(c: WordContext): Step[] {
       c.setTool(null)
     },
     c.finish("The release is built."),
+  ]
+}
+
+/** What `npm run build` writes, line by line. */
+const BUILD_LINES = [
+  "> circus-web@0.2.0 build",
+  "> tsc -b && vite build",
+  "",
+  "vite v7.1.4 building for production...",
+  "transforming...",
+  "\u2713 2481 modules transformed.",
+  "rendering chunks...",
+  "computing gzip size...",
+  "dist/index.html                   0.52 kB \u2502 gzip:   0.33 kB",
+  "dist/assets/index-Cq3xv9Zk.css   84.10 kB \u2502 gzip:  14.02 kB",
+]
+
+/** What `go test -v -count=1 ./...` writes: far more than the 8 KiB the worker publishes. */
+const LONG_TEST_LINES = Array.from({ length: 240 }, (_, i) =>
+  i % 2 === 0
+    ? `=== RUN   TestSessionStream/reconnect_case_${String(i / 2 + 1).padStart(3, "0")}`
+    : `--- PASS: TestSessionStream/reconnect_case_${String((i - 1) / 2 + 1).padStart(3, "0")} (0.0${i % 10}s)`,
+)
+
+/**
+ * A foreground Bash call that writes as it runs, its output published live:
+ * `running` writes a line at a time and keeps running; `long` writes more
+ * than is published at once (only its end shows) and keeps running; `done`
+ * writes, then its result takes the output's place while the turn goes on.
+ */
+function toolOutput(c: WordContext, variant: "running" | "long" | "done"): Step[] {
+  const toolId = `toolu_${nanoid()}`
+  const long = variant === "long"
+  const lines = long ? LONG_TEST_LINES : BUILD_LINES
+  const input = long
+    ? { command: "go test -v -count=1 ./internal/controlplane/...", description: "Run the control plane's tests" }
+    : { command: "npm run build", description: "Build the Web UI" }
+  // As the worker publishes it: all written so far, paced like the other steps.
+  const ticks = long ? 4 : lines.length
+  const written = (tick: number) => lines.slice(0, Math.ceil((lines.length * tick) / ticks)).join("\n") + "\n"
+  const write = (tick: number) => () => {
+    c.r.ephemeral("tool_output", c.payloads.toolOutput(toolId, written(tick)))
+  }
+  const result = () => {
+    c.r.durable("user", resultOf(c, toolId, lines.join("\n")))
+    c.setTool(null)
+  }
+  return [
+    c.start,
+    ...c.stream(long ? "I'll run the control plane's tests." : "I'll build the Web UI."),
+    () => {
+      c.streamToolUse(toolId, input, "Bash")
+      c.setTool(toolId)
+    },
+    ...Array.from({ length: ticks }, (_, i) => write(i + 1)),
+    ...(variant === "done"
+      ? [result, () => 10 * MINUTE, c.finish("The build is done.")]
+      : [() => 10 * MINUTE, result, c.finish(long ? "Every test passes." : "The build is done.")]),
   ]
 }
 

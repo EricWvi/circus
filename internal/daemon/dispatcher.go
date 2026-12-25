@@ -67,6 +67,7 @@ type cancelRequest struct {
 }
 
 type callRecord struct {
+	output          *callOutput
 	cancel          func(error)
 	cancelRequested chan cancelRequest
 	cancelOnce      sync.Once
@@ -219,6 +220,7 @@ func (d *Dispatcher) status(id string, call *callRecord, now time.Time) *circusv
 	if call != nil {
 		if call.cancel != nil {
 			s.State = circusv1.CallStatus_STATE_RUNNING
+			s.ForegroundBash = call.output != nil
 		} else if call.result != nil && now.Sub(call.completed) < d.opts.ResultTTL {
 			s.State = circusv1.CallStatus_STATE_COMPLETED
 			s.Result = proto.Clone(call.result).(*circusv1.DeviceResult)
@@ -341,6 +343,9 @@ func (d *Dispatcher) SubmitDispatch(call *circusv1.DeviceCall, dispatchAge time.
 		ctx.start = make(chan struct{})
 	}
 	r := &callRecord{cancel: ctx.cancel, cancelRequested: make(chan cancelRequest, 1), done: make(chan struct{}), hash: hash}
+	if bash := call.GetBash(); bash != nil && !bash.RunInBackground {
+		r.output = &callOutput{clock: d.opts.Clock}
+	}
 	d.calls[call.CallId] = r
 	var deadline, fallback <-chan time.Time
 	var fallbackAt time.Time
@@ -440,6 +445,9 @@ func (d *Dispatcher) execute(ctx *deadlineContext, call *circusv1.DeviceCall, r 
 	id := call.CallId
 	returned := make(chan *circusv1.DeviceResult, 1)
 	var toolCtx context.Context = ctx
+	if r.output != nil {
+		toolCtx = toolcontext.WithOutput(toolCtx, r.output.setReader)
+	}
 	if ctx.start != nil {
 		toolCtx = toolcontext.WithTimeoutStarter(toolCtx, ctx.startTimeout)
 	}
@@ -496,6 +504,10 @@ func (d *Dispatcher) complete(id string, r *callRecord, result *circusv1.DeviceR
 	result = proto.Clone(result).(*circusv1.DeviceResult)
 	result.CallId = id
 	d.mu.Lock()
+	if r.output != nil {
+		r.output.setReader(nil)
+		r.output = nil
+	}
 	r.cancel(context.Canceled)
 	r.cancel = nil
 	r.completed = d.opts.Clock.Now()

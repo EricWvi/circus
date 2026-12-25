@@ -1,7 +1,7 @@
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import type { Logger } from "../log.js";
 
-/** The tail of a background task's output, as get_task_output answers it. */
+/** The tail of a shell task's output, as get_task_output answers it. */
 export interface TaskOutput {
   /** The last at most 8 KiB the task wrote, decoded as UTF-8. */
   output: string;
@@ -15,8 +15,8 @@ export const TASK_OUTPUT_BYTES = 8 << 10;
 
 /**
  * Query.getTaskOutput(taskId): the CLI's get_task_output control request,
- * the last at most 8 KiB a background shell task wrote, readable while it
- * runs and once more after it ended. The SDK (0.3.348) implements it on its
+ * the last at most 8 KiB a shell task wrote. Only background tasks remain
+ * readable after exit. The SDK (0.3.348) implements it on its
  * Query object (sdk.mjs) but does not declare it on the Query interface in
  * sdk.d.ts (its request and response types are declared there but not
  * exported), so it is called through this typed wrapper. A Query without
@@ -255,5 +255,60 @@ export class TaskOutputPoller {
   #scheduleNext(task: Polled, backoff: boolean): void {
     task.delay = backoff ? Math.min((task.delay ?? this.intervalMs) * 2, this.retry!.maxIntervalMs) : this.intervalMs;
     task.next = performance.now() + task.delay;
+  }
+}
+
+/**
+ * Local foreground Bash uses the same CLI read as background tasks, but
+ * has no final read or retained output. Each command has its own timer so
+ * a slow or unanswered request cannot stall the other commands.
+ */
+export class ForegroundOutput {
+  readonly #tasks = new Map<string, { toolUseId: string; timer?: ReturnType<typeof setTimeout> }>();
+
+  constructor(
+    readonly query: Query,
+    readonly publish: (toolUseId: string, output: TaskOutput) => void,
+  ) {}
+
+  add(taskId: string, toolUseId: string): void {
+    const task: { toolUseId: string; timer?: ReturnType<typeof setTimeout> } = { toolUseId };
+    this.#tasks.set(taskId, task);
+    let last: TaskOutput | undefined;
+    const schedule = () => {
+      task.timer = setTimeout(poll, 500);
+      task.timer.unref?.();
+    };
+    const poll = async () => {
+      let out: TaskOutput;
+      try {
+        out = await readTaskOutput(this.query, taskId);
+      } catch {
+        // Foreground reads are undocumented. A refusal only retires this command.
+        if (this.#tasks.get(taskId) === task) this.remove(taskId);
+        return;
+      }
+      if (this.#tasks.get(taskId) !== task) return;
+      // The CLI unlinks the file at exit, sometimes before delivering the notification.
+      if (out.total_bytes > 0 && (last?.total_bytes !== out.total_bytes || last.output !== out.output)) {
+        this.publish(toolUseId, out);
+        last = out;
+      }
+      schedule();
+    };
+    schedule();
+  }
+
+  remove(taskId: string): void {
+    clearTimeout(this.#tasks.get(taskId)?.timer);
+    this.#tasks.delete(taskId);
+  }
+
+  result(toolUseId: string): void {
+    for (const [id, task] of this.#tasks) if (task.toolUseId === toolUseId) this.remove(id);
+  }
+
+  clear(): void {
+    for (const id of this.#tasks.keys()) this.remove(id);
   }
 }

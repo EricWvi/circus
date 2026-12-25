@@ -185,6 +185,7 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 		return nil, err
 	}
 	defer c.abandonForeground()
+	toolcontext.SetOutput(ctx, func() *circusv1.CallOutput { return liveOutput(call.CallId, out) })
 	waited := c.waited
 	var outcome processOutcome
 	tick := time.NewTicker(outputPollInterval)
@@ -203,6 +204,7 @@ waitForeground:
 		case outcome = <-waited:
 			break waitForeground
 		case <-ctx.Done():
+			toolcontext.SetOutput(ctx, nil)
 			select {
 			case outcome = <-waited:
 			default:
@@ -244,6 +246,7 @@ waitForeground:
 			break waitForeground
 		}
 	}
+	toolcontext.SetOutput(ctx, nil)
 	outcome, leftovers, finishErr := c.finishShell(outcome, capMessage, false)
 	if finishErr != nil {
 		return nil, finishErr

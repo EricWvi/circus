@@ -114,6 +114,9 @@ func (s *Service) WatchSession(ctx context.Context, req *connect.Request[circusv
 		return s.internal(ctx, "watch session", err)
 	}
 	defer w.Close()
+	if s.watchOutput != nil {
+		defer s.watchOutput(id)()
+	}
 	ws := &watchStream{s: s, ctx: ctx, id: id, stream: stream, watcher: w, cursor: int64(req.Msg.GetAfterSeq())}
 	if sw, ok := ctx.Value(streamWriterKey{}).(*streamWriter); ok {
 		// Fail a write when the watcher ends; once the stream is over,

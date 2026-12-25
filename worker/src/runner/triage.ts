@@ -108,7 +108,7 @@ export const SDK_MESSAGES = {
   "system/permission_denied": { view: { kind: Kind.PERMISSION_DENIED } },
   "system/task_started": {
     view: { kind: Kind.BGTASK_STARTED, byRunner: true },
-    runner: "tracks the task; a background one is published and recorded with the control plane",
+    runner: "tracks the task, polls local foreground Bash output and records background tasks with the control plane",
   },
   "system/task_updated": {
     runner: "publishes a held task_started once patch.is_backgrounded is true; the other patch fields are ignored",

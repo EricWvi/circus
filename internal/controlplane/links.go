@@ -64,7 +64,8 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 			svc.Wake(sessionID, circusv1.WorkerEvent_Nudge_REASON_JOB)
 		}
 	}
-	r, err := calls.New(calls.Config{Store: s.st, Registry: registry, Sender: sender, Clock: clk, MaxMessageBytes: c.MaxMessageBytes, GracePeriod: c.GracePeriod, JobEnded: jobEnded,
+	bus := sessions.NewBus(sessions.DefaultBusOptions())
+	r, err := calls.New(calls.Config{Store: s.st, Ephemeral: bus.Ephemeral, Registry: registry, Sender: sender, Clock: clk, MaxMessageBytes: c.MaxMessageBytes, GracePeriod: c.GracePeriod, JobEnded: jobEnded,
 		WorkspaceJobEnded: func(userID, sessionID, jobID string) {
 			s.workspaces.WorkspaceJobEnded(userID, sessionID, jobID)
 		},
@@ -72,7 +73,6 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	bus := sessions.NewBus(sessions.DefaultBusOptions())
 	// The snapshot manager is built after the session service it wakes;
 	// the service's turn ends reach it through this variable.
 	var snapshots *ledgersnaps.Manager

@@ -97,7 +97,7 @@ describe("a Codex command card", () => {
       })
       expect(shown()).toContain("three 49")
       expect(shown()).not.toContain("three 48")
-      expect(document.querySelector("[data-codex-output-cut]")?.textContent).toBe(
+      expect(document.querySelector("[data-output-cut]")?.textContent).toBe(
         "Earlier output left out: only its last 64 KiB shows while the command runs.",
       )
       expect(linesCache.size).toBe(cached)

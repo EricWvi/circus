@@ -476,6 +476,25 @@ previous rate limit event. An allowed event resets this comparison. Usage
 reports continue independently. Model IDs and retracted message UUIDs come
 directly from the CLI.
 
+**TOOL_OUTPUT**
+
+This ephemeral event has seq 0. Each snapshot replaces the previous preview
+for the foreground Claude Code Bash call identified by `tool_use_id`.
+The `output` string holds at most the last 8 KiB of combined stdout and
+stderr as UTF-8. The decimal string `total_bytes` counts all bytes written.
+The boolean `truncated` indicates that the preview omits earlier output.
+Snapshots are never stored, replayed or sent to the model.
+
+In local sessions, the CLI emits `system/task_started` for a `local_bash`
+task with `is_backgrounded: false` after about three seconds. The worker
+polls `getTaskOutput(task_id)` every 500 ms and publishes only changes.
+It ignores empty reads and stops at the first `task_notification` or matching
+`tool_result`. A `task_updated` message with `patch.is_backgrounded: true`
+switches the task to BGTASK_OUTPUT. The worker cannot see watcher counts.
+The control plane processes its event batch and drops the preview if nobody
+is watching. For remote sessions, the control plane publishes changes
+directly from the [daemon link](daemon-link.md) while the session has watchers.
+
 **BGTASK_OUTPUT**
 
 Always ephemeral (seq 0, never stored or replayed; a worker batch with a

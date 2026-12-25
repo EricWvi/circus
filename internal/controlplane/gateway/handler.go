@@ -351,6 +351,8 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 			}
 		case *circusv1.DaemonUplink_CallAck:
 			err = h.config.Hooks.OnCallAck(ctx, info, v.CallAck)
+		case *circusv1.DaemonUplink_CallOutput:
+			h.config.Hooks.OnCallOutput(info, v.CallOutput)
 		case *circusv1.DaemonUplink_Result:
 			err = h.config.Hooks.OnDeviceResult(ctx, info, v.Result)
 		case *circusv1.DaemonUplink_CallStatus:

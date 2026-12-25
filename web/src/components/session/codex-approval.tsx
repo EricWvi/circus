@@ -9,7 +9,7 @@ import type { ToolCallEvent } from "@/lib/types"
 import { ApprovalFrame } from "./approval-card"
 import { FileChangeBody } from "./codex-item"
 import { approvalDisplayLines } from "./tool-labels"
-import { Section } from "./tool-call"
+import { Section } from "./tool-section"
 
 // A Codex session's approvals (ask mode). The worker declined Codex's
 // request at once and asked the user; the model was told to end its turn.

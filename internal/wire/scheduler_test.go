@@ -464,3 +464,33 @@ func TestFragmentedAgentPrompt(t *testing.T) {
 		t.Fatalf("oversized prompt: %v", err)
 	}
 }
+
+func TestResultSupersedesQueuedOutput(t *testing.T) {
+	track(t)
+	a, b := wiretest.Pipe(wiretest.Options{})
+	writes := &gate{Conn: a, entered: make(chan struct{}, 4), release: make(chan struct{})}
+	opts := wire.Options{DisableHeartbeat: true}
+	opts.Budget = minBudget(t, opts)
+	sender := newLink(t, writes, wire.DaemonDownlink, wire.DaemonUplink, opts)
+	receiver := newLink(t, b, wire.DaemonUplink, wire.DaemonDownlink, opts)
+	result := func(id string) *circusv1.DaemonUplink {
+		return &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_Result{Result: &circusv1.DeviceResult{CallId: id}}}
+	}
+	send(t, sender, result("blocking"))
+	wait.Recv(t, writes.entered)
+	for _, text := range []string{"one", "onetwo"} {
+		send(t, sender, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CallOutput{
+			CallOutput: &circusv1.CallOutput{CallId: "fg", Output: text, TotalBytes: uint64(len(text))},
+		}})
+	}
+	send(t, sender, result("fg"))
+	if got := sender.Stats().QueuedMessages; got != 2 {
+		t.Fatalf("expected only the two results, got %d messages", got)
+	}
+	close(writes.release)
+	for _, id := range []string{"blocking", "fg"} {
+		if m := receive(t, receiver); !proto.Equal(m, result(id)) {
+			t.Fatalf("expected result for %q, got %v", id, m)
+		}
+	}
+}

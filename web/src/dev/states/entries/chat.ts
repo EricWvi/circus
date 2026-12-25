@@ -7,6 +7,9 @@ import { agentNamed, endsWithState, openAll } from "./helpers"
 const IDLE = "/p/toolbox/s/golangci-v2"
 
 
+/** Whether the page shows `text` somewhere (a code block's lines aren't one element's own text). */
+const shows = (text: string) => document.body.textContent?.includes(text) ?? false
+
 /** Asks the two demo questions and waits for their card. */
 async function ask(p: Play) {
   await p.submit("question")
@@ -128,6 +131,7 @@ export const chatEntries: Entry[] = [
       "session.tool.cutOff",
       "session.tool.noResult",
       "session.turnInterrupted",
+      "session.tool.outputEnd",
     ],
     play: async (p) => {
       await p.send("run the tests")
@@ -155,6 +159,34 @@ export const chatEntries: Entry[] = [
         play: async (p) => {
           await p.submit("tool running")
           await p.click("button", endsWithState(p, "running"), { timeout: 20_000 })
+        },
+      },
+      {
+        id: "liveOutput",
+        title: { en: "A command printing while it runs", zh: "运行中持续输出的命令" },
+        route: IDLE,
+        play: async (p) => {
+          await p.submit("tool output")
+          await p.until("the build's last line", () => shows("dist/assets/index-Cq3xv9Zk.css"), 20_000)
+        },
+      },
+      {
+        id: "liveOutputCut",
+        title: { en: "Only the end of a long output", zh: "只显示长输出的末尾" },
+        route: IDLE,
+        play: async (p) => {
+          await p.submit("tool output long")
+          await p.findText(p.t("session.tool.outputEnd"), { timeout: 20_000 })
+          await p.until("the tests' last line", () => shows("reconnect_case_120 (0.09s)"), 20_000)
+        },
+      },
+      {
+        id: "liveOutputDone",
+        title: { en: "The result replacing the live output", zh: "结果取代实时输出" },
+        route: IDLE,
+        play: async (p) => {
+          await p.submit("tool output done")
+          await p.find("button", endsWithState(p, "completed"), { timeout: 20_000 })
         },
       },
       {

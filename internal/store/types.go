@@ -1865,7 +1865,7 @@ func IsCodexEvent(kind string) bool {
 // EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
 // events: a worker batch storing one is dropped as invalid.
 func EphemeralOnlyKind(kind string) bool {
-	return kind == "ATTACHMENT_TRANSFER" || kind == EventKindBgTaskOutput || kind == EventKindSettings || kind == EventKindCache || kind == EventKindCodexDelta
+	return kind == "ATTACHMENT_TRANSFER" || kind == EventKindBgTaskOutput || kind == "TOOL_OUTPUT" || kind == EventKindSettings || kind == EventKindCache || kind == EventKindCodexDelta
 }
 
 // EventPublish marks events a worker publishes: the fence of its

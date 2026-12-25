@@ -2,6 +2,31 @@
 
 English | [中文](daemon-link.zh.md)
 
+## Foreground Bash output
+
+Whenever a `WatchSession` stream opens, the control plane sends
+`CallOutputWanted` with `wanted = true` for each running foreground Bash call
+in that session. It also sends it just after dispatching a new foreground
+call while the session has watchers. The last stream to close sets
+`wanted = false` on the remaining calls. Interest ends on disconnect.
+A query on reconnect identifies a running command by `CallStatus.foreground_bash`
+so the control plane can request output again.
+
+The daemon samples the combined stdout and stderr file immediately on request
+and then every 500 ms. It sends a `CallOutput` when the output changes or
+a new watcher requests the current tail. Even on repeated requests, the
+daemon sends at most one report per command every 500 ms.
+Both messages use the Data class and the ordering key `call/<call_id>`.
+Each report carries the call ID, the last at most 8 KiB of UTF-8 text in
+`output`, the full byte count in `total_bytes` and a `truncated` flag.
+A result supersedes any queued preview. Moving the call to the background
+also stops sampling.
+
+The control plane uses the submission's session and tool-use IDs to publish
+[TOOL_OUTPUT](turns.md) directly to watchers. It ignores late reports and
+reports from another connection. It never stores, logs or forwards the
+preview to the worker.
+
 ## Native Codex tunnels on daemon links
 
 The control plane orders `OpenCodexTunnel` for its authenticated device and

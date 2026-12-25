@@ -32,7 +32,7 @@ const listJobsKey = "\x00list-jobs"
 
 var active = []store.CallState{store.CallDispatched, store.CallRunning, store.CallUnknown}
 
-// router serializes all mutation and send admission under mu (DESIGN.md,
+// router serializes call mutation and send admission under mu (DESIGN.md,
 // deviation 1). mu is never held while waiting for a daemon response, a
 // subscriber or sync capacity. Every map has an explicit Config count bound.
 type router struct {
@@ -59,7 +59,12 @@ type router struct {
 	health        atomic.Uint64
 	pending       map[string]*pendingCall // <= Pending.MaxCalls
 	pendingBytes  int64
-	jobLabels     map[string]string // one bounded label per active session Bash call
+	// watchMu protects watcher counts. Route writes hold both locks (mu
+	// first), so a watcher can check for active calls under watchMu alone.
+	watchMu       sync.Mutex
+	watchers      map[string]int         // active WatchSession streams, bounded by the session bus
+	outputs       map[string]outputRoute // one per active foreground session Bash call
+	jobLabels     map[string]string      // one bounded label per active session Bash call
 	users         map[string]userUsage
 	subs          map[*Subscription]struct{} // with callbacks/queries <= MaxSubscriptions
 	bufferedBytes int64
@@ -300,8 +305,8 @@ func newRouter(c Config) (Router, error) {
 		config: c, started: c.Clock.Now().UnixMilli(), ctx: ctx, cancel: cancel,
 		syncLimit: int(min(int64(c.MaxSyncRequests), c.MaxSyncReplyBytes/int64(c.MaxMessageBytes))),
 		done:      make(chan struct{}), joined: make(chan struct{}), operations: make(chan struct{}, c.MaxOperations),
-		jobLabels: make(map[string]string),
-		pending:   make(map[string]*pendingCall), subs: make(map[*Subscription]struct{}),
+		jobLabels: make(map[string]string), watchers: make(map[string]int), outputs: make(map[string]outputRoute),
+		pending: make(map[string]*pendingCall), subs: make(map[*Subscription]struct{}),
 		devices: make(map[string]*deviceState), queries: make(map[string][]*queryWaiter), unrecorded: make(map[string]int64),
 	}
 	r.health.Store(1)
@@ -495,6 +500,11 @@ func (r *router) sweep() {
 					r.detach(s, ErrOverflow)
 				}
 			}
+			for id, route := range r.outputs {
+				if route.retry {
+					r.sendOutputWanted(route, id, r.watching(route.session))
+				}
+			}
 			if len(r.unrecorded) > 0 {
 				r.retryDisconnects()
 			}
@@ -523,6 +533,9 @@ func (r *router) Close(ctx context.Context) error {
 	for _, d := range r.devices {
 		d.signal()
 	}
+	r.watchMu.Lock()
+	clear(r.outputs)
+	r.watchMu.Unlock()
 	clear(r.jobLabels)
 	clear(r.devices)
 	clear(r.unrecorded)
@@ -584,6 +597,7 @@ func (r *router) retain(user, id string, call *circusv1.DeviceCall, cost int64) 
 
 // release drops both the request and its job label on settlement.
 func (r *router) release(id string) {
+	r.forgetOutput(id)
 	delete(r.jobLabels, id)
 	r.releaseRequest(id)
 }

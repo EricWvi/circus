@@ -48,6 +48,7 @@ message DaemonUplink {
     Terminal terminal_state = 27;
     TerminalFrame terminal_frame = 28;
     TerminalClosed terminal_exit = 29;
+    CallOutput call_output = 30;
   }
 }
 
@@ -99,6 +100,7 @@ message DaemonDownlink {
     TerminalUnwatch terminal_unwatch = 33;
     TerminalConsumed terminal_consumed = 34;
     TerminalUnsubscribe terminal_forget_exit = 35;
+    CallOutputWanted call_output_wanted = 36;
   }
 }
 
@@ -1285,4 +1287,18 @@ message TerminalFrame {
   TerminalOutput output = 2;
   // True until the reset replay reaches the live end of the ring.
   bool replay_pending = 3;
+}
+
+// Interest lasts only on this connection and ends with the foreground call.
+message CallOutputWanted {
+  string call_id = 1;
+  bool wanted = 2;
+}
+
+// A disposable snapshot of the last at most 8 KiB of combined Bash output.
+message CallOutput {
+  string call_id = 1;
+  string output = 2;
+  uint64 total_bytes = 3;
+  bool truncated = 4;
 }

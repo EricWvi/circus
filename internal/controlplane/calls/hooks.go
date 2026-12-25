@@ -160,6 +160,9 @@ func (r *router) OnCallStatus(ctx context.Context, conn gateway.Connection, stat
 	if err != nil || !ok {
 		return err
 	}
+	if status.State == circusv1.CallStatus_STATE_RUNNING && status.ForegroundBash && !c.State.Terminal() && r.current(op.ctx, conn) {
+		r.trackOutput(c, conn)
+	}
 	return r.status(op.ctx, c, status)
 }
 
@@ -312,6 +315,7 @@ func (r *router) complete(ctx context.Context, c store.Call, v *circusv1.DeviceR
 		r.config.JobEnded(c.SessionID)
 	}
 	if err != nil {
+		r.forgetOutput(c.CallID)
 		// The content is authoritative even while metadata storage is broken.
 		// The durable watchdog keeps a query repair path.
 		r.releaseRequest(c.CallID)

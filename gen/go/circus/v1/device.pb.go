@@ -3058,9 +3058,11 @@ type CallStatus struct {
 	// Current lifecycle state.
 	State CallStatus_State `protobuf:"varint,2,opt,name=state,proto3,enum=circus.v1.CallStatus_State" json:"state,omitempty"`
 	// Retained final result, set when state is STATE_COMPLETED.
-	Result        *DeviceResult `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Result *DeviceResult `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
+	// A running foreground Bash call can resume live output after reconnect.
+	ForegroundBash bool `protobuf:"varint,4,opt,name=foreground_bash,json=foregroundBash,proto3" json:"foreground_bash,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CallStatus) Reset() {
@@ -3112,6 +3114,13 @@ func (x *CallStatus) GetResult() *DeviceResult {
 		return x.Result
 	}
 	return nil
+}
+
+func (x *CallStatus) GetForegroundBash() bool {
+	if x != nil {
+		return x.ForegroundBash
+	}
+	return false
 }
 
 // CancelCall is idempotent: unknown or completed calls are a no-op.
@@ -5396,12 +5405,13 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x10\n" +
 	"\x0eTaskStopResult\"$\n" +
 	"\tCallQuery\x12\x17\n" +
-	"\acall_id\x18\x01 \x01(\tR\x06callId\"\xe1\x01\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\"\x8a\x02\n" +
 	"\n" +
 	"CallStatus\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.circus.v1.CallStatus.StateR\x05state\x12/\n" +
-	"\x06result\x18\x03 \x01(\v2\x17.circus.v1.DeviceResultR\x06result\"V\n" +
+	"\x06result\x18\x03 \x01(\v2\x17.circus.v1.DeviceResultR\x06result\x12'\n" +
+	"\x0fforeground_bash\x18\x04 \x01(\bR\x0eforegroundBash\"V\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x01\x12\x13\n" +

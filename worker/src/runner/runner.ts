@@ -37,7 +37,7 @@ import {
   questionDisplay, type ApprovalSubject,
 } from "./approvals.js";
 import { ApprovalRpc } from "./approval-rpc.js";
-import { TASK_OUTPUT_BUDGET_MS, TASK_OUTPUT_INTERVAL_MS, TaskOutputPoller, readTaskOutput, type TaskOutput } from "./bgtasks.js";
+import { ForegroundOutput, TASK_OUTPUT_BUDGET_MS, TASK_OUTPUT_INTERVAL_MS, TaskOutputPoller, readTaskOutput, type TaskOutput } from "./bgtasks.js";
 import {
   type EventPublisher, Kind, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload,
   userMessagePayload, type TurnOriginName,
@@ -195,6 +195,7 @@ interface Generation {
   published: PublishedToolUses;
   /** Polls its running background shell tasks' output. */
   poller: TaskOutputPoller;
+  foreground?: ForegroundOutput;
   providerId: string;
   providerUpdatedAtUnixMs: bigint;
   context?: { max_tokens: number; compact_at_tokens?: number };
@@ -1171,6 +1172,10 @@ export class SessionRunner {
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
+      foreground: device ? undefined : new ForegroundOutput(query, (toolUseId, out) => {
+        this.#publisher.add(Kind.TOOL_OUTPUT, { tool_use_id: toolUseId, output: out.output,
+          total_bytes: String(out.total_bytes), truncated: out.truncated }, true);
+      }),
       mode: launch.permissionMode, speed: this.#config?.speed || "standard",
       conversation,
       query, prompt, libraryAbort, library, device, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort, modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
@@ -1295,6 +1300,7 @@ export class SessionRunner {
     }
     this.#gen = undefined;
     gen.device?.abandon();
+    gen.foreground?.clear();
     gen.poller.close();
     // Its last outputs stay for the ends of the tasks the close killed.
     this.#closedPoller = gen.poller;
@@ -1369,7 +1375,22 @@ export class SessionRunner {
   }
 
   async #onMessage(gen: Generation, message: SDKMessage & Record<string, unknown>): Promise<void> {
+    // Stop before publishing the result or awaiting any other work.
+    if (gen.foreground && message.type === "user" && Array.isArray(message.message.content)) {
+      for (const block of message.message.content) {
+        if (block.type === "tool_result") gen.foreground.result(block.tool_use_id);
+      }
+    }
+    // The device uses the task records to retire foreground tool permissions.
     gen.device?.observe(message);
+    if (message.type === "result") {
+      // A background agent and its foreground children outlive the main turn.
+      for (const [id, task] of this.#tasks) {
+        if (!this.#belongsToTurn(task)) continue;
+        gen.foreground?.remove(id);
+        this.#tasks.delete(id);
+      }
+    }
     this.#cache.message(message, gen.requestedModel);
     if (message.type === "system" && message.subtype === "status" && !gen.switchingMode &&
         message.permissionMode && message.permissionMode !== gen.mode) {
@@ -1841,8 +1862,6 @@ export class SessionRunner {
     // Background tasks keep running (and leave their output) until they
     // finish or the next input arrives: only then is the query replaced.
     if (this.#closeAfterAuth && !this.#backgroundRunning()) await this.#replaceAfterAuth();
-    // Foreground tasks end with their turn.
-    for (const [id, task] of this.#tasks) if (!task.backgrounded) this.#tasks.delete(id);
   }
 
   #beforeTurnEnd(turn: Turn, marks?: ReportTurn_Persisted): Promise<void> | void {
@@ -2670,8 +2689,12 @@ export class SessionRunner {
     if (!agentId) return true;
     // A foreground child of a background task is still background work
     // relative to the main thread. Preserve unknown agents as well.
-    let task = this.#tasks.get(agentId);
+    const task = this.#tasks.get(agentId);
     if (task?.kind !== "local_agent" || (runId && runId !== task.runId)) return false;
+    return this.#belongsToTurn(task);
+  }
+
+  #belongsToTurn(task: Task | undefined): boolean {
     while (task) {
       if (task.backgrounded) return false;
       task = task.parent;
@@ -2697,6 +2720,9 @@ export class SessionRunner {
         ...(typeof message.run_id === "string" ? { runId: clipUtf8(message.run_id, 128) } : {}),
       };
       this.#tasks.set(taskId, task);
+      if (task.kind === SHELL_TASK && message.is_backgrounded === false && task.toolUseId) {
+        this.#gen?.foreground?.add(taskId, task.toolUseId);
+      }
       if (task.backgrounded) {
         this.#publisher.add(Kind.BGTASK_STARTED, json);
         task.published = true;
@@ -2705,6 +2731,7 @@ export class SessionRunner {
     } else if (key === "system/task_updated") {
       const patch = message.patch as { is_backgrounded?: unknown } | undefined;
       if (!task || task.backgrounded || patch?.is_backgrounded !== true) return;
+      this.#gen?.foreground?.remove(taskId);
       task.backgrounded = true;
       if (task.held) {
         this.#publisher.add(Kind.BGTASK_STARTED, task.held);
@@ -2713,6 +2740,7 @@ export class SessionRunner {
       }
       task.held = undefined;
     } else {
+      this.#gen?.foreground?.remove(taskId);
       this.#tasks.delete(taskId);
       // Before any await: the CLI owes the model its notice (a release
       // meanwhile must not take the CLI for idle).

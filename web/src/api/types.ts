@@ -979,6 +979,11 @@ export type SessionEventKind =
   | "worker"
   | "ledger"
   | "bgtask_output"
+  /**
+   * Live only, `{tool_use_id, output, total_bytes, truncated}`: what a
+   * foreground Bash command of Claude Code that still runs wrote so far.
+   */
+  | "tool_output"
   | "context"
   | "sdk_notice"
   | "keepalive"

@@ -2,6 +2,14 @@
 
 [English](daemon-link.md) | 中文
 
+## 前台 Bash 输出
+
+每当有新的 `WatchSession` 流打开时，控制面会为该会话中每个正在运行的前台 Bash 调用发送 `CallOutputWanted`，将 `wanted` 设为 `true`。有人查看会话期间，控制面每次派发新的前台调用后也会立即发送这条消息。最后一个流关闭时，控制面会把剩余调用的 `wanted` 设为 `false`。断开连接后订阅失效。重连时，控制面通过查询返回的 `CallStatus.foreground_bash` 识别仍在前台运行的命令，重新请求输出。
+
+设备守护进程收到请求后立即读取合并标准输出和标准错误的文件，此后每 500 毫秒读取一次。当输出变化或新观察者请求当前输出时，守护进程会发送 `CallOutput`。即使收到重复请求，每条命令每 500 毫秒也最多发送一次报告。两条消息都属于 Data 类，排序键为 `call/<call_id>`。每次报告包含调用 ID、`output` 中末尾最多 8 KiB 的 UTF-8 文本、`total_bytes` 中的总字节数以及 `truncated` 标志。最终结果会取代队列中尚未发送的预览。调用转入后台时也会停止采样。
+
+控制面使用提交时的会话 ID 和工具调用 ID，直接向观察者发布 [TOOL_OUTPUT](turns.zh.md)。控制面会忽略迟到的报告和其他连接发来的报告，既不保存预览或写入日志，也不转发给 worker。
+
 ## daemon 链路上的原生 Codex 隧道
 
 控制面为其已认证设备下发 `OpenCodexTunnel` 指令，并标识 worker 和 boot。

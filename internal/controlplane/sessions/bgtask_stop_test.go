@@ -162,3 +162,18 @@ func TestContextAndSDKNoticeEvents(t *testing.T) {
 		seq = page.Events[1].Seq
 	}
 }
+
+func TestToolOutputEphemeralOnly(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	before := f.get("s1").LastEventSeq
+	const kind = circusv1.SessionEvent_KIND_TOOL_OUTPUT
+	const output = `{"tool_use_id":"tu","output":"hi","total_bytes":"2","truncated":false}`
+	wantOk(t, call(t, c, wc.Publish("s1", epoch, 1,
+		&circusv1.PublishEvents_Event{Kind: kind, Json: output, Ephemeral: true})), false)
+	wantRejected(t, call(t, c, wc.Publish("s1", epoch, 2,
+		&circusv1.PublishEvents_Event{Kind: kind, Json: output})), circusv1.SessionReply_Rejected_CODE_INVALID)
+	if live := f.bus.live(); len(live) != 1 || live[0].GetKind() != kind || live[0].GetPayloadJson() != output || f.get("s1").LastEventSeq != before {
+		t.Fatalf("expected live output only, got %v", live)
+	}
+}

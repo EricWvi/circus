@@ -335,6 +335,12 @@ result 和轮次结束不会等待该答案。在一个轮次期间，一旦窗�
 状态或窗口类型与此前的限流事件不同时是持久的。allowed 事件会重置该比较。用量上报独立继续。
 模型 ID 和撤回的消息 UUID 直接来自 CLI。
 
+**TOOL_OUTPUT**
+
+这类临时事件的序号为 0。每次快照会替换 `tool_use_id` 对应的 Claude Code 前台 Bash 调用的上一次预览。`output` 是合并标准输出和标准错误后的 UTF-8 文本，最多包含末尾 8 KiB。十进制字符串 `total_bytes` 表示累计写入的字节数。布尔值 `truncated` 表示预览是否省略了开头的输出。系统不会保存、重放快照或将其发送给模型。
+
+在本地会话中，命令运行约 3 秒后，CLI 会为 `local_bash` 任务发出带有 `is_backgrounded: false` 的 `system/task_started`。worker 每 500 毫秒轮询一次 `getTaskOutput(task_id)`，只发布变化的输出。它会忽略空读数，在收到 `task_notification` 或对应的 `tool_result` 时立即停止轮询，以先到者为准。如果 `task_updated` 带有 `patch.is_backgrounded: true`，任务就改用 BGTASK_OUTPUT。worker 无法得知观察者数量。控制面处理事件批次后，会丢弃无人查看的预览。在远程会话中，只有人查看会话时，控制面才会直接根据[守护进程链路](daemon-link.zh.md)上的报告发布输出变化。
+
 **BGTASK_OUTPUT**
 
 始终是瞬时的（seq 0，从不存储或重放；把其中的事件标记为持久的 worker 批次会作为 INVALID 被丢弃）。

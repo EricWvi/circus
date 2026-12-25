@@ -735,6 +735,18 @@ message SessionEvent {
     KIND_SETTINGS = 33;
     // Ephemeral only. {"input_id":string,"active":boolean}
     KIND_ATTACHMENT_TRANSFER = 34;
+    // Always ephemeral (seq 0): the current output of a foreground Bash
+    // command of Claude Code that is still running, sent when it changed,
+    // at most every 500 ms per command, and only while some client watches
+    // the session. payload_json: {"tool_use_id","output","total_bytes",
+    // "truncated"}; output is the last at most 8 KiB the command wrote
+    // (stdout and stderr as the tool result interleaves them), as UTF-8
+    // text, and replaces the previous one; total_bytes is how much it has
+    // written in all, as a string; truncated says output is not all of it.
+    // Nothing is sent once the command has ended: its tool result follows.
+    // Published by the worker for a local session and by the control
+    // plane for a remote one.
+    KIND_TOOL_OUTPUT = 35;
   }
   Kind kind = 3;
   // JSON defined by kind. Durable view payloads over 256 KiB are truncated.

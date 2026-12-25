@@ -4,6 +4,12 @@
 
 worker 通过 circus MCP 服务提供附件、协作、agent 和议题工具。Claude Code 先列出工具名，再用 `ToolSearch` 加载定义。Codex 在 `mcp__circus` 命名空间中按需加载。完整参数表由工具定义[自动生成](tools.md#tool-reference)。
 
+## 前台 Bash 命令的实时输出
+
+Claude Code 运行前台 Bash 命令时，工具卡片会合并显示标准输出和标准错误，最多保留末尾 8 KiB。本地会话中，命令运行约 3 秒后，worker 开始从 CLI 读取输出。更短的命令只显示最终结果。worker 只发送变化的输出，因此中途打开本地会话时，预览可能要等命令再次写入才会显示。打开远程会话时，设备守护进程会发送当前输出的末尾部分，之后在有人查看期间发送变化的输出。
+
+卡片每秒最多更新两次。实时预览仅供显示，不会保存，也不会发送给模型。命令结束时，工具结果会取代预览。
+
 ## 可用范围
 
 - 主会话可以用 `attachment_list`、`attachment_read` 和 `attachment_upload` 管理附件，用 `session_read`、`session_send` 和 `team` 与其他会话协作。附件下载和相对上传路径以会话起始目录为准。

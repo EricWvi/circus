@@ -592,6 +592,19 @@ const toolResult = (uuid: string, id: string, content: unknown, isError: boolean
   tool_use_result: useResult,
   tool_result_meta: [{ id, ...meta }],
 })
+/** The last part of a running command's output the worker publishes. */
+const TOOL_OUTPUT_MAX = 8 * 1024
+
+/**
+ * What a foreground Bash command that still runs wrote so far, as the
+ * worker publishes it live (KIND_TOOL_OUTPUT): its last 8 KiB.
+ */
+function toolOutput(toolId: string, text: string) {
+  const totalBytes = new TextEncoder().encode(text).length
+  const truncated = text.length > TOOL_OUTPUT_MAX
+  return { tool_use_id: toolId, output: truncated ? text.slice(-TOOL_OUTPUT_MAX) : text, total_bytes: String(totalBytes), truncated }
+}
+
 const bashResult = (id: string, output: string, approved: boolean) =>
   toolResult(nanoid(), id, output, false, { stdout: output, stderr: "", interrupted: false, isImage: false, noOutputExpected: false }, {
     permission_decision: approved
@@ -784,6 +797,7 @@ const WORD_PAYLOADS = {
   sdkSystem,
   streamEvent,
   syntheticUser,
+  toolOutput,
   toolResult,
 }
 export type WordPayloads = typeof WORD_PAYLOADS
@@ -2016,16 +2030,34 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     r.ephemeral("assistant", streamEvent(messageId, { type: "message_stop" }))
   }
 
-  /** A streamed Bash call and its result; `device`: the device's bash of remote mode, by its MCP name. */
-  function toolSteps(s: MockSession, turn: () => Turn | undefined, command: string, output: string, approved: boolean, device = false) {
+  /**
+   * A streamed Bash call and its result; `device`: the device's bash of
+   * remote mode, by its MCP name. `liveTicks`: how many times its output
+   * grows, published live as it runs, before the result (Bash only).
+   */
+  function toolSteps(
+    s: MockSession,
+    turn: () => Turn | undefined,
+    command: string,
+    output: string,
+    approved: boolean,
+    device = false,
+    liveTicks = 0,
+  ) {
     const r = recorder(s)
     const toolId = `toolu_${nanoid()}`
+    const lines = output.split("\n")
+    const ticks = device ? 0 : Math.min(liveTicks, lines.length)
     return [
       () => {
         streamToolUse(r, turn()!, toolId, command, device ? DEVICE_BASH : "Bash")
         turn()!.tool = toolId
         return host.timing.stepMs * 2
       },
+      ...Array.from({ length: ticks }, (_, i) => () => {
+        const written = lines.slice(0, Math.ceil((lines.length * (i + 1)) / (ticks + 1))).join("\n") + "\n"
+        r.ephemeral("tool_output", toolOutput(toolId, written))
+      }),
       () => {
         r.durable("user", device ? mcpResult(toolId, [textBlock(output)], approved) : bashResult(toolId, output, approved))
         turn()!.tool = null
@@ -2338,7 +2370,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     } else if (/run the tests/i.test(input.text)) {
       steps = [
         start,
-        ...toolSteps(s, current, "go test -v ./internal/...", TEST_RUN_OUTPUT, false),
+        ...toolSteps(s, current, "go test -v ./internal/...", TEST_RUN_OUTPUT, false, false, 3),
         ...streamSteps(s, current, "All tests pass."),
         finish("All tests pass."),
       ]

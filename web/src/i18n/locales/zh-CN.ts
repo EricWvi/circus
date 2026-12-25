@@ -1575,6 +1575,7 @@ export const zhCN = {
     tool: {
       command: "命令",
       output: "输出",
+      outputEnd: "只显示输出的末尾",
       parameters: "参数",
       result: "结果",
       error: "错误",

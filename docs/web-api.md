@@ -128,8 +128,15 @@ These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
 `TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE`, `KIND_WORKER` and `KIND_CACHE`
 announcements) are recorded by the control plane only: a worker event batch
 with any of them, durable or ephemeral, is dropped as INVALID. A worker
-publishes `KIND_USER` for the SDK's user messages. `KIND_BGTASK_OUTPUT` is
-ephemeral only: a worker batch with a durable one is dropped as INVALID.
+publishes `KIND_USER` for the SDK's user messages. `KIND_BGTASK_OUTPUT` and
+`KIND_TOOL_OUTPUT` are ephemeral only. A durable event of either kind
+invalidates the worker batch.
+
+For a running foreground Bash command in Claude Code, `WatchSession` sends
+`KIND_TOOL_OUTPUT` with seq 0. Replace the preview for `tool_use_id` with
+`output` (up to 8 KiB of UTF-8 text). The decimal string `total_bytes`
+counts all bytes written and `truncated` indicates a partial preview.
+The tool result replaces the preview. See [view events](wire/turns.md).
 
 A repeated SendMessage returns the seq stored with its input. After
 commit the server announces new durable events to watchers and hints the

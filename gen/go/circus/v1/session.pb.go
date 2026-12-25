@@ -805,6 +805,18 @@ const (
 	SessionEvent_KIND_SETTINGS SessionEvent_Kind = 33
 	// Ephemeral only. {"input_id":string,"active":boolean}
 	SessionEvent_KIND_ATTACHMENT_TRANSFER SessionEvent_Kind = 34
+	// Always ephemeral (seq 0): the current output of a foreground Bash
+	// command of Claude Code that is still running, sent when it changed,
+	// at most every 500 ms per command, and only while some client watches
+	// the session. payload_json: {"tool_use_id","output","total_bytes",
+	// "truncated"}; output is the last at most 8 KiB the command wrote
+	// (stdout and stderr as the tool result interleaves them), as UTF-8
+	// text, and replaces the previous one; total_bytes is how much it has
+	// written in all, as a string; truncated says output is not all of it.
+	// Nothing is sent once the command has ended: its tool result follows.
+	// Published by the worker for a local session and by the control
+	// plane for a remote one.
+	SessionEvent_KIND_TOOL_OUTPUT SessionEvent_Kind = 35
 )
 
 // Enum value maps for SessionEvent_Kind.
@@ -845,6 +857,7 @@ var (
 		32: "KIND_SETTING_CHANGED",
 		33: "KIND_SETTINGS",
 		34: "KIND_ATTACHMENT_TRANSFER",
+		35: "KIND_TOOL_OUTPUT",
 	}
 	SessionEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":             0,
@@ -882,6 +895,7 @@ var (
 		"KIND_SETTING_CHANGED":         32,
 		"KIND_SETTINGS":                33,
 		"KIND_ATTACHMENT_TRANSFER":     34,
+		"KIND_TOOL_OUTPUT":             35,
 	}
 )
 
@@ -3724,7 +3738,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"stopReason\x128\n" +
 	"\x19next_keepalive_at_unix_ms\x18\x05 \x01(\x03R\x15nextKeepaliveAtUnixMs\x125\n" +
 	"\x17keepalive_until_unix_ms\x18\x06 \x01(\x03R\x14keepaliveUntilUnixMs\x12#\n" +
-	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\xf8\a\n" +
+	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\x8e\b\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -3732,7 +3746,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x04 \x01(\tR\vpayloadJson\x12\x1c\n" +
 	"\tephemeral\x18\x05 \x01(\bR\tephemeral\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xa6\x06\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xbc\x06\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11KIND_TURN_STARTED\x10\x01\x12\x12\n" +
@@ -3772,7 +3786,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x11KIND_CODEX_REVIEW\x10\x1f\x12\x18\n" +
 	"\x14KIND_SETTING_CHANGED\x10 \x12\x11\n" +
 	"\rKIND_SETTINGS\x10!\x12\x1c\n" +
-	"\x18KIND_ATTACHMENT_TRANSFER\x10\"\"\xcd\x02\n" +
+	"\x18KIND_ATTACHMENT_TRANSFER\x10\"\x12\x14\n" +
+	"\x10KIND_TOOL_OUTPUT\x10#\"\xcd\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +

@@ -127,7 +127,8 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 7. 更新手写文档（`docs/`、`web/DESIGN.md` 等，中英文两个版本）里的版本引用。用 `git grep -n -F -e <旧 Claude Code 版本> -e <旧 SDK 版本> -- '*.md'` 查找，`docs/agents/sdk-upgrades/` 下的升级记录除外。新的录制、fixture 或抓包能证实的说法，改成新版本；不能证实的，注明是在哪个版本上测得的。
 8. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
 9. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
-10. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
+10. 在本地前台运行一条持续数秒、每秒打印一行的 Bash 命令。确认 CLI 发出 `system/task_started`，其中 `task_type: "local_bash"` 且 `is_backgrounded: false`。确认多次调用 `getTaskOutput(task_id)` 会返回不断增长的输出。若任一检查失败，实时输出将不再显示，命令、最终结果和轮次仍然正常。请记录这一变化，留待后续修复。
+11. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
 
 # 升级 Codex
 

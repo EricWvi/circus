@@ -1,4 +1,5 @@
 import type { Effort, MessageAttachment, Speed, WorkspaceStatus } from "@/api/types"
+import type { ToolLiveOutput } from "@/lib/session-events/tool-output"
 
 // View-model types for the Web UI: what the session view renders. The
 // reducer in `session-events/` builds them from the control plane's raw
@@ -226,6 +227,11 @@ export interface ToolCallEvent extends EventBase {
   backgroundTaskId?: string
   /** The API request that made the call; missing until its assistant message arrives, and without usage. */
   request?: ApiRequest
+  /**
+   * Live only: what a running Bash command wrote so far (KIND_TOOL_OUTPUT),
+   * until its result or the end of its turn.
+   */
+  liveOutput?: ToolLiveOutput
 }
 
 /** One option of an AskUserQuestion question. */

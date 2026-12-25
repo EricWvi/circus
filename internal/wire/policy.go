@@ -114,7 +114,7 @@ func classify(m proto.Message) (Class, string, error) {
 		return Data, "call/" + m.(*circusv1.DaemonDownlink).GetDispatchCall().GetCall().GetCallId(), nil
 	case "submit_call":
 		return Data, "call/" + m.(*circusv1.WorkerUplink).GetSubmitCall().GetCall().GetCallId(), nil
-	case "cancel_call", "call_query":
+	case "cancel_call", "call_query", "call_output", "call_output_wanted":
 		b := r.Get(f).Message()
 		id := b.Descriptor().Fields().ByName("call_id")
 		return Data, "call/" + b.Get(id).String(), nil

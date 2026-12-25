@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -15,7 +16,7 @@ const TerminalInputBudget = 1 << 20
 
 // Send serializes one bounded message, scheduled by its class and ordering
 // key (see Class). Accepted sends survive caller context cancellation. A full
-// queue returns ErrBusy for session replies and telemetry and aborts other sends.
+// queue returns ErrBusy for session replies, telemetry and live output and aborts other sends.
 // Local size rejection leaves Link usable.
 func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	class, key, err := classify(m)
@@ -78,6 +79,10 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	l.mu.Lock()
 	err := l.err
 	closing := l.closing
+	if up, ok := m.(*circusv1.DaemonUplink); ok && up.GetResult() != nil {
+		// A final result supersedes any snapshot still waiting to be written.
+		l.dropOutputLocked("call/" + up.GetResult().GetCallId())
+	}
 	l.mu.Unlock()
 	if err != nil {
 		return err
@@ -125,12 +130,19 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 			l.releaseSend(charged)
 		}
 	}()
-	l.sendMu.Lock()
+	if name == "call_output" {
+		// Never wait for a concurrent sender or start a fragmented preview.
+		if fragmented || !l.sendMu.TryLock() {
+			return ErrBusy
+		}
+	} else {
+		l.sendMu.Lock()
+	}
 	defer l.sendMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if name == "session_reply" || name == "models_report" || name == "provider_report" {
+	if name == "session_reply" || name == "models_report" || name == "provider_report" || name == "call_output_wanted" {
 		// Refuse without closing the link. Check before marshaling:
 		// sendMu serializes all additions to the ordinary queue budget.
 		l.mu.Lock()
@@ -194,6 +206,14 @@ func (l *Link) enqueue(m *outbound) error {
 		l.mu.Unlock()
 		return ErrClosing
 	}
+	if m.tunnelName == "call_output" {
+		// Leave capacity for results. A missed snapshot can be sampled again.
+		if l.stats.QueuedMessages >= l.opts.MaxQueuedMessages/2 || l.stats.QueuedBytes+m.size > l.opts.MaxQueuedBytes/2 {
+			l.mu.Unlock()
+			return ErrBusy
+		}
+		l.dropOutputLocked(m.key)
+	}
 	if m.tunnelName == "terminal_input" {
 		// Leave room in the ordinary queue for commands to other terminals
 		// and device calls, including when pastes arrive one byte at a time.
@@ -246,6 +266,19 @@ func (l *Link) enqueue(m *outbound) error {
 	l.mu.Unlock()
 	signal(l.wake)
 	return nil
+}
+
+// Snapshots are single frames. Once picked by the writer they must finish.
+func (l *Link) dropOutputLocked(key string) {
+	for i, q := range l.queue {
+		if q.tunnelName == "call_output" && q.key == key && !q.writing {
+			l.queue = slices.Delete(l.queue, i, i+1)
+			l.stats.QueuedMessages--
+			l.stats.QueuedBytes -= q.size
+			l.releaseSend(q.charged)
+			return
+		}
+	}
 }
 
 func signal(ch chan struct{}) {

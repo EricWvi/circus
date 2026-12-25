@@ -442,6 +442,9 @@ func (r *router) writeDispatch(ctx context.Context, c store.Call, route gateway.
 		return nil
 	}
 	err := r.config.Sender.Deliver(ctx, route.Target, &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_DispatchCall{DispatchCall: &circusv1.DispatchCall{Call: p.call, TargetBootId: c.DispatchedBootID, DispatchedAtUnixMs: c.DispatchedAt}}})
+	if err == nil && p.call.GetBash() != nil && !p.call.GetBash().RunInBackground {
+		r.trackOutput(c, route)
+	}
 	if resend {
 		return err
 	}

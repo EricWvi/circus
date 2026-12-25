@@ -693,6 +693,14 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 				ack.Outcome = &circusv1.CallAck_Status{Status: status}
 			}
 			c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CallAck{CallAck: ack}})
+		case *circusv1.DaemonDownlink_CallOutputWanted:
+			var send func(*circusv1.CallOutput) bool
+			if p.CallOutputWanted.GetWanted() {
+				send = func(out *circusv1.CallOutput) bool {
+					return a.link.Send(a.ctx, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CallOutput{CallOutput: out}}) == nil
+				}
+			}
+			c.dispatcher.WatchOutput(a.ctx, p.CallOutputWanted.GetCallId(), send)
 		case *circusv1.DaemonDownlink_CancelCall:
 			c.dispatcher.Cancel(p.CancelCall.GetCallId())
 		case *circusv1.DaemonDownlink_CallQuery:

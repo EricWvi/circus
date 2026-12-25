@@ -524,6 +524,8 @@ message CallStatus {
   State state = 2;
   // Retained final result, set when state is STATE_COMPLETED.
   DeviceResult result = 3;
+  // A running foreground Bash call can resume live output after reconnect.
+  bool foreground_bash = 4;
 }
 
 // CancelCall is idempotent: unknown or completed calls are a no-op.

@@ -352,7 +352,13 @@ MCP tool) instead of leaving it Claude Code only.
 9. Probe (layer 4) once it exists; meanwhile check the worker log for
    `unknown SDK message ignored` and `unknown SDK result subtype` while
    using a session.
-10. Note the findings (new features, changed semantics, follow-up work) in
+10. Run a local foreground Bash command that prints a line every second for
+    several seconds. Check that the CLI emits `system/task_started` with
+    `task_type: "local_bash"` and `is_backgrounded: false`. Check that repeated
+    calls to `getTaskOutput(task_id)` return growing output. If either check
+    fails, live output stops appearing. The command, final result and turn
+    still work. Note the change for a later fix.
+11. Note the findings (new features, changed semantics, follow-up work) in
    the commit or the change's description.
 
 # Upgrading Codex

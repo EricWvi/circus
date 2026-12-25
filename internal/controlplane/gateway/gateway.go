@@ -120,6 +120,8 @@ type Hooks interface {
 	OnDisconnected(context.Context, Connection) error
 	// OnCallAck accepts status or rejection, including result-before-ack races.
 	OnCallAck(context.Context, Connection, *circusv1.CallAck) error
+	// OnCallOutput delivers a disposable foreground snapshot on this connection.
+	OnCallOutput(Connection, *circusv1.CallOutput)
 	// OnDeviceResult delivers the authoritative result, possibly before its ack.
 	OnDeviceResult(context.Context, Connection, *circusv1.DeviceResult) error
 	// OnCallStatus delivers a query response fenced by device and dispatch boot.

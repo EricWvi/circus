@@ -1665,6 +1665,7 @@ export const en = {
     tool: {
       command: "Command",
       output: "Output",
+      outputEnd: "Showing the end of the output",
       parameters: "Parameters",
       result: "Result",
       error: "Error",

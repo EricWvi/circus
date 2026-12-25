@@ -508,6 +508,36 @@ describe("mock sessions", () => {
     expect(call && "output" in call ? call.output?.split("\n").length : 0).toBeGreaterThan(20)
   })
 
+  it("publishes the tests' output live while they run, then their result", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "t", text: "please run the tests" })
+    const events = await watchUntil(client, "web-vite", has("result", 2))
+    const live = events.filter((e) => e.kind === "tool_output")
+    expect(live.length).toBe(3)
+    expect(live.every((e) => e.seq === 0 && e.ephemeral)).toBe(true)
+    const payloads = live.map((e) => JSON.parse(e.payloadJson))
+    const call = view(events).events.findLast((e) => e.kind === "tool_call")!
+    expect(payloads.every((p) => `tool:${p.tool_use_id}` === call.id && p.truncated === false)).toBe(true)
+    // Each one all it wrote so far, growing, its size a decimal string.
+    expect(payloads.map((p) => p.output.length)).toEqual([...payloads.map((p) => p.output.length)].sort((a, b) => a - b))
+    expect(payloads.map((p) => p.total_bytes)).toEqual(payloads.map((p) => String(p.output.length)))
+    // Published before the result, which takes its place.
+    expect(events.indexOf(live.at(-1)!)).toBeLessThan(events.findLastIndex((e) => e.kind === "user"))
+    expect(call).not.toHaveProperty("liveOutput")
+  })
+
+  it("publishes only the end of a long output live, saying it is cut", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "t", text: "tool output long" })
+    const events = await watchUntil(client, "web-vite", has("tool_output", 4))
+    const last = JSON.parse(events.findLast((e) => e.kind === "tool_output")!.payloadJson)
+    expect(last.truncated).toBe(true)
+    expect(last.output.length).toBe(8 * 1024)
+    expect(Number(last.total_bytes)).toBeGreaterThan(8 * 1024)
+    const call = view(events).events.findLast((e) => e.kind === "tool_call")
+    expect(call).toMatchObject({ status: "running", liveOutput: { truncated: true } })
+  })
+
   it("makes several calls with thinking between them when asked to look around", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "l", text: "look around" })

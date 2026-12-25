@@ -272,3 +272,54 @@ func TestClaudeRemoteDeviceOffline(t *testing.T) {
 	remoteDone(t, w)
 	s.waitFake(func(r *fakemodel.Request) bool { return r.Main && r.Contains(marker) })
 }
+
+func TestClaudeRemoteForegroundOutput(t *testing.T) {
+	const id = "toolu_live_bash"
+	var log scriptLog
+	main := func(r *fakemodel.Request) *fakemodel.Response {
+		result, ok := r.ToolResult(id)
+		if !ok {
+			return fakemodel.Tools(remoteBash(id,
+				"echo first; sleep 1; echo second >&2; sleep 1; echo third; sleep 1; echo done", false))
+		}
+		if result.IsError || result.ResultText() != "first\nsecond\nthird\ndone" {
+			return log.fail("unexpected final result: %+v", result)
+		}
+		return fakemodel.Text("Command completed.")
+	}
+	s := newClaudeStack(t, fakemodel.Options{Main: main})
+	t.Cleanup(func() { log.check(t) })
+	s.enrollRemoteWorker()
+	s.startWorker()
+	sess := s.openRemote("bypassPermissions")
+	w := remoteWatch(t, sess)
+	sess.send("Run the foreground command.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	remoteDone(t, w)
+	var last string
+	count, returned := 0, false
+	for _, e := range w.all {
+		if e.GetKind() == pb.SessionEvent_KIND_USER && strings.Contains(e.PayloadJson, `"tool_use_id":"`+id+`"`) {
+			returned = true
+		}
+		if e.GetKind() != pb.SessionEvent_KIND_TOOL_OUTPUT {
+			continue
+		}
+		out := eventString(t, e, "output")
+		if returned || !e.Ephemeral || e.Seq != 0 || eventString(t, e, "tool_use_id") != id ||
+			!strings.HasPrefix(out, last) || out == last || eventString(t, e, "total_bytes") != strconv.Itoa(len(out)) {
+			t.Fatalf("unexpected live output after %q: %v", last, e)
+		}
+		last = out
+		count++
+	}
+	if count < 2 || !returned || !strings.Contains(last, "first\nsecond\n") {
+		t.Fatalf("got %d snapshots ending with %q, tool result %t", count, last, returned)
+	}
+	page, err := s.h.st.ReadEvents(s.ctx, store.EventFilter{SessionID: sess.id, Limit: store.MaxPageSize, MaxBytes: 8 << 20})
+	must(t, err)
+	for _, e := range page.Events {
+		if e.Kind == "TOOL_OUTPUT" {
+			t.Fatal("stored a live output event")
+		}
+	}
+}

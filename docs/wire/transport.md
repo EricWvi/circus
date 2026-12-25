@@ -230,8 +230,8 @@ Each envelope has a single `oneof payload`.
 
 | Envelope | Payload fields (number) |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24, terminal_report 25, terminal_result 26, terminal_state 27, terminal_frame 28, terminal_exit 29 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27, terminal_open 28, terminal_stop 29, terminal_input 30, terminal_resize 31, terminal_watch 32, terminal_unwatch 33, terminal_consumed 34, terminal_forget_exit 35 |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24, terminal_report 25, terminal_result 26, terminal_state 27, terminal_frame 28, terminal_exit 29, call_output 30 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27, terminal_open 28, terminal_stop 29, terminal_input 30, terminal_resize 31, terminal_watch 32, terminal_unwatch 33, terminal_consumed 34, terminal_forget_exit 35, call_output_wanted 36 |
 | `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, issue 24, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
 | `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, issue_reply 16, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24 (11 and `job_event` reserved) |
 
@@ -272,7 +272,7 @@ scheduling metadata; nothing about them is on the wire.
 | --- | --- | --- |
 | heartbeat, go_away, call_ack | Control | none |
 | list_jobs, stop_session_jobs, unwatch, attach, resume_leases | Barrier | none |
-| dispatch_call, submit_call, cancel_call, call_query, call_update | Data | `call/<call_id>` |
+| dispatch_call, submit_call, cancel_call, call_query, call_update, call_output, call_output_wanted | Data | `call/<call_id>` |
 | device_query, device_query_result | Data | `device_query/<request_id>` for valid IDs |
 | job_event (daemon uplink) | Data | one key for the whole boot |
 | session (worker uplink) | Data | `session/<session_id>` |
@@ -435,6 +435,13 @@ local), credential revalidation failure, GoAway/shutdown, or
 application-level failures listed in [Worker link operations](worker-link.md#worker-link-operations). A full ordinary send queue
 returns `ErrBusy` for a `session_reply`. The worker link retries the reply
 within `sendBusyLimit` (10 s) and closes the link if the deadline expires.
+
+On the daemon link, a full queue returns `ErrBusy` for `call_output_wanted`.
+The control plane retries the latest subscription state on its next sweep.
+The daemon also gets `ErrBusy` for `call_output` if the sender is busy, the
+snapshot would require fragmentation, or the queue would exceed half its
+message or byte capacity. It skips that snapshot and samples again on the
+next poll. Neither refusal closes the link.
 
 ## Decode limits
 

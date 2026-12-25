@@ -212,8 +212,8 @@ base/2。
 
 | 信封 | 载荷字段（编号） |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24, terminal_report 25, terminal_result 26, terminal_state 27, terminal_frame 28, terminal_exit 29 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27, terminal_open 28, terminal_stop 29, terminal_input 30, terminal_resize 31, terminal_watch 32, terminal_unwatch 33, terminal_consumed 34, terminal_forget_exit 35 |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24, terminal_report 25, terminal_result 26, terminal_state 27, terminal_frame 28, terminal_exit 29, call_output 30 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27, terminal_open 28, terminal_stop 29, terminal_input 30, terminal_resize 31, terminal_watch 32, terminal_unwatch 33, terminal_consumed 34, terminal_forget_exit 35, call_output_wanted 36 |
 | `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, issue 24, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
 | `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, issue_reply 16, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24（11 和 `job_event` 为保留项） |
 
@@ -250,7 +250,7 @@ daemon 链路服务器会忽略它们。`heartbeat` 和 `fragment` 属于传输�
 | --- | --- | --- |
 | heartbeat、go_away、call_ack | Control | 无 |
 | list_jobs、stop_session_jobs、unwatch、attach、resume_leases | Barrier | 无 |
-| dispatch_call、submit_call、cancel_call、call_query、call_update | Data | `call/<call_id>` |
+| dispatch_call、submit_call、cancel_call、call_query、call_update、call_output、call_output_wanted | Data | `call/<call_id>` |
 | device_query、device_query_result | Data | 对有效 ID 为 `device_query/<request_id>` |
 | job_event（daemon 上行） | Data | 整个 boot 共用一个键 |
 | session（worker 上行） | Data | `session/<session_id>` |
@@ -395,6 +395,8 @@ worker 链路的关闭和撤销会中止连接。
 应用级失败。普通发送队列已满时，`session_reply` 会返回
 `ErrBusy`。worker 链路在 `sendBusyLimit`（10 秒）内重试该回复，
 若截止时间到期则关闭链路。
+
+在 daemon 链路上，队列已满时，发送 `call_output_wanted` 会返回 `ErrBusy`。控制面在下次定期扫描时重试最新的订阅状态。如果发送器正忙、快照需要分片，或入队后消息数或字节数将超过队列容量的一半，daemon 发送 `call_output` 也会收到 `ErrBusy`。daemon 会跳过这次快照，在下次轮询时重新采样。这两种拒绝都不会关闭链路。
 
 ## 解码限制
 

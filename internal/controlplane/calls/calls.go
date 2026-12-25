@@ -162,6 +162,8 @@ func (s *Subscription) Close() error { return s.close() }
 type Router interface {
 	Service
 	gateway.Hooks
+	// WatchOutput registers one WatchSession stream and returns its unsubscribe function.
+	WatchOutput(sessionID string) func()
 	// HandleTimer implements timers.Handler for device_grace and call_watchdog.
 	// It first CompleteTimer's the claim inside its own Tx; false abandons it.
 	// The enrollment cleanup handler is supplied by server composition.
@@ -222,6 +224,8 @@ func (f SenderFunc) Deliver(ctx context.Context, t gateway.Target, m *circusv1.D
 // repeated-field and metadata bounds even when submitted without a wire link.
 // Store walks use keyset pages of at most 64 rows; no full table is loaded.
 type Config struct {
+	// Ephemeral fans out live foreground Bash output without touching the store.
+	Ephemeral                      func(string, *circusv1.SessionEvent)
 	Store                          store.Store
 	Registry                       gateway.Registry
 	Sender                         Sender

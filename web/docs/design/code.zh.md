@@ -169,6 +169,10 @@ CodeMirror 压缩后约 100 KB，所以不放在主包里。第一个编辑器�
 
 超过 256 KiB（`HIGHLIGHT_MAX_CHARS`）的代码不上色。在此以下，解析按时间片进行（每片 8 ms）：200 KiB 的 TypeScript 分片解析总共约 150 ms，而一次性解析会让页面卡住约 90 ms。由语法树生成各行（对整段文本调用 `highlightCode`）和绘制这些行都不分片：一个很长的代码块拿到颜色时，页面在这两步上仍各会卡一下（250 KiB 的 TSX 每步约 110 到 120 ms，与绘制同一段无颜色的代码相当）。不断增长的代码块从改动处重新解析，复用上一次的解析结果（`TreeFragment`）；每个代码块同时只跑一个解析，期间新到的内容等这次解析完成后再上色。新的末尾上色之前，前面的行保留原有颜色，新文本先以纯文本显示。结果没变的行保留原来的片段，因此 React 只重绘有变化的行。
 
+### 命令的输出
+
+工具卡片上命令的输出，不论是 Codex 的命令还是 Claude Code 的 Bash 调用，都是一个 `CommandOutput`（`components/session/command-output.tsx`）：“输出”标题下一个限高的代码块。命令运行期间，代码块是 `plain` 的，跟随末尾（`followTail`），每帧最多重绘一次：Codex 的输出随流式写入显示；Bash 显示 worker 实时发布的最后 8 KiB，开头被省略后，上方显示“只显示输出的末尾”。命令结束时，它的输出（Bash 是它的结果）在同一个代码块里取代实时文本，随后上色：卡片不会收起，对话也不会移动。
+
 ### Markdown 中的围栏
 
 Streamdown 的 `code` 组件换成了我们自己的（`components/ai-elements/markdown-code.tsx`）：四个 Markdown 渲染器（消息、推理、Ledger 正文、资料空间的 Markdown 预览）都传入 `codeComponents`；在由 Mermaid 插件绘制 `mermaid` 围栏的地方，则传入 `codeComponentsWithDiagrams`。围栏是一个带行号的 `CodeBlock`，最多显示 20 行（约等于 Streamdown 原先给它的 400 像素），并带标题栏：先是围栏开头所写的语言名，然后是按钮，即放大按钮和复制按钮（`CopyButton`），复制按钮始终在最后。放大按钮打开预览对话框，显示围栏的代码、颜色和行号，标题是原样写出的语言名（普通标题，不是路径），没写语言时为“代码”。只有提供了对话框（`CodePreviewContext`）的地方才有这个按钮：会话页面及其中的对话和标签页面板里有，Ledger 正文和记忆页面里没有。围栏没有角落按钮（`button: "header"`）。它的预览 id 来自 `useId`：只要围栏还在显示就保持不变，所以对话框关闭时焦点能回到它的按钮上；两个内容相同的围栏，id 也不同。围栏流式写入期间，已打开的对话框会显示不断增长的代码并跟随末尾，和运行中任务的输出一样。

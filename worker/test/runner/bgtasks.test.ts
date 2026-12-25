@@ -1046,3 +1046,165 @@ describe("tasks killed with the session's CLI", () => {
     expect(closedEnds(h)).toEqual([]);
   });
 });
+
+describe("local foreground Bash output", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const live = (h: Harness) => h.link.events.filter(e => e.kind === Kind.TOOL_OUTPUT);
+
+  async function running(onQuery: (q: ReplayQuery) => void) {
+    vi.useFakeTimers();
+    const { first } = cliParts();
+    const start = first.findIndex(s => isMsg(s, "task_started"));
+    const recorded = first[start];
+    if (recorded.t !== "msg") throw new Error("missing task");
+    const finish = Promise.withResolvers<void>();
+    let ready = false;
+    const h = harness([[
+      ...first.slice(0, start),
+      { t: "msg", m: { ...recorded.m, is_backgrounded: false } },
+      { t: "call", fn: () => { ready = true; return finish.promise; } },
+      ...first.slice(start + 1),
+    ]], onQuery);
+    await h.start();
+    await advanceUntil(() => ready, "foreground start");
+    const endTurn = async () => {
+      finish.resolve();
+      await advanceUntil(() => ended(h).length === 1, "turn end");
+    };
+    const close = async () => {
+      if (!h.query.closed) h.runner.shutdown();
+      let done = false;
+      void h.done.then(() => { done = true; });
+      await advanceUntil(() => done, "shutdown");
+    };
+    return { h, q: h.query, endTurn, close, resume: finish.resolve, finish: async () => {
+      await endTurn();
+      await close();
+    } };
+  }
+
+  function startTask(q: ReplayQuery, id: string, kind: string, parent?: string, backgrounded = false) {
+    q.emit({ type: "system", subtype: "task_started", task_id: id, tool_use_id: "use-" + id,
+      task_type: kind, parent_task_id: parent, is_backgrounded: backgrounded,
+      session_id: q.sessionId, uuid: crypto.randomUUID() });
+  }
+
+  test("a background agent's foreground Bash keeps printing across the main result and can move to background", async () => {
+    let line = 1;
+    const { h, q, endTurn, close } = await running(q => { q.taskOutput = id => out(id + line); });
+    startTask(q, "agent", "local_agent", undefined, true);
+    startTask(q, "nested", "local_agent", "agent");
+    startTask(q, "child", "local_bash", "nested");
+    startTask(q, "direct", "local_bash", "agent");
+    await vi.advanceTimersByTimeAsync(700);
+    expect(live(h).map(e => e.payload.output)).toContain("direct1");
+    await endTurn();
+    line++;
+    await vi.advanceTimersByTimeAsync(700);
+    expect(live(h).slice(-2).map(e => e.payload.output)).toEqual(["child2", "direct2"]);
+    q.emit({ type: "system", subtype: "task_updated", task_id: "direct", patch: { is_backgrounded: true },
+      session_id: q.sessionId, uuid: crypto.randomUUID() });
+    line++;
+    await vi.advanceTimersByTimeAsync(700);
+    expect(outputs(h).map(e => e.payload.output)).toEqual(["direct3"]);
+    expect(live(h).map(e => e.payload.output)).not.toContain("direct3");
+    expect(h.link.bgtasks.has("direct")).toBe(true);
+    await close();
+  });
+
+  test("a main-turn Bash without either end signal stops polling at the turn result", async () => {
+    const { h, q, endTurn, close } = await running(q => { q.taskOutput = id => out(id); });
+    startTask(q, "missing", "local_bash");
+    await vi.advanceTimersByTimeAsync(700);
+    expect(q.outputReads).toContain("missing");
+    await endTurn();
+    expect(q.closed).toBe(false);
+    const reads = q.outputReads.length;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(q.outputReads).toHaveLength(reads);
+    expect(live(h).filter(e => e.payload.output === "missing")).toHaveLength(1);
+    await close();
+  });
+
+  test.each(["lease loss", "query close"])("%s stops polling even without any end messages", async mode => {
+    const late = Promise.withResolvers<TaskOutput>();
+    const { h, q, resume } = await running(q => { q.taskOutput = id => id === TASK ? out("running") : late.promise; });
+    startTask(q, "late", "local_bash");
+    await vi.advanceTimersByTimeAsync(700);
+    expect(q.outputReads).toEqual([TASK, "late"]);
+    if (mode === "lease loss") h.runner.lose("revoked");
+    else q.close();
+    await advanceUntil(() => q.closed, "query close");
+    resume();
+    let done = false;
+    void h.done.then(() => { done = true; });
+    await advanceUntil(() => done, "runner end");
+    late.resolve(out("late"));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(q.outputReads).toEqual([TASK, "late"]);
+    expect(live(h).map(e => e.payload.output)).toEqual(["running"]);
+  });
+
+  test("polls parallel calls independently, drops empty and late reads and stops on either end signal", async () => {
+    const pending = Promise.withResolvers<TaskOutput>();
+    let current: TaskOutput | Promise<TaskOutput> = out("one");
+    const { h, q, finish } = await running(q => {
+      q.taskOutput = id => id === TASK ? current : out("other");
+    });
+    q.emit({ type: "system", subtype: "task_started", task_id: "parallel", tool_use_id: "other-use",
+      task_type: "local_bash", is_backgrounded: false, session_id: q.sessionId, uuid: crypto.randomUUID() });
+    await vi.advanceTimersByTimeAsync(450);
+    expect(q.outputReads).toEqual([]);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(q.outputReads).toEqual([TASK, "parallel", TASK, "parallel"]);
+    current = { output: "x".repeat(8192), total_bytes: 9273, truncated: true };
+    await vi.advanceTimersByTimeAsync(500);
+    current = out("");
+    await vi.advanceTimersByTimeAsync(500);
+    current = pending.promise;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(q.outputReading).toBe(1);
+    q.emit(taskNotification(q.sessionId, "completed", "done"));
+    q.emit({ type: "user", session_id: q.sessionId, uuid: crypto.randomUUID(), parent_tool_use_id: null,
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "other-use", content: "final" }] } });
+    await vi.advanceTimersByTimeAsync(200);
+    pending.resolve(out("late"));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(q.outputReads).toHaveLength(10);
+    expect(live(h).map(e => [e.ephemeral, e.payload])).toEqual([
+      [true, { tool_use_id: TOOL_USE, output: "one", total_bytes: "3", truncated: false }],
+      [true, { tool_use_id: "other-use", output: "other", total_bytes: "5", truncated: false }],
+      [true, { tool_use_id: TOOL_USE, output: "x".repeat(8192), total_bytes: "9273", truncated: true }],
+    ]);
+    expect(outputs(h)).toEqual([]);
+    await finish();
+  });
+
+  test.each(["missing", "failed"])("a %s getTaskOutput only stops live display", async (mode) => {
+    const { h, q, finish } = await running(q => {
+      if (mode === "missing") Object.defineProperty(q, "getTaskOutput", { value: undefined });
+      else q.taskOutput = () => { throw new Error("unavailable"); };
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(q.outputReads).toHaveLength(mode === "missing" ? 0 : 1);
+    expect(live(h)).toEqual([]);
+    await finish();
+  });
+
+  test("task_updated moves a foreground call to the background poller", async () => {
+    let current = out("foreground");
+    const { h, q, finish } = await running(q => { q.taskOutput = () => current; });
+    await advanceUntil(() => live(h).length === 1, "live output");
+    q.emit({ type: "system", subtype: "task_updated", task_id: TASK, patch: { is_backgrounded: true },
+      session_id: q.sessionId, uuid: crypto.randomUUID() });
+    current = out("background");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(live(h)).toHaveLength(1);
+    expect(outputs(h).map(e => e.payload)).toEqual([{ task_id: TASK, tool_use_id: TOOL_USE, ...out("background") }]);
+    expect(h.link.durable().filter(e => e.kind === Kind.BGTASK_STARTED)).toHaveLength(1);
+    q.emit(taskNotification(q.sessionId, "completed", "done"));
+    await finish();
+    expect(h.link.durable().filter(e => e.kind === Kind.BGTASK_ENDED)).toHaveLength(1);
+  });
+});

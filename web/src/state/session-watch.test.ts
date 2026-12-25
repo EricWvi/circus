@@ -267,6 +267,29 @@ describe("the session watch", () => {
     expect(task()?.output?.stale).toBe(true)
   })
 
+  it("leaves out a running command's live output in the background, keeping the last one until the next", async () => {
+    const s = server()
+    const { watch } = start(s)
+    const use = event(1, "assistant", {
+      type: "assistant",
+      uuid: "a1",
+      message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npm run build" } }] },
+    })
+    const output = (text: string) => event(0, "tool_output", { tool_use_id: "t1", output: text, total_bytes: String(text.length), truncated: false })
+    const live = () => watch.get().transcript.events.find((e) => e.kind === "tool_call")?.liveOutput?.text
+    s.streams[0].send(keepalive, use, output("one\n"))
+    await tick()
+    expect(live()).toBe("one\n")
+    watch.setShown(false)
+    s.streams[0].send(output("two\n"))
+    await tick()
+    expect(live()).toBe("one\n")
+    watch.setShown(true)
+    s.streams[0].send(output("three\n"))
+    await tick()
+    expect(live()).toBe("three\n")
+  })
+
   it("leaves out live text in the background, applying the rest, and goes on as after a reconnect when shown", async () => {
     const s = server()
     const { watch, onBoundary } = start(s)

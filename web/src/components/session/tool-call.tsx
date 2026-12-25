@@ -1,5 +1,4 @@
 import { BanIcon, CircleHelpIcon, HourglassIcon, SendIcon } from "lucide-react"
-import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
@@ -27,11 +26,13 @@ import { cn } from "@/lib/utils"
 
 import { BgTaskBadge, StopTaskButton } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
+import { CommandOutput } from "./command-output"
 import { NoteDisclosure } from "./note-disclosure"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
 import { SessionName } from "./agent-note"
 import { PeerMarkdown } from "./peer-note"
 import { agentToolLabel, agentToolTarget, toolCallSummary } from "./tool-labels"
+import { Section } from "./tool-section"
 import { toToolPartState } from "./tool-state"
 
 /** Strip `cat -n` style line-number prefixes, as returned by the Read tool. */
@@ -50,23 +51,6 @@ function toDiff(oldText: string, newText: string): string {
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
-
-export function Section({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
-  const heading = <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h4>
-  return (
-    <div className="space-y-2">
-      {action ? (
-        <div className="flex min-h-6 items-center justify-between gap-2">
-          {heading}
-          {action}
-        </div>
-      ) : (
-        heading
-      )}
-      {children}
-    </div>
-  )
-}
 
 /**
  * Claude Code's environment update after a command (the shell's new
@@ -138,6 +122,10 @@ function Body({
 }) {
   const { t } = useTranslation()
   const { tool, input, output, error } = event
+  // A Bash call's output while it runs, until its result comes.
+  const live = output === undefined && event.liveOutput?.text ? event.liveOutput : undefined
+  // Without the newline it ends with, as the result will be.
+  const commandOutput = output ?? live?.text.replace(/\n$/, "")
   // A block that doesn't fit can be enlarged; `part` tells the card's blocks apart.
   const preview = (part: string, title: string) => ({
     id: `${event.id}:${part}`,
@@ -205,16 +193,14 @@ function Body({
               preview={preview("command", t("session.tool.command"))}
             />
           </Section>
-          {output !== undefined && (
-            <Section label={t("session.tool.output")}>
-              <CodeBlock
-                code={output}
-                language="text"
-                capHeight
-                scrollLabel={t("session.tool.output")}
-                preview={preview("output", t("session.tool.output"))}
-              />
-            </Section>
+          {/* What the command writes while it runs, until its result takes its place. */}
+          {commandOutput !== undefined && (
+            <CommandOutput
+              output={commandOutput}
+              live={live !== undefined}
+              cutNote={live?.truncated ? t("session.tool.outputEnd") : undefined}
+              preview={preview("output", t("session.tool.output"))}
+            />
           )}
           {images}
           <EnvironmentUpdate text={event.environmentUpdate} />
