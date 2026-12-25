@@ -10,6 +10,7 @@
 import type { ServerSessionState } from "@/lib/session-state"
 import type { SessionState } from "@/lib/types"
 import type { Appearance } from "@/settings/appearance"
+import type { TerminalService } from "./terminals"
 
 export type Role = "user" | "super"
 
@@ -1227,6 +1228,7 @@ export interface CircusClient {
   modelProviders: ModelProviderService
   library: LibraryService
   notifications: NotificationService
+  terminals: TerminalService
 }
 
 /** The user's storage quota and what uses it, in bytes. */
@@ -2270,9 +2272,19 @@ export interface ProjectFoldersLeft {
   removals: WorkspaceRemoval[]
 }
 
+/** A device's daemon process exited (a restart, an update) and the terminals it ran ended with it. */
+export interface TerminalsEnded {
+  kind: "terminals_ended"
+  /** The device's display name when the notification was written. */
+  deviceName: string
+  /** How many terminals ended, at least 1. */
+  count: number
+}
+
 /** What a notification is about: a kind and its parameters, never a sentence. */
 export type NotificationContent =
   | ProjectFoldersLeft
+  | TerminalsEnded
   /** A kind this client doesn't know (from a newer server). */
   | { kind: "unknown" }
 

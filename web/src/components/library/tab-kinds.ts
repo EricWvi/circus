@@ -1,0 +1,181 @@
+// The kinds of tab the session page's panel has: what each shows, its icon
+// and title in the tab row, whether its content stays mounted, whether it
+// asks before closing. A new kind is added here: its tab type (kept by this
+// browser in `StoredTab` of `lib/tab-panel.ts`, or supplied from elsewhere
+// in `SuppliedTab` below), an entry of `TAB_KINDS`, and its components in
+// `tab-contents.tsx`. TypeScript asks for the entry once the type is there.
+
+import type { TFunction } from "i18next"
+import { useMemo, type ComponentType } from "react"
+
+import {
+  isTerminalTabId,
+  terminalIdOf,
+  terminalTabId,
+  terminalTitle,
+  useTerminalSession,
+  type TerminalTab,
+} from "@/components/terminal/terminal-context"
+import { TerminalTabContent, TerminalTabIcon } from "@/components/terminal/terminal-tab"
+import type { RowTab, StoredTab } from "@/lib/tab-panel"
+import { abandonTerminalRequest, closeTerminalTab } from "@/state/terminal-close"
+import { useSessionTerminals, useTerminalManager, useTerminals } from "@/state/use-terminals"
+
+import {
+  AttachmentsTabContent,
+  AttachmentsTabIcon,
+  NewTabContent,
+  NewTabIcon,
+  PendingTabContent,
+  PendingTabIcon,
+  PreviewTabContent,
+  PreviewTabIcon,
+  type TabContentProps,
+} from "./tab-contents"
+
+/**
+ * A tab whose existence comes from elsewhere than this browser (a list the
+ * server keeps per session); only its place in the row and whether it is
+ * selected are kept here: a terminal.
+ */
+export type SuppliedTab = TerminalTab | PendingTab
+
+/**
+ * A place in the row for a supplied tab its source hasn't listed yet (on
+ * a reload, before the terminal list has come): it keeps the tab's place,
+ * its selection and the panel's width, and shows nothing, until the list
+ * says what it is or that it is gone.
+ */
+export interface PendingTab {
+  id: string
+  kind: "pending"
+}
+
+/** Every tab of the row. */
+export type PanelTab = StoredTab | SuppliedTab
+
+export interface TabKind<T extends RowTab> {
+  /** Its icon in the tab row. */
+  Icon: ComponentType<{ tab: T }>
+  /** Its title in the tab row (truncated there). */
+  title: (tab: T, t: TFunction) => string
+  /** What it shows while selected. */
+  Content: ComponentType<TabContentProps<T>>
+  /**
+   * Its content stays mounted while another tab is selected or the panel
+   * is hidden (a terminal must not be torn down); otherwise it unmounts.
+   */
+  keepMounted: boolean
+  /** Asks before the tab closes; resolving false keeps it open. */
+  confirmClose?: (tab: T) => Promise<boolean>
+  /** After the tab closed. */
+  closed?: (tab: T) => void
+  /**
+   * Its tab is one width (10rem, the title truncated) rather than its
+   * title's: a terminal's title changes with every command, and its
+   * placeholder and starting tabs have other titles than it will.
+   */
+  fixedWidth?: (tab: T) => boolean
+}
+
+type Kinds = { [K in PanelTab["kind"]]: TabKind<Extract<PanelTab, { kind: K }>> }
+
+const TAB_KINDS: Kinds = {
+  preview: {
+    Icon: PreviewTabIcon,
+    title: (tab) => tab.origin.name,
+    Content: PreviewTabContent,
+    keepMounted: false,
+  },
+  attachments: {
+    Icon: AttachmentsTabIcon,
+    title: (_tab, t) => t("attachments.title"),
+    Content: AttachmentsTabContent,
+    keepMounted: false,
+  },
+  new: {
+    Icon: NewTabIcon,
+    // Waiting for its terminal, it is that terminal's tab already.
+    title: (tab, t) => t(tab.terminalRequest ? "tabPanel.terminal" : "tabPanel.newTab"),
+    Content: NewTabContent,
+    keepMounted: false,
+    fixedWidth: (tab) => tab.terminalRequest !== undefined,
+    // A terminal still being created for it is closed once it is.
+    closed: (tab) => {
+      if (tab.terminalRequest) abandonTerminalRequest(tab.terminalRequest)
+    },
+  },
+  pending: {
+    Icon: PendingTabIcon,
+    title: (_tab, t) => t("common.loading"),
+    Content: PendingTabContent,
+    keepMounted: false,
+    fixedWidth: () => true,
+  },
+  terminal: {
+    Icon: TerminalTabIcon,
+    title: (tab, t) => terminalTitle(tab.terminal, t("tabPanel.terminal")),
+    Content: TerminalTabContent,
+    // Its xterm instance must not be torn down while another tab shows.
+    keepMounted: true,
+    fixedWidth: () => true,
+    // CloseTerminal, asking first while a program runs; it closes there.
+    confirmClose: (tab) => closeTerminalTab(tab.terminal.terminalId, terminalTitle(tab.terminal, "")),
+  },
+}
+
+/** A tab's kind. */
+export const kindOf = (tab: PanelTab): TabKind<PanelTab> => TAB_KINDS[tab.kind] as TabKind<PanelTab>
+
+export interface SuppliedTabs {
+  tabs: readonly SuppliedTab[]
+  /**
+   * The source hasn't listed its tabs yet: an id of its own (`owns`) in the
+   * row's order that it doesn't supply may still come, and holds its place
+   * meanwhile. Once listed, such an id is gone for good.
+   */
+  loading: boolean
+  /** Whether an id of the row's order is one of this source's. */
+  owns: (id: string) => boolean
+  /** Removes a tab the user closed from its source (it closed there already). */
+  close: (tab: SuppliedTab) => void
+  /** The supplied tab that takes a kept tab's place (a new tab's terminal, once created), or null. */
+  replacement: (tab: StoredTab) => string | null
+}
+
+/**
+ * The tabs supplied for a session (null: a page that has none, an
+ * agent's): its terminals, in creation order.
+ */
+export function useSuppliedTabs(sessionId: string | null): SuppliedTabs {
+  // Terminals are there only where the page has a terminal session (a main
+  // session's page, from its first render).
+  const session = useTerminalSession()
+  const active = sessionId !== null && session?.sessionId === sessionId
+  const terminals = useSessionTerminals(active ? sessionId : null)
+  const snapshot = useTerminals()
+  const { creations, listed, unavailable } = snapshot
+  const manager = useTerminalManager()
+  // Not while the channel can't connect: the page goes on as with no terminals.
+  const loading = active && !listed && !unavailable
+  return useMemo(() => {
+    const tabs = terminals.map((terminal): TerminalTab => ({ id: terminalTabId(terminal.terminalId), kind: "terminal", terminal }))
+    return {
+      tabs,
+      loading,
+      owns: isTerminalTabId,
+      close: (tab) => {
+        if (tab.kind === "terminal") manager.forget(tab.terminal.terminalId)
+        // A placeholder's terminal is closed once it is listed, rather than coming back.
+        else manager.closeWhenListed(terminalIdOf(tab.id))
+      },
+      replacement: (tab) => {
+        if (tab.kind !== "new" || !tab.terminalRequest) return null
+        const creation = creations.get(tab.terminalRequest)
+        if (creation?.status !== "done") return null
+        const id = terminalTabId(creation.terminalId)
+        return tabs.some((t) => t.id === id) ? id : null
+      },
+    }
+  }, [terminals, creations, manager, loading])
+}

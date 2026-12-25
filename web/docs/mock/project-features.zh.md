@@ -80,7 +80,7 @@ Ledger 同样只存在于标签页的内存中（`src/api/mock/ledger.ts`，演�
 - `toolarge`：以超过 2 GB 为由被拒绝，模拟服务器在读取请求体时发现它超出了上限（浏览器事先就知道文件过大时会直接拒绝）；
 - `expire`（文件夹中的文件）：发送该文件时，所在的文件夹上传过期一次；点“重试”会重新声明文件夹并成功。
 
-预览（会话页面的右侧面板）像服务器一样根据内容判断类型（`src/api/mock/library-content.ts`）：上传的文件保留发送时的内容；演示文件的内容按文件名编造。`notes.md` 是一份 Markdown，带原始 HTML（一个 script、一张带 `onerror` 的图片）和一张外部图片，这些都不能执行或加载；`build.log` 超过 1 MiB，所以预览会被截断；`screenshot 2026-11-30.png` 和归档中的 PNG 是一张小图；`logo.svg`（以及归档中的 `docs/design/diagrams/overview.svg`）是带 script、`onload` 处理函数、`foreignObject` 和外部资源加载的 SVG，只能当作图片显示；`thumbnail.py` 以及 `.ts`、`.json` 文件是代码；`quarterly-report.pdf`、`.gz`、`.parquet`、`.fig` 和字体文件没有预览（415）。
+预览（在会话页面的标签页面板里）像服务器一样根据内容判断类型（`src/api/mock/library-content.ts`）：上传的文件保留发送时的内容；演示文件的内容按文件名编造。`notes.md` 是一份 Markdown，带原始 HTML（一个 script、一张带 `onerror` 的图片）和一张外部图片，这些都不能执行或加载；`build.log` 超过 1 MiB，所以预览会被截断；`screenshot 2026-11-30.png` 和归档中的 PNG 是一张小图；`logo.svg`（以及归档中的 `docs/design/diagrams/overview.svg`）是带 script、`onload` 处理函数、`foreignObject` 和外部资源加载的 SVG，只能当作图片显示；`thumbnail.py` 以及 `.ts`、`.json` 文件是代码；`quarterly-report.pdf`、`.gz`、`.parquet`、`.fig` 和字体文件没有预览（415）。
 
 `?mock=storagehigh` 让演示所有者的存储用量超过 80%，`?mock=storagefull` 让它超出配额，两者都在当次页面加载中加一个装满大文件的 `vm-backups` 文件夹。`?mock=manyitems` 添加 60 个较早的文件（超过列表的一页）、`photo-dump`（`raw` 目录下有 1,200 张照片，超过文件夹条目的一页）、一个只有一个文件的文件夹，以及 `bench-results`，一个从 `Migrate thumbnailer to libvips` 的附件存进来的文件夹。`?mock=itemsfull` 把条目上限设为演示所有者当前的条目数，所以下一次上传会以条目过多被拒绝。超出配额时，上传会被拒绝，每个会话的下一轮都以存储已满为由等待，直到删除某个条目、某次上传或某个会话，使用量重新回到配额以下。
 

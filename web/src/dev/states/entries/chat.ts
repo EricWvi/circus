@@ -637,6 +637,7 @@ export const chatEntries: Entry[] = [
         play: async (p) => {
           await p.send("library links")
           await p.click("button", p.t("library.ref.open", { name: "notes.md" }))
+          await p.find("tab", "notes.md")
         },
       },
       {

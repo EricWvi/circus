@@ -2,6 +2,8 @@
 // (main.tsx, through backend.ts) imports this; pages talk to the client
 // through context.
 
+import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
+
 import type { Backend } from "../backend"
 import { createMockBackend } from "./backend"
 import { withMockServerTime } from "./clock"
@@ -66,6 +68,8 @@ export async function startMockBackend(): Promise<Backend> {
   const rebuild = scenario !== null && !scenario.keep
   const mode = modes.has("fresh") || (rebuild && scenario.account === "none") ? "fresh" : modes.has("reset") || rebuild ? "reset" : null
   let state: MockState
+  // Rebuilt sessions open with their panels as the seed has them: none.
+  if (mode !== null) localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
   if (mode === "fresh") state = freshState()
   else if (mode === "reset") state = seedState(now())
   else state = load() ?? seedState(now())

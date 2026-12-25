@@ -14,3 +14,4 @@
 - [会话、项目演示、通知](mock/sessions.zh.md)
 - [agent、Codex 主会话、主会话](mock/agent-sessions.zh.md)
 - [issue、远程模式、Ledger、记忆、资料空间、会话附件](mock/project-features.zh.md)
+- [终端：假 shell、preset 和开关](mock/terminals.zh.md)

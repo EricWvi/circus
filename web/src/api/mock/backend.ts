@@ -127,6 +127,7 @@ import {
   type MockUser,
   type MockWorker,
 } from "./state"
+import { createMockTerminals, type MockTerminalSeed, type MockTerminalStart } from "./terminals"
 
 export interface MockBackend {
   client: CircusClient
@@ -142,6 +143,10 @@ export interface MockBackend {
 export interface MockBackendOptions {
   /** Mutated in place. */
   state: MockState
+  /** How CreateTerminal goes (`terminals.ts`). */
+  terminalStart?: MockTerminalStart
+  /** The terminals the mock starts with. */
+  terminalSeeds?: MockTerminalSeed[]
   /** Called after every change, e.g. to persist the state. */
   onChange?: (state: MockState) => void
   /** Delay in milliseconds before each call settles. */
@@ -266,6 +271,20 @@ function checkAppearanceChange(change: SettingsChange): Partial<Appearance> {
     }
     out.codeFontSize = size
   }
+  const terminalFamily = change.terminalFontFamily
+  if (terminalFamily !== undefined) {
+    if (terminalFamily === null || terminalFamily === "") out.terminalFontFamily = null
+    else if (normalizeFamily(terminalFamily) !== terminalFamily) {
+      throw invalid("Invalid terminal font family.", "terminal_font_family")
+    } else out.terminalFontFamily = terminalFamily
+  }
+  const terminalSize = change.terminalFontSize
+  if (terminalSize !== undefined) {
+    if (!Number.isInteger(terminalSize) || (terminalSize !== 0 && (terminalSize < MIN_CODE_FONT_SIZE || terminalSize > MAX_CODE_FONT_SIZE))) {
+      throw invalid("terminal_font_size must be 0 or 10 to 24.", "terminal_font_size")
+    }
+    out.terminalFontSize = terminalSize
+  }
   return out
 }
 
@@ -307,6 +326,8 @@ export function createMockBackend({
   manyItems = false,
   attachmentsDemo = false,
   laterNotification,
+  terminalStart = "ok",
+  terminalSeeds = [],
 }: MockBackendOptions): MockBackend {
   const methods = (): LoginMethods =>
     oidc ? structuredClone(MOCK_LOGIN_METHODS) : { password: MOCK_LOGIN_METHODS.password }
@@ -1618,6 +1639,15 @@ export function createMockBackend({
         },
       ),
     },
+    terminals: createMockTerminals({
+      state,
+      now,
+      currentUser,
+      ownSession,
+      latency,
+      start: () => terminalStart,
+      seeds: terminalSeeds,
+    }),
     issues: {
       listIssues: call((req: Parameters<CircusClient["issues"]["listIssues"]>[0]) => {
         const { projectId, list } = projectIssues(req.projectId)

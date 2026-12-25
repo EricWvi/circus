@@ -5,6 +5,7 @@
 // reconnecting states show over any scenario.
 
 import { ApiError, type ErrorCode } from "../errors"
+import type { TerminalChannel, TerminalChannelHandlers } from "../terminals"
 import type { CircusClient } from "../types"
 
 /**
@@ -74,7 +75,7 @@ function failsWith(faults: MockFaults, service: string, method: string): ErrorCo
 }
 
 /** Client methods that answer without a promise. */
-const SYNCHRONOUS = new Set(["downloadUrl", "abandonFolderUpload"])
+const SYNCHRONOUS = new Set(["downloadUrl", "abandonFolderUpload", "openChannel"])
 
 /**
  * Whether the network switches hold this call back. Sign-in calls are never
@@ -158,6 +159,48 @@ function droppingStreams(watch: (req: { sessionId: string; afterSeq: number; sig
 }
 
 /**
+ * The terminal channel as the stream switch has it, read when a channel
+ * opens, like a session's stream: it drops `STREAM_DROP_MS` after it
+ * opens; while flaky the next `FLAKY_FAILURES` opens fail and the one
+ * after stays up; while down every later open fails.
+ */
+function droppingChannels(open: (handlers: TerminalChannelHandlers) => TerminalChannel, faults: () => MockFaults) {
+  /** The opens still to fail once a channel dropped; undefined before. */
+  let failuresLeft: number | undefined
+  return (handlers: TerminalChannelHandlers): TerminalChannel => {
+    const mode = faults().stream ?? "off"
+    if (mode === "off" || (mode === "flaky" && failuresLeft === 0)) return open(handlers)
+    if (failuresLeft !== undefined) {
+      if (mode === "flaky") failuresLeft--
+      let closed = false
+      // As a connection that couldn't be made: after a moment.
+      setTimeout(() => !closed && handlers.onClose(), 300)
+      return { send: () => {}, close: () => void (closed = true) }
+    }
+    let dropped = false
+    const inner = open({
+      onOpen: () => !dropped && handlers.onOpen(),
+      onMessage: (message) => !dropped && handlers.onMessage(message),
+      onClose: () => !dropped && handlers.onClose(),
+    })
+    const timer = setTimeout(() => {
+      dropped = true
+      failuresLeft = FLAKY_FAILURES
+      inner.close()
+      handlers.onClose()
+    }, STREAM_DROP_MS)
+    return {
+      send: (message) => !dropped && inner.send(message),
+      close: () => {
+        dropped = true
+        clearTimeout(timer)
+        inner.close()
+      },
+    }
+  }
+}
+
+/**
  * The client with each call delayed or failed as `faults()` says at the
  * time of the call. Streams (`watch…`) wait and fail before their first
  * item, and session streams drop as the stream switch says; calls that
@@ -188,6 +231,7 @@ export function withFaults(client: CircusClient, faults: () => MockFaults): Circ
               yield* call(...args) as AsyncIterable<unknown>
             })()
         }
+        if (key === "openChannel") return channelsOf(target as object, value)
         // A synchronous method stays synchronous.
         if (SYNCHRONOUS.has(key)) return call
         return (...args: unknown[]) => {
@@ -209,6 +253,16 @@ export function withFaults(client: CircusClient, faults: () => MockFaults): Circ
       dropping.set(service, watch)
     }
     return watch
+  }
+  /** One dropping terminal channel per service, kept across the proxy's lookups. */
+  const channels = new WeakMap<object, ReturnType<typeof droppingChannels>>()
+  const channelsOf = (service: object, method: unknown) => {
+    let open = channels.get(service)
+    if (!open) {
+      open = droppingChannels((handlers) => Reflect.apply(method as (...a: unknown[]) => unknown, service, [handlers]) as TerminalChannel, faults)
+      channels.set(service, open)
+    }
+    return open
   }
   return Object.fromEntries(
     Object.entries(client).map(([name, service]) => [name, wrap(name, service as object)]),

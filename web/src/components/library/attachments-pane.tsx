@@ -1,10 +1,10 @@
-// The session's attachments in the right panel: every file the user
-// attached to a message and every file the model uploaded, newest first,
-// with who added it, its versions, size and time. Each opens in the panel
-// (its latest version), downloads, or is saved to the Library. One whose
-// content was cleared says so and offers nothing.
+// The session's attachments in a tab of the session page's panel: every
+// file the user attached to a message and every file the model uploaded,
+// newest first, with who added it, its versions, size and time. Each opens
+// in the tab (its latest version, with a way back), downloads, or is saved
+// to the Library. One whose content was cleared says so and offers nothing.
 
-import { DownloadIcon, LibraryBigIcon, PaperclipIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { DownloadIcon, LibraryBigIcon, PaperclipIcon, TriangleAlertIcon } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -12,7 +12,6 @@ import { useClient } from "@/api/context"
 import { loadedAttachments, useSessionAttachments } from "@/api/library-hooks"
 import type { LibraryItem } from "@/api/types"
 import { Button } from "@/components/ui/button"
-import { SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
@@ -23,14 +22,14 @@ import { cn } from "@/lib/utils"
 
 import { SaveAttachmentDialog } from "./attachment-actions"
 import { LibraryIcon } from "./library-chip"
-import { useLibraryPanel } from "./library-panel-context"
+import { useTabPanel } from "./tab-panel-context"
 
 const actionClass = "text-muted-foreground hover:text-foreground"
 
-/** The session header's button that shows its attachments in the panel; none where the page has none. */
+/** The session header's button that opens or selects its attachments' tab; none where the page has none. */
 export function AttachmentsButton() {
   const { t } = useTranslation()
-  const panel = useLibraryPanel()
+  const panel = useTabPanel()
   const openAttachments = panel?.openAttachments
   if (!openAttachments) return null
   return (
@@ -41,7 +40,7 @@ export function AttachmentsButton() {
       title={t("attachments.title")}
       aria-pressed={panel.listing}
       data-attachments-button
-      onClick={(e) => openAttachments(e.currentTarget)}
+      onClick={() => openAttachments()}
     >
       <PaperclipIcon />
     </Button>
@@ -51,28 +50,15 @@ export function AttachmentsButton() {
 export function AttachmentsPane({
   sessionId,
   onOpen,
-  onClose,
-  titleId,
-  inSheet = false,
 }: {
   sessionId: string
-  /** Opens one in the panel. */
+  /** Opens one in the tab. */
   onOpen: (ref: LibraryRef) => void
-  onClose: () => void
-  /** The heading's id, which names the panel. */
-  titleId: string
-  /** Shown in a sheet (on a phone), whose title is the heading. */
-  inSheet?: boolean
 }) {
   const { t } = useTranslation()
   // Read again when the session's stream says they changed (see `library-hooks.ts`).
   const list = useSessionAttachments(sessionId)
   const rows = loadedAttachments(list.data)
-  const heading = (
-    <h2 id={titleId} className="truncate text-sm leading-tight font-medium">
-      {t("attachments.title")}
-    </h2>
-  )
 
   let body
   if (list.isError && !rows) {
@@ -131,17 +117,9 @@ export function AttachmentsPane({
     <div className="flex h-full min-h-0 flex-col" data-attachments-pane>
       <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5">
         <PaperclipIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <div className="min-w-0 flex-1 py-1">{inSheet ? <SheetTitle asChild>{heading}</SheetTitle> : heading}</div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={actionClass}
-          aria-label={t("library.panel.close")}
-          title={t("library.panel.close")}
-          onClick={onClose}
-        >
-          <XIcon />
-        </Button>
+        <div className="min-w-0 flex-1 py-1">
+          <h2 className="truncate text-sm leading-tight font-medium">{t("attachments.title")}</h2>
+        </div>
       </header>
       <p className="shrink-0 px-4 pt-3 text-xs text-muted-foreground">{t("attachments.note")}</p>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>

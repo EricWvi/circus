@@ -171,7 +171,7 @@ CodeMirror 压缩后约 100 KB，所以不放在主包里。第一个编辑器�
 
 ### Markdown 中的围栏
 
-Streamdown 的 `code` 组件换成了我们自己的（`components/ai-elements/markdown-code.tsx`）：四个 Markdown 渲染器（消息、推理、Ledger 正文、资料空间的 Markdown 预览）都传入 `codeComponents`；在由 Mermaid 插件绘制 `mermaid` 围栏的地方，则传入 `codeComponentsWithDiagrams`。围栏是一个带行号的 `CodeBlock`，最多显示 20 行（约等于 Streamdown 原先给它的 400 像素），并带标题栏：先是围栏开头所写的语言名，然后是按钮，即放大按钮和复制按钮（`CopyButton`），复制按钮始终在最后。放大按钮打开预览对话框，显示围栏的代码、颜色和行号，标题是原样写出的语言名（普通标题，不是路径），没写语言时为“代码”。只有提供了对话框（`CodePreviewContext`）的地方才有这个按钮：会话页面及其中的对话和资料空间面板里有，Ledger 正文和记忆页面里没有。围栏没有角落按钮（`button: "header"`）。它的预览 id 来自 `useId`：只要围栏还在显示就保持不变，所以对话框关闭时焦点能回到它的按钮上；两个内容相同的围栏，id 也不同。围栏流式写入期间，已打开的对话框会显示不断增长的代码并跟随末尾，和运行中任务的输出一样。
+Streamdown 的 `code` 组件换成了我们自己的（`components/ai-elements/markdown-code.tsx`）：四个 Markdown 渲染器（消息、推理、Ledger 正文、资料空间的 Markdown 预览）都传入 `codeComponents`；在由 Mermaid 插件绘制 `mermaid` 围栏的地方，则传入 `codeComponentsWithDiagrams`。围栏是一个带行号的 `CodeBlock`，最多显示 20 行（约等于 Streamdown 原先给它的 400 像素），并带标题栏：先是围栏开头所写的语言名，然后是按钮，即放大按钮和复制按钮（`CopyButton`），复制按钮始终在最后。放大按钮打开预览对话框，显示围栏的代码、颜色和行号，标题是原样写出的语言名（普通标题，不是路径），没写语言时为“代码”。只有提供了对话框（`CodePreviewContext`）的地方才有这个按钮：会话页面及其中的对话和标签页面板里有，Ledger 正文和记忆页面里没有。围栏没有角落按钮（`button: "header"`）。它的预览 id 来自 `useId`：只要围栏还在显示就保持不变，所以对话框关闭时焦点能回到它的按钮上；两个内容相同的围栏，id 也不同。围栏流式写入期间，已打开的对话框会显示不断增长的代码并跟随末尾，和运行中任务的输出一样。
 
 仍在流式写入的围栏（`useIsCodeFenceIncomplete()`）是一个跟随末尾（`followTail`）的 `streaming` 代码块：高度超过上限后，新行（包括最后一行）始终可见，直到读者滚离末尾；流结束时它停在原处不动。Streamdown 的这个标记针对的是 Markdown 块而不是围栏：同一块里后面的围栏正在流式写入时，前面已经完整的围栏可能再次被标为 streaming，这时它停在读者离开时的位置。行内代码和数学公式仍由 Streamdown 自己渲染；在绘制图表的地方，`mermaid` 围栏也是。在其他地方，`mermaid` 围栏按代码显示。
 

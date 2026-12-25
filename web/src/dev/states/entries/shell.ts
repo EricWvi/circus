@@ -255,6 +255,11 @@ export const shellEntries: Entry[] = [
       "settings.appearanceFailed",
       "settings.codeFontSize",
       "settings.codeFontSizeDescription",
+      "settings.terminalFont",
+      "settings.terminalFontDescription",
+      "settings.sameAsCodeFont",
+      "settings.terminalFontSize",
+      "settings.terminalFontSizeDescription",
       "settings.preview",
       "settings.reset",
       "settings.sessions",
@@ -266,6 +271,16 @@ export const shellEntries: Entry[] = [
     ],
     subStates: [
       { id: "default", title: { en: "Settings", zh: "设置" } },
+      {
+        id: "terminalFont",
+        title: { en: "Terminal font, following the code font", zh: "终端字体，跟随代码字体" },
+        play: async (p) => {
+          await p.step("open the terminal font list", async () => {
+            document.querySelector<HTMLElement>("[data-terminal-font-trigger]")?.click()
+          })
+          await p.find("combobox", p.t("settings.terminalFont"))
+        },
+      },
       {
         id: "oldAccount",
         title: { en: "Account without a display name", zh: "没有显示名的账号" },
@@ -364,6 +379,7 @@ export const shellEntries: Entry[] = [
     },
     keys: [
       "notifications.title",
+      "notifications.terminalsEnded_other",
       "notifications.bell",
       "notifications.bellUnseen",
       "notifications.empty",

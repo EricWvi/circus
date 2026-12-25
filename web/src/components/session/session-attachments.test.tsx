@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { addAttachmentsDemo, ATTACHMENTS_DEMO_ID } from "@/api/mock/attachments-demo"
 import { seedState } from "@/api/mock/state"
 import type { CircusClient } from "@/api/types"
-import { LibraryPanelLayout } from "@/components/library/library-panel"
-import { useLibraryPanel } from "@/components/library/library-panel-context"
+import { TabPanelLayout } from "@/components/library/tab-panel"
+import { useTabPanel } from "@/components/library/tab-panel-context"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
@@ -38,7 +38,7 @@ async function renderDemo(
   return { ...result, router }
 }
 
-const panel = () => document.querySelector<HTMLElement>("aside[data-library-panel]")!
+const panel = () => document.querySelector<HTMLElement>("aside[data-tab-panel]")!
 const userMessages = () => Array.from(document.querySelectorAll<HTMLElement>("[data-user-message]"))
 const chipNames = (root: Element) =>
   Array.from(root.querySelectorAll("[data-attachment-ref] [data-chip-name]"), (n) => n.textContent)
@@ -216,7 +216,7 @@ describe("the attachment list", () => {
 
 describe("a cleared attachment opened in the panel", () => {
   function Opener() {
-    const control = useLibraryPanel()!
+    const control = useTabPanel()!
     return (
       <button type="button" onClick={() => control.open({ itemId: "att_demo_trace", name: "old-trace.json", sessionId: ATTACHMENTS_DEMO_ID })}>
         open the trace
@@ -229,9 +229,9 @@ describe("a cleared attachment opened in the panel", () => {
     addAttachmentsDemo(state, Date.now())
     await renderWithBackend(
       <MemoryRouter>
-        <LibraryPanelLayout sessionId={ATTACHMENTS_DEMO_ID}>
+        <TabPanelLayout sessionId={ATTACHMENTS_DEMO_ID}>
           <Opener />
-        </LibraryPanelLayout>
+        </TabPanelLayout>
       </MemoryRouter>,
       { state, options: { attachmentsDemo: true } },
     )

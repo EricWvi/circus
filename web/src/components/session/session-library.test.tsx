@@ -58,7 +58,7 @@ describe("the Library on the session page", () => {
     ])
     fireEvent.click(within(last).getByRole("button", { name: "Open auth.ts" }))
     await advance(50)
-    const panel = document.querySelector<HTMLElement>("aside[data-library-panel]")!
+    const panel = document.querySelector<HTMLElement>("aside[data-tab-panel]")!
     expect(within(panel).getByRole("heading", { name: "auth.ts" })).toBeTruthy()
   })
 })

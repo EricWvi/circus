@@ -226,7 +226,7 @@ folder file's path) play a failure:
 - `expire` (a folder's file): its folder upload expires as the file is
   sent, once; Retry declares the folder again and succeeds.
 
-Previews (the session page's right panel) are typed from the content as
+Previews (in the session page's tab panel) are typed from the content as
 the server types them (`src/api/mock/library-content.ts`): an uploaded file
 keeps what was sent; a demo file's content is made up from its name.
 `notes.md` is Markdown with raw HTML (a script, an image with `onerror`)

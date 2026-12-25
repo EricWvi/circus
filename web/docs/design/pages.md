@@ -63,7 +63,14 @@ the fade.
   menu (rename, mark as unread, archive, delete): a chevron follows it, and
   a press anywhere on it opens the menu. There is no other menu button.
 - **Buttons** (background tasks, agents, Ledger, attachments, the device)
-  stay at the row's right end.
+  stay at the row's right end, and the button that shows the tab panel
+  ("Show tabs", Ctrl+`) comes last, at the very end.
+- **The tab panel** stands on the page's right, beside the conversation:
+  previews of the Library files and attachments the user opened, the
+  session's attachments, and a new tab. While it is shown, the hide button
+  at the end of its own tab row stands where the title row's toggle was,
+  and the title row has no toggle. Maximized, it takes the whole page. See
+  [The tab panel](tab-panel.md).
 - **Phone**: the sidebar's toggle stands before the title, without a
   separator.
 

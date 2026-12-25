@@ -40,7 +40,8 @@ import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { AttachmentsButton } from "@/components/library/attachments-pane"
-import { LibraryPanelLayout } from "@/components/library/library-panel"
+import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
+import { TerminalSession } from "@/components/terminal/terminal-session"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { PageHeader } from "@/components/page-header"
 import { useAvailableModels, useModelNames } from "@/hooks/use-models"
@@ -608,8 +609,16 @@ export function SessionView({
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
-        {/* Attachments and Library references in the messages and the composer open beside the conversation. */}
-        <LibraryPanelLayout sessionId={agent ? null : sessionId}>
+        {/* Attachments and Library references in the messages and the composer open in tabs beside the conversation. */}
+        {/* A main session's terminals are tabs of the panel. */}
+        <TerminalSession
+          sessionId={sessionId}
+          enabled={!agent}
+          blocker={
+            session.archivedAtUnixMs > 0 ? "archived" : workspaceBlocks(workspace) ? "folder" : deviceOffline ? "offline" : null
+          }
+        >
+        <TabPanelLayout sessionId={sessionId} agent={agent}>
         <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
             floating
@@ -627,6 +636,8 @@ export function SessionView({
                     <OfflineMark device={session.device} />
                   </span>
                 )}
+                {/* Last, at the row's end, where the panel's own button stands while it shows. */}
+                <TabPanelToggle />
               </>
             }
           >
@@ -972,7 +983,8 @@ export function SessionView({
             )}
           </div>
         </div>
-        </LibraryPanelLayout>
+        </TabPanelLayout>
+        </TerminalSession>
       </CodePreviewProvider>
     </BgTaskContext.Provider>
     </AgentLinksContext.Provider>

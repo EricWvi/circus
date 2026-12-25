@@ -23,7 +23,7 @@ follows sessions and renders the Ledger is in [DESIGN.md](DESIGN.md).
 | `src/routes/` | One component per page: home, a project's new session and all-sessions pages, session, devices, Library, Ledger, issues, memory, settings, login and setup |
 | `src/components/` | Page parts by area (`session`, `devices`, `library`, `ledger`, `memory`, `projects`, `model-providers`, ...); `ui` and `ai-elements` are vendored |
 | `src/api/` | The client interface (`types.ts`), the choice of backend (`backend.ts`), the server backend over Connect (`connect/`), the mock (`mock/`), Library HTTP transfers, validation ports and their fixtures |
-| `src/state/` | Session watches, the outbox, background stream slots, connection state, composer drafts and Library uploads |
+| `src/state/` | Session watches, the outbox, background stream slots, connection state, composer drafts, Library uploads and the terminal manager |
 | `src/lib/` | View models and pure helpers, including the session event reducer (`session-events/`) |
 | `src/mock/` | Demo data of the mock |
 | `src/dev/states/` | The mock's states panel and its entries (never in a server build) |
@@ -41,7 +41,7 @@ see the client interface.
 | Value | Serves |
 | --- | --- |
 | `mock` (default) | Everything from an in-browser mock, with the states panel |
-| `server` | Everything from the control plane, over Connect |
+| `server` | Everything from the control plane, over Connect (terminals' bytes over one WebSocket per page, `/v1/web/terminal`) |
 
 The mock is loaded with a dynamic `import()` that a server build drops, so
 the server build (`task build:webui`) ships none of the mock, its demo data or the
@@ -146,6 +146,10 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
   `src/settings/code-font.ts` sets on the root element from the user's
   code font settings). The default is each platform's own code font; a
   chosen font not installed on a device falls back to it.
+- Terminals use the user's terminal font and size, and the code font's
+  while those are unset (see [docs/design/terminal.md](docs/design/terminal.md)).
+  xterm.js and its add-ons load in a chunk of their own the first time a
+  terminal shows, so they are not in the main bundle.
 
 ## Design rules
 
@@ -156,8 +160,8 @@ Spacing and sizes live in those components; a screen doesn't set its own.
 
 ## Appearance
 
-The theme, language, code font and size, interface size and content size
-are the user's settings on the server (`User` in `src/api/types.ts`,
+The theme, language, code font and size, terminal font and size, interface
+size and content size are the user's settings on the server (`User` in `src/api/types.ts`,
 changed with `useUpdateSettings`), so they follow the user to every
 browser. Components read and change them only through `useAppearance()`
 in `src/settings/appearance-store.ts`; `AppearanceEffect` (in `App`)

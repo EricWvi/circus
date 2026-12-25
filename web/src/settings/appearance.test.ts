@@ -20,6 +20,8 @@ describe("normalizeAppearance", () => {
       language: "zh-CN",
       codeFontFamily: "JetBrains Mono",
       codeFontSize: 16,
+      terminalFontFamily: "Iosevka Term",
+      terminalFontSize: 13,
       interfaceSize: "small",
       contentSize: "large",
     }
@@ -37,6 +39,16 @@ describe("normalizeAppearance", () => {
     expect(normalizeAppearance({ codeFontFamily: 42, codeFontSize: 99 })).toEqual(appearance({ codeFontSize: 24 }))
     expect(normalizeAppearance({ codeFontFamily: "", codeFontSize: 3 })).toEqual(appearance({ codeFontSize: 10 }))
     expect(normalizeAppearance({ codeFontSize: 15.6 }).codeFontSize).toBe(16)
+  })
+
+  it("keeps the terminal's font following the code font unless it is set", () => {
+    expect(normalizeAppearance({}).terminalFontFamily).toBeNull()
+    expect(normalizeAppearance({}).terminalFontSize).toBe(0)
+    expect(normalizeAppearance({ terminalFontSize: 0 }).terminalFontSize).toBe(0)
+    expect(normalizeAppearance({ terminalFontSize: 40 }).terminalFontSize).toBe(24)
+    expect(normalizeAppearance({ terminalFontSize: 3 }).terminalFontSize).toBe(10)
+    expect(normalizeAppearance({ terminalFontSize: "x" }).terminalFontSize).toBe(0)
+    expect(normalizeAppearance({ terminalFontFamily: "  Iosevka " }).terminalFontFamily).toBe("Iosevka")
   })
 })
 

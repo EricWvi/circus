@@ -46,6 +46,7 @@ import {
   takeWorkersOffline,
   type MockState,
 } from "./state"
+import { busyTerminal, fullTerminals, oneTerminal, severalTerminals } from "./terminals-demo"
 import { addWorkspacesDemo } from "./workspaces-demo"
 
 export interface MockPreset {
@@ -123,6 +124,13 @@ export const MOCK_PRESETS = {
   oldaccount: { apply: forgetDisplayName },
   notifications: { apply: addNotificationsDemo },
   notifylater: { options: laterNotification },
+  // Terminals (terminals-demo.ts); CreateTerminal fails on the device or never answers.
+  terminal: { options: () => ({ terminalSeeds: oneTerminal() }) },
+  terminals: { options: () => ({ terminalSeeds: severalTerminals() }) },
+  terminalsfull: { options: () => ({ terminalSeeds: fullTerminals() }) },
+  terminalbusy: { options: () => ({ terminalSeeds: busyTerminal() }) },
+  terminalfail: { options: () => ({ terminalStart: "fail" as const }) },
+  terminalhang: { options: () => ({ terminalStart: "hang" as const }) },
 } satisfies Record<string, MockPreset>
 
 export type MockPresetName = keyof typeof MOCK_PRESETS

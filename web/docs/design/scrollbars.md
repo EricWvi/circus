@@ -40,7 +40,7 @@ drawn these boxes have them as well.
   stays open. A finger scrolls the box itself and doesn't take the thumb.
 - **Takes only its own box's presses.** Where something that isn't in the box
   lies over its edge, that is pressed and not the thumb: the handles that
-  resize the sidebar and the Library panel, the button in a code block's
+  resize the sidebar and the tab panel, the button in a code block's
   corner, a menu. Beside those handles 3 to 4px of the thumb, and the 3px
   next to it, are left to take it by.
 - **Goes at once** when its box stops scrolling, is hidden or is removed.

@@ -11,7 +11,7 @@ import { Link } from "react-router"
 import { DisabledReason } from "@/components/disabled-reason"
 import { Failure } from "@/components/library/failure"
 import { ChipLabel, chipClass } from "@/components/library/library-chip"
-import { useLibraryPanel } from "@/components/library/library-panel-context"
+import { useTabPanel } from "@/components/library/tab-panel-context"
 import { attachmentPanelRef } from "@/lib/attachment-refs"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -126,7 +126,7 @@ export function AttachmentList({ files }: { files: ComposerFiles }) {
  */
 function AttachmentChip({ view: v, files }: { view: AttachmentView; files: ComposerFiles }) {
   const { t } = useTranslation()
-  const panel = useLibraryPanel()
+  const panel = useTabPanel()
   const failed = v.state === "failed" || v.state === "rejected"
   const percent = v.totalBytes > 0 ? Math.min(100, Math.round((v.sentBytes / v.totalBytes) * 100)) : 0
   const remove = () => files.store.remove(files.key, v.id)
@@ -153,9 +153,7 @@ function AttachmentChip({ view: v, files }: { view: AttachmentView; files: Compo
             className="flex min-w-0 cursor-pointer items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
             aria-label={t("library.ref.open", { name: v.name })}
             title={v.name}
-            onClick={(e) =>
-              panel.open(attachmentPanelRef(v.sessionId, { attachmentId: v.attachment!.attachmentId }, v.name), e.currentTarget)
-            }
+            onClick={() => panel.open(attachmentPanelRef(v.sessionId, { attachmentId: v.attachment!.attachmentId }, v.name))}
           >
             {label}
           </button>

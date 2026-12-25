@@ -97,11 +97,11 @@ async function libraryLinks(p: Play) {
   await p.find("button", p.t("library.ref.open", { name: "notes.md" }))
 }
 
-/** After the reply, opens the chip of `name` and waits for the panel. */
+/** After the reply, opens the chip of `name` and waits for its tab in the panel. */
 async function open(p: Play, name: string) {
   await libraryLinks(p)
   await p.click("button", p.t("library.ref.open", { name }))
-  await p.find("button", p.t("library.panel.close"))
+  await p.find("tab", name)
 }
 
 /** The attachments demo session, with its attachments seeded. */
@@ -548,7 +548,6 @@ export const libraryEntries: Entry[] = [
       "library.ref.open",
       "library.ref.deleted",
       "library.ref.deletedNamed",
-      "library.panel.close",
       "library.panel.showInLibrary",
       "library.panel.resize",
       "library.panel.view",

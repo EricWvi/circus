@@ -18,7 +18,7 @@ import { sameTarget } from "@/lib/library-refs"
 import { cn } from "@/lib/utils"
 
 import { ChipLabel, chipClass } from "./library-chip"
-import { useLibraryPanel } from "./library-panel-context"
+import { useTabPanel } from "./tab-panel-context"
 
 /**
  * An attachment a user message carries, as it was when sent; `unsent`
@@ -55,7 +55,7 @@ function AttachmentChip({
   versionLabel?: boolean
 }) {
   const { t } = useTranslation()
-  const panel = useLibraryPanel()
+  const panel = useTabPanel()
   const sessionId = panel?.sessionId ?? ""
   // Its kind and whether its content is still there.
   const item = useListedAttachment(sessionId, target.attachmentId)
@@ -108,7 +108,7 @@ function AttachmentChip({
       aria-label={t("library.ref.open", { name })}
       aria-current={showing || undefined}
       title={name}
-      onClick={(e) => panel.open(ref, e.currentTarget)}
+      onClick={() => panel.open(ref)}
     >
       <ChipLabel kind={kind} name={name}>
         {version}

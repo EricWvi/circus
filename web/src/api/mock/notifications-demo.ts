@@ -12,7 +12,8 @@ const DAY = 24 * HOUR
 /**
  * Three deleted projects whose folders stayed, for the demo owner: the
  * newest on three devices (one kept, two failed with the device's words)
- * and not seen yet, two older ones on one device each, seen.
+ * and not seen yet, two older ones on one device each, seen; and the
+ * terminals a daemon took with it when it restarted, seen.
  */
 export function addNotificationsDemo(state: MockState, now: number) {
   const add = (agoMs: number, projectId: string, content: MockState["notifications"][number]["content"]) => {
@@ -33,6 +34,7 @@ export function addNotificationsDemo(state: MockState, now: number) {
       },
     ],
   })
+  add(26 * HOUR, "", { kind: "terminals_ended", deviceName: "devbox", count: 2 })
   const seen = add(5 * HOUR, "sandbox", {
     kind: "project_folders_left",
     projectName: "sandbox",

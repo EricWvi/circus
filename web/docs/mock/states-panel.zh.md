@@ -34,7 +34,7 @@
 | 语言 | 本标签页使用英文、中文或跟随浏览器，优先于已登录用户的设置（登录前也有效）；“账户的”则使用用户的设置 | |
 | 慢网络 | 除登录相关调用（`auth.*`，保证应用仍能渲染）外，每个调用多等 3 秒，或者一直等到关掉开关（“永远挂起”，用来查看骨架屏和等待状态；之后被挂住的调用会继续） | `mockSlow=3000`, `mockSlow=hang` |
 | 接口失败 | 让选中的调用以选定的错误码失败：任意客户端方法（`service.method`）、整个服务（`service.*`）、所有查询（`get…`、`list…`、`watch…`、`preview…`、`whoAmI`）或所有变更（其余全部）；以 `-` 开头的目标表示排除它指定的调用；流会在第一个事件之前失败 | `mockFail=<targets>:<code>`，目标用逗号分隔：`mockFail=queries:unavailable`, `mockFail=sessions.getSession,ledger.getLedger:not_found`, `mockFail=queries,-auth.*:internal` |
-| 会话事件流 | 会话事件流（WatchSession）保持连接；或者打开四秒后断开，接下来三次重连都失败，之后保持连接（“断开一次”）；或者断开后再不恢复（“一直断开”），用来查看连接提示和按钮禁用时的“已断开”原因。重放时生效；preset `streamdrop` 和 `streamdown` 为单个场景实现同样的效果 | `mockStream=flaky`, `mockStream=down` |
+| 会话事件流 | 会话事件流（WatchSession）保持连接；或者打开四秒后断开，接下来三次重连都失败，之后保持连接（“断开一次”）；或者断开后再不恢复（“一直断开”），用来查看连接提示和按钮禁用时的“已断开”原因；终端通道也同样断开。重放时生效；preset `streamdrop` 和 `streamdown` 为单个场景实现同样的效果 | `mockStream=flaky`, `mockStream=down` |
 | 开发者模式 | 每次加载时设置已登录用户的开发者模式；“保持原样”则沿用已存的值 | `mockDev=1`, `mockDev=0` |
 | 时钟偏差 | mock 服务器的时钟比浏览器快多少秒（负数为慢） | `mockClockSkew=<seconds>` |
 | 切换时保留数据 | 见上文 | |

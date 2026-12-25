@@ -18,6 +18,7 @@ import { createConnectModelProviders } from "./connect/model-providers"
 import { createConnectNotifications } from "./connect/notifications"
 import { createConnectProjects } from "./connect/projects"
 import { createConnectSessions } from "./connect/sessions"
+import { createConnectTerminals } from "./connect/terminals"
 import { createServerTransport } from "./connect/transport"
 import { browserOidcFlow } from "./oidc"
 import type { CircusClient } from "./types"
@@ -57,6 +58,7 @@ function startServerBackend(): Backend {
       modelProviders: createConnectModelProviders(transport),
       library: createConnectLibrary(transport),
       notifications: createConnectNotifications(transport),
+      terminals: createConnectTerminals(transport, window.location),
     },
     onExternalChange: () => () => {},
   }

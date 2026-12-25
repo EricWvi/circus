@@ -43,7 +43,13 @@ import { isPreference, languageNames, languagePreferences } from "@/i18n/languag
 import { lastInputWasKeyboard } from "@/lib/input-modality"
 import { DEFAULT_APPEARANCE, isTextSize, isTheme, TEXT_SIZES, type TextSize } from "@/settings/appearance"
 import { useAppearance } from "@/settings/appearance-store"
-import { DEFAULT_CODE_FONT_STACK, MAX_CODE_FONT_SIZE, MIN_CODE_FONT_SIZE, normalizeFamily } from "@/settings/code-font"
+import {
+  codeFontStack,
+  DEFAULT_CODE_FONT_STACK,
+  MAX_CODE_FONT_SIZE,
+  MIN_CODE_FONT_SIZE,
+  normalizeFamily,
+} from "@/settings/code-font"
 import {
   canListLocalFonts,
   canvasMeasure,
@@ -92,6 +98,8 @@ export function SettingsPage() {
               <SizeField id="settings-content-size" setting="contentSize" />
               <CodeFontField />
               <CodeFontSizeField />
+              <CodeFontField terminal />
+              <CodeFontSizeField terminal />
             </SettingRows>
           </SettingSection>
           <SettingSection id="settings-sessions" title={t("settings.sessions")}>
@@ -481,17 +489,22 @@ const FontGroup = memo(function FontGroup({
  * The code font, chosen from a list in a popover that also shows the
  * preview and the reset (family and size) beside it. The choice follows the
  * user to every device; where it isn't installed, code is set in the
- * default stack, and the row says so.
+ * default stack, and the row says so. `terminal`: the terminal font, the
+ * same way; unset, it is the code font ("Same as the code font").
  */
-function CodeFontField() {
+function CodeFontField({ terminal = false }: { terminal?: boolean }) {
   const { t } = useTranslation()
-  const {
-    appearance: { codeFontFamily: chosen },
-    update,
-    saving,
-    failed,
-  } = useAppearance()
-  const choose = useCallback((family: string | null) => update({ codeFontFamily: family }), [update])
+  const { appearance, update, saving, failed } = useAppearance()
+  const chosen = terminal ? appearance.terminalFontFamily : appearance.codeFontFamily
+  const choose = useCallback(
+    (family: string | null) => update(terminal ? { terminalFontFamily: family } : { codeFontFamily: family }),
+    [update, terminal],
+  )
+  const title = t(terminal ? "settings.terminalFont" : "settings.codeFont")
+  const descriptionId = terminal ? "settings-terminal-font-description" : "settings-code-font-description"
+  // Unset: the default stack, or for the terminal the code font.
+  const unsetLabel = t(terminal ? "settings.sameAsCodeFont" : "settings.defaultFont")
+  const unsetStack = terminal ? codeFontStack(appearance.codeFontFamily) : DEFAULT_CODE_FONT_STACK
   const [query, setQuery] = useState("")
   const [fonts, setFonts] = useState<FontsState>({ state: "idle" })
   const measure = useMemo(() => canvasMeasure(), [])
@@ -567,8 +580,8 @@ function CodeFontField() {
       data-checked={chosen === null}
       onSelect={() => choose(null)}
     >
-      <span className="min-w-0 truncate" style={{ fontFamily: DEFAULT_CODE_FONT_STACK }}>
-        {t("settings.defaultFont")}
+      <span className="min-w-0 truncate" style={{ fontFamily: unsetStack }}>
+        {unsetLabel}
       </span>
     </CommandItem>
   )
@@ -594,7 +607,7 @@ function CodeFontField() {
       loop
       value={highlighted}
       onValueChange={setHighlighted}
-      label={t("settings.codeFont")}
+      label={title}
       // Unfocused, the list shows no highlight, only a lighter hover tint;
       // focused, cmdk's highlight (which follows the pointer) is the only
       // grey row.
@@ -643,9 +656,9 @@ function CodeFontField() {
 
   return (
     <SettingRow
-      title={t("settings.codeFont")}
-      description={t("settings.codeFontDescription")}
-      descriptionId="settings-code-font-description"
+      title={title}
+      description={t(terminal ? "settings.terminalFontDescription" : "settings.codeFontDescription")}
+      descriptionId={descriptionId}
       busy={saving}
       problem={
         <>
@@ -665,17 +678,18 @@ function CodeFontField() {
               type="button"
               variant="outline"
               className="max-w-56 min-w-36 justify-between font-normal"
-              aria-describedby="settings-code-font-description"
-              data-code-font-trigger
+              aria-describedby={descriptionId}
+              data-code-font-trigger={terminal ? undefined : true}
+              data-terminal-font-trigger={terminal ? true : undefined}
             >
               {/* The chosen font, set in itself. */}
               <span
                 className="min-w-0 truncate"
-                style={chosen === null ? { fontFamily: DEFAULT_CODE_FONT_STACK } : previewStyle(chosen)}
+                style={chosen === null ? { fontFamily: unsetStack } : previewStyle(chosen)}
               >
-                {chosen ?? t("settings.defaultFont")}
+                {chosen ?? unsetLabel}
               </span>
-              <span className="sr-only">{t("settings.codeFont")}</span>
+              <span className="sr-only">{title}</span>
               <ChevronDownIcon className="text-muted-foreground" />
             </Button>
           </PopoverTrigger>
@@ -693,12 +707,24 @@ function CodeFontField() {
               {fontList}
               <FontSourceNote supported={supported} fonts={fonts} onLoad={() => void load()} />
             </div>
-            <CodePreview
-              className="w-80 shrink-0 border-t lg:w-[34rem] lg:border-t-0 lg:border-r"
-              onReset={() =>
-                update({ codeFontFamily: DEFAULT_APPEARANCE.codeFontFamily, codeFontSize: DEFAULT_APPEARANCE.codeFontSize })
-              }
-            />
+            {terminal ? (
+              <TerminalFontPreview
+                className="w-80 shrink-0 border-t lg:w-[34rem] lg:border-t-0 lg:border-r"
+                onReset={() =>
+                  update({
+                    terminalFontFamily: DEFAULT_APPEARANCE.terminalFontFamily,
+                    terminalFontSize: DEFAULT_APPEARANCE.terminalFontSize,
+                  })
+                }
+              />
+            ) : (
+              <CodePreview
+                className="w-80 shrink-0 border-t lg:w-[34rem] lg:border-t-0 lg:border-r"
+                onReset={() =>
+                  update({ codeFontFamily: DEFAULT_APPEARANCE.codeFontFamily, codeFontSize: DEFAULT_APPEARANCE.codeFontSize })
+                }
+              />
+            )}
           </PopoverContent>
         </Popover>
       }
@@ -762,17 +788,16 @@ const isSize = (text: string) => {
  * once it is in range again. It applies at once and is saved once typing
  * pauses (or the box loses focus), so one edit is one request. While the
  * box has focus, the preview floats under it (Esc hides it until the next
- * change).
+ * change). `terminal`: the terminal font size, the same way; an empty box
+ * follows the code font size, which it shows as its placeholder.
  */
-function CodeFontSizeField() {
+function CodeFontSizeField({ terminal = false }: { terminal?: boolean }) {
   const { t } = useTranslation()
-  const {
-    appearance: { codeFontSize: size },
-    update,
-    flush,
-    saving,
-    failed,
-  } = useAppearance()
+  const { appearance, update, flush, saving, failed } = useAppearance()
+  const size = terminal ? appearance.terminalFontSize : appearance.codeFontSize
+  const id = terminal ? "settings-terminal-font-size" : "settings-code-font-size"
+  // Empty is a size for the terminal: the code font's.
+  const valid = (text: string) => (terminal && text.trim() === "") || isSize(text)
   // What the box shows while someone types; null shows the setting.
   const [draft, setDraft] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -787,14 +812,19 @@ function CodeFontSizeField() {
   const onType = (text: string) => {
     setDraft(text)
     setPreviewing(true)
-    if (isSize(text)) update({ codeFontSize: Number(text) }, { debounceMs: SIZE_SAVE_DELAY_MS })
+    if (!valid(text)) return
+    const value = text.trim() === "" ? 0 : Number(text)
+    update(terminal ? { terminalFontSize: value } : { codeFontSize: value }, { debounceMs: SIZE_SAVE_DELAY_MS })
   }
 
   return (
     <SettingRow
-      title={<label htmlFor="settings-code-font-size">{t("settings.codeFontSize")}</label>}
-      description={t("settings.codeFontSizeDescription", { min: MIN_CODE_FONT_SIZE, max: MAX_CODE_FONT_SIZE })}
-      descriptionId="settings-code-font-size-description"
+      title={<label htmlFor={id}>{t(terminal ? "settings.terminalFontSize" : "settings.codeFontSize")}</label>}
+      description={t(terminal ? "settings.terminalFontSizeDescription" : "settings.codeFontSizeDescription", {
+        min: MIN_CODE_FONT_SIZE,
+        max: MAX_CODE_FONT_SIZE,
+      })}
+      descriptionId={`${id}-description`}
       busy={saving}
       problem={failed && <SaveFailed />}
       control={
@@ -802,15 +832,16 @@ function CodeFontSizeField() {
           <PopoverAnchor asChild>
             <div ref={anchor} className="flex items-center gap-2">
               <Input
-                id="settings-code-font-size"
+                id={id}
                 type="number"
                 inputMode="numeric"
                 min={MIN_CODE_FONT_SIZE}
                 max={MAX_CODE_FONT_SIZE}
                 step={1}
-                value={draft ?? String(size)}
-                aria-invalid={(draft !== null && !isSize(draft)) || undefined}
-                aria-describedby="settings-code-font-size-description"
+                value={draft ?? (terminal && size === 0 ? "" : String(size))}
+                placeholder={terminal ? String(appearance.codeFontSize) : undefined}
+                aria-invalid={(draft !== null && !valid(draft)) || undefined}
+                aria-describedby={`${id}-description`}
                 onChange={(e) => onType(e.target.value)}
                 onFocus={() => setPreviewing(true)}
                 onBlur={() => {
@@ -838,11 +869,59 @@ function CodeFontSizeField() {
               if (anchor.current?.contains(event.target as Node)) event.preventDefault()
             }}
           >
-            <CodePreview className="w-[min(34rem,calc(100vw-2rem))]" />
+            {terminal ? (
+              <TerminalFontPreview className="w-[min(34rem,calc(100vw-2rem))]" />
+            ) : (
+              <CodePreview className="w-[min(34rem,calc(100vw-2rem))]" />
+            )}
           </PopoverContent>
         </Popover>
       }
     />
+  )
+}
+
+/** What the terminal font's preview shows: a few commands and their output. */
+const TERMINAL_PREVIEW = [
+  "$ ls",
+  "cmd  docs  internal  web  go.mod  README.md",
+  "$ go test ./internal/server",
+  "ok   github.com/EricWvi/circus/internal/server  4.211s",
+  "$ echo 令牌已刷新",
+  "令牌已刷新",
+  "0O 1lI {} [] => !=",
+].join("\n")
+
+/**
+ * The terminal font and size at work (the code font's where unset), on a
+ * few lines of a shell; with `onReset`, a button that sets both back.
+ */
+function TerminalFontPreview({ className, onReset }: { className?: string; onReset?: () => void }) {
+  const { t } = useTranslation()
+  const { appearance } = useAppearance()
+  const family = appearance.terminalFontFamily ?? appearance.codeFontFamily
+  const size = appearance.terminalFontSize || appearance.codeFontSize
+  const changed =
+    appearance.terminalFontFamily !== DEFAULT_APPEARANCE.terminalFontFamily ||
+    appearance.terminalFontSize !== DEFAULT_APPEARANCE.terminalFontSize
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-2 p-3", className)} data-terminal-font-preview>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{t("settings.preview")}</h3>
+        {onReset && (
+          <Button type="button" variant="outline" size="sm" disabled={!changed} onClick={onReset}>
+            {t("settings.reset")}
+          </Button>
+        )}
+      </div>
+      {/* In rem, as the terminal's size scales with the interface. */}
+      <pre
+        className="overflow-x-auto rounded-md border bg-background p-3 leading-normal"
+        style={{ fontFamily: codeFontStack(family), fontSize: `${size / 16}rem` }}
+      >
+        {TERMINAL_PREVIEW}
+      </pre>
+    </div>
   )
 }
 

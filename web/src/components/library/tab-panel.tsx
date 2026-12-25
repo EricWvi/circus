@@ -1,0 +1,780 @@
+// The session page's panel of tabs, beside the conversation: previews of
+// Library references and attachments opened from the messages and the
+// composer, the session's attachments, a new tab that offers what to open
+// (the kinds are in `tab-kinds.ts`). A row of tabs at its top; its left edge
+// drags to resize it (about 40 % of the page at first; the width is kept in
+// this browser). A button at the end of the session's title row and Ctrl+`
+// show and hide it; hiding keeps the tabs, and closing the last tab hides
+// it. Maximized it takes the whole page. On a phone it is a full-screen
+// sheet. What it holds is kept per session (`lib/tab-panel.ts`).
+
+import { Maximize2Icon, Minimize2Icon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, XIcon } from "lucide-react"
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react"
+import { createPortal } from "react-dom"
+import { useTranslation } from "react-i18next"
+
+import { Button } from "@/components/ui/button"
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { lastInputWasKeyboard } from "@/lib/input-modality"
+import type { LibraryRef } from "@/lib/library-refs"
+import {
+  adoptRow,
+  chooseAttachments,
+  chooseTerminal,
+  closeTab,
+  DEFAULT_PANEL_SHARE,
+  forgetSupplied,
+  hide,
+  loadPanel,
+  MAX_PANEL_SHARE,
+  MIN_PANEL_SHARE,
+  navigate,
+  openAttachments,
+  openNewTab,
+  openPreview,
+  PANEL_WIDTH_KEY,
+  replaceTab,
+  rowOf,
+  savePanel,
+  select,
+  selectedOf,
+  setMaximized,
+  show,
+  type PanelPlace,
+  type TabPanelState,
+} from "@/lib/tab-panel"
+import { cn } from "@/lib/utils"
+
+import { kindOf, useSuppliedTabs, type PanelTab } from "./tab-kinds"
+import { TabPanelContext, useTabPanel, type TabPanelControl } from "./tab-panel-context"
+
+/** How far an arrow key moves the edge. */
+const KEY_STEP = 0.05
+/** The shortcut as the tooltips write it, the same on every platform. */
+const SHORTCUT = "Ctrl+`"
+
+const clampShare = (share: number) => Math.min(MAX_PANEL_SHARE, Math.max(MIN_PANEL_SHARE, share))
+
+function loadShare(): number {
+  try {
+    const value = Number(window.localStorage.getItem(PANEL_WIDTH_KEY))
+    return Number.isFinite(value) && value > 0 ? clampShare(value) : DEFAULT_PANEL_SHARE
+  } catch {
+    return DEFAULT_PANEL_SHARE
+  }
+}
+
+function saveShare(share: number) {
+  try {
+    window.localStorage.setItem(PANEL_WIDTH_KEY, String(Math.round(share * 1000) / 1000))
+  } catch {
+    // Not kept where storage is unavailable.
+  }
+}
+
+/**
+ * Whether `element` is inside a modal dialog other than `own` (the
+ * panel's sheet). Popovers, menus and selects also have the dialog role
+ * at times, but stand in a popper's wrapper; a modal dialog doesn't.
+ */
+function underModalDialog(element: Element | null, own: Element | null): boolean {
+  const dialog = element?.closest("[role=dialog], [role=alertdialog]")
+  if (!dialog || dialog === own) return false
+  return dialog.getAttribute("role") === "alertdialog" || !dialog.closest("[data-radix-popper-content-wrapper]")
+}
+
+/** Ctrl and the key left of 1 (by its place, whatever it types), and no other modifier. */
+const isShortcut = (event: KeyboardEvent) =>
+  event.code === "Backquote" && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+
+/** Where focus goes after a change: what the selected tab shows, its tab, or back to the page. */
+type FocusTarget = "content" | "tab" | "back" | null
+
+/**
+ * The page's content with the panel beside it, and the control that opens
+ * it for what is inside. `sessionId` names the session whose panel it is;
+ * an agent's page (`agent`) has only the previews its references open: no
+ * new tab, no attachments, no shortcut, and no toggle while it has no tabs.
+ */
+export function TabPanelLayout({
+  sessionId,
+  agent = false,
+  children,
+}: {
+  sessionId: string
+  agent?: boolean
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  const mobile = useIsMobile()
+  const [state, setState] = useState<TabPanelState>(() => loadPanel(sessionId))
+  // Kept on each change, and on opening the page (the most recently opened stay).
+  useEffect(() => savePanel(sessionId, state), [sessionId, state])
+  const supplied = useSuppliedTabs(agent ? null : sessionId)
+  const { loading, owns } = supplied
+  // The source's ids in the order that it doesn't supply: still to come
+  // while it is loading (they hold their places, as placeholders), gone for
+  // good once it has listed.
+  const absent = useMemo(
+    () =>
+      state.order
+        .filter((id) => owns(id) && !supplied.tabs.some((tab) => tab.id === id))
+        .map((id): PanelTab => ({ id, kind: "pending" })),
+    [state.order, supplied.tabs, owns],
+  )
+  const suppliedTabs = useMemo(() => (loading ? [...supplied.tabs, ...absent] : supplied.tabs), [loading, supplied.tabs, absent])
+  if (!loading && absent.length > 0) {
+    // Gone for good: they leave the order (and this browser's storage).
+    const gone = absent.map((tab) => tab.id)
+    setState((s) => forgetSupplied(s, rowOf(s, [...supplied.tabs, ...absent]), gone))
+  }
+  const row: PanelTab[] = useMemo(() => rowOf(state, suppliedTabs), [state, suppliedTabs])
+  const selectedId = selectedOf(state, row)
+  const selected = row.find((tab) => tab.id === selectedId) ?? null
+  const newTabs = !agent
+  // Shown before the source listed its tabs, with none to show: the panel
+  // shows, empty, and a new tab opens once the list has come with none.
+  const [awaitingList, setAwaitingList] = useState(false)
+  if (awaitingList && !loading) {
+    setAwaitingList(false)
+    if (state.shown && row.length === 0 && newTabs) setState(openNewTab)
+  }
+  const shown = state.shown && (row.length > 0 || (awaitingList && loading))
+  const maximized = shown && state.maximized && !mobile
+
+  const [share, setShare] = useState(loadShare)
+  const baseId = useId()
+  const ids = useMemo(() => ({ tab: (id: string) => `${baseId}tab-${id}`, content: (id: string) => `${baseId}content-${id}` }), [baseId])
+  const container = useRef<HTMLDivElement>(null)
+  const page = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const sheetContent = useRef<HTMLDivElement>(null)
+  const toggleButton = useRef<HTMLButtonElement | null>(null)
+  const takeToggle = useCallback((button: HTMLButtonElement | null) => {
+    toggleButton.current = button
+  }, [])
+  const focusNext = useRef<FocusTarget>(null)
+
+  /** Changes the state (the row's order as it shows first), then moves focus as `focus` says. */
+  const update = useCallback(
+    (change: (s: TabPanelState) => TabPanelState, focus: FocusTarget = "content") => {
+      focusNext.current = focus
+      setState((s) => change(adoptRow(s, rowOf(s, suppliedTabs))))
+    },
+    [suppliedTabs],
+  )
+  const focusBack = useCallback(() => {
+    const target = toggleButton.current?.isConnected ? toggleButton.current : page.current
+    target?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+  }, [])
+  // Whether focus is in the panel, so that hiding it would drop focus.
+  const focusInPanel = useCallback(() => {
+    const active = document.activeElement
+    return !!active && (!!panel.current?.contains(active) || !!sheetContent.current?.contains(active))
+  }, [])
+
+  const hidePanel = useCallback(() => update(hide, focusInPanel() ? "back" : null), [update, focusInPanel])
+  const showPanel = useCallback(() => {
+    // Before the source listed its tabs, a new tab would come before them.
+    if (loading && row.length === 0 && newTabs) {
+      setAwaitingList(true)
+      update((s) => ({ ...s, shown: true }))
+      return
+    }
+    update((s) => show(s, rowOf(s, suppliedTabs), newTabs))
+  }, [update, suppliedTabs, newTabs, loading, row.length])
+  const toggle = shown ? hidePanel : row.length > 0 || newTabs ? showPanel : null
+
+  // Ctrl+` shows and hides it, wherever focus is (a text field too, a
+  // popover or a menu), but not from behind a modal dialog of something
+  // else.
+  const shortcut = useRef(toggle)
+  useEffect(() => {
+    shortcut.current = toggle
+  })
+  useEffect(() => {
+    if (agent) return
+    const onKey = (event: KeyboardEvent) => {
+      if (!isShortcut(event)) return
+      if (underModalDialog(document.activeElement, sheetContent.current)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) shortcut.current?.()
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [agent])
+
+  // Tabs being closed: pressing a close button again while its kind asks
+  // (or closes at its source) does nothing.
+  const closing = useRef(new Set<string>())
+  const closeOne = useCallback(
+    async (tab: PanelTab) => {
+      if (closing.current.has(tab.id)) return
+      const kind = kindOf(tab)
+      closing.current.add(tab.id)
+      try {
+        if (kind.confirmClose && !(await kind.confirmClose(tab))) return
+      } finally {
+        closing.current.delete(tab.id)
+      }
+      // Focus goes to the tab selected next; closing the last hides the panel.
+      update((s) => closeTab(s, rowOf(s, suppliedTabs), tab.id), row.length > 1 ? "tab" : "back")
+      // In the same render as the change above: the source drops it.
+      if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
+      kind.closed?.(tab)
+    },
+    [state.tabs, supplied, suppliedTabs, update, row.length],
+  )
+
+  const control = useMemo<TabPanelControl>(
+    () => ({
+      open: (ref: LibraryRef) => update((s) => openPreview(s, ref)),
+      openAttachments: agent ? null : () => update(openAttachments),
+      current: shown && selected?.kind === "preview" ? selected.origin : null,
+      listing: shown && selected?.kind === "attachments",
+      sessionId: agent ? null : sessionId,
+      shown,
+      toggle,
+      shortcut: !agent,
+      takeToggle,
+    }),
+    [update, agent, shown, selected, sessionId, toggle, takeToggle],
+  )
+
+  // Focus after a change: what the newly selected tab shows (the control
+  // that led there is often gone, and focus would fall out of the page), or
+  // the tab, or back to the page's toggle once the panel hides. On a phone
+  // the sheet gives focus back as it closes. A content may name what takes
+  // focus in it (`data-tab-autofocus`: a terminal).
+  // A target not there yet (the phone's sheet before its content mounts,
+  // an empty panel waiting for its list) waits for the render that has it.
+  // A tabpanel left with focus while what takes it came in (a placeholder
+  // that became a terminal) hands focus on.
+  const focusContent = useCallback(
+    (id: string | null) => {
+      if (id === null) return false
+      const element = document.getElementById(ids.content(id))
+      if (!element) return false
+      ;(element.querySelector<HTMLElement>("[data-tab-autofocus]") ?? element).focus({ preventScroll: true })
+      return true
+    },
+    [ids],
+  )
+  useEffect(() => {
+    const next = focusNext.current
+    if (next === "back") {
+      focusNext.current = null
+      if (!mobile) focusBack()
+    } else if (next === "tab") {
+      const element = selectedId === null ? null : document.getElementById(ids.tab(selectedId))
+      if (element) {
+        focusNext.current = null
+        element.focus({ preventScroll: true })
+      }
+    } else if (next === "content") {
+      if (focusContent(selectedId)) focusNext.current = null
+    } else if (selectedId !== null && document.activeElement?.id === ids.content(selectedId)) {
+      document.activeElement.querySelector<HTMLElement>("[data-tab-autofocus]")?.focus({ preventScroll: true })
+    }
+  })
+
+  // A kept tab whose supplied one is there gives it its place (a new tab
+  // the terminal it created), focused if it was selected and focus was in
+  // the panel or nowhere. After the focus effect, so the focus it asks
+  // for is the next render's.
+  const { replacement } = supplied
+  useEffect(() => {
+    for (const tab of state.tabs) {
+      const to = replacement(tab)
+      if (to === null || !suppliedTabs.some((other) => other.id === to)) continue
+      const active = document.activeElement
+      const focus = selectedId === tab.id && shown && (focusInPanel() || !active || active === document.body)
+      // oxlint-disable-next-line react/set-state-in-effect -- follows the supplied list (the server's), once its tab is there
+      update((s) => replaceTab(s, rowOf(s, suppliedTabs), tab.id, to), focus ? "content" : null)
+      return
+    }
+  }, [state.tabs, replacement, suppliedTabs, selectedId, shown, update, focusInPanel])
+
+  // Contents that stay mounted render once each, into a node of their own
+  // that moves between the selected tab's panel and a hidden holder.
+  const holder = useRef<HTMLDivElement>(null)
+  const [keptNodes] = useState(() => new Map<string, HTMLDivElement>())
+  const keptTabs = row.filter((tab) => kindOf(tab).keepMounted)
+  const nodeFor = (id: string) => {
+    let node = keptNodes.get(id)
+    if (!node) {
+      node = document.createElement("div")
+      node.className = "h-full min-h-0"
+      keptNodes.set(id, node)
+    }
+    return node
+  }
+  useEffect(() => {
+    for (const [id, node] of keptNodes) {
+      if (row.some((tab) => tab.id === id)) {
+        if (!node.isConnected) holder.current?.appendChild(node)
+      } else {
+        node.remove()
+        keptNodes.delete(id)
+      }
+    }
+  })
+
+  const contentProps = (tab: PanelTab) => ({
+    tab,
+    sessionId: agent ? null : sessionId,
+    navigate: (place: PanelPlace) => update((s) => navigate(s, tab.id, place)),
+    chooseAttachments: () => update((s) => chooseAttachments(s, tab.id)),
+    chooseTerminal: (request: string) => update((s) => chooseTerminal(s, tab.id, request)),
+    visible: shown && tab.id === selectedId,
+  })
+
+  const startResize = (event: React.PointerEvent) => {
+    const box = container.current
+    if (!box || event.button !== 0) return
+    event.preventDefault()
+    const move = (e: PointerEvent) => {
+      const rect = box.getBoundingClientRect()
+      if (rect.width <= 0) return
+      setShare(clampShare((rect.right - e.clientX) / rect.width))
+    }
+    const end = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", end)
+      window.removeEventListener("pointercancel", end)
+      document.body.style.removeProperty("cursor")
+      setShare((s) => {
+        saveShare(s)
+        return s
+      })
+    }
+    document.body.style.cursor = "col-resize"
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", end)
+    window.addEventListener("pointercancel", end)
+  }
+
+  const resizeBy = (delta: number) =>
+    setShare((s) => {
+      const next = clampShare(s + delta)
+      saveShare(next)
+      return next
+    })
+
+  const body = (
+    <>
+      <TabRow
+        row={row}
+        selectedId={selectedId}
+        ids={ids}
+        onSelect={(id, focus) => update((s) => select(s, id), focus)}
+        onClose={(tab) => void closeOne(tab)}
+        onNew={newTabs ? () => update(openNewTab) : null}
+        maximized={state.maximized}
+        onMaximize={mobile ? null : () => update((s) => setMaximized(s, !s.maximized), null)}
+        onHide={hidePanel}
+        shortcut={!agent}
+      />
+      <div className="relative min-h-0 flex-1 border-t">
+        {row.map((tab) => {
+          const kept = kindOf(tab).keepMounted
+          const isSelected = tab.id === selectedId
+          if (!kept && !isSelected) return null
+          const { Content } = kindOf(tab)
+          return (
+            <div
+              key={tab.id}
+              role="tabpanel"
+              id={ids.content(tab.id)}
+              aria-labelledby={ids.tab(tab.id)}
+              tabIndex={-1}
+              hidden={!isSelected}
+              className="h-full min-h-0 outline-none"
+              data-tab-content={tab.kind}
+            >
+              {kept ? isSelected && <KeptSlot node={nodeFor(tab.id)} holder={holder} /> : <Content {...contentProps(tab)} />}
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+
+  return (
+    <TabPanelContext.Provider value={control}>
+      <div ref={container} className="relative flex h-full min-h-0">
+        <div
+          ref={page}
+          tabIndex={-1}
+          // Maximized, the panel lies over it: still there, neither seen nor reached.
+          inert={maximized}
+          className={cn("h-full min-h-0 min-w-0 flex-1 outline-none", maximized && "invisible")}
+        >
+          {children}
+        </div>
+        {shown && !mobile && (
+          <aside
+            ref={panel}
+            aria-label={t("tabPanel.label")}
+            data-tab-panel
+            data-maximized={maximized || undefined}
+            className={cn(
+              "flex h-full min-h-0 flex-col bg-background",
+              maximized
+                ? "absolute inset-0 z-20"
+                : // At least 18rem, and at most what leaves the conversation 22rem.
+                  "relative w-[clamp(18rem,var(--panel-share),calc(100%-22rem))] shrink-0 border-l",
+            )}
+            style={{ "--panel-share": `${(share * 100).toFixed(1)}%` } as CSSProperties}
+          >
+            {!maximized && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={t("library.panel.resize")}
+                aria-valuemin={Math.round(MIN_PANEL_SHARE * 100)}
+                aria-valuemax={Math.round(MAX_PANEL_SHARE * 100)}
+                aria-valuenow={Math.round(share * 100)}
+                tabIndex={0}
+                data-panel-resize
+                className="absolute inset-y-0 -left-1.5 z-10 w-3 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-px after:-translate-x-1/2 hover:after:w-0.5 hover:after:bg-ring focus-visible:after:w-0.5 focus-visible:after:bg-ring"
+                onPointerDown={startResize}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowLeft") resizeBy(KEY_STEP)
+                  else if (e.key === "ArrowRight") resizeBy(-KEY_STEP)
+                  else return
+                  e.preventDefault()
+                }}
+              />
+            )}
+            {body}
+          </aside>
+        )}
+        <div ref={holder} hidden />
+      </div>
+      {mobile && (
+        <Sheet open={shown} onOpenChange={(next) => (next ? showPanel() : hidePanel())}>
+          <SheetContent
+            ref={sheetContent}
+            side="right"
+            showCloseButton={false}
+            aria-describedby={undefined}
+            data-tab-panel
+            className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-none"
+            // Escape is for what the tabs show (a terminal will need it); the panel closes by its button.
+            onEscapeKeyDown={(e) => e.preventDefault()}
+            // Focus goes into what the selected tab shows once the sheet's
+            // content is there (it mounts after the panel's own effects).
+            onOpenAutoFocus={(e) => {
+              e.preventDefault()
+              if (focusContent(selectedId)) focusNext.current = null
+            }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault()
+              focusBack()
+            }}
+          >
+            <SheetTitle className="sr-only">{t("tabPanel.label")}</SheetTitle>
+            {body}
+          </SheetContent>
+        </Sheet>
+      )}
+      {keptTabs.map((tab) => {
+        const { Content } = kindOf(tab)
+        return createPortal(<Content {...contentProps(tab)} />, nodeFor(tab.id), tab.id)
+      })}
+    </TabPanelContext.Provider>
+  )
+}
+
+/** What had focus in a kept node when it was parked, to give it back if the node comes straight back. */
+const parkedFocus = new WeakMap<HTMLElement, HTMLElement>()
+
+/**
+ * Puts a kept content's node here while this is shown, and back into the
+ * holder after. Moving a node drops the focus inside it; when it comes back
+ * while focus is nowhere (StrictMode runs the effect twice in development),
+ * what had focus gets it again.
+ */
+function KeptSlot({ node, holder }: { node: HTMLDivElement; holder: React.RefObject<HTMLDivElement | null> }) {
+  const slot = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const park = holder.current
+    slot.current?.appendChild(node)
+    const focused = parkedFocus.get(node)
+    parkedFocus.delete(node)
+    const active = document.activeElement
+    if (focused?.isConnected && node.contains(focused) && (!active || active === document.body)) focused.focus({ preventScroll: true })
+    return () => {
+      const inside = document.activeElement
+      if (inside instanceof HTMLElement && node.contains(inside)) parkedFocus.set(node, inside)
+      park?.appendChild(node)
+    }
+  }, [node, holder])
+  return <div ref={slot} className="h-full min-h-0" />
+}
+
+/**
+ * The row at the top of the panel, as high as the title row: the tabs
+ * (scrolling sideways when they don't fit), "+", and at the far end
+ * Maximize and the button that hides the panel. The tabs follow the
+ * WAI-ARIA tabs pattern: the arrow keys, Home and End move between them
+ * and select, Delete closes one; the selected tab's close button is next
+ * in the Tab order.
+ */
+function TabRow({
+  row,
+  selectedId,
+  ids,
+  onSelect,
+  onClose,
+  onNew,
+  maximized,
+  onMaximize,
+  onHide,
+  shortcut,
+}: {
+  row: PanelTab[]
+  selectedId: string | null
+  ids: { tab: (id: string) => string; content: (id: string) => string }
+  onSelect: (id: string, focus: FocusTarget) => void
+  onClose: (tab: PanelTab) => void
+  /** Opens a new tab; null where there are none (an agent's page). */
+  onNew: (() => void) | null
+  maximized: boolean
+  /** Maximizes or restores; null where the panel is always whole (a phone). */
+  onMaximize: (() => void) | null
+  onHide: () => void
+  shortcut: boolean
+}) {
+  const { t } = useTranslation()
+  const list = useRef<HTMLDivElement>(null)
+
+  // Which ends have tabs scrolled out of sight: those ends fade out.
+  const [edges, setEdges] = useState({ start: false, end: false })
+  const measureEdges = useCallback(() => {
+    const box = list.current
+    if (!box) return
+    const start = box.scrollLeft > 1
+    const end = box.scrollLeft + box.clientWidth < box.scrollWidth - 1
+    setEdges((e) => (e.start === start && e.end === end ? e : { start, end }))
+  }, [])
+  useEffect(() => {
+    const box = list.current
+    if (!box) return
+    // Each element observed is measured once at first: a tab added or gone counts.
+    const observer = new ResizeObserver(measureEdges)
+    observer.observe(box)
+    for (const tab of row) {
+      const element = box.querySelector(`[data-tab="${CSS.escape(tab.id)}"]`)
+      if (element) observer.observe(element)
+    }
+    return () => observer.disconnect()
+  }, [row, measureEdges])
+
+  // The selected tab scrolls into view.
+  useLayoutEffect(() => {
+    const box = list.current
+    const tab = selectedId === null ? null : box?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(selectedId)}"]`)
+    if (!box || !tab) return
+    if (tab.offsetLeft < box.scrollLeft) box.scrollLeft = tab.offsetLeft
+    else if (tab.offsetLeft + tab.offsetWidth > box.scrollLeft + box.clientWidth) {
+      box.scrollLeft = tab.offsetLeft + tab.offsetWidth - box.clientWidth
+    }
+  }, [selectedId])
+
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    const at = row.findIndex((tab) => tab.id === (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab)
+    if (at < 0) return
+    let to: number
+    switch (event.key) {
+      case "ArrowRight":
+        to = (at + 1) % row.length
+        break
+      case "ArrowLeft":
+        to = (at - 1 + row.length) % row.length
+        break
+      case "Home":
+        to = 0
+        break
+      case "End":
+        to = row.length - 1
+        break
+      case "Delete":
+        event.preventDefault()
+        onClose(row[at]!)
+        return
+      default:
+        return
+    }
+    event.preventDefault()
+    onSelect(row[to]!.id, "tab")
+  }
+
+  const hideLabel = t("tabPanel.hide")
+  const iconButton = "text-muted-foreground hover:text-foreground"
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-1 px-3" data-tab-row>
+      {/* The tablist holds the tabs only (by aria-owns); each tab's close
+          button stays beside it in the row and in the Tab order. */}
+      <div
+        role="tablist"
+        aria-label={t("tabPanel.label")}
+        aria-orientation="horizontal"
+        aria-owns={row.map((tab) => ids.tab(tab.id)).join(" ") || undefined}
+        className="sr-only"
+      />
+      <div
+        ref={list}
+        className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto"
+        style={
+          edges.start || edges.end
+            ? {
+                maskImage: `linear-gradient(to right, ${edges.start ? "transparent" : "black"}, black 1.5rem, black calc(100% - 1.5rem), ${edges.end ? "transparent" : "black"})`,
+              }
+            : undefined
+        }
+        onScroll={measureEdges}
+        onKeyDown={onKeyDown}
+        // A wheel scrolls the row sideways.
+        onWheel={(e) => {
+          if (e.deltaX === 0 && e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY
+        }}
+      >
+        {row.map((tab) => {
+          const kind = kindOf(tab)
+          const title = kind.title(tab, t)
+          const selected = tab.id === selectedId
+          return (
+            <div
+              key={tab.id}
+              role="presentation"
+              data-tab={tab.id}
+              data-kind={tab.kind}
+              className={cn(
+                // Relative: a kind's icon may mark the whole tab (a terminal with focus).
+                // A kind whose title changes by itself (a terminal's) has one width, so nothing after it moves.
+                "group/tab relative flex h-8 shrink-0 items-center rounded-md text-sm",
+                kind.fixedWidth?.(tab) ? "w-40" : "max-w-40",
+                selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              <button
+                type="button"
+                role="tab"
+                id={ids.tab(tab.id)}
+                aria-selected={selected}
+                aria-controls={selected || kind.keepMounted ? ids.content(tab.id) : undefined}
+                tabIndex={selected ? 0 : -1}
+                title={title}
+                // It takes the room a fixed-width tab has left, so the close button stays at the tab's end whatever the title.
+                className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                onClick={() => onSelect(tab.id, "content")}
+              >
+                <kind.Icon tab={tab} />
+                <span className="min-w-0 truncate">{title}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={t("tabPanel.close", { name: title })}
+                title={t("tabPanel.close", { name: title })}
+                tabIndex={selected ? 0 : -1}
+                className={cn(
+                  "mr-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                  // Always there, seen on the selected tab or pointed at: the title doesn't move.
+                  !selected && "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+                )}
+                onClick={() => onClose(tab)}
+              >
+                <XIcon className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      {onNew && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={iconButton}
+          aria-label={t("tabPanel.newTab")}
+          title={t("tabPanel.newTab")}
+          onClick={onNew}
+          data-new-tab-button
+        >
+          <PlusIcon />
+        </Button>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {onMaximize && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={iconButton}
+            aria-label={t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}
+            title={t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}
+            onClick={onMaximize}
+            data-maximize-button
+          >
+            {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={iconButton}
+          aria-label={hideLabel}
+          aria-keyshortcuts={shortcut ? "Control+`" : undefined}
+          title={shortcut ? t("tabPanel.withShortcut", { action: hideLabel, shortcut: SHORTCUT }) : hideLabel}
+          onClick={onHide}
+          data-tab-panel-hide
+        >
+          <PanelRightCloseIcon />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The button at the end of the session's title row that shows the panel.
+ * While the panel is shown beside the conversation the panel's own row
+ * has the button (at the same place on the screen when it was last); on a
+ * phone the sheet covers this one. None on an agent's page without tabs.
+ */
+export function TabPanelToggle() {
+  const { t } = useTranslation()
+  const panel = useTabPanel()
+  const mobile = useIsMobile()
+  if (!panel?.toggle || (panel.shown && !mobile)) return null
+  const { toggle, shown, shortcut, takeToggle } = panel
+  const label = t("tabPanel.show")
+  return (
+    <Button
+      ref={takeToggle}
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label}
+      aria-expanded={shown}
+      aria-keyshortcuts={shortcut ? "Control+`" : undefined}
+      title={shortcut ? t("tabPanel.withShortcut", { action: label, shortcut: SHORTCUT }) : label}
+      onClick={toggle}
+      data-tab-panel-toggle
+    >
+      <PanelRightOpenIcon />
+    </Button>
+  )
+}

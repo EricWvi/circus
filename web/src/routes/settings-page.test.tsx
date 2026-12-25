@@ -483,6 +483,66 @@ describe("SettingsPage", () => {
   })
 })
 
+describe("terminal font", () => {
+  const openTerminalFonts = () => {
+    const trigger = document.querySelector<HTMLButtonElement>("[data-terminal-font-trigger]")!
+    fireEvent.click(trigger)
+    return trigger
+  }
+  const terminalSize = () => screen.getByLabelText("Terminal font size") as HTMLInputElement
+
+  it("comes after the code font's two rows, following the code font while unset", async () => {
+    auth = fakeAuth(false, 14, { codeFontSize: 16 })
+    await renderSignedIn()
+    const rows = [...document.querySelectorAll("[data-code-font-trigger], #settings-code-font-size, [data-terminal-font-trigger], #settings-terminal-font-size")]
+    expect(rows.map((el) => el.id || (el.hasAttribute("data-code-font-trigger") ? "code" : "terminal"))).toEqual([
+      "code",
+      "settings-code-font-size",
+      "terminal",
+      "settings-terminal-font-size",
+    ])
+    const trigger = openTerminalFonts()
+    expect(trigger.textContent).toContain("Same as the code font")
+    expect(checked(option("Same as the code font"))).toBe(true)
+    expect(terminalSize().value).toBe("")
+    expect(terminalSize().placeholder).toBe("16")
+    const hint = document.getElementById(terminalSize().getAttribute("aria-describedby")!)
+    expect(hint?.textContent).toBe("From 10 to 24 px. Empty uses the code font size.")
+  })
+
+  it("saves a chosen family, and following the code font again", async () => {
+    await renderSignedIn()
+    openTerminalFonts()
+    const list = screen.getByRole("combobox", { name: "Terminal font" })
+    fireEvent.change(list, { target: { value: "Iosevka" } })
+    fireEvent.click(option(/^Use “Iosevka”/))
+    await waitFor(() => expect(saved().terminalFontFamily).toBe("Iosevka"))
+    expect(saved().codeFontFamily).toBeNull()
+    fireEvent.change(list, { target: { value: "" } })
+    fireEvent.click(option("Same as the code font"))
+    await waitFor(() => expect(saved().terminalFontFamily).toBeNull())
+    expect(auth.updateSettings.mock.calls.map(([change]) => change)).toEqual([{ terminalFontFamily: "Iosevka" }, { terminalFontFamily: null }])
+  })
+
+  it("saves a typed size, and an empty box as following the code font size", async () => {
+    await renderSignedIn()
+    const size = terminalSize()
+    act(() => size.focus())
+    fireEvent.change(size, { target: { value: "12" } })
+    fireEvent.blur(size)
+    await waitFor(() => expect(saved().terminalFontSize).toBe(12))
+    expect(saved().codeFontSize).toBe(14)
+    act(() => size.focus())
+    fireEvent.change(size, { target: { value: "40" } })
+    expect(size.getAttribute("aria-invalid")).toBe("true")
+    fireEvent.change(size, { target: { value: "" } })
+    expect(size.hasAttribute("aria-invalid")).toBe(false)
+    fireEvent.blur(size)
+    await waitFor(() => expect(saved().terminalFontSize).toBe(0))
+    expect(size.value).toBe("")
+  })
+})
+
 describe("developer mode", () => {
   it("shows the user's setting and turns it on, following the user the server returns", async () => {
     let answer!: (user: User) => void

@@ -41,6 +41,10 @@ export interface Appearance {
   codeFontFamily: string | null
   /** Pixels at Medium, a whole number within MIN_CODE_FONT_SIZE..MAX_CODE_FONT_SIZE. */
   codeFontSize: number
+  /** A font family name for terminals; null follows the code font. */
+  terminalFontFamily: string | null
+  /** Terminal font size in pixels at Medium: 0 follows the code font size, else MIN_CODE_FONT_SIZE..MAX_CODE_FONT_SIZE. */
+  terminalFontSize: number
   /** The app's chrome: sidebar, rail, lists, buttons, menus, pages. */
   interfaceSize: TextSize
   /** A conversation's content: messages, replies, tool cards and their code. */
@@ -52,6 +56,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   language: "system",
   codeFontFamily: null,
   codeFontSize: DEFAULT_CODE_FONT_SIZE,
+  terminalFontFamily: null,
+  terminalFontSize: 0,
   interfaceSize: "medium",
   contentSize: "medium",
 }
@@ -71,6 +77,11 @@ export function normalizeAppearance(value: unknown): Appearance {
       typeof v.codeFontSize === "number" && Number.isFinite(v.codeFontSize)
         ? clampCodeFontSize(v.codeFontSize)
         : d.codeFontSize,
+    terminalFontFamily: normalizeFamily(v.terminalFontFamily),
+    terminalFontSize:
+      typeof v.terminalFontSize === "number" && Number.isFinite(v.terminalFontSize) && v.terminalFontSize !== 0
+        ? clampCodeFontSize(v.terminalFontSize)
+        : d.terminalFontSize,
     interfaceSize: isTextSize(v.interfaceSize) ? v.interfaceSize : d.interfaceSize,
     contentSize: isTextSize(v.contentSize) ? v.contentSize : d.contentSize,
   }

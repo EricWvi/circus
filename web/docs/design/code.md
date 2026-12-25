@@ -281,7 +281,7 @@ after the fence, then its buttons, an enlarge button and a copy button
 dialog with the fence's code, colors and line numbers, titled by the
 language as written (a plain title, not a path) or "Code" without one. It
 is there only where a dialog is provided (`CodePreviewContext`): in a
-session's page, its conversation and its Library panel, not in a Ledger
+session's page, its conversation and its tab panel, not in a Ledger
 body or on the Memory page. A fence has no corner button (`button: "header"`). Its
 preview id comes from `useId`: the same for as long as the fence is shown,
 so focus goes back to its button when the dialog closes, and different for

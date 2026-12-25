@@ -1,8 +1,8 @@
-// What the session page's right panel shows of a Library reference or a
+// What a tab of the session page's panel shows of a Library reference or a
 // session's attachment: a header (name, folder path, size; Download, Show
-// in Library or, for an attachment, its version and Save to Library;
-// Close) and the content. Text is rendered here (highlighted by extension,
-// Markdown rendered as untrusted); images, SVG included, show only through
+// in Library or, for an attachment, its version and Save to Library) and
+// the content. Text is rendered here (highlighted by extension, Markdown
+// rendered as untrusted); images, SVG included, show only through
 // <img> from a blob: URL, never as markup in this page; a folder lists its
 // files, each opening here; anything else shows what is known about it. An
 // attachment whose content was cleared says so and offers nothing.
@@ -15,7 +15,6 @@ import {
   FolderOpenIcon,
   LibraryBigIcon,
   TriangleAlertIcon,
-  XIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
@@ -29,19 +28,12 @@ import { CodeBlockBody, CodeBlockContainer } from "@/components/ai-elements/code
 import { fileLanguage } from "@/components/code/languages"
 import { HIGHLIGHT_MAX_CHARS, useCodeLines } from "@/components/code/use-code-lines"
 import { Button } from "@/components/ui/button"
-import { SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { formatSize } from "@/lib/library"
-import {
-  baseName,
-  isAttachment,
-  isMarkdownName,
-  libraryPagePath,
-  parentDirectory,
-  type LibraryRef,
-} from "@/lib/library-refs"
+import { baseName, isAttachment, isMarkdownName, libraryPagePath, parentDirectory } from "@/lib/library-refs"
 import { isAttachmentCleared } from "@/lib/library-text"
+import type { PanelPlace, PanelView } from "@/lib/tab-panel"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -49,40 +41,11 @@ import { SaveAttachmentDialog, VersionMenu } from "./attachment-actions"
 import { LibraryIcon } from "./library-chip"
 import { PreviewMarkdown } from "./preview-markdown"
 
-/**
- * What the panel shows of a reference (an attachment's names its session
- * and maybe a version), and where it came from.
- */
-export interface PanelView {
-  ref: LibraryRef
-  /** A folder's directory shown (its top when empty or missing). */
-  directory?: string
-  /** The folder listing a file was opened from, or the attachment list, to go back to. */
-  back?: PanelPlace
-}
-
-/** What the panel shows: a reference, or the session's attachments. */
-export type PanelPlace = PanelView | "attachments"
-
 const FILE = "file"
 const FOLDER = "folder"
 const actionClass = "text-muted-foreground hover:text-foreground"
 
-export function LibraryPreviewPane({
-  view,
-  onNavigate,
-  onClose,
-  titleId,
-  inSheet = false,
-}: {
-  view: PanelView
-  onNavigate: (place: PanelPlace) => void
-  onClose: () => void
-  /** The heading's id, which names the panel. */
-  titleId: string
-  /** Shown in a sheet (on a phone), whose title is the heading. */
-  inSheet?: boolean
-}) {
+export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNavigate: (place: PanelPlace) => void }) {
   const { t } = useTranslation()
   const client = useClient()
   const { ref } = view
@@ -124,11 +87,6 @@ export function LibraryPreviewPane({
       ? { ...source, itemId: ref.itemId, zip: true }
       : { ...source, itemId: ref.itemId }
   const downloadName = folder ? `${name}.zip` : name
-  const heading = (
-    <h2 id={titleId} className="truncate text-sm leading-tight font-medium" title={name}>
-      {name}
-    </h2>
-  )
   const downloadUrl = client.library.downloadUrl(download)
 
   return (
@@ -148,7 +106,9 @@ export function LibraryPreviewPane({
         )}
         <LibraryIcon name={name} kind={kind} className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
-          {inSheet ? <SheetTitle asChild>{heading}</SheetTitle> : heading}
+          <h2 className="truncate text-sm leading-tight font-medium" title={name}>
+            {name}
+          </h2>
           <p className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-panel-meta>
             {inFolder && (
               <span className="min-w-0 truncate" title={folderLabel(item.data?.name ?? ref.itemId, directory)} data-panel-folder>
@@ -204,16 +164,6 @@ export function LibraryPreviewPane({
               </Link>
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={actionClass}
-            aria-label={t("library.panel.close")}
-            title={t("library.panel.close")}
-            onClick={onClose}
-          >
-            <XIcon />
-          </Button>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-auto" data-panel-body>

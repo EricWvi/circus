@@ -2,6 +2,7 @@ import { afterEach, beforeEach } from "vitest"
 
 import { initI18n } from "@/i18n/i18n"
 import { resetServerClock } from "@/lib/server-clock"
+import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
 import { sessionWatches } from "@/state/session-watch-cache"
 
@@ -22,9 +23,11 @@ afterEach(() => sessionWatches.clear())
 // A test's server clock samples don't move the next test's clock.
 afterEach(resetServerClock)
 
-// Composer drafts kept in a test don't come back in the next one.
+// Composer drafts and session panels kept in a test don't come back in the next one.
 afterEach(() => {
-  if (typeof localStorage !== "undefined") localStorage.removeItem(DRAFTS_STORAGE_KEY)
+  if (typeof localStorage === "undefined") return
+  localStorage.removeItem(DRAFTS_STORAGE_KEY)
+  localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
 })
 
 // A test that times out in the middle of `advance` stops its fake clock,

@@ -56,6 +56,8 @@ function toUser(user: ProtoUser | undefined, rpc: string): User {
     language: fromProto(LANGUAGES, user.language, d.language),
     codeFontFamily: user.codeFontFamily === "" ? null : user.codeFontFamily,
     codeFontSize: user.codeFontSize === 0 ? d.codeFontSize : clampCodeFontSize(user.codeFontSize),
+    terminalFontFamily: user.terminalFontFamily === "" ? null : user.terminalFontFamily,
+    terminalFontSize: user.terminalFontSize === 0 ? 0 : clampCodeFontSize(user.terminalFontSize),
     interfaceSize: fromProto(TEXT_SIZES, user.uiSize, d.interfaceSize),
     contentSize: fromProto(TEXT_SIZES, user.contentSize, d.contentSize),
   }
@@ -68,10 +70,12 @@ export function toSettingsRequest(change: SettingsChange): MessageInitShape<type
     autoArchiveDays: change.autoArchiveDays,
     displayName: change.displayName,
     codeFontSize: change.codeFontSize,
+    terminalFontSize: change.terminalFontSize,
   }
   if (change.theme !== undefined) req.theme = toProto(THEMES, change.theme)
   if (change.language !== undefined) req.language = toProto(LANGUAGES, change.language)
   if (change.codeFontFamily !== undefined) req.codeFontFamily = change.codeFontFamily ?? ""
+  if (change.terminalFontFamily !== undefined) req.terminalFontFamily = change.terminalFontFamily ?? ""
   if (change.interfaceSize !== undefined) req.uiSize = toProto(TEXT_SIZES, change.interfaceSize)
   if (change.contentSize !== undefined) req.contentSize = toProto(TEXT_SIZES, change.contentSize)
   return req

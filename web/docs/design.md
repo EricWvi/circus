@@ -28,6 +28,13 @@ page:
   and how code loads and is colored without moving anything.
 - [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
   platform's scrollbars take room, when they show, and how to check them.
+- [The tab panel](design/tab-panel.md): the panel of tabs beside a
+  session's conversation, its tab row, its kinds of tab and the new tab,
+  its state kept per session, focus, how to add a kind and how to check it.
+- [Terminals](design/terminal.md): a main session's terminals as tabs of
+  the panel, the keys and how a keyboard user leaves a terminal, its font
+  and colors, unreachable terminals, which terminals are watched, kept or
+  dormant, and how to check them.
 
 Three rules hold for every kind: [nothing jumps](#nothing-jumps), [a box that stands out](#a-box-that-stands-out) takes one border color, and [no sentence names a specific agent](#no-sentence-names-a-specific-agent).
 

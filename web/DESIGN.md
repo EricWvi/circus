@@ -204,8 +204,9 @@ device until the event says it is done, the agent has the message, the
 turn ends, stops, is cut off or fails, the worker disconnects, or the
 stream closes (`transcript.ts`). Replies link attachments as
 `circus://attachment/<id>[/<path>][?v=<n>]` (`src/lib/attachment-refs.ts`);
-both open in the session page's right panel, which also lists the
-session's attachments from the header. The panel reads an attachment at
+both open in a tab of the session page's tab panel, which also lists the
+session's attachments in a tab of their own (from the header's button).
+The preview reads an attachment at
 the version named, else its latest, and offers a menu of its versions;
 saving copies the version shown into the Library. Chips take what they
 show (the kind, whether it was cleared) from the session's list, read once

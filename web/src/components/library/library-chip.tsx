@@ -19,7 +19,7 @@ import { libraryIconKind } from "@/lib/library-icons"
 import { sameTarget, type LibraryRef } from "@/lib/library-refs"
 import { cn } from "@/lib/utils"
 
-import { useLibraryPanel } from "./library-panel-context"
+import { useTabPanel } from "./tab-panel-context"
 
 /** A Library item's icon: a folder, or a file by its extension's kind. */
 export function LibraryIcon({ name, kind, className }: { name: string; kind: "file" | "folder"; className?: string }) {
@@ -65,7 +65,7 @@ export function ChipLabel({ kind, name, children }: { kind: "file" | "folder"; n
  */
 export function LibraryRefChip({ libraryRef }: { libraryRef: LibraryRef }) {
   const { t } = useTranslation()
-  const panel = useLibraryPanel()
+  const panel = useTabPanel()
   const item = useLibraryItem(libraryRef.itemId, { staleTime: 60_000 })
   const deleted = isApiError(item.error, "not_found")
   // A file of a folder is a file; the item itself is what the Library says.
@@ -104,7 +104,7 @@ export function LibraryRefChip({ libraryRef }: { libraryRef: LibraryRef }) {
       aria-label={t("library.ref.open", { name: libraryRef.name })}
       aria-current={showing || undefined}
       title={libraryRef.name}
-      onClick={(e) => panel.open(libraryRef, e.currentTarget)}
+      onClick={() => panel.open(libraryRef)}
     >
       <ChipLabel kind={kind} name={libraryRef.name} />
     </button>

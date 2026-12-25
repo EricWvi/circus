@@ -128,6 +128,36 @@ const openLedger = async (p: Play, count: number) => {
   await p.find("dialog", p.t("sessionLedger.title"))
 }
 
+/** Shows the session page's tab panel from the title row. */
+async function showTabs(p: Play) {
+  await p.click("button", p.t("tabPanel.show"))
+  await p.find("tablist", p.t("tabPanel.label"))
+}
+
+/**
+ * Sends "library links" and opens each of `names` in a tab of its own. On
+ * a phone the panel is a sheet over the page: it is hidden between them,
+ * as a user would.
+ */
+async function openTabs(p: Play, names: string[]) {
+  await p.send("library links")
+  for (const [i, name] of names.entries()) {
+    await p.click("button", p.t("library.ref.open", { name }))
+    await p.find("tab", name)
+    if (i < names.length - 1 && p.has("dialog", p.t("tabPanel.label"))) {
+      await p.click("button", p.t("tabPanel.hide"))
+      await p.until("the sheet to close", () => !p.has("dialog", p.t("tabPanel.label")))
+    }
+  }
+}
+
+/** Opens a new tab from the panel's "+" and turns it into the attachments. */
+async function attachmentsTab(p: Play) {
+  await p.click("button", p.t("tabPanel.newTab"))
+  await p.click("button", p.t("attachments.title"), { within: await p.find("region", p.t("tabPanel.open")) })
+  await p.find("list", p.t("attachments.title"))
+}
+
 export const sessionEntries: Entry[] = [
   {
     id: "session.status",
@@ -1139,6 +1169,86 @@ export const sessionEntries: Entry[] = [
             await p.findText(p.t("sessionLedger.state.failed", { reason: p.t(`sessionLedger.error.${code}`) }))
             if (code !== LEDGER_ERRORS.at(-1)) await p.press("Escape")
           }
+        },
+      },
+    ],
+  },
+  {
+    id: "session.tabPanel",
+    category: "session",
+    title: { en: "Tab panel", zh: "标签页面板" },
+    narrow: true,
+    route: "/p/circus/s/web-vite",
+    // Shown with no tabs: a new tab.
+    play: async (p) => {
+      await showTabs(p)
+      await p.find("region", p.t("tabPanel.open"))
+    },
+    keys: [
+      "tabPanel.label",
+      "tabPanel.show",
+      "tabPanel.hide",
+      "tabPanel.withShortcut",
+      "tabPanel.newTab",
+      "tabPanel.close",
+      "tabPanel.maximize",
+      "tabPanel.restore",
+      "tabPanel.open",
+      "tabPanel.terminal",
+    ],
+    subStates: [
+      {
+        id: "preview",
+        title: { en: "One preview", zh: "一个预览" },
+        play: (p) => openTabs(p, ["notes.md"]),
+      },
+      {
+        id: "several",
+        title: { en: "Several tabs, one selected", zh: "多个标签页，选中其一" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md", "auth.ts", "build.log"])
+          await p.click("tab", "auth.ts")
+          await p.find("tab", "auth.ts")
+        },
+      },
+      {
+        id: "many",
+        title: { en: "Many tabs, scrolling", zh: "很多标签页，可滚动" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md", "screenshot 2026-11-30.png", "logo.svg", "auth.ts", "project-archive", "build.log"])
+          await p.click("button", p.t("tabPanel.newTab"))
+          await p.click("button", p.t("tabPanel.newTab"))
+          await p.click("tab", "notes.md")
+          await p.find("group", p.t("library.panel.view"))
+        },
+      },
+      {
+        id: "maximized",
+        title: { en: "Maximized", zh: "放大" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md", "auth.ts"])
+          await p.click("button", p.t("tabPanel.maximize"))
+          await p.find("button", p.t("tabPanel.restore"))
+        },
+      },
+      {
+        id: "attachments",
+        title: { en: "Attachments", zh: "附件" },
+        presets: ["attachments"],
+        route: "/p/circus/s/attachments-demo",
+        play: async (p) => {
+          await p.click("button", p.t("library.ref.open", { name: "report.md" }), { index: 1 })
+          await p.find("tab", "report.md")
+          await attachmentsTab(p)
+        },
+      },
+      {
+        id: "phone",
+        title: { en: "On a phone (view it 390 px wide)", zh: "手机上（以 390 px 宽查看）" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md", "auth.ts"])
+          await p.click("tab", "notes.md")
+          await p.find("group", p.t("library.panel.view"))
         },
       },
     ],

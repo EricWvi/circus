@@ -11,7 +11,7 @@ import { UserMessage } from "@/components/session/user-message"
 import { i18n } from "@/i18n/i18n"
 import { advance, renderWithBackend } from "@/test/render"
 
-import { LibraryPanelContext } from "./library-panel-context"
+import { TabPanelContext, type TabPanelControl } from "./tab-panel-context"
 
 const MARKDOWN = [
   "Files: [notes.md](circus://library/lib_notes), [auth.ts](circus://library/lib_archive/src/api/auth.ts),",
@@ -19,11 +19,24 @@ const MARKDOWN = [
   "a [session](circus://sessions/libvips) and [the docs](https://example.com/docs).",
 ].join(" ")
 
+/** A panel's control that only records what is opened. */
+const control = (open: TabPanelControl["open"], sessionId: string | null): TabPanelControl => ({
+  open,
+  openAttachments: null,
+  current: null,
+  listing: false,
+  sessionId,
+  shown: false,
+  toggle: null,
+  shortcut: false,
+  takeToggle: () => {},
+})
+
 async function show(ui: ReactNode, open = vi.fn()) {
   await renderWithBackend(
-    <LibraryPanelContext.Provider value={{ open, openAttachments: null, current: null, listing: false, sessionId: null }}>
+    <TabPanelContext.Provider value={control(open, null)}>
       {ui}
-    </LibraryPanelContext.Provider>,
+    </TabPanelContext.Provider>,
   )
   await advance(50)
   return open
@@ -47,9 +60,9 @@ describe.each([["an assistant message", () => <MessageResponse>{MARKDOWN}</Messa
     const open = await show(render())
     expect(refNamed("notes.md").tagName).toBe("BUTTON")
     fireEvent.click(refNamed("notes.md"))
-    expect(open).toHaveBeenLastCalledWith({ itemId: "lib_notes", name: "notes.md" }, refNamed("notes.md"))
+    expect(open).toHaveBeenLastCalledWith({ itemId: "lib_notes", name: "notes.md" })
     fireEvent.click(refNamed("auth.ts"))
-    expect(open).toHaveBeenLastCalledWith({ itemId: "lib_archive", path: "src/api/auth.ts", name: "auth.ts" }, refNamed("auth.ts"))
+    expect(open).toHaveBeenLastCalledWith({ itemId: "lib_archive", path: "src/api/auth.ts", name: "auth.ts" })
   })
 
   it("read Deleted for an item that is gone, and open nothing", async () => {
@@ -101,9 +114,9 @@ async function showAttachments(ui: ReactNode, open = vi.fn()) {
   const state = seedState()
   addAttachmentsDemo(state, Date.now())
   await renderWithBackend(
-    <LibraryPanelContext.Provider value={{ open, openAttachments: null, current: null, listing: false, sessionId: ATTACHMENTS_DEMO_ID }}>
+    <TabPanelContext.Provider value={control(open, ATTACHMENTS_DEMO_ID)}>
       {ui}
-    </LibraryPanelContext.Provider>,
+    </TabPanelContext.Provider>,
     { state, options: { attachmentsDemo: true } },
   )
   await advance(50)
@@ -122,15 +135,9 @@ describe("attachment links in a reply", () => {
     expect(latest.querySelector("[data-chip-version]")).toBeNull()
     expect(first.querySelector("[data-chip-version]")!.textContent).toBe("v1")
     fireEvent.click(first)
-    expect(open).toHaveBeenLastCalledWith(
-      { itemId: "att_demo_report", name: "report.md", sessionId: ATTACHMENTS_DEMO_ID, version: 1 },
-      first,
-    )
+    expect(open).toHaveBeenLastCalledWith({ itemId: "att_demo_report", name: "report.md", sessionId: ATTACHMENTS_DEMO_ID, version: 1 })
     fireEvent.click(attachmentNamed("README.md"))
-    expect(open).toHaveBeenLastCalledWith(
-      { itemId: "att_demo_fixtures", name: "README.md", sessionId: ATTACHMENTS_DEMO_ID, path: "README.md" },
-      attachmentNamed("README.md"),
-    )
+    expect(open).toHaveBeenLastCalledWith({ itemId: "att_demo_fixtures", name: "README.md", sessionId: ATTACHMENTS_DEMO_ID, path: "README.md" })
     // A folder shows as one once the attachment is read.
     expect(attachmentNamed("fixtures").querySelector("svg.lucide-folder")).not.toBeNull()
   })
@@ -171,10 +178,7 @@ describe("a user message's attachments", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(3)
     expect(attachmentNamed("fixtures").querySelector("svg.lucide-folder")).not.toBeNull()
     fireEvent.click(attachmentNamed("dashboard.png"))
-    expect(open).toHaveBeenLastCalledWith(
-      { itemId: "att_demo_dashboard", name: "dashboard.png", sessionId: ATTACHMENTS_DEMO_ID },
-      attachmentNamed("dashboard.png"),
-    )
+    expect(open).toHaveBeenLastCalledWith({ itemId: "att_demo_dashboard", name: "dashboard.png", sessionId: ATTACHMENTS_DEMO_ID })
     expect(attachmentNamed("old-trace.json").dataset.cleared).toBe("true")
   })
 

@@ -17,6 +17,8 @@ function toContent(content: ProtoNotification["content"]): NotificationContent {
         projectName: content.value.projectName,
         removals: content.value.removals.map(toWorkspaceRemoval),
       }
+    case "terminalsEnded":
+      return { kind: "terminals_ended", deviceName: content.value.deviceName, count: content.value.count }
     default:
       return { kind: "unknown" }
   }

@@ -33,6 +33,8 @@ export function notificationContent(n: Notification): NoticeContent | null {
           : i18n.t("notifications.projectFoldersLeft", { name, count: content.removals.length })
       return { text, details: content.removals.map((r) => removalLine(n.projectId, r)) }
     }
+    case "terminals_ended":
+      return { text: i18n.t("notifications.terminalsEnded", { device: content.deviceName, count: content.count }) }
     default:
       return null
   }

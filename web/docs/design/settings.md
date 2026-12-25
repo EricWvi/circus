@@ -77,6 +77,10 @@ The pixel values are at the Medium interface size.
   interface size in a small window with the sidebar open.
 - **An action** (deleting a project): its button, with the description
   saying what it does.
+- **A setting that follows another while unset** (the terminal font follows
+  the code font): it is built as the one it follows, and its unset state
+  names what it follows ("Same as the code font"); an empty number field
+  means the followed value, which shows as its placeholder.
 
 A failure goes under the row, as a `SettingProblem`, until the next try. The
 row above it stays where it is, and the control shows the saved value again.

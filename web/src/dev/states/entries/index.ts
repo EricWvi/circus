@@ -14,6 +14,7 @@ import { providersEntries } from "./providers"
 import { sessionEntries } from "./session"
 import { shellEntries } from "./shell"
 import { teamEntries } from "./team"
+import { terminalEntries } from "./terminal"
 
 export const ENTRIES: readonly Entry[] = [
   ...authEntries,
@@ -21,6 +22,7 @@ export const ENTRIES: readonly Entry[] = [
   ...projectsEntries,
   ...sessionEntries,
   ...chatEntries,
+  ...terminalEntries,
   ...teamEntries,
   ...devicesEntries,
   ...providersEntries,

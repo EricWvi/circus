@@ -557,6 +557,9 @@ export const en = {
     details: "Details",
     projectFolderLeft: "{{name}} was deleted, but not its folder on {{device}}",
     projectFoldersLeft: "{{name}} was deleted, but not its folders on {{count}} devices",
+    // A device's daemon restarted (an update, a restart) and the terminals it ran ended.
+    terminalsEnded_one: "The daemon on {{device}} restarted, so {{count}} terminal ended",
+    terminalsEnded_other: "The daemon on {{device}} restarted, so {{count}} terminals ended",
   },
 
   userMenu: {
@@ -618,6 +621,12 @@ export const en = {
     fontNotInstalled: "Not installed here, using the default.",
     codeFontSize: "Code font size",
     codeFontSizeDescription: "For code in sessions, from {{min}} to {{max}} px.",
+    terminalFont: "Terminal font",
+    terminalFontDescription: "For the terminals in a session's tabs.",
+    // The terminal font's unset choice: it uses the code font.
+    sameAsCodeFont: "Same as the code font",
+    terminalFontSize: "Terminal font size",
+    terminalFontSizeDescription: "From {{min}} to {{max}} px. Empty uses the code font size.",
     preview: "Preview",
     reset: "Reset code font",
     sessions: "Sessions",
@@ -1839,7 +1848,6 @@ export const en = {
     panel: {
       back: "Back",
       showInLibrary: "Show in Library",
-      close: "Close",
       resize: "Resize the panel",
       loadFailed: "Couldn't load the preview",
       noPreview: "This file can't be previewed.",
@@ -2036,6 +2044,63 @@ export const en = {
     },
   },
 
+  // The session page's panel of tabs beside the conversation.
+  tabPanel: {
+    label: "Tabs",
+    show: "Show tabs",
+    hide: "Hide tabs",
+    // A button's tooltip with its keyboard shortcut.
+    withShortcut: "{{action}} ({{shortcut}})",
+    newTab: "New tab",
+    close: "Close {{name}}",
+    maximize: "Maximize",
+    restore: "Restore",
+    // A new tab's group of what can be opened in it.
+    open: "Open",
+    terminal: "Terminal",
+  },
+  // Terminals in a session page's tabs: shells on the session's device.
+  terminal: {
+    // The terminal's area, for screen readers.
+    region: "Terminal {{name}}",
+    // Why the new tab's Terminal card is disabled, under the cards.
+    blocked: {
+      archived: "This session is archived, so it can't open a terminal.",
+      folder: "The session's folder isn't ready yet.",
+      offline: "The session's device is offline.",
+      // The terminal channel (a WebSocket) never connected.
+      service: "Can't reach the terminal service.",
+      limit_one: "This session already has {{count}} terminal, the most it can have.",
+      limit_other: "This session already has {{count}} terminals, the most it can have.",
+    },
+    starting: "Starting",
+    startFailed: "The terminal didn't start",
+    // When the device sent no words of its own.
+    startFailedUnknown: "The device couldn't start the shell.",
+    // Created, but its shell ended before the tab showed it.
+    endedAtStart: "Its shell ended as it started.",
+    sessionGone: "The session is gone.",
+    // The terminal's code couldn't be loaded (a page older than the server's release).
+    viewFailed: "The terminal couldn't be shown. Its code didn't load.",
+    retry: "Try again",
+    offline: "The device is offline. The terminal continues when it reconnects.",
+    reconnecting: "Lost the connection to the server. The terminal continues when it reconnects.",
+    closeBusy: {
+      title: "Close {{name}}?",
+      description: "A program is still running in this terminal. Close it anyway?",
+      confirm: "Close",
+    },
+    closeFailed: "Couldn't close the terminal",
+    search: {
+      label: "Find in terminal",
+      placeholder: "Find",
+      previous: "Previous match",
+      next: "Next match",
+      close: "Close search",
+    },
+    linkHint: "Ctrl+click to open the link",
+    linkHintMac: "⌘+click to open the link",
+  },
   sessionList: {
     unread: "Unread",
     states: {
