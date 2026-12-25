@@ -539,3 +539,43 @@ run in parallel with a shared 30-second budget and
 responses or the deadline. A timed-out removal is reported as KEPT,
 which means the control plane received no confirmation. No removal is
 retried. Workspace records cascade with the project.
+
+## Interactive terminals
+
+After Welcome the daemon sends a `TerminalReport` with its process ID,
+live `TerminalRecord` entries and pending exit statuses. A record contains
+the terminal ID, session ID, title, shell, creation time, size, reachability
+and original client request ID. The control plane checks session ownership,
+device and eligibility before adopting records. It forces pending closes
+and refuses archived or removed sessions. A missing terminal from the same
+process has exited. A changed process ID ends missing terminals with
+`REASON_DAEMON_EXITED` and produces one notification for the device.
+`TerminalExit` reports a shell exit or completed close. `terminal_forget_exit`
+acknowledges a status so the daemon can discard it.
+
+`TerminalOpen` supplies the record and working directory. `TerminalStop`
+supplies the force flag and a request ID. `TerminalResult` answers either
+order, using the terminal ID for an open. It carries the started terminal,
+a startup error or a busy indication. `terminal_state` carries the whole
+terminal on size and title changes. `TerminalInput` and `TerminalResize` go
+straight to the daemon. Both the downlink queue and the daemon limit
+pending input to 1 MiB per terminal. They drop an input message that
+does not fit, leaving the link and other terminals running. The daemon
+allows four concurrent starts and gives shell lookup and startup a combined
+10 seconds. On natural exit it drains the pseudo-terminal and gives
+subscriptions up to 500 ms to finish sending within their windows.
+The exit event follows the terminal's queued output.
+
+`TerminalWatch` creates one page's subscription with its own ID, resume
+offset and last acknowledgement. `TerminalConsumed` advances that window
+and `TerminalUnwatch` releases it. Each `TerminalFrame` carries the
+subscription ID and up to 32 KiB of output with a byte offset and reset
+flag. Small bursts coalesce for 1 ms from their first read. Full frames
+are spaced by 6 ms. At most one frame per subscription waits for a socket
+write. The 256 KiB window stops delivery while the daemon keeps reading
+into its 1 MiB ring. After a gap, a reset starts at the oldest retained
+byte. Reconnect uses the next byte already queued for the page and preserves
+outstanding credit. The `replay_pending` flag in `TerminalFrame` and
+`TerminalWatch` preserves a pending repaint through reconnect. For a
+one-row terminal the daemon briefly grows it to two rows before restoring
+the original size. There is no second replay buffer on the link.

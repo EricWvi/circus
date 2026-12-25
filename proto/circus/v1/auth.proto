@@ -89,6 +89,12 @@ message User {
   // Proportional size of conversation content, independent of the interface.
   // Small, medium (default) or large. The Web chooses the scale.
   TextSize content_size = 12;
+  // Terminal font family, same rules as code_font_family. Empty by
+  // default, which means the terminal uses the code font.
+  string terminal_font_family = 13;
+  // Terminal font size in pixels: 0 by default, which means the terminal
+  // uses the code font size; otherwise 10 to 24 inclusive.
+  uint32 terminal_font_size = 14;
 }
 
 message LoginMethods {
@@ -153,6 +159,11 @@ message UpdateSettingsRequest {
   optional TextSize ui_size = 8;
   // Scale conversation content independently of the Web interface.
   optional TextSize content_size = 9;
+  // Same rules as User.terminal_font_family, else INVALID_ARGUMENT with
+  // field "terminal_font_family". Send an empty string to follow the code font.
+  optional string terminal_font_family = 10;
+  // 0 (follow the code font size) or 10 to 24 inclusive, else INVALID_ARGUMENT.
+  optional uint32 terminal_font_size = 11;
 }
 message UpdateSettingsResponse {
   User user = 1;

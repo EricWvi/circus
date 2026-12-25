@@ -230,8 +230,8 @@ Each envelope has a single `oneof payload`.
 
 | Envelope | Payload fields (number) |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24, terminal_report 25, terminal_result 26, terminal_state 27, terminal_frame 28, terminal_exit 29 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27, terminal_open 28, terminal_stop 29, terminal_input 30, terminal_resize 31, terminal_watch 32, terminal_unwatch 33, terminal_consumed 34, terminal_forget_exit 35 |
 | `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, issue 24, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
 | `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, issue_reply 16, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24 (11 and `job_event` reserved) |
 
@@ -282,6 +282,8 @@ scheduling metadata; nothing about them is on the wire.
 | attachment_transfer, cancel_attachment_transfer, attachment_transfer_request, attachment_transfer_result | Data | `attachment/<transfer_id>` |
 | attachment_transfer_reply | Data | `attachment/<transfer_id>` resolved from its request |
 | models_report, codex_provider_report, codex_account_update, codex_account_command | Data | `provider/<provider_id>` for valid IDs |
+| terminal_frame | Tunnel | `terminal/<terminal_id>` |
+| Other terminal_* messages | Data | `terminal/control` |
 | open_codex_tunnel, codex_tunnel_* | Tunnel | `codex_tunnel/<tunnel_id>` |
 | list_devices, report_agents, get_launch_env, session_reply, attachment_reply, agent_reply, issue_reply, raw_file, raw_file_result, scan_native_memory, scan_native_memory_result, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
@@ -297,6 +299,14 @@ The sender rotates among ready tunnel keys and gives tunnel traffic one
 frame after eight ordinary frames when both have work. Fragments of a large
 control count toward that share. Heartbeats and short urgent controls keep priority. An Ack or Credit may pass queued
 Data on the same key within a binding.
+
+Terminal output shares the tunnel rotation and its per-link limits of
+144 queued frames and 32 MiB of data reservations. The separate slots for
+Codex tunnel close and open-result frames are excluded. Each frame
+costs its encoded size plus 128 bytes on send. The receiver charges its
+ordinary decode and receive budgets. Terminal commands and state use a
+separate ordinary key. A terminal exit waits behind that terminal’s
+already queued output.
 
 Rules the sender enforces (`blocked`):
 - Messages with the same nonempty key are written in enqueue order, and a
@@ -443,6 +453,9 @@ closing; other senders MUST NOT send what the scan would reject.
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
 | fragment | F + 128 (`FrameOverhead`) |
+| terminal_frame | min(F, 32 KiB + 256) |
+| terminal_input | 64 KiB + 128 |
+| terminal_report | 8 MiB |
 | codex_tunnel_data | min(F, 192 KiB + 128) (`CodexTunnelDataEnvelope`) |
 | open_codex_tunnel and the other codex_tunnel_* payloads | min(F, 8 KiB) (`CodexTunnelControlBytes`) |
 | every payload not listed above | 64 KiB (`MaxMetadataBytes`) |
@@ -474,6 +487,8 @@ Further size rules:
 | Message nesting depth, envelope included | 32 (`scanMessage`, `RecursionLimit`) |
 | Message nodes (envelope counts as one) | 8192 (`MaxDecodeNodes`) |
 | Field occurrences: every tag at every level, unknown fields included; every packed element counts separately | 65536 (`MaxDecodeFields`) |
+| `TerminalReport.live` | 4094 |
+| `TerminalReport.exited` | 8190 |
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |

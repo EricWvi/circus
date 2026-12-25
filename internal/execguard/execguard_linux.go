@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -43,6 +44,12 @@ func run(parent int, argv []string, stderr io.Writer) int {
 }
 
 func runStdio(parent int, argv []string, stderr io.Writer, report func(uint32) error) int {
+	return guard(parent, argv, stderr, report, false)
+}
+func runTerminal(parent int, argv []string, stderr io.Writer, report func(uint32) error) int {
+	return guard(parent, argv, stderr, report, true)
+}
+func guard(parent int, argv []string, stderr io.Writer, report func(uint32) error, terminal bool) int {
 	// Arm the guard's death signal and fork the command on a thread that
 	// stays alive throughout supervision.
 	runtime.LockOSThread()
@@ -121,17 +128,27 @@ func runStdio(parent int, argv []string, stderr io.Writer, report func(uint32) e
 	// Inherit the environment and stdio. Stdio servers own a separate
 	// session. The death signal covers loss of the guard, and only the
 	// guard calls wait4, so it can reap both the command and orphans.
+	files := []*os.File{os.Stdin, os.Stdout, os.Stderr}
+	if terminal {
+		files = []*os.File{os.Stdin, os.Stdin, os.Stdin}
+		argv[0] = "-" + filepath.Base(path)
+	}
 	command, err := os.StartProcess(path, argv, &os.ProcAttr{
 		Env:   os.Environ(),
-		Files: []*os.File{os.Stdin, os.Stdout, os.Stderr},
-		Sys:   &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Setsid: report != nil},
+		Files: files,
+		Sys:   &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Setsid: report != nil, Setctty: terminal},
 	})
 	if err != nil {
 		return fail(stderr, ExitSetup, "start %s: %v", path, err)
 	}
 	defer command.Release()
 	if report != nil {
-		if err := report(StdioReady); err != nil {
+		ready := StdioReady
+		if terminal {
+			ready = uint32(command.Pid)
+			_ = os.Stdin.Close()
+		}
+		if err := report(ready); err != nil {
 			teardown(stderr, true)
 			return fail(stderr, ExitSetup, "report stdio startup: %v", err)
 		}
@@ -139,7 +156,7 @@ func runStdio(parent int, argv []string, stderr io.Writer, report func(uint32) e
 		_ = os.Stdout.Close()
 	}
 	code = supervise(parent, command, parentExited, signals, stops, childChanged, stderr, report)
-	teardown(stderr, report != nil)
+	teardownWithSignal(stderr, report != nil, terminal)
 	return code
 }
 
@@ -275,12 +292,18 @@ func waitChild(pid int) (int, unix.WaitStatus, error) {
 }
 
 func teardown(stderr io.Writer, stdio bool) {
+	teardownWithSignal(stderr, stdio, false)
+}
+func teardownWithSignal(stderr io.Writer, stdio, terminal bool) {
 	grace := teardownLimit
 	if stdio {
 		const reapGrace = time.Second
 		term := descendantScan{
 			deadline: time.Now().Add(StdioTeardownLimit - reapGrace), signal: unix.SIGTERM,
 			sent: make(map[int]struct{}),
+		}
+		if terminal {
+			term.signal = unix.SIGHUP
 		}
 		if reapTree(stderr, &term) {
 			return

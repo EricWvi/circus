@@ -64,7 +64,7 @@ func TestAutoArchiveEligibility(t *testing.T) {
 		{id: "approval"},
 		{id: "old-approval"},
 		{id: "unread", unread: true},
-		{id: "watched"},
+		{id: "watched"}, {id: "terminal"},
 		{id: "off", owner: "off"},
 		{id: "seven-days", owner: "fast", activity: tenDaysAgo, want: at},
 		{id: "broken", state: store.SessionBroken, want: at},
@@ -93,6 +93,15 @@ func TestAutoArchiveEligibility(t *testing.T) {
 	w, err := bus.Watch("watched", "default")
 	requireOK(t, err)
 	defer w.Close()
+	m.SetTerminalFilter(func(ids []string) ([]string, func()) {
+		kept := ids[:0]
+		for _, id := range ids {
+			if id != "terminal" {
+				kept = append(kept, id)
+			}
+		}
+		return kept, func() {}
+	})
 	before, err := st.GetSession(ctx, "eligible", at)
 	requireOK(t, err)
 	_, err = m.RunDaily(ctx, func(id string) bool {

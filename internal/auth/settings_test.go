@@ -246,3 +246,31 @@ func TestAppearanceSettings(t *testing.T) {
 	want.CodeFontFamily = ""
 	update(&circusv1.UpdateSettingsRequest{CodeFontFamily: new("  ")})
 }
+
+func TestTerminalFonts(t *testing.T) {
+	h := newWebHarness(t, nil)
+	u := h.setup(t)
+	if u.TerminalFontFamily != "" || u.TerminalFontSize != 0 {
+		t.Fatal("unexpected terminal font defaults")
+	}
+	for _, tc := range []struct {
+		name  string
+		size  uint32
+		valid bool
+	}{{" Mono ", 10, true}, {"Mono", 24, true}, {"bad\nfont", 12, false}, {"Mono", 9, false}, {"Mono", 25, false}, {"", 0, true}} {
+		req := connect.NewRequest(&circusv1.UpdateSettingsRequest{TerminalFontFamily: &tc.name, TerminalFontSize: &tc.size})
+		req.Header().Set("Origin", h.server.URL)
+		_, err := h.rpc.UpdateSettings(t.Context(), req)
+		if !tc.valid {
+			wantCode(t, err, connect.CodeInvalidArgument)
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := who(t, h.rpc).GetUser()
+		if got.TerminalFontFamily != strings.TrimSpace(tc.name) || got.TerminalFontSize != tc.size {
+			t.Fatal("terminal fonts did not round trip")
+		}
+	}
+}

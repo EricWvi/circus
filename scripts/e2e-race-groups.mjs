@@ -76,6 +76,7 @@ export const groups = {
     "TestSessionCreationPlacementForBothAgentKinds",
     "TestSessionLedgerSnapshots",
     "TestSessionProjectMemory",
+    "TestTerminal",
     "TestUnwatchFreesSlotImmediately",
     "TestWorkerCloseSlotsAndCancelOrdering",
   ],

@@ -23,7 +23,7 @@
 - **密码**是 bcrypt 哈希。失败的尝试按邮箱和 IP、以及单独按 IP 进行速率限制，bcrypt 的工作量有界。
 - **OIDC**（可选）使用 PKCE、state 和 nonce，并且只接受已验证的邮箱。使用已验证邮箱但不匹配任何用户的 OIDC 登录会创建一个新的普通用户，因此身份提供方允许登录到已配置客户端的每个人都会获得一个账户。circus 信任身份提供方仅在账户拥有该邮箱时才将其标记为已验证。
 - **浏览器会话**是保存在 HttpOnly、SameSite=Lax cookie（除非 `dev_insecure`，否则为 Secure）中的随机 token，具有空闲和最长生命周期；仅存储其哈希。
-- **跨源请求。** 仅当设置了 `public_url` 时，服务器才拒绝 Origin 与其不同的状态更改请求。没有 `public_url` 时，它不检查 Origin，SameSite=Lax cookie 是针对跨站请求的唯一保护。对于任何超出回环的部署，请设置 `public_url`。
+- **跨源请求。** 配置了 `public_url` 时，Connect API 会核对请求携带的 Origin。未配置时，Connect API 不检查 Origin，SameSite=Lax cookie 是针对跨站请求的唯一保护。对于任何超出回环的部署，请设置 `public_url`。
 
 ### 机器凭据
 
@@ -54,7 +54,7 @@
 - 运行控制面发给它的每个设备调用，具有运行它的用户的本地权限；它本身不授权调用；
 - 为其会话按控制面命令进行的传输读写附件内容。
 
-它无法看到其他设备、其他用户的数据、会话的 transcript 或提供方机密。其链路只携带自己的结果、job 事件和传输数据。
+它无法看到其他设备、其他用户的数据、会话的 transcript 或提供方机密。其链路传输该设备的调用和结果、job 事件、文件、Codex 隧道流量，以及终端指令、状态和订阅的输出。
 
 **worker 凭据**可以：
 
@@ -91,6 +91,10 @@
 ### CLI 内的模型凭据
 
 每个 Claude Code CLI 在其环境中以租约提供方的变量启动，并带有 `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1`；在此之前，worker 会移除其继承的每个凭据、端点和模型变量。Claude Code 对模型运行的工具隐藏 API key 和 auth token；提供方的自定义变量、base URL 和模型别名变量对它们保持可见，因此像 `env` 这样的工具可以将它们打印到 transcript 和会话事件中。worker 只记录提供方 ID 和变量数量。参见 [worker/DESIGN.md](../worker/DESIGN.md#providers-and-the-launch-environment)。
+
+## 交互式终端
+
+[终端](features/terminal.zh.md)以 daemon 所属操作系统用户的权限运行 shell。登录该账户的人本来就能让 agent 在设备上执行命令，因此打开终端无需额外确认。终端 WebSocket 始终要求浏览器会话 Cookie 和 Origin。配置了 `public_url` 时，Origin 必须与它完全一致。未配置时，Origin 的主机名和端口必须与请求的 Host 头一致。代理可以终止 TLS，因此协议可以不同。服务器对每次操作都检查归属，每 30 秒复查登录态，会话失效后以状态码 1008 断开连接。连接寿命与 WatchSession 相同，约为一小时，上下浮动 10%。circus 不持久化终端输入输出，也不将它们写入日志。模型看不到终端，但程序仍能修改模型之后可能读取的文件。
 
 ## 传输
 

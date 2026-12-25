@@ -21,6 +21,7 @@ the main thread's circus tools, except issue and agent writes. See
 
 | Page | What it covers |
 | --- | --- |
+| [terminal.md](terminal.md) | Interactive shells, replay and restart limits. The model has no terminal access. |
 | [agent-issue.md](agent-issue.md) | Agents, collaboration between main sessions and issues: the orchestrator flag, the Ledger and Issues switch, tools, identity prompts |
 | [tools.md](tools.md) | Generated reference for circus MCP tools, session availability and parameters |
 | [notifications.md](notifications.md) | Runtime notifications, recipients, exact wording and background event warnings |

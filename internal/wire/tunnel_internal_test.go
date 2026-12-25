@@ -237,3 +237,16 @@ func TestCodexTunnelUnwatchCannotOvertakeOpen(t *testing.T) {
 		t.Fatal("an unrelated Unwatch was blocked by Open")
 	}
 }
+
+func TestTerminalExitFollowsQueuedOutput(t *testing.T) {
+	frame := &outbound{order: 1, class: Tunnel, key: "terminal/t", tunnelName: "terminal_frame"}
+	exit := &outbound{order: 2, class: Data, key: "terminal/control", terminalID: "t", tunnelName: "terminal_exit"}
+	l := &Link{queue: []*outbound{frame, exit}, tunnelSendCount: 1}
+	if l.next() != frame {
+		t.Fatal("exit overtook output")
+	}
+	frame.key = "terminal/other"
+	if l.next() != exit {
+		t.Fatal("unrelated terminal delayed exit")
+	}
+}

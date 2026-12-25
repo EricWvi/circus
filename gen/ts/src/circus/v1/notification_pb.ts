@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/notification.proto.
  */
 export const file_circus_v1_notification: GenFile = /*@__PURE__*/
-  fileDesc("ChxjaXJjdXMvdjEvbm90aWZpY2F0aW9uLnByb3RvEgljaXJjdXMudjEioQEKDE5vdGlmaWNhdGlvbhIXCg9ub3RpZmljYXRpb25faWQYASABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAIgASgDEhIKCnByb2plY3RfaWQYAyABKAkSPQoUcHJvamVjdF9mb2xkZXJzX2xlZnQYCiABKAsyHS5jaXJjdXMudjEuUHJvamVjdEZvbGRlcnNMZWZ0SABCCQoHY29udGVudCJZChJQcm9qZWN0Rm9sZGVyc0xlZnQSFAoMcHJvamVjdF9uYW1lGAEgASgJEi0KCHJlbW92YWxzGAIgAygLMhsuY2lyY3VzLnYxLldvcmtzcGFjZVJlbW92YWwiGgoYTGlzdE5vdGlmaWNhdGlvbnNSZXF1ZXN0ImEKGUxpc3ROb3RpZmljYXRpb25zUmVzcG9uc2USLgoNbm90aWZpY2F0aW9ucxgBIAMoCzIXLmNpcmN1cy52MS5Ob3RpZmljYXRpb24SFAoMc2Vlbl90aHJvdWdoGAIgASgJIi8KHE1hcmtOb3RpZmljYXRpb25zU2VlblJlcXVlc3QSDwoHdGhyb3VnaBgBIAEoCSIfCh1NYXJrTm90aWZpY2F0aW9uc1NlZW5SZXNwb25zZSI1ChpEaXNtaXNzTm90aWZpY2F0aW9uUmVxdWVzdBIXCg9ub3RpZmljYXRpb25faWQYASABKAkiHQobRGlzbWlzc05vdGlmaWNhdGlvblJlc3BvbnNlIjEKHkRpc21pc3NBbGxOb3RpZmljYXRpb25zUmVxdWVzdBIPCgd0aHJvdWdoGAEgASgJIiEKH0Rpc21pc3NBbGxOb3RpZmljYXRpb25zUmVzcG9uc2UyuQMKE05vdGlmaWNhdGlvblNlcnZpY2USXgoRTGlzdE5vdGlmaWNhdGlvbnMSIy5jaXJjdXMudjEuTGlzdE5vdGlmaWNhdGlvbnNSZXF1ZXN0GiQuY2lyY3VzLnYxLkxpc3ROb3RpZmljYXRpb25zUmVzcG9uc2USagoVTWFya05vdGlmaWNhdGlvbnNTZWVuEicuY2lyY3VzLnYxLk1hcmtOb3RpZmljYXRpb25zU2VlblJlcXVlc3QaKC5jaXJjdXMudjEuTWFya05vdGlmaWNhdGlvbnNTZWVuUmVzcG9uc2USZAoTRGlzbWlzc05vdGlmaWNhdGlvbhIlLmNpcmN1cy52MS5EaXNtaXNzTm90aWZpY2F0aW9uUmVxdWVzdBomLmNpcmN1cy52MS5EaXNtaXNzTm90aWZpY2F0aW9uUmVzcG9uc2UScAoXRGlzbWlzc0FsbE5vdGlmaWNhdGlvbnMSKS5jaXJjdXMudjEuRGlzbWlzc0FsbE5vdGlmaWNhdGlvbnNSZXF1ZXN0GiouY2lyY3VzLnYxLkRpc21pc3NBbGxOb3RpZmljYXRpb25zUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_project]);
+  fileDesc("ChxjaXJjdXMvdjEvbm90aWZpY2F0aW9uLnByb3RvEgljaXJjdXMudjEi1wEKDE5vdGlmaWNhdGlvbhIXCg9ub3RpZmljYXRpb25faWQYASABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAIgASgDEhIKCnByb2plY3RfaWQYAyABKAkSPQoUcHJvamVjdF9mb2xkZXJzX2xlZnQYCiABKAsyHS5jaXJjdXMudjEuUHJvamVjdEZvbGRlcnNMZWZ0SAASNAoPdGVybWluYWxzX2VuZGVkGAsgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsc0VuZGVkSABCCQoHY29udGVudCJZChJQcm9qZWN0Rm9sZGVyc0xlZnQSFAoMcHJvamVjdF9uYW1lGAEgASgJEi0KCHJlbW92YWxzGAIgAygLMhsuY2lyY3VzLnYxLldvcmtzcGFjZVJlbW92YWwiGgoYTGlzdE5vdGlmaWNhdGlvbnNSZXF1ZXN0ImEKGUxpc3ROb3RpZmljYXRpb25zUmVzcG9uc2USLgoNbm90aWZpY2F0aW9ucxgBIAMoCzIXLmNpcmN1cy52MS5Ob3RpZmljYXRpb24SFAoMc2Vlbl90aHJvdWdoGAIgASgJIi8KHE1hcmtOb3RpZmljYXRpb25zU2VlblJlcXVlc3QSDwoHdGhyb3VnaBgBIAEoCSIfCh1NYXJrTm90aWZpY2F0aW9uc1NlZW5SZXNwb25zZSI1ChpEaXNtaXNzTm90aWZpY2F0aW9uUmVxdWVzdBIXCg9ub3RpZmljYXRpb25faWQYASABKAkiHQobRGlzbWlzc05vdGlmaWNhdGlvblJlc3BvbnNlIjEKHkRpc21pc3NBbGxOb3RpZmljYXRpb25zUmVxdWVzdBIPCgd0aHJvdWdoGAEgASgJIiEKH0Rpc21pc3NBbGxOb3RpZmljYXRpb25zUmVzcG9uc2UiNAoOVGVybWluYWxzRW5kZWQSEwoLZGV2aWNlX25hbWUYASABKAkSDQoFY291bnQYAiABKA0yuQMKE05vdGlmaWNhdGlvblNlcnZpY2USXgoRTGlzdE5vdGlmaWNhdGlvbnMSIy5jaXJjdXMudjEuTGlzdE5vdGlmaWNhdGlvbnNSZXF1ZXN0GiQuY2lyY3VzLnYxLkxpc3ROb3RpZmljYXRpb25zUmVzcG9uc2USagoVTWFya05vdGlmaWNhdGlvbnNTZWVuEicuY2lyY3VzLnYxLk1hcmtOb3RpZmljYXRpb25zU2VlblJlcXVlc3QaKC5jaXJjdXMudjEuTWFya05vdGlmaWNhdGlvbnNTZWVuUmVzcG9uc2USZAoTRGlzbWlzc05vdGlmaWNhdGlvbhIlLmNpcmN1cy52MS5EaXNtaXNzTm90aWZpY2F0aW9uUmVxdWVzdBomLmNpcmN1cy52MS5EaXNtaXNzTm90aWZpY2F0aW9uUmVzcG9uc2UScAoXRGlzbWlzc0FsbE5vdGlmaWNhdGlvbnMSKS5jaXJjdXMudjEuRGlzbWlzc0FsbE5vdGlmaWNhdGlvbnNSZXF1ZXN0GiouY2lyY3VzLnYxLkRpc21pc3NBbGxOb3RpZmljYXRpb25zUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_project]);
 
 /**
  * @generated from message circus.v1.Notification
@@ -46,6 +46,12 @@ export type Notification = Message<"circus.v1.Notification"> & {
      */
     value: ProjectFoldersLeft;
     case: "projectFoldersLeft";
+  } | {
+    /**
+     * @generated from field: circus.v1.TerminalsEnded terminals_ended = 11;
+     */
+    value: TerminalsEnded;
+    case: "terminalsEnded";
   } | { case: undefined; value?: undefined };
 };
 
@@ -210,6 +216,35 @@ export type DismissAllNotificationsResponse = Message<"circus.v1.DismissAllNotif
  */
 export const DismissAllNotificationsResponseSchema: GenMessage<DismissAllNotificationsResponse> = /*@__PURE__*/
   messageDesc(file_circus_v1_notification, 9);
+
+/**
+ * TerminalsEnded: a device's daemon process exited (a restart, an update)
+ * and the terminals it ran ended with it. Notification.project_id is empty.
+ *
+ * @generated from message circus.v1.TerminalsEnded
+ */
+export type TerminalsEnded = Message<"circus.v1.TerminalsEnded"> & {
+  /**
+   * The device's display name when the notification was written.
+   *
+   * @generated from field: string device_name = 1;
+   */
+  deviceName: string;
+
+  /**
+   * How many terminals ended, at least 1.
+   *
+   * @generated from field: uint32 count = 2;
+   */
+  count: number;
+};
+
+/**
+ * Describes the message circus.v1.TerminalsEnded.
+ * Use `create(TerminalsEndedSchema)` to create a new message.
+ */
+export const TerminalsEndedSchema: GenMessage<TerminalsEnded> = /*@__PURE__*/
+  messageDesc(file_circus_v1_notification, 10);
 
 /**
  * NotificationService is the signed-in user's notifications: things that

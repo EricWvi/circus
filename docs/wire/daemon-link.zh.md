@@ -435,3 +435,11 @@ KIND_WORKSPACE 为每个可写 workspace 会话记录状态变化。当状态保
 `timeout_ms = 30000`。项目级联在收到响应或截止时间之后继续。超时的
 移除报告为 KEPT，表示控制面未收到确认。移除不会重试。workspace 记录
 随项目级联删除。
+
+## 交互式终端
+
+收到 Welcome 后，daemon 发送 `TerminalReport`，包含进程标识、存活的 `TerminalRecord` 记录和待确认的退出状态。记录包含终端 ID、会话 ID、标题、shell、创建时间、大小、可达性和最初的客户端请求 ID。控制面核对会话归属、设备和状态后接纳记录。对已标记关闭、会话已归档或已删除的终端，控制面要求强制关闭。同一进程报告中缺少的终端按正常退出处理。如果进程标识改变，缺少的终端按 `REASON_DAEMON_EXITED` 结束，并为设备生成一条通知。`TerminalExit` 报告 shell 退出或关闭完成。收到 `terminal_forget_exit` 确认后，daemon 就可以丢弃这条退出状态。
+
+`TerminalOpen` 提供终端记录和工作目录。`TerminalStop` 提供强制关闭标志和请求 ID。两种指令都用 `TerminalResult` 应答，打开时用终端 ID 作为请求 ID。应答携带已启动的终端、启动错误或忙碌标志。大小或标题变化时，`terminal_state` 携带完整终端信息。`TerminalInput` 和 `TerminalResize` 直接下发给 daemon。下行队列和 daemon 分别为每个终端最多保留 1 MiB 待写输入。放不下的输入消息会被丢弃，链路和其他终端继续运行。daemon 允许同时启动 4 个终端，查找和启动 shell 共享 10 秒时限。自然退出时，daemon 读完伪终端，最多再给各订阅 500 毫秒在窗口内发送数据。退出事件排在该终端已排队的输出之后。
+
+`TerminalWatch` 为一个页面建立订阅，包含独立的订阅 ID、续传偏移量和上次确认位置。`TerminalConsumed` 推进窗口，`TerminalUnwatch` 释放订阅。每个 `TerminalFrame` 携带订阅 ID、最多 32 KiB 的输出、字节偏移量和重置标志。小块输出从读到首字节开始合并 1 毫秒，满帧间隔 6 毫秒。每个订阅最多有一帧正在等待写入套接字。256 KiB 窗口满后暂停发送，daemon 继续把输出读入 1 MiB 的环形缓冲区。发生缺口时，从保留的最早字节开始重置。重连后从已为页面排队的最后一个字节之后续传，保留尚未确认的额度。`TerminalFrame` 和 `TerminalWatch` 的 `replay_pending` 标志让重连后的订阅在追上实时输出时仍能触发重绘。只有一行的终端会临时扩大到两行再恢复。链路不再额外缓存回放数据。

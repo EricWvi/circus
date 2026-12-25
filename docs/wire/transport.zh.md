@@ -212,8 +212,8 @@ base/2。
 
 | 信封 | 载荷字段（编号） |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, attachment_transfer_request 17, attachment_transfer_result 18, raw_file_result 19, scan_native_memory_result 20, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24, terminal_report 25, terminal_result 26, terminal_state 27, terminal_frame 28, terminal_exit 29 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, attachment_transfer 17, cancel_attachment_transfer 18, attachment_transfer_reply 19, raw_file 20, scan_native_memory 21, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27, terminal_open 28, terminal_stop 29, terminal_input 30, terminal_resize 31, terminal_watch 32, terminal_unwatch 33, terminal_consumed 34, terminal_forget_exit 35 |
 | `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, attachment 22, agent 23, issue 24, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31, models_report 32 |
 | `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, attachment_reply 14, agent_reply 15, issue_reply 16, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24（11 和 `job_event` 为保留项） |
 
@@ -260,6 +260,8 @@ daemon 链路服务器会忽略它们。`heartbeat` 和 `fragment` 属于传输�
 | attachment_transfer、cancel_attachment_transfer、attachment_transfer_request、attachment_transfer_result | Data | `attachment/<transfer_id>` |
 | attachment_transfer_reply | Data | 由请求解析得到的 `attachment/<transfer_id>` |
 | models_report、codex_provider_report、codex_account_update、codex_account_command | Data | 对有效 ID 为 `provider/<provider_id>` |
+| terminal_frame | Tunnel | `terminal/<terminal_id>` |
+| 其余 terminal_* 消息 | Data | `terminal/control` |
 | open_codex_tunnel、codex_tunnel_* | Tunnel | `codex_tunnel/<tunnel_id>` |
 | list_devices、report_agents、get_launch_env、session_reply、attachment_reply、agent_reply、issue_reply、raw_file、raw_file_result、scan_native_memory、scan_native_memory_result、worker_event、update_machine、update_failed、provider_report | Data | 无 |
 | result、call_status、job_snapshot（以及 hello、welcome、reject） | Data | 无 |
@@ -274,6 +276,8 @@ daemon 链路服务器会忽略它们。`heartbeat` 和 `fragment` 属于传输�
 大控制消息的分片计入该份额。心跳和短的紧急控制消息保持
 优先。在一个绑定内，Ack 或 Credit 可以越过同一键上排队的
 Data。
+
+终端输出参与隧道轮转，共享每条链路的队列和数据预留上限。最多排队 144 帧，Codex 隧道关闭和打开结果的专用名额另计，数据预留最多 32 MiB。发送端按每帧编码大小加 128 字节计费，接收端计入普通解码和接收预算。终端指令和状态使用独立的普通排序键。终端退出事件等待该终端已排队的输出先发出。
 
 发送方执行的规则（`blocked`）：
 - 具有相同非空键的消息按入队顺序写出，后一条在前一条完全写出之前
@@ -409,6 +413,9 @@ worker 链路的关闭和撤销会中止连接。
 | job_snapshot | 8 MiB（`MaxSnapshotBytes`） |
 | device_query_result | 4 MiB（`MaxDirectoryResultBytes`） |
 | fragment | F + 128（`FrameOverhead`） |
+| terminal_frame | min(F, 32 KiB + 256) |
+| terminal_input | 64 KiB + 128 |
+| terminal_report | 8 MiB |
 | codex_tunnel_data | min(F, 192 KiB + 128)（`CodexTunnelDataEnvelope`） |
 | open_codex_tunnel 及其他 codex_tunnel_* 载荷 | min(F, 8 KiB)（`CodexTunnelControlBytes`） |
 | 表中未列出的其他载荷 | 64 KiB（`MaxMetadataBytes`） |
@@ -438,6 +445,8 @@ worker 链路的关闭和撤销会中止连接。
 | 消息嵌套深度，含信封 | 32（`scanMessage`、`RecursionLimit`） |
 | 消息节点数（信封计为一个） | 8192（`MaxDecodeNodes`） |
 | 字段出现次数：每一层的每个 tag，包括未知字段；每个 packed 元素单独计数 | 65536（`MaxDecodeFields`） |
+| `TerminalReport.live` | 4094 |
+| `TerminalReport.exited` | 8190 |
 | `JobSnapshot.jobs` 元素 | 4096（`MaxSnapshotJobs`） |
 | `ListDirectoryResult.entries` 元素 | 1000（`MaxDirectoryEntries`） |
 | `ScanNativeMemoryResult.Scan.files`、`ScanNativeMemoryResult.Scan.skipped` | 各 200，应用层合计 200 |

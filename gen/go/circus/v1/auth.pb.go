@@ -269,9 +269,15 @@ type User struct {
 	UiSize TextSize `protobuf:"varint,11,opt,name=ui_size,json=uiSize,proto3,enum=circus.v1.TextSize" json:"ui_size,omitempty"`
 	// Proportional size of conversation content, independent of the interface.
 	// Small, medium (default) or large. The Web chooses the scale.
-	ContentSize   TextSize `protobuf:"varint,12,opt,name=content_size,json=contentSize,proto3,enum=circus.v1.TextSize" json:"content_size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ContentSize TextSize `protobuf:"varint,12,opt,name=content_size,json=contentSize,proto3,enum=circus.v1.TextSize" json:"content_size,omitempty"`
+	// Terminal font family, same rules as code_font_family. Empty by
+	// default, which means the terminal uses the code font.
+	TerminalFontFamily string `protobuf:"bytes,13,opt,name=terminal_font_family,json=terminalFontFamily,proto3" json:"terminal_font_family,omitempty"`
+	// Terminal font size in pixels: 0 by default, which means the terminal
+	// uses the code font size; otherwise 10 to 24 inclusive.
+	TerminalFontSize uint32 `protobuf:"varint,14,opt,name=terminal_font_size,json=terminalFontSize,proto3" json:"terminal_font_size,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *User) Reset() {
@@ -386,6 +392,20 @@ func (x *User) GetContentSize() TextSize {
 		return x.ContentSize
 	}
 	return TextSize_TEXT_SIZE_UNSPECIFIED
+}
+
+func (x *User) GetTerminalFontFamily() string {
+	if x != nil {
+		return x.TerminalFontFamily
+	}
+	return ""
+}
+
+func (x *User) GetTerminalFontSize() uint32 {
+	if x != nil {
+		return x.TerminalFontSize
+	}
+	return 0
 }
 
 type LoginMethods struct {
@@ -885,9 +905,14 @@ type UpdateSettingsRequest struct {
 	// Scale the Web interface independently of conversation content.
 	UiSize *TextSize `protobuf:"varint,8,opt,name=ui_size,json=uiSize,proto3,enum=circus.v1.TextSize,oneof" json:"ui_size,omitempty"`
 	// Scale conversation content independently of the Web interface.
-	ContentSize   *TextSize `protobuf:"varint,9,opt,name=content_size,json=contentSize,proto3,enum=circus.v1.TextSize,oneof" json:"content_size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ContentSize *TextSize `protobuf:"varint,9,opt,name=content_size,json=contentSize,proto3,enum=circus.v1.TextSize,oneof" json:"content_size,omitempty"`
+	// Same rules as User.terminal_font_family, else INVALID_ARGUMENT with
+	// field "terminal_font_family". Send an empty string to follow the code font.
+	TerminalFontFamily *string `protobuf:"bytes,10,opt,name=terminal_font_family,json=terminalFontFamily,proto3,oneof" json:"terminal_font_family,omitempty"`
+	// 0 (follow the code font size) or 10 to 24 inclusive, else INVALID_ARGUMENT.
+	TerminalFontSize *uint32 `protobuf:"varint,11,opt,name=terminal_font_size,json=terminalFontSize,proto3,oneof" json:"terminal_font_size,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UpdateSettingsRequest) Reset() {
@@ -981,6 +1006,20 @@ func (x *UpdateSettingsRequest) GetContentSize() TextSize {
 		return *x.ContentSize
 	}
 	return TextSize_TEXT_SIZE_UNSPECIFIED
+}
+
+func (x *UpdateSettingsRequest) GetTerminalFontFamily() string {
+	if x != nil && x.TerminalFontFamily != nil {
+		return *x.TerminalFontFamily
+	}
+	return ""
+}
+
+func (x *UpdateSettingsRequest) GetTerminalFontSize() uint32 {
+	if x != nil && x.TerminalFontSize != nil {
+		return *x.TerminalFontSize
+	}
+	return 0
 }
 
 type UpdateSettingsResponse struct {
@@ -1147,7 +1186,7 @@ var File_circus_v1_auth_proto protoreflect.FileDescriptor
 
 const file_circus_v1_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\xa1\x04\n" +
+	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\x81\x05\n" +
 	"\x04User\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12(\n" +
@@ -1161,7 +1200,9 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\x0ecode_font_size\x18\n" +
 	" \x01(\rR\fcodeFontSize\x12,\n" +
 	"\aui_size\x18\v \x01(\x0e2\x13.circus.v1.TextSizeR\x06uiSize\x126\n" +
-	"\fcontent_size\x18\f \x01(\x0e2\x13.circus.v1.TextSizeR\vcontentSize\";\n" +
+	"\fcontent_size\x18\f \x01(\x0e2\x13.circus.v1.TextSizeR\vcontentSize\x120\n" +
+	"\x14terminal_font_family\x18\r \x01(\tR\x12terminalFontFamily\x12,\n" +
+	"\x12terminal_font_size\x18\x0e \x01(\rR\x10terminalFontSize\";\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tROLE_USER\x10\x01\x12\x0e\n" +
@@ -1198,7 +1239,7 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\rLoginResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
-	"\x0eLogoutResponse\"\xdf\x04\n" +
+	"\x0eLogoutResponse\"\xf9\x05\n" +
 	"\x15UpdateSettingsRequest\x12*\n" +
 	"\x0edeveloper_mode\x18\x01 \x01(\bH\x00R\rdeveloperMode\x88\x01\x01\x12/\n" +
 	"\x11auto_archive_days\x18\x02 \x01(\rH\x01R\x0fautoArchiveDays\x88\x01\x01\x12&\n" +
@@ -1208,7 +1249,11 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\x10code_font_family\x18\x06 \x01(\tH\x05R\x0ecodeFontFamily\x88\x01\x01\x12)\n" +
 	"\x0ecode_font_size\x18\a \x01(\rH\x06R\fcodeFontSize\x88\x01\x01\x121\n" +
 	"\aui_size\x18\b \x01(\x0e2\x13.circus.v1.TextSizeH\aR\x06uiSize\x88\x01\x01\x12;\n" +
-	"\fcontent_size\x18\t \x01(\x0e2\x13.circus.v1.TextSizeH\bR\vcontentSize\x88\x01\x01B\x11\n" +
+	"\fcontent_size\x18\t \x01(\x0e2\x13.circus.v1.TextSizeH\bR\vcontentSize\x88\x01\x01\x125\n" +
+	"\x14terminal_font_family\x18\n" +
+	" \x01(\tH\tR\x12terminalFontFamily\x88\x01\x01\x121\n" +
+	"\x12terminal_font_size\x18\v \x01(\rH\n" +
+	"R\x10terminalFontSize\x88\x01\x01B\x11\n" +
 	"\x0f_developer_modeB\x14\n" +
 	"\x12_auto_archive_daysB\x0f\n" +
 	"\r_display_nameB\b\n" +
@@ -1218,7 +1263,9 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\x0f_code_font_sizeB\n" +
 	"\n" +
 	"\b_ui_sizeB\x0f\n" +
-	"\r_content_size\"=\n" +
+	"\r_content_sizeB\x17\n" +
+	"\x15_terminal_font_familyB\x15\n" +
+	"\x13_terminal_font_size\"=\n" +
 	"\x16UpdateSettingsResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user*Q\n" +
 	"\x05Theme\x12\x15\n" +

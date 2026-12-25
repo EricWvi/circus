@@ -81,7 +81,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				expected = wire.Control
 			case "list_jobs", "stop_session_jobs", "unwatch", "attach", "resume_leases":
 				expected = wire.Barrier
-			case "open_codex_tunnel", "codex_tunnel_open", "codex_tunnel_open_result", "codex_tunnel_data", "codex_tunnel_ack", "codex_tunnel_credit", "codex_tunnel_suspended", "codex_tunnel_close":
+			case "terminal_frame", "open_codex_tunnel", "codex_tunnel_open", "codex_tunnel_open_result", "codex_tunnel_data", "codex_tunnel_ack", "codex_tunnel_credit", "codex_tunnel_suspended", "codex_tunnel_close":
 				expected = wire.Tunnel
 			}
 			if tunnel {

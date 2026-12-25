@@ -73,9 +73,9 @@ rightmost `X-Forwarded-For` entry when it is a valid IP, falling back to the
 peer address otherwise. The proxy must append or replace that header. The
 first request without this header logs one warning per server run.
 
-When `public_url` is set, state-changing requests with an Origin other
+When `public_url` is set, Connect requests with an Origin other
 than `public_url` are refused; requests without Origin (non-browser
-clients) are accepted. Without `public_url` no Origin is checked at all,
+clients) are accepted. Without `public_url` the Connect API skips this check,
 and only the SameSite=Lax cookie stands against cross-site requests. Set
 `public_url` for any deployment beyond loopback.
 
@@ -367,6 +367,22 @@ Each user gets half of each global router budget for subscription slots,
 pending call count and bytes, and buffered update bytes. This keeps one
 user from exhausting those budgets alone. Two users together can still
 fill them.
+
+### Terminal limits
+
+Each main session allows eight [terminals](features/terminal.md). Budget
+1 MiB of daemon memory per terminal for output history, plus the processes
+it runs. One page can subscribe to 16 terminals on one WebSocket. Each
+subscription allows 256 KiB in flight. Other messages have a separate
+limit of 512 messages and 1 MiB per page. Exceeding either disconnects the
+page. Opening a seventeenth channel for a user closes the oldest one.
+Each terminal can queue up to 1 MiB of input at each hop. Input that does
+not fit is dropped for that terminal only.
+
+The terminal WebSocket always requires Origin. Set `public_url` to the
+exact browser origin. If it is unset, forward the original Host header
+including the port. The server compares it with the host and port in
+Origin and allows different schemes so the proxy can terminate TLS.
 
 ## Memory
 

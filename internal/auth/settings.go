@@ -25,6 +25,14 @@ func (s *WebService) UpdateSettings(ctx context.Context, req *connect.Request[ci
 		}
 		displayName = &name
 	}
+	var terminalFontFamily *string
+	if req.Msg.TerminalFontFamily != nil {
+		family := strings.TrimSpace(*req.Msg.TerminalFontFamily)
+		if err := store.CheckCodeFontFamily(family); err != nil {
+			return nil, fieldError(connect.CodeInvalidArgument, "terminal_font_family", err.Error())
+		}
+		terminalFontFamily = &family
+	}
 	var codeFontFamily *string
 	if req.Msg.CodeFontFamily != nil {
 		family := strings.TrimSpace(*req.Msg.CodeFontFamily)
@@ -36,6 +44,7 @@ func (s *WebService) UpdateSettings(ctx context.Context, req *connect.Request[ci
 	updated, err := s.st.UpdateSettings(ctx, u.ID, store.UserSettings{
 		DeveloperMode: req.Msg.DeveloperMode, AutoArchiveDays: req.Msg.AutoArchiveDays, DisplayName: displayName,
 		Theme: req.Msg.Theme, Language: req.Msg.Language,
+		TerminalFontFamily: terminalFontFamily, TerminalFontSize: req.Msg.TerminalFontSize,
 		CodeFontFamily: codeFontFamily, CodeFontSize: req.Msg.CodeFontSize,
 		UISize: req.Msg.UiSize, ContentSize: req.Msg.ContentSize,
 	})

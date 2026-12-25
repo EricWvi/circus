@@ -952,6 +952,11 @@ func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, s.sessionError(ctx, "set sessions archived", err)
 	}
+	if s.endTerminals != nil && req.Msg.GetArchived() {
+		for _, id := range ids {
+			s.endTerminals(id, true)
+		}
+	}
 	if s.wakeKeepalive != nil {
 		s.wakeKeepalive()
 	}
@@ -1460,6 +1465,9 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 }
 
 func (s *Service) sessionDeleting(id string, held bool) {
+	if s.endTerminals != nil {
+		s.endTerminals(id, false)
+	}
 	s.bus.Deleted(id)
 	reasons := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_RELEASE}
 	if held {

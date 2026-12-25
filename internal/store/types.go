@@ -121,12 +121,14 @@ type User struct {
 	// CreateUser and CreateSuperUser ignore this field. Zero disables auto-archiving.
 	AutoArchiveDays uint32
 	// Creation always uses the database defaults for appearance.
-	Theme          circusv1.Theme
-	Language       circusv1.Language
-	CodeFontFamily string
-	CodeFontSize   uint32
-	UISize         circusv1.TextSize
-	ContentSize    circusv1.TextSize
+	Theme              circusv1.Theme
+	Language           circusv1.Language
+	CodeFontFamily     string
+	TerminalFontFamily string
+	CodeFontSize       uint32
+	TerminalFontSize   uint32
+	UISize             circusv1.TextSize
+	ContentSize        circusv1.TextSize
 	// TranscriptBytes is the sum of the transcript bytes of the user's
 	// sessions, kept by AppendTranscript and DeleteSession for the per-user
 	// cap. CreateUser ignores it.

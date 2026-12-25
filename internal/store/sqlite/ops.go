@@ -180,13 +180,13 @@ func (o *ops) CreateUser(ctx context.Context, u store.User) error {
 }
 
 const userCols = `id, name, created_at, transcript_bytes, attachment_bytes, email, role, password_hash, developer_mode, auto_archive_days, display_name,
- theme, language, code_font_family, code_font_size, ui_size, content_size`
+ theme, language, code_font_family, code_font_size, ui_size, content_size, terminal_font_family, terminal_font_size`
 
 func scanUser(s scanner) (store.User, error) {
 	var u store.User
 	var role string
 	err := s.Scan(&u.ID, &u.Name, &u.CreatedAt, &u.TranscriptBytes, &u.AttachmentBytes, nullStr{&u.Email}, nullStr{&role}, nullStr{&u.PasswordHash}, &u.DeveloperMode, &u.AutoArchiveDays, &u.DisplayName,
-		&u.Theme, &u.Language, &u.CodeFontFamily, &u.CodeFontSize, &u.UISize, &u.ContentSize)
+		&u.Theme, &u.Language, &u.CodeFontFamily, &u.CodeFontSize, &u.UISize, &u.ContentSize, &u.TerminalFontFamily, &u.TerminalFontSize)
 	u.Role = store.UserRole(role)
 	return u, mapErr(err)
 }

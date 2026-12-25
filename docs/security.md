@@ -39,9 +39,8 @@ sections after it.
 - **Browser sessions** are random tokens in an HttpOnly, SameSite=Lax
   cookie (Secure unless `dev_insecure`) with an idle and a maximum
   lifetime; only their hash is stored.
-- **Cross-origin requests.** Only when `public_url` is set does the server
-  refuse state-changing requests whose Origin differs from it. Without
-  `public_url` it checks no Origin, and the SameSite=Lax cookie is the only
+- **Cross-origin requests.** The Connect API checks a supplied Origin
+  against `public_url` when configured. Otherwise the SameSite=Lax cookie is the only
   protection against cross-site requests. Set `public_url` for any
   deployment beyond loopback.
 
@@ -117,8 +116,9 @@ directory and `provider.key`, has that power too.
   for its sessions.
 
 It cannot see other devices, other users' data, sessions' transcripts or
-provider secrets. Its link carries only its own results, job events and
-transfer data.
+provider secrets. Its link carries device calls and results, job
+events, file transfers, Codex tunnel traffic, and terminal commands,
+state and subscribed output for that device.
 
 **A worker credential** can:
 
@@ -220,6 +220,21 @@ stay visible to them, so a tool such as `env` can print them into the
 transcript and the session's events. The worker logs only the provider id and the number of
 variables. See
 [worker/DESIGN.md](../worker/DESIGN.md#providers-and-the-launch-environment).
+
+## Interactive terminals
+
+A [terminal](features/terminal.md) runs a shell with the daemon's OS user
+permissions. Anyone signed in to the account can already have an agent
+run commands there, so opening a terminal requires no extra confirmation.
+The terminal WebSocket always requires a browser session cookie and an
+Origin. With `public_url` set, Origin must match it exactly. Otherwise the
+host and port in Origin must match the request's Host header. The scheme
+can differ when a proxy terminates TLS. The server checks ownership on
+every operation and rechecks the browser session every 30 seconds. It
+closes expired or revoked sessions with status 1008. As with WatchSession,
+the channel lasts about one hour with 10 percent jitter.
+Circus neither persists nor logs terminal input or output. The model never
+sees the terminal. Programs can still modify files the model can later read.
 
 ## Transport
 

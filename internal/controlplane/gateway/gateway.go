@@ -181,6 +181,12 @@ type Handler interface {
 // ONE wire.NewBudget(SendPoolBytes, ReceivePoolBytes) for every owned link.
 // Each pool must be >= twice its wire.MinBudget(LinkOptions) requirement.
 type Config struct {
+	Terminals interface {
+		Connect(string, string, uint64, *wire.Link, func())
+		Disconnect(string, *wire.Link)
+		Revoke(string, uint64)
+		Receive(context.Context, string, *wire.Link, *circusv1.DaemonUplink) bool
+	}
 	CodexTunnels                    *codextunnel.Relay
 	InstanceID                      string
 	Clock                           clock.Clock

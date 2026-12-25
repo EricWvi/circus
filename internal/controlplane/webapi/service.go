@@ -97,7 +97,8 @@ type Config struct {
 	// server shares it with the worker link.
 	Bus *sessions.Bus
 	// StopJobs requests a best-effort stop for a session's online device jobs.
-	StopJobs func(context.Context, string, string) error
+	EndTerminals func(string, bool)
+	StopJobs     func(context.Context, string, string) error
 	// Waker hints the scheduler after commits a worker must act on.
 	Waker sessions.Waker
 	// Scheduler reports queue reasons and hears of provider changes;
@@ -165,6 +166,7 @@ type Service struct {
 	logger          *slog.Logger
 	bus             *sessions.Bus
 	waker           sessions.Waker
+	endTerminals    func(string, bool)
 	stopJobs        func(context.Context, string, string) error
 	scheduler       Scheduler
 	keepaliveTiming sessions.KeepaliveTiming
@@ -209,7 +211,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{st: cfg.Store, interceptor: cfg.Interceptor, online: cfg.Online, now: cfg.Now, logger: cfg.Logger,
 		publicURL: strings.TrimRight(cfg.PublicURL, "/"), version: cfg.Version,
 		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive,
-		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
+		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, endTerminals: cfg.EndTerminals, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
 		scanMemory:           cfg.ScanNativeMemory,

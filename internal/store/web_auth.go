@@ -91,15 +91,17 @@ const DefaultAutoArchiveDays uint32 = 14
 
 // UserSettings holds the fields supplied in a settings update.
 type UserSettings struct {
-	DisplayName     *string
-	DeveloperMode   *bool
-	AutoArchiveDays *uint32
-	Theme           *circusv1.Theme
-	Language        *circusv1.Language
-	CodeFontFamily  *string
-	CodeFontSize    *uint32
-	UISize          *circusv1.TextSize
-	ContentSize     *circusv1.TextSize
+	DisplayName        *string
+	DeveloperMode      *bool
+	AutoArchiveDays    *uint32
+	Theme              *circusv1.Theme
+	Language           *circusv1.Language
+	CodeFontFamily     *string
+	TerminalFontFamily *string
+	CodeFontSize       *uint32
+	TerminalFontSize   *uint32
+	UISize             *circusv1.TextSize
+	ContentSize        *circusv1.TextSize
 }
 
 // CheckCodeFontFamily validates a trimmed font family. Empty selects the default.
@@ -141,6 +143,14 @@ func (s UserSettings) Check() error {
 	}
 	if v := s.CodeFontSize; v != nil && (*v < 10 || *v > 24) {
 		return invalid("code_font_size must be between 10 and 24")
+	}
+	if s.TerminalFontFamily != nil {
+		if err := CheckCodeFontFamily(*s.TerminalFontFamily); err != nil {
+			return err
+		}
+	}
+	if v := s.TerminalFontSize; v != nil && *v != 0 && (*v < 10 || *v > 24) {
+		return invalid("terminal_font_size must be zero or between 10 and 24")
 	}
 	if !validTextSize(s.UISize) {
 		return invalid("invalid ui_size")

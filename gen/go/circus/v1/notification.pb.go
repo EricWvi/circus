@@ -31,6 +31,7 @@ type Notification struct {
 	// Types that are valid to be assigned to Content:
 	//
 	//	*Notification_ProjectFoldersLeft
+	//	*Notification_TerminalsEnded
 	Content       isNotification_Content `protobuf_oneof:"content"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -103,6 +104,15 @@ func (x *Notification) GetProjectFoldersLeft() *ProjectFoldersLeft {
 	return nil
 }
 
+func (x *Notification) GetTerminalsEnded() *TerminalsEnded {
+	if x != nil {
+		if x, ok := x.Content.(*Notification_TerminalsEnded); ok {
+			return x.TerminalsEnded
+		}
+	}
+	return nil
+}
+
 type isNotification_Content interface {
 	isNotification_Content()
 }
@@ -111,7 +121,13 @@ type Notification_ProjectFoldersLeft struct {
 	ProjectFoldersLeft *ProjectFoldersLeft `protobuf:"bytes,10,opt,name=project_folders_left,json=projectFoldersLeft,proto3,oneof"`
 }
 
+type Notification_TerminalsEnded struct {
+	TerminalsEnded *TerminalsEnded `protobuf:"bytes,11,opt,name=terminals_ended,json=terminalsEnded,proto3,oneof"`
+}
+
 func (*Notification_ProjectFoldersLeft) isNotification_Content() {}
+
+func (*Notification_TerminalsEnded) isNotification_Content() {}
 
 // ProjectFoldersLeft: a project was deleted and the default directory on
 // some devices was not deleted with it.
@@ -498,18 +514,75 @@ func (*DismissAllNotificationsResponse) Descriptor() ([]byte, []int) {
 	return file_circus_v1_notification_proto_rawDescGZIP(), []int{9}
 }
 
+// TerminalsEnded: a device's daemon process exited (a restart, an update)
+// and the terminals it ran ended with it. Notification.project_id is empty.
+type TerminalsEnded struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The device's display name when the notification was written.
+	DeviceName string `protobuf:"bytes,1,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"`
+	// How many terminals ended, at least 1.
+	Count         uint32 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalsEnded) Reset() {
+	*x = TerminalsEnded{}
+	mi := &file_circus_v1_notification_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalsEnded) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalsEnded) ProtoMessage() {}
+
+func (x *TerminalsEnded) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_notification_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalsEnded.ProtoReflect.Descriptor instead.
+func (*TerminalsEnded) Descriptor() ([]byte, []int) {
+	return file_circus_v1_notification_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *TerminalsEnded) GetDeviceName() string {
+	if x != nil {
+		return x.DeviceName
+	}
+	return ""
+}
+
+func (x *TerminalsEnded) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 var File_circus_v1_notification_proto protoreflect.FileDescriptor
 
 const file_circus_v1_notification_proto_rawDesc = "" +
 	"\n" +
-	"\x1ccircus/v1/notification.proto\x12\tcircus.v1\x1a\x17circus/v1/project.proto\"\xe1\x01\n" +
+	"\x1ccircus/v1/notification.proto\x12\tcircus.v1\x1a\x17circus/v1/project.proto\"\xa7\x02\n" +
 	"\fNotification\x12'\n" +
 	"\x0fnotification_id\x18\x01 \x01(\tR\x0enotificationId\x12+\n" +
 	"\x12created_at_unix_ms\x18\x02 \x01(\x03R\x0fcreatedAtUnixMs\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12Q\n" +
 	"\x14project_folders_left\x18\n" +
-	" \x01(\v2\x1d.circus.v1.ProjectFoldersLeftH\x00R\x12projectFoldersLeftB\t\n" +
+	" \x01(\v2\x1d.circus.v1.ProjectFoldersLeftH\x00R\x12projectFoldersLeft\x12D\n" +
+	"\x0fterminals_ended\x18\v \x01(\v2\x19.circus.v1.TerminalsEndedH\x00R\x0eterminalsEndedB\t\n" +
 	"\acontent\"p\n" +
 	"\x12ProjectFoldersLeft\x12!\n" +
 	"\fproject_name\x18\x01 \x01(\tR\vprojectName\x127\n" +
@@ -526,7 +599,11 @@ const file_circus_v1_notification_proto_rawDesc = "" +
 	"\x1bDismissNotificationResponse\":\n" +
 	"\x1eDismissAllNotificationsRequest\x12\x18\n" +
 	"\athrough\x18\x01 \x01(\tR\athrough\"!\n" +
-	"\x1fDismissAllNotificationsResponse2\xb9\x03\n" +
+	"\x1fDismissAllNotificationsResponse\"G\n" +
+	"\x0eTerminalsEnded\x12\x1f\n" +
+	"\vdevice_name\x18\x01 \x01(\tR\n" +
+	"deviceName\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\rR\x05count2\xb9\x03\n" +
 	"\x13NotificationService\x12^\n" +
 	"\x11ListNotifications\x12#.circus.v1.ListNotificationsRequest\x1a$.circus.v1.ListNotificationsResponse\x12j\n" +
 	"\x15MarkNotificationsSeen\x12'.circus.v1.MarkNotificationsSeenRequest\x1a(.circus.v1.MarkNotificationsSeenResponse\x12d\n" +
@@ -545,7 +622,7 @@ func file_circus_v1_notification_proto_rawDescGZIP() []byte {
 	return file_circus_v1_notification_proto_rawDescData
 }
 
-var file_circus_v1_notification_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_circus_v1_notification_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_circus_v1_notification_proto_goTypes = []any{
 	(*Notification)(nil),                    // 0: circus.v1.Notification
 	(*ProjectFoldersLeft)(nil),              // 1: circus.v1.ProjectFoldersLeft
@@ -557,25 +634,27 @@ var file_circus_v1_notification_proto_goTypes = []any{
 	(*DismissNotificationResponse)(nil),     // 7: circus.v1.DismissNotificationResponse
 	(*DismissAllNotificationsRequest)(nil),  // 8: circus.v1.DismissAllNotificationsRequest
 	(*DismissAllNotificationsResponse)(nil), // 9: circus.v1.DismissAllNotificationsResponse
-	(*WorkspaceRemoval)(nil),                // 10: circus.v1.WorkspaceRemoval
+	(*TerminalsEnded)(nil),                  // 10: circus.v1.TerminalsEnded
+	(*WorkspaceRemoval)(nil),                // 11: circus.v1.WorkspaceRemoval
 }
 var file_circus_v1_notification_proto_depIdxs = []int32{
 	1,  // 0: circus.v1.Notification.project_folders_left:type_name -> circus.v1.ProjectFoldersLeft
-	10, // 1: circus.v1.ProjectFoldersLeft.removals:type_name -> circus.v1.WorkspaceRemoval
-	0,  // 2: circus.v1.ListNotificationsResponse.notifications:type_name -> circus.v1.Notification
-	2,  // 3: circus.v1.NotificationService.ListNotifications:input_type -> circus.v1.ListNotificationsRequest
-	4,  // 4: circus.v1.NotificationService.MarkNotificationsSeen:input_type -> circus.v1.MarkNotificationsSeenRequest
-	6,  // 5: circus.v1.NotificationService.DismissNotification:input_type -> circus.v1.DismissNotificationRequest
-	8,  // 6: circus.v1.NotificationService.DismissAllNotifications:input_type -> circus.v1.DismissAllNotificationsRequest
-	3,  // 7: circus.v1.NotificationService.ListNotifications:output_type -> circus.v1.ListNotificationsResponse
-	5,  // 8: circus.v1.NotificationService.MarkNotificationsSeen:output_type -> circus.v1.MarkNotificationsSeenResponse
-	7,  // 9: circus.v1.NotificationService.DismissNotification:output_type -> circus.v1.DismissNotificationResponse
-	9,  // 10: circus.v1.NotificationService.DismissAllNotifications:output_type -> circus.v1.DismissAllNotificationsResponse
-	7,  // [7:11] is the sub-list for method output_type
-	3,  // [3:7] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	10, // 1: circus.v1.Notification.terminals_ended:type_name -> circus.v1.TerminalsEnded
+	11, // 2: circus.v1.ProjectFoldersLeft.removals:type_name -> circus.v1.WorkspaceRemoval
+	0,  // 3: circus.v1.ListNotificationsResponse.notifications:type_name -> circus.v1.Notification
+	2,  // 4: circus.v1.NotificationService.ListNotifications:input_type -> circus.v1.ListNotificationsRequest
+	4,  // 5: circus.v1.NotificationService.MarkNotificationsSeen:input_type -> circus.v1.MarkNotificationsSeenRequest
+	6,  // 6: circus.v1.NotificationService.DismissNotification:input_type -> circus.v1.DismissNotificationRequest
+	8,  // 7: circus.v1.NotificationService.DismissAllNotifications:input_type -> circus.v1.DismissAllNotificationsRequest
+	3,  // 8: circus.v1.NotificationService.ListNotifications:output_type -> circus.v1.ListNotificationsResponse
+	5,  // 9: circus.v1.NotificationService.MarkNotificationsSeen:output_type -> circus.v1.MarkNotificationsSeenResponse
+	7,  // 10: circus.v1.NotificationService.DismissNotification:output_type -> circus.v1.DismissNotificationResponse
+	9,  // 11: circus.v1.NotificationService.DismissAllNotifications:output_type -> circus.v1.DismissAllNotificationsResponse
+	8,  // [8:12] is the sub-list for method output_type
+	4,  // [4:8] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_notification_proto_init() }
@@ -586,6 +665,7 @@ func file_circus_v1_notification_proto_init() {
 	file_circus_v1_project_proto_init()
 	file_circus_v1_notification_proto_msgTypes[0].OneofWrappers = []any{
 		(*Notification_ProjectFoldersLeft)(nil),
+		(*Notification_TerminalsEnded)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -593,7 +673,7 @@ func file_circus_v1_notification_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_notification_proto_rawDesc), len(file_circus_v1_notification_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

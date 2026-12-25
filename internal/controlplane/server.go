@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"connectrpc.com/connect"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -30,6 +31,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/machinedial"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/terminal"
 	"github.com/EricWvi/circus/internal/controlplane/timers"
 	"github.com/EricWvi/circus/internal/controlplane/updates"
 	"github.com/EricWvi/circus/internal/controlplane/webapi"
@@ -200,6 +202,7 @@ type shutdownHook struct {
 // Server is one control plane process. Its methods are safe for concurrent
 // use.
 type Server struct {
+	terminals            *terminal.Registry
 	revokeTunnelIdentity func(store.PrincipalKind, string)
 
 	cfg        Config
@@ -405,13 +408,18 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		return nil, errors.Join(err, s.Shutdown(cleanup))
 	}
 	s.webAuth.Register(s.mux)
+	path, h = circusv1connect.NewTerminalServiceHandler(s.terminals, connect.WithInterceptors(s.webAuth.Interceptor()), connect.WithReadMaxBytes(4096))
+	s.mux.Handle(path, h)
+	s.mux.Handle("GET /v1/web/terminal", s.webAuth.RequireWeb(s.terminals.Channel(cfg.PublicURL)))
+	s.hooks = append(s.hooks, shutdownHook{"terminal pages", s.terminals.Shutdown})
+	s.cold.SetTerminalFilter(s.terminals.FilterAutoArchive)
 	s.cold.SetArchiveCacheEvents(s.bus, s.sessions, s.sessions.WakeKeepalive)
 	// The bus and the session service (the scheduler) were built with the
 	// call plane; the worker link and SessionService share them. Watch
 	// streams end when the listener has closed, so in-flight requests can
 	// finish; the session service closes with the call plane.
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
-	web, err := webapi.New(webapi.Config{Store: st, RevokeTunnelIdentity: s.revokeTunnelIdentity, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
+	web, err := webapi.New(webapi.Config{EndTerminals: s.terminals.End, Store: st, RevokeTunnelIdentity: s.revokeTunnelIdentity, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
 		ScanNativeMemory: s.scanNativeMemory,

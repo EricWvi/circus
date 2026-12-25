@@ -15,6 +15,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
 	"github.com/EricWvi/circus/internal/controlplane/machinedial"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/controlplane/terminal"
 	"github.com/EricWvi/circus/internal/controlplane/updates"
 	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/controlplane/workerlink"
@@ -36,8 +37,14 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	}
 	// Dispatch commit timestamps and Welcome share one clock on the daemon link.
 	clk := clock.Real{}
+	s.terminals = terminal.New(s.st, clk)
 	tunnels := codextunnel.New(s.st, clk, s.logger)
-	s.revokeTunnelIdentity = tunnels.IdentityRevoked
+	s.revokeTunnelIdentity = func(kind store.PrincipalKind, id string) {
+		if kind == store.KindDevice {
+			s.terminals.Revoke(id, 0)
+		}
+		tunnels.IdentityRevoked(kind, id)
+	}
 	// The gateway calls the router's hooks, so it is built second; the
 	// router reaches it through this sender, which is only used once a
 	// device is connected and so after g is set.
@@ -142,7 +149,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		linkChanged(userID, deviceID)
 		s.workspaces.DeviceOnline(userID, deviceID)
 	}
-	g, err = gateway.New(gateway.Config{CodexTunnels: tunnels, InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: linkChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
+	g, err = gateway.New(gateway.Config{Terminals: s.terminals, CodexTunnels: tunnels, InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: linkChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
 		UpdateFailed: func(ctx context.Context, deviceID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindDevice, deviceID, f)
 		}})

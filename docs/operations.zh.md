@@ -28,7 +28,7 @@ circus server device|worker revoke --user <email> <name> [--config config.yaml]
 
 失败的密码尝试在 bcrypt 之前同时预留一个 email/IP 桶和一个独立的 IP 桶。email/IP 桶在 10 分钟内失败 5 次后封锁 3 分钟。IP 桶允许 50 次失败（即使电子邮件改变），然后封锁 10 分钟。设置尝试按 IP 限制，规则与 email/IP 桶相同（5 次失败，然后 3 分钟）。四个密码比较并发运行；请求最多排队 3 秒或直到其上下文结束。队列超时返回 `RESOURCE_EXHAUSTED`。使用 `behind_proxy` 时，若 `X-Forwarded-For` 最右侧条目是有效 IP，限制器就使用它，否则回退到对端地址。代理必须追加或替换该头部。没有此头部的第一个请求会在每次服务器运行中记录一条警告。
 
-当设置了 `public_url` 时，Origin 不是 `public_url` 的状态更改请求会被拒绝；没有 Origin 的请求（非浏览器客户端）会被接受。没有 `public_url` 时完全不检查 Origin，只有 SameSite=Lax cookie 抵御跨站请求。对于任何超出回环的部署，请设置 `public_url`。
+当设置了 `public_url` 时，Origin 不是 `public_url` 的 Connect 请求会被拒绝；没有 Origin 的请求（非浏览器客户端）会被接受。没有 `public_url` 时 Connect API 不检查 Origin，只有 SameSite=Lax cookie 抵御跨站请求。对于任何超出回环的部署，请设置 `public_url`。
 
 ### OIDC
 
@@ -109,6 +109,12 @@ cold_storage:
 `worker_connections`（默认 32，至少 1；零选择默认值）限制已认证的 worker 连接。每个 Web 用户最多可持有 16 条链路，每个凭据最多 4 条。`circus call` 链路计入这些上限。两个用户就可以填满默认的全局 worker 连接上限。随着用户数量增长，请增加 `worker_connections`。达到上限时返回 HTTP 503。每个连接可打开 64 个操作。daemon 连接限制固定为 100。
 
 每个用户获得每个全局路由器预算的一半，用于订阅槽位、待处理调用数量和字节，以及缓冲的更新字节。这可以防止一个用户独自耗尽这些预算。两个用户一起仍可将其填满。
+
+### 终端限制
+
+每个主会话最多有 8 个[终端](features/terminal.zh.md)。除终端进程本身外，daemon 为每个终端预留 1 MiB 内存存放最近的输出。每页通过一条 WebSocket 最多订阅 16 个终端，每个订阅允许 256 KiB 在途数据。其他消息每页最多排队 512 条，总计最多 1 MiB。超过任一上限会断开页面连接。同一用户打开第 17 条连接时会关闭最早的一条。每个终端在每一跳最多排队 1 MiB 输入，放不下时只丢弃该终端的这次输入。
+
+终端 WebSocket 始终要求 Origin。请将 `public_url` 设为浏览器访问的准确来源。未配置时，代理应转发原始 Host 头，包括端口。服务器将它与 Origin 中的主机名和端口比较，允许协议不同，方便代理终止 TLS。
 
 ## 内存
 

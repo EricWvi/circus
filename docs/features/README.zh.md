@@ -8,6 +8,7 @@
 
 | 页面 | 内容 |
 | --- | --- |
+| [terminal.zh.md](terminal.zh.md) | 交互式 shell、回放和重启限制。模型无法访问终端。 |
 | [agent-issue.zh.md](agent-issue.zh.md) | agent、主会话之间的协作与 issue：编排者、Ledger 与 Issue 开关、工具、身份段提示词 |
 | [tools.md](tools.md) | circus MCP 工具、各类会话的可用范围和参数（自动生成，仅英文） |
 | [notifications.zh.md](notifications.zh.md) | 运行时通知的来源、接收者、原文和后台事件提示语 |

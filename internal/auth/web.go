@@ -271,6 +271,7 @@ func protoUser(u store.User) *circusv1.User {
 	return &circusv1.User{
 		UserId: u.ID, Email: u.Email, Role: role, DeveloperMode: u.DeveloperMode, AutoArchiveDays: u.AutoArchiveDays, DisplayName: u.DisplayName,
 		Theme: u.Theme, Language: u.Language, CodeFontFamily: u.CodeFontFamily,
+		TerminalFontFamily: u.TerminalFontFamily, TerminalFontSize: u.TerminalFontSize,
 		CodeFontSize: u.CodeFontSize, UiSize: u.UISize, ContentSize: u.ContentSize,
 	}
 }

@@ -14,3 +14,7 @@ func run(_ int, _ []string, stderr io.Writer) int {
 func runStdio(_ int, _ []string, stderr io.Writer, _ func(uint32) error) int {
 	return fail(stderr, ExitUsage, "stdio supervision requires Linux")
 }
+
+func runTerminal(_ int, _ []string, stderr io.Writer, _ func(uint32) error) int {
+	return fail(stderr, ExitUsage, "unsupported platform")
+}

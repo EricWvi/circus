@@ -63,6 +63,14 @@ func (m *Manager) autoArchiveUser(ctx context.Context, userID string, now int64,
 }
 
 func (m *Manager) archiveSessions(ctx context.Context, userID string, now int64, ids []string) error {
+	if m.filterTerminals != nil {
+		var release func()
+		ids, release = m.filterTerminals(ids)
+		defer release()
+		if len(ids) == 0 {
+			return nil
+		}
+	}
 	archive := func(ctx context.Context, tx store.Ops) error { return tx.AutoArchiveSessions(ctx, userID, now, ids) }
 	if m.archiveBus == nil {
 		return archive(ctx, m.st)

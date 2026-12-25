@@ -150,6 +150,7 @@ func pathToField(d protoreflect.MessageDescriptor, target protoreflect.FullName,
 // the reverse, fails here. Do not derive these numbers from the table.
 func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 	want := map[protoreflect.FullName]int{
+		"circus.v1.TerminalReport.live": 4094, "circus.v1.TerminalReport.exited": 8190,
 		"circus.v1.JobSnapshot.jobs":                        4096,
 		"circus.v1.ListDirectoryResult.entries":             1000,
 		"circus.v1.ScanNativeMemoryResult.Scan.files":       200,

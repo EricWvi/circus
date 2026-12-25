@@ -403,7 +403,7 @@ func daemonRun(path string, service bool, errOut io.Writer) error {
 	}
 	client, err := daemonlink.New(daemonlink.Options{
 		Credentials: file, ClientVersion: version, Service: service,
-		CodexState: state, CodexRegistry: os.Getenv(codextunnel.RegistryEnv),
+		Terminals: true, CodexState: state, CodexRegistry: os.Getenv(codextunnel.RegistryEnv),
 	})
 	if err != nil {
 		if service {

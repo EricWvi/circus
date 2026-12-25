@@ -30,6 +30,7 @@ message Notification {
   string project_id = 3;
   oneof content {
     ProjectFoldersLeft project_folders_left = 10;
+    TerminalsEnded terminals_ended = 11;
   }
 }
 
@@ -60,3 +61,12 @@ message DismissAllNotificationsRequest {
   string through = 1;
 }
 message DismissAllNotificationsResponse {}
+
+// TerminalsEnded: a device's daemon process exited (a restart, an update)
+// and the terminals it ran ended with it. Notification.project_id is empty.
+message TerminalsEnded {
+  // The device's display name when the notification was written.
+  string device_name = 1;
+  // How many terminals ended, at least 1.
+  uint32 count = 2;
+}

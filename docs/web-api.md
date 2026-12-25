@@ -450,3 +450,39 @@ removed or no removal was requested, there is no notification.
 Each write keeps the newest 100 notifications for that user. The list excludes
 notifications older than 30 days. The control plane deletes expired rows
 during the ten-minute cleanup of enrollment tokens and Web sessions.
+
+## Interactive terminals
+
+[TerminalService](../proto/circus/v1/terminal.proto) uses the browser cookie.
+`CreateTerminal` takes a main session ID, columns and rows. An optional
+`client_request_id` of up to 64 ASCII letters, digits, underscores or hyphens
+makes retries return the same live terminal in that session. Wait for the
+shell to start before using the returned ID. `CloseTerminal` is idempotent.
+If the error detail gives `TERMINAL_BUSY`, ask the user before retrying with
+`force`. The protocol lists the other error reasons. A daemon restart that
+ends terminals produces one `TerminalsEnded` notification with the device
+name and count.
+
+Open one WebSocket per page at `GET /v1/web/terminal` with the cookie and
+an Origin matching the [deployment settings](operations.md#terminal-limits).
+Terminal IDs may be at most 64 bytes. Each binary message encodes one `TerminalClientMessage`
+or `TerminalServerMessage`. Invalid, empty or oversized client messages
+(over 128 KiB) close the socket with status 1008. The server pings every 20
+seconds. Replace the list on each `TerminalList`, then apply opened, updated
+and closed events. An unknown or foreign ID receives a close with
+`REASON_UNKNOWN` on subscribe, input or resize.
+
+Subscribe to at most 16 terminals per page. The resume offset is the next
+byte wanted, counting from zero. Clear the screen, scrollback and parser on
+`reset`. Acknowledge the next byte after consumption every 64 KiB and within
+100 ms. Each subscription has a 256 KiB window. Unsubscribe to stop output.
+Input needs no subscription. Split pastes into ordered chunks of at most
+64 KiB. The downlink and daemon each queue up to 1 MiB of pending input
+per terminal. A full queue drops the new `TerminalInput` for that terminal.
+Resize the focused view when its dimensions change. See
+[terminal lifetime and limits](features/terminal.md).
+
+`AuthService.UpdateSettings` accepts optional `terminal_font_family` with the
+code font validation rules and `terminal_font_size` from 10 to 24 pixels.
+`User` returns both. The defaults, an empty family and size zero, follow the
+corresponding code font preferences independently.

@@ -117,3 +117,13 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 用户删除项目并要求移除默认目录时，如果有目录被保留或移除失败，`DeleteProject` 会在返回前尝试写入一条 `ProjectFoldersLeft` 通知。通知包含已删除项目的 ID 和名称，以及结果为 `KEPT` 或 `FAILED` 的设备记录。写入失败时，服务器记录错误，不重试。调用仍然成功并返回全部移除结果。如果所有目录都已移除，或用户没有要求移除目录，就不会产生通知。
 
 每次写入只保留该用户最新的 100 条通知。列表不显示超过 30 天的通知。控制面每 10 分钟清理注册令牌和 Web 会话时，一并删除过期通知。
+
+## 交互式终端
+
+[TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会返回仍然存活的同一个终端。调用会等到 shell 启动后才返回终端 ID。`CloseTerminal` 可以重复调用。错误详情为 `TERMINAL_BUSY` 时，先请用户确认，再带 `force` 重试。其他错误原因见协议。daemon 重启导致终端结束时，用户会收到一条含设备名称和数量的 `TerminalsEnded` 通知。
+
+每个页面用 Cookie 和符合[部署设置](operations.zh.md#终端限制)的 Origin 在 `GET /v1/web/terminal` 建立一条 WebSocket 连接。终端 ID 最长 64 字节。每条二进制消息编码一个 `TerminalClientMessage` 或 `TerminalServerMessage`。客户端消息无法解码、未选择消息类型或超过 128 KiB 时，服务器以状态码 1008 关闭连接。服务器每 20 秒发送一次 ping。每次收到 `TerminalList` 都替换整个列表，此后应用打开、更新和关闭事件。订阅、输入或调整大小时，如果 ID 不存在或属于别人，会收到原因为 `REASON_UNKNOWN` 的关闭事件。
+
+每页最多订阅 16 个终端。续传偏移量从零开始，表示需要的下一个字节。遇到 `reset` 时清空屏幕、回滚历史和解析器状态。每消费 64 KiB 就确认下一字节的位置，有数据时最迟在 100 毫秒内确认。每个订阅的窗口为 256 KiB。取消订阅即可停止输出。输入无需订阅，长粘贴要按顺序拆成不超过 64 KiB 的块。下行链路和 daemon 分别为每个终端最多排队 1 MiB 输入。放不下时会丢弃该终端新到的 `TerminalInput`。获得焦点的视图尺寸变化时发送调整请求。详见[终端生命周期和限制](features/terminal.zh.md)。
+
+`AuthService.UpdateSettings` 接受两个可选字段。`terminal_font_family` 的校验规则与代码字体相同，`terminal_font_size` 的范围为 10 到 24 像素。`User` 返回这两个值。默认的空字体名和零字号表示分别跟随对应的代码字体设置。

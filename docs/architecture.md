@@ -19,7 +19,7 @@ circus has three programs and a Web UI:
 - The **device daemon** (`circus daemon`, Go, `internal/daemon`) runs on a
   user's machine. It executes **device calls** (Bash, Read, Write, Edit,
   background jobs, directory listings), prepares project workspaces, moves
-  attachment files, and keeps Ledger and memory snapshots. It keeps no conversation
+  attachment files, and keeps Ledger and memory snapshots. It starts and supervises interactive terminals. It keeps no conversation
   state.
 - The **worker** (TypeScript, `worker/`) runs the agent of each session:
   Claude Code through the Claude Agent SDK and Codex through app-server.
@@ -220,6 +220,13 @@ reported `unknown` or `lost`, never run twice. Code:
 [wire/transport.md, "Ordering as observed by the peer"](wire/transport.md#ordering-as-observed-by-the-peer) and the
 call operations of [wire/worker-link.md](wire/worker-link.md#worker-link-operations).
 
+### Interactive terminals
+
+The daemon runs a login shell on a pseudo-terminal for each
+[terminal](features/terminal.md). The control plane routes each page's
+subscription over the daemon link. The daemon keeps recent output in
+memory and reports live shells when the link returns. Workers take no part.
+
 ### Sessions and leases
 
 The session service on the worker link serves every session operation in
@@ -407,6 +414,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `cmd/circus-fakeworker/` | Development command (build tag `dev`) running the scripted worker for the Web UI |
 | `internal/controlplane/` | circus server: enrollment, auth, HTTP, TLS, health, timers, call-path composition |
 | `internal/controlplane/calls/` | Metadata-only routing with boot-fenced at-most-once dispatch |
+| `internal/controlplane/terminal/` | Terminal registry, Web API and per-page relay |
 | `internal/controlplane/coldstorage/` | Daily session maintenance: auto-archive, transcript packing and clearing |
 | `internal/controlplane/gateway/` | Authenticated daemon links, their shared wire budget and registry |
 | `internal/controlplane/ledgerslots/` | Bounds the ledger's memory-heavy operations, in total and per user |
@@ -427,6 +435,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/daemon/jobs/` | Background job lifecycle, ownership, events and retention |
 | `internal/daemon/ledgersnap/` | Device calls of session ledger snapshots |
 | `internal/daemon/link/` | The daemon's single outbound control-plane connection |
+| `internal/daemon/terminal/` | Shell supervision, pseudo-terminal I/O and output replay |
 | `internal/daemon/toolcontext/` | Execution timer signal shared by dispatcher and tools |
 | `internal/daemon/workspace/` | Workspace preparation and removal on the device |
 | `internal/daemon/workspace/library/` | Attachment transfers on the session's device |

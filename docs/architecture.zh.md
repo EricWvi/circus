@@ -9,7 +9,7 @@
 circus 有三个程序和一个 Web UI：
 
 - **控制面**（`circus server`，Go，`internal/controlplane`）是唯一的服务器。它把所有持久状态保存在 SQLite 中，提供 Web UI 及其 API，接受 daemon 和 worker 的链路，在它们之间路由工具调用，并把会话调度到 worker 上。
-- **设备 daemon**（`circus daemon`，Go，`internal/daemon`）运行在用户的机器上。它执行**设备调用**（Bash、Read、Write、Edit、后台任务、目录列举），准备项目工作区，搬运附件文件，并保存 Ledger 和记忆快照。它不保存任何对话状态。
+- **设备 daemon**（`circus daemon`，Go，`internal/daemon`）运行在用户的机器上。它执行**设备调用**（Bash、Read、Write、Edit、后台任务、目录列举），准备项目工作区，搬运附件文件，并保存 Ledger 和记忆快照。它还负责启动和管理交互式终端。它不保存任何对话状态。
 - **worker**（TypeScript，`worker/`）运行每个会话的 agent：Claude Code 通过 Claude Agent SDK，Codex 通过 app-server。它从控制面租用会话并发布视图事件。Claude Code 为每个持有的会话运行一个 CLI，并镜像其 transcript。Codex 会话按 worker 和提供方共享一个 app-server，把 rollout 存储在提供方的本地状态目录中，并镜像到会话 transcript 的 `codex-rollout` 下。
 - **Web UI**（React，`web/`）是用户工作的地方：项目、会话、设备和 worker、模型提供方、Library、Ledger 和项目记忆。它只与控制面通信。
 
@@ -126,6 +126,10 @@ daemon 和 worker 各自与控制面保持一条已认证的二进制 WebSocket�
 
 **调用**是一次设备调用，由提交者选择的**调用 id** 命名。路由器只保存元数据（存储中不保存请求内容或输出），并且每个调用至多派发一次：设备回复由 daemon 的派发 **boot** 做栅栏校验，使用相同 id 的重新提交会附加到已有调用上，结果无法确定的调用会被报告为 `unknown` 或 `lost`，绝不会运行两次。代码：`internal/controlplane/calls`（[DESIGN.md](../internal/controlplane/calls/DESIGN.md)）、`internal/daemon`（[doc.go](../internal/daemon/doc.go)）、`internal/daemon/bashtool`、`internal/daemon/fstools`、`internal/daemon/jobs`。协议：[wire/transport.zh.md, "对端观察到的排序"](wire/transport.zh.md#对端观察到的排序) 以及 [wire/worker-link.zh.md](wire/worker-link.zh.md#worker-链路操作) 中的调用操作。
 
+### 交互式终端
+
+daemon 为每个[终端](features/terminal.zh.md)创建一个伪终端并启动登录 shell。控制面通过 daemon 链路转发各页面的订阅。daemon 在内存中保留最近的输出，在链路恢复时报告存活的 shell。worker 不参与这个过程。
+
 ### 会话与租约
 
 worker 链路上的会话服务在单个存储事务中服务每一次会话操作，在每次写入时原子地检查栅栏（session、epoch、worker、boot、connection），把每个租约绑定到获取它或最后恢复它的连接，延长活动租约并使被放弃的租约过期（租约存活 60 秒，在其连接存活期间每 20 秒延长一次）。新的 worker 进程有新的 boot；它的第一个连接会释放该 worker 所有更早 boot 的租约。代码：`internal/controlplane/sessions`（[doc.go](../internal/controlplane/sessions/doc.go)），面向用户的那一半在 `internal/controlplane/webapi`（[doc.go](../internal/controlplane/webapi/doc.go)）、`internal/store`（[doc.go](../internal/store/doc.go)）和 `worker/src/runner`。协议：[wire/sessions.zh.md, "会话处理契约"](wire/sessions.zh.md#会话处理约定) 和 [wire/leases.zh.md, "栅栏与租约"](wire/leases.zh.md#围栏与租约)。
@@ -185,6 +189,7 @@ agent 没有自己的工作区。主会话创建 agent 时，控制面先让主�
 | `cmd/circus-fakeworker/` | 开发命令（构建标签 `dev`），为 Web UI 运行脚本化 worker |
 | `internal/controlplane/` | circus server：注册、认证、HTTP、TLS、健康检查、计时器、调用路径组合 |
 | `internal/controlplane/calls/` | 仅元数据的路由，带 boot 栅栏的至多一次派发 |
+| `internal/controlplane/terminal/` | 终端注册表、Web API 和按页面转发的数据流 |
 | `internal/controlplane/coldstorage/` | 每日会话维护：自动归档、transcript 打包和清除 |
 | `internal/controlplane/gateway/` | 已认证的 daemon 链路、其共享 wire 预算和注册表 |
 | `internal/controlplane/ledgerslots/` | 限制 ledger 的内存密集操作，按总量和按用户 |
@@ -205,6 +210,7 @@ agent 没有自己的工作区。主会话创建 agent 时，控制面先让主�
 | `internal/daemon/jobs/` | 后台任务生命周期、所有权、事件和保留 |
 | `internal/daemon/ledgersnap/` | 会话 ledger 快照的设备调用 |
 | `internal/daemon/link/` | daemon 唯一的出站控制面连接 |
+| `internal/daemon/terminal/` | shell 管理、伪终端读写和输出回放 |
 | `internal/daemon/toolcontext/` | 派发器和工具共享的执行计时器信号 |
 | `internal/daemon/workspace/` | 设备上的工作区准备和移除 |
 | `internal/daemon/workspace/library/` | 会话设备上的附件传输 |

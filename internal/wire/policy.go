@@ -83,6 +83,12 @@ func classify(m proto.Message) (Class, string, error) {
 		return 0, "", fmt.Errorf("wire: missing payload")
 	}
 	name = f.Name()
+	if name == "terminal_frame" {
+		return Tunnel, "terminal/" + m.(*circusv1.DaemonUplink).GetTerminalFrame().GetOutput().GetTerminalId(), nil
+	}
+	if strings.HasPrefix(string(name), "terminal_") {
+		return Data, "terminal/control", nil
+	}
 	if isTunnel(name) {
 		b := body(m)
 		if open, ok := b.(*circusv1.OpenCodexTunnel); ok {

@@ -44,23 +44,29 @@ type Objects interface {
 }
 
 type Manager struct {
-	st            store.Store
-	objects       Objects
-	transferStall time.Duration
-	cfg           Config
-	now           func() time.Time
-	log           *slog.Logger
-	wake          chan struct{}
-	changed       func(string)
-	freed         func(string)
-	archiveBus    sessions.Events
-	archiveWaker  sessions.Waker
-	wakeKeepalive func()
+	st              store.Store
+	objects         Objects
+	transferStall   time.Duration
+	cfg             Config
+	now             func() time.Time
+	log             *slog.Logger
+	wake            chan struct{}
+	changed         func(string)
+	freed           func(string)
+	filterTerminals func([]string) ([]string, func())
+	archiveBus      sessions.Events
+	archiveWaker    sessions.Waker
+	wakeKeepalive   func()
 }
 
 func New(st store.Store, objects Objects, cfg Config, now func() time.Time, log *slog.Logger, changed, freed func(string)) *Manager {
 	return &Manager{st: st, objects: objects, transferStall: time.Minute, cfg: cfg.Defaults(), now: now, log: log,
 		wake: make(chan struct{}, 1), changed: changed, freed: freed}
+}
+
+// SetTerminalFilter installs the gate for daily archive batches before startup.
+func (m *Manager) SetTerminalFilter(filter func([]string) ([]string, func())) {
+	m.filterTerminals = filter
 }
 
 // SetArchiveCacheEvents connects cache switch events before the daily scan starts.

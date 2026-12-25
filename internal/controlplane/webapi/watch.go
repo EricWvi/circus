@@ -45,6 +45,9 @@ func streamLifetime(base time.Duration) time.Duration {
 	return time.Duration(float64(base) * (0.9 + 0.2*rand.Float64()))
 }
 
+// WatchLifetime uses the same reconnect jitter for other browser streams.
+func WatchLifetime() time.Duration { return streamLifetime(DefaultWatchMaxLifetime) }
+
 // Replay pages: at most watchPageEvents events and watchPageBytes of
 // payload per store read. One stored payload is at most 256 KiB, so a page
 // still holds at least one event, and a stream holds at most one page.
@@ -154,7 +157,7 @@ func (s *Service) WatchSession(ctx context.Context, req *connect.Request[circusv
 		case <-lifetime.C:
 			return connect.NewError(connect.CodeUnavailable, errStreamExpiry)
 		case <-recheck.C:
-			ok, err := s.stillSignedIn(ctx, req.Header(), u.ID)
+			ok, err := StillSignedIn(ctx, s.st, req.Header(), u.ID, s.now())
 			switch {
 			case err != nil && ctx.Err() != nil:
 				return s.internal(ctx, "watch session", err)
@@ -187,16 +190,16 @@ func (s *Service) WatchSession(ctx context.Context, req *connect.Request[circusv
 	}
 }
 
-// stillSignedIn reports whether the request's session cookie still names a
+// StillSignedIn reports whether the request's session cookie still names a
 // live browser session of userID. It mirrors the resolution of
 // auth.WebService (UseWebSession, then the user), so a sign-out, an expiry
 // or a deleted user ends the stream.
-func (s *Service) stillSignedIn(ctx context.Context, header http.Header, userID string) (bool, error) {
+func StillSignedIn(ctx context.Context, st store.Store, header http.Header, userID string, now time.Time) (bool, error) {
 	c, err := (&http.Request{Header: header}).Cookie(auth.SessionCookie)
 	if err != nil || !auth.WellFormed(c.Value) {
 		return false, nil
 	}
-	ws, err := s.st.UseWebSession(ctx, auth.HashToken(c.Value), s.now().UnixMilli())
+	ws, err := st.UseWebSession(ctx, auth.HashToken(c.Value), now.UnixMilli())
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
@@ -206,7 +209,7 @@ func (s *Service) stillSignedIn(ctx context.Context, header http.Header, userID 
 	if ws.UserID != userID {
 		return false, nil
 	}
-	u, err := s.st.GetUser(ctx, userID)
+	u, err := st.GetUser(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}

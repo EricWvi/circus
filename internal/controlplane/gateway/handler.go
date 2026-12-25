@@ -281,6 +281,10 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		}
 	}
 	h.mu.Unlock()
+	if t := h.config.Terminals; t != nil {
+		t.Connect(principal.UserID, principal.ID, p.registered, link, p.cancel)
+		defer t.Disconnect(principal.ID, link)
+	}
 	var tunnelEnd *codextunnel.Endpoint
 	if h.config.CodexTunnels != nil {
 		tunnelEnd = &codextunnel.Endpoint{Link: link, User: principal.UserID, ID: principal.ID, Boot: hello.GetBootId(),
@@ -341,6 +345,10 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		}
 		u := m.(*circusv1.DaemonUplink)
 		switch v := u.Payload.(type) {
+		case *circusv1.DaemonUplink_TerminalReport, *circusv1.DaemonUplink_TerminalResult, *circusv1.DaemonUplink_TerminalState, *circusv1.DaemonUplink_TerminalFrame, *circusv1.DaemonUplink_TerminalExit:
+			if h.config.Terminals == nil || !h.config.Terminals.Receive(ctx, principal.ID, link, u) {
+				return
+			}
 		case *circusv1.DaemonUplink_CallAck:
 			err = h.config.Hooks.OnCallAck(ctx, info, v.CallAck)
 		case *circusv1.DaemonUplink_Result:
@@ -405,6 +413,9 @@ func (h *handler) recheck(ctx context.Context, p *peer, principal auth.Principal
 	h.config.Recheck.Watch(ctx, h.config.Clock, func(ctx context.Context) (bool, error) {
 		return h.config.Auth.Valid(ctx, principal.CredentialID)
 	}, func(definitive bool, lastValid time.Time, err error) {
+		if definitive && h.config.Terminals != nil {
+			h.config.Terminals.Revoke(principal.ID, p.registered)
+		}
 		if definitive && h.config.CodexTunnels != nil {
 			h.config.CodexTunnels.DeviceRevoked(principal.ID, principal.CredentialID)
 		}

@@ -5,6 +5,7 @@ package circus.v1;
 import "circus/v1/device.proto";
 import "circus/v1/library.proto";
 import "circus/v1/link.proto";
+import "circus/v1/terminal.proto";
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
@@ -42,6 +43,11 @@ message DaemonUplink {
     CodexTunnelData codex_tunnel_data = 22;
     CodexTunnelAck codex_tunnel_ack = 23;
     CodexTunnelClose codex_tunnel_close = 24;
+    TerminalReport terminal_report = 25;
+    TerminalResult terminal_result = 26;
+    Terminal terminal_state = 27;
+    TerminalFrame terminal_frame = 28;
+    TerminalClosed terminal_exit = 29;
   }
 }
 
@@ -85,6 +91,14 @@ message DaemonDownlink {
     CodexTunnelClose codex_tunnel_close = 25;
     CodexTunnelSuspended codex_tunnel_suspended = 26;
     CodexTunnelCredit codex_tunnel_credit = 27;
+    TerminalOpen terminal_open = 28;
+    TerminalStop terminal_stop = 29;
+    TerminalInput terminal_input = 30;
+    TerminalResize terminal_resize = 31;
+    TerminalWatch terminal_watch = 32;
+    TerminalUnwatch terminal_unwatch = 33;
+    TerminalConsumed terminal_consumed = 34;
+    TerminalUnsubscribe terminal_forget_exit = 35;
   }
 }
 
@@ -1224,4 +1238,51 @@ message AttachmentDeviceError {
   Code code = 1;
   // At most 1024 bytes; shown to the model, may name a path.
   string message = 2;
+}
+
+// One snapshot per link. Keep exit statuses until the server confirms receipt.
+message TerminalReport {
+  string process_id = 1;
+  repeated TerminalRecord live = 2;
+  repeated TerminalClosed exited = 3;
+}
+message TerminalRecord {
+  Terminal terminal = 1;
+  string client_request_id = 2;
+}
+message TerminalOpen {
+  TerminalRecord record = 1;
+  string cwd = 2;
+}
+message TerminalStop {
+  string request_id = 1;
+  CloseTerminalRequest close = 2;
+}
+// Open uses the terminal id as request id. A successful stop returns no terminal.
+message TerminalResult {
+  string request_id = 1;
+  Terminal terminal = 2;
+  string error = 3;
+  bool busy = 4;
+}
+message TerminalWatch {
+  string subscription_id = 1;
+  TerminalSubscribe subscribe = 2;
+  optional uint64 acknowledged = 3;
+  // A reset replay on the previous link still needs its final repaint.
+  bool replay_pending = 4;
+}
+message TerminalUnwatch {
+  string subscription_id = 1;
+  string terminal_id = 2;
+}
+message TerminalConsumed {
+  string subscription_id = 1;
+  TerminalAck ack = 2;
+}
+message TerminalFrame {
+  string subscription_id = 1;
+  TerminalOutput output = 2;
+  // True until the reset replay reaches the live end of the ring.
+  bool replay_pending = 3;
 }

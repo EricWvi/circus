@@ -115,10 +115,12 @@ func (o *ops) UpdateSettings(ctx context.Context, userID string, settings store.
   auto_archive_days = coalesce(?, auto_archive_days), display_name = coalesce(?, display_name),
   theme = coalesce(?, theme), language = coalesce(?, language),
   code_font_family = coalesce(?, code_font_family), code_font_size = coalesce(?, code_font_size),
+  terminal_font_family = coalesce(?, terminal_font_family), terminal_font_size = coalesce(?, terminal_font_size),
   ui_size = coalesce(?, ui_size), content_size = coalesce(?, content_size)
   WHERE id = ? RETURNING `+userCols,
 		settings.DeveloperMode, settings.AutoArchiveDays, settings.DisplayName,
 		settings.Theme, settings.Language, settings.CodeFontFamily, settings.CodeFontSize,
+		settings.TerminalFontFamily, settings.TerminalFontSize,
 		settings.UISize, settings.ContentSize, userID))
 }
 

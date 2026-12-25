@@ -76,7 +76,8 @@ const StdioReady = ^uint32(0)
 const StdioTeardownLimit = 3 * time.Second
 
 func Run(args []string, stderr io.Writer) int {
-	stdio := len(args) > 0 && args[0] == "--stdio"
+	terminal := len(args) > 0 && args[0] == "--pty"
+	stdio := terminal || len(args) > 0 && args[0] == "--stdio"
 	if stdio {
 		args = args[1:]
 	}
@@ -92,9 +93,13 @@ func Run(args []string, stderr io.Writer) int {
 			return fail(stderr, ExitSetup, "missing stdio status pipe")
 		}
 		defer events.Close()
-		return runStdio(parent, argv, stderr, func(status uint32) error {
+		report := func(status uint32) error {
 			return binary.Write(events, binary.LittleEndian, status)
-		})
+		}
+		if terminal {
+			return runTerminal(parent, argv, stderr, report)
+		}
+		return runStdio(parent, argv, stderr, report)
 	}
 	return run(parent, argv, stderr)
 }

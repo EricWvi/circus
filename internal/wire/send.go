@@ -10,6 +10,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// TerminalInputBudget bounds bytes waiting for a single PTY at each hop.
+const TerminalInputBudget = 1 << 20
+
 // Send serializes one bounded message, scheduled by its class and ordering
 // key (see Class). Accepted sends survive caller context cancellation. A full
 // queue returns ErrBusy for session replies and telemetry and aborts other sends.
@@ -148,6 +151,14 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 		return fmt.Errorf("%w: %v", ErrTooLarge, err)
 	}
 	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library, tunnelName: name}
+	if name == "terminal_input" {
+		q := m.(*circusv1.DaemonDownlink).GetTerminalInput()
+		out.terminalID = q.GetTerminalId()
+		out.inputBytes = len(q.GetData())
+	}
+	if name == "terminal_exit" {
+		out.terminalID = m.(*circusv1.DaemonUplink).GetTerminalExit().GetTerminalId()
+	}
 	if up, ok := m.(*circusv1.WorkerUplink); ok && (up.GetCodexTunnelOpen() != nil || up.GetUnwatch() != nil) {
 		out.request = up.GetRequestId()
 	}
@@ -182,6 +193,29 @@ func (l *Link) enqueue(m *outbound) error {
 	if l.closing {
 		l.mu.Unlock()
 		return ErrClosing
+	}
+	if m.tunnelName == "terminal_input" {
+		// Leave room in the ordinary queue for commands to other terminals
+		// and device calls, including when pastes arrive one byte at a time.
+		bytes, count := m.inputBytes, 1
+		totalBytes, totalCount := m.size, 1
+		for _, q := range l.queue {
+			if q.tunnelName != "terminal_input" {
+				continue
+			}
+			totalBytes += q.size
+			totalCount++
+			if q.terminalID == m.terminalID {
+				bytes += q.inputBytes
+				count++
+			}
+		}
+		if bytes > TerminalInputBudget || count > max(1, l.opts.MaxQueuedMessages/2) ||
+			totalCount > max(1, l.opts.MaxQueuedMessages*3/4) || totalBytes > l.opts.MaxQueuedBytes*3/4 ||
+			l.sendQueueFullLocked(m.size) {
+			l.mu.Unlock()
+			return ErrBusy
+		}
 	}
 	if m.library {
 		if m.size > librarySendBytes-l.librarySendBytes || l.librarySendCount >= LibraryOperations+AttachmentTransferOperations+LibraryRefusals {
@@ -243,6 +277,10 @@ func (l *Link) blocked(m *outbound) bool {
 	for _, p := range l.queue {
 		if p.order >= m.order {
 			continue
+		}
+		// A bounded final drain can time out with a frame still queued.
+		if m.tunnelName == "terminal_exit" && p.tunnelName == "terminal_frame" && p.key == "terminal/"+m.terminalID {
+			return true
 		}
 		if m.tunnelName == "unwatch" && m.request != 0 && p.request == m.request && p.tunnelName == "codex_tunnel_open" {
 			return true

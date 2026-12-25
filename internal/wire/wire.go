@@ -191,6 +191,8 @@ type Stats struct {
 // per-fragment chunks so every written fragment frees its memory. charged is
 // the part still reserved from the shared send pool.
 type outbound struct {
+	terminalID           string
+	inputBytes           int
 	written              chan struct{} // closed after the last frame is written
 	started              chan struct{} // closed when the writer takes ownership
 	terminal             bool

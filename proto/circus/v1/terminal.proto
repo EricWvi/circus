@@ -1,0 +1,206 @@
+syntax = "proto3";
+
+package circus.v1;
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// TerminalService opens and closes the user's terminals: interactive
+// shells on a main session's device, started in the session's directory by
+// the device daemon. A terminal belongs to its session, not to a browser
+// page: it keeps running while no page shows it and ends when it is closed,
+// its shell exits, its session is archived or deleted, or the daemon
+// process exits. Its bytes travel on the terminal channel (see
+// TerminalClientMessage); the control plane relays them and stores neither
+// input nor output.
+service TerminalService {
+  // Starts a terminal in a main session of the caller. Returns once the
+  // device has started the shell. Errors carry a google.rpc.ErrorInfo
+  // reason:
+  //   NOT_FOUND            the session is not the caller's or is gone
+  //   INVALID_ARGUMENT     the session is an agent's (TERMINAL_MAIN_SESSION_ONLY),
+  //                        or cols or rows is out of range
+  //   FAILED_PRECONDITION  TERMINAL_SESSION_ARCHIVED, TERMINAL_FOLDER_NOT_READY
+  //                        (the session's directory isn't prepared yet),
+  //                        TERMINAL_LIMIT (the session has 8 already)
+  //   UNAVAILABLE          TERMINAL_DEVICE_OFFLINE; TERMINAL_START_FAILED
+  //                        when the device could not start the shell (the
+  //                        message is the device's own words)
+  // Repeating a request with the same nonempty client_request_id for the
+  // same session returns the terminal the first one created while it lives.
+  rpc CreateTerminal(CreateTerminalRequest) returns (CreateTerminalResponse);
+  // Ends a terminal's processes and removes it. Closing one that is gone
+  // succeeds. Without force, a terminal with a program running in the
+  // foreground (anything but its shell waiting at the prompt) is refused
+  // with FAILED_PRECONDITION, reason TERMINAL_BUSY, so the client can ask
+  // the user first. While the device is offline the terminal is marked for
+  // closing, removed for clients at once, and ended when the device returns.
+  rpc CloseTerminal(CloseTerminalRequest) returns (CloseTerminalResponse);
+}
+
+message Terminal {
+  // Chosen by the control plane; unique for all time.
+  string terminal_id = 1;
+  string session_id = 2;
+  // The title the shell or a program set (OSC 0 or 2), trimmed, control
+  // characters removed, at most 256 Unicode code points. Empty until one
+  // is set; clients then show `shell`.
+  string title = 3;
+  // The base name of the shell program, such as "zsh".
+  string shell = 4;
+  int64 created_at_unix_ms = 5;
+  // The terminal's current size in character cells.
+  uint32 cols = 6;
+  uint32 rows = 7;
+  // False while the session's device has no live daemon link: the terminal
+  // still runs there, but nothing can be sent or received.
+  bool reachable = 8;
+}
+
+message CreateTerminalRequest {
+  string session_id = 1;
+  // 2 to 1000 and 1 to 500.
+  uint32 cols = 2;
+  uint32 rows = 3;
+  // Optional, at most 64 bytes of [A-Za-z0-9_-].
+  string client_request_id = 4;
+}
+message CreateTerminalResponse {
+  Terminal terminal = 1;
+}
+message CloseTerminalRequest {
+  string terminal_id = 1;
+  bool force = 2;
+}
+message CloseTerminalResponse {}
+
+// The terminal channel is one WebSocket per browser page at
+// GET /v1/web/terminal, authenticated by the browser session cookie and
+// refused unless Origin is the control plane's public URL (the rule of the
+// Connect API). Every message is one binary WebSocket message holding one
+// serialized TerminalClientMessage (page to control plane, at most
+// 128 KiB) or TerminalServerMessage (control plane to page). A message
+// that cannot be decoded, is too large or has an empty oneof closes the
+// socket with status 1008. The control plane pings every 20 seconds.
+//
+// On connect the control plane sends TerminalList with every terminal of
+// the user, then TerminalOpened, TerminalUpdated and TerminalClosed as they
+// change. A page that reconnects takes the new TerminalList as the truth.
+//
+// Output is a byte stream per terminal, each byte numbered from 0 by its
+// offset. The device keeps the last 1 MiB of it. A terminal nobody
+// subscribes to sends no output anywhere.
+message TerminalClientMessage {
+  oneof message {
+    TerminalSubscribe subscribe = 1;
+    TerminalUnsubscribe unsubscribe = 2;
+    TerminalAck ack = 3;
+    TerminalInput input = 4;
+    TerminalResize resize = 5;
+  }
+}
+
+// Starts this page's subscription to a terminal's output. Each page has
+// its own subscription and position; a second Subscribe for the same
+// terminal replaces the first.
+message TerminalSubscribe {
+  string terminal_id = 1;
+  // The offset after the last byte this page has, when it has any. If the
+  // device still holds that offset, output continues from it with nothing
+  // repeated or lost. Otherwise (unset, or already dropped from the
+  // device's buffer) the first TerminalOutput has reset set and starts at
+  // the oldest byte the device holds.
+  optional uint64 resume_offset = 2;
+}
+
+message TerminalUnsubscribe {
+  string terminal_id = 1;
+}
+
+// Flow control: the page has consumed output up to (not including) offset.
+// The control plane sends at most 256 KiB beyond the last acknowledged
+// offset of a subscription, and nothing more until the page acknowledges.
+// A page whose position falls out of the device's buffer meanwhile gets a
+// TerminalOutput with reset set, at the oldest byte the device holds: the
+// process is never paused for a slow reader. Pages acknowledge at least
+// every 64 KiB consumed and within 100 ms of consuming anything.
+message TerminalAck {
+  string terminal_id = 1;
+  uint64 offset = 2;
+}
+
+// Bytes for the terminal's input, at most 64 KiB; longer pastes are sent
+// as several messages, in order. Needs no subscription. Dropped while the
+// terminal is unreachable.
+message TerminalInput {
+  string terminal_id = 1;
+  bytes data = 2;
+}
+
+// Sets the terminal's size: 2 to 1000 columns, 1 to 500 rows. The last
+// one wins; a page sends it when its view of the terminal has focus and
+// its size differs from Terminal.cols and rows.
+message TerminalResize {
+  string terminal_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message TerminalServerMessage {
+  oneof message {
+    TerminalList list = 1;
+    TerminalOpened opened = 2;
+    TerminalUpdated updated = 3;
+    TerminalClosed closed = 4;
+    TerminalOutput output = 5;
+  }
+}
+
+// Every terminal of the user, each session's in creation order.
+message TerminalList {
+  repeated Terminal terminals = 1;
+}
+
+message TerminalOpened {
+  Terminal terminal = 1;
+}
+
+// A terminal's title, size or reachability changed; the whole Terminal.
+// Title changes are sent at most once a second per terminal. When a
+// terminal becomes reachable again, the page's subscriptions to it
+// continue from where they stopped, without a new TerminalSubscribe.
+message TerminalUpdated {
+  Terminal terminal = 1;
+}
+
+// The terminal is gone; its subscriptions end with it. Also the answer to
+// a TerminalSubscribe, TerminalInput or TerminalResize that names a
+// terminal that does not exist or is not the user's (reason UNKNOWN).
+message TerminalClosed {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // CloseTerminal.
+    REASON_CLOSED = 1;
+    // The shell exited; exit_code is its status (128 + signal number when
+    // a signal ended it).
+    REASON_EXITED = 2;
+    REASON_SESSION_ARCHIVED = 3;
+    REASON_SESSION_DELETED = 4;
+    // The daemon process that ran it exited (a restart, an update).
+    REASON_DAEMON_EXITED = 5;
+    REASON_UNKNOWN = 6;
+  }
+  string terminal_id = 1;
+  Reason reason = 2;
+  int32 exit_code = 3;
+}
+
+// Consecutive bytes of a subscribed terminal's output. offset is the
+// offset of data's first byte. reset tells the page to clear its terminal
+// (screen, scrollback and parser state) before writing data: what follows
+// does not continue what it had.
+message TerminalOutput {
+  string terminal_id = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+  bool reset = 4;
+}

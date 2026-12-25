@@ -81,6 +81,7 @@ import (
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
 	"github.com/EricWvi/circus/internal/daemon/fstools"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
+	"github.com/EricWvi/circus/internal/daemon/terminal"
 	"github.com/EricWvi/circus/internal/daemon/workspace/library"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/loopback"
@@ -95,6 +96,7 @@ type DialFunc func(context.Context, string, *websocket.DialOptions) (wire.Conn, 
 
 // Options configures the client and its owned execution components.
 type Options struct {
+	Terminals bool
 	// CodexState is the daemon state directory. CodexRegistry is the
 	// HTTP(S) npm base used only for Codex artifact downloads.
 	CodexState, CodexRegistry string
@@ -203,6 +205,7 @@ type Client struct {
 	bootID     string
 	dispatcher *daemon.Dispatcher
 	jobs       *jobs.Manager
+	terminals  *terminal.Manager
 	codex      *codextunnel.Manager
 	http       *http.Client
 	endpoint   string
@@ -323,6 +326,9 @@ func New(o Options) (*Client, error) {
 		osUser: machineid.OSUser(), hostBootID: machineid.HostBootID(),
 		querySlots: make(chan struct{}, maxDeviceQueries), nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		gitQueries: make(map[chan struct{}]struct{})}
+	if o.Terminals {
+		c.terminals = terminal.New(o.Clock, c.bootID)
+	}
 	if o.CodexState != "" {
 		c.codex, err = codextunnel.New(o.CodexState, o.CodexRegistry, o.Clock, o.Logger)
 		if err != nil {
@@ -626,6 +632,10 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 	return a, nil
 }
 func (c *Client) reader(a *connection) (time.Duration, error) {
+	if c.terminals != nil {
+		c.terminals.Connect(a.link, a.fail)
+		defer c.terminals.Disconnect(a.link)
+	}
 	for {
 		msg, err := a.link.Receive(a.ctx)
 		if refusal, ok := err.(*wire.TunnelReceiveLimit); ok {
@@ -711,6 +721,10 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			a.library.Reply(p.AttachmentTransferReply)
 		case *circusv1.DaemonDownlink_CancelAttachmentTransfer:
 			a.library.Cancel(p.CancelAttachmentTransfer.GetTransferId())
+		case *circusv1.DaemonDownlink_TerminalOpen, *circusv1.DaemonDownlink_TerminalStop, *circusv1.DaemonDownlink_TerminalInput, *circusv1.DaemonDownlink_TerminalResize, *circusv1.DaemonDownlink_TerminalWatch, *circusv1.DaemonDownlink_TerminalUnwatch, *circusv1.DaemonDownlink_TerminalConsumed, *circusv1.DaemonDownlink_TerminalForgetExit:
+			if c.terminals != nil {
+				c.terminals.Handle(a.link, d)
+			}
 		case *circusv1.DaemonDownlink_OpenCodexTunnel,
 			*circusv1.DaemonDownlink_CodexTunnelData, *circusv1.DaemonDownlink_CodexTunnelAck,
 			*circusv1.DaemonDownlink_CodexTunnelCredit, *circusv1.DaemonDownlink_CodexTunnelSuspended,
@@ -802,6 +816,9 @@ func (c *Client) stop(a *connection, revoked ...bool) error {
 	defer cancel()
 	cleanup, cancelCleanup := clock.WithTimeout(total, c.opts.Clock, c.opts.ShutdownTimeout-c.opts.FlushReserve)
 	c.stopping.Store(true)
+	if c.terminals != nil {
+		c.terminals.Shutdown()
+	}
 	c.stopQueries()
 	if a != nil {
 		a.library.Stop()

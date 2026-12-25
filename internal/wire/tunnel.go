@@ -342,8 +342,8 @@ func (l *Link) sendTunnel(m proto.Message, r *TunnelReservation, admit func() bo
 			return CodexWrite{}, ErrBusy
 		}
 	} else {
-		if name == "codex_tunnel_data" || l.opts.Budget != nil && !l.opts.Budget.send.tunnelAllowanceEnabled() {
-			r = l.reserveTunnelLocked(false, charged, name != "codex_tunnel_data")
+		if name == "terminal_frame" || name == "codex_tunnel_data" || l.opts.Budget != nil && !l.opts.Budget.send.tunnelAllowanceEnabled() {
+			r = l.reserveTunnelLocked(false, charged, name != "codex_tunnel_data" && name != "terminal_frame")
 		} else {
 			r = l.reserveTunnelAllowanceLocked(false, charged)
 		}

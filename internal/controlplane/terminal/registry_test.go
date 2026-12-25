@@ -1,0 +1,326 @@
+package terminal
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"connectrpc.com/connect"
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/leakcheck"
+	"github.com/EricWvi/circus/internal/testutil/wait"
+	"github.com/EricWvi/circus/internal/wire"
+	"github.com/EricWvi/circus/internal/wire/wiretest"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestMain(m *testing.M) { os.Exit(leakcheck.Run(m, leakcheck.Config{})) }
+
+type testStore struct {
+	store.Store
+	session       store.Session
+	notifications []*pb.Notification
+}
+
+func (s *testStore) GetSession(_ context.Context, id string, _ int64) (store.Session, error) {
+	if id != s.session.ID {
+		return store.Session{}, store.ErrNotFound
+	}
+	return s.session, nil
+}
+
+func (s *testStore) GetIdentity(context.Context, store.PrincipalKind, string) (store.Identity, error) {
+	return store.Identity{Name: "desk"}, nil
+}
+
+func (s *testStore) AppendNotification(_ context.Context, _ string, _ int64, data []byte) error {
+	n := new(pb.Notification)
+	s.notifications = append(s.notifications, n)
+	return proto.Unmarshal(data, n)
+}
+
+func fixture(t *testing.T) (*Registry, *page, *testStore) {
+	leakcheck.Track(t)
+	st := &testStore{session: store.Session{UserID: "owner", DeviceID: "device", ID: "session", StartDirectory: "/home"}}
+	r := New(st, clock.New())
+	p := &page{user: "owner", ready: make(chan struct{}, 1), subs: map[string]*subscription{}, cancel: func() { t.Fatal("overflow") }}
+	r.pages[p] = true
+	return r, p, st
+}
+
+func record(id string) *pb.TerminalRecord {
+	return &pb.TerminalRecord{Terminal: &pb.Terminal{TerminalId: id, SessionId: "session", Cols: 80, Rows: 24}, ClientRequestId: id}
+}
+
+func attach(t *testing.T, r *Registry, rep *pb.TerminalReport) (*wire.Link, func() *pb.DaemonDownlink) {
+	t.Helper()
+	a, b := wiretest.Pipe(wiretest.Options{})
+	l, err := wire.New(a, wire.DaemonControlSide, wire.Options{DisableHeartbeat: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	r.Connect("owner", "device", r.highest["device"]+1, l, func() { t.Fatal("send failed") })
+	if !r.Receive(t.Context(), "device", l, &pb.DaemonUplink{Payload: &pb.DaemonUplink_TerminalReport{TerminalReport: rep}}) {
+		t.Fatal("report rejected")
+	}
+	return l, func() *pb.DaemonDownlink {
+		buf, err := b.ReadMessage(wait.Ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := new(pb.DaemonDownlink)
+		if err := proto.Unmarshal(buf, m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+}
+
+func TestReconcile(t *testing.T) {
+	r, p, st := fixture(t)
+	report := &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("a"), record("b")}}
+	l, read := attach(t, r, report)
+	for range 2 {
+		if p.pop().GetOpened() == nil {
+			t.Fatal("not adopted")
+		}
+	}
+	ids, release := r.FilterAutoArchive([]string{"session", "other"})
+	release()
+	if len(ids) != 1 || ids[0] != "other" {
+		t.Fatal("auto-archive filter")
+	}
+	if !r.Has("session") {
+		t.Fatal("missing auto-archive guard")
+	}
+	r.handle(p, &pb.TerminalClientMessage{Message: &pb.TerminalClientMessage_Subscribe{Subscribe: &pb.TerminalSubscribe{TerminalId: "a"}}})
+	s := read().GetTerminalWatch()
+	frame := &pb.TerminalFrame{SubscriptionId: s.SubscriptionId, ReplayPending: true, Output: &pb.TerminalOutput{TerminalId: "a", Reset_: true, Offset: 80, Data: []byte("123")}}
+	if !r.Receive(t.Context(), "device", l, &pb.DaemonUplink{Payload: &pb.DaemonUplink_TerminalFrame{TerminalFrame: frame}}) || p.pop().GetOutput().Offset != 80 {
+		t.Fatal("forwarding")
+	}
+	r.Disconnect("device", l)
+	for range 2 {
+		if p.pop().GetUpdated().Terminal.Reachable {
+			t.Fatal("still reachable")
+		}
+	}
+	if !r.Has("session") {
+		t.Fatal("offline terminals must protect their session")
+	}
+	l, read = attach(t, r, report)
+	q := read().GetTerminalWatch()
+	if !q.ReplayPending || q.Subscribe.GetResumeOffset() != 83 || q.GetAcknowledged() != 80 {
+		t.Fatal("lost position or unacknowledged bytes")
+	}
+	for range 2 {
+		if !p.pop().GetUpdated().Terminal.Reachable {
+			t.Fatal("not resumed")
+		}
+	}
+	r.Disconnect("device", l)
+	for range 2 {
+		p.pop()
+	}
+	attach(t, r, &pb.TerminalReport{ProcessId: "two"})
+	for range 2 {
+		if p.pop().GetClosed().Reason != pb.TerminalClosed_REASON_DAEMON_EXITED {
+			t.Fatal("restart reason")
+		}
+	}
+	if len(st.notifications) != 1 || st.notifications[0].GetTerminalsEnded().Count != 2 || st.notifications[0].GetTerminalsEnded().DeviceName != "desk" {
+		t.Fatal("wrong notification")
+	}
+}
+
+func TestOfflineExitAndDeletion(t *testing.T) {
+	r, p, st := fixture(t)
+	rep := &pb.TerminalReport{ProcessId: "same", Live: []*pb.TerminalRecord{record("t")}}
+	l, _ := attach(t, r, rep)
+	p.pop()
+	r.Disconnect("device", l)
+	p.pop()
+	l, read := attach(t, r, &pb.TerminalReport{ProcessId: "same", Exited: []*pb.TerminalClosed{{TerminalId: "t", ExitCode: 134}}})
+	if c := p.pop().GetClosed(); c.ExitCode != 134 || c.Reason != pb.TerminalClosed_REASON_EXITED || len(st.notifications) != 0 {
+		t.Fatal("offline exit")
+	}
+	if read().GetTerminalForgetExit().TerminalId != "t" {
+		t.Fatal("exit not acknowledged")
+	}
+	r.Disconnect("device", l)
+	l, _ = attach(t, r, rep)
+	p.pop()
+	r.Disconnect("device", l)
+	p.pop()
+	r.End("session", false)
+	if p.pop().GetClosed().Reason != pb.TerminalClosed_REASON_SESSION_DELETED || r.Has("session") {
+		t.Fatal("delete")
+	}
+	l, read = attach(t, r, rep)
+	if !read().GetTerminalStop().Close.Force {
+		t.Fatal("lost close mark")
+	}
+	r.Disconnect("device", l)
+	st.session.ArchivedAt = 1
+	_, read = attach(t, r, &pb.TerminalReport{ProcessId: "same", Live: []*pb.TerminalRecord{record("another")}})
+	if read().GetTerminalStop().Close.TerminalId != "another" || r.Has("session") {
+		t.Fatal("adopted archived session")
+	}
+	if p.pop().GetClosed().GetReason() != pb.TerminalClosed_REASON_SESSION_ARCHIVED {
+		t.Fatal("missing archive reason")
+	}
+}
+
+func TestOwnershipAndLimits(t *testing.T) {
+	r, p, st := fixture(t)
+	rep := &pb.TerminalReport{ProcessId: "one"}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		rep.Live = append(rep.Live, record(id))
+	}
+	attach(t, r, rep)
+	for range 8 {
+		p.pop()
+	}
+	p.user = "other"
+	for _, m := range []*pb.TerminalClientMessage{
+		{Message: &pb.TerminalClientMessage_Subscribe{Subscribe: &pb.TerminalSubscribe{TerminalId: "a"}}},
+		{Message: &pb.TerminalClientMessage_Input{Input: &pb.TerminalInput{TerminalId: "a"}}},
+		{Message: &pb.TerminalClientMessage_Resize{Resize: &pb.TerminalResize{TerminalId: "a", Cols: 2, Rows: 1}}},
+	} {
+		if !r.handle(p, m) || p.pop().GetClosed().Reason != pb.TerminalClosed_REASON_UNKNOWN {
+			t.Fatal("foreign terminal exposed")
+		}
+	}
+	req := &pb.CreateTerminalRequest{SessionId: "session", Cols: 2, Rows: 1}
+	check := func(code connect.Code, reason string) {
+		_, _, err := r.open(t.Context(), "owner", req)
+		if connect.CodeOf(err) != code || err.(*connect.Error).Message() != reason {
+			t.Fatalf("unexpected error %v", err)
+		}
+	}
+	check(connect.CodeFailedPrecondition, "TERMINAL_LIMIT")
+	req.ClientRequestId = "b"
+	if _, info, err := r.open(t.Context(), "owner", req); err != nil || info.TerminalId != "b" {
+		t.Fatal("retry at limit")
+	}
+	st.session.ParentSessionID = "main"
+	check(connect.CodeInvalidArgument, "TERMINAL_MAIN_SESSION_ONLY")
+	st.session.ParentSessionID = ""
+	st.session.ArchivedAt = 1
+	check(connect.CodeFailedPrecondition, "TERMINAL_SESSION_ARCHIVED")
+	if validSize(1, 1) || validSize(2, 0) || validSize(1001, 1) || validSize(2, 501) || !validSize(1000, 500) || !validSize(2, 1) {
+		t.Fatal("invalid size bounds")
+	}
+}
+
+func TestRevokeAndGenerationFence(t *testing.T) {
+	r, p, _ := fixture(t)
+	l, _ := attach(t, r, &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("t")}})
+	p.pop()
+	r.Disconnect("device", l)
+	p.pop()
+	r.Connect("owner", "device", 1, l, func() { t.Fatal("late registration") })
+	if r.devices["device"] != nil {
+		t.Fatal("late link registered after disconnect")
+	}
+	r.Revoke("device", 0)
+	if p.pop().GetClosed().GetReason() != pb.TerminalClosed_REASON_DAEMON_EXITED || r.Has("session") {
+		t.Fatal("offline identity retained")
+	}
+	l, _ = attach(t, r, &pb.TerminalReport{ProcessId: "new", Live: []*pb.TerminalRecord{record("new")}})
+	p.pop()
+	op, _, err := r.open(t.Context(), "owner", &pb.CreateTerminalRequest{SessionId: "session", Cols: 80, Rows: 24})
+	check(t, err)
+	r.closing["old"] = "device"
+	r.Revoke("device", 1)
+	if !r.Has("session") {
+		t.Fatal("stale revocation")
+	}
+	aborted := false
+	r.devices["device"].abort = func() { aborted = true }
+	r.Revoke("device", 2)
+	wait.Recv(t, op.done)
+	if !aborted || r.Has("session") || len(r.closing) != 0 || len(r.pending) != 0 || p.pop().GetClosed().GetReason() != pb.TerminalClosed_REASON_DAEMON_EXITED {
+		t.Fatal("incomplete cleanup")
+	}
+	r.Disconnect("device", l)
+}
+
+func TestLostCloseConfirmation(t *testing.T) {
+	r, p, _ := fixture(t)
+	rep := &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("a")}}
+	l, _ := attach(t, r, rep)
+	p.pop()
+	op := &operation{device: "device", closeID: "a", done: make(chan struct{})}
+	r.pending["close"] = op
+	r.Disconnect("device", l)
+	wait.Recv(t, op.done)
+	if op.result == nil || p.pop().GetClosed().GetReason() != pb.TerminalClosed_REASON_CLOSED || r.Has("session") {
+		t.Fatal("unconfirmed close lost")
+	}
+	_, read := attach(t, r, rep)
+	if !read().GetTerminalStop().GetClose().GetForce() {
+		t.Fatal("missing stop on return")
+	}
+}
+
+type checkedStore struct {
+	*testStore
+	r           *Registry
+	t           *testing.T
+	reads       int
+	onWorkspace func()
+}
+
+func (s *checkedStore) unlocked() {
+	if !s.r.mu.TryLock() {
+		s.t.Fatal("store accessed under registry mutex")
+	}
+	s.r.mu.Unlock()
+}
+
+func (s *checkedStore) GetSession(ctx context.Context, id string, now int64) (store.Session, error) {
+	s.unlocked()
+	s.reads++
+	return s.testStore.GetSession(ctx, id, now)
+}
+
+func (s *checkedStore) GetWorkspace(context.Context, string, string) (store.Workspace, error) {
+	s.unlocked()
+	s.onWorkspace()
+	return store.Workspace{WorkspacePatch: store.WorkspacePatch{State: store.WorkspaceReady, Path: "/home"}}, nil
+}
+
+func (s *checkedStore) GetIdentity(ctx context.Context, k store.PrincipalKind, id string) (store.Identity, error) {
+	s.unlocked()
+	return s.testStore.GetIdentity(ctx, k, id)
+}
+
+func (s *checkedStore) AppendNotification(ctx context.Context, id string, now int64, data []byte) error {
+	s.unlocked()
+	return s.testStore.AppendNotification(ctx, id, now, data)
+}
+
+func TestStoreOutsideRegistryLock(t *testing.T) {
+	r, _, st := fixture(t)
+	checked := &checkedStore{testStore: st, r: r, t: t}
+	r.st = checked
+	l, _ := attach(t, r, &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("a"), record("b")}})
+	if checked.reads != 1 {
+		t.Fatal("repeated session lookup")
+	}
+	st.session.Workspace = true
+	checked.onWorkspace = func() { r.Disconnect("device", l) }
+	if _, _, err := r.open(t.Context(), "owner", &pb.CreateTerminalRequest{SessionId: "session", Cols: 80, Rows: 24}); connect.CodeOf(err) != connect.CodeUnavailable || len(r.pending) != 0 {
+		t.Fatal("open survived link loss")
+	}
+	l, _ = attach(t, r, &pb.TerminalReport{ProcessId: "two"})
+	r.Disconnect("device", l)
+	attach(t, r, &pb.TerminalReport{ProcessId: "two"})
+	if len(st.notifications) != 1 {
+		t.Fatal("duplicate or lost notification")
+	}
+}
