@@ -60,6 +60,8 @@
 
 **资料空间（Library）、附件。** 资料空间存放每个用户上传的文件和文件夹快照。附件是属于某个主会话的文件或文件夹快照，由用户添加到消息中，或由模型发布，带有编号的版本。在对话中它被引用为 `circus://attachment/<id>`（文件夹中的文件追加其路径，`?v=<n>` 指定版本）。在消息里选用资料空间条目会把它复制进会话，把附件的某个版本存进资料空间则会复制到资料空间。两者都计入用户的存储配额，相同的字节共享一个存储对象。参见 [features/library-attachment.zh.md](features/library-attachment.zh.md)。代码：`internal/controlplane/webapi`（`attachments.go`、`library*.go`）、`internal/objstore`、`proto/circus/v1/library.proto`。
 
+**实时输出。** 前台 Bash 命令到目前为止写出的内容，在命令运行期间显示在它的工具卡片上，命令结束后由结果取代。在 Claude Code 会话里，它是输出的最后 8 KiB，每秒最多刷新两次。它从不保存，也永远不会发给模型。代码：`web/src/lib/session-events/tool-output.ts`；wire：[wire/turns.zh.md](wire/turns.zh.md) 中的 `TOOL_OUTPUT`。参见 [features/live-output.zh.md](features/live-output.zh.md)。
+
 **本地模式、本地会话。** 只在与会话设备同机的 worker 上运行的会话（相同机器 ID、已连接、相同主机 boot、机器不重复），其中 agent 直接运行其原生工具。Claude Code 会话可以携带到特定 worker 的客户端 pin。控制面在创建时设置模式（`SessionConfig.local`）。Wire："Local mode"。
 
 **位置。** 项目的会话运行的地方：一个设备和一个绝对路径，或设备默认目录（*工作区*）的无路径。一个项目最多有 16 个。代码：`internal/store`（`ProjectOps`）。
@@ -93,6 +95,10 @@
 **会话。** 项目位置中的一个 agent 对话，由项目的 Web 用户拥有：其输入、transcript、view event、批准和设置（模型、effort、权限模式）。代码：`internal/controlplane/sessions`、`internal/controlplane/webapi`、`proto/circus/v1/session.proto`。
 
 **超级用户。** 第一个 Web 用户，在首次启动时通过设置链接创建。最多只有一个；它创建一次后无法再次创建。
+
+**标签页面板。** 会话页面右侧、对话旁边的一组标签页。标签页可以显示从消息中打开的资料空间文件和附件、会话的附件列表以及终端；“+”新建一个标签页，在里面选择要打开什么。agent 的页面只有预览标签页。代码：`web/src/components/library/tab-panel.tsx`、`web/src/lib/tab-panel.ts`。参见 [web/docs/design/tab-panel.zh.md](../web/docs/design/tab-panel.zh.md)。
+
+**终端。** 主会话设备上的交互式登录 shell，由设备 daemon 在会话的目录中启动，在会话标签页面板的一个标签页里使用。它属于会话而不属于页面，在被关闭、shell 退出、会话被归档或删除，或者 daemon 停止时结束。每个主会话最多 8 个。circus 不保存它的任何输入或输出，模型也永远看不到它。代码：`proto/circus/v1/terminal.proto`、`internal/controlplane/terminal`、`internal/daemon/terminal`。参见 [features/terminal.zh.md](features/terminal.zh.md)。
 
 **Transcript。** 会话的 Claude Code transcript，由 worker 逐条镜像（`AppendTranscript`）并保存在控制面（SDK 的 SessionStore），因此任何 worker 都可以恢复会话。与会话的*view event*不同，后者由 Web UI 显示。Wire："Transcript append and event retries"、"Persistence marks"。
 

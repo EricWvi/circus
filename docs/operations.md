@@ -372,12 +372,15 @@ fill them.
 
 Each main session allows eight [terminals](features/terminal.md). Budget
 1 MiB of daemon memory per terminal for output history, plus the processes
-it runs. One page can subscribe to 16 terminals on one WebSocket. Each
-subscription allows 256 KiB in flight. Other messages have a separate
-limit of 512 messages and 1 MiB per page. Exceeding either disconnects the
-page. Opening a seventeenth channel for a user closes the oldest one.
-Each terminal can queue up to 1 MiB of input at each hop. Input that does
-not fit is dropped for that terminal only.
+it runs. Each browser page opens one WebSocket for its terminals. A page
+can subscribe to 16 terminals on it; a seventeenth subscription closes the
+page's WebSocket. Each subscription allows 256 KiB of output in flight
+before the page acknowledges it. Other messages queued for one page are
+limited to 512 messages and 1 MiB; past that the server closes the page's
+WebSocket too. Opening a seventeenth WebSocket for a user closes the
+oldest one. Each terminal can queue up to 1 MiB of input at each hop (the
+server's queue to the device, and the daemon). Input that does not fit is
+dropped for that terminal only.
 
 The terminal WebSocket always requires Origin. Set `public_url` to the
 exact browser origin. If it is unset, forward the original Host header

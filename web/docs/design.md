@@ -25,7 +25,8 @@ page:
   version.
 - [Code](design/code.md): the code editor and code blocks (fences in
   Markdown among them), their colors and languages, the editor's keyboard,
-  and how code loads and is colored without moving anything.
+  a command's output on its tool card (live while it runs), and how code
+  loads and is colored without moving anything.
 - [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
   platform's scrollbars take room, when they show, and how to check them.
 - [The tab panel](design/tab-panel.md): the panel of tabs beside a

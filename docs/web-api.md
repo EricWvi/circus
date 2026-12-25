@@ -463,8 +463,8 @@ during the ten-minute cleanup of enrollment tokens and Web sessions.
 [TerminalService](../proto/circus/v1/terminal.proto) uses the browser cookie.
 `CreateTerminal` takes a main session ID, columns and rows. An optional
 `client_request_id` of up to 64 ASCII letters, digits, underscores or hyphens
-makes retries return the same live terminal in that session. Wait for the
-shell to start before using the returned ID. `CloseTerminal` is idempotent.
+makes retries return the same live terminal in that session. The call
+returns once the device has started the shell. `CloseTerminal` is idempotent.
 If the error detail gives `TERMINAL_BUSY`, ask the user before retrying with
 `force`. The protocol lists the other error reasons. A daemon restart that
 ends terminals produces one `TerminalsEnded` notification with the device
@@ -477,17 +477,25 @@ or `TerminalServerMessage`. Invalid, empty or oversized client messages
 (over 128 KiB) close the socket with status 1008. The server pings every 20
 seconds. Replace the list on each `TerminalList`, then apply opened, updated
 and closed events. An unknown or foreign ID receives a close with
-`REASON_UNKNOWN` on subscribe, input or resize.
+`REASON_UNKNOWN` on subscribe, input or resize. The server closes the socket
+with status 1008 when the browser session ends (it checks every 30 seconds)
+and after about one hour (within 10 percent); reconnect and take the new
+`TerminalList`. A user may have 16 sockets open; a seventeenth closes the
+oldest.
 
-Subscribe to at most 16 terminals per page. The resume offset is the next
-byte wanted, counting from zero. Clear the screen, scrollback and parser on
-`reset`. Acknowledge the next byte after consumption every 64 KiB and within
-100 ms. Each subscription has a 256 KiB window. Unsubscribe to stop output.
+Subscribe to at most 16 terminals per page; a seventeenth subscription
+closes the socket with status 1008. The resume offset is the next byte
+wanted, counting from zero. Clear the screen, scrollback and parser on
+`reset`. Acknowledge consumed output with the offset of the next byte
+wanted, at least every 64 KiB consumed and within 100 ms of consuming
+anything. Each subscription has a 256 KiB window: the server sends no more
+than that beyond the last acknowledgement. Unsubscribe to stop output.
 Input needs no subscription. Split pastes into ordered chunks of at most
 64 KiB. The downlink and daemon each queue up to 1 MiB of pending input
 per terminal. A full queue drops the new `TerminalInput` for that terminal.
-Resize the focused view when its dimensions change. See
-[terminal lifetime and limits](features/terminal.md).
+Send `TerminalResize` while a view shows the terminal and its size differs
+from the terminal's `cols` and `rows`; the last resize from any page wins.
+See [terminal lifetime and limits](features/terminal.md).
 
 `AuthService.UpdateSettings` accepts optional `terminal_font_family` with the
 code font validation rules and `terminal_font_size` from 10 to 24 pixels.

@@ -67,7 +67,8 @@ the fade.
   ("Show tabs", Ctrl+`) comes last, at the very end.
 - **The tab panel** stands on the page's right, beside the conversation:
   previews of the Library files and attachments the user opened, the
-  session's attachments, and a new tab. While it is shown, the hide button
+  session's attachments, its terminals, and a new tab. While it is shown,
+  the hide button
   at the end of its own tab row stands where the title row's toggle was,
   and the title row has no toggle. Maximized, it takes the whole page. See
   [The tab panel](tab-panel.md).

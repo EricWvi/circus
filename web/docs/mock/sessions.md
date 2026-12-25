@@ -425,10 +425,11 @@ goes through the id given. Its `DeleteProject` writes one
 failed to be deleted (with `remove-fails`, a `flaky` device, or a device
 offline by the time the deletion reaches it), naming only those devices.
 `?mock=notifications` (`src/api/mock/notifications-demo.ts`) gives the demo
-owner three: `old-site` deleted 3 minutes ago with folders left on three
+owner four: `old-site` deleted 3 minutes ago with folders left on three
 devices (one kept, one failed with the device's words, one refused), not
 seen yet, so the bell has its dot; `sandbox` and `prototype`, 5 hours and 3
-days ago, one device each, seen. `?mock=notifylater` writes one more
+days ago, one device each, seen; and devbox's daemon restarted 26 hours
+ago, ending 2 terminals, seen. `?mock=notifylater` writes one more
 (`scratch`, folders left on two devices) 1.5 seconds after the page loads,
 for whoever is signed in then, as if a project were deleted elsewhere: the
 page floats it once it lists it.

@@ -42,9 +42,11 @@ In the Web UI:
   selected, so they follow the user to another browser. When a terminal
   ends (its shell exited, its session was archived, the daemon restarted),
   its tab goes; if it was the last tab, the panel hides, as closing any last
-  tab does.
-- **Title and icon**: the title the shell or a program set (OSC 0 or 2),
-  or the shell's name (`zsh`) while there is none. The icon is a terminal.
+  tab does. When a device's daemon restarts and ends terminals with it, the
+  user also gets a notification ("The daemon on devbox restarted, so 2
+  terminals ended").
+- **Title and icon**: the title the shell or a program set (with OSC 0 or
+  2, the escape sequences that set a window's title), or the shell's name (`zsh`) while there is none. The icon is a terminal.
   A terminal's tab is one width, 10rem, its title truncated (the whole
   title is in its tooltip): many shells set the title with every command,
   and a tab sized to it would move "+" and the tabs after it under the
@@ -88,10 +90,12 @@ In the Web UI:
   selected), on every frame of a drag. It is neither fitted nor measured
   while its element isn't laid out (the panel's hidden holder is
   `display: none`, where it would measure no cells), so no size comes from
-  there. Its size goes to the server only while it is watched (see below),
-  when the fitted size differs from the terminal's, and once it has stayed
-  the same for 100 ms: a drag of the panel's edge is one resize, one
-  SIGWINCH to the program. It never answers another page's resize, so two
+  there. Its size goes to the server only while it is watched (its tab
+  selected in the shown panel on a visible page; see [Watched, kept and
+  dormant](#watched-kept-and-dormant)), when the fitted size differs from
+  the terminal's, and once it has stayed the same for 100 ms. So a drag of
+  the panel's edge is one resize, and the program gets one SIGWINCH (the
+  signal that tells it its window's size changed). It never answers another page's resize, so two
   pages that show one terminal don't take turns; the last one to change
   wins, as the server says.
 - **Links**: a URL in the output opens in a new browser tab on Ctrl+click
@@ -237,7 +241,9 @@ or in the sidebar.
 The manager writes the watched terminal's output with xterm's write callback and acknowledges
 what xterm consumed at least every 64 KiB and within 100 ms; the server
 sends at most 256 KiB past the last acknowledgement. Output that starts the
-terminal over (`reset`) resets the instance first. Input goes out at once,
+terminal over (`reset`) resets the instance first. Output that doesn't
+start at the offset expected next makes the manager subscribe again
+without an offset, so the device replays what it keeps. Input goes out at once,
 one message per xterm data event.
 
 ## Checking it
@@ -254,8 +260,9 @@ one message per xterm data event.
   platform and long pastes), `src/components/terminal/terminal-tabs.test.tsx`
   (the card and why it is disabled, starting, a failed start, closing and the
   busy confirmation, the tab's fixed width, the unreachable line, leaving
-  for the tab, focus when the terminal ends, nothing received for
-  unselected terminals), `src/api/mock/terminals.test.ts` and
+  for the tab, focus when the terminal ends, a terminal whose code didn't
+  load, nothing received for unselected terminals, and a channel that never
+  connects), `src/api/mock/terminals.test.ts` and
   `src/api/connect/terminals.test.ts`. xterm itself needs a real browser:
   what touches it is kept thin and checked by hand and in the states panel.
 - **The states panel**: the entry `terminal.tabs`, with the new tab and the

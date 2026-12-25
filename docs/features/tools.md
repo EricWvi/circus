@@ -8,20 +8,6 @@ The worker exposes attachment, collaboration, agent and issue tools through the 
 Both CLIs defer loading the definitions. Claude Code lists tool names first and uses `ToolSearch`
 to load their definitions. Codex exposes them in the deferred `mcp__circus` namespace.
 
-## Live output from foreground Bash commands
-
-While Claude Code runs a foreground Bash command, its tool card shows the latest
-8 KiB of combined standard output and standard error. In a local session, the
-worker starts reading from the CLI after about three seconds. Shorter commands
-show only their final result. The worker only sends changes, so if you open
-a local session mid-command, the preview may stay blank until the command
-writes again. In a remote session, the device daemon sends the current tail
-when you open the session and sends changes while you watch.
-
-The card updates at most twice a second. These previews are for display only.
-They are never saved or sent to the model. The tool result replaces the
-preview when the command finishes.
-
 ## Availability
 
 The first three columns assume Ledger and issues are enabled. Turning them off removes all issue

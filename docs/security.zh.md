@@ -23,7 +23,7 @@
 - **密码**是 bcrypt 哈希。失败的尝试按邮箱和 IP、以及单独按 IP 进行速率限制，bcrypt 的工作量有界。
 - **OIDC**（可选）使用 PKCE、state 和 nonce，并且只接受已验证的邮箱。使用已验证邮箱但不匹配任何用户的 OIDC 登录会创建一个新的普通用户，因此身份提供方允许登录到已配置客户端的每个人都会获得一个账户。circus 信任身份提供方仅在账户拥有该邮箱时才将其标记为已验证。
 - **浏览器会话**是保存在 HttpOnly、SameSite=Lax cookie（除非 `dev_insecure`，否则为 Secure）中的随机 token，具有空闲和最长生命周期；仅存储其哈希。
-- **跨源请求。** 配置了 `public_url` 时，Connect API 会核对请求携带的 Origin。未配置时，Connect API 不检查 Origin，SameSite=Lax cookie 是针对跨站请求的唯一保护。对于任何超出回环的部署，请设置 `public_url`。
+- **跨源请求。** 配置了 `public_url` 时，Connect API 会核对请求携带的 Origin。未配置时，Connect API 不检查 Origin，SameSite=Lax cookie 是针对跨站请求的唯一保护。对于任何超出回环的部署，请设置 `public_url`。终端 WebSocket 则始终检查 Origin（见[交互式终端](#交互式终端)）。
 
 ### 机器凭据
 
@@ -94,7 +94,7 @@
 
 ## 交互式终端
 
-[终端](features/terminal.zh.md)以 daemon 所属操作系统用户的权限运行 shell。登录该账户的人本来就能让 agent 在设备上执行命令，因此打开终端无需额外确认。终端 WebSocket 始终要求浏览器会话 Cookie 和 Origin。配置了 `public_url` 时，Origin 必须与它完全一致。未配置时，Origin 的主机名和端口必须与请求的 Host 头一致。代理可以终止 TLS，因此协议可以不同。服务器对每次操作都检查归属，每 30 秒复查登录态，会话失效后以状态码 1008 断开连接。连接寿命与 WatchSession 相同，约为一小时，上下浮动 10%。circus 不持久化终端输入输出，也不将它们写入日志。模型看不到终端，但程序仍能修改模型之后可能读取的文件。
+[终端](features/terminal.zh.md)以 daemon 所属操作系统用户的权限运行 shell。登录该账户的人本来就能让 agent 在设备上执行命令，因此打开终端无需额外确认。终端 WebSocket 始终要求浏览器会话 Cookie 和 Origin。配置了 `public_url` 时，Origin 必须与它完全一致。未配置时，Origin 的主机名和端口必须与请求的 Host 头一致。代理可以终止 TLS，因此协议可以不同。服务器对每次操作都检查归属，每 30 秒复查一次浏览器会话。浏览器会话过期或被吊销后，服务器以状态码 1008 关闭 WebSocket。与 `WatchSession` 流一样，WebSocket 约一小时后（上下浮动 10%）也会关闭，页面随后重新连接。circus 不持久化终端输入输出，也不将它们写入日志。模型看不到终端，但程序仍能修改模型之后可能读取的文件。
 
 ## 传输
 

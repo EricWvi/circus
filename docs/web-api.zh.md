@@ -124,8 +124,8 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 [TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会返回仍然存活的同一个终端。调用会等到 shell 启动后才返回终端 ID。`CloseTerminal` 可以重复调用。错误详情为 `TERMINAL_BUSY` 时，先请用户确认，再带 `force` 重试。其他错误原因见协议。daemon 重启导致终端结束时，用户会收到一条含设备名称和数量的 `TerminalsEnded` 通知。
 
-每个页面用 Cookie 和符合[部署设置](operations.zh.md#终端限制)的 Origin 在 `GET /v1/web/terminal` 建立一条 WebSocket 连接。终端 ID 最长 64 字节。每条二进制消息编码一个 `TerminalClientMessage` 或 `TerminalServerMessage`。客户端消息无法解码、未选择消息类型或超过 128 KiB 时，服务器以状态码 1008 关闭连接。服务器每 20 秒发送一次 ping。每次收到 `TerminalList` 都替换整个列表，此后应用打开、更新和关闭事件。订阅、输入或调整大小时，如果 ID 不存在或属于别人，会收到原因为 `REASON_UNKNOWN` 的关闭事件。
+每个页面用 Cookie 和符合[部署设置](operations.zh.md#终端限制)的 Origin 在 `GET /v1/web/terminal` 建立一条 WebSocket 连接。终端 ID 最长 64 字节。每条二进制消息编码一个 `TerminalClientMessage` 或 `TerminalServerMessage`。客户端消息无法解码、未选择消息类型或超过 128 KiB 时，服务器以状态码 1008 关闭连接。服务器每 20 秒发送一次 ping。每次收到 `TerminalList` 都替换整个列表，此后应用打开、更新和关闭事件。订阅、输入或调整大小时，如果 ID 不存在或属于别人，会收到原因为 `REASON_UNKNOWN` 的关闭事件。浏览器会话结束时（服务器每 30 秒检查一次），以及连接约一小时后（上下浮动 10%），服务器会以状态码 1008 关闭连接，客户端重新连接后以新的 `TerminalList` 为准。每个用户最多同时打开 16 条连接，第 17 条会让最早的一条被关闭。
 
-每页最多订阅 16 个终端。续传偏移量从零开始，表示需要的下一个字节。遇到 `reset` 时清空屏幕、回滚历史和解析器状态。每消费 64 KiB 就确认下一字节的位置，有数据时最迟在 100 毫秒内确认。每个订阅的窗口为 256 KiB。取消订阅即可停止输出。输入无需订阅，长粘贴要按顺序拆成不超过 64 KiB 的块。下行链路和 daemon 分别为每个终端最多排队 1 MiB 输入。放不下时会丢弃该终端新到的 `TerminalInput`。获得焦点的视图尺寸变化时发送调整请求。详见[终端生命周期和限制](features/terminal.zh.md)。
+每页最多订阅 16 个终端，第 17 个订阅会让服务器以状态码 1008 关闭连接。续传偏移量从零开始，表示需要的下一个字节。遇到 `reset` 时清空屏幕、回滚历史和解析器状态。确认已消费的输出时，发送需要的下一个字节的偏移量：每消费 64 KiB 至少确认一次，消费了数据后最迟 100 毫秒内确认。每个订阅的窗口为 256 KiB，服务器在上次确认的位置之后最多发送这么多。取消订阅即可停止输出。输入无需订阅，长粘贴要按顺序拆成不超过 64 KiB 的块。下行链路和 daemon 分别为每个终端最多排队 1 MiB 输入。放不下时会丢弃该终端新到的 `TerminalInput`。有视图显示终端、且其尺寸与终端的 `cols` 和 `rows` 不同时，发送 `TerminalResize`。以任一页面最后一次调整为准。详见[终端生命周期和限制](features/terminal.zh.md)。
 
 `AuthService.UpdateSettings` 接受两个可选字段。`terminal_font_family` 的校验规则与代码字体相同，`terminal_font_size` 的范围为 10 到 24 像素。`User` 返回这两个值。默认的空字体名和零字号表示分别跟随对应的代码字体设置。

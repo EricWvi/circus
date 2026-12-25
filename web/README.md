@@ -41,7 +41,7 @@ see the client interface.
 | Value | Serves |
 | --- | --- |
 | `mock` (default) | Everything from an in-browser mock, with the states panel |
-| `server` | Everything from the control plane, over Connect (terminals' bytes over one WebSocket per page, `/v1/web/terminal`) |
+| `server` | Everything from the control plane, over Connect (the terminal list and the terminals' bytes over one WebSocket per page, `/v1/web/terminal`) |
 
 The mock is loaded with a dynamic `import()` that a server build drops, so
 the server build (`task build:webui`) ships none of the mock, its demo data or the
@@ -155,7 +155,8 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
 
 How each kind of interface should look, and which shared component gives
 it that look, is in [docs/design.md](docs/design.md) (dialogs and page
-titles so far).
+titles, notifications, settings, code, scrollbars, the tab panel and
+terminals).
 Spacing and sizes live in those components; a screen doesn't set its own.
 
 ## Appearance

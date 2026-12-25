@@ -99,4 +99,4 @@
 
 ## 通知
 
-mock 把每个用户的通知保存在持久化状态里（`src/api/mock/notifications.ts`），和服务器一样：每个用户最多 100 条，不保留 30 天以前的，最新的在前，并带有用户的已读标记（只会前移）；移除一条已不存在的通知也算成功，全部移除只到给出的 id 为止。它的 `DeleteProject` 和服务器一样，在某台设备上的工作目录被保留或删除失败时（使用 `remove-fails`、名称含 `flaky` 的设备，或删除到达时已离线的设备）写入一条 `ProjectFoldersLeft`，只列出这些设备。`?mock=notifications`（`src/api/mock/notifications-demo.ts`）给演示所有者三条：3 分钟前删除的 `old-site`，工作目录留在三台设备上（一台保留，一台删除失败并带有设备的原话，一台被拒绝），尚未读，所以铃铛带圆点；5 小时前的 `sandbox` 和 3 天前的 `prototype`，各留在一台设备上，已读。`?mock=notifylater` 在页面加载 1.5 秒后再写一条（`scratch`，工作目录留在两台设备上），写给那时登录的用户，如同在别处删除了一个项目：页面列出它之后会把它漂浮出来。
+mock 把每个用户的通知保存在持久化状态里（`src/api/mock/notifications.ts`），和服务器一样：每个用户最多 100 条，不保留 30 天以前的，最新的在前，并带有用户的已读标记（只会前移）；移除一条已不存在的通知也算成功，全部移除只到给出的 id 为止。它的 `DeleteProject` 和服务器一样，在某台设备上的工作目录被保留或删除失败时（使用 `remove-fails`、名称含 `flaky` 的设备，或删除到达时已离线的设备）写入一条 `ProjectFoldersLeft`，只列出这些设备。`?mock=notifications`（`src/api/mock/notifications-demo.ts`）给演示所有者四条：3 分钟前删除的 `old-site`，工作目录留在三台设备上（一台保留，一台删除失败并带有设备的原话，一台被拒绝），尚未读，所以铃铛带圆点；5 小时前的 `sandbox` 和 3 天前的 `prototype`，各留在一台设备上，已读；以及 26 小时前 devbox 上的 daemon 重启、2 个终端随之结束，已读。`?mock=notifylater` 在页面加载 1.5 秒后再写一条（`scratch`，工作目录留在两台设备上），写给那时登录的用户，如同在别处删除了一个项目：页面列出它之后会把它漂浮出来。

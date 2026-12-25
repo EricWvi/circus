@@ -4,17 +4,20 @@ English | [中文](terminals.zh.md)
 
 Part of [The Web UI's API mock](../mock.md).
 
-The mock serves `TerminalService` and the terminal channel behind the same
-client interface as the server (`src/api/mock/terminals.ts`), with a small
+The mock serves `TerminalService` and the terminal channel (the one
+WebSocket per page that carries the terminal list and the terminals'
+bytes) behind the same client interface as the server
+(`src/api/mock/terminals.ts`), with a small
 fake shell in each terminal (`src/api/mock/terminal-shell.ts`). What the
 Web UI does with them is in [Terminals](../design/terminal.md).
 
 ## What it does as the server would
 
 - Each terminal's output is a byte stream numbered from 0, of which the
-  last 1 MiB is kept. A subscription starts at its resume offset when that
-  is still kept, and otherwise at the oldest byte kept, with `reset`; a
-  reader left more than 1 MiB behind starts over the same way.
+  last 1 MiB is kept. A subscription starts at its resume offset (the
+  offset the page asks to continue from) when that is still kept, and
+  otherwise at the oldest byte kept, with `reset`; a reader left more than
+  1 MiB behind starts over the same way.
 - At most 256 KiB go out past the last acknowledged offset of a
   subscription; the shell is never paused for a slow reader.
 - A channel may be subscribed to 16 terminals at once; a seventeenth

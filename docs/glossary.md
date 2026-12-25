@@ -183,6 +183,14 @@ stored object. See
 `internal/controlplane/webapi` (`attachments.go`, `library*.go`),
 `internal/objstore`, `proto/circus/v1/library.proto`.
 
+**Live output.** What a foreground Bash command has written so far,
+shown on its tool card while it runs and replaced by its result. In Claude
+Code sessions it is the last 8 KiB, refreshed at most twice a second.
+It is never stored and never reaches the model. Code:
+`web/src/lib/session-events/tool-output.ts`; wire: `TOOL_OUTPUT` in
+[wire/turns.md](wire/turns.md). See
+[features/live-output.md](features/live-output.md).
+
 **Local mode, local session.** A session that runs only on the worker
 local to its device (same machine id, connected, same host boot,
 machine not duplicated), where the agent runs its native tools directly. A Claude
@@ -280,6 +288,23 @@ settings (model, effort, permission mode). Code:
 **Super user.** The first Web user, created through the setup link on
 first start. There is at most one; it is created once and cannot be
 created again.
+
+**Tab panel.** The panel of tabs on the right of a session's page,
+beside the conversation. Its tabs show Library files and attachments
+opened from messages, the session's attachments, and terminals; "+" opens
+a new tab that offers what to open. An agent's page has preview tabs
+only. Code: `web/src/components/library/tab-panel.tsx`,
+`web/src/lib/tab-panel.ts`. See
+[web/docs/design/tab-panel.md](../web/docs/design/tab-panel.md).
+
+**Terminal.** An interactive login shell on a main session's device,
+started by the device daemon in the session's directory and used from a
+tab of the session's tab panel. It belongs to its session, not to a page,
+and ends when it is closed, its shell exits, its session is archived or
+deleted, or its daemon stops. At most 8 per main session. circus stores
+none of its input or output, and the model never sees it. Code:
+`proto/circus/v1/terminal.proto`, `internal/controlplane/terminal`,
+`internal/daemon/terminal`. See [features/terminal.md](features/terminal.md).
 
 **Transcript.** The Claude Code transcript of a session, mirrored entry
 by entry by the worker (`AppendTranscript`) and held by the control plane

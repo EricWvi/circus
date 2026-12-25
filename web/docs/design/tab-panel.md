@@ -193,8 +193,9 @@ gives up the terminal it waits for).
   development) while focus is nowhere, what had focus gets it again.
   Contents of other kinds unmount when their tab isn't selected. Every
   content is told whether it is shown (`visible`: its tab selected and the
-  panel, or the phone's sheet, shown); a terminal is subscribed to its
-  output only then.
+  panel, or the phone's sheet, shown). A terminal is subscribed to its
+  output only while it is visible and the page is too (see [Watched, kept
+  and dormant](terminal.md#watched-kept-and-dormant)).
 
 TypeScript asks for the `TAB_KINDS` entry once the type has the member.
 `tab-panel-kinds.test.tsx` checks the supplied, kept-mounted and

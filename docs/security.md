@@ -42,7 +42,8 @@ sections after it.
 - **Cross-origin requests.** The Connect API checks a supplied Origin
   against `public_url` when configured. Otherwise the SameSite=Lax cookie is the only
   protection against cross-site requests. Set `public_url` for any
-  deployment beyond loopback.
+  deployment beyond loopback. The terminal WebSocket always checks Origin
+  (see [Interactive terminals](#interactive-terminals)).
 
 ### Machine credentials
 
@@ -230,10 +231,11 @@ The terminal WebSocket always requires a browser session cookie and an
 Origin. With `public_url` set, Origin must match it exactly. Otherwise the
 host and port in Origin must match the request's Host header. The scheme
 can differ when a proxy terminates TLS. The server checks ownership on
-every operation and rechecks the browser session every 30 seconds. It
-closes expired or revoked sessions with status 1008. As with WatchSession,
-the channel lasts about one hour with 10 percent jitter.
-Circus neither persists nor logs terminal input or output. The model never
+every operation and rechecks the browser session every 30 seconds. When
+the browser session has expired or was revoked, it closes the WebSocket
+with status 1008. Like a `WatchSession` stream, the WebSocket also closes
+after about one hour (within 10 percent), and the page reconnects.
+circus neither persists nor logs terminal input or output. The model never
 sees the terminal. Programs can still modify files the model can later read.
 
 ## Transport

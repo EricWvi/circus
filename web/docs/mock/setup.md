@@ -14,12 +14,13 @@ the account settings change it, with the server's rules (trimmed, 1 to 64
 characters, no control characters). An account saved before display names
 existed is called by the part of its email before "@" (`?mock=oldaccount`
 makes the demo owner one). Each account keeps its appearance settings
-(theme, language, code font and size, interface and content sizes), with
+(theme, language, code font and size, terminal font and size, interface
+and content sizes), with
 the server's defaults and rules; the settings page's sub-states
 `shell.settings/sizesLarge` and `sizesSmall` change the signed-in account's.
 Projects, devices,
 accounts and notifications persist in `localStorage`; sessions, workers, providers, ledgers,
-project memory and the Library live in the tab's memory.
+project memory, the Library and terminals live in the tab's memory.
 
 ## URL parameters
 

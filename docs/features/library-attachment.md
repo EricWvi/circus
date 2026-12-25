@@ -41,14 +41,15 @@ folder snapshot, with a source (`user` or `model`) and numbered versions:
   100 versions.
 
 A file can be up to 2 GiB. A folder holds up to 10,000 files, a path
-inside it is at most 1,024 bytes and each name at most 255 bytes. The session's attachments tab,
-in the tab panel beside the conversation, lists every attachment with its versions. From there the user opens or
+inside it is at most 1,024 bytes and each name at most 255 bytes. The
+session's attachments tab, in the tab panel beside the conversation, lists
+every attachment with its versions. From there the user opens or
 downloads any version and can save it to the Library, optionally under a
 new name.
 
 Replies refer to attachments with `circus://attachment/<id>` links, which
-open in a tab of the tab panel. A slash and the percent-encoded path select a file
-inside a folder, and `?v=<n>` selects a version. Without a version, the
+open in a tab of the tab panel. A slash and the percent-encoded path select
+a file inside a folder, and `?v=<n>` selects a version. Without a version, the
 link opens the latest one.
 
 Before a new session exists, the files a user adds in its composer are

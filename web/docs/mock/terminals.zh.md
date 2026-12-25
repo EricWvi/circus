@@ -4,11 +4,11 @@
 
 属于 [Web UI 的 API mock](../mock.zh.md)。
 
-mock 在和服务器相同的客户端接口后面提供 `TerminalService` 和终端通道（`src/api/mock/terminals.ts`），每个终端里运行一个小小的假 shell（`src/api/mock/terminal-shell.ts`）。Web 界面怎样使用它们，见[终端](../design/terminal.zh.md)。
+mock 在和服务器相同的客户端接口后面提供 `TerminalService` 和终端通道（每个页面一条、传送终端列表和终端字节的 WebSocket），实现在 `src/api/mock/terminals.ts`；每个终端里运行一个小小的假 shell（`src/api/mock/terminal-shell.ts`）。Web 界面怎样使用它们，见[终端](../design/terminal.zh.md)。
 
 ## 它像服务器一样做的事
 
-- 每个终端的输出是一个从 0 开始编号的字节流，保留最后 1 MiB。订阅在续接偏移仍被保留时从那里开始，否则从保留的最早字节开始并带上 `reset`；落后超过 1 MiB 的读者也这样从头开始。
+- 每个终端的输出是一个从 0 开始编号的字节流，保留最后 1 MiB。订阅在续接偏移（页面要求从哪里继续）仍被保留时从那里开始，否则从保留的最早字节开始并带上 `reset`；落后超过 1 MiB 的读者也这样从头开始。
 - 每个订阅最多发送到上次确认的偏移之后 256 KiB；shell 从不因为读得慢的读者而暂停。
 - 一条通道同时最多订阅 16 个终端；第十七个订阅会关闭这条通道。
 - 一个会话最多 8 个终端。重复的 `clientRequestId` 在第一个请求创建的终端还存在时返回那个终端。
