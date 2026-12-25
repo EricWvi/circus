@@ -188,8 +188,10 @@ what the Web reducer is tested against; `compareEvents` in
   events are in. When the test ends with that turn, its final context
   snapshot closes the comparison.
 - The same durable event kinds and streamed SDK events in the same order
-  (a run of deltas of one type counts as one; `KIND_QUEUE` events, which
-  the control plane publishes on its own timing, are left out).
+  (a run of deltas of one type counts as one). The comparison skips
+  asynchronous queue, ledger and cache updates. Recordings and comparisons
+  omit ephemeral `KIND_TOOL_OUTPUT` events because a foreground Bash command
+  can finish before its preview arrives.
 - Context snapshots are checked separately because the SDK answers asynchronously.
   Both workers begin streaming estimates after the first snapshot and
   deduplicate responses by message ID. The comparison permits a missing
@@ -221,8 +223,8 @@ type.
 To re-capture what the real worker publishes (after an Agent SDK or
 Claude Code upgrade), set `CIRCUS_E2E_RECORD_REAL` to a file (relative to
 the repository root, e.g. `.tmp/real-events.json`): every compared
-scenario then also writes the events it compared, ephemeral ones included
-and payloads as received, under its name in the fixture's format. The
+scenario then also writes its events under its name in the fixture's format.
+The recording keeps the original payloads and skips keepalives and live Bash previews. The
 test process truncates the file at its first write, so it holds only the
 scenarios of that run.
 

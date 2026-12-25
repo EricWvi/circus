@@ -17,15 +17,21 @@ import (
 	"github.com/EricWvi/circus/internal/testutil/fakemodel"
 )
 
-// remoteGate holds a device Bash command in a timed read until the test
-// writes to its FIFO. The PID is published atomically before entering read.
-func remoteGate(t *testing.T, dir, name string) (*os.File, string) {
+func remoteFIFO(t *testing.T, dir, name string) *os.File {
 	t.Helper()
 	fifo := filepath.Join(dir, name+".fifo")
 	must(t, syscall.Mkfifo(fifo, 0o600))
 	gate, err := os.OpenFile(fifo, os.O_RDWR, 0)
 	must(t, err)
 	t.Cleanup(func() { _ = gate.Close() })
+	return gate
+}
+
+// remoteGate holds a device Bash command in a timed read until the test
+// writes to its FIFO. The PID is published atomically before entering read.
+func remoteGate(t *testing.T, dir, name string) (*os.File, string) {
+	t.Helper()
+	gate := remoteFIFO(t, dir, name)
 	command := fmt.Sprintf(`
 		printf '%%s\n' "$$" > %[1]s.pid.tmp &&
 		mv %[1]s.pid.tmp %[1]s.pid &&
@@ -279,8 +285,11 @@ func TestClaudeRemoteForegroundOutput(t *testing.T) {
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		result, ok := r.ToolResult(id)
 		if !ok {
-			return fakemodel.Tools(remoteBash(id,
-				"echo first; sleep 1; echo second >&2; sleep 1; echo third; sleep 1; echo done", false))
+			return fakemodel.Tools(remoteBash(id, `
+				echo first && read -r -t 60 line < live.fifo &&
+				sleep 1 && echo second >&2 && read -r -t 60 line < live.fifo &&
+				sleep 1 && echo third && echo done
+			`, false))
 		}
 		if result.IsError || result.ResultText() != "first\nsecond\nthird\ndone" {
 			return log.fail("unexpected final result: %+v", result)
@@ -293,7 +302,15 @@ func TestClaudeRemoteForegroundOutput(t *testing.T) {
 	s.startWorker()
 	sess := s.openRemote("bypassPermissions")
 	w := remoteWatch(t, sess)
+	gate := remoteFIFO(t, s.dir, "live")
 	sess.send("Run the foreground command.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	// Hold the command open until each required preview reaches the watch.
+	// The final lines may or may not get a preview before the result.
+	for _, output := range []string{"first\n", "first\nsecond\n"} {
+		remoteEvent(t, w, pb.SessionEvent_KIND_TOOL_OUTPUT, "output", output)
+		_, err := gate.WriteString("continue\n")
+		must(t, err)
+	}
 	remoteDone(t, w)
 	var last string
 	count, returned := 0, false

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,7 +55,8 @@ const webFixture = "../../../web/src/lib/session-events/fake-worker.fixture.json
 // is regenerated with -update (and the Web tests run against it).
 //
 // Ids are numbered; timestamps, durations and usage keep only their JSON
-// type; watch heartbeats and cache metadata are left out. Each scenario runs in a session of its own.
+// type. The recording omits watch heartbeats, cache metadata and live
+// Bash previews. Each scenario runs in a session of its own.
 func TestWebEventFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("records live sessions for about a minute")
@@ -730,6 +732,11 @@ func normalize(t *testing.T, events []*pb.SessionEvent) []fixtureEvent {
 		if (e.GetKind() == pb.SessionEvent_KIND_UNSPECIFIED && e.GetPayloadJson() == "") || e.GetKind() == pb.SessionEvent_KIND_CACHE {
 			continue
 		}
+		// A short command can finish before its preview arrives. Exclude
+		// previews before numbering IDs for both comparison and -update.
+		if e.GetEphemeral() && e.GetKind() == pb.SessionEvent_KIND_TOOL_OUTPUT {
+			continue
+		}
 		if e.GetKind() == pb.SessionEvent_KIND_WORKER && e.GetPayloadJson() != `{"disconnected_at_unix_ms":"0"}` {
 			e = &pb.SessionEvent{Seq: e.GetSeq(), Kind: e.GetKind(), Ephemeral: e.GetEphemeral(), PayloadJson: `{"disconnected_at_unix_ms":"1"}`}
 		}
@@ -753,4 +760,18 @@ func normalize(t *testing.T, events []*pb.SessionEvent) []fixtureEvent {
 		})
 	}
 	return out
+}
+
+func TestNormalizeWithAndWithoutBashPreview(t *testing.T) {
+	use := &pb.SessionEvent{Seq: 1, Kind: kindAssist, PayloadJson: `{"type":"tool_use","id":"toolu_hi"}`}
+	preview := &pb.SessionEvent{Kind: pb.SessionEvent_KIND_TOOL_OUTPUT, Ephemeral: true,
+		PayloadJson: `{"output":"hi\n","tool_use_id":"toolu_hi","total_bytes":"3","truncated":false}`}
+	result := &pb.SessionEvent{Seq: 2, Kind: pb.SessionEvent_KIND_USER,
+		PayloadJson: `{"type":"tool_result","tool_use_id":"toolu_hi"}`}
+	delta := &pb.SessionEvent{Kind: kindAssist, Ephemeral: true, PayloadJson: `{"type":"stream_event"}`}
+	without := normalize(t, []*pb.SessionEvent{use, result, delta})
+	with := normalize(t, []*pb.SessionEvent{use, preview, result, delta})
+	if len(without) != 3 || !without[2].Ephemeral || !reflect.DeepEqual(with, without) {
+		t.Fatalf("recordings with and without a preview: %+v, %+v", with, without)
+	}
 }

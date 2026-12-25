@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -172,9 +173,17 @@ func fixtureEvents(t *testing.T, events []*pb.SessionEvent) []fixtureEvent {
 	return out
 }
 
+// A foreground Bash preview can race the result. Keep these timing-dependent
+// events out of recordings and comparisons without changing the watch itself.
+func withoutToolOutput(events []fixtureEvent) []fixtureEvent {
+	return slices.DeleteFunc(slices.Clone(events), func(e fixtureEvent) bool {
+		return e.Ephemeral && e.Kind == pb.SessionEvent_KIND_TOOL_OUTPUT.String()
+	})
+}
+
 // recordEnv names a file that collects, under one key per scenario, the
 // real worker's events each compareWithFakeWorker call compared (the
-// fixture's format, payloads as received, ephemeral events included). It
+// fixture's format, payloads as received, except live Bash previews). It
 // is for re-capturing the real shapes after an SDK or Claude Code upgrade.
 // The test process truncates the file at its first write, then adds each
 // scenario it compares. A relative path is taken from the repository root.
@@ -217,7 +226,7 @@ func recordReal(t *testing.T, scenario string, events []fixtureEvent) {
 	}
 	data[scenario] = encode(struct {
 		Events []fixtureEvent `json:"events"`
-	}{events})
+	}{withoutToolOutput(events)})
 	must(t, os.WriteFile(path, encode(data), 0o644))
 }
 
@@ -262,6 +271,7 @@ var opaqueFields = map[string]bool{
 //   - On each side, the ids the Web reducer joins on point where they
 //     should (checkLinks).
 func compareEvents(real, fake []fixtureEvent) []string {
+	real, fake = withoutToolOutput(real), withoutToolOutput(fake)
 	var kept []fixtureEvent
 	for _, e := range real {
 		if e.Ephemeral {
