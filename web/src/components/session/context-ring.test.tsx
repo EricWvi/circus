@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ModelProvider, SessionCache, UsageWindow } from "@/api/types"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { i18n } from "@/i18n/i18n"
 import type { CacheStatus } from "@/lib/prompt-cache"
 import type { LiveContext } from "@/lib/session-events/sdk-notices"
@@ -339,7 +340,9 @@ describe("the cache card", () => {
   function cacheCard(status: CacheStatus, { archived = false, error = null as unknown } = {}) {
     const changes: boolean[] = []
     render(
-      <CacheCard status={status} now={NOW} archived={archived} error={error} onKeepaliveChange={(on) => changes.push(on)} />,
+      <TooltipProvider>
+        <CacheCard status={status} now={NOW} archived={archived} error={error} onKeepaliveChange={(on) => changes.push(on)} />
+      </TooltipProvider>,
     )
     return { shown: document.querySelector<HTMLElement>("[data-cache-card]")!, changes }
   }
@@ -352,7 +355,6 @@ describe("the cache card", () => {
       `Expires at ${formatClock(NOW + 51 * MINUTE + 30 * SECOND, NOW)} · 1-hour lifetime`,
     )
     expect(checkbox().getAttribute("aria-checked")).toBe("false")
-    expect(shown.textContent).toContain("a worker reads it once more")
     expect(stateLine()).toBeNull()
     fireEvent.click(checkbox())
     expect(changes).toEqual([true])
@@ -383,7 +385,6 @@ describe("the cache card", () => {
     expect(shown.querySelector("[data-keepalive-until]")?.textContent).toBe(
       `Ends at ${formatClock(NOW + 20 * 60 * MINUTE, NOW)} at the latest`,
     )
-    expect(shown.textContent).not.toContain("a worker reads it once more")
     fireEvent.click(checkbox())
     expect(changes).toEqual([false])
   })
@@ -442,6 +443,15 @@ describe("the cache card", () => {
       expect(checkbox().getAttribute("aria-checked")).toBe("true")
       expect(shown.textContent).toContain("The next turn starts it again, as does turning it off and on.")
       expect(shown.querySelector("[data-keepalive-until]")).toBeNull()
+      cleanup()
+    }
+  })
+
+  it("says what the switch does in a tip beside its label, with the switch on or off, and not as a line of the card", () => {
+    for (const keepalive of [false, true]) {
+      const { shown } = cacheCard(cacheStatus({}, keepalive))
+      expect(shown.querySelector("[data-keepalive-about]")?.getAttribute("aria-label")).toBe("What keeping the cache alive does")
+      expect(shown.textContent).not.toContain("a worker reads it once more")
       cleanup()
     }
   })

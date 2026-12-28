@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { TFunction } from "i18next"
-import { TimerOffIcon } from "lucide-react"
+import { InfoIcon, TimerOffIcon } from "lucide-react"
 import { useEffect, useId, useReducer, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/errors"
 import { useModelProviders, useSetSessionKeepalive } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { ModelProvider } from "@/api/types"
+import { InfoTip } from "@/components/info-tip"
 import { ProviderUsageBars } from "@/components/model-providers/provider-usage"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -382,13 +383,22 @@ export function CacheCard({
         <label htmlFor={id} className={cn("text-sm", archived && "text-muted-foreground")}>
           {t("session.context.keepalive.label")}
         </label>
+        {/* What the switch does, in a tip: always there, so the card is as high with the switch on as off. */}
+        <InfoTip side="top" align="start" contentClassName="block max-w-xs" content={t("session.context.keepalive.hint")}>
+          <button
+            type="button"
+            aria-label={t("session.context.keepalive.about")}
+            className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            data-keepalive-about
+          >
+            <InfoIcon className="size-3.5" aria-hidden />
+          </button>
+        </InfoTip>
       </div>
-      {archived ? (
+      {archived && (
         <p className="text-muted-foreground" data-keepalive-archived>
           {t("session.context.keepalive.archived")}
         </p>
-      ) : (
-        !status.keepalive && <p className="text-pretty text-muted-foreground">{t("session.context.keepalive.hint")}</p>
       )}
       {/* Always there, so what a change of the switch led to is announced. */}
       <div aria-live="polite" className="flex flex-col gap-1.5 empty:hidden" data-keepalive-status>

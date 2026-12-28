@@ -1489,6 +1489,7 @@ export const en = {
       },
       keepalive: {
         label: "Keep the cache alive",
+        about: "What keeping the cache alive does",
         hint: "Shortly before the cache expires, a worker reads it once more, so the next message doesn't pay to write it again.",
         archived: "Archived sessions are not kept alive",
         scheduled: "Next keepalive at {{time}}",

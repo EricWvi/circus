@@ -760,6 +760,7 @@ export const sessionEntries: Entry[] = [
       "session.context.cache.ttl.5m",
       "session.context.keepalive.label",
       "session.context.keepalive.hint",
+      "session.context.keepalive.about",
       "session.context.keepalive.scheduled",
       "session.context.keepalive.running",
       "session.context.keepalive.until",

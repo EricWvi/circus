@@ -1414,6 +1414,7 @@ export const zhCN = {
       },
       keepalive: {
         label: "缓存保活",
+        about: "缓存保活是什么",
         hint: "缓存快要失效时，由工作节点再读取一次，下一条消息就不用重新写入缓存。",
         archived: "已归档的会话不保活",
         scheduled: "下次保活：{{time}}",
