@@ -10,35 +10,41 @@ import { cn } from "@/lib/utils"
 // The mono theme is greyscale, so states differ by shape, fill and motion.
 // Only "broken" and "failed" use a hue (the theme's destructive color):
 // broken fills it, a failed turn rings it.
+//
+// The marks are sized to look the same size, not to measure the same: a
+// solid dot is 8px, a hollow ring 9px (an outline looks smaller than a fill
+// of its size), and the diamond a 6px square on its corner inside a 2.5px
+// halo.
 function Glyph({ state }: { state: SessionState }) {
   switch (state) {
     case "running":
       return (
         <>
-          <span className="absolute inset-0 animate-ping rounded-full [animation-duration:1.5s] bg-foreground/40 motion-reduce:animate-none" />
+          {/* Without motion the pulse stands still as a halo, which is what tells a running session from an unread one. */}
+          <span className="absolute inset-0 animate-ping rounded-full [animation-duration:1.5s] bg-foreground/40 motion-reduce:scale-150 motion-reduce:animate-none motion-reduce:bg-foreground/25" />
           <span className="relative size-2 rounded-full bg-foreground" />
         </>
       )
     case "awaiting_approval":
     case "awaiting_answer":
       return (
-        <span className="size-[7px] rotate-45 bg-foreground ring-[3px] ring-foreground/20" />
+        <span className="size-1.5 rotate-45 bg-foreground ring-[2.5px] ring-foreground/20" />
       )
     case "queued":
       return (
-        <span className="flex size-2 items-center justify-center rounded-full border border-muted-foreground">
+        <span className="flex size-[9px] items-center justify-center rounded-full border border-muted-foreground">
           <span className="size-[3px] rounded-full bg-muted-foreground" />
         </span>
       )
     case "idle":
     case "read_only":
-      return <span className="size-2 rounded-full border border-muted-foreground/70" />
+      return <span className="size-[9px] rounded-full border border-muted-foreground/70" />
     case "interrupted":
       return (
-        <span className="size-2 rounded-full border border-muted-foreground bg-[linear-gradient(90deg,var(--color-muted-foreground)_50%,transparent_50%)]" />
+        <span className="size-[9px] rounded-full border border-muted-foreground bg-[linear-gradient(90deg,var(--color-muted-foreground)_50%,transparent_50%)]" />
       )
     case "failed":
-      return <span className="size-2 rounded-full border-[1.5px] border-destructive" />
+      return <span className="size-[9px] rounded-full border-[1.5px] border-destructive" />
     case "broken":
       return <span className="size-2 rounded-full bg-destructive" />
   }
@@ -113,7 +119,7 @@ export function SessionMark({
  * In place of a session's state dot while its folder isn't ready: a folder
  * being prepared (pending or preparing), or one that failed (the theme's
  * destructive color, like a broken session). Nothing otherwise. It takes
- * the dot's room, and its icon reaches a little past it on each side, so
+ * the dot's room, and its 13px icon reaches 1.5px past it on each side, so
  * the title beside it stays where it is when the dot takes over.
  */
 function WorkspaceMark({
@@ -143,7 +149,7 @@ function WorkspaceMark({
         className,
       )}
     >
-      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <Icon className="size-[13px] shrink-0" aria-hidden />
     </span>
   )
 }
@@ -166,15 +172,16 @@ export function DeviceStatusDot({ online, className }: { online: boolean; classN
       {online ? (
         <span className="size-2 rounded-full bg-foreground" />
       ) : (
-        <span className="size-2 rounded-full border border-muted-foreground/70" />
+        <span className="size-[9px] rounded-full border border-muted-foreground/70" />
       )}
     </span>
   )
 }
 
 /**
- * An unread session's mark where its state is only idle: a small solid dot
- * in the state dot's place, smaller than a state's.
+ * An unread session's mark where its state is only idle: a solid dot in the
+ * state dot's place, the size of a state's. A running session's dot differs
+ * by its pulse, or by its halo where motion is reduced.
  */
 export function UnreadDot({ className }: { className?: string }) {
   const { t } = useTranslation()
@@ -185,7 +192,7 @@ export function UnreadDot({ className }: { className?: string }) {
       aria-label={label}
       title={label}
       data-unread-dot
-      className={cn("size-1.5 shrink-0 rounded-full bg-foreground", className)}
+      className={cn("size-2 shrink-0 rounded-full bg-foreground", className)}
     />
   )
 }
