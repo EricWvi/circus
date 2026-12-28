@@ -9,8 +9,8 @@ describe("context usage", () => {
     expect(contextPercent({ usedTokens: 120_000, maxTokens: 100_000 })).toBe(100)
   })
 
-  it("turns amber from 80 % and red from 95 %", () => {
-    expect([0, 79, 80, 94, 95, 100].map(contextTone)).toEqual([
+  it("turns amber from 50 % and red from 90 %", () => {
+    expect([0, 49, 50, 89, 90, 100].map(contextTone)).toEqual([
       "neutral",
       "neutral",
       "warning",

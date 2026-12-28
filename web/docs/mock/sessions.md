@@ -252,8 +252,8 @@ usage of the session's provider when that is the Claude subscription
 the subscription's `cloud-runner` worker takes. These words in a message
 play what only the SDK's notices tell (`KIND_SDK_NOTICE`):
 
-- `context 85` or `context 96` (any number): the context is at that
-  percent after the reply (the ring turns amber from 80, red from 95);
+- `context 50` or `context 90` (any number): the context is at that
+  percent after the reply (the ring turns amber from 50, red from 90);
 - `compact`: a manual compaction as the CLI does it for a typed `/compact`
   (a few seconds of "Compacting context…" before the turn starts, then the
   boundary, the summary and the CLI's answer, all in one row);

@@ -41,8 +41,8 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
 /**
  * The session's context in the composer, right of the model button: a
- * small ring filled as far as the context is, amber from 80 % and red from
- * 95 %, and right of it the whole minutes until the prompt cache expires
+ * small ring filled as far as the context is, amber from 50 % and red from
+ * 90 %, and right of it the whole minutes until the prompt cache expires
  * (`<1m` under a minute; an icon once it has), unless the keepalive keeps
  * it. It opens a card with the model the CLI runs, the context in tokens,
  * the account's usage and the cache with its keepalive switch. Opening it

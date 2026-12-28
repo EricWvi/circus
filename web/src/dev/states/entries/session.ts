@@ -872,19 +872,19 @@ export const sessionEntries: Entry[] = [
       },
       {
         id: "amber",
-        title: { en: "Context at 85 %", zh: "Context 达 85%" },
+        title: { en: "Context at 50 %", zh: "Context 达 50%" },
         route: "/p/toolbox/s/golangci-v2",
         play: async (p) => {
-          await p.send("context 85")
+          await p.send("context 50")
           await openContext(p)
         },
       },
       {
         id: "red",
-        title: { en: "Context at 96 %", zh: "Context 达 96%" },
+        title: { en: "Context at 90 %", zh: "Context 达 90%" },
         route: "/p/toolbox/s/golangci-v2",
         play: async (p) => {
-          await p.send("context 96")
+          await p.send("context 90")
           await openContext(p)
         },
       },

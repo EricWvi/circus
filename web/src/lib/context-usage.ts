@@ -9,10 +9,10 @@ export function contextPercent(context: Pick<LiveContext, "usedTokens" | "maxTok
   return Math.round(Math.min(1, Math.max(0, context.usedTokens / context.maxTokens)) * 100)
 }
 
-/** The ring's colour, as the provider usage bars colour theirs: amber from 80 %, red from 95 %. */
+/** The ring's colour: amber from 50 %, red from 90 %. The provider usage bars have lines of their own. */
 export function contextTone(percent: number): UsageTone {
-  if (percent >= 95) return "danger"
-  if (percent >= 80) return "warning"
+  if (percent >= 90) return "danger"
+  if (percent >= 50) return "warning"
   return "neutral"
 }
 
