@@ -1118,6 +1118,7 @@ export class SessionRunner {
     const dir = this.#privateDirectory.ownerDir;
     writeBoundaryContext(dir, projectReminder(this.#instructions), this.#deviceReminder);
     const refresh = async () => {
+      await this.#deviceTools?.resetFileVisibility("");
       const timeout = new AbortController();
       const signal = AbortSignal.any([this.#core.signal, timeout.signal]);
       try {

@@ -1654,16 +1654,18 @@ func (c SessionCwd) Size() int64 {
 
 // SessionFile is the read record of one file: what the session last saw.
 type SessionFile struct {
-	DeviceID  string
-	Path      string // at most MaxPathBytes
-	SHA256    []byte // empty in a patch deletes the record
-	MtimeMs   int64
-	TouchedAt int64
+	AgentID    string // empty for the main reader
+	Visibility int32  // FileVisibility, independent of the whole-file digest
+	DeviceID   string
+	Path       string // at most MaxPathBytes
+	SHA256     []byte // empty in a patch deletes the record
+	MtimeMs    int64
+	TouchedAt  int64
 }
 
 // Size is the row's page size.
 func (f SessionFile) Size() int64 {
-	return int64(len(f.DeviceID) + len(f.Path) + len(f.SHA256) + rowOverhead)
+	return int64(len(f.DeviceID) + len(f.AgentID) + len(f.Path) + len(f.SHA256) + rowOverhead)
 }
 
 // JobNotice tracks the completion notification of a session job.
@@ -1727,16 +1729,17 @@ func (b BgTask) Size() int64 {
 // AwaitingCallIDs (at most MaxOwedCalls) mark calls owing a completion
 // notice. Persisted is a split part of a turn's persisted set.
 type RecordsPatch struct {
-	Cwds            []SessionCwd
-	Files           []SessionFile
-	Jobs            []SessionJob
-	ReturnedCallIDs []string
-	AwaitingCallIDs []string
-	HandedJobCalls  []string // call ids of jobs whose notification was handed
-	BgTasksStarted  []BgTask
-	BgTasksEnded    []string // task ids
-	Persisted       TurnPersisted
-	CodexThreadID   *string
+	ResetFileVisibilityForAgent *string
+	Cwds                        []SessionCwd
+	Files                       []SessionFile
+	Jobs                        []SessionJob
+	ReturnedCallIDs             []string
+	AwaitingCallIDs             []string
+	HandedJobCalls              []string // call ids of jobs whose notification was handed
+	BgTasksStarted              []BgTask
+	BgTasksEnded                []string // task ids
+	Persisted                   TurnPersisted
+	CodexThreadID               *string
 }
 
 // RecordSections selects the sections GetSessionRecords returns.

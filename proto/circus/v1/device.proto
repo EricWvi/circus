@@ -275,6 +275,8 @@ message ReadResult {
   // File modification time in milliseconds since the Unix epoch.
   int64 mtime_unix_ms = 2;
   Kind kind = 4;
+  // Text coverage for the next Edit, computed before line formatting.
+  FileVisibility visibility = 5;
 }
 
 // ProjectContextRequest asks for what a remote-mode session's prompt needs
@@ -453,6 +455,14 @@ message WriteResult {
   bool created = 2;
 }
 
+// FileVisibility describes the file context held by one reader.
+enum FileVisibility {
+  // No evidence that this reader holds the file in context.
+  FILE_VISIBILITY_UNSPECIFIED = 0;
+  FILE_VISIBILITY_PARTIAL = 1;
+  FILE_VISIBILITY_FULL = 2;
+}
+
 // EditRequest asks the daemon to replace matching text in a file.
 message EditRequest {
   // Path of the file to edit.
@@ -478,6 +488,8 @@ message EditRequest {
   // outside the working directory, so a retry with that path goes through
   // the approval the worker asks for paths outside it. Empty: no check.
   string allowed_root = 7;
+  // What the calling reader saw, independent of the whole-file digest.
+  FileVisibility visibility = 8;
 }
 
 // EditResult records the edited file's hash and intervening modification status.
@@ -488,6 +500,8 @@ message EditResult {
   bool modified_since_read = 2;
   // Edit created a new file from an empty old_string.
   bool created = 3;
+  // Context retained by this reader for the next Edit.
+  FileVisibility visibility = 4;
 }
 
 // TaskStopRequest asks the daemon to stop a background job.

@@ -100,7 +100,7 @@ func TestStoppedGroupMembersAreReaped(t *testing.T) {
 		name, command string
 		timeout       time.Duration
 	}{
-		{"timeout kill", `sleep 0; sleep 30 & echo $! > child.pid; wait`, 300 * time.Millisecond},
+		{"stop after promotion", `sleep 0; sleep 30 & echo $! > child.pid; wait`, 300 * time.Millisecond},
 		{"timeout stop", `true; sleep 30 & echo $! > child.pid; wait`, 4 * time.Second},
 		{"output cap", `true; sleep 30 & echo $! > child.pid; head -c 2000000 /dev/zero; sleep 30`, 4 * time.Second},
 	} {
@@ -127,7 +127,14 @@ func TestStoppedGroupMembersAreReaped(t *testing.T) {
 				}()
 			}
 			r, err := b.Run(ctx, &circusv1.DeviceCall{SessionId: "review", CallId: "reap", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Cwd: root, Command: tc.command}}})
-			if err != nil || !r.Output.IsError {
+			if tc.name == "stop after promotion" {
+				if err != nil || r.Output.IsError || r.GetBash().JobId == "" {
+					t.Fatal(r, err)
+				}
+				if _, err := b.jobs.StopOwned("review", r.GetBash().JobId); err != nil {
+					t.Fatal(err)
+				}
+			} else if err != nil || !r.Output.IsError {
 				t.Fatal(r, err)
 			}
 			leakcheck.Expect(r.GetBash().GetOutputPath())

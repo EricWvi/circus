@@ -198,8 +198,14 @@ test("resume probes Git and shares the background snapshot with boundary hooks a
     const [result] = await Promise.all([promisify(exec)(command), hookText(h.query.options, "SessionStart")]);
     return JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
   };
+  const resets = () => h.link.ops("patchState")
+    .map((patch) => patch.resetFileVisibilityForAgent).filter((agent) => agent !== undefined);
+  expect(resets()).toEqual([]);
+  expect(h.query.options.hooks?.SessionStart?.[0].matcher).toBe("compact|clear");
   expect(await hookContext()).toContain("Is a git repository: true");
+  expect(resets()).toEqual([""]);
   expect(await hookContext()).not.toContain("# gitStatus");
+  expect(resets()).toEqual(["", ""]);
   expect(h.query.pushed[0].message.content).toBe("Run the test.");
   const start = () => hookText(h.query.options, "SubagentStart");
   vi.useFakeTimers();

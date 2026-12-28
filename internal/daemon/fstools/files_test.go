@@ -42,6 +42,9 @@ func TestRelativePathsAndResultMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	compareText(t, "relative CRLF edit", want, string(data))
+	// The successful Edit advanced the digest. Change the file again
+	// to make the next Write stale even though the context is unread.
+	putFile(t, filepath.Join(cwd, path), []byte(want+"later\r\n"))
 	r = w.call(t, "Write", fixtureInput{Path: "./" + path, Content: "stale overwrite"})
 	if !r.Output.IsError {
 		t.Fatalf("worker did not share read state between path spellings: %v", r)

@@ -1015,7 +1015,7 @@ func (s *Service) updateInterrupt(id string, epoch, level int64) {
 }
 
 func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessionState) *circusv1.SessionReply {
-	p := store.RecordsPatch{ReturnedCallIDs: r.GetReturnedCallIds(), AwaitingCallIDs: r.GetAwaitingCallIds(), BgTasksEnded: r.GetBgtasksEnded(), CodexThreadID: r.CodexThreadId}
+	p := store.RecordsPatch{ResetFileVisibilityForAgent: r.ResetFileVisibilityForAgent, ReturnedCallIDs: r.GetReturnedCallIds(), AwaitingCallIDs: r.GetAwaitingCallIds(), BgTasksEnded: r.GetBgtasksEnded(), CodexThreadID: r.CodexThreadId}
 	for _, b := range r.GetBgtasksStarted() {
 		p.BgTasksStarted = append(p.BgTasksStarted, store.BgTask{TaskID: b.GetTaskId(), ToolUseID: b.GetToolUseId(), Kind: b.GetKind(), Description: b.GetDescription()})
 	}
@@ -1045,7 +1045,7 @@ func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessio
 			if err != nil {
 				return err
 			}
-			p.Files = append(p.Files, store.SessionFile{DeviceID: dev, Path: fr.GetPath(), SHA256: files[i], MtimeMs: fr.GetMtimeUnixMs()})
+			p.Files = append(p.Files, store.SessionFile{DeviceID: dev, AgentID: fr.GetAgentId(), Visibility: int32(fr.GetVisibility()), Path: fr.GetPath(), SHA256: files[i], MtimeMs: fr.GetMtimeUnixMs()})
 		}
 		if p.HandedJobCalls, err = jobCalls(ctx, tx, f, r.GetHandedJobs()); err != nil {
 			return err

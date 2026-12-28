@@ -118,7 +118,7 @@ func waitFile(t *testing.T, path string) []byte {
 	}
 }
 
-func TestTimeoutKillsProcessGroup(t *testing.T) {
+func TestStopAfterTimeoutKillsProcessGroup(t *testing.T) {
 	t.Parallel()
 	w := newWorker(t)
 	// Prime the snapshot so the deadline measures execution, not shell startup.
@@ -132,8 +132,12 @@ func TestTimeoutKillsProcessGroup(t *testing.T) {
 	// even on hosts whose PID 1 does not promptly reap adopted zombies.
 	command := `sleep 0; trap 'wait "$child" 2>/dev/null; exit 143' TERM; sleep 30 & child=$!; echo $child > child.pid; wait "$child"`
 	r := w.bashCall(t, command, false, 600)
-	if !r.GetBash().TimedOut || r.GetBash().ExitCode != 143 || r.GetBash().Cwd != w.cwd || !r.Output.IsError {
+	if r.GetBash().TimedOut || r.GetBash().JobId == "" || r.GetBash().Cwd != w.cwd || r.Output.IsError {
 		t.Fatal(r)
+	}
+	stopped, err := w.jobs.StopOwned("fixture-session", r.GetBash().JobId)
+	if err != nil || stopped.ExitCode != 143 {
+		t.Fatal(stopped, err)
 	}
 	pidData, err := os.ReadFile(filepath.Join(w.cwd, "child.pid"))
 	if err != nil {
@@ -486,6 +490,32 @@ func TestFailedOutputIsNotPersisted(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The find function runs the caller's find, not the one on the default path.
+func TestFindGuardUsesCallerPath(t *testing.T) {
+	w := newWorker(t)
+	dir := filepath.Join(t.TempDir(), "bin dir")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "find"), []byte("#!/bin/sh\necho custom \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{
+		`PATH='` + dir + `':"$PATH" find . -maxdepth 0`,
+		`export PATH='` + dir + `':"$PATH"; find . -maxdepth 0 && command find . -maxdepth 0`,
+	} {
+		r := w.bashCall(t, command, false, 0)
+		text := r.Output.Content[0].GetText()
+		if r.Output.IsError || !strings.HasPrefix(text, "custom . -maxdepth 0") || strings.Contains(text, "\n.") {
+			t.Fatalf("%s: %v", command, r)
+		}
+	}
+	// With no find on PATH the default path still serves.
+	if r := w.bashCall(t, `PATH=/nonexistent find . -maxdepth 0`, false, 0); r.Output.IsError || r.Output.Content[0].GetText() != "." {
+		t.Fatal(r)
 	}
 }
 

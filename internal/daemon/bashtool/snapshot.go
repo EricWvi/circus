@@ -330,7 +330,7 @@ done < <(compgen -v)
 shopt -p
 set +o
 alias -p
-printf '%s\n' 'shopt -s expand_aliases'
+printf '%s\n' 'shopt -s expand_aliases' ` + quote(findGuard) + `
 } > ` + quote(snapshot) + `
 `
 	for attempt := range 2 {

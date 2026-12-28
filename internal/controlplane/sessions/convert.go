@@ -364,7 +364,7 @@ func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, se
 			if err != nil {
 				return nil, err
 			}
-			st.Files = append(st.Files, &circusv1.PatchSessionState_FileRecord{Device: name, Path: fr.Path, Sha256: hex.EncodeToString(fr.SHA256), MtimeUnixMs: fr.MtimeMs})
+			st.Files = append(st.Files, &circusv1.PatchSessionState_FileRecord{Device: name, AgentId: fr.AgentID, Visibility: circusv1.FileVisibility(fr.Visibility), Path: fr.Path, Sha256: hex.EncodeToString(fr.SHA256), MtimeUnixMs: fr.MtimeMs})
 		}
 		for _, j := range page.Jobs {
 			if j.Notice == store.JobNoticePersisted {

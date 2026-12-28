@@ -174,7 +174,7 @@ top-level `type` when there is none.
 ### Claude Code main session
 
 Claude Code's own section, quoted from a CLI 2.1.330 capture (its
-sentences are still in the 2.1.348 binary; circus does not control this
+sentences are still in the 2.1.358 binary; circus does not control this
 text):
 
 ````
@@ -278,7 +278,7 @@ general-purpose subagent's first message still carries the native
 `MEMORY.md` index reminder above, with the memory directory's path, but
 not the native `# Memory` section. Explore gets neither. A subagent's
 write to the snapshot counts as the main session's. This was captured on
-2.1.330, before the upgrade to 2.1.348, with the `claude-subagent` scenario of
+2.1.358 with the `claude-subagent` scenario of
 [the capture tool](../agents/claude-code.md#measuring).
 
 ### Write guard

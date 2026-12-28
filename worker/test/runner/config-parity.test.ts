@@ -409,7 +409,8 @@ test("live Claude settings follow initialization, running checks, idle switches 
     const url = "http://127.0.0.1:" + address.port;
     h = new Harness([], {
       lease: (lease, link) => {
-        Object.assign(lease.config!, { permissionMode: "default", model: "opus" });
+        // The opus alias now resolves to 5.6, which stays standard on this endpoint.
+        Object.assign(lease.config!, { permissionMode: "default", model: "claude-opus-5-5" });
         link.launchEnv = () => reply({ case: "launchEnv", value: {
           env: [{ name: "ANTHROPIC_BASE_URL", value: url }, { name: "ANTHROPIC_API_KEY", value: "local-fixture-only" }],
         } });
@@ -462,7 +463,7 @@ test("live Claude settings follow initialization, running checks, idle switches 
     });
 
     expect(seen("fast","standard")).toBeDefined();
-    link.addInput({ inputId: randomUUID(), kind: InputKind.USER, text: "Back", model: "opus" });
+    link.addInput({ inputId: randomUUID(), kind: InputKind.USER, text: "Back", model: "claude-opus-5-5" });
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => ended() === 4, "return to a fast-capable model");
     expect(requests.at(-1)).not.toHaveProperty("speed");

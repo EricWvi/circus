@@ -3,7 +3,7 @@
 Run many case definitions through the pinned native Claude Code tools twice,
 then replay stable results through the daemon parity tests. Differences are
 reported; this runner does not update daemon behavior or golden fixtures.
-Node 24, Claude Agent SDK 0.3.348 (bundled CLI 2.1.348), Go, Linux,
+Node 24, Claude Agent SDK 0.3.358 (bundled CLI 2.1.358), Go, Linux,
 `/usr/bin/bwrap`, `/bin/bash`, and the commands used by the scenarios are required.
 The capture implementation is imported from `../native-capture/capture.mjs`.
 
@@ -165,12 +165,12 @@ stderr can order those lines differently between native and daemon runs.
 Grouped classifications require reviewing the report; the runner does not
 infer a root cause from a case ID.
 
-Two of these were replay limitations rather than daemon defects, and the
-replay now models them. Native adds the context-current parenthetical to an
-Edit only when the session holds the whole file; external replays therefore
-forget a file after a Read that does not cover every line, and after an Edit of
-a file that was not held. Committed fixtures keep recording every successful
-Read. Output that contains the working directory has a size and preview cut
+Both replay suites use the same per-reader cache. Every successful text
+Read or Edit supplies the next visibility and a whole-file digest. A Write
+sets full visibility. A partial Read suppresses only the first excerpt.
+An unread Edit saves the digest and leaves visibility unknown. The tests
+compare the daemon's result directly, including consecutive Edits.
+Output that contains the working directoryOutput that contains the working directory has a size and preview cut
 that depend on the path length, so the runner exports the native capture's cwd
 length as `CIRCUS_PARITY_CWD_LENGTH`, and external replays create their working
 directory with exactly that length below the short `CIRCUS_PARITY_TMPDIR`

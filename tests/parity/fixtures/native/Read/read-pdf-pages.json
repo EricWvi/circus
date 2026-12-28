@@ -1,8 +1,8 @@
 {
   "pdftoppm": "-v\n-jpeg -r 100 -cropbox -f 2 -l 2 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 1 -l 2 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 1 -l 1 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 3 -l 3 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 2 -l 6 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 1 -l 20 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 5 -l 5 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n-jpeg -r 100 -cropbox -f 5 -l 6 /proc/self/fd/3 {{CONFIG_DIR}}/projects/{{PROJECT_KEY}}/{{SESSION_ID}}/tool-results/{{ID}}.txt/page\n",
   "meta": {
-    "claude_code_version": "2.1.348",
-    "sdk_version": "0.3.348",
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
     "captured_at": "{{TIME}}"
   },
   "case": "read-pdf-pages",

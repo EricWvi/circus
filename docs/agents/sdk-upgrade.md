@@ -14,7 +14,7 @@ checks five layers.
 ## Weekly procedure
 
 At the start of each week's work, read the latest upgrade records for
-[Claude](sdk-upgrades/claude-agent-sdk-0.3.348.md) and
+[Claude](sdk-upgrades/claude-agent-sdk-0.3.358.md) and
 [Codex](sdk-upgrades/codex-0.178.0.md)
 and run `task sdk-check`. When npm has a newer release, queue one upgrade;
 there is no need to follow every patch release.
@@ -26,7 +26,7 @@ bubblewrap, and run one of these entries, replacing the example version with
 the exact release you are upgrading to:
 
 ```sh
-task sdk-upgrade KIND=claude VERSION=0.3.348
+task sdk-upgrade KIND=claude VERSION=0.3.358
 task sdk-upgrade KIND=codex VERSION=0.178.0
 ```
 
@@ -57,7 +57,9 @@ checks continue.
 To repeat a run, add `REUSE_BASELINE=<trusted-pre-upgrade-git-revision>`.
 The collector then checks out that revision in a temporary local clone under
 `.tmp/`, installs its lockfile and captures the old prompts and surface from
-there; it rejects a baseline that is already at the target. The target steps
+there. Both sides use the current `worker/capture/` probe so that fixes to
+the scenarios and normalization also apply to the saved checkout.
+The collector rejects a baseline that is already at the target. The target steps
 still modify the current tree, and each repeated report goes to a fresh
 `run-<timestamp>/` inside the version directory.
 
@@ -116,8 +118,13 @@ after the resume. Inspect
 (JSON), a normalized dump (TXT) and sizes (TSV). Sizes count original UTF-8
 bytes and Unicode characters, using plain text for text blocks and compact
 JSON for tools and whole messages or input items. Nested rows overlap.
-Record changed sections, size differences and prefix results in the upgrade
-notes. Capture runs separately from the test suite.
+The comparison masks 32-digit hexadecimal instruction fingerprints in
+Claude classifier metadata (`text_provenance.instructions`). Within each
+scenario the first occurrence gets a numbered placeholder and later
+occurrences reuse it, including across requests. Raw JSON and size
+measurements retain the original values. Record changed sections, size
+differences and prefix results in the upgrade notes. Capture runs
+separately from the test suite.
 
 ## 1. Surface snapshot
 
@@ -355,10 +362,19 @@ MCP tool) instead of leaving it Claude Code only.
 10. Run a local foreground Bash command that prints a line every second for
     several seconds. Check that the CLI emits `system/task_started` with
     `task_type: "local_bash"` and `is_backgrounded: false`. Check that repeated
-    calls to `getTaskOutput(task_id)` return growing output. If either check
-    fails, live output stops appearing. The command, final result and turn
+    calls to `getTaskOutput(task_id)` return growing output. Measure the delay,
+    the last 8 KiB and `truncated` for larger output. Use concurrent reads
+    of separate FIFOs to check that overlapping calls have distinct IDs.
+    On promotion, check that `task_updated` with `patch.is_backgrounded`
+    true precedes the tool result. Without the start or output, live
+    output stops appearing. The command, final result and turn
     still work. Note the change for a later fix.
-11. Note the findings (new features, changed semantics, follow-up work) in
+11. Against the local fake API, compare refusal handling on both CLIs
+    with the same explicit model and settings. Record the requested model
+    on each attempt and on a subsequent turn, the model-switch hooks,
+    system notices and result. Distinguish local responses from first-party
+    observations.
+12. Note the findings (new features, changed semantics, follow-up work) in
    the commit or the change's description.
 
 # Upgrading Codex

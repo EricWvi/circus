@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { createSdkMcpServer, type HookCallback, type PreToolUseHookInput, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
-  BashRequestSchema, DeviceCallSchema, EditRequestSchema, ReadRequestSchema, TaskStopRequestSchema, WriteRequestSchema,
+  BashRequestSchema, DeviceCallSchema, EditRequestSchema, FileVisibility, ReadRequestSchema, TaskStopRequestSchema, WriteRequestSchema,
   type BashResult, type DeviceCall, type DeviceResult,
 } from "@circus/proto/circus/v1/device_pb";
 import {
@@ -170,7 +170,7 @@ function contentOf(result: DeviceResult): CallToolResult {
 // oversized counts instead of wrapping them to a different range.
 function uint32(value: unknown, key: string): number | undefined {
   if (typeof value !== "number") return undefined;
-  const minimum = key === "timeout" && value !== 0 ? 1 : 0;
+  const minimum = key === "timeout" && value > 0 ? 1 : 0;
   return Math.min(0xffffffff, Math.max(minimum, Math.trunc(value)));
 }
 
@@ -197,12 +197,15 @@ export function inlineResult(output: CallToolResult, tool: string, detail?: Devi
 const MAX_ACTIVE_CALLS = 16;
 const MAX_FILE_RECORDS = 4096;
 const MAX_PATH_BYTES = 4096;
+function fileKey(agentId: string, path: string): string {
+  return agentId + "\0" + path;
+}
 
 export class RemoteDevice {
   home = "";
   #cwd: string;
   #slots = new Semaphore(MAX_ACTIVE_CALLS);
-  #files = new Map<string, string>();
+  #files = new Map<string, { agentId: string; sha256: string; visibility: FileVisibility }>();
   #stateTail: Promise<void> = Promise.resolve();
 
   constructor(readonly link: DeviceLink, readonly sessionId: string, readonly epoch: bigint,
@@ -211,8 +214,19 @@ export class RemoteDevice {
     readonly returned: (callId: string) => void, readonly agent = false) {
     this.#cwd = state?.cwds.find((row) => !row.agentId)?.cwd ?? startCwd;
     for (const row of state?.files ?? []) {
-      if (row.device === device) this.#files.set(row.path, row.sha256);
+      if (row.device === device) this.#files.set(fileKey(row.agentId, row.path), { agentId: row.agentId, sha256: row.sha256, visibility: row.visibility });
     }
+  }
+
+  resetFileVisibility(agentId: string): Promise<void> {
+    const settled = this.#stateTail.then(async () => {
+      for (const file of this.#files.values()) {
+        if (file.agentId === agentId) file.visibility = FileVisibility.UNSPECIFIED;
+      }
+      await this.patch(create(PatchSessionStateSchema, { resetFileVisibilityForAgent: agentId }));
+    });
+    this.#stateTail = settled.catch(() => {});
+    return settled;
   }
 
   get cwd(): string {
@@ -425,11 +439,6 @@ export class RemoteDevice {
       }), signal, interrupt);
       result = update.update.case === "result" ? update.update.value : undefined;
       output = result ? contentOf(result) : failure(callFailureText(update, this.agent || !!agentId));
-      const first = output.content[0];
-      if (first?.type === "text" && result?.detail.case === "bash" && result.detail.value.timedOut &&
-          typeof input.timeout === "number" && input.timeout < 1000 && input.timeout !== call.timeoutMs) {
-        first.text = first.text.replace(/^(Exit code 143\nCommand timed out after )\d+ms/, (_, prefix) => `${prefix}${input.timeout}ms`);
-      }
       if (update.update.case === "rejected") {
         const { code } = update.update.value;
         if (code === Code.SESSION_FENCED) onError(new FencedError());
@@ -470,7 +479,8 @@ export class RemoteDevice {
   #build(name: string, input: Record<string, unknown>, agentId: string, allowedRoot: string, cwd: string,
     timeouts: ReturnType<typeof bashTimeouts>): DeviceCall {
     const file = typeof input.file_path === "string" ? expandToolHome(input.file_path, this.home) : "";
-    const expectedSha256 = file ? this.#files.get(posix.resolve(cwd, file)) : undefined;
+    const record = file ? this.#files.get(fileKey(agentId, posix.resolve(cwd, file))) : undefined;
+    const expectedSha256 = record?.sha256;
     const base = { sessionId: this.sessionId, agentId, callId: randomUUID() };
     switch (name) {
       case "bash": return create(DeviceCallSchema, {
@@ -494,7 +504,7 @@ export class RemoteDevice {
       case "edit": return create(DeviceCallSchema, {
         ...base, tool: { case: "edit", value: create(EditRequestSchema, {
           path: file, cwd, allowedRoot, oldString: input.old_string as string, newString: input.new_string as string,
-          replaceAll: input.replace_all as boolean | undefined, expectedSha256,
+          replaceAll: input.replace_all as boolean | undefined, expectedSha256, visibility: record?.visibility,
         }) },
       });
       case "task_stop": {
@@ -533,15 +543,18 @@ export class RemoteDevice {
       const failed = tool.case === "read" ? visible.isError : output.isError;
       if (!failed && /^[a-fA-F0-9]{64}$/.test(sha256) && Buffer.byteLength(path) <= MAX_PATH_BYTES) {
         patch.files.push(create(PatchSessionState_FileRecordSchema, {
-          device: this.device, path, sha256, mtimeUnixMs: detail.case === "read" ? detail.value.mtimeUnixMs : 0n,
+          device: this.device, agentId, path, sha256,
+          visibility: detail.case === "write" ? FileVisibility.FULL : detail.value.visibility,
+          mtimeUnixMs: detail.case === "read" ? detail.value.mtimeUnixMs : 0n,
         }));
       }
     }
     await this.patch(patch);
     if (patch.cwds[0]) this.#cwd = patch.cwds[0].cwd;
-    for (const { path, sha256 } of patch.files) {
-      this.#files.delete(path);
-      this.#files.set(path, sha256);
+    for (const { path, sha256, visibility } of patch.files) {
+      const key = fileKey(agentId, path);
+      this.#files.delete(key);
+      this.#files.set(key, { agentId, sha256, visibility });
       if (this.#files.size > MAX_FILE_RECORDS) this.#files.delete(this.#files.keys().next().value!);
     }
     this.returned(call.callId);

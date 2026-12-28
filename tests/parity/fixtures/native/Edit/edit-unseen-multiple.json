@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-unseen-multiple",
+  "description": "edit unseen multiple",
+  "setup": {
+    "files": {
+      "a.txt": "a\nold\nb\nold\nc\n"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "old_string": "old",
+        "new_string": "new",
+        "replace_all": true
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/a.txt has been updated. All occurrences were successfully replaced.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\ta\n[your edit]\n3\tb\n[your edit]\n5\tc\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "a\nnew\nb\nnew\nc\n"
+  }
+}

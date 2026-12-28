@@ -3,7 +3,7 @@ import { complete } from './sdk-upgrade/native.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import worker from '../worker/package.json' with { type: 'json' };
 import harness from '../tests/parity/native-capture/package.json' with { type: 'json' };
@@ -117,4 +117,29 @@ test('Codex capture rejects leaked agent question tools and any repeated resume 
   for (const entry of input) {
     assert.throws(() => check('codex-main-resume', [{ input }, { input: [...input, entry] }]), /repeated <circus_/);
   }
+});
+
+test('Claude capture normalizes only instruction fingerprints and retains the measured field size', async t => {
+  const { compare, render } = await import('../worker/capture/output.ts');
+  const before = captureDir(t);
+  const after = captureDir(t);
+  function write(dir, instructions, note = 'stable') {
+    const body = { safeguards: [{ classifier_context: { text_provenance: { instructions, note } } }] };
+    const request = { method: 'POST', path: '/', headers: {}, body };
+    writeFileSync(join(dir, 'claude-main.json'), JSON.stringify({ root: '/fixture', requests: [request] }));
+    render(dir);
+    const size = Buffer.byteLength(JSON.stringify(body, null, 2));
+    assert.ok(readFileSync(join(dir, 'claude-main.tsv'), 'utf8').includes('first fields\t' + size + '\t'));
+  }
+  write(before, ['a'.repeat(32)]);
+  write(after, ['b'.repeat(32)]);
+  assert.equal(compare(before, after), 0);
+  write(after, ['b'.repeat(32)], 'changed');
+  assert.equal(compare(before, after), 1);
+  write(after, ['b'.repeat(32), 'c'.repeat(32)]);
+  assert.equal(compare(before, after), 1);
+  write(before, ['a'.repeat(32), 'd'.repeat(32)]);
+  assert.equal(compare(before, after), 0);
+  write(after, ['b'.repeat(32), 'b'.repeat(32)]);
+  assert.equal(compare(before, after), 1);
 });

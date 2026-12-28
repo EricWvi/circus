@@ -114,7 +114,7 @@ export class ToolResults {
 function readSizeError(bytes: number): string {
   const mb = bytes >= 1024 * 1024;
   const size = Math.round(bytes * 10 / (mb ? 1024 * 1024 : 1024)) / 10 + (mb ? "MB" : "KB");
-  const advice = bytes > 1_399_008
+  const advice = bytes > 1_398_480
     ? "Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room)."
     : "To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file.";
   return `File content (${size}) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. ${advice}`;

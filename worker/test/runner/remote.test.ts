@@ -146,7 +146,7 @@ function savedResults() {
 
 test.each([
   "read-threshold-long-line-inline", "read-threshold-long-line-over", "read-size-half-up", "read-size-text-mb-half-up",
-  "read-size-text-probe-1399008", "read-size-text-probe-1399009", "read-size-text-boundary-real",
+  "read-size-text-probe-1398400", "read-size-text-probe-1398600", "read-size-text-probe-1399008", "read-size-text-probe-1399009", "read-size-text-boundary-real",
   "read-empty", "read-offset-past-end", "read-empty-offset-past", "read-empty-offset-past-range",
 ])("saved text matches native Read in %s", async (name) => {
   const { root, dir, results } = savedResults();
@@ -901,7 +901,7 @@ test.skipIf(!existsSync(executable))("real CLI recovers an evicted image from it
   const sessionId = crypto.randomUUID();
   const requests: ModelRequest[] = [];
   const first = imageRead("landscape-png", "4000x3000", "2000x1500", "2.00");
-  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNg+A8AAQIBAEK+vGgAAAAASUVORK5CYII=", "base64");
   let path = "";
   const api = fakeModel(requests, [], [
     [{ name: deviceAliases.Read, id: "toolu_original", input: first.args }],

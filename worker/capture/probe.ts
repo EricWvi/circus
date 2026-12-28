@@ -461,8 +461,11 @@ for (const name of scenarios) {
         const start = reports.find((r) => r.phase === Phase.STARTED && r.origin === TurnOrigin.INPUT);
         return reports.find((r) => r.phase === Phase.ENDED && r.localSeq === start?.localSeq);
       };
-      fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind, permissionMode });
-      runner.nudge([Reason.INPUT], 0n);
+      // Permission changes arrive on the lease settings channel, even when
+      // the worker learns about the new input in the same notification.
+      if (permissionMode) config.permissionMode = permissionMode;
+      fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind });
+      runner.nudge(permissionMode ? [Reason.SETTINGS, Reason.INPUT] : [Reason.INPUT], 0n);
       await Promise.race([
         waitFor(() => !!inputEnd(), "turn ended", 180_000),
         done.then((end) => { throw new Error(`Lease ended early (${String(end)}): ${JSON.stringify(log.lines).slice(-2000)}`); }),

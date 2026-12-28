@@ -117,6 +117,9 @@ function captureBaseline(baseline) {
     if (!run('baseline-clone', 'git', ['clone', '--local', '--no-checkout', root, baseline]) ||
         !run('baseline-checkout', 'git', ['checkout', '--detach', ref], baseline)) throw Error('Cannot restore saved baseline.');
     if (pin(baseline) === version) throw Error('Saved baseline must pin a different version.');
+    // Use the same probe and normalization on both sides, including
+    // fixes made while investigating an incomplete collection.
+    cpSync(join(root, 'worker/capture'), join(baseline, 'worker/capture'), { recursive: true });
     note('Saved baseline', ref + ' (' + pin(baseline) + ')');
   }
   if (!run('baseline-install', 'npm', ['ci', '--no-audit', '--cache', join(root, '.tmp/npm-cache')], baseline)) throw Error('Baseline install failed');

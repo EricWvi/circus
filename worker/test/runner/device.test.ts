@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { ReadResult_Kind as ReadKind } from "@circus/proto/circus/v1/device_pb";
+import { FileVisibility, ReadResult_Kind as ReadKind } from "@circus/proto/circus/v1/device_pb";
 import { CallUpdate_Rejected_Code as Code, CallUpdateSchema, SessionStateSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -19,7 +19,8 @@ function output(message: string, detail?: Result["detail"], isError = false): Up
   return { case: "result", value: { output: { content: [{ block: { case: "text", value: message } }], isError }, detail } };
 }
 
-async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[4], env?: NodeJS.ProcessEnv) {
+async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[4], env?: NodeJS.ProcessEnv,
+  files?: MessageInitShape<typeof SessionStateSchema>["files"]) {
   let reply: Update;
   const deviceCall = vi.fn<ConstructorParameters<typeof RemoteDevice>[0]["deviceCall"]>(async ({ call }) =>
     create(CallUpdateSchema, { callId: call!.callId, update: reply }));
@@ -27,7 +28,7 @@ async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[
   const returned = vi.fn();
   const state = create(SessionStateSchema, {
     cwds: [{ agentId: "agent-1", cwd: "/project/agent" }, { cwd: "/project/resumed" }],
-    files: [{ device: "box", path: "/project/resumed/old.txt", sha256: firstHash }],
+    files: files ?? [{ device: "box", path: "/project/resumed/old.txt", sha256: firstHash }],
   });
   const device = new RemoteDevice({ deviceCall }, "session-1", 5n, "box", "/project", state, patch, returned, agent);
   const onError = vi.fn();
@@ -38,7 +39,7 @@ async function fixture(agent = false, tasks?: Parameters<RemoteDevice["mount"]>[
   await client.connect(clientTransport);
   const invoke = (name: string, args: Record<string, unknown>, _meta: Record<string, unknown> = { "claudecode/toolUseId": "toolu_main" }) =>
     client.callTool({ name, arguments: args, _meta });
-  return { client, mount, invoke, deviceCall, patch, returned, onError, respond: (update: Update) => { reply = update; } };
+  return { client, mount, device, invoke, deviceCall, patch, returned, onError, respond: (update: Update) => { reply = update; } };
 }
 
 const defaultBashSchema = JSON.parse(readFileSync(new URL(
@@ -119,6 +120,56 @@ test.each([
     f.respond(output("line"));
     await f.invoke("read", { file_path: "new.txt" });
     expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "read", value: { cwd: "/project/resumed/new" } });
+  } finally { await f.client.close(); }
+});
+
+test.each([
+  { offset: 1, limit: 3, partial: true },
+  { offset: 1, limit: 4, partial: false },
+  { offset: 5, limit: 0, partial: true },
+])("an Edit after a ranged Read keeps the digest and reports context for $offset/$limit", async ({ offset, limit, partial }) => {
+  const f = await fixture();
+  try {
+    const file = { file_path: "a.txt" };
+    const visibility = partial ? FileVisibility.PARTIAL : FileVisibility.FULL;
+    f.respond(output(offset > 3 ? "Warning: shorter than the provided offset" : "1\ta\n2\tb\n3\tc",
+      { case: "read", value: { sha256: firstHash, visibility } }));
+    await f.invoke("read", { ...file, offset, limit });
+    const updated = "The file a.txt has been updated successfully.";
+    const full = updated + " (file state is current in your context — no need to Read it back)";
+    f.respond(output(partial ? updated : full, { case: "edit", value: { sha256: nextHash, visibility: partial ? FileVisibility.UNSPECIFIED : visibility } }));
+    expect(await f.invoke("edit", { ...file, old_string: "c", new_string: "C" })).toMatchObject({
+      isError: false, content: [{ text: partial ? updated : full }],
+    });
+    expect(f.deviceCall.mock.lastCall?.[0].call?.tool).toMatchObject({ case: "edit", value: { expectedSha256: firstHash, visibility } });
+  } finally { await f.client.close(); }
+});
+
+test("restores per-reader visibility and advances the digest even after an unread Edit", async () => {
+  const path = "/project/resumed/a.txt";
+  const args = { file_path: "./a.txt", old_string: "old", new_string: "new" };
+  const main = { device: "box", agentId: "", path, sha256: firstHash, visibility: FileVisibility.PARTIAL };
+  const child = { ...main, agentId: "agent-1", sha256: nextHash, visibility: FileVisibility.FULL };
+  const f = await fixture(false, undefined, undefined, [main, child]);
+  try {
+    f.respond(output("updated", { case: "edit", value: { sha256: nextHash } }));
+    await f.invoke("edit", args);
+    expect(f.deviceCall.mock.lastCall![0].call?.tool.value).toMatchObject({ expectedSha256: firstHash, visibility: FileVisibility.PARTIAL });
+    expect(f.patch.mock.lastCall![0].files).toMatchObject([{ ...main, sha256: nextHash, visibility: FileVisibility.UNSPECIFIED }]);
+    await f.invoke("edit", args);
+    expect(f.deviceCall.mock.lastCall![0].call?.tool.value).toMatchObject({ expectedSha256: nextHash, visibility: FileVisibility.UNSPECIFIED });
+
+    f.respond(output("written", { case: "write", value: { sha256: firstHash } }));
+    await f.invoke("write", { file_path: path, content: "old" });
+    expect(f.patch.mock.lastCall![0].files).toMatchObject([{ ...main, visibility: FileVisibility.FULL }]);
+    await f.device.resetFileVisibility("");
+    expect(f.patch.mock.lastCall![0].resetFileVisibilityForAgent).toBe("");
+    f.respond(output("updated", { case: "edit", value: { sha256: firstHash, visibility: FileVisibility.FULL } }));
+    await f.invoke("edit", args, { "claudecode/toolUseId": "child", "claudecode/agentId": "agent-1" });
+    expect(f.deviceCall.mock.lastCall![0].call?.tool.value).toMatchObject({ expectedSha256: nextHash, visibility: FileVisibility.FULL });
+    expect(f.patch.mock.lastCall![0].files).toMatchObject([{ ...child, sha256: firstHash }]);
+    await f.invoke("edit", args);
+    expect(f.deviceCall.mock.lastCall![0].call?.tool.value).toMatchObject({ expectedSha256: firstHash, visibility: FileVisibility.UNSPECIFIED });
   } finally { await f.client.close(); }
 });
 
@@ -344,11 +395,14 @@ test.each(readdirSync(captures))("matches native validation in %s", async (file)
       return;
     }
     if (file.startsWith("validation-numeric-timeout-")) {
-      const timedOut = Number(step.input.timeout) < 2;
-      f.respond(output(timedOut ? "Exit code 143\nCommand timed out after 1ms" : "(Bash completed with no output)",
-        { case: "bash", value: { timedOut } }, timedOut));
-      expect(await f.invoke("bash", step.input)).toEqual({ isError: timedOut, content: [{ type: "text", text: expected }] });
-      expect(f.deviceCall.mock.lastCall?.[0].call?.timeoutMs).toBe(timedOut ? 1 : Math.min(Number(step.input.timeout), 0xffffffff));
+      const ms = Number(step.input.timeout);
+      const promoted = ms > 0 && ms < 2;
+      const body = promoted
+        ? "Command running in background with ID: {{TASK_ID}}. Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. To check interim output, use Read on that file path."
+        : "(Bash completed with no output)";
+      f.respond(output(body, { case: "bash", value: { timedOut: false } }));
+      expect(await f.invoke("bash", step.input)).toEqual({ isError: step.result.is_error, content: [{ type: "text", text: expected }] });
+      expect(f.deviceCall.mock.lastCall?.[0].call?.timeoutMs).toBe(Math.min(0xffffffff, Math.max(0, Math.trunc(ms))));
       return;
     }
     const alias = step.tool === "TaskStop" ? "task_stop" : step.tool.toLowerCase();

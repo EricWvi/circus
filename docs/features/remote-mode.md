@@ -63,6 +63,33 @@ has already processed. Permission hooks for the next turn can run ahead
 of the message loop. Background calls can span turns, so a task completion
 clears only calls seen in the matching run, even if the task has resumed.
 
+### File context for Edit
+
+What a successful Edit says depends on how much of the file its caller has
+seen, as in native Claude Code:
+
+- **The whole file** (a complete Read, a Write, or a file the caller
+  created): the result ends with a note that the file state is current in
+  context, so there is no need to read it back.
+- **Part of the file** (a Read with `offset` or `limit` that did not cover
+  it all): the first Edit just reports success. Later Edits return a
+  numbered excerpt of the lines around the change.
+- **None of it**: every Edit returns the excerpt.
+
+The main thread and each subagent are tracked separately for the same path,
+so one reading a file does not count for the other. After `/compact` or
+`/clear` the main thread counts as having seen none of its files. The
+records are stored on the control plane and survive a worker restart or a
+move to another worker.
+
+This is separate from the check for outside changes: the device compares
+the file with the digest of the caller's last Read, Write or Edit whatever
+the caller has seen, and warns or refuses as before when the file changed
+in between.
+
+Like native Edit, the device matches Unicode escapes literally. Searching
+for `<` leaves `\u003c` untouched.
+
 ### Images
 
 Remote Read sends the original image to the worker. Claude Code resizes
@@ -162,7 +189,7 @@ The limits:
 records the exact page syntax, the error texts and how the device runs
 Poppler.
 
-### Bash and the rm guard
+### Bash, rm and find guards
 
 As with native Claude Code, set `BASH_DEFAULT_TIMEOUT_MS`,
 `BASH_MAX_TIMEOUT_MS` and `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` in the
@@ -187,6 +214,16 @@ merged-usr Linux, stay protected even without a trailing slash. Processes
 started by a Bash call keep the wrapper after the shell profile is
 refreshed.
 
+After loading user functions and aliases, Bash replaces any `find` alias
+or function with a shell function. It returns exit status 2 before running
+find if the expanded arguments joined with spaces contain both `-prune`
+and `-delete` as space-delimited words. This also catches both words in a
+single quoted argument. A temporary `PATH` assignment leaves the check in
+place. As in native Bash, `command find` bypasses the function. For allowed
+calls the daemon runs the `find` on the caller's `PATH`, where native runs
+its built-in bfs; when `PATH` has no `find`, it uses the one on the system's
+default path.
+
 ### Size limits and other deviations
 
 The CLI accepts up to 500,000 UTF-16 units of text per device tool result.
@@ -202,13 +239,6 @@ small for long text plus many images, so the worker sets
 `MAX_MCP_OUTPUT_TOKENS=300000` for remote Claude Code: the full text and
 every image then arrive together. The existing limits of 500,000 UTF-16
 units, 87 images and 20 MiB per image still apply.
-
-Edit does not swap `\uXXXX` escapes for the characters they encode, or the
-other way round. Both the search text and the replacement are taken
-literally, so copy the spelling Read shows. Searching for `<`, for example,
-leaves `\u003c` untouched. Actual trailing spaces still follow the file
-type's whitespace rules, but a replacement ending in the six characters
-`\u0020` keeps them.
 
 NotebookEdit, Monitor, EnterWorktree and ExitWorktree are not available in
 remote mode yet.

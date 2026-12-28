@@ -105,6 +105,26 @@ func TestApprovalsAndGrants(t *testing.T) {
 	}
 }
 
+func TestFileVisibilityPerReader(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	path := "/" + strings.Repeat("x", 4095)
+	main := &circusv1.PatchSessionState_FileRecord{Device: "desk", Path: path, Sha256: strings.Repeat("ab", 32), Visibility: circusv1.FileVisibility_FILE_VISIBILITY_FULL}
+	child := &circusv1.PatchSessionState_FileRecord{Device: "desk", AgentId: "child", Path: path, Sha256: strings.Repeat("cd", 32), Visibility: circusv1.FileVisibility_FILE_VISIBILITY_PARTIAL}
+	wantOk(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Files: []*circusv1.PatchSessionState_FileRecord{child, main}})), false)
+	check := func() {
+		t.Helper()
+		got := call(t, c, wc.State("s1", epoch)).GetState().GetState().GetFiles()
+		if len(got) != 2 || !proto.Equal(got[0], main) || !proto.Equal(got[1], child) {
+			t.Fatalf("file records = %v", got)
+		}
+	}
+	check()
+	wantOk(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{ResetFileVisibilityForAgent: proto.String("")})), false)
+	main.Visibility = circusv1.FileVisibility_FILE_VISIBILITY_UNSPECIFIED
+	check()
+}
+
 // TestPatchAndState: patches round-trip through GetSessionState with
 // device names, which they may spell in any ASCII case (reads give the
 // stored one), and their refusals write nothing.

@@ -46,6 +46,12 @@ export async function capture(definition, { persist = true, schemas: batch, diag
   const notes = [];
   let index = 0;
   let pending;
+  const boundary = definition.steps.find(step => step.boundary)?.boundary;
+  const withAgent = definition.steps.some(step => step.reader);
+  let atBoundary = false;
+  let child = false;
+  const observedReaders = new Map();
+  let boundaryObserved = false;
   let version;
   let session;
   let tools;
@@ -166,6 +172,8 @@ export async function capture(definition, { persist = true, schemas: batch, diag
         const result = message.content.find(b => b.type === 'tool_result' && b.tool_use_id === pending.id);
         discover(result.content);
         steps.push({ tool: pending.tool, input: pending.input,
+          ...(pending.reader ? { reader: pending.reader } : {}),
+          ...(pending.boundary ? { boundary: pending.boundary } : {}),
           ...(pending.before ? { before: pending.before } : {}),
           result: { is_error: result.is_error ?? false, content: result.content },
           attachments: message.content.filter(b => b !== result),
@@ -176,6 +184,21 @@ export async function capture(definition, { persist = true, schemas: batch, diag
       }
     }, onTurn: async body => {
       tools ??= body.tools;
+      const next = definition.steps[index];
+      if (next?.boundary && !atBoundary) {
+        atBoundary = true;
+        return { text: 'Ready for the next turn.' };
+      }
+      if (next?.reader && !child) {
+        child = true;
+        return { tool: 'Agent', id: 'toolu_delegate', input: {
+          subagent_type: 'general-purpose', run_in_background: false, description: 'Inspect project file', prompt: marker + ' child: run the supplied steps.',
+        } };
+      }
+      if (child && !next?.reader) {
+        child = false;
+        return { text: 'Child complete.' };
+      }
       while (index < definition.steps.length) {
         const step = definition.steps[index++];
         if (step.when === 'task' && !values.TASK_ID) continue;
@@ -251,7 +274,20 @@ export async function capture(definition, { persist = true, schemas: batch, diag
       await done.promise;
     }
     let interrupted = false;
-    sdk = query({ prompt: definition.interrupt_read ? interruptedPrompt() : instruction, options: {
+    const control = boundary === 'compact' || boundary === 'clear';
+    const command = Promise.withResolvers();
+    const continued = Promise.withResolvers();
+    async function* controlPrompt() {
+      const user = content => ({ type: 'user', session_id: '', parent_tool_use_id: null, message: { role: 'user', content } });
+      yield user(instruction);
+      await command.promise;
+      yield user('/' + boundary);
+      await continued.promise;
+      yield user(instruction);
+      await done.promise;
+    }
+    const launch = resumeId => query({ prompt: definition.interrupt_read ? interruptedPrompt() : control ? controlPrompt() : instruction, options: {
+      ...(resumeId ? { resume: resumeId } : {}),
       ...(definition.interrupt_read ? { hooks: { PostToolUse: [{ matcher: 'Read', hooks: [
         async (_input, _id, { signal }) => {
           interrupted = true;
@@ -261,7 +297,7 @@ export async function capture(definition, { persist = true, schemas: batch, diag
           return {};
         },
       ] }] } } : {}),
-      cwd, env, model, tools: toolNames, settingSources: [], mcpServers: {}, strictMcpConfig: true,
+      cwd, env, model, tools: withAgent ? [...toolNames, 'Agent'] : toolNames, settingSources: [], mcpServers: {}, strictMcpConfig: true,
       permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, abortController,
       ...(observer || definition.steps.some(step => step.guard_ms) ? { spawnClaudeCodeProcess: options => {
         guardedChild = spawn(options.command, options.args, {
@@ -274,15 +310,32 @@ export async function capture(definition, { persist = true, schemas: batch, diag
       stderr: chunk => { stderr += chunk; },
     } });
     let final;
-    try {
+    async function consume(resumeId) {
+      sdk = launch(resumeId);
+      let results = 0;
       for await (const message of sdk) {
+        if (withAgent && message.type === 'assistant') {
+          for (const block of message.message.content) {
+            if (block.type === 'tool_use') observedReaders.set(block.id, message.parent_tool_use_id === 'toolu_delegate' ? 'child' : 'main');
+          }
+        }
+        if (message.subtype === 'compact_boundary') boundaryObserved = true;
         if (message.type === 'system' && message.subtype === 'init') {
+          if (boundary === 'clear' && session && message.session_id !== session) boundaryObserved = true;
+          if (resumeId && message.session_id === resumeId) boundaryObserved = true;
           version = message.claude_code_version;
           session = message.session_id;
           if (message.apiKeySource !== 'ANTHROPIC_API_KEY') throw new Error('Unexpected authentication source');
           if (toolNames.some(t => !message.tools.includes(t))) throw new Error('A required native tool was not enabled');
         }
         if (message.type === 'result') {
+          if (control) {
+            results++;
+            if (message.is_error) throw Error('Control turn failed: ' + message.result);
+            if (results === 1) { command.resolve(); continue; }
+            if (results === 2) { continued.resolve(); continue; }
+            done.resolve();
+          }
           if (definition.interrupt_read && !final) {
             if (!interrupted) throw Error('Read was not interrupted');
             resume.resolve();
@@ -294,6 +347,13 @@ export async function capture(definition, { persist = true, schemas: batch, diag
           final = message;
         }
       }
+    }
+    try {
+      await consume();
+      if (boundary === 'resume') await consume(session);
+      if (boundary && !boundaryObserved) throw Error('Missing boundary: ' + boundary);
+      if (withAgent && definition.steps.some((step, i) =>
+        observedReaders.get(`toolu_native_${i}`) !== (step.reader ?? 'main'))) throw Error('Unexpected native tool reader');
     } catch (error) { if (!guardExpired) throw error; }
     fake.check();
     if (definition.observe_native) await writeFile(join(diagnosticsDir, `${definition.id}-wire.json`), json(fake.records.map(r => ({
@@ -405,7 +465,7 @@ export async function capture(definition, { persist = true, schemas: batch, diag
     try { previous = await readFile(path, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     await writeFile(path, output);
     // Model-specific tool descriptions differ. Keep their Read schema in the fixture.
-    if (!customTimeout && !definition.model) {
+    if (!customTimeout && !definition.model && !withAgent) {
       const schemas = json(normalize(tools));
       const toolsPath = join(fixtures, 'tools.json');
       if (batch && !batch.value) {

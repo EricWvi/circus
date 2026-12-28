@@ -138,6 +138,8 @@ SDK result 之前投递的 item；标记是幂等的，ENDED 携带剩余部分�
 带 `notice_owed`，在其被持久化之后也是如此。持有者用 CallQuery 轮询它，投递完成通知，并在
 该通知被持久化之后，在 `Persisted.late_call_ids` 中列出该调用，从而清除标记。
 
+文件记录的键包括设备、CLI 代理 ID（主线程为空）和解析后的路径。每条记录保存摘要和 `FileVisibility`。即使读者只看过部分文件或可见状态未知，设备仍会校验摘要。压缩或清空上下文时，主线程的文件可见状态会重置。所有读者共用下列记录上限。
+
 已存储状态的上限：256 个 cwd，4096 条文件记录（最旧的被逐出），1024 条作业通知，1024 个
 尚未持久化的模型调用加上 16 个带欠下通知的调用，64 个存活的 CLI 后台任务，32 个 grant。
 完整的调用结果仍可通过 CallQuery 获取；SessionState 从不内嵌它们的输出。
@@ -156,7 +158,7 @@ SDK `stream_event`。一个已完成的块在块的最后一个 `content_block_d
 
 流式思考块的持久消息可以在 `message` 旁边携带 Claude Code 自身的计时
 `thinking_duration_ms`（绝不在 `message.content` 内部，因此不会向模型重放）。它是 SDK 内部
-未文档化的字段（在 Claude Code 2.1.330 上测得，2.1.348 的二进制里仍有它）：一个正整数，即从块的 `content_block_start`
+未文档化的字段（在 Claude Code 2.1.330 上测得，2.1.358 的二进制里仍有它）：一个正整数，即从块的 `content_block_start`
 到其 `content_block_stop` 或被切断它的中断之间的完整毫秒数，只在唯一内容块就是该思考块的
 消息上发送。较旧的 CLI 从不发送它，CLI 对其重放的历史也不发送它。worker 原样转发它，fake
 worker 对 `/fake think` 以相同方式测量后发送它。Web 从这个字段显示思考块的耗时（重放时也

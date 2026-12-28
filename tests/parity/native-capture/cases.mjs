@@ -1,3 +1,4 @@
+import { behaviorCases } from './behavior-cases.mjs';
 import { imageSizeCases } from "./image-size-cases.mjs";
 import { pdfCases } from "./pdf-cases.mjs";
 import { deviceCases } from "./device-cases.mjs";
@@ -92,5 +93,5 @@ export const cases = [
   ...sleepEncodingCases,
   ...ampHugeCases,
   ...sizeTextCases,
-  ...promoted, ...upgradeCases,
+  ...promoted, ...upgradeCases, ...behaviorCases,
 ];

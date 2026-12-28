@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-excerpt-delete-tail",
+  "description": "edit excerpt delete tail",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a.txt": "hello world\n1\n2\n3\n4"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "old_string": " world",
+        "new_string": ""
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/a.txt has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\thello1\n2\t2\n3\t3\n4\t4\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "hello1\n2\n3\n4"
+  }
+}

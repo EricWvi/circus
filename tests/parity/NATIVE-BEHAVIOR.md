@@ -1,10 +1,10 @@
 # Native tool behavior: circus M1
 
-Ground truth: Claude Agent SDK **0.3.348**, bundled Claude Code **2.1.348**,
+Ground truth: Claude Agent SDK **0.3.358**, bundled Claude Code **2.1.358**,
 Node 24.20.0, Linux x64, `/bin/bash`, bypass permissions, fresh isolated HOME and
 config, no settings sources or MCP servers. The fake model emits exactly one
 tool per turn; evidence is the next Messages API request, not SDK display text.
-The 525 cases comprise 166 Read, 35 Write, 91 Edit, 178 Bash, 53 Validation and 2 TaskStop-category
+The 596 cases comprise 173 Read, 35 Write, 131 Edit, 202 Bash, 53 Validation and 2 TaskStop-category
 cases; the Bash stop case also exercises TaskStop. The 172 cases added from the
 differential runner are described in [Differential-runner rules](#differential-runner-rules). All cases are in
 [`fixtures/native`](fixtures/native/), with exact setups, inputs, side effects,
@@ -62,8 +62,7 @@ still applies to formatted results.
 The six `read-unmarked-*` probes cover `aΩΩ`, `aПривет` and
 `hello Αντίο\n` in both byte orders, with and without `limit: 1`.
 The little-endian samples display the original text. The big-endian
-samples retain embedded NULs and UTF-8 replacement characters where
-bytes are invalid. The daemon hashes the original bytes, including any
+samples show spaces at NULs and replacement characters at invalid UTF-8 bytes. The daemon hashes the original bytes, including any
 odd final byte. A short read of that byte after concurrent truncation
 returns a tool error and no digest. The daemon uses the following
 diagnostic, inferred for concurrent truncation: “The file became shorter
@@ -115,7 +114,7 @@ Remote Read therefore supplies the extracted text and rendered images.
 The real CLI worker test checks both in the next Messages request, including
 the JPEG data. The CLI may append an image source path.
 
-The `read-pdf-*` fixtures measure Claude Code 2.1.348 with SDK 0.3.348.
+The `read-pdf-*` fixtures measure Claude Code 2.1.358 with SDK 0.3.358.
 The extension selects the reader case-insensitively. PDF bytes in a .txt
 file are text, and valid pages on text are ignored. Whole documents need
 a leading `%PDF-`. Native can forward even a corrupt or encrypted document
@@ -195,10 +194,12 @@ Empty input is also successful:
 
 `read-long-file` returns all **3000 content lines plus line 3001 for the final
 newline**, with no truncation marker. `read-long-line` returns all **5000 x
-characters**, also without truncation. The description's default 2000-line cap
-does **not** describe the observed behavior here. The follow-up bisections below
-establish a 262144-byte default file-size guard, including for a single line;
-there is no 2000-line or 2000-character truncation in these cases.
+characters**, also without truncation. The 2.1.358 description advertises 25,000 tokens and
+first-page or error behavior. `read-default-lines-2001` and
+`read-default-lines-25001` returned every numbered line, including the
+empty final line. The fake API supplies fixed token counts, so these
+measurements establish no production token cutoff. The raw byte guard
+remains 262144 bytes.
 
 Repeated unchanged Read returns the full identical text a second time; there
 is no unchanged-file shortcut. After an external write, Read returns the new
@@ -283,13 +284,14 @@ bytes, not the formatted message size. The initial 100000-line CJK probe is
 File content (1.5MB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room).
 ```
 
-The `read-size-text-probe-*` and `read-size-text-lines-*` cases use
-equal-length request markers. For a single ASCII line and for 100-byte
-lines including LF, the last size offering the retry was 1,399,008 bytes.
-The first context warning was at 1,399,009. With a six-character longer
-marker the latter switched at 1,398,985. This is a context budget, not
-a second invariant file limit. The daemon lacks the model's remaining
-context and uses the equal-marker measurement as an approximation.
+Equal-length `read-size-text-probe-*` and `read-size-text-lines-*` markers
+gave the first context warning at 1,398,481 bytes for a single line and
+1,398,487 for 100-byte lines. Repeating identical probes three times gave
+both answers at 1,398,481, 1,398,486 and 1,398,487 for both layouts.
+The stored probes at 1,398,400 and 1,398,600 bracket that variation.
+The previous 1,399,008 and 1,399,009 cases now both warn. The device
+and the worker's saved-text reader approximate the variable context
+budget with the single-line result. The actual size guard is unchanged.
 
 Bash's measured inclusive cutoff is **30000 bytes**, for both ASCII and CJK.
 The boundary failures are not tool errors: full output is persisted and the
@@ -341,9 +343,7 @@ For many lines, `seq 1 N` probes at N=2000 (8893 bytes), 4000 (18893 bytes),
 6221 (29998 bytes) all return complete inline output. N=6222 (30003 bytes)
 persists. The `bash-threshold-many-lines` fixture stores N=6221. No independent
 line-count cap is observed through 6221 lines; this does not claim behavior
-for arbitrary shorter-line workloads with more lines. In particular, neither
-the advertised Read 2000-line default nor a supposed Bash 2000-line cap should
-be applied to these fixtures.
+for arbitrary shorter-line workloads with more lines. The native Read description gives no Bash line limit.
 
 ### Complete bisection probe log
 
@@ -543,11 +543,73 @@ default `false`. Exact schema and description follow below.
 
 A unique replacement after Read succeeds and returns the same success body as
 Write's update, including the context-current parenthetical. The never-read
-case **also succeeds**, but its body has **no parenthetical**:
+case also succeeds. On 2.1.358 the exact body of `edit-never-read` is
 
 ```text
 The file {{CWD}}/a.txt has been updated successfully.
+
+You may not have seen this part of the file. Its first lines and the lines around your edit:
+1	alpha
+[your edit]
+3	gamma
+4	delta
+5	epsilon
 ```
+
+The `edit-unseen-*` probes show updated partial lines, omit complete
+replacement lines and show a marker when more context follows. A whole
+file replacement with no other text has no excerpt. A deletion shows
+the surrounding lines. The 40-line probe shows 30 numbered lines and
+an ellipsis. The line-ending probes show the first 200 characters of
+a long line and an omitted count. The inferred rule uses the first
+three lines plus three around each change, with UTF-16 units for clipping.
+The preview reads the result in a single pass without a line array.
+
+The `edit-excerpt-*` cases keep an unchanged inner line even between
+two hidden runs. Replacing `b/c/d` by `B/c/D` on separate lines shows
+lines 1, 3 and 5 with two markers. Replacing the entire three-line
+file leaves a marker and line 2. An inserted blank line disappears with
+the surrounding insertion. There is no marker after the last visible
+line, including a change on line 11 following ten identical lines.
+Deleting ` world` consumed the newline and showed `hello1` through
+`4`. Appending LF to the last `c` hid that line. Replacing `old` with
+`new` plus LF before an existing LF hid the extra blank line. The
+straight-quote search found curly quotes on line 11, showing the header
+and lines 8–14, including the restyled line. With 199 ASCII characters
+then an emoji and `abc`, the preview kept 199 and reported five omitted
+UTF-16 units. The daemon reuses the bounded line alignment for inner
+context. Blocks outside the alignment budget retain prefix and suffix
+matching only.
+
+#### File context by reader
+
+The `edit-visibility-*` cases measure the following transitions on
+ordinary text. “Plain” is update success alone. An excerpt can be empty
+when there are no surrounding lines. A digest alone never supplies evidence
+of a full Read.
+
+| Before | Successful action | Edit response | Next visibility |
+|---|---|---|---|
+| Any | Full Read or Write | — | Full |
+| Any | Partial or past-end Read | — | Partial |
+| Full | Edit with unchanged digest | Current | Full |
+| Partial | Edit with unchanged digest | Plain | Unread |
+| Unread | Edit of an existing file | Excerpt | Unread |
+| Any | Edit creates missing file | Current | Full |
+| Full or partial | Edit after outside change, match still found | Modified warning | Unread |
+| Full or partial | `/compact` or `/clear` | — | Unread |
+| Full, partial or unread after Edit | Resume | — | Unchanged |
+
+A limit of six on five lines plus a final LF counted as partial. Seven
+counted as full. A new Read replaced the previous coverage in either
+direction. Three unread Edits gave three excerpts. A partial Read gave
+plain success then two excerpts. Complete Reads and Writes gave three
+current responses. The resume probes kept both the initial and post-Edit
+distinctions. The main thread kept its full or partial state when an
+Agent read the same file with the opposite coverage. An Agent editing
+without its own Read got an excerpt. With its own Read it got the
+corresponding full or partial response. A later main Edit saw the
+Agent's write as an outside modification.
 
 An empty `old_string` on a nonexistent path creates the file, writes
 `new_string`, and returns the ordinary update-success message **with** the
@@ -702,8 +764,8 @@ ownership, ACLs and special mode bits are outside this case list.
 
 ## Bash
 
-Cases: [`Bash/`](fixtures/native/Bash/). `command` is required; all captures
-also supply `description`. Optional advertised inputs are numeric `timeout`,
+Cases in [`Bash/`](fixtures/native/Bash/) require `command`. Some also
+supply `description`. Optional advertised inputs are numeric `timeout`,
 boolean `run_in_background` and boolean `dangerouslyDisableSandbox`. Foreground
 default 120000 ms/max 600000 ms and background default 1800000 ms/max 7200000 ms
 are **advertised**, not boundary-tested here.
@@ -731,12 +793,9 @@ Exit code 1
 err
 ```
 
-Both have `is_error: true`. The one-second timeout of `sleep 5` returns:
-
-```text
-Exit code 143
-Command timed out after 1s
-```
+Both have `is_error: true`. At its one-second deadline `sleep 5`
+continues as a background job with no output yet and `is_error: false`.
+See [the timeout fixture](fixtures/native/Bash/bash-timeout.json).
 
 ### Working directory
 
@@ -913,12 +972,12 @@ USER, LOGNAME, SHELL, LANG, TERM, TMPDIR, the fake API URL/key, config path and
 the two traffic-disable flags. The resulting environment is:
 
 ```text
-AI_AGENT=claude-code_2-1-348_agent
+AI_AGENT=claude-code_2-1-358_agent
 ANTHROPIC_API_KEY=<redacted>
 ANTHROPIC_BASE_URL=http://127.0.0.1:{{PORT}}
 BUN_ENABLE_CRASH_REPORTING=0
 CLAUDECODE=1
-CLAUDE_AGENT_SDK_VERSION=0.3.348
+CLAUDE_AGENT_SDK_VERSION=0.3.358
 CLAUDE_CODE_CHILD_NOTES_DIR={{TMPDIR}}/claude-1000/{{PROJECT_KEY}}/{{SESSION_ID}}/started
 CLAUDE_CODE_CHILD_SESSION=1
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
@@ -955,7 +1014,50 @@ No inherited host secrets, provider credentials or proxy values are available.
 The fake API key and CLI-created messaging token are always redacted before
 writing any fixture or diagnostic.
 
+### Shell integration in 2.1.358
+
+The Linux snapshot attempts to set `/proc/self/coredump_filter` to
+`0x33`. The second step of [bash-shell-info](fixtures/native/Bash/bash-shell-info.json)
+contains the literal snapshot. After serializing user functions, shell
+options and aliases and installing the rg fallback, the section
+`# Shadow find/grep with embedded bfs/ugrep` runs
+`unalias find 2>/dev/null || true`, unaliases grep, then defines
+`function find`. A preexisting function is replaced. An alias from
+`.bashrc` is gone before Bash parses the new function.
+
+For an executable bundled CLI, Linux Bash runs this test inside the
+function, repeated in the fallback branch for `~/.local/bin/claude`.
+
+```bash
+if [[ " ${1+$*} " == *' -prune '* && " ${1+$*} " == *' -delete '* ]]; then
+  echo "find: -prune does nothing with -delete, because -delete visits each folder's contents first. Nothing was deleted. Use -exec rm {} + in place of -delete." >&2
+  return 2
+fi
+```
+
+The Linux success path is a subshell executing
+`exec -a bfs <cli> -S dfs -regextype findutils-default ${1+"$@"}`.
+If neither executable is available the snapshot ends with
+`command find ${1+"$@"}`. The daemon installs the same guard at the
+end of its snapshot and runs `command find`, the caller's executable, as
+the native fallback does. Only when `PATH` has no find does it use
+`command -p find`, the one on the default path.
+It needs no PATH shim or extra Bash process for find.
+
+The `bash-guard-find-*` probes kept `keep/probe.tmp` intact and exited
+2 with a profile alias, a profile function and a temporary PATH.
+The match checks literal spaces in the padded expansion of `$*`. A
+single quoted `'-prune -delete'` triggered it, while `x-prune -deleteX`
+did not. `command find` bypassed the function. With PATH set to a
+nonexistent directory, plain find still printed `.`. Piped stdin reached
+`-exec cat` as `hello` and `-files0-from -` printed `.`.
+
+Bash and text Read show spaces for NUL bytes. The on-disk data, write
+guard and raw hashes keep the original bytes.
+
 ### Shell integration in 2.1.348
+
+This historical comparison covers installation of the local guard.
 
 The default Linux capture with host scratch space in `/tmp` showed no
 guard in the wrapper or PATH. Repeating the three environment probes with
@@ -1049,10 +1151,31 @@ The start result stores it with the session job for worker takeover.
 The router drops the label on settlement. A control-plane restart before
 registration can still lose this in-memory value.
 
-`bash-timeout-ms` returns `Exit code 143\nCommand timed out after 50ms`.
-The automatic move to background no longer suggests stopping with TaskStop.
-Probes at 125 and 999 ms kept milliseconds, while 1100, 1500 and 1975 ms
-all showed `1s`. Setting BASH_DEFAULT_BACKGROUND_TIMEOUT_MS to 3600000
+In `bash-timeout-ms`, `sleep 1` with a 50 ms deadline returns the
+ordinary background start and a completion notification. With a longer
+command, 50, 750 and 1100 ms produced a 1s promotion label, 1500 and
+1999 ms produced 2s, and 65000 ms produced 65s. The daemon rounds
+the promotion label to the nearest second with a minimum of one.
+
+The `bash-progress-*` captures used 50 ms and 1000 ms deadlines. Shells
+finishing after 0.6 s and 1.4 s respectively returned `Exit code 2`
+followed by `failure` with `is_error=true`, or `hidone` followed by
+the ordinary background start on success. Commands printing `extra`
+after 0.3 s and 1.3 s then sleeping five seconds returned that line
+and a promotion message without buffering advice. The exact polling
+instant is inferred. The daemon samples the bounded result on early
+completion or at about two seconds, retaining output accounting until
+handoff. With default 400 ms and requested timeout 4000 ms the 500 ms
+and 1500 ms maximums produced 1s and 2s in the maximum-duration branch.
+
+On failure, 15,000 NULs produced `[5012 characters truncated]`.
+In the 30,001-byte probes, byte 30,000 was a NUL or `y`. Both produced
+`[20012 characters truncated]` and discarded byte 30,001. Only the latter
+kept a final `y`. This is consistent with taking the 30,000-byte prefix,
+including the status in the clipping budget, then replacing NULs and
+trimming trailing spaces.
+
+Setting BASH_DEFAULT_BACKGROUND_TIMEOUT_MS to 3600000
 gives `after 1h`. Values 3500, 90100 and 600000 still yielded `30m`,
 3700000 yielded `1h 1m 40s`, and 9000000 yielded `2h`.
 BASH_MAX_TIMEOUT_MS=1000 alone still advertised a 120000 ms maximum
@@ -1093,35 +1216,13 @@ isolated sessions. Result bodies below omit only the shared token-reminder
 suffix; fixtures retain every byte. One case (`read-fifo`) intentionally has
 no result at all. Timings are diagnostics in this document, never golden data.
 
-### Bash child lifetime and long timeout: native preflight rejection
+### Bash child lifetime and long timeout
 
-`bash-background-child-foreground` sends exactly
-`sleep 30 & echo started` with `timeout: 10000`. Native does **not** execute it:
-
-```text
-<tool_use_error>Blocked: sleep 30 followed by: echo started. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.</tool_use_error>
-```
-
-This is `is_error: true`, with no `started` output. The fixture has one step:
-no child is launched. In the two recaptures after the fixture simplification below, this result took
-**18.95 ms / 18.78 ms**, measured from emitting the scripted tool input to
-receiving the next primary Messages request containing its result.
-This measures preflight rejection, not shell/pipe-exit waiting: no child was
-launched, so survival and pipe-draining semantics remain unmeasured for this
-literal command. No alternative command was substituted to bypass the block.
-
-`bash-timeout-long` sends exactly `sleep 70` with `timeout: 65000` and returns
-`is_error: true` immediately, rather than reaching its timeout:
-
-```text
-<tool_use_error>Blocked: standalone sleep 70. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.</tool_use_error>
-```
-
-Its first-run result arrived in **17.41 ms**. Consequently the timeout text
-format above a minute cannot be measured using the requested command. It is
-still marked `slow: true` in the exported cases (see `review-cases.mjs`), with a
-90000 ms harness deadline, and full runs include it. `--skip-slow` is an optional
-quick-run filter, not a change to its fixture or tool input.
+`sleep 30 & echo started` now returns `started`. The shell launches
+the child and exits normally. `sleep 70` reaches its 65000 ms deadline
+and yields a background job. The Go replay advances the dispatcher
+clock by that budget after observing the real child in the test
+directory. It still checks the full result within the usual test deadline.
 
 ### Bash timeout preserves output and moves the task to background
 
@@ -1134,11 +1235,8 @@ before
 Command did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.
 ```
 
-This differs from the earlier exact `sleep 5` case, which returns exit 143 and
-`Command timed out after 1s`. Do not impose the earlier hard-timeout result on
-all Bash commands. The later Sleep guard, timeout to background, non-UTF-8 edits
-section measures the selection mechanism with additional command-shape and
-output probes.
+A leading sleep with no output adds buffering advice to the same
+promotion message. A later TaskStop can stop that exact job.
 
 ### Invalid UTF-8 from Bash and Read
 
@@ -1313,110 +1411,28 @@ All three Edit steps return the same exact successful body:
 The file {{CWD}}/a.txt has been updated successfully. (file state is current in your context — no need to Read it back)
 ```
 
-## Sleep guard, timeout to background, non-UTF-8 edits
+## Sleep, timeout to background and non-UTF-8 edits
 
-This follow-up ran **51 independent-session probes** through the same native
-SDK/fake API. Every probe and every distinct result body is catalogued below,
-including cleanup TaskStop results. Only **17 representative new fixtures** are
-retained. Existing goldens continue to pin redundant shapes. As elsewhere,
-quoted bodies omit only the common two-LF token-reminder suffix; `is_error` is
-recorded separately. No native sleep warning is substituted for a shell result.
+The 2.1.358 run repeated all 51 probes. No leading sleep was blocked.
+The measurement script replays the seven historical bisection points,
+since there is no longer a blocked upper endpoint. The original result
+catalog below is retained for comparison.
 
-### Sleep guard: numeric syntax, initial command and background mode
-
-The integer bisection on the requested 1–30 range was:
-**1 allowed, 30 blocked, 15 allowed, 22 allowed, 26 blocked, 24 allowed,
-25 blocked**. Here "allowed" means the pre-execution sleep guard allowed the
-command; its separate one-second execution timeout may still kill it. The exact
-integer boundary is **24 allowed / 25 blocked**, with no off-by-one ambiguity.
-
-All guard/shape probes supplied `timeout: 1000`, except the explicit background
-cases (no timeout override) and `sleep 30` with `timeout: 60000`. This keeps
-allowed 24-, 30- or 60-second commands from consuming their full duration without
-changing their command text. Native tasks returned by timeout promotion or
-explicit backgrounding were stopped through their actual returned IDs.
-
-Measured guard rules for these shapes:
-
-- A foreground command whose first simple command is `sleep` with a plain
-  numeric duration **at least 25** is blocked before execution. Tested decimal
-  boundary cases `24.999` and `25.0` behave consistently with that cutoff.
-  The `25.0` rejection prints canonical `25`, not `25.0`.
-- The same boundary holds for leading `sleep N; echo x`, `sleep N && echo x`,
-  and `sleep N & echo x` at N=24 and N=25. All three blocked forms produce the
-  **same** `sleep 25 followed by: echo x` message, without retaining the separator.
-  At 24, `;` and `&&` run and then hit their execution timeout; `&` returns `x`.
-- A pipeline beginning `sleep 30 | cat` is blocked with `followed by: cat`.
-  The guard does not simply search every command for a long sleep:
-  `echo x; sleep 30`, `cd . && sleep 30`, `(sleep 30)`, `timeout 30 sleep 30`, and
-  `bash -c 'sleep 30'` are not blocked and instead reach the timeout path.
-- Unit-suffixed durations are not treated like plain numeric seconds by this
-  guard. `sleep 1m`, `sleep 25s` and `sleep 25m` are all allowed by the guard,
-  then killed at the one-second execution timeout. In particular, this is not
-  a guard based on the actual elapsed duration of GNU sleep. `sleep 2.5` is
-  allowed then times out; `sleep 0` completes normally.
-- `run_in_background: true` allows both `sleep 30` and `sleep 30; echo x`.
-  Both return a real background task, and immediate TaskStop succeeds.
-- Raising `sleep 30`'s timeout from 1000 to 60000 does not remove its preflight
-  rejection. Every guard rejection has **`is_error: true`**.
-
-The smallest syntax rule consistent with this matrix is a check on the initial
-top-level command and a unitless numeric argument, not recursive inspection of
-subshells/wrappers or a wall-clock limit (**inferred**). Quoted command names,
-environment assignments and other unlisted shell syntax were not tested; the
-matrix is the exact empirical contract rather than a claimed complete parser.
-
-### Timeout: leading sleep is killed; other tested shapes are backgrounded
-
-The nine requested timeout probes and four discriminators separate command
-shape from output presence:
-
-| Input, timeout 1000 unless shown | Outcome |
-| --- | --- |
-| `sleep 5` | Killed, `is_error: true`, exit 143. |
-| `echo before; sleep 5` | Moved to background, `is_error: false`, retains `before`. |
-| `printf x; sleep 5` | Moved to background; `x` is retained and a LF is inserted before the promotion message despite no stdout LF. |
-| `echo x >/dev/null; sleep 5` | Moved to background despite no output. |
-| `true; sleep 5` | Moved to background despite no output. |
-| `sleep 0.5; sleep 5` | Killed, exit 143. |
-| `echo before >&2; sleep 5` | Moved to background; stderr `before` is retained without a stream label. |
-| `for i in 1 2 3 4 5; do echo $i; sleep 1; done` | Moved to background; the probe retained `1` and `2` before its promotion message. |
-| `echo before; sleep 5`, timeout 2000 | Moved to background; message says `2s` instead of `1s`. |
-| `sleep 0.1; echo x; sleep 5` | Killed **despite already emitting `x`**; error body includes it after the timeout line. |
-| `sleep 5; echo x` | Killed before reaching `echo x`. |
-| `sleep 0.1 && true && sleep 5` | Killed. |
-| `(sleep 5)` | Moved to background, even though the only inner program is sleep. |
-
-For these inputs the distinction is the initial top-level command being an
-unwrapped `sleep`, not whether output is empty, whether it ends in LF, whether
-stderr was used, or whether later commands contain useful work. **Inferred:**
-the native timeout path special-cases that leading sleep shape. This inference
-also fits the leading N=24 and unit-suffixed probes, but does not specify how
-every unlisted shell construct is parsed.
-
-The ordinary kill body is exactly:
-
-```text
-Exit code 143
-Command timed out after 1s
-```
-
-The output-retaining kill body is exactly:
-
-```text
-Exit code 143
-Command timed out after 1s
-x
-```
-
-Promotion messages include a real task ID and output path. When no bytes have
-been read, native appends the exact buffering warning in the catalog below;
-there is no requirement to produce output before promotion. For the `cd .`
-probe, native additionally reports:
-
-```text
-Session cwd remains {{CWD}}; directory changes made by the backgrounded command do not apply to subsequent commands.
-```
+- Plain seconds including 24, 25 and 30, fractions, `1m`, `25s` and
+  `25m`, a pipeline and leading sleeps with `;` or `&&` all ran.
+  Sleep followed by `& echo x` returned `x`. A 30-second sleep with
+  a 60-second budget completed normally.
+- The one-second deadline promoted running jobs even when a sleep
+  came first. The command `sleep 0.1; echo x; sleep 5` retained `x`.
+  The name `bash-timeout-bg-leading-output-killed` records its old behavior.
+  Immediate TaskStop succeeded for the promoted long sleeps.
+- At a 50 ms deadline, sleeps lasting 0.35 through 1.9 seconds returned
+  the ordinary background message and a completion notification. A
+  2-second or longer sleep returned the timeout promotion text. This
+  suggests a first progress check around two seconds after launch.
+  The worker receives the job ID either way. Explicit cancellation
+  still terminates the process group.
+- The legacy and UTF-16LE cases retained their earlier behavior.
 
 ### Complete automatic-background lifecycle
 
@@ -1475,7 +1491,11 @@ Read states. Four legacy fixtures preserve both tools and both Read states;
 two UTF-16LE representatives preserve Read+Edit and Write without Read. The
 other two UTF-16LE combinations remain probe evidence in the table/catalog.
 
-### Every probe and every distinct verbatim result
+### Historical sleep and encoding catalog
+
+These tables record the earlier sleep guard and kill behavior.
+For the current results use the 2.1.358 findings above and
+`sleep-encoding-probes.json` from a new measurement.
 
 The tables list **all 51 probes** in actual execution order. Each is a fresh
 session; multiple steps inside it are shown in order, including conditional
@@ -1807,7 +1827,13 @@ No human input has been received since the last genuine user message in this con
 
 ## `&` child lifetime and huge single-line Read
 
-All probes in this section ran sequentially in fresh sessions on 2026-11-10.
+The tables below record the original run on 2026-11-10. On 2.1.358
+the 42 sessions were repeated. The largest selected payload remained
+3,200,000 bytes, with the first failure at 3,200,001. The timed
+ampersand command changed. Its result arrived after 2034 ms with a
+background ID and both children still running. The 20-second child
+remained after CLI exit and the harness terminated it. The older
+exit-143 observation below is historical.
 The measured matrix has **42 sessions**: ten ampersand variants, nine generated
 file inputs, and 23 integer bisection probes. Eleven representative fixtures
 are retained. Raw PID values, wall times and RSS are diagnostic observations
@@ -2062,11 +2088,12 @@ File content (<size>) exceeds maximum allowed size (256KB). Use offset and limit
 | 37 | 10485759 | 100-byte lines | `File content (10MB)` | B |
 | 38 | 10485760 | 100-byte lines | `File content (10MB)` | B |
 
-The two historical size cases remain. Four additional fixtures bracket
-the switch from A to B at 1,399,008 / 1,399,009 bytes in both layouts.
+The current fixtures retain the old sizes and bracket the variable
+context warning as described under [Thresholds](#thresholds).
+
 The replay generator honors `line_bytes` so final hashes cover the LF
 positions as well as the total size. Reproduce the measurements with
-`node measure-size-text.mjs` and all six stored cases with
+`node measure-size-text.mjs` and all stored cases with
 `node capture.mjs --case 'read-size-text-*'`.
 
 ### Verbatim Read bodies and summary delivery
@@ -2222,8 +2249,7 @@ listed fixtures in `fixtures/native` keep it fixed.
 - **Signals.** A shell ended by a signal reports `Exit code 144` for SIGTERM
   and `Exit code 1` for every other signal tested (INT, HUP, PIPE, KILL, USR1);
   an explicit `exit 143` stays 143 (`probe-sig-*`, `probe-exit-14*`). Fixtures
-  `bash-signal-term`, `bash-signal-int`, `bash-exit-143`. Timeout bodies keep
-  their measured `Exit code 143`.
+  `bash-signal-term`, `bash-signal-int`, `bash-exit-143`. Foreground timeouts now promote the running job.
 - **Status 1 of search and comparison commands.** When the last command of the
   line is `grep`, `egrep`, `fgrep`, `rg`, `find`, `diff`, `test` or `[`, exit
   status 1 is not an error: no `Exit code` line and `is_error: false`; status 2
@@ -2263,7 +2289,7 @@ listed fixtures in `fixtures/native` keep it fixed.
   the `cd` diagnostic. Fixtures `bash-status-*`.
 - **Trimming.** The body is trimmed at both ends with JavaScript whitespace
   (including NBSP, U+3000 and U+FEFF, not NEL or U+200B) after `Exit code N`
-  and the timeout line are prepended, so output keeps its leading blank lines
+  is prepended, so output keeps its leading blank lines
   after `Exit code N` but loses them otherwise; `Shell cwd was reset to ...`
   follows the trimmed output (`probe-ws-*`, `probe-ws2-*`). Fixtures
   `bash-trim-*`.
@@ -2304,7 +2330,7 @@ listed fixtures in `fixtures/native` keep it fixed.
   (`probe-ext-*`, `probe-ext3-*`). PNG, JPEG, GIF and WebP go to an image reader
   and PDF to a PDF reader. Fixtures `read-binary-empty`,
   `read-binary-extension-case`, `read-text-extension`.
-- **NUL bytes.** Any other file is read as text, NUL bytes included. When the
+- **NUL bytes.** Any other file is read as text, with NUL bytes displayed as spaces. When the
   first 8000 raw bytes contain NUL (offset 7999 counts, 8000 does not), the body
   ends with two LF and the notice below instead of the malformed-UTF-8 notice, also for
   ranged and past-the-end reads, and the final empty line shows a Tab after its
@@ -2340,8 +2366,8 @@ listed fixtures in `fixtures/native` keep it fixed.
   follows the file's BOM. The NUL window counts raw bytes including the BOM, and
   Edit's line-ending window counts the BOM as one code unit (`r6-*`, `r8-bom-*`,
   `bp-*` in the review runs). Fixtures `read-utf8-bom*`, `write-utf8-bom*`,
-  `edit-utf8-bom*`, `edit-eol-utf8-bom-*`. `r8-bom-edit-old-with-bom` is not a
-  fixture: native also appends the `\uXXXX` note in [Intended deviations](#intended-deviations).
+  `edit-utf8-bom*`, `edit-eol-utf8-bom-*`. `r8-bom-edit-old-with-bom` was a
+  historical probe of escape handling.
   A BOM-only UTF-16LE file behaves the same way: Read reports it as empty in
   full and ranged reads (an offset past it reports one line), an empty
   `old_string` writes the BOM and the text, and Write reports an update
@@ -2470,11 +2496,14 @@ listed fixtures in `fixtures/native` keep it fixed.
   your context — ...)` only when the session holds the whole file: after a Read
   without offset beyond line 1 whose limit, if any, exceeds the line count (an
   empty file counts one line), a Write, an Edit that created the file, or an
-  Edit of a file already held. A partial Read replaces an earlier full one, and
-  an Edit of a never-read file leaves it not held (`probe-ctx-*`,
-  `probe-ctx2-*`). The daemon receives only `expected_sha256`, so this is
-  worker state; the runner's replay follows these rules. Committed fixtures
-  keep the original replay, which records every successful Read.
+  Edit of a file already held. In 2.1.358, the first Edit after a partial or
+  past-end Read has neither the parenthetical nor an excerpt. A second
+  Edit can show an excerpt. The daemon reports the next visibility on
+  Read and Edit. The worker and both Go replays store it alongside the
+  whole-file digest. The session store keys by device, agent ID and
+  resolved path, with a shared cap of 4096 records and 4096-byte paths.
+  Lease recovery restores both fields. Clearing visibility preserves
+  stale-write detection. Unknown coverage follows the unread path.
 
 ### Device results
 
@@ -2498,9 +2527,11 @@ listed fixtures in `fixtures/native` keep it fixed.
   numbers. Read clamps negative values to zero. A positive fraction fails
   integer validation. Values above 9007199254740991 produce the structured
   safe-integer error. The wire saturates large line counts at uint32 max,
-  retaining the requested offset in the short-file warning. Nonzero timeouts
-  use whole milliseconds with a minimum of one. The timeout message retains
-  the original subsecond value. See `validation-numeric-*`.
+  retaining the requested offset in the short-file warning. The negative timeout probe completed normally. The worker
+  uses the default for negative inputs and truncates positive fractions
+  to whole milliseconds with a minimum of one. The `1.5` probe promoted
+  the job. See `validation-numeric-*`.
+
 - Bash failures use the first 30000 bytes. Including the status line, 11024
   UTF-16 units survive unchanged. At 11025 the middle becomes two LFs,
   `... [1025 characters truncated] ...` and two LFs between two 5000-unit
@@ -2614,24 +2645,9 @@ paths.
 
 ### Intended deviations
 
-- **Edit and `\uXXXX`.** Native may decode escapes or retry a search with
-  another spelling. The device treats Unicode escapes literally in both
-  arguments. Substituting a decoded quote can invalidate JSON, and choosing
-  an equivalent spelling can edit the wrong occurrence. In
-  `{"a":"\u003c","b":"<"}`, a search for `<` edits only `b`. Searching for
-  the literal six-character escape edits only `a`. The existing line ending,
-  quote style and trailing whitespace rules still apply. Native turns
-  `x\u0020` into `x` for an existing JSON file. The daemon preserves the
-  escape and strips an actual trailing space. See `edit-literal-angle`,
-  `edit-literal-backslashes`, `edit-literal-html`, `edit-literal-quote`,
-  `edit-literal-location`, `edit-literal-space` and `TestEditLiteralEscapeBytes`.
-- **Not-found diagnostic.** The daemon reports the supplied search text and
-  omits the note about trying another spelling. `TestNativeParity` checks
-  the exact native message and the exact daemon message, then compares file
-  bytes. The explicit list is `edit-unicode-missing`, `probe-f-notfound-cjk`,
-  `probe-f-notfound-emoji`, `probe-f-notfound-latin1` and
-  `probe-f-notfound-escape`. The last four are differential probes. For
-  the last one, native displays `文` and the daemon displays `\u6587`.
+The literal Edit fixtures and `edit-unicode-missing` now match directly.
+The 2.1.358 CLI omits its former Unicode retry note. The daemon preserves
+literal escapes and the replay compares the diagnostic verbatim.
 
 - Native Read returned 500001 and 1048578 characters inline. For text-only
   results with the real SDK and fake Messages API, MCP delivered 50000
@@ -2692,7 +2708,7 @@ paths.
 - `probe-ctx4-extra-cr-edit-edit` and `probe-f-ctx-read-cr` show that native
   omits the context-current parenthetical when displayed text differs from
   the file after CR CR LF normalization or a hidden final CR. The daemon
-  retains it because the worker stores the file digest without the displayed text.
+  retains it because the worker stores coverage and the digest without the displayed text.
 
 - Read forwards the original bytes of PNG, JPEG, GIF and WebP images. Claude
   Code handles image decoding, resizing and re-encoding after delivery. The
@@ -2753,7 +2769,12 @@ paths.
 
 ## Reproducibility
 
-Two captures of all 19 `read-imgsize-*` cases produced byte-identical fixtures.
+On 2026-12-28 two full captures with SDK 0.3.358 and CLI 2.1.358
+each passed 596 cases and 858 steps. All 597 files including `tools.json`
+matched byte for byte. The worker delivered all 19 `read-imgsize-*`
+cases to the local Messages endpoint, including six Sonnet 5.5 cases.
+The eviction regression used a valid PNG. The CLI rejected the old
+one-pixel sample with an invalid IDAT checksum before it could fill the window.
 
 The device result extensions originally added 140 cases and 153 steps for a total of
 495 cases and 643 steps. The six literal Edit cases and the Unicode miss

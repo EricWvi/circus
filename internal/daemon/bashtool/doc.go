@@ -85,13 +85,12 @@
 // SIGTERM and 1 for other signals. Status 1 is not a failure when the last
 // command of the line is grep, egrep, fgrep, rg, find, diff, test or [.
 //
-// The pre-execution sleep guard blocks an initial unwrapped sleep with a plain
-// numeric argument >=25 in foreground mode. Separators and a following command
-// affect the rejection wording; unit suffixes and wrappers bypass this guard.
-// A foreground deadline kills leading sleep commands, preserving prior output.
-// Other commands move to background, with their original session, process and
-// output file. An inferred 100 ms drain precedes the promotion preview so output
-// written at the deadline can appear. The message includes buffering and cwd notes where
+// Foreground commands, including leading sleeps, move to the background
+// at their deadline. For a short timeout the foreground owner samples bounded
+// output at completion or the first progress check (about two seconds).
+// An early failure returns its exit status and output. An early success
+// gets the ordinary background start message. Promoted commands keep their
+// original session, process and output file, with buffering and cwd notes where
 // applicable. Explicit background jobs use tasks files. Both kinds append the
 // native exit marker on completion. Background lifetime defaults to 30 minutes,
 // capped at two hours; promotion starts a new remaining lifetime. Cancellation
@@ -144,17 +143,19 @@
 //     sections, interactive bashrc branches and bashrc PATH changes that
 //     native's SDK snapshot may discard. Login-file sections gated on a
 //     non-empty PS1 are skipped, as natively.
-//   - Native binary shims for rg, find/bfs, grep/ugrep and the pkill guard are
-//     omitted; commands use installed system tools and user definitions. Exit
-//     statuses still follow native's status-1 rule above.
+//   - After user aliases and functions, the snapshot unaliases find and
+//     installs the native prune/delete check as a function. It delegates
+//     to the find on the caller's PATH, or to the one on the default path
+//     when PATH has none. The CLI bundles bfs. Native shims
+//     for rg, grep/ugrep and the pkill guard are omitted.
 //   - SDK/session/socket variables are not synthesized; only the three command
 //     environment additions above are forced.
 //   - Storage uses daemon directories instead of Claude config/project paths.
 //   - CLI token suffixes, cwd reminders and job notifications belong to the worker.
 //   - Startup refresh and output retention are daemon lifecycle decisions.
 //
-// Unmeasured extensions are marked Inferred at implementation: initial sleep
-// syntax matching, shape-based timeout handling, mandatory cwd, promotion drain,
+// Unmeasured extensions are marked Inferred at implementation: shape-based
+// timeout handling, mandatory cwd, first progress check timing,
 // preparation budget, fresh promoted lifetime, output cap, output retention,
 // cancellation wording, and timeout labels beyond the measured durations.
 package bashtool

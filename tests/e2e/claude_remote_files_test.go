@@ -107,6 +107,46 @@ func TestClaudeRemoteFiles(t *testing.T) {
 	}
 }
 
+// Drive the same transitions as edit-visibility-partial through the
+// actual MCP server, session store, device dispatcher and daemon.
+func TestClaudeRemoteConsecutiveEdits(t *testing.T) {
+	const path = "partial.txt"
+	var log scriptLog
+	main := func(r *fakemodel.Request) *fakemodel.Response {
+		if read, ok := r.ToolResult("toolu_slice"); !ok {
+			return fakemodel.Tools(fakemodel.Use("toolu_slice", "mcp__device__read", map[string]any{"file_path": path, "limit": 1}))
+		} else if read.IsError || !strings.Contains(read.ResultText(), "1\talpha") || strings.Contains(read.ResultText(), "beta") {
+			return log.fail("partial Read: %s", read.ResultText())
+		}
+		for i, word := range []string{"beta", "delta", "gamma"} {
+			id := "toolu_edit_" + word
+			result, ok := r.ToolResult(id)
+			if !ok {
+				return fakemodel.Tools(remoteEdit(id, path, word, strings.ToUpper(word)))
+			}
+			body := result.ResultText()
+			if result.IsError || !strings.Contains(body, "updated successfully.") || strings.Contains(body, "file state is current") ||
+				strings.Contains(body, "You may not have seen") != (i > 0) || i > 0 && !strings.Contains(body, "2\tBETA") {
+				return log.fail("unexpected %s response: %s", id, body)
+			}
+		}
+		return fakemodel.Text("Edits complete.")
+	}
+	s := newClaudeStack(t, fakemodel.Options{Main: main})
+	t.Cleanup(func() { log.check(t) })
+	s.enrollRemoteWorker()
+	file := filepath.Join(s.dir, path)
+	must(t, os.WriteFile(file, []byte("alpha\nbeta\ngamma\ndelta\nepsilon\n"), 0o600))
+	s.startWorker()
+	sess := s.openRemote("acceptEdits")
+	w := remoteWatch(t, sess)
+	sess.send("Read part of the file and edit three lines.", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	remoteDone(t, w)
+	if got := readFile(t, file); got != "alpha\nBETA\nGAMMA\nDELTA\nepsilon\n" {
+		t.Fatalf("after consecutive Edits: %q", got)
+	}
+}
+
 func remotePNGResult(result fakemodel.Block) bool {
 	var blocks []struct {
 		Type   string

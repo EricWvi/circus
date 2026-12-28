@@ -11,11 +11,12 @@ here; general Claude Code documentation does not. The Codex counterpart is
 Unless stated otherwise, the facts below were measured on 2026-12-12 with
 Claude Code 2.1.330 (Agent SDK 0.3.330), launched by the worker's real
 `SessionRunner` against a fake Messages API that recorded each request.
-The worker now pins Claude Code 2.1.348 (Agent SDK 0.3.348). The upgrade
-re-ran the request capture, where the prompt prefixes still matched and
-none of circus's injected text changed, but did not re-measure every fact
-here one by one (see the
-[0.3.348 upgrade record](sdk-upgrades/claude-agent-sdk-0.3.348.md#model-requests)).
+The worker now pins Claude Code 2.1.358 (Agent SDK 0.3.358). The upgrade
+re-ran the request capture, where the prompt prefixes still matched. Of
+circus's injected text, only three sentences in the remote Bash and Read
+tool descriptions changed, to follow what the tools now do. The upgrade did
+not re-measure every fact here one by one (see the
+[0.3.358 upgrade record](sdk-upgrades/claude-agent-sdk-0.3.358.md#model-requests)).
 
 ## Principle: control the loading, not the content
 
@@ -236,7 +237,7 @@ omit worker hooks and inherit strict MCP configuration. Removing
 ## Context baseline
 
 Historical measurements before input isolation (input plus cache creation plus cache read,
-real API, OAuth, 2.1.330; not repeated on 2.1.348):
+real API, OAuth, 2.1.330; not repeated on 2.1.358):
 
 | Scenario | Tokens |
 |---|---|
@@ -292,9 +293,8 @@ classifier refuses the fake Agent calls. Each keepalive dump ends with the fork 
 request in order. The prefix check compares the original tools, system blocks
 and message history byte for byte, dropping cache markers and the last user
 message. A separate check compares the entire request body with the same
-exclusions. On 2.1.348 the prompt passes while the full body differs in
-request metadata (on 2.1.330 the differences were session metadata and
-`safeguards`).
+exclusions. On 2.1.358 the prompt passes while the full body differs in
+session metadata and `safeguards`, as on 2.1.330.
 
 For real counts, export an OAuth token as `CIRCUS_CAPTURE_CLAUDE_TOKEN` and
 keep your proxy variables (including `HTTPS_PROXY`) in the environment.

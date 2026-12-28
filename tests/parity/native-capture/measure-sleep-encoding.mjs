@@ -18,19 +18,14 @@ async function probe(definition, group) {
   return blocked;
 }
 
-// Use a one-second execution timeout for guard probes: it does not alter the
-// shell command, and allowed long sleeps need not run to completion.
+// Repeat the old bisection points even when no duration is blocked.
+// A one-second deadline lets us inspect promotion and stop the real job.
 if (!supplement && !units) {
-let low = 1, high = 30;
-await probe(shellCase('probe-sleep-1', 'sleep 1', { timeout: 1000 }), 'standalone');
-if (!await probe(shellCase('probe-sleep-30', 'sleep 30', { timeout: 1000 }), 'standalone')) throw Error('Upper bracket was not blocked');
-while (high - low > 1) {
-  const n = Math.floor((low + high) / 2);
-  if (await probe(shellCase(`probe-sleep-${n}`, `sleep ${n}`, { timeout: 1000 }), 'standalone')) high = n;
-  else low = n;
+for (const n of [1, 30, 15, 22, 26, 24, 25]) {
+  await probe(shellCase(`probe-sleep-${n}`, `sleep ${n}`, { timeout: 1000 }), 'standalone');
 }
 for (const value of ['2.5', '1m', '0']) await probe(shellCase(`probe-sleep-${value}`, `sleep ${value}`, { timeout: 1000 }), 'standalone');
-for (const separator of [';', '&&', '&']) for (const n of [low, high]) {
+for (const separator of [';', '&&', '&']) for (const n of [24, 25]) {
   await probe(shellCase(`probe-leading-${separator.replaceAll('&', 'and').replace(';', 'semicolon')}-${n}`,
     `sleep ${n} ${separator} echo x`, { timeout: 1000 }), 'leading');
 }

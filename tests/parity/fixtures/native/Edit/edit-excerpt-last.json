@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-excerpt-last",
+  "description": "edit excerpt last",
+  "setup": {
+    "dirs": [],
+    "files": {
+      "a.txt": "z\nz\nz\nz\nz\nz\nz\nz\nz\nz\nq"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "old_string": "q",
+        "new_string": "Q"
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/a.txt has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\tz\n2\tz\n3\tz\n...\n8\tz\n9\tz\n10\tz\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "z\nz\nz\nz\nz\nz\nz\nz\nz\nz\nQ"
+  }
+}

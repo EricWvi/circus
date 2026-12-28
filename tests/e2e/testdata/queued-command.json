@@ -1,5 +1,5 @@
 {
-  "parentUuid": "8676132d-52aa-4bd2-bef2-2eb7c8d2c2a8",
+  "parentUuid": "9b1ee98b-5210-4bc6-b343-9528fcf25710",
   "isSidechain": false,
   "attachment": {
     "type": "queued_command",
@@ -17,24 +17,24 @@
         "text": "Please check this photo."
       }
     ],
-    "source_uuid": "58240b1b-af9c-4ded-81e3-00f4cf302546",
-    "delivery_id": "fd9d5fed-5667-47aa-8144-dc762b1b6f47",
+    "source_uuid": "4c4116fd-f0fb-4bb7-81d5-88c66d7a4005",
+    "delivery_id": "7418f4c5-effa-4295-8110-08bda20e2e80",
     "inlinedImagePaths": [
       "/work/images/photo.png"
     ],
     "commandMode": "prompt",
     "rowSource": "local",
-    "timestamp": "2026-12-17T18:35:10.685Z",
+    "timestamp": "2026-12-27T16:36:04.608Z",
     "hostsOwnTurn": true
   },
   "type": "attachment",
-  "uuid": "b7143d7e-98e2-417c-a170-25c8d3614d91",
-  "timestamp": "2026-12-17T18:35:10.685Z",
+  "uuid": "21977b0d-86f5-4080-af7c-34bbe2c30d03",
+  "timestamp": "2026-12-27T16:36:04.608Z",
   "renderedRole": "system",
   "userType": "external",
   "entrypoint": "sdk-ts",
   "cwd": "/work/project",
-  "sessionId": "d50bf54b-3171-4429-89ab-b95e5ebb5d0f",
-  "version": "2.1.348",
+  "sessionId": "b5de81cd-6307-44b1-9375-e197cb2dedaa",
+  "version": "2.1.358",
   "gitBranch": "main"
 }

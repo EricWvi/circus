@@ -131,9 +131,6 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	if blocked := commandRefusal(req.Command); blocked != "" {
 		return result(blocked, true, &circusv1.BashResult{Cwd: req.Cwd}), nil
 	}
-	if blocked := sleepGuard(req.Command, req.RunInBackground); blocked != "" {
-		return result(blocked, true, &circusv1.BashResult{Cwd: req.Cwd}), nil
-	}
 	started := time.Now()
 	duration := time.Duration(0)
 	if deadline, ok := ctx.Deadline(); ok {
@@ -158,6 +155,7 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 	}
 	defer lease.release()
 	// The dispatcher arms its command budget only after environment collection.
+	commandStart := time.Now()
 	budget := toolcontext.StartTimeout(ctx)
 	if budget > 0 {
 		duration = budget
@@ -208,13 +206,38 @@ waitForeground:
 			select {
 			case outcome = <-waited:
 			default:
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) && !killOnTimeout(req.Command) {
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					if b.jobs == nil {
 						return nil, errors.New("background job manager is unavailable")
 					}
-					// Inferred: allow 100 ms for output written at the deadline to drain
-					// before taking the bounded promotion preview.
-					time.Sleep(100 * time.Millisecond)
+					// Keep ownership until the first progress check. A completed
+					// failure follows the ordinary foreground error path. A
+					// success still gets a job and a completion notification.
+					finished := false
+					if remaining := 2*time.Second - time.Since(commandStart); remaining > 0 && budget > 0 {
+						progress := time.NewTimer(remaining)
+						defer progress.Stop()
+					waitProgress:
+						for {
+							select {
+							case <-tick.C:
+								if capMessage = b.outputs.outputStopMessage(out); capMessage != "" {
+									outcome = c.terminate(true)
+									break waitForeground
+								}
+							case outcome = <-waited:
+								if outcome.signal != 0 || exitFailed(req.Command, outcome.code) {
+									break waitForeground
+								}
+								// Hand the real Wait result to the background owner.
+								c.waited <- outcome
+								finished = true
+								break waitProgress
+							case <-progress.C:
+								break waitProgress
+							}
+						}
+					}
 					detail := &circusv1.BashResult{Cwd: req.Cwd}
 					body, formatErr := b.outputs.formatResult(out, detail, false)
 					if formatErr != nil {
@@ -235,6 +258,9 @@ waitForeground:
 					}
 					detail.JobId, detail.OutputPath = info.ID, info.OutputPath
 					message := promotionMessage(duration, lifetime, info.ID, info.OutputPath, stat.Size() == 0, capped)
+					if finished {
+						message = backgroundMessage(info)
+					}
 					if strings.HasPrefix(strings.TrimSpace(req.Command), "cd ") {
 						message = appendLine(message, "Session cwd remains "+req.Cwd+"; directory changes made by the backgrounded command do not apply to subsequent commands.")
 					}
@@ -289,7 +315,9 @@ waitForeground:
 	// output keeps its leading blank lines after "Exit code N" but not alone.
 	body = appendLine(textutil.TrimJS(body), trailer)
 	if failed && !outcome.terminationRequested {
-		body = truncateFailure(body)
+		// Native clips the failure before sanitizing a cut through
+		// a NUL-delimited stream. The saved output retains its raw bytes.
+		body = textutil.TrimJSRight(strings.ReplaceAll(truncateFailure(body), "\x00", " "))
 	}
 	if body == "" {
 		body = "(Bash completed with no output)"
@@ -336,11 +364,12 @@ func (s *outputStore) formatResult(out *os.File, detail *circusv1.BashResult, fa
 	if err != nil {
 		return "", err
 	}
-	if len(raw) <= inlineOutputLimit && stat.Size() <= inlineOutputLimit {
-		return textutil.NodeUTF8(raw), nil
-	}
 	source := textutil.NodeUTF8(raw[:min(len(raw), inlineOutputLimit)])
 	if failed {
+		return source, nil
+	}
+	source = strings.ReplaceAll(source, "\x00", " ")
+	if len(raw) <= inlineOutputLimit && stat.Size() <= inlineOutputLimit {
 		return source, nil
 	}
 	preview, more := outputPreview(textutil.TrimJSRight(textutil.StripLeadingBlankLines(source)))
@@ -485,14 +514,18 @@ func (b *Bash) background(call *circusv1.DeviceCall, req *circusv1.BashRequest, 
 		_ = os.Remove(cwdPath)
 		return nil, err
 	}
-	body := fmt.Sprintf("Command running in background with ID: %s. Output is being written to: %s. You will be notified when it completes. To check interim output, use Read on that file path.", info.ID, info.OutputPath)
-	return result(body, false, &circusv1.BashResult{Cwd: req.Cwd, JobId: info.ID, OutputPath: info.OutputPath}), nil
+	return result(backgroundMessage(info), false, &circusv1.BashResult{Cwd: req.Cwd, JobId: info.ID, OutputPath: info.OutputPath}), nil
+}
+
+func backgroundMessage(info jobs.Info) string {
+	return fmt.Sprintf("Command running in background with ID: %s. Output is being written to: %s. You will be notified when it completes. To check interim output, use Read on that file path.", info.ID, info.OutputPath)
 }
 
 func promotionMessage(duration, lifetime time.Duration, id, path string, empty, capped bool) string {
-	reason := fmt.Sprintf("Command did not complete within its %s timeout and was moved to the background (ID: %s).", timeoutText(duration), id)
+	seconds := max(1, int(duration.Round(time.Second)/time.Second))
+	reason := fmt.Sprintf("Command did not complete within its %ds timeout and was moved to the background (ID: %s).", seconds, id)
 	if capped {
-		reason = fmt.Sprintf("Command was moved to the background (ID: %s) after running for %s, the maximum for a foreground command.", id, timeoutText(duration))
+		reason = fmt.Sprintf("Command was moved to the background (ID: %s) after running for %ds, the maximum for a foreground command.", id, seconds)
 	}
 	body := reason + fmt.Sprintf(" Output is being written to: %s. You will be notified when it completes. If it is still running after %s in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs.", path, timeoutText(lifetime))
 	if empty {

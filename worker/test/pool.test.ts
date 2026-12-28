@@ -72,8 +72,8 @@ describe("SessionPool", () => {
     const { pool, runners, hint, offer } = setup(4, {
       agentsWanted: (value) => wanted.push(value), sessionsChanged: () => changes++,
     });
-    hint({ case: "agentsWanted", value: { agents: [{ agent: AgentKind.CLAUDE_CODE, version: "2.1.348" }] } });
-    expect(wanted).toMatchObject([{ agents: [{ agent: AgentKind.CLAUDE_CODE, version: "2.1.348" }] }]);
+    hint({ case: "agentsWanted", value: { agents: [{ agent: AgentKind.CLAUDE_CODE, version: "2.1.358" }] } });
+    expect(wanted).toMatchObject([{ agents: [{ agent: AgentKind.CLAUDE_CODE, version: "2.1.358" }] }]);
     expect(pool.runs(AgentKind.CLAUDE_CODE)).toBe(false);
     offer("s1");
     await waitFor(() => runners.length === 1, "runner");

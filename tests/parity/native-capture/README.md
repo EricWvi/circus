@@ -38,7 +38,7 @@ under the filesystem root.
 
 The `edit-literal-*` fixtures check the exact result and final file bytes for
 literal searches and trailing spaces. The `edit-unicode-missing` replay
-checks the native retry note and the daemon's shorter diagnostic separately.
+checks the literal miss directly. The CLI no longer appends a retry note.
 See [intended deviations](../NATIVE-BEHAVIOR.md#intended-deviations).
 
 The additional boundary cases cover literal heredocs, symlink operands
@@ -69,7 +69,26 @@ node measure-amp-huge.mjs --bisect
 node capture.mjs --case 'bash-amp-child-*' --case 'read-huge-line-*'
 ```
 
-The SDK is pinned to `0.3.348`; the captured bundled CLI is `2.1.348`.
+The SDK is pinned to `0.3.358`; the captured bundled CLI is `2.1.358`.
+Two full runs on Linux x64 with Node 24.20.0 each captured 596 cases
+and 858 steps. All 597 files matched, including `tools.json`.
+The five device tool inputs were unchanged. The 256 KiB Read guard,
+3,200,000-byte selected text limit and 30,000-byte Bash cutoff held.
+`upgrade-cases.mjs` adds default Read line counts, unread Edit excerpts,
+Bash NUL output, find guard and short and rounded timeout probes.
+`behavior-cases.mjs` adds 55 cases for the shell function, progress
+sampling, NUL clipping, Edit excerpts and per-reader file context.
+A step with `boundary` follows a completed turn. The harness either
+opens another query with the same session ID (`resume`) or sends the
+real slash command and then another user message. It requires a matching
+resume ID, a compact boundary or a changed session ID for clear.
+A group of `reader: "child"` calls runs in a foreground general-purpose
+Agent. The harness checks each assistant tool use against its parent ID.
+These sessions also enable Agent, so their expanded tools array cannot
+replace the five-tool baseline. The first child result includes the CLI
+agent catalog before its token reminder. Go checks these envelopes
+separately and compares the remaining tool output byte for byte.
+
 Both versions come from the installed SDK package. The live CLI init version
 must agree. The worker and this package must pin the same exact version.
 The committed lockfile includes the SDK's platform dependencies. Each selected
@@ -91,8 +110,8 @@ capture or measurement batch. This setting is read only by the harness.
 An ordinary SIGINT or forced process termination can interrupt JavaScript cleanup;
 the completed runs used for these fixtures left no case trees behind.
 
-Only the five requested tools are enabled, with bypass permissions explicitly
-allowed, `settingSources: []`, an empty MCP configuration and
+The five device tools are enabled in every session. Only the child-reader
+cases add Agent. Sessions use explicit bypass permissions, `settingSources: []`, an empty MCP configuration and
 `strictMcpConfig: true`. No host environment is inherited: `options.env` replaces
 it with the allowlist in `capture.mjs`. This strips all inherited `CLAUDE*`,
 credentials, provider settings and proxies. The allowlist sets the local
@@ -113,8 +132,7 @@ against the previously saved fixture, plus SHA-256 hashes in that run report.
 
 The full run includes cases marked `slow: true`; `--skip-slow` omits them.
 `bash-timeout-long` is marked slow and has `deadline_ms: 90000`, allowing its
-65000 ms tool timeout even though native currently rejects its leading sleep
-before execution. Ordinary sessions retain the 60000 ms harness deadline.
+65000 ms tool timeout to promote the command to a background job. Ordinary sessions retain the 60000 ms harness deadline.
 
 ## Routing and evidence
 
@@ -134,8 +152,9 @@ characters. This matters for the large CJK fixtures.
 The fake supports JSON responses and streaming SSE. Streaming sends
 `message_start`, indexed block start/delta/stop events, `message_delta` and
 `message_stop`; tool JSON is split across two input deltas. Synthetic usage is
-25 input / 10 output tokens. Each primary turn emits exactly one `tool_use` with
-a deterministic ID. The next primary request is matched by `tool_use_id`, and
+25 input / 10 output tokens. Each scripted device step emits one `tool_use`
+with a deterministic ID. Agent delegation and turn boundaries are control
+steps and do not count toward the device step total. The next primary request is matched by `tool_use_id`, and
 the result and all other blocks in that same user message are extracted. Then
 the harness performs the next step's optional `before.write`, emits that step,
 or sends the final text response. Success requires that the final response and
@@ -156,12 +175,13 @@ per family in `threshold-cases.mjs` are included in a normal capture, alongside
 the requested range, edge-input, combined-stream and many-line cases.
 
 `measure-sleep-encoding.mjs` likewise uses fresh native sessions without saving
-probe fixtures. The base command runs 42 bisection, shell-shape, timeout and
+probe fixtures. The base command runs 42 historical sleep, shell-shape, timeout and
 encoding probes. `--supplement` appends four timeout discriminators and a full
 background lifecycle; `--units` appends four duration-syntax probes. Run these
 commands once in the order above to reproduce the 51-row report at ignored
-`.tmp/sleep-encoding-probes.json`. All outcomes and distinct messages are copied
-into the behavior document. `sleep-encoding-cases.mjs` retains only 17
+`.tmp/sleep-encoding-probes.json`. The former blocked upper endpoint now
+runs, so the base command repeats
+the old points directly. The behavior document retains the historical catalog. `sleep-encoding-cases.mjs` retains only 17
 representative fixtures, reusing the earlier golden cases for redundant shapes.
 
 `when: 'task'` is an optional step condition: TaskStop cleanup runs only when an
@@ -465,8 +485,9 @@ generation is unchanged. `node measure-size-text.mjs` runs all requested default
 Read size-text probes, historical bisection points and both former boundary line-structure
 checks in separate sessions, without persisting probe fixtures; diagnostics go
 to `.tmp/size-text-probes.json`. `node capture.mjs --case 'read-size-text-*'`
-captures the two historical size fixtures and four cases bracketing the
-context warning. The measurement script also bisects that warning for
+captures the historical sizes and both layouts at 1,398,400 and
+1,398,600 bytes. One run first warned at 1,398,481 for a single line and
+1,398,487 for 100-byte lines. Identical probes near the boundary varied. The measurement script also bisects that warning for
 both layouts with equal-length markers. The CLI uses remaining context,
 so a different session or project can move the switch point.
 

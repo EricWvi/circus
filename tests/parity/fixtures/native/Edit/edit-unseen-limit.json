@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-unseen-limit",
+  "description": "edit unseen limit",
+  "setup": {
+    "files": {
+      "a.txt": "item0\nitem1\nitem2\nitem3\nitem4\nitem5\nitem6\nitem7\nitem8\nitem9\nitem10\nitem11\nitem12\nitem13\nitem14\nitem15\nitem16\nitem17\nitem18\nitem19\nitem20\nitem21\nitem22\nitem23\nitem24\nitem25\nitem26\nitem27\nitem28\nitem29\nitem30\nitem31\nitem32\nitem33\nitem34\nitem35\nitem36\nitem37\nitem38\nitem39"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "old_string": "item",
+        "new_string": "entry",
+        "replace_all": true
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/a.txt has been updated. All occurrences were successfully replaced.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\tentry0\n2\tentry1\n3\tentry2\n4\tentry3\n5\tentry4\n6\tentry5\n7\tentry6\n8\tentry7\n9\tentry8\n10\tentry9\n11\tentry10\n12\tentry11\n13\tentry12\n14\tentry13\n15\tentry14\n16\tentry15\n17\tentry16\n18\tentry17\n19\tentry18\n20\tentry19\n21\tentry20\n22\tentry21\n23\tentry22\n24\tentry23\n25\tentry24\n26\tentry25\n27\tentry26\n28\tentry27\n29\tentry28\n30\tentry29\n...\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "entry0\nentry1\nentry2\nentry3\nentry4\nentry5\nentry6\nentry7\nentry8\nentry9\nentry10\nentry11\nentry12\nentry13\nentry14\nentry15\nentry16\nentry17\nentry18\nentry19\nentry20\nentry21\nentry22\nentry23\nentry24\nentry25\nentry26\nentry27\nentry28\nentry29\nentry30\nentry31\nentry32\nentry33\nentry34\nentry35\nentry36\nentry37\nentry38\nentry39"
+  }
+}

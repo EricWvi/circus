@@ -40,7 +40,7 @@ export function isEffortLevel(effort: string): effort is EffortLevel {
 /**
  * Inherited variables that select a config directory, credential, endpoint or model,
  * besides every ANTHROPIC_* and CLAUDE_CODE_3P_* variable. From Claude Code
- * 2.1.348: OAuth tokens and their file descriptors, the cloud-provider
+ * 2.1.358: OAuth tokens and their file descriptors, the cloud-provider
  * switches and their auth skips, the gateway and host-auth hand-offs, the
  * mTLS client certificate, the runner model socket, and the subagent, auto
  * mode classifier and model catalog choices.
@@ -62,7 +62,7 @@ const CLEARED = new Set([
   "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
   "CLAUDE_CODE_RUNNER_MODEL_SOCKET", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
   // Model choice (the CLI's host-managed model variables), besides ANTHROPIC_*.
-  "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "CLAUDE_CODE_WEB_SEARCH_MODEL",
   "CLAUDE_CODE_AUTO_MODE_MODEL", "CLAUDE_CODE_BG_CLASSIFIER_MODEL", "CLAUDE_CODE_MODEL_CATALOG", "CLAUDE_CODE_MODEL_CATALOG_URL",
 ]);
 

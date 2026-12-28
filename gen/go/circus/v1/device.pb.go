@@ -25,6 +25,57 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// FileVisibility describes the file context held by one reader.
+type FileVisibility int32
+
+const (
+	// No evidence that this reader holds the file in context.
+	FileVisibility_FILE_VISIBILITY_UNSPECIFIED FileVisibility = 0
+	FileVisibility_FILE_VISIBILITY_PARTIAL     FileVisibility = 1
+	FileVisibility_FILE_VISIBILITY_FULL        FileVisibility = 2
+)
+
+// Enum value maps for FileVisibility.
+var (
+	FileVisibility_name = map[int32]string{
+		0: "FILE_VISIBILITY_UNSPECIFIED",
+		1: "FILE_VISIBILITY_PARTIAL",
+		2: "FILE_VISIBILITY_FULL",
+	}
+	FileVisibility_value = map[string]int32{
+		"FILE_VISIBILITY_UNSPECIFIED": 0,
+		"FILE_VISIBILITY_PARTIAL":     1,
+		"FILE_VISIBILITY_FULL":        2,
+	}
+)
+
+func (x FileVisibility) Enum() *FileVisibility {
+	p := new(FileVisibility)
+	*p = x
+	return p
+}
+
+func (x FileVisibility) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FileVisibility) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_device_proto_enumTypes[0].Descriptor()
+}
+
+func (FileVisibility) Type() protoreflect.EnumType {
+	return &file_circus_v1_device_proto_enumTypes[0]
+}
+
+func (x FileVisibility) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FileVisibility.Descriptor instead.
+func (FileVisibility) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{0}
+}
+
 // WorkspaceError classifies workspace failures. Daemons send values up to
 // 99; the control plane also sets one of them when it reaches the same
 // conclusion itself (e.g. TIMEOUT when a background clone outlived its
@@ -132,11 +183,11 @@ func (x WorkspaceError) String() string {
 }
 
 func (WorkspaceError) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[0].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[1].Descriptor()
 }
 
 func (WorkspaceError) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[0]
+	return &file_circus_v1_device_proto_enumTypes[1]
 }
 
 func (x WorkspaceError) Number() protoreflect.EnumNumber {
@@ -145,7 +196,7 @@ func (x WorkspaceError) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkspaceError.Descriptor instead.
 func (WorkspaceError) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{1}
 }
 
 // RepositoryKind selects a project's bare Git repository and its file rules.
@@ -190,11 +241,11 @@ func (x RepositoryKind) String() string {
 }
 
 func (RepositoryKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[1].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[2].Descriptor()
 }
 
 func (RepositoryKind) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[1]
+	return &file_circus_v1_device_proto_enumTypes[2]
 }
 
 func (x RepositoryKind) Number() protoreflect.EnumNumber {
@@ -203,7 +254,7 @@ func (x RepositoryKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RepositoryKind.Descriptor instead.
 func (RepositoryKind) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{1}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{2}
 }
 
 // LedgerSnapshotError classifies Ledger and memory snapshot failures.
@@ -298,11 +349,11 @@ func (x LedgerSnapshotError) String() string {
 }
 
 func (LedgerSnapshotError) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[2].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[3].Descriptor()
 }
 
 func (LedgerSnapshotError) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[2]
+	return &file_circus_v1_device_proto_enumTypes[3]
 }
 
 func (x LedgerSnapshotError) Number() protoreflect.EnumNumber {
@@ -311,7 +362,7 @@ func (x LedgerSnapshotError) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use LedgerSnapshotError.Descriptor instead.
 func (LedgerSnapshotError) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{2}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{3}
 }
 
 // Code identifies the daemon failure.
@@ -367,11 +418,11 @@ func (x DaemonFault_Code) String() string {
 }
 
 func (DaemonFault_Code) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[3].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[4].Descriptor()
 }
 
 func (DaemonFault_Code) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[3]
+	return &file_circus_v1_device_proto_enumTypes[4]
 }
 
 func (x DaemonFault_Code) Number() protoreflect.EnumNumber {
@@ -421,11 +472,11 @@ func (x ReadResult_Kind) String() string {
 }
 
 func (ReadResult_Kind) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[4].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[5].Descriptor()
 }
 
 func (ReadResult_Kind) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[4]
+	return &file_circus_v1_device_proto_enumTypes[5]
 }
 
 func (x ReadResult_Kind) Number() protoreflect.EnumNumber {
@@ -473,11 +524,11 @@ func (x ProjectContextResult_ContextFile_Scope) String() string {
 }
 
 func (ProjectContextResult_ContextFile_Scope) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[5].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[6].Descriptor()
 }
 
 func (ProjectContextResult_ContextFile_Scope) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[5]
+	return &file_circus_v1_device_proto_enumTypes[6]
 }
 
 func (x ProjectContextResult_ContextFile_Scope) Number() protoreflect.EnumNumber {
@@ -529,11 +580,11 @@ func (x ProjectContextResult_MemoryIndex_Outcome) String() string {
 }
 
 func (ProjectContextResult_MemoryIndex_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[6].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[7].Descriptor()
 }
 
 func (ProjectContextResult_MemoryIndex_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[6]
+	return &file_circus_v1_device_proto_enumTypes[7]
 }
 
 func (x ProjectContextResult_MemoryIndex_Outcome) Number() protoreflect.EnumNumber {
@@ -586,11 +637,11 @@ func (x CallStatus_State) String() string {
 }
 
 func (CallStatus_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[7].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[8].Descriptor()
 }
 
 func (CallStatus_State) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[7]
+	return &file_circus_v1_device_proto_enumTypes[8]
 }
 
 func (x CallStatus_State) Number() protoreflect.EnumNumber {
@@ -647,11 +698,11 @@ func (x JobEvent_State) String() string {
 }
 
 func (JobEvent_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[8].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[9].Descriptor()
 }
 
 func (JobEvent_State) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[8]
+	return &file_circus_v1_device_proto_enumTypes[9]
 }
 
 func (x JobEvent_State) Number() protoreflect.EnumNumber {
@@ -706,11 +757,11 @@ func (x PrepareWorkspaceResult_Outcome) String() string {
 }
 
 func (PrepareWorkspaceResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[9].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[10].Descriptor()
 }
 
 func (PrepareWorkspaceResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[9]
+	return &file_circus_v1_device_proto_enumTypes[10]
 }
 
 func (x PrepareWorkspaceResult_Outcome) Number() protoreflect.EnumNumber {
@@ -767,11 +818,11 @@ func (x PrepareWorkspaceResult_Action) String() string {
 }
 
 func (PrepareWorkspaceResult_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[10].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[11].Descriptor()
 }
 
 func (PrepareWorkspaceResult_Action) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[10]
+	return &file_circus_v1_device_proto_enumTypes[11]
 }
 
 func (x PrepareWorkspaceResult_Action) Number() protoreflect.EnumNumber {
@@ -824,11 +875,11 @@ func (x RemoveWorkspaceResult_Outcome) String() string {
 }
 
 func (RemoveWorkspaceResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[11].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[12].Descriptor()
 }
 
 func (RemoveWorkspaceResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[11]
+	return &file_circus_v1_device_proto_enumTypes[12]
 }
 
 func (x RemoveWorkspaceResult_Outcome) Number() protoreflect.EnumNumber {
@@ -878,11 +929,11 @@ func (x PrepareLedgerResult_Outcome) String() string {
 }
 
 func (PrepareLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[12].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[13].Descriptor()
 }
 
 func (PrepareLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[12]
+	return &file_circus_v1_device_proto_enumTypes[13]
 }
 
 func (x PrepareLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -927,11 +978,11 @@ func (x CollectLedgerResult_Outcome) String() string {
 }
 
 func (CollectLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[13].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[14].Descriptor()
 }
 
 func (CollectLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[13]
+	return &file_circus_v1_device_proto_enumTypes[14]
 }
 
 func (x CollectLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -976,11 +1027,11 @@ func (x RebaseLedgerResult_Outcome) String() string {
 }
 
 func (RebaseLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[14].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[15].Descriptor()
 }
 
 func (RebaseLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[14]
+	return &file_circus_v1_device_proto_enumTypes[15]
 }
 
 func (x RebaseLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -1028,11 +1079,11 @@ func (x RemoveLedgerResult_Outcome) String() string {
 }
 
 func (RemoveLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[15].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[16].Descriptor()
 }
 
 func (RemoveLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[15]
+	return &file_circus_v1_device_proto_enumTypes[16]
 }
 
 func (x RemoveLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -2378,8 +2429,10 @@ type ReadResult struct {
 	// Hexadecimal SHA-256 of the whole file content.
 	Sha256 string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	// File modification time in milliseconds since the Unix epoch.
-	MtimeUnixMs   int64           `protobuf:"varint,2,opt,name=mtime_unix_ms,json=mtimeUnixMs,proto3" json:"mtime_unix_ms,omitempty"`
-	Kind          ReadResult_Kind `protobuf:"varint,4,opt,name=kind,proto3,enum=circus.v1.ReadResult_Kind" json:"kind,omitempty"`
+	MtimeUnixMs int64           `protobuf:"varint,2,opt,name=mtime_unix_ms,json=mtimeUnixMs,proto3" json:"mtime_unix_ms,omitempty"`
+	Kind        ReadResult_Kind `protobuf:"varint,4,opt,name=kind,proto3,enum=circus.v1.ReadResult_Kind" json:"kind,omitempty"`
+	// Text coverage for the next Edit, computed before line formatting.
+	Visibility    FileVisibility `protobuf:"varint,5,opt,name=visibility,proto3,enum=circus.v1.FileVisibility" json:"visibility,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2433,6 +2486,13 @@ func (x *ReadResult) GetKind() ReadResult_Kind {
 		return x.Kind
 	}
 	return ReadResult_KIND_UNSPECIFIED
+}
+
+func (x *ReadResult) GetVisibility() FileVisibility {
+	if x != nil {
+		return x.Visibility
+	}
+	return FileVisibility_FILE_VISIBILITY_UNSPECIFIED
 }
 
 // ProjectContextRequest asks for what a remote-mode session's prompt needs
@@ -2773,7 +2833,9 @@ type EditRequest struct {
 	// otherwise refuses with an error naming the real path and saying it is
 	// outside the working directory, so a retry with that path goes through
 	// the approval the worker asks for paths outside it. Empty: no check.
-	AllowedRoot   string `protobuf:"bytes,7,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
+	AllowedRoot string `protobuf:"bytes,7,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
+	// What the calling reader saw, independent of the whole-file digest.
+	Visibility    FileVisibility `protobuf:"varint,8,opt,name=visibility,proto3,enum=circus.v1.FileVisibility" json:"visibility,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2857,6 +2919,13 @@ func (x *EditRequest) GetAllowedRoot() string {
 	return ""
 }
 
+func (x *EditRequest) GetVisibility() FileVisibility {
+	if x != nil {
+		return x.Visibility
+	}
+	return FileVisibility_FILE_VISIBILITY_UNSPECIFIED
+}
+
 // EditResult records the edited file's hash and intervening modification status.
 type EditResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2865,7 +2934,9 @@ type EditResult struct {
 	// Whether the file had changed since the session last read it.
 	ModifiedSinceRead bool `protobuf:"varint,2,opt,name=modified_since_read,json=modifiedSinceRead,proto3" json:"modified_since_read,omitempty"`
 	// Edit created a new file from an empty old_string.
-	Created       bool `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
+	Created bool `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
+	// Context retained by this reader for the next Edit.
+	Visibility    FileVisibility `protobuf:"varint,4,opt,name=visibility,proto3,enum=circus.v1.FileVisibility" json:"visibility,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2919,6 +2990,13 @@ func (x *EditResult) GetCreated() bool {
 		return x.Created
 	}
 	return false
+}
+
+func (x *EditResult) GetVisibility() FileVisibility {
+	if x != nil {
+		return x.Visibility
+	}
+	return FileVisibility_FILE_VISIBILITY_UNSPECIFIED
 }
 
 // TaskStopRequest asks the daemon to stop a background job.
@@ -5309,12 +5387,15 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x05pages\x18\x06 \x01(\tR\x05pages\x12\x1f\n" +
 	"\vallow_large\x18\a \x01(\bR\n" +
 	"allowLargeB\t\n" +
-	"\a_offset\"\xde\x01\n" +
+	"\a_offset\"\x99\x02\n" +
 	"\n" +
 	"ReadResult\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\"\n" +
 	"\rmtime_unix_ms\x18\x02 \x01(\x03R\vmtimeUnixMs\x12.\n" +
-	"\x04kind\x18\x04 \x01(\x0e2\x1a.circus.v1.ReadResult.KindR\x04kind\"Q\n" +
+	"\x04kind\x18\x04 \x01(\x0e2\x1a.circus.v1.ReadResult.KindR\x04kind\x129\n" +
+	"\n" +
+	"visibility\x18\x05 \x01(\x0e2\x19.circus.v1.FileVisibilityR\n" +
+	"visibility\"Q\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bKIND_PDF\x10\x01\x12\x12\n" +
@@ -5383,7 +5464,7 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x10_expected_sha256\"?\n" +
 	"\vWriteResult\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\x18\n" +
-	"\acreated\x18\x02 \x01(\bR\acreated\"\xf7\x01\n" +
+	"\acreated\x18\x02 \x01(\bR\acreated\"\xb2\x02\n" +
 	"\vEditRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
@@ -5394,13 +5475,19 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"replaceAll\x12,\n" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tH\x00R\x0eexpectedSha256\x88\x01\x01\x12\x10\n" +
 	"\x03cwd\x18\x06 \x01(\tR\x03cwd\x12!\n" +
-	"\fallowed_root\x18\a \x01(\tR\vallowedRootB\x12\n" +
-	"\x10_expected_sha256\"n\n" +
+	"\fallowed_root\x18\a \x01(\tR\vallowedRoot\x129\n" +
+	"\n" +
+	"visibility\x18\b \x01(\x0e2\x19.circus.v1.FileVisibilityR\n" +
+	"visibilityB\x12\n" +
+	"\x10_expected_sha256\"\xa9\x01\n" +
 	"\n" +
 	"EditResult\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12.\n" +
 	"\x13modified_since_read\x18\x02 \x01(\bR\x11modifiedSinceRead\x12\x18\n" +
-	"\acreated\x18\x03 \x01(\bR\acreated\"(\n" +
+	"\acreated\x18\x03 \x01(\bR\acreated\x129\n" +
+	"\n" +
+	"visibility\x18\x04 \x01(\x0e2\x19.circus.v1.FileVisibilityR\n" +
+	"visibility\"(\n" +
 	"\x0fTaskStopRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x10\n" +
 	"\x0eTaskStopResult\"$\n" +
@@ -5566,7 +5653,11 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOUTCOME_REMOVED\x10\x01\x12\x12\n" +
 	"\x0eOUTCOME_ABSENT\x10\x02\x12\x12\n" +
-	"\x0eOUTCOME_FAILED\x10\x03*\x87\x05\n" +
+	"\x0eOUTCOME_FAILED\x10\x03*h\n" +
+	"\x0eFileVisibility\x12\x1f\n" +
+	"\x1bFILE_VISIBILITY_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17FILE_VISIBILITY_PARTIAL\x10\x01\x12\x18\n" +
+	"\x14FILE_VISIBILITY_FULL\x10\x02*\x87\x05\n" +
 	"\x0eWorkspaceError\x12\x1f\n" +
 	"\x1bWORKSPACE_ERROR_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fWORKSPACE_ERROR_INVALID_REQUEST\x10\x01\x12 \n" +
@@ -5622,143 +5713,147 @@ func file_circus_v1_device_proto_rawDescGZIP() []byte {
 	return file_circus_v1_device_proto_rawDescData
 }
 
-var file_circus_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
+var file_circus_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 17)
 var file_circus_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
 var file_circus_v1_device_proto_goTypes = []any{
-	(WorkspaceError)(0),                           // 0: circus.v1.WorkspaceError
-	(RepositoryKind)(0),                           // 1: circus.v1.RepositoryKind
-	(LedgerSnapshotError)(0),                      // 2: circus.v1.LedgerSnapshotError
-	(DaemonFault_Code)(0),                         // 3: circus.v1.DaemonFault.Code
-	(ReadResult_Kind)(0),                          // 4: circus.v1.ReadResult.Kind
-	(ProjectContextResult_ContextFile_Scope)(0),   // 5: circus.v1.ProjectContextResult.ContextFile.Scope
-	(ProjectContextResult_MemoryIndex_Outcome)(0), // 6: circus.v1.ProjectContextResult.MemoryIndex.Outcome
-	(CallStatus_State)(0),                         // 7: circus.v1.CallStatus.State
-	(JobEvent_State)(0),                           // 8: circus.v1.JobEvent.State
-	(PrepareWorkspaceResult_Outcome)(0),           // 9: circus.v1.PrepareWorkspaceResult.Outcome
-	(PrepareWorkspaceResult_Action)(0),            // 10: circus.v1.PrepareWorkspaceResult.Action
-	(RemoveWorkspaceResult_Outcome)(0),            // 11: circus.v1.RemoveWorkspaceResult.Outcome
-	(PrepareLedgerResult_Outcome)(0),              // 12: circus.v1.PrepareLedgerResult.Outcome
-	(CollectLedgerResult_Outcome)(0),              // 13: circus.v1.CollectLedgerResult.Outcome
-	(RebaseLedgerResult_Outcome)(0),               // 14: circus.v1.RebaseLedgerResult.Outcome
-	(RemoveLedgerResult_Outcome)(0),               // 15: circus.v1.RemoveLedgerResult.Outcome
-	(*DeviceCall)(nil),                            // 16: circus.v1.DeviceCall
-	(*DeviceResult)(nil),                          // 17: circus.v1.DeviceResult
-	(*CheckDirectoryRequest)(nil),                 // 18: circus.v1.CheckDirectoryRequest
-	(*CheckDirectoryResult)(nil),                  // 19: circus.v1.CheckDirectoryResult
-	(*DaemonFault)(nil),                           // 20: circus.v1.DaemonFault
-	(*ToolOutput)(nil),                            // 21: circus.v1.ToolOutput
-	(*ContentBlock)(nil),                          // 22: circus.v1.ContentBlock
-	(*ImageBlock)(nil),                            // 23: circus.v1.ImageBlock
-	(*BashRequest)(nil),                           // 24: circus.v1.BashRequest
-	(*BashResult)(nil),                            // 25: circus.v1.BashResult
-	(*ReadRequest)(nil),                           // 26: circus.v1.ReadRequest
-	(*ReadResult)(nil),                            // 27: circus.v1.ReadResult
-	(*ProjectContextRequest)(nil),                 // 28: circus.v1.ProjectContextRequest
-	(*ProjectContextResult)(nil),                  // 29: circus.v1.ProjectContextResult
-	(*WriteRequest)(nil),                          // 30: circus.v1.WriteRequest
-	(*WriteResult)(nil),                           // 31: circus.v1.WriteResult
-	(*EditRequest)(nil),                           // 32: circus.v1.EditRequest
-	(*EditResult)(nil),                            // 33: circus.v1.EditResult
-	(*TaskStopRequest)(nil),                       // 34: circus.v1.TaskStopRequest
-	(*TaskStopResult)(nil),                        // 35: circus.v1.TaskStopResult
-	(*CallQuery)(nil),                             // 36: circus.v1.CallQuery
-	(*CallStatus)(nil),                            // 37: circus.v1.CallStatus
-	(*CancelCall)(nil),                            // 38: circus.v1.CancelCall
-	(*JobEvent)(nil),                              // 39: circus.v1.JobEvent
-	(*PrepareWorkspaceRequest)(nil),               // 40: circus.v1.PrepareWorkspaceRequest
-	(*PrepareWorkspaceResult)(nil),                // 41: circus.v1.PrepareWorkspaceResult
-	(*RemoveWorkspaceRequest)(nil),                // 42: circus.v1.RemoveWorkspaceRequest
-	(*RemoveWorkspaceResult)(nil),                 // 43: circus.v1.RemoveWorkspaceResult
-	(*SnapshotLocator)(nil),                       // 44: circus.v1.SnapshotLocator
-	(*SnapshotFile)(nil),                          // 45: circus.v1.SnapshotFile
-	(*PrepareLedgerRequest)(nil),                  // 46: circus.v1.PrepareLedgerRequest
-	(*PrepareLedgerResult)(nil),                   // 47: circus.v1.PrepareLedgerResult
-	(*CollectLedgerRequest)(nil),                  // 48: circus.v1.CollectLedgerRequest
-	(*CollectLedgerResult)(nil),                   // 49: circus.v1.CollectLedgerResult
-	(*RebaseLedgerRequest)(nil),                   // 50: circus.v1.RebaseLedgerRequest
-	(*RebaseLedgerResult)(nil),                    // 51: circus.v1.RebaseLedgerResult
-	(*RemoveLedgerRequest)(nil),                   // 52: circus.v1.RemoveLedgerRequest
-	(*RemoveLedgerResult)(nil),                    // 53: circus.v1.RemoveLedgerResult
-	(*ProjectContextResult_Environment)(nil),      // 54: circus.v1.ProjectContextResult.Environment
-	(*ProjectContextResult_Git)(nil),              // 55: circus.v1.ProjectContextResult.Git
-	(*ProjectContextResult_ContextFile)(nil),      // 56: circus.v1.ProjectContextResult.ContextFile
-	(*ProjectContextResult_MemoryIndex)(nil),      // 57: circus.v1.ProjectContextResult.MemoryIndex
-	(*CollectLedgerRequest_KnownChange)(nil),      // 58: circus.v1.CollectLedgerRequest.KnownChange
-	(*CollectLedgerResult_Change)(nil),            // 59: circus.v1.CollectLedgerResult.Change
-	(*CollectLedgerResult_Problem)(nil),           // 60: circus.v1.CollectLedgerResult.Problem
-	(*RebaseLedgerRequest_Edit)(nil),              // 61: circus.v1.RebaseLedgerRequest.Edit
+	(FileVisibility)(0),                           // 0: circus.v1.FileVisibility
+	(WorkspaceError)(0),                           // 1: circus.v1.WorkspaceError
+	(RepositoryKind)(0),                           // 2: circus.v1.RepositoryKind
+	(LedgerSnapshotError)(0),                      // 3: circus.v1.LedgerSnapshotError
+	(DaemonFault_Code)(0),                         // 4: circus.v1.DaemonFault.Code
+	(ReadResult_Kind)(0),                          // 5: circus.v1.ReadResult.Kind
+	(ProjectContextResult_ContextFile_Scope)(0),   // 6: circus.v1.ProjectContextResult.ContextFile.Scope
+	(ProjectContextResult_MemoryIndex_Outcome)(0), // 7: circus.v1.ProjectContextResult.MemoryIndex.Outcome
+	(CallStatus_State)(0),                         // 8: circus.v1.CallStatus.State
+	(JobEvent_State)(0),                           // 9: circus.v1.JobEvent.State
+	(PrepareWorkspaceResult_Outcome)(0),           // 10: circus.v1.PrepareWorkspaceResult.Outcome
+	(PrepareWorkspaceResult_Action)(0),            // 11: circus.v1.PrepareWorkspaceResult.Action
+	(RemoveWorkspaceResult_Outcome)(0),            // 12: circus.v1.RemoveWorkspaceResult.Outcome
+	(PrepareLedgerResult_Outcome)(0),              // 13: circus.v1.PrepareLedgerResult.Outcome
+	(CollectLedgerResult_Outcome)(0),              // 14: circus.v1.CollectLedgerResult.Outcome
+	(RebaseLedgerResult_Outcome)(0),               // 15: circus.v1.RebaseLedgerResult.Outcome
+	(RemoveLedgerResult_Outcome)(0),               // 16: circus.v1.RemoveLedgerResult.Outcome
+	(*DeviceCall)(nil),                            // 17: circus.v1.DeviceCall
+	(*DeviceResult)(nil),                          // 18: circus.v1.DeviceResult
+	(*CheckDirectoryRequest)(nil),                 // 19: circus.v1.CheckDirectoryRequest
+	(*CheckDirectoryResult)(nil),                  // 20: circus.v1.CheckDirectoryResult
+	(*DaemonFault)(nil),                           // 21: circus.v1.DaemonFault
+	(*ToolOutput)(nil),                            // 22: circus.v1.ToolOutput
+	(*ContentBlock)(nil),                          // 23: circus.v1.ContentBlock
+	(*ImageBlock)(nil),                            // 24: circus.v1.ImageBlock
+	(*BashRequest)(nil),                           // 25: circus.v1.BashRequest
+	(*BashResult)(nil),                            // 26: circus.v1.BashResult
+	(*ReadRequest)(nil),                           // 27: circus.v1.ReadRequest
+	(*ReadResult)(nil),                            // 28: circus.v1.ReadResult
+	(*ProjectContextRequest)(nil),                 // 29: circus.v1.ProjectContextRequest
+	(*ProjectContextResult)(nil),                  // 30: circus.v1.ProjectContextResult
+	(*WriteRequest)(nil),                          // 31: circus.v1.WriteRequest
+	(*WriteResult)(nil),                           // 32: circus.v1.WriteResult
+	(*EditRequest)(nil),                           // 33: circus.v1.EditRequest
+	(*EditResult)(nil),                            // 34: circus.v1.EditResult
+	(*TaskStopRequest)(nil),                       // 35: circus.v1.TaskStopRequest
+	(*TaskStopResult)(nil),                        // 36: circus.v1.TaskStopResult
+	(*CallQuery)(nil),                             // 37: circus.v1.CallQuery
+	(*CallStatus)(nil),                            // 38: circus.v1.CallStatus
+	(*CancelCall)(nil),                            // 39: circus.v1.CancelCall
+	(*JobEvent)(nil),                              // 40: circus.v1.JobEvent
+	(*PrepareWorkspaceRequest)(nil),               // 41: circus.v1.PrepareWorkspaceRequest
+	(*PrepareWorkspaceResult)(nil),                // 42: circus.v1.PrepareWorkspaceResult
+	(*RemoveWorkspaceRequest)(nil),                // 43: circus.v1.RemoveWorkspaceRequest
+	(*RemoveWorkspaceResult)(nil),                 // 44: circus.v1.RemoveWorkspaceResult
+	(*SnapshotLocator)(nil),                       // 45: circus.v1.SnapshotLocator
+	(*SnapshotFile)(nil),                          // 46: circus.v1.SnapshotFile
+	(*PrepareLedgerRequest)(nil),                  // 47: circus.v1.PrepareLedgerRequest
+	(*PrepareLedgerResult)(nil),                   // 48: circus.v1.PrepareLedgerResult
+	(*CollectLedgerRequest)(nil),                  // 49: circus.v1.CollectLedgerRequest
+	(*CollectLedgerResult)(nil),                   // 50: circus.v1.CollectLedgerResult
+	(*RebaseLedgerRequest)(nil),                   // 51: circus.v1.RebaseLedgerRequest
+	(*RebaseLedgerResult)(nil),                    // 52: circus.v1.RebaseLedgerResult
+	(*RemoveLedgerRequest)(nil),                   // 53: circus.v1.RemoveLedgerRequest
+	(*RemoveLedgerResult)(nil),                    // 54: circus.v1.RemoveLedgerResult
+	(*ProjectContextResult_Environment)(nil),      // 55: circus.v1.ProjectContextResult.Environment
+	(*ProjectContextResult_Git)(nil),              // 56: circus.v1.ProjectContextResult.Git
+	(*ProjectContextResult_ContextFile)(nil),      // 57: circus.v1.ProjectContextResult.ContextFile
+	(*ProjectContextResult_MemoryIndex)(nil),      // 58: circus.v1.ProjectContextResult.MemoryIndex
+	(*CollectLedgerRequest_KnownChange)(nil),      // 59: circus.v1.CollectLedgerRequest.KnownChange
+	(*CollectLedgerResult_Change)(nil),            // 60: circus.v1.CollectLedgerResult.Change
+	(*CollectLedgerResult_Problem)(nil),           // 61: circus.v1.CollectLedgerResult.Problem
+	(*RebaseLedgerRequest_Edit)(nil),              // 62: circus.v1.RebaseLedgerRequest.Edit
 }
 var file_circus_v1_device_proto_depIdxs = []int32{
-	24, // 0: circus.v1.DeviceCall.bash:type_name -> circus.v1.BashRequest
-	26, // 1: circus.v1.DeviceCall.read:type_name -> circus.v1.ReadRequest
-	30, // 2: circus.v1.DeviceCall.write:type_name -> circus.v1.WriteRequest
-	32, // 3: circus.v1.DeviceCall.edit:type_name -> circus.v1.EditRequest
-	34, // 4: circus.v1.DeviceCall.task_stop:type_name -> circus.v1.TaskStopRequest
-	40, // 5: circus.v1.DeviceCall.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceRequest
-	42, // 6: circus.v1.DeviceCall.remove_workspace:type_name -> circus.v1.RemoveWorkspaceRequest
-	46, // 7: circus.v1.DeviceCall.prepare_ledger:type_name -> circus.v1.PrepareLedgerRequest
-	48, // 8: circus.v1.DeviceCall.collect_ledger:type_name -> circus.v1.CollectLedgerRequest
-	50, // 9: circus.v1.DeviceCall.rebase_ledger:type_name -> circus.v1.RebaseLedgerRequest
-	52, // 10: circus.v1.DeviceCall.remove_ledger:type_name -> circus.v1.RemoveLedgerRequest
-	28, // 11: circus.v1.DeviceCall.project_context:type_name -> circus.v1.ProjectContextRequest
-	18, // 12: circus.v1.DeviceCall.check_directory:type_name -> circus.v1.CheckDirectoryRequest
-	21, // 13: circus.v1.DeviceResult.output:type_name -> circus.v1.ToolOutput
-	20, // 14: circus.v1.DeviceResult.fault:type_name -> circus.v1.DaemonFault
-	25, // 15: circus.v1.DeviceResult.bash:type_name -> circus.v1.BashResult
-	27, // 16: circus.v1.DeviceResult.read:type_name -> circus.v1.ReadResult
-	31, // 17: circus.v1.DeviceResult.write:type_name -> circus.v1.WriteResult
-	33, // 18: circus.v1.DeviceResult.edit:type_name -> circus.v1.EditResult
-	35, // 19: circus.v1.DeviceResult.task_stop:type_name -> circus.v1.TaskStopResult
-	41, // 20: circus.v1.DeviceResult.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceResult
-	43, // 21: circus.v1.DeviceResult.remove_workspace:type_name -> circus.v1.RemoveWorkspaceResult
-	47, // 22: circus.v1.DeviceResult.prepare_ledger:type_name -> circus.v1.PrepareLedgerResult
-	49, // 23: circus.v1.DeviceResult.collect_ledger:type_name -> circus.v1.CollectLedgerResult
-	51, // 24: circus.v1.DeviceResult.rebase_ledger:type_name -> circus.v1.RebaseLedgerResult
-	53, // 25: circus.v1.DeviceResult.remove_ledger:type_name -> circus.v1.RemoveLedgerResult
-	29, // 26: circus.v1.DeviceResult.project_context:type_name -> circus.v1.ProjectContextResult
-	19, // 27: circus.v1.DeviceResult.check_directory:type_name -> circus.v1.CheckDirectoryResult
-	3,  // 28: circus.v1.DaemonFault.code:type_name -> circus.v1.DaemonFault.Code
-	22, // 29: circus.v1.ToolOutput.content:type_name -> circus.v1.ContentBlock
-	23, // 30: circus.v1.ContentBlock.image:type_name -> circus.v1.ImageBlock
-	4,  // 31: circus.v1.ReadResult.kind:type_name -> circus.v1.ReadResult.Kind
-	54, // 32: circus.v1.ProjectContextResult.environment:type_name -> circus.v1.ProjectContextResult.Environment
-	55, // 33: circus.v1.ProjectContextResult.git:type_name -> circus.v1.ProjectContextResult.Git
-	56, // 34: circus.v1.ProjectContextResult.files:type_name -> circus.v1.ProjectContextResult.ContextFile
-	57, // 35: circus.v1.ProjectContextResult.memory_index:type_name -> circus.v1.ProjectContextResult.MemoryIndex
-	7,  // 36: circus.v1.CallStatus.state:type_name -> circus.v1.CallStatus.State
-	17, // 37: circus.v1.CallStatus.result:type_name -> circus.v1.DeviceResult
-	8,  // 38: circus.v1.JobEvent.state:type_name -> circus.v1.JobEvent.State
-	9,  // 39: circus.v1.PrepareWorkspaceResult.outcome:type_name -> circus.v1.PrepareWorkspaceResult.Outcome
-	10, // 40: circus.v1.PrepareWorkspaceResult.action:type_name -> circus.v1.PrepareWorkspaceResult.Action
-	0,  // 41: circus.v1.PrepareWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
-	11, // 42: circus.v1.RemoveWorkspaceResult.outcome:type_name -> circus.v1.RemoveWorkspaceResult.Outcome
-	0,  // 43: circus.v1.RemoveWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
-	1,  // 44: circus.v1.SnapshotLocator.kind:type_name -> circus.v1.RepositoryKind
-	45, // 45: circus.v1.PrepareLedgerRequest.files:type_name -> circus.v1.SnapshotFile
-	44, // 46: circus.v1.PrepareLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
-	12, // 47: circus.v1.PrepareLedgerResult.outcome:type_name -> circus.v1.PrepareLedgerResult.Outcome
-	2,  // 48: circus.v1.PrepareLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	58, // 49: circus.v1.CollectLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
-	44, // 50: circus.v1.CollectLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
-	13, // 51: circus.v1.CollectLedgerResult.outcome:type_name -> circus.v1.CollectLedgerResult.Outcome
-	59, // 52: circus.v1.CollectLedgerResult.changes:type_name -> circus.v1.CollectLedgerResult.Change
-	60, // 53: circus.v1.CollectLedgerResult.problems:type_name -> circus.v1.CollectLedgerResult.Problem
-	2,  // 54: circus.v1.CollectLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	61, // 55: circus.v1.RebaseLedgerRequest.edits:type_name -> circus.v1.RebaseLedgerRequest.Edit
-	58, // 56: circus.v1.RebaseLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
-	44, // 57: circus.v1.RebaseLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
-	14, // 58: circus.v1.RebaseLedgerResult.outcome:type_name -> circus.v1.RebaseLedgerResult.Outcome
-	2,  // 59: circus.v1.RebaseLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	44, // 60: circus.v1.RemoveLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
-	15, // 61: circus.v1.RemoveLedgerResult.outcome:type_name -> circus.v1.RemoveLedgerResult.Outcome
-	2,  // 62: circus.v1.RemoveLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	5,  // 63: circus.v1.ProjectContextResult.ContextFile.scope:type_name -> circus.v1.ProjectContextResult.ContextFile.Scope
-	6,  // 64: circus.v1.ProjectContextResult.MemoryIndex.outcome:type_name -> circus.v1.ProjectContextResult.MemoryIndex.Outcome
-	65, // [65:65] is the sub-list for method output_type
-	65, // [65:65] is the sub-list for method input_type
-	65, // [65:65] is the sub-list for extension type_name
-	65, // [65:65] is the sub-list for extension extendee
-	0,  // [0:65] is the sub-list for field type_name
+	25, // 0: circus.v1.DeviceCall.bash:type_name -> circus.v1.BashRequest
+	27, // 1: circus.v1.DeviceCall.read:type_name -> circus.v1.ReadRequest
+	31, // 2: circus.v1.DeviceCall.write:type_name -> circus.v1.WriteRequest
+	33, // 3: circus.v1.DeviceCall.edit:type_name -> circus.v1.EditRequest
+	35, // 4: circus.v1.DeviceCall.task_stop:type_name -> circus.v1.TaskStopRequest
+	41, // 5: circus.v1.DeviceCall.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceRequest
+	43, // 6: circus.v1.DeviceCall.remove_workspace:type_name -> circus.v1.RemoveWorkspaceRequest
+	47, // 7: circus.v1.DeviceCall.prepare_ledger:type_name -> circus.v1.PrepareLedgerRequest
+	49, // 8: circus.v1.DeviceCall.collect_ledger:type_name -> circus.v1.CollectLedgerRequest
+	51, // 9: circus.v1.DeviceCall.rebase_ledger:type_name -> circus.v1.RebaseLedgerRequest
+	53, // 10: circus.v1.DeviceCall.remove_ledger:type_name -> circus.v1.RemoveLedgerRequest
+	29, // 11: circus.v1.DeviceCall.project_context:type_name -> circus.v1.ProjectContextRequest
+	19, // 12: circus.v1.DeviceCall.check_directory:type_name -> circus.v1.CheckDirectoryRequest
+	22, // 13: circus.v1.DeviceResult.output:type_name -> circus.v1.ToolOutput
+	21, // 14: circus.v1.DeviceResult.fault:type_name -> circus.v1.DaemonFault
+	26, // 15: circus.v1.DeviceResult.bash:type_name -> circus.v1.BashResult
+	28, // 16: circus.v1.DeviceResult.read:type_name -> circus.v1.ReadResult
+	32, // 17: circus.v1.DeviceResult.write:type_name -> circus.v1.WriteResult
+	34, // 18: circus.v1.DeviceResult.edit:type_name -> circus.v1.EditResult
+	36, // 19: circus.v1.DeviceResult.task_stop:type_name -> circus.v1.TaskStopResult
+	42, // 20: circus.v1.DeviceResult.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceResult
+	44, // 21: circus.v1.DeviceResult.remove_workspace:type_name -> circus.v1.RemoveWorkspaceResult
+	48, // 22: circus.v1.DeviceResult.prepare_ledger:type_name -> circus.v1.PrepareLedgerResult
+	50, // 23: circus.v1.DeviceResult.collect_ledger:type_name -> circus.v1.CollectLedgerResult
+	52, // 24: circus.v1.DeviceResult.rebase_ledger:type_name -> circus.v1.RebaseLedgerResult
+	54, // 25: circus.v1.DeviceResult.remove_ledger:type_name -> circus.v1.RemoveLedgerResult
+	30, // 26: circus.v1.DeviceResult.project_context:type_name -> circus.v1.ProjectContextResult
+	20, // 27: circus.v1.DeviceResult.check_directory:type_name -> circus.v1.CheckDirectoryResult
+	4,  // 28: circus.v1.DaemonFault.code:type_name -> circus.v1.DaemonFault.Code
+	23, // 29: circus.v1.ToolOutput.content:type_name -> circus.v1.ContentBlock
+	24, // 30: circus.v1.ContentBlock.image:type_name -> circus.v1.ImageBlock
+	5,  // 31: circus.v1.ReadResult.kind:type_name -> circus.v1.ReadResult.Kind
+	0,  // 32: circus.v1.ReadResult.visibility:type_name -> circus.v1.FileVisibility
+	55, // 33: circus.v1.ProjectContextResult.environment:type_name -> circus.v1.ProjectContextResult.Environment
+	56, // 34: circus.v1.ProjectContextResult.git:type_name -> circus.v1.ProjectContextResult.Git
+	57, // 35: circus.v1.ProjectContextResult.files:type_name -> circus.v1.ProjectContextResult.ContextFile
+	58, // 36: circus.v1.ProjectContextResult.memory_index:type_name -> circus.v1.ProjectContextResult.MemoryIndex
+	0,  // 37: circus.v1.EditRequest.visibility:type_name -> circus.v1.FileVisibility
+	0,  // 38: circus.v1.EditResult.visibility:type_name -> circus.v1.FileVisibility
+	8,  // 39: circus.v1.CallStatus.state:type_name -> circus.v1.CallStatus.State
+	18, // 40: circus.v1.CallStatus.result:type_name -> circus.v1.DeviceResult
+	9,  // 41: circus.v1.JobEvent.state:type_name -> circus.v1.JobEvent.State
+	10, // 42: circus.v1.PrepareWorkspaceResult.outcome:type_name -> circus.v1.PrepareWorkspaceResult.Outcome
+	11, // 43: circus.v1.PrepareWorkspaceResult.action:type_name -> circus.v1.PrepareWorkspaceResult.Action
+	1,  // 44: circus.v1.PrepareWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
+	12, // 45: circus.v1.RemoveWorkspaceResult.outcome:type_name -> circus.v1.RemoveWorkspaceResult.Outcome
+	1,  // 46: circus.v1.RemoveWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
+	2,  // 47: circus.v1.SnapshotLocator.kind:type_name -> circus.v1.RepositoryKind
+	46, // 48: circus.v1.PrepareLedgerRequest.files:type_name -> circus.v1.SnapshotFile
+	45, // 49: circus.v1.PrepareLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
+	13, // 50: circus.v1.PrepareLedgerResult.outcome:type_name -> circus.v1.PrepareLedgerResult.Outcome
+	3,  // 51: circus.v1.PrepareLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	59, // 52: circus.v1.CollectLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
+	45, // 53: circus.v1.CollectLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
+	14, // 54: circus.v1.CollectLedgerResult.outcome:type_name -> circus.v1.CollectLedgerResult.Outcome
+	60, // 55: circus.v1.CollectLedgerResult.changes:type_name -> circus.v1.CollectLedgerResult.Change
+	61, // 56: circus.v1.CollectLedgerResult.problems:type_name -> circus.v1.CollectLedgerResult.Problem
+	3,  // 57: circus.v1.CollectLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	62, // 58: circus.v1.RebaseLedgerRequest.edits:type_name -> circus.v1.RebaseLedgerRequest.Edit
+	59, // 59: circus.v1.RebaseLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
+	45, // 60: circus.v1.RebaseLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
+	15, // 61: circus.v1.RebaseLedgerResult.outcome:type_name -> circus.v1.RebaseLedgerResult.Outcome
+	3,  // 62: circus.v1.RebaseLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	45, // 63: circus.v1.RemoveLedgerRequest.locator:type_name -> circus.v1.SnapshotLocator
+	16, // 64: circus.v1.RemoveLedgerResult.outcome:type_name -> circus.v1.RemoveLedgerResult.Outcome
+	3,  // 65: circus.v1.RemoveLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	6,  // 66: circus.v1.ProjectContextResult.ContextFile.scope:type_name -> circus.v1.ProjectContextResult.ContextFile.Scope
+	7,  // 67: circus.v1.ProjectContextResult.MemoryIndex.outcome:type_name -> circus.v1.ProjectContextResult.MemoryIndex.Outcome
+	68, // [68:68] is the sub-list for method output_type
+	68, // [68:68] is the sub-list for method input_type
+	68, // [68:68] is the sub-list for extension type_name
+	68, // [68:68] is the sub-list for extension extendee
+	0,  // [0:68] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_device_proto_init() }
@@ -5821,7 +5916,7 @@ func file_circus_v1_device_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_device_proto_rawDesc), len(file_circus_v1_device_proto_rawDesc)),
-			NumEnums:      16,
+			NumEnums:      17,
 			NumMessages:   46,
 			NumExtensions: 0,
 			NumServices:   0,

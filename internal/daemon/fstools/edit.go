@@ -98,7 +98,7 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 		resultSize = int64(len(replacement))
 	} else {
 		var count int
-		content, count, resultSize, err = replaceText(ctx, decoded.Text, text, old, replacement, r.GetReplaceAll(), eol)
+		content, count, resultSize, old, err = replaceText(ctx, decoded.Text, text, old, replacement, r.GetReplaceAll(), eol)
 		if err != nil {
 			return nil, err
 		}
@@ -125,15 +125,21 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	if r.GetReplaceAll() {
 		body = fmt.Sprintf("The file %s has been updated. All occurrences were successfully replaced.", r.GetPath())
 	}
+	// An Edit can preserve full context or create it for a new file.
+	// A partial Read suppresses the excerpt only for the first Edit.
+	var visibility circusv1.FileVisibility
 	switch {
 	case modified:
 		body += modifiedContext
-	case r.ExpectedSha256 != nil || created:
+	case created || r.ExpectedSha256 != nil && r.Visibility == circusv1.FileVisibility_FILE_VISIBILITY_FULL:
+		visibility = circusv1.FileVisibility_FILE_VISIBILITY_FULL
 		body += currentContext
+	case r.ExpectedSha256 == nil || r.Visibility != circusv1.FileVisibility_FILE_VISIBILITY_PARTIAL:
+		body += editPreview(text, content, old, replacement)
 	}
 	result := output(body, false)
 	result.Detail = &circusv1.DeviceResult_Edit{Edit: &circusv1.EditResult{
-		Sha256: hash(raw), ModifiedSinceRead: modified, Created: created,
+		Sha256: hash(raw), ModifiedSinceRead: modified, Created: created, Visibility: visibility,
 	}}
 	return result, nil
 }
@@ -332,23 +338,23 @@ func takeLines(raw, normalized string) (string, string) {
 	return raw[:end], raw[end:]
 }
 
-func replaceText(ctx context.Context, raw, content, old, replacement string, replaceAll bool, eol string) (string, int, int64, error) {
+func replaceText(ctx context.Context, raw, content, old, replacement string, replaceAll bool, eol string) (string, int, int64, string, error) {
 	if count := strings.Count(content, old); count > 0 {
 		if count > 1 && !replaceAll {
-			return "", count, editedSize(len(content), len(old), len(replacement), count, false), nil
+			return "", count, editedSize(len(content), len(old), len(replacement), count, false), old, nil
 		}
 		result, resultSize := replaceLiteral(raw, content, deletionPattern(content, old, replacement), replacement, replaceAll, eol)
-		return result, count, resultSize, nil
+		return result, count, resultSize, old, nil
 	}
 	if !strings.ContainsAny(old, "\"'“”‘’") {
-		return "", 0, 0, nil
+		return "", 0, 0, "", nil
 	}
 	// Inferred: quote tolerance is a fallback after literal matching, limited
 	// to straight/curly double and single quotes; no other fuzzy matching is performed.
 	pattern := strings.Map(normalizeQuote, old)
 	failure, err := quoteFailureTable(ctx, pattern)
 	if err != nil {
-		return "", 0, 0, err
+		return "", 0, 0, "", err
 	}
 	count := 0
 	firstStart, firstEnd := 0, 0
@@ -359,7 +365,7 @@ func replaceText(ctx context.Context, raw, content, old, replacement string, rep
 		}
 	})
 	if err != nil || count == 0 {
-		return "", count, int64(len(content)), err
+		return "", count, int64(len(content)), "", err
 	}
 	// The edit uses the file's own text of the first match: only occurrences
 	// identical to it count and are replaced, also with replace_all, so another
@@ -369,11 +375,11 @@ func replaceText(ctx context.Context, raw, content, old, replacement string, rep
 	actual := content[firstStart:firstEnd]
 	count = strings.Count(content, actual)
 	if count > 1 && !replaceAll {
-		return "", count, int64(len(content)), nil
+		return "", count, int64(len(content)), actual, nil
 	}
 	pattern, text := deletionPattern(content, actual, replacement), quoteReplacement(actual, replacement)
 	result, resultSize := replaceLiteral(raw, content, pattern, text, replaceAll, eol)
-	return result, count, resultSize, nil
+	return result, count, resultSize, actual, nil
 }
 
 func normalizeQuote(r rune) rune {

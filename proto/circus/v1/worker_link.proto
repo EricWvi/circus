@@ -1085,6 +1085,9 @@ message PatchSessionState {
   // Repeating the same id is idempotent; a different id, an explicit empty
   // id, or a write for another agent kind is Rejected INVALID.
   optional string codex_thread_id = 9;
+  // Discard this reader's context on compact or clear, retaining digests.
+  // Empty selects the main reader. Absence leaves all readers unchanged.
+  optional string reset_file_visibility_for_agent = 10;
   message Cwd {
     // Empty for the main thread; at most 128 bytes.
     string agent_id = 1;
@@ -1100,6 +1103,9 @@ message PatchSessionState {
     // Empty forgets this record; otherwise 64 hexadecimal digits of SHA-256.
     string sha256 = 3;
     int64 mtime_unix_ms = 4;
+    // Empty for the main reader, otherwise the CLI subagent id.
+    string agent_id = 5;
+    FileVisibility visibility = 6;
   }
   message BackgroundTask {
     // At most 128 bytes each: task_id, tool_use_id and kind.

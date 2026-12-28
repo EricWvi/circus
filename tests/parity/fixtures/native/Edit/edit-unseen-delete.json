@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-unseen-delete",
+  "description": "edit unseen delete",
+  "setup": {
+    "files": {
+      "a.txt": "a\nold\nb\n"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "old_string": "old",
+        "new_string": "",
+        "replace_all": false
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/a.txt has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\ta\n2\tb\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "a\nb\n"
+  }
+}

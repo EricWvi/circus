@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "edit-unseen-partial",
+  "description": "edit unseen partial",
+  "setup": {
+    "files": {
+      "a.txt": "alpha\nbeta\ngamma\n"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "{{CWD}}/a.txt",
+        "old_string": "et",
+        "new_string": "ET",
+        "replace_all": false
+      },
+      "result": {
+        "is_error": false,
+        "content": "The file {{CWD}}/a.txt has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\talpha\n2\tbETa\n3\tgamma\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "alpha\nbETa\ngamma\n"
+  }
+}

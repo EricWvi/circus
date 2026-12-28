@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.348",
-    "sdk_version": "0.3.348",
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
     "captured_at": "{{TIME}}"
   },
   "case": "edit-eol-window-4095",
@@ -22,7 +22,7 @@
       },
       "result": {
         "is_error": false,
-        "content": "The file {{CWD}}/a.txt has been updated successfully.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "content": "The file {{CWD}}/a.txt has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\tzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz… [+3894 chars]\n2\ty\n3\ty\n...\n9\ty\n10\ty\n11\ty\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

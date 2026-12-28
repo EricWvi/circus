@@ -24,7 +24,7 @@ func TestEditLineEndings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			normalized := strings.ReplaceAll(tc.raw, "\r\n", "\n")
-			got, count, _, err := replaceText(context.Background(), tc.raw, normalized, tc.old, tc.new, tc.all, lineEnding(tc.raw))
+			got, count, _, _, err := replaceText(context.Background(), tc.raw, normalized, tc.old, tc.new, tc.all, lineEnding(tc.raw))
 			if err != nil || count != strings.Count(normalized, tc.old) || got != tc.want {
 				t.Fatalf("got %q, %d matches, %v; want %q", got, count, err, tc.want)
 			}
@@ -115,7 +115,7 @@ func TestEditContextRandomized(t *testing.T) {
 				expected = strings.ReplaceAll(strings.ReplaceAll(expected, "\r\n", "\n"), "\n", eol)
 			}
 		}
-		got, count, _, err := replaceText(t.Context(), raw, text, old, replacement, all, eol)
+		got, count, _, _, err := replaceText(t.Context(), raw, text, old, replacement, all, eol)
 		if err != nil || count != n || got != expected {
 			t.Fatalf("trial %d: %q replace %q with %q all=%v got %q (%d, %v), want %q", trial, raw, old, replacement, all, got, count, err, expected)
 		}

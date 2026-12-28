@@ -322,7 +322,8 @@ the session ends with ERROR.
   `_KEY_PASSPHRASE`); `CLAUDE_CODE_RUNNER_MODEL_SOCKET` and
   `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL`; and the model choices
   `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`,
-  `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, `CLAUDE_CODE_AUTO_MODE_MODEL`,
+  `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, `CLAUDE_CODE_WEB_SEARCH_MODEL`,
+  `CLAUDE_CODE_AUTO_MODE_MODEL`,
   `CLAUDE_CODE_BG_CLASSIFIER_MODEL`, `CLAUDE_CODE_MODEL_CATALOG` and
   `CLAUDE_CODE_MODEL_CATALOG_URL`. Proxy, CA and general AWS/GCP variables
   stay. The returned variables are the credential's (`ANTHROPIC_*` for an
@@ -341,9 +342,9 @@ the session ends with ERROR.
   and `CLAUDE_CODE_RESUME_SOURCE_ALIVE`. Hook context includes
   `CLAUDE_CODE_TOOL_USE_ID` and all inherited `CLAUDE_PLUGIN_OPTION_*`
   variables (matched case-insensitively). The list follows the child
-  environment builders and startup checks in the Claude Code 2.1.348 bundle
+  environment builders and startup checks in the Claude Code 2.1.358 bundle
   and the SDK launch environment.
-  With `CLAUDE_CODE_ENTRYPOINT` absent, SDK 0.3.348 sets it to `sdk-ts`
+  With `CLAUDE_CODE_ENTRYPOINT` absent, SDK 0.3.358 sets it to `sdk-ts`
   for the Claude Code subprocess. An inherited IDE entrypoint can make the
   CLI reject the worker's API-key authentication. Machine settings such as
   `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, `API_TIMEOUT_MS`,

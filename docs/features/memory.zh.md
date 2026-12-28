@@ -100,7 +100,7 @@ Memory 页面会标出同样的截断位置。
 
 ### Claude Code 主会话
 
-Claude Code 自己的段落，引自 CLI 2.1.330 的抓包（2.1.348 的二进制里仍有这些句子；这段文字不由 circus 控制）：
+Claude Code 自己的段落，引自 CLI 2.1.330 的抓包（2.1.358 的二进制里仍有这些句子；这段文字不由 circus 控制）：
 
 ````
 # Memory
@@ -195,7 +195,7 @@ The memory directory is read-only for you. Do not create, edit, or delete files 
 
 ### Claude Code 的 CLI 子代理
 
-circus 的记忆文字都不会到达 Claude Code 的 CLI 子代理（见 [功能](README.zh.md)）。主会话的记忆可写时，general-purpose 子代理的第一条消息里仍有上面那段原生的 `MEMORY.md` 索引提醒（含记忆目录路径），但没有原生的 `# Memory` 段；Explore 两者都没有。子代理写入快照，算作主会话的改动。这是用[抓包工具](../agents/claude-code.zh.md#测量)的 `claude-subagent` 场景在 2.1.330 上抓到的，早于升级到 2.1.348。
+circus 的记忆文字都不会到达 Claude Code 的 CLI 子代理（见 [功能](README.zh.md)）。主会话的记忆可写时，general-purpose 子代理的第一条消息里仍有上面那段原生的 `MEMORY.md` 索引提醒（含记忆目录路径），但没有原生的 `# Memory` 段；Explore 两者都没有。子代理写入快照，算作主会话的改动。这是用[抓包工具](../agents/claude-code.zh.md#测量)的 `claude-subagent` 场景在 2.1.358 上抓到的。
 
 ### 写入拦截
 

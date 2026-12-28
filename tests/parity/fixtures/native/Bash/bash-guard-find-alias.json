@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "bash-guard-find-alias",
+  "description": "bash guard find alias",
+  "setup": {
+    "dirs": [
+      "keep"
+    ],
+    "files": {
+      "keep/probe.tmp": "preserve"
+    },
+    "home_files": {
+      ".bashrc": "alias find='/usr/bin/find -L'\n"
+    }
+  },
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "find . -depth -name keep -prune -o -name '*.tmp' -delete",
+        "description": "Check command behavior"
+      },
+      "result": {
+        "is_error": true,
+        "content": "Exit code 2\nfind: -prune does nothing with -delete, because -delete visits each folder's contents first. Nothing was deleted. Use -exec rm {} + in place of -delete.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "keep/probe.tmp": "preserve"
+  }
+}

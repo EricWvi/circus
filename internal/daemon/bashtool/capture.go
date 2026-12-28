@@ -93,7 +93,7 @@ type capture struct {
 	state        captureState
 	bash         *Bash
 	cmd          *exec.Cmd
-	waited       <-chan processOutcome
+	waited       chan processOutcome
 	outcome      *processOutcome
 	out          *os.File
 	cwdPath      string

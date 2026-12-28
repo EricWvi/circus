@@ -159,8 +159,8 @@ func seedTranscriptSubpaths(t testing.TB, tx store.Ops, fence store.Fence, userI
 func seedSessionFiles(t testing.TB, tx store.Ops, fence store.Fence, count int) {
 	t.Helper()
 	fixtureExec(t, tx.(*ops).q, fixtureRows+`INSERT INTO session_files
-		(session_id, device_id, path, sha256, mtime_ms, touched_at)
-		SELECT ?2, 'd1', printf('/f%05d', n - 1), zeroblob(32), 1, ?3 + n - 1 FROM fixture_rows`,
+		(session_id, device_id, agent_id, visibility, path, sha256, mtime_ms, touched_at)
+		SELECT ?2, 'd1', '', 0, printf('/f%05d', n - 1), zeroblob(32), 1, ?3 + n - 1 FROM fixture_rows`,
 		count, fence.SessionID, fence.Now)
 }
 

@@ -200,6 +200,12 @@ CallQuery, delivers the completion notice and, once that notice is
 persisted, lists the call in `Persisted.late_call_ids`, which clears the
 mark.
 
+The file key includes the device, CLI agent ID (empty for the main thread)
+and resolved path. Each record carries a digest and a `FileVisibility`.
+The device checks the digest even when the reader holds only part of the
+file or its visibility is unknown. A compact or clear boundary resets
+visibility for the main reader. The cap below covers all readers together.
+
 Caps of the stored state: 256 cwds, 4096 file records (the oldest evicted),
 1024 job notices, 1024 model calls not yet persisted plus 16 with a notice owed,
 64 live CLI background tasks, 32 grants. Full call results remain available
@@ -225,7 +231,7 @@ The durable message of a streamed thinking block may carry Claude Code's
 own timing of it, `thinking_duration_ms`, beside `message` (never inside
 `message.content`, so it is not replayed to the model). It is an internal,
 undocumented field of the SDK (measured on Claude Code 2.1.330; the
-2.1.348 binary still contains it): a positive
+2.1.358 binary still contains it): a positive
 integer, the whole milliseconds from the block's `content_block_start` to
 its `content_block_stop` or the interrupt that cut it, sent only on a
 message whose one content block is that thinking block. Older CLIs never

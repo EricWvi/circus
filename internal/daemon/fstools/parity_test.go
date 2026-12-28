@@ -58,9 +58,11 @@ type fixture struct {
 		Generate  *generatedFile             `json:"generate"`
 	} `json:"setup"`
 	Steps []struct {
-		Tool   string       `json:"tool"`
-		Input  fixtureInput `json:"input"`
-		Before *struct {
+		Reader   string       `json:"reader"`
+		Boundary string       `json:"boundary"`
+		Tool     string       `json:"tool"`
+		Input    fixtureInput `json:"input"`
+		Before   *struct {
 			Write struct {
 				Path    string          `json:"path"`
 				Content json.RawMessage `json:"content"`
@@ -416,11 +418,11 @@ func verifyFSAfter(t *testing.T, cwd string, f fixture) {
 // simulatedWorker owns session read state; the production dispatcher and tools
 // never retain it. Paths are resolved before using them as read-state keys.
 type simulatedWorker struct {
-	d              *daemon.Dispatcher
-	cwd            string
-	reads          map[string]string
-	next           int
-	trackMutations bool
+	d      *daemon.Dispatcher
+	cwd    string
+	files  paritypath.Files
+	reader string
+	next   int
 }
 
 func newWorker(t *testing.T, cwd string) *simulatedWorker {
@@ -436,7 +438,7 @@ func newWorker(t *testing.T, cwd string) *simulatedWorker {
 			t.Error(err)
 		}
 	})
-	return &simulatedWorker{d: d, cwd: cwd, reads: make(map[string]string)}
+	return &simulatedWorker{d: d, cwd: cwd, files: make(paritypath.Files)}
 }
 
 func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *circusv1.DeviceResult {
@@ -445,19 +447,16 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(w.cwd, path)
 	}
-	var expected *string
-	if sha, ok := w.reads[filepath.Clean(path)]; ok {
-		expected = &sha
-	}
+	expected, visibility := w.files.Get(w.reader, path)
 	w.next++
-	call := &circusv1.DeviceCall{CallId: fmt.Sprintf("fixture-%d", w.next), SessionId: "fixture-session"}
+	call := &circusv1.DeviceCall{CallId: fmt.Sprintf("fixture-%d", w.next), SessionId: "fixture-session", AgentId: w.reader}
 	switch tool {
 	case "Read":
 		call.Tool = &circusv1.DeviceCall_Read{Read: &circusv1.ReadRequest{Path: input.Path, Cwd: w.cwd, Offset: input.Offset, Limit: input.Limit, Pages: input.Pages, AllowLarge: input.AllowLarge}}
 	case "Write":
 		call.Tool = &circusv1.DeviceCall_Write{Write: &circusv1.WriteRequest{Path: input.Path, Cwd: w.cwd, Content: input.Content, ExpectedSha256: expected}}
 	case "Edit":
-		call.Tool = &circusv1.DeviceCall_Edit{Edit: &circusv1.EditRequest{Path: input.Path, Cwd: w.cwd, OldString: input.Old, NewString: input.New, ReplaceAll: input.ReplaceAll, ExpectedSha256: expected}}
+		call.Tool = &circusv1.DeviceCall_Edit{Edit: &circusv1.EditRequest{Path: input.Path, Cwd: w.cwd, OldString: input.Old, NewString: input.New, ReplaceAll: input.ReplaceAll, ExpectedSha256: expected, Visibility: visibility}}
 	default:
 		t.Fatalf("unsupported fixture tool %q", tool)
 	}
@@ -485,9 +484,7 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 		t.Fatalf("expected one text block or a successful image Read: %v", result)
 	}
 	if !result.Output.IsError {
-		key := filepath.Clean(path)
-		switch {
-		case result.GetRead() != nil:
+		if result.GetRead() != nil {
 			want := circusv1.ReadResult_KIND_UNSPECIFIED
 			switch strings.ToLower(filepath.Ext(path)) {
 			case ".ipynb":
@@ -501,16 +498,8 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 			if got := result.GetRead().Kind; got != want {
 				t.Fatalf("Read kind = %v, want %v", got, want)
 			}
-			if image || !w.trackMutations || paritypath.FullRead(t, path, call.GetRead().GetOffset(), input.Limit) {
-				w.reads[key] = result.GetRead().Sha256
-			} else {
-				delete(w.reads, key)
-			}
-		case w.trackMutations && result.GetWrite() != nil:
-			w.reads[key] = result.GetWrite().Sha256
-		case w.trackMutations && result.GetEdit() != nil && (expected != nil || result.GetEdit().Created):
-			w.reads[key] = result.GetEdit().Sha256
 		}
+		w.files.Save(w.reader, path, result)
 	}
 	return result
 }
@@ -572,27 +561,6 @@ func compareNativeBlocks(t *testing.T, step int, raw json.RawMessage, blocks []*
 			t.Errorf("step %d image bytes: expected %d bytes, got %d different bytes", step, len(want[i].Source.Data), len(image.Data))
 		}
 	}
-}
-
-// These named misses differ only in native escape processing. Verify
-// the captured diagnostic too, so a future CLI change requires attention.
-func literalEditMiss(t *testing.T, name, old, captured string) string {
-	t.Helper()
-	nativeOld := old
-	switch name {
-	case "edit-unicode-missing", "probe-f-notfound-cjk", "probe-f-notfound-emoji", "probe-f-notfound-latin1":
-	case "probe-f-notfound-escape":
-		nativeOld = "文"
-	default:
-		return captured
-	}
-	const prefix = "<tool_use_error>String to replace not found in file.\nString: "
-	const note = `
-(note: Edit also tried swapping \uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)`
-	const suffix = "</tool_use_error>"
-	compareText(t, "native Edit miss", prefix+nativeOld+note+suffix, captured)
-	t.Logf("DEVIATION %s: Edit preserves the literal search text and omits the escape retry note", name)
-	return prefix + old + suffix
 }
 
 func TestNativeParity(t *testing.T) {
@@ -697,8 +665,11 @@ func TestNativeParity(t *testing.T) {
 					}
 				}
 				w := newWorker(t, cwd)
-				w.trackMutations = external
 				for i, step := range f.Steps {
+					w.reader = step.Reader
+					if step.Boundary == "clear" || step.Boundary == "compact" {
+						w.files.Reset(w.reader)
+					}
 					steps++
 					if step.Before != nil {
 						putFile(t, step.Before.Write.Path, fixtureBytes(t, step.Before.Write.Content))
@@ -781,8 +752,14 @@ func TestNativeParity(t *testing.T) {
 							}
 							captured = tokenSuffix.ReplaceAllString(captured, "")
 						}
-						if step.Tool == "Edit" {
-							captured = literalEditMiss(t, f.Case, step.Input.Old, captured)
+						// The CLI appends its Agent catalog to the first child
+						// result, before the token reminder. Neither is device output.
+						if step.Reader != "" && (i == 0 || f.Steps[i-1].Reader != step.Reader) {
+							text, catalog, ok := strings.Cut(captured, "\n\n<system-reminder>\nAvailable agent types for the Agent tool:\n")
+							if !ok || !strings.HasSuffix(catalog, "\n</system-reminder>") {
+								t.Fatalf("step %d missing CLI agent catalog", i+1)
+							}
+							captured = text
 						}
 						compareText(t, fmt.Sprintf("step %d body", i+1), captured, got)
 					}

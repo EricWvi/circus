@@ -75,3 +75,20 @@ for (const [name, raw, oldText, newText] of [
 ]) {
   upgradeCases.push(example('edit-align-' + name, [read, edit(oldText, newText)], raw));
 }
+
+// Exercise the advertised Read default, including files beyond the old line
+// count. The fake token endpoint keeps its normal fixed usage.
+for (const lines of [2001, 25001]) {
+  upgradeCases.push(example('read-default-lines-' + lines, [read], 'a\n'.repeat(lines)));
+}
+upgradeCases.push(
+  example('edit-unseen-partial', [edit('et', 'ET')], 'alpha\nbeta\ngamma\n'),
+  example('edit-unseen-multiple', [edit('old', 'new', true)], 'a\nold\nb\nold\nc\n'),
+  example('edit-unseen-whole', [edit('old', 'new')], 'old\n'),
+  example('edit-unseen-delete', [edit('old', '')], 'a\nold\nb\n'),
+  example('edit-unseen-limit', [edit('item', 'entry', true)], Array.from({ length: 40 }, (_, i) => 'item' + i).join('\n')),
+  example('bash-guard-find-prune', [bash('find . -name keep -prune -o -name never -delete')], 'untouched\n'),
+  example('bash-nul-output', [bash("printf 'left\\0right\\n'")]),
+  example('bash-timeout-round', [bash('sleep 6', { timeout: 1500 }), stop]),
+  example('bash-timeout-short', [bash('sleep 4', { timeout: 50 }), stop]),
+);

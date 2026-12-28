@@ -1,7 +1,7 @@
 {
  "scenario": "silent",
- "sdk": "0.3.348",
- "cli": "2.1.348",
+ "sdk": "0.3.358",
+ "cli": "2.1.358",
  "steps": [
   {
    "t": "push",
@@ -21,9 +21,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH0",
     "state": "queued",
-    "uuid": "e620f7dd-7c50-4c78-8a07-67d63785aa82",
+    "uuid": "f3e0d4b2-7f72-4fa0-8530-b973ad1dcb11",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.664Z"
+    "written_at": "2026-12-27T16:01:58.024Z"
    }
   },
   {
@@ -32,9 +32,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH0",
     "state": "started",
-    "uuid": "fbf8aa1f-fc40-4246-a1bc-ada2ced6e26f",
+    "uuid": "e7997b48-b115-4f6c-9fa6-6f73eb469fcb",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.665Z"
+    "written_at": "2026-12-27T16:01:58.024Z"
    }
   },
   {
@@ -43,9 +43,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH1",
     "state": "queued",
-    "uuid": "cf8a90e8-7281-4c58-8c71-6281d5603e33",
+    "uuid": "10fd4f9b-fec1-400c-87a6-273a553e64f8",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.666Z"
+    "written_at": "2026-12-27T16:01:58.025Z"
    }
   },
   {
@@ -54,9 +54,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH2",
     "state": "queued",
-    "uuid": "df4cbc04-b10d-42da-9545-945a7d556387",
+    "uuid": "5e282c95-240d-4366-a177-c3eb004cef5a",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.666Z"
+    "written_at": "2026-12-27T16:01:58.026Z"
    }
   },
   {
@@ -76,11 +76,11 @@
     "type": "system",
     "subtype": "init",
     "session_id": "$SESSION",
-    "uuid": "46f61828-3108-4c5c-84a9-df5dfb9c0963",
+    "uuid": "4cd518b9-737c-49b8-b4ba-0c75f2cdb7fc",
     "cwd": "/work/project",
     "model": "claude-sonnet-4-6",
     "permissionMode": "bypassPermissions",
-    "claude_code_version": "2.1.348",
+    "claude_code_version": "2.1.358",
     "apiKeySource": "ANTHROPIC_API_KEY",
     "output_style": "default",
     "user_message_uuids": [
@@ -94,44 +94,44 @@
     {
      "type": "queue-operation",
      "operation": "enqueue",
-     "timestamp": "2026-12-16T06:32:07.664Z",
+     "timestamp": "2026-12-27T16:01:58.023Z",
      "sessionId": "$SESSION",
      "content": "REC first note"
     },
     {
      "type": "queue-operation",
      "operation": "dequeue",
-     "timestamp": "2026-12-16T06:32:07.665Z",
+     "timestamp": "2026-12-27T16:01:58.024Z",
      "sessionId": "$SESSION"
     },
     {
      "type": "queue-operation",
      "operation": "enqueue",
-     "timestamp": "2026-12-16T06:32:07.665Z",
+     "timestamp": "2026-12-27T16:01:58.025Z",
      "sessionId": "$SESSION",
      "content": "REC second note"
     },
     {
      "type": "queue-operation",
      "operation": "enqueue",
-     "timestamp": "2026-12-16T06:32:07.666Z",
+     "timestamp": "2026-12-27T16:01:58.026Z",
      "sessionId": "$SESSION",
      "content": "REC hello"
     },
     {
      "parentUuid": null,
      "isSidechain": false,
-     "promptId": "200fb930-d06b-4c5e-b205-f61372c78d23",
+     "promptId": "096d63c8-5345-4f1c-afef-7f2c350fd830",
      "type": "user",
      "message": {
       "role": "user",
       "content": "REC first note"
      },
      "uuid": "$PUSH0",
-     "timestamp": "2026-12-16T06:32:07.669Z",
+     "timestamp": "2026-12-27T16:01:58.029Z",
      "permissionMode": "bypassPermissions",
      "promptSource": "sdk",
-     "sentAtMs": 1797402727664,
+     "sentAtMs": 1798387318023,
      "rowSource": "local",
      "queueTranscriptOnly": true,
      "turnAttributionKey": "$PUSH0",
@@ -139,7 +139,7 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
@@ -158,8 +158,8 @@
       }
      },
      "type": "attachment",
-     "uuid": "289eceac-75c8-4782-90af-41bfb90fb5c5",
-     "timestamp": "2026-12-16T06:32:07.668Z",
+     "uuid": "58c671a6-da29-4932-8998-22714f15e3c0",
+     "timestamp": "2026-12-27T16:01:58.029Z",
      "rendered": [
       {
        "content": "<system-reminder>\n# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /work/project\n - This is a git worktree — an …[1483 chars]"
@@ -171,11 +171,11 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "289eceac-75c8-4782-90af-41bfb90fb5c5",
+     "parentUuid": "58c671a6-da29-4932-8998-22714f15e3c0",
      "isSidechain": false,
      "attachment": {
       "type": "model",
@@ -187,8 +187,8 @@
       "text": "You are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025."
      },
      "type": "attachment",
-     "uuid": "50cc70c2-e534-4c73-b009-60bbc3d2e757",
-     "timestamp": "2026-12-16T06:32:07.669Z",
+     "uuid": "61be253a-5161-4ee8-9c3f-c10bb957f6ea",
+     "timestamp": "2026-12-27T16:01:58.029Z",
      "rendered": [
       {
        "content": "<system-reminder>\nYou are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025.\n</system-reminder>"
@@ -200,11 +200,11 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "50cc70c2-e534-4c73-b009-60bbc3d2e757",
+     "parentUuid": "61be253a-5161-4ee8-9c3f-c10bb957f6ea",
      "isSidechain": false,
      "attachment": {
       "type": "deferred_tools_delta",
@@ -250,8 +250,8 @@
       "failedMcpServers": []
      },
      "type": "attachment",
-     "uuid": "485ab8c7-88f5-4af6-a691-e3189ceba061",
-     "timestamp": "2026-12-16T06:32:07.669Z",
+     "uuid": "108379af-42a4-4be3-a7cf-2f6fdd5be287",
+     "timestamp": "2026-12-27T16:01:58.029Z",
      "rendered": [
       {
        "content": "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch\n</system-reminder>"
@@ -263,11 +263,11 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "485ab8c7-88f5-4af6-a691-e3189ceba061",
+     "parentUuid": "108379af-42a4-4be3-a7cf-2f6fdd5be287",
      "isSidechain": false,
      "attachment": {
       "type": "agent_listing_delta",
@@ -298,8 +298,8 @@
       "showConcurrencyNote": true
      },
      "type": "attachment",
-     "uuid": "47b48e7e-7b80-4291-a398-561f031ffa1b",
-     "timestamp": "2026-12-16T06:32:07.669Z",
+     "uuid": "51fb5224-336a-4e1e-b136-5e347cb21300",
+     "timestamp": "2026-12-27T16:01:58.029Z",
      "rendered": [
       {
        "content": "<system-reminder>\nAvailable agent types for the Agent tool:\n- claude: Catch-all for any task that doesn't fit a more specific agent. FleetView's default when no…[1880 chars]"
@@ -311,15 +311,15 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "47b48e7e-7b80-4291-a398-561f031ffa1b",
+     "parentUuid": "51fb5224-336a-4e1e-b136-5e347cb21300",
      "isSidechain": false,
      "attachment": {
       "type": "skill_listing",
-      "content": "- dataviz: Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium — an HTML or React art…[6219 chars]",
+      "content": "- dataviz: Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium — an HTML or React art…[6450 chars]",
       "skillCount": 13,
       "isInitial": true,
       "names": [
@@ -339,13 +339,13 @@
       ],
       "digests": [
        "140faf7359fd9e4c",
-       "909bf5fe1d1fb81f",
+       "bc7e914cc4513d3f",
        "8bcbb8b001b829d1",
-       "389c4668456a6a1b",
+       "2c5f49cd7d76d6aa",
        "e6e9b542dec5def2",
        "6b9c0ebd3ca594f8",
        "0d4f2716799e058f",
-       "da1b0717552f80bd",
+       "510841723d1ad22c",
        "49e061d3cd347fd2",
        "c3733391c3cbaef1",
        "b8762aae9d28fe4a",
@@ -354,11 +354,11 @@
       ]
      },
      "type": "attachment",
-     "uuid": "e5f22095-a4b0-44e9-9f11-75615482df49",
-     "timestamp": "2026-12-16T06:32:07.669Z",
+     "uuid": "4a7ecbbf-2427-4fb7-8100-4d7b3ec9f4d2",
+     "timestamp": "2026-12-27T16:01:58.029Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever you are about to create ANY chart, graph, …[6321 chars]"
+       "content": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever you are about to create ANY chart, graph, …[6552 chars]"
       }
      ],
      "renderedRole": "system",
@@ -367,7 +367,7 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     }
    ]
@@ -439,12 +439,12 @@
      "$PUSH0"
     ],
     "type": "result",
-    "duration_ms": 10,
-    "uuid": "1dd9250c-3f6e-44cf-90e6-d58a6d8e07e0",
+    "duration_ms": 13,
+    "uuid": "2cc0dc98-bdcd-4be1-b080-fb940c3c5d3f",
     "queued_turn_count": 0,
     "result_index": 0,
     "model_usage_since_last_result": {},
-    "written_at": "2026-12-16T06:32:07.676Z"
+    "written_at": "2026-12-27T16:01:58.039Z"
    }
   },
   {
@@ -453,9 +453,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH0",
     "state": "completed",
-    "uuid": "e6a222f7-f377-4094-b914-76e5afe33f04",
+    "uuid": "5df27954-a274-4a76-9e90-fd746da6518d",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.677Z"
+    "written_at": "2026-12-27T16:01:58.039Z"
    }
   },
   {
@@ -464,9 +464,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH1",
     "state": "started",
-    "uuid": "41b17df1-f993-41f0-bd97-bbd9e86eec74",
+    "uuid": "81520000-95ff-460b-8803-4f48aa96da19",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.677Z"
+    "written_at": "2026-12-27T16:01:58.039Z"
    }
   },
   {
@@ -475,11 +475,11 @@
     "type": "system",
     "subtype": "init",
     "session_id": "$SESSION",
-    "uuid": "f98fb3bb-4d94-4331-a934-65f36d149407",
+    "uuid": "ff18e028-54bc-433a-ada9-496b40954221",
     "cwd": "/work/project",
     "model": "claude-sonnet-4-6",
     "permissionMode": "bypassPermissions",
-    "claude_code_version": "2.1.348",
+    "claude_code_version": "2.1.358",
     "apiKeySource": "ANTHROPIC_API_KEY",
     "output_style": "default",
     "user_message_uuids": [
@@ -493,23 +493,23 @@
     {
      "type": "queue-operation",
      "operation": "dequeue",
-     "timestamp": "2026-12-16T06:32:07.677Z",
+     "timestamp": "2026-12-27T16:01:58.039Z",
      "sessionId": "$SESSION"
     },
     {
-     "parentUuid": "e5f22095-a4b0-44e9-9f11-75615482df49",
+     "parentUuid": "4a7ecbbf-2427-4fb7-8100-4d7b3ec9f4d2",
      "isSidechain": false,
-     "promptId": "bd10c68e-d27d-468d-92fc-501cfce48a4c",
+     "promptId": "533ec78d-cb59-4923-8064-59546be39ba1",
      "type": "user",
      "message": {
       "role": "user",
       "content": "REC second note"
      },
      "uuid": "$PUSH1",
-     "timestamp": "2026-12-16T06:32:07.678Z",
+     "timestamp": "2026-12-27T16:01:58.040Z",
      "permissionMode": "bypassPermissions",
      "promptSource": "sdk",
-     "sentAtMs": 1797402727664,
+     "sentAtMs": 1798387318024,
      "rowSource": "local",
      "queueTranscriptOnly": true,
      "turnAttributionKey": "$PUSH1",
@@ -517,7 +517,7 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     }
    ]
@@ -590,11 +590,11 @@
     ],
     "type": "result",
     "duration_ms": 2,
-    "uuid": "808723d0-2f88-4de1-b7cc-1c9bfec65373",
+    "uuid": "0ae561ea-f52d-437e-93bf-cfba410d1f47",
     "queued_turn_count": 0,
     "result_index": 1,
     "model_usage_since_last_result": {},
-    "written_at": "2026-12-16T06:32:07.679Z"
+    "written_at": "2026-12-27T16:01:58.042Z"
    }
   },
   {
@@ -603,9 +603,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH1",
     "state": "completed",
-    "uuid": "cf8ce0d4-0bd1-4d95-a862-f02f4ceeea3a",
+    "uuid": "b48aa521-279d-4d63-8298-b522dc7002c9",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.680Z"
+    "written_at": "2026-12-27T16:01:58.042Z"
    }
   },
   {
@@ -614,9 +614,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH2",
     "state": "started",
-    "uuid": "f0c4dea9-bc99-4506-b613-43ca672eee54",
+    "uuid": "2858ddcb-6bb9-42c2-a9ae-b708a12e5caa",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.680Z"
+    "written_at": "2026-12-27T16:01:58.042Z"
    }
   },
   {
@@ -625,11 +625,11 @@
     "type": "system",
     "subtype": "init",
     "session_id": "$SESSION",
-    "uuid": "95a7dcef-e30b-42c4-a0cb-95682165016e",
+    "uuid": "dd518974-49e5-4149-8e39-c5bf11485b39",
     "cwd": "/work/project",
     "model": "claude-sonnet-4-6",
     "permissionMode": "bypassPermissions",
-    "claude_code_version": "2.1.348",
+    "claude_code_version": "2.1.358",
     "apiKeySource": "ANTHROPIC_API_KEY",
     "output_style": "default",
     "user_message_uuids": [
@@ -644,11 +644,11 @@
     "subtype": "status",
     "status": "requesting",
     "session_id": "$SESSION",
-    "uuid": "ed8b5599-42b6-4460-aa6f-50b8f1807818",
+    "uuid": "a72cba8d-39d5-4957-a4fa-57347230226e",
     "user_message_uuids": [
      "$PUSH2"
     ],
-    "written_at": "2026-12-16T06:32:07.686Z"
+    "written_at": "2026-12-27T16:01:58.046Z"
    }
   },
   {
@@ -675,8 +675,8 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "99fdb0f0-57bf-47cd-840c-75035ec01a75",
-    "ttft_ms": 4,
+    "uuid": "55918624-5d4b-4215-b508-f25f842932d0",
+    "ttft_ms": 5,
     "thinking_display": "updates",
     "api_message_id": "msg_fake_1",
     "user_message_uuid": "$PUSH2",
@@ -700,7 +700,7 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "2a2bc197-2913-4323-b1c6-707cc181b99e",
+    "uuid": "03bb4af5-ac9e-47d6-a8ae-b5b24a92c821",
     "api_message_id": "msg_fake_1"
    }
   },
@@ -718,7 +718,7 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "52f32cec-65ef-404e-b72d-1c6afd8c5729",
+    "uuid": "cda5f91f-3241-4d20-aa17-e902b09acb8d",
     "api_message_id": "msg_fake_1"
    }
   },
@@ -736,7 +736,7 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "6fd6fbd0-8a97-4164-872b-2feead8d429d",
+    "uuid": "7b5ac963-a8b0-496f-ae83-890ecaffa609",
     "api_message_id": "msg_fake_1"
    }
   },
@@ -767,8 +767,8 @@
     },
     "parent_tool_use_id": null,
     "session_id": "$SESSION",
-    "uuid": "c31a6419-d748-440b-a199-b68c6b84917e",
-    "timestamp": "2026-12-16T06:32:07.699Z",
+    "uuid": "90e3296f-755b-4d56-b471-fc73207c5048",
+    "timestamp": "2026-12-27T16:01:58.060Z",
     "user_message_uuid": "$PUSH2",
     "user_message_uuids": [
      "$PUSH2"
@@ -785,7 +785,7 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "ffbbcca6-6fd5-407e-90be-64ad3bb88aa2",
+    "uuid": "c4fcdd8a-e45e-4e61-8cfd-32e2e4f73dec",
     "api_message_id": "msg_fake_1"
    }
   },
@@ -805,7 +805,7 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "95d7a939-855e-45fe-9f62-70d0d069e486",
+    "uuid": "213dd421-e2a8-4044-a01d-7920f25b463a",
     "api_message_id": "msg_fake_1"
    }
   },
@@ -818,7 +818,7 @@
     },
     "session_id": "$SESSION",
     "parent_tool_use_id": null,
-    "uuid": "a24c1afa-0c17-4045-9bb3-58a6b3d3b615",
+    "uuid": "205aeda7-8152-45ed-85a9-0a4f73f629de",
     "api_message_id": "msg_fake_1"
    }
   },
@@ -828,26 +828,26 @@
     {
      "type": "queue-operation",
      "operation": "dequeue",
-     "timestamp": "2026-12-16T06:32:07.680Z",
+     "timestamp": "2026-12-27T16:01:58.042Z",
      "sessionId": "$SESSION"
     },
     {
      "parentUuid": "$PUSH1",
      "isSidechain": false,
-     "promptId": "5fad54eb-9a64-4934-918b-f554e2313869",
+     "promptId": "46ebb9f9-55db-4c08-a03d-c3ec11a9d0c4",
      "type": "user",
      "message": {
       "role": "user",
       "content": "REC hello"
      },
      "uuid": "$PUSH2",
-     "timestamp": "2026-12-16T06:32:07.681Z",
+     "timestamp": "2026-12-27T16:01:58.043Z",
      "permissionMode": "bypassPermissions",
      "promptSource": "sdk",
-     "sentAtMs": 1797402727666,
+     "sentAtMs": 1798387318026,
      "rowSource": "local",
      "turnOrigin": "sdk",
-     "turnPromptId": "5fad54eb-9a64-4934-918b-f554e2313869",
+     "turnPromptId": "46ebb9f9-55db-4c08-a03d-c3ec11a9d0c4",
      "turnPosition": {
       "promptIndex": 0,
       "turnIndex": 1
@@ -857,7 +857,7 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
@@ -868,8 +868,8 @@
       "text": "<total_tokens>15000000 tokens left</total_tokens>"
      },
      "type": "attachment",
-     "uuid": "81a0b880-bba6-40ec-958f-ee07c6c26ba4",
-     "timestamp": "2026-12-16T06:32:07.681Z",
+     "uuid": "ba911417-8ebd-41ed-bb65-01af351cb1fa",
+     "timestamp": "2026-12-27T16:01:58.043Z",
      "rendered": [
       {
        "content": "<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>"
@@ -880,7 +880,7 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
@@ -889,35 +889,35 @@
      "sessionId": "$SESSION"
     },
     {
-     "parentUuid": "81a0b880-bba6-40ec-958f-ee07c6c26ba4",
+     "parentUuid": "ba911417-8ebd-41ed-bb65-01af351cb1fa",
      "isSidechain": false,
      "attachment": {
       "type": "session_context",
       "context": {}
      },
      "type": "attachment",
-     "uuid": "a74a2843-a841-450d-bfcb-dbaa9c6a76e1",
-     "timestamp": "2026-12-16T06:32:07.686Z",
+     "uuid": "66edec09-4299-46f0-bc67-c23f310630d8",
+     "timestamp": "2026-12-27T16:01:58.047Z",
      "userType": "external",
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "a74a2843-a841-450d-bfcb-dbaa9c6a76e1",
+     "parentUuid": "66edec09-4299-46f0-bc67-c23f310630d8",
      "isSidechain": false,
      "attachment": {
       "type": "date",
-      "date": "2026-12-16"
+      "date": "2026-12-28"
      },
      "type": "attachment",
-     "uuid": "a2c20453-271a-44c1-b5eb-6debee39ba31",
-     "timestamp": "2026-12-16T06:32:07.687Z",
+     "uuid": "aa879f74-7125-49d7-8113-3ee22edee727",
+     "timestamp": "2026-12-27T16:01:58.047Z",
      "rendered": [
       {
-       "content": "<system-reminder>\nToday's date is 2026-12-16.\n</system-reminder>"
+       "content": "<system-reminder>\nToday's date is 2026-12-28.\n</system-reminder>"
       }
      ],
      "renderedRole": "system",
@@ -925,11 +925,11 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "a2c20453-271a-44c1-b5eb-6debee39ba31",
+     "parentUuid": "aa879f74-7125-49d7-8113-3ee22edee727",
      "isSidechain": false,
      "attachment": {
       "type": "remote_session_change",
@@ -941,8 +941,8 @@
       "managedPr": false
      },
      "type": "attachment",
-     "uuid": "ec5cf955-f091-4a79-9aa6-34a2f831ae4b",
-     "timestamp": "2026-12-16T06:32:07.687Z",
+     "uuid": "edb22417-fe3b-49f4-b6fc-120965b7c539",
+     "timestamp": "2026-12-27T16:01:58.048Z",
      "rendered": [
       {
        "content": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>"
@@ -954,11 +954,11 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "ec5cf955-f091-4a79-9aa6-34a2f831ae4b",
+     "parentUuid": "edb22417-fe3b-49f4-b6fc-120965b7c539",
      "isSidechain": false,
      "attachment": {
       "type": "prompt_snapshot",
@@ -970,13 +970,13 @@
       "contextRendering": "announced"
      },
      "type": "attachment",
-     "uuid": "d7bf942f-9e3d-41f4-824c-0c205ea1c038",
-     "timestamp": "2026-12-16T06:32:07.687Z",
+     "uuid": "c0326aad-c875-4b9b-b13f-c721f50f71fb",
+     "timestamp": "2026-12-27T16:01:58.048Z",
      "userType": "external",
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     }
    ]
@@ -985,7 +985,7 @@
    "t": "append",
    "entries": [
     {
-     "parentUuid": "d7bf942f-9e3d-41f4-824c-0c205ea1c038",
+     "parentUuid": "c0326aad-c875-4b9b-b13f-c721f50f71fb",
      "isSidechain": false,
      "message": {
       "id": "msg_fake_1",
@@ -1025,12 +1025,12 @@
       "stop_details": null
      },
      "apiBlockIndex": 0,
-     "requestRef": "6dc79c38-a0fa-4bf6-be12-fd3597011207",
+     "requestRef": "a793bcdc-8e3f-4e06-b8ff-3f9cf0a809fc",
      "requestedModel": "claude-sonnet-4-6",
      "promptCacheRequested": "5m",
      "type": "assistant",
-     "uuid": "c31a6419-d748-440b-a199-b68c6b84917e",
-     "timestamp": "2026-12-16T06:32:07.699Z",
+     "uuid": "90e3296f-755b-4d56-b471-fc73207c5048",
+     "timestamp": "2026-12-27T16:01:58.060Z",
      "effort": "high",
      "perTurnEffort": null,
      "madeBy": "model",
@@ -1038,11 +1038,11 @@
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     },
     {
-     "parentUuid": "c31a6419-d748-440b-a199-b68c6b84917e",
+     "parentUuid": "90e3296f-755b-4d56-b471-fc73207c5048",
      "isSidechain": false,
      "attachment": {
       "type": "prompt_snapshot",
@@ -1116,10 +1116,10 @@
        },
        {
         "name": "Bash",
-        "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the worki…[10736 chars]",
+        "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the worki…[10670 chars]",
         "schema": {
          "name": "Bash",
-         "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the worki…[10736 chars]",
+         "description": "Executes a given bash command and returns its output.\n\n`cd` carries to the next call only in the main session, if the command succeeds and ends inside the worki…[10670 chars]",
          "input_schema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1221,10 +1221,10 @@
        },
        {
         "name": "Read",
-        "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the U…[1714 chars]",
+        "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the U…[1792 chars]",
         "schema": {
          "name": "Read",
-         "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the U…[1714 chars]",
+         "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.\nAssume this tool is able to read all files on the machine. If the U…[1792 chars]",
          "input_schema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1326,6 +1326,7 @@
                 "nit"
                ]
               },
+              "branch": "main",
               "verdict": {
                "description": "Set when a verify pass ran; absent on inline-only reviews",
                "type": "string",
@@ -1379,7 +1380,7 @@
             "type": "string"
            },
            "prompt": {
-            "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+            "description": "The /loop input to fire on wake-up, exactly as /loop's instructions or the latest loop reminder gives it. Required unless `stop` is true.",
             "type": "string"
            },
            "stop": {
@@ -1526,13 +1527,13 @@
       "contextRendering": "announced"
      },
      "type": "attachment",
-     "uuid": "23a1c42f-f437-43b5-98c4-3efa4976a8bc",
-     "timestamp": "2026-12-16T06:32:07.700Z",
+     "uuid": "d7ea2164-99e7-4c32-83cb-affe00206ae5",
+     "timestamp": "2026-12-27T16:01:58.064Z",
      "userType": "external",
      "entrypoint": "sdk-ts",
      "cwd": "/work/project",
      "sessionId": "$SESSION",
-     "version": "2.1.348",
+     "version": "2.1.358",
      "gitBranch": "main"
     }
    ]
@@ -1543,7 +1544,7 @@
     {
      "type": "last-prompt",
      "lastPrompt": "REC hello",
-     "leafUuid": "23a1c42f-f437-43b5-98c4-3efa4976a8bc",
+     "leafUuid": "d7ea2164-99e7-4c32-83cb-affe00206ae5",
      "sessionId": "$SESSION"
     },
     {
@@ -1562,7 +1563,7 @@
   {
    "t": "msg",
    "m": {
-    "duration_api_ms": 7,
+    "duration_api_ms": 11,
     "stop_reason": "end_turn",
     "session_id": "$SESSION",
     "total_cost_usd": 0.00022500000000000002,
@@ -1640,21 +1641,21 @@
     "subtype": "success",
     "api_error_status": null,
     "result": "answer to request 1",
-    "ttft_ms": 19,
+    "ttft_ms": 18,
     "type": "result",
-    "duration_ms": 21,
-    "uuid": "f8735079-2960-4c01-89f6-0e47f5cef779",
+    "duration_ms": 23,
+    "uuid": "4a88b65d-4f31-43c5-85fd-cade62dbd585",
     "begun_message_ids": [
      "msg_fake_1"
     ],
-    "ttft_stream_ms": 19,
-    "time_to_request_ms": 15,
-    "first_content_frame_ms": 19,
+    "ttft_stream_ms": 18,
+    "time_to_request_ms": 13,
+    "first_content_frame_ms": 18,
     "user_message_uuid": "$PUSH2",
     "user_message_uuids": [
      "$PUSH2"
     ],
-    "request_sent_wall_ms": 1797402727695,
+    "request_sent_wall_ms": 1798387318055,
     "first_request_input_tokens": 25,
     "first_request_cache_read_input_tokens": 0,
     "queued_turn_count": 0,
@@ -1677,7 +1678,7 @@
       "costBasis": "list"
      }
     },
-    "written_at": "2026-12-16T06:32:07.704Z"
+    "written_at": "2026-12-27T16:01:58.075Z"
    }
   },
   {
@@ -1686,9 +1687,9 @@
     "type": "command_lifecycle",
     "command_uuid": "$PUSH2",
     "state": "completed",
-    "uuid": "2c8fa3ec-0bc9-4379-9cac-3318192d1bf9",
+    "uuid": "e17fcb50-a7c2-4730-889c-74ad9e6acc08",
     "session_id": "$SESSION",
-    "written_at": "2026-12-16T06:32:07.705Z"
+    "written_at": "2026-12-27T16:01:58.076Z"
    }
   },
   {
@@ -1698,13 +1699,13 @@
      "type": "cost-state",
      "sessionId": "$SESSION",
      "totalCostUSD": 0.00022500000000000002,
-     "totalAPIDuration": 7,
-     "totalAPIDurationWithoutRetries": 6,
+     "totalAPIDuration": 11,
+     "totalAPIDurationWithoutRetries": 9,
      "totalToolDuration": 0,
      "totalLinesAdded": 0,
      "totalLinesRemoved": 0,
-     "totalDuration": 120,
-     "startTime": 1797402727592,
+     "totalDuration": 135,
+     "startTime": 1798387317946,
      "modelUsage": {
       "claude-sonnet-4-6": {
        "inputTokens": 25,

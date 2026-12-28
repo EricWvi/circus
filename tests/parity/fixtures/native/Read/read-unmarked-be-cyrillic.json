@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.348",
-    "sdk_version": "0.3.348",
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
     "captured_at": "{{TIME}}"
   },
   "case": "read-unmarked-be-cyrillic",
@@ -23,7 +23,7 @@
       },
       "result": {
         "is_error": false,
-        "content": "1\t\u0000a\u0004\u001f\u0004@\u00048\u00042\u00045\u0004B\n\n[This file has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "content": "1\t a\u0004\u001f\u0004@\u00048\u00042\u00045\u0004B\n\n[This file has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     },
@@ -34,7 +34,7 @@
       },
       "result": {
         "is_error": false,
-        "content": "1\t\u0000a\u0004\u001f\u0004@\u00048\u00042\u00045\u0004B\n\n[This file has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "content": "1\t a\u0004\u001f\u0004@\u00048\u00042\u00045\u0004B\n\n[This file has NUL bytes in its first 8 KB: binary data, UTF-32, UTF-16 without a byte-order mark, or text with embedded NULs. Edit and Write will refuse it: to change it, use a shell command that keeps its encoding and other bytes, or ask the user whether to convert it to UTF-8 or repair it.]\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     },

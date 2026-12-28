@@ -1,15 +1,11 @@
 // Package fstools implements native-compatible Read, Write and Edit tools.
 //
-// Tools keep no session state. The worker remembers the whole-file SHA-256 from
-// each successful ReadResult, keyed by resolved path within a session, and
-// sends it as expected_sha256 on Write and Edit. An absent hash means never
-// read in that session. Edit adds native's context-current parenthetical
-// whenever a hash is sent, while native adds it only when the session holds the
-// whole file (tests/parity/NATIVE-BEHAVIOR.md); the hash alone cannot express a
-// partially read file whose changes are still checked. Successful writes and
-// edits return the resulting hash so the worker can advance its view. The
-// worker owns that policy and path identity; the daemon only compares the
-// supplied hash with the current bytes. Hashes are always calculated over raw
+// Tools keep no session state. For each reader and resolved path the worker
+// persists a whole-file digest for modification checks and separate visibility
+// for Edit replies. A full Read, Write or creation establishes full context.
+// An Edit can preserve it, but a partial Read only suppresses the first
+// excerpt. A modification warning clears visibility. Read and Edit return
+// the next visibility alongside the new digest. Hashes are calculated over raw
 // file bytes. Model-visible output omits the CLI token suffix.
 // Reads may include images alongside text for notebooks and PDFs. PDF
 // reads need Poppler on the device for page counts, text and JPEG rendering.

@@ -6,14 +6,14 @@ worker 在 `worker/package.json` 中固定 `@anthropic-ai/claude-agent-sdk`（�
 
 ## 每周升级流程
 
-每周开工时，先读最新的 [Claude 升级记录](sdk-upgrades/claude-agent-sdk-0.3.348.md)和 [Codex 升级记录](sdk-upgrades/codex-0.178.0.md)，再运行 `task sdk-check`。npm 上有新版本时安排一次升级即可，不必每个补丁都跟。
+每周开工时，先读最新的 [Claude 升级记录](sdk-upgrades/claude-agent-sdk-0.3.358.md)和 [Codex 升级记录](sdk-upgrades/codex-0.178.0.md)，再运行 `task sdk-check`。npm 上有新版本时安排一次升级即可，不必每个补丁都跟。
 
 ### 运行收集器
 
 在 Linux 上准备一个干净的工作树，装好 Node 24、npm、Go、Task、Bash 和 bubblewrap，然后运行下面其中一个入口，把示例版本换成这次要升级到的精确版本：
 
 ```sh
-task sdk-upgrade KIND=claude VERSION=0.3.348
+task sdk-upgrade KIND=claude VERSION=0.3.358
 task sdk-upgrade KIND=codex VERSION=0.178.0
 ```
 
@@ -26,7 +26,7 @@ task sdk-upgrade KIND=codex VERSION=0.178.0
 
 工作树有未提交的改动，或者已经固定到目标版本时，收集器会在安装前停下。运行过程中，安装失败会中止依赖这次安装的步骤；检查失败则只记录下来，其余检查照常进行。
 
-需要重跑时，加上 `REUSE_BASELINE=<可信的升级前 Git 版本>`。收集器会在 `.tmp/` 下临时克隆这个版本，按它的锁文件安装，并从中抓取旧的提示词和接口快照；如果这个基线已经是目标版本，同样会拒绝。目标版本的步骤仍然修改当前工作树，每次重跑的报告放在版本目录下新建的 `run-<timestamp>/` 子目录里。
+需要重跑时，加上 `REUSE_BASELINE=<可信的升级前 Git 版本>`。收集器会在 `.tmp/` 下临时克隆这个版本，按它的锁文件安装，并从中抓取旧的提示词和接口快照。两边都使用当前的 `worker/capture/` 探针，让场景和归一化修复也适用于旧版本。如果这个基线已经是目标版本，同样会拒绝。目标版本的步骤仍然修改当前工作树，每次重跑的报告放在版本目录下新建的 `run-<timestamp>/` 子目录里。
 
 联网与凭据：`sdk-check` 读取 npm dist-tags，总是正常退出，查询不到时会明确显示不可用。安装和版本查询需要联网，私有镜像还可能需要 npm 凭据；下载缓存中没有的构建依赖、查阅上游发布记录也需要联网。本机模拟 API 的抓包、SDK 录制、生成和回放都不需要模型凭据。
 
@@ -48,6 +48,8 @@ npm -w worker run capture -- --compare <runA> <runB>
 ```
 
 用升级前后打印的运行名称进行比较。每次采集都用独立的空主目录和本机模拟服务连续运行全部场景两次。确认两次 keepalive 提示前缀检查和归一化比对均为 PASS。Codex 的两个切换场景都应保留第一次请求的前缀。`codex-ask-switch` 从 Ask 切到 Full Access，不追加 circus 条目。`codex-full-switch` 从 Full Access 切到 Ask，只追加审批说明。`codex-ask-steer` 检查插入消息后再开一轮是否重复追加条目。`codex-main-resume` 检查恢复后的请求前缀；如果首轮发过的某个 circus 条目在恢复后又按同一个键发了一遍，检查就失败。另行检查[完整请求体的差异](claude-code.zh.md#测量)。每个场景在 `worker/.tmp/prompt-capture/<run>/` 下生成脱敏请求（JSON）、归一化文本（TXT）和大小表（TSV）。大小按原始 UTF-8 字节数和 Unicode 字符数统计，文本块按纯文本计，工具、整条消息和整个 input 条目按紧凑 JSON 计。父子行的统计范围有重叠。在升级说明里记录变化的部分、大小差异和前缀检查结果。采集独立于测试套件运行。
+
+对比时，Claude 分类器元数据 `text_provenance.instructions` 中的 32 位十六进制指纹会按各自场景中首次出现的顺序替换为带编号的占位符。同一场景内，相同指纹跨请求也沿用同一个编号。原始 JSON 和大小统计保留原值。
 
 ## 1. 表面快照
 
@@ -127,8 +129,9 @@ go test ./internal/testutil/fakeworker -count=1 -run '^(TestSDKMessages|TestWebE
 7. 更新手写文档（`docs/`、`web/DESIGN.md` 等，中英文两个版本）里的版本引用。用 `git grep -n -F -e <旧 Claude Code 版本> -e <旧 SDK 版本> -- '*.md'` 查找，`docs/agents/sdk-upgrades/` 下的升级记录除外。新的录制、fixture 或抓包能证实的说法，改成新版本；不能证实的，注明是在哪个版本上测得的。
 8. `npm -w @circus/worker test`，然后 CI 门禁：`task lint test check-gen` 和 `task e2e`。
 9. 一旦探测（第 4 层）存在就进行探测；同时在使用会话时检查 worker 日志中的 `unknown SDK message ignored` 和 `unknown SDK result subtype`。
-10. 在本地前台运行一条持续数秒、每秒打印一行的 Bash 命令。确认 CLI 发出 `system/task_started`，其中 `task_type: "local_bash"` 且 `is_backgrounded: false`。确认多次调用 `getTaskOutput(task_id)` 会返回不断增长的输出。若任一检查失败，实时输出将不再显示，命令、最终结果和轮次仍然正常。请记录这一变化，留待后续修复。
-11. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
+10. 在本地前台运行一条持续数秒、每秒打印一行的 Bash 命令。确认 CLI 发出 `system/task_started`，其中 `task_type: "local_bash"` 且 `is_backgrounded: false`。确认多次调用 `getTaskOutput(task_id)` 会返回不断增长的输出。测量启动延迟，检查大段输出只返回末尾 8 KiB 且 `truncated` 为真。并行读取不同的 FIFO，确认重叠的命令各有独立的任务 ID。转入后台时，确认 `patch.is_backgrounded` 为真的 `task_updated` 先于工具结果到达。若启动事件或输出缺失，实时输出将不再显示，命令、最终结果和轮次仍然正常。请记录这一变化，留待后续修复。
+11. 在本地模拟 API 上用相同的显式模型和设置比较两个版本的拒绝处理。记录每次尝试和下一轮请求的模型、切换钩子、系统通知和结果。区分本地模拟结果和官方服务上的观察。
+12. 在提交或更改描述中记录发现（新特性、语义变化、后续工作）。
 
 # 升级 Codex
 

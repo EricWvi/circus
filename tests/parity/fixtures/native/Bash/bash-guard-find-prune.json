@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
+    "captured_at": "{{TIME}}"
+  },
+  "case": "bash-guard-find-prune",
+  "description": "bash guard find prune",
+  "setup": {
+    "files": {
+      "a.txt": "untouched\n"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "find . -name keep -prune -o -name never -delete",
+        "description": "Check background command behavior"
+      },
+      "result": {
+        "is_error": true,
+        "content": "Exit code 2\nfind: -prune does nothing with -delete, because -delete visits each folder's contents first. Nothing was deleted. Use -exec rm {} + in place of -delete.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "a.txt": "untouched\n"
+  }
+}

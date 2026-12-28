@@ -92,6 +92,20 @@ function claudePrefix(name: string, [first, second]: Request[]) {
   console.log(`  messages: the first ${kept} of the first request's ${before.length} repeat unchanged; the second request has ${after.length}`);
 }
 
+// Claude fingerprints instructions containing the random project path.
+// Number them within a capture so repeats across requests remain visible.
+function normalizedFields(fields: object, hashes: Map<string, string>) {
+  function fingerprint(id: unknown) {
+    if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) return id;
+    if (!hashes.has(id)) hashes.set(id, `<HASH_${hashes.size + 1}>`);
+    return hashes.get(id);
+  }
+  return JSON.stringify(fields, (key, value) => {
+    if (key !== "text_provenance" || !Array.isArray(value?.instructions)) return value;
+    return { ...value, instructions: value.instructions.map(fingerprint) };
+  }, 2);
+}
+
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const size = (s: string) => [Buffer.byteLength(s), [...s].length];
 const separator = "\n" + "=".repeat(100) + "\n";
@@ -105,7 +119,7 @@ export function render(dir: string) {
     let labels = twoTurns ? ["first", "second"] : ["first", "fork", "second"];
     if (name === "claude-remote-fresh") labels = ["first", "fresh"];
     if (name === "claude-remote-clear-keepalive") labels = ["first", "cleared", "resumed", "fork", "after fork"];
-    if (name === "claude-remote-boundaries" || name === "claude-remote-auto") labels = requests.map((_, i) => `request-${i}`);
+    if (name.endsWith("-boundaries") || name === "claude-remote-auto") labels = requests.map((_, i) => `request-${i}`);
     if (name.endsWith("-subagent")) {
       // The main thread's two requests, then each subagent's first request,
       // in a fixed order: the subagents run concurrently.
@@ -193,6 +207,7 @@ export function render(dir: string) {
         console.log("Codex resume preserves every circus entry without duplication: PASS");
       }
     }
+    const hashes = new Map<string, string>();
     for (const [i, request] of requests.entries()) {
       const { method, path, headers, body } = request;
       const { system, messages, input, tools, instructions, ...fields } = body;
@@ -206,7 +221,7 @@ export function render(dir: string) {
         rows.push([key, ...size(measured)].join("\t"));
       }
       section("HTTP", method + " " + path + "\n" + pretty(headers));
-      section("fields", pretty(fields));
+      section("fields", normalizedFields(fields, hashes), pretty(fields));
       if (instructions !== undefined) section("instructions", instructions);
       system?.forEach(({ text, ...meta }, j) => section(`system[${j}]`, pretty(meta) + "\n" + text, text));
       tools?.forEach((tool, j) => section(`tools[${j}] ${tool.name}`, pretty(tool), JSON.stringify(tool)));

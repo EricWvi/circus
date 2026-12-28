@@ -1,7 +1,7 @@
 {
   "meta": {
-    "claude_code_version": "2.1.348",
-    "sdk_version": "0.3.348",
+    "claude_code_version": "2.1.358",
+    "sdk_version": "0.3.358",
     "captured_at": "{{TIME}}"
   },
   "case": "bash-timeout-bg-leading-output-killed",
@@ -19,8 +19,19 @@
         "timeout": 1000
       },
       "result": {
-        "is_error": true,
-        "content": "Exit code 143\nCommand timed out after 1s\nx\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+        "is_error": false,
+        "content": "x\nCommand did not complete within its 1s timeout and was moved to the background (ID: {{TASK_ID}}). Output is being written to: {{OUTPUT_PATH}}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "attachments": []
+    },
+    {
+      "tool": "TaskStop",
+      "input": {
+        "task_id": "{{TASK_ID}}"
+      },
+      "result": {
+        "is_error": false,
+        "content": "{\"message\":\"Successfully stopped task: {{TASK_ID}} (sleep 0.1; echo x; sleep 5)\",\"task_id\":\"{{TASK_ID}}\",\"task_type\":\"local_bash\",\"command\":\"sleep 0.1; echo x; sleep 5\"}\n\n<system-reminder>\n<total_tokens>14999965 tokens left</total_tokens>\n</system-reminder>"
       },
       "attachments": []
     }

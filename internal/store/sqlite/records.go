@@ -22,7 +22,18 @@ func checkRecordsPatch(p store.RecordsPatch) error {
 			return err
 		}
 	}
+	if agent := p.ResetFileVisibilityForAgent; agent != nil {
+		if err := store.CheckOptionalID("agent id", *agent); err != nil {
+			return err
+		}
+	}
 	for _, f := range p.Files {
+		if err := store.CheckOptionalID("agent id", f.AgentID); err != nil {
+			return err
+		}
+		if f.Visibility < 0 || f.Visibility > 2 {
+			return invalid("invalid file visibility")
+		}
 		if err := store.CheckID("device id", f.DeviceID); err != nil {
 			return err
 		}
@@ -129,10 +140,15 @@ func (o *ops) PatchSessionRecords(ctx context.Context, f store.Fence, p store.Re
 			return fmt.Errorf("%w: %d working directories", store.ErrLimit, n)
 		}
 
+		if agent := p.ResetFileVisibilityForAgent; agent != nil {
+			if _, err := tx.exec(ctx, `UPDATE session_files SET visibility = 0 WHERE session_id = ? AND agent_id = ?`, sid, *agent); err != nil {
+				return err
+			}
+		}
 		for _, fr := range p.Files {
 			if len(fr.SHA256) == 0 {
-				if _, err := tx.exec(ctx, `DELETE FROM session_files WHERE session_id = ? AND device_id = ? AND path = ?`,
-					sid, fr.DeviceID, fr.Path); err != nil {
+				if _, err := tx.exec(ctx, `DELETE FROM session_files WHERE session_id = ? AND device_id = ? AND agent_id = ? AND path = ?`,
+					sid, fr.DeviceID, fr.AgentID, fr.Path); err != nil {
 					return err
 				}
 				continue
@@ -141,15 +157,15 @@ func (o *ops) PatchSessionRecords(ctx context.Context, f store.Fence, p store.Re
 			if at == 0 {
 				at = now
 			}
-			if _, err := tx.exec(ctx, `INSERT INTO session_files (session_id, device_id, path, sha256, mtime_ms, touched_at)
-				VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, mtime_ms = excluded.mtime_ms,
-				touched_at = excluded.touched_at`, sid, fr.DeviceID, fr.Path, fr.SHA256, fr.MtimeMs, at); err != nil {
+			if _, err := tx.exec(ctx, `INSERT INTO session_files (session_id, device_id, agent_id, path, sha256, visibility, mtime_ms, touched_at)
+				VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, visibility = excluded.visibility, mtime_ms = excluded.mtime_ms,
+				touched_at = excluded.touched_at`, sid, fr.DeviceID, fr.AgentID, fr.Path, fr.SHA256, fr.Visibility, fr.MtimeMs, at); err != nil {
 				return err
 			}
 		}
 		if len(p.Files) > 0 {
 			if _, err := tx.exec(ctx, `DELETE FROM session_files WHERE rowid IN (
-				SELECT rowid FROM session_files WHERE session_id = ?1 ORDER BY touched_at, device_id, path
+				SELECT rowid FROM session_files WHERE session_id = ?1 ORDER BY touched_at, device_id, agent_id, path
 				LIMIT max(0, (SELECT COUNT(*) FROM session_files WHERE session_id = ?1) - ?2))`,
 				sid, store.MaxSessionFiles); err != nil {
 				return err
@@ -260,7 +276,7 @@ func scanCwd(s scanner) (store.SessionCwd, error) {
 
 func scanFile(s scanner) (store.SessionFile, error) {
 	var x store.SessionFile
-	return x, mapErr(s.Scan(&x.DeviceID, &x.Path, &x.SHA256, &x.MtimeMs, &x.TouchedAt))
+	return x, mapErr(s.Scan(&x.DeviceID, &x.AgentID, &x.Path, &x.SHA256, &x.Visibility, &x.MtimeMs, &x.TouchedAt))
 }
 
 // pageBudget tracks one page's size: rows stop once the next would bring
@@ -316,11 +332,13 @@ var recordSections = []recordSection{
 			full, err := pageRows(rows, scanCwd, &out.Cwds, b)
 			return full, last(out.Cwds, func(c store.SessionCwd) [2]string { return [2]string{c.AgentID, ""} }), err
 		}},
-	{store.RecordFiles, `SELECT device_id, path, sha256, mtime_ms, touched_at FROM session_files WHERE session_id = ?`,
-		`(device_id, path)`, `device_id, path`,
+	// Neither bounded ID can contain NUL. Keep the full path in the
+	// second cursor key so a 4096-byte path still fits.
+	{store.RecordFiles, `SELECT device_id, agent_id, path, sha256, visibility, mtime_ms, touched_at FROM session_files WHERE session_id = ?`,
+		`(device_id || char(0) || agent_id, path)`, `device_id || char(0) || agent_id, path`,
 		func(rows *sql.Rows, out *store.SessionRecords, b *pageBudget) (bool, [2]string, error) {
 			full, err := pageRows(rows, scanFile, &out.Files, b)
-			return full, last(out.Files, func(x store.SessionFile) [2]string { return [2]string{x.DeviceID, x.Path} }), err
+			return full, last(out.Files, func(x store.SessionFile) [2]string { return [2]string{x.DeviceID + "\x00" + x.AgentID, x.Path} }), err
 		}},
 	{store.RecordJobs, sessionJobQuery, `(sj.call_id, '')`, `sj.call_id`,
 		func(rows *sql.Rows, out *store.SessionRecords, b *pageBudget) (bool, [2]string, error) {

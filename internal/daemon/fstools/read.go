@@ -165,7 +165,7 @@ func readNotice(nul, invalidUTF8 bool) string {
 // the whole body: the last displayed line loses trailing spaces and Tabs, and
 // a final empty line shows only its number, unless a notice follows it.
 func readBody(lines, notice string) string {
-	return textutil.TrimJSRight(lines + notice)
+	return textutil.TrimJSRight(strings.ReplaceAll(lines, "\x00", " ") + notice)
 }
 
 const oddUTF16Notice = "\n\n[This file starts with the UTF-16LE byte-order mark (FF FE) but has an odd number of bytes. Its last byte is not shown above. Edit will refuse it until its length is fixed; Write can replace it.]"
@@ -194,6 +194,15 @@ func unmarkedLE(data []byte) bool {
 		}
 	}
 	return true
+}
+
+// Native treats a positive limit equal to the line count as partial,
+// even if the last line is empty and all text was returned.
+func readVisibility(r *circusv1.ReadRequest, lines uint64) circusv1.FileVisibility {
+	if r.GetOffset() > 1 || (r.GetLimit() > 0 && uint64(r.GetLimit()) <= max(1, lines)) {
+		return circusv1.FileVisibility_FILE_VISIBILITY_PARTIAL
+	}
+	return circusv1.FileVisibility_FILE_VISIBILITY_FULL
 }
 
 func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circusv1.DeviceResult {
@@ -253,7 +262,7 @@ func readComplete(data []byte, info os.FileInfo, r *circusv1.ReadRequest) *circu
 	}
 	result := output(readBody(body, notice), false)
 	result.Detail = &circusv1.DeviceResult_Read{Read: &circusv1.ReadResult{
-		Sha256: hash(data), MtimeUnixMs: info.ModTime().UnixMilli(),
+		Visibility: readVisibility(r, uint64(total)), Sha256: hash(data), MtimeUnixMs: info.ModTime().UnixMilli(),
 	}}
 	return result
 }
@@ -525,16 +534,16 @@ func streamReadRange(ctx context.Context, f *os.File, info os.FileInfo, r *circu
 	}
 	result := output(readBody(text, notice), false)
 	result.Detail = &circusv1.DeviceResult_Read{Read: &circusv1.ReadResult{
-		Sha256: hex.EncodeToString(hasher.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(),
+		Visibility: readVisibility(r, total), Sha256: hex.EncodeToString(hasher.Sum(nil)), MtimeUnixMs: info.ModTime().UnixMilli(),
 	}}
 	return result, nil
 }
 
 func readSizeError(size int64) string {
 	advice := "To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file."
-	// Equal-length fake API requests give both file layouts this budget.
+	// Approximate the variable context warning measured around 1,398,480 bytes.
 	// The device call carries no live estimate of remaining context.
-	if size > 1399008 {
+	if size > 1398480 {
 		advice = "Even with allow_large, this is more than fits in the context you have left this turn (other large reads in the same turn share that room)."
 	}
 	return fmt.Sprintf("File content (%s) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. %s", readSize(size), advice)

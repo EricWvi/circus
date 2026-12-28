@@ -14,11 +14,11 @@ export const sizeTextCases = [
   sizeTextCase(10485760, false, 'boundary-bounded'),
 ];
 
-// Equal-length request markers keep the fake API's context budget comparable.
+// Equal-length markers reduce variation. Keep probes on both stable sides of the warning.
 export function contextCase(size, multiline) {
   return { ...sizeTextCase(size, multiline), id: 'read-size-text-' + (multiline ? 'lines' : 'probe') + '-' + String(size).padStart(7, '0') };
 }
 
-for (const size of [1399008, 1399009]) {
+for (const size of [1398400, 1398600, 1399008, 1399009]) {
   sizeTextCases.push(contextCase(size, false), contextCase(size, true));
 }

@@ -14,12 +14,14 @@ import (
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/daemon"
 	"github.com/EricWvi/circus/internal/daemon/bashtool"
 	"github.com/EricWvi/circus/internal/daemon/fstools"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
 	"github.com/EricWvi/circus/internal/testutil/leakcheck"
 	"github.com/EricWvi/circus/internal/testutil/paritypath"
+	"github.com/EricWvi/circus/internal/testutil/wait"
 	"sync/atomic"
 )
 
@@ -125,6 +127,7 @@ func writeFile(t *testing.T, path string, data []byte) {
 }
 
 type worker struct {
+	clock                                         *clock.Fake
 	fixture                                       fixture
 	d                                             *daemon.Dispatcher
 	jobs                                          *jobs.Manager
@@ -133,7 +136,7 @@ type worker struct {
 	options                                       bashtool.Options
 	root, cwd, start, jobID, outputPath, snapshot string
 	next                                          int
-	reads                                         map[string]string
+	files                                         paritypath.Files
 }
 
 func newWorker(t *testing.T) *worker {
@@ -151,7 +154,7 @@ func newFixtureWorker(t *testing.T, f fixture, configure func(*bashtool.Options)
 	root := tempDir(t)
 	w := &worker{fixture: f, root: root, cwd: filepath.Join(root, "project"), events: make(chan *circusv1.JobEvent, 32)}
 	w.start = w.cwd
-	w.reads = make(map[string]string)
+	w.files = make(paritypath.Files)
 	w.options = bashtool.Options{Home: filepath.Join(root, "home"), StateDir: filepath.Join(root, "state"), TempDir: filepath.Join(root, "tmp"), Shell: "/bin/bash"}
 	for _, p := range []string{w.cwd, w.options.Home, w.options.StateDir, w.options.TempDir} {
 		if err := os.MkdirAll(p, 0700); err != nil {
@@ -171,7 +174,18 @@ func newFixtureWorker(t *testing.T, f fixture, configure func(*bashtool.Options)
 	w.jobs = jobs.NewManager(jobOptions)
 	manager := w.jobs
 	w.bash = bashtool.NewBash(manager, w.options)
-	w.d = newAuditedDispatcher(t, w.bash, bashtool.NewTaskStop(manager), fstools.NewRead(), fstools.NewWrite(), fstools.NewEdit())
+	if f.Case == "bash-timeout-long" {
+		// Run the real command but advance its 65-second dispatcher budget
+		// on the test clock once the child is running.
+		w.clock = clock.New()
+		var err error
+		w.d, err = daemon.NewDispatcher(daemon.Options{Clock: w.clock, Tools: leakcheck.AuditTools(t, w.clock.Now, []daemon.Tool{w.bash})})
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		w.d = newAuditedDispatcher(t, w.bash, bashtool.NewTaskStop(manager), fstools.NewRead(), fstools.NewWrite(), fstools.NewEdit())
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -218,6 +232,10 @@ func (w *worker) call(t *testing.T, call *circusv1.DeviceCall) *circusv1.DeviceR
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	if w.clock != nil {
+		wait.For(t, func() bool { return len(ownedSleeps(w.start)) > 0 })
+		w.clock.Advance(time.Duration(call.TimeoutMs) * time.Millisecond)
+	}
 	status, err := w.d.Wait(ctx, call.CallId)
 	if err != nil {
 		t.Fatal(err)
@@ -261,24 +279,7 @@ func (w *worker) call(t *testing.T, call *circusv1.DeviceCall) *circusv1.DeviceR
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(w.cwd, path)
 			}
-			key := filepath.Clean(path)
-			// External replays follow the fstools replay's native context rules:
-			// only a Read covering every line, a Write, or an Edit of a file
-			// already in context or created by it leaves the file in context.
-			external := os.Getenv("CIRCUS_PARITY_DIR") != ""
-			switch {
-			case r.GetRead() != nil:
-				read := call.GetRead()
-				if !external || paritypath.FullRead(t, key, read.GetOffset(), read.Limit) {
-					w.reads[key] = r.GetRead().Sha256
-				} else {
-					delete(w.reads, key)
-				}
-			case r.GetWrite() != nil:
-				w.reads[key] = r.GetWrite().Sha256
-			case r.GetEdit() != nil && (!external || call.GetEdit().ExpectedSha256 != nil || r.GetEdit().Created):
-				w.reads[key] = r.GetEdit().Sha256
-			}
+			w.files.Save(call.AgentId, path, r)
 		}
 	}
 	return r
@@ -359,8 +360,8 @@ var fixtureExceptions = map[string]semanticCheck{
 		}
 	}},
 	"bash-shell-info/1": {"snapshot implementation omits native binary shims", func(t *testing.T, s string) {
-		containsAll(t, s, "# Snapshot file", "unalias -a", "shopt -s expand_aliases", "set +o")
-		absentAll(t, s, "CLAUDE_CODE_EXECPATH", "function pkill", "function find", "function grep")
+		containsAll(t, s, "# Snapshot file", "unalias -a", "shopt -s expand_aliases", "set +o", "unalias find", "function find", " -prune ", " -delete ")
+		absentAll(t, s, "CLAUDE_CODE_EXECPATH", "function pkill", "function grep", "exec -a bfs")
 	}},
 	"bash-profile-sourcing/0": {"interactive terminal reconstruction preserves profile exports and bashrc PATH", func(t *testing.T, s string) {
 		containsAll(t, s, "MARK_BASHRC=1\n", "MARK_BASH_PROFILE=1\n", "MARK_INTERACTIVE=1\n", "local=[1]", "{{HOME}}/bin-bashrc")
@@ -511,15 +512,12 @@ func TestNativeParity(t *testing.T) {
 						if !filepath.IsAbs(key) {
 							key = filepath.Join(w.cwd, key)
 						}
-						var expected *string
-						if hash, ok := w.reads[filepath.Clean(key)]; ok {
-							expected = &hash
-						}
+						expected, visibility := w.files.Get("", key)
 						call := &circusv1.DeviceCall{}
 						if step.Tool == "Write" {
 							call.Tool = &circusv1.DeviceCall_Write{Write: &circusv1.WriteRequest{Path: path, Cwd: w.cwd, Content: w.expand(step.Input.Content), ExpectedSha256: expected}}
 						} else {
-							call.Tool = &circusv1.DeviceCall_Edit{Edit: &circusv1.EditRequest{Path: path, Cwd: w.cwd, OldString: w.expand(step.Input.Old), NewString: w.expand(step.Input.New), ReplaceAll: step.Input.ReplaceAll, ExpectedSha256: expected}}
+							call.Tool = &circusv1.DeviceCall_Edit{Edit: &circusv1.EditRequest{Path: path, Cwd: w.cwd, OldString: w.expand(step.Input.Old), NewString: w.expand(step.Input.New), ReplaceAll: step.Input.ReplaceAll, ExpectedSha256: expected, Visibility: visibility}}
 						}
 						r = w.call(t, call)
 					default:
@@ -531,8 +529,16 @@ func TestNativeParity(t *testing.T) {
 					if i == 0 && strings.HasPrefix(f.Case, "bash-amp-child-") && f.Case != "bash-amp-child-timeout" {
 						probeSleeps = waitOwnedSleeps(t, w.start)
 					}
-					if f.Case == "bash-amp-child-timeout" && len(ownedSleeps(w.start)) != 0 {
-						t.Fatal("timeout left probe children alive")
+					if f.Case == "bash-amp-child-timeout" {
+						if len(ownedSleeps(w.start)) == 0 {
+							t.Fatal("promotion killed the child")
+						}
+						if _, err := w.jobs.StopOwned("fixture-session", w.jobID); err != nil {
+							t.Fatal(err)
+						}
+						if len(ownedSleeps(w.start)) != 0 {
+							t.Fatal("stop left probe children alive")
+						}
 					}
 					got := w.normalize(r.Output.Content[0].GetText())
 					if dir := os.Getenv("CIRCUS_PARITY_ARTIFACT_DIR"); dir != "" {
