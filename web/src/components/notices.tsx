@@ -279,7 +279,7 @@ function NoticeRow({
           <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
           <p className="min-w-0 text-pretty [overflow-wrap:anywhere]">{text}</p>
           {details && details.length > 0 && (
-            <Button variant="link" size="xs" className="-my-px h-6 shrink-0 px-1" onClick={onDetails}>
+            <Button variant="ghost" size="xs" className="-my-px h-6 shrink-0 px-1.5 text-muted-foreground" onClick={onDetails}>
               {t("notifications.details")}
             </Button>
           )}

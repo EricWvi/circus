@@ -46,7 +46,8 @@ The center lists both by time, newest first.
   ("Reconnecting", "Offline") is in the same place; notices stand under it,
   8px apart, and slide back up when it goes.
 - **Details**: a notice with details ends with a "Details" text button,
-  which opens the center with its row expanded.
+  which opens the center with its row expanded. It is drawn like the close
+  button beside it: no underline, a background on hover.
 - **Going**: it stays until the user has done something after it appeared,
   then goes after 10 seconds (counted again after the pointer or focus
   leaves it). One that goes by itself stays in the center, unseen. Its
