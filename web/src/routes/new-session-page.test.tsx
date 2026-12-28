@@ -1035,8 +1035,9 @@ describe("the model of a new session", () => {
     await renderProject("circus", state)
     expect(sendBlocked()).toBe("No model to run it with: the workers' providers offer none. Check them on Devices.")
     await open()
+    // textContent has nothing for the sentence's <br/> nor between the sentence and its link.
     expect(document.querySelector("[data-no-models]")?.textContent).toBe(
-      "The workers with Claude Code offer no models with their providers. Check the providers on Devices.",
+      "The workers with Claude Code getno models from their providers.Check on Devices",
     )
   })
 
@@ -1068,7 +1069,7 @@ describe("the model of a new session", () => {
     await open()
     const hint = document.querySelector("[data-no-models]")!
     expect(hint.textContent).toBe(
-      "Claude Code is installed, but no provider is chosen for it. Choose one on Devices.",
+      "Claude Code is installed, butno provider is chosen for it.Choose one on Devices",
     )
     expect(within(hint as HTMLElement).getByRole("link", { name: "Choose one on Devices" }).getAttribute("href")).toBe("/devices")
     // No model: no effort to choose either.
@@ -1267,7 +1268,7 @@ describe("a new session without a worker that runs Claude Code", () => {
     // Still nothing above the composer: the model panel says it, by kind.
     expect(notice()).toBeNull()
     const hint = (await panelFor("claude_code"))!
-    expect(hint.textContent).toBe("None of your workers has Claude Code installed. Install it on Devices.")
+    expect(hint.textContent).toBe("None of your workers hasClaude Code installed.Install it on Devices")
     expect(within(hint).getByRole("link", { name: "Install it on Devices" }).getAttribute("href")).toBe("/devices")
     // Codex still offers its models.
     expect(await panelFor("codex")).toBeNull()
@@ -1280,8 +1281,8 @@ describe("a new session without a worker that runs Claude Code", () => {
     await renderProject("circus", state)
     expect(notice()).toBeNull()
     expect(screen.getByRole("button", { name: /^Model: / }).textContent).toBe("No model")
-    expect((await panelFor("claude_code"))!.textContent).toBe("You have no workers yet. Add one on Devices.")
-    expect((await panelFor("codex"))!.textContent).toBe("You have no workers yet. Add one on Devices.")
+    expect((await panelFor("claude_code"))!.textContent).toBe("You have no workers yet.Add one on Devices")
+    expect((await panelFor("codex"))!.textContent).toBe("You have no workers yet.Add one on Devices")
     expect(document.querySelector("[data-effort]")).toBeNull()
   })
 

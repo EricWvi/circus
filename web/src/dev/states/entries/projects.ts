@@ -421,6 +421,7 @@ export const projectsEntries: Entry[] = [
       "projects.locationMeaning",
       "projects.locationOfflineNotice",
       "models.agentNoModels.notInstalled",
+      "models.agentNoModelsLink.notInstalled",
       "projects.allRevokedNotice",
     ],
     subStates: [
@@ -483,7 +484,8 @@ export const projectsEntries: Entry[] = [
         play: async (p) => {
           await choose(p, p.t("projects.location"), p.part("palace-builder:/srv/palace"))
           await p.click("button", p.tp("models.triggerLabelModel"))
-          await seeText(p, p.tp("models.agentNoModels.notInstalled", { agent: p.t("models.kinds.claude_code") }))
+          // The sentence may break in the middle (<br/>), so the hint is found by its reason.
+          await p.until("the hint that no worker has it installed", () => document.querySelector("[data-no-models=notInstalled]") !== null)
         },
       },
       {

@@ -999,12 +999,19 @@ export const zhCN = {
     speed: "速度",
     unavailable: "当前没有提供方提供",
     agentNoModels: {
-      noWorkers: "你还没有工作节点。<devices>去设备页添加</devices>",
-      notInstalled: "你的工作节点都没有安装 {{agent}}。<devices>去设备页安装</devices>",
-      noProvider: "{{agent}} 已安装，但还没有选提供方。<devices>去设备页选择</devices>",
+      // A sentence too long for one line beside its link says where it breaks, with <br/>.
+      noWorkers: "你还没有工作节点。",
+      notInstalled: "你的工作节点都没有安装 {{agent}}。",
+      noProvider: "{{agent}} 已安装，但还没有选提供方。",
       offline: "装了 {{agent}} 的工作节点都离线了，有工作节点连接后会显示模型。",
       reporting: "装了 {{agent}} 的工作节点正在上报模型，稍后就会显示。",
-      none: "装了 {{agent}} 的工作节点使用所选提供方时都不提供模型。<devices>去设备页检查提供方</devices>",
+      none: "装了 {{agent}} 的工作节点<br/>使用所选提供方时都不提供模型。",
+    },
+    agentNoModelsLink: {
+      noWorkers: "去设备页添加",
+      notInstalled: "去设备页安装",
+      noProvider: "去设备页选择",
+      none: "去设备页检查",
     },
     agent: "Agent",
     kinds: {

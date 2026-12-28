@@ -19,7 +19,10 @@ function flatten(tree: Tree, prefix = ""): Map<string, string> {
 /** The `{{name}}` placeholders and `<tag>` components a text uses. */
 function placeholders(text: string): string[] {
   const names = [...text.matchAll(/\{\{\s*([^},\s]+)[^}]*\}\}/g)].map((m) => `{{${m[1]}}}`)
-  const tags = [...text.matchAll(/<\/?([A-Za-z0-9]+)\s*\/?>/g)].map((m) => `<${m[0].startsWith("</") ? "/" : ""}${m[1]}>`)
+  // Where a sentence breaks (<br/>) is each language's own.
+  const tags = [...text.matchAll(/<\/?([A-Za-z0-9]+)\s*\/?>/g)]
+    .filter((m) => m[1] !== "br")
+    .map((m) => `<${m[0].startsWith("</") ? "/" : ""}${m[1]}>`)
   return [...names, ...tags].sort()
 }
 

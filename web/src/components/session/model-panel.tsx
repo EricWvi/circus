@@ -451,24 +451,25 @@ export function ModelsLoadFailed({ onRetry }: { onRetry: () => void }) {
  */
 function AgentNoModelsHint({ agent, reason }: { agent: AgentKind; reason: AgentNoModels }) {
   const { t } = useTranslation()
+  const linked = reason !== "offline" && reason !== "reporting"
   return (
     <p
-      className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-muted-foreground"
+      className="flex min-h-0 flex-1 items-center justify-center gap-3 px-6 text-center text-xs text-muted-foreground"
       data-no-models={reason}
       data-model-kind-shown={agent}
     >
-      <Trans
-        i18nKey={`models.agentNoModels.${reason}`}
-        values={{ agent: t(`models.kinds.${agent}`) }}
-        components={{
-          devices: (
-            <Link
-              to="/devices"
-              className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
-            />
-          ),
-        }}
-      />
+      {/* The sentence breaks where its text says (<br/>); narrower than a line of it, the lines are balanced. */}
+      <span className="min-w-0 text-balance">
+        <Trans i18nKey={`models.agentNoModels.${reason}`} values={{ agent: t(`models.kinds.${agent}`) }} />
+      </span>
+      {linked && (
+        <Link
+          to="/devices"
+          className="shrink-0 rounded-sm whitespace-nowrap text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {t(`models.agentNoModelsLink.${reason}`)}
+        </Link>
+      )}
     </p>
   )
 }

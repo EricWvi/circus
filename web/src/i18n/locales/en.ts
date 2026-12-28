@@ -1028,12 +1028,20 @@ export const en = {
     unavailable: "Not offered now",
     // Why a new session has none of an agent kind's models, in the list's place.
     agentNoModels: {
-      noWorkers: "You have no workers yet. <devices>Add one on Devices</devices>.",
-      notInstalled: "None of your workers has {{agent}} installed. <devices>Install it on Devices</devices>.",
-      noProvider: "{{agent}} is installed, but no provider is chosen for it. <devices>Choose one on Devices</devices>.",
+      // A sentence too long for one line beside its link says where it breaks, with <br/>.
+      noWorkers: "You have no workers yet.",
+      notInstalled: "None of your workers has<br/>{{agent}} installed.",
+      noProvider: "{{agent}} is installed, but<br/>no provider is chosen for it.",
       offline: "The workers with {{agent}} are offline. Their models show once one connects.",
       reporting: "The workers with {{agent}} are reporting their models. They show in a moment.",
-      none: "The workers with {{agent}} offer no models with their providers. <devices>Check the providers on Devices</devices>.",
+      none: "The workers with {{agent}} get<br/>no models from their providers.",
+    },
+    // The way to Devices beside the sentence, one line.
+    agentNoModelsLink: {
+      noWorkers: "Add one on Devices",
+      notInstalled: "Install it on Devices",
+      noProvider: "Choose one on Devices",
+      none: "Check on Devices",
     },
     // The row of agent kinds above a new session's models, picking whose are listed.
     agent: "Agent",
