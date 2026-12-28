@@ -150,15 +150,14 @@ changes` to circus, a Claude Code main session with the notices the
 control plane records when the CLI runs other settings than chosen
 (`setting_changed`): the permission mode left after a model switch, a mode
 refused with the CLI's error, and a speed other than chosen, with and
-without the CLI's reason. Its "CLI" refuses any speed but Standard
-(`extra_usage_disabled`, as for an account whose extra usage is off):
-choosing Fast records one more notice, when the next turn starts a CLI
-(the session holds no lease until then) or at once while it holds one,
-which the tab that chose it also shows on the session's action error
-line, and the session's speed is Standard again. A message that switches its
-model takes Claude Code out of auto mode (to `default`), recorded as the
-CLI's own change, which no tab shows on its error line once the turn after
-its own change has ended.
+without the CLI's reason (the reasons show in developer mode only). Its
+"CLI" refuses any speed but Standard (`extra_usage_disabled`, as for an
+account whose extra usage is off): choosing Fast records one more notice,
+when the next turn starts a CLI (the session holds no lease until then) or
+at once while it holds one, and the session's speed is Standard again. The
+notice is a row of the conversation only; nothing shows on the session's
+action error line. A message that switches its model takes Claude Code out
+of auto mode (to `default`), recorded as the CLI's own change.
 
 These words in a message play the cards of Claude Code's own tools
 (`src/api/mock/session-words.ts`):

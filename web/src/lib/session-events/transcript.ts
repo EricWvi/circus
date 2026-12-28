@@ -82,8 +82,6 @@ export interface Transcript {
   readonly openTurnEvents: ReadonlySet<string> | null
   /** The number of the latest turn that started, 0 before any. */
   readonly turnNo: number
-  /** When the latest turn that started did (its TURN_STARTED, the server's clock); 0 before any. */
-  readonly turnStartedAtMs: number
   /**
    * The latest turn shows that it failed: an ERROR, or a failed RESULT's
    * line or text. The session view adds a line of its own when the server
@@ -247,7 +245,6 @@ export const emptyTranscript: Transcript = {
   turnOpen: false,
   openTurnEvents: null,
   turnNo: 0,
-  turnStartedAtMs: 0,
   turnFailureShown: false,
   workspace: null,
   queue: null,
@@ -529,7 +526,6 @@ class Builder {
   lastSeq: number
   turnOpen: boolean
   turnNo: number
-  turnStartedAtMs: number
   workspace: LiveWorkspace | null
   queue: LiveQueueReason | null
   worker: LiveWorkerLink | null
@@ -576,7 +572,6 @@ class Builder {
     this.lastSeq = base.lastSeq
     this.turnOpen = base.turnOpen
     this.turnNo = base.turnNo
-    this.turnStartedAtMs = base.turnStartedAtMs
     this.workspace = base.workspace
     this.queue = base.queue
     this.worker = base.worker
@@ -595,7 +590,6 @@ class Builder {
       turnOpen: this.turnOpen,
       openTurnEvents: this.turnOpen ? this.internal.turnEvents : null,
       turnNo: this.turnNo,
-      turnStartedAtMs: this.turnStartedAtMs,
       turnFailureShown: this.internal.turnErrors.length > 0 || this.internal.failedTurn !== null,
       workspace: this.workspace,
       queue: this.queue,
@@ -762,7 +756,6 @@ class Builder {
         return this.inputAccepted(p, at)
       case "turn_started": {
         this.turnOpen = true
-        this.turnStartedAtMs = raw.tsUnixMs
         this.internal.turnEvents = new Set()
         this.internal.failedTurn = null
         this.internal.turnErrors = []

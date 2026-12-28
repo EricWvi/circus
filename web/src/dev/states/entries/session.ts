@@ -575,17 +575,12 @@ export const sessionEntries: Entry[] = [
         route: "/p/circus/s/settings-demo",
         play: async (p) => {
           // Claude Code refuses Fast here, when the next turn starts it (the session holds no
-          // lease): the notice shows in the conversation and on the error line.
+          // lease): the notice is a row of the conversation, and the control shows Standard again.
+          const rows = () => document.querySelectorAll("[data-setting-changed=speed]").length
+          const before = rows()
           await pickSpeed(p, "fast")
           await p.submit("Go on")
-          const refused = p.t("session.settingChanged.speedReason", {
-            chosen: p.t("models.speeds.fast"),
-            effective: p.t("models.speeds.standard"),
-            reason: "extra_usage_disabled",
-          })
-          await p.until("the refusal on the error line", () =>
-            [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent === refused),
-          )
+          await p.until("the refusal in the conversation", () => rows() > before)
         },
       },
       {

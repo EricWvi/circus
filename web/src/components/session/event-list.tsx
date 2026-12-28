@@ -18,6 +18,7 @@ import {
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useCurrentUser } from "@/api/hooks"
 import type { AgentKind, WorkspaceStatus } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
 import { CopyButton } from "@/components/copy-button"
@@ -177,17 +178,19 @@ export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
 /**
  * The session's permission mode or speed runs other than the user
  * chose: the CLI refused a change or made one itself. One quiet line,
- * with the CLI's reason when it gave one.
+ * with the CLI's reason, when it gave one, in developer mode.
  */
 export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent; agent: AgentKind }) {
   // Rendered again when the language changes.
   useTranslation()
+  // The CLI's reason is its own code or error text: for developers.
+  const detailed = useCurrentUser().user?.developerMode ?? false
   let Icon = ShieldIcon
   if (event.setting === "speed") Icon = event.effective === "standard" ? ZapOffIcon : ZapIcon
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
       <Icon className="mt-px size-3 shrink-0" aria-hidden />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{settingChangedText(event, agent)}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{settingChangedText(event, agent, detailed)}</span>
     </p>
   )
 }

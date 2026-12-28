@@ -30,7 +30,7 @@ import {
   useStopBackgroundTask,
 } from "@/api/hooks"
 import type { AgentKind, MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus } from "@/api/types"
-import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SettingChangedEvent } from "@/lib/types"
+import type { ApprovalRequest, QuestionAnswer, QuestionEvent } from "@/lib/types"
 import {
   Conversation,
   ConversationContent,
@@ -51,15 +51,7 @@ import { useSeconds } from "@/hooks/use-seconds"
 import { agentName } from "@/lib/agent-name"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, keptSpeed, loadSelection, modelName, runsOtherModel, saveSelection, speedsFor } from "@/lib/models"
-import {
-  flipsAfter,
-  settingChangedText,
-  shownSpeed,
-  shownPermissionMode,
-  withFlip,
-  type SettingFlip,
-  type SessionSettingsChange,
-} from "@/lib/session-settings"
+import { shownSpeed, shownPermissionMode, type SessionSettingsChange } from "@/lib/session-settings"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
 import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
@@ -283,19 +275,11 @@ export function SessionView({
   // later, which would show the old value in between.
   const current = queryClient.getQueryData<SessionDetails>(queryKeys.session(sessionId)) ?? session
   const [sending, setSending] = useState<{ permissionMode?: string; speed?: Speed }>({})
-  const [flips, setFlips] = useState<readonly SettingFlip[]>([])
-  // Each setting's latest change from here: an earlier one's answer no longer matters.
-  const latestChange = useRef<Partial<Record<SettingFlip["setting"], object>>>({})
   const changeSetting = (change: SessionSettingsChange) => {
     setActionError(null)
     const setting = "speed" in change ? "speed" : "permission_mode"
     const chosen = "speed" in change ? change.speed : change.permissionMode
-    const afterSeq = transcript.lastSeq
-    const atMs = serverNow()
-    const token = {}
-    latestChange.current[setting] = token
     setSending((s) => ({ ...s, ...change }))
-    setFlips((fs) => fs.filter((f) => f.setting !== setting))
     // A later change of the same control replaces this one.
     const sent = () =>
       setSending((s) => {
@@ -306,21 +290,12 @@ export function SessionView({
         return rest
       })
     settings.mutateAsync(change).then(
-      () => {
-        sent()
-        if (latestChange.current[setting] !== token) return
-        setFlips((fs) => withFlip(fs, { setting, chosen, afterSeq, atMs, takenAtMs: serverNow() }))
-      },
+      sent,
       (error: unknown) => {
         sent()
         setActionError(error)
       },
     )
-  }
-  const flipsLeft = flipsAfter(flips, transcript, session.agent)
-  if (flipsLeft.flips !== flips) {
-    if (flipsLeft.refusal) setActionError(new SettingChangedNotice(flipsLeft.refusal, session.agent))
-    setFlips(flipsLeft.flips)
   }
   const menuTrigger = useRef<HTMLDivElement>(null)
   // The rename dialog, from the menu; a failure shows in it.
@@ -1052,16 +1027,6 @@ class QuestionResolveError extends Error {
   }
 }
 
-/** The CLI didn't take a setting changed in this tab: the conversation's notice, on the action error line too. */
-class SettingChangedNotice extends Error {
-  constructor(
-    readonly event: SettingChangedEvent,
-    readonly agent: SessionDetails["agent"],
-  ) {
-    super("setting changed")
-  }
-}
-
 /** Beside an archived session's title. */
 function ArchivedMark() {
   const { t } = useTranslation()
@@ -1079,7 +1044,6 @@ function ArchivedMark() {
 
 /** Why a session action failed, by the server's answer. */
 function actionErrorMessage(error: unknown): string {
-  if (error instanceof SettingChangedNotice) return settingChangedText(error.event, error.agent)
   if (error instanceof QuestionResolveError) {
     // Dismissed elsewhere, superseded, or expired as the session became read-only: the stream will say which.
     if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")

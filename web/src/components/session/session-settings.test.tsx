@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { addSettingsDemo, SETTINGS_DEMO_ID } from "@/api/mock/conversation-seeds"
-import { addTeamDemo, seedState, type MockState } from "@/api/mock/state"
+import { addTeamDemo, SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -257,8 +257,9 @@ describe("a Claude Code main session's composer", () => {
 })
 
 describe("the CLI's notices", () => {
-  const settingsState = ({ leased = false } = {}) => {
+  const settingsState = ({ leased = false, developerMode = false } = {}) => {
     const state = seedState()
+    state.users.find((u) => u.userId === SEED_OWNER_ID)!.developerMode = developerMode
     addSettingsDemo(state, Date.now())
     if (leased) mockSession(state, SETTINGS_DEMO_ID).leased = true
     return state
@@ -270,8 +271,31 @@ describe("the CLI's notices", () => {
     await sent
   }
 
-  it("show as rows of the conversation, in English and Chinese, and not on the error line", async () => {
+  it("show as rows of the conversation, in English and Chinese, without the CLI's reasons, and never on the error line", async () => {
     await renderSession(SETTINGS_DEMO_ID, { state: settingsState() })
+    expect(notices()).toEqual([
+      "Permission mode is Manual, not Auto as chosen",
+      "Permission mode is Accept edits, not Don't ask as chosen",
+      "Speed is Standard, not Fast as chosen",
+      "Speed is Standard, not Fast as chosen",
+      "Speed is Fast, not Standard as chosen",
+      "Speed is Fast, not Ultra Fast as chosen",
+    ])
+    expect(alertText()).toBeNull()
+    expect(modePicker().textContent).toBe("Accept edits")
+    await act(() => i18n.changeLanguage("zh-CN"))
+    expect(notices()).toEqual([
+      "权限模式现在是“手动”，而不是所选的“自动”",
+      "权限模式现在是“接受修改”，而不是所选的“不询问”",
+      "速度现在是 Standard，而不是所选的 Fast",
+      "速度现在是 Standard，而不是所选的 Fast",
+      "速度现在是 Fast，而不是所选的 Standard",
+      "速度现在是 Fast，而不是所选的 Ultra Fast",
+    ])
+  })
+
+  it("show the CLI's reasons in developer mode", async () => {
+    await renderSession(SETTINGS_DEMO_ID, { state: settingsState({ developerMode: true }) })
     expect(notices()).toEqual([
       "Permission mode is Manual, not Auto as chosen",
       "Permission mode is Accept edits, not Don't ask as chosen: Error: setPermissionMode timed out",
@@ -280,34 +304,25 @@ describe("the CLI's notices", () => {
       "Speed is Fast, not Standard as chosen: fast mode stayed on after a model fallback",
       "Speed is Fast, not Ultra Fast as chosen",
     ])
-    // Not changed in this tab: nothing on the error line.
-    expect(alertText()).toBeNull()
-    expect(modePicker().textContent).toBe("Accept edits")
     await act(() => i18n.changeLanguage("zh-CN"))
-    expect(notices()).toEqual([
-      "权限模式现在是“手动”，而不是所选的“自动”",
+    expect(notices().slice(1, 3)).toEqual([
       "权限模式现在是“接受修改”，而不是所选的“不询问”：Error: setPermissionMode timed out",
       "速度现在是 Standard，而不是所选的 Fast：extra_usage_disabled",
-      "速度现在是 Standard，而不是所选的 Fast",
-      "速度现在是 Fast，而不是所选的 Standard：fast mode stayed on after a model fallback",
-      "速度现在是 Fast，而不是所选的 Ultra Fast",
     ])
   })
 
-  it("show a refusal of a change made here on the error line too, and the control follows the session", async () => {
+  it("show a refusal of a change made here as a row only, and the control follows the session", async () => {
     await renderSession(SETTINGS_DEMO_ID, { state: settingsState({ leased: true }) })
     await pickSpeed("Fast")
     expect(shownSpeed()).toBe("Fast")
     await advance(testSessionTiming.stepMs + 50)
     expect(notices()).toHaveLength(7)
-    expect(notices().at(-1)).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
-    expect(alertText()).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
+    expect(notices().at(-1)).toBe("Speed is Standard, not Fast as chosen")
+    expect(alertText()).toBeNull()
     expect(shownSpeed()).toBe("Standard")
-    await act(() => i18n.changeLanguage("zh-CN"))
-    expect(alertText()).toBe("速度现在是 Standard，而不是所选的 Fast：extra_usage_disabled")
   })
 
-  it("show a refusal on the error line also when it comes with the next turn, the session holding no lease when changed", async () => {
+  it("show a refusal as a row only also when it comes with the next turn, the session holding no lease when changed", async () => {
     const { client, state } = await renderSession(SETTINGS_DEMO_ID, { state: settingsState() })
     await pickSpeed("Fast")
     await advance(testSessionTiming.stepMs * 2)
@@ -315,45 +330,18 @@ describe("the CLI's notices", () => {
     expect(shownSpeed()).toBe("Fast")
     expect(mockSession(state, SETTINGS_DEMO_ID).settingsUnconfirmed).toBeUndefined()
     expect(notices()).toHaveLength(6)
-    expect(alertText()).toBeNull()
     // The next turn's CLI refuses it.
     await message(client, "Go on")
     expect(notices()).toHaveLength(7)
-    expect(alertText()).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
+    expect(alertText()).toBeNull()
     expect(shownSpeed()).toBe("Standard")
   })
 
-  it("don't show the refusal of a change on the error line once another change of it was made here", async () => {
-    const releases: (() => void)[] = []
-    const { client } = await renderSession(SETTINGS_DEMO_ID, {
-      state: settingsState(),
-      wrapClient: withSessions((mock) => ({
-        updateSession: async (req) => {
-          // The second change waits until the test lets it go.
-          if (req.speed === "standard") await new Promise<void>((resolve) => releases.push(resolve))
-          return mock.updateSession(req)
-        },
-      })),
-    })
-    await pickSpeed("Fast")
-    await pickSpeed("Standard")
-    // Before the server has the second change, a turn's CLI refuses the first.
-    await message(client, "Go on")
-    expect(notices().at(-1)).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
-    expect(alertText()).toBeNull()
-    await act(async () => releases[0]())
-    await advance(0)
-    expect(shownSpeed()).toBe("Standard")
-    expect(alertText()).toBeNull()
-  })
-
-  it("don't show a change the CLI made itself on the error line, after a change made here was settled", async () => {
+  it("show a change the CLI made itself as a row, and the control follows", async () => {
     const { client, state } = await renderSession(SETTINGS_DEMO_ID, { state: settingsState() })
     await chooseMode("Auto")
     expect(mockSession(state, SETTINGS_DEMO_ID).permissionMode).toBe("auto")
-    // A turn that started after the change ran its course: the CLI had it.
     await message(client, "Go on")
-    expect(alertText()).toBeNull()
     // Switching the model (one the lease's provider offers), Claude Code leaves auto by itself.
     await message(client, "Now with the proxy's Sonnet", "proxy-sonnet-medium")
     expect(notices().at(-1)).toBe("Permission mode is Manual, not Auto as chosen")
