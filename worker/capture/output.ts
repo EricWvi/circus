@@ -195,7 +195,8 @@ export function render(dir: string) {
       if (name.endsWith("-switch")) {
         const ask = name === "codex-full-switch";
         const keys = added.match(/<circus_[^>]+>/g) ?? [];
-        if (JSON.stringify(keys) !== JSON.stringify(ask ? ["<circus_004>"] : []) ||
+        if (!added.includes("<permissions instructions>") ||
+            JSON.stringify(keys) !== JSON.stringify(ask ? ["<circus_004>"] : []) ||
             added.includes("In Ask for approval or Auto-review mode") !== ask) throw new Error("Unexpected switch entries: " + keys);
         console.log("Codex switch appends only new entries: PASS");
       } else if (name.endsWith("-resume")) {

@@ -22,7 +22,7 @@ const artifact = CODEX_ARTIFACTS[`${process.platform}-${process.arch}`];
 const binary = artifact && resolve(import.meta.dirname, "../../node_modules", artifact.package, artifact.binary);
 const scratch = resolve(import.meta.dirname, "../../.tmp");
 
-test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and retries a rule-gated command after a mode change", async (t) => {
+test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions, retries a rule-gated command after a mode change and streams output", async (t) => {
   mkdirSync(scratch, { recursive: true });
   const root = mkdtempSync(join(scratch, "codex-main-"));
   writeFileSync(join(root, "CLAUDE.md"), "Fixture project instructions.\n@fixture-reference.md\n");
@@ -33,6 +33,10 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
     options: [{ label: "Blue", description: "A cool color." }, { label: "Red", description: "A warm color." }],
   };
   const steps = new Map<string, { callId: string; name: string; arguments: object }>([
+    ["Stream output", { callId: "call_stream", name: "exec_command", arguments: {
+      cmd: "echo initial; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.15; echo running; [ -f release ] && exit 0; done; exit 1",
+      workdir: root,
+    } }],
     ["Run the command", { callId: "call_command", name: "exec_command", arguments: { cmd: "touch approved.txt", workdir: root } }],
     ["Retry the command unchanged", { callId: "call_retry", name: "exec_command", arguments: { cmd: "touch approved.txt", workdir: root } }],
   ]);
@@ -174,4 +178,21 @@ test.skipIf(!binary || !existsSync(binary))("real Codex forwards questions and r
     { toolUseId: "call_command", matchKey: approval.matchKey }, { toolUseId: "call_retry", matchKey: approval.matchKey },
   ]);
   expect(native).toContainEqual(expect.objectContaining({ result: { decision: "accept" } }));
+
+  // Release the command only after its output has reached the worker link.
+  const method = "item/commandExecution/outputDelta";
+  const offset = fake.events.length;
+  const output = () => fake.events.slice(offset).find(({ payload }) => payload.method === method);
+  const streaming = turn("stream", "Stream output");
+  await Promise.race([streaming, waitFor(() => !!output(), "running command output")]);
+  writeFileSync(join(root, "release"), "");
+  await streaming;
+  expect(output()).toMatchObject({
+    ephemeral: true, payload: { method, params: {
+      threadId: expect.any(String), turnId: expect.any(String), itemId: "call_stream", delta: expect.stringMatching(/initial|running/),
+    } },
+  });
+  expect(fake.events.slice(offset).map(({ payload }) => payload)).toContainEqual(expect.objectContaining({
+    type: "commandExecution", id: "call_stream", exitCode: 0, aggregatedOutput: expect.stringContaining("initial"),
+  }));
 });

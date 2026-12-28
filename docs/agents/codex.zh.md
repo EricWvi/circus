@@ -4,7 +4,7 @@
 
 这里记录我们对 Codex 的了解中，circus 持续支持它需要用到的部分。只收会影响三件事的事实：worker 怎样启动 `codex app-server`、什么内容进入模型的上下文、提示缓存能不能命中。一般性的 Codex 文档不放在这里。Claude Code 的对应笔记是 [claude-code.zh.md](claude-code.zh.md)，升级步骤见 [sdk-upgrade.zh.md](sdk-upgrade.zh.md)。
 
-下文的请求结构和缓存行为都是用 worker 锁定的 [Codex 0.178.0](sdk-upgrades/codex-0.178.0.md) 采集的：由 worker 真实的 `CodexSessionRunner` 和 `CodexProcesses` 启动 Codex，对接一个记录每个请求的模拟 Responses API。较早的大小估计来自 2026-12-12 对 0.172.0 的测量。
+下文的请求结构和缓存行为都是用 worker 锁定的 [Codex 0.180.0](sdk-upgrades/codex-0.180.0.md) 采集的：由 worker 真实的 `CodexSessionRunner` 和 `CodexProcesses` 启动 Codex，对接一个记录每个请求的模拟 Responses API。较早的大小估计来自 2026-12-12 对 0.172.0 的测量。
 
 ## 原则
 
@@ -12,7 +12,7 @@
 
 ## 请求结构
 
-在 0.178.0 的采集中，线程的第一轮以一次流式 `POST /v1/responses` 请求开始，请求头带 `x-openai-internal-codex-responses-lite: true`。请求体没有顶层的 `instructions` 和 `tools`，模型看到的全部内容都按以下顺序放在 `input` 数组里：
+在 0.180.0 的采集中，线程的第一轮以一次流式 `POST /v1/responses` 请求开始，请求头带 `x-openai-internal-codex-responses-lite: true`。请求体没有顶层的 `instructions` 和 `tools`，模型看到的全部内容都按以下顺序放在 `input` 数组里：
 
 1. **developer 消息：工具。** `additional_tools` 条目包含 `functions.exec`、`functions.wait`、`functions.send_message_to_user_async` 和 `clock.sleep`。主会话还多一个 `functions.request_user_input_async`。
 2. **developer 消息：基础指令**，由 Codex 提供。
@@ -23,7 +23,7 @@
 
 `functions.exec` 是 Codex 的 Code Mode 工具：模型编写 JavaScript，在 V8 隔离环境中运行。在其中，模型通过 `ALL_TOOLS` 查到可用的嵌套工具（包括延迟加载的工具），再通过 `tools` 调用。主会话用 `tools.message_user__request_user_input(...)` 同步提问。agent 没有任何提问工具，同步和异步的都没有。circus 的 MCP 工具也这样调用，例如 `tools.mcp__circus__agent_create(...)`，所以 circus 提示词里的名字和模型实际调用的一致。
 
-其他字段：`model`、`reasoning.effort`（会话的推理强度，抓包里是 `low`。未指定时控制面优先使用提供方上报且模型支持的默认档，其次是模型支持的 `medium`，再其次是目录中支持列表的第一档。列表为空时使用 `medium`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort），不在提示词里。
+其他字段：`model`、`reasoning.effort`（会话的推理强度，抓包里是 `medium`。未指定时控制面优先使用提供方上报且模型支持的默认档，其次是模型支持的 `medium`，再其次是目录中支持列表的第一档。列表为空时使用 `medium`）、`store: false`、`parallel_tool_calls: false` 和 `prompt_cache_key`。计量信息在 HTTP 头里（`originator: circus`，`x-codex-turn-metadata` 里有沙盒模式、模型和 effort）。请求体的 `client_metadata.originator` 也带有 `circus`。这些字段都不进入提示词。
 
 worker 将[运行时通知](../features/notifications.zh.md)放在用户消息里，每条用一个 `<system-reminder>` 包装。Codex 在 `turn/start` 或 `turn/steer` 里收到与 Claude 相同的后台事件提示语。Codex 没有对应的原生格式。
 
@@ -33,7 +33,7 @@ worker 将[运行时通知](../features/notifications.zh.md)放在用户消息�
 
 Codex 按键记住已发送的条目。两个切换场景的抓包都显示，第二次请求的开头逐字节保留了第一次请求。主会话从 Full Access 切到 Ask 时，除了原生权限更新，还会追加一条 circus 审批说明（这次抓包中是 `circus_004`）。从 Ask 切回 Full Access 时，只追加原生权限更新。旧的审批说明仍在历史里，所以开头就写明适用的两个模式。
 
-新的 app-server 恢复线程时，0.172.0 会在恢复后的第一轮把全部 circus 条目再追加一遍。在 0.178.0 的 `codex-main-resume` 采集中，原有前缀保持不变；条目没有变化时，只追加上一轮的回答和新的用户消息。
+新的 app-server 恢复线程时，0.172.0 会在恢复后的第一轮把全部 circus 条目再追加一遍。在 0.180.0 的 `codex-main-resume` 采集中，原有前缀保持不变；条目没有变化时，只追加上一轮的回答和新的用户消息。
 
 ## circus 追加的内容
 

@@ -10,7 +10,7 @@ counterpart is [claude-code.md](claude-code.md); upgrade steps are in
 [sdk-upgrade.md](sdk-upgrade.md).
 
 The request shape and caching behaviour below were captured with
-[Codex 0.178.0](sdk-upgrades/codex-0.178.0.md), the version the worker
+[Codex 0.180.0](sdk-upgrades/codex-0.180.0.md), the version the worker
 pins. The capture launched the worker's real `CodexSessionRunner` and
 `CodexProcesses` against a fake Responses API that recorded each request.
 Earlier size estimates were measured on 2026-12-12 with 0.172.0.
@@ -26,7 +26,7 @@ through the daemon.
 
 ## Request shape
 
-In the 0.178.0 capture, the first turn of a thread starts with a streaming
+In the 0.180.0 capture, the first turn of a thread starts with a streaming
 `POST /v1/responses` request carrying the header
 `x-openai-internal-codex-responses-lite: true`. The body has no top-level
 `instructions` or `tools`. Everything the model sees is in the `input`
@@ -60,12 +60,13 @@ way, for example `tools.mcp__circus__agent_create(...)`, so the names in
 circus's prompts match what the model calls.
 
 Other body fields: `model`, `reasoning.effort` (the session effort,
-`low` in the capture; the control plane uses the provider's supported
+`medium` in the capture; the control plane uses the provider's supported
 model default, then `medium` if offered, then the first supported effort
 in catalog order, or `medium` for an empty list), `store: false`,
 `parallel_tool_calls: false` and `prompt_cache_key`. Metering data travels in
 HTTP headers (`originator: circus`, `x-codex-turn-metadata` with the sandbox
-mode, model and effort), not in the prompt.
+mode, model and effort). The body also includes `client_metadata.originator`
+with the value `circus`. These fields are outside the prompt.
 
 The worker sends [runtime notifications](../features/notifications.md) in user content, each inside `<system-reminder>`. Codex receives the same background warning as Claude in `turn/start` or `turn/steer`. It has no native equivalent.
 
@@ -85,7 +86,7 @@ Full Access appends the native update alone. The old instruction stays
 in history, so it explicitly names the two modes where it applies.
 
 When a new app-server resumes a thread, 0.172.0 appended every circus
-entry again on the first resumed turn. In 0.178.0 the `codex-main-resume`
+entry again on the first resumed turn. In 0.180.0 the `codex-main-resume`
 capture kept the existing prefix and, with the entries unchanged, added
 only the previous answer and the new user message.
 

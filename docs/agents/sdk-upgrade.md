@@ -15,7 +15,7 @@ checks five layers.
 
 At the start of each week's work, read the latest upgrade records for
 [Claude](sdk-upgrades/claude-agent-sdk-0.3.358.md) and
-[Codex](sdk-upgrades/codex-0.178.0.md)
+[Codex](sdk-upgrades/codex-0.180.0.md)
 and run `task sdk-check`. When npm has a newer release, queue one upgrade;
 there is no need to follow every patch release.
 
@@ -27,7 +27,7 @@ the exact release you are upgrading to:
 
 ```sh
 task sdk-upgrade KIND=claude VERSION=0.3.358
-task sdk-upgrade KIND=codex VERSION=0.178.0
+task sdk-upgrade KIND=codex VERSION=0.180.0
 ```
 
 The command, called the collector below, changes the working tree but only
@@ -106,7 +106,10 @@ npm -w worker run capture -- --compare <runA> <runB>
 Use the printed run names from before and after the upgrade. Each capture
 runs all scenarios twice against localhost with private homes. Check both
 keepalive prompt prefixes and the normalized double run for PASS. Both
-Codex switch scenarios preserve the first request as a prefix.
+Codex switch scenarios change the lease configuration, send a settings
+nudge and wait for the worker to report the requested mode as effective
+before the second input. Check that each preserves the first request as a
+prefix and appends the native permissions update.
 `codex-ask-switch` (Ask to Full Access) adds no circus entry.
 `codex-full-switch` (Full Access to Ask) adds only the approval entry.
 `codex-ask-steer` checks that steering and then starting another turn
@@ -380,6 +383,10 @@ MCP tool) instead of leaving it Claude Code only.
 # Upgrading Codex
 
 Run the Codex entry of the [weekly procedure](#weekly-procedure).
+Read every intervening [release](https://github.com/openai/codex/releases)
+and compare the tagged sources. Generate the full protocol on both pins
+with `codex app-server generate-ts --experimental --out <dir>`. Some
+approval requests and notifications fall outside the worker's selection.
 
 [Capture model requests](#capture-model-requests) before and after upgrading,
 and check that no Codex request contains `<skills_instructions>` or
@@ -421,8 +428,11 @@ thread store, because none of it is a public interface:
   writing for every app-server method the worker uses (thread start and
   resume, turn start, steer, interrupt, compaction, settings updates) are
   unchanged, and whether a new feature rewrites, moves or compresses
-  rollouts (`local_thread_store_compression`, off by default in 0.178.0,
-  turns cold rollouts into `.zst` files). Check that paginated rollouts
+  rollouts (`local_thread_store_compression`, off by default in 0.180.0,
+  turns cold rollouts into `.zst` files). Check that `rollout_image_blobs`
+  still defaults off. The worker transfers JSONL alone and cannot restore
+  images stored separately in `rollout-images/images_1.sqlite`.
+  Check that paginated rollouts
   still record completed user items as `event_msg` / `item_completed`
   with the `UserMessage` item's `client_id`. The worker uses this exact
   record to mark the input persisted after the append is acknowledged.
@@ -433,7 +443,7 @@ thread store, because none of it is a public interface:
   into the old file. Public `thread/delete` can delete a spawned subtree
   and rejects attached or referenced threads, so it is unsuitable for
   replacing this one projection. The worker checks `_sqlx_migrations`
-  for the expected version (11 in 0.178.0) and requires every table in the
+  for the expected version (11 in 0.180.0) and requires every table in the
   cleanup transaction. A fresh home may have no projection database yet.
   Check the database filename, location, migrations and cleanup tables
   in `codex-rollout.ts` against the new Codex source before raising the
@@ -470,7 +480,12 @@ thread store, because none of it is a public interface:
   and the command, file change, permissions and MCP elicitation request
   and reply shapes. Run the real-binary main-session tests with the fake
   Responses API to check the question, refusal, retry and mode-change
-  flows.
+  flows. Check that Ask explicitly selects the user as reviewer even when
+  Codex could default to automatic review. Check callback IDs on retries.
+- **Live command output.** Compare `item/commandExecution/outputDelta` and
+  its string fields `threadId`, `turnId`, `itemId` and `delta`. Run
+  [the main-session test](../../worker/test/codex-main.test.ts) to check
+  that the worker publishes output while the command is still running.
 - **Native subagents.** Circus disables the V1 fallback, the explicit V2
   override, and model-selected backends at app-server launch. Check that
   `features.multi_agent=false`, `features.multi_agent_v2=false`, and

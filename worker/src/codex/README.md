@@ -60,7 +60,7 @@ The user's answer arrives as a user message.
 In Code Mode, the model discovers the synchronous tool as
 `message_user__request_user_input` through `functions.exec` and `ALL_TOOLS`.
 The app-server still sends `item/tool/requestUserInput` to the worker.
-Codex 0.178.0 requires nonempty options for each question before it sends
+Codex 0.180.0 requires nonempty options for each question before it sends
 the request to the worker. The Circus question bridge also accepts the
 app-server protocol's nullable options field for free-text questions.
 

@@ -452,7 +452,7 @@ for (const name of scenarios) {
     let done = runner.start();
     onTestFinished(async () => { runner.lose("capture done"); await done; });
 
-    async function turn(text: string, number: number, permissionMode?: string, kind = InputKind.USER) {
+    async function turn(text: string, number: number, kind = InputKind.USER) {
       // Only STARTED carries origin. Sequence numbers restart on each
       // lease, so pair reports within this input's window.
       const offset = fake.reports.length;
@@ -461,11 +461,8 @@ for (const name of scenarios) {
         const start = reports.find((r) => r.phase === Phase.STARTED && r.origin === TurnOrigin.INPUT);
         return reports.find((r) => r.phase === Phase.ENDED && r.localSeq === start?.localSeq);
       };
-      // Permission changes arrive on the lease settings channel, even when
-      // the worker learns about the new input in the same notification.
-      if (permissionMode) config.permissionMode = permissionMode;
       fake.addInput({ inputId: `00000000-0000-4000-8000-00000000000${number}`, text, kind });
-      runner.nudge(permissionMode ? [Reason.SETTINGS, Reason.INPUT] : [Reason.INPUT], 0n);
+      runner.nudge([Reason.INPUT], 0n);
       await Promise.race([
         waitFor(() => !!inputEnd(), "turn ended", 180_000),
         done.then((end) => { throw new Error(`Lease ended early (${String(end)}): ${JSON.stringify(log.lines).slice(-2000)}`); }),
@@ -513,13 +510,22 @@ for (const name of scenarios) {
       await turn("Read both notifications.", 2);
     }
     const switched = name.endsWith("-switch");
-    if (switched) await turn("Reply OK again.", 2, name === "codex-ask-switch" ? "full-access" : "ask");
+    if (switched) {
+      const mode = name === "codex-ask-switch" ? "full-access" : "ask";
+      const before = fake.ops("reportSettings").length;
+      config.permissionMode = mode;
+      runner.nudge([Reason.SETTINGS], 0n);
+      await waitFor(() => fake.ops("reportSettings").slice(before).some(({ setting }) =>
+        setting.case === "permissionMode" && setting.value.applied === mode && setting.value.effective === mode,
+      ), "Codex permission mode change");
+      await turn("Reply OK again.", 2);
+    }
     if (asyncQuestion) {
       const [approval] = fake.approvals;
       if (approval?.tool !== "request_user_input_async") throw new Error("Missing async question");
       const [{ id, question }] = JSON.parse(approval.inputJson).questions;
       const answer = JSON.stringify([{ answer: "Blue", question, questionItemId: id }]);
-      await turn(`<send_user_message_question_reply>\n${answer}\n</send_user_message_question_reply>`, 2, undefined, InputKind.ANSWER);
+      await turn(`<send_user_message_question_reply>\n${answer}\n</send_user_message_question_reply>`, 2, InputKind.ANSWER);
     }
     // A worker restart: a new app-server resumes the thread for the second
     // turn. Check whether Codex restores the additionalContext keys.
