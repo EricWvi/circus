@@ -61,7 +61,9 @@ the fade.
 
 - **Title**: the session's, after its project's name. It is the session's
   menu (rename, mark as unread, archive, delete): a chevron follows it, and
-  a press anywhere on it opens the menu. There is no other menu button.
+  a press anywhere on it opens the menu. There is no other menu button. An
+  archived session's menu has no "Mark as unread": no list shows an
+  archived session as unread.
 - **Buttons** (background tasks, agents, Ledger, attachments, the device)
   stay at the row's right end, and the button that shows the tab panel
   ("Show tabs", Ctrl+`) comes last, at the very end.

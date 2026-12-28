@@ -693,7 +693,8 @@ export function SessionView({
                       : {
                           onArchive: (archive: boolean) => act(setArchived, { sessionIds: [sessionId], archived: archive }),
                           archiveHint: agents.length > 0 ? t("session.agents.archiveHint") : undefined,
-                          onMarkUnread: markUnread,
+                          // An archived session shows no unread anywhere, so it can't be marked.
+                          onMarkUnread: session.archivedAtUnixMs > 0 ? undefined : markUnread,
                         })}
                   />
                 </>

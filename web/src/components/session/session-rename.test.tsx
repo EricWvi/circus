@@ -86,7 +86,7 @@ describe("archiving from the session page", () => {
     expect(mark()?.textContent).toBe("Archived")
 
     await openMenu()
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Rename", "Mark as unread", "Unarchive", "Delete session"])
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Rename", "Unarchive", "Delete session"])
     fireEvent.click(screen.getByRole("menuitem", { name: "Unarchive" }))
     await advance(50)
     expect(calls[1]).toEqual({ sessionIds: ["golangci-v2"], archived: false })
