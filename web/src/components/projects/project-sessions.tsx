@@ -549,7 +549,15 @@ function SessionRow({
           <SessionMark state={s.state} workspace={s.workspace} unread={unread} />
         </span>
       )}
-      <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{title}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className={cn("min-w-0 truncate", unread && "font-semibold")} data-row-title>{title}</span>
+        {/* The session's name, right after its title: other sessions and the Ledger call it by this. Too narrow on a phone. */}
+        {s.name !== "" && (
+          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground max-sm:hidden" data-session-name>
+            {s.name}
+          </span>
+        )}
+      </span>
       {folderKey ? (
         // The folder's mark stands for the state, so its words do too.
         <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground" data-state-label="folder">

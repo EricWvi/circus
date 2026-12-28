@@ -1049,9 +1049,18 @@ describe("renaming a row", () => {
 })
 
 describe("unread sessions and states in the list", () => {
-  const title = (sessionId: string) => row(sessionId).querySelector("a > span.truncate, div > span.truncate")!
+  const title = (sessionId: string) => row(sessionId).querySelector("[data-row-title]")!
   const dot = (sessionId: string) => row(sessionId).querySelector("[data-unread-dot]")
   const label = (sessionId: string) => row(sessionId).querySelector<HTMLElement>("[data-state-label]")
+
+  it("shows the session's name right after its title, in the state label's style", async () => {
+    await renderProject("circus")
+    const name = title("web-vite").nextElementSibling as HTMLElement
+    expect(name.matches("[data-session-name]")).toBe(true)
+    expect(name.textContent).toMatch(/^[a-z]+-[a-z]+$/)
+    expect(name.className).toContain("text-xs")
+    expect(name.className).toContain("text-muted-foreground")
+  })
 
   it("shows an unread session's title bold, with the unread dot in the state's place only when it is idle", async () => {
     await renderProject("circus")
