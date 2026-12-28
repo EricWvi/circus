@@ -1359,7 +1359,7 @@ export const en = {
       quota_exhaustedUnnamed: "Every provider that can run this session's model has used up its quota.",
       quotaResetsIn: "The earliest resets {{when}}.",
       quotaResetsAt: "Earliest reset: {{time}}",
-      chooseModel: "Choose another and send a message",
+      chooseModel: "Switch model",
       openDevices: "Open Devices",
       openProviders: "Open Providers",
       openLibrary: "Open Library",

@@ -1288,7 +1288,7 @@ export const zhCN = {
       quota_exhaustedUnnamed: "能运行此会话模型的提供方都已用完额度。",
       quotaResetsIn: "最早 {{when}}重置。",
       quotaResetsAt: "最早重置时间：{{time}}",
-      chooseModel: "另选一个并发送一条消息",
+      chooseModel: "切换模型",
       openDevices: "打开设备",
       openProviders: "打开模型提供方",
       openLibrary: "打开资料空间",

@@ -352,7 +352,7 @@ function PeerSendOutcomeLine({ outcome }: { outcome: PeerSendOutcome }) {
       data-peer-send={outcome.kind}
       {...(outcome.kind === "held" ? { "data-peer-hold": outcome.reason } : {})}
     >
-      <Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <Icon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0">{text}</span>
     </p>
   )

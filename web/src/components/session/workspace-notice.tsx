@@ -59,7 +59,7 @@ export function WorkspaceNotice({
   const now = useSeconds(preparing && detailed, serverNow)
   const { path, repoUrl: repo, device } = workspace
 
-  let icon = <FolderClockIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+  let icon = <FolderClockIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
   let text: string
   switch (workspace.state) {
     case "preparing": {
@@ -69,7 +69,7 @@ export function WorkspaceNotice({
       } else {
         text = t(repo === "" ? "workspace.location.creating" : "workspace.location.cloning")
       }
-      icon = <Spinner className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      icon = <Spinner className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       break
     }
     case "failed":
@@ -77,14 +77,14 @@ export function WorkspaceNotice({
         path,
         reason: workspaceReason(workspace.error, { device, detail: workspace.errorDetail }),
       })
-      icon = <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />
+      icon = <TriangleAlertIcon className="mt-[3px] size-3.5 shrink-0 text-destructive" aria-hidden />
       break
     default:
       text = waitingText(workspace)
       if (workspace.waiting === "device_offline") {
-        icon = <MonitorOffIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+        icon = <MonitorOffIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       } else if (workspace.waiting === "daemon_outdated") {
-        icon = <CircleArrowUpIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+        icon = <CircleArrowUpIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       }
   }
 

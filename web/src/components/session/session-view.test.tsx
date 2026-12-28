@@ -1532,7 +1532,7 @@ describe("a queued session", () => {
       "queue-model",
       "model_unavailable",
       // The model by the name the panel gives it.
-      "No worker's provider offers Sonnet 5.5. Choose another and send a message",
+      "No worker's provider offers Sonnet 5.5. Switch model",
     ],
   ])("%s says why it waits (%s)", async (id, reason, text) => {
     const state = seedState()
@@ -1548,7 +1548,7 @@ describe("a queued session", () => {
     const state = seedState()
     addQueueDemo(state)
     await renderSession("/p/toolbox/s/queue-model", { state })
-    expect(notice()?.textContent).toBe("工作节点的提供方都不提供 Sonnet 5.5。另选一个并发送一条消息")
+    expect(notice()?.textContent).toBe("工作节点的提供方都不提供 Sonnet 5.5。切换模型")
     await act(() => i18n.changeLanguage("en"))
   })
 
@@ -1563,7 +1563,7 @@ describe("a queued session", () => {
     addQueueDemo(unnamed)
     for (const w of unnamed.workers) if (w.workerId !== "worker-devbox") w.online = false
     await renderSession("/p/toolbox/s/queue-model", { state: unnamed })
-    expect(notice()?.textContent).toBe("No worker's provider offers claude-sonnet-5-5. Choose another and send a message")
+    expect(notice()?.textContent).toBe("No worker's provider offers claude-sonnet-5-5. Switch model")
     expect(notice()!.querySelector("[title]")).toBeNull()
   })
 
@@ -1595,7 +1595,7 @@ describe("a queued session", () => {
       state.sessions.find((s) => s.sessionId === "queue-model")!.lastTurnOutcome = outcome
       await renderSession("/p/toolbox/s/queue-model", { state })
       expect(notice()?.getAttribute("data-queue-reason")).toBe("model_unavailable")
-      expect(screen.getByRole("button", { name: "Choose another and send a message" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Switch model" })).toBeTruthy()
     },
   )
 
@@ -1605,7 +1605,7 @@ describe("a queued session", () => {
     // The team proxy has room again.
     state.providers.find((p) => p.providerId === "provider-proxy")!.maxSessions = 0
     await renderSession("/p/toolbox/s/queue-model", { state })
-    fireEvent.click(screen.getByRole("button", { name: "Choose another and send a message" }))
+    fireEvent.click(screen.getByRole("button", { name: "Switch model" }))
     await advance(0)
     fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
     await advance(50)

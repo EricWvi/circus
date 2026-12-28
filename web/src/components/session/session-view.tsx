@@ -1145,7 +1145,7 @@ function QueueNotice({
   const choose = reason === "model_unavailable" && onChooseModel !== undefined
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
-      <HourglassIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <HourglassIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : queueResetsTitle(queue)}>
         {text}
         {/* No space after Chinese punctuation, nor without an action after it. */}

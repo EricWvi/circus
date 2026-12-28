@@ -190,7 +190,7 @@ function LedgerBody({
               const time = formatClock(m.changeset.updatedAtUnixMs)
               return (
                 <p key={m.changeset.changesetId} className="flex items-start gap-1.5 text-muted-foreground">
-                  <GitMergeIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                  <GitMergeIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
                   <span className="min-w-0" title={formatDateTime(m.changeset.updatedAtUnixMs)}>
                     {numbers.length > 0 ? (
                       <>
@@ -311,7 +311,7 @@ function Changes({ ledger, sessionId, projectId }: { ledger: SessionLedger; sess
         <ul className="flex flex-col gap-1 select-text" aria-label={t("sessionLedger.problems")} data-slot="ledger-problems">
           {problems.map((p, i) => (
             <li key={i} className="flex items-start gap-1.5 text-sm text-destructive">
-              <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <CircleAlertIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {p.path !== "" && (
                   <span className="font-mono text-xs">{t("sessionLedger.pathPrefix", { path: p.path })}</span>
@@ -530,7 +530,7 @@ function MergeFooter({
       {result && (
         <DecisionRefArea>
           <p role="status" className="flex items-start gap-1.5 text-sm">
-            <GitMergeIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <GitMergeIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
             <span className="min-w-0">
               {assignedNumbers(result.numbers).length > 0 ? (
                 <>
