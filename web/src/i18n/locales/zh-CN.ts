@@ -1049,7 +1049,7 @@ export const zhCN = {
     label: "权限模式",
     choose: "新会话的权限模式",
     chooseSession: "会话的权限模式",
-    immediateNote: "修改立即生效：从 Claude 的下一次权限检查开始，运行中的回合也一样；已在等待的批准不受影响。",
+    immediateNote: "修改从下一次权限检查开始生效。",
     nextTurnNote: "修改从下一轮开始生效。",
     modes: {
       auto: {

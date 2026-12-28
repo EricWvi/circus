@@ -560,7 +560,7 @@ export const sessionEntries: Entry[] = [
       },
       {
         id: "mode",
-        title: { en: "Claude Code session: its modes, changed at once", zh: "Claude Code 会话：权限模式立即生效" },
+        title: { en: "Claude Code session: its modes, from the next permission check", zh: "Claude Code 会话：权限模式从下一次权限检查生效" },
         play: async (p) => {
           // Claude Code takes a new mode at its next permission check, also in a running turn.
           await p.click("combobox", p.t("permissionMode.chooseSession"))

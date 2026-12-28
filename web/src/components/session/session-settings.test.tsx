@@ -105,7 +105,7 @@ describe("a Claude Code main session's composer", () => {
     expect(mode.textContent).toBe("Auto")
     expect(mode.dataset.permissionAgent).toBe("claude_code")
     expect(mode.getAttribute("title")).toBe(
-      "Permission mode\nA change applies at once, from Claude's next permission check, also during a running turn; approvals already waiting stay as they are.",
+      "Permission mode\nA change applies from the next permission check.",
     )
     expect(shownSpeed()).toBe("Standard")
     expect(shownSpeed()).toBe("Standard")
@@ -128,7 +128,7 @@ describe("a Claude Code main session's composer", () => {
       "dontAsk",
       "bypassPermissions",
     ])
-    expect(document.querySelector("[data-permission-mode-note]")?.textContent).toMatch(/^A change applies at once/)
+    expect(document.querySelector("[data-permission-mode-note]")?.textContent).toBe("A change applies from the next permission check.")
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
 

@@ -1085,9 +1085,8 @@ export const en = {
     label: "Permission mode",
     choose: "Permission mode for the new session",
     chooseSession: "Permission mode of the session",
-    // When a running session's change applies: Claude Code's at once, Codex's from its next turn.
-    immediateNote:
-      "A change applies at once, from Claude's next permission check, also during a running turn; approvals already waiting stay as they are.",
+    // When a running session's change applies: Claude Code's from its next permission check, Codex's from its next turn.
+    immediateNote: "A change applies from the next permission check.",
     nextTurnNote: "A change applies from the next turn.",
     modes: {
       auto: {

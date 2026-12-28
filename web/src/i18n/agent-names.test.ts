@@ -63,8 +63,7 @@ const productTexts = new Set([
   "providers.login.description",
   "providers.login.refused.notInstalled",
   "providers.logout.description",
-  // An agent's own settings: its permission modes and when a change applies.
-  "permissionMode.immediateNote",
+  // An agent's own settings: its permission modes.
   "permissionMode.codexModes.fullAccess.description",
   "permissionMode.codexModes.ask.description",
   "permissionMode.codexModes.autoReview.description",
