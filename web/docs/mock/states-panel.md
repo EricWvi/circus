@@ -10,7 +10,10 @@ With the mock backend, a "States" button sits at the bottom right of every
 page; it and <kbd>Shift</kbd>+<kbd>S</kbd> (ignored while typing in a field)
 open a drawer on the right. The page gives up the drawer's width and stays
 usable beside it (on a window narrower than 720 px the drawer covers the
-page). While a switch makes the mock misbehave (slow network, API failure,
+page). Beside the drawer, the app's own layers (sheets, dialogs, floating
+notices) keep to the page's area too: a sheet on the right stops at the
+drawer's left edge and a dialog is centered in the page's area, so the
+drawer covers none of them. While a switch makes the mock misbehave (slow network, API failure,
 session stream or clock skew), the button carries a red dot and its tooltip
 lists those switches. Automated browsers (`navigator.webdriver`, such as
 Playwright) don't show the panel unless the URL has `?states=show`, which

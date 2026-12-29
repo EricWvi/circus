@@ -117,16 +117,26 @@ function Drawer({
   }, [])
 
   // The page sits beside the drawer, unless that would leave it too narrow.
+  // Beside it, the body is what the app's own layers (sheets, dialogs,
+  // floating notices: `position: fixed`) are placed in, so they stay inside
+  // the page's area rather than under the drawer. The panel itself is
+  // mounted outside the body (see mountPanel), so it stays on the window.
   useEffect(() => {
     const root = document.documentElement
+    const { body } = document
     const reserve = () => {
-      root.style.paddingRight = window.innerWidth >= DRAWER_WIDTH * 2 ? `${DRAWER_WIDTH}px` : ""
+      const on = window.innerWidth >= DRAWER_WIDTH * 2
+      root.style.paddingRight = on ? `${DRAWER_WIDTH}px` : ""
+      body.style.contain = on ? "layout" : ""
+      body.style.minHeight = on ? "100dvh" : ""
     }
     reserve()
     window.addEventListener("resize", reserve)
     return () => {
       window.removeEventListener("resize", reserve)
       root.style.paddingRight = ""
+      body.style.contain = ""
+      body.style.minHeight = ""
     }
   }, [])
 

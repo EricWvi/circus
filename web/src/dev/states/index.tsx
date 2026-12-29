@@ -86,7 +86,10 @@ export function mountPanel({ client, presets }: { client: CircusClient; presets:
   subscribe(override)
   const container = document.createElement("div")
   container.id = PANEL_ID
-  document.body.append(container)
+  // Beside the body, not in it: with the drawer open the body is the frame
+  // of the app's own layers and narrower than the window, and a modal of the
+  // app clips it (scroll lock), which must not clip the panel.
+  document.documentElement.append(container)
   createRoot(container).render(
     <StrictMode>
       <Panel client={client} activePresets={presets} />
