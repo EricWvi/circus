@@ -404,8 +404,8 @@ describe("a session whose project turned the Ledger off since", () => {
 
     fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
     await advance(50)
-    const done = within(drawer()).getAllByRole("status").find((s) => s.textContent?.startsWith("Merged."))!
-    expect(done.textContent).toMatch(/^Merged\. New decisions: D\d+$/)
+    const done = drawer().querySelector<HTMLElement>('[data-slot="ledger-merged"]')!
+    expect(done.textContent).toMatch(/^Merged \d\d:\d\d: D\d+$/)
     expect(within(done).queryByRole("link")).toBeNull()
     const merged = document.querySelector<HTMLElement>('[data-ledger-event="merged"]')!
     expect(merged.textContent).toMatch(/^Ledger changes merged: D\d+$/)
@@ -434,10 +434,10 @@ describe("merging", () => {
     fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
     await advance(50)
     expect(merges).toEqual([{ sessionId: "web-vite", expectedChangesetId: "cs-web-vite" }])
-    const done = within(drawer()).getAllByRole("status").find((s) => s.textContent?.startsWith("Merged."))!
-    expect(done.textContent).toBe(`Merged. New decisions: D${next}`)
-    expect(within(done).getByRole("link", { name: `D${next}` }).getAttribute("href")).toBe(`/p/circus/ledger/D${next}`)
-    // The snapshot and the header follow.
+    // The merge says so once, in the list of merged changesets; the footer goes.
+    expect(drawer().querySelector('[data-slot="ledger-merge"]')).toBeNull()
+    const merged = drawer().querySelector<HTMLElement>('[data-slot="ledger-merged"]')!
+    expect(within(merged).getByRole("link", { name: `D${next}` }).getAttribute("href")).toBe(`/p/circus/ledger/D${next}`)
     expect(within(drawer()).getByText("No Ledger changes in this session.")).toBeTruthy()
     expect(drawer().querySelector('[data-slot="ledger-merged"]')?.textContent).toMatch(new RegExp(`^Merged \\d\\d:\\d\\d: D${next}$`))
     expect(entryButton()?.getAttribute("aria-label")).toBe("Ledger: 0 changes")
@@ -962,7 +962,7 @@ describe("merge messages and blocks", () => {
     act(() => release())
     await advance(50)
     expect(calls).toBe(1)
-    expect(within(drawer()).getByText(/^Merged\. New decisions:/)).toBeTruthy()
+    expect(drawer().querySelector('[data-slot="ledger-merged"]')).toBeTruthy()
   })
 
   it("forgets a refusal once the changes change", async () => {
@@ -1038,7 +1038,9 @@ describe("merge messages and blocks", () => {
       })
       await openDrawer()
       fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
-      const merged = () => within(drawer()).queryByText(/^Merged\. New decisions:/)
+      // Said once: the button stays "Merging" until the changes read shows the merge, then the list has its line.
+      const record = () => drawer().querySelector('[data-slot="ledger-merged"]')
+      const merged = () => within(drawer()).queryByRole("button", { name: "Merging" }) ?? record()
       await advance(order === "the ledger event first" ? 400 : 50)
       expect(merged()).toBeTruthy()
       // Not offered again while the snapshot read still shows the merged changes.
@@ -1051,7 +1053,8 @@ describe("merge messages and blocks", () => {
       expect(merged()).toBeTruthy()
       // The session's poll and the follow-up reads change nothing about it.
       await advance(5_100)
-      expect(merged()).toBeTruthy()
+      expect(record()).toBeTruthy()
+      expect(within(drawer()).queryByRole("button", { name: "Merging" })).toBeNull()
       expect(within(drawer()).getByText("No Ledger changes in this session.")).toBeTruthy()
     },
   )
@@ -1084,22 +1087,22 @@ describe("merge messages and blocks", () => {
     // The session's newer version read the changes again, still as before the merge.
     expect(reads).toBeGreaterThan(before)
     expect(rows().length).toBeGreaterThan(0)
-    expect(within(drawer()).getByText(/^Merged\. New decisions:/)).toBeTruthy()
+    expect(within(drawer()).getByRole("button", { name: "Merging" })).toHaveProperty("disabled", true)
     expect(merge()).toBeNull()
   })
 
-  it("forgets the numbers of a merge once a new changeset opens", async () => {
+  it("offers the merge again once a new changeset opens, the merged one still listed", async () => {
     await renderSession("/p/circus/s/web-vite")
     await openDrawer()
     fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
     await advance(50)
-    expect(within(drawer()).getByText(/^Merged\. New decisions:/)).toBeTruthy()
+    expect(drawer().querySelector('[data-slot="ledger-merged"]')).toBeTruthy()
     // A later turn records a new decision: a new changeset.
     fireEvent.change(screen.getByRole("textbox", { hidden: true }), { target: { value: "Record a decision" } })
     fireEvent.click(screen.getByRole("button", { name: "Submit", hidden: true }))
     await advance(6_000)
     expect(rows()).toHaveLength(1)
-    expect(within(drawer()).queryByText(/^Merged\. New decisions:/)).toBeNull()
+    expect(drawer().querySelector('[data-slot="ledger-merged"]')).toBeTruthy()
     expect(within(drawer()).getByRole("button", { name: "Merge Ledger changes" })).toHaveProperty("disabled", false)
   })
 
@@ -1115,9 +1118,8 @@ describe("merge messages and blocks", () => {
       "Changes on the device are not collected yet: the device is offline.",
     )
     expect(within(drawer()).getByRole("button", { name: "Merge Ledger changes" })).toHaveProperty("disabled", true)
-    expect(drawer().querySelector('[data-slot="merge-blocked"]')?.textContent).toBe(
-      "The device is offline and has changes that aren't collected yet. Merge once it is back.",
-    )
+    // The status line said why; beside the button, only when it works again.
+    expect(drawer().querySelector('[data-slot="merge-blocked"]')?.textContent).toBe("Merge after the device is back")
   })
 
   it("says changes aren't collected yet while the device is online, and lets the merge collect them", async () => {

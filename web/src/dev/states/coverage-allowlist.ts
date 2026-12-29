@@ -84,8 +84,8 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   },
   {
     group: "server",
-    reason: "Merge refusals the mock never gives: a turn running (the button is disabled first) or a refusal without a known type.",
-    keys: ["sessionLedger.mergeError.TURN_RUNNING", "sessionLedger.mergeError.other"],
+    reason: "Merge refusals the mock never gives: a turn running or the device offline (the button is disabled first), or a refusal without a known type.",
+    keys: ["sessionLedger.mergeError.TURN_RUNNING", "sessionLedger.mergeError.DEVICE_OFFLINE", "sessionLedger.mergeError.other"],
   },
   // Races.
   {

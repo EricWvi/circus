@@ -1018,7 +1018,6 @@ export const sessionEntries: Entry[] = [
       "sessionLedger.diffSkipped_other",
       "sessionLedger.diffMore_other",
       "sessionLedger.merge.button",
-      "sessionLedger.merge.done",
       "sessionLedger.merge.blockedProblems",
       "sessionLedger.merge.blockedRunning",
       "sessionLedger.merge.waiting",
@@ -1037,9 +1036,8 @@ export const sessionEntries: Entry[] = [
       "sessionLedger.changesetTruncated",
       "sessionLedger.diffTooLarge",
       "sessionLedger.diffTooDifferent",
-      "sessionLedger.merge.doneNoNumbers",
       "sessionLedger.mergedNoNumbers",
-      "sessionLedger.mergeError.DEVICE_OFFLINE",
+      "sessionLedger.merge.blockedOffline",
       "sessionLedger.mergeError.CHANGESET_CHANGED",
       "sessionLedger.mergeError.NOT_FAST_FORWARD",
       "sessionLedger.mergeError.NO_CHANGES",
@@ -1098,7 +1096,6 @@ export const sessionEntries: Entry[] = [
         play: async (p) => {
           await openLedger(p, 5)
           await p.click("button", p.t("sessionLedger.merge.button"))
-          await p.findText(p.part(p.t("sessionLedger.merge.done").trim()))
           await p.findText(mergedLine(p, true))
         },
       },
@@ -1132,7 +1129,7 @@ export const sessionEntries: Entry[] = [
       ledgerDemo(
         "due-offline",
         { en: "Collection due, device offline", zh: "待收集，设备离线" },
-        (p) => p.findText(p.t("sessionLedger.mergeError.DEVICE_OFFLINE")),
+        (p) => p.findText(p.t("sessionLedger.merge.blockedOffline")),
         "/p/toolbox/s/ledger-due-offline",
       ),
       ledgerDemo("files", { en: "Deleted, changed and moved files", zh: "删除、修改和移动的文件" }, (p) =>
@@ -1146,7 +1143,6 @@ export const sessionEntries: Entry[] = [
       }),
       ledgerDemo("revise", { en: "Merged, only revisions", zh: "已合并，只有修订" }, async (p) => {
         await p.click("button", p.t("sessionLedger.merge.button"))
-        await p.findText(p.t("sessionLedger.merge.doneNoNumbers"))
         await p.findText(mergedLine(p, false))
       }),
       ledgerDemo("race-changed", { en: "Merge refused: changes changed", zh: "合并被拒：改动已变化" }, refusedMerge("CHANGESET_CHANGED")),

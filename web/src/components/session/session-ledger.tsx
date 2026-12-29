@@ -519,31 +519,14 @@ function MergeFooter({
   useForgetOnChange(merge, ledger, fetching)
   const result = merge.data
   // Until the snapshot shows the merge, it still holds the merged changeset:
-  // nothing to merge (again) meanwhile.
-  const state =
-    result && ledger.changeset?.changesetId === result.changeset.changesetId
-      ? ({ kind: "none" } as const)
-      : mergeState(ledger, { turnRunning, deviceOffline })
-  if (state.kind === "none" && !result && !merge.isError) return null
+  // nothing to merge (again) meanwhile, and the button stays as it was while
+  // merging. Once the snapshot has it, the list of merged changesets above
+  // says so, once: the footer keeps only what has no line there (a refusal).
+  const settling = result !== undefined && ledger.changeset?.changesetId === result.changeset.changesetId
+  const state = settling ? ({ kind: "none" } as const) : mergeState(ledger, { turnRunning, deviceOffline })
+  if (state.kind === "none" && !settling && !merge.isError) return null
   return (
     <SheetFooter className="border-t" data-slot="ledger-merge">
-      {result && (
-        <DecisionRefArea>
-          <p role="status" className="flex items-start gap-1.5 text-sm">
-            <GitMergeIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
-            <span className="min-w-0">
-              {assignedNumbers(result.numbers).length > 0 ? (
-                <>
-                  {t("sessionLedger.merge.done")}
-                  <DecisionLinks projectId={projectId} numbers={assignedNumbers(result.numbers)} />
-                </>
-              ) : (
-                t("sessionLedger.merge.doneNoNumbers")
-              )}
-            </span>
-          </p>
-        </DecisionRefArea>
-      )}
       {merge.isError && (
         <p role="alert" className="text-sm text-destructive select-text">
           {mergeErrorMessage(merge.error)}
@@ -564,6 +547,14 @@ function MergeFooter({
               <InfoIcon className="size-4" aria-hidden />
             </button>
           </InfoTip>
+        </div>
+      )}
+      {settling && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-merge-state="merging">
+          <Button disabled>
+            <Spinner aria-hidden />
+            {t("sessionLedger.merge.merging")}
+          </Button>
         </div>
       )}
       {(state.kind === "enabled" || state.kind === "disabled") && (

@@ -104,7 +104,7 @@ describe("the merge control", () => {
     const due = ledger({ status: status({ collectionDue: true }) })
     expect(mergeState(due, { turnRunning: false, deviceOffline: true })).toEqual({
       kind: "disabled",
-      reason: "The device is offline and has changes that aren't collected yet. Merge once it is back.",
+      reason: "Merge after the device is back",
     })
     // Either alone doesn't block it: the server collects first.
     expect(mergeState(due, { turnRunning: false, deviceOffline: false }).kind).toBe("enabled")

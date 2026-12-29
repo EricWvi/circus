@@ -2527,13 +2527,12 @@ export const en = {
       button: "Merge Ledger changes",
       merging: "Merging",
       blockedRunning: "Merge after this turn ends",
+      blockedOffline: "Merge after the device is back",
       blockedProblems: "Ask the agent to fix the problems before merging.",
       waiting: "Waiting to be merged",
       waitingInfo: "About waiting to be merged",
       waitingHint:
         "The project's Ledger has changed since this session started, so these changes are merged by an integrator, with circus ledger merge.",
-      done: "Merged. New decisions: ",
-      doneNoNumbers: "Merged.",
     },
     mergeError: {
       TURN_RUNNING: "A turn is running. Merge after it ends.",

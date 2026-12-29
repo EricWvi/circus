@@ -76,9 +76,11 @@ export function mergeState(
   if (ledger.problems.length > 0) return { kind: "disabled", reason: i18n.t("sessionLedger.merge.blockedProblems") }
   if (!ledger.fastForward) return { kind: "waiting" }
   if (turnRunning) return { kind: "disabled", reason: i18n.t("sessionLedger.merge.blockedRunning") }
-  // The server would collect first, which needs the device.
+  // The server would collect first, which needs the device. The status line
+  // already says the changes aren't collected and the device is offline, so
+  // this only says when the button works again.
   if (ledger.status.collectionDue && deviceOffline) {
-    return { kind: "disabled", reason: i18n.t("sessionLedger.mergeError.DEVICE_OFFLINE") }
+    return { kind: "disabled", reason: i18n.t("sessionLedger.merge.blockedOffline") }
   }
   return { kind: "enabled", changesetId }
 }

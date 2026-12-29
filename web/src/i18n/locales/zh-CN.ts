@@ -2358,12 +2358,11 @@ export const zhCN = {
       button: "合入 Ledger 改动",
       merging: "正在合入",
       blockedRunning: "本轮结束后可合入",
+      blockedOffline: "设备重新连接后可合入",
       blockedProblems: "请先让 agent 修复问题，再合入。",
       waiting: "等待合入中",
       waitingInfo: "关于等待合入",
       waitingHint: "这个会话开始后项目的 Ledger 已有变化，因此这些改动由 integrator 用 circus ledger merge 合入。",
-      done: "已合入。新决策：",
-      doneNoNumbers: "已合入。",
     },
     mergeError: {
       TURN_RUNNING: "有一轮正在运行，请在它结束后合入。",
